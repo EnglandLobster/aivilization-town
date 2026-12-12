@@ -62,7 +62,8 @@ const watch = (overrides: Partial<Extract<RoutineSpec, { kind: 'watch' }>> = {})
     commodity: 'Apple',
     side: 'sell',
     crosses: 'above',
-    value: 12,
+    // A price line in cents (12 yuan): what routines.set stores.
+    value: 1_200,
     ...overrides,
   }) as RoutineSpec;
 
@@ -558,7 +559,7 @@ test('a watch routine produces a self-condition signal and never an intent', () 
   expect(selfConditionInterruptSource.type).toBe('self-condition');
   expect(selfConditionInterruptSource.urgency).toBe('next-checkpoint');
 
-  // Apple is 1000/100 = 10, below the 12 line.
+  // Apple is 100_000/100 = 1_000 cents (10 yuan), below the 12-yuan line.
   expect(
     selfConditionInterruptSource.detect({
       state: t.state(),
@@ -570,7 +571,7 @@ test('a watch routine produces a self-condition signal and never an intent', () 
     }),
   ).toHaveLength(0);
 
-  t.setMarket('Apple', 1_500, 100);
+  t.setMarket('Apple', 150_000, 100);
   const signals = selfConditionInterruptSource.detect({
     state: t.state(),
     effects: {},

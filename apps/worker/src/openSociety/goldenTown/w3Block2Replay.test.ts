@@ -18,6 +18,7 @@
  * cadences compose and replay deterministically on this fixture; it is not a live run and not a
  * scale claim.
  */
+import { residentFeaturePayload, residentMoneyView } from '../units/residentMoney';
 import { translateW3Fact } from '../observation/facts/w3';
 import { describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
@@ -152,6 +153,7 @@ const JUDGE = P(21);
 
 /** The opening: the 24 fixture residents, a town premises aggregate (no built stock yet). */
 function baseWorld(): WorldProjection {
+  // Opening cash in 元 (the world holds it in cents).
   const balances: Record<number, number> = {
     0: 50_000, // auction buyer of the east lot
     1: 60_000, // listed centre lot, builder
@@ -178,7 +180,7 @@ function baseWorld(): WorldProjection {
       agentId: asAgentId(id),
       physiology: { energy: 100, satiety: 100, health: 100 },
       educationScore: 0,
-      balance: balances[index] ?? 0,
+      balance: (balances[index] ?? 0) * 100,
       residentialTier: 1,
       job: null,
       inventory: inventories[index] ?? {},
@@ -268,7 +270,7 @@ function invoke(
     definition,
     actorId,
     requestId,
-    payload,
+    payload: residentFeaturePayload(payload), // written in 元, as a resident does
   };
   const outcome =
     matchingAcceptance({ ...context, operation }) ??
@@ -284,7 +286,8 @@ function invoke(
 
 const ok = (outcome: FeatureOperationOutcome): Record<string, unknown> => {
   if (outcome.kind === 'refused') throw new Error(`unexpected refusal: ${outcome.reason}`);
-  return (outcome.data ?? {}) as Record<string, unknown>;
+  // What the resident reads: the result's world amounts in 元.
+  return residentMoneyView(outcome.data ?? {}, { kind: 'number' }) as Record<string, unknown>;
 };
 
 /** Advance the clock to `to`, running the block Ⅱ cadences over the elapsed window. */
@@ -432,10 +435,10 @@ function runScript(): Script {
     }),
   );
   checkpoints['landFund'] = readW3PropertyProjection(run.state.world)?.landFunds?.['land-fund'];
-  expect(checkpoints['landFund']).toBe(48_600 + 45_000 + 32_000);
+  expect(checkpoints['landFund']).toBe((48_600 + 45_000 + 32_000) * 100);
   // The real land-fund binding reads the same committed balance, a dedicated public account.
   const fundPort = createW3LandFundPort(run.state.world, w3.landGrant!);
-  expect(fundPort.balanceOf()).toBe(48_600 + 45_000 + 32_000);
+  expect(fundPort.balanceOf()).toBe((48_600 + 45_000 + 32_000) * 100);
   expect([fundPort.accountId(), fundPort.isDedicated()]).toEqual([
     'public-service:land-fund',
     true,
@@ -519,7 +522,7 @@ function runScript(): Script {
     invoke(run, P(3), 'property.sell', { propertyId: west, counterpartyId: P(2), price: 35_000 }),
   );
   expect(sale).toMatchObject({ price: 35_000, fee: 700 });
-  expect(run.state.world.agents[P(2)]!.balance).toBe(1_000 + 34_300);
+  expect(run.state.world.agents[P(2)]!.balance).toBe((1_000 + 34_300) * 100);
   const propertyPort = createW3PropertyPort(run.state.world);
   expect([propertyPort.holderOf(west), propertyPort.isTransferable(west)]).toEqual([P(3), true]);
   // The borrower spends the proceeds on the centre building (an ordinary second sale).
@@ -532,7 +535,7 @@ function runScript(): Script {
       price: 28_000,
     }),
   );
-  expect(run.state.world.agents[P(3)]!.balance).toBe(3_000);
+  expect(run.state.world.agents[P(3)]!.balance).toBe(300_000);
   expect(heldMoney(run.state.world)).toBe(money0);
 
   // --- composite, patent, licence, infringement, suit, expiry -----------------------------------
@@ -622,7 +625,7 @@ function runScript(): Script {
   const holderBefore = run.state.world.agents[P(6)]!.balance;
   const licensed = ok(invoke(run, P(7), 'composite.produce', { specificationId, batches: 2 }));
   expect(licensed).toMatchObject({ quantity: 4, infringing: false });
-  expect(run.state.world.agents[P(6)]!.balance - holderBefore).toBe(8);
+  expect(run.state.world.agents[P(6)]!.balance - holderBefore).toBe(800);
   expect(run.state.world.agents[P(7)]!.inventory[NOODLES]).toBe(10 - 2 + 4);
   const infringing = ok(invoke(run, P(8), 'composite.produce', { specificationId }));
   expect(infringing).toMatchObject({ infringing: true });

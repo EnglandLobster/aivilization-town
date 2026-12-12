@@ -55,7 +55,7 @@ const repo = (path: string): string =>
 
 /** The canonical slice (N = 500, default seed) published at W4.F. */
 const METRO_V4_CANONICAL_DIGEST =
-  '5affa4ec221df9158060da1cfda29da8ef47ecda96291258ab19ee560a0bf3cb';
+  '821fb890216a1ebb9fce7e0571ffb4708b71876f257df3b143612dd43722a29b';
 
 /** The metro definition with one W4 key's clause removed (the withdrawal drill). */
 function withoutW4Key(
@@ -345,11 +345,11 @@ describe('W4 zero drift (R2) and red lines', () => {
       v2b: townDefinitionDigest(countyTownV2bDefinitionFor(150)),
       v3: townDefinitionDigest(COUNTY_TOWN_2024_V3_DEFINITION),
     }).toEqual({
-      v0: '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019',
-      v1: '436f08ddbcf73467d38d16de24d713bce6ea05face52fa123e35e71e4282f197',
-      v2: '089367deefb4cf38da2678455f4634218f556390972694e579e3582df74efe2c',
-      v2b: 'b0a530c54e9952d304055670c28370e5c556907b2de86076db60fad263396edb',
-      v3: '8162037c109dbc912a1e19b5ebeaba10c9e0c06ece1951ff806f8c05e128155f',
+      v0: 'f486561866694f9e8eb6f6f4408e4b306c8f63119f4a276ed437bf466ad883e8',
+      v1: 'd9836b4a8054dea008920983bcb76c3daf155be1bfae1bc993098ceb39fceae4',
+      v2: '8f3ce7957a3f5444c0bb79391ce0169c17eba3277e5c0ae6e56f1ef11c54a778',
+      v2b: 'd78d08858222f9c9efdbb118cdb5e5003219088480a8445fc5d92bcbbe73d7e1',
+      v3: '26018b9512b55ea2a95d91a81f9c1e1ec83b3ea1d7fbd96fc5da1fbae6add674',
     });
   });
 

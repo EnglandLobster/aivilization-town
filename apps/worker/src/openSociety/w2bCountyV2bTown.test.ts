@@ -131,7 +131,7 @@ describe('county-town-2024-v2b', () => {
     const world = () => t.runtime.state.world;
     const residents = t.manifest.residents.map((resident) => resident.id);
     const rich = residents
-      .filter((id) => (world().agents[id]?.balance ?? 0) > 5_000)
+      .filter((id) => (world().agents[id]?.balance ?? 0) > 500_000)
       .sort((a, b) => a.localeCompare(b));
     const [a, b, c, d] = rich as [string, string, string, string];
     expect(d).toBeDefined();
@@ -141,7 +141,8 @@ describe('county-town-2024-v2b', () => {
       const policy = t.ok(a, 'insurance.buy', { replacementValue: 20_000, termDays: 30 })[
         'policy'
       ] as { policyId: string; premium: number };
-      expect(world().moneySupply).toBeCloseTo(supplyBefore - policy.premium, 6);
+      // The result reads in 元; the supply is cents.
+      expect(world().moneySupply).toBe(supplyBefore - Math.round(policy.premium * 100));
       const claim = t.ok(a, 'insurance.claim', {
         policyId: policy.policyId,
         lossFactIds: ['no-such-loss'],
@@ -216,7 +217,7 @@ describe('county-town-2024-v2b', () => {
       })['venueId'] as string;
       const firmCash = world().enterprises[firm.enterpriseId]!.balance;
       t.ok(a, 'venue.book', { venueId, stayMinutes: 90 });
-      expect(world().enterprises[firm.enterpriseId]!.balance).toBeCloseTo(firmCash + 15, 6);
+      expect(world().enterprises[firm.enterpriseId]!.balance).toBe(firmCash + 1_500);
       const goodBefore = goods(t.runtime.state, good);
       const bundleId = t.ok(owner, 'bundle.publish', {
         enterpriseId: firm.enterpriseId,
@@ -232,7 +233,8 @@ describe('county-town-2024-v2b', () => {
       expect(t.feature(c, 'card.redeem', { cardId, uses: 5 }).ok).toBe(false);
       const cBeforeRefund = world().agents[c]!.balance;
       t.ok(owner, 'card.refund', { cardId });
-      expect(world().agents[c]!.balance - cBeforeRefund).toBeCloseTo((80 * 2) / 3, 6);
+      // The unused share of the card, floored to the cent.
+      expect(world().agents[c]!.balance - cBeforeRefund).toBe(Math.floor((8_000 * 2) / 3));
       expect(goods(t.runtime.state, good)).toBeCloseTo(goodBefore, 6);
 
       // Research: a trial on a law whose input someone holds, completed and registered; then the
@@ -273,12 +275,12 @@ describe('county-town-2024-v2b', () => {
       )[0];
       if (artifactId !== undefined) {
         const learner = residents.find(
-          (id) => id !== researcher && (world().agents[id]?.balance ?? 0) > 100,
+          (id) => id !== researcher && (world().agents[id]?.balance ?? 0) > 10_000,
         )!;
         t.ok(learner, 'knowledge.teach', { artifactId, counterpartyId: researcher, fee: 10 });
         const teacherCash = world().agents[researcher!]!.balance;
         expect(acceptNewestOffer(t.runtime, researcher!, 'v2b-accept-teach').ok).toBe(true);
-        expect(world().agents[researcher!]!.balance).toBeCloseTo(teacherCash + 10, 6);
+        expect(world().agents[researcher!]!.balance).toBe(teacherCash + 1_000);
       }
 
       // Introductions: someone introduces two people already in their book; both accept.

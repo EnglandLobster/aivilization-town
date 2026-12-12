@@ -1,3 +1,4 @@
+import { residentFeaturePayload } from '../units/residentMoney';
 import { matchingAcceptance } from '../agreements/agreedActHarness';
 import { withAgreementsClause } from '../testFixtures/gen2Agreements';
 /**
@@ -70,7 +71,7 @@ function moneyHeldWithBanks(state: OpenSocietyState): number {
 
 /** BC1 in cents: held − supply (0 when conserved). */
 function moneyGapCents(state: OpenSocietyState): number {
-  return Math.round(moneyHeldWithBanks(state) * 100) - Math.round(state.world.moneySupply * 100);
+  return moneyHeldWithBanks(state) - state.world.moneySupply;
 }
 
 /** BC2: the largest per-bank imbalance in cents (0 when every bank balances). */
@@ -84,9 +85,9 @@ function worstBankGapCents(state: OpenSocietyState): number {
 /** BC4: the aggregates of the instant (the fold asserts its identities). */
 export function monetaryAggregatesOf(state: OpenSocietyState): MonetaryAggregates {
   const totals = commercialDepositTotals(state.world);
-  const publicReserves = Math.round((state.world.bank?.balance ?? 0) * 100);
+  const publicReserves = state.world.bank?.balance ?? 0;
   return computeMonetaryAggregates({
-    m0Cents: Math.round(state.world.moneySupply * 100),
+    m0Cents: state.world.moneySupply,
     reservesCents: totals.reservesCents + publicReserves,
     demandDepositsCents: totals.demandCents,
     termDepositsCents: totals.termCents,
@@ -114,6 +115,7 @@ export function bankingManifest(input: {
   readonly seed: string;
   readonly definition: TownDefinition;
   readonly enterprises?: readonly OpeningEnterprise[];
+  /** Cash a resident starts with on top, in yuan (written as a person would). */
   readonly topUps?: Readonly<Record<string, number>>;
 }): OpenSocietyManifest {
   const founded = createOpenSocietyManifest({
@@ -155,8 +157,8 @@ export function bankingManifest(input: {
   for (const [agentId, amount] of Object.entries(input.topUps ?? {})) {
     const agent = agents[agentId];
     if (agent === undefined) throw new Error(`opening-unknown-agent:${agentId}`);
-    agents[agentId] = { ...agent, balance: agent.balance + amount };
-    added += amount;
+    agents[agentId] = { ...agent, balance: agent.balance + amount * 100 };
+    added += amount * 100;
   }
   return {
     ...base,
@@ -232,7 +234,15 @@ export function bankingScriptRunner(manifest: OpenSocietyManifest) {
     payload: Record<string, unknown>,
     requestId: string,
   ): FeatureOperationOutcome => {
-    const context = { state, manifest, definition, actorId, requestId, payload };
+    // A script writes its payloads as a resident does (元); the operations take cents.
+    const context = {
+      state,
+      manifest,
+      definition,
+      actorId,
+      requestId,
+      payload: residentFeaturePayload(payload),
+    };
     // gen2: the counterparty's matching call of a two-party act accepts the open offer.
     const outcome =
       matchingAcceptance({ ...context, operation }) ??

@@ -2238,7 +2238,7 @@ describe('worker tick runner', () => {
     expect(result.projection.marketPriceIndices[0]?.overall).toBeCloseTo(1.2345679012);
     expect(result.projection.marketPriceIndices[0]?.ratios['Apple']).toBeCloseTo(1.2345679012);
     // The same append carries the economic composition of the post-trade
-    // projection: agent-1 paid 111.11… from the circulating agent account into
+    // projection: agent-1 paid 112 cents from the circulating agent account into
     // the (non-circulating) Apple pool, so moneySupply drops by the same amount.
     expect(result.projection.economicComposition).toMatchObject({
       recordedAt: 100,
@@ -2252,15 +2252,10 @@ describe('worker tick runner', () => {
       deposits: 0,
       loansOutstanding: 0,
     });
-    expect(result.projection.economicComposition?.moneySupply).toBeCloseTo(888.8888888889, 8);
-    expect(result.projection.economicComposition?.composition.agents).toBeCloseTo(
-      888.8888888889,
-      8,
-    );
-    expect(result.projection.economicComposition?.composition.ammPoolCurrency).toBeCloseTo(
-      1111.1111111111,
-      8,
-    );
+    // Whole cents: the buyer pays the least whole-cent reserve that keeps the invariant (112).
+    expect(result.projection.economicComposition?.moneySupply).toBe(888);
+    expect(result.projection.economicComposition?.composition.agents).toBe(888);
+    expect(result.projection.economicComposition?.composition.ammPoolCurrency).toBe(1_112);
     expect(result.streamVersion).toBe(5);
     expect(eventStore.getStreamVersion(partition.eventStreamName)).toBe(5);
   });

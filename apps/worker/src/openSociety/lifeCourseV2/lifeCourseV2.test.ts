@@ -196,7 +196,7 @@ describe('both-partner consent and deterministic age laws', () => {
         residentId: 'r-elder',
         scheduleId: 'pension-v2',
         dueAt: checkpointAt,
-        amount: 120,
+        amount: 12_000,
       },
     ]);
     const again = checkpointLifeCourse({

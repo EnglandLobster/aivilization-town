@@ -5,7 +5,8 @@
  *
  * HOW TO UPDATE THESE PINS. Only a change that is meant to alter what a new v0 town is may move
  * them, and it is then not a refactoring step: say so in the commit and explain each moved pin.
- * Captured at e7fd90ed (scale-foundation). The manifest pin leaves out the capability catalog and
+ * Captured at e7fd90ed (scale-foundation); re-pinned once by money-cents-v1 (every amount a new
+ * town founds is whole cents, and its manifest records the unit). The manifest pin leaves out the capability catalog and
  * Skill versions it names (as the `immigrationOff` block of immigration.test.ts does), so a catalog
  * bump does not move it; the policy pins cover everything else.
  *
@@ -92,49 +93,49 @@ function founding(flags: Parameters<typeof createTownManifest>[0]): Pins {
 
 const PINNED: Record<keyof typeof CASES, Pins> = {
   'town-v1': {
-    manifest: 'b56f2f0942e1138fe06e3a80dccececa673a7ff7b52687e8af67b1858fb31dcd',
-    initialWorld: '6c4ab563c07fe3991181b42803e06eee1b2fa05fc859c95f39465c4ca4532f4d',
+    manifest: 'c0c9d830b59d56828a418d302d96b8e34d76c1822e478d678bf7d1ad235acd16',
+    initialWorld: 'f654234440fc75616d7074e88aee6441c034f2a64c7c54c8dcbacd3cf45efafc',
     residents: '0e96f3b026c221634111bb6f0911689437f97706eefcb546c4bab87213ca7eda',
-    worldPolicies: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    policiesOnOpen: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    wages: 'd2604a28b2b27bfbb213bfd34fe3b935ac7513e78010a2c811dd24de34ad6280',
-    stateAtInit: 'aa2c4db594d60f859236482181d743ed307fefa4752486a2af830873ebc0f021',
+    worldPolicies: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    policiesOnOpen: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    wages: '1b5a412101a6fa404c1c04ad84ccec46546fe06e82c1b4f4cb1c3612b82141ff',
+    stateAtInit: '63754963664284285462652fcac0d3807e6c1276551958639daaa2f40741794a',
   },
   'town-interdependent-v1': {
-    manifest: '63c83cf495d6b8022a00c33b0848d6712b390f7e22b98288dd9016068e4b4b7b',
-    initialWorld: '736ab9ee5fe477f9e4eeffadcc8c9f9ceb4dc81249c68a85dec070f2e5b0de8e',
+    manifest: 'b54c97e17c1b97ebd43e96734e2bd7ef27f638f0f21c08c5c654baa0921b5279',
+    initialWorld: 'b4d8ed122aa166660f42513c40b47293c3a7ae00be3ca0c3c5c9db5bad8e00c2',
     residents: '0e96f3b026c221634111bb6f0911689437f97706eefcb546c4bab87213ca7eda',
-    worldPolicies: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    policiesOnOpen: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    wages: 'd2604a28b2b27bfbb213bfd34fe3b935ac7513e78010a2c811dd24de34ad6280',
-    stateAtInit: 'db7f10b6af3dad9c56d9e55c473cd3f90ecc5cfb1f5cfe67217a463a011207a5',
+    worldPolicies: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    policiesOnOpen: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    wages: '1b5a412101a6fa404c1c04ad84ccec46546fe06e82c1b4f4cb1c3612b82141ff',
+    stateAtInit: '1ad3b332288acd6cd6fa6cc983b9f61c26122052b292955f9b48a32d953f99f2',
   },
   'town-v1 --infrastructure --districts 2': {
-    manifest: '4edbbd924a2a400d8877c8ae7a63eef7fb027be2e019296b99cd7418dd76fb30',
-    initialWorld: '68b396b372b3531f037342fcaaf8a9525b90365747adc99fa6bba5817652ae07',
+    manifest: '93e11f1d87c51ef3539b52504ff70f403702ba7c4397388068a80765913e9d07',
+    initialWorld: '25d2be01cd3781398e69dcb641c1f9925f831c9acce06beaa1b4bf14f4de48c7',
     residents: '0e96f3b026c221634111bb6f0911689437f97706eefcb546c4bab87213ca7eda',
-    worldPolicies: '6a5615414d71931c59ae5a021514fc078e989d4d25016e2f8be34103757e4917',
-    policiesOnOpen: '6a5615414d71931c59ae5a021514fc078e989d4d25016e2f8be34103757e4917',
-    wages: 'd2604a28b2b27bfbb213bfd34fe3b935ac7513e78010a2c811dd24de34ad6280',
-    stateAtInit: '9cd867c755da21100b50dc5070fc05dd3829839c220ffc5351e9a5a4ddce2e35',
+    worldPolicies: 'aecef5ed10471f72cc14914fec56661fb4ae7d27319fb9f906ab6d19bdbfcdc5',
+    policiesOnOpen: 'aecef5ed10471f72cc14914fec56661fb4ae7d27319fb9f906ab6d19bdbfcdc5',
+    wages: '1b5a412101a6fa404c1c04ad84ccec46546fe06e82c1b4f4cb1c3612b82141ff',
+    stateAtInit: 'c2f07e1e3a5659d28cd6ec6586b75d84b58fef2e18de9be8236f8057947f7cef',
   },
   'town-v1 --districts 3': {
-    manifest: '8429b38599b04ba0b0750ad163268dee9225391c3fb5fb2471f14e5eb693e427',
-    initialWorld: '65992a8b89495a56f5b8164edbf4805816357c38d97560afe04e53324c489554',
+    manifest: '0b19460be033897407f3552d1336e39d932594299db251e21679eb4958f197fd',
+    initialWorld: 'f2c633c927efd6f36551cb1790df901a259090c2fe08d83428936a5f45473efe',
     residents: '0e96f3b026c221634111bb6f0911689437f97706eefcb546c4bab87213ca7eda',
-    worldPolicies: 'c9e061dd234143b4208e2b7217301b4c3a7ee7a6805693e65082e208ce2c994e',
-    policiesOnOpen: 'c9e061dd234143b4208e2b7217301b4c3a7ee7a6805693e65082e208ce2c994e',
-    wages: 'd2604a28b2b27bfbb213bfd34fe3b935ac7513e78010a2c811dd24de34ad6280',
-    stateAtInit: '6f47945f0dbc601bbb57826d896669c14edfe6070c6b6861b7ccb161b644af90',
+    worldPolicies: '774c4bca44db047ed95fe63877c17381f8950741096183a5ad6ca88ef924d361',
+    policiesOnOpen: '774c4bca44db047ed95fe63877c17381f8950741096183a5ad6ca88ef924d361',
+    wages: '1b5a412101a6fa404c1c04ad84ccec46546fe06e82c1b4f4cb1c3612b82141ff',
+    stateAtInit: '22f90b8446532c88744ffc4ff17b3db3a227ef26c0766603724dc4e4b3129112',
   },
   'town-v1 --initialization newcomers': {
-    manifest: '1807db8411564c276d3a5f16ac017b19e30f2cce3e8c3f6e30e488dabfe19615',
-    initialWorld: '66ae6b251d3c902326aee679fcff4b22804641ed67b60a4c475179993f02aa2e',
+    manifest: '9dd9fa7711f993501ae7daf30cc9df209ae3684c55e875065274a0972434f563',
+    initialWorld: '0b148f904e83ede5b4fbcdc54fd9adaece13c70d29247123b2e507a159944911',
     residents: '6b40cb6cbb48ec29610547310342b120fc4bf86780edf2fa12179c441231b8ca',
-    worldPolicies: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    policiesOnOpen: '6e2f2ff67fbdf8a510035ff9543991053361d28dc4710111b5da3e739c05e65b',
-    wages: 'd2604a28b2b27bfbb213bfd34fe3b935ac7513e78010a2c811dd24de34ad6280',
-    stateAtInit: 'a93155ddaaa5357f906a6a07871d62a1a21e5a52f78811433c69f4ec5f8f4321',
+    worldPolicies: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    policiesOnOpen: 'f9d85aa05300d8caa3465ab2e4826836afd728d1ff441107f6e84913b6d23e44',
+    wages: '1b5a412101a6fa404c1c04ad84ccec46546fe06e82c1b4f4cb1c3612b82141ff',
+    stateAtInit: 'f82a96fa156fe4121d14ad30b72eb86f6294d7efb1596d693b3f94d69005f968',
   },
 };
 

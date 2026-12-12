@@ -39,7 +39,7 @@ function town() {
   agents[student] = { ...agents[student]!, locationId: asLocationId('school') };
   agents[owner] = { ...agents[owner]!, locationId: asLocationId('workshop') };
   agents[worker] = { ...agents[worker]!, locationId: asLocationId('workshop'), job: null };
-  agents[idle] = { ...agents[idle]!, balance: 0.05 };
+  agents[idle] = { ...agents[idle]!, balance: 5 };
   const r = new OpenSocietyRuntime(root, { ...m, initialWorld: { ...m.initialWorld, agents } });
   cleanup.push(() => r.close());
   let n = 0;

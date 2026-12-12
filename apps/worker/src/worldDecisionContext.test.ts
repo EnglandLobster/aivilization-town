@@ -1191,7 +1191,7 @@ describe('worker world decision context', () => {
       },
       tuitionPerHour: 20,
       compulsoryFree: true,
-      wageUpliftEstimate: { currentTierWage: 301, nextLevelMinTierWage: 429 },
+      wageUpliftEstimate: { currentTierWage: 30_100, nextLevelMinTierWage: 42_900 },
     });
     expect(withSystem.agent.educationReturn?.expectedStudyHoursRemaining).toBeCloseTo(4 / 3);
 
@@ -1227,7 +1227,7 @@ describe('worker world decision context', () => {
       isExamGated: false,
       tuitionPerHour: 20,
       compulsoryFree: true,
-      wageUpliftEstimate: { currentTierWage: 260, nextLevelMinTierWage: 301 },
+      wageUpliftEstimate: { currentTierWage: 26_000, nextLevelMinTierWage: 30_100 },
     });
     expect(primary.agent.educationReturn?.examAdmission).toBeUndefined();
     expect(primary.agent.educationReturn?.expectedStudyHoursRemaining).toBeCloseTo(0.75);
@@ -1896,7 +1896,7 @@ describe('worker world decision context', () => {
           agentId,
           physiology: { energy: 80, satiety: 80, health: 90 },
           educationScore: 31,
-          balance: 100,
+          balance: 10_000,
           residentialTier: 1,
           job: 'Cleaner',
           inventory: { Books: 2 },
@@ -1906,11 +1906,11 @@ describe('worker world decision context', () => {
     const policies: WorldCommandPolicies = {
       satietyRecoveryByCommodity: {},
       maxSatiety: 100,
-      wageCalculator: () => 250,
+      wageCalculator: () => 25_000,
       laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
       criticalThresholds: { energy: 1, health: 1 },
       educationInvestment: {
-        currencyCostPerHour: 20,
+        currencyCostPerHour: 2_000,
         inventoryCostsPerHour: { Books: 2 },
       },
     };
@@ -1923,14 +1923,14 @@ describe('worker world decision context', () => {
       studyDurationSeconds: 1800,
       educationRatePerSecond: 1 / 60,
       expectedEducationGain: 30,
-      directCurrencyCost: 10,
+      directCurrencyCost: 1_000,
       directInventoryCosts: { Books: 1 },
       workLaborSeconds: 3600,
       currentOccupationName: 'Cleaner',
-      foregoneLaborIncome: 125,
-      totalCurrencyOpportunityCost: 135,
-      minimumBalanceReserve: 50,
-      balanceAfterDirectCost: 90,
+      foregoneLaborIncome: 12_500,
+      totalCurrencyOpportunityCost: 13_500,
+      minimumBalanceReserve: 5_000,
+      balanceAfterDirectCost: 9_000,
       directlyAffordable: true,
       preservesMinimumBalanceReserve: true,
     });

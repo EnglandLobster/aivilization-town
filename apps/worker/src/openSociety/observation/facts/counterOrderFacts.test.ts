@@ -83,7 +83,7 @@ test('a completed counter order is a trade fact in every observation-facts versi
     expect(orders[0]).toMatchObject({
       insideTown: true,
       quantity: 2,
-      total: 12,
+      total: 1_200, // observation facts are cents
       commodity: 'Apple',
     });
     expect(stream.untranslated.total).toBe(0);

@@ -1,3 +1,4 @@
+import { residentWrittenArguments } from './units/residentMoney';
 import { stableJson } from './journal';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -362,7 +363,7 @@ describe('P0-6 / P1-3: a delivered order the buyer never answers settles itself'
     const [, , buyer, seller, other] = t.ids;
     const order = paidServiceOrder(t, buyer, seller, HOUR);
     const orders = () => t.r.state.world.residentCommerce!.orders;
-    expect(orders()[order]).toMatchObject({ status: 'delivered', escrow: 40 });
+    expect(orders()[order]).toMatchObject({ status: 'delivered', escrow: 4_000 });
     const sellerBefore = t.r.state.world.agents[seller]!.balance;
     const money = totalMoney(t.r.state);
     // Inside the window nothing happens.
@@ -371,7 +372,7 @@ describe('P0-6 / P1-3: a delivered order the buyer never answers settles itself'
     // Past it the town confirms: the escrow goes to the seller, in one recorded system commit.
     t.advanceTo(t.r.state.world.clock.now + 2 * HOUR);
     expect(orders()[order]).toMatchObject({ status: 'completed', escrow: 0 });
-    expect(t.r.state.world.agents[seller]!.balance).toBeCloseTo(sellerBefore + 40, 6);
+    expect(t.r.state.world.agents[seller]!.balance).toBe(sellerBefore + 4_000);
     expect(totalMoney(t.r.state)).toBeCloseTo(money, 6);
     expect(t.r.journal.commits.filter((c) => c.capability === 'system.orders')).toHaveLength(1);
     // The public trade register and the metrics count it as the completed order it is.
@@ -398,7 +399,7 @@ describe('P0-6 / P1-3: a delivered order the buyer never answers settles itself'
     expect(landed.ok).toBe(true);
     expect(t.r.state.world.clock.now).toBe(due);
     expect(o()).toMatchObject({ status: 'completed', escrow: 0 });
-    expect(t.r.state.world.agents[seller]!.balance).toBeCloseTo(sellerBefore + 40, 6);
+    expect(t.r.state.world.agents[seller]!.balance).toBe(sellerBefore + 4_000);
     // Nothing is held any more for a late case to divide.
     expect(t.r.state.world.residentCommerce!.orders[order]!.escrow).toBe(0);
     expect(buyer).toBeDefined();
@@ -440,7 +441,7 @@ describe('P0-6 / P1-3: a delivered order the buyer never answers settles itself'
     t.advanceTo(t.r.state.world.clock.now + 3 * HOUR);
     expect(t.r.state.world.residentCommerce!.orders[order]).toMatchObject({
       status: 'delivered',
-      escrow: 40,
+      escrow: 4_000,
     });
     expect(t.r.journal.commits.filter((c) => c.capability === 'system.orders')).toHaveLength(0);
   });
@@ -577,13 +578,14 @@ describe('P0-3: public-offices-v3 checks the holder of an office', () => {
     const treasury = t.r.state.world.treasury!;
     const fine = pay({ kind: 'resident', id: other }, 50);
     expect(fine.ok, fine.error).toBe(true);
-    expect(treasury - t.r.state.world.treasury!).toBeCloseTo(50, 9);
+    expect(treasury - t.r.state.world.treasury!).toBe(5_000);
   });
 
   test('an office pays at most a tenth of the treasury a day', () => {
     const { t, pay } = seatedMayor();
     const [, other] = t.ids;
-    const cap = 0.1 * t.r.state.world.treasury!;
+    // The cap is a tenth of the treasury (cents); payments are written in yuan.
+    const cap = (0.1 * t.r.state.world.treasury!) / 100;
     const first = pay({ kind: 'resident', id: other }, cap - 100);
     expect(first.ok, first.error).toBe(true);
     // public-offices-v4: a payment at or above the large-payment share waits out its 6h notice.
@@ -599,8 +601,10 @@ describe('P0-3: public-offices-v3 checks the holder of an office', () => {
   test('one act moves a standing setting at most twice either way', () => {
     const { t, mayor } = seatedMayor();
     // The court's filing fee, which the mayor sets (v0 founds it at 10).
-    const budget = structuredClone(
-      standingSetting(t.r.state.world, 'set-courts', policiesOf(t.r))!.action,
+    // The standing setting is world cents; the mayor writes it in yuan.
+    const budget = residentWrittenArguments(
+      'governance.act',
+      structuredClone(standingSetting(t.r.state.world, 'set-courts', policiesOf(t.r))!.action),
     ) as { kind: string; expectedRevision: number; terms: Record<string, number> };
     const reserve = budget.terms.filingFee!;
     expect(reserve).toBeGreaterThan(0);
@@ -796,8 +800,8 @@ describe('amm-execution-v1 through the resident commands', () => {
       currencyBudget: 40,
     });
     expect(bought.ok, bought.error).toBe(true);
-    expect(start - cash()).toBeGreaterThan(39);
-    expect(start - cash()).toBeLessThan(60);
+    expect(start - cash()).toBeGreaterThan(3_900);
+    expect(start - cash()).toBeLessThan(6_000);
     // The same limit on a town that never enabled the rule is refused as not enabled.
     const root = directory();
     const v1 = new OpenSocietyRuntime(root, createTownManifest({ count: 3 }), STORAGE);
@@ -927,7 +931,7 @@ describe('P2: a credit-v2 default reaches the public register', () => {
     t.advance(HOUR, 'settle');
     t.ok(a, 'payments.transfer', {
       targetId: b,
-      amount: t.r.state.world.agents[a]!.balance,
+      amount: t.r.state.world.agents[a]!.balance / 100,
       note: '全部给你',
     });
     expect(wallet).toBeGreaterThan(0);

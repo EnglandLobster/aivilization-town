@@ -207,12 +207,13 @@ function runScript() {
       ask?: number;
     }[]
   ).find((parcel) => parcel.parcelId === EAST);
-  const eastOffer = eastAsk?.currentAsk ?? eastAsk?.ask ?? 60_000;
+  // The read is world cents; the offer is written in 元.
+  const eastOffer = (eastAsk?.currentAsk ?? eastAsk?.ask ?? 6_000_000) / 100;
   ok(roles.borrower, 'land.grant', { parcelId: EAST, offer: eastOffer });
   expect(ports().property.holderOf(CENTRE_PROPERTY)).toBe(WORKSHOP);
   expect(ports().property.holderOf(EAST_PROPERTY)).toBe(roles.borrower);
   const landFund = ports().landFund.balanceOf();
-  expect(landFund).toBeCloseTo(45_000 + eastOffer, 6);
+  expect(landFund).toBe((45_000 + eastOffer) * 100);
   expect(ports().landFund.isDedicated()).toBe(true);
 
   // --- scenario 1: the workshop's insolvency, its property sold on the judicial ladder --------
@@ -268,10 +269,10 @@ function runScript() {
   // The borrower buys the workshop's lot: block Ⅰ's sale and block Ⅱ's title
   // in one commit, the price into the case custody.
   const sale = ok(roles.borrower, 'auction.buy', { auctionId: propertyAuction, bid: 50_000 });
-  expect(sale).toMatchObject({ price: 50_000, propertyId: CENTRE_PROPERTY });
+  expect(sale).toMatchObject({ price: 5_000_000, propertyId: CENTRE_PROPERTY });
   expect(ports().property.holderOf(CENTRE_PROPERTY)).toBe(roles.borrower);
-  expect(property().property!.lastPrice[CENTRE_PROPERTY]?.price).toBe(50_000);
-  expect(ports().custody.balanceOf({ custodyId })).toBeCloseTo(estateBefore + 50_000, 6);
+  expect(property().property!.lastPrice[CENTRE_PROPERTY]?.price).toBe(5_000_000);
+  expect(ports().custody.balanceOf({ custodyId })).toBe(estateBefore + 5_000_000);
   const realized = ports().custody.balanceOf({ custodyId });
   const cookBefore = balance(roles.workshopCook);
   const distributed = ok(roles.admin, 'insolvency.distribute', { caseId, fee: 500 });
@@ -309,11 +310,11 @@ function runScript() {
   const treasury0 = town.state.world.treasury ?? 0;
   ok(roles.subscriber1, 'debt.subscribe', { issuanceId, amount: 12_000 });
   ok(roles.subscriber2, 'debt.subscribe', { issuanceId, amount: 8_000 });
-  expect((town.state.world.treasury ?? 0) - treasury0).toBeCloseTo(20_000, 6);
+  expect((town.state.world.treasury ?? 0) - treasury0).toBe(2_000_000);
   // The bond proceeds pay the builder's contract (a public spending fact, not minted money).
   const builderBefore = balance(roles.builder);
   ok(roles.mayor, 'public.spend', { service: 'roads', payeeId: roles.builder, amount: 15_000 });
-  expect(balance(roles.builder) - builderBefore).toBeCloseTo(15_000, 6);
+  expect(balance(roles.builder) - builderBefore).toBe(1_500_000);
   // The builder buys the centre lot from the borrower (a consensual sale) and builds on it.
   ok(roles.borrower, 'property.sell', {
     propertyId: CENTRE_PROPERTY,

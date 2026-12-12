@@ -139,8 +139,6 @@ export type GoldenFederation = {
   close(): void;
 };
 
-const cents = (yuan: number): number => Math.round(yuan * 100);
-
 /** The travel custody at an instant: journeys sent and not yet delivered. */
 function travelAt(ledger: readonly CivLedgerRecord[], at: number) {
   let travelCents = 0;
@@ -246,7 +244,7 @@ export function openGoldenFederation(
       present,
       inJourney: custody.inJourney,
       travelCents: custody.travelCents,
-      m0Cents: order.reduce((sum, t) => sum + cents(runtimes[t].state.world.moneySupply), 0),
+      m0Cents: order.reduce((sum, t) => sum + runtimes[t].state.world.moneySupply, 0),
     });
   };
   return {

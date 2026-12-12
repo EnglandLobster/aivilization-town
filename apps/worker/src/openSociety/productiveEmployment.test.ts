@@ -37,7 +37,7 @@ function fixture(enabled = true) {
           ...a,
           locationId: asLocationId('workshop'),
           job: null,
-          balance: a.balance + (id.endsWith('001') ? 900 : 0),
+          balance: a.balance + (id.endsWith('001') ? 90_000 : 0),
           inventory: { ...a.inventory, Wood: 10 },
           physiology: { energy: 100, satiety: 100, health: 100 },
         },

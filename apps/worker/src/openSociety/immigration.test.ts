@@ -216,9 +216,9 @@ describe('immigrationOff', () => {
    * keep the world sequence number they reached (`worldSequenceThrough`).
    */
   const PINNED = {
-    state: 'e555393aa1962ef3687b0c2263b4df463d2c6d4445d3113dcb7decb3c90254cb',
-    journalRecords: 'cb0fad1c01e2ebe598189fa561b7d400cb6f7bcad8100476229ea2a5c4ba0ebc',
-    manifest: '1ae564c5659ebaa59b007ca14c18aa2781a378c0a742f41cd374c0c16438fe09',
+    state: '76ac18651b00b54a626527af33b8889b9f3e12b0a4f6278324d7cd4be7eb7672',
+    journalRecords: 'a7b66dd7c3b005beb9ade17d5aa282024ce80cdaa50d5fa30b30edf543ee8d17',
+    manifest: 'd623d50f05f94ddb44643be97237a88f0ca402e9435253ef57e4b21f9b2b70aa',
   };
   test('immigration off: manifest, state and journal bytes are those of the code before it', () => {
     const root = mkdtempSync(join(tmpdir(), 'immigration-off-'));

@@ -102,7 +102,7 @@ describe('bank-capital-distribution-v1: dividends only from retained earnings', 
     });
     expect(paid.ok, paid.reason).toBe(true);
     expect(sheet().equityCents).toBe(0);
-    expect(town.state.world.agents[officer]!.balance - cashBefore).toBeCloseTo(2_000_000, 6);
+    expect(town.state.world.agents[officer]!.balance - cashBefore).toBe(200_000_000);
     conserved(town);
   }, 60_000);
 
@@ -158,7 +158,7 @@ describe('bank-capital-distribution-v1: dividends only from retained earnings', 
     const officerCash = town.state.world.agents[officer]!.balance;
     const paid = town.invoke(officer, 'bank.dividend', { bankId: BANK, amountCents: x });
     expect(paid.ok, paid.reason).toBe(true);
-    expect(town.state.world.agents[officer]!.balance - officerCash).toBeCloseTo(x / 100, 6);
+    expect(town.state.world.agents[officer]!.balance - officerCash).toBe(x);
     expect(sheet().equityCents).toBe(CAPITAL_CENTS);
     expect(distributable()).toBe(0);
     refused(1, 'bank:distribution-exceeds-retained-earnings');

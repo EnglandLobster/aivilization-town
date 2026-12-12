@@ -43,9 +43,9 @@ const OFFICER = 'qs:r-wang-qi';
 let civRoot: string;
 let fed: GoldenFederation;
 const cash = (fed: GoldenFederation, town: 'qingshui' | 'dongdu' | 'beiling', actor: string) =>
-  Math.round((fed.runtimes[town].state.world.agents[actor]?.balance ?? Number.NaN) * 100);
+  fed.runtimes[town].state.world.agents[actor]?.balance ?? Number.NaN;
 const m0 = (fed: GoldenFederation, town: 'qingshui' | 'dongdu' | 'beiling') =>
-  Math.round(fed.runtimes[town].state.world.moneySupply * 100);
+  fed.runtimes[town].state.world.moneySupply;
 
 /** Every journey a town's journal departed, and every journey a town credited. */
 function journeyFacts(f: GoldenFederation) {
@@ -101,8 +101,8 @@ function migrationCommitDeltas(f: GoldenFederation) {
           actorId: journey.actorId,
           cashCents: journey.cashCents,
           fareCents: journey.fareCents,
-          balanceDelta: Math.round((next.world.agents[journey.actorId]!.balance - before) * 100),
-          m0Delta: Math.round((next.world.moneySupply - state.world.moneySupply) * 100),
+          balanceDelta: next.world.agents[journey.actorId]!.balance - before,
+          m0Delta: next.world.moneySupply - state.world.moneySupply,
         });
       }
       state = next;

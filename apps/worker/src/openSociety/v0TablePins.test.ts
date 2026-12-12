@@ -6,6 +6,8 @@
  * value unchanged. A step may update a pin here only when it ADDS a field without changing any
  * existing value, and its commit message must say which pin moved and why. Changing an existing
  * value is a new town definition, never an edit of v0. Run this file to see the new digests.
+ * money-cents-v1 moved TOWN_DISTRICT_ENDOWMENT, INTERDEPENDENT_ECONOMY and officeRosters once: the
+ * same amounts, written in whole cents.
  */
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { processedGoods } from '@aivilization/economy';
@@ -51,11 +53,11 @@ test('v0 tables outside content are byte-stable', () => {
   }).toEqual({
     PREMISES_POLICY: 'f8741e959acc1f36b923623eee4114aa3e6aff8100c3fcadde40dd1dca5e618b',
     PUBLIC_LAND_USE_POLICY: 'e19efb48ad7cb4e1486f4b16252e5d9b00cfc7fef7b717c3822053d2d553181f',
-    TOWN_DISTRICT_ENDOWMENT: '37a7d44ca884033b25c994bbcee429ae69cdf785cdc5161b575956aa5351d51a',
+    TOWN_DISTRICT_ENDOWMENT: '75d29034cb782031034f5222b4db1f4dd2e51bbcddb91444c329fc8fdbffb18e',
     PROCESSED_COMMODITIES: '733249baa1bfbaefedb77bf883d9871f4017d4b2bb8561682f9fabaddd4f8e66',
     TOWN_FEATURES: 'c51ce14f69552f47eabec6d82b8e782190154de57990dfebf07d4a566f6b2244',
-    INTERDEPENDENT_ECONOMY: 'cba09b0952e0e9244a58715528b1f99d2c776ad50aef5742df9fa0e0368a0f67',
+    INTERDEPENDENT_ECONOMY: 'd7912dedc01a2a5242a3ff2e089b411839e2ed9beb6b184f8c1394c1dc278cca',
     TOWN_INFRASTRUCTURE: '524385e1ad5cd4b517a41c7730f0e3ab15cda60e6dd3c909672d2c08212fbeb9',
-    officeRosters: '4140e4ed31e211e5a1b4db00bd3c669c9da9935b7a931cdeda8bd00acdb18df5',
+    officeRosters: '72fa20c33eb6164e81704d8482a808b43da2b8b095b822764563b883b7ac8d05',
   });
 });

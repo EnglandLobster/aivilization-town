@@ -197,7 +197,7 @@ test('at a death the estate passes to the public at once; public governance can 
   expect(t.w.enterprises.stall!.status).toBe('closed');
   expect(payload.closedEnterprises).toEqual(['stall']);
   expect(payload.cash.at(-1)).toMatchObject({ to: { kind: 'treasury' }, reason: 'escheat' });
-  expect(payload.cash.at(-1)!.amount).toBeCloseTo(cash + 100, 6);
+  expect(payload.cash.at(-1)!.amount).toBe(cash + 10_000);
   const exit = t.w.residentExits!.records[a]!;
   expect(t.w.residentExits!.cash.accounts[exit.cashAccountId]).toMatchObject({
     status: 'closed',
@@ -346,7 +346,7 @@ test('what was open with the dead closes by its rule; debts are paid first; the 
     expect.objectContaining({
       from: { kind: 'escrow' },
       to: { kind: 'resident', id: b },
-      amount: 2,
+      amount: 200,
     }),
   );
   // The deposit a held for d returned to a's estate; a request waiting only on a closed.
@@ -355,7 +355,7 @@ test('what was open with the dead closes by its rule; debts are paid first; the 
   expect(commerce.requests['ask-ad']!.closed).toBe(false);
   expect(commerceEscrowBalance(commerce)).toBe(0);
   expect(t.r.state.collaboration!.proposals.deal!.status).toBe('withdrawn');
-  expect(t.w.agents[b]!.balance).toBeGreaterThanOrEqual(balances[b]! + 2 - 1e-6);
+  expect(t.w.agents[b]!.balance).toBeGreaterThanOrEqual(balances[b]! + 200);
   // The bank: the deposit came into the estate and the loan was repaid from it.
   expect(t.w.bank!.deposits[a]).toBeUndefined();
   expect(Object.values(t.w.bank!.loans).find((l) => l.borrowerAgentId === a)!.status).toBe(
@@ -384,7 +384,7 @@ test('a loan the estate cannot repay is written off as the bank’s recorded los
   const t = town({ count: 2, bodies: { 0: dying(10) } });
   const [a, b] = t.ids as [string, string];
   t.ok(a, 'world.borrow', { amount: 20 });
-  t.ok(a, 'payments.transfer', { targetId: b, amount: t.w.agents[a]!.balance, note: 'all' });
+  t.ok(a, 'payments.transfer', { targetId: b, amount: t.w.agents[a]!.balance / 100, note: 'all' });
   t.advanceTo(6 * HOUR);
   const loan = Object.values(t.w.bank!.loans).find((l) => l.borrowerAgentId === a)!;
   expect(loan.status).toBe('written-off');
@@ -675,9 +675,9 @@ test('P1-8: a surviving enterprise’s escrow release is revenue, retained earni
   t.advanceTo(6 * HOUR);
   const after = t.w.enterprises.ent!;
   expect(t.r.state.residents[buyer]!.deceased).toBeDefined();
-  expect(after.balance).toBeCloseTo(before.balance + 5, 6);
-  expect(after.retainedEarnings ?? 0).toBeCloseTo((before.retainedEarnings ?? 0) + 5, 6);
-  expect(after.cumulativeSales).toBeCloseTo(before.cumulativeSales + 5, 6);
+  expect(after.balance).toBeCloseTo(before.balance + 500, 6);
+  expect(after.retainedEarnings ?? 0).toBeCloseTo((before.retainedEarnings ?? 0) + 500, 6);
+  expect(after.cumulativeSales).toBeCloseTo(before.cumulativeSales + 500, 6);
   const tax = assessEnterpriseClosureDividendTax({
     enterprise: after,
     dividendTaxRate: 0.1,

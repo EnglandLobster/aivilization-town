@@ -72,8 +72,8 @@ describe('gen2 agreements', () => {
 
       const before = { lender: balance(lender!), borrower: balance(borrower!) };
       ok(borrower!, 'agreements.respond', { ref: 'A1', answer: 'accept' });
-      expect(balance(lender!)).toBeCloseTo(before.lender - 500, 6);
-      expect(balance(borrower!)).toBeCloseTo(before.borrower + 500, 6);
+      expect(balance(lender!)).toBe(before.lender - 50_000);
+      expect(balance(borrower!)).toBe(before.borrower + 50_000);
       expect(
         runtime.state.agreements!.obligations,
         JSON.stringify(runtime.state.agreements),
@@ -95,11 +95,12 @@ describe('gen2 agreements', () => {
       const atDue = { lender: balance(lender!), borrower: balance(borrower!) };
       step(1);
       expect(runtime.state.agreements!.obligations['A1.2']!.status).toBe('fulfilled');
-      expect(balance(lender!) - atDue.lender).toBeCloseTo(520, 0);
-      expect(atDue.borrower - balance(borrower!)).toBeCloseTo(520, 0);
+      expect(balance(lender!) - atDue.lender).toBe(52_000);
+      expect(atDue.borrower - balance(borrower!)).toBe(52_000);
 
       // An IOU the debtor cannot pay defaults after its grace; the creditor sees the fact.
-      const owed = Math.ceil(balance(poor) + 1000);
+      // In yuan, as a resident writes it; balances are cents.
+      const owed = Math.ceil(balance(poor) / 100 + 1000);
       ok(poor, 'agreements.propose', {
         to: lender,
         text: `欠你 ${owed} 元`,
@@ -137,11 +138,11 @@ describe('gen2 agreements', () => {
           { kind: 'discharge', obligation: 'A2.1' },
         ],
       });
-      expect(balance(poor)).toBeLessThan(0.01);
+      expect(balance(poor)).toBe(0);
       const judgment = runtime.state.agreements!.obligations['C1.1']!;
       expect(judgment.content).toEqual({
         kind: 'money',
-        amountCents: owed * 100 - Math.floor(held * 100),
+        amountCents: owed * 100 - held,
       });
       expect(money()).toBeCloseTo(beforeRuling, 6);
 

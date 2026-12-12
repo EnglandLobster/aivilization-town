@@ -132,9 +132,8 @@ const ok = (result: OpenToolResult, label: string) => {
   expect(result.ok, `${label}: ${result.error}`).toBe(true);
   return (result.data ?? {}) as Record<string, unknown>;
 };
-const cents = (yuan: number) => Math.round(yuan * 100);
 const cash = (townId: CivV5TownId, actorId: string) =>
-  cents(runtimes[townId].state.world.agents[actorId]?.balance ?? Number.NaN);
+  runtimes[townId].state.world.agents[actorId]?.balance ?? Number.NaN;
 
 async function runUntil(hours: number) {
   const handles = TOWNS.map((townId) =>

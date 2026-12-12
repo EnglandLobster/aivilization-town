@@ -20,6 +20,7 @@
  * Evidence grade: **scripted fixture**. It proves the decisions, handlers, applier, operations and
  * cadences compose and replay deterministically on this fixture; it is not a live run.
  */
+import { residentFeaturePayload, residentMoneyView } from '../units/residentMoney';
 import { beforeAll, describe, expect, test } from 'vitest';
 import {
   METRO_V4_CHAIN_OPENING,
@@ -141,12 +142,14 @@ for (let a = 0; a < hubIds.length; a += 1)
   for (let b = a + 1; b < hubIds.length; b += 1)
     links.push({ from: hubIds[a]!, to: hubIds[b]!, travelDurationSeconds: 600 });
 
+/** The fixture is written in 元; the world holds cents. */
+const CENTS = 100;
 const holding = (holderId: string, placeId: string, value: number, suffix = '') => ({
   holdingId: `holding:${holderId}${suffix}`,
   holderId,
   placeId,
   residential: false,
-  value,
+  value: value * CENTS,
   valueFactId: `opening-registration:holding:${holderId}${suffix}`,
 });
 const REGISTER = [
@@ -258,15 +261,15 @@ function enterprise(
     name: id,
     ownerAgentId: asAgentId(owner),
     occupationName: JOBS[owner] ?? DOCTOR,
-    balance,
+    balance: balance * CENTS,
     inventory,
     maxEmployees: 8,
     employeeAgentIds: employees.map((employee) => asAgentId(employee)),
     status: 'active' as const,
     foundedAt: 0,
-    cumulativeSales: 1_000,
-    cumulativePurchases: 400,
-    cumulativeWages: 200,
+    cumulativeSales: 1_000 * CENTS,
+    cumulativePurchases: 400 * CENTS,
+    cumulativeWages: 200 * CENTS,
     ownershipShares: { [owner]: 1 },
   };
 }
@@ -278,7 +281,7 @@ function openingWorld(): WorldProjection {
       agentId: asAgentId(person.id),
       physiology: { energy: 100, satiety: 100, health: HEALTH[person.id] ?? 100 },
       educationScore: 50,
-      balance: BALANCE[person.id] ?? 5_000,
+      balance: (BALANCE[person.id] ?? 5_000) * CENTS,
       residentialTier: 1,
       job: JOBS[person.id] ?? null,
       inventory: {},
@@ -296,7 +299,7 @@ function openingWorld(): WorldProjection {
     enterprise('e-hospital', 'r-xu-yisheng', 10_000, { [MEDICINE]: 50 }, ['r-xu-yisheng']),
     enterprise('e-clinic', 'r-wang-qi', 5_000, { [MEDICINE]: 20 }, ['r-wang-qi']),
   ];
-  const treasury = 200_000;
+  const treasury = 200_000 * CENTS;
   const supply =
     agents.reduce((sum, agent) => sum + agent.balance, 0) +
     enterprises.reduce((sum, firm) => sum + firm.balance, 0) +
@@ -367,7 +370,7 @@ function invoke(
     definition,
     actorId,
     requestId: `req-${++run.n}`,
-    payload,
+    payload: residentFeaturePayload(payload), // written in 元, as a resident does
   })!;
   if (outcome.kind === 'commit') applyEvents(run, outcome.effects.worldEvents ?? []);
   else expect(run.state.worldSequence).toBe(before);
@@ -376,7 +379,8 @@ function invoke(
 
 const ok = (outcome: FeatureOperationOutcome) => {
   if (outcome.kind === 'refused') throw new Error(`unexpected refusal: ${outcome.reason}`);
-  return outcome.data as Record<string, unknown>;
+  // What the resident reads: the result's world amounts in 元.
+  return residentMoneyView(outcome.data, { kind: 'number' }) as Record<string, unknown>;
 };
 const refusal = (outcome: FeatureOperationOutcome): string =>
   outcome.kind === 'refused' ? outcome.reason : `not-refused:${outcome.kind}`;
@@ -503,7 +507,7 @@ describe('W4 block Ⅱ golden-town v5 replay', () => {
     );
     expect(world.agents['r-chen-dashan']!.physiology.health).toBe(100);
     expect(world.agents['r-chen-dashan']!.balance).toBe(
-      2_000 - tier('care-hospital').feePerService,
+      2_000 * CENTS - tier('care-hospital').feePerService,
     );
     // The referral is spent: a second admission on it is refused.
     ok(invoke(run, 'r-xu-yisheng', 'service.discharge', { episodeId: admitted.episodeId }));
@@ -750,7 +754,7 @@ describe('W4 block Ⅱ golden-town v5 replay', () => {
         amount: 500,
       }),
     );
-    expect(run.state.world.agents['r-sun-chengyi']!.balance).toBe(payeeBefore + 500);
+    expect(run.state.world.agents['r-sun-chengyi']!.balance).toBe(payeeBefore + 500 * CENTS);
     const budget = ok(invoke(run, 'r-li-qi', 'district.budget', { districtId: 'district-cbd' }));
     expect(budget.spent).toBe(500);
     beat('district-budget-and-act', 'ok');
@@ -761,7 +765,7 @@ describe('W4 block Ⅱ golden-town v5 replay', () => {
     const fiscal = readW4MetroState(run.state.world)!.fiscal!;
     const arrears = Object.entries(fiscal.arrears);
     expect(arrears).toHaveLength(1);
-    expect(arrears[0]![1]).toBe(120);
+    expect(arrears[0]![1]).toBe(120 * CENTS);
     expect(run.state.world.enterprises['e-grocery']!.balance).toBe(0);
     beat('tax-withheld-and-arrears', 'ok');
     const claims = createW4PortBindings(run.state.world, definition).taxClaims.outstandingTaxClaims(
@@ -786,7 +790,7 @@ describe('W4 block Ⅱ golden-town v5 replay', () => {
       (sum, amount) => sum + amount,
       0,
     );
-    expect(february).toBeCloseTo(728 + 560 + 1_008 + 300, 6);
+    expect(february).toBe((728 + 560 + 1_008 + 300) * CENTS);
     const opening = definition.w4!.metro!.tax!.openingAnnualRevenue;
     expect(fiscal.trailingRevenue).toBeCloseTo(february + (opening * 10) / 12, 2);
     expect(trailingOwnRevenue(definition.w3!.publicDebt!, run.state.world)).toBe(

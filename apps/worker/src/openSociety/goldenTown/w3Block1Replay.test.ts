@@ -309,8 +309,9 @@ function runScript() {
   });
   const openingEntryId = sidecar().ledgers![NOODLE]!.entries[0]!.entryId;
   const sheet = foldBalanceSheet(sidecar().ledgers![NOODLE]!, town.state.world.clock.now);
-  expect(sheet.assets).toBe(4_000);
-  expect(sheet.liabilities).toBe(30_500);
+  // The ledger is world cents; the lines above were written in 元.
+  expect(sheet.assets).toBe(400_000);
+  expect(sheet.liabilities).toBe(3_050_000);
   expect(sheet.assets).toBeCloseTo(sheet.liabilities + sheet.equity, 9);
   // The W2a report act now folds the committed entries instead of refusing.
   expect(
@@ -358,7 +359,7 @@ function runScript() {
   const ports = createW3InstitutionPorts(town.state.world, {});
   expect(ports.insolvency.isIndividualRecoverySuspended(caseId)).toBe(true);
   expect(ports.custody.inMoneySupply(accepted['custodyId'] as string)).toBe(true);
-  expect(ports.custody.balanceOf({ custodyId: accepted['custodyId'] as string })).toBe(2_400);
+  expect(ports.custody.balanceOf({ custodyId: accepted['custodyId'] as string })).toBe(240_000);
   expect(balance(NOODLE)).toBe(0);
   const custodyId = accepted['custodyId'] as string;
   expect(sidecar().insolvency![caseId]!.record.administratorGrant?.source).toBe('adjudicated');
@@ -367,7 +368,7 @@ function runScript() {
   refused(
     roles.cook1,
     'insolvency.claim',
-    { caseId, tier: 'wages', amount: 1.5, factRefs: ['x'] },
+    { caseId, tier: 'wages', amount: 0, factRefs: ['x'] },
     'insolvency:amount',
   );
   ok(roles.lender, 'insolvency.claim', {
@@ -476,10 +477,10 @@ function runScript() {
   refused(roles.admin1, 'insolvency.distribute', { caseId, fee: 0 }, 'insolvency:auctions-open');
   town.advance(8 * DAY, 8); // one window passes unsold: the ladder steps down once
   const grain = sidecar().auctions![grainAuction!]!.reading;
-  expect(grain).toMatchObject({ status: 'lowered', askPrice: 450 });
+  expect(grain).toMatchObject({ status: 'lowered', askPrice: 45_000 }); // world cents
   ok(roles.buyer2, 'auction.buy', { auctionId: grainAuction, bid: 450 });
   const estate = sidecar().custody![custodyId]!.balance;
-  expect(estate).toBe(2_400 + 1_200 + 450);
+  expect(estate).toBe((2_400 + 1_200 + 450) * 100);
   refused(
     roles.admin1,
     'insolvency.distribute',
@@ -504,15 +505,15 @@ function runScript() {
       creditorId: claim.creditorId,
       tier: claim.tier,
       amount: claim.admittedAmount,
-      ...(claim.tier === 'secured' ? { collateralRecovery: 1_200 } : {}),
+      ...(claim.tier === 'secured' ? { collateralRecovery: 120_000 } : {}),
     }));
   expect(waterfallRespectsPriority(waterfall, entry.distribution)).toBe(true);
-  // Secured up to its collateral (1,200), the administrator's 200, then wages pro rata.
+  // Secured up to its collateral (1,200 元), the administrator's 200 元, then wages pro rata.
   expect(lines.filter((line) => line.tier === 'secured').reduce((s, l) => s + l.amount, 0)).toBe(
-    1_200,
+    120_000,
   );
   expect(lines.filter((line) => line.tier === 'wages').reduce((s, l) => s + l.amount, 0)).toBe(
-    estate - 200 - 1_200,
+    estate - 20_000 - 120_000,
   );
   expect(lines.some((line) => line.tier === 'ordinary' || line.tier === 'subordinated')).toBe(
     false,
@@ -583,11 +584,11 @@ function runScript() {
   const reorganized = ok(roles.admin2, 'insolvency.distribute', { caseId: teaCase, fee: 0 });
   expect(reorganized).toMatchObject({
     outcome: 'reorganized',
-    paidToClaims: 3_500,
-    residual: 1_500,
+    paidToClaims: 350_000,
+    residual: 150_000,
   });
-  expect(balance(roles.teaCreditor1) - teaCreditor1Before).toBe(2_000);
-  expect(balance(TEA)).toBe(1_500);
+  expect(balance(roles.teaCreditor1) - teaCreditor1Before).toBe(200_000);
+  expect(balance(TEA)).toBe(150_000);
   expect(charterProjectionOf(town.state.world)!.grants['grant-tea-owner']!.status).toBe('active');
   expect(sidecar().claims!.entries[`share:${teaCase}:2`]?.holderId).toBe(roles.teaCreditor2);
   trace['reorganization'] = { paid: 3_500, residual: 1_500 };
@@ -656,8 +657,8 @@ function runScript() {
   const buyerBefore = balance(roles.bondBuyer);
   const seller = balance(roles.subscriber2);
   town.advance(30 * DAY);
-  const coupon = Math.floor((3_000 * 600 * 30 * 100) / (10_000 * 365)) / 100;
-  expect(balance(roles.bondBuyer) - buyerBefore).toBeCloseTo(coupon, 9);
+  const coupon = Math.floor((300_000 * 600 * 30) / (10_000 * 365)); // whole cents, floored
+  expect(balance(roles.bondBuyer) - buyerBefore).toBe(coupon);
   expect(balance(roles.subscriber2)).toBe(seller);
 
   // --- tightening: drain the treasury, default at maturity, receivership, recovery -----------
@@ -694,7 +695,7 @@ function runScript() {
   ok(roles.mayor, 'public.spend', {
     service: 'roads',
     payeeId: roles.contractor,
-    amount: treasury - 4_000 - 500,
+    amount: treasury / 100 - 4_000 - 500,
   });
   town.advance(60 * DAY, 2); // maturity: the treasury cannot pay principal + coupon
   const debt = () => sidecar().publicDebt!;
@@ -769,12 +770,12 @@ function runScript() {
   refused(
     roles.licensee,
     'custody.release',
-    { custodyId: depositCustody, allocation: [{ partyId: roles.licensee, amount: deposit }] },
+    { custodyId: depositCustody, allocation: [{ partyId: roles.licensee, amount: deposit / 100 }] },
     'custody:not-a-releaser',
   );
   ok(roles.judge, 'custody.release', {
     custodyId: depositCustody,
-    allocation: [{ partyId: roles.licensee, amount: deposit }],
+    allocation: [{ partyId: roles.licensee, amount: deposit / 100 }],
     close: true,
   });
   expect(sidecar().custody![depositCustody]).toMatchObject({ balance: 0 });

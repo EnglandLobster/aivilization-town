@@ -6,6 +6,7 @@
  * conserved act by act, translates every city fact into the v5 vocabulary, and replays from
  * genesis to the live state byte for byte.
  */
+import { residentFeaturePayload } from '../units/residentMoney';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -146,7 +147,7 @@ function town(
     definition: runtime.townDefinition,
     actorId,
     requestId: `w3-city-${seed}-${++n}`,
-    payload,
+    payload: residentFeaturePayload(payload), // written in 元, as a resident does
   });
   /** One operation: a refusal or read changes nothing; a commit is one journal record. */
   const op = (actorId: string, operation: string, payload: Record<string, unknown> = {}) => {
@@ -385,7 +386,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       });
       expect(t.city().networks?.['district-west-residential/电']?.capacityPerDay).toBe(7_000);
       expect(stockOf(t.runtime.state, '钢材')).toBeCloseTo(steelBefore - 2, 6);
-      expect(world().treasury).toBeCloseTo(treasuryBefore - 60_000, 6);
+      expect(world().treasury).toBe(treasuryBefore - 6_000_000);
 
       // --- cross-district transit ------------------------------------------------------------------
       const rider = residents.find(
@@ -409,8 +410,11 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       );
       const treasuryBeforeFare = world().treasury ?? 0;
       const booked = t.ok(rider, 'transit-line.board', { lineId: 'line-centre-west' });
-      expect(booked).toMatchObject({ kind: 'commit', data: { fare: 1, departureAt: 20 * 60_000 } });
-      expect(world().treasury).toBeCloseTo(treasuryBeforeFare + 1, 6);
+      expect(booked).toMatchObject({
+        kind: 'commit',
+        data: { fare: 100, departureAt: 20 * 60_000 },
+      }); // cents
+      expect(world().treasury).toBe(treasuryBeforeFare + 100);
       t.refused(
         rider,
         'transit-line.board',
@@ -425,7 +429,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       });
       expect(t.city().transit!.lines['line-centre-west']).toMatchObject({
         headwayMs: 600_000,
-        farePerSegment: 1.5,
+        farePerSegment: 150, // cents
       });
 
       // --- private carriage with consolidation -----------------------------------------------------
@@ -460,7 +464,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         consigneeId: consignee,
         cargo: [{ commodity: '大米', quantity: 50 }],
       });
-      expect(agreed).toMatchObject({ data: { weightKg: 50, price: 5 } });
+      expect(agreed).toMatchObject({ data: { weightKg: 50, price: 5 } }); // as the resident reads it (元)
       // Consolidation: a second shipper's goods ride the same trip and pay their own weight share.
       t.both(carrier, shipper2, 'carriage.agree', {
         quoteId: 'trip-1',
@@ -507,8 +511,8 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       });
       const supplyBeforeWage = world().moneySupply;
       t.ok(employer, 'migrant.pay', { visitorId: m1, days: 1 });
-      expect(world().moneySupply).toBeCloseTo(supplyBeforeWage - 120, 6);
-      expect(wallet()).toBeCloseTo(savings + 120, 6);
+      expect(world().moneySupply).toBe(supplyBeforeWage - 12_000);
+      expect(wallet()).toBe(savings + 12_000);
       t.refused(shipper, 'migrant.pay', { visitorId: m1, days: 1 }, 'migrant:not-your-employee');
       const supplyBeforeRent = world().moneySupply;
       t.both(m1, landlord, 'migrant.rent', {
@@ -518,11 +522,11 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         monthlyRent: 400,
         floorAreaM2: 30,
       });
-      expect(world().moneySupply).toBeCloseTo(supplyBeforeRent + 400, 6);
+      expect(world().moneySupply).toBe(supplyBeforeRent + 40_000);
       const supplyBeforeRemit = world().moneySupply;
       t.ok(m1, 'migrant.remit', { amount: 50 });
       expect(world().moneySupply).toBe(supplyBeforeRemit);
-      expect(wallet()).toBeCloseTo(savings + 120 - 400 - 50, 6);
+      expect(wallet()).toBe(savings + (120 - 400 - 50) * 100);
       // The canonical rule needs a year in town: the claim is refused by name and commits nothing.
       t.refused(
         m1,

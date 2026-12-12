@@ -1,3 +1,4 @@
+import { residentWrittenArguments } from '../units/residentMoney';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -863,7 +864,14 @@ function setTransit(t: ReturnType<typeof open>, terms: Record<string, unknown>) 
     action: {
       kind: 'set-transit',
       expectedRevision: t.r.state.world.publicTransit!.current.revision,
-      terms: { ...t.r.state.world.publicTransit!.current.terms, ...terms },
+      // The standing terms are world cents; a resident writes them in yuan.
+      terms: {
+        ...residentWrittenArguments(
+          'governance.propose',
+          t.r.state.world.publicTransit!.current.terms,
+        ),
+        ...terms,
+      },
     },
     closesAt: t.r.state.world.clock.now + gov.procedure.minimumVotingMs,
     expectedProcedureRevision: gov.procedureRevision,
@@ -2309,7 +2317,7 @@ test('habit-v2: a written tolerance buys within its price, or the same good next
     offerId: 'noodle-a',
     offerRevision: 1,
     quantity: 1,
-    maxTotal: 5,
+    maxTotal: 500,
     maxUnitPrice,
     orSamePlace: true,
   });
@@ -2328,8 +2336,12 @@ test('habit-v2: a written tolerance buys within its price, or the same good next
     },
   };
   // The first counter closed; the written "or the same good here" reaches the next one in price.
-  expect(check(habits, 3)).toEqual({ ok: true, fill: { offerId: 'noodle-b', offerRevision: 1 } });
+  // Internal leg terms are cents (the offers were written in yuan).
+  expect(check(habits, 300)).toEqual({ ok: true, fill: { offerId: 'noodle-b', offerRevision: 1 } });
   // Beyond the written price it stops and hands back; without habit-v2 no tolerance exists.
-  expect(check(habits, 2.5)).toMatchObject({ ok: false, reason: 'price-out-of-bounds' });
-  expect(check(t.r.state, 3)).toMatchObject({ ok: false, facts: { tolerance: 'needs-habit-v2' } });
+  expect(check(habits, 250)).toMatchObject({ ok: false, reason: 'price-out-of-bounds' });
+  expect(check(t.r.state, 300)).toMatchObject({
+    ok: false,
+    facts: { tolerance: 'needs-habit-v2' },
+  });
 });

@@ -407,14 +407,17 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
       'li-farmer',
       'chen-elder',
     ]);
-    expect(world.agents['wang-cook']).toMatchObject({ job: 'Cook', balance: 800 });
+    expect(world.agents['wang-cook']).toMatchObject({ job: 'Cook', balance: 80_000 });
     // Endowments: east brings the default, west its own (2,000 + 500 treasury; pools add up).
-    expect(world.treasury).toBe(2_500);
+    expect(world.treasury).toBe(250_000);
     expect(world.marketPools.Noodles).toMatchObject({
       commodityReserve: 120,
-      currencyReserve: 740,
+      currencyReserve: 74_000,
     });
-    expect(world.marketPools.Wheat).toMatchObject({ commodityReserve: 150, currencyReserve: 800 });
+    expect(world.marketPools.Wheat).toMatchObject({
+      commodityReserve: 150,
+      currencyReserve: 80_000,
+    });
     // Raw sources only where the definition put production land; the Chinese-named good has an id.
     expect(Object.keys(world.materials!.extraction!.sources)).toEqual(['source-wheat-west']);
     expect(world.materials!.policy.recipes.map((r) => r.id)).toEqual(['flour', 'noodles']);
@@ -599,7 +602,7 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
         title: '村主任 (village head)',
         actions: ['set-budget', 'set-tax', 'pay', 'set-bank', 'set-transit', 'set-logistics'],
         termMs: 7 * DAY,
-        salaryPerDay: 12,
+        salaryPerDay: 1_200,
       },
     ]);
     expect(world.publicCourts).toBeUndefined();
@@ -609,14 +612,14 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
     // Parcels: 8 a parcel, 30 units a day per area (two areas), no express.
     expect(world.residentLogistics!.current.terms).toEqual({
       standard: {
-        baseFee: 8,
+        baseFee: 800,
         feePerMinute: 0,
         feePerUnit: 0,
         speedFactor: 2,
         dailyCapacityUnits: 60,
       },
       express: {
-        baseFee: 15,
+        baseFee: 1_500,
         feePerMinute: 0,
         feePerUnit: 0,
         speedFactor: 1,
@@ -633,7 +636,7 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
       v0.society.jobApplication.recruitmentCycle.defaultOccupationCapacity,
     );
     // The features' terms are the toy's: fiscal bounds, matter expiry, petition threshold.
-    expect(world.publicGovernance!.institutionPolicy.maximumAllocationPerCadence).toBe(500);
+    expect(world.publicGovernance!.institutionPolicy.maximumAllocationPerCadence).toBe(50_000);
     expect(manifest.worldPolicies).toMatchObject({
       socialMatters: { defaultExpiryMs: 2 * DAY },
       collectiveAction: { petitionSignatureThreshold: 2 },
@@ -671,9 +674,9 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
     // The fare was collected; each of the two stops' departures cost the toy's 12 to run.
     expect(r.state.world.publicTransit!.stats).toMatchObject({
       ridersCarried: 1,
-      fareRevenue: 2,
+      fareRevenue: 200,
       departuresRun: 2,
-      operatingCostPaid: 24,
+      operatingCostPaid: 2_400,
     });
 
     // A parcel from the noodle shop to the village costs the toy's flat 8.

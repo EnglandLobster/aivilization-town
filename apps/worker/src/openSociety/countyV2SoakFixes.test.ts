@@ -75,7 +75,7 @@ describe('county-v2 soak fixes', () => {
         side: 'buy',
         commodityName: '挂面',
         quantity: 2,
-        maxCurrencyIn: reference,
+        maxCurrencyIn: reference / 100,
       });
       expect(limited.ok).toBe(false);
       expect(limited.error).toMatch(/quote/);
@@ -84,7 +84,7 @@ describe('county-v2 soak fixes', () => {
         side: 'buy',
         commodityName: '挂面',
         quantity: 2,
-        maxCurrencyIn: 2.2 * reference,
+        maxCurrencyIn: (2.2 * reference) / 100,
       });
       expect(bought.ok, bought.error).toBe(true);
       const paid = before - runtime.state.world.agents[actor]!.balance;

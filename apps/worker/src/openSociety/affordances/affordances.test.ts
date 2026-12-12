@@ -112,7 +112,7 @@ describe('affordance handles', () => {
         requestId: 'do-1',
       });
       expect(done.ok, done.error).toBe(true);
-      expect(runtime.state.world.agents[actor]!.balance).toBeCloseTo(before - 100, 6);
+      expect(runtime.state.world.agents[actor]!.balance).toBe(before - 10_000);
       // The journal holds the bank's own command, not the facade.
       expect(runtime.journal.lookup(actor, 'do-1')?.result.ok).toBe(true);
       const missing = runtime.invoke(actor, {

@@ -75,7 +75,8 @@ test('a waiting rider cancels: seat freed, fare refunded, time released, statist
     departureAt: number;
     fromStopId: string;
   };
-  expect(t.transit().escrow).toBe(ride.fare);
+  // The result reads in yuan; the escrow is cents.
+  expect(t.transit().escrow).toBe(ride.fare * 100);
   const statsAfterBooking = { ...t.transit().stats };
   const cancelled = t.ok(a, 'transit.cancel');
   expect(cancelled).toMatchObject({ refund: ride.fare, ride: { riderId: a } });

@@ -261,8 +261,8 @@
       "PortTradeSettledV3"
     ],
     "byteIdentical": true,
-    "liveDigest": "b0d52e9c2d5df186737ec4bf07d99ee674e34933d497d27e7f020bfe5d986cb4",
-    "replayDigest": "b0d52e9c2d5df186737ec4bf07d99ee674e34933d497d27e7f020bfe5d986cb4",
+    "liveDigest": "237c8dd8cb0fb0ab88e46e5cb6f019ff4cc9566e220caa8468d6ee17ce8c82f1",
+    "replayDigest": "237c8dd8cb0fb0ab88e46e5cb6f019ff4cc9566e220caa8468d6ee17ce8c82f1",
     "mergedNoodleQuantity": 11,
     "ledgerCardinality": 2,
     "hiddenTierCount": 5,
@@ -279,7 +279,7 @@
       "nominalTotal": 240.90000000000003,
       "attributePremium": -0.3666666666666849,
       "unitPrice": 21.866666666666667,
-      "total": 240.53333333333333
+      "total": 241
     },
     "nominalExportQuote": {
       "commodity": "noodles",
@@ -291,7 +291,7 @@
       "nominalTotal": 240.90000000000003,
       "attributePremium": 0,
       "unitPrice": 21.900000000000002,
-      "total": 240.90000000000003
+      "total": 241
     },
     "trace": [
       {

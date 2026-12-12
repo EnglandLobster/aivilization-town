@@ -276,8 +276,8 @@ test('treatment needs a free care station: refused away from one and when all ar
   const [aBefore, cBefore] = [t.balance(a), t.balance(c)];
   const fee = t.manifest.rhythm!.treatmentCurrencyPerSecond * 1800;
   t.ok(c, 'world.doctor', { durationSeconds: 1800 });
-  expect(t.balance(a) - aBefore).toBeCloseTo(6, 9);
-  expect(cBefore - t.balance(c)).toBeCloseTo(6 + fee, 9);
+  expect(t.balance(a) - aBefore).toBe(600);
+  expect(cBefore - t.balance(c)).toBe(600 + Math.round(fee));
   // The one care station is held for C's treatment.
   expect(t.refused(d, 'world.doctor', { durationSeconds: 60 })).toMatch(
     /^treatment-requires-care-station: all care stations at premises-aid are in use; nearest free care station at clinic$/,
@@ -315,9 +315,9 @@ test('study needs a free teaching station: the seeded school or a resident build
     ]!;
   expect(session.locationId).toBe('premises-class');
   expect(session.terms.sourceId).toBe('scenario-education-system');
-  const tuition = session.terms.allocation.residentCents / 1e6;
-  expect(t.balance(a) - aBefore).toBeCloseTo(1, 9);
-  expect(cBefore - t.balance(c)).toBeCloseTo(1 + tuition, 9);
+  const tuition = session.terms.allocation.residentCents;
+  expect(t.balance(a) - aBefore).toBe(100);
+  expect(cBefore - t.balance(c)).toBe(100 + tuition);
   expect(t.refused(a, 'world.study', { durationSeconds: 600 })).toMatch(
     /all teaching stations at premises-class are in use/,
   );
@@ -434,7 +434,7 @@ test('access lists gate use; replay and reopening from a snapshot reach the same
   const cBefore = t.balance(c);
   t.ok(c, 'world.doctor', { durationSeconds: 600 });
   const fee = t.manifest.rhythm!.treatmentCurrencyPerSecond * 600;
-  expect(cBefore - t.balance(c)).toBeCloseTo(fee, 9);
+  expect(cBefore - t.balance(c)).toBe(Math.round(fee));
   void a;
 
   const metrics = createSocietyMetrics(t.r.manifest);
@@ -507,7 +507,7 @@ test('the posted price goes to whatever controls the building, by its own accoun
       userId: c,
       kind: 'careStations',
       durationSeconds: 1800,
-      amount: 6,
+      amount: 600,
     });
     expect(d.accepted, d.accepted ? '' : d.reason).toBe(true);
     if (!d.accepted) throw Error(d.reason);
@@ -515,11 +515,11 @@ test('the posted price goes to whatever controls the building, by its own accoun
   };
   const enterprise = pay(under({ kind: 'enterprise', id: 'firm' }));
   expect(enterprise.event.type).toBe('PremisesFacilityUsePaid');
-  expect(enterprise.after.enterprises.firm!.balance - base.enterprises.firm!.balance).toBe(6);
-  expect(enterprise.after.enterprises.firm!.cumulativeSales).toBe(6);
-  expect(base.agents[c]!.balance - enterprise.after.agents[c]!.balance).toBe(6);
+  expect(enterprise.after.enterprises.firm!.balance - base.enterprises.firm!.balance).toBe(600);
+  expect(enterprise.after.enterprises.firm!.cumulativeSales).toBe(600);
+  expect(base.agents[c]!.balance - enterprise.after.agents[c]!.balance).toBe(600);
   const treasury = pay(under({ kind: 'public', id: 'town' }));
-  expect(treasury.after.treasury! - base.treasury!).toBe(6);
+  expect(treasury.after.treasury! - base.treasury!).toBe(600);
   const account = {
     id: 'club-fund',
     collectiveId: 'club',
@@ -539,8 +539,8 @@ test('the posted price goes to whatever controls the building, by its own accoun
     ),
   );
   expect(collective.event.type).toBe('ResidentCommonAccountsCommitted');
-  expect(collective.after.commonAccounts!.accounts['club-fund']!.balance).toBe(6);
-  expect(base.agents[c]!.balance - collective.after.agents[c]!.balance).toBe(6);
+  expect(collective.after.commonAccounts!.accounts['club-fund']!.balance).toBe(600);
+  expect(base.agents[c]!.balance - collective.after.agents[c]!.balance).toBe(600);
   // Money supply is unchanged by any of these transfers.
   for (const x of [enterprise, treasury, collective])
     expect(x.after.moneySupply).toBeCloseTo(base.moneySupply, 9);

@@ -17,7 +17,7 @@ import type { OpenSocietyCommit } from './types';
  * elsewhere; this test compares the two projection paths on its event stream.
  */
 const fixture = () => {
-  const dir = join(__dirname, 'testFixtures', 'v0Town');
+  const dir = join(__dirname, 'testFixtures', 'v0TownCents');
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
     initialWorld: WorldProjection;
   };

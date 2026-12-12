@@ -145,8 +145,8 @@ test('delegated payment, shared record and original message commit atomically wi
     beforeC = t.r.state.world.agents[t.c]!.balance,
     supply = t.r.state.world.moneySupply;
   const result = t.ok(t.a, 'programs.run', { id: 'coop', expectedRevision: 1 }, 'one-run');
-  expect(t.r.state.world.agents[t.b]!.balance).toBe(beforeB - 7);
-  expect(t.r.state.world.agents[t.c]!.balance).toBe(beforeC + 7);
+  expect(t.r.state.world.agents[t.b]!.balance).toBe(beforeB - 700);
+  expect(t.r.state.world.agents[t.c]!.balance).toBe(beforeC + 700);
   expect(t.r.state.world.moneySupply).toBe(supply);
   expect(t.r.state.coordination!.mandates.consent!.usedRuns).toBe(1);
   expect(Object.values(t.r.state.sharedRecords!.records)[0]).toMatchObject({
@@ -160,7 +160,7 @@ test('delegated payment, shared record and original message commit atomically wi
     content: '这是我授权发送的原话',
   });
   expect(t.ok(t.a, 'programs.run', { id: 'coop', expectedRevision: 1 }, 'one-run')).toEqual(result);
-  expect(t.r.state.world.agents[t.b]!.balance).toBe(beforeB - 7);
+  expect(t.r.state.world.agents[t.b]!.balance).toBe(beforeB - 700);
   const commit = t.r.journal.commits.find((c) => c.requestId === 'one-run')!;
   expect(commit.worldEvents?.length).toBeGreaterThan(0);
   expect(commit.sharedRecordsEvents).toHaveLength(1);

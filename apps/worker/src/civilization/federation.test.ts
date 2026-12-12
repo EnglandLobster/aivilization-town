@@ -323,8 +323,8 @@ function memberTown(townId: CivV5TownId): Town {
         },
         money: {
           townId,
-          m0Cents: Math.round(w.moneySupply * 100),
-          openingM0Cents: Math.round(opening.moneySupply * 100),
+          m0Cents: w.moneySupply,
+          openingM0Cents: opening.moneySupply,
           // Fixture: no port and no authority in these towns, so `world` is the trunk freight only.
           worldNetCents: bopV5NetByCounterparty(flows).world ?? 0,
         },
@@ -437,7 +437,7 @@ async function runFederation(options: {
     expect(result, `${beat}`).toEqual({ ok: false, reason });
     fed.seen.set(beat, reason);
   };
-  const cash = (town: Town, id: string) => Math.round(town.state.world.agents[id]!.balance * 100);
+  const cash = (town: Town, id: string) => town.state.world.agents[id]!.balance;
   const contractsOf = (town: Town) => readInterTownTradeState(town.state.world)!.contracts;
 
   // t = 0: Beiling posts four offers to both neighbours.
@@ -484,7 +484,7 @@ async function runFederation(options: {
   const b1Cash = cash(dd, 'resident-0002');
   const c1 = ok(dd, 'resident-0002', 'trade.accept', { offerId: o1 })['contractId'] as string;
   expect(b1Cash - cash(dd, 'resident-0002')).toBe(20_000);
-  expect(Math.round((supplyBefore - dd.state.world.moneySupply) * 100)).toBe(20_000);
+  expect(supplyBefore - dd.state.world.moneySupply).toBe(20_000);
   fed.seen.set('accept-into-escrow', 'ok');
   refused(
     'offer-taken-on-board',

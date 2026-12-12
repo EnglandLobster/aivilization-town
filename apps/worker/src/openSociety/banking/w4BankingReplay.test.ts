@@ -367,7 +367,7 @@ function runScript() {
     termDays: 7,
   });
   expect(draw1['penaltyRateBps']).toBe(400);
-  expect(Math.round((town.state.world.moneySupply - supplyBeforeDraw) * 100)).toBe(1_000_000);
+  expect(town.state.world.moneySupply - supplyBeforeDraw).toBe(1_000_000);
   refused(
     r.officerA,
     'bank.window.draw',
@@ -494,7 +494,7 @@ function runScript() {
   expect(pa['subsidyCents']).toBe(gap - bid);
   // BC5: the acquirer's equity falls by exactly its bid; the fund's cover is an outside inflow.
   expect(sheet(BANK_B).equityCents).toBe(equityB - bid);
-  expect(Math.round((town.state.world.moneySupply - supplyBeforePa) * 100)).toBe(gap - bid);
+  expect(town.state.world.moneySupply - supplyBeforePa).toBe(gap - bid);
   expect(bank(BANK_A).status).toBe('closed');
   expect(sheet(BANK_A)).toMatchObject({
     reservesCents: 0,
@@ -616,12 +616,10 @@ function runScript() {
   const fundRecovered = 10_000_000 - (fund.subrogatedClaims[r.d5] ?? 0);
   const depositorRecovered = vaultC - fundRecovered;
   expect(fundRecovered + depositorRecovered).toBe(vaultC);
-  expect(Math.round((cash(r.d5) - cashD5) * 100)).toBe(10_000_000 + depositorRecovered);
+  expect(cash(r.d5) - cashD5).toBe(10_000_000 + depositorRecovered);
   expect(depositorRecovered).toBe(Math.floor((vaultC * 5_000_000) / 15_000_000));
   // BC1: the supply moved by exactly the fund's net (payout in, recovery out).
-  expect(Math.round((town.state.world.moneySupply - supplyBeforePayout) * 100)).toBe(
-    10_000_000 - fundRecovered,
-  );
+  expect(town.state.world.moneySupply - supplyBeforePayout).toBe(10_000_000 - fundRecovered);
   expect(
     readW3InstitutionState(town.state.world)?.insolvency?.[resolutionC.insolvencyCaseId!]?.record
       .status,
@@ -646,9 +644,7 @@ describe('W4 block Ⅰ golden replay (scripted fixture)', { timeout: 120_000 }, 
       expect(check.bankGapCents, `BC2 at revision ${check.revision}`).toBe(0);
     }
     // BC4: the aggregates fold passed its identities at every commit (it throws otherwise).
-    expect(monetaryAggregatesOf(town.state).m0Cents).toBe(
-      Math.round(town.state.world.moneySupply * 100),
-    );
+    expect(monetaryAggregatesOf(town.state).m0Cents).toBe(town.state.world.moneySupply);
   });
 
   test('a replay from genesis without any snapshot reaches the same state byte for byte', () => {

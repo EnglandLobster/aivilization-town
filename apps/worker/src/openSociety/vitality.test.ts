@@ -327,13 +327,13 @@ test('after a death: no opportunity, messages refused, the home vacant and fille
   });
   // The paid order was cancelled: a's Apple returned to a (then to the public stock), b refunded.
   expect(w.residentCommerce!.orders.paid!.status).toBe('cancelled');
-  expect(w.agents[b]!.balance).toBeCloseTo(balances[b]! + 3, 6);
+  expect(w.agents[b]!.balance).toBe(balances[b]! + 300);
   const estateStock = Object.values(w.materials!.stocks).find((s) => s.ownerId === a)!;
   expect(estateStock.control.controller).toEqual({ kind: 'public', id: 'town' });
   expect(estateStock.inventory.Apple).toBeCloseTo(aApples + 1, 9);
   // The deposit held for a went back to c; a's request is closed; the offer withdrawn.
   expect(w.residentCommerce!.deposits.dep!.status).toBe('returned');
-  expect(w.agents[c]!.balance).toBeCloseTo(balances[c]! + 5, 6);
+  expect(w.agents[c]!.balance).toBe(balances[c]! + 500);
   expect(w.residentCommerce!.requests.ask!.closed).toBe(true);
   expect(w.residentCommerce!.offers.apples!.active).toBe(false);
   // The delivered order completed: a delivered, so the payment went to a's estate.

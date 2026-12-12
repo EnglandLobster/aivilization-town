@@ -9,6 +9,7 @@
  *
  * Mechanism evidence only: scripted residents, no model. Not run evidence.
  */
+import { residentWrittenArguments } from './units/residentMoney';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,18 +42,18 @@ afterEach(() => {
 
 const v0 = TOWN_DEFINITION_V0;
 const SCALE = {
-  courts: { maxOrderedPayment: 80_000 },
-  offices: { maxSalaryPerDay: 5_000 },
-  transit: { maxFare: 300 },
-  publicServices: { maxWagePerHour: 2_000, maxCareFeePerHour: 1_500 },
+  courts: { maxOrderedPayment: 8_000_000 },
+  offices: { maxSalaryPerDay: 500_000 },
+  transit: { maxFare: 30_000 },
+  publicServices: { maxWagePerHour: 200_000, maxCareFeePerHour: 150_000 },
   materials: { maxStocks: 12_000, maxJobs: 30_000 },
 };
 /** v0 with yuan-scale institutions: none of these terms is within v0's v1 bounds. */
 const INSTITUTIONS = {
   ...v0.institutions,
-  courts: { ...v0.institutions.courts!, maxOrderedPayment: 50_000 },
-  transit: { ...v0.institutions.transit!, fare: 150 },
-  offices: v0.institutions.offices!.map((office) => ({ ...office, salaryPerDay: 2_000 })),
+  courts: { ...v0.institutions.courts!, maxOrderedPayment: 5_000_000 },
+  transit: { ...v0.institutions.transit!, fare: 15_000 },
+  offices: v0.institutions.offices!.map((office) => ({ ...office, salaryPerDay: 200_000 })),
 };
 const YUAN_TOWN: TownDefinition = {
   ...v0,
@@ -116,9 +117,9 @@ describe('definition-scaled policy bounds', () => {
     expect(world.publicCourts!.policy).toEqual({
       ...TOWN_COURTS_POLICY,
       version: 'town-courts-v2',
-      bounds: { ...TOWN_COURTS_POLICY.bounds, maxOrderedPayment: { min: 0, max: 80_000 } },
+      bounds: { ...TOWN_COURTS_POLICY.bounds, maxOrderedPayment: { min: 0, max: 8_000_000 } },
     });
-    expect(world.publicCourts!.terms.terms.maxOrderedPayment).toBe(50_000);
+    expect(world.publicCourts!.terms.terms.maxOrderedPayment).toBe(5_000_000);
     expect(authority.grant.courts).toEqual({
       ...PUBLIC_COURTS_GRANT,
       version: 'town-courts-v2',
@@ -127,16 +128,16 @@ describe('definition-scaled policy bounds', () => {
     expect(authority.offices!.policy).toEqual({
       ...PUBLIC_OFFICES_POLICY,
       version: 'public-offices-v2',
-      maxSalaryPerDay: 5_000,
+      maxSalaryPerDay: 500_000,
     });
-    expect(authority.offices!.offices.every((o) => o.salaryPerDay === 2_000)).toBe(true);
+    expect(authority.offices!.offices.every((o) => o.salaryPerDay === 200_000)).toBe(true);
     expect(authority.grant.offices).toMatchObject({ version: 'public-offices-v2' });
     expect(world.publicTransit!.policy).toEqual({
       ...PUBLIC_TRANSIT_POLICY,
       version: 'town-transit-v2',
-      maxFare: 300,
+      maxFare: 30_000,
     });
-    expect(world.publicTransit!.current.terms.fare).toBe(150);
+    expect(world.publicTransit!.current.terms.fare).toBe(15_000);
     expect(authority.grant.transit).toMatchObject({
       version: 'town-transit-v2',
       scale: SCALE.transit,
@@ -177,7 +178,11 @@ describe('definition-scaled policy bounds', () => {
     const courtTerms = (maxOrderedPayment: number) => ({
       kind: 'set-courts',
       expectedRevision: 1,
-      terms: { ...INSTITUTIONS.courts, maxOrderedPayment },
+      // A resident writes the terms in yuan.
+      terms: {
+        ...residentWrittenArguments('governance.propose', INSTITUTIONS.courts),
+        maxOrderedPayment,
+      },
     });
     // Beyond the town's scale: refused as outside the grant, like any out-of-bounds term.
     expect(propose('too-much', courtTerms(90_000)).error).toBe(
@@ -187,7 +192,10 @@ describe('definition-scaled policy bounds', () => {
       propose('fare', {
         kind: 'set-transit',
         expectedRevision: 1,
-        terms: { ...INSTITUTIONS.transit, fare: 301 },
+        terms: {
+          ...residentWrittenArguments('governance.propose', INSTITUTIONS.transit),
+          fare: 301,
+        },
       }).error,
     ).toBe('public-action-outside-grant-or-invalid');
     // Within it (and far beyond v1's 5,000): enacted by a direct vote.
@@ -210,7 +218,7 @@ describe('definition-scaled policy bounds', () => {
     expect(executed.ok, executed.error).toBe(true);
     expect(r.state.world.publicCourts!.terms).toMatchObject({
       revision: 2,
-      terms: { maxOrderedPayment: 60_000 },
+      terms: { maxOrderedPayment: 6_000_000 },
     });
 
     const state = digest(r.state);
@@ -303,7 +311,7 @@ describe('definition-scaled policy bounds', () => {
             ...scaled.initialWorld.publicTransit!,
             current: {
               ...scaled.initialWorld.publicTransit!.current,
-              terms: { ...INSTITUTIONS.transit, fare: 301 },
+              terms: { ...INSTITUTIONS.transit, fare: 30_001 },
             },
           },
         },

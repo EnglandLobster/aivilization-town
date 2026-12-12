@@ -765,7 +765,7 @@ function reviewTown(attested: boolean) {
         {
           ...agent,
           locationId: asLocationId(places[id] ?? 'workshop'),
-          balance: 1_000,
+          balance: 100_000,
           job: null,
           physiology: { energy: 100, satiety: 100, health: id === buyer ? 50 : 100 },
         },

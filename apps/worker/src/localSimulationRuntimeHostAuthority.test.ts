@@ -467,7 +467,11 @@ describe('local simulation runtime host simulation-wide authority wiring', () =>
       rootDir,
       bootstrappedAt: 100,
       manifest: { ...manifest, partitions: [manifest.partitions[0]!] },
-      scenarioPresets: createScenarioPresets(),
+      // A deposit large enough to earn a whole cent of interest in a day.
+      scenarioPresets: createScenarioPresets().map((preset) => ({
+        ...preset,
+        agentSeeds: preset.agentSeeds.map((seed) => ({ ...seed, balance: 10_000 })),
+      })),
       policies: createAivilizationWorldCommandPolicies('authority-credit-order-test'),
       localizedPlanners: [],
       steeringSimulator: ({ action }) => ({ status: 'accepted', action }),
@@ -486,7 +490,7 @@ describe('local simulation runtime host simulation-wide authority wiring', () =>
       durationMs: 30_000,
       agentId: agentOne,
       commandType: 'AgentDeposit',
-      payload: { amount: 100 },
+      payload: { amount: 10_000 },
     });
 
     await host.registry.api.startSimulation({
@@ -1262,8 +1266,8 @@ describe('regional markets in the simulation-wide authority', () => {
         ...manifest,
         partitions: manifest.partitions.map((partition) => ({
           ...partition,
-          initialTreasury: 1_000,
-          moneySupply: 2_000,
+          initialTreasury: 100_000,
+          moneySupply: 200_000,
         })),
       },
       scenarioPresets: createScenarioPresets(),
@@ -1299,10 +1303,10 @@ describe('regional markets in the simulation-wide authority', () => {
     const fundedServices = Object.values(qualities ?? {}).flatMap((region) =>
       [region.education, region.healthcare].filter((service) => service !== undefined),
     );
-    // Each of the two partition treasuries funds 10 units per service. The
+    // Each of the two partition treasuries funds 10 元 (1,000 cents) per service. The
     // authority combines those real partition decisions instead of evaluating
     // service quality against an empty authority-local budget event list.
-    expect(fundedServices.map((service) => service.fundedAmount)).toEqual([20, 20]);
+    expect(fundedServices.map((service) => service.fundedAmount)).toEqual([2_000, 2_000]);
   });
 
   test('town service quality is materialized once while local budget cash still settles', async () => {
@@ -1317,8 +1321,8 @@ describe('regional markets in the simulation-wide authority', () => {
         partitions: [
           {
             ...mainPartition,
-            initialTreasury: 1_000,
-            moneySupply: 2_000,
+            initialTreasury: 100_000,
+            moneySupply: 200_000,
           },
         ],
       },
@@ -1355,7 +1359,7 @@ describe('regional markets in the simulation-wide authority', () => {
       qualityEvents.map((event) =>
         event.type === 'RegionalServiceQualityUpdated' ? event.payload.fundedAmount : -1,
       ),
-    ).toEqual([10, 10]);
+    ).toEqual([1_000, 1_000]);
     expect(stream.events.filter((event) => event.type === 'PublicBudgetSpent')).toHaveLength(3);
   });
 

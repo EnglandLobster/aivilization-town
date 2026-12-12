@@ -95,7 +95,8 @@ test('P1-1: a published set-services act keeps the town catalogs and takes effec
     )!.status,
   ).toBe('in-force');
   expect(t.r.state.world.publicServices!.current.terms.care.feePerHour).toBeCloseTo(
-    terms.care.feePerHour,
+    // The act was written in yuan; the town records cents.
+    terms.care.feePerHour * 100,
     6,
   );
 });
@@ -108,7 +109,7 @@ test('P1-3: the default town-v2 runs the price-preserving rebalance over its hou
     ...base,
     marketPools: {
       ...base.marketPools,
-      [apple[0]]: { ...apple[1], commodityReserve: 1, currencyReserve: 1_000 },
+      [apple[0]]: { ...apple[1], commodityReserve: 1, currencyReserve: 100_000 },
     },
   };
   const policies = openWorldPolicies(
@@ -139,7 +140,7 @@ test('P1-3: the default town-v2 runs the price-preserving rebalance over its hou
   expect(rebalance).toBeDefined();
   expect(rebalance!.payload.policyVersion).toBe('external-market-liquidity-v2');
   const after = events.reduce(applyWorldEvent, w).marketPools[apple[0]]!;
-  const before = apple[1].currencyReserve / 1;
+  const before = 100_000 / 1;
   const spot = after.currencyReserve / after.commodityReserve;
   expect(Math.abs((spot - before) / before)).toBeLessThan(1e-12);
 });
@@ -231,7 +232,7 @@ test('P1-4: a custom fee ratio is the single source of truth for generation and 
     },
     marketPools: {
       ...manifest.initialWorld.marketPools,
-      [apple[0]]: { ...apple[1], commodityReserve: 1, currencyReserve: 1_000 },
+      [apple[0]]: { ...apple[1], commodityReserve: 1, currencyReserve: 100_000 },
     },
   };
   const policies = openWorldPolicies(

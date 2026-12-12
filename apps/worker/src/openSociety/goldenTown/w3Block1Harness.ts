@@ -1,3 +1,4 @@
+import { residentFeaturePayload } from '../units/residentMoney';
 import { matchingAcceptance } from '../agreements/agreedActHarness';
 import { withAgreementsClause } from '../testFixtures/gen2Agreements';
 /**
@@ -67,7 +68,9 @@ export function moneyGap(state: OpenSocietyState): number {
 
 export function openingManifest(input: {
   readonly seed: string;
+  /** The opening enterprises; their cash and wage arrears in yuan (written as a person would). */
   readonly enterprises: readonly OpeningEnterprise[];
+  /** Cash a resident starts with on top, in yuan (written as a person would). */
   readonly topUps?: Readonly<Record<string, number>>;
 }): OpenSocietyManifest {
   // gen2: the county-v3 town with the agreements clause, the one way two-party acts run.
@@ -80,6 +83,8 @@ export function openingManifest(input: {
   for (const opening of input.enterprises) {
     enterprises[opening.enterpriseId] = {
       ...opening,
+      balance: opening.balance * 100,
+      ...(opening.wageArrears === undefined ? {} : { wageArrears: opening.wageArrears * 100 }),
       maxEmployees: Math.max(4, opening.employeeAgentIds.length),
       status: 'active',
       foundedAt: 0,
@@ -88,14 +93,14 @@ export function openingManifest(input: {
       cumulativeWages: 0,
       ownershipShares: { [opening.ownerAgentId]: 1 },
     };
-    added += opening.balance;
+    added += opening.balance * 100;
   }
   const agents = { ...world.agents };
   for (const [agentId, amount] of Object.entries(input.topUps ?? {})) {
     const agent = agents[agentId];
     if (agent === undefined) throw new Error(`opening-unknown-agent:${agentId}`);
-    agents[agentId] = { ...agent, balance: agent.balance + amount };
-    added += amount;
+    agents[agentId] = { ...agent, balance: agent.balance + amount * 100 };
+    added += amount * 100;
   }
   return {
     ...base,
@@ -157,7 +162,15 @@ export function scriptRunner(manifest: OpenSocietyManifest) {
     payload: Record<string, unknown>,
     requestId: string,
   ) => {
-    const context = { state, manifest, definition, actorId, requestId, payload };
+    // A script writes its payloads as a resident does (元); the operations take cents.
+    const context = {
+      state,
+      manifest,
+      definition,
+      actorId,
+      requestId,
+      payload: residentFeaturePayload(payload),
+    };
     // gen2: the counterparty's matching call of a two-party act accepts the open offer.
     const accepted = matchingAcceptance({ ...context, operation });
     if (accepted !== undefined) return accepted;

@@ -180,7 +180,7 @@ export function verifyEndedWageAfterExit(
   expect(afterClaim.earnedCents).toBe(claim.earnedCents);
   expect(afterClaim.elapsedMs).toBe(claim.elapsedMs);
   expect(afterClaim.paidCents).toBeGreaterThan(claim.paidCents);
-  const gross = (afterClaim.paidCents - claim.paidCents) / 1e6;
+  const gross = afterClaim.paidCents - claim.paidCents;
   const tax = next.treasury! - w.treasury!;
   expect(next.enterprises.firm!.balance).toBeCloseTo(w.enterprises.firm!.balance - gross, 8);
   expect(estateCashBalance(next.residentExits!.cash)).toBeCloseTo(

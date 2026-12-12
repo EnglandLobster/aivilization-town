@@ -117,7 +117,7 @@ describe('simulation-wide authority', () => {
       durationMs: 100,
       agentId: agentA,
       commandType: 'AgentDeposit',
-      payload: { amount: 100 },
+      payload: { amount: 10_000 },
     });
 
     const advanced = authority.advanceTime({
@@ -507,7 +507,7 @@ describe('simulation-wide authority', () => {
       durationMs: 100,
       agentId: agentA,
       commandType: 'AgentDeposit',
-      payload: { amount: 100 },
+      payload: { amount: 10_000 },
     });
     authority.settleMove({
       operationId: 'transfer-during-credit-accrual',
@@ -1402,7 +1402,7 @@ describe('simulation-wide authority', () => {
     sync(partitionA, agentA, 1_000, 100, 10);
     // Partition B has not published this boundary, so the authority must keep
     // the previous complete fiscal view rather than expose a partial sum.
-    expect(authority.getSnapshot().projection.moneySupply).toBe(1_000);
+    expect(authority.getSnapshot().projection.moneySupply).toBe(100_000);
     sync(partitionB, agentB, 1_000, 200, 20);
     expect(authority.getSnapshot().projection).toMatchObject({
       moneySupply: 300,
@@ -2418,7 +2418,7 @@ function createAuthority(
                 }),
             physiology: { energy: 100, satiety: 100, health: 100 },
             educationScore: 0,
-            balance: 500,
+            balance: 50_000,
             residentialTier: 1,
             job: null,
             inventory: seedLocationOverrides.agentAInventory ?? {},
@@ -2428,14 +2428,14 @@ function createAuthority(
             locationId: asLocationId(seedLocationOverrides.agentBLocationId ?? 'town-square'),
             physiology: { energy: 100, satiety: 100, health: 100 },
             educationScore: 0,
-            balance: 500,
+            balance: 50_000,
             residentialTier: 1,
             job: null,
             inventory: {},
           },
         ],
         marketPools: [{ commodity: 'Fish', commodityReserve: 100, currencyReserve: 1_000 }],
-        moneySupply: 1_000,
+        moneySupply: 100_000,
       }),
     },
   });

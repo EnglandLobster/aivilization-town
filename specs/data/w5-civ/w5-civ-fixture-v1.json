@@ -365,12 +365,12 @@
         "departures": [480, 840],
         "speedKmPerHour": 40,
         "dailyCapacityKg": 20000,
-        "feePerKgKm": 0.0012
+        "feePerKgKm": 0.12
       },
       "passenger": {
         "departures": [450, 750, 1050],
         "speedKmPerHour": 40,
-        "farePerKm": 0.4
+        "farePerKm": 40
       },
       "messageLatencyMs": 3600000,
       "gazetteLatencyMs": 86400000
@@ -383,12 +383,12 @@
         "departures": [480, 840],
         "speedKmPerHour": 40,
         "dailyCapacityKg": 20000,
-        "feePerKgKm": 0.0012
+        "feePerKgKm": 0.12
       },
       "passenger": {
         "departures": [450, 750, 1050],
         "speedKmPerHour": 40,
-        "farePerKm": 0.4
+        "farePerKm": 40
       },
       "messageLatencyMs": 3600000,
       "gazetteLatencyMs": 86400000
@@ -401,19 +401,19 @@
         "departures": [480, 840],
         "speedKmPerHour": 40,
         "dailyCapacityKg": 20000,
-        "feePerKgKm": 0.0012
+        "feePerKgKm": 0.12
       },
       "passenger": {
         "departures": [450, 750, 1050],
         "speedKmPerHour": 40,
-        "farePerKm": 0.4
+        "farePerKm": 40
       },
       "messageLatencyMs": 3600000,
       "gazetteLatencyMs": 86400000
     }
   ],
   "genesisLedger": {
-    "head": "genesis:aa4253dffdf1fdb44e473cf57b432439b7112db29f4012aabf61ba059aec9ba0",
+    "head": "genesis:e736a529e1e7458594170ebc87114fb94a8dddc62386a5f41e225684695a849b",
     "records": []
   },
   "keys": [

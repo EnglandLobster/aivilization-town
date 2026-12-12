@@ -139,8 +139,8 @@ describe('security rights (agreements-v1)', { timeout: 240_000 }, () => {
 
     // 4. A mortgage: the borrower takes a public parcel, mortgages it, defaults; the title moves.
     const parcel = 'parcel-grant-centre-1';
-    const short = Math.ceil(46_000 - agent(borrower).balance);
-    expect(agent(lender).balance).toBeGreaterThan(short);
+    const short = Math.ceil(46_000 - agent(borrower).balance / 100);
+    expect(agent(lender).balance).toBeGreaterThan(short * 100);
     if (short > 0) {
       ok(lender, 'agreements.propose', {
         to: borrower,

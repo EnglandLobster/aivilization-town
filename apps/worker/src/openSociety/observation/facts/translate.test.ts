@@ -331,12 +331,12 @@ describe('observation facts ACL', () => {
 /**
  * v1/v2 compatibility on a historical (v0) town: the v2 contract adds facts, it never changes one.
  *
- * The fixture is the pinned v0 journal under `openSociety/testFixtures/v0Town`. Reading it must not
+ * The fixture is the pinned v0 journal under `openSociety/testFixtures/v0TownCents`. Reading it must not
  * write a single byte, the v2 stream's facts must equal the v1 stream's facts, and a town that
  * records no process output must keep the seventh vitality sign at `insufficient-data`.
  */
 describe('translateV2', () => {
-  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0Town');
+  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0TownCents');
   const roots: string[] = [];
 
   afterAll(() => {
@@ -439,7 +439,7 @@ describe('translateV2', () => {
  * changes a v1/v2 fact and never writes a byte.
  */
 describe('translateV3', () => {
-  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0Town');
+  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0TownCents');
   const roots: string[] = [];
   afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -514,7 +514,7 @@ describe('translateV3', () => {
  * counts anything it cannot translate instead of dropping it.
  */
 describe('translateV4', () => {
-  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0Town');
+  const FIXTURE = join(import.meta.dirname, '..', '..', 'testFixtures', 'v0TownCents');
   const roots: string[] = [];
   afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { residentWrittenArguments } from '../units/residentMoney';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -174,9 +175,10 @@ function replay(b: Actor, timeline: Timeline) {
       continue;
     }
     b.r.beginTurn(step.actorId);
+    // The brain writes the same command a resident would: money in yuan.
     const result = b.r.invoke(step.actorId, {
       name: step.name,
-      arguments: step.arguments,
+      arguments: residentWrittenArguments(step.name, step.arguments),
       requestId: step.requestId,
     });
     b.r.finishTurn(step.actorId, { summary: 'equivalence brain-side' });
@@ -223,7 +225,7 @@ function replayWithNewIds(b: Actor, timeline: Timeline) {
     b.r.beginTurn(step.actorId);
     const result = b.r.invoke(step.actorId, {
       name: step.name,
-      arguments: step.arguments,
+      arguments: residentWrittenArguments(step.name, step.arguments),
       requestId: `weak-${++n}`,
     });
     b.r.finishTurn(step.actorId, { summary: 'weak equivalence brain-side' });

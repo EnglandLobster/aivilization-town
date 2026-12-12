@@ -86,8 +86,8 @@ function withTopUps(
   let added = 0;
   for (const [id, amount] of Object.entries(topUps)) {
     const agent = agents[id as keyof typeof agents]!;
-    agents[id as keyof typeof agents] = { ...agent, balance: agent.balance + amount };
-    added += amount;
+    agents[id as keyof typeof agents] = { ...agent, balance: agent.balance + amount * 100 };
+    added += amount * 100;
   }
   // An opening position: the resident starts the script standing at a district's stop.
   for (const [id, locationId] of Object.entries(placed)) {
@@ -150,7 +150,7 @@ describe('W4.F cross-block end to end on metro-town-2024-v4', () => {
     };
     const bank = (bankId: string) => commercialBankOf(town.state.world, bankId)!;
     const sheet = (bankId: string) => commercialBankSheet(bank(bankId));
-    const m0Cents = () => Math.round(town.state.world.moneySupply * 100);
+    const m0Cents = () => town.state.world.moneySupply;
 
     // --- 1. two-tier money -------------------------------------------------------------------
     expect(bank(BANK_A).reservesCents).toBe(banks[0]!.paidInCapitalCents);
@@ -228,7 +228,7 @@ describe('W4.F cross-block end to end on metro-town-2024-v4', () => {
     const bondClaim = subscribed['claimId'] as string;
     expect(bank(BANK_A).ledger.bonds[bondClaim]?.faceCents).toBe(principal * 100);
     expect(bank(BANK_A).reservesCents).toBe(reservesBefore - principal * 100);
-    expect((town.state.world.treasury ?? 0) - treasuryBefore).toBeCloseTo(principal, 6);
+    expect((town.state.world.treasury ?? 0) - treasuryBefore).toBe(principal * 100);
 
     // --- 3. taxes from the vault, the roll, the coupon ---------------------------------------
     ok(borrower!, 'bank.withdraw', { bankId: BANK_A, amountCents: 230_000_000 });
@@ -342,10 +342,7 @@ describe('W4.F cross-block end to end on metro-town-2024-v4', () => {
       .distribution!.lines.filter((line) => line.claimId.startsWith('subrogated:'))
       .reduce((sum, line) => sum + line.amountCents, 0);
     const supplyAt = (count: number) =>
-      Math.round(
-        replayBankingFromGenesis(town.genesis, town.commits.slice(0, count)).world.moneySupply *
-          100,
-      );
+      replayBankingFromGenesis(town.genesis, town.commits.slice(0, count)).world.moneySupply;
     expect(supplyAt(payoutCommit + 1) - supplyAt(payoutCommit)).toBe(payout.totalCents - fundShare);
     expect(w4BankingStateOf(town.state.world).resolutions[resolutionA.resolutionId]?.status).toBe(
       'paid-out',
@@ -489,7 +486,7 @@ describe('W4.F cross-block end to end on metro-town-2024-v4', () => {
       ),
     ).toEqual([]);
     const financial = v6.context.financialAccount!.subjects;
-    expect(financial['financial:lender-of-last-resort'].inflow).toBeCloseTo(90_000, 6);
+    expect(financial['financial:lender-of-last-resort'].inflow).toBe(9_000_000);
     expect(financial['financial:deposit-insurance'].inflow).toBeGreaterThan(0);
     expect(financial['financial:public-debt'].outflow).toBeGreaterThan(0);
 

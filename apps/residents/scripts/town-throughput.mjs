@@ -16,7 +16,12 @@
 //      servers (AIVILIZATION_LLM_ENDPOINTS): their slots and rates add up; this replaces the
 //      --server-* flags (a conversation stays on one server, so the sum is the best case)
 //     [--preset strata-qwen4-a3b]   the 2026-12-12 measurements of the owner's server: 16 slots,
-//      cold prefill 3,147 tok/s, decode 97 tok/s per stream and 415 tok/s at 16 streams
+//      cold prefill 3,147 tok/s, decode 97 tok/s per stream and 415 tok/s at 16 streams (one
+//      machine; the unified entry has 24 slots: pass --server-slots 24 and the summed rates). Its
+//      recommended client settings: AIVILIZATION_LLM_EXTRA_BODY=
+//      {"chat_template_kwargs":{"enable_thinking":false},"strata_prefix":{"messages":1}} (thinking off;
+//      the shared first system message pinned as a borrowable prefix checkpoint), which lowers the
+//      cold tokens per request: model it with a higher --cache-hit
 //     [--wakes-per-day 18.19] [--requests-per-wake 4.66] [--utilisation U] [--json]
 //
 // Formulas (P residents, w wakes per resident-day, k requests per wake, s seconds per request,

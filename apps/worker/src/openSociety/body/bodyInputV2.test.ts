@@ -96,7 +96,9 @@ describe('body-input-v2 on the Item 27 corpus', () => {
   beforeAll(() => {
     strict = replay(town(false));
     tolerant = replay(town(true));
-  }, 60_000);
+    // Two 500-resident metro towns replayed through simulated days: about 11 s locally, but over
+    // 60 s under CI coverage instrumentation (67.9 s on run 48995781024).
+  }, 240_000);
 
   test('the corpus is the 35 refusals: 33 by shape, 2 by a drifted id', () => {
     expect(corpus.samples).toHaveLength(35);

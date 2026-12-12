@@ -60,6 +60,11 @@ import {
   writeSnapshotFile,
 } from './journalStorage';
 import { stableJson, digest, sealCommit } from './jsonCommitments';
+import {
+  scaleEngineV3SwitchesOf,
+  type ScaleEngineChoice,
+  type ScaleEngineV3Switches,
+} from './scaleEngine/policy';
 import { preserveAndReplaceJournal, type JournalRecoveryReport } from './journalRecovery';
 
 export { stableJson, digest } from './jsonCommitments';
@@ -116,7 +121,12 @@ export type OpenSocietyJournalStorage = {
    * optimisation on, for an A/B comparison of the same town. Operator metadata, never persisted:
    * both engines commit identical bytes.
    */
-  readonly engine?: 'w2a-s2' | 'scale-engine-v2';
+  readonly engine?: ScaleEngineChoice;
+  /**
+   * `scale-engine-v3` (RFC W5 §7.1): turn single v3 switches off (or on) for an A/B comparison of
+   * one switch. Operator metadata, never persisted; every combination commits the same bytes.
+   */
+  readonly engineSwitches?: Partial<ScaleEngineV3Switches>;
 };
 type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
   readonly incompleteTail?: 'preserve-and-recover';
@@ -283,8 +293,15 @@ export class OpenSocietyJournal {
       this.groupCommitEnabled =
         this.manifest.journalPolicy?.version === JOURNAL_GROUP_COMMIT_VERSION;
       // scale-engine-v2 E1: the lineage writes its per-resident world tables in place (same bytes).
+      // scale-engine-v3 contains it (RFC W5 §7.1).
+      this.engineV3 = scaleEngineV3SwitchesOf(
+        this.manifest.policy,
+        options.engine,
+        options.engineSwitches,
+      );
       if (
         options.engine === 'scale-engine-v2' ||
+        this.engineV3 !== undefined ||
         (options.engine === undefined && this.manifest.scaleEnginePolicy?.lineageInPlaceWrites)
       )
         this.lineage.enableWorldInPlace();
@@ -396,10 +413,13 @@ export class OpenSocietyJournal {
     if (this.poisoned) throw new Error('journal-lineage-poisoned-reopen');
     return this.current;
   }
-  /** Whether this journal applies commits with scale-engine-v2's in-place lineage (E1). */
-  get engine(): 'w2a-s2' | 'scale-engine-v2' {
+  /** The engine that computes this town: E1 (v2), plus E3–E6 (v3). Same bytes either way. */
+  get engine(): ScaleEngineChoice {
+    if (this.engineV3 !== undefined) return 'scale-engine-v3';
     return this.lineage.writesInPlace ? 'scale-engine-v2' : 'w2a-s2';
   }
+  /** `scale-engine-v3`'s switches in force for this process, if v3 runs (RFC W5 §7.1). */
+  engineV3: ScaleEngineV3Switches | undefined;
   /** Number of commits; equals `state.revision`. */
   get commitCount(): number {
     return this.index.length;
@@ -758,7 +778,10 @@ export class OpenSocietyJournal {
     )
       throw new Error('invalid-open-society-journal-hash');
     this.assertCurrentRequest(commit.requestId);
-    this.current = applyOpenSocietyCommit(this.current, commit, { lineage: this.lineage });
+    this.current = applyOpenSocietyCommit(this.current, commit, {
+      lineage: this.lineage,
+      ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),
+    });
     // Opening fails as a whole on any error below, so the replayed commit is accepted at once.
     this.lineage.accept();
     this.history.assertNewExperiences(commit.experiences ?? []);
@@ -797,6 +820,7 @@ export class OpenSocietyJournal {
     try {
       next = applyOpenSocietyCommit(this.current, JSON.parse(text) as OpenSocietyCommit, {
         lineage: this.lineage,
+        ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),
       });
       this.history.assertNewExperiences(record.experiences ?? []);
     } catch (error) {

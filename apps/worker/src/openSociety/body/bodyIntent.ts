@@ -7,6 +7,14 @@ import { digest } from '../journal';
 import { plannableCapabilities } from '../actionPlans';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
 import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+import { personallyControls } from '@aivilization/authority';
+import {
+  bodyInputV2,
+  driftCandidates,
+  examplesFor,
+  normalizeBodyLegs,
+  type BodyInputWorld,
+} from './bodyInputV2';
 
 /**
  * Intent validation (`resident-body-v1`). Everything a resident can get wrong is reported at
@@ -24,7 +32,12 @@ export type BodyIntentInput = {
   readonly origin?: BodyIntentOrigin;
 };
 export type ValidatedBodyIntent =
-  | { readonly ok: true; readonly intent: BodyIntent }
+  | {
+      readonly ok: true;
+      readonly intent: BodyIntent;
+      /** `body-input-v2` N5: every shape rewrite made to what was written (absent when none). */
+      readonly normalized?: readonly string[];
+    }
   | {
       readonly ok: false;
       readonly reason: string;
@@ -104,7 +117,13 @@ type Structure = {
   readonly invalid: string[];
 };
 
-function inspect(leg: Record<string, unknown>, index: number, structure: Structure): void {
+function inspect(
+  leg: Record<string, unknown>,
+  index: number,
+  structure: Structure,
+  /** `body-input-v2` N3: a fetch may name its stock by the earlier gather leg that opens it. */
+  stockFromLeg = false,
+): void {
   const missing = (field: string) => structure.missing.push(`legs[${index}].${field}`);
   const invalid = (field: string) => structure.invalid.push(`legs[${index}].${field}`);
   const kind = legKind(leg);
@@ -160,7 +179,9 @@ function inspect(leg: Record<string, unknown>, index: number, structure: Structu
       break;
     }
     case 'fetch':
-      needString('stockId');
+      if (!(stockFromLeg && 'stockFromLeg' in leg && !('stockId' in leg))) needString('stockId');
+      else if (!Number.isSafeInteger(leg.stockFromLeg) || (leg.stockFromLeg as number) >= index)
+        invalid('stockFromLeg');
       needString('commodity');
       needPositive('quantity');
       break;
@@ -260,6 +281,8 @@ export function validateBodyIntent(
   const now = state.world.clock.now;
   const example = bodyIntentExample(now, dayLengthMs);
   const structure: Structure = { missing: [], invalid: [] };
+  // body-input-v2 (RFC W5 §7.3): shape only. Strict towns take the branch below never.
+  const v2 = bodyInputV2(policy);
   if (!Array.isArray(input.legs)) {
     return {
       ok: false,
@@ -269,11 +292,13 @@ export function validateBodyIntent(
     };
   }
   if (input.legs.length < 1 || input.legs.length > policy.maxLegs) {
+    // N4: past the bound, the intent splits there: plan the first part now, the rest after it.
+    const split = v2 && input.legs.length > policy.maxLegs ? { splitAt: policy.maxLegs } : {};
     return {
       ok: false,
       reason: 'body-intent-invalid',
-      facts: { legs: input.legs.length, maxLegs: policy.maxLegs },
-      data: { legs: input.legs.length, maxLegs: policy.maxLegs },
+      facts: { legs: input.legs.length, maxLegs: policy.maxLegs, ...split },
+      data: { legs: input.legs.length, maxLegs: policy.maxLegs, ...split },
     };
   }
   // Friendly input is an explicit opt-in recorded by the town: a plain stage 1 town accepts
@@ -283,15 +308,19 @@ export function validateBodyIntent(
     policy.defaultWalkInSoleSettlement === true &&
     town?.soleSettlement === true &&
     state.world.publicTransit === undefined;
-  const legsInput = input.legs.map((raw) =>
+  const shaped = v2
+    ? normalizeBodyLegs(input.legs, policy, bodyInputWorld(state, actorId))
+    : undefined;
+  const legsInput = (shaped?.legs ?? input.legs).map((raw) =>
     withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
   );
+  const normalized = shaped?.normalized.length ? { normalized: shaped.normalized } : {};
   legsInput.forEach((raw, index) => {
     if (!isRecord(raw)) {
       structure.invalid.push(`legs[${index}]`);
       return;
     }
-    inspect(raw, index, structure);
+    inspect(raw, index, structure, v2);
   });
   if (structure.missing.length || structure.invalid.length)
     return {
@@ -301,7 +330,17 @@ export function validateBodyIntent(
       data: {
         missing: structure.missing,
         invalid: structure.invalid,
-        ...(structure.missing.length ? { example } : {}),
+        ...(shaped === undefined
+          ? structure.missing.length
+            ? { example }
+            : {}
+          : {
+              // N4: a canonical leg per kind written, and the intent as understood so far.
+              example: { ...example, legs: examplesFor(legsInput) },
+              corrected: { note: input.note, validUntil: input.validUntil, legs: legsInput },
+              ...(Object.keys(shaped.candidates).length ? { candidates: shaped.candidates } : {}),
+              ...normalized,
+            }),
       },
     };
   const legs = legsInput as unknown as readonly BodyLeg[];
@@ -335,7 +374,21 @@ export function validateBodyIntent(
           ok: false,
           reason: 'state-drifted',
           facts: { leg: index, to: leg.to, missing: true },
-          data: { leg: index, to: leg.to, missing: true },
+          data: {
+            leg: index,
+            to: leg.to,
+            missing: true,
+            ...(v2
+              ? {
+                  candidates: nearIds(
+                    leg.to,
+                    Object.keys(state.world.locations).filter(
+                      (id) => walkMsBetween(state.world, plannedLocationId, id) !== undefined,
+                    ),
+                  ),
+                }
+              : {}),
+          },
         };
       const transit = state.world.publicTransit;
       if (leg.travel.mode !== 'walk' && !transit) {
@@ -419,7 +472,12 @@ export function validateBodyIntent(
         ok: false,
         reason: terms.reason,
         facts: { leg: index, ...terms.facts },
-        data: { leg: index, ...terms.facts },
+        data: {
+          leg: index,
+          ...terms.facts,
+          ...(v2 ? driftedCandidates(state, actorId, terms.reason, terms.facts) : {}),
+          ...normalized,
+        },
       };
     const next = nextPlanned(leg);
     if (next !== undefined) plannedLocationId = next;
@@ -450,6 +508,7 @@ export function validateBodyIntent(
     };
   return {
     ok: true,
+    ...normalized,
     intent: {
       version: 'resident-body-v1',
       id,
@@ -467,4 +526,60 @@ export function validateBodyIntent(
       stageSince: now,
     },
   };
+}
+
+/** What `body-input-v2` N3 reads of the world: places, finite sources and the resident's stocks. */
+function bodyInputWorld(state: OpenSocietyState, actorId: string): BodyInputWorld {
+  const materials = state.world.materials;
+  return {
+    here: state.world.agents[actorId]?.locationId ?? undefined,
+    sourceLocation: (sourceId) => materials?.extraction?.sources[sourceId]?.locationId ?? undefined,
+    ownOpenStocksAt: (locationId) =>
+      Object.values(materials?.stocks ?? {})
+        .filter(
+          (stock) =>
+            stock.locationId === locationId &&
+            stock.status === 'open' &&
+            personallyControls(stock, actorId),
+        )
+        .map((stock) => stock.id)
+        .sort((left, right) => left.localeCompare(right, 'en')),
+  };
+}
+
+/**
+ * N4: ids of the kind that drifted, the ones that contain (or are contained in) what was written
+ * first; at most five, never bound automatically.
+ */
+function nearIds(written: string, ids: readonly string[]): readonly string[] {
+  const near = (id: string) => id.includes(written) || written.includes(id);
+  return [
+    ...driftCandidates(ids.filter(near)),
+    ...driftCandidates(ids.filter((id) => !near(id))),
+  ].slice(0, 5);
+}
+
+/** N4 for a drifted source or stock: the resident's possible ids of that kind. */
+function driftedCandidates(
+  state: OpenSocietyState,
+  actorId: string,
+  reason: string,
+  facts: Readonly<Record<string, unknown>>,
+): { readonly candidates?: readonly string[] } {
+  if (reason !== 'state-drifted' && reason !== 'out-of-stock') return {};
+  const materials = state.world.materials;
+  if (typeof facts.sourceId === 'string')
+    return {
+      candidates: nearIds(facts.sourceId, Object.keys(materials?.extraction?.sources ?? {})),
+    };
+  if (typeof facts.stockId === 'string')
+    return {
+      candidates: nearIds(
+        facts.stockId,
+        Object.values(materials?.stocks ?? {})
+          .filter((stock) => stock.status !== 'closed' && personallyControls(stock, actorId))
+          .map((stock) => stock.id),
+      ),
+    };
+  return {};
 }

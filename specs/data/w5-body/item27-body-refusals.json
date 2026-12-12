@@ -1,0 +1,1639 @@
+{
+  "version": "item27-body-refusals-v1",
+  "source": "Harness v2 soak town town-metro-v4-h2 (Item 27): every body plan or body preview the residents wrote that the strict W4 input layer refused, read back from the residents' own conversations (tool calls and tool results) verbatim. Refusals by a tool-argument check before the body layer (unknown-argument) are not body-intent refusals and are not included.",
+  "evidence": "real run (model-written inputs); replayed as script evidence",
+  "classes": {
+    "R1": "travel written as a scalar (\"walk\", \"auto\", \"transit\", true)",
+    "R2": "leg kind missing (flat leg; kind in type/action, a \"<kind>\": true flag, or only implied by its fields)",
+    "R3": "travel written as {}",
+    "R4": "more legs than maxLegs",
+    "R5": "state-drifted: a wrong id (the source id without its source- prefix)",
+    "R6": "fetch without stockId after a gather in the same intent"
+  },
+  "samples": [
+    {
+      "sample": 1,
+      "actorId": "mtv4-r00004",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 81,
+      "arguments": {
+        "legs": [
+          {
+            "buy-outside": {
+              "commodity": "棉布",
+              "maxCurrencyIn": 470,
+              "quantity": 20
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "五金件",
+              "maxCurrencyIn": 25,
+              "quantity": 1
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "包装耗材",
+              "maxCurrencyIn": 8,
+              "quantity": 2
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "工具",
+              "maxCurrencyIn": 5,
+              "quantity": 0.02
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "店铺租金",
+              "maxCurrencyIn": 50,
+              "quantity": 2
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "电",
+              "maxCurrencyIn": 6,
+              "quantity": 5
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "运输服务",
+              "maxCurrencyIn": 3,
+              "quantity": 2
+            }
+          },
+          {
+            "stash": {
+              "commodity": "棉布",
+              "quantity": 20
+            }
+          },
+          {
+            "stash": {
+              "commodity": "五金件",
+              "quantity": 1
+            }
+          },
+          {
+            "stash": {
+              "commodity": "包装耗材",
+              "quantity": 2
+            }
+          },
+          {
+            "stash": {
+              "commodity": "工具",
+              "quantity": 0.02
+            }
+          },
+          {
+            "stash": {
+              "commodity": "店铺租金",
+              "quantity": 2
+            }
+          },
+          {
+            "stash": {
+              "commodity": "电",
+              "quantity": 5
+            }
+          },
+          {
+            "stash": {
+              "commodity": "运输服务",
+              "quantity": 2
+            }
+          }
+        ],
+        "note": "采购成衣原料：每件成衣需棉布1.87米、五金件0.085件、包装耗材0.17件、工具0.00085件、店铺租金0.17平方米月、电0.4675千瓦时、运输服务0.17吨公里。先备约10件的量，买回后存入老城中心住宅4的库存。",
+        "validUntil": "Day 1 · 06:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "legs": 14,
+          "maxLegs": 12
+        }
+      },
+      "class": "R4"
+    },
+    {
+      "sample": 2,
+      "actorId": "mtv4-r00013",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 244,
+      "arguments": {
+        "note": "到老城集市先把茶水的一批原料买齐：茶叶、包装耗材、电、店铺租金、运输服务、少量工具。先小批量试产，验证成本和毛利。",
+        "validUntil": "Day 1 · 02:00",
+        "legs": [
+          {
+            "to": "old-hub",
+            "travel": "walk"
+          },
+          {
+            "commodity": "茶叶",
+            "quantity": 1.5,
+            "maxCurrencyIn": 170,
+            "buy-outside": true
+          },
+          {
+            "commodity": "包装耗材",
+            "quantity": 15,
+            "maxCurrencyIn": 45,
+            "buy-outside": true
+          },
+          {
+            "commodity": "电",
+            "quantity": 30,
+            "maxCurrencyIn": 30,
+            "buy-outside": true
+          },
+          {
+            "commodity": "店铺租金",
+            "quantity": 12,
+            "maxCurrencyIn": 300,
+            "buy-outside": true
+          },
+          {
+            "commodity": "运输服务",
+            "quantity": 3,
+            "maxCurrencyIn": 6,
+            "buy-outside": true
+          },
+          {
+            "commodity": "工具",
+            "quantity": 0.01,
+            "maxCurrencyIn": 5,
+            "buy-outside": true
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind",
+            "legs[5].kind",
+            "legs[6].kind"
+          ]
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 3,
+      "actorId": "mtv4-r00031",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 458,
+      "arguments": {
+        "note": "深夜清净，先去老城中心小学把学历分往上推一推（在岗学习每小时只有 18 分），然后回住处睡到早上，白天好去教课。",
+        "validUntil": "Day 1 · 09:00",
+        "legs": [
+          {
+            "go": {
+              "to": "old-primary-1",
+              "travel": "walk"
+            }
+          },
+          {
+            "study": {
+              "until": "01:30"
+            }
+          },
+          {
+            "go": {
+              "to": "old-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "sleep": {
+              "until": "07:30"
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[2].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 4,
+      "actorId": "mtv4-r00042",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 631,
+      "arguments": {
+        "note": "备齐做黏土的原料：柴油、电、店铺租金、运输服务",
+        "validUntil": "Day 1 · 02:00",
+        "legs": [
+          {
+            "type": "buy-outside",
+            "commodity": "柴油",
+            "quantity": 7.2,
+            "maxCurrencyIn": 100
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "电",
+            "quantity": 12.6,
+            "maxCurrencyIn": 30
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "店铺租金",
+            "quantity": 0.36,
+            "maxCurrencyIn": 20
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "运输服务",
+            "quantity": 144,
+            "maxCurrencyIn": 160
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[0].kind", "legs[1].kind", "legs[2].kind", "legs[3].kind"]
+        }
+      },
+      "class": "R2"
+    },
+    {
+      "sample": 5,
+      "actorId": "mtv4-r00051",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 760,
+      "arguments": {
+        "note": "先去cbd-001的露天砂石源采10吨砂石存到自己在那里的库存里，先验证\"采集→运到市集卖出\"的完整流程，再决定要不要加量。",
+        "validUntil": "Day 1 · 12:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "gather": {
+              "sourceId": "source-county-v2-g17-metro-city",
+              "forSeconds": 8090
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 6,
+      "actorId": "mtv4-r00070",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1013,
+      "arguments": {
+        "note": "手头没有存粮，先去老城中心市场买些吃的备着：熟食、大米、挂面各买一点，看看哪种最顶饱、最划算。",
+        "validUntil": "Day 2 · 00:00",
+        "legs": [
+          {
+            "go": {
+              "to": "old-hub",
+              "travel": "walk"
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "熟食",
+              "quantity": 10,
+              "maxCurrencyIn": 220
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "大米",
+              "quantity": 10,
+              "maxCurrencyIn": 80
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "挂面",
+              "quantity": 5,
+              "maxCurrencyIn": 50
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 7,
+      "actorId": "mtv4-r00074",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1088,
+      "arguments": {
+        "note": "去 cbd-001 挖砂石（只有这一处砂石源，100吨、809秒/吨、不耗精力与饱腹），挖够 8 吨后到 cbd-003 市集按不低于 50 元/吨的价格卖掉，换第一笔本钱。",
+        "validUntil": "Day 1 · 06:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "gather": {
+              "sourceId": "source-county-v2-g17-metro-city",
+              "forSeconds": 6480
+            }
+          },
+          {
+            "go": {
+              "to": "cbd-003",
+              "travel": "walk"
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "砂石",
+              "quantity": 8,
+              "minCurrencyOut": 400
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[2].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 8,
+      "actorId": "mtv4-r00078",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1152,
+      "arguments": {
+        "note": "备齐三十碗面的原料：按配方 county-v2-g14 逐一从外部市场买入，之后在家里的库存里下生产单。",
+        "validUntil": "Day 1 · 08:00",
+        "legs": [
+          {
+            "commodity": "包装耗材",
+            "quantity": 3,
+            "maxCurrencyIn": 9
+          },
+          {
+            "commodity": "工具",
+            "quantity": 0.003,
+            "maxCurrencyIn": 2
+          },
+          {
+            "commodity": "店铺租金",
+            "quantity": 6,
+            "maxCurrencyIn": 130
+          },
+          {
+            "commodity": "挂面",
+            "quantity": 3.5,
+            "maxCurrencyIn": 36
+          },
+          {
+            "commodity": "猪肉",
+            "quantity": 0.9,
+            "maxCurrencyIn": 26
+          },
+          {
+            "commodity": "电",
+            "quantity": 24,
+            "maxCurrencyIn": 20
+          },
+          {
+            "commodity": "蔬菜",
+            "quantity": 1.5,
+            "maxCurrencyIn": 8
+          },
+          {
+            "commodity": "运输服务",
+            "quantity": 0.6,
+            "maxCurrencyIn": 1
+          },
+          {
+            "commodity": "食用油",
+            "quantity": 0.3,
+            "maxCurrencyIn": 7
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind",
+            "legs[5].kind",
+            "legs[6].kind",
+            "legs[7].kind",
+            "legs[8].kind"
+          ]
+        }
+      },
+      "class": "R2"
+    },
+    {
+      "sample": 9,
+      "actorId": "mtv4-r00087",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1283,
+      "arguments": {
+        "note": "备料：买棉纺所需棉花与制衣辅料，做约10件成衣",
+        "validUntil": "7200000",
+        "legs": [
+          {
+            "action": "buy-outside",
+            "commodity": "棉花",
+            "quantity": 17.5,
+            "maxCurrencyIn": 300
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "五金件",
+            "quantity": 0.9,
+            "maxCurrencyIn": 25
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "包装耗材",
+            "quantity": 2.5,
+            "maxCurrencyIn": 10
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "工具",
+            "quantity": 0.03,
+            "maxCurrencyIn": 8
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "店铺租金",
+            "quantity": 4.9,
+            "maxCurrencyIn": 110
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "电",
+            "quantity": 48.4,
+            "maxCurrencyIn": 45
+          },
+          {
+            "action": "buy-outside",
+            "commodity": "运输服务",
+            "quantity": 9.7,
+            "maxCurrencyIn": 10
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind",
+            "legs[5].kind",
+            "legs[6].kind"
+          ]
+        }
+      },
+      "class": "R2"
+    },
+    {
+      "sample": 10,
+      "actorId": "mtv4-r00091",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1374,
+      "arguments": {
+        "note": "先到老城中心枢纽，试试能不能在理发店2开工（我还不知道店面的确切地点）。",
+        "validUntil": "10800000",
+        "legs": [
+          {
+            "go": {
+              "to": "old-hub",
+              "travel": "walk"
+            }
+          },
+          {
+            "work": {
+              "occupationName": "理发师",
+              "until": 3600000,
+              "enterpriseId": "mtv4-e011"
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 11,
+      "actorId": "mtv4-r00093",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 0,
+      "revision": 1383,
+      "arguments": {
+        "legs": [
+          {
+            "commodity": "棉花",
+            "maxCurrencyIn": 280,
+            "quantity": 17.5
+          },
+          {
+            "commodity": "包装耗材",
+            "maxCurrencyIn": 7,
+            "quantity": 2.5
+          }
+        ],
+        "note": "备料：先买棉花与包装耗材，做十件成衣试水",
+        "validUntil": "Day 1 · 12:00"
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[0].kind", "legs[1].kind"]
+        }
+      },
+      "class": "R2"
+    },
+    {
+      "sample": 12,
+      "actorId": "mtv4-r00097",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1443,
+      "arguments": {
+        "note": "趁夜里去老城市场买大米，回家吃一点，把口粮备好",
+        "validUntil": "Day 1 · 06:00",
+        "legs": [
+          {
+            "go": {
+              "to": "old-004",
+              "travel": "walk"
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "大米",
+              "quantity": 10,
+              "maxCurrencyIn": 110
+            }
+          },
+          {
+            "go": {
+              "to": "old-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "eat": {
+              "commodity": "大米",
+              "quantity": 1
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[2].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 13,
+      "actorId": "mtv4-r00097",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1448,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "old-004",
+              "travel": "auto"
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "大米",
+              "quantity": 10,
+              "maxCurrencyIn": 110
+            }
+          },
+          {
+            "go": {
+              "to": "old-001",
+              "travel": "auto"
+            }
+          },
+          {
+            "eat": {
+              "commodity": "大米",
+              "quantity": 1
+            }
+          }
+        ],
+        "note": "夜里去老城市场买大米，回家吃一点，备好口粮",
+        "validUntil": "Day 1 · 06:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[2].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 14,
+      "actorId": "mtv4-r00097",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1450,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "old-004",
+              "travel": true
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "大米",
+              "quantity": 10,
+              "maxCurrencyIn": 110
+            }
+          },
+          {
+            "go": {
+              "to": "old-001",
+              "travel": true
+            }
+          },
+          {
+            "eat": {
+              "commodity": "大米",
+              "quantity": 1
+            }
+          }
+        ],
+        "note": "夜里去老城市场买大米，回家吃一点，备好口粮",
+        "validUntil": "Day 1 · 06:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[2].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 15,
+      "actorId": "mtv4-r00099",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1449,
+      "arguments": {
+        "note": "砂石外市价约90元/单位，人工809秒/单位，比打零工划算。先去 cbd-001，采40单位砂石（约9小时），之后自己看行情分批卖。",
+        "validUntil": "Day 1 · 12:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "gather": {
+              "sourceId": "source-county-v2-g17-metro-city",
+              "quantity": 40,
+              "forSeconds": 32360
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 16,
+      "actorId": "mtv4-r00110",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1628,
+      "arguments": {
+        "note": "去 cbd-001 挖砂石，采 12 吨（约 2.7 小时），取出来运到 cbd-003 市场卖出，留 900 元的最低价底线。",
+        "validUntil": "Day 1 · 06:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "gather": {
+              "sourceId": "source-county-v2-g17-metro-city",
+              "forSeconds": 9708
+            }
+          },
+          {
+            "fetch": {
+              "commodity": "砂石",
+              "quantity": 12
+            }
+          },
+          {
+            "go": {
+              "to": "cbd-003",
+              "travel": "walk"
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "砂石",
+              "quantity": 12,
+              "minCurrencyOut": 900
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": ["legs[0].travel", "legs[3].travel"],
+          "missing": ["legs[2].stockId"]
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 17,
+      "actorId": "mtv4-r00112",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1668,
+      "arguments": {
+        "note": "去 cbd-001 采集砂石（零体力消耗的免费原料），装进身上的库存，走到 cbd-003 市场先试卖 4 吨，看外市场对我卖出的价格冲击。",
+        "validUntil": "Day 1 · 08:00",
+        "legs": [
+          {
+            "to": "cbd-001",
+            "travel": "walk"
+          },
+          {
+            "sourceId": "source-county-v2-g17-metro-city",
+            "quantity": 12,
+            "forSeconds": 9000
+          },
+          {
+            "commodity": "砂石",
+            "quantity": 12
+          },
+          {
+            "to": "cbd-003",
+            "travel": "walk"
+          },
+          {
+            "commodity": "砂石",
+            "quantity": 4,
+            "minCurrencyOut": 240
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind"
+          ]
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 18,
+      "actorId": "mtv4-r00112",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 0,
+      "revision": 1669,
+      "arguments": {
+        "legs": [
+          {
+            "kind": "go",
+            "to": "cbd-001",
+            "travel": {
+              "mode": "walk"
+            }
+          },
+          {
+            "kind": "gather",
+            "sourceId": "source-county-v2-g17-metro-city",
+            "quantity": 12,
+            "forSeconds": 9000
+          },
+          {
+            "kind": "fetch",
+            "commodity": "砂石",
+            "quantity": 12
+          },
+          {
+            "kind": "go",
+            "to": "cbd-003",
+            "travel": {
+              "mode": "walk"
+            }
+          },
+          {
+            "kind": "sell-outside",
+            "commodity": "砂石",
+            "quantity": 4,
+            "minCurrencyOut": 240
+          }
+        ],
+        "note": "去 cbd-001 采集砂石（零体力消耗的免费原料），装进身上库存，走到 cbd-003 市场先试卖 4 吨，观察外市场对卖出的价格冲击。",
+        "validUntil": "Day 1 · 08:00"
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[2].stockId"]
+        }
+      },
+      "class": "R6"
+    },
+    {
+      "sample": 19,
+      "actorId": "mtv4-r00121",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 1936,
+      "arguments": {
+        "note": "去中央商务区市集（cbd-003），买 10 公斤面粉做加工原料，并各卖 1 公斤面粉和 1 公斤挂面，测出真实买卖价差",
+        "validUntil": "Day 1 · 14:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-003",
+              "travel": "walk"
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "面粉",
+              "quantity": 10,
+              "maxCurrencyIn": 85
+            }
+          },
+          {
+            "buy-outside": {
+              "commodity": "挂面",
+              "quantity": 1,
+              "maxCurrencyIn": 12
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "面粉",
+              "quantity": 1,
+              "minCurrencyOut": 1
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "挂面",
+              "quantity": 1,
+              "minCurrencyOut": 1
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 20,
+      "actorId": "mtv4-r00139",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2242,
+      "arguments": {
+        "note": "去CBD-001采砂石卖钱：零投入的劳务换现金流，先做9吨试水，价格低于700元就不卖。",
+        "validUntil": "Day 1 · 14:00",
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          },
+          {
+            "gather": {
+              "sourceId": "source-county-v2-g17-metro-city",
+              "forSeconds": 8100
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "砂石",
+              "quantity": 9,
+              "minCurrencyOut": 700
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 21,
+      "actorId": "mtv4-r00139",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 28800000,
+      "revision": 2245,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "auto"
+            }
+          }
+        ],
+        "note": "试算2",
+        "validUntil": "Day 1 · 14:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 22,
+      "actorId": "mtv4-r00139",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 28800000,
+      "revision": 2247,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": true
+            }
+          }
+        ],
+        "note": "a",
+        "validUntil": "Day 1 · 14:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 23,
+      "actorId": "mtv4-r00139",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 28800000,
+      "revision": 2248,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "auto"
+            }
+          }
+        ],
+        "note": "b",
+        "validUntil": "Day 1 · 14:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 24,
+      "actorId": "mtv4-r00139",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 28800000,
+      "revision": 2249,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "transit"
+            }
+          }
+        ],
+        "note": "c",
+        "validUntil": "Day 1 · 14:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 25,
+      "actorId": "mtv4-r00139",
+      "capability": "body.preview",
+      "via": "town body preview",
+      "simulationTime": 28800000,
+      "revision": 2250,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "cbd-001",
+              "travel": "walk"
+            }
+          }
+        ],
+        "note": "d",
+        "validUntil": "Day 1 · 14:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 26,
+      "actorId": "mtv4-r00143",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2363,
+      "arguments": {
+        "note": "去城西小学，把义务教育的课程读一读，把分数从22推到二级门槛70以上。",
+        "validUntil": "Day 1 · 10:00",
+        "legs": [
+          {
+            "go": {
+              "to": "west-primary-2",
+              "travel": "walk"
+            }
+          },
+          {
+            "study": {
+              "until": "Day 1 · 09:05"
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 27,
+      "actorId": "mtv4-r00143",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2369,
+      "arguments": {
+        "legs": [
+          {
+            "go": {
+              "to": "west-primary-2",
+              "travel": "auto"
+            }
+          },
+          {
+            "study": {
+              "until": "Day 1 · 09:05"
+            }
+          }
+        ],
+        "note": "去城西小学，把义务教育的课程读一读，把分数从22推到二级门槛70以上。",
+        "validUntil": "Day 1 · 10:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel"],
+          "missing": []
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 28,
+      "actorId": "mtv4-r00174",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2779,
+      "arguments": {
+        "note": "先去城西市场买些面条当口粮，再去中环采集砂石，靠自己劳动换点钱",
+        "validUntil": "Day 1 · 15:00",
+        "legs": [
+          {
+            "to": "west-003",
+            "travel": true
+          },
+          {
+            "commodity": "一碗面",
+            "quantity": 12,
+            "maxCurrencyIn": 250,
+            "buy-outside": true
+          },
+          {
+            "to": "cbd-001",
+            "travel": true
+          },
+          {
+            "sourceId": "county-v2-g17-metro-city",
+            "forSeconds": 6480,
+            "gather": true
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[0].kind", "legs[1].kind", "legs[2].kind", "legs[3].kind"]
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 29,
+      "actorId": "mtv4-r00174",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2782,
+      "arguments": {
+        "legs": [
+          {
+            "kind": "go",
+            "to": "west-003",
+            "travel": {}
+          },
+          {
+            "kind": "buy-outside",
+            "commodity": "一碗面",
+            "quantity": 12,
+            "maxCurrencyIn": 250
+          },
+          {
+            "kind": "go",
+            "to": "cbd-001",
+            "travel": {}
+          },
+          {
+            "kind": "gather",
+            "sourceId": "county-v2-g17-metro-city",
+            "forSeconds": 6480
+          }
+        ],
+        "note": "先去城西市场买些面条当口粮，再去中环采集砂石，靠自己劳动换钱",
+        "validUntil": "Day 1 · 15:00"
+      },
+      "w4": {
+        "reason": "body-intent-invalid",
+        "facts": {
+          "invalid": ["legs[0].travel.mode", "legs[2].travel.mode"],
+          "missing": []
+        }
+      },
+      "class": "R3"
+    },
+    {
+      "sample": 30,
+      "actorId": "mtv4-r00174",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2784,
+      "arguments": {
+        "legs": [
+          {
+            "kind": "go",
+            "to": "west-003",
+            "travel": {
+              "mode": "walk"
+            }
+          },
+          {
+            "kind": "buy-outside",
+            "commodity": "一碗面",
+            "quantity": 12,
+            "maxCurrencyIn": 250
+          },
+          {
+            "kind": "go",
+            "to": "cbd-001",
+            "travel": {
+              "mode": "walk"
+            }
+          },
+          {
+            "kind": "gather",
+            "sourceId": "county-v2-g17-metro-city",
+            "forSeconds": 6480
+          }
+        ],
+        "note": "先去城西市场买些面条当口粮，再去中环采集砂石，靠自己劳动换钱",
+        "validUntil": "Day 1 · 15:00"
+      },
+      "w4": {
+        "reason": "state-drifted",
+        "facts": {
+          "leg": 3,
+          "missing": true,
+          "sourceId": "county-v2-g17-metro-city"
+        }
+      },
+      "class": "R5"
+    },
+    {
+      "sample": 31,
+      "actorId": "mtv4-r00175",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2827,
+      "arguments": {
+        "note": "为第一批稻谷加工备料（1000 公斤稻谷配方 county-v2-g01）：补齐种子之外的五种投入",
+        "validUntil": "Day 1 · 12:00",
+        "legs": [
+          {
+            "type": "buy-outside",
+            "commodity": "化肥",
+            "quantity": 2.85,
+            "maxCurrencyIn": 330
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "店铺租金",
+            "quantity": 14.25,
+            "maxCurrencyIn": 320
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "柴油",
+            "quantity": 7.6,
+            "maxCurrencyIn": 110
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "电",
+            "quantity": 261.25,
+            "maxCurrencyIn": 240
+          },
+          {
+            "type": "buy-outside",
+            "commodity": "运输服务",
+            "quantity": 285,
+            "maxCurrencyIn": 320
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind"
+          ]
+        }
+      },
+      "class": "R2"
+    },
+    {
+      "sample": 32,
+      "actorId": "mtv4-r00179",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2860,
+      "arguments": {
+        "note": "去西区第2学校（west-primary-2）读2.5小时书，把教育分从72往180推，为三档考试做准备。",
+        "validUntil": "Day 1 · 12:00",
+        "legs": [
+          {
+            "go": "west-primary-2",
+            "travel": "walk"
+          },
+          {
+            "study": {
+              "until": "Day 1 · 10:30"
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[0].kind"]
+        }
+      },
+      "class": "R1"
+    },
+    {
+      "sample": 33,
+      "actorId": "mtv4-r00183",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2916,
+      "arguments": {
+        "note": "砂石是全镇唯一开工的原料来源，809 秒/单位换市场价约 90 元，比公共岗位工钱高得多。先去 cbd-001 挖 20 单位，再就地卖掉，落袋为安。",
+        "validUntil": "Day 1 · 20:00",
+        "legs": [
+          {
+            "to": "cbd-001",
+            "travel": {}
+          },
+          {
+            "gather": {
+              "sourceId": "county-v2-g17-metro-city",
+              "quantity": 20,
+              "forSeconds": 16180
+            }
+          },
+          {
+            "sell-outside": {
+              "commodity": "砂石",
+              "quantity": 20,
+              "minCurrencyOut": 1500
+            }
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": ["legs[0].kind"]
+        }
+      },
+      "class": "R3"
+    },
+    {
+      "sample": 34,
+      "actorId": "mtv4-r00183",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 2918,
+      "arguments": {
+        "legs": [
+          {
+            "kind": "go",
+            "to": "cbd-001",
+            "travel": {
+              "mode": "walk"
+            }
+          },
+          {
+            "kind": "gather",
+            "sourceId": "county-v2-g17-metro-city",
+            "quantity": 20,
+            "forSeconds": 16180
+          },
+          {
+            "kind": "sell-outside",
+            "commodity": "砂石",
+            "quantity": 20,
+            "minCurrencyOut": 1500
+          }
+        ],
+        "note": "砂石是全镇唯一开工的原料来源，809 秒/单位换市场价约 90 元，比公共岗位工钱高得多。先去 cbd-001 挖 20 单位，再就地卖掉，落袋为安。",
+        "validUntil": "Day 1 · 20:00"
+      },
+      "w4": {
+        "reason": "state-drifted",
+        "facts": {
+          "leg": 1,
+          "missing": true,
+          "sourceId": "county-v2-g17-metro-city"
+        }
+      },
+      "class": "R5"
+    },
+    {
+      "sample": 35,
+      "actorId": "mtv4-r00192",
+      "capability": "body.plan",
+      "via": "body_plan",
+      "simulationTime": 28800000,
+      "revision": 3071,
+      "arguments": {
+        "note": "买齐黏土配方的四种投入（柴油、电、运输服务、店铺租金），存入我家库存，准备生产100吨黏土",
+        "validUntil": "Day 1 · 12:00",
+        "legs": [
+          {
+            "commodity": "柴油",
+            "quantity": 72,
+            "maxCurrencyIn": 900
+          },
+          {
+            "commodity": "电",
+            "quantity": 63,
+            "maxCurrencyIn": 120
+          },
+          {
+            "commodity": "运输服务",
+            "quantity": 720,
+            "maxCurrencyIn": 950
+          },
+          {
+            "commodity": "店铺租金",
+            "quantity": 1.8,
+            "maxCurrencyIn": 60
+          },
+          {
+            "commodity": "柴油",
+            "quantity": 72
+          },
+          {
+            "commodity": "电",
+            "quantity": 63
+          },
+          {
+            "commodity": "运输服务",
+            "quantity": 720
+          },
+          {
+            "commodity": "店铺租金",
+            "quantity": 1.8
+          }
+        ]
+      },
+      "w4": {
+        "reason": "body-intent-incomplete",
+        "facts": {
+          "invalid": [],
+          "missing": [
+            "legs[0].kind",
+            "legs[1].kind",
+            "legs[2].kind",
+            "legs[3].kind",
+            "legs[4].kind",
+            "legs[5].kind",
+            "legs[6].kind",
+            "legs[7].kind"
+          ]
+        }
+      },
+      "class": "R2"
+    }
+  ]
+}

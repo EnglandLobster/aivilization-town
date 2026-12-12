@@ -75,6 +75,9 @@ import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
+import { InterruptDueIndexes } from './interrupts/dueIndexes';
+import { ResidentDueIndex } from './scaleEngine/residentDue';
+import { withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
 import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
@@ -162,6 +165,8 @@ import {
   planDefinitionTransferEvents,
   w1RealPorts,
   w1StationSlotsOf,
+  withOverlayDrafts,
+  withPreciseBatchNarrowing,
   withoutProjectionDraft,
 } from '@aivilization/world';
 import { rollPortDayState } from '@aivilization/economy';
@@ -298,6 +303,21 @@ export class OpenSocietyRuntime {
   private readonly brain: BrainAttention | undefined;
   /** Set while a promotion commit is being written, so it never promotes again. */
   private promoting = false;
+  /** scale-engine-v3 E6: the interrupt due indexes of this town, when the switch is on. */
+  private readonly dueIndexes: InterruptDueIndexes | undefined;
+  /** scale-engine-v3 E6: the residents with an active body intent or plan. */
+  private readonly residentDue: ResidentDueIndex | undefined;
+  /** scale-engine-v3: the entry point whose engine scope is in force (a command, an advance). */
+  private engineScope: 'invoke' | 'advance' | undefined;
+  private inEngine<T>(scope: 'invoke' | 'advance', engine: ScaleEngineV3Switches, run: () => T): T {
+    const outer = this.engineScope;
+    this.engineScope = scope;
+    try {
+      return withEngineV3(engine, run);
+    } finally {
+      this.engineScope = outer;
+    }
+  }
   constructor(
     rootDir: string,
     manifest?: OpenSocietyManifest,
@@ -305,6 +325,8 @@ export class OpenSocietyRuntime {
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
+    this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
+    this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     try {
       this.townDefinition = verifiedTownDefinition(this.manifest);
       if (
@@ -763,6 +785,16 @@ export class OpenSocietyRuntime {
    * tiers this is exactly `journal.commit`.
    */
   private commitToJournal(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
+    const revision = this.state.revision;
+    const committed = this.commitToJournalOnce(input);
+    // scale-engine-v3 E6: the due indexes follow every committed resident change.
+    if (this.state.revision > revision) {
+      this.dueIndexes?.touch(input.effects);
+      this.residentDue?.touch(input.effects);
+    }
+    return committed;
+  }
+  private commitToJournalOnce(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
     const brain = this.brain;
     if (brain === undefined) return this.journal.commit(input);
     const revision = this.state.revision;
@@ -1134,6 +1166,15 @@ export class OpenSocietyRuntime {
    */
   runDuePlans(): void {
     if (!this.state.actionPlans) return;
+    // scale-engine-v3 E6: only residents with an active plan, in the same order.
+    if (this.residentDue !== undefined) {
+      this.residentDue.visit(
+        'plan',
+        () => this.state,
+        (actorId) => this.runPlan(actorId),
+      );
+      return;
+    }
     const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
     for (const actorId of ids) this.runPlan(actorId);
   }
@@ -1232,6 +1273,12 @@ export class OpenSocietyRuntime {
       receipt: (actorId, requestId) => this.journal.lookup(actorId, requestId)?.result,
       commit: (actorId, requestId, capability, effects, data) =>
         this.systemCommit(actorId, requestId, capability, effects, data),
+      ...(this.residentDue === undefined
+        ? {}
+        : {
+            visitDue: (run: (actorId: string) => void) =>
+              this.residentDue!.visit('body', stateOf, run),
+          }),
     });
   }
   /**
@@ -1348,6 +1395,17 @@ export class OpenSocietyRuntime {
      */
     options: { readonly plan?: true; readonly body?: true } = {},
   ): OpenToolResult {
+    // scale-engine-v3 E3: the decision and the preview of its effects read overlays, not copies;
+    // E4: declared resident-keyed events are applied narrowed there too.
+    const engine = this.journal.engineV3;
+    if (engine !== undefined && this.engineScope !== 'invoke')
+      return this.inEngine('invoke', engine, () =>
+        withOverlayDrafts(engine.previewScope, () =>
+          withPreciseBatchNarrowing(engine.preciseBatchNarrowing, () =>
+            this.invoke(actorId, request, options),
+          ),
+        ),
+      );
     this.drainRecoveredBody();
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
@@ -1841,7 +1899,7 @@ export class OpenSocietyRuntime {
     // generation in this same commit. Read-only commands (no domain change) never reach this.
     const reconciled =
       changed && this.state.body !== undefined && afterBase !== undefined
-        ? reconcileStartedEffects(this.state, baseEffects, afterBase)
+        ? this.reconcileStarted(baseEffects, afterBase)
         : baseEffects;
     const withCare =
       afterBase === undefined ? reconciled : this.withCareEpisodeEvents(afterBase, reconciled);
@@ -1865,6 +1923,7 @@ export class OpenSocietyRuntime {
             this.state.world.clock.now,
             afterForInterrupt,
             this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+            this.dueIndexes,
           )
         : withCare;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
@@ -1933,6 +1992,19 @@ export class OpenSocietyRuntime {
       });
     }
     this.settleHouseholdSettlements();
+  }
+  /**
+   * `reconcileStartedEffects` on the current state. scale-engine-v3 E6: when no resident before or
+   * in this commit holds a started activity there is nothing to reconcile, so the whole-town read of
+   * the preview is skipped (the same effects).
+   */
+  private reconcileStarted(
+    effects: OpenSocietyEffects,
+    after: OpenSocietyState | undefined,
+  ): OpenSocietyEffects {
+    if (this.residentDue !== undefined && !this.residentDue.anyStarted(this.state, effects))
+      return effects;
+    return reconcileStartedEffects(this.state, effects, after);
   }
   /** Care-incident transitions derived from one post-command/post-advance state. */
   private withCareEpisodeEvents(
@@ -2096,6 +2168,18 @@ export class OpenSocietyRuntime {
     return this.journal.runInCommitGroup(() => this.advanceTimeGrouped(deltaMs, requestId));
   }
   private advanceTimeGrouped(deltaMs: number, requestId: string): OpenToolResult {
+    // scale-engine-v3: an advance settles every resident (O(N) by nature) and copies each table
+    // once; E3's overlays there only add indirection (a command run from it opens its own). E4
+    // narrows its declared resident-keyed events (arrivals).
+    const engine = this.journal.engineV3;
+    if (engine !== undefined && this.engineScope !== 'advance')
+      return this.inEngine('advance', engine, () =>
+        withOverlayDrafts(false, () =>
+          withPreciseBatchNarrowing(engine.preciseBatchNarrowing, () =>
+            this.advanceTimeGrouped(deltaMs, requestId),
+          ),
+        ),
+      );
     this.drainRecoveredBody();
     if (this.journal.isHistoricalRequest(requestId)) return this.failure('historical-request-id');
     if (
@@ -2437,7 +2521,7 @@ export class OpenSocietyRuntime {
         ),
       },
     };
-    const reconciledAdvance = reconcileStartedEffects(this.state, advanceBase, afterAdvance);
+    const reconciledAdvance = this.reconcileStarted(advanceBase, afterAdvance);
     const withCare = this.withCareEpisodeEvents(afterAdvance, reconciledAdvance);
     const afterForInterrupt =
       withCare === reconciledAdvance ? afterAdvance : applyOpenSocietyEffects(this.state, withCare);
@@ -2455,6 +2539,7 @@ export class OpenSocietyRuntime {
         next.world.clock.now,
         afterForInterrupt,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+        this.dueIndexes,
       ),
       result: {
         ok: true,
@@ -3010,7 +3095,7 @@ export class OpenSocietyRuntime {
     const reconciledTransit =
       this.state.body === undefined || transitAfter === undefined
         ? transitEffects
-        : reconcileStartedEffects(this.state, transitEffects, transitAfter);
+        : this.reconcileStarted(transitEffects, transitAfter);
     this.systemCommit('system', requestId, 'system.transit', reconciledTransit, {
       at,
       policyVersion: x.policyVersion,

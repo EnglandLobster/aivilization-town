@@ -37,6 +37,11 @@ type BodyExecutionPorts = {
     effects: OpenSocietyEffects,
     data: unknown,
   ) => unknown;
+  /**
+   * `scale-engine-v3` E6: visit only the residents with an active intent, in ID order (the same
+   * residents and order the full scan acts on). Absent, every resident is scanned.
+   */
+  readonly visitDue?: (run: (actorId: string) => void) => void;
 };
 
 /**
@@ -49,6 +54,10 @@ export function runDueBody(ports: BodyExecutionPorts): void {
   if (ports.state.body === undefined) return;
   const policy = bodyPolicyOf(ports.manifest);
   if (policy === undefined) return;
+  if (ports.visitDue !== undefined) {
+    ports.visitDue((actorId) => runOne(ports, actorId, policy));
+    return;
+  }
   const ids = Object.keys(ports.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
   for (const actorId of ids) runOne(ports, actorId, policy);
 }

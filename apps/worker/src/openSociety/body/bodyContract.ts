@@ -486,7 +486,7 @@ function requestFor(
         ok: true,
         name: 'stocks.withdraw',
         arguments: {
-          id: leg.stockId,
+          id: leg.stockId ?? fill.stockId,
           expectedRevision: fill.expectedRevision,
           items: { [leg.commodity]: leg.quantity },
         },

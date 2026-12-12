@@ -61,7 +61,9 @@ export const foodOutInterruptSource: InterruptSource = {
         sourceIds: readonly string[];
       };
     }[] = [];
-    for (const residentId of sortedResidentIds(state.residents)) {
+    // scale-engine-v3 E6: with the due indexes, only the residents that may hold a routine.
+    for (const residentId of input.indexes?.routineHolders(state, input.effects) ??
+      sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
       if (resident.deceased !== undefined) continue;
       const agent = state.world.agents[residentId];
@@ -103,7 +105,8 @@ export const selfConditionInterruptSource: InterruptSource = {
         sourceIds: readonly string[];
       };
     }[] = [];
-    for (const residentId of sortedResidentIds(state.residents)) {
+    for (const residentId of input.indexes?.routineHolders(state, input.effects) ??
+      sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
       if (resident.deceased !== undefined) continue;
       for (const routine of resident.routines ?? []) {

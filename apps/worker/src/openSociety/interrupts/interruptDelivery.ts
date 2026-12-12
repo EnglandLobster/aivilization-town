@@ -1,3 +1,4 @@
+import type { InterruptDueIndexes } from './dueIndexes';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { isResidentPresent } from '@aivilization/world';
 import type {
@@ -127,6 +128,8 @@ export function withInterruptSignals(
   at: number,
   after?: OpenSocietyState,
   clock: InterruptClock = {},
+  /** scale-engine-v3 E6: the runtime's due indexes (same signals, fewer residents read). */
+  indexes?: InterruptDueIndexes,
 ): OpenSocietyEffects {
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
   const detected = new Map<string, NewSignal>();
@@ -139,6 +142,7 @@ export function withInterruptSignals(
       at,
       policy,
       clock,
+      ...(indexes === undefined ? {} : { indexes }),
     })) {
       const resident = state.residents[hit.residentId];
       if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;

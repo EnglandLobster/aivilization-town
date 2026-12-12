@@ -35,7 +35,13 @@ export type BodyLeg =
   | { readonly kind: 'go'; readonly to: string; readonly travel: TravelRule }
   | {
       readonly kind: 'fetch';
-      readonly stockId: string;
+      /** Absent only with `stockFromLeg` (`body-input-v2` N3). */
+      readonly stockId?: string;
+      /**
+       * `body-input-v2` N3: the stock an earlier `gather` leg of this intent opens at this place,
+       * resolved when this leg runs (your own stock here holding the goods, as `stocks.withdraw`).
+       */
+      readonly stockFromLeg?: number;
       readonly commodity: string;
       readonly quantity: number;
     }

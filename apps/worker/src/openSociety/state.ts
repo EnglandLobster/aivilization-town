@@ -2,13 +2,22 @@ import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
 import { principalReplayAuthority } from './principalCollectiveAuthority';
 import {
-  applyWorldEventWithPrincipalAuthority,
+  applyWorldEventPrecisely,
   createProjectionDraft,
+  withPreciseBatchNarrowing,
   withProjectionDraft,
   type ProjectionDraft,
 } from '@aivilization/world';
 import { assertResourceControlPolicy } from '@aivilization/authority';
-import { createLineageTables, type LineageTables } from '@aivilization/sim-core';
+import { engineV3Switch, withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
+import {
+  createLineageTables,
+  overlayChanges,
+  overlayDraftsOn,
+  overlayTable,
+  withOverlayDrafts,
+  type LineageTables,
+} from '@aivilization/sim-core';
 import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
 import { applySharedRecordsEvent, emptySharedRecordsState } from '@aivilization/information';
 import { applyCoordinationEvent, emptyCoordinationState } from '@aivilization/collaboration';
@@ -463,7 +472,9 @@ function changedTable<T>(
     lineage.defer(table, changes, write);
     return table;
   }
-  const copy = { ...table } as Record<string, T>;
+  // scale-engine-v3 E3: a preview reads the table through an overlay holding only these changes.
+  const copy: Record<string, T> =
+    lineage === undefined && overlayDraftsOn() ? overlayTable(table) : { ...table };
   write(copy, changes);
   lineage?.adopt(copy);
   return copy;
@@ -483,7 +494,7 @@ function applyEffectsInDraft(
   }
   if (effects.effectOrder !== undefined) {
     const working = applyOrderedProgramEffects(state, effects, (packetState, packet) =>
-      applyUnorderedSocietyEffects(packetState, packet, draft, lineage),
+      applyUnorderedSocietyEffects(packetState, packet, draft, lineage, true),
     );
     // UI and cognitive delivery metadata follows the complete atomic domain transition.
     return applyEffectsInDraft(
@@ -517,6 +528,8 @@ function applyUnorderedSocietyEffects(
   effects: OpenSocietyEffects,
   draft: ProjectionDraft,
   lineage: CommitLineage | undefined,
+  /** One packet of an ordered commit (more follow it in the same apply). */
+  orderedPacket = false,
 ): OpenSocietyState {
   let world = state.world;
   let balanceOfPayments = state.balanceOfPayments;
@@ -534,7 +547,8 @@ function applyUnorderedSocietyEffects(
       for (const event of effects.worldEvents ?? []) {
         if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
         const before = world;
-        world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
+        // scale-engine-v3 E4: a declared resident-keyed event writes only its own entries.
+        world = applyWorldEventPrecisely(world, event, principalAuthority);
         worldSequence = event.sequence;
         if (balanceOfPayments !== undefined)
           balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
@@ -614,7 +628,17 @@ function applyUnorderedSocietyEffects(
     state.tieredHistory === undefined || !effects.experiences?.length
       ? state.tieredHistory
       : foldTieredHistory(state.tieredHistory, effects.experiences);
-  const residents = upsert(state.residents, effects.residents, (resident) => resident.actorId);
+  // scale-engine-v3 (E4 in-place commit writes): a journal commit reads its residents through an
+  // overlay and defers the same writes, in order, to the lineage-owned table (O(changes), not a
+  // copy of every resident per commit); every other apply keeps the copy (or a preview overlay).
+  // The packets of an ordered commit keep the copy path: each reads the residents the previous
+  // packet wrote, so nothing of this table is deferred before the commit's last call.
+  const residentsInPlace =
+    lineage !== undefined && !orderedPacket && engineV3Switch('preciseBatchNarrowing');
+  const residentsBase = state.residents;
+  const residents = residentsInPlace
+    ? overlayWith(residentsBase, effects.residents)
+    : upsert(state.residents, effects.residents, (resident) => resident.actorId);
   let arrivedResidents = state.arrivedResidents;
   if (effects.arrivals?.length) {
     const added: Record<string, ResidentIdentity> = { ...arrivedResidents };
@@ -690,8 +714,24 @@ function applyUnorderedSocietyEffects(
   }
   // resident-nearby-v1: the stay record follows committed movement, here in the reducer so replay
   // derives exactly the same `presence` and index as the live commit (never a runtime-only hook).
-  const presence = derivePresenceAfter({ before: state, transits, world, residents, effects });
-  const finalResidents = presence?.residents ?? residents;
+  const presence = derivePresenceAfter({
+    before: state,
+    transits,
+    world,
+    residents,
+    effects,
+    incremental: engineV3Switch('incrementalPresenceIndex'),
+    ...(residentsInPlace
+      ? { writable: () => residents }
+      : overlayDraftsOn()
+        ? { writable: () => overlayTable(residents) }
+        : {}),
+  });
+  // What this commit reads of its residents, and what it commits (deferred when in place).
+  const viewResidents = presence?.residents ?? residents;
+  const finalResidents = residentsInPlace
+    ? changedTable(residentsBase, overlayChanges(viewResidents), lineage)
+    : viewResidents;
   return {
     ...state,
     ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
@@ -729,7 +769,7 @@ function applyUnorderedSocietyEffects(
     ...(featureConsents === undefined ? {} : { featureConsents }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),
-    ...referencedTurns(state, finalResidents, effects, lineage),
+    ...referencedTurns(state, viewResidents, effects, lineage),
   };
 }
 /**
@@ -743,7 +783,22 @@ function upsert<T>(
   key: (entry: T) => string,
 ): Readonly<Record<string, T>> {
   if (!changed?.length) return table;
+  // scale-engine-v3 E3: the same writes, in order, into an overlay instead of a copy.
+  if (overlayDraftsOn()) {
+    const next = overlayTable(table);
+    for (const entry of changed) next[key(entry)] = entry;
+    return next;
+  }
   return { ...table, ...Object.fromEntries(changed.map((entry) => [key(entry), entry])) };
+}
+/** `table` read through an overlay holding the changed entries (written in `changed` order). */
+function overlayWith<T extends { readonly actorId: string }>(
+  table: Readonly<Record<string, T>>,
+  changed: readonly T[] | undefined,
+): Readonly<Record<string, T>> {
+  const view = overlayTable(table);
+  for (const entry of changed ?? []) view[entry.actorId] = entry;
+  return view;
 }
 /**
  * Pending reminders by ID. A reminder that is done (fired or cancelled) leaves the state; it and
@@ -897,19 +952,31 @@ function appendExperiences(
 export function applyOpenSocietyCommit(
   state: OpenSocietyState,
   commit: OpenSocietyCommit,
-  options: { readonly lineage?: CommitLineage } = {},
+  options: {
+    readonly lineage?: CommitLineage;
+    /** scale-engine-v3: the switches in force for this commit (same bytes with any of them). */
+    readonly engine?: ScaleEngineV3Switches;
+  } = {},
 ): OpenSocietyState {
   if (commit.sequence !== state.revision + 1) throw new Error('journal-sequence-gap');
   options.lineage?.assertSettled();
-  const next = applyEffectsInDraft(
-    state,
-    commit,
-    createProjectionDraft(options.lineage?.worldTables),
-    options.lineage,
+  // A committed state never holds an overlay (scale-engine-v3 E3): every table here is plain.
+  const precise = options.engine?.preciseBatchNarrowing === true;
+  return withEngineV3(options.engine, () =>
+    withOverlayDrafts(false, () =>
+      withPreciseBatchNarrowing(precise, () => {
+        const next = applyEffectsInDraft(
+          state,
+          commit,
+          createProjectionDraft(options.lineage?.worldTables),
+          options.lineage,
+        );
+        const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
+        return {
+          ...recordReviewFacts(state, recorded, commit),
+          revision: commit.sequence,
+        };
+      }),
+    ),
   );
-  const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
-  return {
-    ...recordReviewFacts(state, recorded, commit),
-    revision: commit.sequence,
-  };
 }

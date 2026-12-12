@@ -12,9 +12,13 @@ export {
   createProjectionDraft,
   endProjectionDraft,
   hasProjectionDraft,
+  overlayDraftsOn,
+  overlayTable,
+  overlayWrittenKeys,
   registerTableIndex,
   withoutProjectionDraft,
   withProjectionDraft,
+  withOverlayDrafts,
   withWritableTables,
   type ProjectionDraft,
 } from '@aivilization/sim-core';

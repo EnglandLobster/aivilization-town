@@ -1,3 +1,5 @@
+import { overlayWrittenKeys } from '@aivilization/world';
+import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
@@ -9,6 +11,18 @@ import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/socie
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 const AXES = ['satiety', 'energy', 'health'] as const;
+
+/**
+ * The agents a commit's preview wrote: none when the agent table is the committed one, the
+ * overlay's written ids when the preview wrote into an overlay, else unknown (`undefined`).
+ */
+function writtenAgents(
+  before: OpenSocietyState,
+  after: OpenSocietyState,
+): readonly string[] | undefined {
+  if (after.world.agents === before.world.agents) return [];
+  return overlayWrittenKeys(after.world.agents, before.world.agents);
+}
 
 const detected = (
   residentId: string,
@@ -44,7 +58,11 @@ export const bodyThresholdSource: InterruptSource = {
     // Only a body whose physiology record changed can cross a line, so only those are sorted and
     // read (an unchanged record is the same object): the same signals, in the same order, without
     // sorting and checking the whole town on every commit.
-    const changed = Object.keys(after.residents).filter((residentId) => {
+    // scale-engine-v3 E6: only an agent record the commit wrote can hold a new physiology object;
+    // with the due indexes, those are read from the overlay the preview wrote them into.
+    const written = input.indexes === undefined ? undefined : writtenAgents(input.state, after);
+    const changed = (written ?? Object.keys(after.residents)).filter((residentId) => {
+      if (written !== undefined && !Object.hasOwn(after.residents, residentId)) return false;
       const before = input.state.world.agents[residentId]?.physiology;
       const now = after.world.agents[residentId]?.physiology;
       return before !== undefined && now !== undefined && before !== now;
@@ -199,6 +217,29 @@ const dailyReflectionSource: InterruptSource = {
     const defaultPoint = pointOf(policy.reflectionDayFraction);
     const residents = input.state.residents;
     const agents = input.state.world.agents;
+    // scale-engine-v3 E6: the day's reflection queue answers with the same residents, already
+    // sorted, leaving out only those whose signal the hook would drop as pending or delivered.
+    const queued = input.indexes?.reflectionDue({
+      state: input.state,
+      effects: input.effects,
+      at: input.at,
+      day,
+      pointOf: (resident) => {
+        const fraction = resident?.attention?.reflection.dayFraction;
+        return fraction === undefined ? defaultPoint : pointOf(fraction);
+      },
+      key: `daily-reflection:day-${day}`,
+    });
+    if (queued !== undefined)
+      return queued.map((residentId) =>
+        detected(
+          residentId,
+          input.at,
+          `day-${day}`,
+          `The daily reflection point has come (day ${day + 1}).`,
+          [`daily-reflection:${day}`],
+        ),
+      );
     const due: string[] = [];
     for (const residentId of Object.keys(residents)) {
       const attention = residents[residentId]?.attention;

@@ -9,6 +9,9 @@
 //   - money supply is conserved;
 //   - a fresh open replays to exactly the same state and leaves the journal bytes unchanged;
 //   - brain-call-mix.mjs can parse the resulting town directory.
+// Then body-input-v2 (RFC W5 §7.3): the 35 Item 27 body plans the strict W4 layer refused, replayed
+// in a metro-v4 town with the key off (every refusal as W4 gave it) and on (at most 4 left for
+// their shape, every rewrite listed, no fare filled in).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -19,7 +22,9 @@ import {
   OpenSocietyRuntime,
   createEconomicCompositionPayload,
   createTownManifest,
+  residentIds,
   townV2BodyFeatures,
+  townV2LifeFeatures,
 } from '@aivilization/worker';
 
 /** Circulating money = every domestic account; it must equal the projection's moneySupply. */
@@ -248,3 +253,77 @@ try {
   }
   rmSync(root, { recursive: true, force: true });
 }
+
+// body-input-v2: the Item 27 corpus against the built package.
+const corpus = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL('../../../specs/data/w5-body/item27-body-refusals.json', import.meta.url),
+    ),
+    'utf8',
+  ),
+);
+const SHAPE = new Set(['body-intent-incomplete', 'body-intent-invalid']);
+const replayCorpus = (bodyInputV2) => {
+  const town = mkdtempSync(join(tmpdir(), 'resident-verify-body-input-'));
+  const replay = new OpenSocietyRuntime(
+    town,
+    createTownManifest({
+      profile: 'metro-v4',
+      count: 500,
+      simulationId: 'verify-body-input-v2',
+      ...townV2LifeFeatures(1),
+      publicRegistries: true,
+      marketStreet: true,
+      ...(bodyInputV2 ? { bodyInputV2: true } : {}),
+    }),
+  );
+  try {
+    const ids = residentIds(replay.state);
+    const actors = [...new Set(corpus.samples.map((sample) => sample.actorId))].sort();
+    const reasons = new Map();
+    let n = 0;
+    for (const sample of corpus.samples) {
+      while (replay.state.world.clock.now < sample.simulationTime)
+        replay.advanceTime(
+          Math.min(HOUR, sample.simulationTime - replay.state.world.clock.now),
+          `advance-${++n}`,
+        );
+      const actor = ids[actors.indexOf(sample.actorId)];
+      replay.beginTurn(actor);
+      const result = replay.invoke(actor, {
+        name: 'body.preview',
+        arguments: sample.arguments,
+        requestId: `replay-${++n}`,
+      });
+      replay.finishTurn(actor, { summary: 'replayed' });
+      assert.equal(result.ok, true);
+      reasons.set(sample.sample, result.data.valid === false ? result.data.reason : 'valid');
+    }
+    return reasons;
+  } finally {
+    replay.close();
+    rmSync(town, { recursive: true, force: true });
+  }
+};
+const strict = replayCorpus(false);
+for (const sample of corpus.samples) assert.equal(strict.get(sample.sample), sample.w4.reason);
+const tolerant = replayCorpus(true);
+const shapeLeft = corpus.samples.filter((sample) => SHAPE.has(tolerant.get(sample.sample)));
+assert.ok(shapeLeft.length <= 4, `shape refusals ${shapeLeft.length}`);
+console.log(
+  JSON.stringify({
+    bodyInputV2: {
+      passed: true,
+      samples: corpus.samples.length,
+      w4ShapeRefusals: corpus.samples.filter((sample) => SHAPE.has(sample.w4.reason)).length,
+      shapeRefusalsLeft: shapeLeft.map((sample) => sample.sample),
+      outcomes: Object.fromEntries(
+        [...new Set(tolerant.values())].map((reason) => [
+          reason,
+          [...tolerant.values()].filter((other) => other === reason).length,
+        ]),
+      ),
+    },
+  }),
+);

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
-  applyWorldEvent,
+  applyWorldEventPrecisely,
   beginProjectionDraft,
   createProjectionDraft,
   endProjectionDraft,
@@ -155,8 +155,9 @@ function settleBeforeDependents(
   // events (RFC W2a D15(f)) instead of once per event. The draft is visible only while the chain
   // applies its own events, never to `truth` or to the settlement it compares against.
   let draft = createProjectionDraft();
+  // scale-engine-v3 E4: an arrival on the chain writes only its own body and journey.
   const applyStale = (event: WorldEvent) =>
-    withProjectionDraft(draft, () => applyWorldEvent(stale, event));
+    withProjectionDraft(draft, () => applyWorldEventPrecisely(stale, event));
   // An event the chain could not apply may have written part of itself into the draft's tables:
   // the chain is rebuilt from the committed world and the events recorded so far, in a new draft.
   const rebuildStale = () => {

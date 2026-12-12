@@ -24,7 +24,8 @@
 //     [--messages-per-day R] [--face-to-face-per-day R] [--orders-per-day R] (scripted social load)
 //     [--requests-per-wake N] (default: the Town G measured divisor; requests stay `extrapolated`)
 //     [--no-genesis] (skip the full replay from genesis) [--out FILE] [--label TEXT]
-//     [--engine w2a-s2|scale-engine-v2] (RFC W4 §10: which engine applies commits; same bytes)
+//     [--engine w2a-s2|scale-engine-v2|scale-engine-v3] (RFC W4 §10, W5 §7.1: which engine
+//     computes the town; same bytes) [--engine-off SWITCH,...] (v3 switches turned off, for A/B)
 //     [--rss-abort-mb N] (abort, recorded as a failure, once resident memory passes N MB)
 //     [--w4-brain] (metro-v4: found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
 //     [--hours H] (simulate H hours instead of --days)
@@ -101,6 +102,7 @@ const { values } = parseArgs({
     // A definition-declared town bound (scale.capacity); absent keeps the v0 bound of 2,000.
     capacity: { type: 'string' },
     engine: { type: 'string' },
+    'engine-off': { type: 'string' },
     'rss-abort-mb': { type: 'string' },
     'w4-brain': { type: 'boolean', default: false },
     hours: { type: 'string' },
@@ -112,15 +114,29 @@ const { values } = parseArgs({
   },
 });
 const count = Number(values.count);
+// An interrupted run (SIGINT) exits normally, so a --cpu-prof profile of it is still written.
+process.on('SIGINT', () => {
+  console.error(JSON.stringify({ interrupted: 'SIGINT' }));
+  process.exit(130);
+});
 let seededId = 0;
 const requestId = values['seeded-ids']
   ? () => `00000000-0000-4000-8000-${String(++seededId).padStart(12, '0')}`
   : randomUUID;
 const simDays = values.hours === undefined ? Number(values.days) : Number(values.hours) / 24;
 const engine = values.engine;
-if (engine !== undefined && engine !== 'w2a-s2' && engine !== 'scale-engine-v2')
-  throw new Error('--engine must be w2a-s2 or scale-engine-v2');
-const storage = engine === undefined ? undefined : { engine };
+if (
+  engine !== undefined &&
+  engine !== 'w2a-s2' &&
+  engine !== 'scale-engine-v2' &&
+  engine !== 'scale-engine-v3'
+)
+  throw new Error('--engine must be w2a-s2, scale-engine-v2 or scale-engine-v3');
+// RFC W5 §7.1: single v3 switches off for an A/B of one switch (`--engine-off previewScope,dueIndexes`).
+const engineOff = (values['engine-off'] ?? '').split(',').filter(Boolean);
+const engineSwitches = Object.fromEntries(engineOff.map((name) => [name, false]));
+const storage =
+  engine === undefined ? undefined : { engine, ...(engineOff.length ? { engineSwitches } : {}) };
 const rssAbortMb =
   values['rss-abort-mb'] === undefined ? undefined : Number(values['rss-abort-mb']);
 // A controlled run above the v0 bound must come from a definition that declares the capacity:
@@ -633,6 +649,12 @@ try {
     if (cadence !== undefined) advance(cadence);
   }
   const wallMs = performance.now() - wallStart;
+  // Phases after the measured window go to stderr, so a long replay is visible while it runs.
+  const phase = (name) =>
+    console.error(
+      JSON.stringify({ phase: name, wallSeconds: round((performance.now() - wallStart) / 1000) }),
+    );
+  phase('measured');
   ids = residentIds(runtime.state);
   const simulated = (runtime.state.world.clock.now - start) / 86_400_000;
   globalThis.gc?.();
@@ -684,6 +706,7 @@ try {
   // ledgers divide by: measured from the clock, not assumed from --count.
   const everLived = ids.length;
   const populationForRates = Object.keys(runtime.state.world.agents).length || count;
+  phase('snapshot-reopen');
   const snapshotStart = performance.now();
   runtime = new OpenSocietyRuntime(root, undefined, storage);
   const reopenMs = performance.now() - snapshotStart;
@@ -698,6 +721,7 @@ try {
   let genesisReplay;
   if (!values['no-genesis']) {
     rmSync(join(root, 'journal-snapshots'), { recursive: true, force: true });
+    phase('genesis-replay');
     const genesisStart = performance.now();
     runtime = new OpenSocietyRuntime(root, undefined, storage);
     const genesisMs = performance.now() - genesisStart;

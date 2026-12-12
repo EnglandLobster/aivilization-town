@@ -138,6 +138,20 @@ export function bindLegTerms(
       };
     }
     case 'fetch': {
+      // body-input-v2 N3: the stock an earlier gather opens here is bound when the leg runs.
+      if (leg.stockId === undefined)
+        return {
+          ok: true,
+          terms: {
+            exact: {
+              stockId: null,
+              stockFromLeg: leg.stockFromLeg ?? null,
+              commodity: leg.commodity,
+              quantity: leg.quantity,
+            },
+            bounds: {},
+          },
+        };
       const stock = stockOf(state, leg.stockId);
       if (!stock)
         return {
@@ -699,6 +713,44 @@ function withinUntil(now: number, validUntil: number): BodyRefusal | undefined {
  * `fill` holds the mechanical values the world command needs, and the executor passes them
  * explicitly (never through `withMechanicalArguments`).
  */
+/**
+ * `body-input-v2` N3: a fetch whose stock is the one an earlier gather of the intent opened here,
+ * bound now by the `stocks.withdraw` rule: your own stock at this place, not closed, holding the
+ * goods, the first by id. Nothing else is chosen: no stock, wrong place or too little stops.
+ */
+function deferredFetch(
+  state: OpenSocietyState,
+  actorId: string,
+  leg: Extract<BodyLeg, { kind: 'fetch' }>,
+  exact: Parameters<typeof changedFields>[0] | undefined,
+): LegCheck {
+  const changed = changedFields(exact ?? {}, {
+    stockId: null,
+    stockFromLeg: leg.stockFromLeg ?? null,
+    commodity: leg.commodity,
+    quantity: leg.quantity,
+  });
+  if (changed.length) return termsChanged(changed);
+  const here = state.world.agents[actorId]?.locationId ?? undefined;
+  const stock = Object.values(state.world.materials?.stocks ?? {})
+    .filter(
+      (candidate) =>
+        candidate.locationId === here &&
+        candidate.status !== 'closed' &&
+        personallyControls(candidate, actorId) &&
+        (candidate.inventory[leg.commodity] ?? 0) >= leg.quantity,
+    )
+    .sort((left, right) => left.id.localeCompare(right.id, 'en'))[0];
+  if (stock === undefined)
+    return fail('out-of-stock', {
+      commodity: leg.commodity,
+      requested: leg.quantity,
+      here: here ?? null,
+      stockFromLeg: leg.stockFromLeg ?? null,
+    });
+  return { ok: true, fill: { stockId: stock.id, expectedRevision: stock.revision } };
+}
+
 export function checkLegTerms(
   state: OpenSocietyState,
   actorId: string,
@@ -754,6 +806,7 @@ export function checkLegTerms(
       return { ok: true, fill: {} };
     }
     case 'fetch': {
+      if (leg.stockId === undefined) return deferredFetch(state, actorId, leg, exact);
       const stock = stockOf(state, leg.stockId);
       if (!stock) return fail('out-of-stock', { stockId: leg.stockId, missing: true });
       if (!personallyControls(stock, actorId))

@@ -2,6 +2,7 @@ import type { OpenAgentInterruptsPolicy, OpenAgentPolicy } from '@aivilization/a
 import type { EmergencyCategory } from '@aivilization/society';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 import type { ReplyWakeLedger } from './replyWake';
+import type { InterruptDueIndexes } from './dueIndexes';
 
 /**
  * Stage 1 interrupt hook contract (`resident-interrupts-v1`). The hook is the only place that may
@@ -46,6 +47,11 @@ export type InterruptDetection = {
   readonly policy: OpenAgentPolicy;
   /** The town clock (day length, wake grid, passive physiology) the rule can use. */
   readonly clock: InterruptClock;
+  /**
+   * `scale-engine-v3` E6: the runtime's due indexes; a source with an index reads only the
+   * residents it names (the same signals). Absent, every source scans as before.
+   */
+  readonly indexes?: InterruptDueIndexes;
 };
 
 /**

@@ -1,6 +1,12 @@
 import { isResidentPresent, registerTableIndex, type WorldProjection } from '@aivilization/world';
 import { residentActivityStage } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
+import { ENGINE_SHADOW } from '../scaleEngine/policy';
+import {
+  forgetPresenceIndex,
+  knowPresenceIndex,
+  updatedPresenceIndex,
+} from './presenceIncremental';
 import {
   compareNearbyPresence,
   IN_PERSON_VISIBLE_MS,
@@ -89,6 +95,13 @@ export function derivePresenceAfter(input: {
   readonly world: WorldProjection;
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
   readonly effects: OpenSocietyEffects;
+  /** scale-engine-v3 E5: update the stored index from the changed residents (same bytes). */
+  readonly incremental?: boolean;
+  /**
+   * scale-engine-v3: the table stays are written into (an overlay, or the commit's own view);
+   * absent, a copy of `residents`.
+   */
+  readonly writable?: () => Record<string, ResidentRuntimeState>;
 }): PresenceUpdate | undefined {
   const { before, world, residents, effects } = input;
   if (before.nearby === undefined) return undefined;
@@ -124,7 +137,8 @@ export function derivePresenceAfter(input: {
 
   let next: Record<string, ResidentRuntimeState> | undefined;
   const current = (id: string): ResidentRuntimeState | undefined => next?.[id] ?? residents[id];
-  const writable = (): Record<string, ResidentRuntimeState> => next ?? (next = { ...residents });
+  const writable = (): Record<string, ResidentRuntimeState> =>
+    next ?? (next = input.writable?.() ?? { ...residents });
 
   for (const id of departed) {
     const resident = current(id);
@@ -147,10 +161,44 @@ export function derivePresenceAfter(input: {
   }
   if (next === undefined) {
     // Nothing moved; keep the stored index unless a partial state never built one.
-    if (before.presenceIndex !== undefined) return undefined;
+    if (before.presenceIndex !== undefined) {
+      // E5: a stay changed by the commit's own records leaves the kept index behind its residents.
+      if (
+        input.incremental &&
+        effects.residents?.some((r) => r.presence !== before.residents[r.actorId]?.presence)
+      )
+        forgetPresenceIndex(before.presenceIndex);
+      return undefined;
+    }
     return { residents, presenceIndex: presenceIndexFromResidents(residents) };
   }
-  return { residents: next, presenceIndex: presenceIndexFromResidents(next) };
+  if (input.incremental && before.presenceIndex !== undefined && !effects.arrivals?.length) {
+    const changed = [
+      ...(effects.residents ?? []).map((r) => r.actorId),
+      ...departed,
+      ...arrivals.keys(),
+    ];
+    const updated = updatedPresenceIndex({
+      index: before.presenceIndex,
+      before: before.residents,
+      next,
+      changed,
+      verify: (index) =>
+        JSON.stringify(index) === JSON.stringify(presenceIndexFromResidents(before.residents)),
+    });
+    if (updated !== undefined) {
+      // `AIVILIZATION_ENGINE_SHADOW=1`: every update is checked against the rebuild.
+      if (
+        ENGINE_SHADOW &&
+        JSON.stringify(updated) !== JSON.stringify(presenceIndexFromResidents(next))
+      )
+        throw new Error('engine-shadow-diverged:presence-index');
+      return { residents: next, presenceIndex: updated };
+    }
+  }
+  const rebuilt = presenceIndexFromResidents(next);
+  if (input.incremental) knowPresenceIndex(rebuilt, next);
+  return { residents: next, presenceIndex: rebuilt };
 }
 
 /** Whether the resident is physically standing at the place now (not walking, riding or gone). */

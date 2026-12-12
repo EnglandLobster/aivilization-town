@@ -8,7 +8,8 @@
  * it writes nothing. Each call ends one of four ways:
  *
  * - `ok`: the town (or the tree's help) answered ok;
- * - `refused`: the town answered and refused (its answer carries a revision): a rule held;
+ * - `refused`: the town answered and refused (its answer carries a revision): a rule held; a body
+ *   preview that reports the plan invalid counts here too;
  * - `failed`: the call never reached a rule: an unknown name, unreadable arguments, a transport
  *   error, a tree miss;
  * - `notRun`: the driver answered without running it (an output cut at the limit, a closing step).
@@ -91,8 +92,17 @@ export function toolDiagnosticsOutcome(trace: Message): {
   readonly outcome: Outcome;
   readonly error?: string;
 } {
-  if (trace.ok === true) return { outcome: 'ok' };
   const output = parse(trace.output);
+  // A body preview answers ok with `valid: false` when the plan it checked would be refused: the
+  // resident's plan was refused, so it counts as one (RFC W5 §7.3; Item 27 found 6 hidden here).
+  if (trace.ok === true) {
+    const data = isObject(output) && isObject(output.data) ? output.data : undefined;
+    return trace.capability === 'body.preview' &&
+      data?.valid === false &&
+      typeof data.reason === 'string'
+      ? { outcome: 'refused', error: data.reason }
+      : { outcome: 'ok' };
+  }
   if (isObject(output)) {
     // Instants and amounts in an error ("busy until 29100000") are grouped as N.
     const error =

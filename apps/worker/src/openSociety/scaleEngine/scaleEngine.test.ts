@@ -1,10 +1,12 @@
 /**
- * `scale-engine-v2` (RFC W4 §10): the optimised engine commits exactly what the W2a S2 engine
- * commits. The same scripted town-v2 life run, applied by each engine, has the same journal chain
- * head, the same state digest and snapshot bytes, and a genesis replay by either engine reaches the
- * same state. Script evidence (no model).
+ * `scale-engine-v2` (RFC W4 §10) and `scale-engine-v3` (RFC W5 §7.1): the optimised engines commit
+ * exactly what the W2a S2 engine commits. The same scripted town-v2 life run, applied by each
+ * engine (and by v3 with each of its four switches turned off in turn), has the same journal chain
+ * head, the same state digest and snapshot bytes, and a genesis replay reaches the same state.
+ * Script evidence (no model).
  */
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +16,14 @@ import { OpenSocietyRuntime } from '../runtime';
 import { planResidentRound, postRoundAdvanceMs } from '../roundSchedule';
 import { digest, verifyOpenSocietyJournal } from '../journal';
 import type { OpenSocietyManifest } from '../types';
-import { SCALE_ENGINE_V2_ALL_ON, scaleEnginePolicyOf } from './policy';
+import {
+  SCALE_ENGINE_V2_ALL_ON,
+  SCALE_ENGINE_V3_ALL_ON,
+  scaleEnginePolicyOf,
+  scaleEngineV3SwitchesOf,
+  type ScaleEngineChoice,
+  type ScaleEngineV3Switches,
+} from './policy';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -37,10 +46,26 @@ const manifestOf = (count: number): OpenSocietyManifest =>
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 /** The scale bench's scripted residents (observe, message, move, study, sleep), shortened. */
-function run(engine: 'w2a-s2' | 'scale-engine-v2', manifest: OpenSocietyManifest, until: number) {
+/** Whether any object reachable from `value` is a Proxy (an E3 overlay must never be committed). */
+function holdsProxy(value: unknown, seen = new Set<object>()): boolean {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return false;
+  if (types.isProxy(value)) return true;
+  seen.add(value);
+  return Object.values(value).some((child) => holdsProxy(child, seen));
+}
+
+function run(
+  engine: ScaleEngineChoice,
+  manifest: OpenSocietyManifest,
+  until: number,
+  engineSwitches?: Partial<ScaleEngineV3Switches>,
+) {
   const root = mkdtempSync(join(tmpdir(), `scale-engine-${engine}-`));
   roots.push(root);
-  const runtime = new OpenSocietyRuntime(root, manifest, { engine });
+  const runtime = new OpenSocietyRuntime(root, manifest, {
+    engine,
+    ...(engineSwitches === undefined ? {} : { engineSwitches }),
+  });
   let n = 0;
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
   const ids = Object.keys(runtime.state.residents).sort();
@@ -85,6 +110,7 @@ function run(engine: 'w2a-s2' | 'scale-engine-v2', manifest: OpenSocietyManifest
   }
   const result = {
     root,
+    proxies: holdsProxy(runtime.state),
     engine: runtime.journal.engine,
     head: runtime.journal.headHash,
     digest: digest(runtime.state),
@@ -111,12 +137,16 @@ describe('scale-engine-v2 is byte-neutral', () => {
     ).toEqual(SCALE_ENGINE_V2_ALL_ON);
   });
 
+  // One town and one reference run for every comparison below.
+  const manifest = manifestOf(8);
+  let reference: ReturnType<typeof run> | undefined;
+  const off = () => (reference ??= run('w2a-s2', manifest, 1.25 * DAY));
+
   test(
     'E1 on vs off: same chain head, state digest and snapshot bytes; genesis replays agree',
     { timeout: 120_000 },
     () => {
-      const manifest = manifestOf(12);
-      const off = run('w2a-s2', manifest, 1.25 * DAY);
+      const off = (reference ??= run('w2a-s2', manifest, 1.25 * DAY));
       const on = run('scale-engine-v2', manifest, 1.25 * DAY);
       expect(off.engine).toBe('w2a-s2');
       expect(on.engine).toBe('scale-engine-v2');
@@ -130,6 +160,56 @@ describe('scale-engine-v2 is byte-neutral', () => {
       const reopened = new OpenSocietyRuntime(on.root, undefined, { engine: 'scale-engine-v2' });
       expect(sha(reopened.state)).toBe(off.stateSha);
       reopened.close();
+    },
+  );
+
+  test('v3 policy seam: the founding policy or the operator turns v3 on, never a v2 town', () => {
+    expect(scaleEngineV3SwitchesOf({}, undefined)).toBeUndefined();
+    expect(scaleEngineV3SwitchesOf({}, 'scale-engine-v2')).toBeUndefined();
+    expect(
+      scaleEngineV3SwitchesOf({ scaleEngine: { version: 'scale-engine-v3' } }, undefined),
+    ).toEqual(SCALE_ENGINE_V3_ALL_ON);
+    // The operator's A/B choice wins for this process; it is never persisted.
+    expect(
+      scaleEngineV3SwitchesOf({ scaleEngine: { version: 'scale-engine-v3' } }, 'w2a-s2'),
+    ).toBeUndefined();
+    expect(scaleEngineV3SwitchesOf({}, 'scale-engine-v3', { dueIndexes: false })).toEqual({
+      ...SCALE_ENGINE_V3_ALL_ON,
+      dueIndexes: false,
+    });
+  });
+
+  test(
+    'v3 (E3–E6 all on): same bytes as the historical engine, no overlay committed, replays agree',
+    { timeout: 120_000 },
+    () => {
+      const v3 = run('scale-engine-v3', manifest, 1.25 * DAY);
+      expect(v3.engine).toBe('scale-engine-v3');
+      expect(v3.proxies).toBe(false);
+      expect([v3.commits, v3.head, v3.digest, v3.stateSha]).toEqual([
+        off().commits,
+        off().head,
+        off().digest,
+        off().stateSha,
+      ]);
+      // A v3 town reopened from its journal by v3 replays to the same bytes.
+      const reopened = new OpenSocietyRuntime(v3.root, undefined, { engine: 'scale-engine-v3' });
+      expect(sha(reopened.state)).toBe(off().stateSha);
+      reopened.close();
+    },
+  );
+
+  test.each(Object.keys(SCALE_ENGINE_V3_ALL_ON) as (keyof ScaleEngineV3Switches)[])(
+    'v3 with %s off: the same bytes again',
+    { timeout: 120_000 },
+    (name) => {
+      const v3 = run('scale-engine-v3', manifest, 1.25 * DAY, { [name]: false });
+      expect(v3.proxies).toBe(false);
+      expect([v3.commits, v3.head, v3.stateSha]).toEqual([
+        off().commits,
+        off().head,
+        off().stateSha,
+      ]);
     },
   );
 });

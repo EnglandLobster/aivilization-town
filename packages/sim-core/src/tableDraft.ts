@@ -46,6 +46,12 @@ export type ProjectionDraft = {
    * a first copy of such a table joins the lineage. Absent: every draft copies on first write.
    */
   readonly lineage?: LineageTables;
+  /**
+   * `scale-engine-v3` E3 (RFC W5 §7.1): a throwaway draft (a preview or a decision's trial apply,
+   * never a commit) whose first write to a table makes an overlay of it instead of a copy. See
+   * `overlayTable`: the same entries, key order and reads, at the cost of the entries written.
+   */
+  readonly overlay?: boolean;
 };
 
 /**
@@ -82,13 +88,19 @@ function writableInPlace<T extends object>(table: T): T {
   return table;
 }
 
-/** A new, inactive draft. `withProjectionDraft` makes it the one writers see. */
+/**
+ * A new, inactive draft. `withProjectionDraft` makes it the one writers see. A draft without a
+ * lineage made inside `withOverlayDrafts(true, …)` is an overlay draft (E3); a lineage draft (the
+ * journal's) never is.
+ */
 export function createProjectionDraft(lineage?: LineageTables): ProjectionDraft {
+  const overlay = lineage === undefined && overlayScope.at(-1) === true;
   return {
     tables: new Map(),
     copies: new WeakMap(),
     owned: new WeakSet(),
     ...(lineage === undefined ? {} : { lineage }),
+    ...(overlay ? { overlay } : {}),
   };
 }
 
@@ -97,6 +109,158 @@ export function beginProjectionDraft(): ProjectionDraft {
   const draft = createProjectionDraft();
   stack.push(draft);
   return draft;
+}
+
+const overlayScope: boolean[] = [];
+/**
+ * `scale-engine-v3` E3 (RFC W5 §7.1): runs `run` with drafts made inside it overlay drafts (`on`)
+ * or copying drafts (`!on`). The runtime turns it on around the work that only reads its result (a
+ * command's decision, the preview of its effects) and the journal turns it off around a commit, so
+ * a committed state never holds an overlay.
+ */
+export function withOverlayDrafts<T>(on: boolean, run: () => T): T {
+  overlayScope.push(on);
+  try {
+    return run();
+  } finally {
+    overlayScope.pop();
+  }
+}
+
+/** Whether drafts made now are overlay drafts. */
+export function overlayDraftsOn(): boolean {
+  return overlayScope.at(-1) === true;
+}
+
+const DELETED: unique symbol = Symbol('deleted');
+type Overlay = {
+  readonly base: Readonly<Record<string, unknown>>;
+  /** The entries written or removed since the overlay was made, newest value per key. */
+  readonly current: Map<string, unknown>;
+  /** Every write and removal in order, replayed onto a copy when the overlay is enumerated. */
+  readonly log: (readonly [string, unknown])[];
+  materialized: Record<string, unknown> | undefined;
+};
+const overlays = new WeakMap<object, Overlay>();
+const own = (o: Overlay, key: string) =>
+  o.current.has(key) ? o.current.get(key) !== DELETED : Object.hasOwn(o.base, key);
+/** The plain table the overlay stands for: `{ ...base }` with every logged write replayed. */
+function materialize(o: Overlay): Record<string, unknown> {
+  if (o.materialized === undefined) {
+    const table: Record<string, unknown> = { ...o.base };
+    for (const [key, value] of o.log)
+      if (value === DELETED) delete table[key];
+      else table[key] = value;
+    o.materialized = table;
+  }
+  return o.materialized;
+}
+const OVERLAY_HANDLER: ProxyHandler<Record<string, unknown>> = {
+  get(target, key): unknown {
+    const o = overlays.get(target)!;
+    // Anything the table does not own is read from the (empty) target: its prototype's members.
+    const inherited = () => (target as Record<PropertyKey, unknown>)[key];
+    if (typeof key !== 'string') return inherited();
+    if (o.materialized !== undefined)
+      return Object.hasOwn(o.materialized, key) ? o.materialized[key] : inherited();
+    if (o.current.has(key)) {
+      const value = o.current.get(key);
+      return value === DELETED ? inherited() : value;
+    }
+    return Object.hasOwn(o.base, key) ? o.base[key] : inherited();
+  },
+  set(target, key, value) {
+    const o = overlays.get(target)!;
+    if (typeof key !== 'string') return false;
+    // `current` and `log` keep every write after materializing too (`overlayWrittenKeys`,
+    // `overlayChanges`); the log is replayed only once, when the copy is made.
+    o.current.set(key, value);
+    o.log.push([key, value]);
+    if (o.materialized !== undefined) o.materialized[key] = value;
+    return true;
+  },
+  deleteProperty(target, key) {
+    const o = overlays.get(target)!;
+    if (typeof key !== 'string') return true;
+    if (o.materialized !== undefined) {
+      if (Object.hasOwn(o.materialized, key)) {
+        o.current.set(key, DELETED);
+        o.log.push([key, DELETED]);
+      }
+      delete o.materialized[key];
+    } else if (own(o, key)) {
+      o.current.set(key, DELETED);
+      o.log.push([key, DELETED]);
+    }
+    return true;
+  },
+  defineProperty(target, key, descriptor) {
+    if (typeof key !== 'string' || !('value' in descriptor)) return false;
+    return OVERLAY_HANDLER.set!(target, key, descriptor.value, target);
+  },
+  has(target, key) {
+    const o = overlays.get(target)!;
+    if (typeof key !== 'string') return Reflect.has(target, key);
+    if (o.materialized !== undefined) return key in o.materialized;
+    return own(o, key) || Reflect.has(target, key);
+  },
+  getOwnPropertyDescriptor(target, key) {
+    const o = overlays.get(target)!;
+    if (typeof key !== 'string') return undefined;
+    if (o.materialized !== undefined) return Reflect.getOwnPropertyDescriptor(o.materialized, key);
+    if (!own(o, key)) return undefined;
+    const value = o.current.has(key) ? o.current.get(key) : o.base[key];
+    return { value, writable: true, enumerable: true, configurable: true };
+  },
+  ownKeys(target) {
+    return Reflect.ownKeys(materialize(overlays.get(target)!));
+  },
+};
+
+/**
+ * `scale-engine-v3` E3: a writable table that reads as `{ ...base }` with the writes made to it,
+ * without copying `base`. Entries are written into and read from a small change set; enumerating
+ * the table (keys, values, spread, JSON) materializes the copy once, replaying the writes in order,
+ * so key order is exactly the copy's. `base` must not change while the overlay is in use: overlays
+ * belong to throwaway drafts, which end before the next commit writes a lineage table in place.
+ */
+/**
+ * The keys written into `table` since it was made as an overlay of `base`, or `undefined` when it
+ * is not an overlay made directly over `base` (then the caller compares the whole table).
+ */
+export function overlayWrittenKeys(
+  table: Readonly<Record<string, unknown>>,
+  base: Readonly<Record<string, unknown>>,
+): readonly string[] | undefined {
+  const target = overlayTargets.get(table);
+  const o = target === undefined ? undefined : overlays.get(target);
+  return o === undefined || o.base !== base ? undefined : [...o.current.keys()];
+}
+const overlayTargets = new WeakMap<object, object>();
+
+/**
+ * Every write and removal made to the overlay `table`, in order (`undefined` for a removal): the
+ * changes that turn its base into it. Throws for a table that is not an overlay.
+ */
+export function overlayChanges<T>(
+  table: Readonly<Record<string, T>>,
+): readonly { readonly id: string; readonly value: T | undefined }[] {
+  const target = overlayTargets.get(table);
+  const o = target === undefined ? undefined : overlays.get(target);
+  if (o === undefined) throw new Error('not-an-overlay');
+  return o.log.map(([id, value]) => ({
+    id,
+    value: value === DELETED ? undefined : (value as T),
+  }));
+}
+
+export function overlayTable<T>(base: Readonly<Record<string, T>>): Record<string, T> {
+  const target: Record<string, unknown> = {};
+  const proxy = new Proxy(target, OVERLAY_HANDLER);
+  const o: Overlay = { base, current: new Map(), log: [], materialized: undefined };
+  overlays.set(target, o);
+  overlayTargets.set(proxy, target);
+  return proxy as Record<string, T>;
 }
 
 /** Closes the draft. Called from `finally`, so a rejected commit drops it without touching state. */
@@ -184,7 +348,7 @@ export function cowRecord<T>(key: string, source: Readonly<Record<string, T>>): 
     draft.tables.set(key, cached);
     return writableInPlace(cached);
   }
-  const copy: Record<string, T> = { ...source };
+  const copy: Record<string, T> = draft.overlay ? overlayTable(source) : { ...source };
   draft.copies.set(source, copy);
   draft.owned.add(copy);
   draft.tables.set(key, copy);

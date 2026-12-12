@@ -12,6 +12,7 @@ import {
   submitBodyIntent,
 } from './bodyContract';
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
+import { bodyInputV2 } from './bodyInputV2';
 import { residentActivityStage } from './activityStage';
 import { chooseTransitPair, walkMsBetween } from './bodyRoute';
 import { residentBusyUntil } from '../attention';
@@ -124,6 +125,8 @@ export function executeBodyTool(
       data: {
         intent: submitted.intent,
         runs: 'Legs run as your own ordinary commands, one at a time, without waking you; you are woken when the chain completes or stops, and every changed term is handed back.',
+        // body-input-v2 N5: what was rewritten in what you wrote (shape only, never a term).
+        ...(submitted.normalized === undefined ? {} : { normalized: submitted.normalized }),
       },
       effects: {
         residents: [{ ...resident, body: bodyStateWithIntent(resident.body, submitted.intent) }],
@@ -149,8 +152,15 @@ export function executeBodyTool(
         },
         effects: {},
       };
+    const v2 = bodyInputV2(policy.body);
+    const shown = preview(state, actorId, submitted.intent, v2);
     return {
-      data: readableBodyTimes(state, manifest, actorId, preview(state, actorId, submitted.intent)),
+      data: readableBodyTimes(
+        state,
+        manifest,
+        actorId,
+        submitted.normalized === undefined ? shown : { ...shown, normalized: submitted.normalized },
+      ),
       effects: {},
     };
   }
@@ -190,7 +200,13 @@ export function executeBodyTool(
 }
 
 /** Preview compiles the same terms and routes without committing anything. */
-function preview(state: OpenSocietyState, actorId: string, intent: BodyIntent) {
+function preview(
+  state: OpenSocietyState,
+  actorId: string,
+  intent: BodyIntent,
+  /** body-input-v2: a bound walk leg is shown as the walk it is, not as a transit attempt. */
+  walkShownAsWalk = false,
+) {
   const now = state.world.clock.now;
   const here = state.world.agents[actorId]?.locationId ?? '';
   const legs = intent.legs.map((leg, index) => {
@@ -202,7 +218,7 @@ function preview(state: OpenSocietyState, actorId: string, intent: BodyIntent) {
         bound,
         steps: [{ command: leg.kind }],
       };
-    if (bound === null) {
+    if (bound === null || (walkShownAsWalk && bound?.exact.mode === 'walk')) {
       const ms = walkMsBetween(state.world, here, leg.to) ?? null;
       return {
         leg: index,

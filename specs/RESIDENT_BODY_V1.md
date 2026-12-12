@@ -119,3 +119,45 @@ resume/cancel/list/reflection`、`transit.cancel` 正式进入共享目录与命
   旧快照缺失的 `interruptClock` 在恢复/校验时按 manifest 规范化；`body.stop` 用精确会话/订座 ID
   匹配，并覆盖 `gather` 创建的 production 会话与旧日志的兼容推断；预算只统计真正由检查点信号
   引起的唤醒。
+
+## 10. 输入层 v2（`body-input-v2`，W5 块Ⅲ，RFC W5 §7.3）
+
+证据等级：**`脚本`**（语料是真实模型写下的输入，按原样回放，无模型）。建镇时选择
+（`init --body-input-v2`，写进 `policy.body.inputTolerance`）；没选的镇仍是 W4 的严格形状，逐字节不变。
+
+**只改形状，不改条款。** 输入层在严格结构检查之前把居民写下的腿改写成规范形状，之后的步行耗时、
+`maxWalkLegMs`、检查点上限、`validUntil` 上下界、`maxLegs` 与全部金额同意照旧检查。每处改写都写进回执
+`normalized`（`body.plan` 成功、`body.preview` 与拒绝的 `data`），居民能看到自己被怎样理解。
+
+- **N1 `travel` 标量**：`"walk"` → `{mode:'walk'}`；`"auto"`、`true`、`{}` → `{mode:'auto', maxFare:0,
+ifUnavailable:'walk', walkUpToMinutes:⌊maxWalkLegMs/60000⌋}`（`maxFare:0` = 不付任何车费）；
+  `"transit"` → `{mode:'transit', ifUnavailable:'stop'}`，缺 `maxFare` 仍报 incomplete：**金额同意永不代填**。
+- **N2 恢复 `kind`**，只认明说的三种：`type`/`action` 的值是腿种类；`"<kind>": true` 标志（或
+  `go: "<地点>"`）；只有一种腿有的字段（`travel` go、`maxCurrencyIn` buy-outside、`minCurrencyOut`
+  sell-outside、`sourceId`/`forSeconds` gather、`offerId` buy-counter、`orderId` deliver、`productionId`
+  produce、`occupationName` work）。只写了 commodity + quantity 这类不唯一的腿不猜，拒绝时列出 `candidates`。
+- **N3 同一意图里的库存**：`fetch` 缺 `stockId` 时，取本意图前面腿明写的唯一本人库存；或前面同一地点
+  的 `gather` 放产出的那个本人库存——此刻已有且唯一则直接补上，否则记为 `stockFromLeg`，到这条腿执行时
+  按 `stocks.withdraw` 的同一规则（本人在此地、未关闭、货够的库存，按 ID 取第一个）绑定。货不够、
+  人不在、没有库存都照样停（`out-of-stock`）。
+- **N4 对症的拒绝**：`example` 按所写种类各给一条规范腿；`corrected` 是已规范化、只差金额或 id 的意图；
+  超腿数附 `splitAt`；地点、来源或库存漂移附 ≤ 5 个同类 `candidates`（含所写 id 的排前，按字典序），
+  **永不自动绑定**。
+- **预览显示**：v2 镇里已绑定为步行的腿在 `body.preview` 中按步行显示（W4 把它显示成一次失败的公交尝试）。
+
+**语料回放**（`specs/data/w5-body/item27-body-refusals.json`，Harness v2 soak 镇 `town-metro-v4-h2` 中全部
+35 次被拒的身体规划，29 次 `body_plan` + 6 次 `town body preview`，取自居民会话原文；工具参数层的
+`unknown-argument` 不是身体意图拒绝，不计入）。首因按规则分类：R1 标量 `travel` 23、R2 缺 `kind` 6、
+R3 `travel: {}` 2、R4 超腿数 1、R5 id 前缀写错 2、R6 `fetch` 缺 `stockId` 1；形状类 33 次。
+（RFC 表里是 22/8/1：同时缺 `kind` 的 R1 与 `{}`+缺 `kind` 的那次归类不同，合计相同。）
+
+| 回放（metro-v4 n500 + life 层，按原模拟时刻） |                                                                     形状类拒绝 | 其余                                                                                         |
+| --------------------------------------------- | -----------------------------------------------------------------------------: | -------------------------------------------------------------------------------------------- |
+| 键关闭                                        |                                                                             33 | 35 条拒因与 W4 原样逐条相同                                                                  |
+| 键开启                                        | **4**（#1 超腿数、#17/#35 只有 commodity+quantity 的腿、#24 `transit` 缺票价） | 26 条通过形状与世界检查；5 条 `state-drifted`（来源 id 缺 `source-` 前缀，附正确 id 为候选） |
+
+护城河测试：`body/bodyInputV2.test.ts`（语料两种开关、N4 数据、`normalized` 回执、`gather → fetch`
+的延迟绑定真跑到取货、按写下的 12 吨取货仍因只采到 11 吨而停、`validUntil` 上界不变）；验收脚本
+`pnpm --filter @aivilization/residents verify:body` 对编译产物再跑一次语料。真跑 R1/R2 的拒绝率门槛
+（≤ 15%）由 W5.F 之后的真跑给出，本节不预支。`tool-diagnostics-v1` 现在把 `valid: false` 的 body 预览
+记为拒绝（Item 27 的 6 次预览拒绝原先被算作成功）。

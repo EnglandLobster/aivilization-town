@@ -147,7 +147,7 @@ import {
   updateMoodLaborBuckets,
   type WorldMoodState,
 } from '../mood';
-import { residentStudyView, WorldEventBatch } from '../worldEventBatch';
+import { applyWorldEventPrecisely, residentStudyView, WorldEventBatch } from '../worldEventBatch';
 import { createProjectionDraft, withProjectionDraft } from '../projectionDraft';
 import { passiveResidentIds } from '../civPresence';
 
@@ -262,8 +262,9 @@ function foldedProjection(
   projection: WorldProjection,
   events: readonly WorldEvent[],
 ): WorldProjection {
+  // scale-engine-v3 E4: a declared resident-keyed event (an arrival) is applied narrowed.
   return withProjectionDraft(createProjectionDraft(), () =>
-    events.reduce(applyWorldEvent, projection),
+    events.reduce((folded, event) => applyWorldEventPrecisely(folded, event), projection),
   );
 }
 function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput): WorldEvent[] {
@@ -637,15 +638,20 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     fold(events.slice(start));
   };
 
+  // The agents with an interval ending at each settlement time, in `allAgents` order: one pass
+  // instead of filtering every agent at every settlement time (O(agents × times) per advance).
+  const endingAt = new Map<number, WorldAgentState[]>();
+  for (const agent of allAgents)
+    for (const end of intervalEndingAt.get(agent.agentId)?.keys() ?? []) {
+      const list = endingAt.get(end);
+      if (list === undefined) endingAt.set(end, [agent]);
+      else list.push(agent);
+    }
   for (const currentSettlementTime of settlementTimes) {
     if (budgetInSettlement) settleBudgetThrough(currentSettlementTime);
     let eventStart = events.length;
-    const agents = allAgents
-      .filter(
-        (agent) =>
-          !deceasedAgentIds.has(agent.agentId) &&
-          intervalEndingAt.get(agent.agentId)?.has(currentSettlementTime) === true,
-      )
+    const agents = (endingAt.get(currentSettlementTime) ?? [])
+      .filter((agent) => !deceasedAgentIds.has(agent.agentId))
       .map((agent) => settlementProjection.agents[agent.agentId] ?? agent);
     const currentInterval = (agent: WorldAgentState) => {
       const interval = intervalEndingAt.get(agent.agentId)?.get(currentSettlementTime);
@@ -2712,6 +2718,17 @@ function appendMoodEvents(input: {
 }): void {
   const terms = residentMoodTerms(input.policy);
   const cadenceMs = terms.checkCadenceMs;
+  // One pass over the rest sessions and production jobs for the whole settlement instead of one
+  // per resident (O(N²) per advance in a large town). Each resident's list keeps table order, so
+  // the sums below add the same numbers in the same order.
+  const sessionsOf = byActor(
+    Object.values(input.projection.residentRest?.sessions ?? {}),
+    (session) => session.actorId,
+  );
+  const jobsOf = byActor(
+    Object.values(input.projection.materials?.productions ?? {}),
+    (job) => job.session?.actorId,
+  );
   for (const agent of input.agents) {
     const interval = input.intervalFor(agent);
     const at = interval.currentSimulationTime;
@@ -2753,6 +2770,7 @@ function appendMoodEvents(input: {
         agent.agentId,
         interval.previousSimulationTime,
         at,
+        jobsOf.get(agent.agentId) ?? [],
       ),
     });
     const recentLaborMs = sumMoodLaborBuckets(laborBuckets);
@@ -2830,7 +2848,11 @@ function appendMoodEvents(input: {
         }),
         residentialTier: agent.residentialTier,
         housed: resolveAgentResidenceLocationId(input.projection, agent) !== null,
-        restedSeconds: moodRestSeconds(input.projection, agent.agentId, prior.moodSettledAt, at),
+        restedSeconds: moodRestSeconds(
+          sessionsOf.get(agent.agentId) ?? [],
+          prior.moodSettledAt,
+          at,
+        ),
         leisureActive: agent.durableGoods?.some((lot) => lot.expiresAt > at) === true,
         recentLaborMs,
         ill: illness !== undefined,
@@ -2907,12 +2929,30 @@ function appendMoodEvents(input: {
   }
 }
 
+/** `entries` grouped by actor, each group in the order given. */
+function byActor<T>(
+  entries: readonly T[],
+  actorOf: (entry: T) => string | undefined,
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const entry of entries) {
+    const actor = actorOf(entry);
+    if (actor === undefined) continue;
+    const list = grouped.get(actor);
+    if (list === undefined) grouped.set(actor, [entry]);
+    else list.push(entry);
+  }
+  return grouped;
+}
+
 /** Actual labour inside one already-split interval; a body can only hold one labour session. */
 function moodIntervalLaborMs(
   projection: WorldProjection,
   agentId: string,
   from: number,
   until: number,
+  /** The agent's production jobs, in table order. */
+  jobs: readonly NonNullable<WorldProjection['materials']>['productions'][string][],
 ): number {
   if (until <= from) return 0;
   const covers = (session: { readonly startedAt: number; readonly until: number } | undefined) =>
@@ -2925,10 +2965,7 @@ function moodIntervalLaborMs(
   if (publicLaborId !== undefined) {
     if (covers(projection.publicLabor?.process.sessions[publicLaborId])) return until - from;
   }
-  for (const job of Object.values(projection.materials?.productions ?? {})) {
-    if (job.session?.actorId !== agentId) continue;
-    if (covers(job.session)) return until - from;
-  }
+  for (const job of jobs) if (covers(job.session)) return until - from;
   const activity = projection.activityTimeByAgent[agentId];
   if (
     activity !== undefined &&
@@ -2943,15 +2980,14 @@ function moodIntervalLaborMs(
 
 /** Actual sleep seconds inside the window, from the body's own rest sessions. */
 function moodRestSeconds(
-  projection: WorldProjection,
-  agentId: string,
+  /** The agent's rest sessions, in table order. */
+  sessions: readonly NonNullable<WorldProjection['residentRest']>['sessions'][string][],
   from: number,
   until: number,
 ): number {
   if (until <= from) return 0;
   let seconds = 0;
-  for (const session of Object.values(projection.residentRest?.sessions ?? {})) {
-    if (session.actorId !== agentId) continue;
+  for (const session of sessions) {
     const start = Math.max(from, session.startedAt);
     const end = Math.min(until, session.until);
     if (end > start) seconds += (end - start) / 1000;

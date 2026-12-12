@@ -5,6 +5,8 @@ import {
   cowRecord,
   createProjectionDraft,
   hasProjectionDraft,
+  overlayDraftsOn,
+  overlayTable,
   withoutProjectionDraft,
   withProjectionDraft,
   type ProjectionDraft,
@@ -56,6 +58,12 @@ const LABOR: Tables = [
   ],
 ];
 const PUBLIC_LABOR: Tables = [...ACTIVITY, ['publicLabor', session()]];
+// scale-engine-v3 E4: a body starting or ending a journey reads and writes its own body and its own
+// journey only (the whole journey table was copied, or filtered, once per move: O(travellers)).
+const MOVE: Tables = [
+  ['agents', 'resident'],
+  ['transitByAgent', 'resident'],
+];
 
 type Plain = Record<string, unknown>;
 const plain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -111,7 +119,64 @@ function passiveTables(
       return of(PUBLIC_LABOR, actor, named, active);
     }
     default:
-      return undefined;
+      return precise.at(-1) === true ? residentKeyedTables(w, e) : undefined;
+  }
+}
+
+/**
+ * `scale-engine-v3` E4 (RFC W5 §7.1): the resident-keyed event types beyond the passive time
+ * events, each with the tables its reducer reads and writes and the keys it reads them by. An event
+ * of one of these types touches nothing else of those tables, so it is applied to a view holding
+ * only its keys and its changed entries are written back (the admission list comes from the
+ * batch-fallback report: the types that copied whole tables most often). Applied only while
+ * `withPreciseBatchNarrowing(true, …)` is in force; the shadow mode checks each against the full
+ * application.
+ */
+export const RESIDENT_KEYED_EVENTS: Readonly<
+  Record<string, (w: WorldProjection, e: WorldEvent) => Declared | undefined>
+> = {
+  AgentTravelStarted: (_w, e) =>
+    keyed(MOVE, (e as Extract<WorldEvent, { type: 'AgentTravelStarted' }>).payload.agentId),
+  AgentLocationChanged: (_w, e) =>
+    keyed(MOVE, (e as Extract<WorldEvent, { type: 'AgentLocationChanged' }>).payload.agentId),
+  // Study and rest changes are not declared: outside a time step their reducers also read other
+  // residents' entries (a provider paid, a reservation), which the shadow mode showed diverging.
+};
+type Declared = { readonly tables: Tables; readonly keys: Keys };
+function keyed(
+  tables: Tables,
+  actor: string | undefined,
+  named: readonly string[] = [],
+  active?: string,
+): Declared | undefined {
+  return actor === undefined
+    ? undefined
+    : {
+        tables,
+        keys: {
+          resident: [actor],
+          sessions: active === undefined || named.includes(active) ? named : [active, ...named],
+        },
+      };
+}
+function residentKeyedTables(w: WorldProjection, e: WorldEvent): Declared | undefined {
+  return RESIDENT_KEYED_EVENTS[e.type]?.(w, e);
+}
+const narrowable = (e: WorldEvent) =>
+  isPassiveResidentTimeEvent(e) ||
+  (precise.at(-1) === true && Object.hasOwn(RESIDENT_KEYED_EVENTS, e.type));
+
+const precise: boolean[] = [];
+/**
+ * `scale-engine-v3` E4: runs `run` with the declared resident-keyed event types narrowed in every
+ * `WorldEventBatch` (and `applyWorldEventsNarrowed`) inside it (`on`), or not (`!on`).
+ */
+export function withPreciseBatchNarrowing<T>(on: boolean, run: () => T): T {
+  precise.push(on);
+  try {
+    return run();
+  } finally {
+    precise.pop();
   }
 }
 
@@ -185,21 +250,24 @@ export class WorldEventBatch {
     projection: WorldProjection,
     collective?: PrincipalCollectivePort,
     owned?: WeakSet<object>,
-    options: { readonly draftUntilDone?: boolean } = {},
+    options: { readonly draftUntilDone?: boolean; readonly declaredOnly?: boolean } = {},
   ) {
     this.#current = projection;
     this.#collective = collective;
     this.#owned = owned ?? new WeakSet<object>();
     this.#sharedOwned = owned !== undefined;
     this.#draftUntilDone = options.draftUntilDone === true;
+    this.#declaredOnly = options.declaredOnly === true;
   }
+  /** Narrow only the declared resident-keyed types (one event applied outside a time step). */
+  readonly #declaredOnly: boolean;
   get projection(): WorldProjection {
     return this.#current;
   }
   apply(events: readonly WorldEvent[]): this {
     const run = () => {
       for (const event of events)
-        if (!(isPassiveResidentTimeEvent(event) && this.#applyNarrowed(event)))
+        if (!(narrowable(event) && this.#applyNarrowed(event)))
           this.#current = applyWorldEventWithPrincipalAuthority(
             this.#current,
             event,
@@ -226,7 +294,9 @@ export class WorldEventBatch {
     return this.#current;
   }
   #applyNarrowed(event: WorldEvent): boolean {
-    const passive = passiveTables(this.#current, event);
+    const passive = this.#declaredOnly
+      ? residentKeyedTables(this.#current, event)
+      : passiveTables(this.#current, event);
     if (passive === undefined) return false;
     const view = narrowProjection(this.#current, passive.tables, passive.keys);
     let next: WorldProjection;
@@ -240,7 +310,11 @@ export class WorldEventBatch {
       return false;
     }
     if (!mergeable(passive.tables, view, next)) return false;
+    // The full application, computed before the write-back may write owned tables in place.
+    const expected = shadow ? fullJson(this.#current, event, this.#collective) : undefined;
     this.#current = this.#restore(passive.tables, this.#current, view, next) as WorldProjection;
+    if (expected !== undefined && expected !== JSON.stringify(this.#current))
+      throw new Error(`engine-shadow-diverged:${event.type}`);
     return true;
   }
   /**
@@ -270,7 +344,8 @@ export class WorldEventBatch {
     // owned tables, which last across `apply` calls. A caller's commit draft serves both.
     if (hasProjectionDraft() && this.#draft === undefined) table = cowRecord(key, full);
     else if (!this.#owned.has(table)) {
-      table = { ...full };
+      // scale-engine-v3 E3: inside a preview the batch's own table is an overlay, not a copy.
+      table = overlayDraftsOn() ? overlayTable(full) : { ...full };
       this.#owned.add(table);
     }
     for (const id of Object.keys(changed))
@@ -278,6 +353,42 @@ export class WorldEventBatch {
     for (const id of Object.keys(narrowed)) if (!Object.hasOwn(changed, id)) delete table[id];
     return table;
   }
+}
+
+/**
+ * Shadow mode (RFC W5 §7.1; the worker turns it on for `AIVILIZATION_ENGINE_SHADOW=1`): every
+ * narrowed application is checked against the full one; a difference throws
+ * `engine-shadow-diverged:<type>`. For tests and verification runs only: each narrowed event is
+ * applied twice.
+ */
+let shadow = false;
+export function setEngineShadow(on: boolean): void {
+  shadow = on;
+}
+const fullJson = (
+  before: WorldProjection,
+  event: WorldEvent,
+  collective: PrincipalCollectivePort | undefined,
+) =>
+  JSON.stringify(
+    withoutProjectionDraft(() => applyWorldEventWithPrincipalAuthority(before, event, collective)),
+  );
+
+/**
+ * One event applied as `applyWorldEventWithPrincipalAuthority`, narrowed when E4 is in force and
+ * the type is declared (inside an open commit draft, whose tables take the write-back).
+ */
+export function applyWorldEventPrecisely(
+  projection: WorldProjection,
+  event: WorldEvent,
+  collective?: PrincipalCollectivePort,
+): WorldProjection {
+  // Only the declared types: a passive time event is narrowable inside a time step only (a sleep
+  // a command starts also writes the activity reservations the time-step view leaves out).
+  return precise.at(-1) === true && Object.hasOwn(RESIDENT_KEYED_EVENTS, event.type)
+    ? new WorldEventBatch(projection, collective, undefined, { declaredOnly: true }).apply([event])
+        .projection
+    : applyWorldEventWithPrincipalAuthority(projection, event, collective);
 }
 
 /** `events.reduce(applyWorldEvent, projection)`, applied as one `WorldEventBatch`. */

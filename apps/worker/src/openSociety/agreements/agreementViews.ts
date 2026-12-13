@@ -111,6 +111,28 @@ export function openedObligationLines(
 }
 
 /**
+ * Why an agreement's `employ` leg cannot currently be accepted (full roster or applicant already
+ * employed): lets menus omit broken accept handles and tell employers to decline instead of
+ * retrying `employ:join-refused` in a loop (live-run-10: 33/45 refusals).
+ */
+export function employAcceptBlockedReason(
+  state: OpenSocietyState,
+  legs: readonly AgreementLeg[],
+): string | undefined {
+  for (const leg of legs) {
+    if (leg.kind !== 'employ') continue;
+    const firm = state.world.enterprises[leg.enterpriseId];
+    if (firm === undefined || firm.status !== 'active') return '该企业已关闭，无法录用';
+    if (firm.employeeAgentIds.length >= firm.maxEmployees)
+      return `${firm.name}人手已满（${firm.employeeAgentIds.length}/${firm.maxEmployees}），无法再录用`;
+    const worker = state.world.agents[leg.to];
+    if (worker !== undefined && worker.job !== null)
+      return `对方已有工作（${worker.job}），无法再录用`;
+  }
+  return undefined;
+}
+
+/**
  * Everything waiting for this resident's own answer, oldest first: offers to them, debts due soon
  * or defaulted, deeds owed to them that fell due (to confirm), cases against them or before them.
  */
@@ -139,12 +161,13 @@ export function pendingRequestLines(
         leg.from === actorId &&
         kept.some((routine) => sameShift(routine.spec, leg.spec)),
     );
+    const blocked = employAcceptBlockedReason(state, a.legs);
     lines.push(
       `[${a.id}] ${name(a.proposerId)}提议「${clip(a.text, 50)}」：${a.legs
         .map((leg) => legLine(leg, actorId, name, day))
         .join(
           '；',
-        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}。${timeText(a.expiresAt, day)}前答复（答应/拒绝/还价）`,
+        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（${blocked}，请直接拒绝）`}。${timeText(a.expiresAt, day)}前答复（${blocked === undefined ? '答应/拒绝/还价' : '拒绝'}）`,
     );
   }
   for (const id of s.openObligations) {

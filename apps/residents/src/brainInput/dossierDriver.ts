@@ -35,6 +35,7 @@ import {
   townRoster,
 } from '../memory/memoryLog';
 import {
+  foldBatch,
   foldDue,
   foldRequest,
   memorySections,
@@ -69,6 +70,49 @@ export type ResidentPromptPolicy = (typeof RESIDENT_PROMPT_POLICIES)[number];
 /** What a removed tool result says in its place. */
 export const ELIDED_RESULT =
   '[earlier result removed to keep this wake within its size; call again if you need it]';
+const SOFT_COMPACTED_SUFFIX = ' [已软压缩，需全文再查]';
+const SOFT_COMPACT_THRESHOLD_CHARS = 260;
+
+/**
+ * In-place soft compaction of a bulky earlier tool result: keeps ok/error/next and compact key
+ * facts (place, app, agreement/record IDs, counts) instead of wiping the result or dropping whole
+ * steps. Returns the original string if already compact.
+ */
+export function softCompactToolResult(content: string): string {
+  if (
+    content.length <= SOFT_COMPACT_THRESHOLD_CHARS ||
+    content === ELIDED_RESULT ||
+    content.endsWith(SOFT_COMPACTED_SUFFIX)
+  )
+    return content;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const obj = parsed as Record<string, unknown>;
+      const parts: string[] = [];
+      if (typeof obj.ok === 'boolean') parts.push(`ok:${obj.ok}`);
+      if (typeof obj.error === 'string') parts.push(`error:${obj.error}`);
+      if (typeof obj.next === 'string') parts.push(`next:${obj.next.slice(0, 80)}`);
+      const data =
+        obj.data !== null && typeof obj.data === 'object' && !Array.isArray(obj.data)
+          ? (obj.data as Record<string, unknown>)
+          : undefined;
+      if (data !== undefined) {
+        for (const key of ['here', 'app', 'status', 'agreement', 'id', 'proposed', 'reason']) {
+          const val = data[key];
+          if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
+        }
+        if (Array.isArray(data.menu)) parts.push(`menu:${data.menu.length}项`);
+        if (Array.isArray(data.items)) parts.push(`items:${data.items.length}项`);
+        if (Array.isArray(data.menuNow)) parts.push(`menuNow:${data.menuNow.length}项`);
+      }
+      if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
+    }
+  } catch {
+    // Non-JSON tool output: fall back to head truncation below.
+  }
+  return `${content.slice(0, 180).replace(/\s+/gu, ' ').trim()}…${SOFT_COMPACTED_SUFFIX}`;
+}
 /** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
 const ESTIMATE_MARGIN = 0.95;
 /** Per-message framing a chat template adds, in tokens. */
@@ -95,9 +139,12 @@ const droppedNote = (steps: number) =>
 
 /**
  * Shortens `messages` in place to `budget` estimated tokens, keeping every request well formed
- * (each call keeps its answer): first the results of earlier steps are removed, oldest first; then
- * whole earliest steps (a reply and its results), with a note on the dossier message saying how
- * many; last, the newest step's results are cut. The system message and the dossier stay.
+ * (each call keeps its answer):
+ * 1. Softly compact bulky tool results of earlier steps in place (keeping ok/error/IDs), oldest
+ *    first, leaving the system message, dossier and newest step untouched.
+ * 2. If still over budget, elide compacted older tool results (`ELIDED_RESULT`).
+ * 3. Only as a last resort (e.g. very long assistant replies), drop whole earliest steps with a
+ *    note, and finally trim the newest step's tool results.
  */
 export function fitToBudget(messages: ChatMessage[], budget: number): void {
   if (requestTokens(messages) <= budget) return;
@@ -106,6 +153,14 @@ export function fitToBudget(messages: ChatMessage[], budget: number): void {
     while (index >= 0 && messages[index]!.role !== 'assistant') index--;
     return index;
   };
+  for (let index = 2; index < lastAssistant(); index++) {
+    const message = messages[index]!;
+    if (message.role !== 'tool') continue;
+    const compacted = softCompactToolResult(message.content ?? '');
+    if (compacted === message.content) continue;
+    messages[index] = { ...message, content: compacted };
+    if (requestTokens(messages) <= budget) return;
+  }
   for (let index = 2; index < lastAssistant(); index++) {
     const message = messages[index]!;
     if (message.role !== 'tool' || message.content === ELIDED_RESULT) continue;
@@ -281,9 +336,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ...(toolSet === undefined ? {} : { toolSet }),
           maxToolOutputChars: budget.toolResultChars,
           fit: (all) => {
-            // Append what the wake added since the last request; rewrite only past the cap.
+            // Append what the wake added since the last request; softly compact bulky earlier tool
+            // outputs in place before hitting the hard cap so messages[0..1] stay untouched,
+            // prefix cache holds across append-only stretches, and mid-turn requests stay lean.
             sent.push(...all.slice(taken));
             taken = all.length;
+            const baseTokens = sent.length >= 2 ? requestTokens([sent[0]!, sent[1]!]) : 0;
+            const softTarget = Math.min(cap, Math.max(lowWater, baseTokens + 1_600));
+            const softTrigger = Math.min(cap, Math.max(softTarget + 2_200, Math.floor(cap * 0.85)));
+            if (requestTokens(sent) > softTrigger) fitToBudget(sent, softTarget);
             if (requestTokens(sent) > cap) fitToBudget(sent, lowWater);
             requests.push(requestTokens(sent));
             return [...sent];
@@ -334,10 +395,17 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           renderedLines: memoryLines?.length ?? 0,
           pending: after.pending.length,
         };
-        if (!failed && foldDue(after, memoryBudget, { sleeping })) {
+        if (
+          !failed &&
+          input.budget?.softPassed() !== true &&
+          foldDue(after, memoryBudget, { sleeping })
+        ) {
+          const batch = foldBatch(after, memoryBudget);
+          const throughSeq = batch.at(-1)?.seq ?? episode.seq;
           const request = foldRequest(after, {
             checkpointChars: memoryBudget.checkpointChars,
             episodeTokens: memoryBudget.episodeTokens,
+            batch,
             nameOf,
             townMoney: townMoneyLines(context),
             known: townRoster(context),
@@ -352,20 +420,21 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               tools: prefix.tools,
               toolChoice: 'none',
               signal: input.signal,
+              ...(input.budget === undefined ? {} : { admission: input.budget }),
             });
             usage.completions++;
             usage.promptTokens += folded.usage?.promptTokens ?? 0;
             usage.cachedPromptTokens += folded.usage?.cachedPromptTokens ?? 0;
             usage.completionTokens += folded.usage?.completionTokens ?? 0;
             const checkpoint = parseCheckpoint(folded.message.content ?? '', {
-              lastSeq: episode.seq,
+              lastSeq: throughSeq,
               material: `${after.checkpoint?.text ?? ''}\n${request}`,
               roster: rosterOf(after, townRoster(context)),
             });
             if (checkpoint.ok)
               appendMemoryEvent(options.directory, {
                 type: 'checkpoint',
-                through: episode.seq,
+                through: throughSeq,
                 turnId: input.turnId,
                 at: episode.at,
                 ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),

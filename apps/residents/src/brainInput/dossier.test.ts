@@ -16,7 +16,14 @@ import type {
 } from '@aivilization/llm';
 import { resolveResidentDriver, createResidentDriver } from '../residentDriver';
 import { DEFAULT_DOSSIER_BUDGET, renderDossier, renderWake } from './dossier';
-import { createDossierResidentDriver, fitToBudget, requestTokens } from './dossierDriver';
+import { estimateTokens } from './tokens';
+import {
+  createDossierResidentDriver,
+  fitToBudget,
+  requestTokens,
+  softCompactToolResult,
+} from './dossierDriver';
+import { foldBatch, foldRequest, SMALL_TIER_MEMORY_BUDGET } from '../memory/workingMemory';
 import {
   RESIDENT_DOSSIER_PROMPT_SHA256,
   RESIDENT_DOSSIER_PROMPT_VERSION,
@@ -175,12 +182,13 @@ test('a long wake: the cold request fits its budget, later ones append, and a re
   // A rewrite brings the wake down to the cold budget, so most requests append.
   expect(rewrites).toBeGreaterThan(0);
   expect(rewrites).toBeLessThan(p.requests.length / 3);
-  // Past the cap the oldest results go first, then (with the larger gen2 tool set counted) whole
-  // earliest steps, named on the dossier message.
+  // Past the soft/hard cap, earlier bulky tool results are softly compacted or elided first,
+  // before any earliest whole steps are dropped.
   const final = p.requests.at(-1)!.messages;
   const last = final.filter((m) => m.role === 'tool');
   expect(
     /^\[earlier result removed/u.test(last[0]!.content ?? '') ||
+      (last[0]!.content ?? '').includes('[已软压缩') ||
       (final[1]!.content ?? '').includes('从上下文移除'),
   ).toBe(true);
 });
@@ -360,4 +368,125 @@ test('a gen2 wake shows the whole place menu when the part has room, and each ap
   expect(wake.tokens).toBeLessThanOrEqual(721);
   const section = wake.sections.find((row) => row.title.startsWith('【此处可做】'));
   expect(section?.cutLines).toBe(0);
+});
+
+test('multi-day context stays flat: old unread DMs collapse, stake signposts show, fold batch stays bounded', () => {
+  const dayMs = 86_400_000;
+  const makeWake = (day: number, unreadCount: number) => {
+    const now = day * dayMs + 8 * 3_600_000;
+    const since = now - 3_600_000;
+    const items = Array.from({ length: unreadCount }, (_, i) => ({
+      id: `msg-${i}`,
+      senderId: `ctv2-r${String((i % 20) + 10).padStart(3, '0')}`,
+      // Only the newest 1 message arrived since last wake; all earlier ones were already shown.
+      sentAt: i === unreadCount - 1 ? since + 60_000 : i * 3_600_000,
+      preview: `第 ${i + 1} 条私信内容：问候一下近况，顺便聊聊生意和镇上的事。`,
+      truncated: false,
+    }));
+    return renderWake(
+      {
+        ...context('r1', '李四'),
+        toolSet: 'gen2',
+        simulationTime: now,
+        stakesFeed: { version: 'stakes-feed-v1', since, items: [], total: 0 },
+        stakes: {
+          lines: [
+            {
+              relation: 'governance-vote',
+              text: '提案投票：「镇财政补贴」可在政务菜单投票（投不投由你定）',
+            },
+            {
+              relation: 'firm-stock',
+              text: '店里缺料：你的磨坊做大米缺料停产（缺：稻谷）',
+            },
+          ],
+        },
+        appMenus: [
+          { app: '市集', count: 5 },
+          { app: '政务', count: 3 },
+        ],
+        inbox: { items, total: items.length },
+      },
+      721,
+    );
+  };
+  const day1 = makeWake(0, 1);
+  const day5 = makeWake(4, 15);
+  const day30 = makeWake(29, 80);
+  // Day 30 wake stays nearly identical to Day 1 (within 40 tokens, never growing with total unread DMs).
+  expect(Math.abs(day30.tokens - day1.tokens)).toBeLessThanOrEqual(40);
+  expect(Math.abs(day30.tokens - day5.tokens)).toBeLessThanOrEqual(5);
+  expect(day30.text).toContain('更早有 79 条已提示过的未读私信');
+  // Roadsign highlights stake-touching open votes & firm stockouts.
+  expect(day30.text).toContain('利害提醒：与你利害相关的投票 1 项');
+  expect(day30.text).toContain('你名下店铺缺料/售空 1 项');
+
+  // Memory fold batch stays bounded even if 20 pending episodes accumulated.
+  const episodes = Array.from({ length: 20 }, (_, i) => ({
+    type: 'episode' as const,
+    seq: i + 1,
+    turnId: `t-${i + 1}`,
+    at: (i + 1) * 3_600_000,
+    end: 'waiting',
+    text: `第 ${i + 1} 次醒来交接：处理了买卖、聊天、看店和日常事务。`.repeat(4),
+    acts: [`do handle=h${i}`],
+    people: ['r2'],
+    sources: [],
+    tier: 'dossier' as const,
+  }));
+  const batch = foldBatch({ pending: episodes }, SMALL_TIER_MEMORY_BUDGET);
+  expect(batch.length).toBeLessThanOrEqual(SMALL_TIER_MEMORY_BUDGET.foldEpisodes);
+  const req = foldRequest(
+    { checkpoint: undefined, episodes, pending: episodes, nextSeq: 21 },
+    {
+      checkpointChars: SMALL_TIER_MEMORY_BUDGET.checkpointChars,
+      episodeTokens: SMALL_TIER_MEMORY_BUDGET.episodeTokens,
+      batch,
+    },
+  );
+  expect(estimateTokens(req)).toBeLessThan(2_200);
+});
+
+test('in-place soft compaction trims bulky tool outputs without mutating the dossier or dropping steps', () => {
+  const bigMenu = JSON.stringify({
+    ok: true,
+    data: {
+      here: '镇食堂',
+      app: '市集',
+      menu: Array.from({ length: 25 }, (_, i) => `[h${i}abcd] 买 商品${i}，每份 10 元（架上 50）`),
+    },
+  });
+  const compacted = softCompactToolResult(bigMenu);
+  expect(compacted).toContain('ok:true');
+  expect(compacted).toContain('here:镇食堂');
+  expect(compacted).toContain('menu:25项');
+  expect(compacted.length).toBeLessThan(bigMenu.length / 4);
+
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 'prefix' },
+    { role: 'user', content: '【我是谁】李四' },
+    {
+      role: 'assistant',
+      content: '看看市集',
+      toolCalls: [{ id: 'c1', name: 'look', arguments: '{"app":"市集"}' }],
+    },
+    { role: 'tool', toolCallId: 'c1', content: bigMenu },
+    {
+      role: 'assistant',
+      content: '再看看组织',
+      toolCalls: [{ id: 'c2', name: 'look', arguments: '{"app":"组织"}' }],
+    },
+    { role: 'tool', toolCallId: 'c2', content: bigMenu },
+  ];
+  const before = requestTokens(messages);
+  const target = before - 100;
+  fitToBudget(messages, target);
+  expect(requestTokens(messages)).toBeLessThanOrEqual(target);
+  // Dossier untouched (prefix cache preserved) and earlier step kept with soft digest.
+  expect(messages[1]!.content).toBe('【我是谁】李四');
+  expect(messages).toHaveLength(6);
+  expect(messages[3]!.content).toContain('menu:25项');
+  expect(messages[3]!.content).toContain('[已软压缩');
+  // Newest step's tool output stays verbatim.
+  expect(messages[5]!.content).toBe(bigMenu);
 });

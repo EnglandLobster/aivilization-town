@@ -497,8 +497,10 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
       // Shown in yuan per m² (rents are recorded in cents).
       Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
     );
+  const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
   // What residents have offered this person (work, a room), each accepted by calling its operation
-  // with the same payload: the offer's terms govern.
+  // with the same payload: the offer's terms govern. For room offers the brief also notes whether
+  // the migrant's current wallet covers the rent, and how to send a counter-offer at their own price.
   const offers = Object.values(context.state.agreements?.agreements ?? {})
     .filter(
       (a) =>
@@ -507,19 +509,35 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
         a.expiresAt > context.state.world.clock.now,
     )
     .flatMap((a) =>
-      a.legs.flatMap((leg) =>
-        leg.kind === 'act'
-          ? [
-              {
-                from: a.proposerId,
-                text: a.text,
-                accept: { operation: leg.operation, payload: leg.payload },
-              },
-            ]
-          : [],
-      ),
+      a.legs.flatMap((leg) => {
+        if (leg.kind !== 'act') return [];
+        const rentOffer =
+          leg.operation === 'migrant.rent' && typeof leg.payload['monthlyRent'] === 'number';
+        return [
+          {
+            agreementId: a.id,
+            from: a.proposerId,
+            text: a.text,
+            accept: { operation: leg.operation, payload: leg.payload },
+            ...(rentOffer && inTown !== undefined
+              ? {
+                  affordable: (leg.payload['monthlyRent'] as number) <= inTown.walletBalance + 1e-9,
+                  counterOfferWith: {
+                    operation: 'migrant.rent',
+                    payload: {
+                      visitorId: leg.payload['visitorId'],
+                      landlordId: leg.payload['landlordId'],
+                      placeId: leg.payload['placeId'],
+                      floorAreaM2: leg.payload['floorAreaM2'],
+                    },
+                    note: 'To bargain, call migrant.rent with this payload plus your own monthlyRent (yuan, within walletBalance).',
+                  },
+                }
+              : {}),
+          },
+        ];
+      }),
     );
-  const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
   const natConditions = context.definition.w3?.naturalization;
   const naturalization =
     isName(visitorId) &&
@@ -697,11 +715,16 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
     return refuse('migrant:rent-payload');
   if (context.actorId !== visitorId && context.actorId !== landlordId)
     return refuse('migrant:not-a-party');
+  // Let landlords propose rent without upfront wallet rejection: the migrant sees the offer in
+  // their brief and decides whether to accept, ignore, or send a counter-offer at their own price.
+  // Accounting conservation is still enforced by `planMigrantHousing` upon actual acceptance.
   const gate = consentGate(
     context,
     'migrant.rent',
     context.actorId === visitorId ? landlordId : visitorId,
     { visitorId, landlordId, placeId, monthlyRent, floorAreaM2 },
+    [],
+    ['migrant:rent-unaffordable'],
   );
   if (!gate.ready) return gate.outcome;
   const plan = planMigrantHousing({

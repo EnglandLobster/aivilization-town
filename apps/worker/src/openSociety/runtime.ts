@@ -3278,6 +3278,25 @@ export class OpenSocietyRuntime {
     const agreements = this.state.agreements;
     const operation = request.arguments['operation'];
     if (agreements === undefined || typeof operation !== 'string') return undefined;
+    // Parse caller payload (in cents) so a counter-offer with different terms (e.g. a migrant
+    // proposing a lower monthlyRent) creates a new counter-offer instead of accepting the old one.
+    let callPayload: Record<string, unknown> | undefined;
+    const rawPayload = request.arguments['payload'];
+    if (typeof rawPayload === 'string') {
+      try {
+        const parsed: unknown = JSON.parse(rawPayload);
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+          callPayload = residentFeaturePayload(parsed as Record<string, unknown>);
+      } catch {
+        // Malformed payload is handled by featureInvokeOperation.
+      }
+    }
+    const matchesTerms = (legPayload: Readonly<Record<string, unknown>>): boolean => {
+      if (operation !== 'migrant.rent' || callPayload === undefined) return true;
+      for (const key of ['landlordId', 'placeId', 'monthlyRent'])
+        if (callPayload[key] !== undefined && callPayload[key] !== legPayload[key]) return false;
+      return true;
+    };
     const offer = [...agreements.openAgreements]
       .reverse()
       .map((id) => agreements.agreements[id]!)
@@ -3285,7 +3304,9 @@ export class OpenSocietyRuntime {
         (a) =>
           a.counterpartyId === actorId &&
           a.expiresAt > this.state.world.clock.now &&
-          a.legs.some((leg) => leg.kind === 'act' && leg.operation === operation),
+          a.legs.some(
+            (leg) => leg.kind === 'act' && leg.operation === operation && matchesTerms(leg.payload),
+          ),
       );
     if (offer === undefined) return undefined;
     let execution: { readonly data: unknown; readonly effects: OpenSocietyEffects };

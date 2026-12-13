@@ -2,7 +2,7 @@ import { overlayWrittenKeys } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
-import { residentBodyThresholds, townDayIndex } from './checkpoints';
+import { GOVERNANCE_VOTE_WAKE_LEAD_MS, residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { socialWakePolicyEnabled } from './socialPolicy';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
@@ -318,6 +318,136 @@ const illnessSource: InterruptSource = {
 };
 
 /**
+ * `governance-vote`: an open governance proposal or office election with candidates is within its
+ * pre-deadline wake window (or just opened within it). Fires once per resident per proposal or
+ * election cycle at the next checkpoint (never forces a vote; respects sleep filter). Gated on
+ * `stakesFeed` so v0 and historical towns remain byte-identical.
+ */
+const governanceVoteDueSource: InterruptSource = {
+  type: 'governance-vote',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    if (input.policy.stakesFeed === undefined) return [];
+    const target = input.after ?? input.state;
+    const authority = target.world.publicGovernance?.authority;
+    if (authority === undefined) return [];
+    const now = input.at;
+    const residentIds = Object.keys(target.residents)
+      .filter((id) => !target.residents[id]?.deceased && target.world.agents[id] !== undefined)
+      .sort((a, b) => a.localeCompare(b, 'en'));
+    if (residentIds.length === 0) return [];
+    const out = [];
+    for (const proposal of Object.values(authority.proposals).sort((a, b) =>
+      a.id.localeCompare(b.id, 'en'),
+    )) {
+      if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
+      if (proposal.closesAt - now > GOVERNANCE_VOTE_WAKE_LEAD_MS) continue;
+      const key = `proposal:${proposal.id}`;
+      for (const residentId of residentIds) {
+        if (proposal.votes[residentId] !== undefined) continue;
+        out.push(
+          detected(
+            residentId,
+            now,
+            key,
+            `Proposal "${proposal.text.slice(0, 60)}" is open for voting and closes soon (your choice whether to vote).`,
+            [proposal.id],
+          ),
+        );
+      }
+    }
+    const offices = authority.offices;
+    for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
+      a.officeId.localeCompare(b.officeId, 'en'),
+    )) {
+      const candidates = Object.keys(seat.candidates);
+      if (candidates.length === 0 || seat.electionClosesAt <= now) continue;
+      if (seat.electionClosesAt - now > GOVERNANCE_VOTE_WAKE_LEAD_MS) continue;
+      const title = offices?.offices.find((o) => o.id === seat.officeId)?.title ?? seat.officeId;
+      const key = `election:${seat.officeId}:${seat.electionClosesAt}`;
+      for (const residentId of residentIds) {
+        if (seat.ballots[residentId] !== undefined) continue;
+        out.push(
+          detected(
+            residentId,
+            now,
+            key,
+            `Election for ${title} (${candidates.length} candidates) closes soon (your choice whether to vote).`,
+            [seat.officeId],
+          ),
+        );
+      }
+    }
+    return out;
+  },
+};
+
+/**
+ * `firm-stockout`: an active enterprise's inventory item or active counter shelf dropped from > 0
+ * to <= 0 during this commit. Wakes the owner at the next checkpoint (at most once per firm and
+ * good per day; deciding whether to restock stays with the owner). Gated on `stakesFeed`.
+ */
+const firmStockoutSource: InterruptSource = {
+  type: 'firm-stockout',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    if (input.policy.stakesFeed === undefined || input.after === undefined) return [];
+    const before = input.state.world;
+    const after = input.after.world;
+    const day = townDayIndex(input.at, input.clock.dayLengthMs) ?? 0;
+    const out = [];
+    for (const firm of Object.values(after.enterprises).sort((a, b) =>
+      a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+    )) {
+      if (firm.status !== 'active') continue;
+      const prev = before.enterprises[firm.enterpriseId];
+      if (prev === undefined || prev.inventory === firm.inventory) continue;
+      const ownerId = firm.ownerAgentId;
+      if (input.after.residents[ownerId] === undefined) continue;
+      const depleted: string[] = [];
+      for (const [good, prevQty] of Object.entries(prev.inventory)) {
+        if (prevQty <= 0) continue;
+        const nextQty = firm.inventory[good] ?? 0;
+        if (nextQty <= 0) depleted.push(good);
+      }
+      for (const good of depleted.sort((a, b) => a.localeCompare(b, 'en'))) {
+        out.push(
+          detected(
+            ownerId,
+            input.at,
+            `${firm.enterpriseId}:${good}:day-${day}`,
+            `Your enterprise ${firm.name} ran out of ${good} (restocking is up to you).`,
+            [firm.enterpriseId],
+          ),
+        );
+      }
+    }
+    const beforeOffers = before.residentCommerce?.offers;
+    const afterOffers = after.residentCommerce?.offers;
+    if (beforeOffers !== undefined && afterOffers !== undefined && beforeOffers !== afterOffers) {
+      for (const offer of Object.values(afterOffers).sort((a, b) =>
+        a.id.localeCompare(b.id, 'en'),
+      )) {
+        if (!offer.active || offer.counter !== true) continue;
+        const prev = beforeOffers[offer.id];
+        if (prev === undefined || (prev.shelf ?? 0) <= 0 || (offer.shelf ?? 0) > 0) continue;
+        if (input.after.residents[offer.sellerId] === undefined) continue;
+        out.push(
+          detected(
+            offer.sellerId,
+            input.at,
+            `shelf:${offer.id}:day-${day}`,
+            `Your counter shelf for ${offer.commodity} sold out (restocking is up to you).`,
+            [offer.id],
+          ),
+        );
+      }
+    }
+    return out;
+  },
+};
+
+/**
  * The stage 1 interrupt sources, fixed per policy version. Track 3 registers `food-out` and
  * `self-condition` when it lands; a later policy version appends a new array rather than changing
  * this one.
@@ -330,6 +460,8 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   dailyReflectionSource,
   foodOutInterruptSource,
   selfConditionInterruptSource,
+  governanceVoteDueSource,
+  firmStockoutSource,
 ];
 
 /**

@@ -201,7 +201,7 @@ export function buildOpenResidentContext(
   const relations =
     policy.stakesFeed === undefined
       ? undefined
-      : residentStakes(state, manifest, actorId, policy.stakesFeed);
+      : residentStakes(state, manifest, actorId, policy.stakesFeed, policies);
   const stakesView =
     relations === undefined || ledger === undefined
       ? relations
@@ -278,7 +278,10 @@ export function buildOpenResidentContext(
             version: ledger?.version ?? stakesView!.version,
             lines: [
               ...ledgerLines.map((text) => ({ text })),
-              ...(stakesView?.lines ?? []).map((line) => ({ text: line.text })),
+              ...(stakesView?.lines ?? []).map((line) => ({
+                relation: line.relation,
+                text: line.text,
+              })),
             ],
             total: ledgerLines.length + (stakesView?.totalLines ?? 0),
           },

@@ -10,6 +10,8 @@ import { residentActivityStage } from '../body/activityStage';
 
 /** A readable-time day is read from the town calendar; this is only a fallback horizon. */
 const LOOKAHEAD_PER_DAY = 24 * 60 * 60 * 1000;
+/** Lead time before a governance proposal or election closes to wake unvoted residents. */
+export const GOVERNANCE_VOTE_WAKE_LEAD_MS = 4 * 3_600_000;
 
 const alignTo = (at: number, quantumMs: number | undefined): number =>
   quantumMs === undefined ? at : Math.ceil(at / quantumMs) * quantumMs;
@@ -230,6 +232,19 @@ export function nextBodyBoundary(
     // resident-routines-v1: a written sleep/commute boundary is also a point time must stop at,
     // so a long advance cannot skip the occurrence the routine asked for.
     consider(nextRoutineBoundary(state, id, effective.dayLengthMs));
+  }
+  // Open governance proposal or election pre-deadline wake boundary (when a vote or election with
+  // candidates is active): stop before closing so unvoted residents get their notice in time.
+  const authority = state.world.publicGovernance?.authority;
+  if (authority !== undefined) {
+    for (const proposal of Object.values(authority.proposals)) {
+      if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
+      consider(proposal.closesAt - GOVERNANCE_VOTE_WAKE_LEAD_MS);
+    }
+    for (const seat of Object.values(authority.offices?.seats ?? {})) {
+      if (seat.electionClosesAt <= now || Object.keys(seat.candidates).length === 0) continue;
+      consider(seat.electionClosesAt - GOVERNANCE_VOTE_WAKE_LEAD_MS);
+    }
   }
   return next === Infinity ? undefined : next;
 }

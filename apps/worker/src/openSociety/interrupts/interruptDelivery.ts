@@ -255,7 +255,7 @@ export function withInterruptSignals(
     let sleepFilter: SleepFilterDecision | undefined;
     let filterWake = false;
     if (policy.interrupts.interruptFilter !== undefined) {
-      const sleepEnd = sleepEndAt(state, signal.residentId, base);
+      const sleepEnd = sleepEndAt(after ?? state, signal.residentId, base);
       if (sleepEnd !== undefined) {
         sleepFilter = decideSleepFilter({
           preferences: interruptPreferencesOf(

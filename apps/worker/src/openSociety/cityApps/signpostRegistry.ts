@@ -32,10 +32,19 @@ const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
   ).length;
   const reviewsTotal =
     (commerce?.market?.totalReviews ?? 0) + Object.keys(state.reviews?.reviews ?? {}).length;
-  const proposals = Object.keys(state.world.publicGovernance?.authority.proposals ?? {}).length;
-  const officeActs = Object.keys(
-    state.world.publicGovernance?.authority.offices?.acts ?? {},
+  const now = state.world.clock.now;
+  const authority = state.world.publicGovernance?.authority;
+  const proposals = Object.keys(authority?.proposals ?? {}).length;
+  const openVotingProposals = Object.values(authority?.proposals ?? {}).filter(
+    (p) => p.status === 'voting' && p.closesAt > now && p.votes[query.actorId] === undefined,
   ).length;
+  const openElections = Object.values(authority?.offices?.seats ?? {}).filter(
+    (seat) =>
+      seat.electionClosesAt > now &&
+      Object.keys(seat.candidates).length > 0 &&
+      seat.ballots[query.actorId] === undefined,
+  ).length;
+  const officeActs = Object.keys(authority?.offices?.acts ?? {}).length;
   return [
     {
       app: 'market',
@@ -70,7 +79,10 @@ const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
     {
       app: 'government',
       label: '政务与公开登记：公共决定、公职行为、登记与裁决',
-      count: fresh(query, 'decisions', proposals) + fresh(query, 'office-acts', officeActs),
+      count:
+        Math.max(fresh(query, 'decisions', proposals), openVotingProposals) +
+        openElections +
+        fresh(query, 'office-acts', officeActs),
       route: 'city query --app government --operation decisions',
     },
   ];

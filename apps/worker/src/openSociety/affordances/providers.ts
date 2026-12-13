@@ -8,6 +8,7 @@ import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { employAcceptBlockedReason } from '../agreements/agreementViews';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
 import { getSpotPrice, outsideQuote } from '@aivilization/economy';
@@ -2748,6 +2749,22 @@ const migrantWork: AffordanceProvider = {
       return [];
     const now = c.state.world.clock.now;
     const monthMs = 30 * 86_400_000;
+    // Show real town rent facts (committed rents for a 12 m² room) and each migrant's wallet/work
+    // state so landlords can price realistically or negotiate instead of guessing blind.
+    const city = readW3CityProjection(c.state.world);
+    const committedRents = Object.values(city?.rents ?? {})
+      .filter((fact) => fact.monthlyRent > 0 && fact.floorAreaM2 > 0)
+      .map((fact) => Math.round((fact.monthlyRent / fact.floorAreaM2) * 12));
+    const marketNote =
+      committedRents.length === 0
+        ? ''
+        : (() => {
+            const lo = Math.min(...committedRents);
+            const hi = Math.max(...committedRents);
+            return lo === hi
+              ? `；镇上类似房间月租参考 ${yuanText(lo)}`
+              : `；镇上类似房间月租参考 ${yuanText(lo)}–${yuanText(hi)}`;
+          })();
     return migrantsInTown(c)
       .filter(
         (m) =>
@@ -2755,14 +2772,16 @@ const migrantWork: AffordanceProvider = {
             (m.housing.placeId === place && m.housing.paidThrough <= now + monthMs)) &&
           !offeredTo(c, m.visitorId, 'migrant.rent'),
       )
-      .map(
-        (m): Affordance => ({
+      .map((m): Affordance => {
+        const activeJob = m.employments.find((e) => e.to === undefined);
+        const migrantInfo = `对方手头最多能付约 ${yuanText(m.walletBalance)}/月${activeJob === undefined ? '，尚未务工' : `，已务工日薪 ${yuanText(activeJob.wagePerDay)}`}${marketNote}`;
+        return {
           identity: ['migrant-rent', m.visitorId, place],
           snapshot: [m.housing?.paidThrough ?? 0],
           label:
             m.housing === undefined
-              ? `把你家（这里）的一间屋租给外来务工的 ${m.visitorId}（${m.occupation}）住：amount=每月房租（元），对方答应就先付一个月给你`
-              : `给住在这里的外来务工的 ${m.visitorId}（${m.occupation}）续租一个月：amount=每月房租（元），对方答应就付给你`,
+              ? `把你家（这里）的一间屋租给外来务工的 ${m.visitorId}（${m.occupation}）住（${migrantInfo}）：amount=每月房租（元），由对方决定答应或还价`
+              : `给住在这里的外来务工的 ${m.visitorId}（${m.occupation}）续租一个月（${migrantInfo}）：amount=每月房租（元），由对方决定答应或还价`,
           needs: 'amount',
           call: ({ amountCents }) =>
             feature('migrant.rent', {
@@ -2772,8 +2791,8 @@ const migrantWork: AffordanceProvider = {
               monthlyRent: amountCents / 100,
               floorAreaM2: 12,
             }),
-        }),
-      );
+        };
+      });
   },
 };
 
@@ -3045,11 +3064,14 @@ export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
     ...s.openAgreements.flatMap((id) => {
       const a = s.agreements[id]!;
       if (a.counterpartyId !== c.actorId || a.status !== 'open') return [];
-      return (['accept', 'decline'] as const).map(
+      const blocked = employAcceptBlockedReason(c.state, a.legs);
+      const answers =
+        blocked === undefined ? (['accept', 'decline'] as const) : (['decline'] as const);
+      return answers.map(
         (answer): Affordance => ({
           identity: ['answer', a.id, answer],
           snapshot: [],
-          label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}）`,
+          label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}${blocked === undefined ? '' : `；${blocked}`}）`,
           call: () => ({ name: 'agreements.respond', arguments: { ref: a.id, answer } }),
         }),
       );

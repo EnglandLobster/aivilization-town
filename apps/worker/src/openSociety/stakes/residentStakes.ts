@@ -1,5 +1,6 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
+import { firmRecipeUnitsInStock, type WorldCommandPolicies } from '@aivilization/world';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
@@ -29,8 +30,10 @@ type Relation =
   | 'deposit'
   | 'employer'
   | 'employee'
+  | 'firm-stock'
   | 'same-good-seller'
   | 'election-rival'
+  | 'governance-vote'
   | 'job-rival'
   | 'court'
   | 'household';
@@ -77,6 +80,7 @@ export function residentStakes(
   manifest: OpenSocietyManifest,
   actorId: string,
   policy: OpenAgentStakesFeedPolicy,
+  policies?: Pick<WorldCommandPolicies, 'firmRecipes'>,
 ): ResidentStakes {
   const name = (id: string) => {
     const display = residentIdentity(state, manifest, id)?.displayName;
@@ -154,6 +158,53 @@ export function residentStakes(
           relation: 'employee',
           text: `你的 ${enterprise.name} 雇着：${staff.map(name).join('、')}`,
         });
+      // Surface objective raw-material stockouts / low stock and sold-out counters to the owner
+      // (live-run-10: 55 items hit zero and owners never saw stockouts in stakes or briefing).
+      const recipes = policies?.firmRecipes ?? [];
+      const recipe =
+        recipes.find(
+          (r) => r.id === enterprise.productionRecipeId && r.industryTag === enterprise.industryTag,
+        ) ?? recipes.find((r) => r.industryTag === enterprise.industryTag);
+      if (recipe !== undefined) {
+        const units = firmRecipeUnitsInStock(recipe, enterprise.inventory);
+        const outputs = Object.keys(recipe.outputs).join('、');
+        if (units === 0) {
+          const missing = Object.entries(recipe.inputs)
+            .filter(([good, need]) => need > 0 && (enterprise.inventory[good] ?? 0) < need)
+            .map(([good]) => good);
+          if (missing.length > 0)
+            lines.push({
+              relation: 'firm-stock',
+              text: `店里缺料：你的 ${enterprise.name} 做 ${outputs} 缺料停产（缺：${missing.join('、')}；店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
+            });
+        } else if (units < 5) {
+          const low = Object.entries(recipe.inputs)
+            .filter(([good, need]) => need > 0 && (enterprise.inventory[good] ?? 0) < need * 5)
+            .map(([good]) => good);
+          lines.push({
+            relation: 'firm-stock',
+            text: `店里料紧：你的 ${enterprise.name} 做 ${outputs} 的料只够做 ${units} 份（偏少：${low.join('、')}；店里现金 ${amount(enterprise.balance)} 元）`,
+          });
+        }
+      }
+      if (commerce !== undefined) {
+        const soldOut = Object.values(commerce.offers)
+          .filter(
+            (offer) =>
+              offer.active &&
+              offer.counter === true &&
+              offer.sellerId === actorId &&
+              offer.placeId === enterprise.placeId &&
+              (offer.shelf ?? 0) <= 0,
+          )
+          .map((offer) => offer.commodity)
+          .sort();
+        if (soldOut.length > 0)
+          lines.push({
+            relation: 'firm-stock',
+            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${[...new Set(soldOut)].join('、')}（补不补货由你定）`,
+          });
+      }
     }
   }
   if (commerce !== undefined) {
@@ -181,21 +232,74 @@ export function residentStakes(
         });
     }
   }
-  const offices = state.world.publicGovernance?.authority.offices;
+  const governance = state.world.publicGovernance?.authority;
+  const now = state.world.clock.now;
+  const dayMs = calendarDayMs(manifest);
+  const clockAt = (at: number) => formatTownClock(at, dayMs).label;
+  // Open governance proposals touching the resident's money, office, tax or town rules (live-run-10:
+  // governance.vote went completely unused because voters never saw active proposals in stakes).
+  for (const proposal of Object.values(governance?.proposals ?? {}).sort(
+    (a, b) => a.closesAt - b.closesAt || a.id.localeCompare(b.id, 'en'),
+  )) {
+    if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
+    if (proposal.votes[actorId] !== undefined) continue;
+    const action = proposal.action;
+    const why =
+      action.kind === 'pay' &&
+      action.recipient.kind === 'resident' &&
+      action.recipient.id === actorId
+        ? '直接涉及付给你款项'
+        : action.kind === 'pay'
+          ? '涉及动用镇财政款项'
+          : action.kind === 'remove-officer' && action.holderId === actorId
+            ? '涉及罢免你的公职'
+            : action.kind === 'remove-officer'
+              ? '涉及镇上公职罢免'
+              : action.kind === 'set-tax'
+                ? '涉及全镇税率'
+                : action.kind === 'set-budget' ||
+                    action.kind === 'set-services' ||
+                    action.kind === 'set-relief' ||
+                    action.kind === 'set-subsidy'
+                  ? '涉及镇财政支出与公共服务'
+                  : '涉及镇上公共规则';
+    if (action.kind === 'remove-officer') party(action.holderId);
+    if (action.kind === 'pay' && action.recipient.kind === 'resident') party(action.recipient.id);
+    party(proposal.authorId);
+    lines.push({
+      relation: 'governance-vote',
+      at: proposal.closesAt,
+      text: `提案投票：「${proposal.text}」（${why}；已投 ${Object.keys(proposal.votes).length} 票，${clockAt(proposal.closesAt)} 截止；可在政务菜单投票，投不投由你定）`,
+    });
+  }
+  const offices = governance?.offices;
+  const officeTitle = (officeId: string) =>
+    offices?.offices.find((o) => o.id === officeId)?.title ?? officeId;
   for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
     a.officeId.localeCompare(b.officeId, 'en'),
-  ))
+  )) {
+    const candidateIds = Object.keys(seat.candidates).sort();
     if (Object.hasOwn(seat.candidates, actorId)) {
-      const rivals = Object.keys(seat.candidates)
-        .filter((id) => id !== actorId)
-        .sort();
+      const rivals = candidateIds.filter((id) => id !== actorId);
       rivals.forEach(party);
       lines.push({
         relation: 'election-rival',
         at: seat.electionClosesAt,
-        text: `你在竞选 ${seat.officeId}，${rivals.length === 0 ? '暂无对手' : `对手：${rivals.map(name).join('、')}`}；模拟时刻 ${seat.electionClosesAt} 截止`,
+        text: `你在竞选 ${officeTitle(seat.officeId)}，${rivals.length === 0 ? '暂无对手' : `对手：${rivals.map(name).join('、')}`}；${clockAt(seat.electionClosesAt)} 截止`,
+      });
+    } else if (
+      seat.electionClosesAt > now &&
+      candidateIds.length > 0 &&
+      seat.ballots[actorId] === undefined
+    ) {
+      candidateIds.forEach(party);
+      lines.push({
+        relation: 'governance-vote',
+        at: seat.electionClosesAt,
+        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map(name).join('、')}；${clockAt(seat.electionClosesAt)} 截止；可在政务菜单投票，投不投由你定）`,
       });
     }
+  }
   const applications = state.world.jobApplications.filter((a) => a.status === 'pending');
   for (const own of applications.filter((a) => a.agentId === actorId)) {
     const rivals = applications

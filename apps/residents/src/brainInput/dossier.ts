@@ -507,30 +507,68 @@ function inboxLines(
   nameOf: (id: string) => string,
 ): string[] {
   const inbox = isObject(context.inbox) ? list(context.inbox.items) : [];
-  return inbox.map(
+  if (inbox.length === 0) return [];
+  // Keep unread DMs bounded across multi-day runs: show messages received since the last wake in
+  // full, and collapse older already-shown unread DMs into one summary line (live-run-10: unread
+  // DMs grew 32× over 2 days from 3 to 97 tokens avg and crowded out later wake sections).
+  const since =
+    isObject(context.stakesFeed) && typeof context.stakesFeed.since === 'number'
+      ? context.stakesFeed.since
+      : 0;
+  const fresh =
+    since > 0
+      ? inbox.filter((message) => typeof message.sentAt !== 'number' || message.sentAt >= since)
+      : inbox;
+  const earlierCount = inbox.length - fresh.length;
+  const lines = fresh.map(
     (message) =>
       `${nameOf(txt(message.senderId))} 写来（${txt(message.id)}${message.truncated ? (isG2(context) ? '，未完，town {"command": "messages read"} 读全文' : '，未完，messages_read 读全文') : ''}）：「${oneLine(txt(message.preview ?? ''))}」`,
   );
+  if (earlierCount > 0)
+    lines.push(
+      `（更早有 ${earlierCount} 条已提示过的未读私信，需回看用 ${isG2(context) ? 'town {"command": "messages list"}' : 'messages_list'}）`,
+    );
+  return lines;
+}
+
+function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[] {
+  const stakes = isObject(context.stakes) ? context.stakes : undefined;
+  if (stakes === undefined) return [];
+  const items = list(stakes.lines);
+  const votes = items.filter((line) => line.relation === 'governance-vote');
+  const stockouts = items.filter((line) => line.relation === 'firm-stock');
+  const notes: string[] = [];
+  if (votes.length > 0)
+    notes.push(`与你利害相关的投票 ${votes.length} 项（look app=政务 查看，投不投由你定）`);
+  if (stockouts.length > 0)
+    notes.push(`你名下店铺缺料/售空 ${stockouts.length} 项（详见利害账，进不进货由你定）`);
+  return notes.length === 0 ? [] : [`利害提醒：${notes.join('；')}`];
 }
 
 function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
+  const stakeNotes = stakeSignpostLines(context);
   // gen2: how many lines each city app holds for me now, so an empty one is not looked at blind.
   const appMenus = list(context.appMenus);
   if (appMenus.length > 0)
     return [
       `各 app 此刻的条数（look app=… 查看）：${appMenus.map((row) => `${txt(row.app)} ${txt(row.count ?? 0)}`).join('；')}`,
+      ...stakeNotes,
     ];
   const life = isObject(context.lifeInbox) ? context.lifeInbox : {};
   const apps = isObject(life.cityApps) ? list(life.cityApps.signposts) : [];
   if (apps.length > 0)
-    return [apps.map((app) => `${txt(app.label ?? app.app)} ${txt(app.count ?? 0)} 条`).join('；')];
+    return [
+      apps.map((app) => `${txt(app.label ?? app.app)} ${txt(app.count ?? 0)} 条`).join('；'),
+      ...stakeNotes,
+    ];
   const signposts = isObject(context.signposts) ? list(context.signposts.places) : [];
   return signposts.length === 0
-    ? []
+    ? stakeNotes
     : [
         signposts
           .map((place) => `${txt(place.place)} 新 ${txt(place.newSinceYourLastLook ?? 0)}`)
           .join('；'),
+        ...stakeNotes,
       ];
 }
 

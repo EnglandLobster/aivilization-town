@@ -9,6 +9,7 @@ import { proficiencyWords } from '../workProficiency';
 import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
 import {
+  firmRecipeUnitsInStock,
   readOutworkByAgent,
   type TownDefinition,
   type WorldCommandPolicies,
@@ -208,9 +209,11 @@ export function statusLines(
   if (app === undefined) {
     lines.push(...environmentLines(context));
     lines.push(...utilityLines(context, 'here'));
+    lines.push(...ownerStockoutLines(context, true));
   }
   if (app === '组织') {
     lines.push(...firmLines(context));
+    lines.push(...ownerStockoutLines(context, false));
     lines.push(...utilityLines(context, 'firm'));
   }
   if (app === '银行') {
@@ -236,10 +239,45 @@ export function withAnswerHandles(
       (a) => Array.isArray(a.identity) && a.identity[1] === ref && ref !== undefined,
     );
     if (mine.length === 0) return line;
-    const handle = (answer: string) =>
-      handleOf(mine.find((a) => (a.identity as unknown[])[2] === answer)!);
-    return `${line} 答应 do [${handle('accept')}]，拒绝 do [${handle('decline')}]`;
+    const accept = mine.find((a) => (a.identity as unknown[])[2] === 'accept');
+    const decline = mine.find((a) => (a.identity as unknown[])[2] === 'decline');
+    const parts: string[] = [];
+    if (accept !== undefined) parts.push(`答应 do [${handleOf(accept)}]`);
+    if (decline !== undefined) parts.push(`拒绝 do [${handleOf(decline)}]`);
+    return parts.length === 0 ? line : `${line} ${parts.join('，')}`;
   });
+}
+
+/**
+ * Raw-material stockout notice for an enterprise owner (live-run-10: recipes vanished from the
+ * menu once stock hit 0, so owners with cash never saw what was missing). Pure committed facts.
+ */
+function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: boolean): string[] {
+  const recipes = context.policies.firmRecipes ?? [];
+  if (recipes.length === 0) return [];
+  const place = context.state.world.agents[context.actorId]?.locationId;
+  const lines: string[] = [];
+  for (const firm of Object.values(context.state.world.enterprises).sort((a, b) =>
+    a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+  )) {
+    if (firm.status !== 'active' || firm.ownerAgentId !== context.actorId) continue;
+    if (hereOnly && firm.placeId !== place) continue;
+    const recipe =
+      recipes.find((r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag) ??
+      recipes.find((r) => r.industryTag === firm.industryTag);
+    if (recipe === undefined) continue;
+    const units = firmRecipeUnitsInStock(recipe, firm.inventory);
+    if (units > 0) continue;
+    const missing = Object.entries(recipe.inputs)
+      .filter(([good, need]) => need > 0 && (firm.inventory[good] ?? 0) < need)
+      .map(([good]) => good);
+    if (missing.length === 0) continue;
+    const outputs = Object.keys(recipe.outputs).join('、');
+    lines.push(
+      `你的 ${firm.name} 眼下缺料停产（做 ${outputs} 缺少：${missing.join('、')}；可在市集或外地以店名义进货，进不进由你定）。`,
+    );
+  }
+  return lines;
 }
 
 /** `affordances.do` rewritten into the call its handle names, decided on the current state. */

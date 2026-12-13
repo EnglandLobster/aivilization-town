@@ -349,12 +349,31 @@ export function nameIdMismatches(text: string, roster: ReadonlyMap<string, strin
 }
 
 /** The fold request: the previous checkpoint and the raw episodes it is to take in. */
+export function foldBatch(
+  memory: Pick<WorkingMemory, 'pending'>,
+  budget: Pick<MemoryBudget, 'episodeTokens' | 'foldTokens' | 'foldEpisodes'>,
+): readonly Episode[] {
+  const capTokens = Math.max(budget.foldTokens, budget.episodeTokens * 2);
+  const capCount = Math.max(1, budget.foldEpisodes);
+  const batch: Episode[] = [];
+  let used = 0;
+  for (const episode of memory.pending) {
+    const cost = Math.min(budget.episodeTokens, estimateTokens(episodeLine(episode)));
+    if (batch.length > 0 && (batch.length >= capCount || used + cost > capTokens)) break;
+    batch.push(episode);
+    used += cost;
+  }
+  return batch;
+}
+
 export function foldRequest(
   memory: WorkingMemory,
   input: {
     readonly checkpointChars: number;
     /** Each episode line is cut to this many tokens. */
     readonly episodeTokens: number;
+    /** Optional bounded subset of `memory.pending` to fold in this call (keeps fold size flat). */
+    readonly batch?: readonly Episode[];
     readonly nameOf?: (id: string) => string;
     /** Large tier: the conversation above holds these wakes in full. */
     readonly inConversation?: boolean;
@@ -366,7 +385,7 @@ export function foldRequest(
 ): string {
   const nameOf = input.nameOf ?? ((id: string) => id);
   const previous = memory.checkpoint;
-  const pending = memory.pending;
+  const pending = input.batch ?? memory.pending;
   // The roster the fold checks every "名字（ID）" against: the names the town wrote when each
   // episode was lived, and the people of this wake. A pair the old memory got wrong is named, so
   // the fold corrects it instead of copying it on.

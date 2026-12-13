@@ -482,9 +482,17 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     );
   }
 
+  // Contractual enterprise roster actions (join/leave/posting) are not physical body activities
+  // in productive-employment towns: an employer accepting an applicant's offer while the applicant
+  // is asleep/in-transit or while the employer is mid-shift must not fail with busy rejection.
+  const nonPhysicalEmployment =
+    input.projection.productiveEmployment &&
+    (input.command.type === 'AgentLeaveEnterprise' ||
+      input.command.type === 'AgentJoinEnterprise' ||
+      input.command.type === 'AgentSetEnterpriseJobPosting');
   if (
     input.command.type.startsWith('Agent') &&
-    !(input.projection.productiveEmployment && input.command.type === 'AgentLeaveEnterprise') &&
+    !nonPhysicalEmployment &&
     !['AgentStopRest', 'AgentStopStudy', 'AgentStopWork', 'AgentClaimWage'].includes(
       input.command.type,
     )

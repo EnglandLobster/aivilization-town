@@ -36,6 +36,7 @@ const SYSTEM = [
   '{"operation": "<one of the listed operations>", "payload": {…}} or {"operation": "none"}.',
   'For migrant.consider the payload is {"decision": "come"} or {"decision": "stay-away"}.',
   'An offer in the brief (work, a room) is accepted by its "accept" operation and payload exactly as written.',
+  'For a room offer (migrant.rent), check your walletBalance and the market rentsPerM2ByDistrict: accept only if affordable is true and you think the rent is worth paying. If the rent is too high or unaffordable, you may counter-offer by calling migrant.rent with counterOfferWith.payload plus your own monthlyRent (in yuan, within your walletBalance), or choose {"operation": "none"}.',
   'When brief.naturalization.eligible is true, you may register as a full resident with {"operation": "naturalization.claim", "payload": {}}.',
   'To send savings home from your wallet, use {"operation": "migrant.remit", "payload": {"amount": <yuan>}}.',
 ].join('\n');

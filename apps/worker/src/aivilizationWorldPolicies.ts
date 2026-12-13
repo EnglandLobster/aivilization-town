@@ -1114,6 +1114,7 @@ function residentialAssignmentPolicy(
   const policy: ResidentialAssignmentPolicy = {
     policyVersion: terms.policyVersion,
     arrivalSelection: terms.arrivalSelection,
+    ...(terms.permit === undefined ? {} : { permit: terms.permit }),
   };
   assertValidResidentialAssignmentPolicy(policy);
   return policy;

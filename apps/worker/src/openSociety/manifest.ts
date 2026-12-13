@@ -74,6 +74,7 @@ import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW3CityWorldSlices } from './city/founding';
+import { foundOpeningTitles } from './housing/openingTenure';
 import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
@@ -1283,6 +1284,8 @@ export function createOpenSocietyManifest(input: {
   world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
   world = foundW2bWorldSlices(world, definition);
   world = foundW3CityWorldSlices(world, definition, enabledW3FeaturesOfDefinition(definition));
+  // opening-tenure-v1: the opening's home titles, registered as the town opens.
+  world = foundOpeningTitles(world, definition);
   // W4 Wave 0 seam (RFC W4 §6 S8): the one founding call point; a town without W4 keys is unchanged.
   const enabledW4Features = enabledW4FeaturesOfDefinition(definition);
   world = foundW4WorldSlices(world, definition, enabledW4Features);

@@ -193,8 +193,15 @@ export function applyW1ProjectionEvent(
         ? projection
         : applyDomesticTransaction(projection, transaction, event.type);
     }
+    case 'LeaseRentDue': {
+      // opening-tenure-v1: a collected rent moves from the lessee to the lessor (the treasury for
+      // the town's land) in the same fact. A rent fact without a transaction stays a fact only.
+      const transaction = event.payload.transaction;
+      return transaction === undefined
+        ? projection
+        : applyDomesticTransaction(projection, transaction, event.type);
+    }
     case 'LeaseTransferred':
-    case 'LeaseRentDue':
     case 'LeaseBreached':
     case 'SkillTierPracticeRecorded':
     case 'SkillTierQualificationGranted':

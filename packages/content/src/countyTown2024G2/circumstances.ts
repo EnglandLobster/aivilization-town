@@ -9,9 +9,14 @@
  * days by up to a day, so arms of an experiment differ in detail, not in kind.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
-import type { OpeningCircumstancesTerms, OpeningObligationKind } from '@aivilization/world';
+import type {
+  OpeningCircumstancesTerms,
+  OpeningObligationKind,
+  OpeningTenancy,
+} from '@aivilization/world';
 import type { CountyV2Opening } from '../countyTown2024V2';
 import { fishbowlDailyWage } from './fishbowl';
+import { homeParcelOf } from './tenure';
 
 const DAY_MS = 86_400_000;
 
@@ -243,4 +248,50 @@ export function fishbowlCircumstances(
       })),
     })),
   };
+}
+
+/**
+ * Who rents from whom at the opening, by role: the tenant lives in a home the landlord owns.
+ * `arrears` names the opening obligation that is this tenancy's unpaid rent and how many months it
+ * is, so the monthly rent is that debt's own measure (h12 owes h14 two months for her room).
+ */
+const TENANCIES = [
+  {
+    id: 'rent-h12',
+    tenant: 'h12.single',
+    landlord: 'h14.widow',
+    arrears: { obligation: 'rent-h12', months: 2 },
+    months: 6,
+  },
+] as const;
+
+/** The fishbowl's tenancies (`opening-tenure-v1`), each matched to the rent its tenant owes. */
+export function fishbowlTenancies(
+  opening: CountyV2Opening,
+  idOfRole: Readonly<Record<string, string>>,
+  circumstances: OpeningCircumstancesTerms,
+): readonly OpeningTenancy[] {
+  return TENANCIES.map((plan) => {
+    const tenantId = idOfRole[plan.tenant]!;
+    const landlordId = idOfRole[plan.landlord]!;
+    const household = opening.households.find((entry) => entry.memberIds.includes(tenantId))!;
+    const arrears = circumstances.obligations.find(
+      (entry) => entry.contractId === `g2-ob-${plan.arrears.obligation}`,
+    );
+    if (arrears === undefined || arrears.debtorId !== tenantId || arrears.creditorId !== landlordId)
+      throw new Error(`fishbowl-tenancy-arrears-mismatch:${plan.id}`);
+    // The next month's rent falls due a month after the arrears do.
+    const firstDueAt = arrears.dueAt + 30 * DAY_MS;
+    return {
+      id: `g2-tn-${plan.id}`,
+      landlordId,
+      tenantId,
+      parcelId: homeParcelOf(household.householdId),
+      locationId: household.residenceLocationId,
+      monthlyRent: Math.round(arrears.principal / plan.arrears.months),
+      firstDueAt,
+      until: firstDueAt + (plan.months - 1) * 30 * DAY_MS + DAY_MS,
+      arrearsObligationId: arrears.contractId,
+    };
+  });
 }

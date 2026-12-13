@@ -30,7 +30,8 @@ describe('generation-2 seam', () => {
     expect(() => assertTownDefinition(g2)).not.toThrow();
     expect(g2.id).toBe('county-town-2024-g2');
     const v3 = COUNTY_TOWN_2024_V3_DEFINITION;
-    // town-clinic-v1 and the elected offices (a mayor and a judge) are the only other changes.
+    // town-clinic-v1, the elected offices (a mayor and a judge) and the opening tenure (home
+    // titles, the residence permit, the town's land rent collected) are the only other changes.
     expect(g2.society.healthcare.clinic?.version).toBe('town-clinic-v1');
     expect(g2.institutions.offices?.map((office) => office.id)).toEqual(['mayor', 'judge']);
     // Shop rent is a period cost, not an input: g2 recipes list only what goes into the product.
@@ -42,13 +43,15 @@ describe('generation-2 seam', () => {
       ...g2,
       id: 'v3',
       gen2: undefined,
-      society: { ...g2.society, healthcare: v3.society.healthcare },
+      society: { ...g2.society, healthcare: v3.society.healthcare, housing: v3.society.housing },
       institutions: v3.institutions,
       economy: v3.economy,
       w1: v3.w1,
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     // The 150 band takes its own size's scheduling (a 60-minute lookahead); the rest as written.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });
+    expect(g2.gen2?.tenure?.titles.length).toBe(g2.society.housing.assignment.permit?.homes.length);
+    expect(g2.w1!.land.leases.every((lease) => lease.use !== 'residence')).toBe(true);
     // The 150 band has no opening circumstances; every other g2 key is on.
     expect(enabledG2FeaturesOf(g2)).toEqual(
       G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),

@@ -25,7 +25,9 @@ import {
 } from '../countyTown2024V2';
 import { countyTownV2bDefinitionOf } from '../countyTown2024V2b';
 import { countyTownV3DefinitionFor, countyTownV3DefinitionOf } from '../countyTown2024V3';
-import { fishbowlCircumstances } from './circumstances';
+import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
+import { withOpeningTenure } from './tenure';
+import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
 import {
   countyFishbowlOpening,
   FISHBOWL_BANK_RESERVES,
@@ -251,48 +253,68 @@ export function countyTownG2DefinitionFor(
   }
   if (n !== FISHBOWL_SIZE) {
     const v3 = countyTownV3DefinitionFor(n, seed);
-    return deepFreeze({
-      ...withoutRentInRecipes(v3),
-      society: g2Society(v3.society),
-      institutions: g2Institutions(v3.institutions),
-      id: COUNTY_G2_DEFINITION_ID,
-      gen2: {
-        ...GEN2_CLAUSES,
-        scheduling: GEN2_SCALE_SCHEDULING,
-        opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
-        ...SUBSTRATE_CLAUSES,
-      },
-    });
+    return deepFreeze(
+      withOpeningTenure(
+        {
+          ...withoutRentInRecipes(v3),
+          society: g2Society(v3.society),
+          institutions: g2Institutions(v3.institutions),
+          id: COUNTY_G2_DEFINITION_ID,
+          gen2: {
+            ...GEN2_CLAUSES,
+            scheduling: GEN2_SCALE_SCHEDULING,
+            opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
+            ...SUBSTRATE_CLAUSES,
+          },
+        },
+        countyTownV2Opening(n, seed),
+        [],
+      ),
+    );
   }
   const { opening, idOfRole } = countyFishbowlOpening(seed);
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
-  return deepFreeze({
-    ...withoutRentInRecipes(v3),
-    society: g2Society(fishbowlSociety(v3)),
-    institutions: {
-      ...g2Institutions(v3.institutions),
-      publicEmployment: {
-        recruitmentCapacity:
-          v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-        posts: fishbowlPublicPosts(),
+  const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
+  const base = withoutRentInRecipes(v3);
+  // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
+  // at most (`rentCalibration.ts`), the opening cash only a buffer.
+  const landRents = new Map(
+    fishbowlFirmMonths(base, opening).map((month) => [month.firmId, calibratedLandRent(month)]),
+  );
+  return deepFreeze(
+    withOpeningTenure(
+      {
+        ...base,
+        society: g2Society(fishbowlSociety(v3)),
+        institutions: {
+          ...g2Institutions(v3.institutions),
+          publicEmployment: {
+            recruitmentCapacity:
+              v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+            posts: fishbowlPublicPosts(),
+          },
+        },
+        founding: {
+          ...v3.founding,
+          endowment: {
+            ...v3.founding.endowment,
+            treasury: FISHBOWL_TREASURY,
+            bankReserves: FISHBOWL_BANK_RESERVES,
+          },
+        },
+        gen2: {
+          ...GEN2_CLAUSES,
+          opening: { version: 'county-opening-v1', generator: 'county-fishbowl-v1', size: n, seed },
+          circumstances,
+          ...SUBSTRATE_CLAUSES,
+        },
       },
-    },
-    founding: {
-      ...v3.founding,
-      endowment: {
-        ...v3.founding.endowment,
-        treasury: FISHBOWL_TREASURY,
-        bankReserves: FISHBOWL_BANK_RESERVES,
-      },
-    },
-    gen2: {
-      ...GEN2_CLAUSES,
-      opening: { version: 'county-opening-v1', generator: 'county-fishbowl-v1', size: n, seed },
-      circumstances: fishbowlCircumstances(opening, idOfRole, seed),
-      ...SUBSTRATE_CLAUSES,
-    },
-  });
+      opening,
+      fishbowlTenancies(opening, idOfRole, circumstances),
+      landRents,
+    ),
+  );
 }
 
 /** The canonical slice: N=150, default seed. */

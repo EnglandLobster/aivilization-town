@@ -32,6 +32,7 @@ import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreement
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
+import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { dayLengthOf } from './agreements/agreementPolicy';
@@ -1984,6 +1985,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settlePublicRent();
     this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
@@ -2021,6 +2023,8 @@ export class OpenSocietyRuntime {
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
       nextAgreementBoundary(working) ?? requested,
+      // opening-tenure-v1: a rent of the town's land falls due.
+      nextPublicRentBoundary(working, this.townDefinition) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
@@ -2326,6 +2330,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settlePublicRent();
     this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
@@ -2875,6 +2880,36 @@ export class OpenSocietyRuntime {
    * money and goods obligations settle as agreed when the debtor can, unmet ones past their grace
    * are recorded as defaulted (and addressed to both parties).
    */
+  /**
+   * opening-tenure-v1: at an instant a rent of the town's land falls due, one system commit: the
+   * rent paid into the treasury, or the breach and the unpaid month as the lessee's debt.
+   */
+  private settlePublicRent(): void {
+    const w1 = this.state.w1;
+    if (w1 === undefined) return;
+    const requestId = `public-rent-${this.state.world.clock.now}-${this.state.revision}`;
+    const effects = publicRentEffects({
+      state: this.state,
+      definition: this.townDefinition,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      from: w1.lastRentCheckpointAt,
+    });
+    if ((effects.worldEvents ?? []).length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.public-rent',
+      withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        effects,
+        'system',
+        this.state.world.clock.now,
+      ),
+      { at: this.state.world.clock.now },
+    );
+  }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;
     const requestId = `agreements-${this.state.world.clock.now}-${this.state.revision}`;

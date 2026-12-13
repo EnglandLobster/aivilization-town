@@ -246,6 +246,40 @@ export type OpeningCircumstancesTerms = {
   readonly disputes: readonly OpeningDispute[];
 };
 
+export const OPENING_TENURE_VERSION = 'opening-tenure-v1';
+
+/**
+ * A tenancy between residents that exists when the town opens: the tenant lives in the landlord's
+ * home (`parcelId` in `locationId`) until `until` and pays `monthlyRent` every 30 days from
+ * `firstDueAt`. When the opening also lists rent the tenant already owes for it, that obligation is
+ * named here, so the arrears and the lease are one tenancy.
+ */
+export type OpeningTenancy = {
+  readonly id: string;
+  readonly landlordId: string;
+  readonly tenantId: string;
+  readonly parcelId: string;
+  readonly locationId: string;
+  readonly monthlyRent: number;
+  readonly firstDueAt: number;
+  readonly until: number;
+  readonly arrearsObligationId?: string;
+};
+
+/**
+ * `opening-tenure-v1`: who holds each home when the town opens. A home parcel's building title is
+ * registered to its holder (it can be sold and mortgaged); the tenancies between residents are
+ * founded as accepted rent agreements. Land itself stays public; a firm's land is leased from the
+ * town (`w1.land`), whose rent the town collects.
+ */
+export type OpeningTenureTerms = {
+  readonly version: typeof OPENING_TENURE_VERSION;
+  readonly titles: readonly { readonly parcelId: string; readonly holderId: string }[];
+  readonly tenancies: readonly OpeningTenancy[];
+  /** The town collects the rent of its land leases at each due instant (into the treasury). */
+  readonly publicRent: 'collected';
+};
+
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
 export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
 export type CountyOpeningTerms = {
@@ -266,6 +300,7 @@ export type Gen2Terms = {
   readonly scheduling?: Gen2SchedulingTerms;
   readonly opening?: CountyOpeningTerms;
   readonly circumstances?: OpeningCircumstancesTerms;
+  readonly tenure?: OpeningTenureTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
 };
@@ -281,6 +316,7 @@ export const GEN2_TERM_CLAUSES = [
   'scheduling',
   'opening',
   'circumstances',
+  'tenure',
   'stakes',
   'mood',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -449,10 +485,39 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
+  if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
     throw new Error('affordances:needs-units');
+}
+
+function assertOpeningTenure(terms: OpeningTenureTerms): void {
+  const fail = (detail: string): never => {
+    throw new Error(`tenure:${detail}`);
+  };
+  if (!isRecord(terms) || terms.version !== OPENING_TENURE_VERSION) fail('version');
+  if (terms.publicRent !== 'collected') fail('public-rent');
+  const parcels = new Set<string>();
+  for (const title of terms.titles) {
+    if (!isName(title.parcelId) || !isName(title.holderId)) fail('title');
+    if (parcels.has(title.parcelId)) fail(`duplicate-title:${title.parcelId}`);
+    parcels.add(title.parcelId);
+  }
+  const ids = new Set<string>();
+  for (const t of terms.tenancies) {
+    if (!isName(t.id) || ids.has(t.id)) fail('tenancy-id');
+    ids.add(t.id);
+    if (!isName(t.landlordId) || !isName(t.tenantId) || t.landlordId === t.tenantId)
+      fail(`tenancy-parties:${t.id}`);
+    if (!isName(t.parcelId) || !isName(t.locationId)) fail(`tenancy-home:${t.id}`);
+    if (!terms.titles.some((x) => x.parcelId === t.parcelId && x.holderId === t.landlordId))
+      fail(`tenancy-landlord-holds-no-title:${t.id}`);
+    if (!positiveInteger(t.monthlyRent)) fail(`tenancy-rent:${t.id}`);
+    if (!nonNegative(t.firstDueAt) || !(t.until > t.firstDueAt)) fail(`tenancy-term:${t.id}`);
+    if (t.arrearsObligationId !== undefined && !isName(t.arrearsObligationId))
+      fail(`tenancy-arrears:${t.id}`);
+  }
 }
 
 function assertOpeningCircumstances(terms: OpeningCircumstancesTerms): void {

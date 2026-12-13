@@ -133,6 +133,7 @@ export * from './residentLogistics';
 export * from './publicCourts';
 export * from './agreementSettlement';
 export * from './clinicCare';
+export * from './residencePermit';
 export * from './townDefinition';
 export * from './definitionAudit';
 export * from './definitionAuditV2';

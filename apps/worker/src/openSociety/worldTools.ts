@@ -1,3 +1,4 @@
+import { residencePermitPort } from './housing/residencePermit';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext } from './laborContext';
@@ -31,7 +32,12 @@ export function dispatchOpenWorldCommand(input: {
   /** resident-mood-v3: the residents' social situation, for a time advance. */
   moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
 }) {
+  const residencePermit =
+    input.commandType === 'AgentChooseResidence'
+      ? residencePermitPort(input.state, input.policies)
+      : undefined;
   return dispatchWorldCommand({
+    ...(residencePermit === undefined ? {} : { residencePermit }),
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }
       : {}),

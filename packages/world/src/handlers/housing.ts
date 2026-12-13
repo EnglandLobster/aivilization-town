@@ -1,4 +1,5 @@
 import { mayResideWorldPremises, premisesAtLocation } from '../premisesAccess';
+import { residencePermitBasis, type ResidencePermitPort } from '../residencePermit';
 import {
   evaluateHousingConstruction,
   evaluateResidenceChange,
@@ -26,6 +27,8 @@ export function handleAgentChooseResidenceCommand(input: {
   readonly projection: WorldProjection;
   readonly policy: ResidentialAssignmentPolicy;
   readonly nextSequence: number;
+  /** residence-permit-v1: the tenancies and registered family the world does not keep. */
+  readonly residencePermit?: ResidencePermitPort;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() =>
@@ -44,6 +47,22 @@ export function handleAgentChooseResidenceCommand(input: {
   }
   if (!mayResideWorldPremises(input.projection, agent.agentId, residence.locationId))
     return rejectCommand(input, 'AgentChooseResidence', 'premises-residence-not-authorized');
+  // residence-permit-v1: a home needs a right to live there, on every path that asks for one.
+  if (
+    input.policy.permit !== undefined &&
+    residencePermitBasis({
+      projection: input.projection,
+      terms: input.policy.permit,
+      agentId: agent.agentId,
+      locationId: residence.locationId,
+      ...(input.residencePermit === undefined ? {} : { port: input.residencePermit }),
+    }) === undefined
+  )
+    return rejectCommand(
+      input,
+      'AgentChooseResidence',
+      'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here',
+    );
   if (agent.locationId !== residence.locationId) {
     return rejectCommand(
       input,

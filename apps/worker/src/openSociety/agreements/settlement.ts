@@ -23,6 +23,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
@@ -187,8 +188,17 @@ export function settleLegs(input: {
     effects = mergeStepEffects(effects, next);
     running = applyOpenSocietyEffects(running, next);
   };
+  // A debt owed to the town (an unpaid rent of its land) is paid into the treasury.
   const pays = input.legs.flatMap((leg) =>
-    leg.kind === 'pay' ? [{ from: leg.from, to: leg.to, amountCents: leg.amountCents }] : [],
+    leg.kind === 'pay'
+      ? [
+          {
+            from: leg.from,
+            ...(leg.to === PUBLIC_CREDITOR ? {} : { to: leg.to }),
+            amountCents: leg.amountCents,
+          },
+        ]
+      : [],
   );
   if (pays.length > 0)
     add(

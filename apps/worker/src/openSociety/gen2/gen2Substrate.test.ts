@@ -35,8 +35,17 @@ test('fishbowl obligations: on the book at founding, settled at their due instan
 
   // Founding books every obligation as an agreements-v1 obligation and moves no money.
   const book = runtime.state.agreements!.obligations;
-  expect(Object.keys(book).sort()).toEqual(obligations.map((o) => o.contractId).sort());
-  expect(Object.values(book).every((o) => o.source.kind === 'opening')).toBe(true);
+  const opening = Object.values(book).filter((o) => o.source.kind === 'opening');
+  expect(opening.map((o) => o.id).sort()).toEqual(obligations.map((o) => o.contractId).sort());
+  // opening-tenure-v1: the rest is the opening tenancy's own rent agreement (h12 rents from h14).
+  const tenancy = manifest.townDefinition!.gen2!.tenure!.tenancies[0]!;
+  expect(
+    Object.values(book).every(
+      (o) =>
+        o.source.kind === 'opening' ||
+        (o.source.kind === 'agreement' && o.source.id === tenancy.id),
+    ),
+  ).toBe(true);
   for (const [id, balance] of Object.entries(founded))
     expect(runtime.state.world.agents[id]!.balance, id).toBe(balance);
 

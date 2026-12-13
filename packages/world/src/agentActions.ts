@@ -118,6 +118,7 @@ import {
   handleAgentBuildHousingCommand,
   handleAgentChooseResidenceCommand,
 } from './handlers/housing';
+import type { ResidencePermitPort } from './residencePermit';
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
@@ -430,6 +431,8 @@ export function dispatchWorldCommand(input: {
   readonly housingPopulation?: number;
   /** resident-mood-v3: the social situation of each resident for a time advance. */
   readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
+  /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
+  readonly residencePermit?: ResidencePermitPort;
 }): WorldEvent[] {
   input = {
     ...input,
@@ -1149,6 +1152,7 @@ export function dispatchWorldCommand(input: {
         projection: input.projection,
         policy: input.policies.residentialAssignment,
         nextSequence: input.nextSequence,
+        ...(input.residencePermit === undefined ? {} : { residencePermit: input.residencePermit }),
       });
     case 'AgentBuildHousing':
       if (input.policies.housingConstruction === undefined) {

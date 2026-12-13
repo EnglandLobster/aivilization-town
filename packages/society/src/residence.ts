@@ -3,7 +3,49 @@ import type { LocationId } from '@aivilization/sim-core';
 export type ResidentialAssignmentPolicy = {
   readonly policyVersion: string;
   readonly arrivalSelection: 'most-vacancies-then-location-id';
+  /**
+   * residence-permit-v1: a resident may make a residence their home only with a right to live
+   * there (a building title on one of its parcels, a tenancy in force, or registered family living
+   * there). Absent: any residence with room (the legacy rule).
+   */
+  readonly permit?: ResidencePermitTerms;
 };
+
+/**
+ * `residence-permit-v1`: which residence each home parcel is in, so a building title names the
+ * homes it lets its holder live in. Data of the town's definition.
+ */
+export type ResidencePermitTerms = {
+  readonly version: 'residence-permit-v1';
+  readonly homes: readonly { readonly parcelId: string; readonly locationId: string }[];
+};
+
+const isHome = (
+  value: unknown,
+): value is { readonly parcelId: string; readonly locationId: string } => {
+  if (value === null || typeof value !== 'object') return false;
+  const { parcelId, locationId } = value as Record<string, unknown>;
+  return (
+    typeof parcelId === 'string' &&
+    parcelId.trim() !== '' &&
+    typeof locationId === 'string' &&
+    locationId.trim() !== ''
+  );
+};
+
+/** Throws `invalid-residence-permit:<detail>`. */
+export function assertResidencePermitTerms(terms: ResidencePermitTerms): void {
+  if (terms === null || typeof terms !== 'object' || terms.version !== 'residence-permit-v1')
+    throw new Error('invalid-residence-permit:version');
+  const homes: unknown = terms.homes;
+  if (!Array.isArray(homes)) throw new Error('invalid-residence-permit:homes');
+  const parcels = new Set<string>();
+  for (const home of homes as readonly unknown[]) {
+    if (!isHome(home)) throw new Error('invalid-residence-permit:home');
+    if (parcels.has(home.parcelId)) throw new Error('invalid-residence-permit:duplicate-parcel');
+    parcels.add(home.parcelId);
+  }
+}
 
 export type ResidentialOccupancy = {
   readonly locationId: LocationId;
@@ -85,6 +127,7 @@ export function assertValidResidentialAssignmentPolicy(policy: ResidentialAssign
   if (policy.arrivalSelection !== 'most-vacancies-then-location-id') {
     throw new Error('unsupported residential assignment arrivalSelection');
   }
+  if (policy.permit !== undefined) assertResidencePermitTerms(policy.permit);
 }
 
 function assertValidResidentialOccupancy(residence: ResidentialOccupancy): void {

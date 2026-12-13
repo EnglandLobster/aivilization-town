@@ -80,7 +80,10 @@ test('a waiting offer, an agreed shift and a moved shift are each seen once', ()
     const again = ok(owner, 'agreements.propose', shift('08:00', '16:00'));
     expect(again).toMatchObject({ proposed: ref, already: 'same-offer-waiting' });
     expect(runtime.state.agreements!.openAgreements.filter((id) => id === ref)).toHaveLength(1);
-    expect(Object.keys(runtime.state.agreements!.agreements)).toHaveLength(1);
+    // (The fishbowl also opens with its tenancy, an accepted rent agreement: opening-tenure-v1.)
+    expect(
+      Object.values(runtime.state.agreements!.agreements).filter((a) => a.proposerId === owner),
+    ).toHaveLength(1);
     // The owner's ledger says it waits; the organisation menu offers no second shift for them.
     expect(stakes(owner)).toContain(`约：你向`);
     expect(stakes(owner)).toContain(`${ref}「`);

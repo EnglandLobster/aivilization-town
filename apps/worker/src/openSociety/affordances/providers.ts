@@ -23,14 +23,17 @@ import {
   enterpriseWorkplace,
   firmRecipeUnitsInStock,
   hasPrivateEmployment,
+  homeTitlesOf,
+  propertyRegistryOf,
   readW3CityProjection,
   readW4BankingState,
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
+import { residenceRightAt } from '../housing/residencePermit';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
-import { readTime, timeText, yuanText } from '../units/humanUnits';
+import { readCents, readTime, timeText, yuanText } from '../units/humanUnits';
 import {
   nameOf,
   type Affordance,
@@ -2026,9 +2029,94 @@ const family: AffordanceProvider = {
           arguments: { agreementId: a.id, expectedRevision: a.revision },
         }),
       });
+    out.push(...willAffordances(c));
     return out;
   },
 };
+
+/**
+ * A will (resident-succession-arrangements-v1, personal cash): the owner names who receives up to
+ * a sum of their cash at death and who carries it out; each of the two accepts on their own, and
+ * only then does it stand. At death the will is paid first, the household order takes the rest.
+ * Only a town whose bodies can die (vitality) with household settlement has wills.
+ */
+function willAffordances(c: AffordanceContext): Affordance[] {
+  const w = c.state.world;
+  if (w.residentVitality === undefined || c.state.household === undefined) return [];
+  const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+  const now = w.clock.now;
+  const me = c.actorId;
+  const out: Affordance[] = [
+    {
+      identity: ['will-write'],
+      snapshot: [],
+      label:
+        '立遗嘱：身后先从你的现金里拿出最多 amount 元给受益人，to=受益人 ID（再写一个 ID 就是替你办的执行人，不写就是受益人自己办）；两人各自答应后才生效，余下的照家里的继承顺序',
+      needs: 'amount',
+      asks: ['to'],
+      call: ({ amountCents, to, newId }) => {
+        const [beneficiaryId, executorId] = (to ?? '')
+          .split(/[\s,，、]+/u)
+          .map((id) => id.trim())
+          .filter(Boolean);
+        if (beneficiaryId === undefined) throw new ToolRefusal('will-needs-a-beneficiary');
+        return {
+          name: 'household.will',
+          arguments: {
+            command: {
+              type: 'create',
+              terms: {
+                id: `will-${me}-${newId}`,
+                ownerId: me,
+                executorId: executorId ?? beneficiaryId,
+                beneficiaryId,
+                text: `${nameOf(c, me)} 的遗嘱：身后先从现金里给 ${nameOf(c, beneficiaryId)} 最多 ${amountCents / 100} 元`,
+                acceptBy: now + 3 * day,
+                expiresAt: now + 360 * day,
+                executionWindowMs: 7 * day,
+                bindings: [
+                  {
+                    kind: 'personal-cash',
+                    id: me,
+                    entitlementVersion: 1,
+                    duty: 'cash-settlement',
+                    maximumAmountCents: amountCents,
+                  },
+                ],
+              },
+            },
+          },
+        };
+      },
+    },
+  ];
+  for (const a of Object.values(w.residentExits?.arrangements?.arrangements ?? {})
+    .filter((x) => x.status === 'offered' && x.acceptBy > now)
+    .sort((x, y) => x.id.localeCompare(y.id, 'en')))
+    for (const role of ['beneficiary', 'executor'] as const) {
+      const party = role === 'beneficiary' ? a.beneficiaryId : a.executorId;
+      if (party !== me || a.consents[role]?.accepted === true) continue;
+      out.push({
+        identity: ['will-accept', a.id, role],
+        snapshot: [a.revision, a.termsRevision],
+        label: `答应 ${nameOf(c, a.ownerId)} 的遗嘱，做${role === 'beneficiary' ? '受益人' : '执行人'}（${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}）`,
+        call: () => ({
+          name: 'household.will',
+          arguments: {
+            command: {
+              type: 'respond',
+              id: a.id,
+              expectedRevision: a.revision,
+              termsRevision: a.termsRevision,
+              role,
+              accept: true,
+            },
+          },
+        }),
+      });
+    }
+  return out;
+}
 
 /**
  * migrant-labor-v1, the residents' side: whoever came to work in town (and is not yet a resident)
@@ -2157,40 +2245,79 @@ const housing: AffordanceProvider = {
           },
         }),
       });
+    // opening-tenure-v1: one's own home here (a building title on a home in this residence) can
+    // be sold (property-transfer-v1: money and title move together when the buyer accepts) or
+    // pledged for a loan (the mortgage legs: the lender pays now, the borrower repays by the date,
+    // the title carries a lien until then; past due, the lender may take the house).
+    const terms = c.policies.residentialAssignment?.permit;
+    const mine =
+      terms === undefined
+        ? []
+        : homeTitlesOf(w, terms, c.actorId).filter((home) => home.locationId === place);
+    for (const home of mine) {
+      const record = propertyRegistryOf(w).records[home.propertyId];
+      if (record === undefined) continue;
+      const liened = record.liens.length > 0;
+      if (!liened)
+        out.push({
+          identity: ['sell-home', home.propertyId],
+          snapshot: [],
+          label: `把你在这里的房子（产权 ${home.propertyId}）卖给一个人：to=买家 ID，amount=价钱（元）；对方答应时钱和产权一起过户`,
+          needs: 'amount',
+          asks: ['to'],
+          call: ({ amountCents, to }) =>
+            feature('property.sell', {
+              propertyId: home.propertyId,
+              counterpartyId: to,
+              price: amountCents / 100,
+            }),
+        });
+      if (!liened && s !== undefined)
+        out.push({
+          identity: ['mortgage-home', home.propertyId],
+          snapshot: [],
+          label: `拿你在这里的房子（产权 ${home.propertyId}）作抵押向一个人借钱：to=出借人 ID，amount=借多少（元），when=什么时候还清，text=到期一共还多少元；对方答应时钱到你账上，到期不还对方可以收走房子`,
+          needs: 'amount',
+          asks: ['to', 'when', 'text'],
+          call: ({ amountCents, to, when, text }) => {
+            const repay = readCents(text ?? '');
+            if (repay === undefined)
+              throw new ToolRefusal('mortgage-repay-in-yuan', { example: 'text=3300 元' });
+            return {
+              name: 'agreements.propose',
+              arguments: {
+                to,
+                text: `房产抵押借钱：借我 ${amountCents / 100} 元，${when} 前还 ${repay / 100} 元，抵押我的房子 ${home.propertyId}`,
+                legs: [
+                  { kind: 'pay', from: 'them', amount: `${amountCents / 100} 元` },
+                  { kind: 'pay', from: 'me', amount: `${repay / 100} 元`, due: when },
+                  { kind: 'pledge', from: 'me', property: home.propertyId },
+                ],
+              },
+            };
+          },
+        });
+    }
     if (place === agent.residenceLocationId) return out;
-    const now = w.clock.now;
-    // A let room in force here: the tenancy the landlord owes (a deed not yet due) and the
-    // landlord living here.
-    const lets = Object.values(s?.agreements ?? {}).filter(
-      (a) =>
-        a.status === 'accepted' &&
-        a.templateId === 'rent' &&
-        a.counterpartyId === c.actorId &&
-        w.agents[a.proposerId]?.residenceLocationId === place &&
-        Object.values(s?.obligations ?? {}).some(
-          (o) =>
-            o.source.kind === 'agreement' &&
-            o.source.id === a.id &&
-            o.debtorId === a.proposerId &&
-            o.content.kind === 'deed' &&
-            o.status === 'open' &&
-            o.dueAt > now,
-        ),
+    // Moving in needs a right to live here, the same the world checks (residence-permit-v1): a
+    // title here, a tenancy in force, or registered family living here. A town founded before the
+    // rule reads tenancies at the landlord's home and family, as it did.
+    const right = residenceRightAt(
+      c.state,
+      {
+        residentialAssignment: { ...c.policies.residentialAssignment!, permit: terms ?? NO_HOMES },
+      },
+      c.actorId,
+      place,
     );
-    const family = new Set<string>();
-    for (const group of [
-      ...Object.values(c.state.households?.partnerships ?? {}),
-      ...Object.values(c.state.households?.kin ?? {}),
-    ])
-      if (group.status === 'active' && group.memberIds.includes(c.actorId))
-        for (const id of group.memberIds)
-          if (id !== c.actorId && w.agents[id]?.residenceLocationId === place) family.add(id);
     const why =
-      lets.length > 0
-        ? `租 ${nameOf(c, lets[0]!.proposerId)} 的屋（${lets[0]!.id}）`
-        : family.size > 0
-          ? `和家里人 ${[...family].map((id) => nameOf(c, id)).join('、')} 一起住`
-          : undefined;
+      right === undefined
+        ? undefined
+        : right.basis === 'title'
+          ? `这里有你的房子（${right.ref}）`
+          : right.basis === 'tenancy'
+            ? `租 ${nameOf(c, right.through ?? '')} 的屋（${right.ref}）`
+            : `和家里人 ${nameOf(c, right.through ?? '')} 一起住`;
     if (why !== undefined)
       out.push({
         identity: ['move-in', place],
@@ -2201,6 +2328,7 @@ const housing: AffordanceProvider = {
     return out;
   },
 };
+const NO_HOMES = { version: 'residence-permit-v1', homes: [] } as const;
 
 /** The two answers to each offer waiting for this resident, `answerHandles` shows them. */
 export function answerAffordances(c: AffordanceContext): readonly Affordance[] {

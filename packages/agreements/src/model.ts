@@ -137,9 +137,13 @@ export type Obligation = {
   readonly id: string;
   /**
    * The agreement it came from, the case whose ruling set it, or the town's opening (a debt that
-   * existed before its records begin: the opening circumstances of the definition).
+   * existed before its records begin: the opening circumstances of the definition), or a lease of
+   * the town's land whose rent was not paid when it fell due (opening-tenure-v1).
    */
-  readonly source: { readonly kind: 'agreement' | 'case' | 'opening'; readonly id: string };
+  readonly source: {
+    readonly kind: 'agreement' | 'case' | 'opening' | 'lease';
+    readonly id: string;
+  };
   readonly debtorId: string;
   readonly creditorId: string;
   readonly content: ObligationContent;

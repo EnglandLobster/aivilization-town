@@ -327,7 +327,9 @@ export function g2Call(
         name: 'schedule.wait',
         arguments: {
           summary: str(args.summary) ?? '',
-          ...(until === undefined ? {} : { untilTime: until }),
+          // Left out: wait for something to happen. Messages, replies and the paced wake still come
+          // sooner; the town needs a time, so the latest is one town day from now.
+          untilTime: until ?? '1 天后',
         },
       };
     }
@@ -344,7 +346,11 @@ export function g2Call(
       const text = str(args.text);
       if (key === undefined || text === undefined)
         return { error: 'note: key and text, or remind, or search' };
-      return { name: 'cognition.update', arguments: { key, kind: 'note', statement: text } };
+      // The notebook's schema asks for the evidence a note rests on; a note of one's own cites none.
+      return {
+        name: 'cognition.update',
+        arguments: { key, kind: 'note', statement: text, evidenceIds: [] },
+      };
     }
     default:
       return { error: `unknown-tool:${name}` };

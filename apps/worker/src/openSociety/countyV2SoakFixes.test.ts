@@ -16,6 +16,7 @@ import {
 import { readObservationFactsV3 } from './observation/facts/translate';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
 
 const HOUR = 3_600_000;
 const roots: string[] = [];
@@ -52,8 +53,11 @@ describe('county-v2 soak fixes', () => {
     roots.push(root);
     const runtime = new OpenSocietyRuntime(root, manifest);
     try {
+      // An adult: the opening's first residents are infants and children.
       const actor = manifest.residents.find(
-        (resident) => (manifest.initialWorld.agents[resident.id]?.balance ?? 0) > 1_000,
+        (resident) =>
+          (manifest.initialWorld.agents[resident.id]?.balance ?? 0) > 1_000 &&
+          legalCapacityOf(runtime.state, resident.id) === 'full',
       )!.id;
       let n = 0;
       const call = (name: string, args: Record<string, unknown>) => {

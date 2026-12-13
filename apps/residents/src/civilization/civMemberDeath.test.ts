@@ -14,6 +14,7 @@ import { afterEach, expect, test } from 'vitest';
 import {
   civilizationPreset,
   digest,
+  legalCapacityOf,
   OpenSocietyRuntime,
   serializableWorldPolicy,
   verifyOpenSocietyJournal,
@@ -82,14 +83,17 @@ test('a namespaced member resident dies, the estate settles and the town replays
     authorization: { principal: { kind: 'resident', id: victim } },
   });
 
-  // A living namespaced resident still acts in the town after the death.
-  runtime.beginTurn(living!);
-  const observed = runtime.invoke(living!, {
+  // A living namespaced resident still acts in the town after the death (an adult: the first
+  // residents of the opening are infants, who are never woken).
+  const actor = ids.find((id) => id !== victim && legalCapacityOf(runtime.state, id) === 'full')!;
+  expect(actor).toMatch(/^bl:/u);
+  runtime.beginTurn(actor);
+  const observed = runtime.invoke(actor, {
     name: 'world.observe',
     arguments: { view: 'self' },
     requestId: 'after-death',
   });
-  runtime.finishTurn(living!, { summary: 'scripted' });
+  runtime.finishTurn(actor, { summary: 'scripted' });
   expect(observed.ok, observed.error).toBe(true);
 
   const live = digest(runtime.state);

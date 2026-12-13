@@ -15,6 +15,7 @@ import { readObservationFactsV4 } from './observation/facts/translate';
 import { createTownManifest } from './runProfile';
 import { acceptNewestOffer, withAgreementsClause } from './testFixtures/gen2Agreements';
 import { OpenSocietyRuntime } from './runtime';
+import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
 import type { OpenSocietyState } from './types';
 
 const DAY = 86_400_000;
@@ -101,7 +102,10 @@ describe('county-town-2024-v2b', () => {
       const stock = readW2bProjection(t.runtime.state.world)?.commons?.stock;
       expect(Object.keys(stock ?? {})).toEqual(['parcel-commons-woodlot/原木']);
       expect(t.manifest.policy.interrupts).toBeUndefined();
-      const listed = t.feature(t.manifest.residents[0]!.id, 'list');
+      const listed = t.feature(
+        t.manifest.residents.find((r) => legalCapacityOf(t.runtime.state, r.id) === 'full')!.id,
+        'list',
+      );
       expect(listed.ok).toBe(true);
       const operations = (listed.data as { operations: { name: string }[] }).operations.map(
         (entry) => entry.name,
@@ -275,7 +279,10 @@ describe('county-town-2024-v2b', () => {
       )[0];
       if (artifactId !== undefined) {
         const learner = residents.find(
-          (id) => id !== researcher && (world().agents[id]?.balance ?? 0) > 10_000,
+          (id) =>
+            id !== researcher &&
+            (world().agents[id]?.balance ?? 0) > 10_000 &&
+            legalCapacityOf(t.runtime.state, id) === 'full',
         )!;
         t.ok(learner, 'knowledge.teach', { artifactId, counterpartyId: researcher, fee: 10 });
         const teacherCash = world().agents[researcher!]!.balance;

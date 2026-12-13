@@ -22,6 +22,7 @@ import { digest } from './journal';
 import { W2B_FEATURE_OPERATION_KEYS } from './w2bFeatureOperations';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
 import { acceptNewestOffer, withAgreementsClause } from './testFixtures/gen2Agreements';
 
 const roots: string[] = [];
@@ -63,7 +64,7 @@ function cast(runtime: OpenSocietyRuntime) {
   const named = new Set([owner, employee, ...couple, filter.residentId]);
   const other = Object.keys(runtime.state.residents)
     .sort()
-    .find((id) => !named.has(id))!;
+    .find((id) => !named.has(id) && legalCapacityOf(runtime.state, id) === 'full')!;
   return { owner, employee, couple, filter, other };
 }
 

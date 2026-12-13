@@ -32,6 +32,7 @@ import type { FeatureOperationOutcome } from '../featureOperations';
 import { translateW3Fact } from '../observation/facts/w3';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { acceptNewestOffer, withAgreementsClause } from '../testFixtures/gen2Agreements';
 import { initialOpenSocietyState } from '../state';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -364,6 +365,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
     const adults = residents
       .filter((id) => !officials.includes(id) && id !== carrier)
       .filter((id) => (world().agents[id]?.balance ?? 0) > 8_000)
+      .filter((id) => legalCapacityOf(t.runtime.state, id) === 'full')
       .sort((a, b) => a.localeCompare(b));
     const [shipper, shipper2, consignee, employer, landlord, publisher, subscriber, contractor] =
       adults as [string, string, string, string, string, string, string, string];

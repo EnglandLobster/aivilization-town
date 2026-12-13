@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -31,12 +32,23 @@ test('a founded county-v2 town carries the filter and holds a stranger’s messa
   expect(filter?.preferences).toHaveLength(manifest.residents.length);
   expect(filter?.sourceCategories?.['body-threshold']).toBe('medical-emergency');
 
-  // A sleeper with family in town, a family member, and a stranger who is neither.
-  const sleeper = manifest.residents.find((resident) => (resident.acquaintances ?? []).length > 0)!;
-  const family = sleeper.acquaintances![0]!;
+  // A sleeper with family in town, a family member, and a stranger who is neither: adults, as
+  // children without a mind are never woken (the founding ledger knows their ages).
+  const ledger = new OpenSocietyRuntime(
+    mkdtempSync(join(tmpdir(), 'county-filter-ages-')),
+    manifest,
+  );
+  const adult = (id: string) => legalCapacityOf(ledger.state, id) === 'full';
+  ledger.close();
+  const sleeper = manifest.residents.find(
+    (resident) => (resident.acquaintances ?? []).length > 0 && adult(resident.id),
+  )!;
+  const family = sleeper.acquaintances!.find(adult)!;
   const stranger = manifest.residents.find(
     (resident) =>
-      resident.id !== sleeper.id && !(sleeper.acquaintances ?? []).includes(resident.id),
+      resident.id !== sleeper.id &&
+      !(sleeper.acquaintances ?? []).includes(resident.id) &&
+      adult(resident.id),
   )!.id;
   const own = filter!.preferences.find((preference) => preference.residentId === sleeper.id)!;
   expect(own.exceptionIds).toContain(family);

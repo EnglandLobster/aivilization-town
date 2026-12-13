@@ -209,6 +209,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               memorySections(memory, {
                 involved: personCardsOf(context).map((card) => card.id),
                 nameOf,
+                townMoney: townMoneyLines(context),
               }),
               Math.min(memoryBudget.memoryTokens, Math.floor(parts.dossier * 0.3) - 20),
               memoryBudget.episodeTokens,
@@ -249,6 +250,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ...(input.budget === undefined ? {} : { admission: input.budget }),
           now,
           maxSteps,
+          ...(typeof contextBudget?.maxCallsPerTurn === 'number'
+            ? { maxCalls: contextBudget.maxCallsPerTurn }
+            : {}),
           // The budget is held by `fit`; no conversation is compacted or closed for its size.
           compactTokens: Number.MAX_SAFE_INTEGER,
           hardLimitTokens: Number.MAX_SAFE_INTEGER,
@@ -451,4 +455,14 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       };
     },
   };
+}
+
+/** The town's settlements of this resident's money obligations (context `townMoney.lines`). */
+function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly string[] {
+  const block = context.townMoney;
+  if (block === null || typeof block !== 'object') return [];
+  const lines = (block as { lines?: unknown }).lines;
+  return Array.isArray(lines)
+    ? lines.filter((line): line is string => typeof line === 'string')
+    : [];
 }

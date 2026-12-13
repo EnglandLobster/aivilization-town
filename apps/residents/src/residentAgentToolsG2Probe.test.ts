@@ -59,7 +59,7 @@ test(
         note: '还账',
       });
       expect(give.ok, give.content).toBe(true);
-      expect(give.capability).toBe('obligations.settle');
+      // The town decides it (gen2 routing), at no cost to the resident's call budget.
       expect(runtime.state.agreements!.obligations[debt.id]!.status).toBe('fulfilled');
       runtime.finishTurn(debtor, { summary: '还了' });
 
@@ -85,7 +85,7 @@ test(
       runtime.beginTurn(speaker!);
       const said = await run(speaker!, 'say', { to: listener, text: '你好，我是邻居。' });
       expect(said.ok, said.content).toBe(true);
-      expect(said.capability).toBe('nearby.speak');
+      expect((said.data.data as { recipientIds?: string[] }).recipientIds).toEqual([listener]);
       runtime.finishTurn(speaker!, { summary: '打了招呼' });
     } finally {
       runtime.close();

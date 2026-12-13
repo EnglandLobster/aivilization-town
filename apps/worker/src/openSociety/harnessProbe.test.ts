@@ -5,6 +5,8 @@
  * - a handle read in an app runs without naming the app;
  * - a shop's owner can put the firm's stock on its counter from the 组织 app, and the 市集 app of
  *   another resident lists it (the first run's market was empty: no menu let anyone sell).
+ * And from live run 2: the jobs app lists only public posts with room, with one's own applications;
+ * a place written as words is refused with the places meant.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,6 +75,42 @@ test(
       const go = handleIn(market, '有 ');
       expect(go, JSON.stringify(market)).toBeDefined();
       ok(buyer, 'affordances.do', { handle: go });
+
+      // Live run 2: the jobs app listed 28 public posts, 27 of which admit nobody this cycle (49
+      // of 52 applications refused at its end). It lists only posts with room, and the resident's
+      // own applications with when they are decided, here and in 职场.
+      const seeker = Object.keys(runtime.state.residents)
+        .sort()
+        .find(
+          (id) =>
+            runtime.state.world.agents[id]!.job === null &&
+            !Object.values(runtime.state.world.enterprises).some((e) =>
+              (e.employeeAgentIds as readonly string[]).includes(id),
+            ),
+        )!;
+      const jobs = ok(seeker, 'affordances.look', { app: '职场', more: true }).menu ?? [];
+      const posts = jobs.filter((line) => line.includes('申请公岗'));
+      expect(posts.length, JSON.stringify(jobs)).toBeGreaterThan(0);
+      for (const line of posts) expect(line).toMatch(/本轮收 [1-9]/u);
+      ok(seeker, 'affordances.do', { handle: handleIn(posts, '申请公岗') });
+      const now = ok(seeker, 'affordances.look', {}) as { now?: string[] };
+      expect(now.now?.join('\n')).toMatch(/你申请的公岗：.+放榜/u);
+
+      // A place that is not one is refused with the places meant, never rewritten (live run 2).
+      runtime.beginTurn(seeker);
+      const gone = runtime.invoke(seeker, {
+        name: 'body.plan',
+        arguments: {
+          note: 'go',
+          validUntil: '6 小时后',
+          legs: [{ kind: 'go', to: 'county-grocery market', travel: { mode: 'walk' } }],
+          replace: true,
+        },
+        requestId: `probe-${++n}`,
+      });
+      runtime.finishTurn(seeker, { summary: 'test' });
+      expect(gone.error).toBe('unknown-place');
+      expect(JSON.stringify(gone.data)).toContain('（county-grocery）');
     } finally {
       runtime.close();
     }

@@ -178,6 +178,8 @@ export function memorySections(
     readonly nameOf?: (id: string) => string;
     /** How many pending episodes the recent section shows before pointing at the rest. */
     readonly recent?: number;
+    /** The town's settlements of this resident's money obligations over the last day. */
+    readonly townMoney?: readonly string[];
   },
 ): MemorySection[] {
   const nameOf = input.nameOf ?? ((id: string) => id);
@@ -203,8 +205,14 @@ export function memorySections(
           memory.episodes.filter((episode) => episode.at > last - 86_400_000),
           nameOf,
         ).filter((line) => line.startsWith('- '));
-  if (money.length > 0)
-    sections.push({ title: '【近一天我经手的钱】（我做成的付款和结清，按次数）', lines: money });
+  // What the town settled on the resident's agreements counts too: a wage paid at its due time
+  // was paid again three times by hand in live run 2.
+  const settledByTown = (input.townMoney ?? []).map((line) => `- 镇上结的账：${line}`);
+  if (money.length + settledByTown.length > 0)
+    sections.push({
+      title: '【近一天我经手的钱】（我做成的付款和结清按次数，加上镇上按约定替我结的账）',
+      lines: [...money, ...settledByTown],
+    });
   if (memory.checkpoint !== undefined)
     sections.push({
       title: `【我整理过的记忆】（我自己写的，截至 E${memory.checkpoint.through}，${when(memory.checkpoint)}；不是镇上的记录）`,

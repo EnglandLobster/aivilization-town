@@ -9,8 +9,11 @@
 
 /** A parenthesis that only names versions or revisions: `(employment rules revision 3, open-labor-v1)`. */
 const VERSION_PARENTHESIS = /\s*\((?=[^()]*(?:-v\d+|\brevision \d+))[^()]*\)/gu;
-/** A bare policy or catalog id outside parentheses: `town-reference-v1`, `open-capabilities-v93`. */
-const VERSION_TOKEN = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-v\d+\b/gu;
+/**
+ * A bare policy or catalog id outside parentheses: `town-reference-v1`, `open-capabilities-v93`;
+ * not the head of a longer id (`county-v2-g01`, a recipe, was cut to "-g01").
+ */
+const VERSION_TOKEN = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-v\d+\b(?!-)/gu;
 
 /**
  * The town reference without its revision header and version tags. The facts, the commands that
@@ -101,7 +104,7 @@ export function wakeReasonText(reason: unknown, nameOf: (id: string) => string):
 }
 
 /** A reference topic line: an upper-case name, then its commands in brackets or a colon. */
-const TOPIC = /^([A-Z][A-Z ]*[A-Z])(?: (\[[^\]]*\]))?/u;
+export const TOPIC = /^([A-Z][A-Z ]*[A-Z])(?: (\[[^\]]*\]))?/u;
 
 /**
  * The town reference as an index, for a small prefix: one line per topic with the commands that

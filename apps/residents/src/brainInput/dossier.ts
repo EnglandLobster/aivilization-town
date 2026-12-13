@@ -341,7 +341,7 @@ export function renderDossier(
         title: '【我的笔记本】（只有你写，只有你看）',
         lines: notebookLines(context),
         share: 0.16,
-        more: isG2(context) ? 'town {"command": "cognition list"} 读全文' : 'cognition_list 读全文',
+        more: isG2(context) ? 'note 带 list=true 读全文' : 'cognition_list 读全文',
       },
       {
         title: '【近来经历】（新→旧）',

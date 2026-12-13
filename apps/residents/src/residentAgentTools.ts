@@ -423,20 +423,10 @@ async function runTown(
   const raw = input.args ?? input.arguments;
   if (raw !== undefined && !isObject(raw))
     return text(false, 'town: "args" must be an object of argument names and values.');
-  let given: Record<string, unknown> | undefined = raw;
-  let command = commandOf(input.command);
+  const given: Record<string, unknown> | undefined = raw;
+  const command = commandOf(input.command);
   if (command === undefined)
     return text(false, 'town: "command" must be a string, e.g. "orders review".');
-  // The arguments written into the command as JSON (`governance employment {"section": …}`), as
-  // the reference and guide show a call, are the arguments.
-  const inline = /^(.*?)\s*(\{[\s\S]*\})\s*$/u.exec(command);
-  if (inline !== null && inline[1]!.trim() !== '') {
-    const parsedArgs = parseArguments(inline[2]!);
-    if (isObject(parsedArgs) && given === undefined) {
-      given = parsedArgs;
-      command = inline[1]!.trim();
-    }
-  }
   const feature = featurePath(command);
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
@@ -465,14 +455,7 @@ async function runTown(
       connection,
       invoke,
     );
-  let parsed = parseTownCommand(command);
-  // A path with _ . or / between its words (`governance_employment`, `governance.employment`) is
-  // the same path when the words alone name an operation of the tree.
-  if (parsed.kind === 'not-found' || parsed.kind === 'unreadable') {
-    const words = command.replace(/[._/]+/gu, ' ').trim();
-    const again = words === command ? parsed : parseTownCommand(words);
-    if (again.kind !== 'not-found' && again.kind !== 'unreadable') parsed = again;
-  }
+  const parsed = parseTownCommand(command);
   if (parsed.kind === 'unreadable')
     return text(
       false,

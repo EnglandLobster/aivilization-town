@@ -1,5 +1,5 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
-import { placeMenuFor } from './affordances/affordanceTools';
+import { placeMenuFor, withAnswerHandles } from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
@@ -26,7 +26,7 @@ import { nearestFirst, travelFromResident } from './nearby';
 import { enabledFeatureOperations, manifestEnabledFeatures } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
 import { residentStanding } from './standing/residentStanding';
-import { stakesFor, stakesLines, stakesParties } from './gen2/stakes';
+import { settledMoneyLines, stakesFor, stakesLines, stakesParties } from './gen2/stakes';
 import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
@@ -208,6 +208,10 @@ export function buildOpenResidentContext(
         };
   const ledgerLines =
     ledger === undefined ? [] : stakesLines(ledger, manifest.rhythm?.dayLengthMs ?? 86_400_000);
+  const townMoney =
+    ledger === undefined
+      ? []
+      : settledMoneyLines(state, manifest, actorId, manifest.rhythm?.dayLengthMs ?? 86_400_000);
   const stakesFeedView =
     policy.stakesFeed === undefined || stakesView === undefined
       ? undefined
@@ -225,10 +229,18 @@ export function buildOpenResidentContext(
   // gen2: what waits for my answer and what I can do here replace the enabled-operation list (the
   // `town` tree still documents every operation). Each is `{lines, total}`, already human-readable.
   const gen2 = manifest.enabledG2Features !== undefined && manifest.enabledG2Features.length > 0;
-  const pendingRequests =
+  const pendingFound =
     state.agreements === undefined
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
+  // gen2: an offer waiting for an answer carries the handles that answer it.
+  const pendingRequests =
+    pendingFound === undefined || state.affordanceMenu === undefined
+      ? pendingFound
+      : {
+          ...pendingFound,
+          lines: withAnswerHandles({ state, manifest, policies, actorId }, pendingFound.lines),
+        };
   const placeMenu =
     state.affordanceMenu === undefined
       ? undefined
@@ -263,6 +275,7 @@ export function buildOpenResidentContext(
             total: ledgerLines.length + (stakesView?.totalLines ?? 0),
           },
         }),
+    ...(townMoney.length === 0 ? {} : { townMoney: { lines: townMoney } }),
     ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),
     ...(appointmentsView === undefined ? {} : { appointments: appointmentsView }),
     ...(followView === undefined ? {} : { follow: followView }),

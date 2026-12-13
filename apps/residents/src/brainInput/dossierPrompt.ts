@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
 import { READ_GUIDE_TOOL, TOWN_TOOL } from '../commandForms';
 import { RESIDENT_AGENT_TOOLS, RESIDENT_AGENT_TOOLS_G2 } from '../residentAgentTools';
-import { plainReference, referenceIndex } from './plainText';
+import { plainReference, referenceIndex, TOPIC } from './plainText';
 
 /**
  * The shared prefix of a small-model resident (`dossier-v1`): one system message and the tools,
@@ -124,23 +124,67 @@ export function dossierReference(
   toolSet?: 'gen2',
 ): string | undefined {
   if (reference === undefined) return undefined;
-  const text = form === 'full' ? plainReference(reference) : referenceIndex(reference);
-  return toolSet === 'gen2' ? treeCalls(text) : text;
+  if (toolSet === 'gen2') return gen2Reference(reference);
+  return form === 'full' ? plainReference(reference) : referenceIndex(reference);
 }
 
+/** The topics a generation-2 resident reads in full (short rules, one line each). */
+const G2_FULL_TOPICS: readonly string[] = ['EDUCATION', 'HOUSING', 'TAX', 'BODY', 'USE GOODS'];
+/** Topics whose facts a generation-2 resident finds on a menu, said in its words. */
+const G2_ON_MENUS: Readonly<Record<string, string>> = {
+  RECIPES:
+    "RECIPES: what a firm makes, and from what, is on its owner's 组织 menu and in its workers' 工作 line.",
+  'PUBLIC JOBS':
+    'PUBLIC JOBS: look app=职场 lists the public posts that admit someone this cycle, how many have applied, and your own applications; they are decided when the cycle ends.',
+  COMMERCE:
+    "COMMERCE: a counter sells at its place (that place's menu buys from it; 市集 lists every counter in town); an owner puts the firm's stock on its counter from 组织.",
+  'OUTSIDE MARKET':
+    'OUTSIDE MARKET: look app=外地 buys from and sells to the world outside at its price now.',
+};
+
 /**
- * A generation-2 resident has none of the first generation's functions, so the reference's calls
- * (`city_observe {"view":"locations"}`, `governance_employment`) are written as the tree calls
- * that run them: `town {"command": "city observe", "args": {"view":"locations"}}`. Live run 1:
- * residents called `city_observe` as a tool, passed `governance_employment` as a guide page and
- * wrote it into the tree with its arguments, 400-odd refused calls.
+ * The town reference for a generation-2 resident: the town's stable facts, with no command to
+ * look them up. What the first generation looked up with a tree call (a post's openings, one's own
+ * applications, recipes, counters) is on the menus, and the reference says which (live run 2: a
+ * tenth of all steps were tree reads of exactly these). A place is written as the dossier writes
+ * one, its ID first, with kind, room and activities in brackets: the earlier index ran ID and kind
+ * together ("county-grocery market 40"), and residents copied that into go.
  */
-export function treeCalls(text: string): string {
-  return text.replace(
-    /\b([a-z]+)_([a-z][a-z-]*)\b(\s*\{[^{}]*\})?/gu,
-    (_all, group: string, operation: string, args: string | undefined) =>
-      `town {"command": "${group} ${operation}"${args === undefined ? '' : `, "args": ${args.trim()}`}}`,
-  );
+export function gen2Reference(reference: string): string {
+  const lines = plainReference(reference).split('\n');
+  const rowsAfter = (index: number) => {
+    const rows: string[] = [];
+    for (const row of lines.slice(index + 1)) {
+      if (row.trim() === '') break;
+      rows.push(row.trim());
+    }
+    return rows;
+  };
+  const out = [
+    "TOWN REFERENCE: the town's stable facts, the same for everyone. What you can do now is on your menus (look; look with app); town is the tree of rarer operations.",
+  ];
+  for (const [index, line] of lines.entries()) {
+    const match = TOPIC.exec(line);
+    if (match === null || !(match[2] !== undefined || line.startsWith(`${match[1]}:`))) continue;
+    const topic = match[1]!;
+    const said = line.slice(match[0].length).replace(/^:\s*/u, '');
+    if (G2_ON_MENUS[topic] !== undefined) out.push(G2_ON_MENUS[topic]);
+    else if (topic === 'PLACES') {
+      const places = rowsAfter(index).flatMap((row) => {
+        const place = /^(\S+) (\S+) (\d+)(?: \[([^\]]*)\])?/u.exec(row);
+        return place === null
+          ? []
+          : [`${place[1]}（${place[2]}，${place[3]} 人${place[4] ? `：${place[4]}` : ''}）`];
+      });
+      out.push(`PLACES (go takes the ID): ${places.join('，')}`);
+    } else if (G2_FULL_TOPICS.includes(topic))
+      out.push(`${topic}: ${said.length > 600 ? `${said.slice(0, 599)}…` : said}`);
+    else if (topic === 'MECHANISMS')
+      out.push(
+        `MECHANISMS (town {"command": "<group>"} lists a group's operations): ${rowsAfter(index).join('; ')}`,
+      );
+  }
+  return out.join('\n');
 }
 
 /**
@@ -150,7 +194,7 @@ export function treeCalls(text: string): string {
  * wait, org — plus the town tree and the guide. Static per tool set, so every resident of a gen2
  * town shares this prefix just as every gen1 resident shares the one above.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v2';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v3';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROMPT.slice(
   0,
@@ -163,11 +207,11 @@ export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROM
 # How to act (this town)
 - Your tools are typed functions; each call acts as you, under your own identity. No tool takes an actor or a credential.
 - look shows where you are, what you can do here (each line has a handle such as hk3x97q and today's price in 元) and what waits for your answer (lines that start with a reference such as [A12]). look with app shows a city app instead: 市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms. do runs one handle: quantity for goods or hours, amount in 元 where the line asks, maxPrice to accept a price that changed since you looked.
-- Everything with another person goes through one agreement: propose (a template such as 借钱 loan, 买卖 sale, 赊账 credit-sale, 雇人干活 hire, 约见 meet, 承诺 promise, 欠条 iou, or legs you write, including a pledge of goods or property as security and a shift a manager proposes), and the other side answers with respond. What settles now settles at once; what is due later becomes an obligation. Meeting it is your choice (respond pay); not meeting it leaves a default on record that both sides see. The one owed may forgive, extend or assign it. appeal takes an agreement or an obligation to a judge.
-- go walks or rides your body there (a place ID or its name). say speaks to someone: face to face when they are here (others here who are awake may overhear), else a private message, which needs their contact. give hands money or goods to someone: the exact amount of a debt you owe them pays it; anything else is a gift. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), which your body runs until you change them. note writes your notebook, sets a reminder or searches your memory. org acts in organisations and the town's public procedures. wait ends the wake and chooses when you wake next.
+- Everything with another person goes through one agreement: propose (a template such as 借钱 loan, 买卖 sale, 赊账 credit-sale, 雇人干活 hire, 约见 meet, 承诺 promise, 欠条 iou, or legs you write, including a pledge of goods or property as security and a shift a manager proposes), and the other side answers with respond. What settles now settles at once; what is due later becomes an obligation, and a money obligation is paid from the debtor's account by itself at its due time (do not give it again; respond pay pays it early). Not meeting it leaves a default on record that both sides see. The one owed may forgive, extend or assign it. appeal takes an agreement or an obligation to a judge. The common ones start from a menu: 组织 hires and sets shifts, 银行 borrows and lends, and an offer waiting for you shows the handles that answer it.
+- go walks or rides your body there (a place ID, the part in brackets after a place's name). say speaks to someone: face to face when they are here (others here who are awake may overhear), else a private message, which needs their contact; without to, to the people here. give hands money or goods to someone: the exact amount of a debt you owe them pays it; anything else is a gift. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), which your body runs until you change them. note writes or lists your notebook, sets a reminder or searches your memory. org acts in organisations and the town's public procedures. wait ends the wake and chooses when you wake next.
 - Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
-- town is the whole tree of the town's operations, for anything rare: town {"command": "orders"} lists a group, town {"command": "orders review"} shows an operation's arguments, town {"command": "orders review", "args": {…}} runs it, town {"search": "words"} finds one. The guide names an operation as group_operation: run it as town {"command": "group operation", "args": {…}}. read_guide without page lists the guide's pages.
-- Results are compact JSON; check ok. Never claim an action without a successful result. A wake has a step limit and a size limit; read only what you need. Reply without a tool call to end the wake.
+- town is the whole tree of the town's operations, for anything rare: town {"command": "orders"} lists a group, town {"command": "orders review"} shows an operation's arguments, town {"command": "orders review", "args": {…}} runs it, town {"search": "words"} finds one. The guide names an operation as group_operation, which is the path "group operation" in town. read_guide without page lists the guide's pages.
+- Results are compact JSON; check ok. Never claim an action without a successful result. A wake has a step limit, and each step's last result says how many steps are left; read only what you need. Reply without a tool call to end the wake.
 
 # Life with others
 - Words said here reach the people here; others here who are awake may overhear. Nobody passes words on for you: what is retold is retold by residents.

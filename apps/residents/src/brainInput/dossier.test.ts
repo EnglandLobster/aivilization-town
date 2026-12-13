@@ -279,7 +279,7 @@ test('the dossier prompt and tools are pinned to their version and snapshotted',
 test('a gen2 town: the dossier offers the generation-2 tools and runs look as affordances.look', async () => {
   // live-run-1 regression: a county-g2 resident on the dossier had only the gen1 functions, so no
   // app menu, agreement, pledge or shift was reachable.
-  const requests: { system: string; tools: readonly string[] }[] = [];
+  const requests: { system: string; tools: readonly string[]; last: string }[] = [];
   let calls = 0;
   const client: ChatCompletionClient = {
     url: 'https://llm.example.test/v1/chat/completions',
@@ -287,6 +287,7 @@ test('a gen2 town: the dossier offers the generation-2 tools and runs look as af
       requests.push({
         system: String(request.messages[0]?.content ?? ''),
         tools: (request.tools ?? []).map((tool) => tool.name),
+        last: String(request.messages.at(-1)?.content ?? ''),
       });
       const call = calls++ === 0;
       return Promise.resolve({
@@ -331,4 +332,6 @@ test('a gen2 town: the dossier offers the generation-2 tools and runs look as af
     expect(requests[0]!.tools).toContain(name);
   expect(requests[0]!.tools).not.toContain('city_observe');
   expect(invoked).toEqual([{ name: 'affordances.look', arguments: { app: '银行' } }]);
+  // Live run 2: residents kept calling after their budget was spent; each step says what is left.
+  expect(requests[1]!.last).toContain('本次醒来还剩');
 });

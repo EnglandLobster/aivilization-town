@@ -701,18 +701,20 @@ function nearbyTown(count: number, places: Readonly<Record<string, string>> = {}
 }
 
 describe('face-to-face recipients', () => {
-  test('omitting recipientIds speaks to everyone here, and refuses clearly otherwise', () => {
+  test('omitting recipientIds speaks to the people here, the first three by arrival', () => {
     const four = nearbyTown(4);
     const spoken = four.ok(four.a, 'nearby.speak', { content: 'Good morning' });
     expect((spoken.recipientIds as string[]).sort()).toEqual(four.ids.slice(1).sort());
 
+    // A room of more than three: the first three are spoken to (live run 2: 35 refused greetings).
     const five = nearbyTown(5);
-    const tooMany = five.call(five.a, 'nearby.speak', { content: 'Good morning' });
-    expect(tooMany.ok).toBe(false);
-    expect(tooMany.error).toBe('nearby-speak-recipients-required');
-    expect((tooMany.data as { nearbyResidentIds: string[] }).nearbyResidentIds.sort()).toEqual(
-      five.ids.slice(1).sort(),
-    );
+    const room = five.ok(five.a, 'nearby.speak', { content: 'Good morning' });
+    expect(room.recipientIds as string[]).toHaveLength(3);
+    const named = five.call(five.a, 'nearby.speak', {
+      recipientIds: five.ids.slice(1),
+      content: 'Good morning',
+    });
+    expect(named.error).toBe('too-many-recipients');
 
     // A resident walking away is not "here", so there is nobody to speak to.
     const nobody = nearbyTown(2);

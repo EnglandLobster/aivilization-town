@@ -185,6 +185,11 @@ type WakeInput = {
   /** gen2: the town's tool set (its context's `toolSet`). */
   readonly toolSet?: 'gen2';
   /**
+   * gen2: the town's call budget for this wake (the turn's `maxCallsPerTurn`, or a reply wake's
+   * steps): each step's last result says how many steps are left, the lesser of the two.
+   */
+  readonly maxCalls?: number;
+  /**
    * memory-continuity-v1: what the resident is asked for when the conversation closes, in place
    * of the handoff (`CONVERSATION_FULL`). Its reply is `closingText`; the wake's own handoff stays
    * the summary.
@@ -443,6 +448,20 @@ export async function runResidentAgentWake(
           summary = (typeof written === 'string' && written) || text;
         } else if (errorOf(outcome.content) === 'turn-budget-exhausted') stop = 'budget-exhausted';
       }
+      // gen2: the step's last result says how many steps this wake has left (live run 2: 15
+      // calls after the budget was spent, by residents who could not see it running out).
+      if (input.toolSet === 'gen2' && stop === undefined && calls.length > 0 && !cut) {
+        const left = Math.max(
+          0,
+          Math.min(
+            input.maxSteps - step,
+            input.maxCalls === undefined ? Number.MAX_SAFE_INTEGER : input.maxCalls - commands,
+          ),
+        );
+        const last = messages[messages.length - 1];
+        if (last?.role === 'tool')
+          messages[messages.length - 1] = { ...last, content: withStepsLeft(last.content, left) };
+      }
       // Every call of this step has its answer: a cut-off from here on keeps it.
       completeAt = messages.length;
       sizeAtComplete = sizeTokens;
@@ -543,4 +562,17 @@ export async function runResidentAgentWake(
     ...(closingText === undefined ? {} : { closingText }),
     ...(closingAt === undefined ? {} : { closingAt }),
   };
+}
+
+/** A tool result with the wake's steps left: a field of a JSON object, else a line after it. */
+function withStepsLeft(content: string, left: number): string {
+  const note = left === 0 ? '本次醒来的步数用完了，下一步只能写交接' : `本次醒来还剩 ${left} 步`;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+      return JSON.stringify({ ...(parsed as Record<string, unknown>), 醒来: note });
+  } catch {
+    // Not JSON: the note follows as a line.
+  }
+  return `${content}\n（${note}）`;
 }

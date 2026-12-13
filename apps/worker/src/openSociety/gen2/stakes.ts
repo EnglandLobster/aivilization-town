@@ -122,6 +122,46 @@ export function stakesFor(
   };
 }
 
+/**
+ * The money obligations of this resident the town settled in the last day, one line each from
+ * their side: who paid whom, how much, when, and whether the clock settled it at its due time
+ * (agreements-v1) or a party did. The dossier counts them with the resident's own payments, so a
+ * wage the town paid at its due time is not paid again by hand (live run 2).
+ */
+export function settledMoneyLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  dayLengthMs: number = DAY_MS,
+): readonly string[] {
+  const obligations = state.agreements?.obligations;
+  if (obligations === undefined) return [];
+  const now = state.world.clock.now;
+  const name = (id: string) => {
+    const display = residentIdentity(state, manifest, id)?.displayName;
+    return display === undefined || display === id ? id : `${display}（${id}）`;
+  };
+  const when = (at: number) => formatTownClock(at, dayLengthMs).label;
+  const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
+  return Object.values(obligations)
+    .filter(
+      (o) =>
+        o.status === 'fulfilled' &&
+        o.content.kind === 'money' &&
+        o.closedAt !== undefined &&
+        o.closedAt > now - dayLengthMs &&
+        (o.debtorId === actorId || o.creditorId === actorId),
+    )
+    .sort((a, b) => a.closedAt! - b.closedAt! || a.id.localeCompare(b.id))
+    .map((o) => {
+      const amount = o.content.kind === 'money' ? yuan(o.content.amountCents) : '';
+      const how = o.closedAt === o.dueAt ? '到期时镇上按约定划账' : '已结清';
+      return o.debtorId === actorId
+        ? `${o.id}：你付给${name(o.creditorId)} ${amount}（${when(o.closedAt!)}，${how}）`
+        : `${o.id}：${name(o.debtorId)}付给你 ${amount}（${when(o.closedAt!)}，${how}）`;
+    });
+}
+
 /** Everyone the ledger names: the stakes feed follows their public facts. */
 export function stakesParties(ledger: StakesLedger): readonly string[] {
   return [
@@ -151,9 +191,10 @@ export function stakesLines(
     const who = `${entry.counterparty.name}（${entry.counterparty.id}）`;
     const what = entry.label === undefined ? '' : `（${entry.label}）`;
     const due = entry.overdue ? `${when(entry.dueAt)} 已到期未清` : `${when(entry.dueAt)} 到期`;
+    // agreements-v1 settles a money obligation at its due time from the debtor's account.
     return owe
-      ? `账：你欠${who} ${yuan(entry.outstanding)}${what}，${due}`
-      : `账：${who}欠你 ${yuan(entry.outstanding)}${what}，${due}`;
+      ? `账：你欠${who} ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期镇上自动从你账上付，不用再给）'}`
+      : `账：${who}欠你 ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期自动付到你账上）'}`;
   };
   const lines = [
     ...[

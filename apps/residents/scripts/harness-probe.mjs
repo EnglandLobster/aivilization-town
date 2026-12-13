@@ -816,6 +816,73 @@ function usage(data) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Retail: how shops restocked (owner's ask, round 3): per firm selling from a counter, the restocks
+// of its shelf, its purchases by source (outside as the firm, the owner's own buys in town and
+// outside) and how long each counter stood empty, from committed facts.
+
+function retail(data) {
+  const offers = new Map();
+  const firms = {};
+  const firm = (id) =>
+    (firms[id] ??= {
+      owner: undefined,
+      publish: 0,
+      restock: 0,
+      outsideAsFirm: 0,
+      ownerOutside: 0,
+      ownerTown: 0,
+      emptyMs: 0,
+      empties: 0,
+      counters: new Set(),
+    });
+  let end = 0;
+  for (const c of data.commits) {
+    if (c.at >= untilSim) continue;
+    end = Math.max(end, c.at);
+    for (const e of c.worldEvents ?? []) {
+      const p = e.payload ?? {};
+      if (e.type === 'ResidentCommerceCommitted')
+        for (const ev of p.events ?? []) {
+          if (ev.type !== 'OfferChanged' || ev.offer?.counter !== true) continue;
+          const o = ev.offer;
+          const owner = o.sellerAccount?.kind === 'enterprise' ? o.sellerAccount.id : undefined;
+          if (owner === undefined) continue;
+          const f = firm(owner);
+          f.owner = o.sellerId;
+          f.counters.add(o.commodity);
+          const known = offers.get(o.id);
+          const shelf = o.active ? (o.shelf ?? 0) : -1;
+          if (known === undefined) {
+            f.publish += 1;
+            offers.set(o.id, { firm: owner, shelf, since: c.at });
+            continue;
+          }
+          if (known.shelf === 0 && shelf !== 0) f.emptyMs += c.at - known.since;
+          if (known.shelf !== 0 && shelf === 0) f.empties += 1;
+          if (shelf > known.shelf && known.shelf >= 0 && c.capability === 'offers.restock')
+            f.restock += 1;
+          if (known.shelf !== shelf) offers.set(o.id, { firm: owner, shelf, since: c.at });
+        }
+      const asFirm = p.enterpriseId ?? p.trader?.enterpriseId;
+      const buying =
+        (e.type === 'TradeExecuted' && p.side === 'buy') ||
+        (e.type === 'ExternalTradeExecuted' && p.direction === 'import');
+      if (buying && asFirm !== undefined) firm(asFirm).outsideAsFirm += 1;
+      else if (buying) {
+        const actor = p.agentId ?? p.trader?.agentId;
+        for (const f of Object.values(firms)) if (f.owner === actor) f.ownerOutside += 1;
+      }
+    }
+    if (c.capability === 'orders.buy-now' && c.result?.ok === true)
+      for (const f of Object.values(firms)) if (f.owner === c.actorId) f.ownerTown += 1;
+  }
+  for (const o of offers.values()) if (o.shelf === 0) firm(o.firm).emptyMs += end - o.since;
+  return Object.fromEntries(
+    Object.entries(firms).map(([id, f]) => [id, { ...f, counters: [...f.counters] }]),
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 
 function analyse(root) {
   const data = load(root);
@@ -855,6 +922,7 @@ function analyse(root) {
     payments: paymentAudit(data, money),
     memory: memoryAudit(data, money),
     usage: usage(data),
+    retail: retail(data),
   };
 }
 
@@ -937,7 +1005,19 @@ function markdown(results) {
     ),
   );
   out.push('');
-  for (const r of results) {
+  for (const r of results.filter((x) => x.retail !== undefined)) {
+    out.push(`## 零售补货：${basename(r.root)}`, '');
+    out.push(
+      '| 店（企业） | 上架 | 补货 | 以店名义从外地进货 | 店主自己从外地买 | 店主在镇上柜台买 | 柜台卖空次数 | 柜台空着的时长 |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    );
+    for (const [id, f] of Object.entries(r.retail))
+      out.push(
+        `| ${id}（${f.counters.join('、')}） | ${f.publish} | ${f.restock} | ${f.outsideAsFirm} | ${f.ownerOutside} | ${f.ownerTown} | ${f.empties} | ${(f.emptyMs / 3600000).toFixed(1)} 小时 |`,
+      );
+    out.push('');
+  }
+  for (const r of results.filter((x) => x.prior !== true)) {
     out.push(`## ${basename(r.root)}：${r.root}`, '');
     out.push('### 各层的次数和占比', '');
     out.push('| 层 | 次数 | 占失败 |', '| --- | --- | --- |');
@@ -1009,7 +1089,28 @@ function markdown(results) {
   return out.join('\n');
 }
 
-const results = roots.map(analyse);
+// --prior FILE.json:INDEX[:LABEL] (repeatable): a run analysed before, from its saved --json, in
+// the side-by-side table only (its archive may be gone).
+const priors = argv
+  .flatMap((a, i) => (a === '--prior' ? [argv[i + 1]] : []))
+  .map((spec) => {
+    const [file, index = '0', label] = spec.split(':');
+    const row = parse(readFileSync(file, 'utf8'))[Number(index)];
+    return {
+      ...row,
+      root: label ?? row.root,
+      prior: true,
+      saved: { ...row, root: label ?? row.root },
+      failures: { length: row.failures },
+      infra: (row.ends?.['time-limit'] ?? 0) + (row.ends?.aborted ?? 0),
+      memory: { ...row.memory, issues: row.memory?.issues ?? [] },
+      payments: {
+        repeated: row.payments?.repeated ?? [],
+        giftToCreditor: row.payments?.giftToCreditor ?? [],
+      },
+    };
+  });
+const results = [...priors, ...roots.map(analyse)];
 const md = markdown(results);
 if (mdOut) writeFileSync(mdOut, md);
 else console.log(md);
@@ -1017,23 +1118,28 @@ if (jsonOut)
   writeFileSync(
     jsonOut,
     JSON.stringify(
-      results.map((r) => ({
-        root: r.root,
-        wakes: r.wakes,
-        calls: r.calls,
-        failures: r.failures.length,
-        layers: r.layers,
-        ends: r.ends,
-        meanSteps: r.meanSteps,
-        steps: r.steps,
-        rules: r.rules.map(({ examples, ...g }) => ({
-          ...g,
-          examples: examples.map((e) => `${e.wake.file}#${e.index + 1}`),
-        })),
-        payments: r.payments,
-        memory: r.memory,
-        usage: r.usage,
-      })),
+      results.map((r) =>
+        r.prior
+          ? r.saved
+          : {
+              root: r.root,
+              wakes: r.wakes,
+              calls: r.calls,
+              failures: r.failures.length,
+              layers: r.layers,
+              ends: r.ends,
+              meanSteps: r.meanSteps,
+              steps: r.steps,
+              rules: r.rules.map(({ examples, ...g }) => ({
+                ...g,
+                examples: examples.map((e) => `${e.wake.file}#${e.index + 1}`),
+              })),
+              payments: r.payments,
+              memory: r.memory,
+              usage: r.usage,
+              retail: r.retail,
+            },
+      ),
       null,
       2,
     ),

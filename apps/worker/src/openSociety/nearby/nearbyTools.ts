@@ -143,25 +143,29 @@ export function executeNearbyTool(
   }
   if (name !== 'nearby.speak') throw new ToolRefusal('unknown-nearby-tool');
   const policy = state.nearby;
-  // Left out means "everyone here I may speak to"; an explicit empty list stays a refusal.
+  // Left out means "the people here": the first `maxSpeakingTo` of them in arrival order, awake
+  // ones first (asleep ones hear it when they wake), as one greets a room; the others here who
+  // are awake overhear it (overhearing-v1). An explicit empty list stays a refusal. Live run 2:
+  // 35 greetings to a room of more than three were refused for want of naming three.
   const autoRecipients = args.recipientIds === undefined;
-  const recipientIds = autoRecipients
+  const present = autoRecipients
     ? presentResidentIdsAt(state, locationId, actorId).filter(
         (residentId) =>
           state.residents[residentId]?.deceased === undefined &&
           !communicationBlocked(state.communication, residentId, actorId),
       )
+    : [];
+  const asleep = (id: string) => residentActivityStage(state, id).stage === 'sleeping';
+  const recipientIds = autoRecipients
+    ? [...present.filter((id) => !asleep(id)), ...present.filter(asleep)].slice(
+        0,
+        policy.maxSpeakingTo,
+      )
     : [...new Set(stringArrayArg(args, 'recipientIds'))];
   if (autoRecipients && recipientIds.length === 0) throw new ToolRefusal('no-one-nearby');
   if (recipientIds.length === 0) throw new ToolRefusal('no-recipients');
   if (recipientIds.length > policy.maxSpeakingTo)
-    throw new ToolRefusal(
-      autoRecipients ? 'nearby-speak-recipients-required' : 'too-many-recipients',
-      {
-        maxSpeakingTo: policy.maxSpeakingTo,
-        ...(autoRecipients ? { nearbyResidentIds: recipientIds } : {}),
-      },
-    );
+    throw new ToolRefusal('too-many-recipients', { maxSpeakingTo: policy.maxSpeakingTo });
   const content = stringArg(args, 'content');
   if (content.trim().length === 0) throw new ToolRefusal('empty-statement');
   if (content.length > policy.maxSpokenChars)

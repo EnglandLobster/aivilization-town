@@ -31,7 +31,7 @@ import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity, readTime } from '../units/humanUnits';
 import { agreementRulesOf, courtJudgeOf, dayLengthOf } from './agreementPolicy';
-import { describeRecord, listFor } from './agreementViews';
+import { describeRecord, listFor, openedObligationLines } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
@@ -347,9 +347,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           at,
         }),
       );
+      // What the clock will settle later, said now from this resident's side ("不用再给").
+      const later = accept
+        ? openedObligationLines(state, manifest, ports.policies, d.events, actorId)
+        : [];
+      const laterData = later.length === 0 ? {} : { later };
       if (!accept || d.immediate.length === 0)
         return {
-          data: { ref: d.agreement.id, status: d.agreement.status },
+          data: { ref: d.agreement.id, status: d.agreement.status, ...laterData },
           effects: { agreementEvents: d.events },
         };
       // What settles now runs as the town's ordinary commands, after the acceptance is recorded,
@@ -372,6 +377,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           status: 'accepted',
           settled: settled.summary,
           ...(settled.acts.length === 0 ? {} : { acts: settled.acts }),
+          ...laterData,
         },
         effects: settled.effects,
       };

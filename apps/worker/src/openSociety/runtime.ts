@@ -42,6 +42,7 @@ import {
   routeAffordanceDo,
 } from './affordances/affordanceTools';
 import { g2Enabled } from './g2FeatureSelection';
+import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs } from './units/humanUnits';
 import {
   residentFeaturePayload,
@@ -1137,6 +1138,8 @@ export class OpenSocietyRuntime {
         };
       }
     }
+    // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
+    request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
     if (g2Enabled(this.manifest, 'human-units-v1'))
       request = {

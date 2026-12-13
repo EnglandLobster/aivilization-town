@@ -56,6 +56,49 @@ function obligationWhat(o: Obligation): string {
 const SOON_DAYS = 3;
 
 /**
+ * What the clock does with an obligation when it falls due, from the debtor's or creditor's side
+ * (agreements-v1: a money or goods obligation settles at its due instant when it can). Said
+ * wherever a resident sees one: live run 2's only repeated payment was an accepted wage paid by
+ * the town at its due time and then given three more times by a debtor who did not know.
+ */
+export function dueText(o: Obligation, viewer: string, name: Names, day: number): string {
+  const due = timeText(o.dueAt, day);
+  if (o.content.kind === 'deed') return '';
+  const what = obligationWhat(o);
+  if (o.debtorId === viewer)
+    return o.content.kind === 'money'
+      ? `${due} 到期时镇上自动从你账上付 ${what} 给${name(o.creditorId)}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。想提前还用 respond pay`
+      : `${due} 到期你们在同一处时自动交给${name(o.creditorId)} ${what}，不用再给`;
+  return o.content.kind === 'money'
+    ? `${due} 到期时镇上自动从${name(o.debtorId)}账上付你 ${what}`
+    : `${due} 到期你们在同一处时${name(o.debtorId)}自动交给你 ${what}`;
+}
+
+/** Lines for the obligations an accepted agreement opened, as each party will see them settle. */
+export function openedObligationLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  events: readonly {
+    readonly type: string;
+    readonly change?: string;
+    readonly obligation?: Obligation;
+  }[],
+  viewer: string,
+): readonly string[] {
+  const name = namesOf(state, manifest);
+  const day = dayLengthOf(policies);
+  return events.flatMap((event) =>
+    event.type === 'ObligationChanged' &&
+    event.change === 'created' &&
+    event.obligation !== undefined &&
+    event.obligation.content.kind !== 'deed'
+      ? [`${event.obligation.id}：${dueText(event.obligation, viewer, name, day)}`]
+      : [],
+  );
+}
+
+/**
  * Everything waiting for this resident's own answer, oldest first: offers to them, debts due soon
  * or defaulted, deeds owed to them that fell due (to confirm), cases against them or before them.
  */
@@ -89,7 +132,7 @@ export function pendingRequestLines(
         );
       else if (o.dueAt - now <= SOON_DAYS * day)
         lines.push(
-          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}，${timeText(o.dueAt, day)}到期`,
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}：${dueText(o, actorId, name, day)}`,
         );
     } else if (o.creditorId === actorId) {
       if (o.status === 'defaulted')
@@ -162,6 +205,9 @@ function obligationView(o: Obligation, viewer: string, name: Names, day: number)
     what: obligationWhat(o),
     due: timeText(o.dueAt, day),
     status: o.status,
+    ...(o.status === 'open' && o.content.kind !== 'deed'
+      ? { settles: dueText(o, viewer, name, day) }
+      : {}),
     ...(o.defaultedAt === undefined ? {} : { defaulted: timeText(o.defaultedAt, day) }),
     ...(o.assignedFrom === undefined ? {} : { assignedFrom: o.assignedFrom.map(name) }),
   };

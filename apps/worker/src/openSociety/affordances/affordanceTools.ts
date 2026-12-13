@@ -12,8 +12,17 @@ import { choice, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText } from '../units/humanUnits';
-import { menuLines, menuOf, resolveHandle, type Menu } from './affordances';
-import { busyUntil, GEN2_AFFORDANCE_PROVIDERS, GEN2_APPS, publicApplications } from './providers';
+import { handleOf, menuLines, menuOf, resolveHandle, type Menu } from './affordances';
+import {
+  answerAffordances,
+  applicationLines,
+  busyUntil,
+  firmLines,
+  GEN2_AFFORDANCE_PROVIDERS,
+  GEN2_APPS,
+  publicApplications,
+  workLines,
+} from './providers';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -32,6 +41,8 @@ export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
       quantity: text('How many (default 1)', 20),
       amount: text('An amount in 元, where the line asks for one', 20),
       maxPrice: text('The most you accept per unit, in 元, if the price changed', 20),
+      to: text('The other person (resident ID), where the line asks for one', 96),
+      when: text('A time or hours, where the line asks: 第 3 天 18:00, 3 天后, 08:00-16:00', 40),
       app: choice([...GEN2_APPS]),
     },
     ['handle'],
@@ -88,7 +99,7 @@ export function lookAround(input: {
     menu: menu.lines,
     ...(menu.total > menu.lines.length ? { total: menu.total } : {}),
     ...(menu.lines.length === 0 ? { empty: EMPTY_MENU[app ?? '此地'] } : {}),
-    ...(pending === undefined ? {} : { waitingForYou: pending.lines }),
+    ...(pending === undefined ? {} : { waitingForYou: withAnswerHandles(context, pending.lines) }),
     apps: [...GEN2_APPS],
     otherwise: '跟人商量用 propose，答复用 respond，说话用 say，给钱给物用 give，起诉用 appeal',
   };
@@ -119,13 +130,38 @@ export function statusLines(
       `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待可以）。`,
     );
   if (app === '职场') {
+    lines.push(...workLines(context));
     const applications = publicApplications(context);
     if (applications !== undefined)
       lines.push(
-        `公岗申请：本轮已用 ${applications.used}/${applications.allowed}${applications.applied.size > 0 ? `（${[...applications.applied].join('、')}）` : ''}${applications.used >= applications.allowed && applications.nextCycleAt !== undefined ? `，${townTimeText(applications.nextCycleAt)} 起的下一轮才能再申请` : ''}。`,
+        `公岗申请：本轮已用 ${applications.used}/${applications.allowed}${applications.used >= applications.allowed && applications.nextCycleAt !== undefined ? `，${townTimeText(applications.nextCycleAt)} 起的下一轮才能再申请` : ''}。`,
       );
   }
+  // The resident's own applications and last cycle's outcome, here and in 职场.
+  if (app === undefined || app === '职场') lines.push(...applicationLines(context, townTimeText));
+  if (app === '组织') lines.push(...firmLines(context));
   return lines;
+}
+
+/**
+ * What waits for the resident's answer, each offer with the handles that answer it ("答应 [h…]，
+ * 拒绝 [h…]"): one `do` answers it, as a menu line does.
+ */
+export function withAnswerHandles(
+  context: Parameters<typeof busyUntil>[0],
+  lines: readonly string[],
+): string[] {
+  const answers = answerAffordances(context);
+  return lines.map((line) => {
+    const ref = /^\[([^\]]+)\]/u.exec(line)?.[1];
+    const mine = answers.filter(
+      (a) => Array.isArray(a.identity) && a.identity[1] === ref && ref !== undefined,
+    );
+    if (mine.length === 0) return line;
+    const handle = (answer: string) =>
+      handleOf(mine.find((a) => (a.identity as unknown[])[2] === answer)!);
+    return `${line} 答应 do [${handle('accept')}]，拒绝 do [${handle('decline')}]`;
+  });
 }
 
 /** `affordances.do` rewritten into the call its handle names, decided on the current state. */
@@ -156,6 +192,8 @@ export function routeAffordanceDo(input: {
     quantity: args.quantity,
     amount: args.amount,
     maxPrice: args.maxPrice,
+    to: args.to,
+    when: args.when,
     requestId: input.request.requestId,
     actorId: input.actorId,
   });

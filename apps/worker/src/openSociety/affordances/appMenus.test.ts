@@ -63,7 +63,7 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       // The owner's firm app posts the opening; the seeker's jobs app lists it and joins it.
       const firmMenu = (ok(owner, 'affordances.look', { app: '组织' }) as { menu: string[] }).menu;
       ok(owner, 'affordances.do', {
-        handle: handleIn(firmMenu, `${firm.name} 招一个`),
+        handle: handleIn(firmMenu, `${firm.name} 贴招工启事`),
         amount: '120 元',
         app: '组织',
       });
@@ -87,18 +87,19 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
           expect(line).not.toMatch(/^\[h[0-9a-z]+\] (在家睡觉|上班做|在这里学习|吃自己的)/u);
       }
 
-      // A shift: the manager proposes it, the employee accepts, and it is their own habit.
-      const place = Object.keys(world().locations).sort()[0]!;
-      ok(owner, 'agreements.propose', {
-        to: seeker,
-        text: '每天早上来帮忙',
-        template: 'shift',
-        values: { occupation: firm.occupationName, place, leaveAt: '08:00', workUntil: '12:00' },
+      // A shift from the 组织 menu: the manager names the hours, the employee answers by the
+      // handle the waiting line shows, and it is their own habit (live run 2: agreements were
+      // only in the system prompt, and 3 were proposed all day).
+      const firmNow = (ok(owner, 'affordances.look', { app: '组织' }) as { menu: string[] }).menu;
+      ok(owner, 'affordances.do', {
+        handle: handleIn(firmNow, `（${seeker}）排班`),
+        when: '08:00-12:00',
       });
-      const proposal = Object.values(runtime.state.agreements!.agreements).find(
-        (a) => a.templateId === 'shift',
-      )!;
-      const accepted = ok(seeker, 'agreements.respond', { ref: proposal.id, answer: 'accept' });
+      const waiting = (ok(seeker, 'affordances.look', {}) as { waitingForYou: string[] })
+        .waitingForYou;
+      const accept = /答应 do \[(h[0-9a-z]+)\]/u.exec(waiting.join('\n'))?.[1];
+      expect(accept, JSON.stringify(waiting)).toBeDefined();
+      const accepted = ok(seeker, 'affordances.do', { handle: accept });
       const habitId = (accepted['acts'] as { habit: string }[])[0]!.habit;
       const habit = runtime.state.residents[seeker]!.routines?.find(
         (routine) => routine.id === habitId,
@@ -106,8 +107,48 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       expect(habit).toMatchObject({
         ownerId: seeker,
         status: 'active',
-        spec: { kind: 'commute-work', leaveAt: '08:00', workUntil: '12:00', placeId: place },
+        spec: { kind: 'commute-work', leaveAt: '08:00', workUntil: '12:00' },
       });
+
+      // Borrowing from the 银行 menu: accepted, the money moves now and the repayment is an
+      // obligation the clock pays, which both sides are told.
+      const bank = (ok(seeker, 'affordances.look', { app: '银行' }) as { menu: string[] }).menu;
+      ok(seeker, 'affordances.do', {
+        handle: handleIn(bank, '向一个人借钱'),
+        to: owner,
+        amount: '100 元',
+        when: '3 天后',
+      });
+      const ownerWaiting = (ok(owner, 'affordances.look', {}) as { waitingForYou: string[] })
+        .waitingForYou;
+      const lend = /答应 do \[(h[0-9a-z]+)\]/u.exec(ownerWaiting.join('\n'))![1]!;
+      const before = world().agents[seeker]!.balance;
+      const lent = ok(owner, 'affordances.do', { handle: lend });
+      expect(world().agents[seeker]!.balance - before).toBe(10_000);
+      expect(String((lent['later'] as string[])[0])).toContain('自动从');
+      const loan = Object.values(runtime.state.agreements!.obligations).find(
+        (o) => o.debtorId === seeker && o.status === 'open',
+      )!;
+      const owes = (ok(seeker, 'agreements.list', {}) as { obligations: { settles?: string }[] })
+        .obligations;
+      expect(owes.some((o) => o.settles?.includes('不用再给'))).toBe(true);
+      expect(loan.content).toEqual({ kind: 'money', amountCents: 10_000 });
+
+      // The shop buys for itself from the outside: the firm's cash pays, its stock receives.
+      const outsideOwner = (
+        ok(owner, 'affordances.look', { app: '外地', more: true }) as { menu: string[] }
+      ).menu;
+      const restock = outsideOwner.find((line) => line.includes(`以${firm.name}的名义从外地进`));
+      expect(restock, JSON.stringify(outsideOwner.slice(0, 5))).toBeDefined();
+      const good = /进 (\S+)，/u.exec(restock!)![1]!;
+      const stockBefore = world().enterprises[firm.enterpriseId]!.inventory[good] ?? 0;
+      const cashBefore = world().enterprises[firm.enterpriseId]!.balance;
+      ok(owner, 'affordances.do', {
+        handle: /^\[(h[0-9a-z]+)\]/u.exec(restock!)![1],
+        quantity: '2',
+      });
+      expect(world().enterprises[firm.enterpriseId]!.inventory[good]).toBe(stockBefore + 2);
+      expect(world().enterprises[firm.enterpriseId]!.balance).toBeLessThan(cashBefore);
     } finally {
       runtime.close();
     }

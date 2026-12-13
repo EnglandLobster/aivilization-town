@@ -14,6 +14,7 @@ import { propertyRegistryOf } from '@aivilization/world';
 import { digest } from '../journal';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { guardianOfWard, wardsWithoutMind } from '../household/wardCare';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -43,11 +44,18 @@ describe('security rights (agreements-v1)', { timeout: 240_000 }, () => {
       Object.values(runtime.state.world.agents).reduce((sum, a) => sum + a.balance, 0) +
       Object.values(runtime.state.world.enterprises).reduce((sum, e) => sum + e.balance, 0) +
       (runtime.state.world.treasury ?? 0);
+    // childhood-v1: a household feeding its small child buys and hands over food as time passes;
+    // the goods a pledge moves are counted among everyone else.
+    const feeding = new Set(
+      wardsWithoutMind(runtime.state).flatMap((ward) => [
+        ward,
+        guardianOfWard(runtime.state, runtime.townDefinition, ward)?.guardianId ?? ward,
+      ]),
+    );
     const held = (commodity: string) =>
-      Object.values(runtime.state.world.agents).reduce(
-        (sum, a) => sum + (a.inventory[commodity] ?? 0),
-        0,
-      );
+      Object.values(runtime.state.world.agents)
+        .filter((a) => !feeding.has(a.agentId))
+        .reduce((sum, a) => sum + (a.inventory[commodity] ?? 0), 0);
     const step = (ms: number) =>
       expect(runtime.advanceTime(ms, `t-${runtime.state.revision}`).ok).toBe(true);
     const until = (at: number) => {

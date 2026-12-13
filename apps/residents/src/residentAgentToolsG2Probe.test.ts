@@ -63,6 +63,19 @@ test(
       expect(runtime.state.agreements!.obligations[debt.id]!.status).toBe('fulfilled');
       runtime.finishTurn(debtor, { summary: '还了' });
 
+      // A commute habit names the resident's own job without writing it (live run 2).
+      const worker = Object.entries(runtime.state.world.agents).find(([, a]) => a.job !== null)!;
+      runtime.beginTurn(worker[0]);
+      const commute = await run(worker[0], 'habit', {
+        action: 'set',
+        kind: 'commute-work',
+        at: '07:00',
+        until: '15:00',
+        place: worker[1].locationId,
+      });
+      expect(commute.ok, commute.content).toBe(true);
+      runtime.finishTurn(worker[0], { summary: '定了上班习惯' });
+
       // Two residents at the same place: say with to is said to the face, with no contact needed.
       const byPlace = new Map<string, string[]>();
       for (const [id, agent] of Object.entries(runtime.state.world.agents))

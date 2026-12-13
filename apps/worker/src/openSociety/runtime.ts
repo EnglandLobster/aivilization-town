@@ -1285,7 +1285,14 @@ export class OpenSocietyRuntime {
           actorId,
           // habit-v2: a habit is a routine with the generation-2 kinds and tolerance.
           request.name === 'habits.set' ? 'routines.set' : request.name,
-          args,
+          // A habit of going to work is the resident's own job unless it names another (live run
+          // 2: every commute-work habit was refused for leaving out the occupation it already has).
+          request.name === 'habits.set' &&
+            args.kind === 'commute-work' &&
+            args.occupationName === undefined &&
+            typeof this.state.world.agents[actorId]?.job === 'string'
+            ? { ...args, occupationName: this.state.world.agents[actorId]?.job }
+            : args,
           request.requestId,
         );
       else if (request.name.startsWith('principals.'))

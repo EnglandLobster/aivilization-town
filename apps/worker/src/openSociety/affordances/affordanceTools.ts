@@ -5,6 +5,7 @@
  * or journalled (as `city.act` was), so the call, its events and its state are exactly those of the
  * capability itself.
  */
+import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
@@ -137,6 +138,15 @@ export function statusLines(
     if (applications !== undefined)
       lines.push(
         `公岗申请：本轮已用 ${applications.used}/${applications.allowed}${applications.used >= applications.allowed && applications.nextCycleAt !== undefined ? `，${townTimeText(applications.nextCycleAt)} 起的下一轮才能再申请` : ''}。`,
+      );
+  }
+  // living-needs-v1: what of everyday life the resident has nothing in use for, here.
+  const needs = context.manifest.townDefinition?.gen2?.needs;
+  if (app === undefined && needs !== undefined) {
+    const unmet = unmetNeedsOf(context.state, needs, context.actorId);
+    if (unmet.length > 0)
+      lines.push(
+        `日子里缺着：${unmet.map((category) => `${category.label}（${category.goods.join('、')}都没有在用的）`).join('；')}。买来以后在「此地」用上。`,
       );
   }
   // The resident's own applications and last cycle's outcome, here and in 职场.

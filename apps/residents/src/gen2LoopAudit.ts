@@ -1902,6 +1902,69 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'consumer.wear-out-and-replace',
+    domain: '普通消费者',
+    title:
+      '家里的日用洗护用完（东西会用完、会坏）→「此地」写明日子里缺着什么 → 到小卖部柜台买日用品 →「此地」用上 → 不再缺',
+    role: '镇口小卖部店主 + 一个居民',
+    run: async (h) => {
+      const now = () => h.runtime.state.world.clock.now;
+      const lastOf = (id: string) =>
+        Math.max(
+          0,
+          ...(h.agent(id).durableGoods ?? [])
+            .filter((lot) => lot.commodityName === '日用品' || lot.commodityName === '日化用品')
+            .map((lot) => lot.expiresAt),
+        );
+      const grocer = h.enterprise('grocery').ownerAgentId;
+      const resident = Object.values(h.runtime.state.world.agents)
+        .filter((a) => a.agentId !== grocer && lastOf(a.agentId) > 0 && a.balance > 300_000)
+        .sort(
+          (a, b) => lastOf(a.agentId) - lastOf(b.agentId) || a.agentId.localeCompare(b.agentId),
+        )[0];
+      if (resident === undefined) return { ok: false, step: '找人', reason: 'no-resident' };
+      const who = resident.agentId;
+      await h.goAndArrive(grocer, 'county-grocery');
+      const shelve = await h.pickAndDo(grocer, {
+        step: '小卖部把日用品摆上柜台',
+        app: '组织',
+        more: true,
+        match: /把镇口小卖部的 日用品 摆上柜台卖/u,
+        amount: '30 元',
+        quantity: '20',
+      });
+      if (!shelve.ok) return { ok: false, step: '摆上日用品', reason: 'shelve-failed' };
+      h.advanceTo(Math.max(now(), lastOf(who)) + HOUR_MS);
+      const before = await h.look(who);
+      const missing = /日子里缺着：[^。]*日用洗护/u.test(before.raw);
+      h.record(
+        '东西用完，「此地」写明缺着日用洗护',
+        missing,
+        before.raw.match(/日子里缺着[^"]*/u)?.[0] ?? before.raw.slice(0, 200),
+      );
+      if (!missing) return { ok: false, step: '写明缺着', reason: 'need-not-shown' };
+      const go = await h.goAndArrive(who, 'county-grocery');
+      if (!go.ok) return { ok: false, step: '去小卖部', reason: `${go.reason}` };
+      const buy = await h.pickAndDo(who, {
+        step: '在小卖部柜台买 1 份日用品',
+        more: true,
+        match: /买 日用品/u,
+        quantity: '1',
+      });
+      if (!buy.ok) return { ok: false, step: '买日用品', reason: 'buy-failed' };
+      const use = await h.pickAndDo(who, {
+        step: '「此地」用上自己的日用品',
+        more: true,
+        match: /用上自己的 日用品/u,
+        quantity: '1',
+      });
+      const after = await h.look(who);
+      const met = use.ok && !/日用洗护/u.test(after.raw) && lastOf(who) > now();
+      h.record('用上以后不再缺', met, `用到 第 ${Math.floor(lastOf(who) / 86_400_000)} 天`);
+      return met ? { ok: true } : { ok: false, step: '用上', reason: 'still-missing' };
+    },
+  },
+  {
     id: 'consumer.see-doctor',
     domain: '普通消费者',
     title: '镇卫生院医生在班 → 居民到卫生院「此地」看病 → 诊费进镇财政 → 体力恢复',

@@ -39,6 +39,7 @@ export function moodSocialByAgent(
     (circumstances?.referenceIncomes ?? []).map((entry) => [entry.residentId, entry.monthlyIncome]),
   );
   const socialNeed = manifest.policy.socialNeed;
+  const needs = definition.gen2?.needs;
   const elapsed = Math.min(rules.incomeWindowMs, now);
   const result: Record<string, ResidentMoodSocialInputs> = {};
   for (const actorId of Object.keys(state.residents).sort()) {
@@ -73,7 +74,42 @@ export function moodSocialByAgent(
       recentSetback: defaults.some(
         (o) => o.debtorId === actorId && o.defaultedAt! > now - rules.setback.windowMs,
       ),
+      ...(needs === undefined ? {} : { unmetNeeds: unmetNeedsOf(state, needs, actorId).length }),
     };
   }
   return result;
+}
+
+/**
+ * living-needs-v1: the categories a grown resident has nothing in use for now (a person category:
+ * their own goods in use; a household category: anyone's who lives in the same home). Only an adult
+ * or an elder is asked; a child is provided for by the household.
+ */
+export function unmetNeedsOf(
+  state: OpenSocietyState,
+  needs: NonNullable<NonNullable<TownDefinition['gen2']>['needs']>,
+  actorId: string,
+): readonly { readonly id: string; readonly label: string; readonly goods: readonly string[] }[] {
+  const stage = state.lifeCourse?.residents[actorId]?.stage;
+  if (stage !== undefined && stage !== 'adult' && stage !== 'elder') return [];
+  const agent = state.world.agents[actorId];
+  if (agent === undefined) return [];
+  const now = state.world.clock.now;
+  const inUse = (id: string) =>
+    new Set(
+      (state.world.agents[id]?.durableGoods ?? [])
+        .filter((lot) => lot.expiresAt > now)
+        .map((lot) => lot.commodityName),
+    );
+  const own = inUse(actorId);
+  const home = agent.residenceLocationId;
+  const household = new Set(own);
+  if (home !== null && home !== undefined)
+    for (const other of Object.values(state.world.agents))
+      if (other.agentId !== actorId && other.residenceLocationId === home)
+        for (const good of inUse(other.agentId)) household.add(good);
+  return needs.categories.filter(
+    (category) =>
+      !category.goods.some((good) => (category.scope === 'person' ? own : household).has(good)),
+  );
 }

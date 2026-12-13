@@ -40,6 +40,12 @@ import {
   FISHBOWL_TREASURY,
   openingPublicPosts,
 } from './fishbowl';
+import {
+  FISHBOWL_LIVING_NEEDS,
+  G2_LIVING_NEEDS,
+  withDurablesInUse,
+  withServiceLives,
+} from './living';
 import { G2_LABOUR_MINUTES, G2_NOT_TRANSPORTABLE, G2_SERVICE_CONSUMPTION } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
@@ -211,7 +217,9 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  * its real labour time (`labour.ts`), and an outside market that trades only what can be carried.
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
-  return withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)));
+  return withServiceLives(
+    withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition))),
+  );
 }
 
 /**
@@ -420,21 +428,25 @@ export function countyTownG2DefinitionFor(
     const band = countyBandPublicEmployment(v3, opening);
     return deepFreeze(
       withOpeningTenure(
-        {
-          ...g2Economy(v3),
-          ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
-          society: g2Society(band.society),
-          institutions: g2Institutions(band.institutions),
-          id: COUNTY_G2_DEFINITION_ID,
-          gen2: {
-            ...GEN2_CLAUSES,
-            scheduling: GEN2_SCALE_SCHEDULING,
-            opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
-            // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
-            passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
-            ...SUBSTRATE_CLAUSES,
+        withDurablesInUse(
+          {
+            ...g2Economy(v3),
+            ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
+            society: g2Society(band.society),
+            institutions: g2Institutions(band.institutions),
+            id: COUNTY_G2_DEFINITION_ID,
+            gen2: {
+              ...GEN2_CLAUSES,
+              scheduling: GEN2_SCALE_SCHEDULING,
+              opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
+              // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
+              passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+              needs: G2_LIVING_NEEDS,
+              ...SUBSTRATE_CLAUSES,
+            },
           },
-        },
+          opening,
+        ),
         opening,
         [],
       ),
@@ -455,34 +467,43 @@ export function countyTownG2DefinitionFor(
   );
   return deepFreeze(
     withOpeningTenure(
-      {
-        ...base,
-        ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
-        society: g2Society(fishbowlSociety(v3)),
-        institutions: {
-          ...g2Institutions(v3.institutions),
-          publicEmployment: {
-            recruitmentCapacity:
-              v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-            posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
+      withDurablesInUse(
+        {
+          ...base,
+          ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
+          society: g2Society(fishbowlSociety(v3)),
+          institutions: {
+            ...g2Institutions(v3.institutions),
+            publicEmployment: {
+              recruitmentCapacity:
+                v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+              posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
+            },
+          },
+          founding: {
+            ...base.founding,
+            endowment: {
+              ...base.founding.endowment,
+              treasury: FISHBOWL_TREASURY,
+              bankReserves: FISHBOWL_BANK_RESERVES,
+            },
+          },
+          gen2: {
+            ...GEN2_CLAUSES,
+            opening: {
+              version: 'county-opening-v1',
+              generator: 'county-fishbowl-v1',
+              size: n,
+              seed,
+            },
+            passersBy: FISHBOWL_PASSERS_BY,
+            needs: G2_LIVING_NEEDS,
+            circumstances,
+            ...SUBSTRATE_CLAUSES,
           },
         },
-        founding: {
-          ...base.founding,
-          endowment: {
-            ...base.founding.endowment,
-            treasury: FISHBOWL_TREASURY,
-            bankReserves: FISHBOWL_BANK_RESERVES,
-          },
-        },
-        gen2: {
-          ...GEN2_CLAUSES,
-          opening: { version: 'county-opening-v1', generator: 'county-fishbowl-v1', size: n, seed },
-          passersBy: FISHBOWL_PASSERS_BY,
-          circumstances,
-          ...SUBSTRATE_CLAUSES,
-        },
-      },
+        opening,
+      ),
       opening,
       fishbowlTenancies(opening, idOfRole, circumstances),
       landRents,

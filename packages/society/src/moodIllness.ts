@@ -140,6 +140,11 @@ export const RESIDENT_MOOD_V3_TERMS = {
     /** The earnings window relative income is measured over. */
     incomeWindowMs: 7 * 86_400_000,
     setback: { mood: -3, stress: 6, windowMs: 86_400_000 },
+    /**
+     * living-needs-v1: per everyday-life category with nothing in use (clothes worn out, no haircut
+     * in weeks, no furniture at home). Read only when the town defines the categories.
+     */
+    needs: { moodPerUnmet: -2, stressPerUnmet: 1.5 },
   },
 } as const;
 
@@ -166,6 +171,8 @@ export type ResidentMoodSocialInputs = {
   /** (earned over the window, scaled to a month − reference) / reference; absent without one. */
   readonly incomeVsReference?: number;
   readonly recentSetback: boolean;
+  /** living-needs-v1: the everyday-life categories with nothing in use; absent without them. */
+  readonly unmetNeeds?: number;
 };
 
 function socialContributions(
@@ -200,6 +207,9 @@ function socialContributions(
       isolation: isolation.mood,
       relativeIncome: income.mood,
       setback: social.recentSetback ? rules.setback.mood : 0,
+      ...(social.unmetNeeds === undefined
+        ? {}
+        : { needs: rules.needs.moodPerUnmet * social.unmetNeeds }),
     },
     stress: {
       debt: rules.debt.stressAtFull * debt + (social.overdue ? rules.debt.overdueStress : 0),
@@ -207,6 +217,9 @@ function socialContributions(
       isolation: isolation.stress,
       relativeIncome: income.stress,
       setback: social.recentSetback ? rules.setback.stress : 0,
+      ...(social.unmetNeeds === undefined
+        ? {}
+        : { needs: rules.needs.stressPerUnmet * social.unmetNeeds }),
     },
   };
 }

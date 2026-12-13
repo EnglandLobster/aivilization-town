@@ -322,6 +322,27 @@ export type PassersByTerms = {
   }[];
 };
 
+export const LIVING_NEEDS_VERSION = 'living-needs-v1';
+
+/**
+ * `living-needs-v1`: what an adult's everyday life needs beyond food and a bed, as categories of
+ * goods in use. A category is met while the person (or, for a household category, anyone living in
+ * the same home) has one of its goods in use: a durable put into use until it wears out, or a
+ * consumable whose effect lasts (a haircut, a month's detergent). Each unmet category weighs on
+ * mood and stress (resident-mood-v3's `unmetNeeds`). The categories and goods are town data; what
+ * to buy, when and from whom is the resident's.
+ */
+export type LivingNeedsTerms = {
+  readonly version: typeof LIVING_NEEDS_VERSION;
+  readonly categories: readonly {
+    readonly id: string;
+    /** What a resident reads (衣着, 鞋, 家具 …). */
+    readonly label: string;
+    readonly goods: readonly string[];
+    readonly scope: 'person' | 'household';
+  }[];
+};
+
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
 export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
 export type CountyOpeningTerms = {
@@ -384,6 +405,7 @@ export type Gen2Terms = {
   readonly circumstances?: OpeningCircumstancesTerms;
   readonly tenure?: OpeningTenureTerms;
   readonly passersBy?: PassersByTerms;
+  readonly needs?: LivingNeedsTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
@@ -402,6 +424,7 @@ export const GEN2_TERM_CLAUSES = [
   'circumstances',
   'tenure',
   'passersBy',
+  'needs',
   'stakes',
   'mood',
   'childhood',
@@ -614,6 +637,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
+  if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
@@ -649,10 +673,32 @@ function assertPassersBy(terms: PassersByTerms): void {
 /** Goods the passers-by clause names (for the definition's cross-part check). */
 export function passersByGoods(terms: Gen2Terms | undefined): string[] {
   return [
-    ...new Set(
-      (terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
-    ),
+    ...new Set([
+      ...(terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
+      ...(terms?.needs?.categories ?? []).flatMap((category) => category.goods),
+    ]),
   ];
+}
+
+function assertLivingNeeds(terms: LivingNeedsTerms): void {
+  const fail = (detail: string): never => {
+    throw new Error(`needs:${detail}`);
+  };
+  if (!isRecord(terms) || terms.version !== LIVING_NEEDS_VERSION) fail('version');
+  if (!Array.isArray(terms.categories) || terms.categories.length === 0) fail('categories');
+  const ids = new Set<string>();
+  for (const category of terms.categories) {
+    if (!name(category.id) || ids.has(category.id)) fail(`id:${String(category.id)}`);
+    ids.add(category.id);
+    if (!name(category.label)) fail(`label:${category.id}`);
+    if (
+      !Array.isArray(category.goods) ||
+      category.goods.length === 0 ||
+      !category.goods.every(name)
+    )
+      fail(`goods:${category.id}`);
+    if (category.scope !== 'person' && category.scope !== 'household') fail(`scope:${category.id}`);
+  }
 }
 
 function assertOpeningTenure(terms: OpeningTenureTerms): void {

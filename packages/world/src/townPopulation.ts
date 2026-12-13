@@ -92,6 +92,19 @@ export type ExplicitResident = {
   readonly residentialTier: number;
   readonly job: string | null;
   readonly inventory: Readonly<Record<string, number>>;
+  /**
+   * Durables already in use when the town opens (clothes worn, furniture at home), each until it
+   * wears out at `expiresAt`; absent: none (every older definition).
+   */
+  readonly durablesInUse?: readonly DurableInUse[];
+};
+
+/** A durable put into use before the town opened: a lot that wears out at `expiresAt`. */
+export type DurableInUse = {
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly utilityPoints: number;
+  readonly expiresAt: number;
 };
 
 export type ExplicitPopulationTerms = {
@@ -127,6 +140,7 @@ export type FoundingResident = {
   readonly residentialTier: number;
   readonly job: string | null;
   readonly inventory: Readonly<Record<string, number>>;
+  readonly durablesInUse?: readonly DurableInUse[];
   readonly locationId: LocationId | null;
   readonly residenceLocationId: LocationId | null;
 };
@@ -153,6 +167,15 @@ export function assertPopulationTerms(terms: PopulationTerms): void {
       fail(`residential-tier:${r.id}`);
     for (const n of Object.values(r.inventory ?? fail(`inventory:${r.id}`)))
       if (!(Number.isFinite(n) && n > 0)) fail(`inventory:${r.id}`);
+    for (const lot of r.durablesInUse ?? [])
+      if (
+        typeof lot.commodity !== 'string' ||
+        !lot.commodity ||
+        !(Number.isFinite(lot.quantity) && lot.quantity > 0) ||
+        !(Number.isFinite(lot.utilityPoints) && lot.utilityPoints >= 0) ||
+        !(Number.isSafeInteger(lot.expiresAt) && lot.expiresAt > 0)
+      )
+        fail(`durable-in-use:${r.id}`);
   }
   for (const r of terms.residents)
     for (const other of r.acquaintances ?? [])
@@ -194,6 +217,7 @@ export function populationReferences(terms: PopulationTerms): {
   if (terms.kind === 'explicit')
     for (const r of terms.residents) {
       for (const good of Object.keys(r.inventory)) goods.add(good);
+      for (const lot of r.durablesInUse ?? []) goods.add(lot.commodity);
       if (r.job !== null) occupations.add(r.job);
     }
   return { goods: [...goods], occupations: [...occupations] };
@@ -310,6 +334,9 @@ export function explicitPopulation(
     residentialTier: r.residentialTier,
     job: r.job,
     inventory: { ...r.inventory },
+    ...(r.durablesInUse === undefined || r.durablesInUse.length === 0
+      ? {}
+      : { durablesInUse: r.durablesInUse.map((lot) => ({ ...lot })) }),
     locationId: asLocationId(r.locationId),
     residenceLocationId:
       r.residenceLocationId === null ? null : asLocationId(r.residenceLocationId),

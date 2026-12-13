@@ -137,6 +137,19 @@ export function foundingWorld(input: {
       residentialTier: founder.residentialTier,
       job: founder.job,
       inventory: founder.inventory,
+      // Durables already in use at the opening, each wearing out on its own date.
+      ...(founder.durablesInUse === undefined
+        ? {}
+        : {
+            durableGoods: founder.durablesInUse.map((lot, index) => ({
+              lotId: `opening:${founder.id}:durable:${index}`,
+              commodityName: lot.commodity,
+              quantity: lot.quantity,
+              utilityPoints: lot.utilityPoints,
+              acquiredAt: 0,
+              expiresAt: lot.expiresAt,
+            })),
+          }),
     })),
     marketPools: input.marketPools.map((pool) => ({
       commodity: pool.commodity,

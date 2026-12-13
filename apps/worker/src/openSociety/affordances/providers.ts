@@ -430,6 +430,28 @@ const body: AffordanceProvider = {
         }),
       });
     }
+    // Putting a thing into use: clothes worn, furniture set up, a month's detergent opened. What
+    // is in use lasts its service life (living-needs-v1 reads it); the rest stays in the bag.
+    const rules = c.policies.consumption?.rules ?? {};
+    for (const [commodity, quantity] of Object.entries(agent.inventory).sort(([a], [b]) =>
+      a.localeCompare(b, 'zh'),
+    )) {
+      const rule = rules[commodity];
+      if (!(quantity >= 1) || rule === undefined || edible[commodity] !== undefined) continue;
+      out.push({
+        identity: ['use', commodity],
+        snapshot: [],
+        label:
+          rule.kind === 'durable'
+            ? `用上自己的 ${commodity}（有 ${short(quantity)}；用上了能用约 ${Math.round(rule.lifetimeSeconds / 86_400)} 天）`
+            : `用掉自己的 ${commodity}（有 ${short(quantity)}）`,
+        needs: 'quantity',
+        call: ({ quantity: use }) => ({
+          name: 'world.consume',
+          arguments: { commodityName: commodity, quantity: Math.min(use, Math.floor(quantity)) },
+        }),
+      });
+    }
     if (place !== undefined && place === agent.residenceLocationId)
       out.push({
         identity: ['sleep', place],

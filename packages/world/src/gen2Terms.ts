@@ -331,6 +331,46 @@ export type CountyOpeningTerms = {
   readonly seed: string;
 };
 
+export const CHILDHOOD_VERSION = 'childhood-v1';
+
+/**
+ * `childhood-v1`: how a child lives in the town, as in life.
+ *
+ * - `care` (`guardian-household-routine-v1`): a child without a simulated mind is fed by their
+ *   guardian from the household's food (the guardian's own stock, else bought with the guardian's
+ *   money at the outside market), in person: a guardian who is away or has neither food nor money
+ *   leaves the child hungry, which the family is told and the people there see.
+ * - `lightMind`: a child with a mind (`brain: 'light'`) wakes with a small dossier and few steps.
+ * - `work`: nobody is employed below `minAgeDays` (劳动法 §15: 16 years); until `lightWorkUntilAgeDays`
+ *   (18) only light work: at most `lightWorkMaxHours` a session and none of `heavyOccupations`
+ *   (《未成年工特殊保护规定》).
+ */
+export type ChildhoodTerms = {
+  readonly version: typeof CHILDHOOD_VERSION;
+  readonly care: {
+    readonly version: 'guardian-household-routine-v1';
+    /** The guardian feeds the child when the child's satiety is below this (0–100). */
+    readonly feedBelowSatiety: number;
+    /** Portions one feeding gives at most. */
+    readonly maxPortions: number;
+    /** With no food at home, portions the guardian buys at the outside market. */
+    readonly buyPortions: number;
+    /** Below this a child is visibly hungry (crying), to the people there and their family. */
+    readonly hungryBelowSatiety: number;
+  };
+  readonly lightMind: {
+    readonly dossierTokens: number;
+    readonly wakeTokens: number;
+    readonly maxSteps: number;
+  };
+  readonly work: {
+    readonly minAgeDays: number;
+    readonly lightWorkUntilAgeDays: number;
+    readonly lightWorkMaxHours: number;
+    readonly heavyOccupations: readonly string[];
+  };
+};
+
 export type Gen2Terms = {
   readonly version: typeof GEN2_TERMS_VERSION;
   readonly agreements?: AgreementTerms;
@@ -346,6 +386,7 @@ export type Gen2Terms = {
   readonly passersBy?: PassersByTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
+  readonly childhood?: ChildhoodTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -363,6 +404,7 @@ export const GEN2_TERM_CLAUSES = [
   'passersBy',
   'stakes',
   'mood',
+  'childhood',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -521,6 +563,44 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       window.openingSpreadMs > DAY_MS
     )
       throw new Error('scheduling:opening-spread');
+  }
+  const ch = terms.childhood;
+  if (ch !== undefined) {
+    if (!isRecord(ch) || ch.version !== CHILDHOOD_VERSION) throw new Error('childhood:version');
+    const c = ch.care;
+    const percent = (value: unknown) => nonNegative(value) && (value as number) <= 100;
+    if (
+      !isRecord(c) ||
+      c.version !== 'guardian-household-routine-v1' ||
+      !percent(c.feedBelowSatiety) ||
+      !percent(c.hungryBelowSatiety) ||
+      c.hungryBelowSatiety > c.feedBelowSatiety ||
+      !smallCount(c.maxPortions) ||
+      !Number.isSafeInteger(c.buyPortions) ||
+      c.buyPortions < 0 ||
+      c.buyPortions > 100
+    )
+      throw new Error('childhood:care');
+    const m = ch.lightMind;
+    if (
+      !isRecord(m) ||
+      !positiveInteger(m.dossierTokens) ||
+      !positiveInteger(m.wakeTokens) ||
+      !smallCount(m.maxSteps)
+    )
+      throw new Error('childhood:light-mind');
+    const w = ch.work;
+    if (
+      !isRecord(w) ||
+      !positiveInteger(w.minAgeDays) ||
+      !positiveInteger(w.lightWorkUntilAgeDays) ||
+      w.lightWorkUntilAgeDays < w.minAgeDays ||
+      !positiveInteger(w.lightWorkMaxHours) ||
+      w.lightWorkMaxHours > 24 ||
+      !Array.isArray(w.heavyOccupations) ||
+      w.heavyOccupations.some((o) => !name(o))
+    )
+      throw new Error('childhood:work');
   }
   const o = terms.opening;
   if (o !== undefined) {

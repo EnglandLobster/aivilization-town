@@ -15,9 +15,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
+  ageDaysOf,
   createTownManifest,
   dueResidents,
+  guardianOfWard,
   legalCapacityOf,
+  lightMindOf,
+  visiblyHungry,
+  wardsWithoutMind,
   OpenSocietyRuntime,
   townV2LifeFeatures,
 } from '@aivilization/worker';
@@ -2870,6 +2875,162 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return ok
         ? { ok: true }
         : { ok: false, step: '人生阶段与行为能力', reason: 'capacity-not-held' };
+    },
+  },
+  {
+    id: 'household.infant-fed-three-days',
+    domain: '家庭',
+    title:
+      '没有心智的婴儿连着三天由监护人从家里的存粮或用家里的钱买来喂，饱腹度不掉；监护人出门不在，孩子饿得直哭，在场的人看得见，监护人的账上写着',
+    role: '婴儿 + 监护人',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const infant = wardsWithoutMind(state()).find(
+        (id) => state().lifeCourse!.residents[id]!.stage === 'infant',
+      );
+      if (infant === undefined) return { ok: false, step: '找婴儿', reason: 'no-infant' };
+      const guardian = guardianOfWard(state(), h.runtime.townDefinition, infant)?.guardianId;
+      if (guardian === undefined) return { ok: false, step: '找监护人', reason: 'no-guardian' };
+      const home = h.agent(infant).locationId!;
+      if (h.agent(guardian).locationId !== home) await h.goAndArrive(guardian, home);
+      const care = state().childhood!.care;
+      // Three days in six-hour steps: the satiety at every step.
+      let lowest = h.agent(infant).physiology.satiety;
+      for (let step = 0; step < 12; step++) {
+        h.advance(6 * HOUR_MS);
+        lowest = Math.min(lowest, h.agent(infant).physiology.satiety);
+      }
+      const fed = lowest >= care.hungryBelowSatiety;
+      // The ward-care commits: the child's food came from the guardian (handed or bought by them).
+      const cares = h.runtime.journal.commits.filter(
+        (e) => e.capability === 'household.ward-care' && e.actorId === 'system',
+      );
+      const paidByGuardian =
+        cares.length > 0 &&
+        cares.every(
+          (e) =>
+            (e.result as { data?: { wardId?: string; guardianId?: string } }).data?.guardianId ===
+              guardian || (e.result as { data?: { wardId?: string } }).data?.wardId !== infant,
+        );
+      const recorded = guardianOfWard(state(), h.runtime.townDefinition, infant)?.recorded === true;
+      h.record(
+        '连着三天有人喂',
+        fed && paidByGuardian && recorded,
+        `最低饱腹 ${Math.round(lowest)}（饿的线 ${care.hungryBelowSatiety}）；监护人喂了 ${cares.length} 次；监护记录已立=${recorded}`,
+      );
+      // The guardian goes out for a day: nobody feeds the child, and it shows.
+      const away = Object.values(state().world.locations)
+        .map((l) => l.locationId)
+        .find((l) => l !== home && state().world.locations[l]!.kind !== 'residence')!;
+      await h.goAndArrive(guardian, away);
+      for (let step = 0; step < 16 && !visiblyHungry(state(), infant); step++)
+        h.advance(6 * HOUR_MS);
+      const hungry = visiblyHungry(state(), infant);
+      const neighbour = Object.values(state().world.agents).find(
+        (a) =>
+          a.locationId === home &&
+          a.agentId !== infant &&
+          legalCapacityOf(state(), a.agentId) === 'full',
+      )?.agentId;
+      const seen =
+        neighbour !== undefined &&
+        (
+          h.runtime.context(neighbour) as {
+            nearbyPeople?: { items: readonly { id: string; crying?: string }[] };
+          }
+        ).nearbyPeople?.items.some((p) => p.id === infant && p.crying === 'hungry') === true;
+      const ledger = (
+        (h.runtime.context(guardian) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+          ?.lines ?? []
+      )
+        .map((line) => line.text)
+        .join('\n');
+      const told = ledger.includes(infant) && ledger.includes('饿得直哭');
+      h.record(
+        '监护人不在：孩子饿、看得见、账上写着',
+        hungry && (seen || neighbour === undefined) && told,
+        `饱腹 ${Math.round(h.agent(infant).physiology.satiety)}；在场的人${neighbour === undefined ? '没有' : seen ? '看见孩子饿得直哭' : '没看见'}；监护人账上${told ? '写着' : '没写'}`,
+      );
+      return fed &&
+        paidByGuardian &&
+        recorded &&
+        hungry &&
+        told &&
+        (seen || neighbour === undefined)
+        ? { ok: true }
+        : { ok: false, step: '婴儿照料', reason: 'ward-care-not-held' };
+    },
+  },
+  {
+    id: 'lifecourse.working-age-and-child-mind',
+    domain: '家庭',
+    title:
+      '打工年龄按定义条款：不满 16 岁不能入职，16–18 岁只做轻活（不超过 4 小时、不做重活）；有心智的孩子醒来档案小、步数少',
+    role: '少年 + 小学生',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const work = state().childhood!.work;
+      const minors = Object.keys(state().lifeCourse!.residents)
+        .filter((id) => state().lifeCourse!.residents[id]!.brain === 'light')
+        .sort();
+      const age = (id: string) => ageDaysOf(state(), id) ?? 0;
+      const young = minors.find((id) => age(id) < work.minAgeDays);
+      const working = minors.find(
+        (id) => age(id) >= work.minAgeDays && age(id) < work.lightWorkUntilAgeDays,
+      );
+      if (young === undefined || working === undefined)
+        return { ok: false, step: '找少年', reason: 'none-in-opening' };
+      const firm = Object.values(state().world.enterprises)
+        .filter((e) => e.status === 'active')
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+      const light = firm.find((e) => !work.heavyOccupations.includes(e.occupationName))!;
+      const heavy = firm.find((e) => work.heavyOccupations.includes(e.occupationName));
+      // What the under-16 sees of jobs (the menu lists nothing the world would refuse them).
+      const youngJobs = await h.look(young, { app: '职场', more: true });
+      const youngJoined = h.invokeDirect(young, 'world.join_enterprise', {
+        enterpriseId: light.enterpriseId,
+      });
+      const heavyJoined =
+        heavy === undefined
+          ? false
+          : h.invokeDirect(working, 'world.join_enterprise', { enterpriseId: heavy.enterpriseId });
+      const longShift = h.invokeDirect(working, 'world.work', {
+        occupationName: light.occupationName,
+        laborSeconds: (work.lightWorkMaxHours + 2) * 3_600,
+        enterpriseId: light.enterpriseId,
+      });
+      const longHabit = h.invokeDirect(working, 'habits.set', {
+        kind: 'commute-work',
+        placeId: light.placeId ?? 'county-market',
+        leaveAt: '08:00',
+        workUntil: '16:00',
+        occupationName: light.occupationName,
+      });
+      h.record(
+        '不满 16 岁不入职，16–18 岁不做重活、不做长班',
+        !youngJoined && !heavyJoined && !longShift && !longHabit,
+        `${young} 入职=${youngJoined}（职场菜单 ${youngJobs.items.length} 行）；${working} 入职重活=${heavyJoined}、上 ${work.lightWorkMaxHours + 2} 小时班=${longShift}、设 8 小时上班习惯=${longHabit}`,
+      );
+      const child = minors[0]!;
+      const mind = lightMindOf(state(), child);
+      const context = h.runtime.context(child) as {
+        mind?: { maxSteps: number; dossierTokens: number };
+        budget?: { maxCallsPerTurn: number };
+      };
+      const small =
+        mind !== undefined &&
+        context.mind?.maxSteps === mind.maxSteps &&
+        context.budget?.maxCallsPerTurn === mind.maxSteps;
+      h.record(
+        '孩子的心智小',
+        small,
+        `档案 ${context.mind?.dossierTokens ?? '—'} token、${context.budget?.maxCallsPerTurn ?? '—'} 步`,
+      );
+      return !youngJoined && !heavyJoined && !longShift && !longHabit && small
+        ? { ok: true }
+        : { ok: false, step: '打工年龄与孩子的心智', reason: 'childhood-not-held' };
     },
   },
   {

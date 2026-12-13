@@ -426,7 +426,8 @@ function hereLines(
             .map((person) => {
               const id = txt(person.id);
               const doing = stage.get(id);
-              return `${nameOf(id)}${doing === undefined ? '' : `（${doing}）`}`;
+              const crying = person.crying === 'hungry' ? '（饿得直哭）' : '';
+              return `${nameOf(id)}${doing === undefined ? '' : `（${doing}）`}${crying}`;
             })
             .join('、')}`,
         ];

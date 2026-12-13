@@ -250,6 +250,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(g2Enabled(manifest, 'habit-v2') && manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),
+    ...(g2Enabled(manifest, 'childhood-v1') &&
+    manifest.townDefinition?.gen2?.childhood !== undefined
+      ? { childhood: manifest.townDefinition.gen2.childhood }
+      : {}),
     ...(g2Enabled(manifest, 'affordance-menu-v1') &&
     manifest.townDefinition?.gen2?.affordances !== undefined
       ? { affordanceMenu: manifest.townDefinition.gen2.affordances }

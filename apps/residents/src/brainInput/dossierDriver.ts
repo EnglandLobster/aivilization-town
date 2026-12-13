@@ -175,7 +175,22 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       // The first message is the same for every resident of a tool set (gen1, or gen2 where the
       // town's context says so): no town, resident or memory in it.
       const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
-      const prefix = dossierPrefix(toolSet);
+      // childhood-v1: a child's mind wakes small, on the children's shared prefix.
+      const mindTerms = context.mind as
+        | {
+            readonly profile?: unknown;
+            readonly dossierTokens?: unknown;
+            readonly wakeTokens?: unknown;
+          }
+        | undefined;
+      const child =
+        toolSet === 'gen2' &&
+        mindTerms?.profile === 'light' &&
+        typeof mindTerms.dossierTokens === 'number' &&
+        typeof mindTerms.wakeTokens === 'number'
+          ? { dossier: mindTerms.dossierTokens, wake: mindTerms.wakeTokens }
+          : undefined;
+      const prefix = dossierPrefix(toolSet, child === undefined ? undefined : 'light');
       const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps = Math.min(
@@ -192,11 +207,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         referenceError = caught instanceof Error ? caught.message : String(caught);
       }
       // The town's stable facts lead the user message; the cold budget counts them as before.
-      const facts = dossierReference(reference?.text, budget.reference, toolSet);
+      // A child's small wake carries no town reference: their menus say where things are.
+      const facts =
+        child === undefined
+          ? dossierReference(reference?.text, budget.reference, toolSet)
+          : undefined;
       const prefixTokens =
         requestTokens([{ role: 'system', content: system }]) +
         (facts === undefined ? 0 : estimateTokens(facts) + 1);
-      const parts = partBudgets(budget, prefixTokens);
+      const parts = child ?? partBudgets(budget, prefixTokens);
       const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
       const people = townRoster(context);
       const nameOf = (id: string) => {

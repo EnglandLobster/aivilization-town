@@ -1,6 +1,6 @@
 import type { OpenSocietyGen2State } from './gen2/earnings';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
-import type { AffordanceTerms, HabitTerms } from '@aivilization/world';
+import type { AffordanceTerms, ChildhoodTerms, HabitTerms } from '@aivilization/world';
 import type { TieredHistoryState } from './tieredHistory/tieredHistory';
 import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
@@ -334,6 +334,8 @@ export type OpenSocietyState = {
   readonly agreements?: AgreementsState;
   /** habit-v2 (gen2): the definition's tolerance caps a habit or body intent may write. */
   readonly habitTerms?: HabitTerms;
+  /** childhood-v1 (gen2): how children are cared for, think and may work. */
+  readonly childhood?: ChildhoodTerms;
   /** affordance-menu-v1 (gen2): the menu terms; present exactly when the town founded with it. */
   readonly affordanceMenu?: AffordanceTerms;
   /**

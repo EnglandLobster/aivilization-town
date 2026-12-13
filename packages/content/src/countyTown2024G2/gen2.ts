@@ -305,6 +305,28 @@ export const GEN2_CLAUSES: Gen2Terms = {
   scheduling: {
     wakeWindow: { lookaheadMs: 30 * 60_000, holdAtPlace: true, openingSpreadMs: 60 * 60_000 },
   },
+  // childhood-v1 (2026-12-13): a guardian feeds a child without a mind below 60 satiety, up to
+  // three portions, buying six at the outside market when home has no food; below 35 the child
+  // is visibly hungry. A child with a mind wakes on about 2,400 tokens and four steps. No
+  // employment below 16; light work only until 18 (four hours a session, none of the heavy
+  // trades). Repository choices after 劳动法 §15 and 《未成年工特殊保护规定》.
+  childhood: {
+    version: 'childhood-v1',
+    care: {
+      version: 'guardian-household-routine-v1',
+      feedBelowSatiety: 60,
+      maxPortions: 3,
+      buyPortions: 6,
+      hungryBelowSatiety: 35,
+    },
+    lightMind: { dossierTokens: 1_400, wakeTokens: 1_000, maxSteps: 4 },
+    work: {
+      minAgeDays: 16 * 365,
+      lightWorkUntilAgeDays: 18 * 365,
+      lightWorkMaxHours: 4,
+      heavyOccupations: ['屠宰工', '砖瓦工', '水泥工', '司机'],
+    },
+  },
 };
 
 /**

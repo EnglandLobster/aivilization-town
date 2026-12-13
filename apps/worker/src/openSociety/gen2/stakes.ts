@@ -4,6 +4,7 @@ import { STAKES_VERSION } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { earningsWithin } from './earnings';
+import { guardianOfWard, visiblyHungry, wardsWithoutMind } from '../household/wardCare';
 
 /**
  * `stakes-v1`: one resident's own stakes ledger, folded from committed facts and the town's
@@ -47,6 +48,11 @@ export type StakesLedger = {
   readonly agreed: readonly StakesAgreement[];
   /** Offers of mine the other side turned down in the last day (live run 4: 5 sales re-offered). */
   readonly declined: readonly StakesAgreement[];
+  /** childhood-v1: the children without a mind this resident is guardian of, and how fed they are. */
+  readonly children: readonly (StakesParty & {
+    readonly satiety: number;
+    readonly hungry: boolean;
+  })[];
   readonly competitions: readonly {
     readonly id: string;
     readonly kind: string;
@@ -150,6 +156,13 @@ export function stakesFor(
     // Newest first: the one just made is the one a resident is about to make again.
     agreed: agreed.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref)),
     declined: declined.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref)),
+    children: wardsWithoutMind(state)
+      .filter((id) => guardianOfWard(state, definition, id)?.guardianId === actorId)
+      .map((id) => ({
+        ...party(id),
+        satiety: Math.round(state.world.agents[id]!.physiology.satiety),
+        hungry: visiblyHungry(state, id),
+      })),
     competitions: (circumstances?.competitions ?? [])
       .filter((entry) => entry.contenderIds.includes(actorId))
       .map((entry) => ({
@@ -231,6 +244,7 @@ export function stakesParties(ledger: StakesLedger): readonly string[] {
     ...ledger.waiting.map((entry) => entry.counterparty.id),
     ...ledger.agreed.map((entry) => entry.counterparty.id),
     ...ledger.declined.map((entry) => entry.counterparty.id),
+    ...ledger.children.map((child) => child.id),
   ];
 }
 
@@ -285,6 +299,10 @@ export function stakesLines(
         (entry) =>
           `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」对方没答应（${when(entry.at)}）`,
       ),
+    ...ledger.children.map(
+      (child) =>
+        `家：你照看的孩子 ${who(child)} 饱腹 ${child.satiety}${child.hungry ? '，饿得直哭' : ''}（孩子饿了，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）`,
+    ),
     ...ledger.competitions.map(
       (entry) =>
         `争：你和${entry.rivals.map((rival) => `${rival.name}（${rival.id}）`).join('、')}${

@@ -292,7 +292,15 @@ export {
 } from './openSociety/w2bStateAppliers';
 export type { ResidentSelfContextFragment } from './openSociety/contextDelivery';
 export {
+  ageDaysOf,
   capacityRefusal,
   hasMindToWake,
   legalCapacityOf,
+  lightMindOf,
 } from './openSociety/lifeCourseV2/legalCapacity';
+export {
+  careForWard,
+  guardianOfWard,
+  visiblyHungry,
+  wardsWithoutMind,
+} from './openSociety/household/wardCare';

@@ -28,7 +28,8 @@ import {
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
-import { capacityRefusal, hasMindToWake } from './lifeCourseV2/legalCapacity';
+import { capacityRefusal, hasMindToWake, lightMindOf } from './lifeCourseV2/legalCapacity';
+import { careForWard, wardsWithoutMind } from './household/wardCare';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
@@ -1181,7 +1182,10 @@ export class OpenSocietyRuntime {
       return this.failure('no-active-turn');
     if (
       turn !== undefined &&
-      turn.calls >= (turn.replyWake?.maxSteps ?? this.manifest.policy.maxCallsPerTurn)
+      turn.calls >=
+        (turn.replyWake?.maxSteps ??
+          lightMindOf(this.state, actorId)?.maxSteps ??
+          this.manifest.policy.maxCallsPerTurn)
     ) {
       this.systemCommit(
         actorId,
@@ -1218,7 +1222,13 @@ export class OpenSocietyRuntime {
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       // life-course-v2: what this resident may do in their own name (an infant nothing, a minor
       // everyday things), whoever asks: a wake, a habit, a body step or a menu handle.
-      const incapable = capacityRefusal(this.state, actorId, request.name, definition.mutates);
+      const incapable = capacityRefusal(
+        this.state,
+        actorId,
+        request.name,
+        definition.mutates,
+        request.arguments,
+      );
       if (incapable !== undefined) throw new ToolRefusal(incapable.reason, incapable.data);
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -2355,6 +2365,7 @@ export class OpenSocietyRuntime {
     this.settleImmigration();
     this.settleOutsideMarket();
     this.settleLifeCourse();
+    this.settleWardCare();
     this.settleLowCashReminders();
     settleAppointments(this.appointmentPorts());
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
@@ -2363,6 +2374,36 @@ export class OpenSocietyRuntime {
     this.runDueBody();
     this.settleLifeAfterAdvance();
     return advanced;
+  }
+  /**
+   * childhood-v1 (`guardian-household-routine-v1`): at this instant each child without a mind who
+   * is getting hungry is fed by their guardian in person, from the household's food or bought with
+   * the guardian's money; one system commit per child fed. A guardian away or without food or
+   * money commits nothing: the child stays hungry, which their family and the people there see.
+   */
+  private settleWardCare(): void {
+    if (this.state.childhood === undefined) return;
+    const at = this.state.world.clock.now;
+    for (const wardId of wardsWithoutMind(this.state)) {
+      const requestId = `ward-care:${at}:${wardId}`;
+      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      const cared = careForWard({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        definition: this.townDefinition,
+        wardId,
+        requestId,
+      });
+      if (cared === undefined || (cared.effects.worldEvents ?? []).length === 0) continue;
+      this.systemCommit('system', requestId, 'household.ward-care', cared.effects, {
+        wardId,
+        outcome: cared.outcome,
+        ...(cared.guardianId === undefined ? {} : { guardianId: cared.guardianId }),
+        ...(cared.commodity === undefined ? {} : { commodity: cared.commodity }),
+        ...(cared.portions === undefined ? {} : { portions: cared.portions }),
+      });
+    }
   }
   /**
    * `life-course-v2`: advance the age laws at this instant and post Track V's pension for a

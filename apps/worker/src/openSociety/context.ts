@@ -1,4 +1,6 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
+import { visiblyHungry } from './household/wardCare';
+import { lightMindOf } from './lifeCourseV2/legalCapacity';
 import { placeMenuFor, withAnswerHandles } from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
@@ -427,7 +429,12 @@ export function buildOpenResidentContext(
       expandedBy: 'town messages list',
     },
     nearbyPeople: {
-      items: people.slice(0, policy.contextPeople),
+      // childhood-v1: a hungry child crying is what anyone there sees and hears.
+      items: people
+        .slice(0, policy.contextPeople)
+        .map((person) =>
+          visiblyHungry(state, person.id) ? { ...person, crying: 'hungry' } : person,
+        ),
       total: people.length,
       expandedBy: 'town city observe --view location',
     },
@@ -438,6 +445,8 @@ export function buildOpenResidentContext(
     })),
     reminderIndex: { total: reminders.length, expandedBy: 'town schedule list' },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
+    // childhood-v1: a child's mind wakes small (the dossier size and steps).
+    ...(lightMindOf(state, actorId) === undefined ? {} : { mind: lightMindOf(state, actorId) }),
     ...(state.body === undefined || body === undefined ? {} : { body }),
     ...(routines === undefined ? {} : { routines }),
     ...(interrupts === undefined ? {} : { interrupts }),
@@ -533,7 +542,10 @@ export function buildOpenResidentContext(
     // reply-wake-v1: this opportunity is a short wake to answer someone who spoke to me.
     ...(activeTurn?.replyWake === undefined ? {} : { replyWake: activeTurn.replyWake }),
     budget: {
-      maxCallsPerTurn: activeTurn?.replyWake?.maxSteps ?? policy.maxCallsPerTurn,
+      maxCallsPerTurn:
+        activeTurn?.replyWake?.maxSteps ??
+        lightMindOf(state, actorId)?.maxSteps ??
+        policy.maxCallsPerTurn,
       usedCalls:
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
     },

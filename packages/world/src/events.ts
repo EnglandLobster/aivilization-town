@@ -598,6 +598,23 @@ export type EnterpriseJobPostingUpdatedPayload = {
   readonly openSlots: number;
 };
 
+/**
+ * passers-by-v1: at a meal time, people passing through bought portions from the town's counters;
+ * the money came from outside the town, the portions left with them.
+ */
+export type PassersByServedPayload = {
+  /** The meal time served (a town instant); every meal time up to it is served. */
+  readonly at: number;
+  readonly servings: readonly {
+    readonly offerId: string;
+    readonly offerRevision: number;
+    readonly commodity: string;
+    readonly quantity: number;
+    readonly unitPrice: number;
+    readonly amount: number;
+  }[];
+};
+
 /** firm-production-v1: the owner sets what the firm's work makes (its line). */
 export type EnterpriseProductionLineSetPayload = {
   readonly managementAuthority?: EnterpriseManagementAuthority;
@@ -2133,6 +2150,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
   readonly EnterpriseProductionLineSet: EnterpriseProductionLineSetPayload;
+  readonly PassersByServed: PassersByServedPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

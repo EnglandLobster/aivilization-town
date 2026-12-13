@@ -181,6 +181,47 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     ],
   },
   {
+    id: 'apply-job',
+    label: '应聘（请店主雇我）',
+    description:
+      '你请开店的对方长期雇你：对方答应你才进店里名册，照班上工；工钱按日薪、按上工时长算，店里有钱当天就付，每隔几天的发薪日镇上把还欠的工钱结清。答不答应由店主定。',
+    example:
+      '请王五雇我在老周磨坊做磨坊工，每天 08:00 到 16:00，日薪 160 元，每 30 天结一次，干到第 90 天',
+    parameters: [
+      { name: 'occupation', label: '做什么工', unit: 'text' },
+      { name: 'place', label: '对方的店（场所 ID）', unit: 'text' },
+      { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text' },
+      { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text' },
+      { name: 'wage', label: '日薪（元）', unit: 'yuan' },
+      { name: 'payEvery', label: '几天结一次（天）', unit: 'quantity' },
+      { name: 'until', label: '干到什么时候', unit: 'time' },
+    ],
+    legs: [
+      {
+        kind: 'employ',
+        from: 'counterparty',
+        place: '$place',
+        occupation: '$occupation',
+        wage: '$wage',
+        everyDays: '$payEvery',
+        until: '$until',
+      },
+      {
+        kind: 'habit',
+        from: 'proposer',
+        spec: {
+          kind: 'commute-work',
+          occupationName: '$occupation',
+          placeId: '$place',
+          leaveAt: '$leaveAt',
+          workUntil: '$workUntil',
+          returnHome: true,
+        },
+        summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
+      },
+    ],
+  },
+  {
     id: 'rent',
     label: '租房',
     description:

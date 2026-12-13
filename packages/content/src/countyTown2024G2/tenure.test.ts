@@ -31,7 +31,7 @@ describe('opening-tenure-v1 (g2 fishbowl)', () => {
     expect(leases.every((lease) => lease.use === 'production' && lease.lessorId === 'public')).toBe(
       true,
     );
-    for (const month of fishbowlFirmMonths(definition, opening)) {
+    for (const month of fishbowlFirmMonths(definition, opening, definition.gen2?.passersBy)) {
       expect(month.rent, month.firmId).toBeGreaterThanOrEqual(FISHBOWL_RENT_FLOOR);
       if (month.rent > FISHBOWL_RENT_FLOOR)
         expect(month.rent, month.firmId).toBeLessThanOrEqual(

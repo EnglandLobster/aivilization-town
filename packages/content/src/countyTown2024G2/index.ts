@@ -3,3 +3,5 @@ export * from './gen2';
 export * from './circumstances';
 export * from './definition';
 export * from './fishbowl';
+export * from './labour';
+export { fishbowlFirmMonths, type FirmMonth } from './rentCalibration';

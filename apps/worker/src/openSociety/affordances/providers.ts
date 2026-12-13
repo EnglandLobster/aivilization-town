@@ -699,15 +699,34 @@ const jobs: AffordanceProvider = {
         if (e.status !== 'active' || posting === undefined) continue;
         if ((e.employeeAgentIds as readonly string[]).includes(c.actorId)) continue;
         if (posting.openSlots <= e.employeeAgentIds.length) continue;
+        const shop = enterprisePlace(c, e.enterpriseId);
+        // Applying asks the owner: hiring is the owner's decision (owner decision 2026-12-13), so
+        // the application is an offer the owner answers in 待你回应, not a seat taken by itself.
         out.push({
           identity: ['join', e.enterpriseId],
           snapshot: [posting.wageOffer, posting.openSlots],
           unitPriceCents: Math.round(posting.wageOffer),
-          label: `应聘 ${e.name} 的${e.occupationName}，工钱 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人）`,
-          call: () => ({
-            name: 'world.join_enterprise',
-            arguments: { enterpriseId: e.enterpriseId },
-          }),
+          label: `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
+          call: () =>
+            c.state.agreements === undefined || shop === undefined
+              ? { name: 'world.join_enterprise', arguments: { enterpriseId: e.enterpriseId } }
+              : {
+                  name: 'agreements.propose',
+                  arguments: {
+                    to: e.ownerAgentId,
+                    text: `我想来${e.name}做${e.occupationName}，日薪 ${Math.round(posting.wageOffer) / 100} 元，每天 08:00 到 16:00，每 30 天结一次，先干 90 天`,
+                    template: 'apply-job',
+                    values: {
+                      occupation: e.occupationName,
+                      place: shop,
+                      leaveAt: '08:00',
+                      workUntil: '16:00',
+                      wage: `${Math.round(posting.wageOffer) / 100} 元`,
+                      payEvery: 30,
+                      until: '90 天后',
+                    },
+                  },
+                },
         });
       }
       out.push(...employmentLifecycle(c));
@@ -1285,6 +1304,8 @@ export function firmLines(c: AffordanceContext): string[] {
       );
     else if (makes.length > 0)
       lines.push(`${e.name}还没定做什么：雇工照班来上工不出货，先在这里定下做什么。`);
+    // The facts a hiring decision needs, as they stand; how many to hire is the owner's call.
+    lines.push(...hiringFacts(c, e, line));
     // What a recipe still lacks, so the owner knows what to buy in (外地, or a counter in town).
     for (const recipe of (c.policies.firmRecipes ?? []).filter(
       (r) => r.industryTag === e.industryTag && firmRecipeUnitsInStock(r, e.inventory) < 1,
@@ -1300,6 +1321,63 @@ export function firmLines(c: AffordanceContext): string[] {
       lines.push(`上架和补货要人在店里（${shop}）；进货、招人、排班在这里就能办。`);
   }
   return lines;
+}
+
+/**
+ * What an owner weighs when deciding how many people to employ, as facts only: one person's day of
+ * work on the line, what the stock still supplies, how fast the counters sold in the last seven
+ * days, what a person costs a day, and the cash left. No recommendation (owner decision 2026-12-13:
+ * how many to hire is the owner's).
+ */
+function hiringFacts(
+  c: AffordanceContext,
+  e: EnterpriseState,
+  line: { readonly outputs: Readonly<Record<string, number>>; readonly workMs: number } | undefined,
+): string[] {
+  const w = c.state.world;
+  const out: string[] = [];
+  if (line !== undefined) {
+    const perDay = Math.floor((8 * 3_600_000) / line.workMs);
+    const minutes = line.workMs / 60_000;
+    out.push(
+      `${e.name}一个人干一天（8 小时）能做 ${perDay} 份 ${goodsText(line.outputs)}（每份约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟）。`,
+    );
+  }
+  const now = w.clock.now;
+  const since = now - 7 * 86_400_000;
+  const mine = new Set(
+    Object.values(w.residentCommerce?.offers ?? {})
+      .filter(
+        (o) => o.sellerAccount?.kind === 'enterprise' && o.sellerAccount.id === e.enterpriseId,
+      )
+      .map((o) => o.id),
+  );
+  const sold = new Map<string, number>();
+  const offers = w.residentCommerce?.offers ?? {};
+  for (const order of Object.values(w.residentCommerce?.orders ?? {}))
+    if (mine.has(order.offerId) && order.at > since)
+      sold.set(order.commodity, (sold.get(order.commodity) ?? 0) + order.quantity);
+  for (const sale of w.residentCommerce?.passersByRecent ?? [])
+    if (mine.has(sale.offerId) && sale.at > since) {
+      const commodity = offers[sale.offerId]?.commodity ?? '';
+      sold.set(commodity, (sold.get(commodity) ?? 0) + sale.quantity);
+    }
+  out.push(
+    `${e.name}的柜台近 7 天卖出：${
+      sold.size === 0
+        ? '没有'
+        : [...sold]
+            .sort(([a], [b]) => a.localeCompare(b, 'zh'))
+            .map(([commodity, n]) => `${commodity} ${short(n)}`)
+            .join('、')
+    }（镇上的人和路过的人一起算）。`,
+  );
+  const wage = e.jobPosting?.wageOffer ?? c.policies.wageCalculator?.(e.occupationName);
+  if (wage !== undefined && wage > 0)
+    out.push(
+      `${e.name}雇一个人干一天（8 小时）要付 ${yuanText(Math.round(wage))}${e.jobPosting === undefined ? `（${e.occupationName}的一般日薪）` : '（你贴出的工钱）'}；现有雇工 ${e.employeeAgentIds.length} 人，店里现金 ${yuanText(Math.round(e.balance))}。`,
+    );
+  return out;
 }
 
 /**

@@ -983,17 +983,12 @@ export function countyV2OpeningOfDefinition(
  */
 /**
  * How the opening staffs its firms. `county-sample` (v2, v3): each firm gets 5% of its county
- * headcount (at least one hand), whatever the town's people. `population` (g2 bands): the firms
- * share the working-age adults the town has, in proportion to their county headcount, after their
- * owners and the public posts, leaving `COUNTY_OPENING_OWN_ACCOUNT_SHARE` of them on their own
- * account (as the fishbowl does); a firm takes no more hands than its cash pays for a month.
+ * headcount (at least one hand). `owners-only` (g2 bands, owner decision 2026-12-13): no hand is
+ * placed by formula (a partnership keeps the partner it is founded with); how many people a firm
+ * employs is its owner's decision, so every adult the opening gives no employer starts in the
+ * labour market.
  */
-export type CountyV2Staffing = 'county-sample' | 'population';
-
-/** The share of working-age adults a `population`-staffed opening leaves without an employer. */
-export const COUNTY_OPENING_OWN_ACCOUNT_SHARE = 0.1;
-/** Days of its opening wage bill a firm's opening cash must cover (`population` staffing). */
-export const COUNTY_OPENING_WAGE_COVER_DAYS = 30;
+export type CountyV2Staffing = 'county-sample' | 'owners-only';
 
 export function countyTownV2Opening(
   n: CountyV2Size,
@@ -1045,28 +1040,13 @@ export function countyTownV2Opening(
   const employeePool = eligible.filter((person) => !ownerIds.has(person.id));
   const assignedEmployees = new Set<string>();
   let poolCursor = 0;
-  // `population`: the hands the town's working-age adults leave after owners, public posts and
-  // those on their own account, shared by county headcount, each firm's capped by its cash.
-  const publicSeats = Math.round(n * 0.1);
-  const handsAvailable = Math.max(
-    0,
-    eligible.length -
-      ownerIds.size -
-      publicSeats -
-      Math.round(eligible.length * COUNTY_OPENING_OWN_ACCOUNT_SHARE),
-  );
-  const shares = distribute(
-    handsAvailable,
-    COUNTY_V2_ENTERPRISE_TEMPLATES.map((template) => template.employees),
-  );
-  for (const [index, template] of COUNTY_V2_ENTERPRISE_TEMPLATES.entries()) {
-    const affordable = Math.floor(
-      template.cash /
-        (COUNTY_OPENING_WAGE_COVER_DAYS * countyV2OccupationWage(template.workerJobs[0]!)),
-    );
+  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
     const slots =
-      staffing === 'population'
-        ? Math.min(shares[index]!, affordable)
+      staffing === 'owners-only'
+        ? // A partnership is founded with its partner working in it (the opening's own fact).
+          template.form === 'partnership'
+          ? 1
+          : 0
         : Math.max(1, Math.round(template.employees * 0.05 * scale));
     for (let slot = 0; slot < slots && poolCursor < employeePool.length; slot += 1) {
       while (
@@ -1084,7 +1064,7 @@ export function countyTownV2Opening(
   }
 
   // Public posts: 10% of the population, scaled by N, filled from the remaining adults.
-  const publicTarget = publicSeats;
+  const publicTarget = Math.round(n * 0.1);
   const publicEmployeeIds: string[] = [];
   const templatePosts = COUNTY_V2_PUBLIC_TEMPLATES.flatMap((employer) =>
     employer.posts.flatMap((post) =>

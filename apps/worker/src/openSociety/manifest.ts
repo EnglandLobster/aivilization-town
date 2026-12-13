@@ -2,6 +2,8 @@ import {
   resolveCanonicalPolicyContinuation,
   type CanonicalPolicyContinuation,
 } from '../canonicalPolicyContinuation';
+import type { HouseholdRegistryState } from './household/householdTypes';
+import { openingHouseholdRegistry } from './household/openingHouseholds';
 import {
   enablePhysicalHousingRestEvent,
   WORLD_REJECTED_ACTION_RING_VERSION,
@@ -1481,6 +1483,7 @@ export function createOpenSocietyManifest(input: {
       definition,
     ),
     initialWorld: world,
+    ...(householdPolicy === undefined ? {} : openingHouseholdsOf(definition, world.clock.now)),
     residents: founders.map((founder) => ({
       id: founder.id,
       displayName: founder.displayName,
@@ -2094,4 +2097,15 @@ function gen2SchedulingPolicy(
       openingSpreadMs: terms.wakeWindow.openingSpreadMs,
     },
   };
+}
+
+/** The opening's registered families, when it lists any (a generation-2 opening). */
+function openingHouseholdsOf(
+  definition: TownDefinition,
+  at: number,
+): { readonly initialHouseholds?: HouseholdRegistryState } {
+  const registry = openingHouseholdRegistry(definition, at);
+  return Object.keys(registry.partnerships).length === 0 && Object.keys(registry.kin).length === 0
+    ? {}
+    : { initialHouseholds: registry };
 }

@@ -5,9 +5,15 @@ import {
   decideCommerce,
   type CommercePorts,
   type CommerceState,
+  type Offer,
 } from '@aivilization/commerce';
 import { cowRecord } from '../projectionDraft';
-import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
+import {
+  addInventory,
+  removeInventory,
+  assertMoneySupplyDelta,
+  roundCents,
+} from '@aivilization/economy';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   applyEnterpriseCommerceCash,
@@ -23,6 +29,7 @@ export function applyResidentCommerceProjection(
   /** Internal: the court has already proved this ruling; its settlement is not a bilateral answer. */
   options?: { readonly verifiedCourtRuling?: boolean },
 ): WorldProjection | undefined {
+  if (e.type === 'PassersByServed') return applyPassersByServed(w, e);
   if (e.type !== 'ResidentCommerceCommitted') return undefined;
   if (e.payload.policyVersion !== 'resident-commerce-v1')
     throw new Error('unsupported-commerce-policy');
@@ -374,5 +381,67 @@ export function applyResidentCommerceProjection(
           ),
         }
       : {}),
+  };
+}
+
+/**
+ * passers-by-v1: each serving takes its portions off a counter shelf at the counter's price; the
+ * money comes from outside into the seller's account (a firm's, as its sales, or the resident's),
+ * so the money supply grows by what they paid.
+ */
+function applyPassersByServed(
+  w: WorldProjection,
+  e: Extract<WorldEvent, { type: 'PassersByServed' }>,
+): WorldProjection {
+  const state = w.residentCommerce;
+  if (state === undefined) throw new Error('passers-by-without-commerce');
+  const p = e.payload;
+  if (!Number.isSafeInteger(p.at) || p.at > w.clock.now || p.at <= (state.passersByServedAt ?? -1))
+    throw new Error('passers-by-instant');
+  const offers: Record<string, Offer> = { ...state.offers };
+  const agents = cowRecord('agents', w.agents);
+  const enterprises = cowRecord('enterprises', w.enterprises);
+  let total = 0;
+  for (const s of p.servings) {
+    const offer = offers[s.offerId];
+    if (
+      offer === undefined ||
+      !offer.active ||
+      offer.counter !== true ||
+      offer.revision !== s.offerRevision ||
+      offer.commodity !== s.commodity ||
+      offer.unitPrice !== s.unitPrice ||
+      !Number.isSafeInteger(s.quantity) ||
+      s.quantity < 1 ||
+      (offer.shelf ?? 0) < s.quantity ||
+      s.amount !== roundCents(offer.unitPrice * s.quantity)
+    )
+      throw new Error('passers-by-serving-mismatch');
+    offers[s.offerId] = { ...offer, shelf: (offer.shelf ?? 0) - s.quantity };
+    if (offer.sellerAccount?.kind === 'enterprise') {
+      const firm = enterprises[offer.sellerAccount.id];
+      if (!firm) throw new Error('passers-by-unknown-seller');
+      enterprises[offer.sellerAccount.id] = applyEnterpriseCommerceCash(firm, s.amount, 'sale');
+    } else {
+      const agent = agents[offer.sellerId];
+      if (!agent) throw new Error('passers-by-unknown-seller');
+      agents[offer.sellerId] = { ...agent, balance: agent.balance + s.amount };
+    }
+    total += s.amount;
+  }
+  return {
+    ...w,
+    agents,
+    enterprises,
+    moneySupply: w.moneySupply + total,
+    residentCommerce: {
+      ...state,
+      offers,
+      passersByServedAt: p.at,
+      passersByRecent: [
+        ...(state.passersByRecent ?? []).filter((sale) => sale.at > p.at - 7 * 86_400_000),
+        ...p.servings.map((s) => ({ at: p.at, offerId: s.offerId, quantity: s.quantity })),
+      ],
+    },
   };
 }

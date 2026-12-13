@@ -34,6 +34,7 @@ import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
+import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { dayLengthOf } from './agreements/agreementPolicy';
@@ -1999,6 +2000,7 @@ export class OpenSocietyRuntime {
     this.settleTransit();
     this.settleCourts();
     this.settlePublicRent();
+    this.servePassersBy();
     this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
@@ -2038,6 +2040,8 @@ export class OpenSocietyRuntime {
       nextAgreementBoundary(working) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
+      // passers-by-v1: a meal time, when people on the road stop at the town's counters.
+      nextPassersByBoundary(working, this.townDefinition, this.dayLengthMs()) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
@@ -2344,6 +2348,7 @@ export class OpenSocietyRuntime {
     this.settleTransit();
     this.settleCourts();
     this.settlePublicRent();
+    this.servePassersBy();
     this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
@@ -2922,6 +2927,28 @@ export class OpenSocietyRuntime {
       ),
       { at: this.state.world.clock.now },
     );
+  }
+  /** passers-by-v1: the meal times since the last one served, one system commit. */
+  private servePassersBy(): void {
+    if (this.townDefinition?.gen2?.passersBy === undefined) return;
+    const requestId = `passers-by-${this.state.world.clock.now}-${this.state.revision}`;
+    const effects = passersByEffects({
+      state: this.state,
+      definition: this.townDefinition,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      dayMs: this.dayLengthMs(),
+    });
+    if ((effects.worldEvents ?? []).length === 0) return;
+    this.systemCommit('system', requestId, 'system.passers-by', effects, {
+      at: this.state.world.clock.now,
+    });
+  }
+  private dayLengthMs(): number {
+    const calendar = this.manifest.worldPolicies.calendar as
+      | { readonly dayLengthMs?: number }
+      | undefined;
+    return calendar?.dayLengthMs ?? 86_400_000;
   }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;

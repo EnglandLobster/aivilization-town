@@ -663,14 +663,20 @@ function employingFirm(
 ): readonly AgreementLeg[] {
   const employ = legs.find((leg) => leg.kind === 'employ');
   if (employ === undefined || employ.kind !== 'employ') return legs;
+  // The employer is the leg's `from`: the proposer offering a job, or the owner an applicant asks.
   const firm = Object.values(state.world.enterprises).find(
     (e) =>
       e.status !== 'closed' &&
       (e.enterpriseId === employ.enterpriseId || e.placeId === employ.enterpriseId) &&
-      e.ownerAgentId === actorId,
+      e.ownerAgentId === employ.from,
   );
   if (firm === undefined)
-    throw new ToolRefusal('agreement:employ-at-a-firm-you-run', { place: employ.enterpriseId });
+    throw new ToolRefusal(
+      employ.from === actorId
+        ? 'agreement:employ-at-a-firm-you-run'
+        : 'agreement:apply-at-a-firm-they-run',
+      { place: employ.enterpriseId },
+    );
   return legs.map((leg) =>
     leg.kind === 'employ'
       ? { ...leg, enterpriseId: firm.enterpriseId, occupation: firm.occupationName }

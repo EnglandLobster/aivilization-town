@@ -34,10 +34,12 @@ import {
   FISHBOWL_PUBLIC_OCCUPATIONS,
   FISHBOWL_PUBLIC_WAGE_SHARE,
   FISHBOWL_SIZE,
+  FISHBOWL_PASSERS_BY,
   FISHBOWL_PUBLIC_OPENINGS,
   FISHBOWL_TREASURY,
   openingPublicPosts,
 } from './fishbowl';
+import { G2_LABOUR_MINUTES, G2_NOT_TRANSPORTABLE, G2_SERVICE_CONSUMPTION } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
@@ -141,7 +143,9 @@ function countyBandPublicEmployment(
   v3: TownDefinition,
   opening: CountyV2Opening,
 ): Pick<TownDefinition, 'society' | 'institutions'> {
-  const posts = openingPublicPosts(opening);
+  // The establishment (编制) is the public employers' own: their template posts at this size. Who
+  // fills a vacant seat, and how fast, is the town's recruitment (its terms, the mayor's to set).
+  const posts = openingPublicPosts(opening, {}, opening.n / 150);
   const publicOccupations = new Set(posts.map((post) => post.occupation));
   const recruitment = v3.society.jobApplication.recruitmentCycle;
   const occupationCapacityOverrides = Object.fromEntries(
@@ -201,13 +205,113 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
   };
 }
 
+/**
+ * The g2 production table and outside market on a county base: recipes without shop rent, each at
+ * its real labour time (`labour.ts`), and an outside market that trades only what can be carried.
+ */
+function g2Economy(definition: TownDefinition): TownDefinition {
+  return withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)));
+}
+
+/**
+ * Every recipe's session takes its real labour time (`G2_LABOUR_MINUTES`), or the county table's
+ * no-arbitrage time where that is the longer.
+ */
+function withLabourTimes(definition: TownDefinition): TownDefinition {
+  if (definition.w1 === undefined) return definition;
+  // Real labour, but never below the county table's time where that is longer: there the port's
+  // spread is too thin for the good, and a shorter session would clear a profit against the port
+  // at the audit's wage (a money pump the definition gate refuses).
+  const workMsOf = (id: string, solved: number) => {
+    const minutes = G2_LABOUR_MINUTES[id];
+    return minutes === undefined ? solved : Math.max(solved, Math.round(minutes * 60_000));
+  };
+  const recipes = definition.w1.production.recipes.map((recipe) => {
+    const workMs = workMsOf(recipe.id, recipe.skillRequirements[0]?.workMs ?? 1);
+    return {
+      ...recipe,
+      skillRequirements: recipe.skillRequirements.map((requirement) => ({
+        ...requirement,
+        workMs,
+      })),
+      siteCapacity: { ...recipe.siteCapacity, msPerSlot: Math.max(60_000, workMs) },
+    };
+  });
+  // The legacy goods recipes mirror the process table one for one (those with an output).
+  const made = recipes.filter((recipe) => Object.keys(recipe.outputs).length > 0);
+  const legacy = definition.economy.goods.recipes.map((recipe, index) => {
+    const source = made[index];
+    return source !== undefined && Object.hasOwn(source.outputs, recipe.output)
+      ? {
+          ...recipe,
+          timeCostSeconds: Math.max(1, Math.ceil(source.skillRequirements[0]!.workMs / 1_000)),
+        }
+      : recipe;
+  });
+  return {
+    ...definition,
+    economy: {
+      ...definition.economy,
+      goods: { ...definition.economy.goods, recipes: legacy },
+    },
+    w1: { ...definition.w1, production: { ...definition.w1.production, recipes } },
+  };
+}
+
+/** Made-to-order meals and on-the-spot services are not marketed outside and have no port price. */
+function withTransportableTrade(definition: TownDefinition): TownDefinition {
+  const local = new Set(G2_NOT_TRANSPORTABLE);
+  const endowment = definition.founding.endowment;
+  return {
+    ...definition,
+    economy: {
+      ...definition.economy,
+      goods: {
+        ...definition.economy.goods,
+        goods: definition.economy.goods.goods.map((good) => {
+          const used = G2_SERVICE_CONSUMPTION[good.name];
+          const consumed =
+            used === undefined || good.consumption !== undefined
+              ? good
+              : { ...good, consumption: { kind: 'consumable' as const, utilityPoints: used } };
+          return local.has(good.name) ? { ...consumed, marketed: false } : consumed;
+        }),
+      },
+    },
+    founding: {
+      ...definition.founding,
+      endowment: {
+        ...endowment,
+        ...(endowment.marketReservesByGood === undefined
+          ? {}
+          : {
+              marketReservesByGood: Object.fromEntries(
+                Object.entries(endowment.marketReservesByGood).filter(([good]) => !local.has(good)),
+              ),
+            }),
+      },
+    },
+    ...(definition.w1 === undefined
+      ? {}
+      : {
+          w1: {
+            ...definition.w1,
+            port: {
+              ...definition.w1.port,
+              goods: definition.w1.port.goods.filter((good) => !local.has(good.commodity)),
+            },
+          },
+        }),
+  };
+}
+
 /** The opening a size and seed found with. */
 export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
-  // The 150/300 bands staff their firms from the town's own working-age adults (live run 4: one
-  // hand per firm left a third of them without work while each firm kept its county capital).
+  // The 150/300 bands place no hand by formula: how many a firm employs is its owner's decision
+  // (owner decision 2026-12-13); every adult without an employer starts in the labour market.
   return n === FISHBOWL_SIZE
     ? countyFishbowlOpening(seed).opening
-    : countyTownV2Opening(n, seed, 'population');
+    : countyTownV2Opening(n, seed, 'owners-only');
 }
 
 /**
@@ -303,7 +407,7 @@ export function countyTownG2DefinitionFor(
     return deepFreeze(
       withOpeningTenure(
         {
-          ...withoutRentInRecipes(v3),
+          ...g2Economy(v3),
           society: g2Society(band.society),
           institutions: g2Institutions(band.institutions),
           id: COUNTY_G2_DEFINITION_ID,
@@ -323,11 +427,14 @@ export function countyTownG2DefinitionFor(
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
   const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
-  const base = withoutRentInRecipes(v3);
+  const base = g2Economy(v3);
   // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
   // at most (`rentCalibration.ts`), the opening cash only a buffer.
   const landRents = new Map(
-    fishbowlFirmMonths(base, opening).map((month) => [month.firmId, calibratedLandRent(month)]),
+    fishbowlFirmMonths(base, opening, FISHBOWL_PASSERS_BY).map((month) => [
+      month.firmId,
+      calibratedLandRent(month),
+    ]),
   );
   return deepFreeze(
     withOpeningTenure(
@@ -343,9 +450,9 @@ export function countyTownG2DefinitionFor(
           },
         },
         founding: {
-          ...v3.founding,
+          ...base.founding,
           endowment: {
-            ...v3.founding.endowment,
+            ...base.founding.endowment,
             treasury: FISHBOWL_TREASURY,
             bankReserves: FISHBOWL_BANK_RESERVES,
           },
@@ -353,6 +460,7 @@ export function countyTownG2DefinitionFor(
         gen2: {
           ...GEN2_CLAUSES,
           opening: { version: 'county-opening-v1', generator: 'county-fishbowl-v1', size: n, seed },
+          passersBy: FISHBOWL_PASSERS_BY,
           circumstances,
           ...SUBSTRATE_CLAUSES,
         },

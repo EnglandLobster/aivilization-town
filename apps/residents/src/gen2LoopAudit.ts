@@ -113,7 +113,7 @@ function parseMenuLines(lines: readonly string[]): MenuItem[] {
  */
 export class Gen2Harness {
   readonly runtime: OpenSocietyRuntime;
-  private readonly dir: string;
+  readonly dir: string;
   private readonly steps: LoopStepRecord[] = [];
   private seq = 0;
 
@@ -259,6 +259,39 @@ export class Gen2Harness {
         : `[${item.handle}] ${item.label} -> 失败: ${outcome.error ?? outcome.raw}`,
     );
     return { ok: outcome.ok, item, outcome };
+  }
+
+  /**
+   * A job seeker applies from 职场 (an offer to the owner) and the owner answers it with `respond`.
+   * True when both steps went through.
+   */
+  async applyAndAnswer(
+    applicant: string,
+    match: RegExp,
+    owner: string,
+    answer: 'accept' | 'decline',
+  ): Promise<boolean> {
+    const apply = await this.pickAndDo(applicant, {
+      step: `${applicant} 在职场应聘`,
+      app: '职场',
+      more: true,
+      match,
+    });
+    const ref = (apply.outcome?.parsed?.data as { proposed?: string } | undefined)?.proposed;
+    if (!apply.ok || ref === undefined) return false;
+    const pending = await this.look(owner);
+    this.record(
+      '店主的待你回应里有这份应聘',
+      pending.raw.includes(ref),
+      pending.raw.includes(ref) ? ref : pending.raw.slice(0, 200),
+    );
+    const res = await this.g2(owner, 'respond', { ref, answer });
+    this.record(
+      `店主${answer === 'accept' ? '答应' : '拒绝'}应聘 ${ref}`,
+      res.ok,
+      res.error ?? 'ok',
+    );
+    return res.ok;
   }
 
   /** Move via G2 `go` and advance simulated time until arrival (up to 4 hours). */
@@ -1034,6 +1067,81 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'retail.passers-by-eat-at-counter',
+    domain: '零售店主',
+    title:
+      '面馆老板进料、自己下面、把面摆上柜台 → 中午路过的人按柜台价买走、钱从镇外进店里 → 定价高过路人愿付的，傍晚一碗也卖不掉',
+    role: '陈记面馆老板',
+    run: async (h) => {
+      const shop = h.enterprise('noodle-shop');
+      const owner = shop.ownerAgentId;
+      await h.goAndArrive(owner, 'county-noodle-shop');
+      const buyIn = await h.pickAndDo(owner, {
+        step: '外地 App 以面馆名义进 2 份运输服务',
+        app: '外地',
+        more: true,
+        match: /以陈记面馆的名义从外地进 运输服务/u,
+        quantity: '2',
+      });
+      if (!buyIn.ok) return { ok: false, step: '以面馆名义进料', reason: 'cannot-source-inputs' };
+      const cook = await h.pickAndDo(owner, {
+        step: '老板在自家面馆下面 1 小时',
+        more: true,
+        match: /在自家陈记面馆干活（不领工钱），做 一碗面/u,
+        quantity: '1',
+      });
+      if (!cook.ok) return { ok: false, step: '老板下面', reason: 'cannot-cook' };
+      h.advanceTo(h.runtime.state.world.clock.now + HOUR_MS + 60_000);
+      const bowls = Math.floor(h.enterprise('noodle-shop').inventory['一碗面'] ?? 0);
+      h.record('做出一碗面', bowls >= 1, `一碗面 ${bowls} 碗`);
+      if (bowls < 1) return { ok: false, step: '做出一碗面', reason: 'no-bowls' };
+      const shelve = await h.pickAndDo(owner, {
+        step: '把一碗面摆上柜台，每碗 12 元',
+        app: '组织',
+        more: true,
+        match: /把陈记面馆的 一碗面 摆上柜台卖/u,
+        amount: '12 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '摆上柜台', reason: 'shelve-failed' };
+      const dayMs = 86_400_000;
+      const noon = Math.floor(h.runtime.state.world.clock.now / dayMs) * dayMs + 12 * HOUR_MS;
+      const target = noon > h.runtime.state.world.clock.now ? noon : noon + dayMs;
+      const cashBefore = h.enterprise('noodle-shop').balance;
+      const moneyBefore = h.moneySupply();
+      const offer = Object.values(h.runtime.state.world.residentCommerce?.offers ?? {}).find(
+        (o) => o.active && o.commodity === '一碗面' && o.sellerAccount?.id === 'noodle-shop',
+      );
+      const shelfBefore = offer?.shelf ?? 0;
+      h.advanceTo(target + 60_000);
+      const shelfAfter =
+        h.runtime.state.world.residentCommerce?.offers[offer?.id ?? '']?.shelf ?? shelfBefore;
+      const sold = shelfBefore - shelfAfter;
+      const earned = h.enterprise('noodle-shop').balance - cashBefore;
+      const ok = sold >= 1 && earned === sold * 1_200 && h.moneySupply() - moneyBefore === earned;
+      h.record(
+        '中午路过的人买走、钱从镇外进店里',
+        ok,
+        `卖出 ${sold} 碗、面馆 +${earned / 100} 元、镇上货币总量 +${(h.moneySupply() - moneyBefore) / 100} 元`,
+      );
+      if (!ok) return { ok: false, step: '中午路过的人买走', reason: 'no-passers-by' };
+      if (shelfAfter < 1) return { ok: true };
+      const reprice = await h.pickAndDo(owner, {
+        step: '把一碗面改价到 20 元',
+        app: '组织',
+        more: true,
+        match: /给陈记面馆的 一碗面 改价/u,
+        amount: '20 元',
+      });
+      if (!reprice.ok) return { ok: false, step: '改价', reason: 'reprice-failed' };
+      const left = h.runtime.state.world.residentCommerce?.offers[offer!.id]?.shelf ?? 0;
+      h.advanceTo(target + 6 * HOUR_MS + 60_000);
+      const after = h.runtime.state.world.residentCommerce?.offers[offer!.id]?.shelf ?? 0;
+      const none = after === left;
+      h.record('高过路人愿付的价钱，傍晚一碗也卖不掉', none, `架上 ${left} → ${after}`);
+      return none ? { ok: true } : { ok: false, step: '高价没人买', reason: 'overpriced-sold' };
+    },
+  },
+  {
     id: 'production.owner-self-work-and-export',
     domain: '生产者',
     title: '单人作坊主在自家作坊做豆腐（不领工钱）→ 豆腐进企业库存 → 以作坊名义卖给外地、钱进作坊',
@@ -1167,12 +1275,18 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'employment.post-hire-work-pay',
     domain: '打工者',
-    title: '雇主招工 → 失业者应聘 → 去上班 → 干活领工资扣个税',
-    role: '镇口小卖部店主 + 失业居民',
+    title:
+      '雇主招工 → 两个没工作的人应聘 → 店主拒一个、答应一个（雇谁由店主定）→ 被雇上的去上班 → 干活领工资扣个税',
+    role: '镇口小卖部店主 + 两个失业居民',
     run: async (h) => {
       const shop = h.enterprise('grocery');
       const owner = shop.ownerAgentId;
       const worker = h.findUnemployed(10_000);
+      const other = Object.values(h.runtime.state.world.agents)
+        .filter((a) => a.job === null && a.agentId !== worker && a.agentId !== owner)
+        .sort(
+          (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
+        )[0]?.agentId;
       const beforeJoin = h.agent(worker);
       h.record('选定求职者', true, `${worker} loc=${beforeJoin.locationId} job=${beforeJoin.job}`);
 
@@ -1185,13 +1299,20 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       });
       if (!post.ok) return { ok: false, step: '组织 App 发布招工', reason: 'post-job-failed' };
 
-      const join = await h.pickAndDo(worker, {
-        step: '职场 App 应聘镇口小卖部',
-        app: '职场',
-        more: true,
-        match: /应聘 镇口小卖部/u,
-      });
-      if (!join.ok) return { ok: false, step: '职场 App 应聘镇口小卖部', reason: 'join-failed' };
+      // Applying asks the owner; the owner turns one applicant down and takes the other.
+      if (other !== undefined) {
+        const declined = await h.applyAndAnswer(other, /应聘 镇口小卖部/u, owner, 'decline');
+        const stillJobless =
+          declined &&
+          !(h.enterprise('grocery').employeeAgentIds as readonly string[]).includes(other);
+        h.record('店主拒了另一个应聘的人，那人仍没有工作', stillJobless, `${other}`);
+        if (!stillJobless) return { ok: false, step: '店主拒绝应聘', reason: 'decline-hired' };
+      }
+      const hired = await h.applyAndAnswer(worker, /应聘 镇口小卖部/u, owner, 'accept');
+      const onRoster =
+        hired && (h.enterprise('grocery').employeeAgentIds as readonly string[]).includes(worker);
+      h.record('店主答应后才进名册', onRoster, `job=${h.agent(worker).job}`);
+      if (!onRoster) return { ok: false, step: '职场 App 应聘镇口小卖部', reason: 'join-failed' };
 
       const goWork = await h.pickAndDo(worker, {
         step: '此地菜单点击去上班',
@@ -1448,15 +1569,10 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         match: /镇口小卖部 贴招工启事/u,
         amount: '150 元',
       });
-      const join = await h.pickAndDo(worker, {
-        step: '原磨坊雇工应聘小卖部（换工作）',
-        app: '职场',
-        more: true,
-        match: /应聘 镇口小卖部/u,
-      });
+      const joined = await h.applyAndAnswer(worker, /应聘 镇口小卖部/u, grocer, 'accept');
       const switched =
         post.ok &&
-        join.ok &&
+        joined &&
         (h.enterprise('grocery').employeeAgentIds as readonly string[]).includes(worker);
       h.record('换到小卖部', switched, `job=${h.agent(worker).job}`);
       if (!switched) return { ok: false, step: '换到小卖部', reason: 'switch-failed' };

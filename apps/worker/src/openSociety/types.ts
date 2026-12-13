@@ -182,6 +182,12 @@ export type OpenSocietyManifest = {
    */
   readonly townDefinition?: TownDefinition;
   readonly initialWorld: WorldProjection;
+  /**
+   * The household registry the town founded with (its opening's couples and families), recorded
+   * at founding like `initialWorld`. Absent: founded empty (every town before it), so a later
+   * change to how an opening's families are read never rewrites a town that already exists.
+   */
+  readonly initialHouseholds?: HouseholdRegistryState;
   readonly residents: readonly ResidentIdentity[];
   readonly provenance: Readonly<Record<string, string>> & { readonly townDefinition?: string };
 };

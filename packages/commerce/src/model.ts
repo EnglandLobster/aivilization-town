@@ -259,6 +259,14 @@ export type CommerceState = {
   enterpriseSellers?: EnterpriseSellersPolicy;
   /** commerce-counter-v1; absent: no counter shelves. */
   counter?: CounterPolicy;
+  /** passers-by-v1: the last meal time passers-by were served at; absent: never. */
+  passersByServedAt?: number;
+  /** passers-by-v1: what they bought in the last seven days, by meal time (counter sales facts). */
+  passersByRecent?: readonly {
+    readonly at: number;
+    readonly offerId: string;
+    readonly quantity: number;
+  }[];
 };
 export type CommerceEvent =
   | {

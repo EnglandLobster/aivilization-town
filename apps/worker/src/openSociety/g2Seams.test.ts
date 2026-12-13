@@ -47,7 +47,8 @@ describe('generation-2 seam', () => {
     expect(posts.map((post) => post.occupation).sort()).toEqual(
       ['公务员', '医生', '护士', '教师', '环卫工', '职教教师'].sort(),
     );
-    expect(posts.reduce((sum, post) => sum + (post.seats ?? 0), 0)).toBe(15);
+    // The establishment is the employers' template posts (29 at 150), 15 of them filled at opening.
+    expect(posts.reduce((sum, post) => sum + (post.seats ?? 0), 0)).toBe(29);
     const open = Object.entries(
       g2.society.jobApplication.recruitmentCycle.occupationCapacityOverrides,
     )
@@ -76,6 +77,8 @@ describe('generation-2 seam', () => {
       institutions: v3.institutions,
       economy: v3.economy,
       w1: v3.w1,
+      // The outside market trades only what can be carried: no pools for meals and services.
+      founding: { ...g2.founding, endowment: v3.founding.endowment },
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     // The 150 band takes its own size's scheduling (a 60-minute lookahead); the rest as written.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });

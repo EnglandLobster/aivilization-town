@@ -303,6 +303,8 @@ const publicTemplate = (id: string) => {
 export function openingPublicPosts(
   opening: CountyV2Opening,
   openings: Readonly<Record<string, number>> = {},
+  /** When given, the seats are the employers' template posts at this scale (their 编制). */
+  establishmentScale?: number,
 ): readonly {
   readonly occupation: string;
   readonly placeIds: readonly string[];
@@ -319,6 +321,18 @@ export function openingPublicPosts(
   for (const contract of opening.employmentContracts)
     if (contract.employerKind === 'public')
       staff.set(contract.occupationName, (staff.get(contract.occupationName) ?? 0) + 1);
+  if (establishmentScale !== undefined) {
+    const seats = new Map<string, number>();
+    for (const employer of opening.publicEmployers)
+      for (const post of publicTemplate(employer.id).posts)
+        seats.set(
+          post.occupationName,
+          (seats.get(post.occupationName) ?? 0) +
+            Math.max(1, Math.round(post.count * establishmentScale)),
+        );
+    for (const [occupation, n] of seats)
+      staff.set(occupation, Math.max(n, staff.get(occupation) ?? 0));
+  }
   return [...places]
     .map(([occupation, at]) => ({
       occupation,
@@ -854,3 +868,34 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
  */
 export const FISHBOWL_TREASURY = 6_000_000;
 export const FISHBOWL_BANK_RESERVES = 40 * 240_000;
+
+/**
+ * passers-by-v1 for the fishbowl: a county-road street sees drivers, carters and market-goers stop
+ * to eat. Twenty a day (twelve at noon, eight at dusk) is what one or two small roadside eateries in
+ * a hamlet live on beyond their own street (a small county noodle shop serves some 40–80 bowls a
+ * day; a hamlet of forty people eats out a handful of times a day). They pay at most a quarter over
+ * the county's monitored retail price (一碗面 12 元, 熟食 24 元). With the street's own demand, an
+ * eatery that keeps its counter stocked at a fair price can carry its cook; one that does not loses
+ * them to the other: two eateries share these twenty, neither is promised a share.
+ */
+export const FISHBOWL_PASSERS_BY = deepFreeze({
+  version: 'passers-by-v1' as const,
+  meals: [
+    {
+      at: '12:00',
+      diners: 12,
+      menu: [
+        { commodity: '一碗面', maxUnitPrice: 1_500 },
+        { commodity: '熟食', maxUnitPrice: 3_000 },
+      ],
+    },
+    {
+      at: '18:00',
+      diners: 8,
+      menu: [
+        { commodity: '一碗面', maxUnitPrice: 1_500 },
+        { commodity: '熟食', maxUnitPrice: 3_000 },
+      ],
+    },
+  ],
+});

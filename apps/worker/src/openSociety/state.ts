@@ -58,7 +58,7 @@ import { emptyAppointmentsState } from './appointments/appointmentTypes';
 import { foldTieredHistory } from './tieredHistory/tieredHistory';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
-import { openingHouseholdRegistry } from './household/openingHouseholds';
+import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
 import type {
   OpenSocietyCommit,
@@ -267,10 +267,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.household
       ? {
           household: manifest.policy.household,
-          households: openingHouseholdRegistry(
-            manifest.townDefinition,
-            manifest.initialWorld.clock.now,
-          ),
+          households: manifest.initialHouseholds ?? emptyHouseholdRegistry(),
         }
       : {}),
     ...(manifest.policy.interrupts ? { interruptClock: initialInterruptClock(manifest) } : {}),

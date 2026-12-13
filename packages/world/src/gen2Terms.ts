@@ -294,6 +294,28 @@ export type OpeningTenureTerms = {
   readonly publicRent: 'collected';
 };
 
+export const PASSERS_BY_VERSION = 'passers-by-v1';
+
+/**
+ * `passers-by-v1`: people passing through the town on the road, who stop to eat. Every day at each
+ * meal's time `diners` of them look at the town's counters: each buys one portion of a dish on the
+ * menu, at no more than its `maxUnitPrice`, from a counter with it on the shelf; half of them take
+ * the cheapest such counter (relative to the price they would pay at most), the other half the
+ * first one their road takes them past (a rotation over the counters that qualify). A counter that
+ * is empty, overpriced or not open gets none of them; diners who find nothing drive on. The money
+ * comes from outside the town; the dish leaves with them. Who passes is the road's, what is on
+ * offer is the town's: the clause decides no price and no shop.
+ */
+export type PassersByTerms = {
+  readonly version: typeof PASSERS_BY_VERSION;
+  readonly meals: readonly {
+    /** Town clock, HH:MM. */
+    readonly at: string;
+    readonly diners: number;
+    readonly menu: readonly { readonly commodity: string; readonly maxUnitPrice: number }[];
+  }[];
+};
+
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
 export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
 export type CountyOpeningTerms = {
@@ -315,6 +337,7 @@ export type Gen2Terms = {
   readonly opening?: CountyOpeningTerms;
   readonly circumstances?: OpeningCircumstancesTerms;
   readonly tenure?: OpeningTenureTerms;
+  readonly passersBy?: PassersByTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
 };
@@ -331,6 +354,7 @@ export const GEN2_TERM_CLAUSES = [
   'opening',
   'circumstances',
   'tenure',
+  'passersBy',
   'stakes',
   'mood',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -503,10 +527,39 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
+  if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
     throw new Error('affordances:needs-units');
+}
+
+function assertPassersBy(terms: PassersByTerms): void {
+  const fail = (detail: string): never => {
+    throw new Error(`passersBy:${detail}`);
+  };
+  if (!isRecord(terms) || terms.version !== PASSERS_BY_VERSION) fail('version');
+  if (!Array.isArray(terms.meals) || terms.meals.length === 0) fail('meals');
+  const times = new Set<string>();
+  for (const meal of terms.meals) {
+    if (typeof meal.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/u.test(meal.at)) fail('at');
+    if (times.has(meal.at)) fail(`duplicate-meal:${meal.at}`);
+    times.add(meal.at);
+    if (!positiveInteger(meal.diners) || meal.diners > 1000) fail(`diners:${meal.at}`);
+    if (!Array.isArray(meal.menu) || meal.menu.length === 0) fail(`menu:${meal.at}`);
+    for (const dish of meal.menu)
+      if (!name(dish.commodity) || !positiveInteger(dish.maxUnitPrice))
+        fail(`dish:${meal.at}:${String(dish.commodity)}`);
+  }
+}
+
+/** Goods the passers-by clause names (for the definition's cross-part check). */
+export function passersByGoods(terms: Gen2Terms | undefined): string[] {
+  return [
+    ...new Set(
+      (terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
+    ),
+  ];
 }
 
 function assertOpeningTenure(terms: OpeningTenureTerms): void {

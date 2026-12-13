@@ -71,6 +71,13 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       });
       const jobs = (ok(seeker, 'affordances.look', { app: '职场' }) as { menu: string[] }).menu;
       ok(seeker, 'affordances.do', { handle: handleIn(jobs, `应聘 ${firm.name}`), app: '职场' });
+      // Applying asks the owner; hiring is the owner's answer (owner decision 2026-12-13).
+      expect(world().enterprises[firm.enterpriseId]!.employeeAgentIds).not.toContain(seeker);
+      const asked = (ok(owner, 'affordances.look', {}) as { waitingForYou: string[] })
+        .waitingForYou;
+      const hire = /答应 do \[(h[0-9a-z]+)\]/u.exec(asked.join('\n'))?.[1];
+      expect(hire, JSON.stringify(asked)).toBeDefined();
+      ok(owner, 'affordances.do', { handle: hire });
       expect(world().enterprises[firm.enterpriseId]!.employeeAgentIds).toContain(seeker);
 
       // The outside market: a buy at the posted price moves goods in and money out.

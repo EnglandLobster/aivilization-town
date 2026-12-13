@@ -7,7 +7,8 @@
  * calibration's plan (`buildCountyV2Plan`: the daily basket by age band, expanded backwards
  * through the recipe graph, no exports): a producer makes its trade's recipes for that demand at
  * producer prices, a shop sells the counter goods households buy at the retail margin, firms of
- * one trade split it evenly. Gross margin = sales − purchases − the hands' wages (26 working days;
+ * one trade split it evenly; the road's passers-by (`passers-by-v1`) split evenly among the firms that
+ * make their dishes. Gross margin = sales − purchases − the hands' wages (26 working days;
  * the owner draws no wage). Content data only, no behaviour.
  */
 import {
@@ -17,7 +18,7 @@ import {
   COUNTY_V2_WHOLESALE_PRICES,
   type CountyV2Opening,
 } from '../countyTown2024V2';
-import type { TownDefinition } from '@aivilization/world';
+import type { PassersByTerms, TownDefinition } from '@aivilization/world';
 
 export type FirmMonth = {
   readonly firmId: string;
@@ -52,6 +53,8 @@ const price = (good: string) => COUNTY_V2_WHOLESALE_PRICES[good] ?? 0;
 export function fishbowlFirmMonths(
   definition: TownDefinition,
   opening: CountyV2Opening,
+  /** passers-by-v1: diners from the road, shared evenly by the firms that make their dishes. */
+  passersBy?: PassersByTerms,
 ): readonly FirmMonth[] {
   const plan = buildCountyV2Plan(opening, 0, 30);
   const recipes = definition.w1?.production.recipes ?? [];
@@ -81,6 +84,31 @@ export function fishbowlFirmMonths(
         sales += quantity * share * (COUNTY_V2_RETAIL_PRICES[good] ?? 0);
         purchases += quantity * share * price(good);
       }
+    // Passers-by: a month of the road's diners, split among the firms whose trade makes a dish on
+    // their menu, each selling its own line (else the first dish its trade makes) at retail.
+    const dishes = new Set((passersBy?.meals ?? []).flatMap((m) => m.menu.map((d) => d.commodity)));
+    const serving = (other: (typeof opening.enterprises)[number]) => {
+      const trade = recipes.filter((recipe) => recipe.industryTag === other.industryTag);
+      return (
+        trade.find(
+          (recipe) =>
+            recipe.id === other.productionRecipeId &&
+            Object.keys(recipe.outputs).some((good) => dishes.has(good)),
+        ) ?? trade.find((recipe) => Object.keys(recipe.outputs).some((good) => dishes.has(good)))
+      );
+    };
+    const dish = serving(firm);
+    if (dish !== undefined) {
+      const servers = opening.enterprises.filter((other) => serving(other) !== undefined).length;
+      const diners =
+        ((passersBy?.meals ?? []).reduce((sum, meal) => sum + meal.diners, 0) * 30) /
+        Math.max(1, servers);
+      const [good, perSession] = Object.entries(dish.outputs).find(([g]) => dishes.has(g))!;
+      const sessions = diners / perSession;
+      sales += diners * (COUNTY_V2_RETAIL_PRICES[good] ?? price(good));
+      for (const [input, quantity] of Object.entries(dish.inputs))
+        purchases += sessions * quantity * price(input);
+    }
     const wages = opening.employmentContracts
       .filter((contract) => contract.employerId === firm.id && contract.employeeId !== firm.ownerId)
       .reduce((sum, contract) => sum + contract.dailyWage * WORKING_DAYS, 0);

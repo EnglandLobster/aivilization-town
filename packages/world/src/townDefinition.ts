@@ -76,7 +76,12 @@ import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from '.
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
-import { assertGen2Terms, gen2ResidentReferences, type Gen2Terms } from './gen2Terms';
+import {
+  assertGen2Terms,
+  gen2ResidentReferences,
+  passersByGoods,
+  type Gen2Terms,
+} from './gen2Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -309,11 +314,19 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['w2b', definition.w2b === undefined ? [] : w2bNamedGoods(definition.w2b)],
     ['w3', definition.w3 === undefined ? [] : w3NamedGoods(definition.w3)],
     ['w4', definition.w4 === undefined ? [] : w4NamedGoods(definition.w4)],
+    ['gen2', passersByGoods(definition.gen2)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
 
   if (definition.w1 !== undefined) {
+    // The port ships only what the outside market trades: a good marked not marketed (a meal made
+    // to order, a service consumed on the spot) has no port price either.
+    const unmarketed = new Set(
+      definition.economy.goods.goods.filter((good) => good.marketed === false).map((g) => g.name),
+    );
+    for (const good of definition.w1.port.goods)
+      if (unmarketed.has(good.commodity)) fail(`port-good-not-marketed:${good.commodity}`);
     const tags = new Set(definition.w1.skills.industryTags);
     for (const recipe of definition.w1.production.recipes)
       if (!tags.has(recipe.industryTag))

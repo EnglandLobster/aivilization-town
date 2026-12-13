@@ -35,7 +35,12 @@ import {
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake, lightMindOf } from './lifeCourseV2/legalCapacity';
-import { careForWard, wardsWithoutMind } from './household/wardCare';
+import {
+  careForWard,
+  guardianOfWard,
+  guardianshipEvent,
+  wardsWithoutMind,
+} from './household/wardCare';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
@@ -2861,6 +2866,30 @@ export class OpenSocietyRuntime {
       });
     }
     const dead = new Set(due);
+    // A guardian who dies hands their wards over in the same instant, as a registered fact: to the
+    // family's next adult in the family's order, else to the town.
+    const guardianships = this.state.lifeCourse?.guardianships.records ?? {};
+    for (const wardId of Object.keys(guardianships).sort()) {
+      if (
+        dead.has(wardId) ||
+        this.state.world.agents[wardId] === undefined ||
+        !dead.has(guardianships[wardId]!.guardianId)
+      )
+        continue;
+      const next = guardianOfWard(this.state, this.townDefinition, wardId, dead);
+      if (next === undefined || next.recorded) continue;
+      events.push(
+        guardianshipEvent({
+          state: this.state,
+          manifest: this.manifest,
+          id: `${requestId}:guardianship:${wardId}`,
+          sequence: this.state.worldSequence + events.length + 1,
+          wardId,
+          guardianId: next.guardianId,
+          succeeds: guardianships[wardId]!.guardianId,
+        }),
+      );
+    }
     // From this instant the dead stop counting: they leave collectives (their open ballots with
     // them), groups and open proposals; mandates they gave or were to run are void.
     let collectives = this.state.collectives,

@@ -16,6 +16,7 @@ import { withAgentLaborCapacity } from '../mood';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { registerWorldEventApplier } from '../applierRegistry';
+import { TOWN_PARTY } from '../agreementSettlement';
 
 const DEFAULT_NEWBORN_PHYSIOLOGY = { energy: 100, satiety: 100, health: 100 } as const;
 
@@ -166,7 +167,13 @@ export function applyLifeCourseProjectionEvent(
       const wardId = payload.wardId ?? payload.residentId;
       if (!isName(guardianId) || !isName(wardId) || guardianId === wardId)
         throw Error('life-course-guardianship-party');
-      requireAgent(projection, guardianId);
+      if (
+        payload.succeeds !== undefined &&
+        (!isName(payload.succeeds) || payload.succeeds === guardianId)
+      )
+        throw Error('life-course-guardianship-succession');
+      // The town (`public`) takes over a ward with no family: it has no body to require.
+      if (guardianId !== TOWN_PARTY) requireAgent(projection, guardianId);
       requireAgent(projection, wardId);
       return projection;
     }

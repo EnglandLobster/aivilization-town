@@ -39,7 +39,14 @@ export type AgreementSettlementPayload = {
   readonly policyVersion: typeof AGREEMENT_SETTLEMENT_VERSION;
   /** What the money settles: an agreement, an obligation or a case, by id. */
   readonly ref: string;
-  readonly reason: 'agreement-leg' | 'obligation' | 'case' | 'filing-fee' | 'security';
+  /** `ward-care`: the town, guardian of a child with no family, pays for the child's food. */
+  readonly reason:
+    | 'agreement-leg'
+    | 'obligation'
+    | 'case'
+    | 'filing-fee'
+    | 'security'
+    | 'ward-care';
   readonly transfers: readonly AgreementSettlementTransfer[];
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];

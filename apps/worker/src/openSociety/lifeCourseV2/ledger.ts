@@ -111,7 +111,20 @@ export function applyLifeCourseWorldEvent(
       const guardianId = payload.guardianId;
       const wardId = payload.wardId ?? payload.residentId;
       if (guardianId === undefined) throw Error('life-course-guardianship-without-guardian');
-      return applyLifeCourseFact(state, {
+      // A guardian who died hands the ward over: their guardianship ends, the next one begins.
+      if (
+        payload.succeeds !== undefined &&
+        state.guardianships.records[wardId]?.guardianId !== payload.succeeds
+      )
+        throw Error(`life-course-guardianship-succeeds-mismatch:${wardId}`);
+      const handedOver =
+        payload.succeeds === undefined
+          ? state
+          : applyLifeCourseFact(state, {
+              type: 'guardianship',
+              fact: { type: 'ended', wardId, at: payload.at, reason: 'guardian-died' },
+            });
+      return applyLifeCourseFact(handedOver, {
         type: 'guardianship',
         fact: {
           type: 'established',

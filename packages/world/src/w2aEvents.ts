@@ -100,6 +100,11 @@ export type LifeCourseEventPayload = {
   readonly profile?: 'light';
   /** The newborn's body, carried by the birth so replay adds no resident by guessing. */
   readonly newResident?: NewResidentFact;
+  /**
+   * A guardianship taken over: the guardian who died, whose guardianship ends with this one. The
+   * new guardian is the next of the family, or `public` (the town) when the ward has none.
+   */
+  readonly succeeds?: string;
 };
 
 /** Both registered partners consented and the gestation period started. */

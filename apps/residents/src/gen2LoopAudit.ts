@@ -31,6 +31,7 @@ import {
   propertyRegistryOf,
   readAgentLaborCapacity,
   readW3CityProjection,
+  TOWN_PARTY,
   townDefinitionReference,
   type TownDefinition,
 } from '@aivilization/world';
@@ -3347,6 +3348,132 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return confirmed.ok && active
         ? { ok: true }
         : { ok: false, step: '开局习惯', reason: 'draft-not-confirmed' };
+    },
+  },
+  {
+    id: 'household.guardian-dies-child-still-fed',
+    domain: '家庭',
+    title:
+      '婴儿的监护人去世：监护按家里的顺序登记移交给下一位大人，孩子照样有人喂；家里大人都不在了，由镇上接手，镇财政出钱，孩子照样吃上饭（守恒）',
+    role: '婴儿 + 家里的大人',
+    count: 150,
+    vitality: true,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const def = () => h.runtime.townDefinition;
+      const record = (ward: string) => state().lifeCourse?.guardianships.records[ward]?.guardianId;
+      // An infant whose family has a second adult after the first guardian.
+      const infant = wardsWithoutMind(state()).find((id) => {
+        if (state().lifeCourse!.residents[id]!.stage !== 'infant') return false;
+        const first = guardianOfWard(state(), def(), id)?.guardianId;
+        if (first === undefined || first === TOWN_PARTY) return false;
+        const next = guardianOfWard(state(), def(), id, new Set([first]))?.guardianId;
+        return next !== undefined && next !== TOWN_PARTY;
+      });
+      if (infant === undefined) return { ok: false, step: '找婴儿', reason: 'no-infant' };
+      const care = state().childhood!.care;
+      const home = h.agent(infant).locationId!;
+      // The first care writes the guardianship down.
+      for (let step = 0; step < 16 && record(infant) === undefined; step++) {
+        const g = guardianOfWard(state(), def(), infant)!.guardianId;
+        if (h.agent(g).locationId !== home) await h.goAndArrive(g, home);
+        h.advance(6 * HOUR_MS);
+      }
+      const first = record(infant);
+      if (first === undefined) return { ok: false, step: '监护登记', reason: 'never-recorded' };
+      /** The script stands in for nature: this adult's health reaches zero. */
+      const dies = (id: string) => {
+        (h.agent(id).physiology as { health: number }).health = 0;
+        h.advance(60_000);
+        return state().world.agents[id] === undefined;
+      };
+      const handedOver = (from: string) =>
+        h.runtime.journal.commits.some(
+          (c) =>
+            c.capability === 'system.death' &&
+            (c.worldEvents ?? []).some(
+              (e) =>
+                e.type === 'GuardianshipEstablished' &&
+                e.payload.wardId === infant &&
+                e.payload.succeeds === from,
+            ),
+        );
+      /** Two days in six-hour steps: the lowest satiety, and who fed the child. */
+      const twoDays = async (guardian: string) => {
+        const since = h.runtime.journal.commits.length;
+        let lowest = h.agent(infant).physiology.satiety;
+        for (let step = 0; step < 8; step++) {
+          if (guardian !== TOWN_PARTY && h.agent(guardian).locationId !== home)
+            await h.goAndArrive(guardian, home);
+          h.advance(6 * HOUR_MS);
+          lowest = Math.min(lowest, h.agent(infant).physiology.satiety);
+        }
+        const fedBy = h.runtime.journal.commits
+          .slice(since)
+          .filter((c) => c.capability === 'household.ward-care')
+          .map((c) => (c.result as { data?: { wardId?: string; guardianId?: string } }).data)
+          .filter((d) => d?.wardId === infant && (d as { outcome?: string }).outcome !== 'no-food')
+          .map((d) => d?.guardianId);
+        return { lowest, fedBy };
+      };
+      // 1. The guardian dies: the family's next adult takes over, as a registered fact.
+      const died = dies(first);
+      const second = record(infant);
+      const passed =
+        died &&
+        second !== undefined &&
+        second !== first &&
+        second !== TOWN_PARTY &&
+        handedOver(first);
+      h.record(
+        '监护人去世，监护按家里的顺序登记移交',
+        passed,
+        `去世=${died}；监护从 ${first} 移交给 ${second ?? '无人'}；登记=${handedOver(first)}`,
+      );
+      if (!passed) return { ok: false, step: '监护移交', reason: 'not-handed-over' };
+      const a = await twoDays(second);
+      const fedA =
+        a.lowest >= care.hungryBelowSatiety &&
+        a.fedBy.length > 0 &&
+        a.fedBy.every((g) => g === second);
+      h.record(
+        '新监护人照样喂',
+        fedA,
+        `最低饱腹 ${Math.round(a.lowest)}（饿的线 ${care.hungryBelowSatiety}）；喂了 ${a.fedBy.length} 次`,
+      );
+      // 2. Every adult of the family dies in turn: the town takes the child over.
+      let guardian = second;
+      for (let n = 0; n < 8 && guardian !== TOWN_PARTY; n++) {
+        if (!dies(guardian)) break;
+        guardian = record(infant) ?? guardian;
+      }
+      const commitsBefore = h.runtime.journal.commits.length;
+      const town = guardian === TOWN_PARTY;
+      h.record('家里大人都不在了，镇上接手', town, `监护人=${guardian}`);
+      if (!town) return { ok: false, step: '镇上接手', reason: 'not-the-town' };
+      const b = await twoDays(TOWN_PARTY);
+      // What the treasury paid for the child's food (the ward-care settlements).
+      const paid = h.runtime.journal.commits
+        .slice(commitsBefore)
+        .flatMap((c) => c.worldEvents ?? [])
+        .flatMap((e) =>
+          e.type === 'ResidentAgreementSettled' && e.payload.reason === 'ward-care'
+            ? e.payload.transfers
+            : [],
+        )
+        .reduce((sum, t) => sum + t.amount, 0);
+      const fedB =
+        b.lowest >= care.hungryBelowSatiety &&
+        b.fedBy.length > 0 &&
+        b.fedBy.every((g) => g === TOWN_PARTY);
+      h.record(
+        '镇上接手后孩子照样吃上饭',
+        fedB,
+        `最低饱腹 ${Math.round(b.lowest)}；镇上喂了 ${b.fedBy.length} 次；镇财政为孩子的饭出了 ${paid / 100} 元`,
+      );
+      return fedA && fedB
+        ? { ok: true }
+        : { ok: false, step: '监护人去世后的照料', reason: 'child-not-fed' };
     },
   },
   {

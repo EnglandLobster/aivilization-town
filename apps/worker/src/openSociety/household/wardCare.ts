@@ -18,7 +18,9 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { guardianOf } from '@aivilization/society';
 import {
+  agreementSettlementEvent,
   isAgentOnOutwork,
+  TOWN_PARTY,
   type TownDefinition,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -80,36 +82,78 @@ const living = (state: OpenSocietyState, id: string) =>
   state.residents[id] !== undefined &&
   state.residents[id].deceased === undefined;
 
-/** The child's guardian, and whether the statutory record already names them. */
+/**
+ * The child's guardian, and whether the statutory record already names them. A recorded guardian
+ * who has died (or dies in this instant: `gone`) is succeeded by the family's next adult, in the
+ * family's order; a child with no family is the town's (`public`).
+ */
 export function guardianOfWard(
   state: OpenSocietyState,
   definition: TownDefinition | undefined,
   wardId: string,
-): { readonly guardianId: string; readonly recorded: boolean } | undefined {
+  gone: ReadonlySet<string> = new Set(),
+):
+  | { readonly guardianId: string; readonly recorded: boolean; readonly succeeds?: string }
+  | undefined {
   const ledger = state.lifeCourse;
   if (ledger === undefined) return undefined;
   const recorded = guardianOf(ledger.guardianships, wardId);
-  if (recorded !== undefined && living(state, recorded) && !isAgentOnOutwork(state.world, recorded))
-    return { guardianId: recorded, recorded: true };
+  if (recorded === TOWN_PARTY) return { guardianId: recorded, recorded: true };
   const adult = (id: string) =>
-    id !== wardId &&
-    living(state, id) &&
-    legalCapacityOf(state, id) === 'full' &&
-    !isAgentOnOutwork(state.world, id);
+    id !== wardId && !gone.has(id) && living(state, id) && legalCapacityOf(state, id) === 'full';
+  const here = (id: string) => !isAgentOnOutwork(state.world, id);
   const household = openingHouseholds(definition).find((h) => h.memberIds.includes(wardId));
-  const fromHousehold =
-    household === undefined
-      ? undefined
-      : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()].find(adult);
-  const fromKin =
-    state.households === undefined
-      ? undefined
-      : activeKinIdsOf(state.households, wardId).filter(adult).sort()[0];
-  const guardianId = fromHousehold ?? fromKin;
-  if (guardianId !== undefined) return { guardianId, recorded: false };
-  if (recorded !== undefined && living(state, recorded))
-    return { guardianId: recorded, recorded: true };
-  return undefined;
+  const familyOrder = [
+    ...(household === undefined
+      ? []
+      : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()]),
+    ...(state.households === undefined ? [] : [...activeKinIdsOf(state.households, wardId)].sort()),
+  ];
+  // The family's first adult in its order: one at home first, else one away on outwork.
+  const family = familyOrder.filter(adult);
+  const next = family.find(here) ?? family[0];
+  if (recorded !== undefined && living(state, recorded) && !gone.has(recorded))
+    // Away on outwork the guardianship stays theirs; the family's next adult at home feeds the
+    // child meanwhile, writing no new record.
+    return here(recorded)
+      ? { guardianId: recorded, recorded: true }
+      : {
+          guardianId: family.find((id) => id !== recorded && here(id)) ?? recorded,
+          recorded: true,
+        };
+  return {
+    guardianId: next ?? TOWN_PARTY,
+    recorded: false,
+    ...(recorded === undefined ? {} : { succeeds: recorded }),
+  };
+}
+
+/** The guardianship fact that names (or hands the ward over to) `found`'s guardian. */
+export function guardianshipEvent(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly id: string;
+  readonly sequence: number;
+  readonly wardId: string;
+  readonly guardianId: string;
+  readonly succeeds?: string;
+}): WorldEvent {
+  const at = input.state.world.clock.now;
+  return createEventEnvelope({
+    id: input.id,
+    simulationId: input.manifest.simulationId,
+    type: 'GuardianshipEstablished' as const,
+    occurredAt: at,
+    sequence: input.sequence,
+    payload: {
+      residentId: input.wardId,
+      at,
+      change: 'guardianship-established' as const,
+      guardianId: input.guardianId,
+      wardId: input.wardId,
+      ...(input.succeeds === undefined ? {} : { succeeds: input.succeeds }),
+    },
+  });
 }
 
 type Running = { state: OpenSocietyState; effects: OpenSocietyEffects };
@@ -166,32 +210,33 @@ export function careForWard(input: {
   const { guardianId } = found;
   const run: Running = { state, effects: {} };
   if (!found.recorded) {
-    const event: WorldEvent = createEventEnvelope({
+    const event = guardianshipEvent({
+      state,
+      manifest: input.manifest,
       id: `${input.requestId}:guardianship`,
-      simulationId: input.manifest.simulationId,
-      type: 'GuardianshipEstablished' as const,
-      occurredAt: state.world.clock.now,
       sequence: state.worldSequence + 1,
-      payload: {
-        residentId: wardId,
-        at: state.world.clock.now,
-        change: 'guardianship-established' as const,
-        guardianId,
-        wardId,
-      },
+      wardId,
+      guardianId,
+      ...(found.succeeds === undefined ? {} : { succeeds: found.succeeds }),
     });
     run.state = applyOpenSocietyEffects(run.state, { worldEvents: [event] });
     run.effects = { worldEvents: [event] };
   }
-  const guardian = state.world.agents[guardianId]!;
+  // The town has no body and no larder: a child in its care eats their own food, else food bought
+  // in their name with their own money, which the treasury tops up when it is too little.
+  const town = guardianId === TOWN_PARTY;
+  const keeper = town ? wardId : guardianId;
+  const guardian = state.world.agents[guardianId];
   // In person: a guardian away from the child (on the road or away on outwork) cannot feed them.
   const together =
-    guardian.locationId !== null &&
-    guardian.locationId === ward.locationId &&
-    state.world.transitByAgent?.[guardianId] === undefined &&
-    state.world.transitByAgent?.[wardId] === undefined &&
-    !isAgentOnOutwork(state.world, guardianId) &&
-    !isAgentOnOutwork(state.world, wardId);
+    town ||
+    (guardian !== undefined &&
+      guardian.locationId !== null &&
+      guardian.locationId === ward.locationId &&
+      state.world.transitByAgent?.[guardianId] === undefined &&
+      state.world.transitByAgent?.[wardId] === undefined &&
+      !isAgentOnOutwork(state.world, guardianId) &&
+      !isAgentOnOutwork(state.world, wardId));
   if (!together) return { outcome: 'guardian-away', effects: run.effects, guardianId };
   const recovery = input.policies.satietyRecoveryByCommodity;
   // The most filling food first; ties by name, so the same household feeds the same way.
@@ -209,14 +254,16 @@ export function careForWard(input: {
       ),
     );
   let outcome: WardCareOutcome = 'fed';
-  let food = foods.find((f) => held(guardianId, f) > 0 || held(wardId, f) > 0);
+  const stock = (f: string) => (town ? held(wardId, f) : held(guardianId, f) + held(wardId, f));
+  let food = foods.find((f) => stock(f) > 0);
   if (food === undefined) {
     // No food at home: the guardian buys some with their own money (the outside market).
     for (const candidate of foods) {
+      if (town && !topUpFromTreasury(run, input, candidate, care.buyPortions)) continue;
       const bought = dispatch(run, {
         manifest: input.manifest,
         policies: input.policies,
-        actorId: guardianId,
+        actorId: keeper,
         requestId: `${input.requestId}:buy:${candidate}`,
         commandType: 'AgentImportCommodity',
         payload: { commodityName: candidate, quantity: care.buyPortions },
@@ -229,10 +276,10 @@ export function careForWard(input: {
     }
   }
   if (food === undefined) return { outcome: 'no-food', effects: run.effects, guardianId };
-  const portions = Math.min(needed(food), held(guardianId, food) + held(wardId, food));
+  const portions = Math.min(needed(food), stock(food));
   // The guardian's food is handed to the child in person; what the child holds is theirs already.
   const handed = Math.max(0, portions - held(wardId, food));
-  if (handed > 0)
+  if (handed > 0 && !town)
     dispatch(run, {
       manifest: input.manifest,
       policies: input.policies,
@@ -253,3 +300,64 @@ export function careForWard(input: {
     ? { outcome, effects: run.effects, guardianId, commodity: food, portions }
     : { outcome: 'no-food', effects: run.effects, guardianId };
 }
+
+/**
+ * The treasury pays what the child in the town's care is short of for `quantity` of `food` at the
+ * outside market's price now (one `ward-care` settlement); false when the food cannot be bought
+ * or the treasury cannot pay.
+ */
+function topUpFromTreasury(
+  run: Running,
+  input: {
+    readonly manifest: OpenSocietyManifest;
+    readonly policies: WorldCommandPolicies;
+    readonly wardId: string;
+    readonly requestId: string;
+  },
+  food: string,
+  quantity: number,
+): boolean {
+  const ward = run.state.world.agents[input.wardId]!;
+  // The price now, as the outside market quotes it to a buyer who can pay (a reading).
+  const probe = dispatchOpenWorldCommand({
+    manifest: input.manifest,
+    policies: input.policies,
+    state: {
+      ...run.state,
+      world: {
+        ...run.state.world,
+        agents: {
+          ...run.state.world.agents,
+          [input.wardId]: { ...ward, balance: ward.balance + PROBE_BALANCE },
+        },
+      },
+    },
+    actorId: input.wardId,
+    requestId: `${input.requestId}:quote:${food}`,
+    commandType: 'AgentImportCommodity',
+    payload: { commodityName: food, quantity },
+  });
+  const trade = probe.find((event) => event.type === 'ExternalTradeExecuted');
+  if (trade?.type !== 'ExternalTradeExecuted') return false;
+  const short = Math.ceil(trade.payload.totalCurrency) - ward.balance;
+  if (short <= 0) return true;
+  const paid = agreementSettlementEvent({
+    projection: run.state.world,
+    ref: `ward-care:${input.wardId}`,
+    reason: 'ward-care',
+    transfers: [{ from: TOWN_PARTY, to: input.wardId, amount: short }],
+    requestId: `${input.requestId}:town:${food}`,
+    simulationId: input.manifest.simulationId,
+    nextSequence: run.state.worldSequence + 1,
+  });
+  if (!paid.accepted) return false;
+  run.state = applyOpenSocietyEffects(run.state, { worldEvents: [paid.event] });
+  run.effects = {
+    ...run.effects,
+    worldEvents: [...(run.effects.worldEvents ?? []), paid.event],
+  };
+  return true;
+}
+
+/** Enough for any quote, so the probe reads the price rather than the child's purse. */
+const PROBE_BALANCE = 1_000_000_000;

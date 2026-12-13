@@ -42,6 +42,14 @@ export type EnterpriseDomainEvent =
       /** Where it does business and what trade it is in; absent on older facts. */
       readonly placeId?: string;
       readonly industryTag?: string;
+      /** The line it opens with (a recipe of its trade); absent: none yet. */
+      readonly productionRecipeId?: string;
+    }
+  /** firm-production-v1: the owner changes what the firm's work makes. */
+  | {
+      readonly type: 'EnterpriseProductionLineSet';
+      readonly recipeId: string;
+      readonly authority?: EnterpriseManagementAuthority;
     }
   | {
       readonly type: 'EnterpriseMemberJoined';
@@ -113,6 +121,7 @@ export function decideFoundEnterprise(input: {
   readonly policy: EnterprisePolicy;
   readonly placeId?: string;
   readonly industryTag?: string;
+  readonly productionRecipeId?: string;
 }): EnterpriseDecision {
   assertValidEnterprisePolicy(input.policy);
   if (input.existing !== undefined) {
@@ -140,6 +149,42 @@ export function decideFoundEnterprise(input: {
     occurredAt: input.occurredAt,
     ...(input.placeId === undefined ? {} : { placeId: input.placeId }),
     ...(input.industryTag === undefined ? {} : { industryTag: input.industryTag }),
+    ...(input.productionRecipeId === undefined
+      ? {}
+      : { productionRecipeId: input.productionRecipeId }),
+  });
+}
+
+/**
+ * firm-production-v1: the owner (or whoever manages the firm) sets the firm's line. Whether the
+ * recipe is one of the firm's trade is the town's production table's to say (the caller checks).
+ */
+export function decideSetProductionLine(input: {
+  readonly enterprise: EnterpriseState;
+  readonly actorAgentId: AgentId;
+  readonly recipeId: string;
+  readonly authorize?: ControlAuthorizationPort;
+}): EnterpriseDecision {
+  const enterprise = normalizeAndValidate(input.enterprise);
+  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  const authority = enterpriseManagementAuthority(
+    enterprise,
+    input.actorAgentId,
+    'produce',
+    input.authorize,
+  );
+  if (!authority)
+    return rejected(
+      enterpriseRequiresManagement(enterprise)
+        ? 'enterprise-management-authority-required'
+        : 'only the enterprise owner may set what it makes',
+    );
+  if (enterprise.productionRecipeId === input.recipeId)
+    return rejected(`already-making:${input.recipeId}`);
+  return accepted({
+    type: 'EnterpriseProductionLineSet',
+    recipeId: input.recipeId,
+    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
 }
 
@@ -392,6 +437,9 @@ export function applyEnterpriseDomainEvent(
       cumulativeWages: 0,
       ...(event.placeId === undefined ? {} : { placeId: event.placeId }),
       ...(event.industryTag === undefined ? {} : { industryTag: event.industryTag }),
+      ...(event.productionRecipeId === undefined
+        ? {}
+        : { productionRecipeId: event.productionRecipeId }),
     });
   }
   if (state === undefined) {
@@ -403,6 +451,8 @@ export function applyEnterpriseDomainEvent(
       assertEnterpriseManagementAuthority(current, event.authority, 'post-job');
     if (event.type === 'EnterpriseEmployeeLaidOff')
       assertEnterpriseManagementAuthority(current, event.authority, 'layoff');
+    if (event.type === 'EnterpriseProductionLineSet')
+      assertEnterpriseManagementAuthority(current, event.authority, 'produce');
     if (event.type === 'EnterpriseClosed' && (event.authority || current.status !== 'bankrupt'))
       assertEnterpriseManagementAuthority(current, event.authority, 'close');
   }
@@ -473,6 +523,10 @@ export function applyEnterpriseDomainEvent(
         ...current,
         jobPosting: { wageOffer: event.wageOffer, openSlots: event.openSlots },
       });
+    case 'EnterpriseProductionLineSet':
+      if (typeof event.recipeId !== 'string' || event.recipeId === '')
+        throw Error('invalid-production-line');
+      return normalizeEnterpriseState({ ...current, productionRecipeId: event.recipeId });
     case 'EnterpriseEmployeeLeft':
     case 'EnterpriseEmployeeLaidOff':
       return normalizeEnterpriseState({
@@ -574,13 +628,16 @@ export function ownershipPayments(input: {
 }
 
 /**
- * Commerce cash into (+) or out of (-) an enterprise: the balance, retained earnings and gross
- * sales move together, so closing tax and dividends see the same profit. Legacy states without
- * `retainedEarnings` are normalized by the usual rule first.
+ * Commerce cash into (+) or out of (-) an enterprise: the balance, retained earnings and its
+ * books move together, so closing tax and dividends see the same profit. As a seller (`sale`)
+ * cash in is gross sales; as a buyer (`purchase`, a firm buying stock in town) cash out is a
+ * purchase and cash back (a refund) takes it back. Legacy states without `retainedEarnings` are
+ * normalized by the usual rule first.
  */
 export function applyEnterpriseCommerceCash(
   enterprise: EnterpriseState,
   amount: number,
+  role: 'sale' | 'purchase' = 'sale',
 ): EnterpriseState {
   if (!Number.isFinite(amount)) throw Error('invalid-enterprise-commerce-cash');
   const normalized = normalizeEnterpriseState(enterprise);
@@ -589,7 +646,11 @@ export function applyEnterpriseCommerceCash(
     ...normalized,
     balance: normalized.balance + amount,
     retainedEarnings: (normalized.retainedEarnings ?? 0) + amount,
-    ...(amount > 0 ? { cumulativeSales: normalized.cumulativeSales + amount } : {}),
+    ...(role === 'purchase'
+      ? { cumulativePurchases: normalized.cumulativePurchases - amount }
+      : amount > 0
+        ? { cumulativeSales: normalized.cumulativeSales + amount }
+        : {}),
   });
 }
 

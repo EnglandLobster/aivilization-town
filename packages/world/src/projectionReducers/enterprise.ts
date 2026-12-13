@@ -61,6 +61,9 @@ export function applyEnterpriseProjectionEvent(
               ...(event.payload.industryTag === undefined
                 ? {}
                 : { industryTag: event.payload.industryTag }),
+              ...(event.payload.productionRecipeId === undefined
+                ? {}
+                : { productionRecipeId: event.payload.productionRecipeId }),
             }),
           ),
         },
@@ -90,6 +93,16 @@ export function applyEnterpriseProjectionEvent(
             : {}),
           wageOffer: event.payload.wageOffer,
           openSlots: event.payload.openSlots,
+        }),
+      );
+    case 'EnterpriseProductionLineSet':
+      return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
+        applyEnterpriseDomainEvent(enterprise, {
+          type: 'EnterpriseProductionLineSet',
+          recipeId: event.payload.recipeId,
+          ...(event.payload.managementAuthority
+            ? { authority: event.payload.managementAuthority }
+            : {}),
         }),
       );
     case 'PublicJobLeft':

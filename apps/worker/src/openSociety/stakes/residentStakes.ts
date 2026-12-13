@@ -241,7 +241,9 @@ export function residentStakes(
         ? `${amount(o.content.amountCents)} 元`
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
-          : `「${o.content.text}」`;
+          : o.content.kind === 'wages'
+            ? `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}欠下的工钱`
+            : `「${o.content.text}」`;
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,

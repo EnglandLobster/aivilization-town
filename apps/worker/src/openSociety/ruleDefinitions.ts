@@ -394,6 +394,7 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
       'layoff_employee',
       'fund_enterprise',
       'pay_dividend',
+      'set_production_line',
       'close_enterprise',
       'post_job',
       'deposit',

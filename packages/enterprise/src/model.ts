@@ -77,6 +77,12 @@ export type EnterpriseState = {
   readonly placeId?: string;
   /** The trade the firm is in (the production table's `industryTag`): what it may make. */
   readonly industryTag?: string;
+  /**
+   * firm-production-v1: the firm's line (a recipe id of its trade), what its people make when they
+   * come to work without naming another: the board in the workshop the owner chalks up. Set at
+   * founding from the opening, changed by the owner; absent: work makes nothing unless named.
+   */
+  readonly productionRecipeId?: string;
 };
 
 export function isEnterpriseOperational(state: EnterpriseState): boolean {

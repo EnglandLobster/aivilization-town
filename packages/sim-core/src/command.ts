@@ -43,6 +43,7 @@ export type CoreCommandType =
   | 'AgentPayDividend'
   | 'AgentCloseEnterprise'
   | 'AgentSetEnterpriseJobPosting'
+  | 'AgentSetProductionLine'
   | 'AgentLeaveEnterprise'
   | 'AgentLeavePublicJob'
   | 'AgentLayoffEnterpriseEmployee'

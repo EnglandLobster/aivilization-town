@@ -76,6 +76,7 @@ import {
   handleAgentFoundEnterpriseCommand,
   handleAgentFundEnterpriseCommand,
   handleAgentPayDividendCommand,
+  handleAgentSetProductionLineCommand,
   handleAgentJoinEnterpriseCommand,
   handleAgentLayoffEnterpriseEmployeeCommand,
   handleAgentLeaveEnterpriseCommand,
@@ -911,6 +912,16 @@ export function dispatchWorldCommand(input: {
         policy: input.policies.enterprise,
         nextSequence: input.nextSequence,
         ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
+      });
+    case 'AgentSetProductionLine':
+      return handleAgentSetProductionLineCommand({
+        ...(input.enterpriseAuthorization
+          ? { enterpriseAuthorization: input.enterpriseAuthorization }
+          : {}),
+        command: input.command as CommandEnvelope<'AgentSetProductionLine', unknown>,
+        projection: input.projection,
+        firmRecipes: input.policies.firmRecipes ?? [],
+        nextSequence: input.nextSequence,
       });
     case 'AgentCloseEnterprise':
       if (input.policies.enterprise === undefined) {

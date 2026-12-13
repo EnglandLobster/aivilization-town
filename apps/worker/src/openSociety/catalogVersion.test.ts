@@ -30,6 +30,9 @@ const PINNED: Record<string, string> = {
   // firm recipe, a founded firm's place and trade, `world.leave_public_job`, `world.pay_dividend`.
   'open-capabilities-v99+open-capabilities-v100':
     'e69d91e78faa2b1c45bc1ecf793f1b7d90ef2af613d5fca3200a544f10fc7619',
+  // economy follow-up: `world.set_production_line` (the firm's line).
+  'open-capabilities-v101+open-capabilities-v102':
+    'f38e569853e3bea4b34eb31c3ba3f05bc3d9c6c77f1bc3b9a7c01c4f9f4fc585',
 };
 
 /**

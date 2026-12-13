@@ -131,6 +131,9 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
     const founded = decideFoundEnterprise({
       placeId: site.placeId,
       industryTag: site.industryTag,
+      ...(site.productionRecipeId === undefined
+        ? {}
+        : { productionRecipeId: site.productionRecipeId }),
       existing: undefined,
       enterpriseId: firm.enterpriseId,
       name: firm.name,

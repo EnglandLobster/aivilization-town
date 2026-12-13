@@ -4,9 +4,15 @@
  */
 import { describe, expect, test } from 'vitest';
 import { assertTownDefinition, type TownDefinition } from '@aivilization/world';
-import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
+import {
+  COUNTY_TOWN_2024_V3_DEFINITION,
+  countyTownV3DefinitionOf,
+} from '@aivilization/content/countyTown2024V3';
+import { countyTownV2bDefinitionOf } from '@aivilization/content/countyTown2024V2b';
+import { COUNTY_V2_DEFAULT_SEED } from '@aivilization/content/countyTown2024V2';
 import {
   COUNTY_TOWN_2024_G2_DEFINITION,
+  countyG2Opening,
   GEN2_CLAUSES,
   GEN2_SCALE_SCHEDULING,
 } from '@aivilization/content/countyTown2024G2';
@@ -25,11 +31,29 @@ describe('generation-2 seam', () => {
     expect(() => assertFeatureRegistry()).not.toThrow();
   });
 
-  test('county-town-2024-g2 is v3 plus the gen2 part, the clinic, the offices and rent-free recipes; only it enables g2 keys', () => {
+  test('county-town-2024-g2 is v3 on its own opening plus the gen2 part, the clinic, the offices, public posts and rent-free recipes; only it enables g2 keys', () => {
     const g2 = COUNTY_TOWN_2024_G2_DEFINITION;
     expect(() => assertTownDefinition(g2)).not.toThrow();
     expect(g2.id).toBe('county-town-2024-g2');
-    const v3 = COUNTY_TOWN_2024_V3_DEFINITION;
+    // The 150 band staffs its firms from its own people: v3 built on that opening.
+    const opening = countyG2Opening(150, COUNTY_V2_DEFAULT_SEED);
+    const v3 = countyTownV3DefinitionOf(
+      countyTownV2bDefinitionOf(opening, COUNTY_V2_DEFAULT_SEED, g2.id),
+      opening,
+      g2.id,
+    );
+    // Public posts with their establishment; recruitment opens only those posts.
+    const posts = g2.institutions.publicEmployment?.posts ?? [];
+    expect(posts.map((post) => post.occupation).sort()).toEqual(
+      ['公务员', '医生', '护士', '教师', '环卫工', '职教教师'].sort(),
+    );
+    expect(posts.reduce((sum, post) => sum + (post.seats ?? 0), 0)).toBe(15);
+    const open = Object.entries(
+      g2.society.jobApplication.recruitmentCycle.occupationCapacityOverrides,
+    )
+      .filter(([, n]) => n > 0)
+      .map(([name]) => name);
+    expect(open).toEqual([]);
     // town-clinic-v1, the elected offices (a mayor and a judge) and the opening tenure (home
     // titles, the residence permit, the town's land rent collected) are the only other changes.
     expect(g2.society.healthcare.clinic?.version).toBe('town-clinic-v1');
@@ -38,12 +62,17 @@ describe('generation-2 seam', () => {
     const rent = (recipes: readonly { readonly inputs: Readonly<Record<string, number>> }[]) =>
       recipes.filter((recipe) => Object.hasOwn(recipe.inputs, '店铺租金')).length;
     expect(rent(g2.economy.goods.recipes) + rent(g2.w1!.production.recipes)).toBe(0);
-    expect(rent(v3.w1!.production.recipes)).toBeGreaterThan(0);
+    expect(rent(COUNTY_TOWN_2024_V3_DEFINITION.w1!.production.recipes)).toBeGreaterThan(0);
     expect({
       ...g2,
       id: 'v3',
       gen2: undefined,
-      society: { ...g2.society, healthcare: v3.society.healthcare, housing: v3.society.housing },
+      society: {
+        ...g2.society,
+        healthcare: v3.society.healthcare,
+        housing: v3.society.housing,
+        jobApplication: v3.society.jobApplication,
+      },
       institutions: v3.institutions,
       economy: v3.economy,
       w1: v3.w1,

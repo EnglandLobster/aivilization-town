@@ -315,6 +315,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           template,
           { proposerId: actorId, counterpartyId: to },
           templateValues(template, args.values, at, dayLengthMs),
+          dayLengthMs,
         );
         if ('missing' in filled)
           throw new ToolRefusal('agreement:template-values-missing', {
@@ -324,7 +325,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             values: Object.fromEntries(template.parameters.map((p) => [p.name, p.label])),
             example: template.example,
           });
-        legs = filled.legs;
+        legs = employingFirm(state, filled.legs, actorId);
       } else {
         if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
         legs = args.legs.map((leg, i) => writtenLeg(leg, i, actorId, to, at, dayLengthMs));
@@ -455,6 +456,10 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         debtorSettles({ state: agreements, obligationId: str(args, 'ref'), actorId, at }),
       );
       const o = d.obligation;
+      if (o.content.kind === 'wages')
+        throw new ToolRefusal('obligation:wages-are-settled-on-payday', {
+          note: 'The town pays the wages the firm owes on each payday; the worker can claim earned wages in 职场 any time.',
+        });
       const leg: AgreementLeg =
         o.content.kind === 'money'
           ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
@@ -645,3 +650,32 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
 }
 
 export { withAgreementEvents };
+
+/**
+ * An employ leg names the place its firm does business at (or the firm): the firm there that the
+ * proposer runs (refused when they run none there). The worker joins it in the firm's own trade,
+ * so the employ leg and the shift habit name that trade.
+ */
+function employingFirm(
+  state: OpenSocietyState,
+  legs: readonly AgreementLeg[],
+  actorId: string,
+): readonly AgreementLeg[] {
+  const employ = legs.find((leg) => leg.kind === 'employ');
+  if (employ === undefined || employ.kind !== 'employ') return legs;
+  const firm = Object.values(state.world.enterprises).find(
+    (e) =>
+      e.status !== 'closed' &&
+      (e.enterpriseId === employ.enterpriseId || e.placeId === employ.enterpriseId) &&
+      e.ownerAgentId === actorId,
+  );
+  if (firm === undefined)
+    throw new ToolRefusal('agreement:employ-at-a-firm-you-run', { place: employ.enterpriseId });
+  return legs.map((leg) =>
+    leg.kind === 'employ'
+      ? { ...leg, enterpriseId: firm.enterpriseId, occupation: firm.occupationName }
+      : leg.kind === 'habit' && leg.spec.kind === 'commute-work'
+        ? { ...leg, spec: { ...leg.spec, occupationName: firm.occupationName } }
+        : leg,
+  );
+}

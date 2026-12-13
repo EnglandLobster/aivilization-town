@@ -55,6 +55,15 @@ export function legProblem(
       if (!isText(leg.summary, 400)) return `${at_}:habit-summary`;
       continue;
     }
+    if (leg.kind === 'employ') {
+      if (!isText(leg.enterpriseId, 96) || !isText(leg.occupation, 100))
+        return `${at_}:employ-firm`;
+      if (!cents(leg.dailyCents)) return `${at_}:employ-wage`;
+      if (!Number.isSafeInteger(leg.everyMs) || leg.everyMs < 3_600_000)
+        return `${at_}:employ-pay-period`;
+      if (!Number.isSafeInteger(leg.until) || leg.until <= at) return `${at_}:employ-until`;
+      continue;
+    }
     if (leg.kind === 'pledge') {
       const a = leg.asset;
       if (a.kind === 'goods') {
@@ -195,6 +204,30 @@ export function respondToAgreement(input: {
       immediate.push(leg);
       return;
     }
+    if (leg.kind === 'employ') {
+      // The worker joins now; the town settles the wages on each payday until the term ends.
+      immediate.push(leg);
+      const dueAt = Math.min(input.at + leg.everyMs, leg.until);
+      const obligation: Obligation = {
+        id: `${agreement.id}.${index + 1}`,
+        source: { kind: 'agreement', id: agreement.id },
+        debtorId: leg.from,
+        creditorId: leg.to,
+        content: {
+          kind: 'wages',
+          enterpriseId: leg.enterpriseId,
+          everyMs: leg.everyMs,
+          until: leg.until,
+        },
+        dueAt,
+        graceUntil: dueAt + input.rules.graceMs,
+        status: 'open',
+        createdAt: input.at,
+      };
+      created.push(obligation);
+      events.push({ type: 'ObligationChanged', change: 'created', obligation });
+      return;
+    }
     const content = obligationContent(leg);
     if (leg.kind === 'act' || content === undefined || leg.due === undefined) {
       immediate.push(leg);
@@ -312,6 +345,23 @@ export function obligationDefaulted(obligation: Obligation, at: number): Agreeme
     type: 'ObligationChanged',
     change: 'defaulted',
     obligation: { ...obligation, status: 'defaulted', defaultedAt: at },
+  };
+}
+
+/**
+ * A wages obligation settled on its payday: the next payday within the term (`extended`, the same
+ * claim due again), or met for good when the term is over.
+ */
+export function wagesSettled(obligation: Obligation, at: number, graceMs: number): AgreementEvent {
+  const c = obligation.content;
+  if (c.kind !== 'wages') throw new Error('obligation:not-wages');
+  if (obligation.dueAt >= c.until) return obligationFulfilled(obligation, at, 'auto');
+  const dueAt = Math.min(obligation.dueAt + c.everyMs, c.until);
+  return {
+    type: 'ObligationChanged',
+    change: 'extended',
+    obligation: { ...obligation, status: 'open', dueAt, graceUntil: dueAt + graceMs },
+    by: 'auto',
   };
 }
 

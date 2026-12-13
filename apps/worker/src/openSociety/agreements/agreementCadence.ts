@@ -9,10 +9,14 @@ import {
   obligationDefaulted,
   obligationFulfilled,
   obligationsToSettle,
+  wagesSettled,
   type AgreementEvent,
   type AgreementLeg,
+  type Obligation,
 } from '@aivilization/agreements';
-import type { WorldCommandPolicies } from '@aivilization/world';
+import { unpaidEarnedCents } from '@aivilization/enterprise';
+import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
+import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -54,6 +58,20 @@ export function settleAgreementsNow(input: {
   let running = applyOpenSocietyEffects(input.state, effects);
   const lapsedIds = new Set(lapsed.map((o) => o.id));
   for (const o of due) {
+    if (o.content.kind === 'wages') {
+      const step = wagesPayday({
+        state: running,
+        manifest: input.manifest,
+        policies: input.policies,
+        obligation: o,
+        lapsed: lapsedIds.has(o.id),
+        requestId: `${input.requestId}:${o.id}`,
+      });
+      if (step === undefined) continue;
+      effects = mergeStepEffects(effects, step);
+      running = applyOpenSocietyEffects(running, step);
+      continue;
+    }
     const leg: AgreementLeg =
       o.content.kind === 'money'
         ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
@@ -127,4 +145,56 @@ export function agreementAddressedRequests(
       out.push({ kind: 'case-ruling', id: e.case.id, to: [e.case.filerId, e.case.respondentId] });
   }
   return out;
+}
+
+/**
+ * A payday of continuing employment: the town pays the worker what the firm owes them now (each
+ * earned and unpaid wage claim at the firm, as far as its cash goes, as the worker's own claim
+ * would). Paid in full: the next payday (or met, at the end of the term). Still owing past the
+ * grace: a default (the worker can still claim the wage, and sue). Undefined: nothing to do now.
+ */
+function wagesPayday(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly obligation: Obligation;
+  readonly lapsed: boolean;
+  readonly requestId: string;
+}): OpenSocietyEffects | undefined {
+  const o = input.obligation;
+  if (o.content.kind !== 'wages') return undefined;
+  const firmId = o.content.enterpriseId;
+  const owed = (state: OpenSocietyState) =>
+    Object.values(state.world.enterprises[firmId]?.earnedPayroll?.claims ?? {}).filter(
+      (claim) => claim.actorId === o.creditorId && unpaidEarnedCents(claim) > 0,
+    );
+  let running = input.state;
+  const worldEvents: WorldEvent[] = [];
+  for (const claim of owed(running)) {
+    if (!((running.world.enterprises[firmId]?.balance ?? 0) > 0)) break;
+    const events = dispatchOpenWorldCommand({
+      state: running,
+      manifest: input.manifest,
+      policies: input.policies,
+      actorId: o.creditorId,
+      requestId: `${input.requestId}:payday-${claim.id}`,
+      commandType: 'AgentClaimWage',
+      payload: { id: claim.id, expectedRevision: claim.revision },
+    });
+    if (events.some((e) => e.type === 'ActionRejected')) continue;
+    worldEvents.push(...events);
+    running = applyOpenSocietyEffects(running, { worldEvents: events });
+  }
+  const unpaid = owed(running).length > 0;
+  const graceMs = o.graceUntil - o.dueAt;
+  const agreementEvents: AgreementEvent[] = !unpaid
+    ? [wagesSettled(o, input.state.world.clock.now, graceMs)]
+    : input.lapsed
+      ? [obligationDefaulted(o, input.state.world.clock.now)]
+      : [];
+  if (worldEvents.length === 0 && agreementEvents.length === 0) return undefined;
+  return {
+    ...(worldEvents.length === 0 ? {} : { worldEvents }),
+    ...(agreementEvents.length === 0 ? {} : { agreementEvents }),
+  };
 }

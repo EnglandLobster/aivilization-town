@@ -67,6 +67,23 @@ export type AgreementLeg =
     }
   | {
       /**
+       * Continuing employment (持续雇佣): `from` (who runs a firm) employs `to` at the firm, at a
+       * day wage, until `until`. On acceptance `to` joins the firm's roster at that wage; their
+       * work is paid by the firm's payroll as it is earned (in proportion to the hours worked), and
+       * every `everyMs` the town settles what the firm still owes them (a wages obligation):
+       * what it cannot pay by the grace is a default, which the worker can claim and sue on.
+       */
+      readonly kind: 'employ';
+      readonly from: string;
+      readonly to: string;
+      readonly enterpriseId: string;
+      readonly occupation: string;
+      readonly dailyCents: number;
+      readonly everyMs: number;
+      readonly until: number;
+    }
+  | {
+      /**
        * An institution's own two-party act (a lease, a land grant, a licence …), performed on
        * acceptance by the institution's handler with the proposer's arguments. The counterparty's
        * acceptance of this agreement is their consent to exactly these arguments.
@@ -128,6 +145,16 @@ export type Agreement = {
 
 export type ObligationContent =
   | { readonly kind: 'money'; readonly amountCents: number }
+  /**
+   * The wages a firm owes its worker under continuing employment, settled every `everyMs` until
+   * `until`: what is owed is the worker's earned and unpaid wages at the firm on the day.
+   */
+  | {
+      readonly kind: 'wages';
+      readonly enterpriseId: string;
+      readonly everyMs: number;
+      readonly until: number;
+    }
   | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
   | { readonly kind: 'deed'; readonly text: string };
 

@@ -29,6 +29,11 @@ export const PUBLIC_EMPLOYMENT_POLICY = {
 export type PublicPostTerms = {
   readonly occupation: string;
   readonly placeIds: readonly string[];
+  /**
+   * How many people the town employs in it (its establishment, 编制): recruitment admits only into
+   * a vacant seat. Absent: as many as the recruitment cycle admits, every cycle.
+   */
+  readonly seats?: number;
 };
 export type PublicEmploymentFoundingTerms = {
   readonly recruitmentCapacity: 'per-settlement' | 'town-wide';
@@ -62,8 +67,13 @@ function validPosts(posts: unknown, ids: (v: unknown) => boolean): boolean {
       (post) =>
         post !== null &&
         typeof post === 'object' &&
-        Object.keys(post).sort().join(',') === 'occupation,placeIds' &&
-        ids((post as PublicPostTerms).placeIds),
+        ['occupation,placeIds', 'occupation,placeIds,seats'].includes(
+          Object.keys(post).sort().join(','),
+        ) &&
+        ids((post as PublicPostTerms).placeIds) &&
+        ((post as PublicPostTerms).seats === undefined ||
+          (Number.isSafeInteger((post as PublicPostTerms).seats) &&
+            (post as PublicPostTerms).seats! >= 1)),
     ) && ids(entries.map((post) => (post as PublicPostTerms).occupation))
   );
 }

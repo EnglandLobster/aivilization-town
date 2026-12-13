@@ -6,6 +6,7 @@ import {
   settlePublicLaborInterval,
   stopUnavailablePublicLabor,
   assertPublicLaborTimePolicy,
+  publicPostVacancies,
 } from '../publicLabor';
 import { advanceClock, createSeededRandom, rollProbabilityPercent } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
@@ -3241,9 +3242,12 @@ function appendRecruitmentCycleEvents(input: {
     const employment = input.projection.publicEmployment
       ? publicEmploymentAtCycle(input.projection.publicEmployment, cycleNumber)
       : undefined;
-    const policy = input.projection.publicEmployment
+    const termsPolicy = input.projection.publicEmployment
       ? (publicRecruitmentPolicy(input.projection.publicEmployment, cycleNumber) ?? input.policy)
       : input.policy;
+    // A post with an establishment admits only into its vacant seats (live run 4: six seats a
+    // day for posts that were full, paid from the treasury without end).
+    const policy = withVacantSeats(input.projection, termsPolicy, applications);
     const decision = resolveRecruitmentCycle({ applications, policy });
     const acceptedByApplicationId = new Map(
       decision.acceptedApplications.map((application) => [application.applicationId, application]),
@@ -3838,4 +3842,22 @@ function appendMatterExpiryEvents(input: {
       signal: 'betrayal',
     });
   }
+}
+
+/** The cycle's capacity of each seated post capped by its vacant seats now. */
+function withVacantSeats(
+  w: WorldProjection,
+  policy: RecruitmentCyclePolicy,
+  applications: readonly { readonly occupationName: string }[],
+): RecruitmentCyclePolicy {
+  if (w.publicLabor?.configuration.occupationSeats === undefined) return policy;
+  const capped: Record<string, number> = { ...policy.occupationCapacityOverrides };
+  for (const occupation of new Set(applications.map((a) => a.occupationName))) {
+    const vacant = publicPostVacancies(w, occupation);
+    if (vacant === undefined) continue;
+    const capacity =
+      policy.occupationCapacityOverrides[occupation] ?? policy.defaultOccupationCapacity;
+    capped[occupation] = Math.min(capacity, vacant);
+  }
+  return { ...policy, occupationCapacityOverrides: capped };
 }

@@ -11,6 +11,7 @@ import {
   proposeAgreement,
   respondToAgreement,
   ruleCase,
+  wagesSettled,
   type AgreementRules,
   type AgreementsState,
   type Decision,
@@ -237,5 +238,72 @@ describe('agreements-v1 domain', () => {
     });
     // Conservation of the claim: what moved plus what is still owed equals what was ordered.
     expect(12_000 + 18_000).toBe(30_000);
+  });
+
+  test('continuing employment: the worker joins now; each payday re-arms the wages until the term ends', () => {
+    const DAY = 24 * HOUR;
+    const filled = instantiateTemplate(
+      {
+        id: 'employ',
+        parameters: [
+          { name: 'wage', unit: 'yuan' },
+          { name: 'payEvery', unit: 'quantity' },
+          { name: 'until', unit: 'time' },
+        ],
+        legs: [
+          {
+            kind: 'employ',
+            from: 'proposer',
+            place: 'county-mill',
+            occupation: '磨坊工',
+            wage: '$wage',
+            everyDays: '$payEvery',
+            until: '$until',
+          },
+        ],
+      },
+      { proposerId: 'boss', counterpartyId: 'hand' },
+      { wage: 16_000, payEvery: 7, until: 10 * DAY },
+    );
+    if (!('legs' in filled)) throw new Error('missing');
+    expect(filled.legs[0]).toMatchObject({ kind: 'employ', dailyCents: 16_000, everyMs: 7 * DAY });
+    let s = fold(
+      EMPTY_AGREEMENTS_STATE,
+      proposeAgreement({
+        state: EMPTY_AGREEMENTS_STATE,
+        rules: RULES,
+        id: 'a1',
+        at: 0,
+        proposerId: 'boss',
+        counterpartyId: 'hand',
+        text: '雇你',
+        legs: filled.legs,
+      }),
+    );
+    const accepted = ok(
+      respondToAgreement({
+        state: s,
+        rules: RULES,
+        agreementId: 'a1',
+        actorId: 'hand',
+        accept: true,
+        at: 0,
+      }),
+    );
+    expect(accepted.immediate.map((leg) => leg.kind)).toEqual(['employ']);
+    s = applyAgreementEvents(s, accepted.events);
+    const wages = s.obligations['a1.1']!;
+    expect(wages).toMatchObject({ debtorId: 'boss', creditorId: 'hand', dueAt: 7 * DAY });
+    // Paid in full on the first payday: due again at the end of the term (not past it).
+    const next = wagesSettled(wages, 7 * DAY, RULES.graceMs);
+    expect(next).toMatchObject({
+      change: 'extended',
+      obligation: { dueAt: 10 * DAY, status: 'open' },
+    });
+    s = applyAgreementEvents(s, [next]);
+    // The last payday meets it for good.
+    expect(wagesSettled(s.obligations['a1.1']!, 10 * DAY, RULES.graceMs)).toMatchObject({
+      change: 'fulfilled',
+    });
   });
 });

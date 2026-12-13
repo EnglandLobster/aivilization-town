@@ -10,6 +10,7 @@ export {
   decideLeaveEnterprise,
   decidePayWage,
   decideSetEnterpriseJobPosting,
+  decideSetProductionLine,
   evaluateEnterpriseLifecycle,
   isEnterpriseOperational,
   normalizeEnterpriseState,

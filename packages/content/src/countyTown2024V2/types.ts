@@ -121,6 +121,8 @@ export type CountyV2Enterprise = {
   readonly monthlyRent: number;
   readonly inventory: Readonly<Record<string, number>>;
   readonly buildings: readonly string[];
+  /** firm-production-v1: what its people make when they come to work; absent: it only sells. */
+  readonly productionRecipeId?: string;
   readonly note: string;
 };
 

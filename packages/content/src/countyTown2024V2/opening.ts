@@ -129,6 +129,11 @@ export type CountyV2EnterpriseTemplate = {
   readonly monthlyRent: number;
   readonly inventory: Readonly<Record<string, number>>;
   readonly buildings: readonly string[];
+  /**
+   * What the firm makes when its people come to work (firm-production-v1): one recipe of its
+   * trade in the production table. Absent: a shop that only sells.
+   */
+  readonly line?: string;
 };
 
 /** The opening firms' templates (a later generation's opening picks from them). */
@@ -162,6 +167,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
       运输服务: 2_000,
     },
     buildings: ['bld-farm-old', 'bld-farm-shed'],
+    line: 'grow-rice',
   },
   {
     id: 'mill',
@@ -190,6 +196,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
       运输服务: 800,
     },
     buildings: ['bld-mill-old'],
+    line: 'mill-flour',
   },
   {
     id: 'noodle-shop',
@@ -216,6 +223,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
       包装耗材: 100,
     },
     buildings: ['bld-noodle-old'],
+    line: 'cook-bowl-noodles',
   },
   {
     id: 'restaurant',
@@ -243,6 +251,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
       包装耗材: 150,
     },
     buildings: ['bld-restaurant'],
+    line: 'cook-cooked-food',
   },
   {
     id: 'grocery',
@@ -303,6 +312,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 240_000,
     inventory: { 黏土: 800, 砂石: 200, 砖: 900, 柴油: 200, 电: 2_000, 运输服务: 1_500, 工具: 10 },
     buildings: ['bld-kiln'],
+    line: 'fire-bricks',
   },
   {
     id: 'cement-works',
@@ -319,6 +329,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 180_000,
     inventory: { 砂石: 1_200, 水泥: 200, 电: 1_500, 运输服务: 1_000, 工具: 8 },
     buildings: ['bld-cement'],
+    line: 'make-cement',
   },
   {
     id: 'carpentry',
@@ -335,6 +346,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 140_000,
     inventory: { 原木: 200, 板材: 160, 家具: 18, 五金件: 80, 修缮耗材: 40, 工具: 14 },
     buildings: ['bld-carpentry'],
+    line: 'make-furniture',
   },
   {
     id: 'tofu',
@@ -351,6 +363,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 70_000,
     inventory: { 大豆: 300, 豆腐: 60, 工具: 5, 电: 120, 包装耗材: 60 },
     buildings: ['bld-tofu'],
+    line: 'make-tofu',
   },
   {
     id: 'slaughter',
@@ -367,6 +380,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 90_000,
     inventory: { 生猪: 40, 猪肉: 40, 工具: 6, 电: 120, 包装耗材: 40 },
     buildings: ['bld-slaughter'],
+    line: 'slaughter-pig',
   },
   {
     id: 'oil-press',
@@ -383,6 +397,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 80_000,
     inventory: { 大豆: 400, 食用油: 60, 饲料: 100, 工具: 5, 电: 100, 包装耗材: 40 },
     buildings: ['bld-oil'],
+    line: 'press-oil',
   },
   {
     id: 'transport',
@@ -399,6 +414,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 160_000,
     inventory: { 柴油: 1_200, 运输服务: 2_000, 工具: 10 },
     buildings: ['bld-transport'],
+    line: 'haul-freight',
   },
   {
     id: 'textile',
@@ -415,6 +431,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 180_000,
     inventory: { 棉花: 600, 棉布: 200, 电: 600, 运输服务: 400, 工具: 8 },
     buildings: ['bld-textile'],
+    line: 'spin-cotton',
   },
   {
     id: 'garment',
@@ -431,6 +448,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 140_000,
     inventory: { 棉布: 260, 成衣: 40, 鞋: 30, 五金件: 30, 电: 200, 包装耗材: 100 },
     buildings: ['bld-garment'],
+    line: 'make-clothes',
   },
   {
     id: 'hardware',
@@ -447,6 +465,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 130_000,
     inventory: { 钢材: 400, 五金件: 100, 家电: 8, 电: 600, 工具: 12 },
     buildings: ['bld-hardware'],
+    line: 'forge-hardware',
   },
   {
     id: 'repair-shop',
@@ -463,6 +482,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 80_000,
     inventory: { 五金件: 60, 修理服务: 10, 电: 100, 工具: 8 },
     buildings: ['bld-repair'],
+    line: 'repair-appliance',
   },
   {
     id: 'teahouse',
@@ -479,6 +499,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 120_000,
     inventory: { 茶叶: 40, 茶水: 40, 日用品: 60, 电: 100, 包装耗材: 60 },
     buildings: ['bld-teahouse'],
+    line: 'brew-tea',
   },
   {
     id: 'tavern',
@@ -495,6 +516,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 110_000,
     inventory: { 白酒: 80, 酒水: 30, 日用品: 40, 电: 100, 包装耗材: 40 },
     buildings: ['bld-tavern'],
+    line: 'pour-wine',
   },
   {
     id: 'inn',
@@ -511,6 +533,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 200_000,
     inventory: { 日用品: 200, 住宿: 20, 电: 200, 水: 60, 包装耗材: 40 },
     buildings: ['bld-inn'],
+    line: 'lodge-night',
   },
   {
     id: 'gym',
@@ -527,6 +550,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 140_000,
     inventory: { 日用品: 80, 球馆时段: 20, 电: 200, 工具: 4 },
     buildings: ['bld-gym'],
+    line: 'court-hour',
   },
   {
     id: 'barber',
@@ -543,6 +567,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 90_000,
     inventory: { 日化用品: 60, 理发: 20, 电: 60, 工具: 4 },
     buildings: ['bld-barber'],
+    line: 'haircut',
   },
   {
     id: 'vocational',
@@ -559,6 +584,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 150_000,
     inventory: { 日用品: 80, 职教课时: 20, 电: 100 },
     buildings: ['bld-vocational'],
+    line: 'class-hour',
   },
   {
     id: 'power-station',
@@ -575,6 +601,7 @@ export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate
     monthlyRent: 200_000,
     inventory: { 柴油: 200, 电: 3_000, 工具: 10 },
     buildings: ['bld-power'],
+    line: 'generate-electricity',
   },
 ];
 
@@ -954,9 +981,24 @@ export function countyV2OpeningOfDefinition(
  * The opening for N total residents and a seed. N counts every age, not only adults. The returned
  * value is deeply frozen; the same N and seed always give the same bytes.
  */
+/**
+ * How the opening staffs its firms. `county-sample` (v2, v3): each firm gets 5% of its county
+ * headcount (at least one hand), whatever the town's people. `population` (g2 bands): the firms
+ * share the working-age adults the town has, in proportion to their county headcount, after their
+ * owners and the public posts, leaving `COUNTY_OPENING_OWN_ACCOUNT_SHARE` of them on their own
+ * account (as the fishbowl does); a firm takes no more hands than its cash pays for a month.
+ */
+export type CountyV2Staffing = 'county-sample' | 'population';
+
+/** The share of working-age adults a `population`-staffed opening leaves without an employer. */
+export const COUNTY_OPENING_OWN_ACCOUNT_SHARE = 0.1;
+/** Days of its opening wage bill a firm's opening cash must cover (`population` staffing). */
+export const COUNTY_OPENING_WAGE_COVER_DAYS = 30;
+
 export function countyTownV2Opening(
   n: CountyV2Size,
   seed: string = COUNTY_V2_DEFAULT_SEED,
+  staffing: CountyV2Staffing = 'county-sample',
 ): CountyV2Opening {
   assertSize(n);
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
@@ -1003,8 +1045,29 @@ export function countyTownV2Opening(
   const employeePool = eligible.filter((person) => !ownerIds.has(person.id));
   const assignedEmployees = new Set<string>();
   let poolCursor = 0;
-  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
-    const slots = Math.max(1, Math.round(template.employees * 0.05 * scale));
+  // `population`: the hands the town's working-age adults leave after owners, public posts and
+  // those on their own account, shared by county headcount, each firm's capped by its cash.
+  const publicSeats = Math.round(n * 0.1);
+  const handsAvailable = Math.max(
+    0,
+    eligible.length -
+      ownerIds.size -
+      publicSeats -
+      Math.round(eligible.length * COUNTY_OPENING_OWN_ACCOUNT_SHARE),
+  );
+  const shares = distribute(
+    handsAvailable,
+    COUNTY_V2_ENTERPRISE_TEMPLATES.map((template) => template.employees),
+  );
+  for (const [index, template] of COUNTY_V2_ENTERPRISE_TEMPLATES.entries()) {
+    const affordable = Math.floor(
+      template.cash /
+        (COUNTY_OPENING_WAGE_COVER_DAYS * countyV2OccupationWage(template.workerJobs[0]!)),
+    );
+    const slots =
+      staffing === 'population'
+        ? Math.min(shares[index]!, affordable)
+        : Math.max(1, Math.round(template.employees * 0.05 * scale));
     for (let slot = 0; slot < slots && poolCursor < employeePool.length; slot += 1) {
       while (
         poolCursor < employeePool.length &&
@@ -1021,7 +1084,7 @@ export function countyTownV2Opening(
   }
 
   // Public posts: 10% of the population, scaled by N, filled from the remaining adults.
-  const publicTarget = Math.round(n * 0.1);
+  const publicTarget = publicSeats;
   const publicEmployeeIds: string[] = [];
   const templatePosts = COUNTY_V2_PUBLIC_TEMPLATES.flatMap((employer) =>
     employer.posts.flatMap((post) =>
@@ -1191,6 +1254,7 @@ export function countyTownV2Opening(
       monthlyRent: template.monthlyRent,
       inventory: template.inventory,
       buildings: template.buildings,
+      ...(template.line === undefined ? {} : { productionRecipeId: template.line }),
       note: template.name,
     };
   });

@@ -25,6 +25,7 @@ import {
   hasPrivateEmployment,
   homeTitlesOf,
   propertyRegistryOf,
+  publicPostVacancies,
   readW3CityProjection,
   readW4BankingState,
 } from '@aivilization/world';
@@ -168,7 +169,7 @@ function workAffordances(c: AffordanceContext): Affordance[] {
     return {
       identity: ['make', firm.enterpriseId, recipe.id],
       snapshot: [Math.min(units, 9999)],
-      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
+      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}${recipe.id === firm.productionRecipeId ? '（店里在做的）' : ''}（每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
       needs: 'quantity',
       call: ({ quantity }) => ({
         name: 'world.work',
@@ -181,11 +182,14 @@ function workAffordances(c: AffordanceContext): Affordance[] {
       }),
     };
   });
+  const line = (c.policies.firmRecipes ?? []).find(
+    (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
+  );
   if (!owner && recipes.length === 0)
     out.push({
       identity: ['work', occupation, firm.enterpriseId],
       snapshot: [],
-      label: `上班做${occupation}，4 小时（数量写小时数）`,
+      label: `上班做${occupation}${line === undefined ? '' : `（店里在做 ${goodsText(line.outputs)}，眼下料不够，做不出货）`}，4 小时（数量写小时数）`,
       needs: 'quantity',
       call: ({ quantity }) => ({
         name: 'world.work',
@@ -247,8 +251,12 @@ export function publicApplications(c: AffordanceContext):
     applied: new Set(mine.map((a) => a.occupationName)),
     nextCycleAt: cycleDurationMs === undefined ? undefined : (cycle + 1) * cycleDurationMs,
     cycle,
+    // A post with an establishment admits only into its vacant seats.
     capacity: (occupation) =>
-      terms.occupationCapacityOverrides[occupation] ?? terms.defaultOccupationCapacity,
+      Math.min(
+        terms.occupationCapacityOverrides[occupation] ?? terms.defaultOccupationCapacity,
+        publicPostVacancies(w, occupation) ?? Number.MAX_SAFE_INTEGER,
+      ),
     applicants: (occupation) =>
       w.jobApplications.filter(
         (a) => thisCycle(a) && a.occupationName === occupation && a.status === 'pending',
@@ -1267,6 +1275,16 @@ export function firmLines(c: AffordanceContext): string[] {
       lines.push(
         `${e.name}能做：${makes.join('；')}。在店里「此地」干活就做这些（料从店里库存出，货进店里库存）。`,
       );
+    // The firm's line: what its people make when they come to work (a shift kept by habit too).
+    const line = (c.policies.firmRecipes ?? []).find(
+      (r) => r.id === e.productionRecipeId && r.industryTag === e.industryTag,
+    );
+    if (line !== undefined)
+      lines.push(
+        `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory)} 份）；要改做别的，在这里改。`,
+      );
+    else if (makes.length > 0)
+      lines.push(`${e.name}还没定做什么：雇工照班来上工不出货，先在这里定下做什么。`);
     // What a recipe still lacks, so the owner knows what to buy in (外地, or a counter in town).
     for (const recipe of (c.policies.firmRecipes ?? []).filter(
       (r) => r.industryTag === e.industryTag && firmRecipeUnitsInStock(r, e.inventory) < 1,
@@ -1351,6 +1369,19 @@ const organisation: AffordanceProvider = {
               }),
             });
           }
+        // The firm's line: what its people's work makes (the owner chalks it up on the board).
+        for (const recipe of (c.policies.firmRecipes ?? []).filter(
+          (r) => r.industryTag === e.industryTag && r.id !== e.productionRecipeId,
+        ))
+          out.push({
+            identity: ['line', e.enterpriseId, recipe.id],
+            snapshot: [],
+            label: `让${e.name}${e.productionRecipeId === undefined ? '' : '改'}做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；店里的料够做 ${firmRecipeUnitsInStock(recipe, e.inventory)} 份）：雇工照班来上工就做这个`,
+            call: () => ({
+              name: 'world.set_production_line',
+              arguments: { enterpriseId: e.enterpriseId, recipeId: recipe.id },
+            }),
+          });
         out.push({
           identity: ['hire', e.enterpriseId],
           snapshot: [e.jobPosting?.wageOffer ?? 0, e.jobPosting?.openSlots ?? 0],
@@ -1435,8 +1466,36 @@ const organisation: AffordanceProvider = {
               },
             }),
           });
+          if (shop !== undefined)
+            out.push({
+              identity: ['employ-agreement', e.enterpriseId],
+              snapshot: [],
+              label: `长期雇一个人来${e.name}做${e.occupationName}：to=对方 ID，amount=日薪（元），when=雇到什么时候（如 第 90 天）；对方答应就进店里名册，每天 08:00-16:00 照班上工，工钱按上工时长算、店里有钱当天付，每 30 天镇上把欠的工钱结清`,
+              needs: 'amount',
+              asks: ['to', 'when'],
+              call: ({ amountCents, to, when }) => ({
+                name: 'agreements.propose',
+                arguments: {
+                  to,
+                  text: `雇你来${e.name}做${e.occupationName}，每天 08:00 到 16:00，日薪 ${amountCents / 100} 元，每 30 天结一次，干到 ${when}`,
+                  template: 'employ',
+                  values: {
+                    occupation: e.occupationName,
+                    place: shop,
+                    leaveAt: '08:00',
+                    workUntil: '16:00',
+                    wage: `${amountCents / 100} 元`,
+                    payEvery: 30,
+                    until: when,
+                  },
+                },
+              }),
+            });
           for (const employee of [...e.employeeAgentIds].sort()) {
             if (shop === undefined) continue;
+            // An employee works in the job they hold (it can differ from the firm's opening
+            // occupation: the supermarket's clerk), so the shift names their job.
+            const job = w.agents[employee]?.job ?? e.occupationName;
             // A shift already offered and waiting is not offered again from the menu; one already
             // agreed is said on the line, as an order book shows what was ordered (live run 4: one
             // employer sent the same shift twice; 13 offers among 112 repeated an earlier one).
@@ -1447,7 +1506,7 @@ const organisation: AffordanceProvider = {
               snapshot: [shifts.agreed?.id ?? ''],
               label:
                 shifts.agreed === undefined
-                  ? `给 ${nameOf(c, employee)}（${employee}）排班：when=每天几点到几点（如 08:00-16:00），在${e.name}做${e.occupationName}；对方答应后照班上工`
+                  ? `给 ${nameOf(c, employee)}（${employee}）排班：when=每天几点到几点（如 08:00-16:00），在${e.name}做${job}；对方答应后照班上工`
                   : `给 ${nameOf(c, employee)}（${employee}）改班：现在按 ${shifts.agreed.id} 每天 ${shifts.agreed.hours} 上工；when=新的钟点（如 09:00-17:00）`,
               asks: ['when'],
               call: ({ when }) => {
@@ -1456,9 +1515,9 @@ const organisation: AffordanceProvider = {
                   name: 'agreements.propose',
                   arguments: {
                     to: employee,
-                    text: `请你每天 ${leaveAt} 到 ${workUntil} 来${e.name}做${e.occupationName}`,
+                    text: `请你每天 ${leaveAt} 到 ${workUntil} 来${e.name}做${job}`,
                     template: 'shift',
-                    values: { occupation: e.occupationName, place: shop, leaveAt, workUntil },
+                    values: { occupation: job, place: shop, leaveAt, workUntil },
                   },
                 };
               },

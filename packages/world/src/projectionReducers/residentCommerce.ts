@@ -266,6 +266,16 @@ export function applyResidentCommerceProjection(
   const enterprises = cowRecord('enterprises', w.enterprises);
   let enterprisesChanged = false;
   let escrowDelta = 0;
+  // A firm that buys in this commit (a local wholesale purchase, `buyerAccount`): its cash out is
+  // a purchase in its books (进货), a refund to it takes the purchase back; never a sale. Firms
+  // only buy since that record existed, so every older record reads as it did.
+  const buyingFirms = new Set(
+    e.payload.events.flatMap((event) =>
+      event.type === 'OrderChanged' && event.order.buyerAccount !== undefined
+        ? [event.order.buyerAccount.id]
+        : [],
+    ),
+  );
   for (const t of e.payload.transactions) {
     assertMoneySupplyDelta({ transaction: t, moneySupplyDelta: 0 });
     for (const entry of t.entries) {
@@ -281,7 +291,11 @@ export function applyResidentCommerceProjection(
           enterprise = enterprises[id];
         if (!enterprise) throw new Error('invalid-commerce-balance');
         try {
-          enterprises[id] = applyEnterpriseCommerceCash(enterprise, entry.amount);
+          enterprises[id] = applyEnterpriseCommerceCash(
+            enterprise,
+            entry.amount,
+            buyingFirms.has(id) ? 'purchase' : 'sale',
+          );
         } catch {
           throw new Error('invalid-commerce-balance');
         }

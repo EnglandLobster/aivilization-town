@@ -107,3 +107,64 @@ test('a mill hand makes flour from the mill stock; money only moves as wage; rep
     runtime.close();
   }
 }, 60_000);
+
+test("work that names no recipe makes the firm's line; only its owner sets it, within its trade", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'firm-line-'));
+  dirs.push(dir);
+  const manifest = createTownManifest({
+    profile: 'county-g2',
+    count: 40,
+    seed: 'firm-line',
+    ...townV2LifeFeatures(1),
+  });
+  const runtime = new OpenSocietyRuntime(dir, manifest);
+  try {
+    const mill = runtime.state.world.enterprises['mill']!;
+    const worker = mill.employeeAgentIds[0]!;
+    const owner = mill.ownerAgentId;
+    // The opening's line: the mill makes flour.
+    expect(mill.productionRecipeId).toBe('mill-flour');
+    const set = (actor: string, recipeId: string, id: string) =>
+      call(runtime, actor, 'world.set_production_line', { enterpriseId: 'mill', recipeId }, id);
+    expect(set(worker, 'mill-rice', 's0').ok).toBe(false);
+    expect(set(owner, 'cook-bowl-noodles', 's1').ok).toBe(false);
+    expect(set(owner, 'mill-rice', 's2')).toMatchObject({ ok: true });
+    expect(runtime.state.world.enterprises['mill']!.productionRecipeId).toBe('mill-rice');
+    while (runtime.state.world.clock.now < 8 * HOUR)
+      runtime.advanceTime(HOUR, `night-${runtime.state.world.clock.now}`);
+    if (runtime.state.world.agents[worker]?.locationId !== 'county-mill')
+      expect(
+        call(runtime, worker, 'world.move', { targetLocationId: 'county-mill' }, 'm1').ok,
+      ).toBe(true);
+    for (let i = 0; i < 48 && runtime.state.world.agents[worker]?.locationId !== 'county-mill'; i++)
+      runtime.advanceTime(5 * 60_000, `walk-${i}`);
+    const stock = runtime.state.world.enterprises['mill']!.inventory;
+    const start = runtime.state.world.clock.now;
+    // A shift kept by habit names no recipe: it makes the line.
+    expect(
+      call(
+        runtime,
+        worker,
+        'world.work',
+        { occupationName: runtime.state.world.agents[worker]!.job, laborSeconds: 2 * 3600 },
+        'w1',
+      ),
+    ).toMatchObject({ ok: true });
+    while (runtime.state.world.clock.now < start + 2 * HOUR + 60_000)
+      runtime.advanceTime(HOUR, `work-${runtime.state.world.clock.now}`);
+    const after = runtime.state.world.enterprises['mill']!.inventory;
+    expect(after['大米']! - stock['大米']!).toBeGreaterThan(0);
+    expect(stock['稻谷']! - after['稻谷']!).toBeGreaterThan(0);
+    expect(after['面粉']).toBe(stock['面粉']);
+    const world = digest(runtime.state.world);
+    runtime.close();
+    const reopened = new OpenSocietyRuntime(dir, manifest);
+    try {
+      expect(digest(reopened.state.world)).toBe(world);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    runtime.close();
+  }
+}, 60_000);

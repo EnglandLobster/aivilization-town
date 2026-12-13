@@ -30,6 +30,17 @@ export type TemplateShape = {
         readonly summary: string;
       }
     | {
+        /** Continuing employment at the firm at `place` (the caller resolves the firm). */
+        readonly kind: 'employ';
+        readonly from: Side;
+        readonly place: string;
+        readonly occupation: string;
+        /** A day wage (yuan parameter), a pay period in days (quantity), the end of the term. */
+        readonly wage: string;
+        readonly everyDays: string;
+        readonly until: string;
+      }
+    | {
         readonly kind: 'pledge';
         readonly from: Side;
         /** Goods: a commodity and a quantity; or a property. */
@@ -50,6 +61,8 @@ export function instantiateTemplate(
   template: TemplateShape,
   parties: { readonly proposerId: string; readonly counterpartyId: string },
   values: TemplateValues,
+  /** The town's day, for a period written in days. */
+  dayLengthMs = 86_400_000,
 ): { readonly legs: readonly AgreementLeg[] } | { readonly missing: readonly string[] } {
   const missing = template.parameters
     .filter((p) => values[p.name] === undefined)
@@ -90,6 +103,17 @@ export function instantiateTemplate(
           summary: leg.summary.replace(/\$([a-zA-Z][a-zA-Z0-9]*)/gu, (_, name: string) =>
             String(values[name] ?? `$${name}`),
           ),
+        };
+      if (leg.kind === 'employ')
+        return {
+          kind: 'employ',
+          ...side(leg.from),
+          // The place until the caller resolves the firm that does business there.
+          enterpriseId: str(leg.place),
+          occupation: str(leg.occupation),
+          dailyCents: num(leg.wage),
+          everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
+          until: num(leg.until),
         };
       if (leg.kind === 'pledge')
         return {

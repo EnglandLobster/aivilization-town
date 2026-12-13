@@ -27,6 +27,8 @@ const clip = (text: string, max: number) =>
 function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest): Names {
   // Name and ID, as the dossier writes people: a name alone was taken for another resident's.
   return (id) => {
+    const firm = state.world.enterprises[id];
+    if (firm !== undefined) return `${firm.name}（${id}）`;
     const display = residentIdentity(state, manifest, id)?.displayName;
     return display === undefined || display === id ? id : `${display}（${id}）`;
   };
@@ -38,6 +40,8 @@ export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: num
   const who = leg.from === viewer ? '你' : name(leg.from);
   const whom = leg.to === viewer ? '你' : name(leg.to);
   if (leg.kind === 'habit') return `${who}从此按习惯：${clip(leg.summary, 60)}`;
+  if (leg.kind === 'employ')
+    return `${who}雇${whom}在${name(leg.enterpriseId)}做${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（按上工时长算，店里有钱当天付），每 ${Math.round(leg.everyMs / day)} 天镇上把欠的工钱结清，干到 ${timeText(leg.until, day)}`;
   if (leg.kind === 'pledge')
     return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
@@ -46,12 +50,14 @@ export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: num
   return `${who}${when}为${whom}做到「${clip(leg.text, 40)}」`;
 }
 
-function obligationWhat(o: Obligation): string {
+function obligationWhat(o: Obligation, name: Names = (id) => id): string {
   return o.content.kind === 'money'
     ? yuanText(o.content.amountCents)
     : o.content.kind === 'goods'
       ? `${o.content.commodity} ${o.content.quantity}`
-      : `「${clip(o.content.text, 40)}」`;
+      : o.content.kind === 'wages'
+        ? `${name(o.content.enterpriseId)}欠下的工钱`
+        : `「${clip(o.content.text, 40)}」`;
 }
 
 const SOON_DAYS = 3;
@@ -65,7 +71,11 @@ const SOON_DAYS = 3;
 export function dueText(o: Obligation, viewer: string, name: Names, day: number): string {
   const due = timeText(o.dueAt, day);
   if (o.content.kind === 'deed') return '';
-  const what = obligationWhat(o);
+  const what = obligationWhat(o, name);
+  if (o.content.kind === 'wages')
+    return o.debtorId === viewer
+      ? `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠${name(o.creditorId)}的工钱结清；店里钱不够就在宽限期里再试，过了宽限期记欠薪违约（对方可以讨薪、起诉）`
+      : `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠你的工钱结清；结不清过了宽限期记欠薪违约，你可以在 职场 讨薪，或起诉`;
   if (o.debtorId === viewer)
     return o.content.kind === 'money'
       ? `${due} 到期时镇上自动从你账上付 ${what} 给${name(o.creditorId)}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。想提前还用 respond pay`
@@ -139,20 +149,20 @@ export function pendingRequestLines(
     if (o.debtorId === actorId && o.content.kind !== 'deed') {
       if (o.status === 'defaulted')
         lines.push(
-          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}，已违约（${timeText(o.dueAt, day)}到期）`,
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o, name)}，已违约（${timeText(o.dueAt, day)}到期）`,
         );
       else if (o.dueAt - now <= SOON_DAYS * day)
         lines.push(
-          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}：${dueText(o, actorId, name, day)}`,
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o, name)}：${dueText(o, actorId, name, day)}`,
         );
     } else if (o.creditorId === actorId) {
       if (o.status === 'defaulted')
         lines.push(
-          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o)}，已违约（可宽限、豁免、转让或起诉${securityFor(s, o.id) === undefined ? '' : '，或收走押品抵债'}）`,
+          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o, name)}，已违约（可宽限、豁免、转让或起诉${securityFor(s, o.id) === undefined ? '' : '，或收走押品抵债'}）`,
         );
       else if (o.content.kind === 'deed' && o.dueAt <= now)
         lines.push(
-          `[${o.id}] ${name(o.debtorId)}答应为你做到${obligationWhat(o)}，已到期：做到了就确认，没做到可起诉`,
+          `[${o.id}] ${name(o.debtorId)}答应为你做到${obligationWhat(o, name)}，已到期：做到了就确认，没做到可起诉`,
         );
     }
   }
@@ -216,7 +226,7 @@ function obligationView(o: Obligation, viewer: string, name: Names, day: number)
     ref: o.id,
     owes: o.debtorId === viewer ? '你' : name(o.debtorId),
     to: o.creditorId === viewer ? '你' : name(o.creditorId),
-    what: obligationWhat(o),
+    what: obligationWhat(o, name),
     due: timeText(o.dueAt, day),
     status: o.status,
     ...(o.status === 'open' && o.content.kind !== 'deed'

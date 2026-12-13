@@ -118,6 +118,12 @@ export type AgentJoinEnterprisePayload = {
   readonly enterpriseId: string;
 };
 
+/** firm-production-v1: what the firm's work makes from now on (a recipe of its trade). */
+export type AgentSetProductionLinePayload = {
+  readonly enterpriseId: string;
+  readonly recipeId: string;
+};
+
 export type AgentFundEnterprisePayload = {
   readonly enterpriseId: string;
   readonly amount: number;
@@ -915,6 +921,17 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
     ...(typeof placeId === 'string' ? { placeId: placeId.trim() } : {}),
     ...(typeof industryTag === 'string' ? { industryTag: industryTag.trim() } : {}),
   };
+}
+
+export function assertAgentSetProductionLinePayload(
+  payload: unknown,
+): AgentSetProductionLinePayload {
+  if (!isRecord(payload)) throw new Error('AgentSetProductionLine payload must be an object');
+  const enterpriseId = payload['enterpriseId'];
+  const recipeId = payload['recipeId'];
+  assertEnterpriseId(enterpriseId, 'AgentSetProductionLine enterpriseId');
+  assertBoundedNonEmptyString(recipeId, 'AgentSetProductionLine recipeId', 96);
+  return { enterpriseId: enterpriseId.trim(), recipeId: recipeId.trim() };
 }
 
 export function assertAgentJoinEnterprisePayload(payload: unknown): AgentJoinEnterprisePayload {

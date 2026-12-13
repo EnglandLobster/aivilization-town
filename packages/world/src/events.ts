@@ -574,6 +574,8 @@ export type EnterpriseFoundedPayload = {
   /** Its place of business and trade; absent on firms founded before they were recorded. */
   readonly placeId?: string;
   readonly industryTag?: string;
+  /** The line it opens with; absent: none yet. */
+  readonly productionRecipeId?: string;
 };
 
 export type EnterpriseMemberJoinedPayload = {
@@ -594,6 +596,14 @@ export type EnterpriseJobPostingUpdatedPayload = {
   readonly ownerAgentId: AgentId;
   readonly wageOffer: number;
   readonly openSlots: number;
+};
+
+/** firm-production-v1: the owner sets what the firm's work makes (its line). */
+export type EnterpriseProductionLineSetPayload = {
+  readonly managementAuthority?: EnterpriseManagementAuthority;
+  readonly enterpriseId: string;
+  readonly actorId: AgentId;
+  readonly recipeId: string;
 };
 
 export type EnterpriseEmployeeLeftPayload = {
@@ -2122,6 +2132,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseDividendPaid: EnterpriseDividendPaidPayload;
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
+  readonly EnterpriseProductionLineSet: EnterpriseProductionLineSetPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

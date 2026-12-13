@@ -281,9 +281,20 @@ export function handleResidentLabor(input: {
           : !enterprise.employeeAgentIds.includes(actor.agentId) || actor.job !== p.occupationName)
       )
         throw Error('current-operational-employment-required');
+      // Work that names no recipe makes the firm's line (the owner's board): a shift kept by habit
+      // comes to work and makes what the shop is making. The line's inputs need not be in stock
+      // now; a unit the stock cannot supply when the work settles is not made.
+      const line =
+        p.recipeId === undefined && enterprise.productionRecipeId !== undefined
+          ? input.policies.firmRecipes?.find(
+              (candidate) =>
+                candidate.id === enterprise.productionRecipeId &&
+                candidate.industryTag === enterprise.industryTag,
+            )
+          : undefined;
       const recipe =
         p.recipeId === undefined
-          ? undefined
+          ? line
           : input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId);
       if (p.recipeId !== undefined) {
         if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);

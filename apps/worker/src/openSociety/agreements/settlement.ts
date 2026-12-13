@@ -11,7 +11,7 @@ import {
   type AgreementLeg,
   type SecurityRight,
 } from '@aivilization/agreements';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, type CoreCommandType } from '@aivilization/sim-core';
 import {
   agreementSettlementEvent,
   handlePropertyLien,
@@ -128,13 +128,15 @@ const legText = (leg: AgreementLeg) =>
     ? `pay ${yuanText(leg.amountCents)}`
     : leg.kind === 'deliver'
       ? `deliver ${leg.quantity} ${leg.commodity}`
-      : leg.kind === 'act'
-        ? leg.summary
-        : leg.kind === 'habit'
+      : leg.kind === 'employ'
+        ? `employ at ${leg.enterpriseId} as ${leg.occupation} for ${yuanText(leg.dailyCents)} a day`
+        : leg.kind === 'act'
           ? leg.summary
-          : leg.kind === 'pledge'
-            ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
-            : leg.text;
+          : leg.kind === 'habit'
+            ? leg.summary
+            : leg.kind === 'pledge'
+              ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
+              : leg.text;
 
 /** The lien a property security right registers in the property registry. */
 export const securityLienId = (securityId: string) => `lien:security:${securityId}`;
@@ -232,6 +234,8 @@ export function settleLegs(input: {
           note: 'Goods change hands in person: both at one place, and the giver holds them.',
         });
       add({ worldEvents: events });
+    } else if (leg.kind === 'employ') {
+      add({ worldEvents: employEvents(running, input, leg, index) });
     } else if (leg.kind === 'habit') {
       // The keeper's own habit from now on, written as they would write it themselves. A new shift
       // at a workplace where the keeper already keeps one with other hours is that shift moved:
@@ -316,6 +320,66 @@ export function settleLegs(input: {
     }
   });
   return { effects, acts, summary: input.legs.filter((l) => l.kind !== 'deed').map(legText) };
+}
+
+/**
+ * Continuing employment on acceptance: the worker joins the firm's roster at the agreed day wage,
+ * through the firm's own commands (its posting at that wage, then the worker's joining); a posting
+ * the firm had stands again afterwards at its own wage, one place fewer.
+ */
+function employEvents(
+  state: OpenSocietyState,
+  input: {
+    readonly manifest: OpenSocietyManifest;
+    readonly requestId: string;
+    readonly ports: SettlementPorts;
+  },
+  leg: Extract<AgreementLeg, { kind: 'employ' }>,
+  index: number,
+): WorldEvent[] {
+  const firm = state.world.enterprises[leg.enterpriseId];
+  if (firm === undefined) throw new ToolRefusal('employ:no-such-firm', { firm: leg.enterpriseId });
+  const prior = firm.jobPosting;
+  let running = state;
+  const events: WorldEvent[] = [];
+  const run = (actorId: string, commandType: CoreCommandType, payload: unknown, step: string) => {
+    const out = dispatchOpenWorldCommand({
+      state: running,
+      manifest: input.manifest,
+      policies: input.ports.policies,
+      actorId,
+      requestId: `${input.requestId}:employ-${index}-${step}`,
+      commandType,
+      payload,
+    });
+    const refused = out.find((e) => e.type === 'ActionRejected');
+    if (refused)
+      throw new ToolRefusal(`employ:${step}-refused`, {
+        reason: (refused.payload as { reason?: string }).reason,
+      });
+    events.push(...out);
+    running = applyOpenSocietyEffects(running, { worldEvents: out });
+  };
+  const slots = (n: number) => Math.min(firm.maxEmployees, n);
+  run(
+    leg.from,
+    'AgentSetEnterpriseJobPosting',
+    {
+      enterpriseId: firm.enterpriseId,
+      wageOffer: leg.dailyCents,
+      openSlots: slots(Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + 1)),
+    },
+    'post',
+  );
+  run(leg.to, 'AgentJoinEnterprise', { enterpriseId: firm.enterpriseId }, 'join');
+  if (prior !== undefined)
+    run(
+      leg.from,
+      'AgentSetEnterpriseJobPosting',
+      { enterpriseId: firm.enterpriseId, wageOffer: prior.wageOffer, openSlots: prior.openSlots },
+      'repost',
+    );
+  return events;
 }
 
 /**

@@ -963,6 +963,22 @@ function latestSnapshotWorld(root) {
   return parsed?.state?.world ?? parsed?.world;
 }
 
+/** Each resident's life stage in the latest snapshot ('retired' for a retiree), when recorded. */
+function latestLifeStages(root) {
+  const snapDir = join(root, 'journal-snapshots');
+  if (!existsSync(snapDir)) return {};
+  const last = readdirSync(snapDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .at(-1);
+  if (last === undefined) return {};
+  const life = parse(readFileSync(join(snapDir, last), 'utf8'))?.state?.lifeCourse;
+  const stages = {};
+  for (const [id, r] of Object.entries(life?.residents ?? {})) stages[id] = r.stage;
+  for (const id of Object.keys(life?.retirements ?? {})) stages[id] = 'retired';
+  return stages;
+}
+
 function loopBreakpoints(data, usageStats) {
   const initialWorld = data.manifest.initialWorld ?? {};
   const initialEnts = initialWorld.enterprises ?? {};
@@ -1222,8 +1238,16 @@ function loopBreakpoints(data, usageStats) {
         agents[p.agentId].zeroCapRejected += 1;
       else agents[p.agentId].lostCompetition += 1;
     }
+  // Unemployed: adults of working age without a job (live run 4 counted children and retirees:
+  // 51 of its 77). A town without a recorded life stage counts everyone not retired.
+  const stages = latestLifeStages(data.root);
   const unemployed = Object.values(agents)
-    .filter((a) => a.finalJob === null)
+    .filter(
+      (a) =>
+        a.finalJob === null &&
+        !a.retired &&
+        (stages[a.id] === undefined || stages[a.id] === 'adult'),
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
   const idleEmployed = Object.values(agents)
     .filter((a) => a.finalJob !== null && a.workOk === 0 && a.shelveOk === 0 && a.buyOk === 0)
@@ -1434,7 +1458,9 @@ function markdown(results) {
     ),
   );
   out.push(
-    row('期末失业居民（人）', (r) => (r.breakpoints ? r.breakpoints.unemployed.length : '—')),
+    row('期末失业的劳动年龄居民（人）', (r) =>
+      r.breakpoints ? r.breakpoints.unemployed.length : '—',
+    ),
   );
   out.push(
     row('单向流动商品（只出不进/只进不出）', (r) =>
@@ -1565,7 +1591,7 @@ function markdown(results) {
       }）；柜台货架售罄未补 ${bp.shelvesZeroed.length} 个`,
     );
     out.push(
-      `- **长期失业与闲置**：期末失业 ${bp.unemployed.length} 人（其中有工作却 0 上班/0 经营的闲置在岗者 ${bp.idleEmployed.length} 人）；申请公岗落选：岗位本轮 0 名额 ${bp.unemployed.reduce((s, a) => s + a.zeroCapRejected, 0)} 次，有名额但竞争落选 ${bp.unemployed.reduce((s, a) => s + a.lostCompetition, 0)} 次`,
+      `- **长期失业与闲置**：期末失业的劳动年龄居民 ${bp.unemployed.length} 人（其中有工作却 0 上班/0 经营的闲置在岗者 ${bp.idleEmployed.length} 人）；申请公岗落选：岗位本轮 0 名额 ${bp.unemployed.reduce((s, a) => s + a.zeroCapRejected, 0)} 次，有名额但竞争落选 ${bp.unemployed.reduce((s, a) => s + a.lostCompetition, 0)} 次`,
     );
     out.push(
       `- **从未被用的菜单项**（${bp.unusedMenuItems.length} 项）：${

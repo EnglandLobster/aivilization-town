@@ -19,11 +19,11 @@ import { TOWN_LIFE_TERMS } from './townLifeTerms';
  * part of `TOWN_V2_FEATURES` or any profile.
  */
 const BASELINE = {
-  townV1Manifest: '035e621986e2149f858e7aa43fb868db909507291878089fa2642e04cbd44da9',
+  townV1Manifest: '06b45916450321c3eb379aa0df427b01112e3ed569987eabfc061744f124b8e3',
   townV1WorldPolicies: '8901d7ad73f60e828fb53bb97943f0f10d3893721d5d8bbd61032f1baec63560',
-  townV2Manifest: 'eb28c235c837bf661ca8a3e388d94e5ed505b09c08b203c6c5214245377ed4bb',
+  townV2Manifest: '6b322afe9d8c257c82c194c893c768440437b9de5c6af14725ede54b1c5c130f',
   townV2WorldPolicies: 'ad19e402c515ef8d78d07745cf6e3db3bed0d44cbc43eee41df4ffd308397eaf',
-  townV2BodyManifest: '5eeda976e33e1e450b4ef535f314300cd45ecd59c8f48fd8ec6ed87569acfcb5',
+  townV2BodyManifest: 'a6e88fc716da1a16b4f7284194289134c5d1c046d777c6e5d1ee2ebc073f702b',
   townV2BodyWorldPolicies: 'ad19e402c515ef8d78d07745cf6e3db3bed0d44cbc43eee41df4ffd308397eaf',
 } as const;
 

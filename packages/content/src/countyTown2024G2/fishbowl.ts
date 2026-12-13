@@ -294,26 +294,43 @@ const publicTemplate = (id: string) => {
 };
 
 /**
- * The fishbowl's public posts: each public employer's occupations at its place (the public
- * employment terms' `posts`): only these are paid from public money, and only where they are.
+ * A g2 opening's public posts (the public employment terms' `posts`): each public employer's
+ * occupations at its place, and its establishment (编制): the people the opening employs in it plus
+ * the openings the definition leaves (`openings`, by occupation). Only these occupations are paid
+ * from public money, only where they are, and recruitment admits only into a vacant seat. An
+ * occupation with no seat is no public post.
  */
-export function fishbowlPublicPosts(): readonly {
+export function openingPublicPosts(
+  opening: CountyV2Opening,
+  openings: Readonly<Record<string, number>> = {},
+): readonly {
   readonly occupation: string;
   readonly placeIds: readonly string[];
+  readonly seats: number;
 }[] {
   const places = new Map<string, Set<string>>();
-  for (const id of PUBLIC_EMPLOYERS) {
-    const employer = publicTemplate(id);
-    for (const post of employer.posts) {
+  for (const employer of opening.publicEmployers)
+    for (const post of publicTemplate(employer.id).posts) {
       const at = places.get(post.occupationName) ?? new Set<string>();
       at.add(employer.placeId);
       places.set(post.occupationName, at);
     }
-  }
+  const staff = new Map<string, number>();
+  for (const contract of opening.employmentContracts)
+    if (contract.employerKind === 'public')
+      staff.set(contract.occupationName, (staff.get(contract.occupationName) ?? 0) + 1);
   return [...places]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([occupation, at]) => ({ occupation, placeIds: [...at].sort() }));
+    .map(([occupation, at]) => ({
+      occupation,
+      placeIds: [...at].sort(),
+      seats: (staff.get(occupation) ?? 0) + (openings[occupation] ?? 0),
+    }))
+    .filter((post) => post.seats > 0)
+    .sort((a, b) => (a.occupation < b.occupation ? -1 : a.occupation > b.occupation ? 1 : 0));
 }
+
+/** The fishbowl's one public opening: the clinic's nurse (three people without work are after it). */
+export const FISHBOWL_PUBLIC_OPENINGS: Readonly<Record<string, number>> = { 护士: 1 };
 
 /** The daily wage a role is contracted at: the catalog anchor, public posts at the public share. */
 export function fishbowlDailyWage(occupation: string, kind: 'private' | 'public'): number {
@@ -417,6 +434,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       monthlyRent: Math.round(base.monthlyRent * 0.5),
       inventory: scaledStock(base.inventory),
       buildings: base.buildings,
+      ...(base.line === undefined ? {} : { productionRecipeId: base.line }),
       note: base.name,
     };
   });

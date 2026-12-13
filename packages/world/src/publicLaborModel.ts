@@ -36,6 +36,11 @@ export type PublicLaborConfiguration = {
    */
   readonly occupationPlaces?: Readonly<Record<string, readonly string[]>>;
   /**
+   * The establishment of the posts that name one (编制): how many hold each such occupation at
+   * most. Public recruitment admits only into a vacant seat. Absent: no cap (every older town).
+   */
+  readonly occupationSeats?: Readonly<Record<string, number>>;
+  /**
    * W4.F (W3 soak P2-3), chosen at founding: a resident who owns an active private enterprise is
    * not on the initial public payroll, so `world.work` refuses them (`public-labor-enterprise-owner`)
    * and a running shift ends when they become one. Absent in every town founded before it.

@@ -114,6 +114,17 @@ Owner: take money out of your firm now as a dividend split by ownership shares (
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## business set-line
+
+```text
+town business set-line [flags]
+Owner: what your firm's work makes from now on (one recipe of its trade). Your people's shifts make it, from the firm's stock, without naming a recipe.
+--enterprise-id <string> (required) maxLength=96 Enterprise ID
+--recipe-id <string> (required) maxLength=96 A recipe of the firm trade
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## business layoff
 
 ```text

@@ -24,7 +24,7 @@ import {
   type CountyV2Size,
 } from '../countyTown2024V2';
 import { countyTownV2bDefinitionOf } from '../countyTown2024V2b';
-import { countyTownV3DefinitionFor, countyTownV3DefinitionOf } from '../countyTown2024V3';
+import { countyTownV3DefinitionOf } from '../countyTown2024V3';
 import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
 import { withOpeningTenure } from './tenure';
 import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
@@ -34,8 +34,9 @@ import {
   FISHBOWL_PUBLIC_OCCUPATIONS,
   FISHBOWL_PUBLIC_WAGE_SHARE,
   FISHBOWL_SIZE,
+  FISHBOWL_PUBLIC_OPENINGS,
   FISHBOWL_TREASURY,
-  fishbowlPublicPosts,
+  openingPublicPosts,
 } from './fishbowl';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
@@ -109,7 +110,8 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
       : occupation,
   );
   // Every public post is filled at opening; the clinic's nurse post is the only public opening
-  // (one admission per recruitment cycle), the post three people without work are after.
+  // (one admission per recruitment cycle, into its one vacant seat), the post three people
+  // without work are after.
   const recruitment = base.society.jobApplication.recruitmentCycle;
   const occupationCapacityOverrides = {
     ...recruitment.occupationCapacityOverrides,
@@ -124,6 +126,44 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
     jobApplication: {
       ...base.society.jobApplication,
       recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
+    },
+  };
+}
+
+/**
+ * The 150 and 300 bands' public employment: the opening's public posts (each employer's
+ * occupations at its place, and its establishment: the people the opening employs in it), and a
+ * recruitment that opens only those posts (live run 4: every occupation was a public one anywhere,
+ * so a firm's owner drew public pay and recruitment opened posts no public money paid). A post
+ * admits into a seat its holder leaves (retirement, death, a public job given up).
+ */
+function countyBandPublicEmployment(
+  v3: TownDefinition,
+  opening: CountyV2Opening,
+): Pick<TownDefinition, 'society' | 'institutions'> {
+  const posts = openingPublicPosts(opening);
+  const publicOccupations = new Set(posts.map((post) => post.occupation));
+  const recruitment = v3.society.jobApplication.recruitmentCycle;
+  const occupationCapacityOverrides = Object.fromEntries(
+    v3.society.occupations.occupations
+      .filter((occupation) => !publicOccupations.has(occupation.name))
+      .map((occupation) => [occupation.name, 0] as const),
+  );
+  return {
+    society: {
+      ...v3.society,
+      jobApplication: {
+        ...v3.society.jobApplication,
+        recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
+      },
+    },
+    institutions: {
+      ...v3.institutions,
+      publicEmployment: {
+        recruitmentCapacity:
+          v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+        posts,
+      },
     },
   };
 }
@@ -163,7 +203,11 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
 
 /** The opening a size and seed found with. */
 export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
-  return n === FISHBOWL_SIZE ? countyFishbowlOpening(seed).opening : countyTownV2Opening(n, seed);
+  // The 150/300 bands staff their firms from the town's own working-age adults (live run 4: one
+  // hand per firm left a third of them without work while each firm kept its county capital).
+  return n === FISHBOWL_SIZE
+    ? countyFishbowlOpening(seed).opening
+    : countyTownV2Opening(n, seed, 'population');
 }
 
 /**
@@ -252,13 +296,16 @@ export function countyTownG2DefinitionFor(
     return deepFreeze(variants.reduce(withVariant, countyTownG2DefinitionFor(n, seed)));
   }
   if (n !== FISHBOWL_SIZE) {
-    const v3 = countyTownV3DefinitionFor(n, seed);
+    const opening = countyG2Opening(n, seed);
+    const id = COUNTY_G2_DEFINITION_ID;
+    const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
+    const band = countyBandPublicEmployment(v3, opening);
     return deepFreeze(
       withOpeningTenure(
         {
           ...withoutRentInRecipes(v3),
-          society: g2Society(v3.society),
-          institutions: g2Institutions(v3.institutions),
+          society: g2Society(band.society),
+          institutions: g2Institutions(band.institutions),
           id: COUNTY_G2_DEFINITION_ID,
           gen2: {
             ...GEN2_CLAUSES,
@@ -267,7 +314,7 @@ export function countyTownG2DefinitionFor(
             ...SUBSTRATE_CLAUSES,
           },
         },
-        countyTownV2Opening(n, seed),
+        opening,
         [],
       ),
     );
@@ -292,7 +339,7 @@ export function countyTownG2DefinitionFor(
           publicEmployment: {
             recruitmentCapacity:
               v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-            posts: fishbowlPublicPosts(),
+            posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
           },
         },
         founding: {

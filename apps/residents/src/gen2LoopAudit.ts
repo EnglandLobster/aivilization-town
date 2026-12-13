@@ -105,17 +105,20 @@ function parseMenuLines(lines: readonly string[]): MenuItem[] {
 /**
  * A deterministic resident harness restricted strictly to generation-2 tools (never `town`/`org`).
  */
-class Gen2Harness {
+export class Gen2Harness {
   readonly runtime: OpenSocietyRuntime;
   private readonly dir: string;
   private readonly steps: LoopStepRecord[] = [];
   private seq = 0;
 
-  constructor(seed: string, options: { readonly vitality?: boolean } = {}) {
+  constructor(
+    seed: string,
+    options: { readonly vitality?: boolean; readonly count?: 40 | 150 | 300 } = {},
+  ) {
     this.dir = mkdtempSync(join(tmpdir(), 'g2-loop-audit-'));
     const manifest = createTownManifest({
       profile: 'county-g2',
-      count: 40,
+      count: options.count ?? 40,
       seed,
       ...townV2LifeFeatures(1),
       // A town whose bodies can die (as `pnpm residents init` founds county-g2): wills need it.
@@ -217,6 +220,8 @@ class Gen2Harness {
       readonly quantity?: string;
       readonly amount?: string;
       readonly maxPrice?: string;
+      readonly to?: string;
+      readonly when?: string;
     },
   ): Promise<{ readonly ok: boolean; readonly item?: MenuItem; readonly outcome?: G2CallOutcome }> {
     const menu = await this.look(actorId, {
@@ -237,6 +242,8 @@ class Gen2Harness {
     if (input.quantity !== undefined) doArgs.quantity = input.quantity;
     if (input.amount !== undefined) doArgs.amount = input.amount;
     if (input.maxPrice !== undefined) doArgs.maxPrice = input.maxPrice;
+    if (input.to !== undefined) doArgs.to = input.to;
+    if (input.when !== undefined) doArgs.when = input.when;
     const outcome = await this.g2(actorId, 'do', doArgs);
     this.record(
       input.step,
@@ -550,6 +557,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const shopCashBefore = h.enterprise('grocery').balance;
       const shopVegBefore = h.enterprise('grocery').inventory['蔬菜'] ?? 0;
       const farmCashBefore = h.enterprise('farm-coop').balance;
+      const purchasesBefore = h.enterprise('grocery').cumulativePurchases;
+      const salesBefore = h.enterprise('grocery').cumulativeSales;
       const moneyBefore = h.moneySupply();
       const buy = await h.pickAndDo(grocery.ownerAgentId, {
         step: '小卖部店主在农场柜台以店的名义进 5 份蔬菜',
@@ -569,16 +578,21 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const ownerUntouched =
         h.agent(grocery.ownerAgentId).balance === ownerCashBefore &&
         (h.agent(grocery.ownerAgentId).inventory['蔬菜'] ?? 0) === ownerVegBefore;
+      // The shop's books: the 15 yuan is a purchase (进货), not a sale.
+      const booked =
+        h.enterprise('grocery').cumulativePurchases - purchasesBefore === 1_500 &&
+        h.enterprise('grocery').cumulativeSales === salesBefore;
       const ok =
         shopStockDelta === 5 &&
         shopCashDelta === 1_500 &&
         farmGain === 1_500 &&
         ownerUntouched &&
+        booked &&
         h.moneySupply() === moneyBefore;
       h.record(
-        '核对本镇批发入企业库存、走企业账',
+        '核对本镇批发入企业库存、走企业账、记入账本的进货',
         ok,
-        `小卖部库存 +${shopStockDelta}、现金 -${shopCashDelta / 100} 元；合作社 +${farmGain / 100} 元；店主个人账与口袋不变=${ownerUntouched}`,
+        `小卖部库存 +${shopStockDelta}、现金 -${shopCashDelta / 100} 元、账本进货 +${(h.enterprise('grocery').cumulativePurchases - purchasesBefore) / 100} 元；合作社 +${farmGain / 100} 元；店主个人账与口袋不变=${ownerUntouched}`,
       );
       if (!ok)
         return { ok: false, step: '核对本镇批发入企业库存、走企业账', reason: 'wrong-account' };
@@ -933,6 +947,67 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'production.shift-habit-makes-goods',
+    domain: '生产者',
+    title:
+      '磨坊老板在「组织」给雇工排班 → 雇工只答应一次、之后不再操作 → 身体照班去上工 → 一天后面粉按配方进磨坊库存、小麦出库、雇工领到工钱',
+    role: '老周磨坊老板 + 雇工',
+    run: async (h) => {
+      const mill = h.enterprise('mill');
+      const owner = mill.ownerAgentId;
+      const worker = mill.employeeAgentIds[0]!;
+      // The board: the mill opens making flour (the opening's line); 组织 says so.
+      const board = await h.look(owner, { app: '组织' });
+      const told = /现在做 面粉/u.test(board.raw);
+      h.record('组织 App 写明磨坊现在做什么', told, told ? '现在做 面粉' : board.raw.slice(0, 300));
+      if (!told) return { ok: false, step: '组织 App 写明磨坊现在做什么', reason: 'no-line' };
+      const propose = await h.pickAndDo(owner, {
+        step: '老板给雇工排班 08:00-16:00',
+        app: '组织',
+        more: true,
+        match: new RegExp(`给 .*（${worker}）排班`, 'u'),
+        when: '08:00-16:00',
+      });
+      const ref = (propose.outcome?.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      if (!propose.ok || ref === undefined)
+        return { ok: false, step: '老板给雇工排班 08:00-16:00', reason: 'shift-not-proposed' };
+      const accept = await h.g2(worker, 'respond', { ref, answer: 'accept' });
+      h.record(
+        '雇工答应排班（之后不再操作）',
+        accept.ok,
+        accept.ok ? `协议 ${ref}` : `${accept.error}`,
+      );
+      if (!accept.ok) return { ok: false, step: '雇工答应排班', reason: `${accept.error}` };
+      const before = h.enterprise('mill');
+      const flourBefore = before.inventory['面粉'] ?? 0;
+      const wheatBefore = before.inventory['小麦'] ?? 0;
+      const cashBefore = h.agent(worker).balance;
+      // A whole day and a half: the next 08:00-16:00 shift is run by the body alone.
+      h.advance(36 * HOUR_MS);
+      const after = h.enterprise('mill');
+      const flourMade = (after.inventory['面粉'] ?? 0) - flourBefore;
+      const wheatUsed = wheatBefore - (after.inventory['小麦'] ?? 0);
+      const wage = h.agent(worker).balance - cashBefore;
+      const recipe = h.runtime.manifest.townDefinition?.w1?.production.recipes.find(
+        (r) => r.id === 'mill-flour',
+      );
+      const perUnitWheat = recipe?.inputs['小麦'] ?? 0;
+      const perUnitFlour = recipe?.outputs['面粉'] ?? 0;
+      const units = perUnitFlour > 0 ? flourMade / perUnitFlour : 0;
+      const byRecipe =
+        units >= 1 && Math.abs(wheatUsed - units * perUnitWheat) < 1e-6 * Math.max(1, wheatUsed);
+      const ok = flourMade >= 1 && byRecipe && wage > 0;
+      h.record(
+        '一天后核对：面粉按配方进库存、小麦按配方出库、雇工领工钱',
+        ok,
+        `面粉 +${Math.round(flourMade * 100) / 100}（${Math.round(units)} 份）、小麦 -${Math.round(wheatUsed * 100) / 100}（每份 ${perUnitWheat}）、雇工 +${wage / 100} 元`,
+      );
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '一天后核对', reason: 'habit-shift-made-no-goods' };
+    },
+  },
+  {
     id: 'production.owner-self-work-and-export',
     domain: '生产者',
     title: '单人作坊主在自家作坊做豆腐（不领工钱）→ 豆腐进企业库存 → 以作坊名义卖给外地、钱进作坊',
@@ -1126,6 +1201,117 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         `雇工净得 ${wagePaid / 100}元 / 企业支出 ${shopSpent / 100}元`,
       );
       return ok ? { ok: true } : { ok: false, step: '核对工资结算与企业扣款', reason: 'no-wage' };
+    },
+  },
+  {
+    id: 'employment.continuing-wage-arrears-claim-and-sue',
+    domain: '打工者',
+    title:
+      '店主用「长期雇工」约定按日薪雇人（定期结）→ 对方答应即进名册并照班上工 → 店里没钱，工钱欠下 → 发薪日镇上结不清，过宽限期记欠薪违约 → 雇工在职场讨薪、起诉 → 店主注资后讨薪讨回',
+    role: '镇口小卖部店主 + 失业居民',
+    run: async (h) => {
+      const shop = h.enterprise('grocery');
+      const owner = shop.ownerAgentId;
+      const worker = h.findUnemployed(10_000);
+      // The menu's line proposes it with a 30-day payday; the loop writes a one-day payday to
+      // reach it within the run (the same template, through propose).
+      const menu = await h.look(owner, { app: '组织', more: true });
+      const line = menu.items.find((i) => /长期雇一个人来镇口小卖部/u.test(i.label));
+      h.record('组织 App 有「长期雇一个人」', line !== undefined, line?.label ?? '无');
+      if (line === undefined)
+        return { ok: false, step: '组织 App 有「长期雇一个人」', reason: 'no-employ-line' };
+      const prop = await h.g2(owner, 'propose', {
+        to: worker,
+        text: '雇你来镇口小卖部，每天 08:00 到 16:00，日薪 160 元，每天结，干到第 10 天',
+        template: 'employ',
+        values: {
+          occupation: '店主',
+          place: 'county-grocery',
+          leaveAt: '08:00',
+          workUntil: '16:00',
+          wage: '160 元',
+          payEvery: 1,
+          until: '10 天后',
+        },
+      });
+      const ref = (prop.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      h.record('店主提出长期雇工约定', prop.ok && ref !== undefined, ref ?? `${prop.error}`);
+      if (!prop.ok || ref === undefined)
+        return { ok: false, step: '店主提出长期雇工约定', reason: `${prop.error}` };
+      const acc = await h.g2(worker, 'respond', { ref, answer: 'accept' });
+      const joined =
+        acc.ok &&
+        (h.enterprise('grocery').employeeAgentIds as readonly string[]).includes(worker) &&
+        h.enterprise('grocery').employeeWageOffers?.[worker] === 16_000;
+      h.record(
+        '答应后进名册、日薪 160 元',
+        joined,
+        acc.ok ? `job=${h.agent(worker).job}` : `${acc.error}`,
+      );
+      if (!joined) return { ok: false, step: '答应后进名册、日薪 160 元', reason: `${acc.error}` };
+      // The owner empties the till before any wage is owed (an owner's draw).
+      const till = Math.floor(h.enterprise('grocery').balance / 100);
+      const draw = await h.pickAndDo(owner, {
+        step: '店主把店里现金提光',
+        app: '组织',
+        more: true,
+        match: /从镇口小卖部提钱给自己/u,
+        amount: `${till} 元`,
+      });
+      if (!draw.ok) return { ok: false, step: '店主把店里现金提光', reason: 'draw-failed' };
+      const obligationId = `${ref}.1`;
+      // The body keeps the shift; the payday comes; the grace runs out.
+      const payday = h.runtime.state.agreements?.obligations[obligationId];
+      if (payday === undefined)
+        return { ok: false, step: '发薪日义务', reason: 'missing-wages-obligation' };
+      h.advanceTo(payday.graceUntil + 60_000);
+      const arrears = h.enterprise('grocery').wageArrears ?? 0;
+      const defaulted =
+        h.runtime.state.agreements?.obligations[obligationId]?.status === 'defaulted';
+      h.record(
+        '照班上工、店里没钱：欠薪，过宽限期记违约',
+        arrears > 0 && defaulted,
+        `欠薪 ${arrears / 100} 元，义务 ${obligationId} ${h.runtime.state.agreements?.obligations[obligationId]?.status}`,
+      );
+      if (!(arrears > 0 && defaulted))
+        return {
+          ok: false,
+          step: '照班上工、店里没钱：欠薪，过宽限期记违约',
+          reason: 'no-arrears',
+        };
+      // The worker sues on the default, and claims the wage once the owner puts money in.
+      const file = await h.g2(worker, 'appeal', {
+        action: 'file',
+        ref: obligationId,
+        text: '镇口小卖部欠我工钱不付，请求裁决付清',
+      });
+      const caseId = (file.parsed?.data as { case?: string } | undefined)?.case;
+      h.record('雇工就欠薪起诉', file.ok && caseId !== undefined, caseId ?? `${file.error}`);
+      if (!file.ok || caseId === undefined)
+        return { ok: false, step: '雇工就欠薪起诉', reason: `${file.error}` };
+      const fund = await h.pickAndDo(owner, {
+        step: '店主往店里注资',
+        app: '组织',
+        more: true,
+        match: /往镇口小卖部注资/u,
+        amount: '1000 元',
+      });
+      if (!fund.ok) return { ok: false, step: '店主往店里注资', reason: 'fund-failed' };
+      const workerBefore = h.agent(worker).balance;
+      const claim = await h.pickAndDo(worker, {
+        step: '雇工在职场讨薪',
+        app: '职场',
+        more: true,
+        match: /向镇口小卖部讨要欠你的工钱/u,
+      });
+      const got = h.agent(worker).balance - workerBefore;
+      const ok = claim.ok && got > 0 && (h.enterprise('grocery').wageArrears ?? 0) < arrears;
+      h.record(
+        '讨薪讨回',
+        ok,
+        `雇工收到 ${got / 100} 元，店里还欠 ${(h.enterprise('grocery').wageArrears ?? 0) / 100} 元`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '讨薪讨回', reason: 'claim-failed' };
     },
   },
   {

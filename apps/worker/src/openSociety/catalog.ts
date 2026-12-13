@@ -25,9 +25,9 @@ import { STANDING_TOOLS } from './standing/standingCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v99';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v101';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v100';
+export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v102';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -484,6 +484,12 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'AgentPayDividend',
     "Owner: take money out of your firm now as a dividend split by ownership shares (from its cash, not while it owes earned wages; dividend tax as the town's).",
     { ...enterprise, amount: number('Amount', 0.01) },
+  ),
+  world(
+    'set_production_line',
+    'AgentSetProductionLine',
+    "Owner: what your firm's work makes from now on (one recipe of its trade). Your people's shifts make it, from the firm's stock, without naming a recipe.",
+    { ...enterprise, recipeId: text('A recipe of the firm trade', 96) },
   ),
   world(
     'layoff_employee',

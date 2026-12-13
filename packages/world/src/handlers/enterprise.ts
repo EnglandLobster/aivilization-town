@@ -30,7 +30,10 @@ import {
   assertAgentLayoffEnterpriseEmployeePayload,
   assertAgentLeaveEnterprisePayload,
   assertAgentSetEnterpriseJobPostingPayload,
+  assertAgentSetProductionLinePayload,
 } from '../commands';
+import type { FirmRecipe } from '../residentLaborModel';
+import { firmRecipeUnitsInStock } from '../firmProduction';
 import {
   decideCloseEnterprise,
   decideFoundEnterprise,
@@ -39,6 +42,7 @@ import {
   decideLayoffEmployee,
   decideLeaveEnterprise,
   decideSetEnterpriseJobPosting,
+  decideSetProductionLine,
   isEnterpriseOperational,
   type EnterprisePolicy,
 } from '../enterprise';
@@ -287,6 +291,56 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${payload.openSlots} open slots.`,
       status: 'succeeded',
       tags: ['enterprise', 'job-posting', enterprise.enterpriseId],
+      sourceEventOffsets: [0],
+    }),
+  ];
+}
+
+/**
+ * firm-production-v1: the owner sets the firm's line, a recipe of its trade from the town's
+ * production table. Work at the firm that names no recipe makes this one (a shift kept by habit
+ * included). Inputs need not be in stock now: a unit the stock cannot supply is not made.
+ */
+export function handleAgentSetProductionLineCommand(input: {
+  readonly command: CommandEnvelope<'AgentSetProductionLine', unknown>;
+  readonly projection: WorldProjection;
+  readonly firmRecipes: readonly FirmRecipe[];
+  readonly nextSequence: number;
+  readonly enterpriseAuthorization?: ControlAuthorizationPort;
+}): WorldEvent[] {
+  const actor = resolveCommandAgent(input.projection, input.command);
+  const reject = (reason: string) => rejectCommand(input, 'AgentSetProductionLine', reason);
+  const parsed = parsePayload(() => assertAgentSetProductionLinePayload(input.command.payload));
+  if (parsed.status === 'invalid') return reject(parsed.reason);
+  const payload = parsed.payload;
+  const enterprise = input.projection.enterprises[payload.enterpriseId];
+  if (enterprise === undefined) return reject('enterprise is missing');
+  const recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
+  if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
+  if (recipe.industryTag !== enterprise.industryTag)
+    return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+  const decision = decideSetProductionLine({
+    enterprise,
+    actorAgentId: actor.agentId,
+    recipeId: recipe.id,
+    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
+  });
+  if (decision.status === 'rejected') return reject(decision.reason);
+  const set = decision.events[0]!;
+  const units = firmRecipeUnitsInStock(recipe, enterprise.inventory);
+  return [
+    makeEvent(input, 0, 'EnterpriseProductionLineSet', {
+      ...(set.type === 'EnterpriseProductionLineSet' && set.authority
+        ? { managementAuthority: set.authority }
+        : {}),
+      enterpriseId: enterprise.enterpriseId,
+      actorId: actor.agentId,
+      recipeId: recipe.id,
+    }),
+    makeMemoryEvent(input, 1, {
+      summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${units} unit(s).`,
+      status: 'succeeded',
+      tags: ['enterprise', 'production-line', enterprise.enterpriseId, recipe.id],
       sourceEventOffsets: [0],
     }),
   ];

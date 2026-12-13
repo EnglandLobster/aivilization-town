@@ -107,6 +107,15 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
       throw Error('invalid-public-labor-configuration');
   }
   if (
+    c.occupationSeats !== undefined &&
+    (c.occupationPlaces === undefined ||
+      Object.entries(c.occupationSeats).some(
+        ([name, seats]) =>
+          !Object.hasOwn(c.occupationPlaces!, name) || !Number.isSafeInteger(seats) || seats < 1,
+      ))
+  )
+    throw Error('invalid-public-labor-configuration');
+  if (
     !w.residentRest ||
     w.treasury === undefined ||
     c.sourceId !== 'initial-public-employment-v1' ||
@@ -162,7 +171,11 @@ export function enablePublicLaborEvent(
      * The definition's public posts: only these occupations are public, each at its places (a
      * firm's owner is never on the public payroll then). Absent: every occupation, anywhere.
      */
-    posts?: readonly { readonly occupation: string; readonly placeIds: readonly string[] }[];
+    posts?: readonly {
+      readonly occupation: string;
+      readonly placeIds: readonly string[];
+      readonly seats?: number;
+    }[];
   },
 ): WorldEvent {
   const w = input.projection,
@@ -194,6 +207,17 @@ export function enablePublicLaborEvent(
       )
     : undefined;
   if (posts && occupationPlaces) throw Error('public-posts-and-service-posts-are-exclusive');
+  const seated = (input.posts ?? []).filter((post) => post.seats !== undefined);
+  const occupationSeats =
+    seated.length === 0
+      ? undefined
+      : Object.fromEntries(
+          [...seated]
+            .sort((a, b) =>
+              a.occupation < b.occupation ? -1 : a.occupation > b.occupation ? 1 : 0,
+            )
+            .map((post) => [post.occupation, post.seats!] as const),
+        );
   const locationIds = posts
     ? [...new Set(posts.flatMap((post) => post.locationIds))].sort()
     : occupationPlaces
@@ -226,6 +250,7 @@ export function enablePublicLaborEvent(
     ),
     ...(posts ? { posts } : {}),
     ...(occupationPlaces ? { occupationPlaces } : {}),
+    ...(occupationSeats ? { occupationSeats } : {}),
     ...(input.excludeEnterpriseOwners === true || occupationPlaces
       ? { enterpriseOwnersExcluded: true as const }
       : {}),
@@ -614,4 +639,24 @@ export function stopUnavailablePublicLabor(input: Context & { at: number }): Wor
     events.push(event);
   }
   return events;
+}
+
+/**
+ * The vacant seats of a public post that names its establishment: its seats less the residents
+ * who hold that public job now (a firm's owner or hand in a trade of the same name is not one).
+ * Undefined: the post names no seats (recruitment is not capped by them).
+ */
+export function publicPostVacancies(w: WorldProjection, occupation: string): number | undefined {
+  const seats = w.publicLabor?.configuration.occupationSeats?.[occupation];
+  if (seats === undefined) return undefined;
+  // A firm's people (its hands and its owner) hold a trade, never a public seat.
+  const employed = new Set(
+    Object.values(w.enterprises)
+      .filter((e) => e.status !== 'closed')
+      .flatMap((e) => [String(e.ownerAgentId), ...e.employeeAgentIds.map(String)]),
+  );
+  const holders = Object.values(w.agents).filter(
+    (a) => a.job === occupation && !employed.has(String(a.agentId)),
+  ).length;
+  return Math.max(0, seats - holders);
 }

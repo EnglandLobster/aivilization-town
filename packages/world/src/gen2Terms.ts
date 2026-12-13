@@ -84,6 +84,20 @@ export type AgreementTemplateLeg =
     }
   | {
       /**
+       * Continuing employment: the `from` side employs the other at its firm at `place`, doing
+       * `occupation`, at a day wage (`wage`), the town settling what is owed every `everyDays`
+       * until `until`. Each field a `$name` parameter or a literal.
+       */
+      readonly kind: 'employ';
+      readonly from: AgreementSide;
+      readonly place: string;
+      readonly occupation: string;
+      readonly wage: string;
+      readonly everyDays: string;
+      readonly until: string;
+    }
+  | {
+      /**
        * A security right on goods (`commodity`, `quantity`) or a property (`property`) for what the
        * same side owes later; enforced only after a default on it.
        */
@@ -385,6 +399,9 @@ function assertTemplate(template: AgreementTemplate): void {
       for (const [field, value] of Object.entries(leg.spec))
         if (typeof value === 'string') reference(value, field);
       if (!name(leg.summary)) throw at('habit-summary');
+    } else if (leg.kind === 'employ') {
+      for (const field of ['place', 'occupation', 'wage', 'everyDays', 'until'] as const)
+        reference(leg[field], field);
     } else if (leg.kind === 'pledge') {
       if (leg.property !== undefined) reference(leg.property, 'property');
       else {

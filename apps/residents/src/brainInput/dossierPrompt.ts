@@ -128,18 +128,14 @@ export function dossierReference(
   return form === 'full' ? plainReference(reference) : referenceIndex(reference);
 }
 
-/** The topics a generation-2 resident reads in full (short rules, one line each). */
-const G2_FULL_TOPICS: readonly string[] = ['EDUCATION', 'HOUSING', 'TAX', 'BODY', 'USE GOODS'];
 /** Topics whose facts a generation-2 resident finds on a menu, said in its words. */
 const G2_ON_MENUS: Readonly<Record<string, string>> = {
-  RECIPES:
-    "RECIPES: what a firm makes, and from what, is on its owner's 组织 menu and in its workers' 工作 line.",
+  RECIPES: "RECIPES: what a firm makes and from what: its owner's 组织, its workers' 职场.",
   'PUBLIC JOBS':
-    'PUBLIC JOBS: look app=职场 lists the public posts that admit someone this cycle, how many have applied, and your own applications; they are decided when the cycle ends.',
+    'PUBLIC JOBS: 职场 lists the posts open this cycle, who applied, and your applications.',
   COMMERCE:
-    "COMMERCE: a counter sells at its place (that place's menu buys from it; 市集 lists every counter in town); an owner puts the firm's stock on its counter from 组织.",
-  'OUTSIDE MARKET':
-    'OUTSIDE MARKET: look app=外地 buys from and sells to the world outside at its price now.',
+    "COMMERCE: a place's menu buys from its counters; 市集 lists all; 组织 stocks a shop's.",
+  'OUTSIDE MARKET': 'OUTSIDE MARKET: 外地 buys and sells with the outside at its price now.',
 };
 
 /**
@@ -147,8 +143,10 @@ const G2_ON_MENUS: Readonly<Record<string, string>> = {
  * look them up. What the first generation looked up with a tree call (a post's openings, one's own
  * applications, recipes, counters) is on the menus, and the reference says which (live run 2: a
  * tenth of all steps were tree reads of exactly these). A place is written as the dossier writes
- * one, its ID first, with kind, room and activities in brackets: the earlier index ran ID and kind
- * together ("county-grocery market 40"), and residents copied that into go.
+ * one, its ID first and its kind in brackets: the earlier index ran ID and kind together
+ * ("county-grocery market 40"), and residents copied that into go. Rules in full are the guide's
+ * (read_guide). No longer than the index it replaces: the reference shares the cold budget with
+ * the dossier.
  */
 export function gen2Reference(reference: string): string {
   const lines = plainReference(reference).split('\n');
@@ -161,7 +159,7 @@ export function gen2Reference(reference: string): string {
     return rows;
   };
   const out = [
-    "TOWN REFERENCE: the town's stable facts, the same for everyone. What you can do now is on your menus (look; look with app); town is the tree of rarer operations.",
+    'TOWN REFERENCE: stable facts, the same for everyone. What you can do now is on your menus (look, look app=…).',
   ];
   for (const [index, line] of lines.entries()) {
     const match = TOPIC.exec(line);
@@ -171,17 +169,16 @@ export function gen2Reference(reference: string): string {
     if (G2_ON_MENUS[topic] !== undefined) out.push(G2_ON_MENUS[topic]);
     else if (topic === 'PLACES') {
       const places = rowsAfter(index).flatMap((row) => {
-        const place = /^(\S+) (\S+) (\d+)(?: \[([^\]]*)\])?/u.exec(row);
-        return place === null
-          ? []
-          : [`${place[1]}（${place[2]}，${place[3]} 人${place[4] ? `：${place[4]}` : ''}）`];
+        const place = /^(\S+) (\S+) \d+/u.exec(row);
+        return place === null ? [] : [`${place[1]}（${place[2]}）`];
       });
-      out.push(`PLACES (go takes the ID): ${places.join('，')}`);
-    } else if (G2_FULL_TOPICS.includes(topic))
-      out.push(`${topic}: ${said.length > 600 ? `${said.slice(0, 599)}…` : said}`);
+      out.push(`PLACES (go takes the ID): ${places.join(' ')}`);
+    } else if (topic === 'TAX') out.push(`TAX: ${said}`);
     else if (topic === 'MECHANISMS')
       out.push(
-        `MECHANISMS (town {"command": "<group>"} lists a group's operations): ${rowsAfter(index).join('; ')}`,
+        `RARER OPERATIONS (town {"command": "<group>"} lists one): ${rowsAfter(index)
+          .map((row) => row.replace(/：.*$/u, '').replace(/ \(.*$/u, ''))
+          .join('; ')}`,
       );
   }
   return out.join('\n');

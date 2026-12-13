@@ -82,7 +82,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'propose',
     description:
-      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template by its id or Chinese name (loan 借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, shift 排班, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元; a rate times a count is fine ("每小时 18 元 × 8 小时" = 144 元). Times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
+      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template by its id or Chinese name (loan 借钱, secured-loan 押货借钱, mortgage 房产抵押借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, shift 排班, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元; a rate times a count is fine ("每小时 18 元 × 8 小时" = 144 元). Times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
     parameters: obj(
       {
         to: s('The resident ID', 96),
@@ -109,13 +109,13 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'respond',
     description:
-      'Answer something waiting for you, by its reference: an offer (A12): accept or decline; a debt you owe (A12.2): pay; a debt owed to you: confirm (the promised deed was done), forgive, extend (with due) or assign (with to).',
+      "Answer something waiting for you, by its reference: an offer (A12): accept or decline; a debt you owe (A12.2): pay; a debt owed to you: confirm (the deed was done), forgive, extend (with due), assign (with to) or enforce (take a defaulted debt's pledge).",
     parameters: obj(
       {
         ref: s('A12, A12.2 …', 40),
         answer: {
           type: 'string',
-          enum: ['accept', 'decline', 'pay', 'confirm', 'forgive', 'extend', 'assign'],
+          enum: ['accept', 'decline', 'pay', 'confirm', 'forgive', 'extend', 'assign', 'enforce'],
         },
         due: s('answer=extend: the new due time', 40),
         to: s('answer=assign: the new creditor', 96),
@@ -164,7 +164,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         kind: { type: 'string', enum: ['sleep', 'eat', 'commute-work', 'buy'] },
         at: s('sleep: bedtime; commute-work: when to leave. HH:MM, e.g. 22:00', 5),
         until: s('sleep: wake time; commute-work: work until. HH:MM, e.g. 06:30', 5),
-        place: s('commute-work: where you work (place ID)', 96),
+        place: s('commute-work or buy: the place ID', 96),
         food: s('eat: the food to eat; buy: the good to keep', 96),
         below: {
           type: 'number',
@@ -298,6 +298,7 @@ function habitSet(args: Readonly<Record<string, unknown>>): Call | { readonly er
           whenBelow: below ?? 1,
           upTo: typeof args.upTo === 'number' ? args.upTo : (below ?? 1) + 1,
           maxUnitPrice: maxPrice,
+          ...(str(args.place) === undefined ? {} : { placeId: str(args.place) }),
           orSamePlace: true,
         },
       };

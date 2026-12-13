@@ -240,3 +240,4 @@ export * from './civPresence';
 export * from './w5Ports';
 export * from './interTownTrade';
 export * from './interTownMigration';
+export * from './firmProduction';

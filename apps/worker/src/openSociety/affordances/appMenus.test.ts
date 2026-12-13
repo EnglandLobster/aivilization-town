@@ -90,7 +90,9 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       // A shift from the 组织 menu: the manager names the hours, the employee answers by the
       // handle the waiting line shows, and it is their own habit (live run 2: agreements were
       // only in the system prompt, and 3 were proposed all day).
-      const firmNow = (ok(owner, 'affordances.look', { app: '组织' }) as { menu: string[] }).menu;
+      const firmNow = (
+        ok(owner, 'affordances.look', { app: '组织', more: true }) as { menu: string[] }
+      ).menu;
       ok(owner, 'affordances.do', {
         handle: handleIn(firmNow, `（${seeker}）排班`),
         when: '08:00-12:00',

@@ -571,6 +571,9 @@ export type EnterpriseFoundedPayload = {
   readonly ownerNextBalance: number;
   readonly maxEmployees: number;
   readonly policyVersion: string;
+  /** Its place of business and trade; absent on firms founded before they were recorded. */
+  readonly placeId?: string;
+  readonly industryTag?: string;
 };
 
 export type EnterpriseMemberJoinedPayload = {
@@ -598,6 +601,12 @@ export type EnterpriseEmployeeLeftPayload = {
   readonly agentId: AgentId;
   readonly occupationName: string;
   readonly previousJob: string | null;
+};
+
+/** A resident gives up their public job (a public post): the job ends; earned wages stay theirs. */
+export type PublicJobLeftPayload = {
+  readonly agentId: AgentId;
+  readonly occupationName: string;
 };
 
 export type EnterpriseEmployeeLaidOffPayload = {
@@ -2114,6 +2123,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
+  readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
   readonly EnterpriseWageArrearsUpdated: EnterpriseWageArrearsUpdatedPayload;
   readonly IncomeTaxCharged: IncomeTaxChargedPayload;

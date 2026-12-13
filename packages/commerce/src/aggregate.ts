@@ -200,6 +200,17 @@ export function decideCommerce(
     };
   }
   if (c.type === 'offers.restock') return decideCounterRestock(s, a, c, p);
+  if (c.type === 'offers.reprice') {
+    const o = s.offers[c.id];
+    if (!o || !actsForSeller(p, a, o)) return no('offer-not-yours');
+    if (!o.active) return no('offer-not-active');
+    if (o.revision !== c.expectedRevision) return no('revision-conflict');
+    if (!positive(c.unitPrice)) return no('invalid-offer');
+    return yes({
+      type: 'OfferChanged',
+      offer: { ...o, unitPrice: c.unitPrice, revision: o.revision + 1 },
+    });
+  }
   if (c.type === 'payments.transfer') {
     if (!p.exists(c.targetId) || c.targetId === a || !positive(c.amount) || !text(c.note))
       return no('invalid-transfer');

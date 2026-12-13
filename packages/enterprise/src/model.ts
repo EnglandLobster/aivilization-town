@@ -70,6 +70,13 @@ export type EnterpriseState = {
   /** Explicit new mode only. Creditor claims survive membership changes and are not inferred for old snapshots. */
   readonly earnedPayroll?: EarnedPayrollState;
   readonly productionEmployment?: ProductionEmploymentState;
+  /**
+   * The firm's own place of business: where its people work and its counters stand. Recorded
+   * at founding; absent on firms founded before it (they work at any workplace, as before).
+   */
+  readonly placeId?: string;
+  /** The trade the firm is in (the production table's `industryTag`): what it may make. */
+  readonly industryTag?: string;
 };
 
 export function isEnterpriseOperational(state: EnterpriseState): boolean {

@@ -26,6 +26,10 @@ const PINNED: Record<string, string> = {
   // gen2 track ③ consolidation: `schedule.plan` and its cancel removed (habits replace plans).
   'open-capabilities-v97+open-capabilities-v98':
     '5e43a96fb3499778b3ea332a6b10b3b042c499cfe47c5d929ec0b118a41ae9ba',
+  // loop audit, economy: `offers.reprice`, `orders.buy-now` for a firm, `world.work` makes a
+  // firm recipe, a founded firm's place and trade, `world.leave_public_job`, `world.pay_dividend`.
+  'open-capabilities-v99+open-capabilities-v100':
+    'e69d91e78faa2b1c45bc1ecf793f1b7d90ef2af613d5fca3200a544f10fc7619',
 };
 
 /**

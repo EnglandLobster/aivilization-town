@@ -57,6 +57,10 @@ export function applyEnterpriseProjectionEvent(
               initialCapital: event.payload.initialCapital,
               maxEmployees: event.payload.maxEmployees,
               occurredAt: event.occurredAt,
+              ...(event.payload.placeId === undefined ? {} : { placeId: event.payload.placeId }),
+              ...(event.payload.industryTag === undefined
+                ? {}
+                : { industryTag: event.payload.industryTag }),
             }),
           ),
         },
@@ -88,6 +92,11 @@ export function applyEnterpriseProjectionEvent(
           openSlots: event.payload.openSlots,
         }),
       );
+    case 'PublicJobLeft':
+      return updateAgent(projection, event.payload.agentId, (agent) => {
+        if (agent.job !== event.payload.occupationName) throw new Error('public-job-left-mismatch');
+        return { ...agent, job: null };
+      });
     case 'EnterpriseEmployeeLeft':
     case 'EnterpriseEmployeeLaidOff':
       // The enterprise membership transition is delegated to the aggregate;

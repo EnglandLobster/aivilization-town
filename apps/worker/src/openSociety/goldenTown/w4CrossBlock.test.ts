@@ -59,7 +59,7 @@ import { applyOpenSocietyCommit } from '../state';
 import type { OpenSocietyManifest } from '../types';
 
 /** The `OPEN_SOCIETY_TOOLS` digest every tier sees (pinned by the W4 seam test too). */
-const W4_TOOLS_DIGEST = 'd63189f908ad246402856c89594cc2706a3f8e7e5dccb1ca894f87bef543a015';
+const W4_TOOLS_DIGEST = '54ce52e93c9fb8c36787d65b9b889813ae75eb69ecbe74cb0114e1c8d5f8d2d4';
 const BANK_A = 'mtv4-bank-a';
 const BANK_B = 'mtv4-bank-b';
 
@@ -472,7 +472,7 @@ describe('W4.F cross-block end to end on metro-town-2024-v4', () => {
       }).tier,
     ).toBe('A');
     // AC1/AC2: the tools and the catalogue are the ones every tier sees.
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v99');
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(W4_TOOLS_DIGEST);
 
     // --- 8. observation-facts-v6: every fact translated, every outside flow classified -------

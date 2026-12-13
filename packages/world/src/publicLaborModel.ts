@@ -30,6 +30,12 @@ export type PublicLaborConfiguration = {
   /** resident-public-labor-v4 only: the posts this configuration serves. */
   readonly posts?: readonly PublicLaborServicePost[];
   /**
+   * The definition's public posts (v2/v3): each public occupation and the places it is worked at.
+   * Then `occupationWages` holds exactly these occupations and `locationIds` their places. Absent
+   * in every town founded before it: every occupation, at any of `locationIds`.
+   */
+  readonly occupationPlaces?: Readonly<Record<string, readonly string[]>>;
+  /**
    * W4.F (W3 soak P2-3), chosen at founding: a resident who owns an active private enterprise is
    * not on the initial public payroll, so `world.work` refuses them (`public-labor-enterprise-owner`)
    * and a running shift ends when they become one. Absent in every town founded before it.

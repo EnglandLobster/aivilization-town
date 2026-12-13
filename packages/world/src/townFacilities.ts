@@ -327,7 +327,14 @@ export function enterpriseWorkplace(
   enterpriseId: string,
   locationId: string,
 ): 'seeded' | 'building' | undefined {
-  if (w.residentLabor?.configuration.locationIds.includes(locationId)) return 'seeded';
+  // A firm with a recorded place of business works there (and in buildings it controls), not at
+  // every seeded workplace (live run 2: a mill hand could "work at the mill" in any workshop).
+  const place = w.enterprises[enterpriseId]?.placeId;
+  if (
+    w.residentLabor?.configuration.locationIds.includes(locationId) &&
+    (place === undefined || place === locationId)
+  )
+    return 'seeded';
   if (!townFacilitiesOn(w)) return undefined;
   const b = premisesAtLocation(w, locationId),
     e = w.enterprises[enterpriseId];

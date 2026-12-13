@@ -44,6 +44,18 @@ Withdraw your listing; existing accepted orders remain binding.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## offers reprice
+
+```text
+town offers reprice [flags]
+Change the unit price of your active offer (new terms: a new revision; orders already made keep theirs).
+--id <string> (required) maxLength=96 Record ID
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Current revision
+--unit-price <number> (required) min=0.01 max=1000000 New unit price
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## offers list
 
 ```text

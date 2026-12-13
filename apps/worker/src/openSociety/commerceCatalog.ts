@@ -68,6 +68,13 @@ export const COMMERCE_TOOLS = [
     expectedRevision,
   }),
   tool(
+    'offers.reprice',
+    'Change the unit price of your active offer (new terms: a new revision; orders already made keep theirs).',
+    true,
+    { id, expectedRevision, unitPrice: number('New unit price', 0.01) },
+    ['id', 'unitPrice'],
+  ),
+  tool(
     'orders.buy-now',
     'commerce-counter-v1: buy from a counter shelf in one step while you are at its place. Money moves to the seller and goods to you; the order is completed at once.',
     true,
@@ -76,6 +83,10 @@ export const COMMERCE_TOOLS = [
       offerId: text('Counter offer ID', 96),
       offerRevision: integer('Offer revision'),
       quantity: { ...integer('Units from the shelf', 10000), minimum: 1 },
+      asEnterpriseId: text(
+        'Buy for this enterprise you manage: its cash pays and the goods go into its stock',
+        96,
+      ),
     },
     ['offerId', 'offerRevision', 'quantity'],
   ),

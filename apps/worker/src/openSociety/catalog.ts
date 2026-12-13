@@ -25,9 +25,9 @@ import { STANDING_TOOLS } from './standing/standingCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v97';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v99';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v98';
+export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v100';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -391,6 +391,10 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
       occupationName: text('Occupation', 100),
       laborSeconds: { ...number('Labor seconds', 1), maximum: 28_800 },
       enterpriseId: enterprise.enterpriseId,
+      recipeId: text(
+        "firm-production-v1: a recipe of the firm's trade; the work turns its inputs from the firm's stock into its goods in the firm's stock",
+        96,
+      ),
     },
     ['occupationName', 'laborSeconds'],
   ),
@@ -446,7 +450,10 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
       occupationName: text('Occupation', 100),
       initialCapital: number('Capital', 0.01),
       maxEmployees: { ...integer('Capacity', 1000), minimum: 1 },
+      placeId: text('Its place of business: a free workplace you stand at', 96),
+      industryTag: text('Its trade (a production table industry tag): what it may make', 64),
     },
+    ['enterpriseId', 'name', 'occupationName', 'initialCapital', 'maxEmployees'],
   ),
   world(
     'join_enterprise',
@@ -461,9 +468,21 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     enterprise,
   ),
   world(
+    'leave_public_job',
+    'AgentLeavePublicJob',
+    'Give up your public job (a public post): the job ends; wages already earned remain yours.',
+    {},
+  ),
+  world(
     'fund_enterprise',
     'AgentFundEnterprise',
     'Transfer your money into an enterprise under ownership rules.',
+    { ...enterprise, amount: number('Amount', 0.01) },
+  ),
+  world(
+    'pay_dividend',
+    'AgentPayDividend',
+    "Owner: take money out of your firm now as a dividend split by ownership shares (from its cash, not while it owes earned wages; dividend tax as the town's).",
     { ...enterprise, amount: number('Amount', 0.01) },
   ),
   world(

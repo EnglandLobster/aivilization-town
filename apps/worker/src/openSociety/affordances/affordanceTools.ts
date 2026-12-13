@@ -16,6 +16,7 @@ import { handleOf, menuLines, menuOf, resolveHandle, type Menu } from './afforda
 import {
   answerAffordances,
   applicationLines,
+  bankLines,
   busyUntil,
   firmLines,
   GEN2_AFFORDANCE_PROVIDERS,
@@ -141,6 +142,7 @@ export function statusLines(
   // The resident's own applications and last cycle's outcome, here and in 职场.
   if (app === undefined || app === '职场') lines.push(...applicationLines(context, townTimeText));
   if (app === '组织') lines.push(...firmLines(context));
+  if (app === '银行') lines.push(...bankLines(context));
   return lines;
 }
 

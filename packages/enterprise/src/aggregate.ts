@@ -39,6 +39,9 @@ export type EnterpriseDomainEvent =
       readonly initialCapital: number;
       readonly maxEmployees: number;
       readonly occurredAt: number;
+      /** Where it does business and what trade it is in; absent on older facts. */
+      readonly placeId?: string;
+      readonly industryTag?: string;
     }
   | {
       readonly type: 'EnterpriseMemberJoined';
@@ -108,6 +111,8 @@ export function decideFoundEnterprise(input: {
   readonly maxEmployees: number;
   readonly occurredAt: number;
   readonly policy: EnterprisePolicy;
+  readonly placeId?: string;
+  readonly industryTag?: string;
 }): EnterpriseDecision {
   assertValidEnterprisePolicy(input.policy);
   if (input.existing !== undefined) {
@@ -133,6 +138,8 @@ export function decideFoundEnterprise(input: {
     initialCapital: input.initialCapital,
     maxEmployees: input.maxEmployees,
     occurredAt: input.occurredAt,
+    ...(input.placeId === undefined ? {} : { placeId: input.placeId }),
+    ...(input.industryTag === undefined ? {} : { industryTag: input.industryTag }),
   });
 }
 
@@ -383,6 +390,8 @@ export function applyEnterpriseDomainEvent(
       cumulativeSales: 0,
       cumulativePurchases: 0,
       cumulativeWages: 0,
+      ...(event.placeId === undefined ? {} : { placeId: event.placeId }),
+      ...(event.industryTag === undefined ? {} : { industryTag: event.industryTag }),
     });
   }
   if (state === undefined) {

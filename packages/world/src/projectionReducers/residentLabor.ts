@@ -15,6 +15,9 @@ import { applyEarnedCompensationProof } from '../earnedCompensation';
 import { assertResidentLaborConfiguration } from '../residentLabor';
 import { applyEarnedWageEstatePayment } from '../earnedWageEstate';
 import { enterpriseWorkplace } from '../townFacilities';
+import { canonicalJsonDigest } from '@aivilization/sim-core';
+import { ownsFirmWithoutPayroll } from '../residentLabor';
+import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
 
 export function applyResidentLaborProjection(
   w: WorldProjection,
@@ -102,7 +105,11 @@ export function applyResidentLaborProjection(
     !terms ||
     terms.withholdingVersion !== EARNED_LABOR_WITHHOLDING_VERSION ||
     !terms.taxPolicyVersion ||
-    !['recorded-employment-offer', 'initial-wage-regime'].includes(terms.wageSource)
+    !['recorded-employment-offer', 'initial-wage-regime', 'owner-own-firm'].includes(
+      terms.wageSource,
+    ) ||
+    (terms.wageSource === 'owner-own-firm' &&
+      (terms.grossCents !== 0 || !ownsFirmWithoutPayroll(initialEnterprise, s.actorId)))
   )
     throw Error('labor-compensation-source-missing');
   earnedLaborWithholding(terms, 0);
@@ -116,7 +123,9 @@ export function applyResidentLaborProjection(
       s.startedAt !== w.clock.now ||
       a.locationId !== s.locationId ||
       w.transitByAgent?.[s.actorId] ||
-      a.job !== s.occupation ||
+      (terms.wageSource === 'owner-own-firm'
+        ? (a.job ?? initialEnterprise.occupationName)
+        : a.job) !== s.occupation ||
       !enterpriseWorkplace(w, s.enterpriseId, s.locationId) ||
       (reservation?.availableAt ?? 0) > w.clock.now ||
       s.energyCostPerHour !== state.configuration.effort.energyCostPerHour ||
@@ -168,6 +177,21 @@ export function applyResidentLaborProjection(
       : {}),
   });
   if (tax && w.treasury === undefined) throw Error('labor-tax-treasury-required');
+  // firm-production-v1: a start records its recipe; each settlement's goods are what the recipe,
+  // the firm's stock and the work settled make (recomputed here: the record must say exactly so).
+  if (p.recipe !== undefined) {
+    if (old) throw Error('firm-recipe-immutable');
+    assertFirmRecipe(p.recipe);
+    if (p.recipe.industryTag !== initialEnterprise.industryTag)
+      throw Error('firm-recipe-trade-mismatch');
+  }
+  const recipe = p.recipe ?? state.recipeBySession?.[s.id];
+  const made =
+    recipe && p.labor
+      ? firmProductionMade(recipe, initialEnterprise.inventory, old?.elapsedMs ?? 0, s.elapsedMs)
+      : undefined;
+  if (canonicalJsonDigest(made ?? null) !== canonicalJsonDigest(p.made ?? null))
+    throw Error('firm-production-mismatch');
   const residentExits = p.estatePayment
     ? applyEarnedWageEstatePayment(
         w,
@@ -202,7 +226,14 @@ export function applyResidentLaborProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
-  const enterprises = cowSet('enterprises', w.enterprises, p.enterpriseId, enterprise);
+  const enterprises = cowSet(
+    'enterprises',
+    w.enterprises,
+    p.enterpriseId,
+    made
+      ? { ...enterprise, inventory: applyFirmProductionMade(enterprise.inventory, made) }
+      : enterprise,
+  );
   // A start retires the worker's finished sessions whose wages are fully paid; a session with an
   // unpaid claim stays so the worker can still claim it. The claim itself stays with the employer.
   const retired = old
@@ -218,12 +249,17 @@ export function applyResidentLaborProjection(
     state.withheldCentsBySession[s.id] === withheld
       ? state.withheldCentsBySession
       : { ...state.withheldCentsBySession, [s.id]: withheld };
+  let recipeBySession = p.recipe
+    ? { ...state.recipeBySession, [s.id]: structuredClone(p.recipe) }
+    : state.recipeBySession;
   if (retired !== process) {
     const kept = ([id]: [string, unknown]) => Object.hasOwn(retired.sessions, id);
     termsBySession = Object.fromEntries(Object.entries(termsBySession).filter(kept));
     withheldCentsBySession = Object.fromEntries(
       Object.entries(withheldCentsBySession).filter(kept),
     );
+    if (recipeBySession !== undefined)
+      recipeBySession = Object.fromEntries(Object.entries(recipeBySession).filter(kept));
   }
   return {
     ...w,
@@ -237,6 +273,12 @@ export function applyResidentLaborProjection(
     ...(residentExits ? { residentExits } : {}),
     ...(tax ? { treasury: w.treasury! + tax } : {}),
     activityTimeByAgent,
-    residentLabor: { ...state, process: retired, termsBySession, withheldCentsBySession },
+    residentLabor: {
+      ...state,
+      process: retired,
+      termsBySession,
+      withheldCentsBySession,
+      ...(recipeBySession === undefined ? {} : { recipeBySession }),
+    },
   };
 }

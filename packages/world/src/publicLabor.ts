@@ -85,6 +85,27 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
   } else if (c.posts !== undefined) {
     throw Error('invalid-public-labor-configuration');
   }
+  if (c.occupationPlaces !== undefined) {
+    const places = c.occupationPlaces;
+    const occupations = Object.keys(places).sort();
+    const union = [...new Set(Object.values(places).flat())].sort();
+    if (
+      posts ||
+      occupations.length === 0 ||
+      occupations.join('\n') !== Object.keys(c.occupationWages).sort().join('\n') ||
+      Object.values(places).some(
+        (ids) =>
+          !Array.isArray(ids) ||
+          ids.length === 0 ||
+          new Set(ids).size !== ids.length ||
+          ids.some((id, i) => i > 0 && ids[i - 1]! >= id),
+      ) ||
+      union.length !== c.locationIds.length ||
+      union.some((id, i) => id !== c.locationIds[i]) ||
+      c.enterpriseOwnersExcluded !== true
+    )
+      throw Error('invalid-public-labor-configuration');
+  }
   if (
     !w.residentRest ||
     w.treasury === undefined ||
@@ -121,6 +142,11 @@ export function assertPublicLaborConfigurationForTown(
 ) {
   assertPublicLaborConfiguration(w, c);
   const names = initialOccupationNames(occupations);
+  if (c.occupationPlaces !== undefined) {
+    if (Object.keys(c.occupationWages).some((n) => !names.includes(n)))
+      throw Error('invalid-public-labor-configuration');
+    return;
+  }
   if (
     Object.keys(c.occupationWages).length !== names.length ||
     names.some((n) => !Object.hasOwn(c.occupationWages, n))
@@ -132,6 +158,11 @@ export function enablePublicLaborEvent(
     policies: WorldCommandPolicies;
     /** W4.F: owners of an active enterprise are off the initial public payroll (P2-3). */
     excludeEnterpriseOwners?: boolean;
+    /**
+     * The definition's public posts: only these occupations are public, each at its places (a
+     * firm's owner is never on the public payroll then). Absent: every occupation, anywhere.
+     */
+    posts?: readonly { readonly occupation: string; readonly placeIds: readonly string[] }[];
   },
 ): WorldEvent {
   const w = input.projection,
@@ -155,14 +186,24 @@ export function enablePublicLaborEvent(
     if (!locationIds.length) throw Error(`public-service-post-without-place:${post.service}`);
     return { service: post.service, occupations: [...post.occupations], locationIds };
   });
+  const occupationPlaces = input.posts
+    ? Object.fromEntries(
+        [...input.posts]
+          .sort((a, b) => (a.occupation < b.occupation ? -1 : a.occupation > b.occupation ? 1 : 0))
+          .map((post) => [post.occupation, [...post.placeIds].sort()] as const),
+      )
+    : undefined;
+  if (posts && occupationPlaces) throw Error('public-posts-and-service-posts-are-exclusive');
   const locationIds = posts
     ? [...new Set(posts.flatMap((post) => post.locationIds))].sort()
-    : Object.values(w.locations)
-        .filter(
-          (l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId),
-        )
-        .map((l) => String(l.locationId))
-        .sort();
+    : occupationPlaces
+      ? [...new Set(Object.values(occupationPlaces).flat())].sort()
+      : Object.values(w.locations)
+          .filter(
+            (l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId),
+          )
+          .map((l) => String(l.locationId))
+          .sort();
   const configuration: PublicLaborConfiguration = {
     policy: provision
       ? PUBLIC_LABOR_SERVICE_POSTS_POLICY
@@ -179,10 +220,15 @@ export function enablePublicLaborEvent(
     },
     locationIds,
     occupationWages: Object.fromEntries(
-      initialOccupationNames(occupations).map((name) => [name, p.wageCalculator(name)]),
+      (occupationPlaces ? Object.keys(occupationPlaces) : initialOccupationNames(occupations)).map(
+        (name) => [name, p.wageCalculator(name)],
+      ),
     ),
     ...(posts ? { posts } : {}),
-    ...(input.excludeEnterpriseOwners === true ? { enterpriseOwnersExcluded: true as const } : {}),
+    ...(occupationPlaces ? { occupationPlaces } : {}),
+    ...(input.excludeEnterpriseOwners === true || occupationPlaces
+      ? { enterpriseOwnersExcluded: true as const }
+      : {}),
   };
   assertPublicLaborConfigurationForTown(w, configuration, occupations);
   return createEventEnvelope({
@@ -211,6 +257,50 @@ export function assertPublicLaborTimePolicy(
         );
   if (!same(body.decay, decay) || !same(body.deprivation, p.sleepDeprivation))
     throw Error('public-labor-physiology-policy-mismatch');
+}
+/**
+ * A public job holder gives the job up (`world.leave_public_job`): the post is no longer theirs,
+ * so they may take another (a firm's, or apply again). Refused while they are at public work.
+ */
+export function handleAgentLeavePublicJobCommand(input: {
+  readonly projection: WorldProjection;
+  readonly command: CommandEnvelope<'AgentLeavePublicJob', unknown>;
+  readonly nextSequence: number;
+}): WorldEvent[] {
+  const w = input.projection;
+  const a = resolveCommandAgent(w, input.command);
+  const reject = (reason: string) => rejectCommand(input, 'AgentLeavePublicJob', reason);
+  const p = input.command.payload;
+  if (p === null || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 0)
+    return reject('invalid-leave-public-job-payload');
+  const job = a.job;
+  const publicJob =
+    job !== null &&
+    !hasPrivateEmployment(w, a.agentId) &&
+    (Object.hasOwn(w.publicLabor?.configuration.occupationWages ?? {}, job) ||
+      (w.publicEmployment?.revisions.at(-1)?.terms.occupations ?? []).some(
+        (o) => o.occupationName === job,
+      )) &&
+    !Object.values(w.enterprises).some(
+      (e) => e.status !== 'closed' && e.ownerAgentId === a.agentId && e.occupationName === job,
+    );
+  if (!publicJob || job === null) return reject('no-public-job-to-leave');
+  if (w.publicLabor?.process.activeByActor[a.agentId]) return reject('stop-public-work-first');
+  return [
+    createEventEnvelope({
+      id: `${input.command.id}:public-job-left`,
+      simulationId: input.command.simulationId,
+      sequence: input.nextSequence,
+      occurredAt: w.clock.now,
+      type: 'PublicJobLeft',
+      payload: { agentId: a.agentId, occupationName: job },
+    }),
+    makeMemoryEvent(input, 1, {
+      summary: `Gave up my public job as ${job}.`,
+      status: 'succeeded',
+      tags: ['public-job', 'left', job],
+    }),
+  ];
 }
 export function hasPrivateEmployment(w: WorldProjection, actorId: string): boolean {
   return Object.values(w.enterprises).some((e) => e.employeeAgentIds.some((id) => id === actorId));
@@ -309,6 +399,7 @@ export function handlePublicLabor(input: {
             )
             .join('; ')}`,
         );
+      if (p.recipeId !== undefined) throw Error('public-work-makes-no-firm-goods');
       if (
         p.enterpriseId !== undefined ||
         hasPrivateEmployment(w, a.agentId) ||
@@ -318,7 +409,9 @@ export function handlePublicLabor(input: {
         throw Error('current-public-employment-required');
       if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
         throw Error('public-labor-enterprise-owner');
-      const workplaceIds = servicePost ? servicePost.locationIds : c.locationIds;
+      const workplaceIds = servicePost
+        ? servicePost.locationIds
+        : (c.occupationPlaces?.[p.occupationName] ?? c.locationIds);
       if (
         !a.locationId ||
         !workplaceIds.includes(a.locationId) ||
@@ -328,7 +421,9 @@ export function handlePublicLabor(input: {
         throw Error(
           servicePost
             ? `actual-public-workplace-required:${servicePost.locationIds.join(',')}`
-            : 'actual-public-workplace-required',
+            : c.occupationPlaces
+              ? `actual-public-workplace-required:${workplaceIds.join(',')}`
+              : 'actual-public-workplace-required',
         );
       if ((w.activityTimeByAgent[a.agentId]?.availableAt ?? 0) > w.clock.now)
         throw Error('public-worker-busy');

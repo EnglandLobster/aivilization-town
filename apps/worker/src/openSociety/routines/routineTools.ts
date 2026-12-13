@@ -123,20 +123,32 @@ function assertNoOverlap(
 }
 
 /**
- * habit-v2: a buy habit names a counter; its good and place are that counter's, and its price
- * tolerance may not exceed the definition's cap over today's price (`gen2.habits`).
+ * habit-v2: a buy habit keeps a good in stock from a counter: the one `offerId` names or, without
+ * one, the counter of that good the resident would walk to (here first, then the cheapest within
+ * their price, then the newest). Its good and place are that counter's, and its price tolerance
+ * may not exceed the definition's cap over today's price (`gen2.habits`). A resident names a good,
+ * not a counter's internal id (live run 2: every buy habit set from the habit tool was refused).
  */
 function habitBuyArguments(
   state: OpenSocietyState,
+  actorId: string,
   args: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const terms = state.habitTerms;
   if (terms === undefined) throw new ToolRefusal('routine-kind-not-enabled', { kind: 'buy' });
+  const offers = state.world.residentCommerce?.offers ?? {};
   const offerId = args.offerId;
   const offer =
-    typeof offerId === 'string' ? state.world.residentCommerce?.offers[offerId] : undefined;
+    typeof offerId === 'string'
+      ? offers[offerId]
+      : typeof args.commodity === 'string'
+        ? counterFor(state, actorId, args.commodity, args.maxUnitPrice, args.placeId)
+        : undefined;
   if (offer === undefined || offer.counter !== true || offer.placeId === undefined)
-    throw new ToolRefusal('habit-buy-needs-a-counter', { offerId });
+    throw new ToolRefusal('habit-buy-needs-a-counter', {
+      ...(typeof offerId === 'string' ? { offerId } : {}),
+      ...(typeof args.commodity === 'string' ? { commodity: args.commodity } : {}),
+    });
   const cap = offer.unitPrice * (1 + terms.maxPriceRisePercent / 100);
   if (typeof args.maxUnitPrice === 'number' && args.maxUnitPrice > cap + 1e-9)
     throw new ToolRefusal('habit-tolerance-above-cap', {
@@ -144,12 +156,43 @@ function habitBuyArguments(
       maxPriceRisePercent: terms.maxPriceRisePercent,
       highestAllowed: Math.floor(cap),
     });
-  return { ...args, commodity: offer.commodity, placeId: offer.placeId };
+  return { ...args, offerId: offer.id, commodity: offer.commodity, placeId: offer.placeId };
+}
+
+/** The active counter of a good a buy habit would use, by the order `habitBuyArguments` gives. */
+function counterFor(
+  state: OpenSocietyState,
+  actorId: string,
+  commodity: string,
+  maxUnitPrice: unknown,
+  placeId: unknown,
+) {
+  const here = state.world.agents[actorId]?.locationId;
+  const within = (price: number) => typeof maxUnitPrice !== 'number' || price <= maxUnitPrice;
+  return Object.values(state.world.residentCommerce?.offers ?? {})
+    .filter(
+      (o) =>
+        o.active &&
+        o.counter === true &&
+        o.commodity === commodity &&
+        o.placeId !== undefined &&
+        o.sellerId !== actorId &&
+        (typeof placeId !== 'string' || o.placeId === placeId),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.placeId === here) - Number(a.placeId === here) ||
+        Number(within(b.unitPrice)) - Number(within(a.unitPrice)) ||
+        a.unitPrice - b.unitPrice ||
+        b.at - a.at ||
+        a.id.localeCompare(b.id, 'en'),
+    )[0];
 }
 
 function buildSpecFromArgs(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
+  actorId: string,
   given: Readonly<Record<string, unknown>>,
   kind: string,
 ): RoutineSpec {
@@ -161,7 +204,7 @@ function buildSpecFromArgs(
     (kind === 'sleep' || kind === 'commute-work' || kind === 'buy') &&
     args.travelMode === undefined &&
     soleSettlementWithoutTransit(manifest, state.world);
-  if (kind === 'buy') args = habitBuyArguments(state, args);
+  if (kind === 'buy') args = habitBuyArguments(state, actorId, args);
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
     throw new ToolRefusal('routine-spec-incomplete', {
@@ -267,7 +310,7 @@ export function executeRoutineTool(
       assertRevision(existing, expected);
       const spec =
         kindArg !== undefined || suppliesRoutineTerms(args)
-          ? buildSpecFromArgs(state, manifest, args, kindArg ?? existing.spec.kind)
+          ? buildSpecFromArgs(state, manifest, actorId, args, kindArg ?? existing.spec.kind)
           : existing.spec;
       assertSpec(spec, policy);
       assertNoOverlap(routines, spec, existing.id);
@@ -299,7 +342,7 @@ export function executeRoutineTool(
         missing: ['kind'],
         example: routineSpecExample('sleep'),
       });
-    const spec = buildSpecFromArgs(state, manifest, args, kindArg);
+    const spec = buildSpecFromArgs(state, manifest, actorId, args, kindArg);
     assertSpec(spec, policy);
     assertNoOverlap(routines, spec, undefined);
     const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
@@ -339,6 +382,7 @@ export function executeRoutineTool(
         ? buildSpecFromArgs(
             state,
             manifest,
+            actorId,
             args,
             args.kind === undefined ? existing.spec.kind : stringArg(args, 'kind'),
           )

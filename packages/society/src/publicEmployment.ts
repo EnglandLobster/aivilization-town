@@ -25,17 +25,47 @@ export const PUBLIC_EMPLOYMENT_POLICY = {
  * The town definition's founding terms of public employment: whether each settlement (district or
  * area) opens the recruitment cycle's places per occupation, or the town opens them once.
  */
+/** A public post: an occupation the town employs, and the places it is worked at. */
+export type PublicPostTerms = {
+  readonly occupation: string;
+  readonly placeIds: readonly string[];
+};
 export type PublicEmploymentFoundingTerms = {
   readonly recruitmentCapacity: 'per-settlement' | 'town-wide';
+  /**
+   * The town's public posts: only these occupations are paid from public money, each only at its
+   * places, and a firm's owner is not on the public payroll. Absent (every town before it): every
+   * occupation is a public one, worked at any workplace.
+   */
+  readonly posts?: readonly PublicPostTerms[];
 };
 export function assertPublicEmploymentFoundingTerms(t: PublicEmploymentFoundingTerms): void {
+  const ids = (v: unknown) =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    new Set(v).size === v.length &&
+    v.every((id) => typeof id === 'string' && id.trim() !== '');
   if (
     !t ||
     typeof t !== 'object' ||
-    Object.keys(t).length !== 1 ||
-    (t.recruitmentCapacity !== 'per-settlement' && t.recruitmentCapacity !== 'town-wide')
+    Object.keys(t).some((key) => key !== 'recruitmentCapacity' && key !== 'posts') ||
+    (t.recruitmentCapacity !== 'per-settlement' && t.recruitmentCapacity !== 'town-wide') ||
+    (t.posts !== undefined && !validPosts(t.posts, ids))
   )
     throw Error('invalid-public-employment-founding-terms');
+}
+function validPosts(posts: unknown, ids: (v: unknown) => boolean): boolean {
+  if (!Array.isArray(posts) || posts.length === 0) return false;
+  const entries = posts as readonly unknown[];
+  return (
+    entries.every(
+      (post) =>
+        post !== null &&
+        typeof post === 'object' &&
+        Object.keys(post).sort().join(',') === 'occupation,placeIds' &&
+        ids((post as PublicPostTerms).placeIds),
+    ) && ids(entries.map((post) => (post as PublicPostTerms).occupation))
+  );
 }
 /** The recruitment cycle public employment is founded on, for a town of `settlements`. */
 export function foundingRecruitmentCycle<T extends RecruitmentCyclePolicy>(

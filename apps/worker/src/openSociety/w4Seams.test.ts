@@ -269,11 +269,11 @@ describe('W4 operations (S10, R3)', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W4_OPERATION_NAMES.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      'd63189f908ad246402856c89594cc2706a3f8e7e5dccb1ca894f87bef543a015',
+      '54ce52e93c9fb8c36787d65b9b889813ae75eb69ecbe74cb0114e1c8d5f8d2d4',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v99');
     expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
-      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v20'",
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v21'",
     );
     // gen2: standing orders (a buy habit), pledges and loans (agreements) and the port entry
     // (the outside-market menu) are gone.

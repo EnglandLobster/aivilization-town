@@ -7,7 +7,7 @@
  * decides a birth, a death or an inheritance — it turns an already-decided fact into the next
  * event. No clock, no randomness, no I/O.
  */
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyLifeCourseFact,
   birthResidentId,
@@ -198,6 +198,31 @@ export function checkpointLifeCourse(
         alreadyRetired: false,
       });
       if (retirement.accepted) {
+        // A retiree leaves the firms that employ them: the job ends with the membership, so the
+        // firm's roster does not keep a place for someone who no longer works (loop audit).
+        const job = input.world.agents[residentId]?.job ?? null;
+        for (const firm of Object.values(input.world.enterprises)
+          .filter(
+            (e) =>
+              e.status !== 'closed' &&
+              (e.employeeAgentIds as readonly string[]).includes(residentId),
+          )
+          .sort((a, b) => (a.enterpriseId < b.enterpriseId ? -1 : 1)))
+          append(
+            createEventEnvelope({
+              id: `${input.requestId}:retire-leave:${residentId}:${firm.enterpriseId}`,
+              simulationId: input.simulationId,
+              sequence: input.nextSequence + events.length,
+              occurredAt: input.now,
+              type: 'EnterpriseEmployeeLeft' as const,
+              payload: {
+                enterpriseId: firm.enterpriseId,
+                agentId: asAgentId(residentId),
+                occupationName: job ?? firm.occupationName,
+                previousJob: job,
+              },
+            }),
+          );
         append(
           createEventEnvelope({
             id: `${input.requestId}:retire:${residentId}`,

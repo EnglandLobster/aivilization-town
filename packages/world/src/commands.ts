@@ -68,6 +68,8 @@ export type AgentWorkPayload = {
   readonly occupationName: string;
   readonly laborSeconds: number;
   readonly enterpriseId?: string;
+  /** firm-production-v1: the firm's recipe this work makes (its stock in, its stock out). */
+  readonly recipeId?: string;
 };
 
 export type AgentProducePayload = {
@@ -106,6 +108,10 @@ export type AgentFoundEnterprisePayload = {
   readonly occupationName: string;
   readonly initialCapital: number;
   readonly maxEmployees: number;
+  /** Where it does business: the place the founder stands at (a free workplace). */
+  readonly placeId?: string;
+  /** The trade it is in (an `industryTag` of the town's production table). */
+  readonly industryTag?: string;
 };
 
 export type AgentJoinEnterprisePayload = {
@@ -791,11 +797,14 @@ export function assertAgentWorkPayload(payload: unknown): AgentWorkPayload {
   }
   assertPositiveFinite(laborSeconds, 'AgentWork laborSeconds');
   assertOptionalEnterpriseId(enterpriseId, 'AgentWork enterpriseId');
+  const recipeId = payload['recipeId'];
+  if (recipeId !== undefined) assertBoundedNonEmptyString(recipeId, 'AgentWork recipeId', 96);
 
   return {
     occupationName,
     laborSeconds,
     ...(enterpriseId === undefined ? {} : { enterpriseId: enterpriseId.trim() }),
+    ...(typeof recipeId === 'string' ? { recipeId: recipeId.trim() } : {}),
   };
 }
 
@@ -891,12 +900,20 @@ export function assertAgentFoundEnterprisePayload(payload: unknown): AgentFoundE
   assertBoundedNonEmptyString(occupationName, 'AgentFoundEnterprise occupationName', 128);
   assertNonNegativeFinite(initialCapital, 'AgentFoundEnterprise initialCapital');
   assertPositiveInteger(maxEmployees, 'AgentFoundEnterprise maxEmployees');
+  const placeId = payload['placeId'];
+  const industryTag = payload['industryTag'];
+  if (placeId !== undefined)
+    assertBoundedNonEmptyString(placeId, 'AgentFoundEnterprise placeId', 96);
+  if (industryTag !== undefined)
+    assertBoundedNonEmptyString(industryTag, 'AgentFoundEnterprise industryTag', 64);
   return {
     enterpriseId: enterpriseId.trim(),
     name: name.trim(),
     occupationName: occupationName.trim(),
     initialCapital,
     maxEmployees,
+    ...(typeof placeId === 'string' ? { placeId: placeId.trim() } : {}),
+    ...(typeof industryTag === 'string' ? { industryTag: industryTag.trim() } : {}),
   };
 }
 

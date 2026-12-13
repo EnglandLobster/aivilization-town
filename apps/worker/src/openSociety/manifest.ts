@@ -331,6 +331,7 @@ export function serializableWorldPolicy(
     ...openWorldPolicies(seed, world, rhythm, canonicalSource, definition),
     goods: undefined,
     occupations: undefined,
+    firmRecipes: undefined,
     currencyUnit: undefined,
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
@@ -1208,6 +1209,11 @@ export function createOpenSocietyManifest(input: {
         ...(enabledW4FeaturesOfDefinition(definition).length > 0
           ? { excludeEnterpriseOwners: true }
           : {}),
+        // The definition's public posts: only those occupations are paid from public money, each
+        // at its places (live run 2: every firm's owner drew a public wage at any workshop).
+        ...(definition.institutions.publicEmployment?.posts === undefined
+          ? {}
+          : { posts: definition.institutions.publicEmployment.posts }),
         requestId: 'seed-public-labor-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,

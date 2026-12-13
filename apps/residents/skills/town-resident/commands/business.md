@@ -8,6 +8,7 @@ Work in an occupation you hold. Explicit enterprise-labor mode earns wages and s
 --occupation-name <string> (required) maxLength=100 Occupation
 --labor-seconds <number> (required) min=1 max=28800 Labor seconds
 --enterprise-id <string> (optional) maxLength=96 Enterprise ID
+--recipe-id <string> (optional) maxLength=96 firm-production-v1: a recipe of the firm's trade; the work turns its inputs from the firm's stock into its goods in the firm's stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -56,6 +57,8 @@ Found an enterprise using your own funds. This is a request, not permission to c
 --occupation-name <string> (required) maxLength=100 Occupation
 --initial-capital <number> (required) min=0.01 max=1000000 Capital
 --max-employees <integer> (required) min=1 max=1000 Capacity
+--place-id <string> (optional) maxLength=96 Its place of business: a free workplace you stand at
+--industry-tag <string> (optional) maxLength=64 Its trade (a production table industry tag): what it may make
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -80,11 +83,31 @@ Leave an enterprise you currently work for.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## business leave-public-job
+
+```text
+town business leave-public-job [flags]
+Give up your public job (a public post): the job ends; wages already earned remain yours.
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## business fund
 
 ```text
 town business fund [flags]
 Transfer your money into an enterprise under ownership rules.
+--enterprise-id <string> (required) maxLength=96 Enterprise ID
+--amount <number> (required) min=0.01 max=1000000 Amount
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## business pay-dividend
+
+```text
+town business pay-dividend [flags]
+Owner: take money out of your firm now as a dividend split by ownership shares (from its cash, not while it owes earned wages; dividend tax as the town's).
 --enterprise-id <string> (required) maxLength=96 Enterprise ID
 --amount <number> (required) min=0.01 max=1000000 Amount
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

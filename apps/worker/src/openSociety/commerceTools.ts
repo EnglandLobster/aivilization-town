@@ -153,10 +153,16 @@ export function executeCommerceTool(
         offerId: stringArg(args, 'offerId'),
         offerRevision: numberArg(args, 'offerRevision'),
         quantity: numberArg(args, 'quantity'),
+        ...(args.asEnterpriseId === undefined
+          ? {}
+          : { asEnterpriseId: stringArg(args, 'asEnterpriseId') }),
       };
       break;
     case 'offers.withdraw':
       c = { type: name, id, expectedRevision };
+      break;
+    case 'offers.reprice':
+      c = { type: name, id, expectedRevision, unitPrice: numberArg(args, 'unitPrice') };
       break;
     case 'orders.create':
       c = {

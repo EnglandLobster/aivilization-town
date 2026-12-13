@@ -3,7 +3,15 @@
  * the resident can do here and now (or remotely in an app), with today's price; the world still
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
+import {
+  countedLoansByBorrower,
+  isUnresolvedDefault,
+  outstandingLoanDebt,
+  resolveCreditLimitV2,
+} from '@aivilization/credit';
+import type { Offer } from '@aivilization/commerce';
 import { getSpotPrice, outsideQuote } from '@aivilization/economy';
+import { asAgentId } from '@aivilization/sim-core';
 import {
   calculateRecruitmentCycleNumber,
   publicEmploymentAtCycle,
@@ -13,10 +21,12 @@ import {
 import {
   clinicStaffOnDuty,
   enterpriseWorkplace,
+  firmRecipeUnitsInStock,
   hasPrivateEmployment,
   readW3CityProjection,
   readW4BankingState,
 } from '@aivilization/world';
+import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
@@ -61,20 +71,136 @@ function worksHere(c: AffordanceContext): boolean {
   const agent = w.agents[c.actorId];
   const place = placeOf(c);
   if (agent === undefined || agent.job === null || place === undefined) return false;
-  const employer = Object.values(w.enterprises).find(
-    (e) =>
-      e.status === 'active' &&
-      (e.employeeAgentIds as readonly string[]).includes(c.actorId) &&
-      e.occupationName === agent.job,
+  if (hasPrivateEmployment(w, c.actorId)) return firmHere(c) !== undefined;
+  return publicPostPlaces(c)?.includes(place) === true;
+}
+
+/**
+ * Where the resident's public job is worked, or undefined when they hold none: the definition's
+ * public posts, or (a town without them) any public workplace. An owner of a firm whose town keeps
+ * owners off the public payroll holds no public job.
+ */
+function publicPostPlaces(c: AffordanceContext): readonly string[] | undefined {
+  const w = c.state.world;
+  const job = w.agents[c.actorId]?.job;
+  const labor = w.publicLabor?.configuration;
+  if (job === null || job === undefined || labor === undefined) return undefined;
+  if (hasPrivateEmployment(w, c.actorId) || !Object.hasOwn(labor.occupationWages, job))
+    return undefined;
+  if (
+    labor.enterpriseOwnersExcluded === true &&
+    Object.values(w.enterprises).some((e) => e.status === 'active' && e.ownerAgentId === c.actorId)
+  )
+    return undefined;
+  return (
+    labor.occupationPlaces?.[job] ??
+    labor.posts?.find((candidate) => candidate.occupations.includes(job))?.locationIds ??
+    labor.locationIds
+  );
+}
+
+/**
+ * The firm a resident works in here: their employer (a workplace of it), or a firm they own and
+ * are not on the payroll of, at its place. Undefined: none here.
+ */
+function firmHere(
+  c: AffordanceContext,
+): { readonly firm: EnterpriseState; readonly owner: boolean } | undefined {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  const place = placeOf(c);
+  if (agent === undefined || place === undefined) return undefined;
+  const firms = Object.values(w.enterprises)
+    .filter((e) => e.status === 'active')
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  const employer = firms.find(
+    (e) => (e.employeeAgentIds as readonly string[]).includes(c.actorId) && agent.job !== null,
   );
   if (employer !== undefined)
-    return enterpriseWorkplace(w, employer.enterpriseId, place) !== undefined;
-  const labor = w.publicLabor?.configuration;
-  if (labor === undefined || hasPrivateEmployment(w, c.actorId)) return false;
-  if (!Object.hasOwn(labor.occupationWages, agent.job)) return false;
-  const post = labor.posts?.find((candidate) => candidate.occupations.includes(agent.job!));
-  return (post?.locationIds ?? labor.locationIds).includes(place);
+    return enterpriseWorkplace(w, employer.enterpriseId, place) !== undefined
+      ? { firm: employer, owner: false }
+      : undefined;
+  const owned = firms.find(
+    (e) =>
+      e.ownerAgentId === c.actorId &&
+      e.placeId === place &&
+      enterpriseWorkplace(w, e.enterpriseId, place) !== undefined,
+  );
+  return owned === undefined ? undefined : { firm: owned, owner: true };
 }
+
+/**
+ * Work here: for a firm, each of its trade's recipes its stock has the inputs for (the work makes
+ * that good into the firm's stock), or plain work when it can make none; an owner works their own
+ * firm for no wage, making its goods. A public job holder works at their post.
+ */
+function workAffordances(c: AffordanceContext): Affordance[] {
+  const agent = c.state.world.agents[c.actorId];
+  if (agent === undefined) return [];
+  const hours = (quantity: number) => Math.min(quantity === 1 ? 4 : quantity, 8) * HOUR_SECONDS;
+  const here = firmHere(c);
+  if (here === undefined) {
+    if (!worksHere(c) || agent.job === null) return [];
+    return [
+      {
+        identity: ['work', agent.job, placeOf(c)],
+        snapshot: [],
+        label: `上班做${agent.job}，4 小时（数量写小时数）`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.work',
+          arguments: { occupationName: agent.job, laborSeconds: hours(quantity) },
+        }),
+      },
+    ];
+  }
+  const { firm, owner } = here;
+  const occupation = owner ? (agent.job ?? firm.occupationName) : agent.job!;
+  const recipes = (c.policies.firmRecipes ?? []).filter(
+    (r) => r.industryTag === firm.industryTag && firmRecipeUnitsInStock(r, firm.inventory) >= 1,
+  );
+  const out: Affordance[] = recipes.map((recipe) => {
+    const units = firmRecipeUnitsInStock(recipe, firm.inventory);
+    const minutes = recipe.workMs / 60_000;
+    return {
+      identity: ['make', firm.enterpriseId, recipe.id],
+      snapshot: [Math.min(units, 9999)],
+      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
+      needs: 'quantity',
+      call: ({ quantity }) => ({
+        name: 'world.work',
+        arguments: {
+          occupationName: occupation,
+          laborSeconds: hours(quantity),
+          enterpriseId: firm.enterpriseId,
+          recipeId: recipe.id,
+        },
+      }),
+    };
+  });
+  if (!owner && recipes.length === 0)
+    out.push({
+      identity: ['work', occupation, firm.enterpriseId],
+      snapshot: [],
+      label: `上班做${occupation}，4 小时（数量写小时数）`,
+      needs: 'quantity',
+      call: ({ quantity }) => ({
+        name: 'world.work',
+        arguments: {
+          occupationName: occupation,
+          laborSeconds: hours(quantity),
+          enterpriseId: firm.enterpriseId,
+        },
+      }),
+    });
+  return out;
+}
+
+const goodsText = (table: Readonly<Record<string, number>>) =>
+  Object.entries(table)
+    .filter(([, n]) => n > 0)
+    .map(([good, n]) => (n === 1 ? good : `${good} ${short(n)}`))
+    .join('、');
 
 /** This recruitment cycle's public-job applications: used, allowed, occupations applied for. */
 export function publicApplications(c: AffordanceContext):
@@ -192,8 +318,8 @@ const counters: AffordanceProvider = {
             o.sellerId !== c.actorId,
         )
         .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))
-        .map(
-          (o): Affordance => ({
+        .flatMap((o): Affordance[] => [
+          {
             identity: ['counter', o.id],
             snapshot: [o.revision, o.unitPrice],
             unitPriceCents: Math.round(o.unitPrice),
@@ -203,8 +329,31 @@ const counters: AffordanceProvider = {
               name: 'orders.buy-now',
               arguments: { id: newId, offerId: o.id, offerRevision: o.revision, quantity },
             }),
-          }),
-        )
+          },
+          // A shop's owner buys wholesale for the shop: its cash, into its stock (live run 2: a
+          // grocer buying a farm's vegetables could only take them into her own pocket).
+          ...ownedFirms(c)
+            .filter((e) => o.sellerAccount?.id !== e.enterpriseId)
+            .map(
+              (e): Affordance => ({
+                identity: ['counter-for', o.id, e.enterpriseId],
+                snapshot: [o.revision, o.unitPrice],
+                unitPriceCents: Math.round(o.unitPrice),
+                label: `以${e.name}的名义进 ${o.commodity}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}，架上 ${o.shelf ?? 0}；店里现金 ${yuanText(Math.round(e.balance))}，货进店里库存）`,
+                needs: 'quantity',
+                call: ({ quantity, newId }) => ({
+                  name: 'orders.buy-now',
+                  arguments: {
+                    id: newId,
+                    offerId: o.id,
+                    offerRevision: o.revision,
+                    quantity,
+                    asEnterpriseId: e.enterpriseId,
+                  },
+                }),
+              }),
+            ),
+        ])
     );
   },
 };
@@ -248,20 +397,7 @@ const body: AffordanceProvider = {
           arguments: { durationSeconds: Math.min(quantity === 1 ? 8 : quantity, 8) * HOUR_SECONDS },
         }),
       });
-    if (worksHere(c))
-      out.push({
-        identity: ['work', agent.job, place],
-        snapshot: [],
-        label: `上班做${agent.job}，4 小时（数量写小时数）`,
-        needs: 'quantity',
-        call: ({ quantity }) => ({
-          name: 'world.work',
-          arguments: {
-            occupationName: agent.job,
-            laborSeconds: Math.min(quantity === 1 ? 4 : quantity, 8) * HOUR_SECONDS,
-          },
-        }),
-      });
+    out.push(...workAffordances(c));
     out.push(...clinicAffordances(c));
     if (here.includes('study'))
       out.push({
@@ -353,6 +489,7 @@ const banking: AffordanceProvider = {
             arguments: { amount: amountCents / 100 },
           }),
         });
+        out.push(...townBankLoans(c));
       }
       for (const bank of Object.values(readW4BankingState(c.state.world)?.banks ?? {}).sort(
         (a, b) => a.bankId.localeCompare(b.bankId, 'en'),
@@ -383,6 +520,66 @@ const banking: AffordanceProvider = {
     },
   },
 };
+
+/**
+ * The town bank lends (`world.borrow`): what the resident may borrow now, at what rate, and how it
+ * is paid back (a daily instalment from their account over the term); a loan in default is repaid
+ * here (`world.repay_loan`). Live run 2: the bank took 16,000 元 of deposits and lent nothing,
+ * because no menu offered a loan.
+ */
+function townBankLoans(c: AffordanceContext): Affordance[] {
+  const bank = c.state.world.bank;
+  const policy = c.policies.credit;
+  if (bank === undefined || policy === undefined) return [];
+  const out: Affordance[] = [];
+  const me = asAgentId(c.actorId);
+  const mine = Object.values(bank.loans)
+    .filter((loan) => loan.borrowerAgentId === me)
+    .sort((a, b) => a.issuedAt - b.issuedAt || a.loanId.localeCompare(b.loanId, 'en'));
+  for (const loan of mine.filter(isUnresolvedDefault)) {
+    const owed = Math.ceil(outstandingLoanDebt(loan));
+    out.push({
+      identity: ['town-bank', 'repay', loan.loanId],
+      snapshot: [owed],
+      label: `还镇银行拖欠的贷款（${loan.loanId}，欠 ${yuanText(owed)}；写还多少）`,
+      needs: 'amount',
+      call: ({ amountCents }) => ({
+        name: 'world.repay_loan',
+        arguments: { loanId: loan.loanId, amount: amountCents / 100 },
+      }),
+    });
+  }
+  const limit = resolveCreditLimitV2({ bank, borrowerAgentId: me, policy });
+  const open = countedLoansByBorrower(bank, me).length;
+  if (limit > 0 && open < policy.maxLoansPerAgent) {
+    const yearly = Math.round(policy.loanDailyInterestRate * 365 * 1000) / 10;
+    out.push({
+      identity: ['town-bank', 'borrow'],
+      snapshot: [limit, open],
+      label: `向镇银行借钱（写金额，一笔最多 ${yuanText(Math.floor(limit))}；年息约 ${yearly}%，${policy.loanTermDays} 天内每天从你账上自动扣还本息，扣不上算拖欠）`,
+      needs: 'amount',
+      call: ({ amountCents }) => ({
+        name: 'world.borrow',
+        arguments: { amount: amountCents / 100 },
+      }),
+    });
+  }
+  return out;
+}
+
+/** The resident's own loans at the town bank, for the bank app's status lines. */
+export function bankLines(c: AffordanceContext): string[] {
+  const bank = c.state.world.bank;
+  if (bank === undefined) return [];
+  const me = asAgentId(c.actorId);
+  return Object.values(bank.loans)
+    .filter((loan) => loan.borrowerAgentId === me && outstandingLoanDebt(loan) >= 1)
+    .sort((a, b) => a.issuedAt - b.issuedAt || a.loanId.localeCompare(b.loanId, 'en'))
+    .map(
+      (loan) =>
+        `你欠镇银行 ${yuanText(Math.ceil(outstandingLoanDebt(loan)))}（${loan.loanId}${loan.status === 'defaulted' ? '，已违约：还清前银行不再借给你，存款也被扣着' : loan.missedPayments > 0 ? `，已有 ${loan.missedPayments} 天没扣上` : '，每天从你账上自动扣还'}）。`,
+    );
+}
 
 /** The market app: orders that wait for the resident's next step, oldest first. */
 const market: AffordanceProvider = {
@@ -451,25 +648,31 @@ const workplace: AffordanceProvider = {
           e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(c.actorId),
       )
       .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
-    const placeId = employer === undefined ? undefined : enterprisePlace(c, employer.enterpriseId);
-    if (placeId === undefined || placeId === placeOf(c)) return [];
+    // A public job: its post's place (one only: a post worked anywhere has no one place to go).
+    const posts = employer === undefined ? publicPostPlaces(c) : undefined;
+    const placeId =
+      employer !== undefined
+        ? enterprisePlace(c, employer.enterpriseId)
+        : posts?.length === 1 || c.state.world.publicLabor?.configuration.occupationPlaces
+          ? posts?.[0]
+          : undefined;
+    const here = placeOf(c);
+    if (placeId === undefined || placeId === here || (posts?.includes(here ?? '') ?? false))
+      return [];
     return [
       {
         identity: ['go-to-work', placeId],
         snapshot: [],
-        label: `去 ${c.state.world.locations[placeId]?.name ?? placeId} 上班（${employer!.name}）`,
+        label: `去 ${c.state.world.locations[placeId]?.name ?? placeId} 上班（${employer?.name ?? `公岗：${agent.job}`}）`,
         call: () => ({ name: 'world.move', arguments: { targetLocationId: placeId } }),
       },
     ];
   },
 };
 
-/** A firm's own place: where the town's opening sited it. */
+/** A firm's own place of business, as the world records it (the opening's, for older towns). */
 function enterprisePlace(c: AffordanceContext, enterpriseId: string): string | undefined {
-  const definition = c.manifest.townDefinition;
-  if (definition === undefined) return undefined;
-  return countyOpeningOfDefinition(definition)?.enterprises.find((e) => e.id === enterpriseId)
-    ?.placeId;
+  return c.state.world.enterprises[enterpriseId]?.placeId ?? openingOf(c, enterpriseId)?.placeId;
 }
 
 /** The jobs app: firms hiring now and the public posts open this cycle. */
@@ -496,6 +699,7 @@ const jobs: AffordanceProvider = {
           }),
         });
       }
+      out.push(...employmentLifecycle(c));
       const agent = c.state.world.agents[c.actorId];
       const employment = c.state.world.publicEmployment;
       // Only applications the world can take: none once this cycle's quota is used, and not the
@@ -530,6 +734,60 @@ const jobs: AffordanceProvider = {
     },
   },
 };
+
+/**
+ * The resident's own working life in the jobs app: wages a firm still owes them (collected from
+ * its cash), leaving the firm they work for, giving up a public post. To change jobs a resident
+ * leaves this one and takes the next (live run 2: nobody employed could change or leave a job).
+ */
+function employmentLifecycle(c: AffordanceContext): Affordance[] {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  if (agent === undefined) return [];
+  const out: Affordance[] = [];
+  for (const e of Object.values(w.enterprises).sort((a, b) =>
+    a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+  ))
+    for (const claim of Object.values(e.earnedPayroll?.claims ?? {}).sort((a, b) =>
+      a.id.localeCompare(b.id, 'en'),
+    )) {
+      const owed = claim.earnedCents - claim.paidCents - (claim.writtenOffCents ?? 0);
+      if (claim.actorId !== c.actorId || claim.status !== 'ended' || !(owed >= 1)) continue;
+      out.push({
+        identity: ['claim-wage', claim.id],
+        snapshot: [claim.revision],
+        label: `向${e.name}讨要欠你的工钱 ${yuanText(owed)}（它现在现金 ${yuanText(Math.round(e.balance))}，付得出多少付多少）`,
+        call: () => ({
+          name: 'world.claim_wage',
+          arguments: { id: claim.id, expectedRevision: claim.revision },
+        }),
+      });
+    }
+  for (const e of Object.values(w.enterprises)
+    .filter(
+      (e) => e.status !== 'closed' && (e.employeeAgentIds as readonly string[]).includes(c.actorId),
+    )
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en')))
+    out.push({
+      identity: ['leave', e.enterpriseId],
+      snapshot: [],
+      label: `辞去在${e.name}的工作（${agent.job ?? e.occupationName}；挣到的工钱照样归你，辞了才能应聘别处）`,
+      call: () => ({ name: 'world.leave_enterprise', arguments: { enterpriseId: e.enterpriseId } }),
+    });
+  if (
+    agent.job !== null &&
+    !hasPrivateEmployment(w, c.actorId) &&
+    Object.hasOwn(w.publicLabor?.configuration.occupationWages ?? {}, agent.job) &&
+    publicPostPlaces(c) !== undefined
+  )
+    out.push({
+      identity: ['leave-public', agent.job],
+      snapshot: [],
+      label: `辞去公岗：${agent.job}（辞了才能应聘别处）`,
+      call: () => ({ name: 'world.leave_public_job', arguments: {} }),
+    });
+  return out;
+}
 
 /**
  * The government app, the whole public chain: proposals to vote on, proposals past their deadline
@@ -726,6 +984,10 @@ const outside: AffordanceProvider = {
       for (const e of ownedFirms(c)) {
         const deals = new Set([
           ...Object.keys(e.inventory ?? {}),
+          // What its trade's recipes take: a noodle shop can buy in what a bowl of noodles needs.
+          ...(c.policies.firmRecipes ?? [])
+            .filter((r) => r.industryTag === e.industryTag)
+            .flatMap((r) => Object.keys(r.inputs)),
           ...offers
             .filter(
               (o) =>
@@ -735,6 +997,48 @@ const outside: AffordanceProvider = {
             )
             .map((o) => o.commodity),
         ]);
+        // The firm's own stock sold to the outside, on its account (live run 2: a cooperative
+        // sat on 1,200 rice-paddy units it could not sell anywhere but its counter).
+        for (const [commodity, held] of Object.entries(e.inventory ?? {}).sort(([x], [y]) =>
+          x.localeCompare(y, 'zh'),
+        )) {
+          if (!(held >= 1)) continue;
+          const pool = Object.values(c.state.world.marketPools).find(
+            (p) => p.commodity === commodity && getSpotPrice(p) > 0,
+          );
+          if (pool === undefined) continue;
+          const bid = Math.round(
+            trader === undefined ? getSpotPrice(pool) : outsideQuote(pool, trader.policy).bid,
+          );
+          out.push({
+            identity: ['outside-sell-for', e.enterpriseId, commodity],
+            snapshot: [bid],
+            unitPriceCents: bid,
+            label: `以${e.name}的名义把 ${commodity} 卖给外地（店里库存 ${Math.floor(held)}），每份约 ${yuanText(bid)}，钱进店里`,
+            needs: 'quantity',
+            call: ({ quantity }) =>
+              trader === undefined
+                ? {
+                    name: 'world.export',
+                    arguments: {
+                      commodityName: commodity,
+                      quantity: Math.min(quantity, Math.floor(held)),
+                      asEnterpriseId: e.enterpriseId,
+                    },
+                  }
+                : {
+                    name: 'world.trade',
+                    arguments: {
+                      commodityName: commodity,
+                      quantity: Math.min(quantity, Math.floor(held)),
+                      side: 'sell',
+                      enterpriseId: e.enterpriseId,
+                      minCurrencyOut:
+                        Math.floor(bid * Math.min(quantity, Math.floor(held)) * 0.98) / 100,
+                    },
+                  },
+          });
+        }
         for (const commodity of [...deals].sort((x, y) => x.localeCompare(y, 'zh'))) {
           const pool = Object.values(c.state.world.marketPools).find(
             (p) => p.commodity === commodity && getSpotPrice(p) > 0,
@@ -923,8 +1227,7 @@ export function firmLines(c: AffordanceContext): string[] {
   const w = c.state.world;
   const lines: string[] = [];
   for (const e of ownedFirms(c)) {
-    const opening = openingOf(c, e.enterpriseId);
-    const shop = opening?.placeId;
+    const shop = enterprisePlace(c, e.enterpriseId);
     const mine = Object.values(w.residentCommerce?.offers ?? {}).filter(
       (o) =>
         o.counter === true &&
@@ -948,12 +1251,30 @@ export function firmLines(c: AffordanceContext): string[] {
     lines.push(
       `${e.name}${shop === undefined ? '' : `（${w.locations[shop]?.name ?? shop}，${shop}）`}：店里现金 ${yuanText(Math.round(e.balance))}；库存 ${stock.length === 0 ? '没有' : stock.join('、')}；柜台 ${onShelf.length === 0 ? '没有在卖的' : onShelf.join('；')}。`,
     );
+    // The firm's own books, as the world keeps them: what came in, what went out, what is left.
+    lines.push(
+      `${e.name}的账本：开张以来卖货收入 ${yuanText(Math.round(e.cumulativeSales))}，进货 ${yuanText(Math.round(e.cumulativePurchases))}，发工钱 ${yuanText(Math.round(e.cumulativeWages))}，分给老板 ${yuanText(Math.round(e.cumulativeDividends ?? 0))}；累计盈亏 ${(e.retainedEarnings ?? 0) < 0 ? '亏' : '赚'} ${yuanText(Math.abs(Math.round(e.retainedEarnings ?? 0)))}${(e.wageArrears ?? 0) > 0 ? `；还欠工钱 ${yuanText(Math.round(e.wageArrears ?? 0))}` : ''}。`,
+    );
     for (const commodity of soldOut)
       lines.push(
         `${e.name}的 ${commodity} 卖完了，店里也没有库存。去哪进：${whereToGet(c, commodity, c.actorId) || '眼下镇上和外地都没有'}。`,
       );
-    const makes = recipeLines(c, opening?.industryTag);
-    if (makes.length > 0) lines.push(`${e.name}能做：${makes.join('；')}。`);
+    const makes = recipeLines(c, e.industryTag ?? openingOf(c, e.enterpriseId)?.industryTag);
+    if (makes.length > 0)
+      lines.push(
+        `${e.name}能做：${makes.join('；')}。在店里「此地」干活就做这些（料从店里库存出，货进店里库存）。`,
+      );
+    // What a recipe still lacks, so the owner knows what to buy in (外地, or a counter in town).
+    for (const recipe of (c.policies.firmRecipes ?? []).filter(
+      (r) => r.industryTag === e.industryTag && firmRecipeUnitsInStock(r, e.inventory) < 1,
+    )) {
+      const lacking = Object.entries(recipe.inputs)
+        .filter(([good, per]) => per > 0 && (e.inventory[good] ?? 0) < per)
+        .map(([good]) => good);
+      lines.push(
+        `${e.name}做 ${goodsText(recipe.outputs)} 还缺：${lacking.join('、')}（外地 里以店的名义进，或在镇上柜台以店的名义进）。`,
+      );
+    }
     if (shop !== undefined && placeOf(c) !== shop)
       lines.push(`上架和补货要人在店里（${shop}）；进货、招人、排班在这里就能办。`);
   }
@@ -1041,6 +1362,54 @@ const organisation: AffordanceProvider = {
             },
           }),
         });
+        // A counter's price changed (a new revision: buyers see the new price) or the counter
+        // taken down (its shelf back into the firm's stock, at the shop).
+        for (const counter of [...counters].sort((x, y) =>
+          x.commodity.localeCompare(y.commodity, 'zh'),
+        ))
+          out.push(...counterUpkeep(counter, `${e.name}的`, `${e.name}的库存`, atShop));
+        out.push(
+          {
+            identity: ['fund', e.enterpriseId],
+            snapshot: [],
+            label: `往${e.name}注资：从你自己账上拿钱放进店里（写金额，元）`,
+            needs: 'amount',
+            call: ({ amountCents }) => ({
+              name: 'world.fund_enterprise',
+              arguments: { enterpriseId: e.enterpriseId, amount: amountCents / 100 },
+            }),
+          },
+          {
+            identity: ['draw', e.enterpriseId],
+            snapshot: [Math.round(e.balance)],
+            label: `从${e.name}提钱给自己（分红，按股份分；店里现金 ${yuanText(Math.round(e.balance))}，欠着工钱时不能提；写金额，元）`,
+            needs: 'amount',
+            call: ({ amountCents }) => ({
+              name: 'world.pay_dividend',
+              arguments: { enterpriseId: e.enterpriseId, amount: amountCents / 100 },
+            }),
+          },
+        );
+        if (counters.length === 0)
+          out.push({
+            identity: ['close', e.enterpriseId],
+            snapshot: [Math.round(e.balance)],
+            label: `关掉${e.name}（不做了：现金 ${yuanText(Math.round(e.balance))} 和库存回到你手上，雇的人都散了；先把柜台都撤下）`,
+            call: () => ({
+              name: 'world.close_enterprise',
+              arguments: { enterpriseId: e.enterpriseId },
+            }),
+          });
+        for (const employee of [...e.employeeAgentIds].sort())
+          out.push({
+            identity: ['layoff', e.enterpriseId, employee],
+            snapshot: [],
+            label: `辞退${e.name}的 ${nameOf(c, employee)}（${employee}；对方挣到的工钱照付）`,
+            call: () => ({
+              name: 'world.layoff_employee',
+              arguments: { enterpriseId: e.enterpriseId, employeeAgentId: employee },
+            }),
+          });
         // agreements-v1 from the menu: a hire with one person, and a shift for each employee.
         if (c.state.agreements !== undefined) {
           out.push({
@@ -1085,6 +1454,7 @@ const organisation: AffordanceProvider = {
               });
         }
       }
+      out.push(...foundingHere(c));
       return out;
     },
   },
@@ -1093,6 +1463,87 @@ const organisation: AffordanceProvider = {
 /** How many go on a shelf: the quantity written (1 is `do`'s default: all), at most what is held. */
 const shelfOf = (quantity: number, held: number) =>
   quantity > 1 ? Math.min(Math.floor(quantity), held) : held;
+
+/**
+ * Opening a firm where the resident stands: a workplace no firm holds, in one of the trades of the
+ * town's production table (its recipes are what the firm can make). The firm's place is this place,
+ * so its people work here and its counters stand here (live run 2: a firm founded through the
+ * command tree had no place, so it could neither shelve nor be worked at).
+ */
+function foundingHere(c: AffordanceContext): Affordance[] {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  const place = placeOf(c);
+  if (agent === undefined || place === undefined || c.policies.enterprise === undefined) return [];
+  const location = w.locations[place];
+  if (location === undefined || !location.activityAffinities.includes('work')) return [];
+  if (w.residentLabor?.configuration.locationIds.includes(place) !== true) return [];
+  if (Object.values(w.enterprises).some((e) => e.status !== 'closed' && e.placeId === place))
+    return [];
+  if (
+    w.publicLabor?.configuration.occupationPlaces !== undefined &&
+    Object.values(w.publicLabor.configuration.occupationPlaces).some((ids) => ids.includes(place))
+  )
+    return [];
+  const minimum = c.policies.enterprise.minimumInitialCapital;
+  const trades = new Map<string, Set<string>>();
+  for (const recipe of c.policies.firmRecipes ?? []) {
+    const goods = trades.get(recipe.industryTag) ?? new Set<string>();
+    for (const good of Object.keys(recipe.outputs)) goods.add(good);
+    trades.set(recipe.industryTag, goods);
+  }
+  return [...trades]
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([tag, goods]) => ({
+      identity: ['found', place, tag],
+      snapshot: [],
+      label: `在${location.name}开一家做 ${[...goods].slice(0, 4).join('、')}${goods.size > 4 ? ' 等' : ''} 的店（行当 ${tag}；写本钱，元，至少 ${yuanText(minimum)}，从你账上出）`,
+      needs: 'amount' as const,
+      call: ({ amountCents, newId }: { amountCents: number; newId: string }) => ({
+        name: 'world.found_enterprise',
+        arguments: {
+          enterpriseId: `firm-${newId}`,
+          name: `${nameOf(c, c.actorId)}的${location.name}`,
+          occupationName: agent.job ?? '私营业主',
+          initialCapital: amountCents / 100,
+          maxEmployees: 5,
+          placeId: place,
+          industryTag: tag,
+        },
+      }),
+    }));
+}
+
+/**
+ * A counter's own upkeep: a new price (anywhere: the price tag is the seller's word) and taking it
+ * down (where the shelf is: its goods go back to the seller's stock). Live run 2: a supermarket
+ * that priced above the noodle shop sold nothing all day and could neither reprice nor withdraw.
+ */
+function counterUpkeep(o: Offer, whose: string, backTo: string, atShelf: boolean): Affordance[] {
+  const out: Affordance[] = [
+    {
+      identity: ['reprice', o.id],
+      snapshot: [o.revision, o.unitPrice],
+      label: `给${whose} ${o.commodity} 改价（现在每份 ${yuanText(Math.round(o.unitPrice))}，架上 ${o.shelf ?? 0}；写新的每份价格，元）`,
+      needs: 'amount',
+      call: ({ amountCents }) => ({
+        name: 'offers.reprice',
+        arguments: { id: o.id, expectedRevision: o.revision, unitPrice: amountCents / 100 },
+      }),
+    },
+  ];
+  if (atShelf || (o.shelf ?? 0) < 1)
+    out.push({
+      identity: ['withdraw', o.id],
+      snapshot: [o.revision],
+      label: `把${whose} ${o.commodity} 撤下柜台（架上 ${o.shelf ?? 0} 份回到${backTo}）`,
+      call: () => ({
+        name: 'offers.withdraw',
+        arguments: { id: o.id, expectedRevision: o.revision },
+      }),
+    });
+  return out;
+}
 
 /** "08:00-16:00", "8点到16点", "8:00—16:00" → ["08:00", "16:00"]; a refusal otherwise. */
 function clockSpan(text: string): readonly [string, string] {
@@ -1129,6 +1580,8 @@ const ownGoods: AffordanceProvider = {
           o.placeId === here,
       );
       const out: Affordance[] = [];
+      for (const counter of [...mine].sort((x, y) => x.commodity.localeCompare(y.commodity, 'zh')))
+        out.push(...counterUpkeep(counter, '你自己的', '你手上', true));
       for (const [commodity, held] of Object.entries(agent.inventory).sort(([x], [y]) =>
         x.localeCompare(y, 'zh'),
       )) {
@@ -1769,9 +2222,8 @@ export function workLines(c: AffordanceContext): string[] {
     )
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
     .map((e) => {
-      const opening = openingOf(c, e.enterpriseId);
-      const makes = recipeLines(c, opening?.industryTag);
-      const place = opening?.placeId;
+      const makes = recipeLines(c, e.industryTag ?? openingOf(c, e.enterpriseId)?.industryTag);
+      const place = enterprisePlace(c, e.enterpriseId);
       return `你受雇于${e.name}${place === undefined ? '' : `（${place}）`}做${e.occupationName}${makes.length === 0 ? '' : `；这家能做：${makes.join('；')}`}。`;
     });
 }

@@ -44,12 +44,17 @@ export class ToolRefusal extends Error {
    * `data`: structured advice the refusal carries back to the resident (it decides nothing),
    * such as order-settlement-v2's delivery `guidance`. Absent on most refusals.
    */
+  readonly data?: Readonly<Record<string, unknown>>;
   constructor(
     readonly reason: string,
-    readonly data?: Readonly<Record<string, unknown>>,
+    data?: Readonly<Record<string, unknown>>,
   ) {
     super(reason);
     this.name = 'ToolRefusal';
+    // A refusal is journaled: a field left undefined is a field not said (the journal holds JSON
+    // values only, and an undefined one refused the whole call as `undefined-journal-value`).
+    if (data !== undefined)
+      this.data = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
   }
 }
 

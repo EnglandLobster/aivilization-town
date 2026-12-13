@@ -1,7 +1,11 @@
 import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
-import { enterpriseRequiresManagement } from '@aivilization/enterprise';
+import {
+  enterpriseRequiresManagement,
+  hasProtectedEarnedLabor,
+  normalizeEnterpriseState,
+} from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
   applyEnterpriseDomainEvent,
@@ -10,8 +14,9 @@ import {
   enterpriseManagementAuthority,
   enterpriseCapitalDistributions,
 } from '@aivilization/enterprise';
-import type { CommandEnvelope } from '@aivilization/sim-core';
+import { asAgentId, type CommandEnvelope } from '@aivilization/sim-core';
 import {
+  evaluateDividendTax,
   evaluateOccupationApplication,
   type EducationSystemPolicy,
   type OccupationCatalog,
@@ -63,6 +68,19 @@ export function handleAgentFoundEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentFoundEnterprise', payloadResult.reason);
   }
   const payload = payloadResult.payload;
+  // A firm's place of business is a workplace its founder stands at and no other firm holds.
+  if (payload.placeId !== undefined) {
+    const w = input.projection;
+    if (!w.locations[payload.placeId]?.activityAffinities.includes('work'))
+      return rejectCommand(input, 'AgentFoundEnterprise', `not-a-workplace:${payload.placeId}`);
+    if (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
+      return rejectCommand(input, 'AgentFoundEnterprise', `founder-must-be-at:${payload.placeId}`);
+    const holder = Object.values(w.enterprises).find(
+      (e) => e.status !== 'closed' && e.placeId === payload.placeId,
+    );
+    if (holder !== undefined)
+      return rejectCommand(input, 'AgentFoundEnterprise', `place-held-by:${holder.enterpriseId}`);
+  }
   if (owner.balance < payload.initialCapital) {
     return rejectCommand(
       input,
@@ -81,6 +99,8 @@ export function handleAgentFoundEnterpriseCommand(input: {
       maxEmployees: payload.maxEmployees,
       occurredAt: input.projection.clock.now,
       policy: input.policy,
+      ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
+      ...(payload.industryTag === undefined ? {} : { industryTag: payload.industryTag }),
     }),
   );
   if (decisionResult.status === 'invalid') {
@@ -100,6 +120,8 @@ export function handleAgentFoundEnterpriseCommand(input: {
       ownerNextBalance: owner.balance - payload.initialCapital,
       maxEmployees: payload.maxEmployees,
       policyVersion: input.policy.policyVersion,
+      ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),
+      ...(payload.industryTag === undefined ? {} : { industryTag: payload.industryTag }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `Founded ${payload.name} with ${formatYuan(payload.initialCapital)} capital.`,
@@ -201,7 +223,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
     makeEvent(input, joinedOffset, 'EnterpriseMemberJoined', {
       enterpriseId: enterprise.enterpriseId,
       agentId: agent.agentId,
-      occupationName: enterprise.occupationName,
+      occupationName: agent.job ?? enterprise.occupationName,
       previousJob: agent.job,
       ...(joined?.type === 'EnterpriseMemberJoined' && joined.wageOffer !== undefined
         ? { wageOffer: joined.wageOffer }
@@ -295,7 +317,7 @@ export function handleAgentLeaveEnterpriseCommand(input: {
     makeEvent(input, 0, 'EnterpriseEmployeeLeft', {
       enterpriseId: enterprise.enterpriseId,
       agentId: agent.agentId,
-      occupationName: enterprise.occupationName,
+      occupationName: agent.job ?? enterprise.occupationName,
       previousJob: agent.job,
     }),
     makeMemoryEvent(input, 1, {
@@ -352,7 +374,9 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
         : {}),
       enterpriseId: enterprise.enterpriseId,
       agentId: employee.agentId,
-      occupationName: enterprise.occupationName,
+      // The job the employee held here (an opening hand may hold another trade than the firm's
+      // posting): it ends with the employment.
+      occupationName: employee.job ?? enterprise.occupationName,
       previousJob: employee.job,
     }),
     makeMemoryEvent(input, 1, {
@@ -413,6 +437,81 @@ export function handleAgentFundEnterpriseCommand(input: {
       enterpriseNextBalance: enterprise.balance + payload.amount,
     }),
   ];
+}
+
+/**
+ * The owners take money out of their firm now (`world.pay_dividend`): a dividend of `amount` split
+ * by ownership shares, from the firm's cash, never below what it still owes its workers. The same
+ * fact as the scheduled dividend, so it is taxed and recorded the same way (owner's draw).
+ */
+export function handleAgentPayDividendCommand(input: {
+  readonly command: CommandEnvelope<'AgentPayDividend', unknown>;
+  readonly projection: WorldProjection;
+  readonly policy: EnterprisePolicy;
+  readonly nextSequence: number;
+  readonly tax?: TaxPolicy;
+}): WorldEvent[] {
+  const actor = resolveCommandAgent(input.projection, input.command);
+  const reject = (reason: string) => rejectCommand(input, 'AgentPayDividend', reason);
+  const payloadResult = parsePayload(() => assertAgentFundEnterprisePayload(input.command.payload));
+  if (payloadResult.status === 'invalid') return reject(payloadResult.reason);
+  const { enterpriseId, amount } = payloadResult.payload;
+  const enterprise = input.projection.enterprises[enterpriseId];
+  if (enterprise === undefined || !isEnterpriseOperational(enterprise))
+    return reject('enterprise is missing or closed');
+  if (enterprise.ownerAgentId !== actor.agentId || enterpriseRequiresManagement(enterprise))
+    return reject('only the enterprise owner may pay a dividend');
+  if (hasProtectedEarnedLabor(enterprise)) return reject('pay-earned-wages-first');
+  const total = Math.round(amount);
+  if (!(total > 0) || total > enterprise.balance)
+    return reject(`dividend-above-cash: ${formatYuan(enterprise.balance)}`);
+  const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {}).sort(
+    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+  if (holders.some(([id]) => !input.projection.agents[id]))
+    return reject('a-holder-is-not-in-town');
+  const payments = holders.map(([agentId, share]) => ({
+    agentId: asAgentId(agentId),
+    amount: Math.floor(total * share),
+  }));
+  const rest = total - payments.reduce((sum, p) => sum + p.amount, 0);
+  const ownerPayment = payments.find((p) => p.agentId === enterprise.ownerAgentId) ?? payments[0]!;
+  (ownerPayment as { amount: number }).amount += rest;
+  const now = input.projection.clock.now;
+  const events: WorldEvent[] = [
+    makeEvent(input, 0, 'EnterpriseDividendPaid', {
+      enterpriseId,
+      totalAmount: total,
+      payments: payments.filter((p) => p.amount > 0),
+      previousBalance: enterprise.balance,
+      nextBalance: enterprise.balance - total,
+      previousRetainedEarnings: enterprise.retainedEarnings ?? 0,
+      nextRetainedEarnings: (enterprise.retainedEarnings ?? 0) - total,
+      paidAt: now,
+      policyVersion: input.policy.policyVersion,
+    }),
+  ];
+  const tax =
+    input.tax?.dividendTaxRate === undefined
+      ? 0
+      : evaluateDividendTax({ amount: total, policy: input.tax });
+  const after = enterprise.balance - total;
+  if (tax > 0 && input.tax !== undefined && after >= tax) {
+    const treasury = input.projection.treasury ?? 0;
+    events.push(
+      makeEvent(input, 1, 'DividendTaxCharged', {
+        enterpriseId,
+        dividendAmount: total,
+        amount: tax,
+        enterprisePreviousBalance: after,
+        enterpriseNextBalance: after - tax,
+        previousTreasury: treasury,
+        nextTreasury: treasury + tax,
+        policyVersion: input.tax.policyVersion,
+      }),
+    );
+  }
+  return events;
 }
 
 export function handleAgentCloseEnterpriseCommand(input: {

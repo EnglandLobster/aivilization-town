@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 const REFERENCE =
-  'TOWN REFERENCE (town-reference-v1; employmentRules 3, catalog open-capabilities-v97)\n\nSame for every resident; complete for each topic as of these revisions.\nPUBLIC JOBS [governance_employment] (employment rules revision 3, open-labor-v1): a recruitment cycle is 86400000 ms.\nOFFICES [governance_offices] (public-offices-v4): elected seats.';
+  'TOWN REFERENCE (town-reference-v1; employmentRules 3, catalog open-capabilities-v99)\n\nSame for every resident; complete for each topic as of these revisions.\nPUBLIC JOBS [governance_employment] (employment rules revision 3, open-labor-v1): a recruitment cycle is 86400000 ms.\nOFFICES [governance_offices] (public-offices-v4): elected seats.';
 const standing = (name: string) => ({
   version: 'resident-standing-v1',
   name,
@@ -265,8 +265,8 @@ test('the dossier prompt and tools are pinned to their version and snapshotted',
     version: RESIDENT_DOSSIER_PROMPT_VERSION,
     sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
   }).toEqual({
-    version: 'resident-dossier-prompt-v1',
-    sha256: '3b2d8860cd79e5e8d7136661455c04dde8cfe1be22c0ddaec515b25b9248bfc5',
+    version: 'resident-dossier-prompt-v2',
+    sha256: '441cea5d06cf22972032c1f02c82379c5ce4c43e2f6c61d3eed3fa397fb84d56',
   });
   await expect(RESIDENT_DOSSIER_SYSTEM_PROMPT).toMatchFileSnapshot(
     `./__snapshots__/${RESIDENT_DOSSIER_PROMPT_VERSION}.txt`,

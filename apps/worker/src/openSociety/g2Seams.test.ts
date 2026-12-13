@@ -24,7 +24,7 @@ describe('generation-2 seam', () => {
     expect(() => assertFeatureRegistry()).not.toThrow();
   });
 
-  test('county-town-2024-g2 is v3 plus the gen2 part, the clinic and the offices; only it enables g2 keys', () => {
+  test('county-town-2024-g2 is v3 plus the gen2 part, the clinic, the offices and rent-free recipes; only it enables g2 keys', () => {
     const g2 = COUNTY_TOWN_2024_G2_DEFINITION;
     expect(() => assertTownDefinition(g2)).not.toThrow();
     expect(g2.id).toBe('county-town-2024-g2');
@@ -32,12 +32,19 @@ describe('generation-2 seam', () => {
     // town-clinic-v1 and the elected offices (a mayor and a judge) are the only other changes.
     expect(g2.society.healthcare.clinic?.version).toBe('town-clinic-v1');
     expect(g2.institutions.offices?.map((office) => office.id)).toEqual(['mayor', 'judge']);
+    // Shop rent is a period cost, not an input: g2 recipes list only what goes into the product.
+    const rent = (recipes: readonly { readonly inputs: Readonly<Record<string, number>> }[]) =>
+      recipes.filter((recipe) => Object.hasOwn(recipe.inputs, '店铺租金')).length;
+    expect(rent(g2.economy.goods.recipes) + rent(g2.w1!.production.recipes)).toBe(0);
+    expect(rent(v3.w1!.production.recipes)).toBeGreaterThan(0);
     expect({
       ...g2,
       id: 'v3',
       gen2: undefined,
       society: { ...g2.society, healthcare: v3.society.healthcare },
       institutions: v3.institutions,
+      economy: v3.economy,
+      w1: v3.w1,
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     expect(g2.gen2).toMatchObject(GEN2_CLAUSES);
     // The 150 band has no opening circumstances; every other g2 key is on.

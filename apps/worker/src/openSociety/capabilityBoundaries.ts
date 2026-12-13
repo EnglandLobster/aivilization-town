@@ -608,7 +608,7 @@ const declarations: readonly Declaration[] = [
     query('commerce', 'commerce', ['world-fact', 'attributed-claim', 'consent']),
   ),
   declare(
-    'offers.publish offers.restock offers.withdraw orders.create orders.buy-now orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
+    'offers.publish offers.restock offers.withdraw offers.reprice orders.create orders.buy-now orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
     resource('commerce', 'commerce'),
   ),
   declare(
@@ -718,7 +718,7 @@ const declarations: readonly Declaration[] = [
     physical('world/society/economy', 'base', ['worldEvents', 'residents']),
   ),
   declare(
-    'world.claim_wage world.trade world.apply_job world.found_enterprise world.join_enterprise world.leave_enterprise world.layoff_employee world.fund_enterprise world.close_enterprise world.post_job world.deposit world.withdraw world.borrow world.repay_loan world.export world.import world.upgrade_home world.apply_exam',
+    'world.claim_wage world.trade world.apply_job world.found_enterprise world.join_enterprise world.leave_enterprise world.leave_public_job world.layoff_employee world.fund_enterprise world.pay_dividend world.close_enterprise world.post_job world.deposit world.withdraw world.borrow world.repay_loan world.export world.import world.upgrade_home world.apply_exam',
     {
       ...resource('world/economy/enterprise/credit/society', 'base'),
       effects: ['worldEvents', 'residents'],

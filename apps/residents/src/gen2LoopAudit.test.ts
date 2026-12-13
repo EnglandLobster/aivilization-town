@@ -52,7 +52,7 @@ describe('gen2 life and business loop audit', () => {
           .join('\n')}`,
       ).toEqual([]);
       expect(report.total).toBe(GEN2_LOOP_DEFINITIONS.length);
-      expect(report.passed).toBeGreaterThanOrEqual(14);
+      expect(report.passed).toBeGreaterThanOrEqual(25);
       const md = formatGen2LoopAuditMarkdown(report);
       expect(md).toContain('# 二代小镇生活与经营闭环检查');
       expect(md).toContain('retail.shelve-and-sell');

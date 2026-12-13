@@ -444,11 +444,11 @@ describe('W5 zero drift (R2) and red lines', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => FROZEN_OPERATIONS.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      'd63189f908ad246402856c89594cc2706a3f8e7e5dccb1ca894f87bef543a015',
+      '54ce52e93c9fb8c36787d65b9b889813ae75eb69ecbe74cb0114e1c8d5f8d2d4',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v99');
     expect(source('apps/residents/src/residentAgentPrompt.ts')).toContain(
-      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v20'",
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v21'",
     );
   });
 

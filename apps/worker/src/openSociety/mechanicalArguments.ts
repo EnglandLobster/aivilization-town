@@ -316,6 +316,7 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
   'proposals.revise': revision('id', 'proposal', ownProposal),
   'proposals.withdraw': revision('id', 'proposal', ownProposal),
   'offers.withdraw': revision('id', 'offer', ownOffer),
+  'offers.reprice': revision('id', 'offer', ownOffer),
   'payments.cancel': revision('id', 'payment request', ownPaymentRequest),
   'governance.withdraw': revision('id', 'proposal', ownPublicProposal),
   'world.stop_rest': revision('id', 'rest', ownRest),

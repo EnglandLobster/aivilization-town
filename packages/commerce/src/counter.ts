@@ -2,6 +2,7 @@ import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/
 import {
   actsForSeller,
   enterpriseBuyerRefusal,
+  enterpriseSellerRefusal,
   escrowToBuyerStock,
   escrowToSellerStock,
   sellerParty,
@@ -109,9 +110,24 @@ export function decideCounterBuyNow(
     return no(`counter-buyer-must-be-at:${offer.placeId ?? ''}`);
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);
   if (enterpriseRefusal) return no(enterpriseRefusal);
+  // Buying for an enterprise the actor runs: its cash pays and the goods go into its stock (a
+  // shop restocking from a farm's counter). The same authority as selling for it.
+  const buyerAccount =
+    c.asEnterpriseId === undefined
+      ? undefined
+      : { kind: 'enterprise' as const, id: c.asEnterpriseId };
+  if (buyerAccount !== undefined) {
+    const refused = enterpriseSellerRefusal(s, ports, actorId, buyerAccount.id);
+    if (refused) return no(refused);
+    if (offer.sellerAccount?.id === buyerAccount.id) return no('cannot-buy-own-offer');
+  }
   const total = roundCents(offer.unitPrice * c.quantity);
   if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
-  if (ports.balance(actorId) < total) return no('insufficient-balance');
+  const funds =
+    buyerAccount === undefined
+      ? ports.balance(actorId)
+      : (ports.enterprise?.balance(buyerAccount.id) ?? 0);
+  if (funds < total) return no('insufficient-balance');
   const nextOffer: Offer = { ...offer, shelf: shelf - c.quantity };
   const order: Order = {
     id: c.id,
@@ -138,15 +154,27 @@ export function decideCounterBuyNow(
     statements: [],
     counter: true,
     ...(offer.sellerAccount ? { sellerAccount: { ...offer.sellerAccount } } : {}),
+    ...(buyerAccount ? { buyerAccount } : {}),
   };
   const stockTransfers: StockTransfer[] = [
-    escrowToBuyerStock(actorId, offer.commodity, c.quantity),
+    buyerAccount === undefined
+      ? escrowToBuyerStock(actorId, offer.commodity, c.quantity)
+      : {
+          from: 'escrow',
+          to: buyerAccount.id,
+          commodity: offer.commodity,
+          quantity: c.quantity,
+          toKind: 'enterprise',
+        },
   ];
   const transactions = [
     createMoneyTransfer({
       transactionId,
       reason: 'orders.buy-now',
-      from: economicAccount('agent', actorId),
+      from:
+        buyerAccount === undefined
+          ? economicAccount('agent', actorId)
+          : economicAccount('enterprise', buyerAccount.id),
       to: sellerParty(offer).account,
       amount: total,
     }),

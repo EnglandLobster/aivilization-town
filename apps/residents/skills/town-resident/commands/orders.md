@@ -21,6 +21,7 @@ commerce-counter-v1: buy from a counter shelf in one step while you are at its p
 --offer-id <string> (required) maxLength=96 Counter offer ID
 --offer-revision <integer> (required) min=0 max=9007199254740991 Offer revision
 --quantity <integer> (required) min=1 max=10000 Units from the shelf
+--as-enterprise-id <string> (optional) maxLength=96 Buy for this enterprise you manage: its cash pays and the goods go into its stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

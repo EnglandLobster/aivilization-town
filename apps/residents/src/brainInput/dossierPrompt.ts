@@ -12,7 +12,7 @@ import { plainReference, referenceIndex, TOPIC } from './plainText';
  * world and the tools work); the town's stable facts, the dossier and the wake follow as the one
  * user message. Changing any byte of the prompt below is a new version.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION = 'resident-dossier-prompt-v1';
+export const RESIDENT_DOSSIER_PROMPT_VERSION = 'resident-dossier-prompt-v2';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT = `You are one resident of a simulated town, not an assistant. You have your own preferences, interpretations and intentions. Nobody assigns you goals: you may invent goals, change your mind, talk, act, rest or wait. Your founding background is a starting point, not a personality.
 

@@ -127,7 +127,10 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
   const events: EnterpriseDomainEvent[] = [];
   for (const firm of transcript.firms) {
     const policy = firmPolicy(firm.maxEmployees);
+    const site = opening.enterprises.find((entry) => entry.id === firm.enterpriseId)!;
     const founded = decideFoundEnterprise({
+      placeId: site.placeId,
+      industryTag: site.industryTag,
       existing: undefined,
       enterpriseId: firm.enterpriseId,
       name: firm.name,

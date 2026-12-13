@@ -27,7 +27,12 @@ import { decideEarnedCompensation, applyEarnedCompensationProof } from './earned
 import { prepareEarnedWageEstatePayment } from './earnedWageEstate';
 import { claimProductiveWageEvent } from './productiveWages';
 import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
-import type { ResidentLaborConfiguration, ResidentLaborTerms } from './residentLaborModel';
+import type {
+  FirmRecipe,
+  ResidentLaborConfiguration,
+  ResidentLaborTerms,
+} from './residentLaborModel';
+import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -116,6 +121,8 @@ export function residentLaborCommit(
     readonly labor?: ResidentLaborEvent;
     readonly terms?: ResidentLaborTerms;
     readonly pay: boolean;
+    /** firm-production-v1, on a start: the recipe the session makes. */
+    readonly recipe?: FirmRecipe;
   },
 ): WorldEvent {
   const w = input.projection,
@@ -128,6 +135,17 @@ export function residentLaborCommit(
   const terms = input.terms ?? state.termsBySession[session.id];
   if (!terms) throw Error('labor-compensation-missing');
   const id = `${input.requestId}:labor`;
+  // firm-production-v1: the whole units the work settled now completes, from the firm's stock.
+  const recipe = input.recipe ?? state.recipeBySession?.[session.id];
+  const made =
+    recipe && input.labor
+      ? firmProductionMade(
+          recipe,
+          enterprise.inventory,
+          input.recipe ? 0 : (state.process.sessions[session.id]?.elapsedMs ?? 0),
+          session.elapsedMs,
+        )
+      : undefined;
   const compensation = decideEarnedCompensation({
     enterprise,
     claimId: session.id,
@@ -198,8 +216,21 @@ export function residentLaborCommit(
       ...(input.terms ? { terms: input.terms } : {}),
       ...compensation,
       ...(estatePayment ? { estatePayment } : {}),
+      ...(input.recipe ? { recipe: input.recipe } : {}),
+      ...(made ? { made } : {}),
     },
   });
+}
+
+/**
+ * firm-production-v1: the actor owns this firm and is not on its payroll: they may work in it for
+ * no wage. (An owner who also holds a job in it works as its employee.)
+ */
+export function ownsFirmWithoutPayroll(
+  enterprise: { readonly ownerAgentId: string; readonly employeeAgentIds: readonly string[] },
+  actorId: string,
+): boolean {
+  return enterprise.ownerAgentId === actorId && !enterprise.employeeAgentIds.includes(actorId);
 }
 
 /** True for private employment in the explicit mode; omitted employer cannot bypass into public wages. */
@@ -239,14 +270,34 @@ export function handleResidentLabor(input: {
         : memberships.length === 1
           ? memberships[0]
           : undefined;
+      // An employee does their own job (the one they hold) for the firm that employs them; a
+      // firm's owner may work in it for no wage, making its goods (firm-production-v1).
+      const owner = enterprise !== undefined && ownsFirmWithoutPayroll(enterprise, actor.agentId);
       if (
         !enterprise ||
         !isEnterpriseOperational(enterprise) ||
-        !enterprise.employeeAgentIds.includes(actor.agentId) ||
-        enterprise.occupationName !== p.occupationName ||
-        actor.job !== p.occupationName
+        (owner
+          ? p.occupationName !== (actor.job ?? enterprise.occupationName)
+          : !enterprise.employeeAgentIds.includes(actor.agentId) || actor.job !== p.occupationName)
       )
         throw Error('current-operational-employment-required');
+      const recipe =
+        p.recipeId === undefined
+          ? undefined
+          : input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId);
+      if (p.recipeId !== undefined) {
+        if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
+        if (recipe.industryTag !== enterprise.industryTag)
+          throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+        if (firmRecipeUnitsInStock(recipe, enterprise.inventory) < 1)
+          throw Error(
+            `firm-lacks-inputs:${Object.entries(recipe.inputs)
+              .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
+              .map(([good]) => good)
+              .join(',')}`,
+          );
+      }
+      if (owner && recipe === undefined) throw Error('owner-work-makes-a-recipe');
       const workplace = actor.locationId
         ? enterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
         : undefined;
@@ -307,8 +358,12 @@ export function handleResidentLabor(input: {
       const terms = quoteWorldLaborCompensation({
         configuration: state.configuration,
         durationMs: p.laborSeconds * 1000,
-        quotedWage: offer ?? input.policies.wageCalculator(p.occupationName),
-        wageSource: offer === undefined ? 'initial-wage-regime' : 'recorded-employment-offer',
+        quotedWage: owner ? 0 : (offer ?? input.policies.wageCalculator(p.occupationName)),
+        wageSource: owner
+          ? 'owner-own-firm'
+          : offer === undefined
+            ? 'initial-wage-regime'
+            : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
       });
       if (terms.taxCents && w.treasury === undefined) throw Error('labor-tax-treasury-required');
@@ -331,6 +386,7 @@ export function handleResidentLabor(input: {
         labor,
         terms,
         pay: false,
+        ...(recipe ? { recipe } : {}),
       });
     }
     const p = input.command.payload;
@@ -402,12 +458,14 @@ export function stopUnavailableResidentLabor(
     const s = state.process.sessions[state.process.activeByActor[actorId]!]!;
     const actor = w.agents[actorId],
       enterprise = w.enterprises[s.enterpriseId];
+    const owner = !!enterprise && ownsFirmWithoutPayroll(enterprise, actorId);
     const reason =
       !actor ||
       !enterprise ||
       !isEnterpriseOperational(enterprise) ||
-      !enterprise.employeeAgentIds.some((id) => id === actorId) ||
-      actor.job !== s.occupation
+      (owner
+        ? (actor.job ?? enterprise.occupationName) !== s.occupation
+        : !enterprise.employeeAgentIds.some((id) => id === actorId) || actor.job !== s.occupation)
         ? ('employment-ended' as const)
         : actor.physiology.energy <= state.configuration.critical.energy ||
             actor.physiology.health <= state.configuration.critical.health

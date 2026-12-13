@@ -293,6 +293,28 @@ const publicTemplate = (id: string) => {
   return found;
 };
 
+/**
+ * The fishbowl's public posts: each public employer's occupations at its place (the public
+ * employment terms' `posts`): only these are paid from public money, and only where they are.
+ */
+export function fishbowlPublicPosts(): readonly {
+  readonly occupation: string;
+  readonly placeIds: readonly string[];
+}[] {
+  const places = new Map<string, Set<string>>();
+  for (const id of PUBLIC_EMPLOYERS) {
+    const employer = publicTemplate(id);
+    for (const post of employer.posts) {
+      const at = places.get(post.occupationName) ?? new Set<string>();
+      at.add(employer.placeId);
+      places.set(post.occupationName, at);
+    }
+  }
+  return [...places]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([occupation, at]) => ({ occupation, placeIds: [...at].sort() }));
+}
+
 /** The daily wage a role is contracted at: the catalog anchor, public posts at the public share. */
 export function fishbowlDailyWage(occupation: string, kind: 'private' | 'public'): number {
   const anchor = countyV2OccupationWage(occupation);

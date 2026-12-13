@@ -44,6 +44,8 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v19': 'cb248d36d33479ec939788b501daecbcd52c50a2410f30cbf0da1568a28d73cb',
   // gen2 track ③ consolidation: schedule_plan removed from the everyday tools and the prompt.
   'resident-agent-prompt-v20': '94fb242d6cf167f540f31e89de8c5b27320da1b7037214e84c0a6b54f6c43b85',
+  // loop audit, economy: a firm's recipe on work, reprice, a firm's purchase, leave a public job.
+  'resident-agent-prompt-v21': 'd55982a015bae1467b76e7d660816f3d10ce1318b5612d3691e4ced00ada96d0',
 };
 
 test('the static system prompt and tools are pinned to their version and snapshotted', async () => {

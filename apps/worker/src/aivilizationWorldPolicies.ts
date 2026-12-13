@@ -257,6 +257,29 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     wageCalculator: occupationBaseWage(society.occupations),
     // The town's occupations: covered by the town-definition digest, not the world-policy one.
     occupations: society.occupations,
+    // firm-production-v1: what a firm's work makes, from the town's production table (town data).
+    ...(definition.w1?.production === undefined
+      ? {}
+      : {
+          firmRecipes: definition.w1.production.recipes.flatMap((recipe) => {
+            const workMs = recipe.skillRequirements[0]?.workMs;
+            if (recipe.industryTag === undefined || workMs === undefined) return [];
+            const outputs: Record<string, number> = { ...recipe.outputs };
+            for (const [good, n] of Object.entries(recipe.byproducts ?? {}))
+              outputs[good] = (outputs[good] ?? 0) + n;
+            return Object.keys(outputs).length === 0
+              ? []
+              : [
+                  {
+                    id: recipe.id,
+                    industryTag: recipe.industryTag,
+                    inputs: { ...recipe.inputs },
+                    outputs,
+                    workMs: Math.max(1, Math.round(workMs)),
+                  },
+                ];
+          }),
+        }),
     ...(definition.currencyUnit === undefined ? {} : { currencyUnit: definition.currencyUnit }),
     laborCost: { ...physiology.laborCost },
     criticalThresholds: { ...physiology.criticalThresholds },

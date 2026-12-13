@@ -17,13 +17,35 @@ export type ResidentLaborConfiguration = {
   readonly pay: LaborPayPolicy;
 };
 export type ResidentLaborTerms = EarnedLaborCompensation & {
-  readonly wageSource: 'recorded-employment-offer' | 'initial-wage-regime';
+  /** `owner-own-firm`: a firm's owner working in it, for no wage (what it makes is the firm's). */
+  readonly wageSource: 'recorded-employment-offer' | 'initial-wage-regime' | 'owner-own-firm';
+};
+/**
+ * firm-production-v1: one line of the town's production table as a firm's work makes it. Inputs
+ * leave the firm's stock and outputs (byproducts included) enter it, one whole unit for each
+ * `workMs` of work done in the session; a unit the stock cannot supply inputs for is not made.
+ */
+export type FirmRecipe = {
+  readonly id: string;
+  readonly industryTag: string;
+  readonly inputs: Readonly<Record<string, number>>;
+  readonly outputs: Readonly<Record<string, number>>;
+  readonly workMs: number;
+};
+/** What a settlement of a production session made: units, and the goods that moved. */
+export type FirmProductionMade = {
+  readonly recipeId: string;
+  readonly units: number;
+  readonly consumed: Readonly<Record<string, number>>;
+  readonly produced: Readonly<Record<string, number>>;
 };
 export type ResidentLaborWorldState = {
   readonly configuration: ResidentLaborConfiguration;
   readonly process: ResidentLaborState;
   readonly termsBySession: Readonly<Record<string, ResidentLaborTerms>>;
   readonly withheldCentsBySession: Readonly<Record<string, number>>;
+  /** firm-production-v1: the recipe each production session makes (absent: none ever started). */
+  readonly recipeBySession?: Readonly<Record<string, FirmRecipe>>;
 };
 export type ResidentLaborEnabledPayload = {
   readonly configuration: ResidentLaborConfiguration;
@@ -43,4 +65,8 @@ export type ResidentLaborPayload = {
   readonly payroll: readonly EarnedPayrollEvent[];
   readonly withheldCents: number;
   readonly transactions: readonly AccountingTransaction[];
+  /** firm-production-v1, on a session's start: the recipe it makes. */
+  readonly recipe?: FirmRecipe;
+  /** firm-production-v1: what this settlement made from the firm's stock into it. */
+  readonly made?: FirmProductionMade;
 };

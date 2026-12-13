@@ -33,6 +33,7 @@ import {
   FISHBOWL_PUBLIC_WAGE_SHARE,
   FISHBOWL_SIZE,
   FISHBOWL_TREASURY,
+  fishbowlPublicPosts,
 } from './fishbowl';
 import { GEN2_CLAUSES } from './gen2';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
@@ -122,6 +123,39 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
       ...base.society.jobApplication,
       recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
     },
+  };
+}
+
+/**
+ * Shop rent is a period cost of holding premises, not an input consumed per unit made: the county
+ * table carried it as a good (店铺租金) in every recipe, which no one holds, so nothing could ever
+ * be made (live run 2). A g2 recipe lists only what physically goes into the product.
+ */
+const SHOP_RENT = '店铺租金';
+function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
+  const strip = <T extends { readonly inputs: Readonly<Record<string, number>> }>(recipe: T): T => {
+    if (!Object.hasOwn(recipe.inputs, SHOP_RENT)) return recipe;
+    const { [SHOP_RENT]: _rent, ...inputs } = recipe.inputs;
+    void _rent;
+    return { ...recipe, inputs };
+  };
+  return {
+    ...definition,
+    economy: {
+      ...definition.economy,
+      goods: { ...definition.economy.goods, recipes: definition.economy.goods.recipes.map(strip) },
+    },
+    ...(definition.w1 === undefined
+      ? {}
+      : {
+          w1: {
+            ...definition.w1,
+            production: {
+              ...definition.w1.production,
+              recipes: definition.w1.production.recipes.map(strip),
+            },
+          },
+        }),
   };
 }
 
@@ -218,7 +252,7 @@ export function countyTownG2DefinitionFor(
   if (n !== FISHBOWL_SIZE) {
     const v3 = countyTownV3DefinitionFor(n, seed);
     return deepFreeze({
-      ...v3,
+      ...withoutRentInRecipes(v3),
       society: g2Society(v3.society),
       institutions: g2Institutions(v3.institutions),
       id: COUNTY_G2_DEFINITION_ID,
@@ -233,9 +267,16 @@ export function countyTownG2DefinitionFor(
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
   return deepFreeze({
-    ...v3,
+    ...withoutRentInRecipes(v3),
     society: g2Society(fishbowlSociety(v3)),
-    institutions: g2Institutions(v3.institutions),
+    institutions: {
+      ...g2Institutions(v3.institutions),
+      publicEmployment: {
+        recruitmentCapacity:
+          v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+        posts: fishbowlPublicPosts(),
+      },
+    },
     founding: {
       ...v3.founding,
       endowment: {

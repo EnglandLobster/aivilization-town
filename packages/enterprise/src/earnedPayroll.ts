@@ -160,7 +160,12 @@ export function decideStartEarnedLabor(input: {
   const e = input.enterprise,
     s = e.earnedPayroll;
   if (!s) return reject('earned-payroll-not-enabled');
-  if (!['active', 'insolvent'].includes(e.status) || !e.employeeAgentIds.includes(input.actorId))
+  // An employee, or the firm's owner working in it for no wage (firm-production-v1).
+  const ownerUnpaid = e.ownerAgentId === input.actorId && input.totalWageCents === 0;
+  if (
+    !['active', 'insolvent'].includes(e.status) ||
+    !(e.employeeAgentIds.includes(input.actorId) || ownerUnpaid)
+  )
     return reject('current-operational-employment-required');
   if (claimAt(s, input.id)) return reject('earned-wage-claim-already-exists');
   if (Object.values(s.claims).some((c) => c.status === 'active' && c.actorId === input.actorId))
@@ -272,7 +277,10 @@ export function applyEarnedPayrollEvent(
     if (!old) {
       if (
         !['active', 'insolvent'].includes(e.status) ||
-        !e.employeeAgentIds.includes(c.actorId) ||
+        !(
+          e.employeeAgentIds.includes(c.actorId) ||
+          (e.ownerAgentId === c.actorId && c.totalWageCents === 0)
+        ) ||
         c.revision !== 1 ||
         c.elapsedMs !== 0 ||
         c.earnedCents !== 0 ||

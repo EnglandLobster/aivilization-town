@@ -1,7 +1,8 @@
+import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
 import { publicEmploymentWorldPolicies } from './publicEmployment';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { handlePublicLabor } from './publicLabor';
+import { handleAgentLeavePublicJobCommand, handlePublicLabor } from './publicLabor';
 import { educationAuthorityFactsEqual, assertEducationAuthorityState } from './educationAuthority';
 import type {
   LaborPayPolicy,
@@ -74,6 +75,7 @@ import {
   handleAgentCloseEnterpriseCommand,
   handleAgentFoundEnterpriseCommand,
   handleAgentFundEnterpriseCommand,
+  handleAgentPayDividendCommand,
   handleAgentJoinEnterpriseCommand,
   handleAgentLayoffEnterpriseEmployeeCommand,
   handleAgentLeaveEnterpriseCommand,
@@ -196,6 +198,11 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
   readonly maxSatiety: number;
   readonly wageCalculator: (occupationName: string) => number;
+  /**
+   * firm-production-v1: the town's production table for firms (town data, like `occupations`):
+   * what a firm of a trade makes from what, and how long a unit takes. Absent: work makes nothing.
+   */
+  readonly firmRecipes?: readonly FirmRecipe[];
   /**
    * This town's occupations (town data, not code). Decisions that look an occupation up (public
    * employment, labor and services terms, job applications, firm-join qualification) read it
@@ -892,6 +899,16 @@ export function dispatchWorldCommand(input: {
         policy: input.policies.enterprise,
         nextSequence: input.nextSequence,
       });
+    case 'AgentPayDividend':
+      if (input.policies.enterprise === undefined)
+        return rejectCommand(input, 'AgentPayDividend', 'missing enterprise policy');
+      return handleAgentPayDividendCommand({
+        command: input.command as CommandEnvelope<'AgentPayDividend', unknown>,
+        projection: input.projection,
+        policy: input.policies.enterprise,
+        nextSequence: input.nextSequence,
+        ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
+      });
     case 'AgentCloseEnterprise':
       if (input.policies.enterprise === undefined) {
         return rejectCommand(input, 'AgentCloseEnterprise', 'missing enterprise policy');
@@ -917,6 +934,12 @@ export function dispatchWorldCommand(input: {
         command: input.command as CommandEnvelope<'AgentSetEnterpriseJobPosting', unknown>,
         projection: input.projection,
         policy: input.policies.enterprise,
+        nextSequence: input.nextSequence,
+      });
+    case 'AgentLeavePublicJob':
+      return handleAgentLeavePublicJobCommand({
+        projection: input.projection,
+        command: input.command as CommandEnvelope<'AgentLeavePublicJob', unknown>,
         nextSequence: input.nextSequence,
       });
     case 'AgentLeaveEnterprise':

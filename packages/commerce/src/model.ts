@@ -174,6 +174,8 @@ export type Order = {
   confirmationTimeoutMs?: number;
   /** commerce-enterprise-sellers-v1: the enterprise the seller side of this order belongs to. */
   sellerAccount?: SellerAccount;
+  /** commerce-counter-v1: the enterprise a counter purchase was made for (its cash, its stock). */
+  buyerAccount?: SellerAccount;
   /** commerce-counter-v1: bought at once from the counter shelf. */
   counter?: true;
   /** order-settlement-v2: when it was delivered (handed over, or its parcel collected). */
@@ -317,6 +319,8 @@ export type CommerceCommand =
     }
   | { type: 'offers.withdraw'; id: string; expectedRevision: number }
   | { type: 'offers.restock'; id: string; quantity: number }
+  /** A new unit price on an active offer: new terms, so a new revision. */
+  | { type: 'offers.reprice'; id: string; expectedRevision: number; unitPrice: number }
   | {
       type: 'orders.create';
       id: string;
@@ -332,6 +336,8 @@ export type CommerceCommand =
       offerId: string;
       offerRevision: number;
       quantity: number;
+      /** commerce-counter-v1: buy for this enterprise, from its cash into its stock. */
+      asEnterpriseId?: string;
     }
   | {
       type:
@@ -633,6 +639,7 @@ function assertOfferShape(o: Offer): void {
 /** Structural checks for the optional seller/counter fields of an order event. */
 function assertOrderShape(o: Order): void {
   assertSellerAccount(o.sellerAccount);
+  assertSellerAccount(o.buyerAccount);
   if (o.counter !== undefined && o.counter !== true) throw new Error('invalid-order-counter');
 }
 /** Commerce terms other than the shelf (commerce-counter-v1 keeps the revision through restocks). */

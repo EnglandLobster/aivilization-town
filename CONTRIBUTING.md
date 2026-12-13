@@ -45,7 +45,8 @@ started with `--llm-mode deterministic`.
   the old behavior was a bug (say so in the PR and update the test deliberately) or your change is
   wrong. Never weaken an assertion just to go green, and add a test only for a new invariant or a
   real regression, not to raise a number.
-- CI also runs `pnpm test:coverage` as a report; no coverage threshold fails a run.
+- The full suite runs only in CI (sharded across machines, no coverage instrumentation). Locally run
+  `pnpm typecheck` and the test files your change touches.
 - Architecture, layering, determinism and accounting rules are enforced by `pnpm check` where they
   can be; the judgment rules that checks cannot catch are in `AGENTS.md`. Read it before adding a
   domain concept.

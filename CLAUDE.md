@@ -27,16 +27,19 @@ Node.js 22+, Corepack, pnpm 10.12.4 (`corepack enable`).
 
 ```sh
 pnpm install
-pnpm check        # format:check + lint + typecheck + test: the gate before finishing
+pnpm check        # format:check + lint + typecheck + test (the full suite: CI runs it, not the dev box)
+pnpm typecheck    # every package in one TypeScript program
 pnpm build        # every package/app, topologically sorted
 pnpm format       # prettier --write .
-pnpm verify:residents  # build the residents CLI, run its acceptance scripts against fake providers
+pnpm verify:residents  # build the residents CLI, run its acceptance scripts and the gen2 loop check
 
 pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one file
 pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"         # one test name
 ```
 
-On the shared box cap workers: `VITEST_MAX_WORKERS=1 nice -n 19 pnpm check`. Tests are colocated
+The full suite runs only in remote CI (sharded, no coverage). Before finishing, run `pnpm typecheck`,
+`pnpm lint` and the test files your change touches, workers capped on the shared box
+(`VITEST_MAX_WORKERS=4 nice -n 19 …`). Tests are colocated
 `*.test.ts`; cross-package imports resolve to source (`vitest.workspace-aliases.ts`), so tests need
 no build.
 

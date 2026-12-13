@@ -6,17 +6,21 @@ on:
   pull_request:
     branches: [main]
 
-# A newer push to a pull request replaces its run in progress; every push to main is checked.
+# A newer push to a pull request replaces its run in progress. Pushes to main each get a group of
+# their own: several workers push to main, and one shared group made every run wait for the one
+# before it (and silently cancelled all but the newest waiting run).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The tasks do not depend on one another, so each runs on its own machine at the same time: a
-  # run takes as long as the slowest (the tests), not their sum, and a failing task does not hide
-  # the result of the others. `build` emits JavaScript only (types are the `typecheck` task's job;
-  # `pnpm build:dts` bundles declarations on demand). `verify:residents` builds the residents CLI
-  # and runs its acceptance scripts against local fake providers; none reaches an external model.
+  # run takes as long as the slowest, not their sum, and a failing task does not hide the result of
+  # the others. The full test suite runs only here, split by file into shards (no coverage
+  # instrumentation: no coverage threshold gates a run). `typecheck` checks every package in one
+  # TypeScript program. `residents` builds every package (JavaScript only; `pnpm build:dts` bundles
+  # declarations on demand), then runs the residents acceptance scripts against local fake providers
+  # and the generation-2 life and business loop check; none reaches an external model.
   task:
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
@@ -24,7 +28,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, typecheck, 'test:coverage', build, 'verify:residents']
+        include:
+          - task: lint
+            run: pnpm lint
+          - task: typecheck
+            run: pnpm typecheck
+          - task: test 1/3
+            run: pnpm test --shard=1/3
+          - task: test 2/3
+            run: pnpm test --shard=2/3
+          - task: test 3/3
+            run: pnpm test --shard=3/3
+          - task: residents
+            run: >-
+              pnpm build && pnpm --filter @aivilization/residents verify:offline &&
+              pnpm --filter @aivilization/residents verify:loops
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +60,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run ${{ matrix.task }}
-        run: pnpm ${{ matrix.task }}
+        run: ${{ matrix.run }}
 
       - name: Format check
         if: ${{ !cancelled() && matrix.task == 'lint' }}

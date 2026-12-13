@@ -574,6 +574,19 @@ function coHeirs(h: Gen2Harness):
   return undefined;
 }
 
+/**
+ * Waits until the offices' elections have closed and their winners have taken the seat: a winner
+ * is elected when the ballot closes and seated only after the public-notice period (`elect`,
+ * `seatsAt`), so a ruling or an act of office before then is not theirs yet.
+ */
+function awaitSeats(h: Gen2Harness, offices: readonly string[]): void {
+  const seat = (office: string) =>
+    h.runtime.state.world.publicGovernance?.authority.offices?.seats[office];
+  h.advanceTo(Math.max(...offices.map((office) => (seat(office)?.electionClosesAt ?? 0) + 60_000)));
+  const seatsAt = Math.max(0, ...offices.map((office) => seat(office)?.elect?.seatsAt ?? 0));
+  if (seatsAt > 0) h.advanceTo(seatsAt + 60_000);
+}
+
 /** A resident stands for an office in the 政务 app and five others vote for them. */
 async function elect(
   h: Gen2Harness,
@@ -2803,14 +2816,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         const elected = await elect(h, office, title, who, ids.slice(2, 7));
         if (!elected.ok) return elected;
       }
-      const closes = Math.max(
-        ...['mayor', 'judge'].map(
-          (office) =>
-            h.runtime.state.world.publicGovernance?.authority.offices?.seats[office]
-              ?.electionClosesAt ?? 0,
-        ),
-      );
-      h.advanceTo(Math.max(closes + 60_000, lease.due.firstDueAt));
+      awaitSeats(h, ['mayor', 'judge']);
+      h.advanceTo(Math.max(h.runtime.state.world.clock.now, lease.due.firstDueAt));
       const seats = h.runtime.state.world.publicGovernance?.authority.offices?.seats;
       const seated =
         seats?.['mayor']?.holder?.residentId === mayor &&
@@ -3723,8 +3730,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const judge = ids[0]!;
       const elected = await elect(h, 'judge', '法官', judge, ids.slice(1, 6));
       if (!elected.ok) return elected;
-      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
-      h.advanceTo((seat?.electionClosesAt ?? 0) + 60_000);
+      awaitSeats(h, ['judge']);
       const money = h.moneySupply();
       const sellerBefore = h.agent(seller).balance;
       const buyerBefore = h.agent(buyer).balance;
@@ -3784,8 +3790,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (!sue.ok || caseId === undefined) return { ok: false, step: '起诉镇上', reason: 'sue' };
       const elected = await elect(h, 'judge', '法官', judge, ids.slice(2, 7));
       if (!elected.ok) return elected;
-      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
-      h.advanceTo((seat?.electionClosesAt ?? 0) + 60_000);
+      awaitSeats(h, ['judge']);
       const treasury = () => h.runtime.state.world.treasury ?? 0;
       const award = Math.floor(treasury() / 100) * 100;
       const money = h.moneySupply();

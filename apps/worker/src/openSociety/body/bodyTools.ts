@@ -19,6 +19,7 @@ import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
 import { withTimeLabels } from '../readableTime';
 import { nextCheckpointAt } from '../interrupts/checkpoints';
+import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 /**
  * The body command adapter (`resident-body-v1`). Each command is only an ordinary resident call:
@@ -330,13 +331,19 @@ function bodyStop(
   }
   if (started.kind === 'ride') {
     if (started.bookingId === undefined) return other();
+    const cityRide = bookedCityRide(state.world, actorId);
+    if (cityRide !== undefined && cityRide.id === started.bookingId)
+      return afterArrival(
+        'waiting-transit',
+        `The bus line takes no cancellation; you ride at ${cityRide.departureAt} and get off at your stop.`,
+      );
     if (ride === undefined) {
       if (
         journey !== undefined &&
-        journey.reason === 'public-transit' &&
+        (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
         journey.fromLocationId === started.fromStopId &&
         journey.toLocationId === started.toStopId &&
-        journey.arrivesAt === started.until
+        (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)
       )
         return afterArrival(
           'riding',
@@ -362,6 +369,7 @@ function bodyStop(
       return stopped('idle', 'You already arrived; nothing is left to stop.');
     if (
       journey.reason === 'public-transit' ||
+      journey.reason === CITY_RIDE_REASON ||
       journey.departedAt !== started.startedAt ||
       journey.arrivesAt !== started.until ||
       journey.toLocationId !== started.toStopId

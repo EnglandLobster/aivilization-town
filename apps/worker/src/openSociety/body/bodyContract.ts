@@ -15,6 +15,7 @@ import { residentActivityStage } from './activityStage';
 import { digest } from '../journal';
 import { applyOpenSocietyEffects } from '../state';
 import { townSettlementCount } from '../townSettlements';
+import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 /**
  * The one body contract other tracks call (`resident-body-v1`). Wave 1 implements the pure
@@ -121,6 +122,21 @@ export function startedFrom(
   pending: NonNullable<BodyIntent['pending']>,
   now: number,
 ): BodyStartedActivity | undefined {
+  const cityRide = bookedCityRide(state.world, actorId);
+  if (
+    cityRide !== undefined &&
+    cityRide.departureAt > now &&
+    pending.request.name === 'feature.invoke'
+  )
+    return {
+      kind: 'ride',
+      command: pending.request.name,
+      startedAt: cityRide.departureAt,
+      until: cityRide.arrivesAt,
+      fromStopId: cityRide.fromStopId,
+      toStopId: cityRide.toStopId,
+      bookingId: cityRide.id,
+    };
   const ride = state.world.publicTransit?.rides[actorId];
   if (ride !== undefined && ride.departureAt > now && pending.request.name === 'transit.ride')
     return {
@@ -244,11 +260,13 @@ function startedStillLive(
     if (started.bookingId === undefined) return false;
     const ride = state.world.publicTransit?.rides[actorId];
     if (ride !== undefined && ride.id === started.bookingId) return true;
+    if (bookedCityRide(state.world, actorId)?.id === started.bookingId) return true;
     const journey = state.world.transitByAgent?.[actorId];
     return (
       journey !== undefined &&
-      journey.reason === 'public-transit' &&
-      journey.arrivesAt === started.until &&
+      (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
+      // A bus line's ride leaves when its departure settles, so its arrival may be later.
+      (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON) &&
       journey.fromLocationId === started.fromStopId &&
       journey.toLocationId === started.toStopId
     );
@@ -258,6 +276,7 @@ function startedStillLive(
     return (
       journey !== undefined &&
       journey.reason !== 'public-transit' &&
+      journey.reason !== CITY_RIDE_REASON &&
       journey.departedAt === started.startedAt &&
       journey.arrivesAt === started.until &&
       journey.toLocationId === started.toStopId
@@ -309,11 +328,12 @@ export function reconcileStartedEffects(
       started.kind === 'ride' &&
       started.boarded !== true &&
       after.world.publicTransit?.rides[resident.actorId] === undefined &&
+      bookedCityRide(after.world, resident.actorId) === undefined &&
       journey !== undefined &&
-      journey.reason === 'public-transit' &&
+      (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON) &&
       journey.fromLocationId === started.fromStopId &&
       journey.toLocationId === started.toStopId &&
-      journey.arrivesAt === started.until
+      (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)
     ) {
       updates.push({
         ...resident,

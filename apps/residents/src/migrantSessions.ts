@@ -89,7 +89,10 @@ export async function runMigrantLightSessions(input: {
   const outcomes: MigrantSessionOutcome[] = [];
   // Today's candidates, and every migrant already in town (before, a migrant had one session, on
   // the day they were a candidate, so no one in town could ever take an offer of work or a room).
-  const inTown = Object.values(readW3CityProjection(runtime.state.world)?.migrants ?? {})
+  const world = (runtime as Partial<Pick<OpenSocietyRuntime, 'state'>>).state?.world;
+  const inTown = Object.values(
+    (world === undefined ? undefined : readW3CityProjection(world))?.migrants ?? {},
+  )
     .filter((migrant) => migrant.residentId === undefined)
     .map((migrant) => migrant.visitorId);
   const window = migrantWindow(

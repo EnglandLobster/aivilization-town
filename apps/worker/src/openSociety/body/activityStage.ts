@@ -1,5 +1,6 @@
 import type { ActivityStage } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
+import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 /**
  * The pure activity stage (`resident-body-v1`): what the resident's body is doing, derived only
@@ -24,7 +25,7 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
   const legIndex = intent?.status === 'active' ? intent.leg : undefined;
   const journey = world.transitByAgent?.[actorId];
   if (journey !== undefined) {
-    if (journey.reason === 'public-transit')
+    if (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON)
       return {
         stage: 'riding',
         since: journey.departedAt,
@@ -38,6 +39,14 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
       detail: `${journey.fromLocationId} → ${journey.toLocationId}`,
     };
   }
+  const cityRide = bookedCityRide(world, actorId);
+  if (cityRide !== undefined)
+    return {
+      stage: 'waiting-transit',
+      since: cityRide.bookedAt,
+      ...(legIndex === undefined ? {} : { legIndex }),
+      detail: `${cityRide.fromStopId} → ${cityRide.toStopId} at ${cityRide.departureAt}`,
+    };
   const ride = world.publicTransit?.rides[actorId];
   if (ride !== undefined)
     return {

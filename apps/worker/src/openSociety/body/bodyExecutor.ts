@@ -14,6 +14,7 @@ import { residentActivityStage } from './activityStage';
 import { residentBusyUntil, isAttentionWake } from '../attention';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../journal';
+import { bookedCityRide } from './cityLines';
 
 /**
  * The runtime services a body executor needs. It is the same ordinary `invoke` a resident uses,
@@ -118,6 +119,8 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
       }
       if (live !== undefined && live.status === 'running') return;
       if (residentBusyUntil(state, actorId) > now) return;
+      // A bus of the town's lines is booked: the body waits at the stop until it leaves.
+      if (bookedCityRide(state.world, actorId) !== undefined) return;
       let result: OpenToolResult;
       try {
         result = invokeBody(ports, actorId, pending);
@@ -136,6 +139,8 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
     }
     if (live !== undefined && live.status === 'running') return;
     if (residentBusyUntil(state, actorId) > now) return;
+    // A bus of the town's lines is booked: the body waits at the stop until it leaves.
+    if (bookedCityRide(state.world, actorId) !== undefined) return;
     if (intent.stopAfterCurrent !== undefined) {
       const status = intent.stopAfterCurrent === 'cancel' ? 'cancelled' : 'exited';
       const next = finishIntent(intent, status, now);
@@ -320,7 +325,8 @@ function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boole
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return true;
   if (leg.kind !== 'go') return true;
-  if (name === 'transit.ride') return false;
+  // A bus booking (town transit, or the town's bus lines through feature.invoke) is waited for.
+  if (name === 'transit.ride' || name === 'feature.invoke') return false;
   if (name === 'world.move') {
     // A normal walk/ride leg stays open until the arrival is reached, so `body.stop` can still
     // take effect on the way. The `ifUnavailable: 'walk'` fallback is the exception: it replaces
@@ -333,13 +339,23 @@ function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boole
 }
 
 function stopReason(error: string): BodyStopReason {
-  if (error.includes('transit-departures-full')) return 'seats-full';
+  if (error.includes('transit-departures-full') || error.includes('transit:departure-full'))
+    return 'seats-full';
+  if (error.includes('transit:rider-not-at-stop') || error.includes('transit:ride-already-booked'))
+    return 'state-drifted';
+  if (
+    error.includes('transit:unknown-line') ||
+    error.includes('transit:rider-not-at-line-end') ||
+    error.includes('transit:line-end-not-a-district')
+  )
+    return 'route-unavailable';
   if (error.includes('transit-service-suspended')) return 'service-suspended';
   if (error.includes('transit-ride-already-booked')) return 'state-drifted';
   if (error.includes('transit-no-route') || error.includes('transit-unknown-stop'))
     return 'route-unavailable';
   if (
     error.includes('transit-fare-unaffordable') ||
+    error.includes('transit:fare-unaffordable') ||
     error.includes('insufficient') ||
     error.includes('not-enough') ||
     error.includes('balance')

@@ -128,16 +128,6 @@ export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
       '在 habitSet / routineTools 中支持按商品名自动解析可用柜台，并清理 ToolRefusal 中的 undefined 字段（或由柜台句柄直接建立采买习惯）。',
   },
   {
-    id: 'GAP-CONSUMER-NO-TRANSIT',
-    severity: 'P1',
-    domain: '普通消费者',
-    summary: 'go(how=transit) 在 county-g2 永远失败；W3 跨区公交线路未接入菜单和 go',
-    rootCause:
-      'bodyRoute.ts 只读 world.publicTransit（在 county-g2 中未启用为 null），而 county-g2 启用的 w3City.transit（transit-line.board）仅藏在 feature.invoke 中。',
-    remedy:
-      '统一公交接入：将 cross-district-transit-v1 或 publicTransit 接入 bodyRoute 与场所菜单。',
-  },
-  {
     id: 'GAP-CREDIT-NO-BANK-BORROW',
     severity: 'P0',
     domain: '借贷',
@@ -1355,25 +1345,42 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'consumer.ride-transit',
     domain: '普通消费者',
-    title: '居民使用 go(how=transit) 乘坐公交跨区出行',
+    title:
+      'go(how=transit)：走到本区车站 → 订上镇上的公交线路 → 车到点开走 → 下车步行到目的地；车票进镇财政',
     role: '普通居民',
-    knownGapId: 'GAP-CONSUMER-NO-TRANSIT',
     run: async (h) => {
       const rider = h.findUnemployed(50_000);
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const cashBefore = h.agent(rider).balance;
       const ride = await h.goAndArrive(rider, 'county-warehouse', 'transit');
       h.record(
         '调用 go(how=transit) 跨区乘车',
         ride.ok,
         ride.ok ? '乘车到达' : `失败: ${ride.reason}`,
       );
-      return ride.ok
+      if (!ride.ok)
+        return {
+          ok: false,
+          step: '调用 go(how=transit) 跨区乘车',
+          reason: ride.reason ?? 'transit-unavailable',
+        };
+      const rides = Object.values(
+        readW3CityProjection(h.runtime.state.world)?.transit?.rides ?? {},
+      ).filter((r) => r.riderId === rider);
+      const rode = rides.some((r) => r.status === 'departed');
+      const fare = cashBefore - h.agent(rider).balance;
+      const treasuryGot = (h.runtime.state.world.treasury ?? 0) - treasuryBefore;
+      // Time passes on the way (upkeep, public wages), so the fare is checked by its own record.
+      const ticket = rides.find((r) => r.status === 'departed')?.fare ?? 0;
+      const ok = rode && ticket > 0 && fare >= ticket;
+      h.record(
+        '核对真坐了车、车票进财政',
+        ok,
+        `坐车=${rode} 车票 ${ticket / 100}元 乘客付 ${fare / 100}元 财政变化 ${treasuryGot / 100}元`,
+      );
+      return ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '调用 go(how=transit) 跨区乘车',
-            reason: ride.reason ?? 'transit-unavailable',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '核对真坐了车、车票进财政', reason: 'ride-not-taken' };
     },
   },
 

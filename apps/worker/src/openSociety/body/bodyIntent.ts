@@ -5,7 +5,8 @@ import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bod
 import type { OpenSocietyState } from '../types';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
-import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
+import { hasCityLines } from './cityLines';
 import { personallyControls } from '@aivilization/authority';
 import {
   bodyInputV2,
@@ -390,7 +391,7 @@ export function validateBodyIntent(
               : {}),
           },
         };
-      const transit = state.world.publicTransit;
+      const transit = state.world.publicTransit ?? (hasCityLines(state.world) || undefined);
       if (leg.travel.mode !== 'walk' && !transit) {
         const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
         if (
@@ -421,7 +422,12 @@ export function validateBodyIntent(
             facts: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
             data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
           };
-      } else if (transit) {
+      } else if (
+        transit &&
+        // On the town's bus lines an auto leg that walks needs no stop pair.
+        (state.world.publicTransit !== undefined ||
+          travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId) === 'transit')
+      ) {
         const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
         if ('ok' in pair)
           return {

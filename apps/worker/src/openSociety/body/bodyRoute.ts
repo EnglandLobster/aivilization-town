@@ -9,6 +9,7 @@ import type {
   TravelRule,
 } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
+import { cityLineBetween, cityLineFor, hasCityLines } from './cityLines';
 
 /**
  * Route compilation for the body executor. A `go` leg is either a plain walk or a stop-to-stop
@@ -77,6 +78,24 @@ export function chooseTransitPair(
 ): TransitChoice | RouteFailure {
   const world = state.world;
   const transit = world.publicTransit;
+  if (!transit && hasCityLines(world)) {
+    // The town's bus lines: walk to this district's stop, ride to the destination's, walk on.
+    const here = fromLocationId ?? world.agents[actorId]?.locationId ?? undefined;
+    const route = cityLineFor(world, here, destination, (a, b) => walkMsBetween(world, a, b));
+    if ('facts' in route) return { ok: false, reason: 'route-unavailable', facts: route.facts };
+    const walkToStopMs = walkMsBetween(world, here, route.fromStopId);
+    const walkFromStopMs = walkMsBetween(world, route.toStopId, destination);
+    if (walkToStopMs === undefined || walkFromStopMs === undefined)
+      return { ok: false, reason: 'route-unavailable', facts: { to: destination, here } };
+    return {
+      fromStopId: route.fromStopId,
+      toStopId: route.toStopId,
+      walkToStopMs,
+      rideMs: (route.line.rideSeconds ?? 0) * 1000,
+      walkFromStopMs,
+      fare: route.line.farePerSegment,
+    };
+  }
   if (!transit) {
     return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
   }
@@ -212,7 +231,8 @@ export function compileGo(
   const toStopId = boundStop(bound, 'toStopId');
   if (fromStopId === undefined || toStopId === undefined)
     return { ok: false, reason: 'route-unavailable', facts: { missing: 'bound-stops' } };
-  if (!world.publicTransit)
+  const cityLine = world.publicTransit ? undefined : cityLineBetween(world, fromStopId, toStopId);
+  if (!world.publicTransit && cityLine === undefined)
     return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
   if (step === 0) {
     if (here === fromStopId) return compileGo(state, actorId, legIndex, leg, bound, 1, policy);
@@ -267,7 +287,7 @@ export function compileGo(
       },
     };
   }
-  const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg) : undefined;
+  const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg, toStopId) : undefined;
   if (unavailable) {
     const ifUnavailable = leg.travel.mode === 'walk' ? undefined : leg.travel.ifUnavailable;
     if (ifUnavailable === 'walk') {
@@ -298,14 +318,27 @@ export function compileGo(
   if (step === 1)
     return {
       ok: true,
-      plan: {
-        leg: legIndex,
-        step: 1,
-        name: 'transit.ride',
-        arguments: { toStopId },
-        completesLeg: false,
-        stage: 'waiting-transit',
-      },
+      plan:
+        cityLine === undefined
+          ? {
+              leg: legIndex,
+              step: 1,
+              name: 'transit.ride',
+              arguments: { toStopId },
+              completesLeg: false,
+              stage: 'waiting-transit',
+            }
+          : {
+              leg: legIndex,
+              step: 1,
+              name: 'feature.invoke',
+              arguments: {
+                operation: 'transit-line.board',
+                payload: JSON.stringify({ lineId: cityLine.lineId }),
+              },
+              completesLeg: false,
+              stage: 'waiting-transit',
+            },
     };
   if (step === 2) {
     if (here === leg.to) return { ok: true, done: true };
@@ -354,10 +387,26 @@ function transitUnavailable(
   state: OpenSocietyState,
   fromStopId: string,
   leg: Extract<BodyLeg, { kind: 'go' }>,
+  toStopId?: string,
 ): RouteFailure | undefined {
   const transit = state.world.publicTransit;
-  if (!transit)
-    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+  if (!transit) {
+    // The town's bus lines: the fare within the resident's bound; seats are checked at booking.
+    const line =
+      toStopId === undefined ? undefined : cityLineBetween(state.world, fromStopId, toStopId);
+    if (line === undefined)
+      return { ok: false, reason: 'route-unavailable', facts: { fromStopId, toStopId } };
+    if (
+      (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') &&
+      line.farePerSegment > leg.travel.maxFare
+    )
+      return {
+        ok: false,
+        reason: 'price-out-of-bounds',
+        facts: { fare: line.farePerSegment, maxFare: leg.travel.maxFare },
+      };
+    return undefined;
+  }
   const terms = transit.current.terms;
   if (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') {
     if (terms.fare > leg.travel.maxFare)

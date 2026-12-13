@@ -10,6 +10,7 @@ import type {
 } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
 import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
+import { cityLineBetween, hasCityLines } from './cityLines';
 import { parseTownClock } from '@aivilization/society';
 
 /**
@@ -593,9 +594,26 @@ export function checkLegTerms(
         return { ok: true, fill: {} };
       }
       const transit = world.publicTransit;
-      if (!transit) return fail('route-unavailable', { transit: 'not-in-this-town' });
       const fromStopId = typeof exact?.fromStopId === 'string' ? exact.fromStopId : undefined;
       const toStopId = typeof exact?.toStopId === 'string' ? exact.toStopId : undefined;
+      if (!transit && hasCityLines(world)) {
+        // The town's bus lines: the bound stops still joined by a line, its fare within bound.
+        const line =
+          fromStopId === undefined || toStopId === undefined
+            ? undefined
+            : cityLineBetween(world, fromStopId, toStopId);
+        if (line === undefined) return fail('state-drifted', { fromStopId, toStopId });
+        const maxFare =
+          typeof bound?.bounds.maxFare === 'number'
+            ? bound.bounds.maxFare
+            : leg.travel.mode === 'walk'
+              ? undefined
+              : leg.travel.maxFare;
+        if (maxFare !== undefined && line.farePerSegment > maxFare)
+          return fail('price-out-of-bounds', { fare: line.farePerSegment, maxFare });
+        return { ok: true, fill: {} };
+      }
+      if (!transit) return fail('route-unavailable', { transit: 'not-in-this-town' });
       if (
         fromStopId === undefined ||
         toStopId === undefined ||

@@ -11,7 +11,7 @@
  * go → body.plan, say → messages or face-to-face speech, give → payments or world.give, habit →
  * routines, note → cognition, reminders and memory, org → the organisation areas of the tree.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
 import { residentCliResult } from './cliResult';
 import type { TownConnection } from './townConnection';
@@ -347,9 +347,17 @@ export function g2Call(
       if (key === undefined || text === undefined)
         return { error: 'note: key and text, or remind, or search' };
       // The notebook's schema asks for the evidence a note rests on; a note of one's own cites none.
+      // Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own and
+      // stays readable at the head of the note.
+      const ascii = /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/u.test(key);
       return {
         name: 'cognition.update',
-        arguments: { key, kind: 'note', statement: text, evidenceIds: [] },
+        arguments: {
+          key: ascii ? key : `note-${createHash('sha256').update(key).digest('hex').slice(0, 12)}`,
+          kind: 'note',
+          statement: ascii ? text : `${key}：${text}`,
+          evidenceIds: [],
+        },
       };
     }
     default:

@@ -36,6 +36,9 @@ test(
       runtime.beginTurn(actor);
       const note = run('note', { key: 'plan', text: '明天去面馆问工作' });
       expect(note.ok, `${note.error}`).toBe(true);
+      // The model often names a note in Chinese; it is written, and the same name updates it.
+      const named = run('note', { key: '找工作计划', text: '先去面馆' });
+      expect(named.ok, `${named.error}`).toBe(true);
       const wait = run('wait', { summary: '等回信' });
       expect(wait.ok, `${wait.error}`).toBe(true);
       runtime.finishTurn(actor, { summary: '等回信' });

@@ -75,6 +75,8 @@ export function seedPublicGovernance(
     courtChecks?: boolean;
     /** agreements-v1 (gen2): the judge's seat rules the town's cases. */
     cases?: boolean;
+    /** sector-tax-v1/v2 (gen2): the electorate and mayor may amend the sector-tax schedule. */
+    sectorTax?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
   definition: TownDefinition = TOWN_DEFINITION_V0,
@@ -90,7 +92,14 @@ export function seedPublicGovernance(
           'Scenario grants the initial resident electorate control over existing town fiscal policies and this procedure. This is an external initial institution, not unanimous resident consent.',
       },
       residents,
-      actions: ['set-tax', 'set-budget', 'set-subsidy', 'set-procedure', 'invalidate-decision'],
+      actions: [
+        'set-tax',
+        'set-budget',
+        'set-subsidy',
+        'set-procedure',
+        'invalidate-decision',
+        ...(options.sectorTax === true ? (['set-sector-tax'] as const) : []),
+      ],
     },
     {
       electorate: residents,

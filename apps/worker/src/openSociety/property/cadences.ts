@@ -19,8 +19,10 @@
  */
 import { createHash } from 'node:crypto';
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { DEFAULT_INJURY_TERMS, injuryConsequence } from '@aivilization/society';
 import {
   applyWorldEvent,
+  fireLossFact,
   franchiseSignWithdrawalFacts,
   handleNaturalStockSettleCommand,
   handleSettleMasteryMonth,
@@ -28,7 +30,10 @@ import {
   prepaidCardExpiryFacts,
   readW2bProjection,
   settleBuildingHazardWindow,
+  settleWorkInjuryWindow,
+  workInjuryLossFact,
   type TownDefinition,
+  type WorkSession,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
@@ -82,16 +87,18 @@ function boundaryFacts(
   const facts: Fact[] = [];
   const dayIndex = boundary / DAY_MS - 1;
   if (on.hazard && definition.w2b?.hazard !== undefined) {
+    const draws = {
+      hitPpm: (entityId: string, kind: 'fire' | 'work-injury', day: number) =>
+        drawPpm(manifest.seed, entityId, kind, day, 'hit'),
+      severityPpm: (entityId: string, kind: 'fire' | 'work-injury', day: number) =>
+        drawPpm(manifest.seed, entityId, kind, day, 'severity'),
+    };
     const settled = settleBuildingHazardWindow({
       projection: world,
       terms: definition.w2b.hazard,
       from: boundary - DAY_MS,
       to: boundary,
-      draws: {
-        hitPpm: (entityId, kind, day) => drawPpm(manifest.seed, entityId, kind, day, 'hit'),
-        severityPpm: (entityId, kind, day) =>
-          drawPpm(manifest.seed, entityId, kind, day, 'severity'),
-      },
+      draws,
       settlementIdFor: (day) => `hazard-day:${day}`,
     });
     for (const settlement of settled.settlements)
@@ -101,6 +108,103 @@ function boundaryFacts(
         at: settlement.at,
         key: `hazard-day-end:${dayIndex}`,
       });
+    const lossTerms = definition.w2b.loss;
+    if (lossTerms !== undefined && definition.gen2 !== undefined) {
+      for (const hit of settled.hits) {
+        const building = world.premises?.builtStock?.buildings[hit.entityId];
+        if (building === undefined) continue;
+        const area = building.floors.reduce((sum, floor) => sum + floor.areaM2, 0);
+        const loss = fireLossFact({
+          lossId: `loss:fire:${dayIndex}:${hit.entityId}`,
+          terms: lossTerms,
+          building,
+          severityBand: hit.severityBand,
+          replacementValue: Math.max(100_000, Math.round(area * 2_000)),
+          at: hit.at,
+        });
+        facts.push({
+          type: 'LossRecorded',
+          payload: { loss },
+          at: hit.at,
+          key: `hazard-fire-loss:${dayIndex}:${hit.entityId}`,
+        });
+      }
+      // Work-injury hazard settlement for every private and public shift overlapping the ended day.
+      const dayFrom = boundary - DAY_MS;
+      const sessions: WorkSession[] = [];
+      const overtimeBySession: Record<string, number> = {};
+      for (const session of Object.values(world.residentLabor?.process.sessions ?? {})) {
+        const end = session.settledAt > session.startedAt ? session.settledAt : session.until;
+        if (end < dayFrom || session.startedAt >= boundary) continue;
+        if (world.agents[session.actorId] === undefined) continue;
+        sessions.push({
+          sessionId: session.id,
+          residentId: session.actorId,
+          employerId: session.enterpriseId,
+          skillTier: 'general',
+        });
+        overtimeBySession[session.id] = Math.min(
+          1,
+          Math.max(0, (session.elapsedMs - 8 * 3_600_000) / (4 * 3_600_000)),
+        );
+      }
+      for (const session of Object.values(world.publicLabor?.process.sessions ?? {})) {
+        const end = session.settledAt > session.startedAt ? session.settledAt : session.until;
+        if (end < dayFrom || session.startedAt >= boundary) continue;
+        if (world.agents[session.actorId] === undefined) continue;
+        sessions.push({
+          sessionId: session.id,
+          residentId: session.actorId,
+          employerId: 'public-treasury',
+          skillTier: 'general',
+        });
+        overtimeBySession[session.id] = Math.min(
+          1,
+          Math.max(0, (session.elapsedMs - 8 * 3_600_000) / (4 * 3_600_000)),
+        );
+      }
+      if (sessions.length > 0) {
+        const injured = settleWorkInjuryWindow({
+          terms: definition.w2b.hazard,
+          sessions,
+          from: dayFrom,
+          to: boundary,
+          draws,
+          fields: { overtimeBySession },
+        });
+        for (const settlement of injured.settlements)
+          facts.push({
+            type: 'HazardSettled',
+            payload: settlement,
+            at: settlement.at,
+            key: `work-injury-day-end:${dayIndex}`,
+          });
+        const bySession = new Map(sessions.map((s) => [s.sessionId, s]));
+        for (const hit of injured.hits) {
+          const session = bySession.get(hit.entityId);
+          if (session === undefined) continue;
+          const healthLost = injuryConsequence(hit.severityBand, DEFAULT_INJURY_TERMS).healthLost;
+          // Insured medical + lost-wage valuation in cents (100–800 yuan by severity).
+          const replacementValue = Math.round(healthLost * 100_000);
+          const loss = workInjuryLossFact({
+            lossId: `loss:work-injury:${dayIndex}:${hit.entityId}`,
+            terms: lossTerms,
+            residentId: session.residentId,
+            employerId: session.employerId,
+            subjectId: session.residentId,
+            replacementValue,
+            severityBand: hit.severityBand,
+            at: hit.at,
+          });
+          facts.push({
+            type: 'LossRecorded',
+            payload: { loss },
+            at: hit.at,
+            key: `hazard-injury-loss:${dayIndex}:${hit.entityId}`,
+          });
+        }
+      }
+    }
   }
   if (on.mastery && definition.w2b?.craftMastery !== undefined && boundary % MONTH_MS === 0) {
     const period = `month-${boundary / MONTH_MS}`;

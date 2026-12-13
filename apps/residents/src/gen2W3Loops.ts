@@ -72,6 +72,8 @@ export async function electOffice(
   const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId];
   if (seat === undefined) return { ok: false, reason: `no-seat:${officeId}` };
   h.advanceTo(seat.electionClosesAt + 60_000);
+  const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId];
+  if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
   const holder =
     h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
   return holder === candidate ? { ok: true } : { ok: false, reason: `holder-mismatch:${holder}` };

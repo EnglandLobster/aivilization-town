@@ -56,6 +56,8 @@ export type LossInjurySource = {
   readonly severity: LossSeverityBand;
   /** `[0, 1]`; computed by `@aivilization/society`'s injury table. */
   readonly healthLost: number;
+  /** Optional insured medical/lost-wage valuation of the injury, in currency. */
+  readonly replacementValue?: number;
 };
 
 export type LossDraft = {
@@ -165,6 +167,10 @@ export function buildLossFact(terms: LossFactsTerms, draft: LossDraft): LossFact
       throw new Error(`invalid-loss-draft:severity:${injury.severity}`);
     assertAmount(injury.healthLost, 'health');
     if (injury.healthLost > 1) throw new Error('invalid-loss-draft:health-above-one');
+    if (injury.replacementValue !== undefined) {
+      assertAmount(injury.replacementValue, 'injury-value');
+      replacementValue += injury.replacementValue;
+    }
     return {
       residentId: injury.residentId,
       severity: injury.severity,

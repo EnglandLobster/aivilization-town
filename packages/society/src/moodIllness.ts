@@ -145,6 +145,8 @@ export const RESIDENT_MOOD_V3_TERMS = {
      * in weeks, no furniture at home). Read only when the town defines the categories.
      */
     needs: { moodPerUnmet: -2, stressPerUnmet: 1.5 },
+    /** Receiving public relief eases acute survival stress slightly while weighing on mood. */
+    relief: { mood: -2, stress: -2 },
   },
 } as const;
 
@@ -173,6 +175,8 @@ export type ResidentMoodSocialInputs = {
   readonly recentSetback: boolean;
   /** living-needs-v1: the everyday-life categories with nothing in use; absent without them. */
   readonly unmetNeeds?: number;
+  /** Whether the resident received public relief/subsidy within the recent window. */
+  readonly recentRelief?: boolean;
 };
 
 function socialContributions(
@@ -210,6 +214,7 @@ function socialContributions(
       ...(social.unmetNeeds === undefined
         ? {}
         : { needs: rules.needs.moodPerUnmet * social.unmetNeeds }),
+      ...(social.recentRelief === true ? { relief: rules.relief.mood } : {}),
     },
     stress: {
       debt: rules.debt.stressAtFull * debt + (social.overdue ? rules.debt.overdueStress : 0),
@@ -220,6 +225,7 @@ function socialContributions(
       ...(social.unmetNeeds === undefined
         ? {}
         : { needs: rules.needs.stressPerUnmet * social.unmetNeeds }),
+      ...(social.recentRelief === true ? { relief: rules.relief.stress } : {}),
     },
   };
 }

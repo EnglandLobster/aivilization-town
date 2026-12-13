@@ -142,7 +142,13 @@ export function applyUtilityProjectionEvent(
         ...projection,
         premises: { ...premises, utilityNetwork: ledger },
       };
-      return payDomestic(withLedger, connection.accountId, amount, 'utility-bill');
+      if (event.payload.unpaid === true) return withLedger;
+      return payDomestic(
+        withLedger,
+        event.payload.payerAccountId ?? connection.accountId,
+        amount,
+        'utility-bill',
+      );
     }
     case 'WasteGenerated':
     case 'WasteCollected':

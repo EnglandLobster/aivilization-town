@@ -213,3 +213,39 @@ export function networkAvailableAt(
 ): number {
   return createNetworkAvailabilityPort(projection).available(connectionId, at);
 }
+
+/**
+ * Committed utility-network rationing limit for an enterprise at `at`.
+ *
+ * Returns `undefined` when the town has no utility network or the enterprise has no active rationed
+ * connection (unconstrained). When any active connection has a committed ration (`NetworkRationed`),
+ * returns the tightest `allocated` unit cap (`0` means outage — production cannot run).
+ * Shared by `residentLabor` and the generation-2 menu so world and menu never diverge.
+ */
+export function enterpriseUtilityLimit(
+  projection: Pick<WorldProjection, 'premises'>,
+  enterpriseId: string,
+  at: number,
+): { readonly blocked: boolean; readonly carrier: string; readonly maxUnits: number } | undefined {
+  const ledger = projection.premises?.utilityNetwork;
+  if (ledger === undefined) return undefined;
+  let tightest:
+    | { readonly blocked: boolean; readonly carrier: string; readonly maxUnits: number }
+    | undefined;
+  for (const connection of Object.values(ledger.connections)) {
+    if (connection.accountId !== enterpriseId || connection.activeAt === undefined) continue;
+    const latest = ledger.rations
+      .filter((ration) => ration.connectionId === connection.connectionId && ration.at <= at)
+      .sort((left, right) => left.at - right.at)
+      .at(-1);
+    if (latest?.allocated === undefined) continue;
+    const available = networkAvailableAt(projection, connection.connectionId, at);
+    const candidate = {
+      blocked: available <= 0,
+      carrier: connection.carrier,
+      maxUnits: Math.max(0, Math.floor(available)),
+    };
+    if (tightest === undefined || candidate.maxUnits < tightest.maxUnits) tightest = candidate;
+  }
+  return tightest;
+}

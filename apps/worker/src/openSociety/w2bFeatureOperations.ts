@@ -182,9 +182,9 @@ function referencePrice(context: FeatureOperationContext, commodity: string): nu
 
 function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.w2b?.insurance;
-  const fire = context.definition.w2b?.hazard?.fire;
+  const hazardTerms = context.definition.w2b?.hazard;
   const loss = context.definition.w2b?.loss;
-  if (terms === undefined || fire === undefined || loss === undefined)
+  if (terms === undefined || hazardTerms === undefined || loss === undefined)
     return refuse('feature-not-defined');
   const p = context.payload;
   const subjectId = p['subjectId'] ?? context.actorId;
@@ -195,6 +195,22 @@ function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome
     return refuse('insurance:term-days');
   if (p['deductible'] !== undefined && !isAmount(p['deductible']))
     return refuse('insurance:deductible');
+  const hazardSpec =
+    p['hazardKind'] === 'work-injury' ||
+    (p['hazardKind'] === undefined && subjectId === context.actorId)
+      ? hazardTerms.workInjury
+      : hazardTerms.fire;
+  const asEnterpriseId = p['asEnterpriseId'];
+  let ownerAccountId = `agent:${context.actorId}`;
+  let availableBalance = context.state.world.agents[context.actorId]?.balance ?? 0;
+  if (asEnterpriseId !== undefined) {
+    if (!isName(asEnterpriseId)) return refuse('insurance:enterprise');
+    const firm = context.state.world.enterprises[asEnterpriseId];
+    if (firm === undefined || firm.ownerAgentId !== context.actorId)
+      return refuse('insurance:not-enterprise-owner');
+    ownerAccountId = `enterprise:${asEnterpriseId}`;
+    availableBalance = firm.balance;
+  }
   const book = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
   const at = context.state.world.clock.now;
   const shares = loss.severitySharePpm ?? {};
@@ -210,15 +226,15 @@ function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome
       termEnd: at + (termDays as number) * DAY_MS,
       replacementValue: p['replacementValue'],
       // The worst rate the bounded law can reach for the whole term, as the clause requires.
-      worstStateRatePpm: fire.maxRatePpm,
-      severity: fire.severity.map((band) => ({
+      worstStateRatePpm: hazardSpec.maxRatePpm,
+      severity: hazardSpec.severity.map((band) => ({
         band: band.band,
         weightPpm: band.weightPpm,
         damageSharePpm: shares[band.band] ?? 1_000_000,
       })),
       ...(p['deductible'] === undefined ? {} : { deductible: p['deductible'] }),
     },
-    ownerAccountId: `agent:${context.actorId}`,
+    ownerAccountId,
     context: {
       simulationId: context.manifest.simulationId,
       commandId: context.requestId,
@@ -227,7 +243,7 @@ function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome
     },
   });
   if (issued.status !== 'issued') return refuse(`insurance:${issued.reason}`);
-  if ((context.state.world.agents[context.actorId]?.balance ?? 0) < issued.policy.premium)
+  if (availableBalance < issued.policy.premium)
     return refuse('insurance:insufficient-funds-for-premium');
   const event = {
     ...issued.event,
@@ -252,13 +268,22 @@ function insuranceClaim(context: FeatureOperationContext): FeatureOperationOutco
     lossFactIds,
     claimedAmount: p['claimedAmount'],
   };
+  const asEnterpriseId = p['asEnterpriseId'];
+  let claimantAccountId = `agent:${context.actorId}`;
+  if (asEnterpriseId !== undefined) {
+    if (!isName(asEnterpriseId)) return refuse('insurance:enterprise');
+    const firm = context.state.world.enterprises[asEnterpriseId];
+    if (firm === undefined || firm.ownerAgentId !== context.actorId)
+      return refuse('insurance:not-enterprise-owner');
+    claimantAccountId = `enterprise:${asEnterpriseId}`;
+  }
   const decided = requestInsuranceClaim({
     policy,
     request,
     lossFacts: book.lossFacts,
     priorClaims: priorClaimsFor(book, policy.policyId),
     priorAggregateLoss: aggregateLossFor(book, policy.policyId, []),
-    claimantAccountId: `agent:${context.actorId}`,
+    claimantAccountId,
     context: {
       simulationId: context.manifest.simulationId,
       commandId: context.requestId,

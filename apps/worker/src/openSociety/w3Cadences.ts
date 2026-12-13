@@ -11,7 +11,9 @@
  * scheduler and the owning key, so every legacy town replays byte-for-byte as before. A block fills
  * its entry and its decision; it does not add a second registry or a second runtime call point.
  */
+import type { AgreementEvent } from '@aivilization/agreements';
 import type { WorldEvent } from '@aivilization/world';
+import { advanceFiscalCadences } from './fiscal/cadences';
 import { advanceBlockIICadences } from './property/cadences';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
@@ -46,19 +48,35 @@ export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffe
   // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines.
   // Block Ⅱ: hazard day-end, mastery month-end, patent and sign expiry.
   // Block Ⅲ (city): transit departures, diffusion, statistics and district series, encounters.
-  const blocks: readonly ((input: W3CadenceAdvanceInput) => readonly WorldEvent[])[] = [
-    (step) => advanceDebtServiceCadence(step)?.worldEvents ?? [],
-    (step) => advanceInsolvencyDeadlineCadence(step)?.worldEvents ?? [],
-    (step) => advanceBlockIICadences(step).events,
-    (step) => advanceW3CityCadences(step)?.worldEvents ?? [],
+  const blocks: readonly ((input: W3CadenceAdvanceInput) => OpenSocietyEffects | undefined)[] = [
+    (step) => advanceDebtServiceCadence(step),
+    (step) => advanceInsolvencyDeadlineCadence(step),
+    (step) => {
+      const res = advanceBlockIICadences(step);
+      return res.events.length === 0 ? undefined : { worldEvents: res.events };
+    },
+    (step) => advanceW3CityCadences(step),
+    (step) => advanceFiscalCadences(step),
   ];
-  const merged: WorldEvent[] = [];
+  const mergedWorld: WorldEvent[] = [];
+  const mergedAgreements: AgreementEvent[] = [];
   let state = input.state;
   for (const block of blocks) {
     const produced = block({ ...input, state });
-    if (produced.length === 0) continue;
-    for (const event of produced) merged.push(event);
-    state = applyOpenSocietyEffects(state, { worldEvents: [...produced] });
+    if (produced === undefined) continue;
+    const worldEvents = produced.worldEvents ?? [];
+    const agreementEvents = produced.agreementEvents ?? [];
+    if (worldEvents.length === 0 && agreementEvents.length === 0) continue;
+    for (const event of worldEvents) mergedWorld.push(event);
+    for (const event of agreementEvents) mergedAgreements.push(event);
+    state = applyOpenSocietyEffects(state, {
+      ...(worldEvents.length === 0 ? {} : { worldEvents: [...worldEvents] }),
+      ...(agreementEvents.length === 0 ? {} : { agreementEvents: [...agreementEvents] }),
+    });
   }
-  return merged.length === 0 ? undefined : { worldEvents: merged };
+  if (mergedWorld.length === 0 && mergedAgreements.length === 0) return undefined;
+  return {
+    ...(mergedWorld.length === 0 ? {} : { worldEvents: mergedWorld }),
+    ...(mergedAgreements.length === 0 ? {} : { agreementEvents: mergedAgreements }),
+  };
 }

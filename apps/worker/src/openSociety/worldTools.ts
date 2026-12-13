@@ -19,6 +19,7 @@ import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
 import { ToolRefusal } from './arguments';
 import { medicalReviewFact } from './facts/factIndex';
+import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
 
 export function dispatchOpenWorldCommand(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;
@@ -36,7 +37,8 @@ export function dispatchOpenWorldCommand(input: {
     input.commandType === 'AgentChooseResidence'
       ? residencePermitPort(input.state, input.policies)
       : undefined;
-  return dispatchWorldCommand({
+  const commandId = `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`;
+  const events = dispatchWorldCommand({
     ...(residencePermit === undefined ? {} : { residencePermit }),
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }
@@ -48,7 +50,7 @@ export function dispatchOpenWorldCommand(input: {
     policies: input.policies,
     nextSequence: input.state.worldSequence + 1,
     command: createCommandEnvelope({
-      id: `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`,
+      id: commandId,
       simulationId: input.manifest.simulationId,
       actorId: input.actorId,
       type: input.commandType,
@@ -56,6 +58,14 @@ export function dispatchOpenWorldCommand(input: {
       payload: input.payload,
       issuedAt: input.state.world.clock.now,
     }),
+  });
+  if (input.manifest.townDefinition?.gen2 === undefined) return events;
+  return appendEnvironmentalByproducts({
+    world: input.state.world,
+    events,
+    simulationId: input.manifest.simulationId,
+    commandId,
+    nextSequence: input.state.worldSequence + 1 + events.length,
   });
 }
 export function executeOpenWorldTool(input: {

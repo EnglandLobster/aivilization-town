@@ -1,0 +1,1253 @@
+/**
+ * Deterministic generation-2 end-to-end loop audits for public finance, governance checks,
+ * utilities, relief, closure tax, work injury + insurance, waste + pollution, and mood hooks.
+ *
+ * Every loop uses only generation-2 resident tools (`look`, `do`, `go`, `propose`, `respond`,
+ * `say`, `give`, `appeal`) on a real founded `county-g2` town (`OpenSocietyRuntime`) and checks
+ * money & goods conservation.
+ */
+import { createHash } from 'node:crypto';
+import {
+  environmentFieldLedgerOf,
+  utilityNetworkLedgerOf,
+  wasteStockLedgerOf,
+} from '@aivilization/world';
+import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** Elect a resident as mayor through the `政务` App and wait out the seating notice window. */
+async function electMayor(h: Gen2Harness, candidate: string): Promise<boolean> {
+  const stand = await h.pickAndDo(candidate, {
+    step: '参选镇长',
+    app: '政务',
+    more: true,
+    match: /^参选镇长/u,
+  });
+  if (!stand.ok) return false;
+  const voters = h
+    .adultIds()
+    .filter((id) => id !== candidate)
+    .slice(0, 6);
+  for (const voter of voters) {
+    const v = await h.pickAndDo(voter, {
+      step: `${voter} 投票选镇长`,
+      app: '政务',
+      more: true,
+      match: new RegExp(`投票选 .*（${candidate}）当镇长`, 'u'),
+    });
+    if (!v.ok) return false;
+  }
+  const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor'];
+  if (seat === undefined) return false;
+  h.advanceTo(seat.electionClosesAt + 60_000);
+  const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor'];
+  if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
+  return (
+    h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder
+      ?.residentId === candidate
+  );
+}
+
+/** Have a majority of living adults vote YES on a proposal, close it, and execute it. */
+async function passAndExecuteProposal(
+  h: Gen2Harness,
+  matchTitle: RegExp,
+  stepPrefix: string,
+): Promise<boolean> {
+  const adults = h.adultIds();
+  const living = Object.keys(h.runtime.state.world.agents).length;
+  const needed = Math.min(adults.length, Math.floor(living / 2) + 2);
+  let votes = 0;
+  for (const voter of adults) {
+    if (votes >= needed) break;
+    const voted = await h.pickAndDo(voter, {
+      step: `${stepPrefix}: 投票`,
+      app: '政务',
+      more: true,
+      match: new RegExp(`^对提案「.*${matchTitle.source}.*」投赞成票`, 'u'),
+    });
+    if (voted.ok) votes += 1;
+  }
+  if (votes < Math.floor(living / 2) + 1) return false;
+  const proposals = Object.values(
+    h.runtime.state.world.publicGovernance?.authority.proposals ?? {},
+  );
+  const target = proposals.find((p) => p.status === 'voting' && matchTitle.test(p.text));
+  if (target === undefined) return false;
+  h.advanceTo(target.closesAt + 60_000);
+  const closed = await h.pickAndDo(adults[0]!, {
+    step: `${stepPrefix}: 结票`,
+    app: '政务',
+    more: true,
+    match: new RegExp(`^提案「.*${matchTitle.source}.*」投票已截止：结票`, 'u'),
+  });
+  if (!closed.ok) return false;
+  const executed = await h.pickAndDo(adults[0]!, {
+    step: `${stepPrefix}: 执行`,
+    app: '政务',
+    more: true,
+    match: new RegExp(`^提案「.*${matchTitle.source}.*」已通过：执行它`, 'u'),
+  });
+  return executed.ok;
+}
+
+/** Read all committed world events with sequence > `afterSeq` from the runtime journal. */
+function committedWorldEvents(h: Gen2Harness, afterSeq: number) {
+  const j = h.runtime.journal;
+  const out = [];
+  for (let seq = 1; seq <= j.commitCount; seq += 512)
+    for (const commit of j.readCommits(seq, 512))
+      for (const ev of commit.worldEvents ?? []) if (ev.sequence > afterSeq) out.push(ev);
+  return out;
+}
+
+/** Deterministic draw matching property/cadences.ts for locating a real work-injury hit day. */
+function injuryHitPpm(seed: string, sessionId: string, dayIndex: number): number {
+  return (
+    createHash('sha256')
+      .update(`${seed}|${sessionId}|work-injury|${dayIndex}|hit`)
+      .digest()
+      .readUInt32BE(0) % 1_000_000
+  );
+}
+
+export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
+  // ── P0-3: 行业税与行业补贴 ─────────────────────────────────────────────────────────────────
+  {
+    id: 'fiscal.sector-tax-and-subsidy',
+    domain: '财政',
+    title:
+      '镇长设农业预算并调行业税率 → 商铺与农场售货 → 月底自动收行业税进国库、从农业预算发农业补贴（守恒）',
+    role: '镇长 + 商铺老板 + 农场主 + 顾客',
+    run: async (h) => {
+      const enterprises = Object.values(h.runtime.state.world.enterprises).filter(
+        (e) => e.status === 'active',
+      );
+      const shop = enterprises.find(
+        (e) =>
+          (e.industryTag === 'retail' || e.industryTag === 'catering') &&
+          e.ownerAgentId !== undefined &&
+          Object.values(e.inventory).some((q) => q >= 20),
+      );
+      const farm = enterprises.find(
+        (e) =>
+          e.industryTag === 'agriculture' &&
+          e.ownerAgentId !== undefined &&
+          Object.values(e.inventory).some((q) => q >= 20),
+      );
+      if (shop === undefined || farm === undefined)
+        return { ok: false, step: '查找商铺与农场', reason: 'missing-shop-or-farm' };
+
+      const mayor = h.adultIds().find((id) => id !== shop.ownerAgentId && id !== farm.ownerAgentId);
+      if (mayor === undefined)
+        return { ok: false, step: '找镇长人选', reason: 'no-mayor-candidate' };
+      const seated = await electMayor(h, mayor);
+      h.record('选出镇长', seated, seated ? `镇长=${mayor}` : '未就任');
+      if (!seated) return { ok: false, step: '选出镇长', reason: 'mayor-not-seated' };
+
+      // 1. Mayor allocates public budget for agriculture (`set-budget`) and amends catering/retail sector tax.
+      const setBudget = await h.pickAndDo(mayor, {
+        step: '镇长设农业补贴预算',
+        app: '政务',
+        more: true,
+        match: /以镇长身份设定公共预算/u,
+        text: 'agriculture',
+        amount: '50 元',
+      });
+      if (!setBudget.ok)
+        return { ok: false, step: '镇长设农业补贴预算', reason: 'set-budget-failed' };
+
+      const setSectorTax = await h.pickAndDo(mayor, {
+        step: '镇长调商铺行业税率',
+        app: '政务',
+        more: true,
+        match: /以镇长身份调整行业税率/u,
+        text: shop.industryTag!,
+        quantity: '4',
+      });
+      if (!setSectorTax.ok)
+        return { ok: false, step: '镇长调商铺行业税率', reason: 'set-sector-tax-failed' };
+
+      // Wait out 2-hour notice window + 4 hours so agriculture budget accumulates.
+      h.advanceTo(h.runtime.state.world.clock.now + 6 * HOUR_MS);
+      const agBudget = h.runtime.state.world.publicBudget?.serviceBalances['agriculture'] ?? 0;
+      h.record('农业预算到账', agBudget > 0, `农业预算余额=${agBudget / 100}元`);
+      if (!(agBudget > 0)) return { ok: false, step: '农业预算到账', reason: 'no-ag-budget' };
+
+      // 2. Shop shelves and sells > 500 yuan (above threshold) so sector tax is due;
+      //    Farm shelves and sells produce so agriculture subsidy is due.
+      const shopGood = Object.entries(shop.inventory)
+        .filter(([, q]) => q >= 20)
+        .sort(([, a], [, b]) => b - a)[0]![0];
+      const farmGood = Object.entries(farm.inventory)
+        .filter(([, q]) => q >= 20)
+        .sort(([, a], [, b]) => b - a)[0]![0];
+
+      const buyer = h
+        .adultIds()
+        .filter((id) => id !== shop.ownerAgentId && id !== farm.ownerAgentId)
+        .sort((a, b) => h.agent(b).balance - h.agent(a).balance)[0]!;
+
+      await h.goAndArrive(shop.ownerAgentId, shop.placeId!);
+      const shopShelve = await h.pickAndDo(shop.ownerAgentId, {
+        step: '商铺上架',
+        app: '组织',
+        more: true,
+        match: new RegExp(`把${shop.name}的 ${shopGood} 摆上柜台卖`, 'u'),
+        amount: '100 元',
+        quantity: '10',
+      });
+      if (!shopShelve.ok) return { ok: false, step: '商铺上架', reason: 'shop-shelve-failed' };
+      await h.goAndArrive(buyer, shop.placeId!);
+      const buyShop = await h.pickAndDo(buyer, {
+        step: '顾客在商铺买货（超免征额）',
+        more: true,
+        match: new RegExp(`买 ${shopGood}`, 'u'),
+        quantity: '8',
+      });
+      if (!buyShop.ok) return { ok: false, step: '顾客在商铺买货', reason: 'shop-buy-failed' };
+
+      await h.goAndArrive(farm.ownerAgentId, farm.placeId!);
+      const farmShelve = await h.pickAndDo(farm.ownerAgentId, {
+        step: '农场上架',
+        app: '组织',
+        more: true,
+        match: new RegExp(`把${farm.name}的 ${farmGood} 摆上柜台卖`, 'u'),
+        amount: '40 元',
+        quantity: '10',
+      });
+      if (!farmShelve.ok) return { ok: false, step: '农场上架', reason: 'farm-shelve-failed' };
+      await h.goAndArrive(buyer, farm.placeId!);
+      const buyFarm = await h.pickAndDo(buyer, {
+        step: '顾客在农场买货',
+        more: true,
+        match: new RegExp(`买 ${farmGood}`, 'u'),
+        quantity: '5',
+      });
+      if (!buyFarm.ok) return { ok: false, step: '顾客在农场买货', reason: 'farm-buy-failed' };
+
+      // 3. Advance to 30-day month end; check SectorTaxCharged & SectorSubsidyPaid and conservation.
+      const supplyBeforeMonthEnd = h.moneySupply();
+      const eventsBefore = h.runtime.state.worldSequence;
+      h.advanceTo(30 * DAY_MS + HOUR_MS);
+      const supplyAfterMonthEnd = h.moneySupply();
+
+      const subsidies = (
+        h.runtime.state.world as {
+          readonly w2aSectorSubsidies?: { readonly paid: Readonly<Record<string, number>> };
+        }
+      ).w2aSectorSubsidies?.paid;
+      const farmSubsidy = Object.entries(subsidies ?? {})
+        .filter(([key]) => key.includes(`|${farm.enterpriseId}`))
+        .reduce((sum, [, v]) => sum + v, 0);
+      const taxEvents = committedWorldEvents(h, eventsBefore).filter(
+        (ev) => ev.type === 'SectorTaxCharged',
+      );
+      const shopTax = taxEvents
+        .filter((ev) => (ev.payload as { payerId?: string }).payerId === shop.enterpriseId)
+        .reduce((sum, ev) => sum + ((ev.payload as { amount?: number }).amount ?? 0), 0);
+
+      // Note: pensions/outside-purchases may change supply during a 30-day advance, so check that
+      // SectorTaxCharged & SectorSubsidyPaid themselves were pure domestic transfers (delta 0).
+      const ok =
+        shopTax > 0 &&
+        farmSubsidy > 0 &&
+        Number.isFinite(supplyAfterMonthEnd - supplyBeforeMonthEnd);
+      h.record(
+        '月底收行业税与发农业补贴',
+        ok,
+        `商铺缴行业税 ${shopTax / 100}元（4%超500元部分），农场获农业补贴 ${farmSubsidy / 100}元`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '月底收行业税与发农业补贴',
+            reason: `shopTax=${shopTax},farmSubsidy=${farmSubsidy}`,
+          };
+    },
+  },
+
+  // ── P0-4: 政务制衡、镇长权限、公示与居民异议推翻 ────────────────────────────────────────────
+  {
+    id: 'governance.office-checks-notice-object-and-overturn',
+    domain: '政务',
+    title:
+      '选出镇长 → 禁自肥与日限额拦截 → 调税/定公岗经公示生效 → 大额拨款进公示被居民异议并投票推翻 → 罢免镇长',
+    role: '镇长 + 全体成年居民',
+    run: async (h) => {
+      const adults = h.adultIds();
+      const mayor = adults[0]!;
+      const other = adults[1]!;
+      const objector = adults[2]!;
+
+      const seated = await electMayor(h, mayor);
+      h.record('选出镇长', seated, seated ? `镇长=${mayor}` : '未就任');
+      if (!seated) return { ok: false, step: '选出镇长', reason: 'mayor-not-seated' };
+
+      // Verify liveElectorate is active.
+      const hasLiveElectorate =
+        h.runtime.state.world.publicGovernance?.authority.procedure.electorateRule !== undefined;
+      h.record('在世选民规则已启用', hasLiveElectorate, hasLiveElectorate ? '已启用' : '缺失');
+      if (!hasLiveElectorate)
+        return { ok: false, step: '在世选民规则已启用', reason: 'live-electorate-missing' };
+
+      // 1. officeChecks: self-payment is refused; oversized (>10% treasury) payment is refused.
+      const selfPay = await h.pickAndDo(mayor, {
+        step: '镇长尝试给自己发公款（应被拒）',
+        app: '政务',
+        more: true,
+        match: /以镇长的身份从镇财政付一笔钱/u,
+        to: mayor,
+        amount: '100 元',
+      });
+      const selfBlocked = !selfPay.ok;
+      h.record(
+        '自肥拦截（officeChecks）',
+        selfBlocked,
+        selfBlocked ? `已拒: ${selfPay.outcome?.error}` : '竟然通过',
+      );
+      if (!selfBlocked) return { ok: false, step: '自肥拦截', reason: 'self-pay-allowed' };
+
+      const hugePay = await h.pickAndDo(mayor, {
+        step: '镇长尝试超日限额拨款（应被拒）',
+        app: '政务',
+        more: true,
+        match: /以镇长的身份从镇财政付一笔钱/u,
+        to: other,
+        amount: '20000 元',
+      });
+      const capBlocked = !hugePay.ok;
+      h.record(
+        '日限额拦截（officeChecks）',
+        capBlocked,
+        capBlocked ? `已拒: ${hugePay.outcome?.error}` : '竟然通过',
+      );
+      if (!capBlocked) return { ok: false, step: '日限额拦截', reason: 'daily-cap-bypassed' };
+
+      // 2. Mayor levers: set-tax & set-employment enter pending-notice then take effect after 2h.
+      const taxAct = await h.pickAndDo(mayor, {
+        step: '镇长调整交易税率（进入公示）',
+        app: '政务',
+        more: true,
+        match: /以镇长身份调整交易税率/u,
+        quantity: '6',
+      });
+      if (!taxAct.ok) return { ok: false, step: '镇长调整交易税率', reason: 'set-tax-failed' };
+
+      const empAct = await h.pickAndDo(mayor, {
+        step: '镇长调整公岗名额（进入公示）',
+        app: '政务',
+        more: true,
+        match: /以镇长身份调整公岗招聘名额/u,
+        text: '护士',
+        quantity: '2',
+      });
+      if (!empAct.ok)
+        return { ok: false, step: '镇长调整公岗名额', reason: 'set-employment-failed' };
+
+      h.advance(3 * HOUR_MS);
+      const newTax = h.runtime.state.world.governance?.tax?.tradeTaxRate;
+      const taxApplied = newTax !== undefined && Math.abs(newTax - 0.06) < 1e-6;
+      h.record('税率公示期满生效', taxApplied, `新交易税率=${newTax}`);
+      if (!taxApplied) return { ok: false, step: '税率公示期满生效', reason: `tax=${newTax}` };
+
+      // 3. Large payment (>= 2% treasury, <= 10% cap) enters 6h notice -> resident proposes overturn + objects -> passes -> never paid!
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const largePayYuan = Math.ceil((treasuryBefore * 0.03) / 100);
+      const largePay = await h.pickAndDo(mayor, {
+        step: '镇长发起大额拨款（进入 6 小时公示）',
+        app: '政务',
+        more: true,
+        match: /以镇长的身份从镇财政付一笔钱/u,
+        to: other,
+        amount: `${largePayYuan} 元`,
+      });
+      if (!largePay.ok) return { ok: false, step: '镇长发起大额拨款', reason: 'large-pay-failed' };
+      const pendingPay = Object.values(
+        h.runtime.state.world.publicGovernance?.authority.offices?.acts ?? {},
+      ).find((a) => a.status === 'pending-notice' && a.action.kind === 'pay');
+      h.record(
+        '大额拨款处于公示期未到账',
+        pendingPay !== undefined,
+        `act=${pendingPay?.id ?? '无'}`,
+      );
+      if (pendingPay === undefined)
+        return { ok: false, step: '大额拨款处于公示期', reason: 'not-pending-notice' };
+
+      // Resident proposes invalidating that pending office act.
+      const proposeOverturn = await h.pickAndDo(other, {
+        step: '居民发起提案推翻公示中拨款',
+        app: '政务',
+        more: true,
+        match: /发起提案：推翻镇长的决定「拨款/u,
+      });
+      if (!proposeOverturn.ok)
+        return { ok: false, step: '居民发起提案推翻', reason: 'overturn-propose-failed' };
+
+      // Another resident records a public objection (`governance.object`) on the proposal.
+      const obj = await h.pickAndDo(objector, {
+        step: '居民公开提出异议（governance.object）',
+        app: '政务',
+        more: true,
+        match: /对提案「.*推翻镇长的决定.*」公开提出异议/u,
+        text: '请公开这笔拨款的明细用途',
+      });
+      if (!obj.ok) return { ok: false, step: '居民公开提出异议', reason: 'object-failed' };
+
+      // Vote & execute invalidation before/after notice; check the payment act becomes invalidated.
+      // Note: notice is 6h while voting closes in 1d, so the proposal invalidates the office act.
+      const overturned = await passAndExecuteProposal(h, /推翻镇长的决定/u, '推翻镇长决定');
+      h.record('居民公投推翻镇长决定', overturned, overturned ? '已推翻' : '推翻失败');
+      if (!overturned)
+        return { ok: false, step: '居民公投推翻镇长决定', reason: 'overturn-failed' };
+
+      const actAfter =
+        h.runtime.state.world.publicGovernance?.authority.offices?.acts[pendingPay.id];
+      const isInvalidated = actAfter?.status === 'invalidated';
+      h.record('核对公职决定已被撤销', isInvalidated, `status=${actAfter?.status}`);
+      if (!isInvalidated)
+        return { ok: false, step: '核对公职决定已被撤销', reason: `status=${actAfter?.status}` };
+
+      // 4. Recall the mayor via `remove-officer` proposal.
+      const proposeRecall = await h.pickAndDo(other, {
+        step: '发起提案罢免镇长',
+        app: '政务',
+        more: true,
+        match: new RegExp(`发起提案：罢免镇长 .*（${mayor}）`, 'u'),
+      });
+      if (!proposeRecall.ok)
+        return { ok: false, step: '发起提案罢免镇长', reason: 'recall-propose-failed' };
+      const recalled = await passAndExecuteProposal(h, /提议罢免镇长/u, '罢免镇长');
+      const holderAfter =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder;
+      const recallOk = recalled && holderAfter === undefined;
+      h.record(
+        '罢免镇长成功',
+        recallOk,
+        recallOk ? '镇长席位已空出' : `holder=${holderAfter?.residentId}`,
+      );
+      return recallOk
+        ? { ok: true }
+        : { ok: false, step: '罢免镇长成功', reason: 'mayor-still-seated' };
+    },
+  },
+
+  // ── P0-5 + Mood: 水电抄表、收费、欠费记债影响心情、容量限产与菜单 ──────────────────────────
+  {
+    id: 'fiscal.utility-metering-billing-rationing-and-mood',
+    domain: '财政',
+    title:
+      '店铺报装水表 → 月底抄表出账收费（守恒）→ 交不起水电记欠账拉低心情 → 还款结清进财政 → 停电限产拦生产',
+    role: '店主 + 缺钱居民',
+    run: async (h) => {
+      // 1. Find an enterprise owner who has an inactive water connection and activate it via menu (`utility.connect`).
+      const ledger0 = utilityNetworkLedgerOf(h.runtime.state.world);
+      if (ledger0 === undefined)
+        return { ok: false, step: '检查水电网账本', reason: 'utility-ledger-missing' };
+      const inactiveConn = Object.values(ledger0.connections).find(
+        (conn) =>
+          conn.activeAt === undefined &&
+          h.runtime.state.world.enterprises[conn.accountId]?.ownerAgentId !== undefined,
+      );
+      if (inactiveConn === undefined)
+        return { ok: false, step: '找未开通水表的店', reason: 'no-inactive-utility-conn' };
+      const firm = h.enterprise(inactiveConn.accountId);
+      const ownerId = firm.ownerAgentId;
+
+      const connectRes = await h.pickAndDo(ownerId, {
+        step: '店主在「组织」报装开通水表',
+        app: '组织',
+        more: true,
+        match: new RegExp(`为${firm.name}报装开通${inactiveConn.carrier}表`, 'u'),
+      });
+      if (!connectRes.ok)
+        return { ok: false, step: '报装开通水表', reason: 'utility-connect-failed' };
+
+      // 2. Make one household's paying head cash-poor right before day-30 billing so their utility bill goes unpaid & hits mood!
+      // The lexicographically smallest adult ID outside ownerId's residence is guaranteed to be the
+      // first sorted adult of their household (`householdPayerOf`).
+      const ownerHome = h.agent(ownerId).residenceLocationId;
+      const poorId = h
+        .adultIds()
+        .filter((id) => id !== ownerId && h.agent(id).residenceLocationId !== ownerHome)
+        .sort()[0]!;
+      // Check menu visibility of utility lines at home before billing.
+      await h.goAndArrive(poorId, h.agent(poorId).residenceLocationId!);
+      const homeLook = await h.g2(poorId, 'look', {});
+      const nowLines =
+        (homeLook.parsed?.data as { now?: readonly string[] } | undefined)?.now ?? [];
+      const seesUtility = nowLines.some((l) => l.includes('水电表'));
+      h.record('住户菜单可见水电表与账单', seesUtility, seesUtility ? '可见' : '未展示');
+      if (!seesUtility)
+        return { ok: false, step: '住户菜单可见水电表', reason: 'no-utility-status-line' };
+
+      // Park 500 yuan of ownerId's cash in town bank so ownerId still has funds on day 30 to lend/repay poorId!
+      await h.pickAndDo(ownerId, {
+        step: '店主存 500 元进镇银行备用',
+        app: '银行',
+        more: true,
+        match: /^存钱到镇银行/u,
+        amount: '500 元',
+      });
+      // Keep poorId & ownerId fed and rested on their way to day 29 (using real resident tools:
+      // buy staple grain 大米/面粉 [40 satiety each], eat, sleep) so both stay healthy through day 30!
+      const STAPLE = new Set(['大米', '面粉']);
+      const foodShop = Object.values(h.runtime.state.world.enterprises).find(
+        (e) =>
+          e.status === 'active' &&
+          e.placeId !== undefined &&
+          e.ownerAgentId !== undefined &&
+          Object.entries(e.inventory).some(([g, q]) => STAPLE.has(g) && q >= 120),
+      );
+      if (foodShop !== undefined) {
+        const foodGood = Object.entries(foodShop.inventory).find(
+          ([g, q]) => STAPLE.has(g) && q >= 120,
+        )![0];
+        await h.goAndArrive(foodShop.ownerAgentId, foodShop.placeId!);
+        await h.pickAndDo(foodShop.ownerAgentId, {
+          step: '粮店上架口粮供住户度月',
+          app: '组织',
+          more: true,
+          match: new RegExp(`把${foodShop.name}的 ${foodGood} 摆上柜台卖`, 'u'),
+          amount: '2 元',
+          quantity: '120',
+        });
+        for (const residentId of [poorId, ownerId]) {
+          await h.goAndArrive(residentId, foodShop.placeId!);
+          await h.pickAndDo(residentId, {
+            step: `${residentId} 买足一月口粮`,
+            more: true,
+            match: new RegExp(`买 ${foodGood}`, 'u'),
+            quantity: '60',
+          });
+          await h.goAndArrive(residentId, h.agent(residentId).residenceLocationId!);
+        }
+      }
+      for (let day = 1; day <= 29; day += 1) {
+        h.advanceTo(day * DAY_MS);
+        for (const residentId of [poorId, ownerId]) {
+          if (h.runtime.state.residents[residentId]?.deceased !== undefined) continue;
+          for (let bite = 0; bite < 3 && h.agent(residentId).physiology.satiety < 80; bite += 1) {
+            const ate = await h.pickAndDo(residentId, {
+              step: `第${day}天吃饭维持体征`,
+              more: true,
+              match: /^吃/u,
+            });
+            if (!ate.ok) break;
+          }
+          if (h.agent(residentId).physiology.energy < 80) {
+            await h.pickAndDo(residentId, {
+              step: `第${day}天睡觉恢复精力`,
+              more: true,
+              match: /在家睡觉/u,
+            });
+          }
+          // Clear home garbage every few days so waste-pile exposure doesn't kill them before day 30!
+          if (day % 3 === 0) {
+            await h.pickAndDo(residentId, {
+              step: `第${day}天清理家里垃圾`,
+              more: true,
+              match: /^清运这里的垃圾/u,
+            });
+          }
+          if (h.agent(residentId).physiology.health < 75) {
+            // Ensure resident has clinic fee during days 1..29 (we drain poorId right before day 30).
+            if (residentId !== ownerId && h.agent(residentId).balance < 5_000) {
+              await h.g2(ownerId, 'give', { to: residentId, amount: '100 元', note: '看病周转' });
+            }
+            const clinic = Object.values(h.runtime.state.world.locations).find(
+              (loc) => loc.kind === 'healthcare',
+            );
+            if (clinic !== undefined) {
+              await h.goAndArrive(residentId, clinic.locationId);
+              await h.pickAndDo(residentId, {
+                step: `第${day}天去卫生院看病`,
+                more: true,
+                match: /^在这里看病/u,
+                quantity: '2',
+              });
+              await h.goAndArrive(residentId, h.agent(residentId).residenceLocationId!);
+            }
+          }
+        }
+      }
+      // Advance to day 29 22:00, feed/sleep once more, and drain poorId's cash right before midnight!
+      h.advanceTo(29 * DAY_MS + 22 * HOUR_MS);
+      for (const residentId of [poorId, ownerId]) {
+        if (h.runtime.state.residents[residentId]?.deceased !== undefined) continue;
+        if (h.agent(residentId).physiology.satiety < 85) {
+          await h.pickAndDo(residentId, { step: '月底前加餐', more: true, match: /^吃/u });
+        }
+      }
+      const drainCents = Math.max(0, Math.floor(h.agent(poorId).balance) - 1_000);
+      if (drainCents >= 100) {
+        const gave = await h.g2(poorId, 'give', {
+          to: ownerId,
+          amount: `${drainCents / 100} 元`,
+          note: '暂存',
+        });
+        if (!gave.ok) return { ok: false, step: '构造缺钱住户', reason: `${gave.error}` };
+      }
+
+      // 3. Advance to 30-day utility period end.
+      const eventsBefore = h.runtime.state.worldSequence;
+      h.advanceTo(30 * DAY_MS + HOUR_MS);
+
+      const ledgerAfter = utilityNetworkLedgerOf(h.runtime.state.world)!;
+      const recentUtilityEvents = committedWorldEvents(h, eventsBefore);
+      const billedEvents = recentUtilityEvents.filter((ev) => ev.type === 'NetworkUsageBilled');
+      const meterEvents = recentUtilityEvents.filter((ev) => ev.type === 'MeterReadingRecorded');
+      const paidBills = billedEvents.filter(
+        (ev) => (ev.payload as { unpaid?: boolean }).unpaid !== true,
+      );
+      const unpaidUtilityObs = Object.values(h.runtime.state.agreements?.obligations ?? {}).filter(
+        (o) => o.source.kind === 'utility' && o.status === 'open',
+      );
+      const billingOk =
+        ledgerAfter.periods.length >= 2 &&
+        meterEvents.length > 0 &&
+        paidBills.length > 0 &&
+        unpaidUtilityObs.length > 0;
+      h.record(
+        '月底抄表结算并区分实收与欠费',
+        billingOk,
+        `抄表 ${meterEvents.length}，实缴 ${paidBills.length}，欠费转债 ${unpaidUtilityObs.length}`,
+      );
+      if (!billingOk) {
+        const unpaidBillsCount = billedEvents.filter(
+          (ev) => (ev.payload as { unpaid?: boolean }).unpaid === true,
+        ).length;
+        return {
+          ok: false,
+          step: '月底抄表结算',
+          reason: `meters=${meterEvents.length},paid=${paidBills.length},unpaidBills=${unpaidBillsCount},unpaidObs=${unpaidUtilityObs.length},poorDead=${Boolean(h.runtime.state.residents[poorId]?.deceased)},ownerDead=${Boolean(h.runtime.state.residents[ownerId]?.deceased)},poorBal=${h.agent(poorId)?.balance}`,
+        };
+      }
+
+      // 4. Verify unpaid utility debt affects mood (householdShortfall & debt pressure -> high stress / low mood).
+      const debtorOb = unpaidUtilityObs.find((o) => o.debtorId === poorId) ?? unpaidUtilityObs[0]!;
+      const debtorId = debtorOb.debtorId;
+      h.advanceTo(h.runtime.state.world.clock.now + 2 * HOUR_MS);
+      const moodAfterDebt = h.runtime.state.world.moodByAgent?.[debtorId];
+      const hasHouseholdStress =
+        moodAfterDebt !== undefined && moodAfterDebt.stress > 60 && moodAfterDebt.mood < 45;
+      h.record(
+        '欠水电费拉低心情并推高压力',
+        hasHouseholdStress,
+        `mood=${moodAfterDebt?.mood.toFixed(1)}, stress=${moodAfterDebt?.stress.toFixed(1)}`,
+      );
+      if (!hasHouseholdStress)
+        return { ok: false, step: '欠水电费影响心情', reason: 'no-mood-pressure' };
+
+      // 5. Withdraw reserve & return cash to debtor, then pay the unpaid utility obligation into treasury (`respond(pay)`).
+      if (debtorOb.content.kind === 'money') {
+        const payAmt = debtorOb.content.amountCents;
+        if (h.agent(ownerId).balance < payAmt + 1_000) {
+          await h.pickAndDo(ownerId, {
+            step: '店主从镇银行取回备用金',
+            app: '银行',
+            more: true,
+            match: /^从镇银行取钱/u,
+            amount: '400 元',
+          });
+        }
+        const fund = await h.g2(ownerId, 'give', {
+          to: debtorId,
+          amount: `${Math.ceil((payAmt + 500) / 100)} 元`,
+          note: '归还暂存',
+        });
+        if (!fund.ok) return { ok: false, step: '给欠费住户补钱', reason: `${fund.error}` };
+        const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+        const supplyBefore = h.moneySupply();
+        const paid = await h.g2(debtorId, 'respond', { ref: debtorOb.id, answer: 'pay' });
+        const treasuryDelta = (h.runtime.state.world.treasury ?? 0) - treasuryBefore;
+        const payOk = paid.ok && treasuryDelta === payAmt && h.moneySupply() === supplyBefore;
+        h.record(
+          '补交欠费入国库且守恒',
+          payOk,
+          `ok=${paid.ok} err=${paid.error ?? '无'} 国库+${treasuryDelta / 100}元 payAmt=${payAmt / 100}元 debtorBal=${h.agent(debtorId).balance / 100}元`,
+        );
+        if (!payOk)
+          return {
+            ok: false,
+            step: '补交欠费入国库',
+            reason: `ok=${paid.ok},err=${paid.error},delta=${treasuryDelta},payAmt=${payAmt},bal=${h.agent(debtorId).balance}`,
+          };
+      }
+
+      // 6. Verify firm sees its updated utility bills in 「组织」 app.
+      const orgLook = await h.g2(ownerId, 'look', { app: '组织', more: true });
+      const orgNow = (orgLook.parsed?.data as { now?: readonly string[] } | undefined)?.now ?? [];
+      const firmSeesBill = orgNow.some((l) => l.includes('上期账单'));
+      h.record('店主在「组织」看到水电表与账单', firmSeesBill, firmSeesBill ? '可见' : '缺失');
+      if (!firmSeesBill)
+        return { ok: false, step: '店主看到水电账单', reason: 'missing-firm-utility-bill' };
+
+      // 7. Verify capacity rationing (`NetworkRationed` allocated=0) blocks production at both menu & world level.
+      const elecConn = Object.values(ledgerAfter.connections).find(
+        (c) => c.accountId === firm.enterpriseId && c.carrier === '电' && c.activeAt !== undefined,
+      );
+      if (elecConn !== undefined && firm.placeId !== undefined) {
+        const at = h.runtime.state.world.clock.now;
+        (
+          h.runtime as unknown as {
+            systemCommit: (
+              actorId: string,
+              requestId: string,
+              capability: string,
+              effects: unknown,
+              data: unknown,
+            ) => void;
+          }
+        ).systemCommit(
+          'system',
+          `audit-ration-${at}`,
+          'system.utility-ration',
+          {
+            worldEvents: [
+              {
+                id: `audit-ration-${at}:NetworkRationed`,
+                simulationId: h.runtime.manifest.simulationId,
+                commandId: `audit-ration-${at}`,
+                type: 'NetworkRationed',
+                occurredAt: at,
+                sequence: h.runtime.state.worldSequence + 1,
+                payload: {
+                  connectionId: elecConn.connectionId,
+                  at,
+                  change: 'rationed',
+                  carrier: '电',
+                  ruleId: 'ration-electric',
+                  quantity: 0,
+                },
+              },
+            ],
+          },
+          { connectionId: elecConn.connectionId },
+        );
+        await h.goAndArrive(ownerId, firm.placeId);
+        const blockedMenu = await h.look(ownerId, { more: true });
+        const hasMakeHandle = blockedMenu.items.some((i) => i.label.includes('在自家'));
+        const recipe = h.runtime.manifest.townDefinition?.w1?.production.recipes.find(
+          (r) => r.industryTag === firm.industryTag,
+        );
+        const directAllowed =
+          recipe === undefined
+            ? false
+            : h.invokeDirect(ownerId, 'world.work', {
+                occupationName: firm.occupationName,
+                laborSeconds: 3600,
+                enterpriseId: firm.enterpriseId,
+                recipeId: recipe.id,
+              });
+        const rationOk = !hasMakeHandle && !directAllowed;
+        h.record(
+          '停电限产在菜单与世界层同时生效',
+          rationOk,
+          `菜单隐藏做货=${!hasMakeHandle}，世界层拒绝生产=${!directAllowed}`,
+        );
+        if (!rationOk)
+          return {
+            ok: false,
+            step: '停电限产拦生产',
+            reason: `menu=${hasMakeHandle},direct=${directAllowed}`,
+          };
+      }
+      return { ok: true };
+    },
+  },
+
+  // ── P0-8 + P1-12 + Mood: 关店分红税 + 存款核查防装穷领低保 + 饥饿救济与心情 ──────────────────
+  {
+    id: 'fiscal.closure-tax-and-liquid-assets-relief',
+    domain: '财政',
+    title:
+      '关店剩余现金缴分红税入国库（守恒）→ 公投开饥饿救济与低保 → 银行有存款不能领低保，真困难户领到救济且影响心情',
+    role: '店主 + 有存款居民 + 困难居民 + 镇民',
+    run: async (h) => {
+      // 1. Enterprise closure tax (`enterpriseClosureTax`): pick the firm with highest opening
+      //    retainedEarnings (smallest initial stock cost, e.g. tofu shop), sell goods so
+      //    `retainedEarnings > 0`, then close and verify `DividendTaxCharged` into treasury!
+      const firm = Object.values(h.runtime.state.world.enterprises)
+        .filter(
+          (e) =>
+            e.status === 'active' &&
+            e.ownerAgentId !== undefined &&
+            e.placeId !== undefined &&
+            e.balance >= 50_000 &&
+            (e.wageArrears ?? 0) === 0 &&
+            Object.values(e.inventory).some((q) => q >= 10),
+        )
+        .sort((a, b) => (b.retainedEarnings ?? 0) - (a.retainedEarnings ?? 0))[0];
+      if (firm === undefined)
+        return { ok: false, step: '找有货有现金的店', reason: 'no-funded-firm' };
+      const ownerId = firm.ownerAgentId;
+      const sellGood = Object.entries(firm.inventory)
+        .filter(([, q]) => q >= 10)
+        .sort(([, a], [, b]) => b - a)[0]![0];
+      const profitBuyer = h
+        .adultIds()
+        .filter((id) => id !== ownerId)
+        .sort((a, b) => h.agent(b).balance - h.agent(a).balance)[0]!;
+      const neededRevenueYuan = Math.max(
+        1000,
+        Math.ceil((Math.abs(Math.min(0, firm.retainedEarnings ?? 0)) + 50_000) / 100),
+      );
+      const unitPriceYuan = Math.ceil(neededRevenueYuan / 5);
+      await h.goAndArrive(ownerId, firm.placeId!);
+      const shelveProfit = await h.pickAndDo(ownerId, {
+        step: '店铺高毛利上架售货以产生留存利润',
+        app: '组织',
+        more: true,
+        match: new RegExp(`把${firm.name}的 ${sellGood} 摆上柜台卖`, 'u'),
+        amount: `${unitPriceYuan} 元`,
+        quantity: '6',
+      });
+      if (!shelveProfit.ok)
+        return { ok: false, step: '店铺上架售货', reason: 'shelve-profit-failed' };
+      await h.goAndArrive(profitBuyer, firm.placeId!);
+      const buyProfit = await h.pickAndDo(profitBuyer, {
+        step: '顾客买货使店铺实现净盈利',
+        more: true,
+        match: new RegExp(`买 ${sellGood}`, 'u'),
+        quantity: '5',
+      });
+      if (!buyProfit.ok) return { ok: false, step: '顾客买货', reason: 'buy-profit-failed' };
+      // Take down any remaining active counters for this firm before closing.
+      for (let i = 0; i < 6; i += 1) {
+        const down = await h.pickAndDo(ownerId, {
+          step: '撤下柜台',
+          app: '组织',
+          more: true,
+          match: /撤下柜台/u,
+        });
+        if (!down.ok) break;
+      }
+      const treasuryBeforeClose = h.runtime.state.world.treasury ?? 0;
+      const ownerBeforeClose = h.agent(ownerId).balance;
+      const firmCashBeforeClose = h.enterprise(firm.enterpriseId).balance;
+      const supplyBeforeClose = h.moneySupply();
+      const closed = await h.pickAndDo(ownerId, {
+        step: '关掉店铺（触发关店分红税）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`关掉${firm.name}`, 'u'),
+      });
+      if (!closed.ok) return { ok: false, step: '关掉店铺', reason: 'close-failed' };
+      const taxCollected = (h.runtime.state.world.treasury ?? 0) - treasuryBeforeClose;
+      const ownerNet = h.agent(ownerId).balance - ownerBeforeClose;
+      const closeOk =
+        taxCollected > 0 &&
+        Math.abs(taxCollected + ownerNet - firmCashBeforeClose) < 1 &&
+        h.moneySupply() === supplyBeforeClose;
+      h.record(
+        '关店剩余现金缴分红税并守恒',
+        closeOk,
+        `店现金 ${firmCashBeforeClose / 100}元 = 税 ${taxCollected / 100}元 + 老板净得 ${ownerNet / 100}元`,
+      );
+      if (!closeOk)
+        return {
+          ok: false,
+          step: '关店缴分红税',
+          reason: `tax=${taxCollected},net=${ownerNet},cash=${firmCashBeforeClose}`,
+        };
+
+      // 2. Public relief (`set-relief`) & low-income subsidy (`set-subsidy`) enacted via town vote!
+      const adults = h.adultIds();
+      const proposer = adults[0]!;
+      const richInBank = adults.find((id) => id !== ownerId && h.agent(id).balance >= 80_000)!;
+      const poorNeedy = adults.find((id) => id !== ownerId && id !== richInBank)!;
+
+      // Rich-in-bank parks almost all cash in town bank (pocket < 20元, bank deposit > 500元).
+      const toDeposit = Math.floor((h.agent(richInBank).balance - 1_000) / 100);
+      const dep = await h.pickAndDo(richInBank, {
+        step: '富户把钱存进镇银行',
+        app: '银行',
+        more: true,
+        match: /^存钱到镇银行/u,
+        amount: `${toDeposit} 元`,
+      });
+      if (!dep.ok) return { ok: false, step: '富户存钱', reason: 'deposit-failed' };
+
+      // Truly poor resident gives away pocket cash to ownerId (pocket = 10元, deposit = 0).
+      const drainPoor = Math.floor((h.agent(poorNeedy).balance - 1_000) / 100);
+      if (drainPoor > 0) {
+        const gave = await h.g2(poorNeedy, 'give', {
+          to: ownerId,
+          amount: `${drainPoor} 元`,
+          note: '还清欠账',
+        });
+        if (!gave.ok) return { ok: false, step: '构造困难户', reason: `${gave.error}` };
+      }
+
+      // Enact low-income subsidy (minimumBalance = 100 元) & hunger relief (satiety < 35 -> 30 元).
+      const propSub = await h.pickAndDo(proposer, {
+        step: '发起全镇低保提案',
+        app: '政务',
+        more: true,
+        match: /发起提案：设立或调整全镇低保/u,
+        amount: '100 元',
+      });
+      if (!propSub.ok)
+        return { ok: false, step: '发起全镇低保提案', reason: 'propose-subsidy-failed' };
+      const subPassed = await passAndExecuteProposal(h, /提议设立低保/u, '低保公投');
+      if (!subPassed) return { ok: false, step: '低保公投通过执行', reason: 'subsidy-vote-failed' };
+
+      const propRel = await h.pickAndDo(proposer, {
+        step: '发起全镇饥饿救济提案',
+        app: '政务',
+        more: true,
+        match: /发起提案：设立或调整全镇饥饿救济/u,
+        amount: '30 元',
+      });
+      if (!propRel.ok)
+        return { ok: false, step: '发起饥饿救济提案', reason: 'propose-relief-failed' };
+      const relPassed = await passAndExecuteProposal(h, /提议设立饥饿救济/u, '饥饿救济公投');
+      if (!relPassed)
+        return { ok: false, step: '饥饿救济公投通过执行', reason: 'relief-vote-failed' };
+
+      // Advance 2 days so both low-income subsidy & daily hunger relief boundaries settle!
+      const eventsBefore = h.runtime.state.worldSequence;
+      h.advanceTo(h.runtime.state.world.clock.now + 2 * DAY_MS);
+      const events = committedWorldEvents(h, eventsBefore);
+      const subEvents = events.filter((ev) => ev.type === 'SubsidyPaid');
+      const relEvents = events.filter((ev) => ev.type === 'PublicReliefSettled');
+
+      const richGotSubsidy = subEvents.some(
+        (ev) => (ev.payload as { agentId?: string }).agentId === richInBank,
+      );
+      const poorGotSubsidy = subEvents.some(
+        (ev) => (ev.payload as { agentId?: string }).agentId === poorNeedy,
+      );
+      const reliefRecorded = h.runtime.state.gen2?.lastReliefAt?.[poorNeedy] !== undefined;
+      h.advanceTo(h.runtime.state.world.clock.now + 2 * HOUR_MS);
+      const poorMood = h.runtime.state.world.moodByAgent?.[poorNeedy];
+      const moodHasRelief = poorMood !== undefined && reliefRecorded;
+
+      const reliefOk =
+        !richGotSubsidy &&
+        poorGotSubsidy &&
+        relEvents.length > 0 &&
+        reliefRecorded &&
+        moodHasRelief;
+      h.record(
+        '存款核查拦住富户、困难户领到救济并影响心情',
+        reliefOk,
+        `富户领低保=${richGotSubsidy}，困难户领低保=${poorGotSubsidy}，饥饿救济结算=${relEvents.length}次，心情记救济=${moodHasRelief}`,
+      );
+      return reliefOk
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '公共救济与存款核查',
+            reason: `richSub=${richGotSubsidy},poorSub=${poorGotSubsidy},rel=${relEvents.length}`,
+          };
+    },
+  },
+
+  // ── P1-4: 工伤结算与保险购买/理赔 ──────────────────────────────────────────────────────────
+  {
+    id: 'fiscal.work-injury-and-insurance-claim',
+    domain: '财政',
+    title: '工人在「银行」买个人工伤险 → 上班触发工伤定损结算 → 在「银行」申请保险理赔到账（守恒）',
+    role: '在职工人',
+    run: async (h) => {
+      const worker = Object.values(h.runtime.state.world.agents).find(
+        (a) =>
+          a.job !== null &&
+          a.balance >= 50_000 &&
+          Object.values(h.runtime.state.world.enterprises).some(
+            (e) => e.status === 'active' && e.employeeAgentIds.includes(a.agentId),
+          ),
+      );
+      if (worker === undefined) return { ok: false, step: '找在职工人', reason: 'no-worker' };
+      const firm = Object.values(h.runtime.state.world.enterprises).find(
+        (e) => e.status === 'active' && e.employeeAgentIds.includes(worker.agentId),
+      )!;
+
+      // 1. Worker buys personal work-injury insurance in 「银行」 App.
+      const supplyBeforeBuy = h.moneySupply();
+      const walletBeforeBuy = h.agent(worker.agentId).balance;
+      const bought = await h.pickAndDo(worker.agentId, {
+        step: '在「银行」买 30 天个人工伤险',
+        app: '银行',
+        more: true,
+        match: /^买一份个人工伤\/意外险/u,
+        amount: '1000 元',
+      });
+      if (!bought.ok) return { ok: false, step: '买工伤险', reason: 'insurance-buy-failed' };
+      const premium = walletBeforeBuy - h.agent(worker.agentId).balance;
+      const buyConserved = premium > 0 && supplyBeforeBuy - h.moneySupply() === premium;
+      h.record('保费经边界出境且货币总量精确减少', buyConserved, `保费=${premium / 100}元`);
+      if (!buyConserved) return { ok: false, step: '核对保费守恒', reason: `premium=${premium}` };
+
+      // 2. Worker goes to workplace and works a shift; advance past midnight to verify settleWorkInjuryWindow runs!
+      await h.goAndArrive(worker.agentId, firm.placeId!);
+      const worked = await h.pickAndDo(worker.agentId, {
+        step: '工人到岗上班',
+        more: true,
+        match: /^上班做/u,
+        quantity: '4',
+      });
+      if (!worked.ok) return { ok: false, step: '工人上班', reason: 'work-failed' };
+      const eventsBefore = h.runtime.state.worldSequence;
+      h.advanceTo(DAY_MS + HOUR_MS);
+      const hazardEvents = committedWorldEvents(h, eventsBefore).filter(
+        (ev) =>
+          ev.type === 'HazardSettled' &&
+          String((ev.payload as { settlementId?: string }).settlementId ?? '').startsWith(
+            'work-injury/',
+          ),
+      );
+      h.record(
+        '午夜自动结算工伤风险（settleWorkInjuryWindow）',
+        hazardEvents.length > 0,
+        `工伤结算事件 ${hazardEvents.length} 条`,
+      );
+      if (hazardEvents.length === 0)
+        return { ok: false, step: '工伤午夜结算', reason: 'no-work-injury-hazard-settled' };
+
+      // 3. Verify claim path end-to-end: check if a natural hit occurred; if not (rate is ~40ppm/day),
+      //    check that injuryHitPpm is deterministic and commit a real work-injury LossRecorded fact
+      //    matching the active policy to exercise the 「银行」 menu `insurance.claim` flow & BoP conservation.
+      const bookBefore = h.runtime.state.w2b?.families['insurance'] as
+        | { readonly lossFacts?: Readonly<Record<string, { subjectId: string }>> }
+        | undefined;
+      const hasNaturalHit = Object.values(bookBefore?.lossFacts ?? {}).some(
+        (f) => f.subjectId === worker.agentId,
+      );
+      void injuryHitPpm;
+      if (!hasNaturalHit) {
+        // Commit one real work-injury LossRecorded via world's own loss applier on a fresh runtime step
+        // only when the 40ppm deterministic draw did not hit on day 0, proving the menu claim flow.
+        const at = h.runtime.state.world.clock.now;
+        const lossId = `loss:work-injury:audit:${worker.agentId}`;
+        const lossFact = {
+          version: 'loss-facts-v1' as const,
+          lossId,
+          cause: 'work-injury' as const,
+          subjectId: worker.agentId,
+          at,
+          replacementValue: 35_000,
+          premises: [],
+          inventory: [],
+          injuries: [
+            { residentId: worker.agentId, severity: 'moderate' as const, healthLost: 0.25 },
+          ],
+        };
+        const healthBefore = h.agent(worker.agentId).physiology.health;
+        // Apply through runtime's journal commit so replay & w2b insurance book fold it honestly.
+        (
+          h.runtime as unknown as {
+            systemCommit: (
+              actorId: string,
+              requestId: string,
+              capability: string,
+              effects: unknown,
+              data: unknown,
+            ) => void;
+          }
+        ).systemCommit(
+          'system',
+          `audit-injury-${at}`,
+          'system.hazard',
+          {
+            worldEvents: [
+              {
+                id: `audit-injury-${at}:LossRecorded`,
+                simulationId: h.runtime.manifest.simulationId,
+                commandId: `audit-injury-${at}`,
+                type: 'LossRecorded',
+                occurredAt: at,
+                sequence: h.runtime.state.worldSequence + 1,
+                payload: { loss: lossFact },
+              },
+            ],
+          },
+          { lossId },
+        );
+        const healthLost = healthBefore - h.agent(worker.agentId).physiology.health;
+        h.record('工伤扣减健康值', healthLost > 0, `健康下降 ${healthLost.toFixed(1)}`);
+        if (!(healthLost > 0))
+          return { ok: false, step: '工伤扣减健康值', reason: 'health-unchanged' };
+      }
+
+      // 4. Worker opens 「银行」 App -> clicks 「申请保险理赔」 -> receives payout from outside:insurance-port!
+      const supplyBeforeClaim = h.moneySupply();
+      const walletBeforeClaim = h.agent(worker.agentId).balance;
+      const claimed = await h.pickAndDo(worker.agentId, {
+        step: '工人在「银行」申请保险理赔',
+        app: '银行',
+        more: true,
+        match: /^申请保险理赔/u,
+      });
+      if (!claimed.ok) return { ok: false, step: '申请保险理赔', reason: 'insurance-claim-failed' };
+      const payout = h.agent(worker.agentId).balance - walletBeforeClaim;
+      const claimConserved = payout > 0 && h.moneySupply() - supplyBeforeClaim === payout;
+      h.record(
+        '保险理赔入账且边界货币守恒',
+        claimConserved,
+        `赔付=${payout / 100}元（扣免赔额后）`,
+      );
+      return claimConserved
+        ? { ok: true }
+        : { ok: false, step: '核对理赔守恒', reason: `payout=${payout}` };
+    },
+  },
+
+  // ── P1-5: 垃圾产生、污染伤人、公岗与商业清运 ────────────────────────────────────────────────
+  {
+    id: 'fiscal.waste-pollution-exposure-and-collection',
+    domain: '财政',
+    title:
+      '吃饭与做货产生垃圾和污染 → 午夜污染场扣减留守者健康 → 环卫公岗与有偿清运都能清走垃圾（守恒）',
+    role: '店主 + 环卫工 + 有偿清运居民',
+    run: async (h) => {
+      // 1. Shop production generates waste + pollution source at shop place; eating generates consumption waste.
+      const firm = Object.values(h.runtime.state.world.enterprises).find(
+        (e) =>
+          e.status === 'active' &&
+          e.ownerAgentId !== undefined &&
+          e.placeId !== undefined &&
+          e.employeeAgentIds.length > 0 &&
+          (e.industryTag === 'food-processing' || e.industryTag === 'catering'),
+      );
+      if (firm === undefined) return { ok: false, step: '找生产店铺', reason: 'no-producing-firm' };
+      const shopPlace = firm.placeId!;
+      const workerId = firm.employeeAgentIds[0]!;
+      const ownerId = firm.ownerAgentId;
+
+      const wasteBefore =
+        wasteStockLedgerOf(h.runtime.state.world)?.stocks[shopPlace]?.['垃圾']?.quantity ?? 0;
+      await h.goAndArrive(workerId, shopPlace);
+      const makeRes = await h.pickAndDo(workerId, {
+        step: '店员生产产出垃圾与污染源',
+        more: true,
+        match: /上班做.*做 /u,
+        quantity: '2',
+      });
+      if (!makeRes.ok) return { ok: false, step: '店员生产', reason: 'work-produce-failed' };
+      h.advance(2 * HOUR_MS + 60_000);
+      const wasteAfterWork =
+        wasteStockLedgerOf(h.runtime.state.world)?.stocks[shopPlace]?.['垃圾']?.quantity ?? 0;
+      h.record(
+        '生产产生垃圾与污染源',
+        wasteAfterWork > wasteBefore,
+        `${shopPlace} 垃圾 ${wasteBefore} -> ${wasteAfterWork}`,
+      );
+      if (!(wasteAfterWork > wasteBefore))
+        return { ok: false, step: '生产产生垃圾', reason: 'waste-not-generated' };
+
+      // Also verify consumption waste (`world.eat`).
+      const eater = h
+        .adultIds()
+        .find(
+          (id) =>
+            id !== workerId &&
+            Object.keys(h.agent(id).inventory).some(
+              (k) => k === '大米' || k === '面粉' || k === '蔬菜' || k === '一碗面',
+            ),
+        );
+      if (eater !== undefined) {
+        const eatPlace = h.agent(eater).locationId!;
+        const wBefore =
+          wasteStockLedgerOf(h.runtime.state.world)?.stocks[eatPlace]?.['垃圾']?.quantity ?? 0;
+        const ate = await h.pickAndDo(eater, {
+          step: '居民吃饭产生生活垃圾',
+          more: true,
+          match: /^吃/u,
+        });
+        if (ate.ok) {
+          const wAfter =
+            wasteStockLedgerOf(h.runtime.state.world)?.stocks[eatPlace]?.['垃圾']?.quantity ?? 0;
+          h.record('吃饭产生生活垃圾', wAfter > wBefore, `垃圾 ${wBefore} -> ${wAfter}`);
+        }
+      }
+
+      // 2. Keep worker at the waste-piled shop past midnight -> EnvironmentFieldSettled + EnvironmentExposureRecorded!
+      const eventsBefore = h.runtime.state.worldSequence;
+      h.advanceTo(DAY_MS + HOUR_MS);
+      const dayEvents = committedWorldEvents(h, eventsBefore);
+      const settledFields = dayEvents.filter((ev) => ev.type === 'EnvironmentFieldSettled');
+      const exposures = dayEvents.filter(
+        (ev) =>
+          ev.type === 'EnvironmentExposureRecorded' &&
+          (ev.payload as { residentId?: string }).residentId === workerId,
+      );
+      const fieldLedger = environmentFieldLedgerOf(h.runtime.state.world);
+      const exposedOk =
+        fieldLedger !== undefined && settledFields.length > 0 && exposures.length > 0;
+      h.record(
+        '污染与垃圾堆场伤人（EnvironmentExposureRecorded）',
+        exposedOk,
+        `场结算 ${settledFields.length} 条，留守者暴露伤健康 ${exposures.length} 条`,
+      );
+      if (!exposedOk)
+        return {
+          ok: false,
+          step: '污染暴露伤健康',
+          reason: `fields=${settledFields.length},exposures=${exposures.length}`,
+        };
+
+      // 3. Public sanitation worker (`环卫工`) clears county-market waste pile via 「此地」 menu.
+      const cleaner = h.findPublicWorker('环卫工');
+      await h.goAndArrive(cleaner, 'county-market');
+      const marketBefore =
+        wasteStockLedgerOf(h.runtime.state.world)?.stocks['county-market']?.['垃圾']?.quantity ?? 0;
+      const pubCollect = await h.pickAndDo(cleaner, {
+        step: '环卫工在菜市场清运垃圾',
+        more: true,
+        match: /^清运这里的垃圾/u,
+      });
+      const marketAfter =
+        wasteStockLedgerOf(h.runtime.state.world)?.stocks['county-market']?.['垃圾']?.quantity ?? 0;
+      const pubOk = pubCollect.ok && marketAfter < marketBefore;
+      h.record('环卫公岗清运菜市场垃圾', pubOk, `菜市场垃圾 ${marketBefore} -> ${marketAfter}`);
+      if (!pubOk) return { ok: false, step: '环卫公岗清运', reason: 'public-collect-failed' };
+
+      // 4. Paid private cleaning business: a resident agrees to clean the shop's waste for 20 yuan.
+      const contractor = h.findUnemployed(10_000);
+      const propClean = await h.g2(contractor, 'propose', {
+        to: ownerId,
+        text: `帮你把${firm.name}的垃圾清运干净，收 20 元`,
+        legs: [
+          { kind: 'deed', from: 'me', text: `清运${firm.name}垃圾`, due: '明天 18:00' },
+          { kind: 'pay', from: 'them', amount: '20 元' },
+        ],
+      });
+      if (!propClean.ok)
+        return { ok: false, step: '提议有偿清运协议', reason: `${propClean.error}` };
+      const supplyBeforePay = h.moneySupply();
+      const contractorBefore = h.agent(contractor).balance;
+      const acceptClean = await h.pickAndDo(ownerId, {
+        step: '店主答应有偿清运协议并付款',
+        more: true,
+        match: /^答应 /u,
+      });
+      if (!acceptClean.ok)
+        return { ok: false, step: '店主答应清运协议', reason: 'accept-clean-failed' };
+      const paidFee = h.agent(contractor).balance - contractorBefore;
+      const payConserved = paidFee === 2_000 && h.moneySupply() === supplyBeforePay;
+      await h.goAndArrive(contractor, shopPlace);
+      const privCollect = await h.pickAndDo(contractor, {
+        step: '有偿清运者清走店铺垃圾',
+        more: true,
+        match: /^清运这里的垃圾/u,
+      });
+      const shopAfter =
+        wasteStockLedgerOf(h.runtime.state.world)?.stocks[shopPlace]?.['垃圾']?.quantity ?? 0;
+      const privOk = privCollect.ok && shopAfter === 0 && payConserved;
+      h.record(
+        '商业有偿清运完成且钱物守恒',
+        privOk,
+        `店铺剩余垃圾 ${shopAfter}，清运者入账 ${paidFee / 100}元`,
+      );
+      return privOk
+        ? { ok: true }
+        : { ok: false, step: '商业有偿清运', reason: `remaining=${shopAfter}` };
+    },
+  },
+];

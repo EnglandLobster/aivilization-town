@@ -528,6 +528,7 @@ function applyEffectsInDraft(
       {
         ...(effects.cityChannels === undefined ? {} : { cityChannels: effects.cityChannels }),
         ...(effects.householdEvents ? { householdEvents: effects.householdEvents } : {}),
+        ...(effects.agreementEvents ? { agreementEvents: effects.agreementEvents } : {}),
         ...(effects.experiences ? { experiences: effects.experiences } : {}),
         ...(effects.residents ? { residents: effects.residents } : {}),
         ...(effects.reminders ? { reminders: effects.reminders } : {}),

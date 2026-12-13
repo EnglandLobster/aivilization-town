@@ -35,6 +35,7 @@ import {
 import { executeG2Tool } from './residentAgentToolsG2';
 import { GEN2_COMMONS_OUTWORK_LOOPS } from './gen2CommonsOutworkLoops';
 import { GEN2_W3_LOOPS } from './gen2W3Loops';
+import { GEN2_FISCAL_LOOP_DEFINITIONS } from './gen2FiscalLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -3587,6 +3588,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
       if (seat === undefined) return { ok: false, step: '法官席位', reason: 'no-judge-seat' };
       h.advanceTo(seat.electionClosesAt + 60_000);
+      const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
+      if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
       const seated =
         h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
           ?.residentId;
@@ -4056,6 +4059,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   },
   ...GEN2_W3_LOOPS,
   ...GEN2_COMMONS_OUTWORK_LOOPS,
+  ...GEN2_FISCAL_LOOP_DEFINITIONS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

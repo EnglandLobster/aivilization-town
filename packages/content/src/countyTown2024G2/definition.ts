@@ -89,7 +89,15 @@ const G2_OFFICES = [
   {
     id: 'mayor',
     title: '镇长',
-    actions: ['set-tax', 'set-budget', 'pay', 'set-employment'],
+    actions: [
+      'set-tax',
+      'set-budget',
+      'pay',
+      'set-employment',
+      'set-relief',
+      'set-subsidy',
+      'set-sector-tax',
+    ],
     termMs: 3 * DAY_MS,
     salaryPerDay: 5_000,
   },
@@ -429,6 +437,73 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   return { ...w2b, information };
 }
 
+/**
+ * Initial monthly sector-tax and sector-subsidy schedule for county-g2:
+ * - agriculture receives a 5% monthly production subsidy paid from the `agriculture` budget account
+ *   (when funded by the town's public budget), and pays 0% sector tax;
+ * - commercial, catering, retail, food-processing and craft sectors pay their defined 2%–3% monthly
+ *   sector tax above a 500-yuan monthly small-business exemption (`50_000` cents);
+ * - public-service, health and education remain tax-exempt.
+ * These are initial definition values only; the town or mayor may amend them via `set-sector-tax`.
+ */
+function g2SectorTax(definition: TownDefinition): TownDefinition {
+  if (definition.w1 === undefined || definition.w2 === undefined) return definition;
+  const v2Items = definition.w2.sectorTax.items.map((item) => {
+    if (item.industryTag === 'agriculture')
+      return {
+        industryTag: 'agriculture',
+        rate: -0.05,
+        threshold: 0,
+        budgetAccountId: 'agriculture',
+      };
+    if (item.rate === 0) return { ...item };
+    return {
+      industryTag: item.industryTag,
+      rate: item.rate,
+      threshold: 50_000,
+    };
+  });
+  const v1Items = v2Items.map((item) => ({
+    industryTag: item.industryTag,
+    rateBps: item.rate > 0 ? Math.round(item.rate * 10_000) : 0,
+    threshold: item.rate > 0 ? item.threshold : 0,
+  }));
+  const subsidyAccounts = v2Items
+    .map((item) => item.budgetAccountId)
+    .filter((id): id is string => id !== undefined && id !== '');
+  const townGovernance = definition.features.townGovernance;
+  const nextTownGovernance =
+    townGovernance === undefined
+      ? undefined
+      : {
+          ...townGovernance,
+          allowedBudgetServices: [
+            ...new Set([...townGovernance.allowedBudgetServices, ...subsidyAccounts]),
+          ],
+        };
+  return {
+    ...definition,
+    ...(nextTownGovernance === undefined
+      ? {}
+      : { features: { ...definition.features, townGovernance: nextTownGovernance } }),
+    w1: {
+      ...definition.w1,
+      sectorTax: {
+        version: 'sector-tax-v1' as const,
+        currency: definition.w1.sectorTax.currency,
+        items: v1Items,
+      },
+    },
+    w2: {
+      ...definition.w2,
+      sectorTax: {
+        version: 'sector-tax-v2' as const,
+        items: v2Items,
+      },
+    },
+  };
+}
+
 /** The g2 definition for one opening: v3 plus the generation-2 part. */
 export function countyTownG2DefinitionFor(
   n: CountyG2Size,
@@ -451,7 +526,7 @@ export function countyTownG2DefinitionFor(
       withOpeningTenure(
         withDurablesInUse(
           withG2Commons({
-            ...g2Economy(v3),
+            ...g2SectorTax(g2Economy(v3)),
             ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
             society: g2Society(band.society),
             institutions: g2Institutions(band.institutions),
@@ -477,7 +552,7 @@ export function countyTownG2DefinitionFor(
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
   const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
-  const base = g2Economy(v3);
+  const base = g2SectorTax(g2Economy(v3));
   // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
   // at most (`rentCalibration.ts`), the opening cash only a buffer.
   const landRents = new Map(

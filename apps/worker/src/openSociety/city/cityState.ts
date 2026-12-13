@@ -108,6 +108,8 @@ type CityLedgerFamily = {
   readonly receipts: Readonly<
     Record<string, Readonly<Record<string, { readonly sum: number; readonly count: number }>>>
   >;
+  /** Per day key, per enterprise id: committed sales revenue (cents, excluding capital funding/loans). */
+  readonly enterpriseSales?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 
 const dayKey = (day: number): string => `day:${day}`;
@@ -157,12 +159,32 @@ export function periodReceipts(
   return out;
 }
 
+/** Per-enterprise sales revenue (cents) across `[startDay, endDay)` from committed trade facts. */
+export function periodEnterpriseSales(
+  family: CityLedgerFamily,
+  startDay: number,
+  endDay: number,
+): Readonly<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (let day = startDay; day < endDay; day += 1)
+    for (const [enterpriseId, sum] of Object.entries(family.enterpriseSales?.[dayKey(day)] ?? {}))
+      out[enterpriseId] = (out[enterpriseId] ?? 0) + sum;
+  return out;
+}
+
 export function readCityLedgerFamily(state: W3FamilyState | undefined): CityLedgerFamily {
   return {
     accumulator:
       (state?.['accumulator'] as StatisticsAccumulator | undefined) ?? emptyStatisticsAccumulator(),
     book: (state?.['book'] as StatisticsReleaseBook | undefined) ?? emptyStatisticsReleaseBook(),
     receipts: (state?.['receipts'] as CityLedgerFamily['receipts'] | undefined) ?? {},
+    ...(state?.['enterpriseSales'] === undefined
+      ? {}
+      : {
+          enterpriseSales: state['enterpriseSales'] as NonNullable<
+            CityLedgerFamily['enterpriseSales']
+          >,
+        }),
   };
 }
 
@@ -272,8 +294,15 @@ export function applyCityLedgerStateEvent(
   const receipts: Record<string, { sum: number; count: number }> = {
     ...(family.receipts[period] ?? {}),
   };
+  let enterpriseSalesDay: Record<string, number> | undefined;
+  const isSaleEvent =
+    event.type === 'ResidentCommerceCommitted' ||
+    event.type === 'PortTradeSettledV3' ||
+    event.type === 'VisitorSpent';
   let index = 0;
-  for (const transaction of transactions)
+  for (const transaction of transactions) {
+    const isSaleTx =
+      isSaleEvent && !/(refund|fund|loan|subsidy|deposit|withdraw)/iu.test(transaction.reason);
     for (const flow of flowsOf(transaction)) {
       accumulator = applyStatisticsFlow(accumulator, {
         id: `${event.id}:${index++}`,
@@ -289,7 +318,20 @@ export function applyCityLedgerStateEvent(
           count: cell.count + 1,
         };
       }
+      if (isSaleTx && flow.to.accountId.startsWith('enterprise:')) {
+        const enterpriseId = flow.to.accountId.slice('enterprise:'.length);
+        enterpriseSalesDay ??= { ...(family.enterpriseSales?.[period] ?? {}) };
+        enterpriseSalesDay[enterpriseId] = (enterpriseSalesDay[enterpriseId] ?? 0) + flow.amount;
+      }
     }
+  }
   if (index === 0) return undefined;
-  return { ...family, accumulator, receipts: { ...family.receipts, [period]: receipts } };
+  return {
+    ...family,
+    accumulator,
+    receipts: { ...family.receipts, [period]: receipts },
+    ...(enterpriseSalesDay === undefined
+      ? {}
+      : { enterpriseSales: { ...(family.enterpriseSales ?? {}), [period]: enterpriseSalesDay } }),
+  };
 }

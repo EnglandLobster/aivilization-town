@@ -275,20 +275,24 @@ export function fireLossFact(input: {
   });
 }
 
-/** Builds the work-injury loss fact: a body consequence and its lost health only. */
+/** Builds the work-injury loss fact: a body consequence and its lost health (with optional insured valuation). */
 export function workInjuryLossFact(input: {
   readonly lossId: string;
   readonly terms: LossFactsTerms;
   readonly injuryTerms?: InjuryTerms;
   readonly residentId: string;
   readonly employerId: string;
+  /** Optional subject override (e.g. residentId for personal injury cover); defaults to employerId. */
+  readonly subjectId?: string;
+  /** Optional insured medical/lost-wage valuation of the injury, in currency. */
+  readonly replacementValue?: number;
   readonly severityBand: LossSeverityBand;
   readonly at: number;
 }): LossFact {
   return buildLossFact(input.terms, {
     lossId: input.lossId,
     cause: 'work-injury',
-    subjectId: input.employerId,
+    subjectId: input.subjectId ?? input.employerId,
     at: input.at,
     injuries: [
       {
@@ -296,6 +300,9 @@ export function workInjuryLossFact(input: {
         severity: input.severityBand,
         healthLost: injuryConsequence(input.severityBand, input.injuryTerms ?? DEFAULT_INJURY_TERMS)
           .healthLost,
+        ...(input.replacementValue === undefined
+          ? {}
+          : { replacementValue: input.replacementValue }),
       },
     ],
   });

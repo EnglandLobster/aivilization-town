@@ -15,6 +15,7 @@ import {
   type AccountingTransaction,
   type SectorTaxPayer,
   type SectorTaxSchedule,
+  type SectorTaxScheduleV2,
   type SectorTaxSubject,
 } from '@aivilization/economy';
 import {
@@ -37,6 +38,7 @@ export function decideSectorTaxAction(
   const expected = publicParameterRevision(
     world.publicGovernance?.authority.proposals ?? {},
     'set-sector-tax',
+    world.publicGovernance?.authority.offices?.acts,
   );
   if (action.expectedRevision !== expected)
     return { accepted: false, reason: 'public-parameter-revision-conflict' };
@@ -51,26 +53,74 @@ export function decideSectorTaxAction(
   return { accepted: true, action: structuredClone(action.terms) };
 }
 
-/** The schedule in force: the latest executed public decision, else the definition's seed. */
+/** The schedule in force: the latest executed public decision or in-force office act, else the definition's seed. */
 export function sectorTaxScheduleOf(
   world: PublicParameterWorld,
   seed: SectorTaxSchedule,
 ): SectorTaxSchedule {
-  let latest: PublicProposal | undefined;
+  let latestTerms: PublicSectorTaxTerms | undefined;
+  let latestAt = -1;
+  let latestId = '';
   for (const proposal of Object.values(world.publicGovernance?.authority.proposals ?? {})) {
     if (proposal.status !== 'executed' || proposal.action.kind !== 'set-sector-tax') continue;
-    if (
-      latest === undefined ||
-      (proposal.executedAt ?? 0) > (latest.executedAt ?? 0) ||
-      ((proposal.executedAt ?? 0) === (latest.executedAt ?? 0) && proposal.id > latest.id)
-    )
-      latest = proposal;
+    const at = proposal.executedAt ?? 0;
+    if (latestTerms === undefined || at > latestAt || (at === latestAt && proposal.id > latestId)) {
+      latestTerms = proposal.action.terms;
+      latestAt = at;
+      latestId = proposal.id;
+    }
   }
-  if (latest === undefined || latest.action.kind !== 'set-sector-tax') return seed;
+  for (const act of Object.values(world.publicGovernance?.authority.offices?.acts ?? {})) {
+    if (act.status !== 'in-force' || act.action.kind !== 'set-sector-tax') continue;
+    const at = act.tookEffectAt ?? act.at;
+    if (latestTerms === undefined || at > latestAt || (at === latestAt && act.id > latestId)) {
+      latestTerms = act.action.terms;
+      latestAt = at;
+      latestId = act.id;
+    }
+  }
+  if (latestTerms === undefined) return seed;
   return {
     version: 'sector-tax-v1',
-    currency: latest.action.terms.currency,
-    items: latest.action.terms.items.map((item) => ({ ...item })),
+    currency: latestTerms.currency,
+    items: latestTerms.items.map((item) => ({ ...item })),
+  };
+}
+
+/**
+ * The v2 sector schedule in force: overlays any enacted `set-sector-tax` public rates/thresholds
+ * onto the definition's v2 schedule while preserving defined negative-rate subsidy lines whose
+ * tag stays at 0 bps in the v1 public setting.
+ */
+export function sectorTaxScheduleV2Of(
+  world: PublicParameterWorld,
+  seed: SectorTaxScheduleV2,
+): SectorTaxScheduleV2 {
+  const v1Seed: SectorTaxSchedule = {
+    version: 'sector-tax-v1',
+    currency: 'CNY',
+    items: seed.items.map((item) => ({
+      industryTag: item.industryTag,
+      rateBps: Math.max(0, Math.round(item.rate * 10_000)),
+      threshold: item.threshold,
+    })),
+  };
+  const activeV1 = sectorTaxScheduleOf(world, v1Seed);
+  if (activeV1 === v1Seed) return seed;
+  const byTag = new Map(activeV1.items.map((item) => [item.industryTag, item]));
+  return {
+    version: 'sector-tax-v2',
+    items: seed.items.map((item) => {
+      const override = byTag.get(item.industryTag);
+      if (override === undefined) return { ...item };
+      if (item.rate < 0 && override.rateBps === 0) return { ...item };
+      return {
+        industryTag: item.industryTag,
+        rate: override.rateBps / 10_000,
+        threshold: override.threshold,
+        ...(item.budgetAccountId === undefined ? {} : { budgetAccountId: item.budgetAccountId }),
+      };
+    }),
   };
 }
 

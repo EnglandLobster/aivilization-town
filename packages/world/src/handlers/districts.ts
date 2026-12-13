@@ -135,6 +135,8 @@ export type W3CityFoundingInput = {
   readonly utility?: {
     readonly terms: UtilityNetworkTerms;
     readonly customerKinds: Readonly<Record<string, NetworkCustomerKind>>;
+    /** Connection ids already active at founding (e.g. existing county-g2 homes and shops). */
+    readonly openConnectionIdsAtFounding?: readonly string[];
   };
   readonly transitLines?: readonly CrossDistrictLine[];
   readonly diffusion?: { readonly stepMs: number };
@@ -186,17 +188,32 @@ export function foundW3CityWorld(
         ),
       };
       const premises = next.premises;
-      if (input.utility !== undefined && premises !== undefined && !premises.utilityNetwork)
+      if (input.utility !== undefined && premises !== undefined && !premises.utilityNetwork) {
+        const baseLedger = emptyUtilityNetworkLedger(
+          utilityNetworkLawFromDistricts(input.utility.terms, terms.utilityLaw),
+          input.utility.customerKinds,
+        );
+        const openSet = new Set(input.utility.openConnectionIdsAtFounding ?? []);
+        const utilityNetwork =
+          openSet.size === 0
+            ? baseLedger
+            : {
+                ...baseLedger,
+                connections: Object.fromEntries(
+                  Object.entries(baseLedger.connections).map(([id, conn]) => [
+                    id,
+                    openSet.has(id) ? { ...conn, activeAt: at } : conn,
+                  ]),
+                ),
+              };
         next = {
           ...next,
           premises: {
             ...premises,
-            utilityNetwork: emptyUtilityNetworkLedger(
-              utilityNetworkLawFromDistricts(input.utility.terms, terms.utilityLaw),
-              input.utility.customerKinds,
-            ),
+            utilityNetwork,
           },
         };
+      }
     }
   }
   if (input.transitLines !== undefined)

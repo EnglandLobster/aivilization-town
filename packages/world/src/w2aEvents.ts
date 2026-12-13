@@ -316,6 +316,10 @@ export type NetworkEventPayload = {
   readonly quantity?: number;
   readonly amount?: number;
   readonly ruleId?: string;
+  /** Optional domestic payer override (e.g. household head's agent id); absent uses `connection.accountId`. */
+  readonly payerAccountId?: string;
+  /** True when the payer lacked cash at billing time (bill recorded without debit; owed as an obligation). */
+  readonly unpaid?: boolean;
 };
 
 /** Waste was collected into a stock or processed. */

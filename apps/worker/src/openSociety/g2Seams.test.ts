@@ -75,12 +75,22 @@ describe('generation-2 seam', () => {
       ['parcel-commons-fishpond', 'county-fishpond'],
     ]);
     expect(g2.materials.goodIds['鱼']).toBe('county-g2-fish');
+    // g2SectorTax sets initial 500-yuan small-business exemption, 5% agriculture subsidy, and
+    // adds `agriculture` to governable budget services.
+    expect(g2.features.townGovernance?.allowedBudgetServices).toContain('agriculture');
+    expect(g2.w2?.sectorTax.items.find((item) => item.industryTag === 'agriculture')).toEqual({
+      industryTag: 'agriculture',
+      rate: -0.05,
+      threshold: 0,
+      budgetAccountId: 'agriculture',
+    });
     expect({
       ...g2,
       id: 'v3',
       gen2: undefined,
       spatial: v3.spatial,
       materials: v3.materials,
+      features: v3.features,
       society: {
         ...g2.society,
         healthcare: v3.society.healthcare,
@@ -91,6 +101,7 @@ describe('generation-2 seam', () => {
       institutions: v3.institutions,
       economy: v3.economy,
       w1: v3.w1,
+      w2: v3.w2,
       w2b: v3.w2b,
       w3: v3.w3,
       // The outside market trades only what can be carried: no pools for meals and services; and

@@ -57,6 +57,12 @@ import { w3CommerceProvider } from './w3CommerceProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
 import { commonsProvider } from './commonsProviders';
+import {
+  firmUtilityOutage,
+  fiscalGovernmentProvider,
+  insuranceProvider,
+  utilityAndEnvironmentProvider,
+} from './fiscalProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
@@ -195,9 +201,14 @@ function workAffordances(c: AffordanceContext): Affordance[] {
     return [];
   const { firm, owner } = here;
   const occupation = owner ? (agent.job ?? firm.occupationName) : agent.job!;
-  const recipes = (c.policies.firmRecipes ?? []).filter(
-    (r) => r.industryTag === firm.industryTag && firmRecipeUnitsInStock(r, firm.inventory) >= 1,
-  );
+  const outageCarrier = firmUtilityOutage(c.state.world, firm.enterpriseId);
+  const recipes =
+    outageCarrier !== undefined
+      ? []
+      : (c.policies.firmRecipes ?? []).filter(
+          (r) =>
+            r.industryTag === firm.industryTag && firmRecipeUnitsInStock(r, firm.inventory) >= 1,
+        );
   const out: Affordance[] = recipes.map((recipe) => {
     const units = firmRecipeUnitsInStock(recipe, firm.inventory);
     const minutes = recipe.workMs / 60_000;
@@ -2747,8 +2758,11 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   ownGoods,
   jobs,
   government,
+  fiscalGovernmentProvider,
   outside,
   organisation,
+  utilityAndEnvironmentProvider,
+  insuranceProvider,
   contacts,
   notices,
   family,

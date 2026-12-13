@@ -93,8 +93,11 @@ const worldCommit = (
   extra: OpenSocietyEffects = {},
 ) => commit(capability, { ...extra, worldEvents: envelopes(context, facts) }, data);
 
-/** The opening's public body whose staff publish the town's public parameters. */
+/** The opening's public body or elected mayor whose staff publish the town's public parameters. */
 function isPublicOfficial(context: FeatureOperationContext, actorId = context.actorId): boolean {
+  const mayor =
+    context.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder?.residentId;
+  if (mayor !== undefined && mayor === actorId) return true;
   const employerId = context.definition.w3?.transit?.governingEmployerId;
   if (employerId === undefined) return false;
   const opening = countyV3FamilyOpeningOfDefinition(context.definition);

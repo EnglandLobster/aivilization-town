@@ -18,6 +18,7 @@ import { enterpriseWorkplace } from '../townFacilities';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { ownsFirmWithoutPayroll } from '../residentLabor';
 import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
+import { enterpriseUtilityLimit } from '../handlers/utilityNetwork';
 
 export function applyResidentLaborProjection(
   w: WorldProjection,
@@ -186,9 +187,16 @@ export function applyResidentLaborProjection(
       throw Error('firm-recipe-trade-mismatch');
   }
   const recipe = p.recipe ?? state.recipeBySession?.[s.id];
+  const utilityCap = enterpriseUtilityLimit(w, s.enterpriseId, s.settledAt)?.maxUnits;
   const made =
     recipe && p.labor
-      ? firmProductionMade(recipe, initialEnterprise.inventory, old?.elapsedMs ?? 0, s.elapsedMs)
+      ? firmProductionMade(
+          recipe,
+          initialEnterprise.inventory,
+          old?.elapsedMs ?? 0,
+          s.elapsedMs,
+          utilityCap,
+        )
       : undefined;
   if (canonicalJsonDigest(made ?? null) !== canonicalJsonDigest(p.made ?? null))
     throw Error('firm-production-mismatch');

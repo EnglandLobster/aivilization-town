@@ -68,11 +68,32 @@ export function w3CityFoundingInput(
   } = {};
   if (on.has('functional-districts-v1') && w3.districts !== undefined) {
     input.districts = w3.districts;
-    if (w3.districts.utilityLaw !== undefined && definition.w2?.utilityNetwork !== undefined)
+    if (w3.districts.utilityLaw !== undefined && definition.w2?.utilityNetwork !== undefined) {
+      const kinds = customerKinds(definition);
+      const opening =
+        definition.gen2 === undefined ? undefined : countyV3FamilyOpeningOfDefinition(definition);
+      const openIds =
+        definition.gen2 === undefined
+          ? undefined
+          : definition.w2.utilityNetwork.connections
+              .filter((connection) => {
+                if (kinds[connection.connectionId] === 'household') return true;
+                if (connection.carrier === '电') return true;
+                const firm = opening?.enterprises.find(
+                  (entry) => entry.id === connection.accountId,
+                );
+                return (
+                  firm !== undefined &&
+                  (firm.industryTag === 'catering' || firm.industryTag === 'food-processing')
+                );
+              })
+              .map((connection) => connection.connectionId);
       input.utility = {
         terms: definition.w2.utilityNetwork,
-        customerKinds: customerKinds(definition),
+        customerKinds: kinds,
+        ...(openIds === undefined ? {} : { openConnectionIdsAtFounding: openIds }),
       };
+    }
   }
   if (on.has('cross-district-transit-v1') && w3.transit !== undefined)
     input.transitLines = w3.transit.lines;

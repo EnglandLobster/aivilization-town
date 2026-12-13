@@ -63,10 +63,26 @@ export type PublicLandTenureTerms = {
 
 export type PublicParameterKind = 'set-sector-tax' | 'set-land-tenure';
 
-/** The narrow world facts the public-parameter deciders read: committed proposals only. */
+/** The narrow world facts the public-parameter deciders read: committed proposals and office acts. */
 export type PublicParameterWorld = {
   readonly publicGovernance?: {
-    readonly authority: { readonly proposals: Readonly<Record<string, PublicProposal>> };
+    readonly authority: {
+      readonly proposals: Readonly<Record<string, PublicProposal>>;
+      readonly offices?: {
+        readonly acts: Readonly<
+          Record<
+            string,
+            {
+              readonly id: string;
+              readonly at: number;
+              readonly tookEffectAt?: number;
+              readonly status: string;
+              readonly action: PublicAction;
+            }
+          >
+        >;
+      };
+    };
   };
 };
 
@@ -168,10 +184,13 @@ export function executedPublicParameterAction(
 export function publicParameterRevision(
   proposals: Readonly<Record<string, PublicProposal>>,
   kind: PublicParameterKind,
+  acts?: Readonly<Record<string, { readonly status: string; readonly action: PublicAction }>>,
 ): number {
   let executed = 0;
   for (const proposal of Object.values(proposals))
     if (proposal.status === 'executed' && proposal.action.kind === kind) executed += 1;
+  for (const act of Object.values(acts ?? {}))
+    if (act.status === 'in-force' && act.action.kind === kind) executed += 1;
   return executed + 1;
 }
 
@@ -179,11 +198,40 @@ export function publicParameterRevision(
 export function standingPublicParameterAction(
   proposals: Readonly<Record<string, PublicProposal>>,
   kind: PublicParameterKind,
+  acts?: Readonly<
+    Record<
+      string,
+      {
+        readonly id: string;
+        readonly at: number;
+        readonly tookEffectAt?: number;
+        readonly status: string;
+        readonly action: PublicAction;
+      }
+    >
+  >,
 ): PublicAction | undefined {
+  let latestAction: PublicAction | undefined;
+  let latestAt = -1;
+  let latestId = '';
   const latest = executedPublicParameterAction(proposals, kind);
-  if (latest === undefined) return undefined;
+  if (latest !== undefined) {
+    latestAction = latest.action;
+    latestAt = latest.executedAt ?? 0;
+    latestId = latest.id;
+  }
+  for (const act of Object.values(acts ?? {})) {
+    if (act.status !== 'in-force' || act.action.kind !== kind) continue;
+    const at = act.tookEffectAt ?? act.at;
+    if (latestAction === undefined || at > latestAt || (at === latestAt && act.id > latestId)) {
+      latestAction = act.action;
+      latestAt = at;
+      latestId = act.id;
+    }
+  }
+  if (latestAction === undefined) return undefined;
   return {
-    ...structuredClone(latest.action),
-    expectedRevision: publicParameterRevision(proposals, kind),
+    ...structuredClone(latestAction),
+    expectedRevision: publicParameterRevision(proposals, kind, acts),
   } as PublicAction;
 }

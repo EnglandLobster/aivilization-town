@@ -22,6 +22,10 @@ export type ResidentEarningsDay = { readonly day: number; readonly amount: numbe
 export type OpenSocietyGen2State = {
   /** By resident: the last `GEN2_EARNINGS_DAYS` days with earnings, oldest first. */
   readonly earnings: Readonly<Record<string, readonly ResidentEarningsDay[]>>;
+  /** By resident: latest instant they received public relief or safety-net subsidy. */
+  readonly lastReliefAt?: Readonly<Record<string, number>>;
+  /** By resident: latest instant they suffered a committed work/fire injury loss. */
+  readonly lastInjuryAt?: Readonly<Record<string, number>>;
 };
 
 export function gen2StateEnabled(manifest: Pick<OpenSocietyManifest, 'townDefinition'>): boolean {
@@ -62,7 +66,39 @@ export function applyGen2StateEvent(
       earnings[residentId] = next.filter((entry) => entry.day > day - GEN2_EARNINGS_DAYS);
     }
   }
-  return earnings === undefined ? state : { earnings };
+  let lastReliefAt: Record<string, number> | undefined;
+  let lastInjuryAt: Record<string, number> | undefined;
+  if (event.type === 'PublicReliefSettled') {
+    for (const payment of event.payload.settlement.payments) {
+      if (payment.paid > 0) {
+        lastReliefAt ??= { ...(state.lastReliefAt ?? {}) };
+        lastReliefAt[payment.residentId] = event.occurredAt;
+      }
+    }
+  } else if (event.type === 'SubsidyPaid' && event.payload.amount > 0) {
+    lastReliefAt ??= { ...(state.lastReliefAt ?? {}) };
+    lastReliefAt[event.payload.agentId] = event.occurredAt;
+  } else if (event.type === 'LossRecorded') {
+    for (const injury of event.payload.loss.injuries) {
+      lastInjuryAt ??= { ...(state.lastInjuryAt ?? {}) };
+      lastInjuryAt[injury.residentId] = event.occurredAt;
+    }
+  }
+  if (earnings === undefined && lastReliefAt === undefined && lastInjuryAt === undefined)
+    return state;
+  return {
+    earnings: earnings ?? state.earnings,
+    ...(lastReliefAt !== undefined
+      ? { lastReliefAt }
+      : state.lastReliefAt !== undefined
+        ? { lastReliefAt: state.lastReliefAt }
+        : {}),
+    ...(lastInjuryAt !== undefined
+      ? { lastInjuryAt }
+      : state.lastInjuryAt !== undefined
+        ? { lastInjuryAt: state.lastInjuryAt }
+        : {}),
+  };
 }
 
 /** Earnings in the `windowMs` before `at` (whole days, the current one included). */

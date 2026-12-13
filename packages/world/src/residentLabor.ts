@@ -33,6 +33,7 @@ import type {
   ResidentLaborTerms,
 } from './residentLaborModel';
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
+import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -137,6 +138,7 @@ export function residentLaborCommit(
   const id = `${input.requestId}:labor`;
   // firm-production-v1: the whole units the work settled now completes, from the firm's stock.
   const recipe = input.recipe ?? state.recipeBySession?.[session.id];
+  const utilityCap = enterpriseUtilityLimit(w, session.enterpriseId, session.settledAt)?.maxUnits;
   const made =
     recipe && input.labor
       ? firmProductionMade(
@@ -144,6 +146,7 @@ export function residentLaborCommit(
           enterprise.inventory,
           input.recipe ? 0 : (state.process.sessions[session.id]?.elapsedMs ?? 0),
           session.elapsedMs,
+          utilityCap,
         )
       : undefined;
   const compensation = decideEarnedCompensation({
@@ -355,6 +358,11 @@ export function handleResidentLabor(input: {
           );
       }
       if (owner && recipe === undefined) throw Error('owner-work-makes-a-recipe');
+      // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
+      if (recipe !== undefined) {
+        const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
+        if (limit?.blocked === true) throw Error(`utility-capacity-exhausted:${limit.carrier}`);
+      }
       const workplace = actor.locationId
         ? enterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
         : undefined;

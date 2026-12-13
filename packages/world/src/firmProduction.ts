@@ -27,9 +27,12 @@ export function firmProductionMade(
   stock: Inventory,
   fromMs: number,
   toMs: number,
+  /** Optional unit cap from committed utility rationing (utility-network-v1). */
+  maxUnits?: number,
 ): FirmProductionMade | undefined {
   const byTime = Math.floor(toMs / recipe.workMs) - Math.floor(fromMs / recipe.workMs);
-  const units = Math.min(byTime, firmRecipeUnitsInStock(recipe, stock));
+  const uncapped = Math.min(byTime, firmRecipeUnitsInStock(recipe, stock));
+  const units = maxUnits === undefined ? uncapped : Math.min(uncapped, Math.max(0, maxUnits));
   if (!(units > 0)) return undefined;
   const scaled = (table: Readonly<Record<string, number>>, cap?: Inventory) =>
     Object.fromEntries(

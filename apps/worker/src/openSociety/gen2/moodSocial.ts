@@ -1,4 +1,6 @@
 import { RESIDENT_MOOD_V3_POLICY_VERSION } from '@aivilization/agent-runtime';
+import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
+import { asAgentId } from '@aivilization/sim-core';
 import { RESIDENT_MOOD_V3_TERMS, type ResidentMoodSocialInputs } from '@aivilization/society';
 import type { OpeningObligationKind, TownDefinition } from '@aivilization/world';
 import { socialNeedView } from '../socialNeed/socialNeed';
@@ -57,10 +59,30 @@ export function moodSocialByAgent(
       if (!pressing && !late) continue;
       owedSoon += outstanding;
       if (late) overdue = true;
-      if (HOUSEHOLD_KINDS.has(kindOf.get(o.id) ?? 'private-loan')) householdOwed += outstanding;
+      if (
+        o.source.kind === 'utility' ||
+        o.source.kind === 'lease' ||
+        HOUSEHOLD_KINDS.has(kindOf.get(o.id) ?? 'private-loan')
+      )
+        householdOwed += outstanding;
+    }
+    // Town bank loans & defaults also weigh on debt pressure.
+    const bank = state.world.bank;
+    if (bank !== undefined) {
+      const me = asAgentId(actorId);
+      for (const loan of Object.values(bank.loans)) {
+        if (loan.borrowerAgentId !== me) continue;
+        const debt = outstandingLoanDebt(loan);
+        if (debt > 0) owedSoon += debt;
+        if (isUnresolvedDefault(loan)) overdue = true;
+      }
     }
     const reference = references.get(actorId);
     const earned = earningsWithin(state.gen2, actorId, now, rules.incomeWindowMs);
+    const reliefAt = state.gen2?.lastReliefAt?.[actorId];
+    const injuryAt = state.gen2?.lastInjuryAt?.[actorId];
+    const recentRelief = reliefAt !== undefined && reliefAt > now - rules.setback.windowMs;
+    const recentInjury = injuryAt !== undefined && injuryAt > now - rules.setback.windowMs;
     result[actorId] = {
       debtDueRatio: owedSoon === 0 ? 0 : owedSoon / (cash + owedSoon),
       overdue,
@@ -71,10 +93,13 @@ export function moodSocialByAgent(
       ...(reference === undefined || !(reference > 0) || elapsed < DAY_MS
         ? {}
         : { incomeVsReference: (earned * (30 * DAY_MS)) / elapsed / reference - 1 }),
-      recentSetback: defaults.some(
-        (o) => o.debtorId === actorId && o.defaultedAt! > now - rules.setback.windowMs,
-      ),
+      recentSetback:
+        recentInjury ||
+        defaults.some(
+          (o) => o.debtorId === actorId && o.defaultedAt! > now - rules.setback.windowMs,
+        ),
       ...(needs === undefined ? {} : { unmetNeeds: unmetNeedsOf(state, needs, actorId).length }),
+      ...(recentRelief ? { recentRelief: true } : {}),
     };
   }
   return result;

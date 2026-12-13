@@ -25,6 +25,7 @@ import {
   publicApplications,
   workLines,
 } from './providers';
+import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -151,8 +152,19 @@ export function statusLines(
   }
   // The resident's own applications and last cycle's outcome, here and in 职场.
   if (app === undefined || app === '职场') lines.push(...applicationLines(context, townTimeText));
-  if (app === '组织') lines.push(...firmLines(context));
-  if (app === '银行') lines.push(...bankLines(context));
+  if (app === undefined) {
+    lines.push(...environmentLines(context));
+    lines.push(...utilityLines(context, 'here'));
+  }
+  if (app === '组织') {
+    lines.push(...firmLines(context));
+    lines.push(...utilityLines(context, 'firm'));
+  }
+  if (app === '银行') {
+    lines.push(...bankLines(context));
+    lines.push(...insuranceLines(context));
+  }
+  if (app === '政务') lines.push(...govLines(context));
   return lines;
 }
 

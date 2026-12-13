@@ -75,6 +75,7 @@ const ALLOWED_CADENCE_FILES = new Set([
   'apps/worker/src/openSociety/property/cadences.ts',
   'apps/worker/src/openSociety/city/cadences.ts',
   'apps/worker/src/openSociety/institutions/cadences.ts',
+  'apps/worker/src/openSociety/fiscal/cadences.ts',
   'apps/worker/src/openSociety/agreements/agreementCadence.ts',
   'apps/worker/src/openSociety/passersBy.ts',
   'apps/worker/src/openSociety/cadences/registry.ts',
@@ -87,6 +88,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
   'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',
   'apps/worker/src/openSociety/affordances/w3KnowledgeAndFranchiseProviders.ts',
+  'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
 ]);
@@ -948,6 +950,162 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+
+  // ---- Public-finance line (graduated from KNOWN_GEN2_WIRING_GAPS) ----
+  {
+    feature: 'sector-tax-v1',
+    wave: 'w1',
+    summary:
+      'Monthly sector tax (`chargeSectorTax`) settled on enterprise sales into treasury, with mayor/town `set-sector-tax` in 政务 App.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/fiscal/cadences.ts',
+        pattern: /chargeSectorTax\(/u,
+        note: 'advanceFiscalCadences assesses monthly enterprise sales against sectorTaxScheduleOf',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+        pattern: /kind:\s*'set-sector-tax'/u,
+        note: '政务 App exposes mayor set-sector-tax lever',
+      },
+    ],
+  },
+  {
+    feature: 'sector-tax-v2',
+    wave: 'w2a',
+    summary:
+      'Monthly sector subsidies (`planSectorSubsidy`) paid from named public budget accounts (e.g. agriculture) governed via 政务 App.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/fiscal/cadences.ts',
+        pattern: /planSectorSubsidy\(/u,
+        note: 'advanceFiscalCadences settles monthly negative-rate sector subsidies from public budget accounts',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+        pattern: /kind:\s*'set-budget'/u,
+        note: '政务 App exposes mayor set-budget lever to fund subsidy budget accounts',
+      },
+    ],
+  },
+  {
+    feature: 'utility-network-v1',
+    wave: 'w2a',
+    summary:
+      'Monthly utility metering, period settlement, treasury billing (unpaid -> utility obligation), capacity rationing blocking production, and gen2 menus (`utility.connect`, `utility.expand`).',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/fiscal/cadences.ts',
+        pattern: /planUtilityPeriodInWorld\(/u,
+        note: 'advanceFiscalCadences records meter readings, settles periods, bills treasury and opens utility obligations on shortfall',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+        pattern: /utility\.(?:connect|expand)/u,
+        note: 'fiscalProviders exposes utility.connect in 此地/组织 and utility.expand in 政务',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/residentLabor.ts',
+        pattern: /enterpriseUtilityLimit\(/u,
+        note: 'firm production enforces networkAvailableAt rationing/outage limits',
+      },
+    ],
+  },
+  {
+    feature: 'waste-stock-v1',
+    wave: 'w2a',
+    summary:
+      'Eating and firm production emit `WasteGenerated`; `waste.collect` in 此地 App supports both public sanitation workers and paid private collection.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/fiscal/environmentalByproducts.ts',
+        pattern: /WasteGenerated/u,
+        note: 'environmentalByproducts emits WasteGenerated on AgentEat and firm production',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+        pattern: /feature\('waste\.collect'/u,
+        note: '此地 menu exposes waste.collect wherever waste piles up',
+      },
+    ],
+  },
+  {
+    feature: 'environment-field-v1',
+    wave: 'w2a',
+    summary:
+      'Firm production records pollution sources; daily settlement updates waste-pile/pollution fields and applies health dose-response exposure (`EnvironmentExposureRecorded`).',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/fiscal/environmentalByproducts.ts',
+        pattern: /EnvironmentFieldSourceRecorded/u,
+        note: 'environmentalByproducts records pollution sources on firm production',
+      },
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/fiscal/cadences.ts',
+        pattern: /environmentExposureFact\(/u,
+        note: 'advanceFiscalCadences settles daily fields and applies EnvironmentExposureRecorded health damage',
+      },
+    ],
+  },
+  {
+    feature: 'field-diffusion-v1',
+    wave: 'w3',
+    summary:
+      'Daily field diffusion runs over live pollution and waste-pile sources emitted by production and consumption.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/fiscal/environmentalByproducts.ts',
+        pattern: /EnvironmentFieldSourceRecorded/u,
+        note: 'production emits live pollution field sources fed into daily field diffusion',
+      },
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/fiscal/cadences.ts',
+        pattern: /EnvironmentFieldSettled/u,
+        note: 'daily environment field settlement and exposure run on live sources',
+      },
+    ],
+  },
+  {
+    feature: 'loss-facts-v1',
+    wave: 'w2b',
+    summary:
+      'Daily hazard cadence settles building fires and work injuries (`settleWorkInjuryWindow`), emitting `LossRecorded` facts for claims.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /settleWorkInjuryWindow\(/u,
+        note: 'advanceBlockIICadences runs settleWorkInjuryWindow and emits workInjuryLossFact/fireLossFact LossRecorded',
+      },
+    ],
+  },
+  {
+    feature: 'outside-insurance-v1',
+    wave: 'w2b',
+    summary:
+      'Personal work-injury insurance, property fire insurance, and loss-fact claims (`insurance.buy`, `insurance.claim`) exposed in 银行 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+        pattern: /feature\('insurance\.(?:buy|claim)'/u,
+        note: '银行 App exposes insurance.buy (personal work-injury & property fire) and insurance.claim',
+      },
+    ],
+  },
 ];
 
 /**
@@ -957,161 +1115,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
  * its row is removed here (and moved to `WIRED_GEN2_FEATURES` if still enabled).
  */
 export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
-  // ---- Public-finance line ----
-  {
-    feature: 'sector-tax-v1',
-    wave: 'w1',
-    ownerLine: 'public-finance',
-    auditRef: 'P0-3',
-    summary: 'Industry-specific sector tax (`chargeSectorTax`) has zero production callers.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /chargeSectorTax\(/u,
-        description: 'runtime.ts invokes chargeSectorTax',
-      },
-      {
-        file: 'packages/world/src/handlers/economic.ts',
-        pattern: /chargeSectorTax\(/u,
-        description: 'economic.ts invokes chargeSectorTax',
-      },
-      {
-        file: 'packages/world/src/residentCommerce.ts',
-        pattern: /chargeSectorTax\(/u,
-        description: 'residentCommerce.ts invokes chargeSectorTax',
-      },
-    ],
-  },
-  {
-    feature: 'sector-tax-v2',
-    wave: 'w2a',
-    ownerLine: 'public-finance',
-    auditRef: 'P0-3',
-    summary:
-      'Sector subsidies (`planSectorSubsidy`/`assessSectorSubsidy`) have zero production callers.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /planSectorSubsidy\(/u,
-        description: 'runtime.ts invokes planSectorSubsidy',
-      },
-      {
-        file: 'apps/worker/src/openSociety/institutions/cadences.ts',
-        pattern: /planSectorSubsidy\(/u,
-        description: 'institutions/cadences.ts invokes planSectorSubsidy',
-      },
-    ],
-  },
-  {
-    feature: 'utility-network-v1',
-    wave: 'w2a',
-    ownerLine: 'public-finance',
-    auditRef: 'P0-5',
-    summary: 'Utility metering/billing/rationing has zero production calls and no gen2 menu entry.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /utility\.(?:connect|expand|ration)/u,
-        description: 'providers.ts exposes utility.* handle',
-      },
-      {
-        file: RUNTIME_FILE,
-        pattern: /createUtilityBillBatch\(/u,
-        description: 'runtime.ts runs utility billing',
-      },
-    ],
-  },
-  {
-    feature: 'waste-stock-v1',
-    wave: 'w2a',
-    ownerLine: 'public-finance',
-    auditRef: 'P1-5',
-    summary:
-      'Waste generation (`wasteGeneratedFact`) has zero production callers and `waste.collect` is not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /waste\.collect/u,
-        description: 'providers.ts exposes waste.collect',
-      },
-      {
-        file: RUNTIME_FILE,
-        pattern: /wasteGeneratedFact\(/u,
-        description: 'runtime.ts produces wasteGeneratedFact',
-      },
-    ],
-  },
-  {
-    feature: 'environment-field-v1',
-    wave: 'w2a',
-    ownerLine: 'public-finance',
-    auditRef: 'P1-5',
-    summary:
-      'Environment pollution sources and dose-response (`fieldDoseResponse`) have zero production callers.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /fieldDoseResponse\(/u,
-        description: 'runtime.ts applies fieldDoseResponse',
-      },
-      {
-        file: 'apps/worker/src/openSociety/city/cadences.ts',
-        pattern: /fieldDoseResponse\(/u,
-        description: 'city/cadences.ts applies fieldDoseResponse',
-      },
-    ],
-  },
-  {
-    feature: 'field-diffusion-v1',
-    wave: 'w3',
-    ownerLine: 'public-finance',
-    auditRef: 'P1-5',
-    summary:
-      'Daily diffusion cadence spins over an empty field because no pollution source or exposure is wired.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /EnvironmentFieldSourceRecorded/u,
-        description: 'runtime.ts emits EnvironmentFieldSourceRecorded',
-      },
-      {
-        file: 'apps/worker/src/openSociety/city/cadences.ts',
-        pattern: /fieldDoseResponse\(/u,
-        description: 'city/cadences.ts settles fieldDoseResponse',
-      },
-    ],
-  },
-  {
-    feature: 'loss-facts-v1',
-    wave: 'w2b',
-    ownerLine: 'public-finance',
-    auditRef: 'P1-4',
-    summary:
-      'Work-injury loss facts (`settleWorkInjuryWindow`/`workInjuryLossFact`) have zero production callers.',
-    repairedChecks: [
-      {
-        file: PROPERTY_CADENCES_FILE,
-        pattern: /settleWorkInjuryWindow\(/u,
-        description: 'property/cadences.ts runs settleWorkInjuryWindow',
-      },
-    ],
-  },
-  {
-    feature: 'outside-insurance-v1',
-    wave: 'w2b',
-    ownerLine: 'public-finance',
-    auditRef: 'P1-4',
-    summary:
-      'Insurance (`insurance.buy`/`insurance.claim`) is only in `feature.invoke`, unreachable in gen2.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /insurance\.(?:buy|claim)/u,
-        description: 'providers.ts exposes insurance.buy or insurance.claim',
-      },
-    ],
-  },
-
   // ---- Economy line ----
   {
     feature: 'production-process-v2',

@@ -932,6 +932,9 @@ export function createOpenSocietyManifest(input: {
               ...(input.courtChecks ? { courtChecks: true } : {}),
               // gen2: a town with agreements-v1 cases seats a judge among its offices.
               ...(definition.gen2?.agreements === undefined ? {} : { cases: true }),
+              ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
+                ? { sectorTax: true }
+                : {}),
             },
             definition,
           ),

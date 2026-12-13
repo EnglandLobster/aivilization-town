@@ -18,6 +18,7 @@
 import { emptyPresenceLedger } from '@aivilization/commerce';
 import { applyWasteFact } from '@aivilization/premises';
 import {
+  enableEnvironmentFields,
   enableWasteStock,
   wasteStockLedgerOf,
   withWasteStockLedger,
@@ -49,6 +50,27 @@ export function foundW2aWorldSlices(
         source: 'consumption',
       });
     next = withWasteStockLedger(next, ledger);
+  }
+  if (
+    definition.gen2 !== undefined &&
+    enabled.includes('environment-field-v1') &&
+    w2.environmentField !== undefined &&
+    next.premises !== undefined &&
+    next.premises.environmentFields === undefined
+  ) {
+    // Open place-level environment fields with bounded decay/ceiling laws paired with the
+    // definition's dose-responses so committed waste piles and production byproducts affect health.
+    next = enableEnvironmentFields(next, {
+      ...w2.environmentField,
+      readings: w2.environmentField.doseResponses.map((response) => ({
+        locationId: 'town',
+        kind: response.fieldKind,
+        reading: 0,
+        ceiling: 100,
+        decayPerDay: response.fieldKind === 'pollution' ? 0.25 : 0.3,
+        at: next.clock.now,
+      })),
+    });
   }
   return next;
 }

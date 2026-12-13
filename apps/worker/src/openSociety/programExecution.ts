@@ -10,6 +10,7 @@ import {
   type CoordinationEvent,
   type ProgramRun,
 } from '@aivilization/collaboration';
+import type { AgreementEvent } from '@aivilization/agreements';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
@@ -59,6 +60,9 @@ export function mergeProgramEffects(
       ? { reminders: [...(a.reminders ?? []), ...(b.reminders ?? [])] }
       : {}),
     ...(a.turns || b.turns ? { turns: [...(a.turns ?? []), ...(b.turns ?? [])] } : {}),
+    ...(a.agreementEvents || b.agreementEvents
+      ? { agreementEvents: [...(a.agreementEvents ?? []), ...(b.agreementEvents ?? [])] }
+      : {}),
   };
 }
 /**
@@ -74,7 +78,9 @@ export function mergeProgramEffectsInOrder(
   const families = new Map<OrderedEffectFamily, unknown[]>();
   const experiences: ResidentExperience[] = [],
     residents: ResidentRuntimeState[] = [];
-  let reminders: ResidentReminder[] | undefined, turns: ResidentTurn[] | undefined;
+  let reminders: ResidentReminder[] | undefined,
+    turns: ResidentTurn[] | undefined,
+    agreementEvents: AgreementEvent[] | undefined;
   const append = <T>(into: T[], items: readonly T[] | undefined) => {
     for (const item of items ?? []) into.push(item);
     return into;
@@ -87,6 +93,8 @@ export function mergeProgramEffectsInOrder(
     append(residents, effects.residents);
     if (effects.reminders) reminders = append(reminders ?? [], effects.reminders);
     if (effects.turns) turns = append(turns ?? [], effects.turns);
+    if (effects.agreementEvents)
+      agreementEvents = append(agreementEvents ?? [], effects.agreementEvents);
   };
   // Pairwise, once either side is ordered the result is ordered: the left order (by family while
   // the left has none) followed by the right order, rebased past the left's events.
@@ -122,6 +130,7 @@ export function mergeProgramEffectsInOrder(
     residents,
     ...(reminders ? { reminders } : {}),
     ...(turns ? { turns } : {}),
+    ...(agreementEvents ? { agreementEvents } : {}),
   };
 }
 export function executeResidentProgram(input: {

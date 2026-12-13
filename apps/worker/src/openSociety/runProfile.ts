@@ -249,6 +249,12 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   // for it; without it a defaulted borrower could neither repay nor borrow again.
   creditV2: true,
   residentSpending: true,
+  officeChecks: true,
+  officeNotice: true,
+  liveElectorate: true,
+  enterpriseClosureTax: true,
+  liquidAssets: true,
+  residentProvision: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,

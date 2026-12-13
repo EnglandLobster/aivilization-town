@@ -692,22 +692,38 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
     },
   ];
   const utilityConnections: CountyV2UtilityConnection[] = [
-    ...enterprises
-      .filter((enterprise) => enterprise.chain !== 'services')
-      .map((enterprise) => ({
-        connectionId: `conn-${enterprise.id}`,
+    ...enterprises.flatMap((enterprise) => [
+      {
+        connectionId: `conn-g2-electric-${enterprise.id}`,
         accountId: enterprise.id,
-        carrier: enterprise.id === 'carpentry' ? '水' : '电',
+        carrier: '电',
         mode: 'metered' as const,
-        meterId: `meter-${enterprise.id}`,
-      })),
-    ...households.slice(0, 4).map((household, index) => ({
-      connectionId: `conn-flat-${household.householdId}`,
-      accountId: household.householdId,
-      carrier: '电',
-      mode: 'flat-rate' as const,
-      monthlyPrice: 14_000 + index * 1_000,
-    })),
+        meterId: `meter-g2-electric-${enterprise.id}`,
+      },
+      {
+        connectionId: `conn-g2-water-${enterprise.id}`,
+        accountId: enterprise.id,
+        carrier: '水',
+        mode: 'metered' as const,
+        meterId: `meter-g2-water-${enterprise.id}`,
+      },
+    ]),
+    ...households.flatMap((household) => [
+      {
+        connectionId: `conn-g2-electric-${household.householdId}`,
+        accountId: household.householdId,
+        carrier: '电',
+        mode: 'flat-rate' as const,
+        monthlyPrice: 18_000,
+      },
+      {
+        connectionId: `conn-g2-water-${household.householdId}`,
+        accountId: household.householdId,
+        carrier: '水',
+        mode: 'flat-rate' as const,
+        monthlyPrice: 3_500,
+      },
+    ]),
   ];
   const visitors: CountyV2Visitor[] = [5, 12].map((day, index) => ({
     visitorId: `g2-v${pad(index + 1, 2)}`,

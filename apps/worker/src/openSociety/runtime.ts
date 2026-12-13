@@ -126,6 +126,7 @@ import {
   handleApprenticeshipAgreementCommand,
   handleVocationalTrainingCommand,
   handleHouseholdDurableRepairCommand,
+  readAgentLaborCapacity,
   planPensionTransfer,
 } from '@aivilization/world';
 import {
@@ -2494,7 +2495,7 @@ export class OpenSocietyRuntime {
       const carrier = pregnancy.carryingPartnerId;
       const agent = this.state.world.agents[carrier];
       if (agent === undefined || this.state.residents[carrier]?.deceased !== undefined) continue;
-      if ((agent.laborCapacity ?? 1) !== pregnancy.laborCapacityMultiplier)
+      if ((readAgentLaborCapacity(agent) ?? 1) !== pregnancy.laborCapacityMultiplier)
         capacity(carrier, pregnancy.laborCapacityMultiplier, 'pregnancy');
       // Days lived in the town's records: a pregnancy the opening carries is charged from then.
       const from = Math.max(pregnancy.startedAt, this.manifest.initialWorld.clock.now);
@@ -2534,7 +2535,7 @@ export class OpenSocietyRuntime {
     }
     // The birth (or a pregnancy otherwise ended) restores the carrier's capacity.
     for (const agent of Object.values(this.state.world.agents))
-      if (agent.laborCapacity !== undefined && !carriers.has(agent.agentId))
+      if (readAgentLaborCapacity(agent) !== undefined && !carriers.has(agent.agentId))
         capacity(agent.agentId, 1, 'birth');
   }
   /**

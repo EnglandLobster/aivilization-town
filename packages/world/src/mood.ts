@@ -7,7 +7,25 @@ import {
   type ResidentMoodState,
 } from '@aivilization/society';
 import type { ResidentIllnessState } from './events';
-import type { WorldProjection } from './projection';
+import type { WorldAgentState, WorldProjection } from './projection';
+
+type WorldAgentWithLaborCapacity = WorldAgentState & { readonly laborCapacity?: number };
+
+/** childhood-v1: a life reason's labour capacity below 1 (a pregnancy); absent at 1. */
+export function readAgentLaborCapacity(agent: WorldAgentState | undefined): number | undefined {
+  return (agent as WorldAgentWithLaborCapacity | undefined)?.laborCapacity;
+}
+
+export function withAgentLaborCapacity(
+  agent: WorldAgentState,
+  multiplier: number,
+): WorldAgentState {
+  const { laborCapacity: _previous, ...rest } = agent as WorldAgentWithLaborCapacity;
+  void _previous;
+  return multiplier === 1
+    ? rest
+    : ({ ...rest, laborCapacity: multiplier } as WorldAgentWithLaborCapacity);
+}
 
 /**
  * resident-mood-v1 world adapter. The domain decision lives in `@aivilization/society`; this file
@@ -64,7 +82,7 @@ export function agentMoodEfficiency(input: {
   readonly policy: ResidentMoodPolicy | undefined;
 }): MoodEfficiency {
   // childhood-v1: a life reason's labour capacity (a pregnancy) scales real work like mood does.
-  const capacity = input.projection.agents?.[input.agentId]?.laborCapacity ?? 1;
+  const capacity = readAgentLaborCapacity(input.projection.agents?.[input.agentId]) ?? 1;
   if (input.policy === undefined) return { multiplier: capacity, raw: capacity };
   const state = residentMoodState(input.projection, input.agentId, input.policy);
   const efficiency = residentMoodEfficiency({

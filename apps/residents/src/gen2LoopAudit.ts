@@ -29,6 +29,7 @@ import {
 import {
   practiceHoursOf,
   propertyRegistryOf,
+  readAgentLaborCapacity,
   readW3CityProjection,
   townDefinitionReference,
   type TownDefinition,
@@ -3270,7 +3271,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         )[0];
       const elderHealth = oldest === undefined ? undefined : h.agent(oldest).physiology.health;
       h.advance(2 * 24 * HOUR_MS);
-      const capacity = h.agent(carrier).laborCapacity;
+      const capacity = readAgentLaborCapacity(h.agent(carrier));
       // Each whole day's prenatal care is charged to the carrier, once a day.
       const charges = h.runtime.journal.commits.filter(
         (e) =>

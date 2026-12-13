@@ -10,7 +10,6 @@ import './kApplier';
 import './gApplier';
 import './bApplier';
 import './handlers/lifeCourse';
-import './hApplier';
 import './cApplier';
 import './uApplier';
 import './vApplier';

@@ -12,6 +12,7 @@
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import type { LifeStage } from '@aivilization/society';
 import type { WorldEvent } from '../events';
+import { withAgentLaborCapacity } from '../mood';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { registerWorldEventApplier } from '../applierRegistry';
@@ -186,15 +187,13 @@ export function applyLifeCourseProjectionEvent(
       if (!Number.isFinite(payload.multiplier) || payload.multiplier <= 0 || payload.multiplier > 1)
         throw Error('life-course-labor-capacity-multiplier');
       const agent = requireAgent(projection, payload.residentId);
-      const { laborCapacity: _previous, ...rest } = agent;
-      void _previous;
       return {
         ...projection,
         agents: cowSet(
           'agents',
           projection.agents,
           payload.residentId,
-          payload.multiplier === 1 ? rest : { ...rest, laborCapacity: payload.multiplier },
+          withAgentLaborCapacity(agent, payload.multiplier),
         ),
       };
     }

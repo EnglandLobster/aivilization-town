@@ -29,7 +29,6 @@ import {
 } from '@aivilization/society';
 import type { PartnershipTerms } from '@aivilization/enterprise';
 import { assertPartnershipTerms } from '@aivilization/enterprise';
-import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
@@ -581,6 +580,3 @@ export function applyHProjectionEvent(
   if (partnership !== undefined) return partnership;
   return applyLowCashEvent(projection, event);
 }
-
-// Registration is a side effect of importing this module; `worldAppliers.ts` imports it.
-registerWorldEventApplier(applyHProjectionEvent);

@@ -6,8 +6,10 @@
  * (`waveSeams.test.ts`, `builtStockV1.test.ts`).
  */
 import { registerWorldEventApplier } from './applierRegistry';
+import { applyHProjectionEvent } from './hApplier';
 import { applyStandingCropEvent } from './standingCrops';
 import { applyOutworkEvent } from './outwork';
 
+registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
 registerWorldEventApplier(applyOutworkEvent);

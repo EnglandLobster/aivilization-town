@@ -15,6 +15,8 @@ import { createHash } from 'node:crypto';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../jsonCommitments';
+import { OPEN_SOCIETY_TOOLS_BY_NAME } from '../catalog';
+import { capacityRefusal, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity } from '../units/humanUnits';
@@ -91,7 +93,32 @@ export function menuOf(
   const all = providers.flatMap((provider) =>
     app === undefined ? (provider.here?.(context) ?? []) : (provider.apps?.[app]?.(context) ?? []),
   );
-  return all.map((affordance) => ({ ...affordance, handle: handleOf(affordance) }));
+  // A line the world would refuse this resident for want of capacity (a minor's contracts, posts,
+  // counters) is not offered: a menu lists what one can do (round 2: listed posts that were full
+  // were asked after again and again).
+  return all
+    .filter((affordance) => offeredTo(context, affordance))
+    .map((affordance) => ({ ...affordance, handle: handleOf(affordance) }));
+}
+
+function offeredTo(context: AffordanceContext, affordance: Affordance): boolean {
+  if (legalCapacityOf(context.state, context.actorId) === 'full') return true;
+  let name: string;
+  try {
+    name = affordance.call({
+      quantity: 1,
+      amountCents: 100,
+      newId: 'capacity-probe',
+      to: '',
+      when: '',
+    }).name;
+  } catch {
+    return true;
+  }
+  const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(name);
+  return (
+    capacityRefusal(context.state, context.actorId, name, definition?.mutates ?? true) === undefined
+  );
 }
 
 export function menuLines(

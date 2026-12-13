@@ -4,6 +4,7 @@ import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
 import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
+import { hasMindToWake } from './lifeCourseV2/legalCapacity';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, a civilization's towns): who
@@ -74,6 +75,8 @@ export function dueResidents(
       state.world.agents[resident.actorId] !== undefined &&
       // W5 S5: a resident away from or departed from this town is never due here.
       isResidentPresent(state.world, resident.actorId) &&
+      // life-course-v2: a body without a mind (an infant) has no wake; its household cares for it.
+      hasMindToWake(state, resident.actorId) &&
       (grid === undefined || !hadOpportunityNow(state, resident)),
   );
   return sameInstantOrderOf(policy)(due, now).map((resident) => resident.actorId);
@@ -104,6 +107,7 @@ export function planResidentRound(
   for (const resident of Object.values(state.residents)) {
     if (state.world.agents[resident.actorId] === undefined) continue;
     if (!isResidentPresent(state.world, resident.actorId)) continue;
+    if (!hasMindToWake(state, resident.actorId)) continue;
     // On the grid, someone who already acted at this instant is next due at a later one.
     consider(
       quantum === undefined

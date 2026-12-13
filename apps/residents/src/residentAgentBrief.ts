@@ -46,6 +46,22 @@ const LIFE_STAGE: Readonly<Record<string, string>> = {
   elderly: '老年人',
 };
 
+/** life-course-v2 stages as a resident reads them. */
+const LIFE_COURSE_STAGE: Readonly<Record<string, string>> = {
+  infant: '婴幼儿',
+  child: '儿童',
+  adolescent: '少年',
+  adult: '成年人',
+  elder: '老年人',
+};
+/** What a minor may do in their own name, said once in who they are (adults: nothing to say). */
+const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
+  everyday:
+    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做；签约、找工作、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
+  'everyday-and-work':
+    '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做，也可以去店里打工；签约、申请公岗、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
+};
+
 /** One role as a line: what you are, since when, what you govern, where its operations are. */
 export function roleLine(role: StandingRole): string {
   const since = role.sinceDay === undefined ? '' : `（第 ${role.sinceDay} 天起）`;
@@ -166,10 +182,14 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     typeof identity.background === 'string' && identity.background !== ''
       ? `开镇记录写的背景：${identity.background}。`
       : '';
+  const life = 'life' in standing ? standing.life : undefined;
   const stage =
-    'lifeStage' in standing && standing.lifeStage !== undefined
-      ? `，${LIFE_STAGE[standing.lifeStage] ?? standing.lifeStage}`
-      : '';
+    life !== undefined
+      ? `，今年 ${life.ageYears} 岁（${LIFE_COURSE_STAGE[life.stage] ?? life.stage}）`
+      : 'lifeStage' in standing && standing.lifeStage !== undefined
+        ? `，${LIFE_STAGE[standing.lifeStage] ?? standing.lifeStage}`
+        : '';
+  const capacity = life === undefined ? undefined : CAPACITY_TEXT[life.capacity];
   const since =
     standing.inTownSince === 'founding' ? '你从开镇起就住在这个镇上' : '你是开镇后迁入这个镇的';
   const roles =
@@ -184,6 +204,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     'debt' in standing && standing.debt !== undefined ? `，欠款 ${money(standing.debt, unit)}` : '';
   return [
     `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
+    ...(capacity === undefined ? [] : [capacity]),
     `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}。`,
     roles,
     `教育分 ${one(standing.educationScore)}${level}。现金 ${money(standing.balance, unit)}${debt}。`,

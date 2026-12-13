@@ -13,8 +13,9 @@
  *
  * It is the caller's own context only; another resident never reads it.
  */
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { asAgentId } from '@aivilization/sim-core';
-import { formatTownClock } from '@aivilization/society';
+import { formatTownClock, residentAgeDays, residentStage } from '@aivilization/society';
 import {
   activeLoansByBorrower,
   charterProjectionOf,
@@ -252,6 +253,17 @@ export function residentStanding(
     version: RESIDENT_STANDING_VERSION,
     name: identity?.displayName ?? actorId,
     ...(agent.lifeStage === undefined ? {} : { lifeStage: agent.lifeStage }),
+    // life-course-v2: how old they are and what they may do in their own name (live run 4: a
+    // five-year-old, told nothing of their age, went looking for work).
+    ...(state.lifeCourse?.residents[actorId] === undefined
+      ? {}
+      : {
+          life: {
+            ageYears: Math.floor(residentAgeDays(state.lifeCourse, actorId, now) / 365),
+            stage: residentStage(state.lifeCourse, actorId),
+            capacity: legalCapacityOf(state, actorId),
+          },
+        }),
     now: policies.calendar === undefined ? now : formatTownClock(now, dayLengthMs).label,
     day: dayOf(now, dayLengthMs),
     place: w.transitByAgent?.[actorId] !== undefined ? null : placeOf(state, agent.locationId),

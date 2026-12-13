@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { GEN2_APPS } from './providers';
 
 const roots: string[] = [];
@@ -54,6 +55,7 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
         .find(
           (id) =>
             world().agents[id]!.job === null &&
+            legalCapacityOf(runtime.state, id) === 'full' &&
             !Object.values(world().enterprises).some((e) =>
               (e.employeeAgentIds as readonly string[]).includes(id),
             ) &&

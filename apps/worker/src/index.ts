@@ -291,3 +291,8 @@ export {
   type W2bStateEventApplier,
 } from './openSociety/w2bStateAppliers';
 export type { ResidentSelfContextFragment } from './openSociety/contextDelivery';
+export {
+  capacityRefusal,
+  hasMindToWake,
+  legalCapacityOf,
+} from './openSociety/lifeCourseV2/legalCapacity';

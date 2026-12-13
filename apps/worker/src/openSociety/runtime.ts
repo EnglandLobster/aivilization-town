@@ -28,6 +28,7 @@ import {
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
+import { capacityRefusal, hasMindToWake } from './lifeCourseV2/legalCapacity';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
@@ -772,6 +773,8 @@ export class OpenSocietyRuntime {
   beginTurn(actorId: string, reason?: string): ResidentTurn {
     this.drainRecoveredBody();
     this.requireResident(actorId);
+    // life-course-v2: a body without a mind is never woken (the scheduler never names one).
+    if (!hasMindToWake(this.state, actorId)) throw Error(`no-mind-to-wake:${actorId}`);
     const resident = this.state.residents[actorId]!;
     const previous =
       resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
@@ -1159,7 +1162,13 @@ export class OpenSocietyRuntime {
         : request.name === 'feature.invoke'
           ? this.featureMoneyView(cached.result)
           : cached.result;
-    if (request.name === 'feature.invoke') return this.featureInvoke(actorId, request);
+    if (request.name === 'feature.invoke') {
+      // The institutional operations (land, credit, firms, family law, …) are an adult's.
+      const refused = capacityRefusal(this.state, actorId, request.name, true);
+      if (refused !== undefined)
+        return { ...this.failure(refused.reason), data: this.humanized(refused.data) };
+      return this.featureInvoke(actorId, request);
+    }
     const resident = this.state.residents[actorId]!;
     const activeTurn =
       resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
@@ -1205,6 +1214,10 @@ export class OpenSocietyRuntime {
         AFFORDANCE_TOOLS_BY_NAME.get(request.name) ??
         HABIT_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
+      // life-course-v2: what this resident may do in their own name (an infant nothing, a minor
+      // everyday things), whoever asks: a wake, a habit, a body step or a menu handle.
+      const incapable = capacityRefusal(this.state, actorId, request.name, definition.mutates);
+      if (incapable !== undefined) throw new ToolRefusal(incapable.reason, incapable.data);
       for (const [key, value] of Object.entries(request.arguments))
         if (
           (key === 'id' || key.endsWith('Id')) &&

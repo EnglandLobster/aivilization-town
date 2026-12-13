@@ -14,7 +14,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
-import { createTownManifest, OpenSocietyRuntime, townV2LifeFeatures } from '@aivilization/worker';
+import {
+  createTownManifest,
+  dueResidents,
+  legalCapacityOf,
+  OpenSocietyRuntime,
+  townV2LifeFeatures,
+} from '@aivilization/worker';
 import { propertyRegistryOf, readW3CityProjection } from '@aivilization/world';
 import { executeG2Tool } from './residentAgentToolsG2';
 import type { TownConnection } from './townConnection';
@@ -359,20 +365,38 @@ export class Gen2Harness {
     return this.runtime.state.world.moneySupply;
   }
 
+  /** Adults, by id: a minor may not contract, judge, lend or vote in their own name. */
+  adultIds(): string[] {
+    return Object.keys(this.runtime.state.residents)
+      .filter((id) => legalCapacityOf(this.runtime.state, id) === 'full')
+      .sort();
+  }
+
+  adultAgents() {
+    const adults = new Set(this.adultIds());
+    return Object.values(this.runtime.state.world.agents).filter((a) => adults.has(a.agentId));
+  }
+
   findUnemployed(minBalanceCents = 50_000): string {
     const contenders = new Set(
       (this.runtime.manifest.townDefinition?.gen2?.circumstances?.competitions ?? [])
         .filter((entry) => entry.kind === 'same-post')
         .flatMap((entry) => entry.contenderIds),
     );
+    // An adult: a child without a job is not "unemployed" and may not contract in their own name.
+    const adult = (id: string) => legalCapacityOf(this.runtime.state, id) === 'full';
     const workingAge = Object.values(this.runtime.state.world.agents).filter(
-      (a) => a.job === null && a.balance >= minBalanceCents && contenders.has(a.agentId),
+      (a) =>
+        a.job === null &&
+        a.balance >= minBalanceCents &&
+        contenders.has(a.agentId) &&
+        adult(a.agentId),
     );
     const pool =
       workingAge.length > 0
         ? workingAge
         : Object.values(this.runtime.state.world.agents).filter(
-            (a) => a.job === null && a.balance >= minBalanceCents,
+            (a) => a.job === null && a.balance >= minBalanceCents && adult(a.agentId),
           );
     const found = pool.sort(
       (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
@@ -408,6 +432,8 @@ export type Gen2LoopDefinition = {
   readonly knownGapId?: string;
   /** Found the town with resident vitality (bodies can die), as the operator CLI does. */
   readonly vitality?: true;
+  /** Found the 150 opening (it has infants and small children) instead of the 40 fishbowl. */
+  readonly count?: 150;
   readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
 };
 
@@ -1469,7 +1495,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title: '在家吃饭恢复饱腹、在家睡觉恢复精力',
     role: '普通居民',
     run: async (h) => {
-      const actor = Object.values(h.runtime.state.world.agents)
+      const actor = h
+        .adultAgents()
         .filter((a) => (a.inventory['大米'] ?? 0) >= 1 && a.residenceLocationId !== null)
         .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0]!.agentId;
       const home = h.agent(actor).residenceLocationId!;
@@ -1821,9 +1848,9 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title: '私人之间 propose(loan) 借钱 → respond(accept) → respond(pay) 还清',
     role: '出借人 + 借款人',
     run: async (h) => {
-      const sorted = Object.values(h.runtime.state.world.agents).sort(
-        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
-      );
+      const sorted = h
+        .adultAgents()
+        .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'));
       const lender = sorted[0]!.agentId;
       const borrower = sorted[1]!.agentId;
       const lenderBefore = h.agent(lender).balance;
@@ -1865,11 +1892,12 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title: '押货借钱违约后，债权人通过二代 respond 工具收走押品',
     role: '出借人 + 押大米的借款人',
     run: async (h) => {
-      const sorted = Object.values(h.runtime.state.world.agents).sort(
-        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
-      );
+      const sorted = h
+        .adultAgents()
+        .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'));
       const lender = sorted[0]!.agentId;
-      const borrower = Object.values(h.runtime.state.world.agents)
+      const borrower = h
+        .adultAgents()
         .filter((a) => a.agentId !== lender && (a.inventory['大米'] ?? 0) >= 2)
         .sort((a, b) => a.balance - b.balance)[0]!.agentId;
 
@@ -1932,7 +1960,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       '房东在家「此地」把屋子租给别人（租房约定）→ 租客答应付清房租 → 租客到房东那里「搬到这里住」',
     role: '房东 + 租客',
     run: async (h) => {
-      const agents = Object.values(h.runtime.state.world.agents);
+      const agents = h.adultAgents();
       const tenant = h.findUnemployed(50_000);
       const tenantHome = h.agent(tenant).residenceLocationId;
       const landlord = agents
@@ -2087,7 +2115,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (sale === undefined) return { ok: false, step: '找房主', reason: 'no-title' };
       const seller = sale.holderId;
       const home = h.agent(seller).residenceLocationId!;
-      const buyer = Object.values(h.runtime.state.world.agents)
+      const buyer = h
+        .adultAgents()
         .filter(
           (a) =>
             a.agentId !== seller &&
@@ -2147,7 +2176,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (title === undefined) return { ok: false, step: '找房主', reason: 'no-title' };
       const borrower = title.holderId;
       const home = h.agent(borrower).residenceLocationId!;
-      const lender = Object.values(h.runtime.state.world.agents)
+      const lender = h
+        .adultAgents()
         .filter(
           (a) =>
             a.agentId !== borrower &&
@@ -2334,6 +2364,89 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'lifecourse.infant-never-woken-minor-limited',
+    domain: '家庭',
+    title:
+      '没有心智的婴幼儿不被调度唤醒、自己什么也做不了；未成年人只做日常的事：菜单不列公岗，直接申请公岗、提约定也被世界层拒',
+    role: '婴儿、小学生',
+    count: 150,
+    run: async (h) => {
+      const ledger = h.runtime.state.lifeCourse;
+      if (ledger === undefined) return { ok: false, step: '人生阶段账', reason: 'no-life-course' };
+      const ids = Object.keys(ledger.residents).sort();
+      const infant = ids.find((id) => ledger.residents[id]!.brain === 'none');
+      const minor = ids.find(
+        (id) => ledger.residents[id]!.brain === 'light' && ledger.residents[id]!.stage === 'child',
+      );
+      if (infant === undefined || minor === undefined)
+        return { ok: false, step: '找婴儿和小学生', reason: 'none-in-opening' };
+      // 1. The scheduler never names a body without a mind, though its wake time has come.
+      h.advance(2 * HOUR_MS);
+      const wakeCame =
+        h.runtime.state.residents[infant]!.nextWakeAt <= h.runtime.state.world.clock.now;
+      const due = dueResidents(h.runtime.state, h.runtime.manifest.policy);
+      const infantDue = due.includes(infant);
+      h.record(
+        '调度不唤醒婴儿',
+        wakeCame && !infantDue && due.length > 0,
+        `${infant} 醒来时刻${wakeCame ? '已到' : '未到'}，${infantDue ? '在' : '不在'}到期名单里（到期 ${due.length} 人）`,
+      );
+      let woke = true;
+      try {
+        h.runtime.beginTurn(infant);
+      } catch {
+        woke = false;
+      }
+      h.record('婴儿不能开始醒来', !woke, woke ? '开了一次醒来' : 'beginTurn 拒绝');
+      // 2. The world refuses an act in an infant's name, whoever asks (here: an unattended step).
+      const imported = h.runtime.invoke(
+        infant,
+        {
+          name: 'world.import',
+          arguments: { commodityName: '大米', quantity: 1 },
+          requestId: 'loop-infant-import',
+        },
+        { body: true },
+      );
+      h.record(
+        '世界层拒绝婴儿的行为',
+        imported.error === 'no-legal-capacity',
+        `结果 ${imported.ok ? '成功' : imported.error}`,
+      );
+      // 3. A child (a mind, a minor): no public post on the menu; applying and contracting are
+      //    refused by the world; an everyday act (a note) is theirs.
+      const jobs = await h.look(minor, { app: '职场', more: true });
+      const postListed = jobs.lines.some((line) => /申请/u.test(line));
+      h.record('小学生的职场菜单不列申请', !postListed, jobs.lines.join(' / ') || '（空）');
+      const applied = h.invokeDirect(minor, 'world.apply_job', { occupationName: '教师' });
+      const adult = ids.find((id) => legalCapacityOf(h.runtime.state, id) === 'full')!;
+      const proposed = await h.g2(minor, 'propose', {
+        to: adult,
+        template: 'iou',
+        text: '借我 10 元',
+        values: { amount: '10 元', due: '1 天后' },
+      });
+      const note = await h.g2(minor, 'note', { key: 'school', text: '明天去上学' });
+      h.record(
+        '世界层拒绝小学生申请公岗和提约定，日常的事照做',
+        !applied && proposed.error === 'no-legal-capacity' && note.ok,
+        `申请公岗=${applied}，提约定=${proposed.ok ? '成功' : proposed.error}，记笔记=${note.ok}`,
+      );
+      const ok =
+        wakeCame &&
+        !infantDue &&
+        !woke &&
+        imported.error === 'no-legal-capacity' &&
+        !postListed &&
+        !applied &&
+        proposed.error === 'no-legal-capacity' &&
+        note.ok;
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '人生阶段与行为能力', reason: 'capacity-not-held' };
+    },
+  },
+  {
     id: 'household.will-succession',
     domain: '家庭',
     title:
@@ -2341,7 +2454,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     role: '立遗嘱的人 + 受益人 + 执行人',
     vitality: true,
     run: async (h) => {
-      const agents = Object.values(h.runtime.state.world.agents);
+      const agents = h.adultAgents();
       const family = (id: string) =>
         new Set(
           [
@@ -2500,7 +2613,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title: '「政务」App 发起提案（财政拨款）→ 过半数投票 → 截止后结票 → 执行入账；公职席位可参选',
     role: '镇民',
     run: async (h) => {
-      const ids = Object.keys(h.runtime.state.residents).sort();
+      const ids = h.adultIds();
       const author = ids[0]!;
       const recipient = h.findUnemployed(0);
       const seats = Object.keys(
@@ -2572,9 +2685,9 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title: '约定仲裁人的协议违约 → 起诉 → 答辩 → 仲裁人裁决执行',
     role: '债权人 + 债务人 + 仲裁人',
     run: async (h) => {
-      const sorted = Object.values(h.runtime.state.world.agents).sort(
-        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
-      );
+      const sorted = h
+        .adultAgents()
+        .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'));
       const creditor = sorted[0]!.agentId;
       const arbitrator = sorted[1]!.agentId;
       const debtor = sorted.at(-1)!.agentId;
@@ -2682,7 +2795,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         return { ok: false, step: '旧账按 against/cite 起诉', reason: `${wrong.error}` };
 
       const parties = new Set([target.creditorId, target.debtorId, sideA!, sideB!]);
-      const ids = Object.keys(h.runtime.state.residents).sort();
+      const ids = h.adultIds();
       const judge = ids.find((id) => !parties.has(id) && h.agent(id).lifeStage !== 'child');
       if (judge === undefined) return { ok: false, step: '找参选人', reason: 'no-candidate' };
       const stand = await h.pickAndDo(judge, {
@@ -2929,7 +3042,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     role: '两位无开局联系的陌生居民',
     run: async (h) => {
       const entries = h.contactEntries();
-      const ids = Object.keys(h.runtime.state.residents).sort();
+      const ids = h.adultIds();
       let strangerA: string | undefined;
       let strangerB: string | undefined;
       for (const x of ids) {
@@ -2994,7 +3107,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const knows = (a: string, b: string) =>
         entries.some((e) => e.ownerId === a && e.contactId === b);
       let found: readonly [string, string, string] | undefined;
-      const ids = Object.keys(h.runtime.state.residents).sort();
+      const ids = h.adultIds();
       for (const x of ids) {
         const mine = ids.filter((y) => y !== x && knows(x, y));
         for (const y of mine)
@@ -3038,7 +3151,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     run: async (h) => {
       const author = h.findUnemployed(10_000);
       const entries = h.contactEntries();
-      const reader = Object.keys(h.runtime.state.residents)
+      const reader = h
+        .adultIds()
         .sort()
         .find(
           (id) =>
@@ -3098,7 +3212,10 @@ export async function runGen2LoopAudit(
 
   const results: LoopAuditResult[] = [];
   for (const loop of selected) {
-    const harness = new Gen2Harness(seed, loop.vitality === true ? { vitality: true } : {});
+    const harness = new Gen2Harness(seed, {
+      ...(loop.vitality === true ? { vitality: true } : {}),
+      ...(loop.count === undefined ? {} : { count: loop.count }),
+    });
     try {
       const check = await loop.run(harness);
       const gap = loop.knownGapId === undefined ? undefined : GAPS_BY_ID.get(loop.knownGapId);

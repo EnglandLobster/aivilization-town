@@ -13,6 +13,7 @@ import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown202
 import { digest } from '../journal';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -48,7 +49,10 @@ describe('gen2 agreements', () => {
   test('a loan, its repayment, a default, a ruling and an agreed institution act; replay', () => {
     const { dir, runtime, call, ok, balance, money } = town();
     try {
-      const ids = Object.keys(runtime.state.residents).sort();
+      // Adults: a minor may not lend, borrow or judge in their own name.
+      const ids = Object.keys(runtime.state.residents)
+        .sort()
+        .filter((id) => legalCapacityOf(runtime.state, id) === 'full');
       const rich = [...ids].sort((a, b) => balance(b) - balance(a));
       const [lender, borrower, arbitrator] = rich;
       const poor = [...ids].sort((a, b) => balance(a) - balance(b))[0]!;

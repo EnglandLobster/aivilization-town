@@ -10,6 +10,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { ToolRefusal } from '../arguments';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { handleOf, resolveHandle, type Affordance } from './affordances';
 
 const roots: string[] = [];
@@ -94,7 +95,10 @@ describe('affordance handles', () => {
       createTownManifest({ profile: 'county-g2', count: 150 }),
     );
     try {
-      const actor = Object.keys(runtime.state.residents).sort()[0]!;
+      // An adult: the first ids of the 150 opening are infants and children.
+      const actor = Object.keys(runtime.state.residents)
+        .sort()
+        .find((id) => legalCapacityOf(runtime.state, id) === 'full')!;
       runtime.beginTurn(actor);
       const look = runtime.invoke(actor, {
         name: 'affordances.look',

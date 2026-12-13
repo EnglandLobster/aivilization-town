@@ -112,6 +112,23 @@ export function laborCapacityForStage(stage: LifeStage): number {
   return LABOR_CAPACITY_BY_STAGE[stage];
 }
 
+/**
+ * What a resident may do in their own name at a stage of life (as in life: 民法典 §17–22, a minor
+ * acts only in what suits their age, and an adult acts fully; 劳动法 §15, no work below working
+ * age). A body without a simulated mind (`brain: 'none'`) does nothing itself: its household cares
+ * for it. A minor with a mind does everyday things (going about, eating, sleeping, school, talking,
+ * small purchases, gifts, writing); from a stage whose labor capacity is above zero they may also
+ * work for a firm. Contracts, public posts, offices, trade with the outside, firms, selling, credit
+ * and lawsuits are an adult's. The stages and brain thresholds are the definition's.
+ */
+export type CivilCapacity = 'none' | 'everyday' | 'everyday-and-work' | 'full';
+
+export function civilCapacityFor(stage: LifeStage, brain: BrainProfileLaw): CivilCapacity {
+  if (brain === 'none') return 'none';
+  if (stage === 'adult' || stage === 'elder') return 'full';
+  return laborCapacityForStage(stage) > 0 ? 'everyday-and-work' : 'everyday';
+}
+
 /** The deterministic brain profile the age law grants; the definition sets both thresholds. */
 export type BrainProfileLaw = 'none' | 'light' | 'full';
 

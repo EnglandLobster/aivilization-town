@@ -24,9 +24,15 @@ export class Illumination {
     const tint = new Color(color).convertLinearToSRGB().multiplyScalar(power);
     this.points.push({ transform, tint });
   }
+  private readonly brightness = { value: 1 };
+  setBrightness(value: number) {
+    this.brightness.value = value;
+    if (this.mesh) this.mesh.visible = value > 0;
+  }
   mount(group: Group) {
     if (!this.points.length) return;
     const material = new ShaderMaterial({
+      uniforms: { brightness: this.brightness },
       transparent: true,
       depthWrite: false,
       premultipliedAlpha: true,
@@ -50,6 +56,7 @@ export class Illumination {
         }
       `,
       fragmentShader: `
+        uniform float brightness;
         varying vec2 offset;
         varying vec3 tint;
         varying float ground;
@@ -58,7 +65,7 @@ export class Illumination {
           float halo=max(0.0,1.0-radius);
           // A snow reflection replaces some moonlight. Airborne glow is additive.
           vec3 rgb=tint*(halo*halo/(1.0+5.0*radius));
-          gl_FragColor=vec4(rgb,ground*rgb.r*0.88);
+          gl_FragColor=vec4(rgb,ground*rgb.r*0.88)*brightness;
         }
       `,
     });

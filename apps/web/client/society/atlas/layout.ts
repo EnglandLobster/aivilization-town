@@ -1,4 +1,4 @@
-import type { AtlasSite, TownAtlas } from '@aivilization/observability';
+import type { AtlasSite } from '@aivilization/observability';
 
 export type Point = { x: number; z: number };
 export type Plot = Point & { site: AtlasSite };
@@ -98,25 +98,4 @@ export function layout(sites: readonly AtlasSite[], foundingLocations: readonly 
   const max = Math.max(-1, ...sites.map((s) => s.slot));
   for (let slot = 0; slot <= max; slot++) if (!reserved.has(slot)) reserved.set(slot, nextFree());
   return sites.map((site) => ({ site, ...reserved.get(site.slot)! }));
-}
-
-export function residentsAround(plots: readonly Plot[], people: TownAtlas['people']) {
-  const addresses = new Map(
-    plots.filter((p) => p.site.id.startsWith('place:')).map((p) => [p.site.locationId, p]),
-  );
-  const counts = new Map<string, number>();
-  const markers = new Map<string, Point>();
-  for (const person of people) {
-    const plot = addresses.get(person.locationId);
-    if (!plot) continue;
-    const n = counts.get(person.locationId) ?? 0;
-    counts.set(person.locationId, n + 1);
-    const side = Math.floor(n / 9) % 4;
-    const across = (((n * 5 + 4) % 9) - 4) * 0.78;
-    const out = 3.15 + (Math.floor(n / 36) % 3) * 0.68;
-    const x = [across, out, -across, -out][side]!;
-    const z = [out, -across, -out, across][side]!;
-    markers.set(person.residentId, { x: plot.x + x, z: plot.z + z });
-  }
-  return markers;
 }

@@ -17,12 +17,17 @@ import {
   Radio,
   StepForward,
   SunSnow,
+  MoonStar,
+  Sunset,
   ArrowLeftRight,
 } from 'lucide-react';
 import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../source';
 import { formatAmount, simClock } from '../logic/format';
 import { Details, DirectoryList, type Directory } from './Details';
 import { winterScene } from './scene';
+import { winterLight } from './daylight';
+import { StreetNotes } from './StreetNotes';
+import { catchUp, playbackDuration, playbackTime } from './playback';
 import { readAtlas } from './source';
 import type { Selection } from './layout';
 import './atlas.css';
@@ -34,6 +39,7 @@ export default function AtlasApp() {
   const [data, setData] = useState<TownAtlas>();
   const [frames, setFrames] = useState<TownAtlas['keyframes']>([]);
   const [cursor, seek] = useState<number | null>(null);
+  const [liveAt, setLiveAt] = useState(0);
   const [playing, play] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [target, setTarget] = useState<Selection | null>(null);
@@ -51,9 +57,18 @@ export default function AtlasApp() {
     setFollow(false);
   }, []);
   const resident = target?.kind === 'person' ? target.id : undefined;
-  const current = cursor ?? frames.length - 1;
-  const commit = cursor === null ? null : (frames[cursor]?.commit ?? null);
+  const current = cursor === null ? frames.length - 1 : Math.floor(cursor);
+  const subframe = cursor === null ? 0 : cursor - current;
+  const commit = cursor === null ? null : (frames[current]?.commit ?? null);
   const ready = !!data;
+  const at = data
+    ? cursor === null
+      ? Math.max(data.at, liveAt)
+      : data.commit === commit
+        ? playbackTime(data, frames[current + 1], subframe)
+        : data.at
+    : 0;
+  const light = winterLight(at);
   const startPaused = useRef(config.mode === 'replay');
   useEffect(() => {
     document.title = '冬日小镇 · AIvilization';
@@ -73,10 +88,27 @@ export default function AtlasApp() {
     sessionStorage.setItem(OBSERVER_TOKEN_KEY, token);
     const abort = new AbortController();
     let timer: number;
+    let last: TownAtlas | undefined;
     async function load() {
       try {
         const next = await readAtlas(token, commit, resident, abort.signal);
         if (abort.signal.aborted) return;
+        if (commit === null && last && last.commit < next.commit) {
+          await catchUp(
+            last,
+            next,
+            abort.signal,
+            (c) => readAtlas(token, c, resident, abort.signal),
+            (frame, time) => {
+              setFrames(frame.keyframes);
+              setData(frame);
+              setLiveAt(time);
+            },
+          );
+          if (abort.signal.aborted) return;
+        }
+        if (commit === null) setLiveAt(next.at);
+        last = next;
         setData((previous) =>
           previous?.commit === next.commit &&
           previous.resident?.residentId === next.resident?.residentId
@@ -113,14 +145,22 @@ export default function AtlasApp() {
   }, [token, commit, resident, config, select]);
 
   useEffect(() => {
-    if (!playing || data?.commit !== commit) return;
+    if (!playing || !data || data.commit !== commit) return;
     if (current >= frames.length - 1) {
       play(false);
       return;
     }
-    const timer = setTimeout(() => seek(current + 1), 900 / speed);
-    return () => clearTimeout(timer);
-  }, [current, playing, speed, frames.length, data, commit]);
+    const duration =
+      playbackDuration(data, frames[current + 1]!, follow ? resident : undefined) / speed;
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const elapsed = now - last;
+      last = now;
+      seek((index) => (index === null ? null : Math.min(current + 1, index + elapsed / duration)));
+    }, 50);
+    return () => clearInterval(timer);
+  }, [current, playing, speed, frames, data, commit, follow, resident]);
 
   useEffect(() => {
     if (!ready || !canvas.current || !overlay.current || !airCanvas.current) return;
@@ -142,6 +182,9 @@ export default function AtlasApp() {
     if (data) scene.current?.update(data, target, follow);
   }, [data, target, follow]);
 
+  useEffect(() => {
+    if (data) scene.current?.sample(at);
+  }, [at, data, target, follow]);
   if (!data)
     return (
       <main className="atlas at-login">
@@ -176,7 +219,7 @@ export default function AtlasApp() {
       </main>
     );
 
-  const clock = simClock(data.at);
+  const clock = simClock(at);
   const overview = data.overview;
   const show = (mode: Directory) => {
     select(null);
@@ -263,6 +306,22 @@ export default function AtlasApp() {
           toggle={() => setFollow((v) => !v)}
         />
       ) : null}
+      {!directory && (
+        <StreetNotes
+          data={data}
+          time={at}
+          target={target}
+          select={(s) => {
+            select(s);
+            if (s.kind === 'person') setFollow(true);
+          }}
+          revisit={(index) => {
+            setFollow(true);
+            seek(index);
+            play(true);
+          }}
+        />
+      )}
       <nav className="at-tools at-glass" aria-label="视角">
         <button aria-label="放大" title="放大" onClick={() => scene.current?.command('in')}>
           <Plus />
@@ -297,9 +356,17 @@ export default function AtlasApp() {
       </nav>
       <section className="at-timeline at-glass" aria-label="回放控制">
         <div className="at-clock">
-          <SunSnow />
+          {light.label === '夜晚' ? (
+            <MoonStar />
+          ) : light.label === '白昼' ? (
+            <SunSnow />
+          ) : (
+            <Sunset />
+          )}
           <div>
-            <small>第 {clock.day + 1} 天</small>
+            <small>
+              第 {clock.day + 1} 天 · {light.label}
+            </small>
             <b>{clock.short}</b>
           </div>
         </div>
@@ -332,7 +399,8 @@ export default function AtlasApp() {
             aria-label="提交时间轴"
             min="0"
             max={frames.length - 1}
-            value={current}
+            step={0.001}
+            value={cursor ?? current}
             onChange={(e) => jump(+e.target.value)}
           />
         </div>
@@ -348,7 +416,7 @@ export default function AtlasApp() {
           实时
         </button>
       </section>
-      <footer>雪夜灯光与站位为示意 · 只读</footer>
+      <footer>街景与路线插值为示意 · 只读</footer>
     </main>
   );
 }

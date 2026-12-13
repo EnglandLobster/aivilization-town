@@ -1,5 +1,7 @@
+import { InstancedMesh, Matrix4 } from 'three';
+import type { Traveller } from './travel';
 import { Miniatures } from './geometry';
-import { riverX, seed, type Plot, type Point } from './layout';
+import { riverX, seed, type Plot } from './layout';
 import { buildSite } from './models';
 import { pine } from './buildings/architecture';
 
@@ -219,11 +221,39 @@ export function townscape(plots: readonly Plot[]) {
   return { m, heights, left, right, back, front, size };
 }
 
-export function villagers(markers: ReadonlyMap<string, Point>) {
+function coach(m: Miniatures) {
+  m.box('#203547', 0, 0.45, 0, 1.63, 0.38, 3.83);
+  m.box('#b52731', 0, 0.92, 0, 1.74, 0.9, 3.94);
+  m.box('#fff0c9', 0, 1.76, 0, 1.74, 1.11, 3.94);
+  m.box('#cc2436', 0, 2.36, 0, 1.82, 0.18, 4.03);
+  m.box('#fff0c9', 0, 2.45, -0.13, 1.54, 0.13, 3.41);
+  m.box('#596974', 0, 2.53, -0.8, 1.1, 0.12, 1.12);
+  for (const z of [-1.1, -0.8, -0.5]) m.box('#203547', 0, 2.6, z, 0.83, 0.04, 0.11);
+  m.part('pane', '#ffe577', 0, 2.26, 2.01, 1.18, 0.23, 0.06);
+  for (const s of [-1, 1]) {
+    m.box('#234e63', 0, 1.74, s * 1.99, 1.52, 0.85, 0.08);
+    for (const x of [-0.59, 0.59])
+      m.part('pane', s > 0 ? '#ffffda' : '#ed262c', x, 0.83, s * 2, 0.29, 0.22, 0.1);
+    for (const z of [-1.41, -0.47, 0.47, 1.41])
+      m.box('#3a6981', s * 0.87, 1.76, z, 0.1, 0.83, 0.78);
+    for (const z of [-1.22, 1.22]) {
+      m.part('post', '#192436', s * 0.81, 0.39, z, 0.79, 0.34, 0.79, Math.PI / 2);
+      m.part('post', '#d3dce1', s * 0.81, 0.39, z, 0.41, 0.37, 0.41, Math.PI / 2);
+    }
+  }
+}
+
+export function villagers(markers: ReadonlyMap<string, Traveller>) {
   const m = new Miniatures();
-  for (const [id, { x, z }] of markers) {
+  const buses = new Set<string>();
+  for (const [id, marker] of markers) {
     const n = seed(id);
-    m.at(x, z, id, ((n % 15) - 7) / 9);
+    m.at(0, 0, id);
+    if (marker.bus) {
+      if (!buses.has(marker.bus)) coach(m);
+      buses.add(marker.bus);
+      continue;
+    }
     const parka = ['#d63029', '#255294', '#2e856c', '#dc7515', '#993674', '#50328a'][n % 6]!;
     for (const side of [-1, 1]) {
       m.box('#27374b', side * 0.12, 0.26, 0, 0.18, 0.39, 0.21);
@@ -242,6 +272,43 @@ export function villagers(markers: ReadonlyMap<string, Point>) {
       for (const side of [-1, 1]) m.part('ball', scarf, side * 0.26, 1.16, 0, 0.17, 0.22, 0.22);
     } else m.part('ball', scarf, 0, 1.63, 0, 0.24, 0.25, 0.24);
   }
-  m.build();
-  return m;
+  // Store the bind pose once. A moving body updates only the instance matrices,
+  // keeping geometry, material and the static town shadow map alive between ticks.
+  const coatScale = new Matrix4().makeScale(1.25, 1.18, 1.25);
+  const batches = m.build().children.flatMap((mesh) => {
+    if (!(mesh instanceof InstancedMesh)) return [];
+    mesh.castShadow = false;
+    mesh.frustumCulled = false;
+    const poses = Array.from({ length: mesh.count }, (_, i) => {
+      const rest = new Matrix4();
+      mesh.getMatrixAt(i, rest);
+      const id = m.pick(mesh, i)!;
+      if (!markers.get(id)?.bus) rest.premultiply(coatScale);
+      const [x, y] = [rest.elements[12], rest.elements[13]];
+      const swing = y < 0.4 ? 0.22 : y < 0.8 && Math.abs(x) > 0.3 ? -0.21 : 0;
+      return { id, rest, swing: swing * Math.sign(x) };
+    });
+    return [{ mesh, poses }];
+  });
+  const matrix = new Matrix4();
+  function move(next: ReadonlyMap<string, Traveller>) {
+    for (const { mesh, poses } of batches) {
+      poses.forEach(({ id, rest, swing }, i) => {
+        const p = next.get(id)!;
+        const bob = p.bus ? 0 : Math.abs(p.step) * 0.067;
+        matrix
+          .makeRotationY(p.angle)
+          .setPosition(p.x, p.y + bob, p.z)
+          .multiply(rest);
+        if (!p.bus && swing) {
+          matrix.elements[12] += Math.sin(p.angle) * swing * p.step;
+          matrix.elements[14] += Math.cos(p.angle) * swing * p.step;
+        }
+        mesh.setMatrixAt(i, matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+  move(markers);
+  return { group: m.group, move, dispose: () => m.dispose() };
 }

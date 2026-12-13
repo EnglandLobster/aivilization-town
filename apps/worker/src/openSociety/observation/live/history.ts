@@ -1,4 +1,5 @@
 import type {
+  AtlasMoment,
   SocietyLedgerLine,
   SocietyQuote,
   SocietyRelationshipKind,
@@ -7,7 +8,7 @@ import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { forEachCommittedRecord } from '../../journal';
-import { AtlasAddresses } from './atlas';
+import { AtlasAddresses, atlasMoment } from './atlas';
 import { counterpartyOf } from './events';
 import { observerCurrency } from './source';
 import { committedTradeRecords } from './trades';
@@ -125,6 +126,7 @@ export class ObservationHistory {
   /** `times[commit]`, where commit 0 is the founding state. */
   private readonly times: number[] = [];
   private readonly keyframes: ObservationKeyframe[] = [];
+  private readonly atlasFrames: AtlasMoment[] = [];
   private readonly transitions: ObservationTransition[] = [];
   private readonly ledger = new Map<string, ObservationLedgerLine[]>();
   private readonly quotes = new Map<string, ObservationQuote[]>();
@@ -156,6 +158,7 @@ export class ObservationHistory {
     this.foundingMoneySupply = this.state.world.moneySupply;
     const foundingAt = this.state.world.clock.now;
     this.times.push(foundingAt);
+    this.atlasFrames.push({ commit: 0, at: foundingAt });
     this.keyframes.push({ commit: 0, at: foundingAt, state: this.state });
     this.counterHistory.push(this.counters);
     for (const residentId of residentIds(this.state)) {
@@ -204,6 +207,12 @@ export class ObservationHistory {
 
   get openingMoneySupply(): number {
     return this.foundingMoneySupply;
+  }
+
+  atlasThrough(commit: number): AtlasMoment[] {
+    const frames = this.atlasFrames.filter((f) => f.commit <= commit);
+    if (frames.at(-1)?.commit !== commit) frames.push({ commit, at: this.times[commit]! });
+    return frames;
   }
 
   keyframesThrough(commit: number): readonly ObservationKeyframe[] {
@@ -311,6 +320,9 @@ export class ObservationHistory {
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
+    const moment = atlasMoment(this.state, next, commit.sequence);
+    if (moment || commit.sequence % this.keyframeEveryCommits === 0)
+      this.atlasFrames.push(moment ?? { commit: commit.sequence, at });
     this.addresses.record(next, this.state);
     this.state = next;
     this.lastSequence = commit.sequence;

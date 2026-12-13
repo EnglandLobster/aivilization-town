@@ -26,6 +26,7 @@ import {
   observationFactsV3OfCommits,
 } from '../facts';
 import type { W1EnterpriseSnapshot } from '../facts';
+import { journeyOf } from './atlas';
 import type { ObservationHistory } from './history';
 import { fallbackBrainLayer, fallbackMoneyFlow } from './fallback';
 import {
@@ -606,14 +607,17 @@ export function observationAtlas(
   const state = commit === history.revision ? history.currentState : history.stateAt(commit);
   const names = displayNames(history.manifest, state);
   const at = state.world.clock.now;
-  const keyframes = history.keyframesThrough(commit).map((f) => ({ commit: f.commit, at: f.at }));
-  if (keyframes.at(-1)?.commit !== commit) keyframes.push({ commit, at });
+  const keyframes = history.atlasThrough(commit);
   const people = residentIdsOf(state)
     .filter((id) => Object.hasOwn(state.world.agents, id))
-    .map((id) => ({
-      ...personFrame(state, id, names),
-      cash: state.world.agents[id]!.balance,
-    }));
+    .map((id) => {
+      const journey = journeyOf(state, id);
+      return {
+        ...personFrame(state, id, names),
+        cash: state.world.agents[id]!.balance,
+        ...(journey ? { journey } : {}),
+      };
+    });
   return {
     schema: 'town-atlas-v1',
     commit,

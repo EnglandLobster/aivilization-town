@@ -37,7 +37,10 @@ function Roster({ data, select, people }: Props & { people: TownAtlas['people'] 
         >
           <b>{p.displayName ?? p.residentId}</b>
           <small>
-            {address(data, p.locationId)} · {stageLabel(p.activity.stage)}
+            {p.journey
+              ? address(data, p.journey.from) + ' → ' + address(data, p.journey.to)
+              : address(data, p.locationId)}{' '}
+            · {stageLabel(p.activity.stage)}
           </small>
           <ChevronRight />
         </button>
@@ -119,7 +122,7 @@ export function DirectoryList({
 }
 
 function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
-  const people = data.people.filter((p) => p.locationId === site.locationId);
+  const people = data.people.filter((p) => !p.journey && p.locationId === site.locationId);
   const money = (n: number) => formatAmount(n, data.overview.currency);
   if (site.bankBalance !== undefined)
     return (
@@ -233,7 +236,10 @@ function Diary({
       </header>
       <p>
         <MapPin />
-        {address(data, p.locationId)} · {stageLabel(p.activity.stage)}
+        {p.journey
+          ? address(data, p.journey.from) + ' → ' + address(data, p.journey.to)
+          : address(data, p.locationId)}{' '}
+        · {stageLabel(p.activity.stage)}
       </p>
       <div className="at-values">
         <span>

@@ -1,4 +1,11 @@
-import type { AtlasFirm, AtlasSite } from '@aivilization/observability';
+import type {
+  AtlasFirm,
+  AtlasSite,
+  AtlasMoment,
+  AtlasChange,
+  AtlasJourney,
+} from '@aivilization/observability';
+import { CITY_RIDE_REASON } from '../../body/cityLines';
 import type { OpenSocietyState } from '../../types';
 
 /** Reserve addresses in first-commit order. Keyframes may skip an entire building's lifetime. */
@@ -100,4 +107,91 @@ export class AtlasAddresses {
     }
     return sites.sort((a, b) => a.slot - b.slot);
   }
+}
+
+export function journeyOf(state: OpenSocietyState, id: string): AtlasJourney | undefined {
+  const trip = state.world.transitByAgent?.[id];
+  if (!trip) return undefined;
+  return {
+    from: trip.fromLocationId,
+    to: trip.toLocationId,
+    via: trip.routeLocationIds,
+    mode: trip.reason === 'public-transit' || trip.reason === CITY_RIDE_REASON ? 'ride' : 'walk',
+    departedAt: trip.departedAt,
+    arrivesAt: trip.arrivesAt,
+  };
+}
+
+// Keep lightweight playback boundaries alongside the sparse state snapshots. A complete
+// trip or opening can fall between two state snapshots, even at one simulation timestamp.
+export function atlasMoment(
+  previous: OpenSocietyState,
+  state: OpenSocietyState,
+  commit: number,
+): AtlasMoment | undefined {
+  const world = state.world,
+    before = previous.world;
+  const changes: AtlasChange[] = [];
+  if (before.locations !== world.locations) {
+    for (const place of Object.values(world.locations)) {
+      if (!before.locations[place.locationId])
+        changes.push({
+          kind: 'building',
+          id: 'place:' + place.locationId,
+          name: place.name,
+          locationId: place.locationId,
+        });
+    }
+  }
+  if (before.enterprises !== world.enterprises) {
+    for (const firm of Object.values(world.enterprises)) {
+      if (!before.enterprises[firm.enterpriseId])
+        changes.push({
+          kind: 'shop',
+          id: 'firm:' + firm.enterpriseId,
+          name: firm.name,
+          ...(firm.placeId ? { locationId: firm.placeId } : {}),
+        });
+    }
+  }
+  if (previous.arrivedResidents !== state.arrivedResidents) {
+    for (const [id, person] of Object.entries(state.arrivedResidents ?? {})) {
+      const agent = world.agents[id];
+      if (!previous.arrivedResidents?.[id] && agent)
+        changes.push({
+          kind: 'resident',
+          id,
+          name: person.displayName,
+          ...(agent.locationId ? { locationId: agent.locationId } : {}),
+        });
+    }
+  }
+  const departures: string[] = [],
+    arrivals: string[] = [];
+  if (before.transitByAgent !== world.transitByAgent) {
+    for (const [id, trip] of Object.entries(world.transitByAgent ?? {})) {
+      const prior = before.transitByAgent?.[id];
+      if (
+        state.residents[id] &&
+        (!prior || trip.departedAt !== prior.departedAt || trip.toLocationId !== prior.toLocationId)
+      )
+        departures.push(id);
+    }
+    for (const [id, trip] of Object.entries(before.transitByAgent ?? {})) {
+      if (
+        state.residents[id] &&
+        !world.transitByAgent?.[id] &&
+        world.agents[id]?.locationId === trip.toLocationId
+      )
+        arrivals.push(id);
+    }
+  }
+  if (!departures.length && !arrivals.length && !changes.length) return undefined;
+  return {
+    commit,
+    at: world.clock.now,
+    ...(departures.length ? { departures } : {}),
+    ...(arrivals.length ? { arrivals } : {}),
+    ...(changes.length ? { changes } : {}),
+  };
 }

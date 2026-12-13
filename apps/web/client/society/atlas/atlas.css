@@ -607,3 +607,100 @@
   font-size: 13px;
   color: var(--quiet);
 }
+
+.at-overlay[data-light='day'] {
+  background: radial-gradient(ellipse, transparent 55%, #1c396833);
+}
+.at-overlay[data-light='dusk'] {
+  background: radial-gradient(ellipse, transparent 48%, #35184677);
+}
+.at-street {
+  position: absolute;
+  left: 22px;
+  top: 102px;
+  display: grid;
+  gap: 8px;
+  max-width: 265px;
+  max-height: 31vh;
+  overflow-y: auto;
+}
+.at-street button,
+.at-route {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 13px;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: #c8dbf1;
+  border-radius: 15px;
+}
+.at-street button:hover {
+  background: #16485a;
+}
+.at-street b {
+  display: block;
+  font-size: 14px;
+  color: white;
+}
+.at-street svg {
+  color: #8aefd3;
+}
+.at-street .at-news {
+  border-color: #ffcb69;
+  animation: at-open 0.6s ease-out;
+}
+.at-news svg {
+  color: #ffcb69;
+}
+.at-route {
+  display: grid;
+  gap: 5px;
+}
+.at-route small {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.at-route progress {
+  width: 100%;
+  accent-color: #86efcc;
+  height: 7px;
+}
+@keyframes at-open {
+  from {
+    opacity: 0;
+    transform: translateX(-50px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .at-street .at-news {
+    animation: none;
+  }
+}
+@media (max-width: 840px) {
+  .at-street {
+    left: 10px;
+    top: 66px;
+    max-width: calc(100vw - 20px);
+  }
+  .at-street button,
+  .at-route {
+    padding: 7px 11px;
+    gap: 6px;
+  }
+  .at-route {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .at-route small:not(:first-child) {
+    display: none;
+  }
+  .at-route progress {
+    height: 4px;
+  }
+  .at-street b {
+    font-size: 12px;
+  }
+}

@@ -37,7 +37,31 @@ export type AtlasSite = {
   };
 };
 
-/** A single commit, including the selected resident's trailing day when requested. */
+export type AtlasJourney = {
+  readonly from: string;
+  readonly to: string;
+  readonly via: readonly string[];
+  readonly departedAt: number;
+  /** Scheduled arrival only. Presence changes when the transfer is committed. */
+  readonly arrivesAt: number;
+  readonly mode: 'walk' | 'ride';
+};
+
+export type AtlasChange = {
+  readonly kind: 'resident' | 'shop' | 'building';
+  readonly id: string;
+  readonly name: string;
+  readonly locationId?: string;
+};
+
+export type AtlasMoment = {
+  readonly commit: number;
+  readonly at: number;
+  readonly departures?: readonly string[];
+  readonly arrivals?: readonly string[];
+  readonly changes?: readonly AtlasChange[];
+};
+
 export type TownAtlas = {
   readonly schema: 'town-atlas-v1';
   readonly commit: number;
@@ -46,7 +70,10 @@ export type TownAtlas = {
   /** Location ids indexed by founding slot. Founding landmarks keep their plots after demolition. */
   readonly foundingLocations: readonly string[];
   readonly sites: readonly AtlasSite[];
-  readonly people: readonly (SocietyPersonFrame & { readonly cash?: number })[];
+  readonly people: readonly (SocietyPersonFrame & {
+    readonly cash?: number;
+    readonly journey?: AtlasJourney;
+  })[];
   readonly resident?: SocietyResidentCard;
-  readonly keyframes: readonly { readonly commit: number; readonly at: number }[];
+  readonly keyframes: readonly AtlasMoment[];
 };

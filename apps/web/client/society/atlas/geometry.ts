@@ -205,6 +205,43 @@ export class Miniatures {
     for (const [face, id] of this.signs) if (target === face) return id;
     return undefined;
   }
+  // Capture only the newly visible addresses. Always derive each pose from the full
+  // model, including its signs, so interruptions and rewind restore exact geometry.
+  reveal(ids: ReadonlySet<string>) {
+    const pieces = this.group.children.flatMap((mesh) => {
+      if (!(mesh instanceof InstancedMesh)) return [];
+      const positions = this.owners.get(mesh);
+      return (
+        positions?.flatMap((id, index) => {
+          if (!ids.has(id)) return [];
+          const rest = new Matrix4();
+          mesh.getMatrixAt(index, rest);
+          return [{ mesh, index, rest }];
+        }) ?? []
+      );
+    });
+    const signs = [...this.signs]
+      .filter(([, id]) => ids.has(id))
+      .map(([face]) => ({ face, y: face.position.y }));
+    const scale = new Matrix4(),
+      pose = new Matrix4();
+    return (t: number) => {
+      scale.makeScale(1, t, 1);
+      for (const { mesh, index, rest } of pieces) {
+        mesh.setMatrixAt(index, pose.multiplyMatrices(scale, rest));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      for (const { face, y } of signs) {
+        face.position.y = y * t;
+        face.scale.y = t;
+      }
+    };
+  }
+
+  setLamps(brightness: number) {
+    this.lights.setBrightness(brightness);
+    this.lit.color.setScalar(0.63 + 0.37 * brightness);
+  }
   dispose() {
     for (const mesh of this.group.children) if (mesh instanceof InstancedMesh) mesh.dispose();
     for (const geometry of Object.values(this.shapes)) geometry.dispose();

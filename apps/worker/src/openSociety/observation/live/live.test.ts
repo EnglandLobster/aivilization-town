@@ -11,7 +11,7 @@ import { OpenSocietyRuntime } from '../../runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import type { OpenSocietyManifest } from '../../types';
 import { createTownManifest, townV2LifeFeatures } from '../../runProfile';
-import { AtlasAddresses } from './atlas';
+import { AtlasAddresses, atlasMoment, journeyOf } from './atlas';
 import { createTownObserver } from './service';
 
 const HOUR = 3_600_000;
@@ -270,10 +270,72 @@ test('county atlas records trade metadata and keeps the bank separate from physi
   const addresses = new AtlasAddresses();
   addresses.record(state);
   const sites = addresses.sites(state);
+  const firm = Object.values(state.world.enterprises)[0]!;
+  const before = { ...state, world: { ...state.world, enterprises: {} } };
+  expect(atlasMoment(before, state, 1)?.changes).toContainEqual(
+    expect.objectContaining({ kind: 'shop', id: 'firm:' + firm.enterpriseId, name: firm.name }),
+  );
   const bank = sites.find((p) => p.id === 'institution:bank');
   expect(bank).toMatchObject({ bankBalance: state.world.bank!.balance, firms: [] });
   expect(bank).not.toHaveProperty('locationId');
   expect(sites.find((p) => p.locationId === 'county-mill')?.firms).toMatchObject([
     { industryTag: 'food-processing', productionRecipeId: 'mill-flour' },
   ]);
+});
+
+test('atlas pins the actual trip boundaries and new addresses even between state snapshots', () => {
+  const { manifest } = foundedTown();
+  const state = initialOpenSocietyState(manifest);
+  const person = manifest.residents[0]!;
+  const id = person.id;
+  const agent = state.world.agents[id]!;
+  const from = asLocationId('workshop'),
+    to = asLocationId('market');
+  const trip = {
+    agentId: agent.agentId,
+    fromLocationId: from,
+    toLocationId: to,
+    routeLocationIds: [from, to],
+    spatialPolicyVersion: 'test',
+    baseTravelDurationSeconds: 5,
+    congestionMultiplier: 1,
+    travelDurationSeconds: 5,
+    departedAt: 100,
+    arrivesAt: 5100,
+    reason: 'public-transit',
+  };
+  const moving = { ...state, world: { ...state.world, transitByAgent: { [id]: trip } } };
+  expect(journeyOf(moving, id)).toEqual({
+    from,
+    to,
+    via: [from, to],
+    departedAt: 100,
+    arrivesAt: 5100,
+    mode: 'ride',
+  });
+  expect(atlasMoment(state, moving, 10)?.departures).toEqual([id]);
+  expect(
+    atlasMoment(
+      moving,
+      { ...moving, world: { ...moving.world, transitByAgent: { [id]: { ...trip } } } },
+      11,
+    ),
+  ).toBeUndefined();
+  expect(atlasMoment(moving, state, 12)).toBeUndefined();
+  const arrived = {
+    ...state,
+    world: {
+      ...state.world,
+      agents: { ...state.world.agents, [id]: { ...agent, locationId: to } },
+    },
+  };
+  expect(atlasMoment(moving, arrived, 13)?.arrivals).toEqual([id]);
+  const previous = { ...state, world: { ...state.world, locations: {}, enterprises: {} } };
+  const changes = atlasMoment(
+    previous,
+    { ...state, arrivedResidents: { [id]: person } },
+    14,
+  )?.changes;
+  expect(changes).toContainEqual(expect.objectContaining({ kind: 'building', id: 'place:market' }));
+  expect(changes).toContainEqual(expect.objectContaining({ kind: 'resident', id }));
 });

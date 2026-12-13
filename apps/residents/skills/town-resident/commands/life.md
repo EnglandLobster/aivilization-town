@@ -64,4 +64,18 @@ Personally end active actual enterprise labor at its current revision; earned wa
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## life outwork
+
+```text
+town life outwork [flags]
+outwork-v1: leave town temporarily for outside migrant work (depart), remit outside earnings home (remit), or return to town early (return).
+--action <depart|remit|return> (required)
+--destination-id <string> (optional) maxLength=96 Outwork destination ID (for depart)
+--days <integer> (optional) min=0 max=365 Number of working days to stay outside (for depart)
+--recipient-id <string> (optional) maxLength=96 Town resident ID to remit to (for remit)
+--amount <number> (optional) min=0.01 max=1000000 Amount to remit in currency units (for remit)
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 [能力索引](../capabilities.md) · [执行规则](../execution.md)

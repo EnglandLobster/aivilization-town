@@ -34,7 +34,11 @@ import {
 } from '../commands';
 import type { FirmRecipe } from '../residentLaborModel';
 import { firmRecipeUnitsInStock } from '../firmProduction';
-import { standingCropHarvestRecipe, standingCropIdFromRecipe } from '../standingCrops';
+import {
+  readStandingCrops,
+  standingCropHarvestRecipe,
+  standingCropIdFromRecipe,
+} from '../standingCrops';
 import {
   decideCloseEnterprise,
   decideFoundEnterprise,
@@ -475,7 +479,7 @@ export function handleAgentSetProductionLineCommand(input: {
   let recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
   let availableUnits = 0;
   if (standingCropId !== undefined) {
-    const crop = input.projection.standingCrops?.[standingCropId];
+    const crop = readStandingCrops(input.projection)?.[standingCropId];
     if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId)
       return reject(`unknown-standing-crop:${standingCropId}`);
     if (crop.status !== 'ready' || !(crop.remainingQuantity > 0))

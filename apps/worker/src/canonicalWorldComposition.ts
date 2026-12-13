@@ -85,7 +85,6 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   memoryRecords: 'agreement',
   rejectedActions: 'agreement',
   rejectedActionRing: 'agreement',
-  standingCrops: 'authority',
 } as const satisfies Record<
   keyof WorldProjection,
   'authority' | 'agreement' | 'owner-map' | 'owner-rows'

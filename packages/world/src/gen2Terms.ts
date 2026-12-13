@@ -1,3 +1,4 @@
+import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
 
 /**
@@ -486,6 +487,7 @@ export type Gen2Terms = {
   readonly perishables?: PerishableLossTerms;
   readonly proficiency?: WorkProficiencyTerms;
   readonly equipment?: EquipmentTerms;
+  readonly outwork?: OutworkTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
@@ -509,6 +511,7 @@ export const GEN2_TERM_CLAUSES = [
   'perishables',
   'proficiency',
   'equipment',
+  'outwork',
   'stakes',
   'mood',
   'childhood',
@@ -785,6 +788,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     )
       throw new Error('equipment:terms');
   }
+  if (terms.outwork !== undefined) assertOutworkTerms(terms.outwork);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)

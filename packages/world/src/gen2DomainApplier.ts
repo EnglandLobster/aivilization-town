@@ -1,0 +1,13 @@
+/**
+ * Generation-2 world event appliers (`standing-crops-v1`, `outwork-v1`).
+ *
+ * Registered strictly from `worldAppliers.ts` (after W1..W5) so importing `standingCrops.ts` or
+ * `outwork.ts` from domain/terms modules never shifts `applyW1ProjectionEvent` out of slot 0
+ * (`waveSeams.test.ts`, `builtStockV1.test.ts`).
+ */
+import { registerWorldEventApplier } from './applierRegistry';
+import { applyStandingCropEvent } from './standingCrops';
+import { applyOutworkEvent } from './outwork';
+
+registerWorldEventApplier(applyStandingCropEvent);
+registerWorldEventApplier(applyOutworkEvent);

@@ -84,6 +84,7 @@ const ALLOWED_CADENCE_FILES = new Set([
 const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
   'apps/worker/src/openSociety/affordances/commonsProviders.ts',
+  'apps/worker/src/openSociety/affordances/outworkProviders.ts',
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
   'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',

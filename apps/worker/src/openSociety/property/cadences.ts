@@ -26,8 +26,11 @@ import {
   franchiseSignWithdrawalFacts,
   handleNaturalStockSettleCommand,
   handleSettleMasteryMonth,
+  outworkCadenceFacts,
   patentExpiryFacts,
   prepaidCardExpiryFacts,
+  readOutworkByAgent,
+  readStandingCrops,
   readW2bProjection,
   settleBuildingHazardWindow,
   settleWorkInjuryWindow,
@@ -276,7 +279,7 @@ function boundaryFacts(
       }
     }
   }
-  if (world.standingCrops !== undefined)
+  if (readStandingCrops(world) !== undefined)
     for (const fact of standingCropCadenceFacts(world, boundary)) facts.push(fact);
   if (on.bundles)
     for (const fact of prepaidCardExpiryFacts(world, boundary - DAY_MS, boundary))
@@ -325,28 +328,35 @@ export function advanceBlockIICadences(input: {
       on.regeneratingStock ||
       on.patents ||
       on.franchise ||
-      input.state.world.standingCrops !== undefined
+      readStandingCrops(input.state.world) !== undefined ||
+      readOutworkByAgent(input.state.world) !== undefined
     )
   )
     return { events: [], world: input.state.world };
   let world = input.state.world;
   const events: WorldEvent[] = [];
+  const commitFact = (fact: Fact) => {
+    const event = createEventEnvelope({
+      id: `cadence:${fact.key}:${fact.type}`,
+      simulationId: input.manifest.simulationId,
+      commandId: `cadence:${fact.key}`,
+      type: fact.type,
+      occurredAt: fact.at,
+      sequence: input.state.worldSequence + 1 + events.length,
+      payload: fact.payload,
+    }) as unknown as WorldEvent;
+    world = applyWorldEvent(world, event);
+    events.push(event);
+  };
+  let cursor = input.from;
   const first = Math.floor(input.from / DAY_MS) * DAY_MS + DAY_MS;
   for (let boundary = first; boundary <= input.now; boundary += DAY_MS) {
     if (boundary <= input.from) continue;
-    for (const fact of boundaryFacts(world, definition, input.manifest, boundary)) {
-      const event = createEventEnvelope({
-        id: `cadence:${fact.key}:${fact.type}`,
-        simulationId: input.manifest.simulationId,
-        commandId: `cadence:${fact.key}`,
-        type: fact.type,
-        occurredAt: fact.at,
-        sequence: input.state.worldSequence + 1 + events.length,
-        payload: fact.payload,
-      }) as unknown as WorldEvent;
-      world = applyWorldEvent(world, event);
-      events.push(event);
-    }
+    for (const fact of outworkCadenceFacts(world, cursor, boundary)) commitFact(fact);
+    cursor = boundary;
+    for (const fact of boundaryFacts(world, definition, input.manifest, boundary)) commitFact(fact);
   }
+  if (cursor < input.now)
+    for (const fact of outworkCadenceFacts(world, cursor, input.now)) commitFact(fact);
   return { events, world };
 }

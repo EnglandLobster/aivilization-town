@@ -35,6 +35,7 @@ import type {
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import {
+  readStandingCrops,
   standingCropHarvestMade,
   standingCropHarvestRecipe,
   standingCropIdFromRecipe,
@@ -154,7 +155,7 @@ export function residentLaborCommit(
     recipe && input.labor
       ? standingCropId !== undefined
         ? standingCropHarvestMade(
-            w.standingCrops?.[standingCropId],
+            readStandingCrops(w)?.[standingCropId],
             recipe,
             enterprise.enterpriseId,
             session.locationId,
@@ -353,7 +354,7 @@ export function handleResidentLabor(input: {
       ): FirmRecipe | undefined => {
         const cropId = standingCropIdFromRecipe(recipeId);
         if (cropId === undefined) return undefined;
-        const crop = w.standingCrops?.[cropId];
+        const crop = readStandingCrops(w)?.[cropId];
         if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId) {
           if (explicit) throw Error(`unknown-standing-crop:${cropId}`);
           return undefined;

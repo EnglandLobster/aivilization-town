@@ -121,6 +121,7 @@ import {
   handleAgentChooseResidenceCommand,
 } from './handlers/housing';
 import type { ResidencePermitPort } from './residencePermit';
+import { handleAgentOutworkCommand, isAgentOnOutwork, type OutworkTerms } from './outwork';
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
@@ -213,6 +214,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly firmRecipes?: readonly FirmRecipe[];
   /** work-proficiency-v1 (g2): practice in a trade scales output and an unagreed wage. */
   readonly proficiency?: WorkProficiencyTerms;
+  /** outwork-v1: out-of-town migrant work destinations, fares and daily wages (town data). */
+  readonly outwork?: OutworkTerms;
   /**
    * This town's occupations (town data, not code). Decisions that look an occupation up (public
    * employment, labor and services terms, job applications, firm-join qualification) read it
@@ -466,6 +469,19 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     )
   )
     throw Error('education-institution-policy-mismatch');
+  if (
+    input.command.type.startsWith('Agent') &&
+    input.command.type !== 'AgentOutwork' &&
+    input.command.actorId !== undefined &&
+    isAgentOnOutwork(input.projection, input.command.actorId)
+  ) {
+    return rejectCommand(
+      input,
+      input.command.type,
+      'resident is away on outwork and cannot act in town until returning',
+    );
+  }
+
   if (
     input.command.type.startsWith('Agent') &&
     !(input.projection.productiveEmployment && input.command.type === 'AgentLeaveEnterprise') &&
@@ -936,6 +952,13 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentSetProductionLine', unknown>,
         projection: input.projection,
         firmRecipes: input.policies.firmRecipes ?? [],
+        nextSequence: input.nextSequence,
+      });
+    case 'AgentOutwork':
+      return handleAgentOutworkCommand({
+        command: input.command as CommandEnvelope<'AgentOutwork', unknown>,
+        projection: input.projection,
+        ...(input.policies.outwork === undefined ? {} : { terms: input.policies.outwork }),
         nextSequence: input.nextSequence,
       });
     case 'AgentCloseEnterprise':

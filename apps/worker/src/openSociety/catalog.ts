@@ -25,9 +25,9 @@ import { STANDING_TOOLS } from './standing/standingCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v101';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v103';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v102';
+export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v104';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -490,6 +490,19 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'AgentSetProductionLine',
     "Owner: what your firm's work makes from now on (one recipe of its trade). Your people's shifts make it, from the firm's stock, without naming a recipe.",
     { ...enterprise, recipeId: text('A recipe of the firm trade', 96) },
+  ),
+  world(
+    'outwork',
+    'AgentOutwork',
+    'outwork-v1: leave town temporarily for outside migrant work (depart), remit outside earnings home (remit), or return to town early (return).',
+    {
+      action: choice(['depart', 'remit', 'return']),
+      destinationId: text('Outwork destination ID (for depart)', 96),
+      days: integer('Number of working days to stay outside (for depart)', 365),
+      recipientId: text('Town resident ID to remit to (for remit)', 96),
+      amount: number('Amount to remit in currency units (for remit)', 0.01),
+    },
+    ['action'],
   ),
   world(
     'layoff_employee',

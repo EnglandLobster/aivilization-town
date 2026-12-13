@@ -8,3 +8,4 @@ export { fishbowlFirmMonths, type FirmMonth } from './rentCalibration';
 export * from './living';
 export * from './commons';
 export * from './standingCrops';
+export * from './outwork';

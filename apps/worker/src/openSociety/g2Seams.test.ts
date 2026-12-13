@@ -75,6 +75,10 @@ describe('generation-2 seam', () => {
       ['parcel-commons-fishpond', 'county-fishpond'],
     ]);
     expect(g2.materials.goodIds?.['鱼']).toBe('county-g2-fish');
+    // Outwork (outwork-v1): county-town migrant work destinations in definition data.
+    expect(g2.gen2?.outwork?.version).toBe('outwork-v1');
+    expect(g2.gen2?.outwork?.gatewayLocationId).toBe('county-gate');
+    expect(g2.gen2?.outwork?.destinations.length).toBeGreaterThanOrEqual(3);
     // g2SectorTax sets initial 500-yuan small-business exemption, 5% agriculture subsidy, and
     // adds `agriculture` to governable budget services.
     expect(g2.features.townGovernance?.allowedBudgetServices).toContain('agriculture');

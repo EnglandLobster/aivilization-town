@@ -125,7 +125,6 @@ import {
   type GovernanceChangeAuthority,
   type TownGovernanceState,
 } from '@aivilization/society';
-import type { StandingCropState } from './standingCrops';
 import type { WorldEvent } from './events';
 import {
   applyEnterpriseDomainEvent,
@@ -621,8 +620,6 @@ export type WorldProjection = {
   readonly premises?: PremisesState;
   readonly commonAccounts?: CommonAccountsState;
   readonly residentCommerce?: CommerceState;
-  /** standing-crops-v1 (P2-2): opening crops in the field, harvested into the lessee's inventory. */
-  readonly standingCrops?: Readonly<Record<string, StandingCropState>>;
   readonly clock: SimulationClock;
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;

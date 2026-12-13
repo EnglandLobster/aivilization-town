@@ -56,6 +56,7 @@ import {
   assertResidentRestTimeCompatibility,
   applyWorldEvent,
   initialStandingCropsState,
+  writeStandingCrops,
 } from '@aivilization/world';
 import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
 import {
@@ -342,6 +343,7 @@ export function serializableWorldPolicy(
     occupations: undefined,
     firmRecipes: undefined,
     proficiency: undefined,
+    outwork: undefined,
     currencyUnit: undefined,
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
@@ -1300,10 +1302,10 @@ export function createOpenSocietyManifest(input: {
   world = foundOpeningTitles(world, definition);
   // standing-crops-v1 (P2-2): opening standing crops on leased farmland parcels.
   if (definition.gen2?.standingCrops !== undefined)
-    world = {
-      ...world,
-      standingCrops: initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
-    };
+    world = writeStandingCrops(
+      world,
+      initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
+    );
   // work-proficiency-v1: the opening's owners and hands already know their trade.
   world = foundOpeningPractice(world, definition);
   // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.

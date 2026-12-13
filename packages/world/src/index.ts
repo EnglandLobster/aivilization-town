@@ -258,3 +258,4 @@ export {
 } from './handlers/credit';
 export * from './firmProduction';
 export * from './standingCrops';
+export * from './outwork';

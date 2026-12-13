@@ -17,11 +17,11 @@ import { TOWN_BODY_TERMS } from './townBodyTerms';
  * digests moved while every world-policy digest stayed byte-identical.
  */
 const BASELINE = {
-  townV1Manifest: '06b45916450321c3eb379aa0df427b01112e3ed569987eabfc061744f124b8e3',
+  townV1Manifest: '5421e36056aa52bdde4c2da27bf4e5a961b051f5f9c9a6eb7d4c1d88d5b1ac7d',
   townV1WorldPolicies: '8901d7ad73f60e828fb53bb97943f0f10d3893721d5d8bbd61032f1baec63560',
-  townV2Manifest: '6b322afe9d8c257c82c194c893c768440437b9de5c6af14725ede54b1c5c130f',
+  townV2Manifest: 'dd79535a9280b9b36f2b7166d67e0059a5aee645af1bcd2a854bd0d44484c550',
   townV2WorldPolicies: 'ad19e402c515ef8d78d07745cf6e3db3bed0d44cbc43eee41df4ffd308397eaf',
-  townV2TwoDistrictsManifest: 'f64fba5705b118fd559d3f3202d034186a898b32007220fd903458e711feb3e7',
+  townV2TwoDistrictsManifest: '4d7d1f6a4ca8327e2bcd535694640bd6636a805400f187ed6fa2837fce75e648',
   townV2TwoDistrictsWorldPolicies:
     '3b90293862dc60b8b0f0b4dd5f90562c20a444ecaee74c98ffcc0420e39e94d3',
 } as const;
@@ -62,10 +62,10 @@ test('balance-of-payments opt-in alone selects the v92/v106 interface versions',
   const on = createTownManifest({ profile: 'town-v1', balanceOfPayments: true });
   const provenance = (manifest: ReturnType<typeof createTownManifest>) =>
     manifest.provenance as Readonly<Record<string, string>>;
-  expect(provenance(off).capabilityCatalog).toBe('open-capabilities-v101');
-  expect(provenance(off).residentSkill).toBe('town-resident-skill-v111');
-  expect(provenance(on).capabilityCatalog).toBe('open-capabilities-v102');
-  expect(provenance(on).residentSkill).toBe('town-resident-skill-v112');
+  expect(provenance(off).capabilityCatalog).toBe('open-capabilities-v103');
+  expect(provenance(off).residentSkill).toBe('town-resident-skill-v113');
+  expect(provenance(on).capabilityCatalog).toBe('open-capabilities-v104');
+  expect(provenance(on).residentSkill).toBe('town-resident-skill-v114');
 });
 
 test('each stage 1 switch refuses without its exact dependency', () => {

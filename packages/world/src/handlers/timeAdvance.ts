@@ -152,6 +152,7 @@ import {
 import { applyWorldEventPrecisely, residentStudyView, WorldEventBatch } from '../worldEventBatch';
 import { createProjectionDraft, withProjectionDraft } from '../projectionDraft';
 import { passiveResidentIds } from '../civPresence';
+import { isAgentOnOutwork } from '../outwork';
 
 export type AdvanceSimulationTimeInput = {
   readonly command: CommandEnvelope<'AdvanceSimulationTime', unknown>;
@@ -397,9 +398,12 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     }),
   );
   // W5 S5: passive settlement covers only residents present in this town (identity with no slice).
+  // outwork-v1: residents away working outside pay their living costs outside and do not decay here.
   const passive = passiveResidentIds(input.projection);
   const allAgents = Object.values(intervalStartAgents)
-    .filter((agent) => passive.has(agent.agentId))
+    .filter(
+      (agent) => passive.has(agent.agentId) && !isAgentOnOutwork(input.projection, agent.agentId),
+    )
     .sort((left, right) =>
       input.projection.residentLabor
         ? left.agentId < right.agentId

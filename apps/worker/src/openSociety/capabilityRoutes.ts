@@ -1,8 +1,8 @@
 /** Version of the resident CLI contract and generated on-demand Skill, shared with manifest provenance. */
 export const RESIDENT_CLI_VERSION = 'resident-cli-v4';
-export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v111';
+export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v113';
 /** The Skill version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS = 'town-resident-skill-v112';
+export const RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS = 'town-resident-skill-v114';
 const worldRoutes: Readonly<Record<string, string>> = {
   observe: 'city observe',
   move: 'travel go',
@@ -28,6 +28,7 @@ const worldRoutes: Readonly<Record<string, string>> = {
   fund_enterprise: 'business fund',
   pay_dividend: 'business pay-dividend',
   set_production_line: 'business set-line',
+  outwork: 'life outwork',
   close_enterprise: 'business close',
   post_job: 'business post-job',
   deposit: 'bank deposit',

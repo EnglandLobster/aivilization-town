@@ -279,6 +279,11 @@ export function assertTownDefinition(definition: TownDefinition): void {
     part('gen2', () => assertGen2Terms(gen2));
     if (gen2.units !== undefined && definition.currencyUnit === undefined)
       fail('gen2:units-needs-currency-unit');
+    if (gen2.outwork !== undefined && definition.spatial.layout === 'explicit-areas') {
+      const locIds = new Set(definition.spatial.places.map((p) => p.locationId));
+      if (!locIds.has(gen2.outwork.gatewayLocationId))
+        fail(`gen2:outwork-unknown-gateway:${gen2.outwork.gatewayLocationId}`);
+    }
   }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));

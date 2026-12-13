@@ -43,10 +43,10 @@ import './w4TaxObservation';
 // none). Each returns `undefined` for every type outside its own family (Z2).
 import './interTownTradeApplier';
 import './interTownMigrationApplier';
-import './standingCrops';
-// gen2 (agreements-v1): the money an agreement, obligation or ruling step moves.
+// gen2 (agreements-v1, clinic-care, standing-crops-v1, outwork-v1):
 import './agreementSettlement';
 import './clinicCareApplier';
+import './gen2DomainApplier';
 
 export {
   applyRegisteredWorldEvent,

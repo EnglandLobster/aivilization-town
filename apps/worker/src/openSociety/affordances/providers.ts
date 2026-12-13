@@ -35,6 +35,7 @@ import {
   postEnterpriseJobRefusal,
   propertyRegistryOf,
   publicPostVacancies,
+  readStandingCrops,
   readW3CityProjection,
   readW4BankingState,
   standingCropHarvestRecipe,
@@ -67,6 +68,7 @@ import { w3CommerceProvider } from './w3CommerceProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
 import { commonsProvider } from './commonsProviders';
+import { outworkProvider } from './outworkProviders';
 import {
   firmUtilityOutage,
   fiscalGovernmentProvider,
@@ -221,7 +223,7 @@ function workAffordances(c: AffordanceContext): Affordance[] {
         );
   const out: Affordance[] = [];
   const dayMs = c.policies.calendar?.dayLengthMs ?? 86_400_000;
-  const ripeCrops = Object.values(c.state.world.standingCrops ?? {})
+  const ripeCrops = Object.values(readStandingCrops(c.state.world) ?? {})
     .filter(
       (crop) =>
         crop.enterpriseId === firm.enterpriseId &&
@@ -1526,7 +1528,7 @@ export function firmLines(c: AffordanceContext): string[] {
       );
     // The firm's line: what its people make when they come to work (a shift kept by habit too).
     const dayMsOrg = c.policies.calendar?.dayLengthMs ?? 86_400_000;
-    const firmCrops = Object.values(w.standingCrops ?? {})
+    const firmCrops = Object.values(readStandingCrops(w) ?? {})
       .filter((crop) => crop.enterpriseId === e.enterpriseId)
       .sort((a, b) => a.readyAt - b.readyAt || a.cropId.localeCompare(b.cropId, 'en'));
     for (const crop of firmCrops) {
@@ -1543,7 +1545,7 @@ export function firmLines(c: AffordanceContext): string[] {
         lines.push(`${e.name}在田作物（${placeLabel}）：${crop.commodity} 逾期未收，已烂在地里。`);
     }
     const lineCropId = standingCropIdFromRecipe(e.productionRecipeId);
-    const lineCrop = lineCropId === undefined ? undefined : w.standingCrops?.[lineCropId];
+    const lineCrop = lineCropId === undefined ? undefined : readStandingCrops(w)?.[lineCropId];
     const line =
       lineCrop !== undefined && lineCrop.enterpriseId === e.enterpriseId
         ? standingCropHarvestRecipe(lineCrop, e.industryTag ?? 'agriculture')
@@ -1742,7 +1744,7 @@ const organisation: AffordanceProvider = {
           }
         // Standing crops ready to harvest: owner can set the firm's line to harvest them (shifts harvest too).
         const dayMsForCrop = c.policies.calendar?.dayLengthMs ?? 86_400_000;
-        for (const crop of Object.values(w.standingCrops ?? {})
+        for (const crop of Object.values(readStandingCrops(w) ?? {})
           .filter(
             (entry) =>
               entry.enterpriseId === e.enterpriseId &&
@@ -3155,6 +3157,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   jobs,
   government,
   fiscalGovernmentProvider,
+  outworkProvider,
   outside,
   organisation,
   utilityAndEnvironmentProvider,

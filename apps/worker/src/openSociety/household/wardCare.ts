@@ -17,7 +17,12 @@
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { guardianOf } from '@aivilization/society';
-import type { TownDefinition, WorldCommandPolicies, WorldEvent } from '@aivilization/world';
+import {
+  isAgentOnOutwork,
+  type TownDefinition,
+  type WorldCommandPolicies,
+  type WorldEvent,
+} from '@aivilization/world';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -84,10 +89,13 @@ export function guardianOfWard(
   const ledger = state.lifeCourse;
   if (ledger === undefined) return undefined;
   const recorded = guardianOf(ledger.guardianships, wardId);
-  if (recorded !== undefined && living(state, recorded))
+  if (recorded !== undefined && living(state, recorded) && !isAgentOnOutwork(state.world, recorded))
     return { guardianId: recorded, recorded: true };
   const adult = (id: string) =>
-    id !== wardId && living(state, id) && legalCapacityOf(state, id) === 'full';
+    id !== wardId &&
+    living(state, id) &&
+    legalCapacityOf(state, id) === 'full' &&
+    !isAgentOnOutwork(state.world, id);
   const household = openingHouseholds(definition).find((h) => h.memberIds.includes(wardId));
   const fromHousehold =
     household === undefined
@@ -98,7 +106,10 @@ export function guardianOfWard(
       ? undefined
       : activeKinIdsOf(state.households, wardId).filter(adult).sort()[0];
   const guardianId = fromHousehold ?? fromKin;
-  return guardianId === undefined ? undefined : { guardianId, recorded: false };
+  if (guardianId !== undefined) return { guardianId, recorded: false };
+  if (recorded !== undefined && living(state, recorded))
+    return { guardianId: recorded, recorded: true };
+  return undefined;
 }
 
 type Running = { state: OpenSocietyState; effects: OpenSocietyEffects };
@@ -173,12 +184,14 @@ export function careForWard(input: {
     run.effects = { worldEvents: [event] };
   }
   const guardian = state.world.agents[guardianId]!;
-  // In person: a guardian away from the child (or on the road) cannot feed them.
+  // In person: a guardian away from the child (on the road or away on outwork) cannot feed them.
   const together =
     guardian.locationId !== null &&
     guardian.locationId === ward.locationId &&
     state.world.transitByAgent?.[guardianId] === undefined &&
-    state.world.transitByAgent?.[wardId] === undefined;
+    state.world.transitByAgent?.[wardId] === undefined &&
+    !isAgentOnOutwork(state.world, guardianId) &&
+    !isAgentOnOutwork(state.world, wardId);
   if (!together) return { outcome: 'guardian-away', effects: run.effects, guardianId };
   const recovery = input.policies.satietyRecoveryByCommodity;
   // The most filling food first; ties by name, so the same household feeds the same way.

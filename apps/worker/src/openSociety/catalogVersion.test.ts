@@ -33,6 +33,9 @@ const PINNED: Record<string, string> = {
   // economy follow-up: `world.set_production_line` (the firm's line).
   'open-capabilities-v101+open-capabilities-v102':
     'f38e569853e3bea4b34eb31c3ba3f05bc3d9c6c77f1bc3b9a7c01c4f9f4fc585',
+  // outwork-v1: `world.outwork` (depart for outside migrant work, remit home, return early).
+  'open-capabilities-v103+open-capabilities-v104':
+    '2d20f0068b0b721ccf99e5897883adff4587046669f01f4ab0cc526589032748',
 };
 
 /**

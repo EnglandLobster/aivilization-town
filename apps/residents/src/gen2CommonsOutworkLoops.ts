@@ -5,7 +5,7 @@
  * `do`, `go`, `say`, `propose`, `respond`, `give`, `appeal`, `habit`, `note`, `wait`) and asserts
  * physical and accounting conservation.
  */
-import { readW2bProjection } from '@aivilization/world';
+import { readOutworkByAgent, readStandingCrops, readW2bProjection } from '@aivilization/world';
 import type { Gen2LoopDefinition } from './gen2LoopAudit';
 import { advanceUntil, electOffice, ensureFundsViaGive } from './gen2W3Loops';
 
@@ -243,7 +243,7 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       const farm = h.enterprise('farm-coop');
       const owner = farm.ownerAgentId;
       const worker = farm.employeeAgentIds[0]!;
-      const crops = Object.values(h.runtime.state.world.standingCrops ?? {});
+      const crops = Object.values(readStandingCrops(h.runtime.state.world) ?? {});
       const veg = crops.find(
         (c) =>
           c.enterpriseId === 'farm-coop' &&
@@ -269,7 +269,7 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
 
       // 2. Advance to Day 30 06:00 (after midnight cadence matures the crop at Day 30 00:00).
       advanceUntil(h, veg.readyAt + 6 * 3_600_000);
-      const vegReady = h.runtime.state.world.standingCrops?.[veg.cropId];
+      const vegReady = readStandingCrops(h.runtime.state.world)?.[veg.cropId];
       if (vegReady?.status !== 'ready')
         return {
           ok: false,
@@ -329,14 +329,14 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
 
       const invBefore = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
       const seqBefore = h.runtime.state.worldSequence;
-      const remBefore = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
+      const remBefore = readStandingCrops(h.runtime.state.world)![veg.cropId]!.remainingQuantity;
       const wagesBefore = h.enterprise('farm-coop').cumulativeWages;
 
       // Advance 36 hours so the scheduled shift habit runs automatically and harvests into inventory.
       advanceUntil(h, h.runtime.state.world.clock.now + 36 * 3_600_000);
 
       const invAfter = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
-      const remAfter = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
+      const remAfter = readStandingCrops(h.runtime.state.world)![veg.cropId]!.remainingQuantity;
       // perishable-loss-v1: vegetables in the farm's stock lose a share each midnight; what spoiled
       // in the window was harvested all the same.
       const harvested =
@@ -369,7 +369,7 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       const invBeforeSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
       const seqBeforeSpoil = h.runtime.state.worldSequence;
       advanceUntil(h, veg.spoilAt + 6 * 3_600_000);
-      const vegSpoiled = h.runtime.state.world.standingCrops?.[veg.cropId];
+      const vegSpoiled = readStandingCrops(h.runtime.state.world)?.[veg.cropId];
       const invAfterSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
       if (
         vegSpoiled?.status !== 'spoiled' ||
@@ -389,6 +389,185 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         '未收余量逾期烂在地里且不入库',
         true,
         `${veg.cropId} 状态变为 spoiled，余量归 0，没有收进库存（库存 ${invBeforeSpoil} -> ${invAfterSpoil} 公斤只是存着的菜每天坏掉的那部分）`,
+      );
+      return { ok: true };
+    },
+  },
+  {
+    id: 'outwork.depart-earn-remit-and-return',
+    domain: '劳动力',
+    title:
+      '本镇失业成年人决定去外地打工（扣路费出镇）→ 离镇期间不在镇上、家人照常过日子 → 外地攒钱往家汇款 → 到期坐车回镇带回余钱',
+    role: '失业成年居民 + 同户家人',
+    run: async (h) => {
+      const adultUnemployed = Object.values(h.runtime.state.world.agents)
+        .filter(
+          (a) =>
+            a.job === null &&
+            a.balance >= 3_500 &&
+            h.runtime.state.lifeCourse?.residents[a.agentId]?.stage === 'adult',
+        )
+        .sort((a, b) => a.agentId.localeCompare(b.agentId));
+
+      const hhState = h.runtime.state.households;
+      const relatedIdsOf = (actorId: string): string[] => {
+        if (hhState === undefined) return [];
+        const rel = new Set<string>();
+        for (const k of Object.values(hhState.kin))
+          if (k.status === 'active' && k.memberIds.includes(actorId))
+            for (const id of k.memberIds) if (id !== actorId) rel.add(id);
+        for (const p of Object.values(hhState.partnerships))
+          if (p.status === 'active' && p.memberIds.includes(actorId))
+            for (const id of p.memberIds) if (id !== actorId) rel.add(id);
+        return [...rel].sort();
+      };
+      let migrant: string | undefined;
+      let familyMember: string | undefined;
+      for (const candidate of adultUnemployed) {
+        const kin = relatedIdsOf(candidate.agentId).find(
+          (id) =>
+            h.runtime.state.world.agents[id] !== undefined &&
+            h.runtime.state.lifeCourse?.residents[id]?.stage !== 'infant',
+        );
+        if (kin !== undefined) {
+          migrant = candidate.agentId;
+          familyMember = kin;
+          break;
+        }
+      }
+      if (migrant === undefined || familyMember === undefined) {
+        migrant = adultUnemployed[0]?.agentId;
+        familyMember = Object.keys(h.runtime.state.world.agents).find((id) => id !== migrant);
+      }
+      if (migrant === undefined || familyMember === undefined)
+        return { ok: false, step: '寻找失业成年居民与家人', reason: 'no-eligible-migrant' };
+
+      const migrantStartBal = h.agent(migrant).balance;
+      const supplyBeforeDepart = h.runtime.state.world.moneySupply;
+
+      // 1. Migrant opens 外地, picks 地级市电子厂 for 5 days (fare 35 元, daily net 170 元).
+      const depart = await h.pickAndDo(migrant, {
+        step: '居民在「外地」决定去地级市电子厂打工 5 天',
+        app: '外地',
+        more: true,
+        match: /^去外地打工：地级市电子厂/u,
+        quantity: '5',
+      });
+      if (!depart.ok) return { ok: false, step: '动身去外地打工', reason: 'depart-failed' };
+
+      const recDeparting = readOutworkByAgent(h.runtime.state.world)?.[migrant];
+      const balAfterDepart = h.agent(migrant).balance;
+      const supplyAfterDepart = h.runtime.state.world.moneySupply;
+      if (
+        recDeparting?.phase !== 'departing' ||
+        recDeparting.stayDays !== 5 ||
+        migrantStartBal - balAfterDepart !== 3_500 ||
+        supplyBeforeDepart - supplyAfterDepart !== 3_500
+      )
+        return {
+          ok: false,
+          step: '核对出镇路费扣款与货币流出守恒',
+          reason: `phase=${String(recDeparting?.phase)}, balDelta=${balAfterDepart - migrantStartBal}, supplyDelta=${supplyAfterDepart - supplyBeforeDepart}`,
+        };
+      h.record(
+        '出镇路费与外部流出账实一致',
+        true,
+        `${migrant} 付路费 35 元去地级市电子厂 5 天，镇内货币供应准确 -35 元`,
+      );
+
+      // 2. While away: 此地 shows away status with 0 in-town actions; family at home continues normal life.
+      const awayHere = await h.look(migrant, { more: true });
+      const awayBlocked = await h.g2(migrant, 'go', { to: 'county-square' });
+      const familyHere = await h.look(familyMember, { more: true });
+      if (awayHere.items.length !== 0 || awayBlocked.ok || familyHere.items.length === 0)
+        return {
+          ok: false,
+          step: '核对离镇隔离与家人照常在镇上生活',
+          reason: `awayItems=${awayHere.items.length}, awayMoveOk=${String(awayBlocked.ok)}, familyItems=${familyHere.items.length}`,
+        };
+      h.record(
+        '离镇期间不在镇上活动且家人照常过日子',
+        true,
+        `${migrant} 此地菜单为空且不能在镇内走动；家人 ${familyMember} 此地有 ${familyHere.items.length} 项正常活动`,
+      );
+
+      // 3. Advance 3 days (72h): migrant arrives (+4h) and settles 2 working days (+28h, +52h) -> 340 元 net outside.
+      const startNow = h.runtime.state.world.clock.now;
+      advanceUntil(h, startNow + 3 * DAY_MS);
+      const recWorking = readOutworkByAgent(h.runtime.state.world)?.[migrant];
+      if (
+        recWorking?.phase !== 'working' ||
+        recWorking.settledDays !== 2 ||
+        recWorking.outsideBalanceCents !== 34_000
+      )
+        return {
+          ok: false,
+          step: '核对外地到达并按日结算净工资',
+          reason: `phase=${String(recWorking?.phase)}, settledDays=${String(recWorking?.settledDays)}, outside=${String(recWorking?.outsideBalanceCents)}`,
+        };
+      h.record(
+        '外地按日结算工资与食宿',
+        true,
+        `已结 ${recWorking.settledDays}/${recWorking.stayDays} 天，外地手头余钱 ${recWorking.outsideBalanceCents / 100} 元`,
+      );
+
+      // 4. Migrant remits 200 元 home to family member via 外地 menu.
+      const familyBalBefore = h.agent(familyMember).balance;
+      const supplyBeforeRemit = h.runtime.state.world.moneySupply;
+      const remit = await h.pickAndDo(migrant, {
+        step: `在外地往家给 ${familyMember} 汇款 200 元`,
+        app: '外地',
+        more: true,
+        match: new RegExp(`^往家汇钱给 .*（${familyMember}）`, 'u'),
+        amount: '200 元',
+      });
+      if (!remit.ok) return { ok: false, step: '外地往家汇钱', reason: 'remit-failed' };
+
+      const familyBalAfter = h.agent(familyMember).balance;
+      const supplyAfterRemit = h.runtime.state.world.moneySupply;
+      const recAfterRemit = readOutworkByAgent(h.runtime.state.world)?.[migrant];
+      if (
+        familyBalAfter - familyBalBefore !== 20_000 ||
+        supplyAfterRemit - supplyBeforeRemit !== 20_000 ||
+        recAfterRemit?.outsideBalanceCents !== 14_000 ||
+        recAfterRemit.totalRemittedCents !== 20_000
+      )
+        return {
+          ok: false,
+          step: '核对汇款到账与外地余钱扣减守恒',
+          reason: `familyDelta=${familyBalAfter - familyBalBefore}, supplyDelta=${supplyAfterRemit - supplyBeforeRemit}, outside=${String(recAfterRemit?.outsideBalanceCents)}`,
+        };
+      h.record(
+        '外地汇款到家人账户且镇内货币供应准确增加',
+        true,
+        `家人 ${familyMember} +200 元，外地余钱 340 -> 140 元，镇内货币供应 +200 元`,
+      );
+
+      // 5. Advance past plannedReturnDepartAt + return travel -> returns to county-gate with 615 元.
+      const migrantBalBeforeReturn = h.agent(migrant).balance;
+      advanceUntil(
+        h,
+        recAfterRemit.plannedReturnDepartAt + recAfterRemit.oneWayTravelMs + 3_600_000,
+      );
+      const recAfterReturn = readOutworkByAgent(h.runtime.state.world)?.[migrant];
+      const migrantAfter = h.agent(migrant);
+      const broughtHome = migrantAfter.balance - migrantBalBeforeReturn;
+      const backHere = await h.look(migrant, { more: true });
+      if (
+        recAfterReturn !== undefined ||
+        migrantAfter.locationId !== 'county-gate' ||
+        broughtHome !== 61_500 ||
+        backHere.items.length === 0
+      )
+        return {
+          ok: false,
+          step: '核对到期回镇带回余钱并恢复镇内生活',
+          reason: `stillAway=${String(recAfterReturn !== undefined)}, loc=${String(migrantAfter.locationId)}, broughtHome=${broughtHome}, hereItems=${backHere.items.length}`,
+        };
+      h.record(
+        '到期坐车回镇带回余钱并恢复镇内活动',
+        true,
+        `${migrant} 回到镇口（county-gate），带回余钱 ${broughtHome / 100} 元（累计净赚 850 元 - 往返路费 70 元 = 780 元，其中 200 元已汇回家），恢复镇内活动`,
       );
       return { ok: true };
     },

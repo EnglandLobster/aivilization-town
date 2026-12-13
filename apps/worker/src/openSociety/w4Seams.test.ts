@@ -269,9 +269,9 @@ describe('W4 operations (S10, R3)', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W4_OPERATION_NAMES.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      '3e5e4d0b290dad06aaff8f59f8dce9838af3d0a4160d7934357ca685cc80c116',
+      '770a7e2696417bd2f7f15ba7f5accaf34745adccb668d896bcd97857194a35ac',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v101');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v103');
     expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
       "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v21'",
     );

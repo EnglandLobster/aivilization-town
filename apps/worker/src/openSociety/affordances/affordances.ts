@@ -12,7 +12,7 @@
  * not a tool.
  */
 import { createHash } from 'node:crypto';
-import type { WorldCommandPolicies } from '@aivilization/world';
+import { isAgentOnOutwork, type WorldCommandPolicies } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../jsonCommitments';
 import { OPEN_SOCIETY_TOOLS_BY_NAME } from '../catalog';
@@ -90,7 +90,14 @@ export function menuOf(
   context: AffordanceContext,
   app?: string,
 ): readonly (Affordance & { readonly handle: string })[] {
-  const all = providers.flatMap((provider) =>
+  // outwork-v1: while away from town on migrant work, no in-town place or town-app actions are
+  // offered; only outwork actions (remit home, early return) appear in 外地.
+  const activeProviders = isAgentOnOutwork(context.state.world, context.actorId)
+    ? app === '外地'
+      ? providers.filter((provider) => provider.id === 'outwork')
+      : []
+    : providers;
+  const all = activeProviders.flatMap((provider) =>
     app === undefined ? (provider.here?.(context) ?? []) : (provider.apps?.[app]?.(context) ?? []),
   );
   // A line the world would refuse this resident for want of capacity (a minor's contracts, posts,

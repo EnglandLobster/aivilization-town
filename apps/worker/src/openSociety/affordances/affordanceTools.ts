@@ -8,7 +8,11 @@
 import { proficiencyWords } from '../workProficiency';
 import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
-import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
+import {
+  readOutworkByAgent,
+  type TownDefinition,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { choice, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
@@ -27,6 +31,7 @@ import {
   workLines,
 } from './providers';
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
+import { outworkStatusLines } from './outworkProviders';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -91,13 +96,16 @@ export function lookAround(input: {
   const pending = pendingRequestsFor(state, manifest, policies, actorId);
   const context = { state, manifest, policies, actorId };
   const notes = statusLines(context, app);
+  const outwork = readOutworkByAgent(state.world)?.[actorId];
   return {
     ...(app === undefined
       ? {
           here:
-            place === null || place === undefined
-              ? null
-              : (state.world.locations[place]?.name ?? place),
+            outwork !== undefined
+              ? `外地·${outwork.destinationName}`
+              : place === null || place === undefined
+                ? null
+                : (state.world.locations[place]?.name ?? place),
         }
       : { app }),
     ...(notes.length === 0 ? {} : { now: notes }),
@@ -127,6 +135,11 @@ export function statusLines(
   app: string | undefined,
 ): string[] {
   const lines: string[] = [];
+  const outworkNotes = outworkStatusLines(context);
+  if (outworkNotes.length > 0) {
+    lines.push(...outworkNotes);
+    return lines;
+  }
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
   const busy = busyUntil(context);

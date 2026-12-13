@@ -8,13 +8,29 @@
  * `firm-production-v1` (`world.work` / `world.set_production_line`). Any remainder left unharvested
  * at `spoilAt` rots in the field (`StandingCropSpoiled`) and yields zero inventory.
  */
-import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import type { FirmProductionMade, FirmRecipe } from './residentLaborModel';
 
 export const STANDING_CROPS_VERSION = 'standing-crops-v1' as const;
 export const STANDING_CROP_RECIPE_PREFIX = 'standing-crop:' as const;
+
+type WorldProjectionWithStandingCrops = WorldProjection & {
+  readonly standingCrops?: Readonly<Record<string, StandingCropState>>;
+};
+
+export function readStandingCrops(
+  projection: WorldProjection,
+): Readonly<Record<string, StandingCropState>> | undefined {
+  return (projection as WorldProjectionWithStandingCrops).standingCrops;
+}
+
+export function writeStandingCrops(
+  projection: WorldProjection,
+  standingCrops: Readonly<Record<string, StandingCropState>>,
+): WorldProjection {
+  return { ...projection, standingCrops } as WorldProjectionWithStandingCrops;
+}
 
 export type StandingCropOpening = {
   readonly cropId: string;
@@ -202,7 +218,7 @@ export function standingCropCadenceFacts(
   projection: WorldProjection,
   boundary: number,
 ): readonly StandingCropCadenceFact[] {
-  const crops = projection.standingCrops;
+  const crops = readStandingCrops(projection);
   if (crops === undefined) return [];
   const facts: StandingCropCadenceFact[] = [];
   for (const crop of Object.values(crops).sort((a, b) => a.cropId.localeCompare(b.cropId, 'en'))) {
@@ -251,25 +267,20 @@ export function applyStandingCropEvent(
 ): WorldProjection | undefined {
   if (event.type !== 'StandingCropMatured' && event.type !== 'StandingCropSpoiled')
     return undefined;
-  const crops = projection.standingCrops;
+  const crops = readStandingCrops(projection);
   if (crops === undefined) return projection;
   const crop = crops[event.payload.cropId];
   if (crop === undefined) return projection;
   if (event.type === 'StandingCropMatured') {
     if (crop.status !== 'growing') return projection;
-    return {
-      ...projection,
-      standingCrops: { ...crops, [crop.cropId]: { ...crop, status: 'ready' } },
-    };
+    return writeStandingCrops(projection, {
+      ...crops,
+      [crop.cropId]: { ...crop, status: 'ready' },
+    });
   }
   if (crop.status === 'harvested' || crop.status === 'spoiled') return projection;
-  return {
-    ...projection,
-    standingCrops: {
-      ...crops,
-      [crop.cropId]: { ...crop, remainingQuantity: 0, status: 'spoiled' },
-    },
-  };
+  return writeStandingCrops(projection, {
+    ...crops,
+    [crop.cropId]: { ...crop, remainingQuantity: 0, status: 'spoiled' },
+  });
 }
-
-registerWorldEventApplier(applyStandingCropEvent);

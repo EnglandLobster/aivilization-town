@@ -218,6 +218,7 @@ export function worldExperiences(
         'agentId',
         'sourceAgentId',
         'targetAgentId',
+        'recipientId',
         'borrowerId',
         'employeeAgentId',
       ]) {

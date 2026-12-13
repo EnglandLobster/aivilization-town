@@ -55,6 +55,7 @@ import {
 } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { withG2Commons } from './commons';
+import { COUNTY_G2_OUTWORK } from './outwork';
 import { withG2StandingCrops } from './standingCrops';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
@@ -595,6 +596,7 @@ export function countyTownG2DefinitionFor(
                 passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
                 needs: G2_LIVING_NEEDS,
                 equipment: g2Equipment(opening),
+                outwork: COUNTY_G2_OUTWORK,
                 ...SUBSTRATE_CLAUSES,
               },
             }),
@@ -655,6 +657,7 @@ export function countyTownG2DefinitionFor(
               passersBy: FISHBOWL_PASSERS_BY,
               needs: FISHBOWL_LIVING_NEEDS,
               equipment: g2Equipment(opening),
+              outwork: COUNTY_G2_OUTWORK,
               circumstances,
               ...SUBSTRATE_CLAUSES,
             },

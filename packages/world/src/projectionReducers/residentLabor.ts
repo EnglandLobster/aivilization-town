@@ -21,8 +21,10 @@ import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '.
 import { enterpriseUtilityLimit } from '../handlers/utilityNetwork';
 import {
   applyStandingCropHarvest,
+  readStandingCrops,
   standingCropHarvestMade,
   standingCropIdFromRecipe,
+  writeStandingCrops,
 } from '../standingCrops';
 
 export function applyResidentLaborProjection(
@@ -198,7 +200,7 @@ export function applyResidentLaborProjection(
     recipe && p.labor
       ? standingCropId !== undefined
         ? standingCropHarvestMade(
-            w.standingCrops?.[standingCropId],
+            readStandingCrops(w)?.[standingCropId],
             recipe,
             initialEnterprise.enterpriseId,
             s.locationId,
@@ -284,16 +286,14 @@ export function applyResidentLaborProjection(
     if (recipeBySession !== undefined)
       recipeBySession = Object.fromEntries(Object.entries(recipeBySession).filter(kept));
   }
+  const currentStandingCrops = readStandingCrops(w);
   const nextStandingCrops =
     standingCropId !== undefined && made !== undefined
-      ? applyStandingCropHarvest(w.standingCrops, standingCropId, made.units)
-      : w.standingCrops;
-  return {
+      ? applyStandingCropHarvest(currentStandingCrops, standingCropId, made.units)
+      : currentStandingCrops;
+  const nextWorld: WorldProjection = {
     ...w,
     enterprises,
-    ...(nextStandingCrops !== undefined && nextStandingCrops !== w.standingCrops
-      ? { standingCrops: nextStandingCrops }
-      : {}),
     agents: a
       ? cowSet('agents', w.agents, s.actorId, {
           ...a,
@@ -311,4 +311,7 @@ export function applyResidentLaborProjection(
       ...(recipeBySession === undefined ? {} : { recipeBySession }),
     },
   };
+  return nextStandingCrops !== undefined && nextStandingCrops !== currentStandingCrops
+    ? writeStandingCrops(nextWorld, nextStandingCrops)
+    : nextWorld;
 }

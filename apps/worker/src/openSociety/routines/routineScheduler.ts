@@ -1,3 +1,4 @@
+import { isAgentOnOutwork } from '@aivilization/world';
 import { formatYuan } from '@aivilization/economy';
 import { personallyControls } from '@aivilization/authority';
 import type { OpenAgentRoutinesPolicy } from '@aivilization/agent-runtime';
@@ -70,7 +71,7 @@ export function ownedFoodSource(
   spec: Extract<RoutineSpec, { kind: 'eat' }>,
 ): OwnedFoodSource | undefined {
   const agent = state.world.agents[actorId];
-  if (agent === undefined) return undefined;
+  if (agent === undefined || isAgentOnOutwork(state.world, actorId)) return undefined;
   for (const food of spec.foods) {
     if (food.from === 'inventory') {
       if ((agent.inventory[food.commodity] ?? 0) >= spec.quantityPerMeal)
@@ -112,7 +113,7 @@ export function occurrenceFor(
   const dayEnd = dayStart + dayLengthMs;
   const createdAt = routine.createdAt ?? 0;
   const agent = state.world.agents[actorId];
-  if (agent === undefined) return undefined;
+  if (agent === undefined || isAgentOnOutwork(state.world, actorId)) return undefined;
 
   const make = (
     key: string,

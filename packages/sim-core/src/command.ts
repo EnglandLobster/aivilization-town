@@ -44,6 +44,7 @@ export type CoreCommandType =
   | 'AgentCloseEnterprise'
   | 'AgentSetEnterpriseJobPosting'
   | 'AgentSetProductionLine'
+  | 'AgentOutwork'
   | 'AgentLeaveEnterprise'
   | 'AgentLeavePublicJob'
   | 'AgentLayoffEnterpriseEmployee'

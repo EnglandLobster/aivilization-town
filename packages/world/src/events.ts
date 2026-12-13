@@ -1,3 +1,11 @@
+import type {
+  ResidentOutworkArrivedOutsidePayload,
+  ResidentOutworkDepartedPayload,
+  ResidentOutworkRemittedPayload,
+  ResidentOutworkReturnedPayload,
+  ResidentOutworkReturnStartedPayload,
+  ResidentOutworkWageSettledPayload,
+} from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type {
@@ -2185,6 +2193,12 @@ export type WorldEventPayloadByType = {
   readonly StandingCropSpoiled: StandingCropSpoiledPayload;
   readonly GoodsSpoiled: GoodsSpoiledPayload;
   readonly EnterpriseEquipmentValued: EnterpriseEquipmentValuedPayload;
+  readonly ResidentOutworkDeparted: ResidentOutworkDepartedPayload;
+  readonly ResidentOutworkArrivedOutside: ResidentOutworkArrivedOutsidePayload;
+  readonly ResidentOutworkWageSettled: ResidentOutworkWageSettledPayload;
+  readonly ResidentOutworkRemitted: ResidentOutworkRemittedPayload;
+  readonly ResidentOutworkReturnStarted: ResidentOutworkReturnStartedPayload;
+  readonly ResidentOutworkReturned: ResidentOutworkReturnedPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

@@ -2094,9 +2094,9 @@ describe('authority lifecycle and memory-sync scoping', () => {
     });
     const snapshot = authority.getSnapshot();
     expect(Object.keys(snapshot.projection.agents)).toHaveLength(4);
-    expect(snapshot.projection.moneySupply).toBe(1_200);
-    expect(snapshot.partitionAccountsByKey?.[partitionA]?.moneySupply).toBe(600);
-    expect(snapshot.partitionAccountsByKey?.[partitionB]?.moneySupply).toBe(600);
+    expect(snapshot.projection.moneySupply).toBe(21_000);
+    expect(snapshot.partitionAccountsByKey?.[partitionA]?.moneySupply).toBe(10_500);
+    expect(snapshot.partitionAccountsByKey?.[partitionB]?.moneySupply).toBe(10_500);
 
     const deliveryA = authority
       .readInbox({ partitionKey: partitionA, consumerId: 'migration-a' })

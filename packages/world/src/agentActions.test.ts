@@ -99,21 +99,21 @@ describe('agent action command handlers', () => {
             locationId: null,
             physiology: { energy: 100, satiety: 100, health: 100 },
             educationScore: 0,
-            balance: 100,
+            balance: 10_000,
             residentialTier: 1,
             job: null,
             inventory: {},
           },
-          moneySupplyDelta: 100,
+          moneySupplyDelta: 10_000,
         },
       },
     ]);
 
     const replayed = events.reduce(applyWorldEvent, projection);
-    expect(replayed.moneySupply).toBe(600);
+    expect(replayed.moneySupply).toBe(10_500);
     expect(replayed.agents['agent-ada']).toMatchObject({
       agentId: 'agent-ada',
-      balance: 100,
+      balance: 10_000,
       registration: {
         registrationId: 'register-agent-ada',
         creatorId: 'participant-7',

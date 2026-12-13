@@ -69,11 +69,12 @@ export { WARD_CARE_KINDS };
 
 const GUARDIAN_ROUTINE_VERSION = 'guardian-household-routine-v1' as const;
 
-const CARE_COST: Readonly<Record<WardCareKind, number>> = {
-  eat: 3,
-  wear: 1,
-  care: 1,
-  schooling: 2,
+/** Routine ward-care unit costs in integer cents (`money-cents-v1`: 3 / 1 / 1 / 2 元). */
+export const WARD_CARE_COST_CENTS: Readonly<Record<WardCareKind, number>> = {
+  eat: 300,
+  wear: 100,
+  care: 100,
+  schooling: 200,
 };
 
 const CARE_OPERATION: Readonly<Record<WardCareKind, GuardianshipOperation>> = {
@@ -127,7 +128,7 @@ export function planWardCare(input: {
     return { accepted: false, reason: `guardian-not-authorized:${operationId}` };
   if (!isWard(input.state.guardianships, input.wardId))
     return { accepted: false, reason: `not-a-ward:${input.wardId}` };
-  const cost = CARE_COST[input.kind];
+  const cost = WARD_CARE_COST_CENTS[input.kind];
   if (!Number.isFinite(input.guardianBalance) || input.guardianBalance < cost)
     return { accepted: false, reason: `guardian-cannot-pay:${input.guardianId}` };
   return {

@@ -12,10 +12,10 @@ const run = runVisitorGoldenScenario();
 describe('Track V golden-town v2 scenario', () => {
   test('two seasonal visitors spend in town, leave, and never enter the population', () => {
     expect(run.visitors.identities).toHaveLength(2);
-    expect(run.visitors.spentTotal).toBe(50);
+    expect(run.visitors.spentTotal).toBe(5_000);
     expect([...run.visitors.departed].sort()).toEqual(['v-traveler-a', 'v-traveler-b'].sort());
-    // The leftover (70 + 70) never entered the town: only the 50 spent is in circulation.
-    expect(run.visitors.leftoverTotal).toBe(140);
+    // The leftover (70 + 70 元) never entered the town: only the 50 元 spent is in circulation.
+    expect(run.visitors.leftoverTotal).toBe(14_000);
     expect(run.population.visitorIds).toEqual(['v-traveler-a', 'v-traveler-b']);
     expect(run.population.countedResidents).not.toContain('v-traveler-a');
     expect(run.population.countedResidents).not.toContain('v-traveler-b');
@@ -24,28 +24,28 @@ describe('Track V golden-town v2 scenario', () => {
   });
 
   test('the BoP two new classes carry the whole boundary inflow and leave nothing unclassified', () => {
-    expect(run.bop.visitorSpending).toBe(50);
-    expect(run.bop.transferSchedule).toBe(144);
+    expect(run.bop.visitorSpending).toBe(5_000);
+    expect(run.bop.transferSchedule).toBe(14_400);
     expect(run.bop.unclassified).toBe(0);
-    expect(run.bop.moneySupplyChange).toBe(194);
+    expect(run.bop.moneySupplyChange).toBe(19_400);
     expect(run.bop.identityHolds).toBe(true);
   });
 
   test('the retirement fact triggers the definition pension schedule', () => {
     expect(run.pension.residentId).toBe('r-chen-gusheng');
     expect(run.pension.scheduleId).toBe('pension-v2');
-    expect(run.pension.amount).toBe(144);
+    expect(run.pension.amount).toBe(14_400);
     expect(run.live.agents['r-chen-gusheng']?.retiredAtMs).toBe(run.pension.retiredAt);
-    expect(run.live.agents['r-chen-gusheng']?.balance).toBe(644);
+    expect(run.live.agents['r-chen-gusheng']?.balance).toBe(64_400);
   });
 
   test('a subsidy pays while the budget lasts and is refused when it does not', () => {
-    expect(run.subsidy.paid).toBe(120);
-    expect(run.subsidy.budgetBefore).toBe(200);
-    expect(run.subsidy.budgetAfter).toBe(80);
+    expect(run.subsidy.paid).toBe(12_000);
+    expect(run.subsidy.budgetBefore).toBe(20_000);
+    expect(run.subsidy.budgetAfter).toBe(8_000);
     expect(run.subsidy.budgetAfter).toBeGreaterThanOrEqual(0);
     expect(run.subsidy.refusalReason).toBe('sector-subsidy:budget-insufficient');
-    expect(run.live.moneySupply).toBe(run.openingWorld.moneySupply + 194);
+    expect(run.live.moneySupply).toBe(run.openingWorld.moneySupply + 19_400);
   });
 
   test('the live snapshot is byte-identical to its genesis replay', () => {

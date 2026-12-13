@@ -233,7 +233,7 @@ function buildOpeningWorld(fixture: W2aCountyFixture): WorldProjection {
     residenceLocationId: homeOf(person.householdId) as never,
     physiology: { energy: 100, satiety: 100, health: 100 },
     educationScore: 0,
-    balance: 500,
+    balance: 50_000,
     residentialTier: 1,
     job: null,
     inventory: {},
@@ -257,11 +257,11 @@ function buildOpeningWorld(fixture: W2aCountyFixture): WorldProjection {
     },
   }));
   const enterprises = [
-    enterprise('e-tea', 'tea-house', 'r-qian-zhanggui', 200),
-    enterprise('e-noodle', 'noodle-shop', 'r-zhou-mianxiang', 300),
-    enterprise('e-repair', 'repair-shop', 'r-wang-xiu', 100),
+    enterprise('e-tea', 'tea-house', 'r-qian-zhanggui', 20_000),
+    enterprise('e-noodle', 'noodle-shop', 'r-zhou-mianxiang', 30_000),
+    enterprise('e-repair', 'repair-shop', 'r-wang-xiu', 10_000),
   ];
-  const budgetBefore = 200;
+  const budgetBefore = 20_000;
   const moneySupply =
     agents.reduce((sum, agent) => sum + agent.balance, 0) +
     enterprises.reduce((sum, entry) => sum + entry.balance, 0) +
@@ -370,7 +370,7 @@ function run(): VisitorScenarioResult {
   commit(pensionPlan.event);
 
   // 3. Deterministic seasonal arrivals; the boundary wallet starts outside the town.
-  const initialBalances = [100, 90];
+  const initialBalances = [10_000, 9_000];
   for (const [index, visitor] of identities.entries()) {
     commit(
       planVisitorArrival({
@@ -387,7 +387,7 @@ function run(): VisitorScenarioResult {
   const spendPlanA = planVisitorSpend({
     visitor: identities[0]!,
     walletBalance: initialBalances[0]!,
-    amount: 30,
+    amount: 3_000,
     sellerId: 'e-tea',
     sellerKind: 'enterprise',
     at: OPENING + DAY + 2 * 3_600_000,
@@ -402,7 +402,7 @@ function run(): VisitorScenarioResult {
   const spendPlanB = planVisitorSpend({
     visitor: identities[1]!,
     walletBalance: initialBalances[1]!,
-    amount: 20,
+    amount: 2_000,
     sellerId: 'e-noodle',
     sellerKind: 'enterprise',
     at: OPENING + DAY + 3 * 3_600_000,
@@ -413,7 +413,7 @@ function run(): VisitorScenarioResult {
   });
   if (!spendPlanB.accepted) throw new Error(spendPlanB.reason);
   commit(spendPlanB.event);
-  const spentTotal = 30 + 20;
+  const spentTotal = 3_000 + 2_000;
 
   // 5. Departure: the leftover never entered the town.
   commit(timeAdvance(OPENING, OPENING + 3 * DAY, sequence++));
@@ -445,7 +445,7 @@ function run(): VisitorScenarioResult {
   const firstSubsidy = planSectorSubsidy({
     schedule: subsidySchedule,
     industryTag: 'retail',
-    base: 200,
+    base: 20_000,
     budgetAccountId: BUDGET_ACCOUNT,
     recipientId: 'e-repair',
     recipientKind: 'enterprise',
@@ -461,7 +461,7 @@ function run(): VisitorScenarioResult {
   const secondSubsidy = planSectorSubsidy({
     schedule: subsidySchedule,
     industryTag: 'retail',
-    base: 200,
+    base: 20_000,
     budgetAccountId: BUDGET_ACCOUNT,
     recipientId: 'e-repair',
     recipientKind: 'enterprise',

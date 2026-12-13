@@ -247,7 +247,7 @@ describe('both-partner consent and deterministic age laws', () => {
       kind: 'schooling',
       at: OPENING,
       payeeId: 'school',
-      guardianBalance: 100,
+      guardianBalance: 10_000,
     });
     expect(plan.accepted).toBe(true);
     if (!plan.accepted) return;
@@ -262,7 +262,7 @@ describe('both-partner consent and deterministic age laws', () => {
         kind,
         at: OPENING,
         payeeId: 'r-mother',
-        guardianBalance: 100,
+        guardianBalance: 10_000,
       });
       expect(each.accepted, kind).toBe(true);
       if (each.accepted) {
@@ -283,7 +283,7 @@ describe('both-partner consent and deterministic age laws', () => {
         kind: 'schooling',
         at: OPENING,
         payeeId: 'school',
-        guardianBalance: 100,
+        guardianBalance: 10_000,
       }),
     ).toEqual({ accepted: false, reason: 'guardian-not-for-ward:r-mother' });
   });

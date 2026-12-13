@@ -15,7 +15,7 @@ export type LifeCourseBirthVersion = typeof LIFE_COURSE_BIRTH_VERSION;
 /** The physical terms of gestation. `gestationDays` itself comes from the definition. */
 export type BirthPolicy = {
   readonly version: LifeCourseBirthVersion;
-  /** Money the household spends per gestation day; the family pays it, never the town. */
+  /** Money (integer cents) the household spends per gestation day; the family pays it, never the town. */
   readonly gestationCostPerDay: number;
   /** The carrying partner's labor capacity while pregnant, as a fraction of their stage's. */
   readonly gestationLaborCapacityMultiplier: number;
@@ -23,7 +23,8 @@ export type BirthPolicy = {
 
 export const DEFAULT_BIRTH_POLICY: BirthPolicy = {
   version: LIFE_COURSE_BIRTH_VERSION,
-  gestationCostPerDay: 4,
+  /** 4 元/day in integer cents (`money-cents-v1`). */
+  gestationCostPerDay: 400,
   gestationLaborCapacityMultiplier: 0.5,
 };
 

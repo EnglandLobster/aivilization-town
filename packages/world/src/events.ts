@@ -123,7 +123,8 @@ import type { InterTownEventPayloadByType } from './interTownEvents';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
 export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
-export const RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE = 100;
+/** Initial cash balance for runtime-registered and in-migrating agents (whole cents: 100 元). */
+export const RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE = 10_000;
 export const RUNTIME_AGENT_REGISTRATION_INITIAL_RESIDENTIAL_TIER = 1;
 export const RUNTIME_AGENT_REGISTRATION_INITIAL_PHYSIOLOGY = {
   energy: 100,

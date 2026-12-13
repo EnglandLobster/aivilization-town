@@ -114,7 +114,7 @@ export function pensionPeriod(scheduleId: string, periodIndex: number): string {
 
 /**
  * Decide the benefit due exactly at `at`. A period boundary is the retirement instant and every
- * whole period after it; a partial period is not paid early. Amounts are whole currency units.
+ * whole period after it; a partial period is not paid early. Amounts are whole cents.
  */
 export function decidePensionTransfer(input: {
   readonly schedule: PensionSchedule;
@@ -163,7 +163,7 @@ export function decidePensionTransfer(input: {
   };
 }
 
-/** The schedule the county-v2 definition names as `pension-v2`. */
+/** The schedule the county-v2 definition names as `pension-v2` (whole cents, `money-cents-v1`). */
 export const DEFAULT_PENSION_SCHEDULE: PensionSchedule = {
   version: PENSION_SCHEDULE_VERSION,
   scheduleId: 'pension-v2',
@@ -174,18 +174,18 @@ export const DEFAULT_PENSION_SCHEDULE: PensionSchedule = {
       insuranceClass: 'standard',
       minimumAgeDays: 21_900,
       periodDays: 30,
-      baseAmount: 120,
-      ageBonusPerYear: 2,
-      maximumAgeBonus: 40,
+      baseAmount: 12_000,
+      ageBonusPerYear: 200,
+      maximumAgeBonus: 4_000,
     },
     {
       cohortId: 'pension-v2-farm',
       insuranceClass: 'farm',
       minimumAgeDays: 21_900,
       periodDays: 30,
-      baseAmount: 100,
-      ageBonusPerYear: 3,
-      maximumAgeBonus: 60,
+      baseAmount: 10_000,
+      ageBonusPerYear: 300,
+      maximumAgeBonus: 6_000,
     },
   ],
 };

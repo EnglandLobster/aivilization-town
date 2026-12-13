@@ -146,7 +146,13 @@ export function personCards(
       ...(page === undefined ? {} : { page }),
       // Whether a private message reaches them now (a contact or a reply right), as a phone
       // book tells: live runs 5 and 6 refused 80 messages to people the sender could not reach.
-      reach: canMessage(state, actorId, id) ? ('message' as const) : ('in-person' as const),
+      // Only where messages need a contact: elsewhere every message reaches, and the card is as it
+      // was.
+      ...(state.w2b?.families['contacts'] === undefined
+        ? {}
+        : {
+            reach: canMessage(state, actorId, id) ? ('message' as const) : ('in-person' as const),
+          }),
       facts,
       ...(met === undefined
         ? {}

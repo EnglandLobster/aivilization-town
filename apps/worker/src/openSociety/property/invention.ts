@@ -18,7 +18,9 @@ import {
   handleFranchiseSignPost,
   handlePatentFile,
   handlePatentLicense,
+  infringingRuns,
   patentsOf,
+  w3PropertyStateOf,
 } from '@aivilization/world';
 import {
   consentGate,
@@ -202,6 +204,31 @@ export function patentLicense(context: FeatureOperationContext): FeatureOperatio
 export function patentRead(context: FeatureOperationContext): FeatureOperationOutcome {
   const patents = patentsOf(context.state.world);
   const at = nowOf(context);
+  const runs = Object.values(w3PropertyStateOf(context.state.world).production?.runs ?? {});
+  const producers = [...new Set(runs.map((run) => run.producerId))].sort((a, b) =>
+    a.localeCompare(b, 'en'),
+  );
+  const infringements: {
+    readonly patentId: string;
+    readonly defendantId: string;
+    readonly runs: ReturnType<typeof infringingRuns>;
+    readonly totalAmount: number;
+  }[] = [];
+  for (const record of Object.values(patents.patents)) {
+    if (record.grant.holderId !== context.actorId) continue;
+    for (const defendantId of producers) {
+      if (defendantId === context.actorId) continue;
+      const found = infringingRuns(context.state.world, record.grant.patentId, defendantId);
+      if (found.length > 0) {
+        infringements.push({
+          patentId: record.grant.patentId,
+          defendantId,
+          runs: found,
+          totalAmount: found.reduce((sum, item) => sum + item.amount, 0),
+        });
+      }
+    }
+  }
   return read({
     patents: Object.values(patents.patents).map((record) => ({
       ...record.grant,
@@ -218,6 +245,7 @@ export function patentRead(context: FeatureOperationContext): FeatureOperationOu
       )
       .filter((license) => license !== undefined)
       .map((license) => license.licenseId),
+    infringements,
   });
 }
 

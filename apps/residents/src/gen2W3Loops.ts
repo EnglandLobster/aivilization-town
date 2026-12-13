@@ -7,12 +7,19 @@
  */
 import {
   commerceFreedomStateOf,
+  compositesOf,
+  formatsOf,
+  franchiseSignsOf,
+  infringingRuns,
   landFundBalance,
   partnershipProjectionOf,
   partyBalance,
+  patentsOf,
   propertyRegistryOf,
   readW3CityProjection,
   readW3InstitutionState,
+  registryStateOf,
+  researchStateOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
@@ -1461,6 +1468,473 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       return deliverOk
         ? { ok: true }
         : { ok: false, step: '核对货运交付结果', reason: 'carriage-deliver-mismatch' };
+    },
+  },
+  {
+    id: 'w3.research-composite-patent-and-infringement',
+    domain: '创新与专利',
+    title:
+      '两项跨家族研发试验 → 登记发明并传授工艺 → 登记复合发明 → 申请专利 → 许可生产自动付许可费 → 无许可侵权生产被 infringingRuns 检出 → 专利权人在「组织」起诉 → 民选法官判赔且钱物守恒',
+    role: '发明人 + 受教者 + 被许可人 + 侵权人 + 民选法官',
+    run: async (h) => {
+      const adults = h.adultIds();
+      const judge = adults[0]!;
+      const inventor = adults[1]!;
+      const learner = adults[2]!;
+      const licensee = adults[3]!;
+      const infringer = adults[4]!;
+
+      const elected = await electOffice(h, '法官', judge);
+      h.record('选出法官审理专利侵权案', elected.ok, elected.ok ? judge : `${elected.reason}`);
+      if (!elected.ok) return { ok: false, step: '选出法官', reason: `${elected.reason}` };
+
+      await ensureFundsViaGive(h, inventor, 200_000);
+      await ensureFundsViaGive(h, learner, 20_000);
+      await ensureFundsViaGive(h, licensee, 120_000);
+      await ensureFundsViaGive(h, infringer, 120_000);
+
+      // 1. Buy trial inputs (`面粉`, `黏土`, `砂石`) and run 2 distinct-family research trials.
+      for (const good of ['面粉', '黏土', '砂石']) {
+        const bought = await h.pickAndDo(inventor, {
+          step: `外地买研发试料 ${good}×10`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          quantity: '10',
+        });
+        if (!bought.ok) return { ok: false, step: `采购试料 ${good}`, reason: 'buy-input-failed' };
+      }
+
+      for (const rootId of ['recipe:noodles', 'recipe:bricks']) {
+        const started = await h.pickAndDo(inventor, {
+          step: `组织 App 发起研发试验（${rootId}）`,
+          app: '组织',
+          more: true,
+          match: new RegExp(`^发起工艺研发试验（基于 ${rootId}`, 'u'),
+        });
+        if (!started.ok)
+          return { ok: false, step: `发起研发试验 ${rootId}`, reason: 'research-start-failed' };
+
+        const trial = Object.values(researchStateOf(h.runtime.state.world)?.trials ?? {}).find(
+          (t) => t.setting.researcherId === inventor && t.completed === undefined,
+        );
+        if (trial === undefined)
+          return { ok: false, step: '查验研发试验', reason: 'trial-missing' };
+
+        const done = await h.pickAndDo(inventor, {
+          step: `组织 App 完成研发试验 ${trial.setting.trialId}`,
+          app: '组织',
+          more: true,
+          match: new RegExp(`^完成研发试验 ${trial.setting.trialId}`, 'u'),
+        });
+        if (!done.ok)
+          return { ok: false, step: '完成研发试验', reason: 'research-complete-failed' };
+
+        const reg = await h.pickAndDo(inventor, {
+          step: `组织 App 登记发明成果（${trial.setting.trialId}）`,
+          app: '组织',
+          more: true,
+          match: new RegExp(`^登记发明成果（试验 ${trial.setting.trialId}`, 'u'),
+        });
+        if (!reg.ok)
+          return { ok: false, step: '登记发明成果', reason: 'invention-register-failed' };
+      }
+
+      const inventions = Object.values(
+        registryStateOf(h.runtime.state.world)?.registry.records ?? {},
+      ).filter((r) => r.registrantId === inventor);
+      h.record('核对两项跨家族发明已登记', inventions.length === 2, `已登记=${inventions.length}`);
+      if (inventions.length !== 2)
+        return { ok: false, step: '核对两项发明', reason: 'inventions-count-mismatch' };
+
+      // 2. Teach one registered invention to `learner` for 20 元 (`knowledge-transfer-v1`).
+      const teachTarget = inventions[0]!;
+      const invBalBeforeTeach = h.agent(inventor).balance;
+      const lrnBalBeforeTeach = h.agent(learner).balance;
+      const supplyBeforeTeach = h.moneySupply();
+
+      const propTeach = await h.pickAndDo(inventor, {
+        step: `组织 App 传授发明工艺 ${teachTarget.artifactId}（学费 20 元）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^传授发明工艺 ${teachTarget.artifactId}`, 'u'),
+        to: learner,
+        amount: '20 元',
+      });
+      const teachRef = (
+        propTeach.outcome?.parsed?.data as { readonly agreement?: string } | undefined
+      )?.agreement;
+      if (!propTeach.ok || teachRef === undefined)
+        return { ok: false, step: '发起知识传授', reason: 'knowledge-teach-propose-failed' };
+
+      const lrnAccept = await h.g2(learner, 'respond', { ref: teachRef, answer: 'accept' });
+      const lrnHolds =
+        registryStateOf(h.runtime.state.world)?.registry.holdings[
+          `${learner}/${teachTarget.artifactId}`
+        ] !== undefined;
+      const teachOk =
+        lrnAccept.ok &&
+        lrnHolds &&
+        h.agent(inventor).balance - invBalBeforeTeach === 2_000 &&
+        lrnBalBeforeTeach - h.agent(learner).balance === 2_000 &&
+        h.moneySupply() === supplyBeforeTeach;
+      h.record(
+        '核对知识传授持有权与 20 元学费守恒',
+        teachOk,
+        `受教持有=${String(lrnHolds)} 学费=${(h.agent(inventor).balance - invBalBeforeTeach) / 100}元`,
+      );
+      if (!teachOk) return { ok: false, step: '核对知识传授', reason: 'knowledge-teach-mismatch' };
+
+      // 3. Register cross-family composite invention (`composite.register`) and file patent (`patent.file`).
+      const treasuryBeforeComp = h.runtime.state.world.treasury ?? 0;
+      const compReg = await h.pickAndDo(inventor, {
+        step: '组织 App 登记跨家族复合发明（面+砖工艺）',
+        app: '组织',
+        more: true,
+        match: /^登记复合发明（合并 /u,
+        text: '窑烘挂面',
+      });
+      if (!compReg.ok)
+        return { ok: false, step: '登记复合发明', reason: 'composite-register-failed' };
+
+      const compRecord = Object.values(compositesOf(h.runtime.state.world).records).find(
+        (r) => r.registrantId === inventor,
+      );
+      const compFee = h.runtime.townDefinition.w3!.composite!.registrationFee;
+      const compOk =
+        compRecord !== undefined &&
+        (h.runtime.state.world.treasury ?? 0) - treasuryBeforeComp === compFee;
+      h.record(
+        '核对复合发明登记与登记费入国库',
+        compOk,
+        `spec=${compRecord?.spec.specificationId ?? '无'} 登记费=${compFee / 100}元`,
+      );
+      if (!compOk) return { ok: false, step: '核对复合发明登记', reason: 'composite-mismatch' };
+
+      const treasuryBeforePat = h.runtime.state.world.treasury ?? 0;
+      const patFiled = await h.pickAndDo(inventor, {
+        step: '组织 App 为复合发明申请专利（30 天）',
+        app: '组织',
+        more: true,
+        match: /^为复合发明 .*申请专利/u,
+        quantity: '30',
+      });
+      if (!patFiled.ok) return { ok: false, step: '申请专利', reason: 'patent-file-failed' };
+
+      const patentId = patentsOf(h.runtime.state.world).byArtifact[compRecord.spec.specificationId];
+      const patFee = h.runtime.townDefinition.w3!.patents!.filingFee;
+      const patOk =
+        patentId !== undefined &&
+        (h.runtime.state.world.treasury ?? 0) - treasuryBeforePat === patFee;
+      h.record(
+        '核对专利授权与申请费入国库',
+        patOk,
+        `patentId=${patentId ?? '无'} 申请费=${patFee / 100}元`,
+      );
+      if (!patOk) return { ok: false, step: '核对专利授权', reason: 'patent-mismatch' };
+
+      // 4. Grant per-unit patent license (2 元/unit) to `licensee` and verify licensed production pays royalty.
+      const propLic = await h.pickAndDo(inventor, {
+        step: `组织 App 授予 ${licensee} 专利许可（每件 2 元，15 天）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^授予专利 ${patentId} 按件实施许可`, 'u'),
+        to: licensee,
+        amount: '2 元',
+        quantity: '15',
+      });
+      const licRef = (propLic.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
+        ?.agreement;
+      if (!propLic.ok || licRef === undefined)
+        return { ok: false, step: '发起专利许可', reason: 'patent-license-propose-failed' };
+
+      const licAccept = await h.g2(licensee, 'respond', { ref: licRef, answer: 'accept' });
+      h.record(
+        '被许可人答应专利实施许可',
+        licAccept.ok,
+        licAccept.ok ? licRef : `${licAccept.error}`,
+      );
+      if (!licAccept.ok)
+        return { ok: false, step: '被许可人答应许可', reason: 'patent-license-accept-failed' };
+
+      for (const producer of [licensee, infringer]) {
+        for (const good of ['挂面', '砖']) {
+          const buy = await h.pickAndDo(producer, {
+            step: `${producer} 外地买复合原料 ${good}×2`,
+            app: '外地',
+            more: true,
+            match: new RegExp(`^从外地买 ${good}，`, 'u'),
+            quantity: '2',
+          });
+          if (!buy.ok)
+            return { ok: false, step: `买原料 ${good}`, reason: 'buy-comp-input-failed' };
+        }
+      }
+
+      const invBeforeLicRun = h.agent(inventor).balance;
+      const licBeforeRun = h.agent(licensee).balance;
+      const supplyBeforeLicRun = h.moneySupply();
+      const licRun = await h.pickAndDo(licensee, {
+        step: '被许可人在市集 App 按公开专利配方生产 1 批（自动付许可费）',
+        app: '市集',
+        more: true,
+        match: /^按公开专利配方生产 /u,
+        quantity: '1',
+      });
+      if (!licRun.ok) return { ok: false, step: '被许可人生产', reason: 'licensed-produce-failed' };
+
+      const royaltyPaid = h.agent(inventor).balance - invBeforeLicRun;
+      const licRunOk =
+        royaltyPaid > 0 &&
+        licBeforeRun - h.agent(licensee).balance === royaltyPaid &&
+        h.moneySupply() === supplyBeforeLicRun &&
+        infringingRuns(h.runtime.state.world, patentId, licensee).length === 0;
+      h.record(
+        '核对许可生产自动支付专利许可费且不被判侵权',
+        licRunOk,
+        `实付许可费=${royaltyPaid / 100}元 侵权记录=${infringingRuns(h.runtime.state.world, patentId, licensee).length}`,
+      );
+      if (!licRunOk) return { ok: false, step: '核对许可生产', reason: 'licensed-run-mismatch' };
+
+      // 5. Unlicensed `infringer` produces via `市集` App -> `infringingRuns` detects -> inventor sues -> judge rules damages!
+      const infRun = await h.pickAndDo(infringer, {
+        step: '无许可居民在市集 App 擅自按公开专利配方生产 1 批',
+        app: '市集',
+        more: true,
+        match: /^按公开专利配方生产 /u,
+        quantity: '1',
+      });
+      if (!infRun.ok) return { ok: false, step: '侵权生产', reason: 'infringing-produce-failed' };
+
+      const detected = infringingRuns(h.runtime.state.world, patentId, infringer);
+      h.record(
+        '核对 infringingRuns 检出无许可侵权批次',
+        detected.length === 1,
+        `检出=${detected.length} factId=${detected[0]?.factId ?? '无'}`,
+      );
+      if (detected.length !== 1)
+        return { ok: false, step: '核对侵权检出', reason: 'infringing-runs-mismatch' };
+
+      const sued = await h.pickAndDo(inventor, {
+        step: '专利权人在组织 App 依据 infringingRuns 凭证提起侵权诉讼',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^起诉专利侵权（专利 ${patentId}）`, 'u'),
+      });
+      if (!sued.ok) return { ok: false, step: '提起专利侵权诉讼', reason: 'patent-sue-failed' };
+
+      const lawsuit = Object.values(h.runtime.state.agreements?.cases ?? {}).find(
+        (cs) =>
+          cs.filerId === inventor &&
+          cs.subject.kind === 'wrong' &&
+          cs.subject.respondentId === infringer,
+      );
+      if (lawsuit === undefined)
+        return { ok: false, step: '查验侵权立案', reason: 'lawsuit-missing' };
+
+      const invBeforeRule = h.agent(inventor).balance;
+      const infBeforeRule = h.agent(infringer).balance;
+      const supplyBeforeRule = h.moneySupply();
+      const ruled = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: lawsuit.id,
+        text: `依据侵权生产事实 ${detected[0]!.factId}，判令侵权人赔偿专利权人 50 元`,
+        remedies: [{ kind: 'transfer', from: infringer, to: inventor, amount: '50 元' }],
+      });
+      const ruleOk =
+        ruled.ok &&
+        h.agent(inventor).balance - invBeforeRule === 5_000 &&
+        infBeforeRule - h.agent(infringer).balance === 5_000 &&
+        h.moneySupply() === supplyBeforeRule;
+      h.record(
+        '核对民选法官判赔 50 元执行到位与货币守恒',
+        ruleOk,
+        ruled.ok
+          ? `案号=${lawsuit.id} 获赔=${(h.agent(inventor).balance - invBeforeRule) / 100}元`
+          : `${ruled.error ?? ruled.raw}`,
+      );
+      return ruleOk
+        ? { ok: true }
+        : { ok: false, step: '核对侵权判决执行', reason: 'patent-ruling-mismatch' };
+    },
+  },
+  {
+    id: 'w3.franchise-venue-and-royalty',
+    domain: '创新与专利',
+    title:
+      '品牌方注册业态模板 → 邀承租户加盟签约并付加盟费 → 加盟商在承租地块开设特色场所并挂加盟招牌 → 顾客预约消费 → 按营收结清特许权使用费 → 协议期满自动撤牌且货币守恒',
+    role: '品牌方 + 加盟商（地块承租户）+ 顾客',
+    run: async (h) => {
+      const leases = h.runtime.state.w1?.leases;
+      if (leases === undefined) return { ok: false, step: '读取地块租约', reason: 'no-leases' };
+
+      // Find a resident who holds a leased parcel (directly or via their enterprise) to act as franchisee.
+      let franchisee: string | undefined;
+      let leasedParcelId: string | undefined;
+      for (const [parcelId, leaseId] of Object.entries(leases.currentLeaseByParcel).sort(
+        ([a], [b]) => a.localeCompare(b, 'en'),
+      )) {
+        const lessee = leases.leases[leaseId]?.lesseeId;
+        if (lessee === undefined) continue;
+        if (h.runtime.state.world.agents[lessee] !== undefined) {
+          franchisee = lessee;
+          leasedParcelId = parcelId;
+          break;
+        }
+        const ent = h.runtime.state.world.enterprises[lessee];
+        if (ent !== undefined && ent.status === 'active') {
+          franchisee = ent.ownerAgentId;
+          leasedParcelId = parcelId;
+          break;
+        }
+      }
+      if (franchisee === undefined || leasedParcelId === undefined)
+        return { ok: false, step: '查找持租约加盟商', reason: 'no-lessee-for-venue' };
+
+      const franchisorFirm = Object.values(h.runtime.state.world.enterprises).find(
+        (e) => e.status === 'active' && e.ownerAgentId !== franchisee,
+      );
+      const franchisor = franchisorFirm?.ownerAgentId;
+      const customer = h.adultIds().find((id) => id !== franchisor && id !== franchisee);
+      if (franchisor === undefined || customer === undefined)
+        return { ok: false, step: '分配品牌方与顾客', reason: 'missing-roles' };
+
+      await ensureFundsViaGive(h, franchisee, 30_000);
+      await ensureFundsViaGive(h, customer, 10_000);
+
+      // 1. Franchisor registers format template.
+      const fmt = await h.pickAndDo(franchisor, {
+        step: '组织 App 注册连锁加盟业态模板「古镇茶室」',
+        app: '组织',
+        more: true,
+        match: /^注册连锁加盟业态模板/u,
+        amount: '20 元',
+        text: '古镇茶室',
+      });
+      if (!fmt.ok) return { ok: false, step: '注册业态模板', reason: 'format-register-failed' };
+
+      const tpl = Object.values(formatsOf(h.runtime.state.world).templates).find(
+        (t) => t.registrantId === franchisor,
+      );
+      if (tpl === undefined) return { ok: false, step: '查验业态模板', reason: 'template-missing' };
+
+      // 2. Franchisor invites franchisee (100 元 fee, 2-day term, 500 bps = 5% royalty) -> franchisee accepts.
+      const franchisorBeforeFee = h.agent(franchisor).balance;
+      const franchiseeBeforeFee = h.agent(franchisee).balance;
+      const supplyBeforeFee = h.moneySupply();
+
+      const propFr = await h.pickAndDo(franchisor, {
+        step: '组织 App 邀请加盟「古镇茶室」（加盟费 100 元，2 天，抽成 5%）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^邀请加盟业态「${tpl.name}」`, 'u'),
+        to: franchisee,
+        amount: '100 元',
+        quantity: '2',
+        text: '500',
+      });
+      const frRef = (propFr.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
+        ?.agreement;
+      if (!propFr.ok || frRef === undefined)
+        return { ok: false, step: '发起加盟邀约', reason: 'franchise-propose-failed' };
+
+      const frAccept = await h.g2(franchisee, 'respond', { ref: frRef, answer: 'accept' });
+      const ag = Object.values(formatsOf(h.runtime.state.world).agreements).find(
+        (a) => a.templateId === tpl.templateId && a.franchiseeId === franchisee,
+      );
+      const feeOk =
+        frAccept.ok &&
+        ag !== undefined &&
+        h.agent(franchisor).balance - franchisorBeforeFee === 10_000 &&
+        franchiseeBeforeFee - h.agent(franchisee).balance === 10_000 &&
+        h.moneySupply() === supplyBeforeFee;
+      h.record(
+        '核对加盟签约与 100 元加盟费守恒',
+        feeOk,
+        `agreementId=${ag?.agreementId ?? '无'} 加盟费=${(h.agent(franchisor).balance - franchisorBeforeFee) / 100}元`,
+      );
+      if (!feeOk) return { ok: false, step: '核对加盟签约', reason: 'franchise-agree-mismatch' };
+
+      // 3. Franchisee opens custom venue on leased parcel & posts franchise sign.
+      const opened = await h.pickAndDo(franchisee, {
+        step: `组织 App 在承租地块 ${leasedParcelId} 开设特色场所「古镇茶室分号」（20 元/次）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^在承租地块 ${leasedParcelId} 开设特色收费场所`, 'u'),
+        amount: '20 元',
+        text: '古镇茶室分号',
+      });
+      if (!opened.ok) return { ok: false, step: '开设特色场所', reason: 'venue-open-failed' };
+
+      const venue = Object.values(
+        commerceFreedomStateOf(h.runtime.state.world)?.venues.venues ?? {},
+      ).find((v) => v.premisesId === leasedParcelId && v.ownerId === franchisee);
+      if (venue === undefined) return { ok: false, step: '查验特色场所', reason: 'venue-missing' };
+
+      const signed = await h.pickAndDo(franchisee, {
+        step: '组织 App 在自营场所悬挂加盟招牌',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^在自营场所「${venue.serviceLabel}」.*悬挂加盟招牌`, 'u'),
+      });
+      if (!signed.ok) return { ok: false, step: '悬挂加盟招牌', reason: 'franchise-sign-failed' };
+
+      // 4. Customer books session at custom venue via `市集` App -> 20 元 revenue.
+      const custBeforeBook = h.agent(customer).balance;
+      const supplyBeforeBook = h.moneySupply();
+      const booked = await h.pickAndDo(customer, {
+        step: '顾客在市集 App 预约「古镇茶室分号」体验（20 元）',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^预约场所「${venue.serviceLabel}」`, 'u'),
+      });
+      const bookOk =
+        booked.ok &&
+        custBeforeBook - h.agent(customer).balance === 2_000 &&
+        h.moneySupply() === supplyBeforeBook;
+      h.record(
+        '核对场所预约收款 20 元与货币守恒',
+        bookOk,
+        `顾客实付=${(custBeforeBook - h.agent(customer).balance) / 100}元`,
+      );
+      if (!bookOk) return { ok: false, step: '核对场所预约', reason: 'venue-book-mismatch' };
+
+      // 5. Settle franchise royalty (5% of 20 元 = 1 元).
+      const franchisorBeforeRoy = h.agent(franchisor).balance;
+      const franchiseeBeforeRoy = h.agent(franchisee).balance;
+      const supplyBeforeRoy = h.moneySupply();
+      const roy = await h.pickAndDo(franchisee, {
+        step: '组织 App 结算加盟特许权使用费（20 元 × 5% = 1 元）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^结算加盟特许权使用费（协议 ${ag.agreementId}`, 'u'),
+      });
+      const royOk =
+        roy.ok &&
+        h.agent(franchisor).balance - franchisorBeforeRoy === 100 &&
+        franchiseeBeforeRoy - h.agent(franchisee).balance === 100 &&
+        h.moneySupply() === supplyBeforeRoy;
+      h.record(
+        '核对加盟特许权使用费 1 元结算与货币守恒',
+        royOk,
+        `实付抽成=${(h.agent(franchisor).balance - franchisorBeforeRoy) / 100}元`,
+      );
+      if (!royOk) return { ok: false, step: '核对特许权使用费', reason: 'royalty-mismatch' };
+
+      // 6. Advance past franchise term end -> cadence automatically withdraws franchise sign!
+      advanceUntil(h, ag.endsAt + DAY_MS + 60_000);
+      const signAfter = Object.values(franchiseSignsOf(h.runtime.state.world).signs).find(
+        (s) => s.agreementId === ag.agreementId && s.outletId === venue.venueId,
+      );
+      const withdrawnOk = signAfter?.withdrawnAt !== undefined;
+      h.record(
+        '核对加盟期满自动撤牌（franchiseSignWithdrawalFacts）',
+        withdrawnOk,
+        `signId=${signAfter?.signId ?? '无'} withdrawnAt=${signAfter?.withdrawnAt ?? '无'}`,
+      );
+      return withdrawnOk
+        ? { ok: true }
+        : { ok: false, step: '核对加盟期满撤牌', reason: 'sign-not-withdrawn' };
     },
   },
 ];

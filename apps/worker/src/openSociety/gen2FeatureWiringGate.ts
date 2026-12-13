@@ -85,6 +85,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
   'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',
+  'apps/worker/src/openSociety/affordances/w3KnowledgeAndFranchiseProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
 ]);
@@ -93,6 +94,8 @@ const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.
 
 const PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/providers.ts';
 const W3_COMMERCE_PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts';
+const W3_KNOWLEDGE_PROVIDERS_FILE =
+  'apps/worker/src/openSociety/affordances/w3KnowledgeAndFranchiseProviders.ts';
 const RUNTIME_FILE = 'apps/worker/src/openSociety/runtime.ts';
 const G2_TOOLS_FILE = 'apps/residents/src/residentAgentToolsG2.ts';
 const DOSSIER_FILE = 'apps/residents/src/brainInput/dossier.ts';
@@ -786,6 +789,116 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+
+  // ---- W3 knowledge, patents, custom venues & franchise (Batch 4) ----
+  {
+    feature: 'research-trials-v1',
+    wave: 'w2b',
+    summary:
+      'Research trials (start and complete) exposed in 组织 App gated by input stock and trial cap.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('research\.(?:start|complete)'/u,
+        note: '组织 App exposes research.start and research.complete handles',
+      },
+    ],
+  },
+  {
+    feature: 'invention-registry-v1',
+    wave: 'w2b',
+    summary:
+      'Completed research trials register as inventions in 组织 App with treasury fee settlement.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('invention\.register'/u,
+        note: '组织 App exposes invention.register handles',
+      },
+    ],
+  },
+  {
+    feature: 'knowledge-transfer-v1',
+    wave: 'w2b',
+    summary:
+      'Registered inventions can be taught with bilateral consent and tuition settlement via 组织 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('knowledge\.teach'/u,
+        note: '组织 App exposes knowledge.teach handles',
+      },
+    ],
+  },
+  {
+    feature: 'composite-invention-v1',
+    wave: 'w3',
+    summary: 'Cross-family composite inventions register and produce through 组织 and 市集 Apps.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('composite\.(?:register|produce)'/u,
+        note: '组织 and 市集 Apps expose composite.register and composite.produce handles',
+      },
+    ],
+  },
+  {
+    feature: 'patents-v1',
+    wave: 'w3',
+    summary:
+      'Patents file, license, expire on cadence, and detect unlicensed runs via infringingRuns to file court suits.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /infringingRuns\(/u,
+        note: '组织 App exposes patent.file, patent.license and live infringingRuns court-suit handles',
+      },
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /patentExpiryFacts\(/u,
+        note: 'advanceBlockIICadences moves expired patents into the public domain',
+      },
+    ],
+  },
+  {
+    feature: 'custom-venue-v1',
+    wave: 'w2b',
+    summary: 'Custom venues open on leased premises in 组织 App and accept bookings in 市集 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('venue\.(?:open|book)'/u,
+        note: '组织 and 市集 Apps expose venue.open and venue.book handles',
+      },
+    ],
+  },
+  {
+    feature: 'franchise-v1',
+    wave: 'w3',
+    summary:
+      'Format registration, bilateral franchise agreements, sign posting/withdrawal cadence, and royalty settlement in 组织 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('franchise\.(?:agree|sign|royalty)'/u,
+        note: '组织 App exposes format.register and franchise.agree/sign/royalty handles',
+      },
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /franchiseSignWithdrawalFacts\(/u,
+        note: 'advanceBlockIICadences withdraws expired franchise signs automatically',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1091,35 +1204,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'research-trials-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary: 'Research trials (`research.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /research\.(?:trial|start)/u,
-        description: 'providers.ts exposes research.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'invention-registry-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Invention registration (`invention.register`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /invention\.register/u,
-        description: 'providers.ts exposes invention.register',
-      },
-    ],
-  },
-  {
     feature: 'craft-mastery-v1',
     wave: 'w2b',
     ownerLine: 'economy',
@@ -1136,21 +1220,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: 'packages/world/src/handlers/physiology.ts',
         pattern: /handleAdvanceMasteryTier\(/u,
         description: 'physiology.ts advances craft mastery on work',
-      },
-    ],
-  },
-  {
-    feature: 'knowledge-transfer-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Teaching and knowledge licensing (`knowledge.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /knowledge\.(?:teach|license)/u,
-        description: 'providers.ts exposes knowledge.* handles',
       },
     ],
   },
@@ -1186,65 +1255,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: PROVIDERS_FILE,
         pattern: /commons\.license/u,
         description: 'providers.ts exposes commons.license',
-      },
-    ],
-  },
-  {
-    feature: 'custom-venue-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary: 'Custom venues (`venue.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /venue\.(?:create|open|register)/u,
-        description: 'providers.ts exposes venue.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'composite-invention-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Composite inventions (`composite.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /composite\.(?:register|compose)/u,
-        description: 'providers.ts exposes composite.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'patents-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Patents (`patent.*`) are only in `feature.invoke` and `infringingRuns` has zero production callers.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /patent\.(?:file|grant|license)/u,
-        description: 'providers.ts exposes patent.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'franchise-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Franchise operations (`franchise.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /franchise\.(?:offer|sign|open)/u,
-        description: 'providers.ts exposes franchise.* handles',
       },
     ],
   },

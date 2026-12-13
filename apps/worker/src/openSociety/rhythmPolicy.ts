@@ -36,6 +36,8 @@ export function applyResidentRhythm(
       healthRecoveryPerSecond: rhythm.healthRecoveryPerSecond,
       maxHealth: rhythm.physiologyMaximum,
       treatmentCost: { currencyCostPerSecond: rhythm.treatmentCurrencyPerSecond },
+      // The rhythm sets rates only; where care is given and whom it pays stays the town's.
+      ...(base.seeDoctor?.clinic === undefined ? {} : { clinic: base.seeDoctor.clinic }),
     },
     sleepDeprivation: {
       energyThreshold: 20,

@@ -57,6 +57,47 @@ const SUBSTRATE_CLAUSES = {
   mood: { version: 'resident-mood-v3' },
 } as const satisfies Partial<Gen2Terms>;
 
+/**
+ * town-clinic-v1: the town clinic's doctor and nurse see patients there; the fee is the clinic's
+ * income into the treasury that pays them (before: a fee to the outside, anywhere, staff or not).
+ */
+const G2_CLINIC = { version: 'town-clinic-v1', staffOccupations: ['医生', '护士'] } as const;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The elected offices of a g2 town (public-offices-v1): a mayor over the town's money and posts,
+ * and a judge who rules the cases no agreement named an arbitrator for. Every seat starts vacant;
+ * its first election closes at the end of day one; a three-day term. Salaries per day from the
+ * treasury, beside a public post's day wage.
+ */
+const G2_OFFICES = [
+  {
+    id: 'mayor',
+    title: '镇长',
+    actions: ['set-tax', 'set-budget', 'pay', 'set-employment'],
+    termMs: 3 * DAY_MS,
+    salaryPerDay: 5_000,
+  },
+  {
+    id: 'judge',
+    title: '法官',
+    actions: ['rule-case'],
+    termMs: 3 * DAY_MS,
+    salaryPerDay: 4_000,
+  },
+] as const;
+
+/** The g2 institutions on top of a base: the elected offices. */
+function g2Institutions(base: TownDefinition['institutions']): TownDefinition['institutions'] {
+  return { ...base, offices: G2_OFFICES };
+}
+
+/** The g2 society terms on top of a base: the staffed public clinic. */
+function g2Society(society: TownDefinition['society']): TownDefinition['society'] {
+  return { ...society, healthcare: { ...society.healthcare, clinic: G2_CLINIC } };
+}
+
 /** Public occupations paid at the public share of their tier's anchor; one nurse post open. */
 function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
   const occupations = base.society.occupations.occupations.map((occupation) =>
@@ -174,9 +215,12 @@ export function countyTownG2DefinitionFor(
       throw new Error(`county-g2-variant-unsupported:${variants.join(',')}`);
     return deepFreeze(variants.reduce(withVariant, countyTownG2DefinitionFor(n, seed)));
   }
-  if (n !== FISHBOWL_SIZE)
+  if (n !== FISHBOWL_SIZE) {
+    const v3 = countyTownV3DefinitionFor(n, seed);
     return deepFreeze({
-      ...countyTownV3DefinitionFor(n, seed),
+      ...v3,
+      society: g2Society(v3.society),
+      institutions: g2Institutions(v3.institutions),
       id: COUNTY_G2_DEFINITION_ID,
       gen2: {
         ...GEN2_CLAUSES,
@@ -184,12 +228,14 @@ export function countyTownG2DefinitionFor(
         ...SUBSTRATE_CLAUSES,
       },
     });
+  }
   const { opening, idOfRole } = countyFishbowlOpening(seed);
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
   return deepFreeze({
     ...v3,
-    society: fishbowlSociety(v3),
+    society: g2Society(fishbowlSociety(v3)),
+    institutions: g2Institutions(v3.institutions),
     founding: {
       ...v3.founding,
       endowment: {

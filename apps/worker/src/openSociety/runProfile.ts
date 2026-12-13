@@ -233,6 +233,15 @@ export const COUNTY_V2_COMMERCE = {
   // (`maxCurrencyIn`/`minCurrencyOut`), so no buy pays past what it stated (W2a soak §6.10).
   ammExecution: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * county-g2: the elected offices of the definition's roster (a mayor and a judge), paid from the
+ * treasury, so the town has a judge for its cases and seats to stand for. Live run 2: no judge
+ * (every case without an arbitrator refused `case:no-judge`) and an empty town-hall app.
+ */
+export const COUNTY_G2_PUBLIC_OFFICES = {
+  publicPayments: true,
+  publicOffices: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,
   openLabor: true,
@@ -472,6 +481,7 @@ export function createTownManifest(
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
     ...(county ? COUNTY_V2_COMMERCE : {}),
+    ...(profile === COUNTY_G2_PROFILE ? COUNTY_G2_PUBLIC_OFFICES : {}),
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
       : {}),

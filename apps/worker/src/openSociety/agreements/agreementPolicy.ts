@@ -1,4 +1,4 @@
-import type { AgreementRules } from '@aivilization/agreements';
+import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 
@@ -40,4 +40,19 @@ export function courtJudgeOf(
     if (holder !== undefined && !parties.includes(holder)) return holder;
   }
   return undefined;
+}
+
+/** Whether the town has a court: an office that may rule cases, held or vacant. */
+export function townHasCourt(world: WorldProjection): boolean {
+  return (world.publicGovernance?.authority.offices?.offices ?? []).some((office) =>
+    office.actions.includes('rule-case'),
+  );
+}
+
+/** Who may rule this case now: its arbitrator, or the court's judge sitting now (not a party). */
+export function caseJudgeOf(world: WorldProjection, c: Case): string | undefined {
+  return caseJudgeNow(
+    c,
+    c.judgeKind === 'court' ? courtJudgeOf(world, [c.filerId, c.respondentId]) : undefined,
+  );
 }

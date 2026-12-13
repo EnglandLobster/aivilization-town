@@ -1,6 +1,6 @@
 import { validateEducationSystemPolicy, type EducationSystemPolicy } from './educationSystem';
 import type { EducationInvestmentPolicy } from './education';
-import type { MedicalTreatmentCostPolicy } from './healthcare';
+import { assertClinicTerms, type ClinicTerms, type MedicalTreatmentCostPolicy } from './healthcare';
 import { assertValidLandValuePolicy, type LandValuePolicy } from './landValue';
 import { assertValidLifestylePolicy, type LifestylePolicy } from './lifestyle';
 import { assertOpenLaborPolicy, type OpenLaborPolicy } from './openLabor';
@@ -51,6 +51,8 @@ export type HealthcareTerms = {
   /** Health restored per second of treatment. */
   readonly healthRecoveryPerSecond: number;
   readonly treatmentCost: MedicalTreatmentCostPolicy & Sourced;
+  /** town-clinic-v1: care at a staffed clinic, its fee into the treasury. Absent: legacy care. */
+  readonly clinic?: ClinicTerms;
 };
 
 /** What time does to bodies and homes: deprivation, illness, upkeep, land value, the safety net. */
@@ -225,6 +227,7 @@ export function assertSocietyTerms(terms: SocietyTerms): void {
   atLeast(0, terms.healthcare.healthRecoveryPerSecond, 'healthcare-recovery');
   atLeast(0, terms.healthcare.treatmentCost.currencyCostPerSecond, 'healthcare-treatment-cost');
   sourced(terms.healthcare.treatmentCost, 'healthcare-treatment-cost');
+  if (terms.healthcare.clinic !== undefined) assertClinicTerms(terms.healthcare.clinic);
 
   const { investment } = terms.education;
   if (investment.policyVersion.trim() === '') fail('education-investment-version');

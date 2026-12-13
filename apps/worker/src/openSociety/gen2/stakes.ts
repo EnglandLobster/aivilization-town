@@ -216,7 +216,7 @@ export function stakesLines(
         // resident took the other side's name for a relative's and settled with the wrong person.
         `旧账（你和${entry.others.map((other) => `${other.name}（${other.id}）`).join('、')}之间，没有定论）：${entry.subject}，${yuan(entry.amount)}。${
           entry.mine === undefined ? '' : `你说：${entry.mine}；`
-        }${entry.others.map((other) => `${other.name}（${other.id}）说：${other.says}`).join('；')}`,
+        }${entry.others.map((other) => `${other.name}（${other.id}）说：${other.says}`).join('；')}。谈不拢可以起诉：appeal file against=对方 ID cite=${entry.id}`,
     ),
   ];
   const earnings = ledger.earnings;

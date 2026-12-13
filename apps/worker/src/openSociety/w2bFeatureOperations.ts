@@ -811,6 +811,7 @@ function contactsFamily(context: FeatureOperationContext) {
  * someone your number is; the other gives theirs by their own call. Face to face only.
  */
 function contactsExchange(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (context.payload['noticeId'] !== undefined) return noticeTakeContact(context);
   const otherId = context.payload['otherId'];
   if (!isName(otherId) || context.state.world.agents[otherId] === undefined)
     return refuse('contacts:unknown-person');
@@ -1015,6 +1016,45 @@ function noticeRead(context: FeatureOperationContext): FeatureOperationOutcome {
       at: context.state.world.clock.now,
     }),
   });
+}
+
+/**
+ * `contacts.exchange` with a notice: taking down the contact a notice here carries (contact-book-v1
+ * source `notice-contact`). The reader stands at the notice, which is up and gives its author's
+ * contact; the reader's book gets the author. The source was in the closed set from the start, but
+ * no call ever added it, so a notice "with contact" let no one write to its author.
+ */
+function noticeTakeContact(context: FeatureOperationContext): FeatureOperationOutcome {
+  const here = hereOf(context);
+  if (here === null) return refuse('notice:not-present');
+  const noticeId = context.payload['noticeId'];
+  if (!isName(noticeId)) return refuse('notice:noticeId');
+  const notice = noticesReadableAt(context.state.w2b?.families['placeNotices'] ?? {}, {
+    placeId: here,
+    readerPlaceId: here,
+    at: context.state.world.clock.now,
+  }).find((candidate) => candidate.noticeId === noticeId);
+  if (notice === undefined) return refuse('notice:not-here');
+  if (notice.contactId === undefined) return refuse('notice:no-contact-on-it');
+  if (notice.contactId === context.actorId) return refuse('contacts:self');
+  return commit(
+    'feature.contacts-exchange',
+    {
+      worldEvents: envelopes(context, [
+        {
+          type: 'ContactAdded',
+          payload: {
+            ownerId: context.actorId,
+            contactId: notice.contactId,
+            source: 'notice-contact',
+            sourceFactId: notice.noticeId,
+            addedAt: context.state.world.clock.now,
+          },
+        },
+      ]),
+    },
+    { contactId: notice.contactId, noticeId: notice.noticeId },
+  );
 }
 
 // --- commercial freedom ----------------------------------------------------------------------

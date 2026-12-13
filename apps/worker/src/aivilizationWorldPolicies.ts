@@ -279,6 +279,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
       treatmentCost: {
         currencyCostPerSecond: society.healthcare.treatmentCost.currencyCostPerSecond,
       },
+      ...(society.healthcare.clinic === undefined ? {} : { clinic: society.healthcare.clinic }),
     },
     production: {
       efficiency: {

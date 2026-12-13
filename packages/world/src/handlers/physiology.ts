@@ -32,6 +32,7 @@ import {
   isCompulsoryLevel,
   type EducationInvestmentPolicy,
   type EducationSystemPolicy,
+  type ClinicTerms,
   type MedicalTreatmentCostPolicy,
   type ResidentMoodPolicy,
   type ResidentialPhysiologyCapPolicy,
@@ -46,6 +47,7 @@ import {
   assertAgentWorkPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
+import { clinicFeePayload } from '../clinicCare';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
 import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
@@ -492,6 +494,45 @@ export function handleAgentSleepCommand(input: {
   ];
 }
 
+/**
+ * town-clinic-v1: the staff on duty at the patient's clinic now (residents holding a staff
+ * occupation who are there and not asleep), sorted; empty when the patient is not at a clinic.
+ */
+export function clinicStaffOnDuty(
+  projection: WorldProjection,
+  placeId: string | null | undefined,
+  clinic: ClinicTerms,
+): string[] {
+  if (placeId === null || placeId === undefined) return [];
+  if (projection.locations[placeId]?.kind !== 'healthcare') return [];
+  const resting = projection.residentRest?.activeByActor ?? {};
+  return Object.values(projection.agents)
+    .filter(
+      (a) =>
+        a.locationId === placeId &&
+        a.job !== null &&
+        clinic.staffOccupations.includes(a.job) &&
+        resting[a.agentId] === undefined &&
+        projection.transitByAgent?.[a.agentId] === undefined,
+    )
+    .map((a) => a.agentId)
+    .sort();
+}
+
+function clinicRefusal(
+  projection: WorldProjection,
+  agentId: string,
+  clinic: ClinicTerms,
+): string | undefined {
+  const here = projection.agents[agentId]?.locationId;
+  if (here === null || here === undefined || projection.locations[here]?.kind !== 'healthcare')
+    return 'see-doctor-not-at-a-clinic';
+  if (projection.treasury === undefined) return 'see-doctor-clinic-without-treasury';
+  if (clinicStaffOnDuty(projection, here, clinic).length === 0)
+    return 'see-doctor-no-staff-on-duty';
+  return undefined;
+}
+
 export function handleAgentSeeDoctorCommand(input: {
   readonly command: CommandEnvelope<'AgentSeeDoctor', unknown>;
   readonly projection: WorldProjection;
@@ -503,12 +544,18 @@ export function handleAgentSeeDoctorCommand(input: {
   readonly serviceQuality?: number;
   /** resident-mood-v1: a paid consultation ends the running illness (the clinic's only extra job). */
   readonly mood?: ResidentMoodPolicy;
+  /** town-clinic-v1: care only at a clinic with its staff there, the fee into the treasury. */
+  readonly clinic?: ClinicTerms;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() => assertAgentSeeDoctorPayload(input.command.payload));
   if (payloadResult.status === 'invalid') {
     return rejectCommand(input, 'AgentSeeDoctor', payloadResult.reason);
+  }
+  if (input.clinic !== undefined) {
+    const refused = clinicRefusal(input.projection, agent.agentId, input.clinic);
+    if (refused !== undefined) return rejectCommand(input, 'AgentSeeDoctor', refused);
   }
   const maxHealth = resolveRecoveryMaximum({
     agent,
@@ -581,7 +628,20 @@ export function handleAgentSeeDoctorCommand(input: {
       ),
     );
   }
-  if (treatmentCost.status === 'charged') {
+  if (treatmentCost.status === 'charged' && input.clinic !== undefined) {
+    // town-clinic-v1: the fee is the public clinic's income, into the treasury.
+    const here = agent.locationId!;
+    const fee = clinicFeePayload({
+      projection: input.projection,
+      eventId: `${input.command.id}:event:${events.length}`,
+      patientId: agent.agentId,
+      placeId: here,
+      staffIds: clinicStaffOnDuty(input.projection, here, input.clinic),
+      amount: treatmentCost.amount,
+    });
+    if (typeof fee === 'string') return rejectCommand(input, 'AgentSeeDoctor', fee);
+    events.push(makeEvent(input, events.length, 'ClinicFeeCharged', fee));
+  } else if (treatmentCost.status === 'charged') {
     events.push(
       makeEvent(input, events.length, 'MedicalTreatmentCharged', {
         agentId: agent.agentId,

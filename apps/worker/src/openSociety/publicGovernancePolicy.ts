@@ -73,6 +73,8 @@ export function seedPublicGovernance(
     liveElectorate?: LiveElectorateRule;
     /** town-courts-v3: rulings bounded by the record; absent: v1/v2. */
     courtChecks?: boolean;
+    /** agreements-v1 (gen2): the judge's seat rules the town's cases. */
+    cases?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
   definition: TownDefinition = TOWN_DEFINITION_V0,
@@ -126,11 +128,12 @@ export function seedPublicGovernance(
       ? enablePublicOfficesAuthority(paying, {
           offices: foundingPublicOffices(
             requireInstitutionTerms(definition, 'offices'),
-            officeLeversOf(paying, immigration),
+            { ...officeLeversOf(paying, immigration), cases: options.cases === true },
             scale.offices,
           ),
           at: world.clock.now,
           immigration,
+          ...(options.cases === true ? { cases: true } : {}),
           ...(scale.offices ? { scale: scale.offices } : {}),
           ...(options.officeChecks ? { checks: options.officeChecks } : {}),
           ...(options.officeNotice ? { notice: options.officeNotice } : {}),

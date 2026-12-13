@@ -43,6 +43,7 @@ export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
       maxPrice: text('The most you accept per unit, in 元, if the price changed', 20),
       to: text('The other person (resident ID), where the line asks for one', 96),
       when: text('A time or hours, where the line asks: 第 3 天 18:00, 3 天后, 08:00-16:00', 40),
+      text: text('Words, where the line asks for them (a notice)', 500),
       app: choice([...GEN2_APPS]),
     },
     ['handle'],
@@ -194,6 +195,7 @@ export function routeAffordanceDo(input: {
     maxPrice: args.maxPrice,
     to: args.to,
     when: args.when,
+    text: args.text,
     requestId: input.request.requestId,
     actorId: input.actorId,
   });

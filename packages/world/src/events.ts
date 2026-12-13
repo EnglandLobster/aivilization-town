@@ -25,6 +25,7 @@ import type {
 } from './publicCourts';
 import type { CourtTermsChanged } from '@aivilization/governance';
 import type { AgreementSettlementPayload } from './agreementSettlement';
+import type { ClinicFeeChargedPayload } from './clinicCare';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -2020,6 +2021,8 @@ export type WorldEventPayloadByType = {
   readonly ResidentCourtCommitted: ResidentCourtPayload;
   /** agreements-v1 (gen2): the money one agreement, obligation or ruling step moves. */
   readonly ResidentAgreementSettled: AgreementSettlementPayload;
+  /** town-clinic-v1 (gen2): a consultation's fee into the treasury. */
+  readonly ClinicFeeCharged: ClinicFeeChargedPayload;
   readonly PublicCourtsSettled: PublicCourtsSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;

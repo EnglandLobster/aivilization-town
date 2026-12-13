@@ -30,7 +30,26 @@ import { ToolRefusal } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity, readTime } from '../units/humanUnits';
-import { agreementRulesOf, courtJudgeOf, dayLengthOf } from './agreementPolicy';
+import { agreementRulesOf, courtJudgeOf, dayLengthOf, townHasCourt } from './agreementPolicy';
+
+/** Who hears a filed case: its judge, or that it waits for the court's seat to be filled. */
+function judgeData(c: { readonly judgeId?: string; readonly judgeKind: string }) {
+  return c.judgeId === undefined
+    ? { judgeKind: c.judgeKind, waitsForJudge: '镇上法官的位子眼下空着；选出法官后由他审理' }
+    : { judge: c.judgeId, judgeKind: c.judgeKind };
+}
+
+/** The court's judge sitting now for a court case (`ruleCase` lets them rule it). */
+function courtJudgeFor(
+  world: Parameters<typeof courtJudgeOf>[0],
+  c:
+    | { readonly filerId: string; readonly respondentId: string; readonly judgeKind: string }
+    | undefined,
+): { readonly courtJudgeId?: string } {
+  if (c === undefined || c.judgeKind !== 'court') return {};
+  const judge = courtJudgeOf(world, [c.filerId, c.respondentId]);
+  return judge === undefined ? {} : { courtJudgeId: judge };
+}
 import { describeRecord, listFor, openedObligationLines } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
@@ -498,13 +517,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           ...(courtJudgeOf(state.world, [actorId]) === undefined
             ? {}
             : { courtJudgeId: courtJudgeOf(state.world, [actorId])! }),
+          court: townHasCourt(state.world),
         }),
       );
       const fee = terms.filingFee;
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
       if (fee <= 0 || state.world.treasury === undefined)
         return {
-          data: { case: d.case.id, judge: d.case.judgeId, judgeKind: d.case.judgeKind },
+          data: { case: d.case.id, ...judgeData(d.case) },
           effects,
         };
       const paid = settleTransfers({
@@ -519,8 +539,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       return {
         data: {
           case: d.case.id,
-          judge: d.case.judgeId,
-          judgeKind: d.case.judgeKind,
+          ...judgeData(d.case),
           feeCents: fee,
         },
         effects: paid,
@@ -560,6 +579,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           at,
           available: (id) => state.world.agents[id]?.balance ?? 0,
           treasury: state.world.treasury !== undefined,
+          ...courtJudgeFor(state.world, agreements.cases[ref]),
         }),
       );
       const effects: OpenSocietyEffects = { agreementEvents: d.events };

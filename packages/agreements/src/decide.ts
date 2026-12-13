@@ -464,23 +464,45 @@ export function caseJudge(input: {
   readonly filerId: string;
   /** The judge in office now, if the town has one. */
   readonly courtJudgeId?: string;
+  /** Whether the town has a court (a judge's seat, held or vacant). */
+  readonly court?: boolean;
 }):
   | {
       readonly respondentId: string;
-      readonly judgeId: string;
+      readonly judgeId?: string;
       readonly judgeKind: 'arbitrator' | 'court';
     }
   | string {
   const parties = subjectParties(input.state, input.subject, input.filerId);
   if (typeof parties === 'string') return parties;
-  const judgeId = parties.arbitratorId ?? input.courtJudgeId;
-  if (judgeId === undefined) return 'case:no-judge';
-  if (judgeId === input.filerId || judgeId === parties.respondentId) return 'case:judge-is-a-party';
+  const isParty = (id: string) => id === input.filerId || id === parties.respondentId;
+  if (parties.arbitratorId !== undefined) {
+    if (isParty(parties.arbitratorId)) return 'case:judge-is-a-party';
+    return {
+      respondentId: parties.respondentId,
+      judgeId: parties.arbitratorId,
+      judgeKind: 'arbitrator',
+    };
+  }
+  // The court hears it: now if its judge sits and is not a party, else when the seat is filled.
+  if (input.court !== true && input.courtJudgeId === undefined) return 'case:no-judge';
+  const judgeId =
+    input.courtJudgeId === undefined || isParty(input.courtJudgeId)
+      ? undefined
+      : input.courtJudgeId;
   return {
     respondentId: parties.respondentId,
-    judgeId,
-    judgeKind: parties.arbitratorId === undefined ? 'court' : 'arbitrator',
+    ...(judgeId === undefined ? {} : { judgeId }),
+    judgeKind: 'court',
   };
+}
+
+/** Who may rule a case now: its arbitrator, or for a court case the judge sitting now. */
+export function caseJudgeNow(c: Case, courtJudgeId: string | undefined): string | undefined {
+  if (c.judgeKind === 'arbitrator') return c.judgeId;
+  return courtJudgeId === undefined || courtJudgeId === c.filerId || courtJudgeId === c.respondentId
+    ? undefined
+    : courtJudgeId;
 }
 
 export function fileCase(input: {
@@ -491,6 +513,7 @@ export function fileCase(input: {
   readonly subject: CaseSubject;
   readonly claim: string;
   readonly courtJudgeId?: string;
+  readonly court?: boolean;
 }): Decision<{ readonly case: Case }> {
   const { state } = input;
   if (state.cases[input.id] !== undefined) return refuse('case:id-taken');
@@ -506,7 +529,7 @@ export function fileCase(input: {
     respondentId: judge.respondentId,
     subject: input.subject,
     claim: input.claim,
-    judgeId: judge.judgeId,
+    ...(judge.judgeId === undefined ? {} : { judgeId: judge.judgeId }),
     judgeKind: judge.judgeKind,
     status: 'open',
     filedAt: input.at,
@@ -583,6 +606,8 @@ export function ruleCase(input: {
   readonly available: (partyId: string) => number;
   /** Whether the town has a treasury fines can go to. */
   readonly treasury: boolean;
+  /** The town's judge sitting now (a court case is ruled by whoever holds the seat). */
+  readonly courtJudgeId?: string;
 }): Decision<{
   readonly transfers: readonly {
     readonly from: string;
@@ -593,7 +618,7 @@ export function ruleCase(input: {
 }> {
   const c = input.state.cases[input.caseId];
   if (c === undefined) return refuse('case:unknown');
-  if (c.judgeId !== input.actorId) return refuse('case:not-the-judge');
+  if (caseJudgeNow(c, input.courtJudgeId) !== input.actorId) return refuse('case:not-the-judge');
   if (c.status !== 'open') return refuse(`case:already-${c.status}`);
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('case:ruling-text');
   if (input.remedies.length === 0 || input.remedies.length > 6) return refuse('case:remedies');
@@ -670,6 +695,8 @@ export function ruleCase(input: {
   }
   const ruled: Case = {
     ...c,
+    // A court case records the judge who ruled it (the seat's holder then).
+    judgeId: input.actorId,
     status: 'ruled',
     ruling: { text: input.text, remedies: input.remedies, at: input.at },
   };

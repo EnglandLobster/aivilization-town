@@ -3,6 +3,31 @@ export type MedicalTreatmentCostPolicy = {
   readonly currencyCostPerSecond: number;
 };
 
+/**
+ * town-clinic-v1: care is given at a clinic (a place of kind `healthcare`) by its staff, residents
+ * holding one of `staffOccupations` who are there and awake; the patient's fee is the public
+ * clinic's income, paid into the treasury that pays its staff. Absent: the legacy consultation
+ * anywhere, its fee leaving the town.
+ */
+export type ClinicTerms = {
+  readonly version: 'town-clinic-v1';
+  readonly staffOccupations: readonly string[];
+};
+
+/** Throws `invalid-clinic-terms`. */
+export function assertClinicTerms(terms: ClinicTerms): void {
+  if (
+    terms === null ||
+    typeof terms !== 'object' ||
+    terms.version !== 'town-clinic-v1' ||
+    !Array.isArray(terms.staffOccupations) ||
+    terms.staffOccupations.length === 0 ||
+    !terms.staffOccupations.every((o) => typeof o === 'string' && o.trim() === o && o !== '') ||
+    new Set(terms.staffOccupations).size !== terms.staffOccupations.length
+  )
+    throw new Error('invalid-clinic-terms');
+}
+
 export type MedicalTreatmentCostDecision =
   | {
       readonly status: 'charged';

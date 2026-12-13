@@ -116,7 +116,11 @@ export function agreementAddressedRequests(
         to: [e.obligation.creditorId, e.obligation.debtorId],
       });
     else if (e.type === 'CaseChanged' && e.change === 'filed')
-      out.push({ kind: 'case', id: e.case.id, to: [e.case.respondentId, e.case.judgeId] });
+      out.push({
+        kind: 'case',
+        id: e.case.id,
+        to: [e.case.respondentId, ...(e.case.judgeId === undefined ? [] : [e.case.judgeId])],
+      });
     else if (e.type === 'SecurityChanged' && e.change === 'enforced')
       out.push({ kind: 'security-enforced', id: e.security.id, to: [e.security.grantorId] });
     else if (e.type === 'CaseChanged' && e.change === 'ruled')

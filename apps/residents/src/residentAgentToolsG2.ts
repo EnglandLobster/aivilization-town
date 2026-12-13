@@ -38,7 +38,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'do',
     description:
-      'Do one action from your menu by its handle. quantity for goods or hours; amount in 元, to (a person) and when (a time) when the line asks; maxPrice: the most you accept per unit if the price changed since you looked.',
+      'Do one action from your menu by its handle. quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit if the price changed since you looked.',
     parameters: obj(
       {
         handle: s('e.g. hk3x97q', 16),
@@ -47,6 +47,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         maxPrice: s('e.g. 15 元', 20),
         to: s('Who, when the line asks: a resident ID', 96),
         when: s('When, when the line asks: 第 3 天 18:00, 3 天后, or hours 08:00-16:00', 40),
+        text: s('Words, when the line asks (a notice)', 500),
         app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] },
       },
       ['handle'],
@@ -140,15 +141,17 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'appeal',
     description:
-      "Courts: file a case on an agreement or obligation you are party to (the arbitrator it names judges, else the town's judge); answer a case against you; as the judge, rule with remedies (transfer {from,to,amount}, fine {from,amount}, judgment-obligation {debtor,creditor,amount,due}, discharge {obligation}, dismiss); or withdraw your case.",
+      "Courts: file a case on an agreement or obligation you are party to (the arbitrator it names judges, else the town's elected judge; with the seat empty the case waits for one), or against a person over something with no agreement (against, and cite what it is about: an old account's ID, a fact); answer a case against you; as the judge, rule with remedies (transfer {from,to,amount}, fine {from,amount}, judgment-obligation {debtor,creditor,amount,due}, discharge {obligation}, dismiss); or withdraw your case.",
     parameters: obj(
       {
         action: { type: 'string', enum: ['file', 'answer', 'rule', 'withdraw'] },
         ref: s('A12 / A12.2 to file; C3 otherwise', 40),
+        against: s('file without an agreement: the resident ID you sue', 96),
+        cite: s('with against: what it is about, e.g. g2-dp-canteen-tables', 200),
         text: s('Your claim, answer or reasons', 2000),
         remedies: { type: 'array', items: { type: 'object' }, maxItems: 6 },
       },
-      ['action', 'ref'],
+      ['action'],
     ),
   },
   {
@@ -384,8 +387,18 @@ export function g2Call(
       };
     }
     case 'appeal': {
+      const against = str(args.against);
+      if (args.action === 'file' && against !== undefined) {
+        const cite = idsIn(args.cite);
+        if (cite.length === 0)
+          return { error: 'appeal file against: cite what it is about (an ID or a fact)' };
+        return {
+          name: 'cases.file',
+          arguments: { against, cite, claim: str(args.text) ?? '' },
+        };
+      }
       const ref = str(args.ref);
-      if (ref === undefined) return { error: 'appeal: ref' };
+      if (ref === undefined) return { error: 'appeal: ref (or against with cite, to file)' };
       switch (args.action) {
         case 'file':
           return { name: 'cases.file', arguments: { ref, claim: str(args.text) ?? '' } };

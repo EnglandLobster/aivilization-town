@@ -15,6 +15,7 @@ import type {
   EducationSystemPolicy,
   LandValuePolicy,
   MedicalTreatmentCostPolicy,
+  ClinicTerms,
   PhysiologicalSafetyNetPolicy,
   RecruitmentCyclePolicy,
   ResidentialPhysiologyCapPolicy,
@@ -243,6 +244,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
     readonly healthRecoveryPerSecond: number;
     readonly maxHealth: number;
     readonly treatmentCost?: MedicalTreatmentCostPolicy;
+    /** town-clinic-v1: care only at a staffed clinic, its fee into the treasury. */
+    readonly clinic?: ClinicTerms;
   };
   readonly sleepDeprivation?: SleepDeprivationHealthDecayPolicy;
   /** Optional starvation pressure; omitted preserves legacy non-lethal hunger. */
@@ -795,6 +798,9 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.seeDoctor.treatmentCost === undefined
           ? {}
           : { treatmentCost: input.policies.seeDoctor.treatmentCost }),
+        ...(input.policies.seeDoctor.clinic === undefined
+          ? {}
+          : { clinic: input.policies.seeDoctor.clinic }),
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),

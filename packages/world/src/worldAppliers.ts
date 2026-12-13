@@ -45,6 +45,7 @@ import './interTownTradeApplier';
 import './interTownMigrationApplier';
 // gen2 (agreements-v1): the money an agreement, obligation or ruling step moves.
 import './agreementSettlement';
+import './clinicCare';
 
 export {
   applyRegisteredWorldEvent,

@@ -193,8 +193,12 @@ export type Case = {
   readonly subject: CaseSubject;
   readonly claim: string;
   readonly answer?: string;
-  /** The arbitrator the agreement named, else the judge in office when the case was filed. */
-  readonly judgeId: string;
+  /**
+   * The arbitrator the agreement named; for a court case the judge in office when it was filed
+   * (absent when the seat was empty or its holder a party). A court case is the court's: whoever
+   * holds the judge's seat when it is ruled rules it (a term ends, a vacancy is filled).
+   */
+  readonly judgeId?: string;
   readonly judgeKind: 'arbitrator' | 'court';
   readonly status: 'open' | 'ruled' | 'withdrawn';
   readonly filedAt: number;

@@ -33,7 +33,7 @@ export type Affordance = {
    * What else the line asks for: `to`, the other person of an agreement it starts; `when`, a time
    * or hours ("第 3 天 18:00", "08:00-16:00"). Missing, `do` is refused with the line.
    */
-  readonly asks?: readonly ('to' | 'when')[];
+  readonly asks?: readonly ('to' | 'when' | 'text')[];
   /** The capability call it makes, given `do`'s quantity or amount and a fresh record id. */
   readonly call: (input: {
     readonly quantity: number;
@@ -41,6 +41,8 @@ export type Affordance = {
     readonly newId: string;
     readonly to?: string;
     readonly when?: string;
+    /** The words the line asks for (a notice's text). */
+    readonly text?: string;
   }) => { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };
 };
 
@@ -115,6 +117,7 @@ export function resolveHandle(input: {
   readonly maxPrice?: unknown;
   readonly to?: unknown;
   readonly when?: unknown;
+  readonly text?: unknown;
   readonly requestId: string;
   readonly actorId: string;
 }): {
@@ -162,9 +165,12 @@ export function resolveHandle(input: {
   const to = typeof input.to === 'string' && input.to.trim() !== '' ? input.to.trim() : undefined;
   const when =
     typeof input.when === 'string' && input.when.trim() !== '' ? input.when.trim() : undefined;
+  const text =
+    typeof input.text === 'string' && input.text.trim() !== '' ? input.text.trim() : undefined;
   for (const [field, value] of [
     ['to', to],
     ['when', when],
+    ['text', text],
   ] as const)
     if (item.asks?.includes(field) && value === undefined)
       throw new ToolRefusal(`${field}-required`, { line: `[${item.handle}] ${item.label}` });
@@ -174,6 +180,7 @@ export function resolveHandle(input: {
       amountCents,
       ...(to === undefined ? {} : { to }),
       ...(when === undefined ? {} : { when }),
+      ...(text === undefined ? {} : { text }),
       // A record the call creates gets a mechanical id derived from this request.
       newId: `do-${digest([input.actorId, input.requestId]).slice(0, 16)}`,
     }),

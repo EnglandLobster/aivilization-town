@@ -481,6 +481,11 @@ export type OfficeLevers = {
   readonly logistics: boolean;
   readonly courts: boolean;
   readonly immigration: boolean;
+  /**
+   * agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`) without the
+   * order/escrow court of town-courts. Absent: false.
+   */
+  readonly cases?: boolean;
 };
 /** The mechanism a lever governs; levers not listed govern what every public authority has. */
 const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyof OfficeLevers>> = {
@@ -519,8 +524,10 @@ export function foundingPublicOffices(
   assertPublicOffices(roster, publicOfficesPolicy(scale));
   const offices = roster.flatMap((office) => {
     const actions = office.actions.filter((kind) => {
+      // A judge rules the cases of agreements-v1 as well as town-courts' docket.
+      if (kind === 'rule-case' && levers.cases === true) return true;
       const mechanism = LEVER_MECHANISM[kind as (typeof OFFICE_ACTION_KINDS)[number]];
-      return mechanism === undefined || levers[mechanism];
+      return mechanism === undefined || levers[mechanism] === true;
     });
     return actions.length === 0 ? [] : [{ ...office, actions }];
   });
@@ -544,6 +551,8 @@ export function enablePublicOfficesAuthority(
     readonly checks?: OfficeChecks;
     /** The town's notice rules; present: public-offices-v4 (requires checks). */
     readonly notice?: OfficeNotice;
+    /** agreements-v1 (gen2): a judge's seat rules the town's cases without town-courts. */
+    readonly cases?: boolean;
   },
 ): PublicGovernanceState {
   if (s.grant.offices || s.offices) throw Error('public-offices-already-enabled');
@@ -560,7 +569,10 @@ export function enablePublicOfficesAuthority(
     throw Error('public-offices-services-lever-requires-public-services');
   if (held.has('set-logistics') && !s.grant.logistics)
     throw Error('public-offices-logistics-lever-requires-logistics');
-  if ((held.has('set-courts') || held.has('rule-case')) && !s.grant.courts)
+  if (
+    (held.has('set-courts') || (held.has('rule-case') && input.cases !== true)) &&
+    !s.grant.courts
+  )
     throw Error('public-offices-court-levers-require-courts');
   if (held.has('set-immigration') && !input.immigration)
     throw Error('public-offices-immigration-lever-requires-immigration');

@@ -127,16 +127,6 @@ export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
       '在 habitSet / routineTools 中支持按商品名自动解析可用柜台，并清理 ToolRefusal 中的 undefined 字段（或由柜台句柄直接建立采买习惯）。',
   },
   {
-    id: 'GAP-CONSUMER-NO-DOCTOR',
-    severity: 'P0',
-    domain: '普通消费者',
-    summary: '生病居民走到镇卫生院，「此地」菜单没有任何「看病」（world.doctor）入口',
-    rootCause:
-      'providers.ts 的 body provider 只实现了 eat/sleep/work/study，遗漏了 healthcare 场所的 world.doctor，尽管 ACTIVITY_WORDS 已预留 healthcare: 看病。',
-    remedy:
-      '在 body provider 中当场所具有 health 亲和度或 kind=healthcare 时生成 world.doctor 菜单句柄并显示诊费。',
-  },
-  {
     id: 'GAP-CONSUMER-NO-TRANSIT',
     severity: 'P1',
     domain: '普通消费者',
@@ -178,39 +168,6 @@ export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
       '开局将真实住宅与商铺产权落入 propertyRegistry/landTenure，并在菜单或协议模板中提供租房与房产过户入口。',
   },
   {
-    id: 'GAP-HOUSEHOLD-UNREGISTERED-NO-MENU',
-    severity: 'P1',
-    domain: '家庭',
-    summary:
-      '开局 16 户家庭未注册进 state.households，且家庭分摊/照护/继承（household.*）无任何菜单或二代工具',
-    rootCause:
-      'state.ts 以 emptyHouseholdRegistry() 初始化，开局亲属仅在档案文案里；household.propose / agree / succession 全在命令树中，未接入菜单或二代工具。',
-    remedy:
-      '建镇时将开局家庭成员写入 households 注册表以启用继承与照护，并为家庭分摊/照护/遗嘱提供二代协议模板或菜单入口。',
-  },
-  {
-    id: 'GAP-GOV-PROPOSE-OFFICE-MISSING',
-    severity: 'P1',
-    domain: '政务',
-    summary:
-      '「政务」App 只有投票和选举，缺发起提案/结票/执行/参选/履职；且 county-g2 未启用公职席位，导致政务 App 100% 为空',
-    rootCause:
-      'providers.ts 的 government provider 仅暴露 governance.vote / governance.elect；且 runProfile.ts 未为 county-g2 启用 publicOffices，也没有提案自动结票或菜单发起入口。',
-    remedy:
-      '为 county-g2 启用基础公职席位（含法官/镇长等），并在「政务」App 补齐提案、结票/执行与参选入口。',
-  },
-  {
-    id: 'GAP-DISPUTES-NO-TOWN-JUDGE',
-    severity: 'P0',
-    domain: '纠纷',
-    summary:
-      '对开局欠款、未指定仲裁人的协议或非合同纠纷起诉（appeal file）全部因 case:no-judge 失败',
-    rootCause:
-      'county-g2 未启用 publicOffices/courts，courtJudgeOf() 恒返回 undefined，导致无约定仲裁人的案件一律报 case:no-judge；此外二代 appeal 工具缺少 against/cite 参数，无法起诉非合同纠纷（如开局方桌尾款争议）。',
-    remedy:
-      '在 county-g2 建镇时配置法官公职（或开局在任法官），并在二代 appeal 工具补齐 against/cite 参数支持非合同侵权/争议起诉。',
-  },
-  {
     id: 'GAP-EXTERNAL-NO-MIGRANT-MENU',
     severity: 'P2',
     domain: '外部',
@@ -219,25 +176,6 @@ export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
     rootCause:
       'W3 migrant-labor-v1 已在 county-g2 启用，但所有操作仅注册在 featureCommandTool 中，未接入职场/组织/此地菜单。',
     remedy: '当外来务工者到镇时，在「此地」或「职场」菜单暴露雇佣、发薪与租房入口。',
-  },
-  {
-    id: 'GAP-INFO-NO-CONTACT-EXCHANGE',
-    severity: 'P0',
-    domain: '信息',
-    summary: '陌生人面对面说话后仍无法交换联系方式或引荐，永远无法转为私信联系人',
-    rootCause:
-      'county-g2 启用了 contact-book-v1 与 introductions-v1，messages.send 强制校验联系人；但 contacts.exchange 与 introduction.propose/accept 仅在 feature.invoke 中，未接入「此地」菜单或任何二代工具。',
-    remedy:
-      '在「此地」菜单对同地陌生人提供「交换联系方式」句柄，或在面对面 say/propose 流程中提供引荐与交换入口。',
-  },
-  {
-    id: 'GAP-INFO-NO-NOTICE-MENU',
-    severity: 'P2',
-    domain: '信息',
-    summary: '居民看得到场所告示，却没有任何菜单或二代工具可以张贴/撤下告示（notice.post）',
-    rootCause:
-      'place-notices-v1 已启用，简报展示「这里贴着」，但 notice.post / notice.withdraw 仅在 feature.invoke 中，未接入「此地」菜单。',
-    remedy: '在公共场所「此地」菜单增加张贴/查看/撤下告示的句柄。',
   },
 ];
 
@@ -1372,29 +1310,55 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'consumer.see-doctor',
     domain: '普通消费者',
-    title: '居民走到镇卫生院通过「此地」菜单看病治疗',
-    role: '普通居民',
-    knownGapId: 'GAP-CONSUMER-NO-DOCTOR',
+    title: '镇卫生院医生在班 → 居民到卫生院「此地」看病 → 诊费进镇财政 → 体力恢复',
+    role: '普通居民 + 卫生院医生（公岗）',
     run: async (h) => {
       const patient = h.findUnemployed(50_000);
+      const doctor = h.findPublicWorker('医生');
+      const home = h.agent(doctor).residenceLocationId;
+      if (home === undefined || home === null)
+        return { ok: false, step: '医生下班回家', reason: 'doctor-has-no-home' };
+      const doctorHome = await h.goAndArrive(doctor, home);
+      if (!doctorHome.ok)
+        return { ok: false, step: '医生下班回家', reason: `${doctorHome.reason}` };
       const arrive = await h.goAndArrive(patient, 'county-clinic');
       if (!arrive.ok) return { ok: false, step: '走到镇卫生院', reason: `${arrive.reason}` };
-
-      const menu = await h.look(patient, { more: true });
-      const doctorItem = menu.items.find((i) => /看病|就诊|治疗/u.test(i.label));
+      const before = await h.look(patient, { more: true });
+      const unstaffed = before.items.some((i) => /在这里看病/u.test(i.label));
       h.record(
-        '检查镇卫生院此地菜单看病入口',
-        doctorItem !== undefined,
-        doctorItem ? doctorItem.label : `卫生院菜单无看病项（现有 ${menu.items.length} 项）`,
+        '医生不在班时没有看病句柄',
+        !unstaffed,
+        unstaffed ? `无人在班却能看病：${before.lines.join(' | ')}` : '无人在班',
       );
-      return doctorItem !== undefined
+      if (unstaffed)
+        return { ok: false, step: '医生不在班时没有看病句柄', reason: 'unstaffed-care' };
+      const doctorArrive = await h.goAndArrive(doctor, 'county-clinic');
+      if (!doctorArrive.ok)
+        return { ok: false, step: '医生到卫生院', reason: `${doctorArrive.reason}` };
+      const moneyBefore = h.moneySupply();
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const cashBefore = h.agent(patient).balance;
+      const healthBefore = h.agent(patient).physiology.health;
+      const seen = await h.pickAndDo(patient, {
+        step: '此地菜单看病 1 小时',
+        more: true,
+        match: /在这里看病/u,
+        quantity: '1',
+      });
+      if (!seen.ok) return { ok: false, step: '此地菜单看病 1 小时', reason: 'see-doctor-failed' };
+      const paid = cashBefore - h.agent(patient).balance;
+      const treasuryGot = (h.runtime.state.world.treasury ?? 0) - treasuryBefore;
+      const conserved = h.moneySupply() === moneyBefore;
+      const healed = h.agent(patient).physiology.health >= healthBefore;
+      const ok = paid > 0 && treasuryGot === paid && conserved && healed;
+      h.record(
+        '核对诊费入镇财政与体力',
+        ok,
+        `病人付 ${paid / 100}元 / 财政收 ${treasuryGot / 100}元 / 货币守恒=${conserved} / 体力 ${healthBefore}→${h.agent(patient).physiology.health}`,
+      );
+      return ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '检查镇卫生院此地菜单看病入口',
-            reason: 'no-see-doctor-menu-item',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '核对诊费入镇财政与体力', reason: 'clinic-accounts' };
     },
   },
   {
@@ -1632,30 +1596,63 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'household.cost-share-care-succession',
     domain: '家庭',
-    title: '开局家庭已登记在册，且菜单/二代工具支持分摊、照护与继承',
-    role: '开局家庭成员',
-    knownGapId: 'GAP-HOUSEHOLD-UNREGISTERED-NO-MENU',
+    title: '开局家庭登记在册（伴侣、亲属）→ 给家里人垫钱 → 和伴侣签分摊开销约定',
+    role: '开局夫妻',
     run: async (h) => {
       const hh = h.runtime.state.households;
-      const registeredCount =
-        Object.keys(hh?.partnerships ?? {}).length + Object.keys(hh?.kin ?? {}).length;
-      const actor = Object.keys(h.runtime.state.residents).sort()[0]!;
-      const menus = await h.lookEverywhere(actor);
-      const hasHouseholdMenu = menus.some((i) => /家庭|分摊|照护|遗嘱|继承/u.test(i.label));
-      const ok = registeredCount > 0 && hasHouseholdMenu;
+      const couple = Object.values(hh?.partnerships ?? {}).sort((a, b) =>
+        a.id.localeCompare(b.id, 'en'),
+      )[0];
+      const kinCount = Object.keys(hh?.kin ?? {}).length;
       h.record(
-        '核对开局家庭注册表与家庭功能入口',
-        ok,
-        `开局已注册家庭关系数=${registeredCount}；全菜单家庭入口=${hasHouseholdMenu}`,
+        '开局家庭登记',
+        couple !== undefined && kinCount > 0,
+        `伴侣 ${Object.keys(hh?.partnerships ?? {}).length} 对，亲属 ${kinCount} 组`,
       );
-      return ok
-        ? { ok: true }
-        : {
-            ok: false,
-            step: '核对开局家庭注册表与家庭功能入口',
-            reason: 'households-unregistered-and-missing-from-menus',
-            atRegisteredBreakpoint: true,
-          };
+      if (couple === undefined || kinCount === 0)
+        return { ok: false, step: '开局家庭登记', reason: 'households-unregistered' };
+      const [a, b] = couple.memberIds;
+      const home = h.agent(a).residenceLocationId;
+      if (home === undefined || home === null)
+        return { ok: false, step: '回家', reason: 'no-home' };
+      await h.goAndArrive(a, home);
+      const moneyBefore = h.moneySupply();
+      const aBefore = h.agent(a).balance;
+      const bBefore = h.agent(b).balance;
+      const care = await h.pickAndDo(a, {
+        step: '给家里人垫钱',
+        more: true,
+        match: new RegExp(`^给家里人 .*（${b}）垫钱`, 'u'),
+        amount: '20 元',
+      });
+      if (!care.ok) return { ok: false, step: '给家里人垫钱', reason: 'care-failed' };
+      const moved = aBefore - h.agent(a).balance;
+      const got = h.agent(b).balance - bBefore;
+      const conserved = moved === 2_000 && got === 2_000 && h.moneySupply() === moneyBefore;
+      h.record('核对垫钱入账与守恒', conserved, `付 ${moved / 100}元 / 收 ${got / 100}元`);
+      if (!conserved) return { ok: false, step: '核对垫钱入账与守恒', reason: 'care-mismatch' };
+      const menu = await h.look(a, { more: true });
+      const item = menu.items.find((m) => /^和伴侣 .*对半分摊/u.test(m.label));
+      if (item === undefined)
+        return { ok: false, step: '提议分摊开销', reason: 'no-cost-share-item' };
+      const proposed = await h.g2(a, 'do', {
+        handle: item.handle,
+        amount: '300 元',
+        when: '2 天后',
+      });
+      h.record('提议分摊开销', proposed.ok, proposed.ok ? '已提议' : `${proposed.error}`);
+      if (!proposed.ok) return { ok: false, step: '提议分摊开销', reason: `${proposed.error}` };
+      const sign = await h.pickAndDo(b, {
+        step: '伴侣签约',
+        more: true,
+        match: /^签家庭约定（分摊开销/u,
+      });
+      if (!sign.ok) return { ok: false, step: '伴侣签约', reason: 'sign-failed' };
+      const active = Object.values(h.runtime.state.households?.agreements ?? {}).some(
+        (x) => x.kind === 'cost-share' && x.status === 'active',
+      );
+      h.record('分摊约定生效', active, `active=${active}`);
+      return active ? { ok: true } : { ok: false, step: '分摊约定生效', reason: 'not-active' };
     },
   },
 
@@ -1663,31 +1660,71 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'governance.propose-vote-execute-and-elect',
     domain: '政务',
-    title: '「政务」App 支持发起提案、结票执行、竞选公职且存在公职席位',
+    title: '「政务」App 发起提案（财政拨款）→ 过半数投票 → 截止后结票 → 执行入账；公职席位可参选',
     role: '镇民',
-    knownGapId: 'GAP-GOV-PROPOSE-OFFICE-MISSING',
     run: async (h) => {
-      const citizen = Object.keys(h.runtime.state.residents).sort()[0]!;
-      const govMenu = await h.look(citizen, { app: '政务', more: true });
+      const ids = Object.keys(h.runtime.state.residents).sort();
+      const author = ids[0]!;
+      const recipient = h.findUnemployed(0);
       const seats = Object.keys(
         h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {},
       ).length;
-      const hasPropose = govMenu.items.some((i) => /发起提案|提议|提案/u.test(i.label));
-      const hasStand = govMenu.items.some((i) => /参选|竞选/u.test(i.label));
-      const ok = seats > 0 && hasPropose && hasStand;
-      h.record(
-        '检查政务 App 菜单与公职席位',
-        ok,
-        `公职席位数=${seats}；政务菜单项数=${govMenu.items.length}；发起提案=${hasPropose} 参选=${hasStand}`,
-      );
+      const govMenu = await h.look(author, { app: '政务', more: true });
+      const hasStand = govMenu.items.some((i) => /^参选/u.test(i.label));
+      h.record('公职席位与参选入口', seats > 0 && hasStand, `席位=${seats} 参选=${hasStand}`);
+      if (!(seats > 0 && hasStand))
+        return { ok: false, step: '公职席位与参选入口', reason: 'no-offices-or-stand' };
+      const item = govMenu.items.find((i) => /^发起提案：从镇财政付一笔钱/u.test(i.label));
+      if (item === undefined)
+        return { ok: false, step: '政务 App 发起拨款提案', reason: 'no-propose-item' };
+      const proposed = await h.g2(author, 'do', {
+        handle: item.handle,
+        app: '政务',
+        amount: '50 元',
+        to: recipient,
+      });
+      h.record('政务 App 发起拨款提案', proposed.ok, proposed.ok ? '已提案' : `${proposed.error}`);
+      if (!proposed.ok)
+        return { ok: false, step: '政务 App 发起拨款提案', reason: `${proposed.error}` };
+      const procedure = h.runtime.state.world.publicGovernance!.authority.procedure;
+      const voters = ids.slice(0, procedure.minimumYes);
+      for (const voter of voters) {
+        const vote = await h.pickAndDo(voter, {
+          step: `${voter} 投赞成票`,
+          app: '政务',
+          more: true,
+          match: /^对提案「提议从镇财政付 50 元.*」投赞成票/u,
+        });
+        if (!vote.ok) return { ok: false, step: `${voter} 投赞成票`, reason: 'vote-failed' };
+      }
+      const proposal = Object.values(
+        h.runtime.state.world.publicGovernance!.authority.proposals,
+      )[0]!;
+      h.advanceTo(proposal.closesAt + 60_000);
+      const close = await h.pickAndDo(author, {
+        step: '截止后结票',
+        app: '政务',
+        more: true,
+        match: /投票已截止：结票/u,
+      });
+      if (!close.ok) return { ok: false, step: '截止后结票', reason: 'close-failed' };
+      const moneyBefore = h.moneySupply();
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const cashBefore = h.agent(recipient).balance;
+      const execute = await h.pickAndDo(author, {
+        step: '执行已通过的提案',
+        app: '政务',
+        more: true,
+        match: /已通过：执行它/u,
+      });
+      if (!execute.ok) return { ok: false, step: '执行已通过的提案', reason: 'execute-failed' };
+      const got = h.agent(recipient).balance - cashBefore;
+      const paid = treasuryBefore - (h.runtime.state.world.treasury ?? 0);
+      const ok = got === 5_000 && paid === 5_000 && h.moneySupply() === moneyBefore;
+      h.record('核对财政拨款入账与守恒', ok, `财政付 ${paid / 100}元 / 收款人得 ${got / 100}元`);
       return ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '检查政务 App 菜单与公职席位',
-            reason: 'governance-app-empty-and-no-public-offices',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '核对财政拨款入账与守恒', reason: 'pay-mismatch' };
     },
   },
 
@@ -1766,12 +1803,12 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'disputes.opening-debt-court-appeal',
     domain: '纠纷',
-    title: '开局欠款违约后债权人调用 appeal(file) 向镇上法官起诉',
-    role: '开局欠款债权人',
-    knownGapId: 'GAP-DISPUTES-NO-TOWN-JUDGE',
+    title:
+      '开局欠款起诉（法官位子空着时立案等待）→ 居民参选法官 → 选举 → 当选法官裁决划款；开局旧账（方桌尾款）按 against/cite 起诉',
+    role: '开局欠款债权人 + 债务人 + 参选法官的居民 + 旧账双方',
     run: async (h) => {
       const openingObs = Object.values(h.runtime.state.agreements?.obligations ?? {}).sort(
-        (a, b) => a.dueAt - b.dueAt,
+        (a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'),
       );
       const target = openingObs[0];
       if (target === undefined)
@@ -1781,19 +1818,79 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         ref: target.id,
         text: '请求镇上法官审理这笔开局欠款',
       });
+      const caseId = (file.parsed?.data as { case?: string } | undefined)?.case;
       h.record(
-        '就开局欠款向镇上起诉',
-        file.ok,
-        file.ok ? '受理成功' : `被拒: ${file.error ?? file.raw}`,
+        '就开局欠款向镇上起诉（法官位子空着）',
+        file.ok && caseId !== undefined,
+        file.ok ? `立案 ${caseId}，等法官` : `被拒: ${file.error ?? file.raw}`,
       );
-      return file.ok
+      if (!file.ok || caseId === undefined)
+        return {
+          ok: false,
+          step: '就开局欠款向镇上起诉（法官位子空着）',
+          reason: file.error ?? 'appeal-refused',
+        };
+
+      const dispute = h.runtime.manifest.townDefinition?.gen2?.circumstances?.disputes?.[0];
+      if (dispute === undefined) return { ok: false, step: '查找开局旧账', reason: 'no-dispute' };
+      const [sideA, sideB] = dispute.accounts.map((a) => a.residentId);
+      const wrong = await h.g2(sideA!, 'appeal', {
+        action: 'file',
+        against: sideB,
+        cite: dispute.id,
+        text: '方桌尾款一直没给，请法官判',
+      });
+      h.record('旧账按 against/cite 起诉', wrong.ok, wrong.ok ? '已立案' : `${wrong.error}`);
+      if (!wrong.ok)
+        return { ok: false, step: '旧账按 against/cite 起诉', reason: `${wrong.error}` };
+
+      const parties = new Set([target.creditorId, target.debtorId, sideA!, sideB!]);
+      const ids = Object.keys(h.runtime.state.residents).sort();
+      const judge = ids.find((id) => !parties.has(id) && h.agent(id).lifeStage !== 'child');
+      if (judge === undefined) return { ok: false, step: '找参选人', reason: 'no-candidate' };
+      const stand = await h.pickAndDo(judge, {
+        step: '政务 App 参选法官',
+        app: '政务',
+        more: true,
+        match: /^参选法官/u,
+      });
+      if (!stand.ok) return { ok: false, step: '政务 App 参选法官', reason: 'stand-failed' };
+      for (const voter of ids.filter((id) => id !== judge).slice(0, 5)) {
+        const vote = await h.pickAndDo(voter, {
+          step: `${voter} 投票选法官`,
+          app: '政务',
+          more: true,
+          match: new RegExp(`投票选 .*（${judge}）当法官`, 'u'),
+        });
+        if (!vote.ok) return { ok: false, step: `${voter} 投票选法官`, reason: 'vote-failed' };
+      }
+      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
+      if (seat === undefined) return { ok: false, step: '法官席位', reason: 'no-judge-seat' };
+      h.advanceTo(seat.electionClosesAt + 60_000);
+      const seated =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      h.record('选举结束法官就任', seated === judge, `法官=${seated ?? '空'}`);
+      if (seated !== judge) return { ok: false, step: '选举结束法官就任', reason: 'not-seated' };
+
+      const moneyBefore = h.moneySupply();
+      const creditorBefore = h.agent(target.creditorId).balance;
+      const rule = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: caseId,
+        text: '裁定债务人先付 10 元',
+        remedies: [
+          { kind: 'transfer', from: target.debtorId, to: target.creditorId, amount: '10 元' },
+        ],
+      });
+      h.record('当选法官裁决', rule.ok, rule.ok ? '已裁决' : `${rule.error}`);
+      if (!rule.ok) return { ok: false, step: '当选法官裁决', reason: `${rule.error}` };
+      const moved = h.agent(target.creditorId).balance - creditorBefore;
+      const ok = moved === 1_000 && h.moneySupply() === moneyBefore;
+      h.record('核对裁决划款与守恒', ok, `债权人收 ${moved / 100}元`);
+      return ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '就开局欠款向镇上起诉',
-            reason: file.error ?? 'appeal-refused',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '核对裁决划款与守恒', reason: 'ruling-mismatch' };
     },
   },
 
@@ -1912,7 +2009,6 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     domain: '信息',
     title: '两个陌生人见面认识 → 交换联系方式 → 分开后发私信',
     role: '两位无开局联系的陌生居民',
-    knownGapId: 'GAP-INFO-NO-CONTACT-EXCHANGE',
     run: async (h) => {
       const entries = h.contactEntries();
       const ids = Object.keys(h.runtime.state.residents).sort();
@@ -1942,54 +2038,129 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       h.record('陌生人当面打招呼', greet.ok, greet.ok ? '成功' : `${greet.error}`);
       if (!greet.ok) return { ok: false, step: '陌生人当面打招呼', reason: `${greet.error}` };
 
-      const menuHere = await h.look(strangerA, { more: true });
-      const exchangeItem = menuHere.items.find((i) => /联系|名片|引荐/u.test(i.label));
-      if (exchangeItem !== undefined) {
-        await h.g2(strangerA, 'do', { handle: exchangeItem.handle });
-      }
+      const give = await h.pickAndDo(strangerA, {
+        step: 'A 把联系方式给 B',
+        more: true,
+        match: new RegExp(`^把你的联系方式给 .*（${strangerB}）`, 'u'),
+      });
+      if (!give.ok) return { ok: false, step: 'A 把联系方式给 B', reason: 'give-contact-failed' };
+      const back = await h.pickAndDo(strangerB, {
+        step: 'B 把联系方式给 A',
+        more: true,
+        match: new RegExp(`^把你的联系方式给 .*（${strangerA}）`, 'u'),
+      });
+      if (!back.ok) return { ok: false, step: 'B 把联系方式给 A', reason: 'give-contact-failed' };
       await h.goAndArrive(strangerB, 'county-market');
       const dm = await h.g2(strangerA, 'say', { to: strangerB, text: '刚才聊得不错，私信联系你' });
+      const reply = await h.g2(strangerB, 'say', { to: strangerA, text: '好的，回头见' });
+      const ok = dm.ok && dm.capability === 'messages.send' && reply.ok;
       h.record(
-        '分开后给刚认识的人发私信',
-        dm.ok,
-        dm.ok
-          ? '私信成功'
-          : `此地无交换联系方式菜单(${exchangeItem ? '有' : '无'})，分开后私信被拒: ${dm.error}`,
+        '分开后互发私信',
+        ok,
+        ok
+          ? '双方私信成功'
+          : `A→B ${dm.ok ? '成功' : dm.error}；B→A ${reply.ok ? '成功' : reply.error}`,
       );
-      return dm.ok
+      return ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '分开后给刚认识的人发私信',
-            reason: dm.error ?? 'cannot-exchange-contact-via-gen2',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '分开后互发私信', reason: dm.error ?? reply.error ?? 'dm-failed' };
+    },
+  },
+  {
+    id: 'information.introduction',
+    domain: '信息',
+    title: '熟人引荐：介绍人把两个互不认识的熟人介绍认识 → 两人都答应 → 互发私信',
+    role: '介绍人 + 两位互不认识的居民',
+    run: async (h) => {
+      const entries = h.contactEntries();
+      const knows = (a: string, b: string) =>
+        entries.some((e) => e.ownerId === a && e.contactId === b);
+      let found: readonly [string, string, string] | undefined;
+      const ids = Object.keys(h.runtime.state.residents).sort();
+      for (const x of ids) {
+        const mine = ids.filter((y) => y !== x && knows(x, y));
+        for (const y of mine)
+          for (const z of mine)
+            if (y < z && !knows(y, z) && !knows(z, y) && found === undefined) found = [x, y, z];
+        if (found !== undefined) break;
+      }
+      if (found === undefined) return { ok: false, step: '找介绍人', reason: 'no-introducer' };
+      const [x, y, z] = found;
+      const menu = await h.look(x, { more: true });
+      const item = menu.items.find((i) => /^介绍你认识的两个人/u.test(i.label));
+      if (item === undefined)
+        return { ok: false, step: '介绍人发起介绍', reason: 'no-introduce-item' };
+      const proposed = await h.g2(x, 'do', { handle: item.handle, to: `${y},${z}` });
+      h.record('介绍人发起介绍', proposed.ok, proposed.ok ? `${y} 与 ${z}` : `${proposed.error}`);
+      if (!proposed.ok) return { ok: false, step: '介绍人发起介绍', reason: `${proposed.error}` };
+      const accept = await h.pickAndDo(y, {
+        step: '被介绍的一方接受',
+        more: true,
+        match: /^接受 .* 的介绍/u,
+      });
+      if (!accept.ok) return { ok: false, step: '被介绍的一方接受', reason: 'accept-failed' };
+      const answer = await h.pickAndDo(z, {
+        step: '另一方答应',
+        more: true,
+        match: /^答应 /u,
+      });
+      if (!answer.ok) return { ok: false, step: '另一方答应', reason: 'answer-failed' };
+      const dm = await h.g2(y, 'say', { to: z, text: '经人介绍，认识一下' });
+      const reply = await h.g2(z, 'say', { to: y, text: '你好' });
+      const ok = dm.ok && reply.ok && dm.capability === 'messages.send';
+      h.record('介绍后互发私信', ok, ok ? '成功' : `${dm.error ?? reply.error}`);
+      return ok ? { ok: true } : { ok: false, step: '介绍后互发私信', reason: 'dm-failed' };
     },
   },
   {
     id: 'information.post-and-read-notice',
     domain: '信息',
-    title: '居民在菜市场通过菜单张贴与撤下告示',
-    role: '普通居民',
-    knownGapId: 'GAP-INFO-NO-NOTICE-MENU',
+    title: '居民在菜市场贴告示（留联系方式）→ 陌生人读到后私信作者 → 作者撤下告示',
+    role: '贴告示的居民 + 读告示的陌生人',
     run: async (h) => {
-      const actor = h.findUnemployed(10_000);
-      await h.goAndArrive(actor, 'county-market');
-      const menus = await h.lookEverywhere(actor);
-      const noticeHandle = menus.find((i) => /贴告示|发告示|张贴|公告/u.test(i.label));
-      h.record(
-        '检查场所告示张贴菜单入口',
-        noticeHandle !== undefined,
-        noticeHandle ? noticeHandle.label : '此地及全部 App 均无张贴告示入口',
-      );
-      return noticeHandle !== undefined
+      const author = h.findUnemployed(10_000);
+      const entries = h.contactEntries();
+      const reader = Object.keys(h.runtime.state.residents)
+        .sort()
+        .find(
+          (id) =>
+            id !== author &&
+            h.agent(id).lifeStage !== 'child' &&
+            !entries.some((e) => e.ownerId === id && e.contactId === author),
+        );
+      if (reader === undefined) return { ok: false, step: '找读者', reason: 'no-stranger' };
+      await h.goAndArrive(author, 'county-market');
+      const menu = await h.look(author, { more: true });
+      const item = menu.items.find((i) => /^在这里贴一张告示/u.test(i.label));
+      if (item === undefined)
+        return { ok: false, step: '此地菜单贴告示', reason: 'no-notice-post-menu-item' };
+      const posted = await h.g2(author, 'do', {
+        handle: item.handle,
+        text: '收旧家具，价钱好商量',
+      });
+      h.record('此地菜单贴告示', posted.ok, posted.ok ? '已贴' : `${posted.error}`);
+      if (!posted.ok) return { ok: false, step: '此地菜单贴告示', reason: `${posted.error}` };
+      await h.goAndArrive(author, 'county-gate');
+      await h.goAndArrive(reader, 'county-market');
+      const take = await h.pickAndDo(reader, {
+        step: '读者记下告示上的联系方式',
+        more: true,
+        match: /^记下告示「收旧家具/u,
+      });
+      if (!take.ok) return { ok: false, step: '读者记下告示上的联系方式', reason: 'take-failed' };
+      const dm = await h.g2(reader, 'say', { to: author, text: '看到你的告示，我有张旧桌子' });
+      const sent = dm.ok && dm.capability === 'messages.send';
+      h.record('读者按告示私信作者', sent, sent ? '私信成功' : `${dm.error ?? dm.capability}`);
+      if (!sent) return { ok: false, step: '读者按告示私信作者', reason: `${dm.error}` };
+      await h.goAndArrive(author, 'county-market');
+      const withdraw = await h.pickAndDo(author, {
+        step: '撤下告示',
+        more: true,
+        match: /^撤下你贴的告示/u,
+      });
+      return withdraw.ok
         ? { ok: true }
-        : {
-            ok: false,
-            step: '检查场所告示张贴菜单入口',
-            reason: 'no-notice-post-menu-item',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '撤下告示', reason: 'withdraw-failed' };
     },
   },
 ];

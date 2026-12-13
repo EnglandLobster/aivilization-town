@@ -210,8 +210,8 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   w2bOperation(
     'contacts.exchange',
     'contact-book-v1',
-    'Give the person in front of you your contact; they give theirs by their own call.',
-    '{"otherId": text}',
+    'Give the person in front of you your contact; they give theirs by their own call. With noticeId instead: take down the contact a notice where you are gives.',
+    '{"otherId": text} | {"noticeId": text}',
   ),
   w2bOperation('contacts.list', 'contact-book-v1', 'Read your own contact book.', '{}'),
   w2bOperation(

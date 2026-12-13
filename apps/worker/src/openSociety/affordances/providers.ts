@@ -10,11 +10,16 @@ import {
   publicEmploymentQuota,
   type PublicEmploymentTerms,
 } from '@aivilization/society';
-import { enterpriseWorkplace, hasPrivateEmployment, readW4BankingState } from '@aivilization/world';
+import {
+  clinicStaffOnDuty,
+  enterpriseWorkplace,
+  hasPrivateEmployment,
+  readW4BankingState,
+} from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
-import { yuanText } from '../units/humanUnits';
+import { readTime, timeText, yuanText } from '../units/humanUnits';
 import {
   nameOf,
   type Affordance,
@@ -26,6 +31,7 @@ const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locat
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
   placeId === undefined ? [] : (c.state.world.locations[placeId]?.activityAffinities ?? []);
 const HOUR_SECONDS = 3600;
+const timeOf = (at: number, day: number) => timeText(at, day);
 
 const ACTIVITY_WORDS: Readonly<Record<string, string>> = {
   labor: '上班',
@@ -255,6 +261,7 @@ const body: AffordanceProvider = {
           },
         }),
       });
+    out.push(...clinicAffordances(c));
     if (here.includes('study'))
       out.push({
         identity: ['study', place],
@@ -269,6 +276,54 @@ const body: AffordanceProvider = {
     return out;
   },
 };
+
+/**
+ * town-clinic-v1, the clinic chain: a resident who is ill sees where the clinic is (one step goes
+ * there); at the clinic, with its doctor or nurse on duty, one step is a consultation at the
+ * clinic's fee per hour, paid into the treasury that pays the staff, and ends the illness. Live
+ * run 2: eight residents fell ill and none was treated, the clinic had no line on any menu.
+ */
+function clinicAffordances(c: AffordanceContext): Affordance[] {
+  const clinic = c.policies.seeDoctor?.clinic;
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  if (clinic === undefined || agent === undefined) return [];
+  const place = placeOf(c);
+  const feePerHour = Math.round(
+    (c.policies.seeDoctor?.treatmentCost?.currencyCostPerSecond ?? 0) * HOUR_SECONDS,
+  );
+  if (place !== undefined && w.locations[place]?.kind === 'healthcare') {
+    const staff = clinicStaffOnDuty(w, place, clinic);
+    if (staff.length === 0) return [];
+    return [
+      {
+        identity: ['see-doctor', place],
+        snapshot: [feePerHour],
+        unitPriceCents: feePerHour,
+        label: `在这里看病，${staff.map((id) => `${nameOf(c, id)}（${w.agents[id]?.job ?? ''}）`).join('、')}在班，诊费每小时 ${yuanText(feePerHour)}，交给镇财政；默认 1 小时（数量写小时数）`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.doctor',
+          arguments: { durationSeconds: Math.min(quantity, 4) * HOUR_SECONDS },
+        }),
+      },
+    ];
+  }
+  const ill = w.moodByAgent?.[c.actorId]?.illness !== undefined;
+  if (!ill) return [];
+  return Object.values(w.locations)
+    .filter((l) => l.kind === 'healthcare')
+    .sort((a, b) => String(a.locationId).localeCompare(String(b.locationId), 'en'))
+    .map((l) => {
+      const staff = clinicStaffOnDuty(w, String(l.locationId), clinic);
+      return {
+        identity: ['go-to-clinic', l.locationId],
+        snapshot: [staff.length > 0],
+        label: `你病了：去 ${l.name}（${l.locationId}）看病，诊费每小时 ${yuanText(feePerHour)}（${staff.length > 0 ? `眼下 ${staff.map((id) => nameOf(c, id)).join('、')} 在班` : '眼下没有医生护士在班'}）`,
+        call: () => ({ name: 'world.move', arguments: { targetLocationId: String(l.locationId) } }),
+      };
+    });
+}
 
 /** The bank app: the town bank and every commercial bank the resident has an account at. */
 const banking: AffordanceProvider = {
@@ -475,47 +530,175 @@ const jobs: AffordanceProvider = {
   },
 };
 
-/** The government app: open public votes and elections (in-person acts are on place menus). */
+/**
+ * The government app, the whole public chain: proposals to vote on, proposals past their deadline
+ * to count and approved ones to carry out (any resident may; the code only counts), a proposal of
+ * one's own (a payment from the treasury, or removing an officer), each seat's election to stand in
+ * or vote in, and the acts of the office one holds. Live run 2: the app was opened 60 times and was
+ * empty every time (no offices, no proposals, no way to make one).
+ */
 const government: AffordanceProvider = {
   id: 'government',
   apps: {
     政务: (c) => {
       const authority = c.state.world.publicGovernance?.authority;
       if (authority === undefined) return [];
-      const now = c.state.world.clock.now;
+      const w = c.state.world;
+      const now = w.clock.now;
+      const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
       const out: Affordance[] = [];
+      const clip = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
       for (const p of Object.values(authority.proposals).sort(
-        (a, b) => a.createdAt - b.createdAt,
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id, 'en'),
       )) {
-        if (p.status !== 'voting' || p.closesAt <= now || p.votes[c.actorId] !== undefined)
-          continue;
-        for (const choice of ['yes', 'no'] as const)
+        if (p.status === 'voting' && p.closesAt > now) {
+          if (p.votes[c.actorId] !== undefined) continue;
+          for (const choice of ['yes', 'no'] as const)
+            out.push({
+              identity: ['vote', p.id, choice],
+              snapshot: [p.revision],
+              label: `对提案「${clip(p.text)}」投${choice === 'yes' ? '赞成' : '反对'}票`,
+              call: () => ({
+                name: 'governance.vote',
+                arguments: { id: p.id, expectedRevision: p.revision, choice },
+              }),
+            });
+        } else if (p.status === 'voting')
           out.push({
-            identity: ['vote', p.id, choice],
+            identity: ['close', p.id],
             snapshot: [p.revision],
-            label: `对提案「${p.text.length > 30 ? `${p.text.slice(0, 29)}…` : p.text}」投${choice === 'yes' ? '赞成' : '反对'}票`,
+            label: `提案「${clip(p.text)}」投票已截止：结票（按票数记下通过与否）`,
             call: () => ({
-              name: 'governance.vote',
-              arguments: { id: p.id, expectedRevision: p.revision, choice },
+              name: 'governance.close',
+              arguments: { id: p.id, expectedRevision: p.revision },
+            }),
+          });
+        else if (p.status === 'approved' && p.expiresAt > now)
+          out.push({
+            identity: ['execute', p.id],
+            snapshot: [p.revision],
+            label: `提案「${clip(p.text)}」已通过：执行它`,
+            call: () => ({
+              name: 'governance.execute',
+              arguments: { id: p.id, expectedRevision: p.revision },
             }),
           });
       }
-      for (const seat of Object.values(authority.offices?.seats ?? {}).sort((a, b) =>
+      const closesAt = now + Math.min(day, authority.procedure.maximumVotingMs);
+      if (authority.grant.payments !== undefined)
+        out.push({
+          identity: ['propose-pay'],
+          snapshot: [authority.procedureRevision],
+          label: `发起提案：从镇财政付一笔钱给一个人（to=对方 ID，amount=多少元）；全镇投票到 ${timeOf(closesAt, day)}，过半数赞成才付`,
+          needs: 'amount',
+          asks: ['to'],
+          call: ({ amountCents, to, newId }) => ({
+            name: 'governance.propose',
+            arguments: {
+              id: newId,
+              text: `提议从镇财政付 ${amountCents / 100} 元给 ${to}`,
+              action: {
+                kind: 'pay',
+                source: { kind: 'treasury' },
+                recipient: { kind: 'resident', id: to },
+                amount: amountCents / 100,
+                purpose: `付给 ${to}`,
+              },
+              closesAt,
+              expectedProcedureRevision: authority.procedureRevision,
+            },
+          }),
+        });
+      const offices = authority.offices;
+      const title = (officeId: string) =>
+        offices?.offices.find((o) => o.id === officeId)?.title ?? officeId;
+      for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
         a.officeId.localeCompare(b.officeId, 'en'),
       )) {
+        const office = offices!.offices.find((o) => o.id === seat.officeId);
+        const holder = seat.holder?.residentId;
+        if (holder !== undefined && holder !== c.actorId)
+          out.push({
+            identity: ['propose-remove', seat.officeId, holder],
+            snapshot: [authority.procedureRevision],
+            label: `发起提案：罢免${title(seat.officeId)} ${nameOf(c, holder)}（${holder}）；全镇投票到 ${timeOf(closesAt, day)}`,
+            call: ({ newId }) => ({
+              name: 'governance.propose',
+              arguments: {
+                id: newId,
+                text: `提议罢免${title(seat.officeId)} ${holder}`,
+                action: {
+                  kind: 'remove-officer',
+                  officeId: seat.officeId,
+                  holderId: holder,
+                  reason: `提议罢免${title(seat.officeId)}`,
+                },
+                closesAt,
+                expectedProcedureRevision: authority.procedureRevision,
+              },
+            }),
+          });
         if (seat.electionClosesAt <= now) continue;
+        const standing = Object.hasOwn(seat.candidates, c.actorId);
+        out.push(
+          standing
+            ? {
+                identity: ['withdraw-candidacy', seat.officeId],
+                snapshot: [seat.revision],
+                label: `退出${title(seat.officeId)}的竞选`,
+                call: () => ({
+                  name: 'governance.withdraw-candidacy',
+                  arguments: { office: seat.officeId },
+                }),
+              }
+            : {
+                identity: ['stand', seat.officeId],
+                snapshot: [seat.revision],
+                label: `参选${title(seat.officeId)}（${timeOf(seat.electionClosesAt, day)} 投票截止，已有 ${Object.keys(seat.candidates).length} 人参选；任期 ${Math.round((office?.termMs ?? 0) / day)} 天，每天薪水 ${yuanText(office?.salaryPerDay ?? 0)}，镇财政付）`,
+                call: () => ({
+                  name: 'governance.stand',
+                  arguments: { office: seat.officeId, statement: `我参选${title(seat.officeId)}` },
+                }),
+              },
+        );
         for (const candidateId of Object.keys(seat.candidates).sort()) {
           if (seat.ballots[c.actorId]?.candidateId === candidateId) continue;
           out.push({
             identity: ['elect', seat.officeId, candidateId],
             snapshot: [seat.revision],
-            label: `选 ${nameOf(c, candidateId)} 当${seat.officeId}`,
+            label: `投票选 ${nameOf(c, candidateId)}（${candidateId}）当${title(seat.officeId)}`,
             call: () => ({
               name: 'governance.elect',
               arguments: { office: seat.officeId, candidate: candidateId },
             }),
           });
         }
+      }
+      // The office one holds: its payment act, alone and at once (the judge rules with appeal).
+      for (const seat of Object.values(offices?.seats ?? {})) {
+        if (seat.holder?.residentId !== c.actorId) continue;
+        const office = offices!.offices.find((o) => o.id === seat.officeId);
+        if (office?.actions.includes('pay') !== true) continue;
+        out.push({
+          identity: ['office-pay', seat.officeId],
+          snapshot: [],
+          label: `以${title(seat.officeId)}的身份从镇财政付一笔钱（to=对方 ID，amount=多少元；镇上可以罢免你或推翻这笔付款）`,
+          needs: 'amount',
+          asks: ['to'],
+          call: ({ amountCents, to }) => ({
+            name: 'governance.act',
+            arguments: {
+              office: seat.officeId,
+              action: {
+                kind: 'pay',
+                source: { kind: 'treasury' },
+                recipient: { kind: 'resident', id: to },
+                amount: amountCents / 100,
+                purpose: `${title(seat.officeId)}付给 ${to}`,
+              },
+            },
+          }),
+        });
       }
       return out;
     },
@@ -1041,6 +1224,316 @@ const borrowing: AffordanceProvider = {
   },
 };
 
+const enabledW2b = (c: AffordanceContext, key: string) =>
+  (c.manifest.enabledW2bFeatures ?? []).includes(key as never);
+const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
+  name: 'feature.invoke',
+  arguments: { operation, payload: JSON.stringify(payload) },
+});
+
+/**
+ * contact-book-v1 and introductions-v1, the way two people come to know each other: to someone in
+ * front of you, your contact (one-sided, as telling a number is; they give theirs the same way),
+ * after which either can message the other; two people you know, introduced to each other (both
+ * accept, then each has the other's contact); an introduction of you, to accept. Live run 2: the
+ * social graph was frozen at the opening's, strangers who met had no way to stay in touch.
+ */
+const contacts: AffordanceProvider = {
+  id: 'contacts',
+  here: (c) => {
+    const out: Affordance[] = [];
+    const w = c.state.world;
+    const place = placeOf(c);
+    const family = c.state.w2b?.families['contacts'] ?? {};
+    const entries = (family['entries'] ?? {}) as Readonly<Record<string, unknown>>;
+    const has = (owner: string, contact: string) => Object.hasOwn(entries, `${owner}/${contact}`);
+    if (enabledW2b(c, 'contact-book-v1') && place !== undefined) {
+      for (const other of Object.values(w.agents)
+        .filter(
+          (a) =>
+            a.agentId !== c.actorId &&
+            a.locationId === place &&
+            c.state.residents[a.agentId] !== undefined &&
+            !has(a.agentId, c.actorId),
+        )
+        .map((a) => a.agentId)
+        .sort())
+        out.push({
+          identity: ['give-contact', other],
+          snapshot: [],
+          label: `把你的联系方式给 ${nameOf(c, other)}（${other}）：之后对方能私信你${has(c.actorId, other) ? '' : '（你要私信对方，得对方也把联系方式给你）'}`,
+          call: () => feature('contacts.exchange', { otherId: other }),
+        });
+    }
+    if (enabledW2b(c, 'introductions-v1')) {
+      const known = Object.keys(entries)
+        .filter((key) => key.startsWith(`${c.actorId}/`))
+        .map((key) => key.slice(c.actorId.length + 1));
+      if (known.length >= 2)
+        out.push({
+          identity: ['introduce'],
+          snapshot: [],
+          label: '介绍你认识的两个人互相认识：to=两人的 ID，用逗号隔开（两人都答应后互有联系方式）',
+          asks: ['to'],
+          call: ({ to }) =>
+            feature('introduction.propose', {
+              partyIds: (to ?? '')
+                .split(/[\s,，、]+/u)
+                .map((id) => id.trim())
+                .filter(Boolean),
+            }),
+        });
+      const intro = c.state.w2b?.families['introductions'] ?? {};
+      const introductions = (intro['introductions'] ?? {}) as Readonly<
+        Record<
+          string,
+          {
+            readonly introducerId: string;
+            readonly partyIds: readonly string[];
+            readonly status: string;
+          }
+        >
+      >;
+      const acceptedBy = (intro['acceptedBy'] ?? {}) as Readonly<Record<string, readonly string[]>>;
+      const asked = new Set(
+        Object.values(c.state.agreements?.agreements ?? {})
+          .filter((a) => a.proposerId === c.actorId && a.status === 'open')
+          .flatMap((a) =>
+            a.legs.flatMap((leg) =>
+              leg.kind === 'act' && leg.operation === 'introduction.accept'
+                ? [String((leg.payload as { introductionId?: unknown }).introductionId)]
+                : [],
+            ),
+          ),
+      );
+      for (const [id, introduction] of Object.entries(introductions).sort(([a], [b]) =>
+        a.localeCompare(b, 'en'),
+      )) {
+        if (
+          introduction.status !== 'proposed' ||
+          !introduction.partyIds.includes(c.actorId) ||
+          (acceptedBy[id] ?? []).includes(c.actorId) ||
+          asked.has(id)
+        )
+          continue;
+        const other = introduction.partyIds.find((party) => party !== c.actorId)!;
+        out.push({
+          identity: ['accept-introduction', id],
+          snapshot: [],
+          label: `接受 ${nameOf(c, introduction.introducerId)} 的介绍，认识 ${nameOf(c, other)}（${other}）：对方也答应后互有联系方式`,
+          call: () => feature('introduction.accept', { introductionId: id }),
+        });
+      }
+    }
+    return out;
+  },
+};
+
+/**
+ * place-notices-v1: a notice on the wall here, with your contact so whoever reads it can message
+ * you (an offer of work, a room, goods); your own notice here taken down.
+ */
+const notices: AffordanceProvider = {
+  id: 'notices',
+  here: (c) => {
+    const place = placeOf(c);
+    if (place === undefined || !enabledW2b(c, 'place-notices-v1')) return [];
+    const now = c.state.world.clock.now;
+    const posted = (c.state.w2b?.families['placeNotices']?.['notices'] ?? {}) as Readonly<
+      Record<
+        string,
+        {
+          readonly noticeId: string;
+          readonly placeId: string;
+          readonly authorId: string;
+          readonly body: string;
+          readonly expiresAt: number;
+          readonly withdrawnAt?: number;
+          readonly contactId?: string;
+        }
+      >
+    >;
+    const out: Affordance[] = [
+      {
+        identity: ['post-notice', place],
+        snapshot: [],
+        label: '在这里贴一张告示：text=告示内容（附上你的联系方式，看到的人能私信你）',
+        asks: ['text'],
+        call: ({ text }) => feature('notice.post', { body: text ?? '', withContact: true }),
+      },
+    ];
+    const family = c.state.w2b?.families['contacts'] ?? {};
+    const entries = (family['entries'] ?? {}) as Readonly<Record<string, unknown>>;
+    for (const notice of Object.values(posted)
+      .filter(
+        (n) =>
+          n.placeId === place &&
+          n.withdrawnAt === undefined &&
+          n.expiresAt > now &&
+          n.contactId !== undefined &&
+          n.contactId !== c.actorId &&
+          !Object.hasOwn(entries, `${c.actorId}/${n.contactId}`),
+      )
+      .sort((a, b) => a.noticeId.localeCompare(b.noticeId, 'en')))
+      out.push({
+        identity: ['take-notice-contact', notice.noticeId],
+        snapshot: [],
+        label: `记下告示「${notice.body.length > 20 ? `${notice.body.slice(0, 19)}…` : notice.body}」上 ${nameOf(c, notice.contactId!)}（${notice.contactId}）的联系方式，之后能私信对方`,
+        call: () => feature('contacts.exchange', { noticeId: notice.noticeId }),
+      });
+    for (const notice of Object.values(posted)
+      .filter(
+        (n) =>
+          n.authorId === c.actorId &&
+          n.placeId === place &&
+          n.withdrawnAt === undefined &&
+          n.expiresAt > now,
+      )
+      .sort((a, b) => a.noticeId.localeCompare(b.noticeId, 'en')))
+      out.push({
+        identity: ['withdraw-notice', notice.noticeId],
+        snapshot: [],
+        label: `撤下你贴的告示「${notice.body.length > 20 ? `${notice.body.slice(0, 19)}…` : notice.body}」`,
+        call: () => feature('notice.withdraw', { noticeId: notice.noticeId }),
+      });
+    return out;
+  },
+};
+
+/**
+ * household-registry-v1, a family's own matters, on the place menu (they need no app): money
+ * advanced to a registered family member for their care or living, a cost share with one's partner
+ * signed by both, the partnership or kinship proposed to someone here, and what waits for one's
+ * answer (a proposal, an agreement to sign). The opening's families are registered at founding.
+ */
+const family: AffordanceProvider = {
+  id: 'family',
+  here: (c) => {
+    const registry = c.state.households;
+    if (registry === undefined) return [];
+    const w = c.state.world;
+    const me = c.actorId;
+    const out: Affordance[] = [];
+    const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+    const relatives = new Set<string>();
+    const partnerships = Object.values(registry.partnerships)
+      .filter((p) => p.status === 'active' && p.memberIds.includes(me))
+      .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+    for (const p of partnerships) for (const id of p.memberIds) if (id !== me) relatives.add(id);
+    for (const k of Object.values(registry.kin))
+      if (k.status === 'active' && k.memberIds.includes(me))
+        for (const id of k.memberIds) if (id !== me) relatives.add(id);
+    for (const id of [...relatives].sort()) {
+      if (w.agents[id] === undefined || c.state.residents[id] === undefined) continue;
+      out.push({
+        identity: ['family-care', id],
+        snapshot: [],
+        label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上）`,
+        needs: 'amount',
+        call: ({ amountCents }) => ({
+          name: 'household.care',
+          arguments: { patientId: id, amount: amountCents / 100 },
+        }),
+      });
+    }
+    for (const p of partnerships) {
+      const partner = p.memberIds.find((id) => id !== me)!;
+      out.push({
+        identity: ['family-cost-share', p.id],
+        snapshot: [],
+        label: `和伴侣 ${nameOf(c, partner)}（${partner}）对半分摊家里的开销：amount=每 7 天一期的总额（元），when=第一期什么时候；对方签了才生效，到期各从自己账上付一半`,
+        needs: 'amount',
+        asks: ['when'],
+        call: ({ amountCents, when }) => {
+          const dueAt = readTime(when, w.clock.now, day);
+          if (dueAt === undefined)
+            throw new ToolRefusal('when-unreadable', { example: '第 3 天 18:00' });
+          return {
+            name: 'household.agree',
+            arguments: {
+              householdId: p.id,
+              kind: 'cost-share',
+              amount: amountCents / 100,
+              dueAt,
+              intervalMs: 7 * day,
+              share: 0.5,
+            },
+          };
+        },
+      });
+    }
+    // Becoming family is proposed at someone's home, face to face (not across a crowded market).
+    const place = placeOf(c);
+    const atHome = place !== undefined && w.locations[place]?.kind === 'residence';
+    for (const other of Object.values(w.agents)
+      .filter(
+        (a) =>
+          a.agentId !== me &&
+          atHome &&
+          a.locationId === place &&
+          c.state.residents[a.agentId] !== undefined &&
+          a.lifeStage !== 'child',
+      )
+      .map((a) => a.agentId)
+      .sort()) {
+      const pending = Object.values(registry.proposals).some(
+        (p) =>
+          p.status === 'pending' &&
+          ((p.proposerId === me && p.counterpartId === other) ||
+            (p.proposerId === other && p.counterpartId === me)),
+      );
+      if (pending) continue;
+      if (!partnerships.some((p) => p.memberIds.includes(other)))
+        out.push({
+          identity: ['family-propose', 'partner', other],
+          snapshot: [],
+          label: `向 ${nameOf(c, other)}（${other}）提议结为伴侣，登记成一家（对方答应才算）`,
+          call: () => ({
+            name: 'household.propose',
+            arguments: { kind: 'partner', counterpartId: other },
+          }),
+        });
+      if (!relatives.has(other))
+        out.push({
+          identity: ['family-propose', 'kin', other],
+          snapshot: [],
+          label: `向 ${nameOf(c, other)}（${other}）提议登记为亲属（对方答应才算；亲属能互相照护、继承）`,
+          call: () => ({
+            name: 'household.propose',
+            arguments: { kind: 'kin', counterpartId: other },
+          }),
+        });
+    }
+    for (const p of Object.values(registry.proposals)
+      .filter((p) => p.status === 'pending' && p.counterpartId === me)
+      .sort((a, b) => a.id.localeCompare(b.id, 'en')))
+      out.push({
+        identity: ['family-accept', p.id],
+        snapshot: [p.revision],
+        label: `答应 ${nameOf(c, p.proposerId)}（${p.proposerId}）${p.kind === 'partnership' ? '结为伴侣' : '登记为亲属'}`,
+        call: () => ({
+          name: 'household.accept',
+          arguments: { proposalId: p.id, expectedRevision: p.revision },
+        }),
+      });
+    for (const a of Object.values(registry.agreements)
+      .filter(
+        (a) => a.status === 'proposed' && a.memberIds.includes(me) && !a.signedBy.includes(me),
+      )
+      .sort((x, y) => x.id.localeCompare(y.id, 'en')))
+      out.push({
+        identity: ['family-sign', a.id],
+        snapshot: [a.revision],
+        label: `签家庭约定（${a.kind === 'cost-share' ? `分摊开销，每期 ${yuanText(a.terms.amountCents ?? a.terms.amount ?? 0)}，你出 ${Math.round((a.terms[`share:${me}`] ?? 0) * 100)}%` : a.kind === 'payment-limit' ? '垫付上限' : '照护'}；${a.signedBy.map((id) => nameOf(c, id)).join('、')} 已签）`,
+        call: () => ({
+          name: 'household.sign',
+          arguments: { agreementId: a.id, expectedRevision: a.revision },
+        }),
+      });
+    return out;
+  },
+};
+
 /** The two answers to each offer waiting for this resident, `answerHandles` shows them. */
 export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
   const s = c.state.agreements;
@@ -1077,6 +1570,9 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   government,
   outside,
   organisation,
+  contacts,
+  notices,
+  family,
   answers,
 ];
 /**

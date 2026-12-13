@@ -17,7 +17,7 @@ import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
-import { dayLengthOf } from './agreementPolicy';
+import { caseJudgeOf, dayLengthOf } from './agreementPolicy';
 
 type Names = (id: string) => string;
 const clip = (text: string, max: number) =>
@@ -151,7 +151,7 @@ export function pendingRequestLines(
       lines.push(
         `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉你：「${clip(c.claim, 50)}」，可以答辩`,
       );
-    else if (c.judgeId === actorId)
+    else if (caseJudgeOf(state.world, c) === actorId)
       lines.push(
         `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）`,
       );
@@ -170,7 +170,7 @@ export function pendingRequestsFor(
   return lines.length === 0 ? undefined : { lines, total: lines.length };
 }
 
-const mine = (s: AgreementsState, actorId: string) => ({
+const mine = (state: OpenSocietyState, s: AgreementsState, actorId: string) => ({
   agreements: Object.values(s.agreements).filter(
     (a) => a.proposerId === actorId || a.counterpartyId === actorId,
   ),
@@ -178,7 +178,10 @@ const mine = (s: AgreementsState, actorId: string) => ({
     (o) => o.debtorId === actorId || o.creditorId === actorId,
   ),
   cases: Object.values(s.cases).filter(
-    (c) => c.filerId === actorId || c.respondentId === actorId || c.judgeId === actorId,
+    (c) =>
+      c.filerId === actorId ||
+      c.respondentId === actorId ||
+      caseJudgeOf(state.world, c) === actorId,
   ),
 });
 
@@ -217,12 +220,17 @@ function subjectText(subject: Case['subject']): string {
   return subject.kind === 'wrong' ? `一件事（${subject.refs.join('、')}）` : subject.id;
 }
 
-function caseView(c: Case, name: Names, day: number) {
+function caseView(c: Case, name: Names, day: number, judgeNow: string | undefined) {
   return {
     ref: c.id,
     filer: name(c.filerId),
     respondent: name(c.respondentId),
-    judge: name(c.judgeId),
+    judge:
+      c.status !== 'open'
+        ? name(c.judgeId ?? '')
+        : judgeNow === undefined
+          ? '镇上法官的位子眼下空着，选出法官后审理'
+          : name(judgeNow),
     judgeKind: c.judgeKind === 'arbitrator' ? '约定的仲裁人' : '镇上的法官',
     about: subjectText(c.subject),
     claim: c.claim,
@@ -252,7 +260,7 @@ export function listFor(
   if (s === undefined) throw new ToolRefusal('agreements-not-enabled');
   const name = namesOf(state, manifest);
   const day = dayLengthOf(policies);
-  const own = mine(s, actorId);
+  const own = mine(state, s, actorId);
   const open = <T extends { status: string }>(list: T[], keep: (x: T) => boolean) =>
     list.filter(keep).reverse();
   return {
@@ -262,7 +270,9 @@ export function listFor(
     obligations: open(own.obligations, (o) => o.status === 'open' || o.status === 'defaulted').map(
       (o) => obligationView(o, actorId, name, day),
     ),
-    cases: open(own.cases, (c) => c.status === 'open').map((c) => caseView(c, name, day)),
+    cases: open(own.cases, (c) => c.status === 'open').map((c) =>
+      caseView(c, name, day, caseJudgeOf(state.world, c)),
+    ),
     templates: (definition.gen2?.agreements?.templates ?? []).map((t) => ({
       template: t.id,
       label: t.label,
@@ -298,7 +308,7 @@ export function describeRecord(
   const c = s.cases[ref];
   if (
     c !== undefined &&
-    (c.filerId === actorId || c.respondentId === actorId || c.judgeId === actorId)
+    (c.filerId === actorId || c.respondentId === actorId || caseJudgeOf(state.world, c) === actorId)
   ) {
     const subject =
       c.subject.kind === 'wrong'
@@ -307,7 +317,7 @@ export function describeRecord(
           ? s.agreements[c.subject.id]
           : s.obligations[c.subject.id];
     return {
-      ...caseView(c, name, day),
+      ...caseView(c, name, day, caseJudgeOf(state.world, c)),
       // The judge reads the record as written: the agreement's words and legs, the obligation, or
       // for a wrong the rights and facts the filer cited.
       record:

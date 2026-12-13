@@ -24,15 +24,21 @@ describe('generation-2 seam', () => {
     expect(() => assertFeatureRegistry()).not.toThrow();
   });
 
-  test('county-town-2024-g2 is v3 plus the gen2 part, and only it enables g2 keys', () => {
+  test('county-town-2024-g2 is v3 plus the gen2 part, the clinic and the offices; only it enables g2 keys', () => {
     const g2 = COUNTY_TOWN_2024_G2_DEFINITION;
     expect(() => assertTownDefinition(g2)).not.toThrow();
     expect(g2.id).toBe('county-town-2024-g2');
-    expect({ ...g2, id: 'v3', gen2: undefined }).toEqual({
-      ...COUNTY_TOWN_2024_V3_DEFINITION,
+    const v3 = COUNTY_TOWN_2024_V3_DEFINITION;
+    // town-clinic-v1 and the elected offices (a mayor and a judge) are the only other changes.
+    expect(g2.society.healthcare.clinic?.version).toBe('town-clinic-v1');
+    expect(g2.institutions.offices?.map((office) => office.id)).toEqual(['mayor', 'judge']);
+    expect({
+      ...g2,
       id: 'v3',
       gen2: undefined,
-    });
+      society: { ...g2.society, healthcare: v3.society.healthcare },
+      institutions: v3.institutions,
+    }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     expect(g2.gen2).toMatchObject(GEN2_CLAUSES);
     // The 150 band has no opening circumstances; every other g2 key is on.
     expect(enabledG2FeaturesOf(g2)).toEqual(

@@ -47,7 +47,6 @@ export type SocietyModuleStatus = {
   readonly owns: 'education-occupation-relationships';
 };
 
-export * from './residentLearning';
 export * from './residentRhythm';
 export * from './productivePhysiology';
 export * from './educationAuthority';

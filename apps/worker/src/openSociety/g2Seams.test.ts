@@ -64,6 +64,8 @@ describe('generation-2 seam', () => {
       recipes.filter((recipe) => Object.hasOwn(recipe.inputs, '店铺租金')).length;
     expect(rent(g2.economy.goods.recipes) + rent(g2.w1!.production.recipes)).toBe(0);
     expect(rent(COUNTY_TOWN_2024_V3_DEFINITION.w1!.production.recipes)).toBeGreaterThan(0);
+    // condition-sources-v2 is gen-1 `programs.*` only and is omitted from county-g2.
+    expect(g2.w2b?.information?.['condition-sources-v2']).toBeUndefined();
     expect({
       ...g2,
       id: 'v3',
@@ -77,6 +79,7 @@ describe('generation-2 seam', () => {
       institutions: v3.institutions,
       economy: v3.economy,
       w1: v3.w1,
+      w2b: v3.w2b,
       // The outside market trades only what can be carried: no pools for meals and services.
       founding: { ...g2.founding, endowment: v3.founding.endowment },
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });

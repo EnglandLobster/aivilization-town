@@ -3,12 +3,7 @@
  * the resident can do here and now (or remotely in an app), with today's price; the world still
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
-import {
-  countedLoansByBorrower,
-  isUnresolvedDefault,
-  outstandingLoanDebt,
-  resolveCreditLimitV2,
-} from '@aivilization/credit';
+import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import type { Offer } from '@aivilization/commerce';
 import { getSpotPrice, outsideQuote } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
@@ -19,18 +14,32 @@ import {
   type PublicEmploymentTerms,
 } from '@aivilization/society';
 import {
+  charterSuspendsActor,
   clinicStaffOnDuty,
+  closeEnterpriseRefusal,
+  commercialBankDepositRefusal,
+  commercialBankWithdrawRefusal,
   enterpriseWorkplace,
   firmRecipeUnitsInStock,
+  fundEnterpriseRefusal,
   hasPrivateEmployment,
   homeTitlesOf,
+  joinEnterpriseRefusal,
+  laborEffortBudgetRefusal,
+  payDividendRefusal,
+  postEnterpriseJobRefusal,
   propertyRegistryOf,
   publicPostVacancies,
   readW3CityProjection,
   readW4BankingState,
+  townBankDepositRefusal,
+  townBankLoanEligibility,
+  townBankRepayDefaultedLoanRefusal,
+  townBankWithdrawRefusal,
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
+import { householdProposeRefusal } from '../household/householdTools';
 import { residenceRightAt } from '../housing/residencePermit';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
@@ -149,6 +158,16 @@ function workAffordances(c: AffordanceContext): Affordance[] {
   const here = firmHere(c);
   if (here === undefined) {
     if (!worksHere(c) || agent.job === null) return [];
+    if (
+      laborEffortBudgetRefusal({
+        projection: c.state.world,
+        actorId: c.actorId,
+        laborSeconds: hours(1),
+        policies: c.policies,
+        publicPost: true,
+      }) !== undefined
+    )
+      return [];
     return [
       {
         identity: ['work', agent.job, placeOf(c)],
@@ -162,6 +181,15 @@ function workAffordances(c: AffordanceContext): Affordance[] {
       },
     ];
   }
+  if (
+    laborEffortBudgetRefusal({
+      projection: c.state.world,
+      actorId: c.actorId,
+      laborSeconds: hours(1),
+      policies: c.policies,
+    }) !== undefined
+  )
+    return [];
   const { firm, owner } = here;
   const occupation = owner ? (agent.job ?? firm.occupationName) : agent.job!;
   const recipes = (c.policies.firmRecipes ?? []).filter(
@@ -484,26 +512,34 @@ const banking: AffordanceProvider = {
     银行: (c) => {
       const out: Affordance[] = [];
       if (c.state.world.bank !== undefined) {
-        out.push({
-          identity: ['town-bank', 'deposit'],
-          snapshot: [],
-          label: '存钱到镇银行（写金额）',
-          needs: 'amount',
-          call: ({ amountCents }) => ({
-            name: 'world.deposit',
-            arguments: { amount: amountCents / 100 },
-          }),
-        });
-        out.push({
-          identity: ['town-bank', 'withdraw'],
-          snapshot: [],
-          label: '从镇银行取钱（写金额）',
-          needs: 'amount',
-          call: ({ amountCents }) => ({
-            name: 'world.withdraw',
-            arguments: { amount: amountCents / 100 },
-          }),
-        });
+        if (
+          townBankDepositRefusal({ projection: c.state.world, agentId: c.actorId }) === undefined
+        ) {
+          out.push({
+            identity: ['town-bank', 'deposit'],
+            snapshot: [],
+            label: '存钱到镇银行（写金额）',
+            needs: 'amount',
+            call: ({ amountCents }) => ({
+              name: 'world.deposit',
+              arguments: { amount: amountCents / 100 },
+            }),
+          });
+        }
+        if (
+          townBankWithdrawRefusal({ projection: c.state.world, agentId: c.actorId }) === undefined
+        ) {
+          out.push({
+            identity: ['town-bank', 'withdraw'],
+            snapshot: [],
+            label: '从镇银行取钱（写金额）',
+            needs: 'amount',
+            call: ({ amountCents }) => ({
+              name: 'world.withdraw',
+              arguments: { amount: amountCents / 100 },
+            }),
+          });
+        }
         out.push(...townBankLoans(c));
       }
       for (const bank of Object.values(readW4BankingState(c.state.world)?.banks ?? {}).sort(
@@ -516,20 +552,36 @@ const banking: AffordanceProvider = {
             name: 'feature.invoke',
             arguments: { operation, payload: JSON.stringify({ bankId: bank.bankId, amountCents }) },
           });
-        out.push({
-          identity: ['bank', bank.bankId, 'deposit'],
-          snapshot: [],
-          label: `存钱到${bank.name}（写金额）`,
-          needs: 'amount',
-          call: call('bank.deposit'),
-        });
-        out.push({
-          identity: ['bank', bank.bankId, 'withdraw'],
-          snapshot: [],
-          label: `从${bank.name}取钱（写金额）`,
-          needs: 'amount',
-          call: call('bank.withdraw'),
-        });
+        if (
+          commercialBankDepositRefusal({
+            projection: c.state.world,
+            bankId: bank.bankId,
+            holderId: c.actorId,
+          }) === undefined
+        ) {
+          out.push({
+            identity: ['bank', bank.bankId, 'deposit'],
+            snapshot: [],
+            label: `存钱到${bank.name}（写金额）`,
+            needs: 'amount',
+            call: call('bank.deposit'),
+          });
+        }
+        if (
+          commercialBankWithdrawRefusal({
+            projection: c.state.world,
+            bankId: bank.bankId,
+            holderId: c.actorId,
+          }) === undefined
+        ) {
+          out.push({
+            identity: ['bank', bank.bankId, 'withdraw'],
+            snapshot: [],
+            label: `从${bank.name}取钱（写金额）`,
+            needs: 'amount',
+            call: call('bank.withdraw'),
+          });
+        }
       }
       return out;
     },
@@ -552,6 +604,14 @@ function townBankLoans(c: AffordanceContext): Affordance[] {
     .filter((loan) => loan.borrowerAgentId === me)
     .sort((a, b) => a.issuedAt - b.issuedAt || a.loanId.localeCompare(b.loanId, 'en'));
   for (const loan of mine.filter(isUnresolvedDefault)) {
+    if (
+      townBankRepayDefaultedLoanRefusal({
+        projection: c.state.world,
+        agentId: c.actorId,
+        loanId: loan.loanId,
+      }) !== undefined
+    )
+      continue;
     const owed = Math.ceil(outstandingLoanDebt(loan));
     out.push({
       identity: ['town-bank', 'repay', loan.loanId],
@@ -564,9 +624,12 @@ function townBankLoans(c: AffordanceContext): Affordance[] {
       }),
     });
   }
-  const limit = resolveCreditLimitV2({ bank, borrowerAgentId: me, policy });
-  const open = countedLoansByBorrower(bank, me).length;
-  if (limit > 0 && open < policy.maxLoansPerAgent) {
+  const { limit, open, allowed } = townBankLoanEligibility({
+    projection: c.state.world,
+    agentId: c.actorId,
+    policy,
+  });
+  if (allowed) {
     const yearly = Math.round(policy.loanDailyInterestRate * 365 * 1000) / 10;
     out.push({
       identity: ['town-bank', 'borrow'],
@@ -587,12 +650,13 @@ export function bankLines(c: AffordanceContext): string[] {
   const bank = c.state.world.bank;
   if (bank === undefined) return [];
   const me = asAgentId(c.actorId);
+  const v2 = isTimeWeightedBank(bank);
   return Object.values(bank.loans)
     .filter((loan) => loan.borrowerAgentId === me && outstandingLoanDebt(loan) >= 1)
     .sort((a, b) => a.issuedAt - b.issuedAt || a.loanId.localeCompare(b.loanId, 'en'))
     .map(
       (loan) =>
-        `你欠镇银行 ${yuanText(Math.ceil(outstandingLoanDebt(loan)))}（${loan.loanId}${loan.status === 'defaulted' ? '，已违约：还清前银行不再借给你，存款也被扣着' : loan.missedPayments > 0 ? `，已有 ${loan.missedPayments} 天没扣上` : '，每天从你账上自动扣还'}）。`,
+        `你欠镇银行 ${yuanText(Math.ceil(outstandingLoanDebt(loan)))}（${loan.loanId}${loan.status === 'defaulted' ? (v2 ? '，已违约：还清前银行不再借给你，存款也被扣着' : '，已违约') : loan.missedPayments > 0 ? `，已有 ${loan.missedPayments} 天没扣上` : '，每天从你账上自动扣还'}）。`,
     );
 }
 
@@ -630,7 +694,9 @@ const market: AffordanceProvider = {
         (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
       )) {
         const step =
-          o.buyerId === c.actorId && o.status === 'accepted'
+          o.buyerId === c.actorId &&
+          o.status === 'accepted' &&
+          (c.state.world.agents[c.actorId]?.balance ?? 0) >= o.total
             ? (['orders.pay', `付款 ${yuanText(Math.round(o.total))}`] as const)
             : o.buyerId === c.actorId && o.status === 'delivered'
               ? (['orders.confirm', '确认收货'] as const)
@@ -700,9 +766,16 @@ const jobs: AffordanceProvider = {
         a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
       )) {
         const posting = e.jobPosting;
-        if (e.status !== 'active' || posting === undefined) continue;
-        if ((e.employeeAgentIds as readonly string[]).includes(c.actorId)) continue;
-        if (posting.openSlots <= e.employeeAgentIds.length) continue;
+        if (posting === undefined) continue;
+        if (e.ownerAgentId === c.actorId) continue;
+        if (
+          joinEnterpriseRefusal({
+            projection: c.state.world,
+            enterpriseId: e.enterpriseId,
+            agentId: c.actorId,
+          }) !== undefined
+        )
+          continue;
         const shop = enterprisePlace(c, e.enterpriseId);
         // Applying asks the owner: hiring is the owner's decision (owner decision 2026-12-13), so
         // the application is an offer the owner answers in 待你回应, not a seat taken by itself.
@@ -1111,6 +1184,7 @@ const outside: AffordanceProvider = {
           const ask = Math.round(
             trader === undefined ? getSpotPrice(pool) : outsideQuote(pool, trader.policy).ask,
           );
+          if (e.balance < ask) continue;
           out.push({
             identity: ['outside-buy-for', e.enterpriseId, commodity],
             snapshot: [ask],
@@ -1172,25 +1246,31 @@ const outside: AffordanceProvider = {
                 },
         });
         const have = agent?.inventory[pool.commodity] ?? 0;
-        if (have > 0)
+        const sellable = Math.floor(have);
+        if (sellable >= 1)
           out.push({
             identity: ['outside-sell', pool.commodity],
             snapshot: [bid],
             unitPriceCents: bid,
-            label: `卖给外地 ${pool.commodity}（你有 ${have}），每份约 ${yuanText(bid)}`,
+            label: `卖给外地 ${pool.commodity}（你有 ${sellable}），每份约 ${yuanText(bid)}`,
             needs: 'quantity',
-            call: ({ quantity }) =>
-              trader === undefined
-                ? { name: 'world.export', arguments: { commodityName: pool.commodity, quantity } }
+            call: ({ quantity }) => {
+              const qty = Math.min(quantity, sellable);
+              return trader === undefined
+                ? {
+                    name: 'world.export',
+                    arguments: { commodityName: pool.commodity, quantity: qty },
+                  }
                 : {
                     name: 'world.trade',
                     arguments: {
                       commodityName: pool.commodity,
-                      quantity,
+                      quantity: qty,
                       side: 'sell',
-                      minCurrencyOut: Math.floor(bid * quantity * 0.98) / 100,
+                      minCurrencyOut: Math.floor(bid * qty * 0.98) / 100,
                     },
-                  },
+                  };
+            },
           });
       }
       return out;
@@ -1277,10 +1357,19 @@ function whereToGet(c: AffordanceContext, commodity: string, sellerId: string): 
   ].join('；');
 }
 
-/** The firms this resident runs, oldest first. */
+/** The firms this resident runs, oldest first (excluding firms where their charter grant is suspended). */
 const ownedFirms = (c: AffordanceContext) =>
   Object.values(c.state.world.enterprises)
-    .filter((e) => e.status === 'active' && e.ownerAgentId === c.actorId)
+    .filter(
+      (e) =>
+        e.status === 'active' &&
+        e.ownerAgentId === c.actorId &&
+        !charterSuspendsActor({
+          projection: c.state.world,
+          subjectId: e.enterpriseId,
+          actorId: c.actorId,
+        }),
+    )
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
 
 /**
@@ -1426,7 +1515,10 @@ const organisation: AffordanceProvider = {
       const out: Affordance[] = [];
       const w = c.state.world;
       for (const e of ownedFirms(c)) {
-        const slots = Math.max(e.employeeAgentIds.length + 1, e.jobPosting?.openSlots ?? 0);
+        const slots = Math.min(
+          e.maxEmployees,
+          Math.max(e.employeeAgentIds.length + 1, e.jobPosting?.openSlots ?? 0),
+        );
         const shop = enterprisePlace(c, e.enterpriseId);
         const atShop = shop !== undefined && placeOf(c) === shop;
         const counters = Object.values(w.residentCommerce?.offers ?? {}).filter(
@@ -1494,28 +1586,44 @@ const organisation: AffordanceProvider = {
               arguments: { enterpriseId: e.enterpriseId, recipeId: recipe.id },
             }),
           });
-        out.push({
-          identity: ['hire', e.enterpriseId],
-          snapshot: [e.jobPosting?.wageOffer ?? 0, e.jobPosting?.openSlots ?? 0],
-          label: `${e.name} 贴招工启事招一个${e.occupationName}（写工钱，元）`,
-          needs: 'amount',
-          call: ({ amountCents }) => ({
-            name: 'world.post_job',
-            arguments: {
-              enterpriseId: e.enterpriseId,
-              wageOffer: amountCents / 100,
-              openSlots: slots,
-            },
-          }),
-        });
+        if (
+          e.employeeAgentIds.length < e.maxEmployees &&
+          postEnterpriseJobRefusal({
+            projection: w,
+            enterpriseId: e.enterpriseId,
+            actorId: c.actorId,
+            openSlots: slots,
+          }) === undefined
+        ) {
+          out.push({
+            identity: ['hire', e.enterpriseId],
+            snapshot: [e.jobPosting?.wageOffer ?? 0, e.jobPosting?.openSlots ?? 0],
+            label: `${e.name} 贴招工启事招一个${e.occupationName}（写工钱，元）`,
+            needs: 'amount',
+            call: ({ amountCents }) => ({
+              name: 'world.post_job',
+              arguments: {
+                enterpriseId: e.enterpriseId,
+                wageOffer: amountCents / 100,
+                openSlots: slots,
+              },
+            }),
+          });
+        }
         // A counter's price changed (a new revision: buyers see the new price) or the counter
         // taken down (its shelf back into the firm's stock, at the shop).
         for (const counter of [...counters].sort((x, y) =>
           x.commodity.localeCompare(y.commodity, 'zh'),
         ))
           out.push(...counterUpkeep(counter, `${e.name}的`, `${e.name}的库存`, atShop));
-        out.push(
-          {
+        if (
+          fundEnterpriseRefusal({
+            projection: w,
+            enterpriseId: e.enterpriseId,
+            agentId: c.actorId,
+          }) === undefined
+        ) {
+          out.push({
             identity: ['fund', e.enterpriseId],
             snapshot: [],
             label: `往${e.name}注资：从你自己账上拿钱放进店里（写金额，元）`,
@@ -1524,8 +1632,16 @@ const organisation: AffordanceProvider = {
               name: 'world.fund_enterprise',
               arguments: { enterpriseId: e.enterpriseId, amount: amountCents / 100 },
             }),
-          },
-          {
+          });
+        }
+        if (
+          payDividendRefusal({
+            projection: w,
+            enterpriseId: e.enterpriseId,
+            actorId: c.actorId,
+          }) === undefined
+        ) {
+          out.push({
             identity: ['draw', e.enterpriseId],
             snapshot: [Math.round(e.balance)],
             label: `从${e.name}提钱给自己（分红，按股份分；店里现金 ${yuanText(Math.round(e.balance))}，欠着工钱时不能提；写金额，元）`,
@@ -1534,9 +1650,16 @@ const organisation: AffordanceProvider = {
               name: 'world.pay_dividend',
               arguments: { enterpriseId: e.enterpriseId, amount: amountCents / 100 },
             }),
-          },
-        );
-        if (counters.length === 0)
+          });
+        }
+        if (
+          counters.length === 0 &&
+          closeEnterpriseRefusal({
+            projection: w,
+            enterpriseId: e.enterpriseId,
+            actorId: c.actorId,
+          }) === undefined
+        )
           out.push({
             identity: ['close', e.enterpriseId],
             snapshot: [Math.round(e.balance)],
@@ -2093,19 +2216,20 @@ const family: AffordanceProvider = {
     for (const k of Object.values(registry.kin))
       if (k.status === 'active' && k.memberIds.includes(me))
         for (const id of k.memberIds) if (id !== me) relatives.add(id);
-    for (const id of [...relatives].sort()) {
-      if (w.agents[id] === undefined || c.state.residents[id] === undefined) continue;
-      out.push({
-        identity: ['family-care', id],
-        snapshot: [],
-        label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上）`,
-        needs: 'amount',
-        call: ({ amountCents }) => ({
-          name: 'household.care',
-          arguments: { patientId: id, amount: amountCents / 100 },
-        }),
-      });
-    }
+    if ((w.agents[me]?.balance ?? 0) >= 1)
+      for (const id of [...relatives].sort()) {
+        if (w.agents[id] === undefined || c.state.residents[id] === undefined) continue;
+        out.push({
+          identity: ['family-care', id],
+          snapshot: [],
+          label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上）`,
+          needs: 'amount',
+          call: ({ amountCents }) => ({
+            name: 'household.care',
+            arguments: { patientId: id, amount: amountCents / 100 },
+          }),
+        });
+      }
     for (const p of partnerships) {
       const partner = p.memberIds.find((id) => id !== me)!;
       out.push({
@@ -2141,8 +2265,7 @@ const family: AffordanceProvider = {
           a.agentId !== me &&
           atHome &&
           a.locationId === place &&
-          c.state.residents[a.agentId] !== undefined &&
-          a.lifeStage !== 'child',
+          c.state.residents[a.agentId] !== undefined,
       )
       .map((a) => a.agentId)
       .sort()) {
@@ -2153,7 +2276,7 @@ const family: AffordanceProvider = {
             (p.proposerId === other && p.counterpartId === me)),
       );
       if (pending) continue;
-      if (!partnerships.some((p) => p.memberIds.includes(other)))
+      if (householdProposeRefusal(c.state, me, 'partner', other) === undefined)
         out.push({
           identity: ['family-propose', 'partner', other],
           snapshot: [],
@@ -2163,7 +2286,7 @@ const family: AffordanceProvider = {
             arguments: { kind: 'partner', counterpartId: other },
           }),
         });
-      if (!relatives.has(other))
+      if (householdProposeRefusal(c.state, me, 'kin', other) === undefined)
         out.push({
           identity: ['family-propose', 'kin', other],
           snapshot: [],

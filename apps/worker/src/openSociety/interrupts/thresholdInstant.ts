@@ -25,20 +25,15 @@ export function firstThresholdInstant(input: {
   readonly probe: (at: number) => PhysiologyValues;
 }): number | undefined {
   if (!(input.until > input.from)) return;
-  const start = input.probe(input.from);
-  const end = input.probe(input.until);
   let first: number | undefined;
   for (const axis of THRESHOLD_AXES) {
-    const line = input.thresholds[axis];
-    if (start[axis] < line || end[axis] >= line) continue;
-    let lo = input.from;
-    let hi = input.until;
-    while (hi - lo > 1) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (input.probe(mid)[axis] < line) hi = mid;
-      else lo = mid;
-    }
-    if (first === undefined || hi < first) first = hi;
+    const crossing = firstAxisCrossing({
+      from: input.from,
+      until: input.until,
+      line: input.thresholds[axis],
+      probe: (at) => input.probe(at)[axis],
+    });
+    if (crossing !== undefined && (first === undefined || crossing < first)) first = crossing;
   }
   return first;
 }

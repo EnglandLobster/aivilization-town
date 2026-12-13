@@ -57,6 +57,152 @@ import {
   resolveCommandAgent,
 } from './shared';
 import { resolveEffectiveApplicationEducationScore } from './occupationQualification';
+import { charterSuspendsActor } from './charterPorts';
+
+/**
+ * Shared preconditions used by both enterprise command handlers and affordance menus so the menu
+ * never offers an action the world will unconditionally reject.
+ */
+export function joinEnterpriseRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly agentId: string;
+}): string | undefined {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (enterprise === undefined || enterprise.status !== 'active')
+    return 'enterprise is missing or closed';
+  const agent = input.projection.agents[input.agentId];
+  if (agent === undefined) return 'agent is missing';
+  if (agent.job !== null) return `agent already has job ${agent.job}`;
+  const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
+  return decision.status === 'rejected' ? decision.reason : undefined;
+}
+
+export function postEnterpriseJobRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly actorId: string;
+  readonly wageOffer?: number;
+  readonly openSlots: number;
+  readonly enterpriseAuthorization?: ControlAuthorizationPort;
+}): string | undefined {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (enterprise === undefined) return 'enterprise is missing';
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: input.actorId,
+      operationId: 'post-job',
+    })
+  )
+    return 'charter-grant-suspended';
+  const decision = decideSetEnterpriseJobPosting({
+    enterprise,
+    actorAgentId: asAgentId(input.actorId),
+    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
+    wageOffer: input.wageOffer ?? 100,
+    openSlots: input.openSlots,
+  });
+  return decision.status === 'rejected' ? decision.reason : undefined;
+}
+
+export function fundEnterpriseRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly agentId: string;
+  readonly amount?: number;
+}): string | undefined {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (
+    enterprise === undefined ||
+    (!isEnterpriseOperational(enterprise) &&
+      !(enterprise.status === 'bankrupt' && enterprise.earnedPayroll))
+  )
+    return 'enterprise is missing or closed';
+  const agent = input.projection.agents[input.agentId];
+  if (agent === undefined) return 'agent is missing';
+  const needed = input.amount ?? 1;
+  if (agent.balance < needed)
+    return `insufficient balance: required ${formatYuan(needed)}, available ${formatYuan(agent.balance)}`;
+  const decision = decideFundEnterprise({ enterprise, amount: needed });
+  return decision.status === 'rejected' ? decision.reason : undefined;
+}
+
+export function payDividendRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly actorId: string;
+  readonly amount?: number;
+}): string | undefined {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (enterprise === undefined || !isEnterpriseOperational(enterprise))
+    return 'enterprise is missing or closed';
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: input.actorId,
+      operationId: 'pay-dividend',
+    })
+  )
+    return 'charter-grant-suspended';
+  if (enterprise.ownerAgentId !== input.actorId || enterpriseRequiresManagement(enterprise))
+    return 'only the enterprise owner may pay a dividend';
+  if (hasProtectedEarnedLabor(enterprise)) return 'pay-earned-wages-first';
+  const total = input.amount === undefined ? 1 : Math.round(input.amount);
+  if (!(total > 0) || total > enterprise.balance)
+    return `dividend-above-cash: ${formatYuan(enterprise.balance)}`;
+  const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {});
+  if (holders.some(([id]) => !input.projection.agents[id])) return 'a-holder-is-not-in-town';
+  return undefined;
+}
+
+export function closeEnterpriseRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly actorId: string;
+  readonly enterpriseAuthorization?: ControlAuthorizationPort;
+}): string | undefined {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (enterprise === undefined || enterprise.status === 'closed')
+    return 'enterprise is missing or closed';
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: input.actorId,
+      operationId: 'close',
+    })
+  )
+    return 'charter-grant-suspended';
+  const commerce = input.projection.residentCommerce;
+  const openOffers = Object.values(commerce?.offers ?? {})
+    .filter(
+      (o) => o.sellerAccount?.id === enterprise.enterpriseId && (o.active || (o.shelf ?? 0) > 0),
+    )
+    .map((o) => o.id)
+    .sort();
+  const openOrders = Object.values(commerce?.orders ?? {})
+    .filter(
+      (o) =>
+        o.sellerAccount?.id === enterprise.enterpriseId &&
+        !['completed', 'cancelled', 'refunded', 'settled'].includes(o.status),
+    )
+    .map((o) => o.id)
+    .sort();
+  if (openOffers.length || openOrders.length)
+    return `enterprise-has-open-commerce:${[...openOffers, ...openOrders].slice(0, 3).join(',')}`;
+  if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
+    return 'enterprise-resource-estate-unsettled';
+  const decision = decideCloseEnterprise({
+    enterprise,
+    actorAgentId: asAgentId(input.actorId),
+    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
+    closedAt: input.projection.clock.now,
+  });
+  return decision.status === 'rejected' ? decision.reason : undefined;
+}
 
 export function handleAgentFoundEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentFoundEnterprise', unknown>;
@@ -257,20 +403,20 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
     return rejectCommand(input, 'AgentSetEnterpriseJobPosting', payloadResult.reason);
   }
   const payload = payloadResult.payload;
-  const enterprise = input.projection.enterprises[payload.enterpriseId];
-  if (enterprise === undefined) {
-    return rejectCommand(input, 'AgentSetEnterpriseJobPosting', 'enterprise is missing');
-  }
-  const decision = decideSetEnterpriseJobPosting({
-    enterprise,
-    actorAgentId: owner.agentId,
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
+  const refusal = postEnterpriseJobRefusal({
+    projection: input.projection,
+    enterpriseId: payload.enterpriseId,
+    actorId: owner.agentId,
     wageOffer: payload.wageOffer,
     openSlots: payload.openSlots,
+    ...(input.enterpriseAuthorization
+      ? { enterpriseAuthorization: input.enterpriseAuthorization }
+      : {}),
   });
-  if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentSetEnterpriseJobPosting', decision.reason);
+  if (refusal !== undefined) {
+    return rejectCommand(input, 'AgentSetEnterpriseJobPosting', refusal);
   }
+  const enterprise = input.projection.enterprises[payload.enterpriseId]!;
   const managementAuthority = enterpriseManagementAuthority(
     enterprise,
     owner.agentId,
@@ -315,6 +461,15 @@ export function handleAgentSetProductionLineCommand(input: {
   const payload = parsed.payload;
   const enterprise = input.projection.enterprises[payload.enterpriseId];
   if (enterprise === undefined) return reject('enterprise is missing');
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: actor.agentId,
+      operationId: 'produce',
+    })
+  )
+    return reject('charter-grant-suspended');
   const recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
   if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
   if (recipe.industryTag !== enterprise.industryTag)
@@ -402,6 +557,16 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
   if (enterprise === undefined) {
     return rejectCommand(input, 'AgentLayoffEnterpriseEmployee', 'enterprise is missing');
   }
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: owner.agentId,
+      operationId: 'layoff',
+    })
+  ) {
+    return rejectCommand(input, 'AgentLayoffEnterpriseEmployee', 'charter-grant-suspended');
+  }
   const employee = input.projection.agents[payload.employeeAgentId];
   if (employee === undefined) {
     return rejectCommand(input, 'AgentLayoffEnterpriseEmployee', 'employee agent is missing');
@@ -461,25 +626,16 @@ export function handleAgentFundEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentFundEnterprise', payloadResult.reason);
   }
   const payload = payloadResult.payload;
-  const enterprise = input.projection.enterprises[payload.enterpriseId];
-  if (
-    enterprise === undefined ||
-    (!isEnterpriseOperational(enterprise) &&
-      !(enterprise.status === 'bankrupt' && enterprise.earnedPayroll))
-  ) {
-    return rejectCommand(input, 'AgentFundEnterprise', 'enterprise is missing or closed');
+  const refusal = fundEnterpriseRefusal({
+    projection: input.projection,
+    enterpriseId: payload.enterpriseId,
+    agentId: funder.agentId,
+    amount: payload.amount,
+  });
+  if (refusal !== undefined) {
+    return rejectCommand(input, 'AgentFundEnterprise', refusal);
   }
-  if (funder.balance < payload.amount) {
-    return rejectCommand(
-      input,
-      'AgentFundEnterprise',
-      `insufficient balance: required ${formatYuan(payload.amount)}, available ${formatYuan(funder.balance)}`,
-    );
-  }
-  const decision = decideFundEnterprise({ enterprise, amount: payload.amount });
-  if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentFundEnterprise', decision.reason);
-  }
+  const enterprise = input.projection.enterprises[payload.enterpriseId]!;
   return [
     makeEvent(input, 0, 'EnterpriseFunded', {
       enterpriseId: enterprise.enterpriseId,
@@ -510,20 +666,18 @@ export function handleAgentPayDividendCommand(input: {
   const payloadResult = parsePayload(() => assertAgentFundEnterprisePayload(input.command.payload));
   if (payloadResult.status === 'invalid') return reject(payloadResult.reason);
   const { enterpriseId, amount } = payloadResult.payload;
-  const enterprise = input.projection.enterprises[enterpriseId];
-  if (enterprise === undefined || !isEnterpriseOperational(enterprise))
-    return reject('enterprise is missing or closed');
-  if (enterprise.ownerAgentId !== actor.agentId || enterpriseRequiresManagement(enterprise))
-    return reject('only the enterprise owner may pay a dividend');
-  if (hasProtectedEarnedLabor(enterprise)) return reject('pay-earned-wages-first');
+  const refusal = payDividendRefusal({
+    projection: input.projection,
+    enterpriseId,
+    actorId: actor.agentId,
+    amount,
+  });
+  if (refusal !== undefined) return reject(refusal);
+  const enterprise = input.projection.enterprises[enterpriseId]!;
   const total = Math.round(amount);
-  if (!(total > 0) || total > enterprise.balance)
-    return reject(`dividend-above-cash: ${formatYuan(enterprise.balance)}`);
   const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {}).sort(
     ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
   );
-  if (holders.some(([id]) => !input.projection.agents[id]))
-    return reject('a-holder-is-not-in-town');
   const payments = holders.map(([agentId, share]) => ({
     agentId: asAgentId(agentId),
     amount: Math.floor(total * share),
@@ -584,44 +738,18 @@ export function handleAgentCloseEnterpriseCommand(input: {
   if (payloadResult.status === 'invalid') {
     return rejectCommand(input, 'AgentCloseEnterprise', payloadResult.reason);
   }
-  const enterprise = input.projection.enterprises[payloadResult.payload.enterpriseId];
-  if (enterprise === undefined || enterprise.status === 'closed') {
-    return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise is missing or closed');
-  }
-  // commerce-enterprise-sellers-v1: stock moved onto a shelf or into an order's escrow must not be
-  // taken out of the closure tax base; an open dealing with this enterprise keeps it open.
-  const commerce = input.projection.residentCommerce;
-  const openOffers = Object.values(commerce?.offers ?? {})
-    .filter(
-      (o) => o.sellerAccount?.id === enterprise.enterpriseId && (o.active || (o.shelf ?? 0) > 0),
-    )
-    .map((o) => o.id)
-    .sort();
-  const openOrders = Object.values(commerce?.orders ?? {})
-    .filter(
-      (o) =>
-        o.sellerAccount?.id === enterprise.enterpriseId &&
-        !['completed', 'cancelled', 'refunded', 'settled'].includes(o.status),
-    )
-    .map((o) => o.id)
-    .sort();
-  if (openOffers.length || openOrders.length)
-    return rejectCommand(
-      input,
-      'AgentCloseEnterprise',
-      `enterprise-has-open-commerce:${[...openOffers, ...openOrders].slice(0, 3).join(',')}`,
-    );
-  if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
-    return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise-resource-estate-unsettled');
-  const decision = decideCloseEnterprise({
-    enterprise,
-    actorAgentId: owner.agentId,
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
-    closedAt: input.projection.clock.now,
+  const refusal = closeEnterpriseRefusal({
+    projection: input.projection,
+    enterpriseId: payloadResult.payload.enterpriseId,
+    actorId: owner.agentId,
+    ...(input.enterpriseAuthorization
+      ? { enterpriseAuthorization: input.enterpriseAuthorization }
+      : {}),
   });
-  if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentCloseEnterprise', decision.reason);
+  if (refusal !== undefined) {
+    return rejectCommand(input, 'AgentCloseEnterprise', refusal);
   }
+  const enterprise = input.projection.enterprises[payloadResult.payload.enterpriseId]!;
   const managementAuthority = enterpriseManagementAuthority(
     enterprise,
     owner.agentId,

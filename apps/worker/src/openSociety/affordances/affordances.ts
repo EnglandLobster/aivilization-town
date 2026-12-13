@@ -109,11 +109,12 @@ function offeredTo(context: AffordanceContext, affordance: Affordance): boolean 
       quantity: 1,
       amountCents: 100,
       newId: 'capacity-probe',
-      to: '',
-      when: '',
+      to: context.actorId,
+      when: '第 2 天 12:00',
+      text: 'probe',
     }).name;
   } catch {
-    return true;
+    return false;
   }
   const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(name);
   return (

@@ -12,6 +12,7 @@ import type { ToolExecution } from '../informationTools';
 import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
 import type { OpenSocietyState } from '../types';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import {
   activeKinIdsOf,
   activeKinOf,
@@ -40,6 +41,56 @@ import type {
   HouseholdPartnership,
   HouseholdProposal,
 } from './householdTypes';
+
+const countsAgainstPartnerLimit = (state: OpenSocietyState, id: string) => {
+  const registry = state.households;
+  if (registry === undefined) return 0;
+  return activePartnersOf(
+    registry,
+    id,
+    (other) => state.residents[other] !== undefined && state.world.agents[other] !== undefined,
+  ).length;
+};
+
+/**
+ * Shared precondition for `household.propose`, used by both `executeHouseholdTool` and the family
+ * affordance provider so the menu never offers a proposal the domain tool will reject.
+ */
+export function householdProposeRefusal(
+  state: OpenSocietyState,
+  actorId: string,
+  kind: 'partner' | 'kin',
+  counterpartId: string,
+): string | undefined {
+  const registry = state.households;
+  const policy = state.household;
+  if (registry === undefined || policy === undefined) return 'household-not-enabled';
+  if (counterpartId === actorId) return 'household-cannot-propose-to-self';
+  if (
+    state.residents[counterpartId] === undefined ||
+    state.world.agents[counterpartId] === undefined
+  )
+    return 'household-resident-not-found';
+  // Minors and infants cannot legally enter partnership or accept household registration proposals
+  // (`legalCapacityOf !== 'full'` blocks `household.propose` and `household.accept`).
+  if (
+    legalCapacityOf(state, actorId) !== 'full' ||
+    legalCapacityOf(state, counterpartId) !== 'full'
+  )
+    return kind === 'partner' ? 'household-partner-adult-only' : 'household-counterpart-adult-only';
+  if (kind === 'partner') {
+    if (
+      countsAgainstPartnerLimit(state, actorId) >= policy.maxPartners ||
+      countsAgainstPartnerLimit(state, counterpartId) >= policy.maxPartners
+    )
+      return 'household-partner-limit';
+    if (activePartnersOf(registry, actorId).includes(counterpartId))
+      return 'household-partnership-already-active';
+  } else if (activeKinIdsOf(registry, actorId).includes(counterpartId)) {
+    return 'household-kin-already-active';
+  }
+  return undefined;
+}
 
 /**
  * Stage 2 household tools (`household-registry-v1`). Propose, accept, end and the signed
@@ -386,29 +437,12 @@ export function executeHouseholdTool(
     }
   };
 
-  const countsAgainstPartnerLimit = (id: string) =>
-    activePartnersOf(
-      registry,
-      id,
-      (other) => state.residents[other] !== undefined && state.world.agents[other] !== undefined,
-    ).length;
-
   if (name === 'household.propose') {
     const kind = stringArg(args, 'kind');
     if (kind !== 'partner' && kind !== 'kin') throw new ToolRefusal('invalid-household-kind');
     const counterpartId = stringArg(args, 'counterpartId');
-    if (counterpartId === actorId) throw new ToolRefusal('household-cannot-propose-to-self');
-    requireActiveResident(state, counterpartId);
-    if (kind === 'partner') {
-      if (
-        countsAgainstPartnerLimit(actorId) >= policy.maxPartners ||
-        countsAgainstPartnerLimit(counterpartId) >= policy.maxPartners
-      )
-        throw new ToolRefusal('household-partner-limit');
-      if (activePartnersOf(registry, actorId).includes(counterpartId))
-        throw new ToolRefusal('household-partnership-already-active');
-    } else if (activeKinIdsOf(registry, actorId).includes(counterpartId))
-      throw new ToolRefusal('household-kin-already-active');
+    const refusal = householdProposeRefusal(state, actorId, kind, counterpartId);
+    if (refusal !== undefined) throw new ToolRefusal(refusal);
     const proposal: HouseholdProposal = {
       id: `proposal-${requestId}`,
       kind: kind === 'partner' ? 'partnership' : 'kin',
@@ -453,8 +487,13 @@ export function executeHouseholdTool(
     requireActiveResident(state, proposal.proposerId);
     if (proposal.kind === 'partnership') {
       if (
-        countsAgainstPartnerLimit(proposal.proposerId) >= policy.maxPartners ||
-        countsAgainstPartnerLimit(actorId) >= policy.maxPartners
+        legalCapacityOf(state, proposal.proposerId) !== 'full' ||
+        legalCapacityOf(state, actorId) !== 'full'
+      )
+        throw new ToolRefusal('household-partner-adult-only');
+      if (
+        countsAgainstPartnerLimit(state, proposal.proposerId) >= policy.maxPartners ||
+        countsAgainstPartnerLimit(state, actorId) >= policy.maxPartners
       )
         throw new ToolRefusal('household-partner-limit');
       const partnership: HouseholdPartnership = {

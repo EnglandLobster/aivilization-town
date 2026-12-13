@@ -615,6 +615,44 @@ export function handleBankAccountOpenCommand(input: {
   return accepted(builder, { accountId, bankId: input.bankId });
 }
 
+/**
+ * Shared commercial-bank preconditions used by both command handlers and affordance menus so menus
+ * never offer actions a commercial bank will unconditionally reject.
+ */
+export function commercialBankDepositRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly bankId: string;
+  readonly holderId: string;
+  readonly amountCents?: number;
+}): string | undefined {
+  const checked = activeBank(input.projection, input.bankId);
+  if (!checked.ok) return checked.reason;
+  if (bankInResolution(input.projection, input.bankId)) return 'bank:in-resolution';
+  const amountCents = input.amountCents ?? 1;
+  if (!isCentsAmount(amountCents)) return 'bank:amount';
+  if (input.holderId === input.bankId) return 'bank:self-account';
+  if (!knownParty(input.projection, input.holderId)) return 'bank:unknown-holder';
+  if (cashCentsOf(input.projection, input.holderId) < amountCents) return 'bank:insufficient-cash';
+  return undefined;
+}
+
+export function commercialBankWithdrawRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly bankId: string;
+  readonly holderId: string;
+  readonly amountCents?: number;
+}): string | undefined {
+  const checked = activeBank(input.projection, input.bankId);
+  if (!checked.ok) return checked.reason;
+  if (bankInResolution(input.projection, input.bankId)) return 'bank:in-resolution';
+  const amountCents = input.amountCents ?? 1;
+  if (!isCentsAmount(amountCents)) return 'bank:amount';
+  const account = depositAccountOf(checked.bank, input.holderId);
+  if (account === undefined) return 'bank:no-account';
+  if (account.balanceCents < amountCents) return 'bank:withdrawal-above-deposit';
+  return undefined;
+}
+
 /** `bank.deposit`: cash into the vault (M0 domestic) and the deposit up by the same (BA1). */
 export function handleBankDepositCommand(input: {
   readonly command: W3Command;
@@ -623,14 +661,15 @@ export function handleBankDepositCommand(input: {
   readonly holderId: string;
   readonly amountCents: number;
 }): W3HandlerResult {
+  const refusal = commercialBankDepositRefusal({
+    projection: input.projection,
+    bankId: input.bankId,
+    holderId: input.holderId,
+    amountCents: input.amountCents,
+  });
+  if (refusal !== undefined) return rejected(refusal);
   const checked = activeBank(input.projection, input.bankId);
   if (!checked.ok) return rejected(checked.reason);
-  if (bankInResolution(input.projection, input.bankId)) return rejected('bank:in-resolution');
-  if (!isCentsAmount(input.amountCents)) return rejected('bank:amount');
-  if (input.holderId === input.bankId) return rejected('bank:self-account');
-  if (!knownParty(input.projection, input.holderId)) return rejected('bank:unknown-holder');
-  if (cashCentsOf(input.projection, input.holderId) < input.amountCents)
-    return rejected('bank:insufficient-cash');
   const builder = eventBuilder(input.command);
   const accountId = openAccountFact(builder, checked.bank, input.holderId, input.command.issuedAt);
   const transaction = centsTransaction(`${input.command.id}:bank-deposit`, 'bank-deposit', [
@@ -661,14 +700,17 @@ export function handleBankWithdrawCommand(input: {
   readonly holderId: string;
   readonly amountCents: number;
 }): W3HandlerResult {
+  const refusal = commercialBankWithdrawRefusal({
+    projection: input.projection,
+    bankId: input.bankId,
+    holderId: input.holderId,
+    amountCents: input.amountCents,
+  });
+  if (refusal !== undefined) return rejected(refusal);
   const checked = activeBank(input.projection, input.bankId);
   if (!checked.ok) return rejected(checked.reason);
-  if (bankInResolution(input.projection, input.bankId)) return rejected('bank:in-resolution');
-  if (!isCentsAmount(input.amountCents)) return rejected('bank:amount');
   const bank = checked.bank;
-  const account = depositAccountOf(bank, input.holderId);
-  if (account === undefined) return rejected('bank:no-account');
-  if (account.balanceCents < input.amountCents) return rejected('bank:withdrawal-above-deposit');
+  const account = depositAccountOf(bank, input.holderId)!;
   const builder = eventBuilder(input.command);
   if (bank.reservesCents < input.amountCents) {
     builder.push('BankPaymentRefused', {

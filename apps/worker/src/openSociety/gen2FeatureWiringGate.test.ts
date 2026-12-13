@@ -1,0 +1,60 @@
+/**
+ * CI gate: every feature switch enabled in any `county-g2` band manifest (40, 150, 300) must be
+ * traced to real production runtime cadences, generation-2 menus/tools, or runtime hooks — never
+ * only `scenario.ts` fixtures or the `feature.invoke` command tree — or be honestly registered in
+ * `KNOWN_GEN2_WIRING_GAPS`. Repaired or disabled switches must be removed from the gap table.
+ */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import {
+  auditGen2FeatureWiring,
+  KNOWN_GEN2_WIRING_GAPS,
+  WIRED_GEN2_FEATURES,
+} from './gen2FeatureWiringGate';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+describe('county-g2 enabled-feature wiring gate', () => {
+  test('every enabled county-g2 feature switch is verified wired or explicitly registered as a gap', () => {
+    const report = auditGen2FeatureWiring(REPO_ROOT);
+
+    expect(
+      report.overlap,
+      `features listed in both WIRED_GEN2_FEATURES and KNOWN_GEN2_WIRING_GAPS: ${report.overlap.join(', ')}`,
+    ).toEqual([]);
+
+    expect(
+      report.unregistered.map((e) => `${e.feature} (${e.wave}, bands=${e.bands.join('/')})`),
+      'Newly enabled county-g2 switches must be wired (WIRED_GEN2_FEATURES) or honestly registered (KNOWN_GEN2_WIRING_GAPS)',
+    ).toEqual([]);
+
+    expect(
+      report.staleWired,
+      'Remove switches from WIRED_GEN2_FEATURES that are no longer enabled in county-g2',
+    ).toEqual([]);
+
+    expect(
+      report.invalidEvidence,
+      'Every WIRED_GEN2_FEATURES entry must match real production wiring (never fixtures or feature.invoke)',
+    ).toEqual([]);
+
+    expect(
+      report.staleGaps,
+      'Remove switches from KNOWN_GEN2_WIRING_GAPS that have been turned off in county-g2',
+    ).toEqual([]);
+
+    expect(
+      report.repairedGaps,
+      'These gaps now have production wiring — remove them from KNOWN_GEN2_WIRING_GAPS and add verified entries to WIRED_GEN2_FEATURES',
+    ).toEqual([]);
+
+    // Sanity check: table covers every enabled switch exactly once.
+    expect(WIRED_GEN2_FEATURES.length + KNOWN_GEN2_WIRING_GAPS.length).toBe(report.enabled.length);
+  });
+
+  test('condition-sources-v2 is no longer enabled as a dead switch in county-g2', () => {
+    const report = auditGen2FeatureWiring(REPO_ROOT);
+    expect(report.enabled.some((e) => e.feature === 'condition-sources-v2')).toBe(false);
+  });
+});

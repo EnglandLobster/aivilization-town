@@ -233,6 +233,52 @@ export function ownsFirmWithoutPayroll(
   return enterprise.ownerAgentId === actorId && !enterprise.employeeAgentIds.includes(actorId);
 }
 
+/**
+ * Shared precondition used by both `handleResidentLabor` and `workAffordances` so exhausted or
+ * critically ill residents are never offered a dead work handle.
+ */
+export function laborEffortBudgetRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly actorId: string;
+  readonly laborSeconds: number;
+  readonly policies: Pick<WorldCommandPolicies, 'calendar' | 'sleepDeprivation'>;
+  readonly publicPost?: boolean;
+}): string | undefined {
+  const actor = input.projection.agents[input.actorId];
+  if (actor === undefined) return 'unknown-actor';
+  if (input.publicPost === true) {
+    const c = input.projection.publicLabor?.configuration;
+    if (c === undefined) return undefined;
+    if (
+      actor.physiology.energy <= c.body.critical.energy ||
+      actor.physiology.health <= c.body.critical.health
+    )
+      return 'public-worker-physically-unavailable';
+    return undefined;
+  }
+  const state = input.projection.residentLabor;
+  if (state === undefined) return undefined;
+  const physical = advanceElapsedLaborPhysiology({
+    previous: actor.physiology,
+    elapsedMs: input.laborSeconds * 1000,
+    decay: input.policies.calendar?.physiologicalDecay ?? {
+      energyPerHour: 0,
+      satietyPerHour: 0,
+    },
+    labor: state.configuration.effort,
+    ...(input.policies.sleepDeprivation ? { deprivation: input.policies.sleepDeprivation } : {}),
+  });
+  const critical = state.configuration.critical;
+  if (
+    actor.physiology.energy <= critical.energy ||
+    actor.physiology.health <= critical.health ||
+    physical.next.energy <= critical.energy ||
+    physical.next.health <= critical.health
+  )
+    return 'insufficient-labor-effort-budget';
+  return undefined;
+}
+
 /** True for private employment in the explicit mode; omitted employer cannot bypass into public wages. */
 export function usesResidentLabor(w: WorldProjection, actorId: string, payload: unknown): boolean {
   return (
@@ -343,26 +389,13 @@ export function handleResidentLabor(input: {
         w.clock.now + p.laborSeconds * 1000
       )
         throw Error('labor-entry-window-exceeded');
-      const physical = advanceElapsedLaborPhysiology({
-        previous: actor.physiology,
-        elapsedMs: p.laborSeconds * 1000,
-        decay: input.policies.calendar?.physiologicalDecay ?? {
-          energyPerHour: 0,
-          satietyPerHour: 0,
-        },
-        labor: state.configuration.effort,
-        ...(input.policies.sleepDeprivation
-          ? { deprivation: input.policies.sleepDeprivation }
-          : {}),
+      const budgetRefusal = laborEffortBudgetRefusal({
+        projection: w,
+        actorId: actor.agentId,
+        laborSeconds: p.laborSeconds,
+        policies: input.policies,
       });
-      const critical = state.configuration.critical;
-      if (
-        actor.physiology.energy <= critical.energy ||
-        actor.physiology.health <= critical.health ||
-        physical.next.energy <= critical.energy ||
-        physical.next.health <= critical.health
-      )
-        throw Error('insufficient-labor-effort-budget');
+      if (budgetRefusal !== undefined) throw Error(budgetRefusal);
       const offer = enterprise.employeeWageOffers?.[actor.agentId];
       // Fixed-wage contract: the offer/wage regime is paid as agreed. `resident-mood-v1`
       // efficiency applies to production and study output, not retroactively to an accepted wage.

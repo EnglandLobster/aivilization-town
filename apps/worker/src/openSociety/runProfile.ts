@@ -237,6 +237,9 @@ export const COUNTY_V2_COMMERCE = {
  * county-g2: the elected offices of the definition's roster (a mayor and a judge), paid from the
  * treasury, so the town has a judge for its cases and seats to stand for. Live run 2: no judge
  * (every case without an arbitrator refused `case:no-judge`) and an empty town-hall app.
+ * `residentSpending` (`resident-public-spending-v1`) starts public budget allocations at zero so
+ * the inherited v0 hourly allocations (30 元/h across education/healthcare/infrastructure) do not
+ * drain the treasury into unspent service accounts; residents or the mayor enact any budget.
  */
 export const COUNTY_G2_PUBLIC_OFFICES = {
   publicPayments: true,
@@ -245,6 +248,7 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   // repaid from cash, deposits held against it, dead loans written off). The bank app was written
   // for it; without it a defaulted borrower could neither repay nor borrow again.
   creditV2: true,
+  residentSpending: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,
@@ -443,6 +447,12 @@ export function createTownManifest(
     >;
     readonly follow?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['follow']>;
     readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
+    readonly appointments?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['appointments']
+    >;
+    readonly socialNeed?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['socialNeed']
+    >;
     /** county-v2b only: false founds the control arm without the contact book. Default on. */
     readonly contactBook?: boolean;
     /** county-g2 at 40 only: experiment variants of the fishbowl (`CountyG2Variant`), applied in order. */

@@ -63,11 +63,12 @@ export function durationText(ms: number, dayLengthMs: number): string {
 
 const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
 const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2}):(\d{2})\s*$/u;
+const DAY_ONLY = /^\s*(?:第\s*(\d+)\s*天|day\s*(\d+))\s*$/iu;
 const NAMED_DAY = /^\s*(今天|明天|后天|today|tomorrow)\s*(\d{1,2}):(\d{2})\s*$/iu;
 
 /**
- * A time a resident wrote: "第 3 天 18:00", "Day 3 18:00", "18:00" (the next time it comes round),
- * "明天 18:00", "3 天后", "2 小时后", or simulated milliseconds. Undefined for anything else.
+ * A time a resident wrote: "第 3 天 18:00", "第 90 天", "Day 3 18:00", "18:00" (the next time it
+ * comes round), "明天 18:00", "3 天后", "2 小时后", or simulated milliseconds. Undefined otherwise.
  */
 export function readTime(value: unknown, nowMs: number, dayLengthMs: number): number | undefined {
   if (typeof value === 'number')
@@ -90,6 +91,11 @@ export function readTime(value: unknown, nowMs: number, dayLengthMs: number): nu
   }
   const cn = DAY_CN.exec(text);
   if (cn) return parseTownClock(`Day ${cn[1]} ${cn[2]}:${cn[3]}`, dayLengthMs, nowMs)?.atMs;
+  const dayOnly = DAY_ONLY.exec(text);
+  if (dayOnly) {
+    const dayNumber = dayOnly[1] ?? dayOnly[2];
+    return parseTownClock(`Day ${dayNumber} 18:00`, dayLengthMs, nowMs)?.atMs;
+  }
   const named = NAMED_DAY.exec(text);
   if (named) {
     const word = named[1]!.toLowerCase();

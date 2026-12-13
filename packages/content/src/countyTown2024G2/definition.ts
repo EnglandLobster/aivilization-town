@@ -387,6 +387,19 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
   };
 }
 
+/**
+ * Omit `condition-sources-v2` from county-g2: generation-2 residents use agreements and habits,
+ * not gen-1 `programs.*` / `resident-program-conditions-v1`, so keeping that switch enabled in
+ * county-g2 would be a dead switch. Historical county-v2b/v3 definitions keep it unchanged.
+ */
+function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
+  if (w2b?.information === undefined || !Object.hasOwn(w2b.information, 'condition-sources-v2'))
+    return w2b;
+  const information = { ...w2b.information };
+  delete information['condition-sources-v2'];
+  return { ...w2b, information };
+}
+
 /** The g2 definition for one opening: v3 plus the generation-2 part. */
 export function countyTownG2DefinitionFor(
   n: CountyG2Size,
@@ -409,6 +422,7 @@ export function countyTownG2DefinitionFor(
       withOpeningTenure(
         {
           ...g2Economy(v3),
+          ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
           society: g2Society(band.society),
           institutions: g2Institutions(band.institutions),
           id: COUNTY_G2_DEFINITION_ID,
@@ -443,6 +457,7 @@ export function countyTownG2DefinitionFor(
     withOpeningTenure(
       {
         ...base,
+        ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
         society: g2Society(fishbowlSociety(v3)),
         institutions: {
           ...g2Institutions(v3.institutions),

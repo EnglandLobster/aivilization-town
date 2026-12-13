@@ -34,6 +34,7 @@ import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
+import { w4CityViewsFor } from './cityChannels';
 import { residentParcels } from './logisticsTools';
 import { goodUnits } from './townReference';
 import { agentsAt, pendingRemindersOf } from './contextIndexes';
@@ -488,6 +489,8 @@ export function buildOpenResidentContext(
     previousHandoffTruncated: (lastTurn?.summary.length ?? 0) > delivery.handoffChars,
     // public-registries-v1: the signposts replace the static directory of city apps.
     ...(state.publicRegistries ? { signposts: publicSignposts(state, actorId) } : {}),
+    // W4 city-app read views (RFC W4 §6 S11): present only when the town enabled W4 keys.
+    ...(w4CityViewsFor(manifest).length > 0 ? { w4CityViews: w4CityViewsFor(manifest) } : {}),
     ...(state.cityChannels === undefined || state.publicRegistries
       ? {}
       : {

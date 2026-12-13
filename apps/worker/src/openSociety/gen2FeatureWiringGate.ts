@@ -1,0 +1,1488 @@
+/**
+ * Generation-2 (`county-g2`) enabled-feature wiring gate.
+ *
+ * Every feature switch enabled in any `county-g2` band manifest (40, 150, 300) must either:
+ *   1. Be backed by concrete, verified production wiring in `WIRED_GEN2_FEATURES` (a live runtime
+ *      cadence, a generation-2 affordance menu line in `affordances/providers.ts`, a generation-2
+ *      tool in `residentAgentToolsG2.ts`, or an active runtime/world/brief hook — NEVER a
+ *      `scenario.ts` fixture or the `feature.invoke` command tree); OR
+ *   2. Be explicitly registered in `KNOWN_GEN2_WIRING_GAPS` with its owning line and an automated
+ *      `repairedChecks` signal so CI forces graduating it as soon as it is wired (or turned off).
+ *
+ * Any newly enabled `county-g2` switch that is neither wired nor registered fails CI. Any gap
+ * whose feature is turned off or becomes wired fails CI until the table is updated.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  countyTownG2DefinitionFor,
+  type CountyG2Size,
+} from '@aivilization/content/countyTown2024G2';
+import { enabledG2FeaturesOf } from './g2FeatureSelection';
+import { createTownManifest, townV2LifeFeatures } from './runProfile';
+import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
+import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
+import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
+import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
+import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
+
+export type FeatureWave = 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'w5' | 'g2' | 'social-lab';
+export type WiringKind = 'cadence' | 'g2-menu' | 'g2-tool' | 'runtime-hook';
+export type GapOwnerLine = 'public-finance' | 'economy' | 'harness';
+
+export type WiringEvidence = {
+  readonly kind: WiringKind;
+  /** Repo-relative path to a production file (fixtures and `feature.invoke` trees are forbidden). */
+  readonly file: string;
+  /** Pattern that must match in `file`, proving the mechanism is actually invoked/exposed there. */
+  readonly pattern: RegExp;
+  /** Human-readable description of what this call site wires. */
+  readonly note: string;
+};
+
+export type WiredGen2Feature = {
+  readonly feature: string;
+  readonly wave: FeatureWave;
+  readonly summary: string;
+  readonly evidence: readonly WiringEvidence[];
+};
+
+export type RepairedSignal = {
+  readonly file: string;
+  readonly pattern: RegExp;
+  readonly description: string;
+};
+
+export type KnownGen2WiringGap = {
+  readonly feature: string;
+  readonly wave: FeatureWave;
+  readonly ownerLine: GapOwnerLine;
+  readonly auditRef: string;
+  readonly summary: string;
+  /** If any signal matches production code, this gap has been wired and must be graduated! */
+  readonly repairedChecks: readonly RepairedSignal[];
+};
+
+const COUNTY_G2_BANDS: readonly CountyG2Size[] = [40, 150, 300];
+
+/** Paths that NEVER count as generation-2 production wiring (fixtures, tests, `feature.invoke` trees). */
+const FORBIDDEN_EVIDENCE_PATH =
+  /(?:scenario|fixture|goldenTown|\.test\.ts$|featureCommandTool\.ts$|featureOperations\.ts$|w2bFeatureOperations\.ts$|w3OperationCatalog\.ts$|w3PropertyOperations\.ts$|w3CityOperations\.ts$|Operations\.ts$|featureRegistry\.ts$|FeatureSelection\.ts$)/iu;
+
+const ALLOWED_CADENCE_FILES = new Set([
+  'apps/worker/src/openSociety/runtime.ts',
+  'apps/worker/src/openSociety/w3Cadences.ts',
+  'apps/worker/src/openSociety/property/cadences.ts',
+  'apps/worker/src/openSociety/city/cadences.ts',
+  'apps/worker/src/openSociety/institutions/cadences.ts',
+  'apps/worker/src/openSociety/agreements/agreementCadence.ts',
+  'apps/worker/src/openSociety/passersBy.ts',
+  'apps/worker/src/openSociety/cadences/registry.ts',
+]);
+
+const ALLOWED_G2_MENU_FILES = new Set([
+  'apps/worker/src/openSociety/affordances/providers.ts',
+  'apps/worker/src/openSociety/affordances/affordances.ts',
+  'apps/worker/src/openSociety/affordances/affordanceTools.ts',
+]);
+
+const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
+
+const PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/providers.ts';
+const RUNTIME_FILE = 'apps/worker/src/openSociety/runtime.ts';
+const G2_TOOLS_FILE = 'apps/residents/src/residentAgentToolsG2.ts';
+const DOSSIER_FILE = 'apps/residents/src/brainInput/dossier.ts';
+const PROPERTY_CADENCES_FILE = 'apps/worker/src/openSociety/property/cadences.ts';
+
+/**
+ * Every `county-g2` enabled feature switch that is genuinely wired into generation-2 runtime
+ * cadences, generation-2 menus/tools, or active runtime/world/brief hooks.
+ */
+export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
+  // ---- W1 ----
+  {
+    feature: 'land-tenure-v1',
+    wave: 'w1',
+    summary: 'Opening home titles, town land rent collection, and residence-permit move gating.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settlePublicRent\(\)/u,
+        note: 'Collects town land rent on time advance',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /name:\s*'world\.choose_residence'/u,
+        note: 'Housing provider exposes moving into titled/rented homes',
+      },
+    ],
+  },
+  {
+    feature: 'enterprise-pnl-v1',
+    wave: 'w1',
+    summary: 'W1 definition transfer schedule executes enterprise transfers during time advance.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.w1TransferEffects\(/u,
+        note: 'Runtime settles definition transfer schedules on advanceTime',
+      },
+    ],
+  },
+  {
+    feature: 'household-ledger-v1',
+    wave: 'w1',
+    summary: 'W1 definition transfer schedule executes household transfers during time advance.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /planDefinitionTransferEvents\(/u,
+        note: 'Runtime settles definition household transfer schedules on advanceTime',
+      },
+    ],
+  },
+
+  // ---- W2a ----
+  {
+    feature: 'charter-kernel-v1',
+    wave: 'w2a',
+    summary:
+      'Committed charter grant suspension enforced on enterprise management handlers and 组织 menus.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/enterprise.ts',
+        pattern: /charterSuspendsActor\(/u,
+        note: 'World enterprise management handlers enforce committed charter suspension',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /charterSuspendsActor\(/u,
+        note: '组织 menu filters suspended enterprise management using the same charter check',
+      },
+    ],
+  },
+  {
+    feature: 'life-course-v2',
+    wave: 'w2a',
+    summary:
+      'Life-course age checkpoints, retirement pensions, birth completion, infant no-wake, and minor legal capacity.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleLifeCourse\(\)/u,
+        note: 'Runtime runs life-course age stage, retirement, and birth settlement',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/lifeCourseV2/legalCapacity.ts',
+        pattern: /export function capacityRefusal\(/u,
+        note: 'World-level legal capacity check gates minors and infants',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/affordances.ts',
+        pattern: /capacityRefusal\(/u,
+        note: 'Affordance menus filter restricted actions by legalCapacity',
+      },
+    ],
+  },
+  {
+    feature: 'interrupt-filter-v1',
+    wave: 'w2a',
+    summary: 'Sleep-integrity interrupt filtering applied during attention/message delivery.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/interrupts/interruptDelivery.ts',
+        pattern: /policy\.interrupts\.interruptFilter/u,
+        note: 'Interrupt delivery consults the town interrupt filter policy',
+      },
+    ],
+  },
+
+  // ---- W2b ----
+  {
+    feature: 'public-statistics-v1',
+    wave: 'w2b',
+    summary: 'Monthly macro statistics published via live W3 city cadence.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/city/cadences.ts',
+        pattern: /publishStatistics\(/u,
+        note: 'statistics-month-end publishes monthly macro statistics',
+      },
+    ],
+  },
+  {
+    feature: 'hazard-physics-v1',
+    wave: 'w2b',
+    summary: 'Daily building fire hazard settled at midnight via live W3 block II cadence.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /settleBuildingHazardWindow\(/u,
+        note: 'hazard-day-end settles daily building fire hazard',
+      },
+    ],
+  },
+  {
+    feature: 'contact-book-v1',
+    wave: 'w2b',
+    summary: 'Face-to-face contact exchange in place menus; private messages check contact book.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('contacts\.exchange'/u,
+        note: 'Contacts provider offers face-to-face contact exchange',
+      },
+    ],
+  },
+  {
+    feature: 'introductions-v1',
+    wave: 'w2b',
+    summary: 'Mutual introductions proposed and accepted via place menus.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('introduction\.propose'/u,
+        note: 'Contacts provider offers proposing introductions',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('introduction\.accept'/u,
+        note: 'Contacts provider offers accepting introductions',
+      },
+    ],
+  },
+  {
+    feature: 'place-notices-v1',
+    wave: 'w2b',
+    summary: 'Posting notices with contact info and taking contacts from notices in place menus.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('notice\.post'/u,
+        note: 'Notices provider offers posting place notices',
+      },
+    ],
+  },
+
+  // ---- W3 ----
+  {
+    feature: 'live-cadences-v1',
+    wave: 'w3',
+    summary: 'Live cadence scheduler dispatches W3/W2b periodic settlements on every time advance.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /advanceW3Cadences\(/u,
+        note: 'OpenSocietyRuntime.advanceTime invokes advanceW3Cadences',
+      },
+    ],
+  },
+  {
+    feature: 'property-transfer-v1',
+    wave: 'w3',
+    summary: 'Home sales exposed in gen2 housing menu via two-party sale agreements.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('property\.sell'/u,
+        note: 'Housing provider offers selling owned homes',
+      },
+    ],
+  },
+  {
+    feature: 'functional-districts-v1',
+    wave: 'w3',
+    summary:
+      'Monthly district series (rent, turnover, commute, migrant labor) published on cadence.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/city/cadences.ts',
+        pattern: /planDistrictSeriesPublication\(/u,
+        note: 'district-series-month-end publishes district series',
+      },
+    ],
+  },
+  {
+    feature: 'cross-district-transit-v1',
+    wave: 'w3',
+    summary: 'Cross-district bus departures settled on cadence and ridden by the body `go` tool.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/city/cadences.ts',
+        pattern: /planCrossDistrictDeparture\(/u,
+        note: 'transit-departure settles booked cross-district bus rides',
+      },
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /name:\s*'go'/u,
+        note: 'Gen2 `go` tool routes body travel across transit lines',
+      },
+    ],
+  },
+  {
+    feature: 'migrant-labor-v1',
+    wave: 'w3',
+    summary: 'Migrant work application, employment, and wage payment exposed in gen2 menus.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /feature\('migrant\./u,
+        note: 'migrantWork provider exposes migrant employment handles',
+      },
+    ],
+  },
+
+  // ---- Generation 2 ----
+  {
+    feature: 'agreements-v1',
+    wave: 'g2',
+    summary: 'Two-party agreements, obligations, due settlement, and court appeals.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleAgreements\(\)/u,
+        note: 'Runtime settles due agreement obligations at their due instants',
+      },
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /name:\s*'propose'/u,
+        note: 'Gen2 `propose`/`respond`/`appeal` tools',
+      },
+    ],
+  },
+  {
+    feature: 'affordance-menu-v1',
+    wave: 'g2',
+    summary: 'Place and city-app action handle menus (`look` / `do`).',
+    evidence: [
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /name:\s*'look'/u,
+        note: 'Gen2 `look` and `do` tools route to affordances',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /export const GEN2_AFFORDANCE_PROVIDERS/u,
+        note: 'Gen2 affordance providers table',
+      },
+    ],
+  },
+  {
+    feature: 'habit-v2',
+    wave: 'g2',
+    summary: 'Daily body routines (`habit` tool) fired and executed on time advance.',
+    evidence: [
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /name:\s*'habit'/u,
+        note: 'Gen2 `habit` tool sets/manages daily routines',
+      },
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.fireDueRoutines\(\)/u,
+        note: 'Runtime fires due routines and executes body legs',
+      },
+    ],
+  },
+  {
+    feature: 'human-units-v1',
+    wave: 'g2',
+    summary: 'Human-readable 元 amounts and 第 N 天 HH:MM times across menus and tools.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/affordances.ts',
+        pattern: /readCents\(/u,
+        note: 'Handle resolution parses human 元 amounts',
+      },
+    ],
+  },
+  {
+    feature: 'overhearing-v1',
+    wave: 'g2',
+    summary: 'Face-to-face speech overheard by other awake people at the same place.',
+    evidence: [
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /name:\s*'say'/u,
+        note: 'Gen2 `say` tool routes face-to-face speech with overhearing',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/nearby/nearbyTools.ts',
+        pattern: /overhear/iu,
+        note: 'Nearby speech delivers overhearing to awake bystanders',
+      },
+    ],
+  },
+  {
+    feature: 'stakes-feed-v1',
+    wave: 'g2',
+    summary: 'Settled money and stakes feed rendered into resident context and dossier.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /settledMoneyLines\(/u,
+        note: 'Context assembles settled money and stakes feed lines',
+      },
+    ],
+  },
+  {
+    feature: 'opening-circumstances-v1',
+    wave: 'g2',
+    summary: 'Fishbowl opening obligations and circumstances founded into agreements-v1.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleAgreements\(\)/u,
+        note: 'Opening circumstance obligations settle through agreements-v1 cadence',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/gen2/stakes.ts',
+        pattern: /stakesFor\(/u,
+        note: 'Stakes ledger surfaces opening obligations in resident context',
+      },
+    ],
+  },
+  {
+    feature: 'stakes-v1',
+    wave: 'g2',
+    summary: 'Per-resident stakes ledger folded from obligations, tenancies, and relationships.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /stakesFor\(/u,
+        note: 'Context computes resident stakes view',
+      },
+    ],
+  },
+  {
+    feature: 'resident-mood-v3',
+    wave: 'g2',
+    summary: 'Mood v3 social inputs computed from stakes and company on every time advance.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/gen2/moodSocial.ts',
+        pattern: /socialNeedView\(/u,
+        note: 'Computes mood v3 social inputs for time advance',
+      },
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /moodSocialByAgent/u,
+        note: 'Runtime feeds mood v3 social inputs into advanceTime',
+      },
+    ],
+  },
+  {
+    feature: 'wake-window-v1',
+    wave: 'g2',
+    summary: 'Lookahead wake-window scheduler enabled on county-g2 manifests.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/roundSchedule.ts',
+        pattern: /policy\.wakeWindow/u,
+        note: 'Round scheduler reads policy.wakeWindow',
+      },
+    ],
+  },
+
+  // ---- Social Lab ----
+  {
+    feature: 'social-need-v1',
+    wave: 'social-lab',
+    summary: 'Company body state folded from face-to-face speech into mood v3, context, and brief.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/gen2/moodSocial.ts',
+        pattern: /socialNeedView\(/u,
+        note: 'Mood v3 reads socialNeedView',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/residentAgentBrief.ts',
+        pattern: /social-need-v1/u,
+        note: 'Resident brief renders company state line',
+      },
+    ],
+  },
+];
+
+/**
+ * Honest registry of switches currently enabled in `county-g2` manifests that are NOT yet wired
+ * into generation-2 runtime cadences or menus/tools. Owned by other tracks (public-finance,
+ * economy, harness). When any track wires a switch or turns it off in `county-g2`, CI fails until
+ * its row is removed here (and moved to `WIRED_GEN2_FEATURES` if still enabled).
+ */
+export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
+  // ---- Public-finance line ----
+  {
+    feature: 'sector-tax-v1',
+    wave: 'w1',
+    ownerLine: 'public-finance',
+    auditRef: 'P0-3',
+    summary: 'Industry-specific sector tax (`chargeSectorTax`) has zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /chargeSectorTax\(/u,
+        description: 'runtime.ts invokes chargeSectorTax',
+      },
+      {
+        file: 'packages/world/src/handlers/economic.ts',
+        pattern: /chargeSectorTax\(/u,
+        description: 'economic.ts invokes chargeSectorTax',
+      },
+      {
+        file: 'packages/world/src/residentCommerce.ts',
+        pattern: /chargeSectorTax\(/u,
+        description: 'residentCommerce.ts invokes chargeSectorTax',
+      },
+    ],
+  },
+  {
+    feature: 'sector-tax-v2',
+    wave: 'w2a',
+    ownerLine: 'public-finance',
+    auditRef: 'P0-3',
+    summary:
+      'Sector subsidies (`planSectorSubsidy`/`assessSectorSubsidy`) have zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /planSectorSubsidy\(/u,
+        description: 'runtime.ts invokes planSectorSubsidy',
+      },
+      {
+        file: 'apps/worker/src/openSociety/institutions/cadences.ts',
+        pattern: /planSectorSubsidy\(/u,
+        description: 'institutions/cadences.ts invokes planSectorSubsidy',
+      },
+    ],
+  },
+  {
+    feature: 'utility-network-v1',
+    wave: 'w2a',
+    ownerLine: 'public-finance',
+    auditRef: 'P0-5',
+    summary: 'Utility metering/billing/rationing has zero production calls and no gen2 menu entry.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /utility\.(?:connect|expand|ration)/u,
+        description: 'providers.ts exposes utility.* handle',
+      },
+      {
+        file: RUNTIME_FILE,
+        pattern: /createUtilityBillBatch\(/u,
+        description: 'runtime.ts runs utility billing',
+      },
+    ],
+  },
+  {
+    feature: 'waste-stock-v1',
+    wave: 'w2a',
+    ownerLine: 'public-finance',
+    auditRef: 'P1-5',
+    summary:
+      'Waste generation (`wasteGeneratedFact`) has zero production callers and `waste.collect` is not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /waste\.collect/u,
+        description: 'providers.ts exposes waste.collect',
+      },
+      {
+        file: RUNTIME_FILE,
+        pattern: /wasteGeneratedFact\(/u,
+        description: 'runtime.ts produces wasteGeneratedFact',
+      },
+    ],
+  },
+  {
+    feature: 'environment-field-v1',
+    wave: 'w2a',
+    ownerLine: 'public-finance',
+    auditRef: 'P1-5',
+    summary:
+      'Environment pollution sources and dose-response (`fieldDoseResponse`) have zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /fieldDoseResponse\(/u,
+        description: 'runtime.ts applies fieldDoseResponse',
+      },
+      {
+        file: 'apps/worker/src/openSociety/city/cadences.ts',
+        pattern: /fieldDoseResponse\(/u,
+        description: 'city/cadences.ts applies fieldDoseResponse',
+      },
+    ],
+  },
+  {
+    feature: 'field-diffusion-v1',
+    wave: 'w3',
+    ownerLine: 'public-finance',
+    auditRef: 'P1-5',
+    summary:
+      'Daily diffusion cadence spins over an empty field because no pollution source or exposure is wired.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /EnvironmentFieldSourceRecorded/u,
+        description: 'runtime.ts emits EnvironmentFieldSourceRecorded',
+      },
+      {
+        file: 'apps/worker/src/openSociety/city/cadences.ts',
+        pattern: /fieldDoseResponse\(/u,
+        description: 'city/cadences.ts settles fieldDoseResponse',
+      },
+    ],
+  },
+  {
+    feature: 'loss-facts-v1',
+    wave: 'w2b',
+    ownerLine: 'public-finance',
+    auditRef: 'P1-4',
+    summary:
+      'Work-injury loss facts (`settleWorkInjuryWindow`/`workInjuryLossFact`) have zero production callers.',
+    repairedChecks: [
+      {
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /settleWorkInjuryWindow\(/u,
+        description: 'property/cadences.ts runs settleWorkInjuryWindow',
+      },
+    ],
+  },
+  {
+    feature: 'outside-insurance-v1',
+    wave: 'w2b',
+    ownerLine: 'public-finance',
+    auditRef: 'P1-4',
+    summary:
+      'Insurance (`insurance.buy`/`insurance.claim`) is only in `feature.invoke`, unreachable in gen2.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /insurance\.(?:buy|claim)/u,
+        description: 'providers.ts exposes insurance.buy or insurance.claim',
+      },
+    ],
+  },
+
+  // ---- Economy line ----
+  {
+    feature: 'production-process-v2',
+    wave: 'w1',
+    ownerLine: 'economy',
+    auditRef: 'P0-6',
+    summary:
+      'Gen2 firm work runs `firm-production-v1` and never creates `processV2` sessions or perishable batches.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /production\.start/u,
+        description: 'providers.ts exposes production.start',
+      },
+      {
+        file: 'packages/world/src/handlers/physiology.ts',
+        pattern: /perishableBatches/u,
+        description: 'firm work creates perishableBatches',
+      },
+    ],
+  },
+  {
+    feature: 'premises-capacity-v2',
+    wave: 'w1',
+    ownerLine: 'economy',
+    auditRef: 'W1',
+    summary:
+      'W1 premises station capacity (`w1.capacity`) is not wired into gen2 menus or firm work.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /premises\.capacity|station\.reserve/u,
+        description: 'providers.ts exposes premises capacity controls',
+      },
+    ],
+  },
+  {
+    feature: 'skill-tiers-v1',
+    wave: 'w1',
+    ownerLine: 'economy',
+    auditRef: 'P1-2',
+    summary:
+      '`handleProcessPracticeCommand` has zero production callers; gen2 work never builds W1 skill tiers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleProcessPracticeCommand\(/u,
+        description: 'runtime.ts invokes handleProcessPracticeCommand',
+      },
+    ],
+  },
+  {
+    feature: 'outside-port-v3',
+    wave: 'w1',
+    ownerLine: 'economy',
+    auditRef: 'In-progress',
+    summary:
+      'Port-v3 handler (`outsidePort.ts`) is not wired into gen2 `world.import`/`world.export` (still uses AMM pools).',
+    repairedChecks: [
+      {
+        file: 'packages/world/src/handlers/externalTrade.ts',
+        pattern: /outsidePort|quotePort/u,
+        description: 'externalTrade.ts routes through outside-port-v3',
+      },
+      {
+        file: PROVIDERS_FILE,
+        pattern: /port\.(?:buy|sell|quote)/u,
+        description: 'providers.ts exposes outside-port-v3 handles',
+      },
+    ],
+  },
+  {
+    feature: 'attribute-space-v1',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-6',
+    summary: 'Quality attribute batches and consumption experience have zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleAttributeBatchProducedCommand\(/u,
+        description: 'runtime.ts produces attribute batches',
+      },
+      {
+        file: 'packages/world/src/handlers/physiology.ts',
+        pattern: /attributeBodyConsequences\(/u,
+        description: 'physiology.ts applies attributeBodyConsequences',
+      },
+    ],
+  },
+  {
+    feature: 'definition-audit-v3',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-6',
+    summary:
+      '`auditAttributeSpaceV3` is only called in tests/calibration, not by the founding gate (`definitionAuditGate.ts`).',
+    repairedChecks: [
+      {
+        file: 'apps/residents/src/definitionAuditGate.ts',
+        pattern: /auditAttributeSpaceV3\(/u,
+        description: 'definitionAuditGate.ts runs auditAttributeSpaceV3 at founding',
+      },
+    ],
+  },
+  {
+    feature: 'built-stock-v1',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-9/P2-3',
+    summary:
+      'Building construction (`build.start`/`complete`) is only in `feature.invoke` and `applyConditionUsage` has zero production callers.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /build\.(?:start|complete)/u,
+        description: 'providers.ts exposes building construction handles',
+      },
+      {
+        file: RUNTIME_FILE,
+        pattern: /applyConditionUsage\(/u,
+        description: 'runtime.ts applies building condition wear',
+      },
+    ],
+  },
+  {
+    feature: 'skill-tiers-v2',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-2',
+    summary:
+      'Apprenticeship/exam/training handlers have zero production callers and `skill.*` is not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /skill\.(?:apprenticeship|training|practice)/u,
+        description: 'providers.ts exposes skill.* handles',
+      },
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleApprenticePracticeV2Command\(/u,
+        description: 'runtime.ts calls handleApprenticePracticeV2Command',
+      },
+    ],
+  },
+  {
+    feature: 'partnership-v1',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Partnership formation/distribution (`partnership.*`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /partnership\.(?:form|distribute)/u,
+        description: 'providers.ts exposes partnership.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'presence-service-v2',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Presence service reservations (`presence.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /presence\.(?:book|reserve|check-in|complete)/u,
+        description: 'providers.ts exposes presence.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'household-durables-v1',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P0-6',
+    summary:
+      'Durable acquisition/wear handlers have zero production callers and `durable.repair` is not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleHouseholdDurableWearCommand\(/u,
+        description: 'runtime.ts drives household durable wear',
+      },
+      {
+        file: PROVIDERS_FILE,
+        pattern: /durable\.repair/u,
+        description: 'providers.ts exposes durable.repair',
+      },
+    ],
+  },
+  {
+    feature: 'visitors-v1',
+    wave: 'w2a',
+    ownerLine: 'economy',
+    auditRef: 'P1-3',
+    summary:
+      'Seasonal visitors (`planSeasonVisits`/`planVisitorArrival`) have zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /planVisitorArrival\(|planSeasonVisits\(/u,
+        description: 'runtime.ts schedules seasonal visitors',
+      },
+    ],
+  },
+  {
+    feature: 'research-trials-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary: 'Research trials (`research.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /research\.(?:trial|start)/u,
+        description: 'providers.ts exposes research.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'invention-registry-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Invention registration (`invention.register`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /invention\.register/u,
+        description: 'providers.ts exposes invention.register',
+      },
+    ],
+  },
+  {
+    feature: 'craft-mastery-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-2',
+    summary:
+      'Monthly mastery decay runs on empty records because `handleAdvanceMasteryTier` has zero production callers.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleAdvanceMasteryTier\(/u,
+        description: 'runtime.ts advances craft mastery on work',
+      },
+      {
+        file: 'packages/world/src/handlers/physiology.ts',
+        pattern: /handleAdvanceMasteryTier\(/u,
+        description: 'physiology.ts advances craft mastery on work',
+      },
+    ],
+  },
+  {
+    feature: 'knowledge-transfer-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Teaching and knowledge licensing (`knowledge.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /knowledge\.(?:teach|license)/u,
+        description: 'providers.ts exposes knowledge.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'regenerating-stock-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-7',
+    summary:
+      'Natural stock regeneration (`handleNaturalStockSettleCommand`) has zero production callers and `commons.*` is not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: RUNTIME_FILE,
+        pattern: /handleNaturalStockSettleCommand\(/u,
+        description: 'runtime.ts settles natural stock regeneration',
+      },
+      {
+        file: PROVIDERS_FILE,
+        pattern: /commons\.(?:harvest|survey)/u,
+        description: 'providers.ts exposes commons.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'metered-access-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-7',
+    summary:
+      'Commons access licenses (`commons.license`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /commons\.license/u,
+        description: 'providers.ts exposes commons.license',
+      },
+    ],
+  },
+  {
+    feature: 'custom-venue-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary: 'Custom venues (`venue.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /venue\.(?:create|open|register)/u,
+        description: 'providers.ts exposes venue.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'bundles-v1',
+    wave: 'w2b',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Bundles and prepaid cards (`bundle.*`/`card.*`) are only in `feature.invoke` and `expirePrepaidCard` has zero production callers.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /(?:bundle|card)\.(?:create|buy|redeem|issue)/u,
+        description: 'providers.ts exposes bundle/card handles',
+      },
+    ],
+  },
+  {
+    feature: 'court-custody-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Court custody/auction actions (`custody.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /custody\.(?:open|bid|release|auction)/u,
+        description: 'providers.ts exposes custody.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'insolvency-procedure-v2',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Insolvency operations (`insolvency.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /insolvency\.(?:file|accept|claim|plan|vote)/u,
+        description: 'providers.ts exposes insolvency.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'transferable-claims-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'W3 transferable claims register (`claim.assign`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /claim\.assign/u,
+        description: 'providers.ts exposes claim.assign',
+      },
+    ],
+  },
+  {
+    feature: 'constitution-grammar-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Constitution operations (`constitution.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /constitution\.(?:enact|amend|propose)/u,
+        description: 'providers.ts exposes constitution.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'public-debt-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Public bond issuance/purchase (`debt.*`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /debt\.(?:issue|buy|subscribe)/u,
+        description: 'providers.ts exposes debt.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'composite-invention-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Composite inventions (`composite.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /composite\.(?:register|compose)/u,
+        description: 'providers.ts exposes composite.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'patents-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Patents (`patent.*`) are only in `feature.invoke` and `infringingRuns` has zero production callers.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /patent\.(?:file|grant|license)/u,
+        description: 'providers.ts exposes patent.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'franchise-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Franchise operations (`franchise.*`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /franchise\.(?:offer|sign|open)/u,
+        description: 'providers.ts exposes franchise.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'development-permit-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Development permits and land grants (`permit.*`/`land.grant`) are only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /(?:permit\.(?:apply|decide)|land\.grant)/u,
+        description: 'providers.ts exposes permit/land.grant handles',
+      },
+    ],
+  },
+  {
+    feature: 'private-carriage-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary: 'Private carriage (`carriage.*`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /carriage\.(?:offer|dispatch|book)/u,
+        description: 'providers.ts exposes carriage.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'naturalization-v1',
+    wave: 'w3',
+    ownerLine: 'economy',
+    auditRef: 'P1-9',
+    summary:
+      'Migrant naturalization (`naturalization.claim`) is only in `feature.invoke`, not in gen2 menus.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /naturalization\.claim/u,
+        description: 'providers.ts exposes naturalization.claim',
+      },
+    ],
+  },
+
+  // ---- Harness line ----
+  {
+    feature: 'appointments-v1',
+    wave: 'social-lab',
+    ownerLine: 'harness',
+    auditRef: 'P1-1',
+    summary:
+      '`settleAppointments` runs every step, but gen2 menus/tools have no `appointment.*` create/respond entry.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /appointment\.(?:propose|respond|create|book)/u,
+        description: 'providers.ts exposes appointment.* handles',
+      },
+      {
+        file: G2_TOOLS_FILE,
+        pattern: /appointment\.(?:propose|respond|create|book)/u,
+        description: 'residentAgentToolsG2.ts dispatches appointment.*',
+      },
+      {
+        file: 'apps/worker/src/openSociety/agreements/settlement.ts',
+        pattern: /appointment/iu,
+        description: 'agreements settlement bridges meet into appointments-v1',
+      },
+    ],
+  },
+  {
+    feature: 'attestations-v1',
+    wave: 'w2b',
+    ownerLine: 'harness',
+    auditRef: 'P1-8',
+    summary:
+      'Public attestations (`attestation.*`) are only in `feature.invoke`, not in gen2 menus/tools.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /attestation\.(?:issue|record|post)/u,
+        description: 'providers.ts exposes attestation.* handles',
+      },
+    ],
+  },
+  {
+    feature: 'scoped-visibility-v1',
+    wave: 'w2b',
+    ownerLine: 'harness',
+    auditRef: 'P1-8',
+    summary: 'Public post/document scoped visibility has no gen2 posting/reading entry.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /files\.(?:create|index|read)/u,
+        description: 'providers.ts exposes public files.* handles',
+      },
+      {
+        file: G2_TOOLS_FILE,
+        pattern: /files\.(?:create|index|read)/u,
+        description: 'residentAgentToolsG2.ts dispatches public files.*',
+      },
+    ],
+  },
+  {
+    feature: 'encounter-recall-v1',
+    wave: 'w2b',
+    ownerLine: 'harness',
+    auditRef: 'P1-11',
+    summary:
+      '`EncounterRecorded` is logged every step into context, but gen2 `dossier.ts` never renders `encounterRecall`.',
+    repairedChecks: [
+      {
+        file: DOSSIER_FILE,
+        pattern: /encounterRecall/u,
+        description: 'dossier.ts renders context.encounterRecall for gen2 residents',
+      },
+    ],
+  },
+  {
+    feature: 'society-report-v1',
+    wave: 'w2b',
+    ownerLine: 'harness',
+    auditRef: 'gate-discovered',
+    summary:
+      'Monthly observer report (`buildSocietyReport` in `@aivilization/observability`) has zero production callers.',
+    repairedChecks: [
+      {
+        file: 'apps/residents/src/report.ts',
+        pattern: /buildSocietyReport\(/u,
+        description: 'apps/residents/src/report.ts calls buildSocietyReport',
+      },
+      {
+        file: 'apps/residents/src/adminObservation.ts',
+        pattern: /buildSocietyReport\(/u,
+        description: 'apps/residents/src/adminObservation.ts calls buildSocietyReport',
+      },
+    ],
+  },
+  {
+    feature: 'subscriptions-v1',
+    wave: 'w3',
+    ownerLine: 'harness',
+    auditRef: 'P1-8',
+    summary:
+      'Channel subscriptions (`subscription.*`) are only in `feature.invoke`, not in gen2 menus/tools.',
+    repairedChecks: [
+      {
+        file: PROVIDERS_FILE,
+        pattern: /subscription\.(?:create|subscribe|publish)/u,
+        description: 'providers.ts exposes subscription.* handles',
+      },
+    ],
+  },
+];
+
+export type EnabledCountyG2Feature = {
+  readonly feature: string;
+  readonly wave: FeatureWave;
+  readonly bands: readonly CountyG2Size[];
+};
+
+/** Extract every feature switch enabled across all `county-g2` bands (40, 150, 300). */
+export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
+  const found = new Map<string, { wave: FeatureWave; bands: CountyG2Size[] }>();
+  const record = (feature: string, wave: FeatureWave, band: CountyG2Size) => {
+    const existing = found.get(feature);
+    if (existing === undefined) found.set(feature, { wave, bands: [band] });
+    else if (!existing.bands.includes(band)) existing.bands.push(band);
+  };
+  for (const count of COUNTY_G2_BANDS) {
+    if (count === 300) {
+      // N=300 uses the same feature selection pipeline from its definition (county-home-1's static
+      // capacity 40 currently overflows at 41 residents in createTownManifest).
+      const definition = countyTownG2DefinitionFor(300);
+      for (const key of enabledW1FeaturesOfDefinition(definition)) record(key, 'w1', count);
+      for (const key of enabledW2aFeaturesOfDefinition(definition)) record(key, 'w2a', count);
+      for (const key of enabledW2bFeaturesOfDefinition(definition)) record(key, 'w2b', count);
+      for (const key of enabledW3FeaturesOfDefinition(definition)) record(key, 'w3', count);
+      for (const key of enabledW4FeaturesOfDefinition(definition)) record(key, 'w4', count);
+      for (const key of enabledG2FeaturesOf(definition)) record(key, 'g2', count);
+      record('appointments-v1', 'social-lab', count);
+      record('social-need-v1', 'social-lab', count);
+      continue;
+    }
+    const manifest = createTownManifest({
+      profile: 'county-g2',
+      count,
+      ...townV2LifeFeatures(1),
+      vitality: true,
+      appointments: true,
+      socialNeed: true,
+    });
+    for (const key of manifest.enabledW1Features ?? []) record(key, 'w1', count);
+    for (const key of manifest.enabledW2aFeatures ?? []) record(key, 'w2a', count);
+    for (const key of manifest.enabledW2bFeatures ?? []) record(key, 'w2b', count);
+    for (const key of manifest.enabledW3Features ?? []) record(key, 'w3', count);
+    for (const key of manifest.enabledW4Features ?? []) record(key, 'w4', count);
+    for (const key of manifest.enabledW5Features ?? []) record(key, 'w5', count);
+    for (const key of manifest.enabledG2Features ?? []) record(key, 'g2', count);
+    if (manifest.policy.appointments !== undefined) record('appointments-v1', 'social-lab', count);
+    if (manifest.policy.socialNeed !== undefined) record('social-need-v1', 'social-lab', count);
+    if (manifest.policy.tieredHistory !== undefined)
+      record('tiered-history-v1', 'social-lab', count);
+  }
+  return [...found.entries()].map(([feature, info]) => ({
+    feature,
+    wave: info.wave,
+    bands: info.bands,
+  }));
+}
+
+export type Gen2FeatureWiringAuditReport = {
+  readonly enabled: readonly EnabledCountyG2Feature[];
+  readonly wired: readonly WiredGen2Feature[];
+  readonly gaps: readonly KnownGen2WiringGap[];
+  /** Enabled in county-g2 manifest, but in neither WIRED_GEN2_FEATURES nor KNOWN_GEN2_WIRING_GAPS. */
+  readonly unregistered: readonly EnabledCountyG2Feature[];
+  /** Present in both WIRED_GEN2_FEATURES and KNOWN_GEN2_WIRING_GAPS. */
+  readonly overlap: readonly string[];
+  /** Listed in WIRED_GEN2_FEATURES, but no longer enabled in any county-g2 band. */
+  readonly staleWired: readonly string[];
+  /** Wiring evidence that points to a forbidden/missing file or fails pattern check. */
+  readonly invalidEvidence: readonly string[];
+  /** Listed in KNOWN_GEN2_WIRING_GAPS, but no longer enabled in any county-g2 band (remove from table!). */
+  readonly staleGaps: readonly string[];
+  /** Listed in KNOWN_GEN2_WIRING_GAPS, but a repairedCheck now matches production code (graduate to WIRED!). */
+  readonly repairedGaps: readonly string[];
+};
+
+function readCached(
+  cache: Map<string, string | null>,
+  repoRoot: string,
+  rel: string,
+): string | null {
+  if (cache.has(rel)) return cache.get(rel)!;
+  const full = resolve(repoRoot, rel);
+  const content = existsSync(full) ? readFileSync(full, 'utf8') : null;
+  cache.set(rel, content);
+  return content;
+}
+
+/**
+ * Audit every enabled `county-g2` switch against `WIRED_GEN2_FEATURES` and `KNOWN_GEN2_WIRING_GAPS`.
+ */
+export function auditGen2FeatureWiring(repoRoot: string): Gen2FeatureWiringAuditReport {
+  const enabled = enabledFeaturesOfCountyG2();
+  const enabledSet = new Set(enabled.map((e) => e.feature));
+  const wiredMap = new Map(WIRED_GEN2_FEATURES.map((entry) => [entry.feature, entry]));
+  const gapMap = new Map(KNOWN_GEN2_WIRING_GAPS.map((entry) => [entry.feature, entry]));
+  const files = new Map<string, string | null>();
+
+  const overlap = [...wiredMap.keys()].filter((key) => gapMap.has(key));
+  const unregistered = enabled.filter(
+    (entry) => !wiredMap.has(entry.feature) && !gapMap.has(entry.feature),
+  );
+  const staleWired = [...wiredMap.keys()].filter((key) => !enabledSet.has(key));
+  const staleGaps = [...gapMap.keys()].filter((key) => !enabledSet.has(key));
+
+  const invalidEvidence: string[] = [];
+  for (const entry of WIRED_GEN2_FEATURES) {
+    if (entry.evidence.length === 0) {
+      invalidEvidence.push(`${entry.feature}: must declare at least one production evidence site`);
+      continue;
+    }
+    for (const ev of entry.evidence) {
+      if (FORBIDDEN_EVIDENCE_PATH.test(ev.file)) {
+        invalidEvidence.push(`${entry.feature}: forbidden evidence path ${ev.file}`);
+        continue;
+      }
+      if (ev.kind === 'cadence' && !ALLOWED_CADENCE_FILES.has(ev.file)) {
+        invalidEvidence.push(
+          `${entry.feature}: cadence evidence must live in a cadence file (${ev.file})`,
+        );
+        continue;
+      }
+      if (ev.kind === 'g2-menu' && !ALLOWED_G2_MENU_FILES.has(ev.file)) {
+        invalidEvidence.push(
+          `${entry.feature}: g2-menu evidence must live in affordances/ (${ev.file})`,
+        );
+        continue;
+      }
+      if (ev.kind === 'g2-tool' && !ALLOWED_G2_TOOL_FILES.has(ev.file)) {
+        invalidEvidence.push(
+          `${entry.feature}: g2-tool evidence must live in residentAgentToolsG2.ts (${ev.file})`,
+        );
+        continue;
+      }
+      const source = readCached(files, repoRoot, ev.file);
+      if (source === null) {
+        invalidEvidence.push(`${entry.feature}: missing file ${ev.file}`);
+      } else if (!ev.pattern.test(source)) {
+        invalidEvidence.push(
+          `${entry.feature}: pattern ${String(ev.pattern)} not found in ${ev.file}`,
+        );
+      }
+    }
+  }
+
+  const repairedGaps: string[] = [];
+  for (const gap of KNOWN_GEN2_WIRING_GAPS) {
+    for (const check of gap.repairedChecks) {
+      const source = readCached(files, repoRoot, check.file);
+      if (source !== null && check.pattern.test(source)) {
+        repairedGaps.push(`${gap.feature}: ${check.description} (${check.file})`);
+      }
+    }
+  }
+
+  return {
+    enabled,
+    wired: WIRED_GEN2_FEATURES,
+    gaps: KNOWN_GEN2_WIRING_GAPS,
+    unregistered,
+    overlap,
+    staleWired,
+    invalidEvidence,
+    staleGaps,
+    repairedGaps,
+  };
+}

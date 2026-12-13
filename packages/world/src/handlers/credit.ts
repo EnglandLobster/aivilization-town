@@ -1,5 +1,5 @@
 import { formatYuan } from '@aivilization/economy';
-import { asLoanId, type CommandEnvelope } from '@aivilization/sim-core';
+import { asAgentId, asLoanId, type CommandEnvelope } from '@aivilization/sim-core';
 import {
   assertAgentDepositPayload,
   assertAgentRepayDefaultedLoanPayload,
@@ -7,6 +7,8 @@ import {
   assertAgentWithdrawPayload,
 } from '../commands';
 import {
+  activeLoansByBorrower,
+  countedLoansByBorrower,
   CREDIT_V2_RISK_POLICY,
   decideDeposit,
   decideDepositV2,
@@ -16,7 +18,12 @@ import {
   decideWithdraw,
   decideWithdrawV2,
   estateCreditOutstandingLoanCount,
+  getAgentDepositBalance,
   isTimeWeightedBank,
+  isUnresolvedDefault,
+  resolveCreditLimit,
+  resolveCreditLimitV2,
+  withdrawableDepositBalance,
   type CreditPolicy,
 } from '@aivilization/credit';
 import type { WorldEvent } from '../events';
@@ -28,6 +35,101 @@ import {
   rejectCommand,
   resolveCommandAgent,
 } from './shared';
+
+/**
+ * Shared town-bank preconditions used by both command handlers and affordance menus so menus
+ * never offer actions the town bank will unconditionally reject.
+ */
+export function townBankDepositRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly agentId: string;
+  readonly amount?: number;
+}): string | undefined {
+  const bank = input.projection.bank;
+  if (bank === undefined) return 'bank is unavailable';
+  const agent = input.projection.agents[input.agentId];
+  if (agent === undefined) return 'agent is missing';
+  const needed = input.amount ?? 1;
+  if (agent.balance < needed)
+    return `insufficient balance: required ${formatYuan(needed)}, available ${formatYuan(agent.balance)}`;
+  return undefined;
+}
+
+export function townBankWithdrawableCents(input: {
+  readonly projection: WorldProjection;
+  readonly agentId: string;
+}): number {
+  const bank = input.projection.bank;
+  if (bank === undefined) return 0;
+  const id = asAgentId(input.agentId);
+  const deposit = isTimeWeightedBank(bank)
+    ? withdrawableDepositBalance(bank, id)
+    : getAgentDepositBalance(bank, id);
+  return Math.max(0, Math.min(deposit, bank.balance));
+}
+
+export function townBankWithdrawRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly agentId: string;
+  readonly amount?: number;
+}): string | undefined {
+  const bank = input.projection.bank;
+  if (bank === undefined) return 'bank is unavailable';
+  const agent = input.projection.agents[input.agentId];
+  if (agent === undefined) return 'agent is missing';
+  const needed = input.amount ?? 1;
+  const available = townBankWithdrawableCents({
+    projection: input.projection,
+    agentId: input.agentId,
+  });
+  if (available < needed) return 'insufficient withdrawable deposit';
+  return undefined;
+}
+
+export function townBankRepayDefaultedLoanRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly agentId: string;
+  readonly loanId: string;
+  readonly amount?: number;
+}): string | undefined {
+  const bank = input.projection.bank;
+  if (!isTimeWeightedBank(bank)) return 'credit-v2-not-enabled';
+  const agent = input.projection.agents[input.agentId];
+  if (agent === undefined) return 'agent is missing';
+  const loan = bank?.loans[input.loanId];
+  if (loan === undefined || loan.borrowerAgentId !== agent.agentId)
+    return `not your loan: ${input.loanId}`;
+  if (!isUnresolvedDefault(loan)) return `loan is not in unresolved default: ${input.loanId}`;
+  const available =
+    input.amount === undefined ? agent.balance : Math.min(input.amount, agent.balance);
+  if (!(available > 0)) return `insufficient balance: available ${formatYuan(agent.balance)}`;
+  return undefined;
+}
+
+export function townBankLoanEligibility(input: {
+  readonly projection: WorldProjection;
+  readonly agentId: string;
+  readonly policy: CreditPolicy;
+}): { readonly limit: number; readonly open: number; readonly allowed: boolean } {
+  const bank = input.projection.bank;
+  if (bank === undefined) return { limit: 0, open: 0, allowed: false };
+  const id = asAgentId(input.agentId);
+  const v2 = isTimeWeightedBank(bank);
+  const limit = v2
+    ? resolveCreditLimitV2({ bank, borrowerAgentId: id, policy: input.policy })
+    : resolveCreditLimit({ history: bank.creditHistoryByAgent[id], policy: input.policy });
+  const open = (v2 ? countedLoansByBorrower(bank, id) : activeLoansByBorrower(bank, id)).length;
+  const estateBlocked =
+    input.projection.estateCredit !== undefined &&
+    estateCreditOutstandingLoanCount(bank, id) >=
+      input.projection.estateCredit.policy.maxLoansPerCustomer;
+  const capped = Math.min(limit, bank.balance);
+  return {
+    limit: capped,
+    open,
+    allowed: !estateBlocked && capped >= 1 && open < input.policy.maxLoansPerAgent,
+  };
+}
 
 /**
  * Town-bank command handlers. The world layer owns identity and the
@@ -259,18 +361,16 @@ export function handleAgentRepayDefaultedLoanCommand(input: {
   }
   const payload = payloadResult.payload;
   const bank = input.projection.bank;
-  if (!isTimeWeightedBank(bank))
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', 'credit-v2-not-enabled');
-  const loan = bank?.loans[payload.loanId];
-  if (loan === undefined || loan.borrowerAgentId !== agent.agentId)
-    return rejectCommand(input, 'AgentRepayDefaultedLoan', `not your loan: ${payload.loanId}`);
+  const refusal = townBankRepayDefaultedLoanRefusal({
+    projection: input.projection,
+    agentId: agent.agentId,
+    loanId: payload.loanId,
+    amount: payload.amount,
+  });
+  if (refusal !== undefined) {
+    return rejectCommand(input, 'AgentRepayDefaultedLoan', refusal);
+  }
   const amount = Math.min(payload.amount, agent.balance);
-  if (!(amount > 0))
-    return rejectCommand(
-      input,
-      'AgentRepayDefaultedLoan',
-      `insufficient balance: available ${formatYuan(agent.balance)}`,
-    );
   const decision = decideRecoverDefaultedLoan({
     bank,
     loanId: asLoanId(payload.loanId),

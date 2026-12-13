@@ -1999,6 +1999,77 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'credit.bank-default-repay-and-borrow-again',
+    domain: '借贷',
+    title:
+      '向镇银行借钱 → 手头没钱、每天的扣款扣不上，贷款记拖欠 → 银行不再借给他 → 有了钱在「银行」还清拖欠 → 又能借了',
+    role: '向镇银行借钱的居民 + 给他钱的亲戚',
+    run: async (h) => {
+      const borrower = h.findUnemployed(10_000);
+      const helper = Object.values(h.runtime.state.world.agents)
+        .filter((a) => a.agentId !== borrower && a.balance > 500_000)
+        .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'))[0]!
+        .agentId;
+      const borrow = await h.pickAndDo(borrower, {
+        step: '银行 App 向镇银行借 1000 元',
+        app: '银行',
+        more: true,
+        match: /向镇银行借钱/u,
+        amount: '1000 元',
+      });
+      if (!borrow.ok) return { ok: false, step: '向镇银行借钱', reason: 'borrow-failed' };
+      // Everything in hand goes elsewhere (a gift to the family), so the daily repayment fails.
+      const all = h.agent(borrower).balance;
+      const gave = await h.g2(borrower, 'give', {
+        to: helper,
+        amount: `${all / 100} 元`,
+        note: '家里急用',
+      });
+      if (!gave.ok) return { ok: false, step: '把钱都给了家里', reason: `${gave.error}` };
+      const loan = () =>
+        Object.values(h.runtime.state.world.bank?.loans ?? {}).find(
+          (l) => l.borrowerAgentId === borrower,
+        );
+      for (let i = 0; i < 24 && loan()?.status !== 'defaulted'; i += 1) h.advance(12 * HOUR_MS);
+      const defaulted = loan()?.status === 'defaulted';
+      const blocked = !(await h.look(borrower, { app: '银行', more: true })).items.some((i) =>
+        /向镇银行借钱/u.test(i.label),
+      );
+      h.record(
+        '扣款扣不上记拖欠，银行不再借给他',
+        defaulted && blocked,
+        `贷款 ${loan()?.status}，借钱入口${blocked ? '已收起' : '还在'}`,
+      );
+      if (!(defaulted && blocked))
+        return { ok: false, step: '记拖欠', reason: 'no-default-or-still-lending' };
+      const back = await h.g2(helper, 'give', { to: borrower, amount: '1500 元', note: '还银行' });
+      if (!back.ok) return { ok: false, step: '亲戚给钱', reason: `${back.error}` };
+      const money = h.moneySupply();
+      const owedBefore = (loan()?.principal ?? 0) + (loan()?.accruedInterest ?? 0);
+      const repay = await h.pickAndDo(borrower, {
+        step: '银行 App 还清拖欠的贷款',
+        app: '银行',
+        more: true,
+        match: /还镇银行拖欠的贷款/u,
+        amount: `${Math.ceil(owedBefore / 100)} 元`,
+      });
+      // A default stays a fact; what is cleared is the debt.
+      const owedAfter = (loan()?.principal ?? 0) + (loan()?.accruedInterest ?? 0);
+      const cleared = repay.ok && owedAfter === 0;
+      h.record(
+        '还清拖欠（钱从居民到银行，货币总量不变）',
+        cleared && h.moneySupply() === money,
+        `欠 ${owedBefore / 100} → ${owedAfter / 100} 元，货币总量不变=${h.moneySupply() === money}`,
+      );
+      if (!cleared) return { ok: false, step: '还清拖欠', reason: 'repay-refused' };
+      const again = (await h.look(borrower, { app: '银行', more: true })).items.some((i) =>
+        /向镇银行借钱/u.test(i.label),
+      );
+      h.record('还清后又能向镇银行借钱', again, again ? '借钱入口回来了' : '仍没有');
+      return again ? { ok: true } : { ok: false, step: '又能借', reason: 'still-blocked' };
+    },
+  },
+  {
     id: 'credit.private-loan-and-repay',
     domain: '借贷',
     title: '私人之间 propose(loan) 借钱 → respond(accept) → respond(pay) 还清',

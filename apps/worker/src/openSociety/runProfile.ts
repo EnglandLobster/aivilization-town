@@ -241,6 +241,10 @@ export const COUNTY_V2_COMMERCE = {
 export const COUNTY_G2_PUBLIC_OFFICES = {
   publicPayments: true,
   publicOffices: true,
+  // credit-v2: the town bank's own terms for a default (time-weighted interest, a defaulted loan
+  // repaid from cash, deposits held against it, dead loans written off). The bank app was written
+  // for it; without it a defaulted borrower could neither repay nor borrow again.
+  creditV2: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,

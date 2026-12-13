@@ -243,6 +243,28 @@ function inspect(
   }
 }
 
+/** The one place a resident's words name, or undefined when none or several fit. */
+export function placeNamed(
+  locations: Readonly<Record<string, { readonly name?: string }>>,
+  written: string,
+): string | undefined {
+  const text = written.trim();
+  const ids = new Set(
+    text.split(/[\s（）()，,、:：;；]+/u).filter((token) => Object.hasOwn(locations, token)),
+  );
+  if (ids.size === 1) return [...ids][0];
+  if (ids.size > 1) return undefined;
+  const named = Object.entries(locations).filter(
+    ([, place]) =>
+      place.name !== undefined &&
+      place.name !== '' &&
+      (text === place.name || text.includes(place.name)),
+  );
+  const exact = named.filter(([, place]) => place.name === text);
+  if (exact.length === 1) return exact[0]![0];
+  return named.length === 1 ? named[0]![0] : undefined;
+}
+
 export function validateBodyIntent(
   state: OpenSocietyState,
   actorId: string,
@@ -289,7 +311,9 @@ export function validateBodyIntent(
   const legsInput = (shaped?.legs ?? input.legs).map((raw) =>
     withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
   );
-  const normalized = shaped?.normalized.length ? { normalized: shaped.normalized } : {};
+  let normalized: { normalized?: readonly string[] } = shaped?.normalized.length
+    ? { normalized: shaped.normalized }
+    : {};
   legsInput.forEach((raw, index) => {
     if (!isRecord(raw)) {
       structure.invalid.push(`legs[${index}]`);
@@ -318,7 +342,21 @@ export function validateBodyIntent(
             }),
       },
     };
-  const legs = legsInput as unknown as readonly BodyLeg[];
+  // A place written the way the town's own texts name it resolves to its ID when only one place
+  // fits: "county-grocery market" (an ID followed by its kind, as the reference lists places),
+  // "西街四号院（county-home-4）", or the place's name. Friendly input only (body-input-v2 or a
+  // generation-2 town); every rewrite is listed in `normalized`.
+  const placeNotes: string[] = [];
+  const legs = (legsInput as unknown as readonly BodyLeg[]).map((leg, index) => {
+    if (leg.kind !== 'go' || state.world.locations[leg.to] || !(v2 || state.gen2 !== undefined))
+      return leg;
+    const id = placeNamed(state.world.locations, leg.to);
+    if (id === undefined) return leg;
+    placeNotes.push(`legs[${index}].to: ${JSON.stringify(leg.to)} → ${JSON.stringify(id)}`);
+    return { ...leg, to: id };
+  });
+  if (placeNotes.length > 0)
+    normalized = { normalized: [...(normalized.normalized ?? []), ...placeNotes] };
   const validUntil = resolveTownTime(input.validUntil, now, dayLengthMs);
   if (
     validUntil === undefined ||

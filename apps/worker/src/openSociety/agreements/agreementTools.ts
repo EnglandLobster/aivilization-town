@@ -278,12 +278,18 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         throw new ToolRefusal('agreement:unknown-resident', { to });
       const templateId = optional(args, 'template');
       let legs: readonly AgreementLeg[];
+      let canonicalTemplateId: string | undefined;
       if (templateId !== undefined) {
-        const template = terms.templates.find((t) => t.id === templateId);
+        // A template is named by its id or by its label, as the tools present both ("雇人干活 hire").
+        const bare = (label: string) => label.replace(/[（(].*$/u, '').trim();
+        const template =
+          terms.templates.find((t) => t.id === templateId) ??
+          terms.templates.find((t) => t.label === templateId || bare(t.label) === templateId);
         if (template === undefined)
           throw new ToolRefusal('agreement:unknown-template', {
             templates: terms.templates.map((t) => t.id),
           });
+        canonicalTemplateId = template.id;
         const filled = instantiateTemplate(
           template,
           { proposerId: actorId, counterpartyId: to },
@@ -318,7 +324,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           counterpartyId: to,
           text: str(args, 'text'),
           legs,
-          ...(templateId === undefined ? {} : { templateId }),
+          ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
           ...(expiresAt === undefined ? {} : { expiresAt }),
           ...(arbitratorId === undefined ? {} : { arbitratorId }),
           ...(counterOf === undefined ? {} : { counterOf }),

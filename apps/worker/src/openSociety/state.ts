@@ -669,9 +669,10 @@ function applyUnorderedSocietyEffects(
   const residentsInPlace =
     lineage !== undefined && !orderedPacket && engineV3Switch('preciseBatchNarrowing');
   const residentsBase = state.residents;
+  const changedResidents = keepDerivedPresence(state, effects.residents);
   const residents = residentsInPlace
-    ? overlayWith(residentsBase, effects.residents)
-    : upsert(state.residents, effects.residents, (resident) => resident.actorId);
+    ? overlayWith(residentsBase, changedResidents)
+    : upsert(state.residents, changedResidents, (resident) => resident.actorId);
   let arrivedResidents = state.arrivedResidents;
   if (effects.arrivals?.length) {
     const added: Record<string, ResidentIdentity> = { ...arrivedResidents };
@@ -814,6 +815,30 @@ function upsert<T>(
     return next;
   }
   return { ...table, ...Object.fromEntries(changed.map((entry) => [key(entry), entry])) };
+}
+/**
+ * resident-nearby-v1: a resident's stay (`presence`) is derived by this reducer from committed
+ * movement (`derivePresenceAfter`), never written by a resident record a commit carries. Such a
+ * record can be read before an earlier packet of the same commit moved its resident (an arrival in
+ * a time advance, then a wake's attention update): written as is, it put the stay back at the old
+ * place, and from then on the resident was "not here" for face-to-face talk wherever they went
+ * (live-run-1: 29 of 40 stays frozen at the opening place, 110 `no-one-nearby`).
+ */
+function keepDerivedPresence(
+  state: OpenSocietyState,
+  changed: readonly ResidentRuntimeState[] | undefined,
+): readonly ResidentRuntimeState[] | undefined {
+  if (state.nearby === undefined || !changed?.length) return changed;
+  return changed.map((entry) => {
+    const current = state.residents[entry.actorId];
+    if (current === undefined || current.presence === entry.presence) return entry;
+    if (current.presence === undefined) {
+      const rest = { ...entry };
+      delete rest.presence;
+      return rest;
+    }
+    return { ...entry, presence: current.presence };
+  });
 }
 /** `table` read through an overlay holding the changed entries (written in `changed` order). */
 function overlayWith<T extends { readonly actorId: string }>(

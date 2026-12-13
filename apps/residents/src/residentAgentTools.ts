@@ -206,6 +206,18 @@ export const townTreeHelp = townHelp({
   argumentText: functionText,
   guidePages: guidePagesOf,
 });
+const TOWN_TREE_HELP = townTreeHelp;
+/**
+ * A generation-2 town's tree: none of the first generation's functions is among its tools, so
+ * every operation shows its own usage (the first tree said "direct function business_work", a
+ * function the resident does not have).
+ */
+export const townTreeHelpG2 = townHelp({
+  direct: new Set(),
+  describe,
+  argumentText: functionText,
+  guidePages: guidePagesOf,
+});
 
 /**
  * The capability tree as one tool, used like a command-line program with help at every level.
@@ -338,11 +350,12 @@ export async function executeResidentAgentTool(
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
-  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke);
+  const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
+  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree);
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
   if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name))
     return call.name === 'org'
-      ? runTown({ command: args.command, args: args.args }, connection, invoke)
+      ? runTown({ command: args.command, args: args.args }, connection, invoke, tree)
       : executeG2Tool(call.name, args, connection, invoke);
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
@@ -354,9 +367,23 @@ export async function executeResidentAgentTool(
   if (call.name === READ_GUIDE_TOOL) {
     const page = args.page ?? 'SKILL.md';
     const pages = residentAgentGuidePages(options.balanceOfPayments === true);
-    if (typeof page !== 'string' || !Object.hasOwn(pages, page))
-      return refusal('unknown-guide-page', { index: 'read_guide without page' });
-    return answer({ ok: true, page, text: pages[page] });
+    if (typeof page !== 'string')
+      return refusal('unknown-guide-page', { pages: Object.keys(pages) });
+    if (Object.hasOwn(pages, page)) return answer({ ok: true, page, text: pages[page] });
+    // A page named by its words (`labor`, `rules/labor`, `governance_employment`) is the one page
+    // whose path holds them all; otherwise the refusal lists the pages.
+    const words = page
+      .toLowerCase()
+      .replace(/\.md$/u, '')
+      .split(/[\s/_.-]+/u)
+      .filter(Boolean);
+    const found = Object.keys(pages).filter((key) =>
+      words.every((word) => key.toLowerCase().includes(word)),
+    );
+    if (found.length === 1) return answer({ ok: true, page: found[0], text: pages[found[0]!] });
+    return refusal('unknown-guide-page', {
+      pages: found.length > 1 ? found : Object.keys(pages),
+    });
   }
   // A capability's function name runs it, in the tools array or not.
   const definition = residentAgentCapability(call.name);
@@ -389,15 +416,27 @@ async function runTown(
   input: Record<string, unknown>,
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
+  townTreeHelp: ReturnType<typeof townHelp> = TOWN_TREE_HELP,
 ): Promise<ResidentAgentToolOutcome> {
   if (input.args !== undefined && input.arguments !== undefined)
     return text(false, 'town: give the arguments once, as "args".');
-  const given = input.args ?? input.arguments;
-  if (given !== undefined && !isObject(given))
+  const raw = input.args ?? input.arguments;
+  if (raw !== undefined && !isObject(raw))
     return text(false, 'town: "args" must be an object of argument names and values.');
-  const command = commandOf(input.command);
+  let given: Record<string, unknown> | undefined = raw;
+  let command = commandOf(input.command);
   if (command === undefined)
     return text(false, 'town: "command" must be a string, e.g. "orders review".');
+  // The arguments written into the command as JSON (`governance employment {"section": …}`), as
+  // the reference and guide show a call, are the arguments.
+  const inline = /^(.*?)\s*(\{[\s\S]*\})\s*$/u.exec(command);
+  if (inline !== null && inline[1]!.trim() !== '') {
+    const parsedArgs = parseArguments(inline[2]!);
+    if (isObject(parsedArgs) && given === undefined) {
+      given = parsedArgs;
+      command = inline[1]!.trim();
+    }
+  }
   const feature = featurePath(command);
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
@@ -426,7 +465,14 @@ async function runTown(
       connection,
       invoke,
     );
-  const parsed = parseTownCommand(command);
+  let parsed = parseTownCommand(command);
+  // A path with _ . or / between its words (`governance_employment`, `governance.employment`) is
+  // the same path when the words alone name an operation of the tree.
+  if (parsed.kind === 'not-found' || parsed.kind === 'unreadable') {
+    const words = command.replace(/[._/]+/gu, ' ').trim();
+    const again = words === command ? parsed : parseTownCommand(words);
+    if (again.kind !== 'not-found' && again.kind !== 'unreadable') parsed = again;
+  }
   if (parsed.kind === 'unreadable')
     return text(
       false,

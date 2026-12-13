@@ -66,16 +66,20 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'say',
     description:
-      'Say something. to: a resident ID for a private message (they get it wherever they are); here=true to speak aloud to whoever is here (others here can overhear).',
+      'Say something to someone. to: who (a resident ID, or several separated by commas, at most 3). If they are here with you, you say it to their face (others here who are awake may overhear); if not, it goes as a private message, which needs their contact (exchanged before). Without to: to whoever is here and awake (at most 3).',
     parameters: obj(
-      { text: s('What you say', 2000), to: s('A resident ID', 96), here: { type: 'boolean' } },
+      {
+        text: s('What you say', 2000),
+        to: s('Resident ID(s), e.g. g2-r07 or g2-r07,g2-r12', 200),
+        here: { type: 'boolean', description: 'Only face to face: never a private message' },
+      },
       ['text'],
     ),
   },
   {
     name: 'propose',
     description:
-      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template (loan 借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元, times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
+      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template by its id or Chinese name (loan 借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, shift 排班, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元; a rate times a count is fine ("每小时 18 元 × 8 小时" = 144 元). Times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
     parameters: obj(
       {
         to: s('The resident ID', 96),
@@ -119,7 +123,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'give',
     description:
-      'Give money (amount in 元) or goods (commodity and quantity, in person) to a resident. A gift asks nothing back.',
+      'Give money (amount in 元) or goods (commodity and quantity, in person) to a resident. Money to someone you owe exactly that amount pays that debt (it is then settled); any other money is a gift that asks nothing back and settles nothing. The result says what you still owe them.',
     parameters: obj(
       {
         to: s('The resident ID', 96),
@@ -148,16 +152,23 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'habit',
     description:
-      'Your own habits, run by your body until you change them: set one (spec as in routines: eat, sleep, commute-work, buy with your tolerance), list, pause, resume or cancel.',
+      'Your own habits, run by your body every day until you change them. set: kind sleep (at bedtime, until wake time), eat (when hungry, which food), commute-work (leave at, work until, where) or buy (keep a good in stock at no more than maxPrice). list shows them with their IDs; pause, resume or cancel one by id.',
     parameters: obj(
       {
         action: { type: 'string', enum: ['set', 'list', 'pause', 'resume', 'cancel'] },
-        id: s('The habit ID', 96),
-        spec: {
-          type: 'object',
+        kind: { type: 'string', enum: ['sleep', 'eat', 'commute-work', 'buy'] },
+        at: s('sleep: bedtime; commute-work: when to leave. HH:MM, e.g. 22:00', 5),
+        until: s('sleep: wake time; commute-work: work until. HH:MM, e.g. 06:30', 5),
+        place: s('commute-work: where you work (place ID)', 96),
+        food: s('eat: the food to eat; buy: the good to keep', 96),
+        below: {
+          type: 'number',
           description:
-            'For set: the habit, e.g. {"kind": "buy", "commodity": "大米", "whenBelow": 2, "upTo": 10, "offerId": "…", "maxUnitPrice": 4, "orSamePlace": true}',
+            'eat: eat when satiety is below this (0–100, default 40); buy: buy when you hold fewer',
         },
+        upTo: { type: 'number', description: 'buy: buy up to this many' },
+        maxPrice: s('buy: the most you pay for one, e.g. 4 元', 20),
+        id: s('pause, resume, cancel or change: the habit ID from list', 96),
       },
       ['action'],
     ),
@@ -165,9 +176,9 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'note',
     description:
-      'Your own notebook and reminders: write a note (key, text), set a reminder (remind at a town time), or search your memory (search words).',
+      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), set a reminder (remind: when, with text), or search your memory (search words).',
     parameters: obj({
-      key: s('A short name', 96),
+      key: s('A short name for the page; left out, a new page', 96),
       text: s('The note', 4000),
       remind: s('When, e.g. 明天 9:00', 40),
       search: s('Words to find', 200),
@@ -203,6 +214,97 @@ const yuanNumber = (v: unknown): number | undefined => {
       : Number(/^\s*[¥￥]?\s*(\d+(?:\.\d+)?)/u.exec(typeof v === 'string' ? v : '')?.[1]);
   return Number.isFinite(n) && n > 0 ? n : undefined;
 };
+
+const HHMM = (v: unknown) => {
+  const m = /(\d{1,2})[:：点](\d{2})?/u.exec(typeof v === 'string' ? v : '');
+  return m === null ? undefined : `${m[1]!.padStart(2, '0')}:${m[2] ?? '00'}`;
+};
+/**
+ * `habit set` in the town's routine terms. The tool's own fields are the words a resident uses
+ * (bedtime, wake time, where, which food); an older `spec` object is read the same way.
+ */
+function habitSet(input: Readonly<Record<string, unknown>>): Call | { readonly error: string } {
+  const spec =
+    input.spec !== null && typeof input.spec === 'object'
+      ? (input.spec as Record<string, unknown>)
+      : {};
+  const args = { ...spec, ...input };
+  const kind = str(args.kind) ?? str(args.type);
+  const id = str(args.id);
+  const below = typeof args.below === 'number' ? args.below : undefined;
+  const common = id === undefined ? {} : { id };
+  switch (kind) {
+    case 'sleep': {
+      const at = HHMM(args.at);
+      const until = HHMM(args.until);
+      if (at === undefined && below === undefined)
+        return { error: 'habit sleep: at (bedtime, e.g. 22:00) and until (wake time, e.g. 06:30)' };
+      return {
+        name: 'habits.set',
+        arguments: {
+          ...common,
+          kind: 'sleep',
+          ...(at === undefined ? {} : { triggerAt: at }),
+          ...(below === undefined ? {} : { triggerEnergyBelow: below }),
+          ...(until === undefined ? {} : { until }),
+        },
+      };
+    }
+    case 'eat': {
+      const food = str(args.food);
+      if (food === undefined) return { error: 'habit eat: food (what you eat, e.g. 大米)' };
+      return {
+        name: 'habits.set',
+        arguments: {
+          ...common,
+          kind: 'eat',
+          foods: [food],
+          whenSatietyBelow: below ?? 40,
+          quantityPerMeal: 1,
+        },
+      };
+    }
+    case 'commute-work': {
+      const at = HHMM(args.at);
+      const until = HHMM(args.until);
+      if (at === undefined || until === undefined)
+        return {
+          error: 'habit commute-work: at (leave, e.g. 07:30) and until (work until, e.g. 16:00)',
+        };
+      return {
+        name: 'habits.set',
+        arguments: {
+          ...common,
+          kind: 'commute-work',
+          leaveAt: at,
+          workUntil: until,
+          ...(str(args.place) === undefined ? {} : { placeId: str(args.place) }),
+          returnHome: true,
+        },
+      };
+    }
+    case 'buy': {
+      const food = str(args.food) ?? str(args.commodity);
+      const maxPrice = yuanNumber(args.maxPrice);
+      if (food === undefined || maxPrice === undefined)
+        return { error: 'habit buy: food (the good), maxPrice (e.g. 4 元), below and upTo' };
+      return {
+        name: 'habits.set',
+        arguments: {
+          ...common,
+          kind: 'buy',
+          commodity: food,
+          whenBelow: below ?? 1,
+          upTo: typeof args.upTo === 'number' ? args.upTo : (below ?? 1) + 1,
+          maxUnitPrice: maxPrice,
+          orSamePlace: true,
+        },
+      };
+    }
+    default:
+      return { error: 'habit set: kind is sleep, eat, commute-work or buy' };
+  }
+}
 
 /** The town capability call a generation-2 tool makes, or why it cannot be made. */
 export function g2Call(
@@ -242,7 +344,7 @@ export function g2Call(
       if (args.here === true || to === undefined)
         return {
           name: 'nearby.speak',
-          arguments: { content: text, ...(to === undefined ? {} : { recipientIds: [to] }) },
+          arguments: { content: text, ...(to === undefined ? {} : { recipientIds: idsIn(to) }) },
         };
       return { name: 'messages.send', arguments: { recipientId: to, content: text } };
     }
@@ -303,13 +405,7 @@ export function g2Call(
     case 'habit':
       switch (args.action) {
         case 'set':
-          return {
-            name: 'habits.set',
-            arguments: {
-              ...(args.spec !== null && typeof args.spec === 'object' ? args.spec : {}),
-              ...(str(args.id) === undefined ? {} : { id: str(args.id) }),
-            },
-          };
+          return habitSet(args);
         case 'list':
           return { name: 'routines.list', arguments: {} };
         case 'pause':
@@ -342,10 +438,12 @@ export function g2Call(
           name: 'schedule.remind',
           arguments: { atTime: remind, text: str(args.text) ?? '' },
         };
-      const key = str(args.key);
       const text = str(args.text);
-      if (key === undefined || text === undefined)
-        return { error: 'note: key and text, or remind, or search' };
+      if (text === undefined)
+        return { error: 'note: text (with key to name the page), remind, or search' };
+      // Without a key the note is a page of its own, named by its words.
+      const key =
+        str(args.key) ?? `note-${createHash('sha256').update(text).digest('hex').slice(0, 12)}`;
       // The notebook's schema asks for the evidence a note rests on; a note of one's own cites none.
       // Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own and
       // stays readable at the head of the note.
@@ -372,10 +470,26 @@ export async function executeG2Tool(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
 ): Promise<ResidentAgentToolOutcome> {
-  const call = g2Call(name, args);
+  let call = g2Call(name, args);
   if ('error' in call)
     return { ok: false, content: JSON.stringify({ ok: false, error: call.error }) };
+  let addendum: Record<string, unknown> = {};
   try {
+    if (name === 'say' && call.name === 'messages.send') {
+      // Who is here decides the channel, as for a person: face to face when the listener is here.
+      const routed = await sayChannel(args, connection, invoke);
+      if ('error' in routed)
+        return {
+          ok: false,
+          content: JSON.stringify({ ok: false, error: routed.error, next: routed.next }),
+        };
+      call = routed;
+    }
+    if (name === 'give' && call.name === 'payments.transfer') {
+      const settled = await giveToCreditor(call, connection, invoke);
+      call = settled.call;
+      addendum = settled.addendum;
+    }
     const result = await invoke({ ...call, requestId: randomUUID() }, connection);
     const ok =
       result !== null && typeof result === 'object' && (result as { ok?: unknown }).ok === true;
@@ -383,7 +497,12 @@ export async function executeG2Tool(
       capability: call.name,
       arguments: call.arguments,
       ok,
-      content: JSON.stringify(residentCliResult(call.name, result as never, 'function')),
+      content: JSON.stringify(
+        withAddendum(residentCliResult(call.name, result as never, 'function'), {
+          ...addendum,
+          ...(ok ? {} : refusalNext(call, result)),
+        }),
+      ),
     };
   } catch (error) {
     return {
@@ -397,4 +516,116 @@ export async function executeG2Tool(
       }),
     };
   }
+}
+
+const withAddendum = (shown: unknown, extra: Readonly<Record<string, unknown>>) =>
+  Object.keys(extra).length === 0 || shown === null || typeof shown !== 'object'
+    ? shown
+    : { ...(shown as Record<string, unknown>), ...extra };
+
+const idsIn = (value: unknown): string[] =>
+  (typeof value === 'string' ? value : '')
+    .split(/[\s,，、;；]+/u)
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+/** The residents here now, by ID (a read of the place). */
+async function peopleHere(
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<ReadonlySet<string>> {
+  try {
+    const look = (await invoke(
+      { name: 'nearby.look', arguments: {}, requestId: randomUUID() },
+      connection,
+    )) as { ok?: boolean; data?: { people?: readonly { residentId?: string }[] } };
+    if (look?.ok !== true) return new Set();
+    return new Set((look.data?.people ?? []).flatMap((p) => (p.residentId ? [p.residentId] : [])));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * `say` with `to`: face to face when every listener is here, else a private message (one
+ * listener, who needs to be a contact). Live run 1: 80 of 108 refused private messages went to
+ * someone standing next to the speaker.
+ */
+async function sayChannel(
+  args: Readonly<Record<string, unknown>>,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<Call | { readonly error: string; readonly next: string }> {
+  const text = str(args.text) ?? '';
+  const to = idsIn(args.to);
+  const here = await peopleHere(connection, invoke);
+  if (to.length > 0 && to.every((id) => here.has(id)))
+    return { name: 'nearby.speak', arguments: { content: text, recipientIds: to } };
+  if (to.length === 1)
+    return { name: 'messages.send', arguments: { recipientId: to[0], content: text } };
+  return {
+    error: 'not-all-here',
+    next: `不在你身边的：${to.filter((id) => !here.has(id)).join('、')}。当面说只对在场的人；私信一次发给一个人。`,
+  };
+}
+
+type Obligation = { ref?: string; owes?: string; to?: string; what?: string; due?: string };
+/**
+ * `give` money to someone the giver owes: the exact amount of one open debt to them settles it
+ * (respond pay); any other amount is a gift, and the result lists what is still owed to them.
+ */
+async function giveToCreditor(
+  call: Call,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<{ readonly call: Call; readonly addendum: Record<string, unknown> }> {
+  const to = String(call.arguments.targetId);
+  const amount = Number(call.arguments.amount);
+  let owed: Obligation[] = [];
+  try {
+    const list = (await invoke(
+      { name: 'agreements.list', arguments: {}, requestId: randomUUID() },
+      connection,
+    )) as { ok?: boolean; data?: { obligations?: Obligation[] } };
+    if (list?.ok === true)
+      owed = (list.data?.obligations ?? []).filter(
+        (o) => o.owes === '你' && typeof o.to === 'string' && o.to.includes(to),
+      );
+  } catch {
+    owed = [];
+  }
+  const yuanOf = (what: string | undefined) => yuanNumber(what);
+  const exact = owed.filter((o) => yuanOf(o.what) === amount);
+  if (exact.length === 1 && exact[0]!.ref !== undefined)
+    return {
+      call: { name: 'obligations.settle', arguments: { ref: exact[0]!.ref } },
+      addendum: { paid: `这笔钱还的是你欠对方的 ${exact[0]!.ref}（${exact[0]!.what}），已结清。` },
+    };
+  return {
+    call,
+    addendum:
+      owed.length === 0
+        ? {}
+        : {
+            stillOwe: owed.map((o) => `${o.ref}：${o.what}，${o.due ?? ''}到期`),
+            note: '这次是赠与，不冲抵上面这些欠款；还其中一笔用 respond（ref，answer=pay），或 give 正好那个数。',
+          },
+  };
+}
+
+/** A next step for a refusal whose own words do not give one. */
+function refusalNext(call: Call, result: unknown): Record<string, unknown> {
+  const raw = (result as { error?: unknown } | null)?.error;
+  const error = typeof raw === 'string' ? raw : '';
+  if (error.startsWith('direct-message-no-contact'))
+    return {
+      next: '对方不在你身边，你们也没交换过联系方式，私信发不出去。去对方在的地方当面说（对方在身边时 say 就是当面说），或请认识对方的人引荐。',
+    };
+  if (error === 'no-one-nearby')
+    return {
+      next: '这里眼下没有醒着、能听见你的人。想找谁就去对方在的地方，或给有联系方式的人发私信（say to）。',
+    };
+  if (error === 'nearby-speak-recipients-required')
+    return { next: '这里人多，当面说话最多对 3 人：用 to 写明对谁说（几个 ID 用逗号隔开）。' };
+  return {};
 }

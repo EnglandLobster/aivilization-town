@@ -122,22 +122,23 @@ export function resolveHandle(input: {
     );
     if (same === undefined)
       throw new ToolRefusal('handle-not-here', {
-        note: 'That action is not on your menu now (you moved, it sold out, or it closed). look shows the current menu.',
+        note: 'That action is on none of your menus now (here or in an app): it sold out, closed, was done already, or you moved away. look shows what you can do now.',
       });
     const maxCents = input.maxPrice === undefined ? undefined : readCents(input.maxPrice);
     if (input.maxPrice !== undefined && maxCents === undefined)
       throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });
+    // An action without a price (eating, working, applying for a post) is the same action when
+    // only its bookkeeping changed: it runs. A priced one runs only within the given tolerance.
     if (
-      same.unitPriceCents === undefined ||
-      maxCents === undefined ||
-      same.unitPriceCents > maxCents
+      same.unitPriceCents !== undefined &&
+      (maxCents === undefined || same.unitPriceCents > maxCents)
     )
       throw new ToolRefusal('terms-changed', {
         now: `[${same.handle}] ${same.label}`,
         note: 'The terms changed since you looked. Use the new handle, or give maxPrice to accept a price up to it.',
       });
     item = same;
-    priceChanged = { toCents: same.unitPriceCents };
+    if (same.unitPriceCents !== undefined) priceChanged = { toCents: same.unitPriceCents };
   } else if (input.maxPrice !== undefined) {
     const maxCents = readCents(input.maxPrice);
     if (maxCents === undefined) throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });

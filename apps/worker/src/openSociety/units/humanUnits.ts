@@ -10,13 +10,25 @@ import { formatTownClock, parseTownClock } from '@aivilization/society';
 
 const YUAN = /^\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块|yuan|CNY)?\s*$/iu;
 
+/**
+ * A rate times a count, as people write a wage or a bill: "18 元/小时 × 8 小时", "每小时 18 元 ×
+ * 8", "18*8 元", "15 元 x 3 份". Exactly two numbers around one ×, x, * or 乘; NaN otherwise.
+ */
+const PRODUCT =
+  /^[^\d×x*乘]*?(\d+(?:\.\d{1,2})?)[^\d×x*乘]*[×x*乘][^\d×x*乘]*?(\d+(?:\.\d+)?)[^\d×x*乘]*$/iu;
+function productYuan(value: string): number {
+  const m = PRODUCT.exec(value.trim());
+  if (m === null) return NaN;
+  return Math.round(Number(m[1]) * Number(m[2]) * 100) / 100;
+}
+
 /** Integer cents from 500, "500", "500元", "¥12.5"; undefined for anything else or ≤ 0. */
 export function readCents(value: unknown): number | undefined {
   const yuan =
     typeof value === 'number'
       ? value
       : typeof value === 'string'
-        ? Number(YUAN.exec(value)?.[1])
+        ? Number(YUAN.exec(value)?.[1]) || productYuan(value)
         : NaN;
   if (!Number.isFinite(yuan) || yuan <= 0) return undefined;
   const cents = Math.round(yuan * 100);

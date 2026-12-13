@@ -191,7 +191,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         referenceError = caught instanceof Error ? caught.message : String(caught);
       }
       // The town's stable facts lead the user message; the cold budget counts them as before.
-      const facts = dossierReference(reference?.text, budget.reference);
+      const facts = dossierReference(reference?.text, budget.reference, toolSet);
       const prefixTokens =
         requestTokens([{ role: 'system', content: system }]) +
         (facts === undefined ? 0 : estimateTokens(facts) + 1);

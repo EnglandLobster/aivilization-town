@@ -1,0 +1,1040 @@
+#!/usr/bin/env node
+// Harness probe: classify every failure of a real resident run by the layer of the agent harness
+// that let the model make it, from the full trajectory (what the model saw before it erred).
+//
+//   node apps/residents/scripts/harness-probe.mjs ROOT [ROOT2 ...] [--from-sim MS] [--until-sim MS]
+//        [--examples N] [--json OUT.json] [--md OUT.md]
+//
+// Read-only. ROOT is a town directory after (or during) a run: agent/<resident>/turn-*.json (each
+// wake: dossier, brief, every tool call with its arguments and result), agent/system-prompt-*.txt,
+// tools-*.json and town-reference-*.txt (the shared prefix by digest), agent/<resident>/memory.jsonl
+// (episodes and folds), journal-segments/*.jsonl + journal.jsonl (committed facts) and manifest.json.
+// With several roots the summary tables are side by side (same simulated window).
+//
+// Layers: tool-shape (the schema or form the model naturally writes does not match), feedback (a
+// refusal that did not tell the model its next step: the same refusal again in the same wake),
+// perception (a fact needed for the decision was missing from the dossier/brief or misleading),
+// memory (folds that drop repeated acts, keep settled debts open, swap people), world-rule (the rule
+// itself refused a well-formed, well-informed call), infra (provider tail, wake time limit).
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+const argv = process.argv.slice(2);
+const flag = (name, fallback) => {
+  const i = argv.indexOf(name);
+  return i < 0 ? fallback : argv[i + 1];
+};
+const roots = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+const fromSim = Number(flag('--from-sim', 0));
+const untilSim = Number(flag('--until-sim', Number.MAX_SAFE_INTEGER));
+const exampleCount = Number(flag('--examples', 2));
+const jsonOut = flag('--json');
+const mdOut = flag('--md');
+if (roots.length === 0) {
+  console.error(
+    'usage: harness-probe.mjs ROOT [ROOT2] [--from-sim MS] [--until-sim MS] [--md OUT]',
+  );
+  process.exit(2);
+}
+
+const LAYERS = {
+  'tool-shape': '工具形状',
+  feedback: '工具结果反馈',
+  perception: '感知与上下文',
+  memory: '记忆',
+  'world-rule': '世界规则',
+  infra: '后端与时限（非 Harness）',
+};
+const parse = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+const clip = (text, n = 240) => {
+  const flat = String(text ?? '').replace(/\s+/gu, ' ');
+  return flat.length <= n ? flat : `${flat.slice(0, n - 1)}…`;
+};
+const simLabel = (ms) =>
+  `第 ${Math.floor(ms / 86400000) + 1} 天 ${String(Math.floor((ms % 86400000) / 3600000)).padStart(2, '0')}:${String(Math.floor((ms % 3600000) / 60000)).padStart(2, '0')}`;
+
+/** Sections of the dossier + brief (the first user message), by their 【title】. */
+function sectionsOf(text) {
+  const out = {};
+  const re = /^【([^】]+)】[^\n]*\n([\s\S]*?)(?=^【|(?![\s\S]))/gmu;
+  for (const m of String(text ?? '').matchAll(re)) out[m[1]] = m[2].trim();
+  return out;
+}
+
+/** Every committed journal line, oldest first. */
+function* journal(root) {
+  const seg = join(root, 'journal-segments');
+  const files = existsSync(seg)
+    ? readdirSync(seg)
+        .filter((f) => f.endsWith('.jsonl'))
+        .sort()
+        .map((f) => join(seg, f))
+    : [];
+  files.push(join(root, 'journal.jsonl'));
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    for (const line of readFileSync(file, 'utf8').split('\n')) if (line) yield JSON.parse(line);
+  }
+}
+
+function load(root) {
+  const manifest = parse(readFileSync(join(root, 'manifest.json'), 'utf8')) ?? {};
+  const names = Object.fromEntries((manifest.residents ?? []).map((r) => [r.id, r.displayName]));
+  const turnSim = new Map();
+  const commits = [];
+  for (const o of journal(root)) {
+    for (const t of o.turns ?? []) if (!turnSim.has(t.id)) turnSim.set(t.id, t.startedAt ?? o.at);
+    commits.push(o);
+  }
+  const agentDir = join(root, 'agent');
+  const shared = {};
+  for (const f of readdirSync(agentDir)) {
+    if (f.startsWith('tools-')) shared.tools = parse(readFileSync(join(agentDir, f), 'utf8'));
+    if (f.startsWith('town-reference-')) shared.reference = readFileSync(join(agentDir, f), 'utf8');
+    if (f.startsWith('system-prompt-')) shared.system = readFileSync(join(agentDir, f), 'utf8');
+  }
+  const wakes = [];
+  const memory = {};
+  for (const actor of readdirSync(agentDir)) {
+    const dir = join(agentDir, actor);
+    if (!actor.startsWith('g') && !actor.startsWith('r')) continue;
+    let files;
+    try {
+      files = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      if (f === 'memory.jsonl') {
+        memory[actor] = readFileSync(join(dir, f), 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l));
+        continue;
+      }
+      if (!/^turn-.*\.json$/u.test(f)) continue;
+      const d = parse(readFileSync(join(dir, f), 'utf8'));
+      if (d === undefined) continue;
+      const sim = turnSim.get(d.turnId);
+      if (sim === undefined || sim < fromSim || sim >= untilSim) continue;
+      const user = (d.messages ?? []).find(
+        (m) => m.role === 'user' && typeof m.content === 'string',
+      );
+      const tools = (d.messages ?? []).filter(
+        (m) => m.role === 'tool' && typeof m.tool === 'string',
+      );
+      wakes.push({
+        actor,
+        turnId: d.turnId,
+        file: join(actor, f),
+        sim,
+        end: typeof d.end === 'string' ? d.end : 'other',
+        steps: (d.steps ?? []).length,
+        maxSteps: d.budget?.maxSteps,
+        brief: user?.content ?? '',
+        sections: sectionsOf(user?.content ?? ''),
+        tools,
+        handoff: [...(d.messages ?? [])].reverse().find((m) => m.role === 'assistant' && m.content)
+          ?.content,
+      });
+    }
+  }
+  wakes.sort((a, b) => a.sim - b.sim || a.turnId.localeCompare(b.turnId));
+  return { root, manifest, names, commits, wakes, memory, shared };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Failure rules: each tool call that failed (ok false, or a `town`/`read_guide` call that returned
+// an error or usage text instead of running) gets a layer, a cause and evidence from what the model
+// saw. `diagnose` returns {layer, cause, evidence} refining the rule's default.
+
+const errorOf = (m) => {
+  const o = parse(m.output);
+  if (o && typeof o === 'object') return { code: String(o.error ?? ''), data: o.data, out: o };
+  const text = String(m.output ?? '');
+  const head = /^(?:error: |town: )?([^\n]*)/u.exec(text)?.[1] ?? text;
+  return { code: head, data: undefined, out: undefined };
+};
+const failed = (m) => {
+  if (m.ok === false || m.ok === 'False') return true;
+  if (m.tool === 'town' || m.tool === 'org' || m.tool === 'read_guide') {
+    const text = String(m.output ?? '');
+    return /^(error:|town: (cannot|no area|.* has no operation|.* is a group))/u.test(text);
+  }
+  return false;
+};
+const isHelp = (m) =>
+  (m.tool === 'town' || m.tool === 'org' || m.tool === 'read_guide') &&
+  (m.capability === null || m.capability === undefined) &&
+  !failed(m);
+
+/** Where in what the model saw before this call a string appears (prefix, brief, earlier results). */
+function seenWhere(probe, wake, index, shared) {
+  if (!probe) return [];
+  const where = [];
+  if (shared.system?.includes(probe)) where.push('system');
+  if (JSON.stringify(shared.tools ?? '').includes(probe)) where.push('tools');
+  if (shared.reference?.includes(probe) || wake.brief.slice(0, 6000).includes(probe)) {
+    for (const [title, body] of Object.entries(wake.sections))
+      if (body.includes(probe)) where.push(`brief:${title}`);
+    if (shared.reference?.includes(probe) || /TOWN REFERENCE/u.test(wake.brief))
+      if (wake.brief.split('【')[0].includes(probe)) where.push('reference');
+  }
+  for (let i = 0; i < index; i += 1)
+    if (String(wake.tools[i].output).includes(probe))
+      where.push(`step${i + 1}:${wake.tools[i].tool}`);
+  return where;
+}
+
+const peopleHere = (wake) => {
+  const body = wake.sections['身边所见'] ?? '';
+  const line = /在这里的人[^：]*：([^\n]*)/u.exec(body)?.[1] ?? '';
+  return [...line.matchAll(/g\d-r\d+|r\d+/gu)].map((m) => m[0]);
+};
+
+const RULES = [
+  {
+    id: 'unknown-tool',
+    label: '调用不存在的工具名',
+    layer: 'tool-shape',
+    test: (f) => /^unknown-tool:/u.test(f.code) || f.code.startsWith('unknown-function'),
+    diagnose: (f, w, s) => ({
+      cause: seenWhere(f.tool, w, f.index, s).length
+        ? `名字出现在模型看到的文字里（${seenWhere(f.tool, w, f.index, s).join('、')}）：说明有误导`
+        : '模型把已有工具名写错（note→nook/noot 等）',
+    }),
+  },
+  {
+    id: 'handle-not-here',
+    label: 'do 的句柄不在当前菜单',
+    layer: 'tool-shape',
+    test: (f) => f.code === 'handle-not-here' || f.code === 'terms-changed',
+    diagnose: (f, w) => {
+      const h = String(f.args.handle ?? '').replace(/^\[|\]$/gu, '');
+      let lookIndex = -1;
+      let lookApp;
+      for (let i = f.index - 1; i >= 0; i -= 1) {
+        const m = w.tools[i];
+        if (String(m.output).includes(`[${h}]`)) {
+          lookIndex = i;
+          lookApp = parse(m.arguments)?.app;
+          break;
+        }
+      }
+      const inBrief = w.brief.includes(`[${h}]`);
+      const moved = w.tools
+        .slice(Math.max(0, lookIndex), f.index)
+        .some(
+          (m) => m.tool === 'go' || m.capability === 'body.plan' || m.capability === 'world.move',
+        );
+      if (lookIndex >= 0 && (lookApp ?? undefined) !== (f.args.app ?? undefined))
+        return {
+          cause:
+            '句柄在一个菜单里看到，do 时写了另一个菜单（或没写 app）：句柄绑在菜单上，模型自然只写句柄',
+          detail: `看到于「${lookApp ?? '此处'}」，do 写「${f.args.app ?? '此处'}」`,
+        };
+      if (lookIndex >= 0 && moved)
+        return { layer: 'perception', cause: '看到句柄后走动了，菜单随地点变' };
+      if (lookIndex >= 0 || inBrief)
+        return {
+          layer: 'world-rule',
+          cause: '句柄见过且未换地方，但条件变了（快照里的版本或价格变化）',
+        };
+      if (/【我的笔记本】|【我的记忆】|交接/u.test(w.brief) && w.brief.includes(h))
+        return { layer: 'memory', cause: '句柄来自笔记或交接：跨醒来已失效' };
+      return { layer: 'perception', cause: '本次醒来没见过这个句柄（编造或沿用旧醒来的）' };
+    },
+  },
+  {
+    id: 'no-one-nearby',
+    label: '对空无一人的地方说话',
+    layer: 'perception',
+    test: (f) => f.code === 'no-one-nearby',
+    diagnose: (f, w) => {
+      const here = peopleHere(w);
+      const moved = w.tools
+        .slice(0, f.index)
+        .some((m) => m.tool === 'go' || m.capability === 'body.plan');
+      if (here.length > 0 && moved)
+        return { cause: '简报列了人在身边，但模型之后走动了，到新地方不知道有没有人' };
+      if (here.length > 0)
+        return {
+          cause: '简报列了人在身边，说话时已不在或睡着：简报不说谁醒着、谁能听见',
+          detail: here.join('、'),
+        };
+      return {
+        layer: 'tool-shape',
+        cause:
+          '简报没列任何人在身边，模型仍用 say here=true 想“广播”：say 的说明没讲清楚只对在场醒着的人说',
+      };
+    },
+  },
+  {
+    id: 'recipients-required',
+    label: '当面说话没写对象（在场超过上限）',
+    layer: 'tool-shape',
+    test: (f) => f.code === 'nearby-speak-recipients-required',
+  },
+  {
+    id: 'dm-no-contact',
+    label: '给没交换过联系方式的人发私信',
+    layer: 'perception',
+    test: (f) => f.code.startsWith('direct-message-no-contact'),
+    diagnose: (f, w) => {
+      const to = String(f.args.to ?? f.args.recipientId ?? '');
+      if (peopleHere(w).includes(to))
+        return {
+          layer: 'tool-shape',
+          cause: '对方就在身边：say to=对方 被当成私信，没有改成当面说',
+        };
+      const known = (w.sections['我是谁'] ?? '').includes(to);
+      return {
+        cause: known
+          ? '档案写“你认识”此人，却没说没有联系方式、只能当面'
+          : '档案和简报都没说此人能不能私信',
+      };
+    },
+  },
+  {
+    id: 'quota',
+    label: '公岗申请超过配额',
+    layer: 'perception',
+    test: (f) =>
+      /application quota exceeded|duplicate application/u.test(
+        f.code + JSON.stringify(f.data ?? ''),
+      ),
+    diagnose: (f, w) => ({
+      cause: /配额|名额已用|已申请/u.test(w.brief)
+        ? '简报提到了配额，模型仍申请'
+        : '职场菜单在配额用完后仍列出“申请公岗”，档案也不写本轮已用几次',
+    }),
+  },
+  {
+    id: 'town-path',
+    label: 'town 命令路径写法不被接受',
+    layer: 'tool-shape',
+    test: (f) =>
+      (f.tool === 'town' || f.tool === 'org') &&
+      /^(town: (no area|.* has no operation|.* is a group|cannot read the command)|error: expected-flag)/u.test(
+        String(f.raw),
+      ),
+    diagnose: (f, w, s) => {
+      const command = String(f.args.command ?? '');
+      const token = /^[a-z][a-z-]*[_./][a-z-]+/u.exec(command)?.[0];
+      if (/shell-operators|expected-flag/u.test(String(f.raw)))
+        return {
+          cause: '参数写进了命令串（JSON 或词）',
+          detail: clip(command, 60),
+        };
+      if (token) {
+        const where = seenWhere(token, w, f.index, s);
+        return {
+          layer: where.length ? 'perception' : 'tool-shape',
+          cause: where.length
+            ? '写成 group_operation / group.operation：这个写法就出现在模型看到的参考或帮助里（说明有误导）'
+            : '用下划线/点/斜杠代替空格',
+          detail: `${token}${where.length ? ` ← ${where.slice(0, 3).join('、')}` : ''}`,
+        };
+      }
+      return { cause: '路径猜错（树里没有这一层）', detail: clip(command, 40) };
+    },
+  },
+  {
+    id: 'town-arguments',
+    label: 'town 操作的参数名/类型不对',
+    layer: 'tool-shape',
+    test: (f) =>
+      /^(error: )?(missing-argument|unknown-argument|invalid-(string|number|integer|boolean)|missing-view|expected-)/u.test(
+        f.code,
+      ) && f.tool !== 'habit',
+    diagnose: (f, w) => {
+      const op = String(f.args.command ?? '');
+      const helpSeen = w.tools
+        .slice(0, f.index)
+        .some((m) => isHelp(m) && String(m.output).includes('arguments:'));
+      return {
+        cause: helpSeen
+          ? '先看过用法仍写错参数'
+          : '没看用法直接猜参数（参考和帮助只给第一代函数名，不给参数）',
+        detail: `${clip(op, 40)}：${clip(f.code, 50)}`,
+      };
+    },
+  },
+  {
+    id: 'guide-page',
+    label: 'read_guide 猜不存在的页名',
+    layer: 'perception',
+    test: (f) => f.code === 'unknown-guide-page',
+    diagnose: (f, w, s) => {
+      const page = String(f.args.page ?? '');
+      const where = seenWhere(page.split('/').pop(), w, f.index, s).filter((x) => x !== 'tools');
+      return {
+        layer: where.length ? 'perception' : 'tool-shape',
+        cause: where.length ? '把参考或提示里出现的词当成了页名' : '页名是编的：工具说明不给页目录',
+        detail: `${page}${where.length ? ` ← ${where.slice(0, 3).join('、')}` : ''}`,
+      };
+    },
+  },
+  {
+    id: 'note-shape',
+    label: 'note 的参数形状',
+    layer: 'tool-shape',
+    test: (f) => f.tool === 'note' || f.capability === 'cognition.update',
+    diagnose: (f) => ({
+      cause:
+        f.code === 'invalid-cognition'
+          ? 'key 不合法'
+          : f.code.startsWith('note:')
+            ? '只写了 text 没写 key（schema 里 key 可省）'
+            : codeKey(f.code),
+    }),
+  },
+  {
+    id: 'habit-shape',
+    label: 'habit 的参数形状',
+    layer: 'tool-shape',
+    test: (f) => f.tool === 'habit' || /^habits?\./u.test(f.capability ?? ''),
+    diagnose: (f) => ({
+      cause: `habit 参数被拒（${codeKey(f.code)}）`,
+      detail: clip(JSON.stringify(f.args.spec ?? f.args), 80),
+    }),
+  },
+  {
+    id: 'place-id',
+    label: 'go 的地点写法不被接受',
+    layer: 'tool-shape',
+    test: (f) =>
+      (f.tool === 'go' || f.capability === 'body.plan') &&
+      (f.code === 'state-drifted' || /unknown-(location|place)/u.test(f.code)) &&
+      (f.data?.missing === true || /unknown/u.test(f.code)),
+    diagnose: (f, w, s) => {
+      const to = String(f.args.to ?? '');
+      const where = seenWhere(to, w, f.index, s);
+      return {
+        cause: where.length
+          ? '照抄了参考里 ID 和类别连写的那串（说明有误导）'
+          : '不是地点 ID（写了名字或编的）',
+        detail: `${to}${where.length ? ` ← ${where.slice(0, 2).join('、')}` : ''}`,
+      };
+    },
+  },
+  {
+    id: 'ref-form',
+    label: 'respond/appeal 的引用写错',
+    layer: 'tool-shape',
+    test: (f) => /^(agreement|obligation|case):unknown$/u.test(f.code),
+    diagnose: (f) => ({
+      cause: /^A\d+/u.test(String(f.args.ref))
+        ? '引用编号记错'
+        : '把消息 ID 或别的 ID 当成协议引用',
+      detail: clip(f.args.ref, 30),
+      layer: /^A\d+/u.test(String(f.args.ref)) ? 'perception' : 'tool-shape',
+    }),
+  },
+  {
+    id: 'template-name',
+    label: 'propose 的模板名写法',
+    layer: 'tool-shape',
+    test: (f) => f.code === 'agreement:unknown-template',
+    diagnose: (f) => ({ cause: '模板写了中文名：说明里中英并列', detail: f.args.template }),
+  },
+  {
+    id: 'give-shape',
+    label: 'give 的参数形状',
+    layer: 'tool-shape',
+    test: (f) => f.tool === 'give' && f.code.startsWith('give:'),
+  },
+  {
+    id: 'amount-form',
+    label: '金额/数量没写或写法不对',
+    layer: 'tool-shape',
+    test: (f) => /amount-in-yuan-required|quantity-unreadable|max-price-in-yuan/u.test(f.code),
+  },
+  {
+    id: 'own-status',
+    label: '不知道自己的状态（没有工作/正忙/东西不够）',
+    layer: 'perception',
+    test: (f) =>
+      /employment-required|is busy with|insufficient [^:-]|not-at-a-place|already at|insufficient-labor-effort|wait-must-be-in-future/u.test(
+        f.code,
+      ),
+    diagnose: (f) => ({
+      cause: /employment-required/u.test(f.code)
+        ? '菜单在不是自己雇主的地方也列“上班”'
+        : /insufficient [^:-]/u.test(f.code)
+          ? '菜单写“有 0.5”，do 默认数量 1'
+          : /busy/u.test(f.code)
+            ? '自己正在干活/睡觉，简报没说忙到几点'
+            : codeKey(f.code),
+    }),
+  },
+  {
+    id: 'budget',
+    label: '醒来的步数/大小用完后还在调用',
+    layer: 'perception',
+    test: (f) => /turn-budget-exhausted/u.test(f.code),
+  },
+  {
+    id: 'ledger-ids',
+    label: '企业/账户 ID 写错或缺',
+    layer: 'perception',
+    test: (f) =>
+      /^ledger:|common-account-not-found|enterprise.*not.*found|unknown-enterprise/u.test(f.code),
+  },
+  {
+    id: 'city-query',
+    label: 'city query 的操作名',
+    layer: 'tool-shape',
+    test: (f) => f.code === 'unknown-city-app-operation',
+  },
+];
+
+const codeKey = (code) =>
+  String(code)
+    .replace(/\d+(\.\d+)?/gu, 'N')
+    .replace(/g\d-rN|rN/gu, 'ID')
+    .slice(0, 60);
+
+function classify(data) {
+  const failures = [];
+  for (const wake of data.wakes) {
+    const seen = new Map();
+    wake.tools.forEach((m, index) => {
+      if (!failed(m)) return;
+      const { code, data: d, out } = errorOf(m);
+      const args = parse(m.arguments) ?? {};
+      const f = {
+        wake,
+        index,
+        tool: m.tool,
+        capability: m.capability ?? null,
+        args,
+        code,
+        data: d,
+        raw: m.output,
+        out,
+      };
+      const rule = RULES.find((r) => r.test(f)) ?? {
+        id: `other:${codeKey(code)}`,
+        label: `其他：${codeKey(code)}`,
+        layer: 'world-rule',
+      };
+      const diag = rule.diagnose?.(f, wake, data.shared) ?? {};
+      const key = `${m.tool}|${codeKey(code)}`;
+      const repeat = seen.get(key) ?? 0;
+      seen.set(key, repeat + 1);
+      const hint = /note|usage|fallbacks|Nearest|example|now"|maxSpeakingTo|templates/u.test(
+        String(m.output),
+      );
+      failures.push({
+        ...f,
+        rule: rule.id,
+        label: rule.label,
+        // A refusal the model meets again in the same wake did not tell it what to do next.
+        layer: repeat > 0 ? 'feedback' : (diag.layer ?? rule.layer),
+        firstLayer: diag.layer ?? rule.layer,
+        cause:
+          repeat > 0
+            ? `同一醒来里再次同样被拒（${hint ? '拒绝里有提示，模型没照做' : '拒绝里没有下一步'}）`
+            : (diag.cause ?? rule.label),
+        detail: diag.detail,
+        repeat,
+        hint,
+      });
+    });
+  }
+  return failures;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steps: where the steps of each wake went, and what a wake that ran out of steps spent them on.
+
+const READS =
+  /^(affordances\.look|memory\.search|world\.observe|.*\.(list|read|status|employment|recipes|compare|housing|registry|ledger|statement))$/u;
+function stepUse(wakes) {
+  const total = {};
+  const limited = {};
+  let limitedWakes = 0;
+  for (const w of wakes) {
+    const seenCalls = new Set();
+    const isLimited = w.end === 'step-limit';
+    if (isLimited) limitedWakes += 1;
+    for (const m of w.tools) {
+      const sig = `${m.tool}|${m.arguments}`;
+      const kind = failed(m)
+        ? '被拒'
+        : seenCalls.has(sig)
+          ? '重复同一调用'
+          : isHelp(m)
+            ? '查用法/读指南'
+            : m.tool === 'note' ||
+                m.capability === 'cognition.update' ||
+                m.capability === 'schedule.remind'
+              ? '记笔记'
+              : READS.test(m.capability ?? '') || m.tool === 'look'
+                ? (() => {
+                    const o = parse(m.output);
+                    return o?.data?.menu?.length === 0 ? '看了空菜单' : '查看';
+                  })()
+                : '行动';
+      seenCalls.add(sig);
+      total[kind] = (total[kind] ?? 0) + 1;
+      if (isLimited) limited[kind] = (limited[kind] ?? 0) + 1;
+    }
+  }
+  return { total, limited, limitedWakes };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Money: payments and settlements between residents; repeated payments and gifts to a creditor.
+
+function moneyFlows(data) {
+  const flows = [];
+  const obligations = new Map();
+  const opening = data.manifest.townDefinition?.gen2?.circumstances?.obligations ?? [];
+  for (const o of opening)
+    obligations.set(o.id, {
+      id: o.id,
+      debtorId: o.debtorId,
+      creditorId: o.creditorId,
+      cents: o.principal,
+      openedAt: 0,
+      closedAt: undefined,
+      label: o.label,
+    });
+  for (const c of data.commits) {
+    for (const e of c.agreementEvents ?? []) {
+      const ob = e.obligation;
+      if (ob?.id === undefined) continue;
+      const prev = obligations.get(ob.id) ?? {
+        id: ob.id,
+        debtorId: ob.debtorId,
+        creditorId: ob.creditorId,
+        cents: ob.content?.amountCents,
+        openedAt: ob.createdAt ?? c.at,
+      };
+      if (ob.status && ob.status !== 'open') prev.closedAt = ob.closedAt ?? c.at;
+      prev.status = ob.status;
+      obligations.set(ob.id, prev);
+    }
+    if (c.result?.ok !== true) continue;
+    for (const ev of c.worldEvents ?? []) {
+      const p = ev.payload ?? {};
+      const txs = [
+        ...(p.transactions ?? []),
+        ...(p.transfers ?? []).map((t) => t.transaction).filter(Boolean),
+      ];
+      for (const tx of txs) {
+        const entries = tx.entries ?? [];
+        const from = entries.find((x) => x.amount < 0)?.account?.accountId;
+        const to = entries.find((x) => x.amount > 0)?.account?.accountId;
+        if (!from?.startsWith('agent:') || !to?.startsWith('agent:')) continue;
+        flows.push({
+          at: c.at,
+          from: from.slice(6),
+          to: to.slice(6),
+          cents: entries.find((x) => x.amount > 0).amount,
+          how: c.capability,
+          ref: p.ref,
+        });
+      }
+    }
+  }
+  return { flows, obligations: [...obligations.values()] };
+}
+
+function paymentAudit(data, money) {
+  const pairs = new Map();
+  for (const f of money.flows) {
+    const k = `${f.from}>${f.to}`;
+    pairs.set(k, [...(pairs.get(k) ?? []), f]);
+  }
+  const repeated = [];
+  const giftToCreditor = [];
+  for (const [k, list] of pairs) {
+    const byAmount = new Map();
+    for (const f of list) byAmount.set(f.cents, [...(byAmount.get(f.cents) ?? []), f]);
+    for (const [cents, same] of byAmount)
+      if (same.length > 1)
+        repeated.push({
+          pair: k,
+          cents,
+          times: same.length,
+          hows: same.map((x) => `${simLabel(x.at)} ${x.how}`),
+        });
+    for (const f of list) {
+      if (f.how !== 'payments.transfer') continue;
+      const owed = money.obligations.find(
+        (o) =>
+          o.debtorId === f.from &&
+          o.creditorId === f.to &&
+          o.openedAt <= f.at &&
+          (o.closedAt === undefined || o.closedAt >= f.at),
+      );
+      if (owed)
+        giftToCreditor.push({
+          pair: k,
+          cents: f.cents,
+          at: f.at,
+          obligation: owed.id,
+          owedCents: owed.cents,
+          laterSettled: owed.closedAt !== undefined && owed.status === 'fulfilled',
+        });
+    }
+  }
+  return { repeated, giftToCreditor };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Memory: each fold (checkpoint) against the episodes it covers and the committed money facts.
+
+const yuan = (cents) => (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
+function memoryAudit(data, money) {
+  const issues = [];
+  let folds = 0;
+  let citations = 0;
+  for (const [actor, rows] of Object.entries(data.memory)) {
+    const eps = new Map(rows.filter((r) => r.type === 'episode').map((r) => [r.seq, r]));
+    for (const cp of rows.filter((r) => r.type === 'checkpoint')) {
+      if (cp.at < fromSim || cp.at >= untilSim) continue;
+      folds += 1;
+      const refs = [...cp.text.matchAll(/\[E(\d+)\]/gu)].map((m) => Number(m[1]));
+      citations += refs.length;
+      for (const r of refs)
+        if (r > cp.through || !eps.has(r))
+          issues.push({ actor, kind: 'citation', at: cp.at, text: `引用 E${r} 越界或不存在` });
+      for (const m of cp.text.matchAll(/([一-龥]{2,3})\s*[（(]\s*(g\d-r\d+)\s*[）)]/gu)) {
+        const real = data.names[m[2]];
+        const named = Object.values(data.names).find((n) => m[1].includes(n) || n.includes(m[1]));
+        if (real && named && named !== real)
+          issues.push({
+            actor,
+            kind: 'wrong-id',
+            at: cp.at,
+            text: `${m[1]}(${m[2]})：${m[2]} 是 ${real}`,
+          });
+      }
+      // Repeated payments flattened: N>1 same-amount payments to one person, the fold counts none.
+      const mine = money.flows.filter((f) => f.from === actor && f.at <= cp.at);
+      const byKey = new Map();
+      for (const f of mine)
+        byKey.set(`${f.to}|${f.cents}`, [...(byKey.get(`${f.to}|${f.cents}`) ?? []), f]);
+      for (const [k, list] of byKey) {
+        if (list.length < 2) continue;
+        const [to, cents] = k.split('|');
+        const name = data.names[to] ?? to;
+        const counted = new RegExp(`(两|三|四|[2-9])\\s*(次|遍|笔)|重复|多付|多给`, 'u').test(
+          cp.text,
+        );
+        if (!counted)
+          issues.push({
+            actor,
+            kind: 'flattened-repeat',
+            at: cp.at,
+            text: `给 ${name} 付了 ${list.length} 次 ${yuan(Number(cents))} 元，底稿没有记次数`,
+          });
+      }
+      // Settled debts kept open; debts written in the wrong direction.
+      const debts = (/## 欠账与说好的事\n([\s\S]*?)(\n## |$)/u.exec(cp.text)?.[1] ?? '').split(
+        '\n',
+      );
+      for (const o of money.obligations) {
+        if ((o.debtorId !== actor && o.creditorId !== actor) || !(o.cents > 0)) continue;
+        const other = o.debtorId === actor ? o.creditorId : o.debtorId;
+        const name = data.names[other] ?? other;
+        const amount = yuan(o.cents ?? 0);
+        const lines = debts.filter((l) => l.includes(name) && l.includes(amount.split('.')[0]));
+        if (o.closedAt !== undefined && o.closedAt <= cp.at && o.status === 'fulfilled')
+          for (const l of lines)
+            if (/欠/u.test(l) && !/结清|还清|付清|已还|已付|已结|还了|付了/u.test(l))
+              issues.push({
+                actor,
+                kind: 'settled-as-open',
+                at: cp.at,
+                text: `${o.id} 已在 ${simLabel(o.closedAt)} 结清，底稿仍写：${clip(l, 80)}`,
+              });
+        const reversed =
+          o.debtorId === actor
+            ? new RegExp(`${name}[^，。；\\n]{0,8}欠我`, 'u')
+            : new RegExp(`我[^，。；\\n]{0,4}欠${name}`, 'u');
+        for (const l of lines)
+          if (reversed.test(l))
+            issues.push({
+              actor,
+              kind: 'reversed',
+              at: cp.at,
+              text: `欠债方向记反：${clip(l, 80)}`,
+            });
+      }
+    }
+  }
+  return { folds, citations, issues };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Usage: speech, messages, agreements, menus and trade, from committed facts.
+
+const TRADE = /^(orders\.(buy-now|buy_now|pay|accept|confirm)|world\.(import|export|trade))$/u;
+function usage(data) {
+  const out = { look: {}, lookEmpty: {}, doBy: {}, agreements: {}, templates: {}, trades: {} };
+  let speech = 0;
+  let dms = 0;
+  for (const c of data.commits) {
+    if (c.at < fromSim || c.at >= untilSim) continue;
+    const ok = c.result?.ok === true;
+    if (c.capability === 'nearby.speak' && ok) speech += 1;
+    if (c.capability === 'messages.send' && ok) dms += 1;
+    if (/^(agreements|obligations|cases)\./u.test(c.capability)) {
+      const k = `${c.capability} ${ok ? 'ok' : 'refused'}`;
+      out.agreements[k] = (out.agreements[k] ?? 0) + 1;
+    }
+    if (ok && TRADE.test(c.capability))
+      out.trades[c.capability] = (out.trades[c.capability] ?? 0) + 1;
+  }
+  for (const w of data.wakes)
+    for (const m of w.tools) {
+      const args = parse(m.arguments) ?? {};
+      if (m.tool === 'look') {
+        const app = args.app ?? '(此地)';
+        out.look[app] = (out.look[app] ?? 0) + 1;
+        if (parse(m.output)?.data?.menu?.length === 0)
+          out.lookEmpty[app] = (out.lookEmpty[app] ?? 0) + 1;
+      }
+      if (m.tool === 'do' && !failed(m)) out.doBy[m.capability] = (out.doBy[m.capability] ?? 0) + 1;
+      if (m.tool === 'propose' && !failed(m)) {
+        const t = args.template ?? '(legs)';
+        out.templates[t] = (out.templates[t] ?? 0) + 1;
+      }
+    }
+  return { ...out, speech, dms };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+function analyse(root) {
+  const data = load(root);
+  const failures = classify(data);
+  const calls = data.wakes.reduce((n, w) => n + w.tools.length, 0);
+  const ends = {};
+  for (const w of data.wakes) ends[w.end] = (ends[w.end] ?? 0) + 1;
+  const layers = {};
+  const rules = {};
+  for (const f of failures) {
+    layers[f.layer] = (layers[f.layer] ?? 0) + 1;
+    const k = `${f.layer}|${f.label}|${f.cause}`;
+    rules[k] = rules[k] ?? {
+      layer: f.layer,
+      label: f.label,
+      cause: f.cause,
+      count: 0,
+      examples: [],
+    };
+    rules[k].count += 1;
+    if (rules[k].examples.length < exampleCount) rules[k].examples.push(f);
+  }
+  const infra = (ends['time-limit'] ?? 0) + (ends.aborted ?? 0);
+  const money = moneyFlows(data);
+  return {
+    root,
+    data,
+    wakes: data.wakes.length,
+    calls,
+    failures,
+    layers,
+    rules: Object.values(rules).sort((a, b) => b.count - a.count),
+    ends,
+    infra,
+    steps: stepUse(data.wakes),
+    meanSteps: data.wakes.reduce((n, w) => n + w.steps, 0) / Math.max(1, data.wakes.length),
+    payments: paymentAudit(data, money),
+    memory: memoryAudit(data, money),
+    usage: usage(data),
+  };
+}
+
+const pct = (n, d) => `${((100 * n) / Math.max(1, d)).toFixed(1)}%`;
+
+/** One trajectory excerpt: the brief lines that matter, the step before, the call, the refusal. */
+function trajectory(f) {
+  const w = f.wake;
+  const lines = [`- \`${w.file}\`（${simLabel(w.sim)}，第 ${f.index + 1} 步）`];
+  const brief = ['此处可做', '身边所见', '为什么醒']
+    .filter((t) => w.sections[t])
+    .map((t) => `【${t}】${clip(w.sections[t], 160)}`);
+  if (brief.length) lines.push(`  - 简报：${brief.join(' ')}`);
+  const prev = w.tools[f.index - 1];
+  if (prev)
+    lines.push(
+      `  - 上一步：\`${prev.tool} ${clip(prev.arguments, 100)}\` → ${clip(prev.output, 200)}`,
+    );
+  lines.push(`  - 调用：\`${f.tool} ${clip(JSON.stringify(f.args), 160)}\``);
+  lines.push(`  - 返回：${clip(f.raw, 220)}`);
+  if (f.detail) lines.push(`  - 细节：${f.detail}`);
+  const next = w.tools[f.index + 1];
+  if (next)
+    lines.push(
+      `  - 下一步：\`${next.tool} ${clip(next.arguments, 100)}\`${failed(next) ? '（又被拒）' : ''}`,
+    );
+  return lines.join('\n');
+}
+
+function markdown(results) {
+  const out = [];
+  const names = results.map((r) => basename(r.root));
+  const window = `${simLabel(fromSim === 0 ? 0 : fromSim)} → ${untilSim === Number.MAX_SAFE_INTEGER ? '结束' : simLabel(untilSim)}`;
+  out.push(`# Harness 失败分类（${window}）`, '');
+  const row = (label, f) => `| ${label} | ${results.map(f).join(' | ')} |`;
+  out.push(`| 指标 | ${names.join(' | ')} |`, `| --- | ${names.map(() => '---').join(' | ')} |`);
+  out.push(row('醒来', (r) => r.wakes));
+  out.push(row('工具调用', (r) => r.calls));
+  out.push(
+    row('失败调用（失败率）', (r) => `${r.failures.length}（${pct(r.failures.length, r.calls)}）`),
+  );
+  for (const [k, label] of Object.entries(LAYERS))
+    if (k !== 'infra')
+      out.push(
+        row(
+          `· ${label}`,
+          (r) => `${r.layers[k] ?? 0}（${pct(r.layers[k] ?? 0, r.failures.length)}）`,
+        ),
+      );
+  out.push(
+    row(
+      '步数用完的醒来',
+      (r) => `${r.ends['step-limit'] ?? 0}（${pct(r.ends['step-limit'] ?? 0, r.wakes)}）`,
+    ),
+  );
+  out.push(row('平均步数/醒来', (r) => r.meanSteps.toFixed(2)));
+  out.push(row('超时/中止的醒来（后端）', (r) => `${r.infra}（${pct(r.infra, r.wakes)}）`));
+  out.push(row('同额重复付款（对·额）', (r) => r.payments.repeated.length));
+  out.push(row('欠着债时用 give 付给债主', (r) => r.payments.giftToCreditor.length));
+  out.push(row('记忆底稿份数', (r) => r.memory.folds));
+  for (const kind of ['flattened-repeat', 'settled-as-open', 'reversed', 'wrong-id', 'citation'])
+    out.push(row(`· 底稿 ${kind}`, (r) => r.memory.issues.filter((i) => i.kind === kind).length));
+  out.push(row('当面说话（成功）', (r) => r.usage.speech));
+  out.push(row('私信（成功）', (r) => r.usage.dms));
+  out.push(
+    row(
+      '约定（提出/接受成功）',
+      (r) =>
+        `${r.usage.agreements['agreements.propose ok'] ?? 0}/${r.usage.agreements['agreements.respond ok'] ?? 0}`,
+    ),
+  );
+  out.push(
+    row('成交（买卖/进出口）', (r) => Object.values(r.usage.trades).reduce((a, b) => a + b, 0)),
+  );
+  out.push(
+    row(
+      'look 次数（空菜单）',
+      (r) =>
+        `${Object.values(r.usage.look).reduce((a, b) => a + b, 0)}（${Object.values(r.usage.lookEmpty).reduce((a, b) => a + b, 0)}）`,
+    ),
+  );
+  out.push('');
+  for (const r of results) {
+    out.push(`## ${basename(r.root)}：${r.root}`, '');
+    out.push('### 各层的次数和占比', '');
+    out.push('| 层 | 次数 | 占失败 |', '| --- | --- | --- |');
+    for (const [k, label] of Object.entries(LAYERS))
+      if (k !== 'infra')
+        out.push(
+          `| ${label} | ${r.layers[k] ?? 0} | ${pct(r.layers[k] ?? 0, r.failures.length)} |`,
+        );
+    out.push('', '### 按失败种类（含同一醒来里的重复）', '');
+    out.push('| 种类 | 次数 | 首次所在层 | 其中重复（反馈层） |', '| --- | --- | --- | --- |');
+    const byRule = new Map();
+    for (const f of r.failures) {
+      const g = byRule.get(f.label) ?? { n: 0, rep: 0, first: {} };
+      g.n += 1;
+      if (f.repeat > 0) g.rep += 1;
+      else g.first[LAYERS[f.firstLayer]] = (g.first[LAYERS[f.firstLayer]] ?? 0) + 1;
+      byRule.set(f.label, g);
+    }
+    for (const [label, g] of [...byRule].sort((x, y) => y[1].n - x[1].n).slice(0, 30))
+      out.push(
+        `| ${label} | ${g.n} | ${Object.entries(g.first)
+          .map(([k, v]) => `${k} ${v}`)
+          .join('，')} | ${g.rep} |`,
+      );
+    out.push('', '### 步数花在哪里', '');
+    out.push(`全部醒来 / 用完步数的 ${r.steps.limitedWakes} 次醒来：`, '');
+    out.push('| 用途 | 全部 | 用完步数的醒来 |', '| --- | --- | --- |');
+    const kinds = new Set([...Object.keys(r.steps.total), ...Object.keys(r.steps.limited)]);
+    const lim = Object.values(r.steps.limited).reduce((a, b) => a + b, 0);
+    const tot = Object.values(r.steps.total).reduce((a, b) => a + b, 0);
+    for (const k of kinds)
+      out.push(
+        `| ${k} | ${r.steps.total[k] ?? 0}（${pct(r.steps.total[k] ?? 0, tot)}） | ${r.steps.limited[k] ?? 0}（${pct(r.steps.limited[k] ?? 0, lim)}） |`,
+      );
+    out.push('', '### 失败的原因（按次数）', '');
+    for (const g of r.rules.slice(0, 40)) {
+      out.push(`#### [${LAYERS[g.layer]}] ${g.label} — ${g.count} 次`, '', `原因：${g.cause}`, '');
+      for (const ex of g.examples) out.push(trajectory(ex));
+      out.push('');
+    }
+    out.push('### 付款', '');
+    for (const p of r.payments.repeated.slice(0, 12))
+      out.push(
+        `- 同额重复：${p.pair.replace('>', ' → ')} ${yuan(p.cents)} 元 ×${p.times}（${p.hows.join('；')}）`,
+      );
+    for (const p of r.payments.giftToCreditor.slice(0, 12))
+      out.push(
+        `- give 给债主：${p.pair.replace('>', ' → ')} ${yuan(p.cents)} 元，${simLabel(p.at)}，当时欠 ${p.obligation} ${yuan(p.owedCents ?? 0)} 元${p.laterSettled ? '，之后又结清了这笔义务（重复付款）' : ''}`,
+      );
+    out.push(
+      '',
+      '### 记忆底稿',
+      '',
+      `底稿 ${r.memory.folds} 份，引用 ${r.memory.citations} 处。`,
+      '',
+    );
+    for (const i of r.memory.issues.slice(0, 30))
+      out.push(`- ${i.actor} ${simLabel(i.at)} [${i.kind}] ${i.text}`);
+    out.push('', '### 菜单和成交', '');
+    out.push(
+      `- look：${JSON.stringify(r.usage.look)}；空菜单：${JSON.stringify(r.usage.lookEmpty)}`,
+    );
+    out.push(`- do 落到的能力：${JSON.stringify(r.usage.doBy)}`);
+    out.push(
+      `- 约定：${JSON.stringify(r.usage.agreements)}；模板：${JSON.stringify(r.usage.templates)}`,
+    );
+    out.push(`- 成交：${JSON.stringify(r.usage.trades)}`, '');
+  }
+  return out.join('\n');
+}
+
+const results = roots.map(analyse);
+const md = markdown(results);
+if (mdOut) writeFileSync(mdOut, md);
+else console.log(md);
+if (jsonOut)
+  writeFileSync(
+    jsonOut,
+    JSON.stringify(
+      results.map((r) => ({
+        root: r.root,
+        wakes: r.wakes,
+        calls: r.calls,
+        failures: r.failures.length,
+        layers: r.layers,
+        ends: r.ends,
+        meanSteps: r.meanSteps,
+        steps: r.steps,
+        rules: r.rules.map(({ examples, ...g }) => ({
+          ...g,
+          examples: examples.map((e) => `${e.wake.file}#${e.index + 1}`),
+        })),
+        payments: r.payments,
+        memory: r.memory,
+        usage: r.usage,
+      })),
+      null,
+      2,
+    ),
+  );

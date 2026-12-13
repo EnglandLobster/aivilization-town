@@ -175,8 +175,14 @@ test('a long wake: the cold request fits its budget, later ones append, and a re
   // A rewrite brings the wake down to the cold budget, so most requests append.
   expect(rewrites).toBeGreaterThan(0);
   expect(rewrites).toBeLessThan(p.requests.length / 3);
-  const last = p.requests.at(-1)!.messages.filter((m) => m.role === 'tool');
-  expect(last[0]!.content).toMatch(/^\[earlier result removed/u);
+  // Past the cap the oldest results go first, then (with the larger gen2 tool set counted) whole
+  // earliest steps, named on the dossier message.
+  const final = p.requests.at(-1)!.messages;
+  const last = final.filter((m) => m.role === 'tool');
+  expect(
+    /^\[earlier result removed/u.test(last[0]!.content ?? '') ||
+      (final[1]!.content ?? '').includes('从上下文移除'),
+  ).toBe(true);
 });
 
 test('the shared prefix is byte-identical for every resident; nothing of a wake carries into the next', async () => {

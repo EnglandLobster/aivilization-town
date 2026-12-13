@@ -63,7 +63,7 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       // The owner's firm app posts the opening; the seeker's jobs app lists it and joins it.
       const firmMenu = (ok(owner, 'affordances.look', { app: '组织' }) as { menu: string[] }).menu;
       ok(owner, 'affordances.do', {
-        handle: handleIn(firmMenu, firm.name),
+        handle: handleIn(firmMenu, `${firm.name} 招一个`),
         amount: '120 元',
         app: '组织',
       });

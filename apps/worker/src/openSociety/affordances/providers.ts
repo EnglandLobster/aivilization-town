@@ -4,7 +4,12 @@
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
 import { getSpotPrice, outsideQuote } from '@aivilization/economy';
-import { readW4BankingState } from '@aivilization/world';
+import {
+  calculateRecruitmentCycleNumber,
+  publicEmploymentAtCycle,
+  publicEmploymentQuota,
+} from '@aivilization/society';
+import { enterpriseWorkplace, hasPrivateEmployment, readW4BankingState } from '@aivilization/world';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
 import { yuanText } from '../units/humanUnits';
@@ -19,6 +24,84 @@ const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locat
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
   placeId === undefined ? [] : (c.state.world.locations[placeId]?.activityAffinities ?? []);
 const HOUR_SECONDS = 3600;
+
+const ACTIVITY_WORDS: Readonly<Record<string, string>> = {
+  labor: '上班',
+  sleep: '睡觉',
+  education: '学习',
+  healthcare: '看病',
+  production: '生产',
+};
+/** The resident's own exclusive activity now and until when, or undefined when free. */
+export function busyUntil(
+  c: AffordanceContext,
+): { readonly activity: string; readonly until: number } | undefined {
+  const w = c.state.world;
+  const a = w.activityTimeByAgent?.[c.actorId];
+  if (a === undefined || !(a.availableAt > w.clock.now) || a.activity === 'travel')
+    return undefined;
+  return { activity: ACTIVITY_WORDS[a.activity] ?? a.activity, until: a.availableAt };
+}
+
+/**
+ * Whether the world takes `world.work` from this resident here: an employee at a workplace of
+ * their employer, or a public job holder at their post. A firm's owner is not on its payroll.
+ */
+function worksHere(c: AffordanceContext): boolean {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  const place = placeOf(c);
+  if (agent === undefined || agent.job === null || place === undefined) return false;
+  const employer = Object.values(w.enterprises).find(
+    (e) =>
+      e.status === 'active' &&
+      (e.employeeAgentIds as readonly string[]).includes(c.actorId) &&
+      e.occupationName === agent.job,
+  );
+  if (employer !== undefined)
+    return enterpriseWorkplace(w, employer.enterpriseId, place) !== undefined;
+  const labor = w.publicLabor?.configuration;
+  if (labor === undefined || hasPrivateEmployment(w, c.actorId)) return false;
+  if (!Object.hasOwn(labor.occupationWages, agent.job)) return false;
+  const post = labor.posts?.find((candidate) => candidate.occupations.includes(agent.job!));
+  return (post?.locationIds ?? labor.locationIds).includes(place);
+}
+
+/** This recruitment cycle's public-job applications: used, allowed, occupations applied for. */
+export function publicApplications(c: AffordanceContext):
+  | {
+      readonly used: number;
+      readonly allowed: number;
+      readonly applied: ReadonlySet<string>;
+      readonly nextCycleAt: number | undefined;
+    }
+  | undefined {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  if (w.publicEmployment === undefined || agent === undefined) return undefined;
+  const cycleDurationMs = c.policies.jobApplication?.recruitmentCycle?.cycleDurationMs;
+  const cycle =
+    cycleDurationMs === undefined
+      ? 0
+      : calculateRecruitmentCycleNumber({ simulationTime: w.clock.now, cycleDurationMs });
+  let allowed: number;
+  try {
+    const terms = publicEmploymentAtCycle(w.publicEmployment, cycle)?.terms;
+    if (terms === undefined) return undefined;
+    allowed = publicEmploymentQuota(terms, agent.residentialTier);
+  } catch {
+    return undefined;
+  }
+  const mine = w.jobApplications.filter(
+    (a) => a.agentId === c.actorId && (cycleDurationMs === undefined || a.cycleNumber === cycle),
+  );
+  return {
+    used: mine.length,
+    allowed,
+    applied: new Set(mine.map((a) => a.occupationName)),
+    nextCycleAt: cycleDurationMs === undefined ? undefined : (cycle + 1) * cycleDurationMs,
+  };
+}
 
 /** Shelves of goods sold at this place, one step to buy (commerce-counter). */
 const counters: AffordanceProvider = {
@@ -53,7 +136,9 @@ const body: AffordanceProvider = {
   id: 'body',
   here: (c) => {
     const agent = c.state.world.agents[c.actorId];
-    if (agent === undefined) return [];
+    // While the body is busy (working, asleep, studying, at the doctor's) the world refuses every
+    // other act of it, so the menu offers none; `busyLine` says until when.
+    if (agent === undefined || busyUntil(c) !== undefined) return [];
     const place = placeOf(c);
     const here = affinities(c, place);
     const out: Affordance[] = [];
@@ -67,9 +152,10 @@ const body: AffordanceProvider = {
         snapshot: [],
         label: `吃自己的 ${commodity}（有 ${quantity}）`,
         needs: 'quantity',
+        // Eating more than one holds is eating what one holds (the line shows how much).
         call: ({ quantity: eat }) => ({
           name: 'world.eat',
-          arguments: { commodityName: commodity, quantity: eat },
+          arguments: { commodityName: commodity, quantity: Math.min(eat, quantity) },
         }),
       });
     }
@@ -84,7 +170,7 @@ const body: AffordanceProvider = {
           arguments: { durationSeconds: Math.min(quantity === 1 ? 8 : quantity, 8) * HOUR_SECONDS },
         }),
       });
-    if (agent.job !== null && here.includes('work'))
+    if (worksHere(c))
       out.push({
         identity: ['work', agent.job, place],
         snapshot: [],
@@ -178,6 +264,28 @@ const market: AffordanceProvider = {
     市集: (c) => {
       const orders = c.state.world.residentCommerce?.orders ?? {};
       const out: Affordance[] = [];
+      // What is on sale on the town's counters elsewhere (newest first): one step takes the
+      // resident there, where the place menu buys it. Counters here are on the place menu.
+      const here = placeOf(c);
+      for (const o of Object.values(c.state.world.residentCommerce?.offers ?? {})
+        .filter(
+          (o) =>
+            o.active &&
+            o.counter === true &&
+            o.sellerId !== c.actorId &&
+            o.placeId !== here &&
+            o.placeId !== undefined,
+        )
+        .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))) {
+        const place = o.placeId!;
+        out.push({
+          identity: ['counter-elsewhere', o.id],
+          snapshot: [o.revision, o.unitPrice],
+          unitPriceCents: Math.round(o.unitPrice),
+          label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${o.commodity} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买`,
+          call: () => ({ name: 'world.move', arguments: { targetLocationId: place } }),
+        });
+      }
       for (const o of Object.values(orders).sort(
         (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
       )) {
@@ -262,9 +370,18 @@ const jobs: AffordanceProvider = {
       }
       const agent = c.state.world.agents[c.actorId];
       const employment = c.state.world.publicEmployment;
-      if (employment !== undefined && agent !== undefined && agent.job === null) {
+      // Only applications the world can take: none once this cycle's quota is used, and not the
+      // same post twice in a cycle (`publicApplicationsLine` says how many are used).
+      const applications = publicApplications(c);
+      if (
+        employment !== undefined &&
+        agent !== undefined &&
+        agent.job === null &&
+        (applications === undefined || applications.used < applications.allowed)
+      ) {
         const latest = employment.revisions[employment.revisions.length - 1];
-        for (const occupation of latest?.terms.occupations ?? [])
+        for (const occupation of latest?.terms.occupations ?? []) {
+          if (applications?.applied.has(occupation.occupationName)) continue;
           out.push({
             identity: ['public-post', occupation.occupationName],
             snapshot: [latest!.revision],
@@ -274,6 +391,7 @@ const jobs: AffordanceProvider = {
               arguments: { occupationName: occupation.occupationName },
             }),
           });
+        }
       }
       return out;
     },
@@ -409,6 +527,43 @@ const organisation: AffordanceProvider = {
       )) {
         if (e.status !== 'active' || e.ownerAgentId !== c.actorId) continue;
         const slots = Math.max(e.employeeAgentIds.length + 1, e.jobPosting?.openSlots ?? 0);
+        // The firm's own stock, one line per good not yet on its counter: the price in 元 puts all
+        // of it on the shelf at the firm's place (commerce-counter-v1); buyers there take it in one
+        // step. Without this line a shop's owner had no way from the menus to sell (live-run-1).
+        const shop = enterprisePlace(c, e.enterpriseId);
+        const onSale = new Set(
+          Object.values(c.state.world.residentCommerce?.offers ?? {})
+            .filter((o) => o.active && o.counter === true && o.sellerId === c.actorId)
+            .map((o) => o.commodity),
+        );
+        if (shop !== undefined && c.state.world.residentCommerce !== undefined)
+          for (const [commodity, held] of Object.entries(e.inventory ?? {}).sort(([x], [y]) =>
+            x.localeCompare(y, 'zh'),
+          )) {
+            const units = Math.floor(held);
+            if (units < 1 || onSale.has(commodity)) continue;
+            out.push({
+              identity: ['shelve', e.enterpriseId, commodity],
+              snapshot: [units],
+              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}；写每份价格，元）`,
+              needs: 'amount',
+              call: ({ amountCents, newId }) => ({
+                name: 'offers.publish',
+                arguments: {
+                  id: newId,
+                  kind: 'goods',
+                  commodity,
+                  description: `${e.name}现货 ${commodity}`,
+                  unitPrice: amountCents / 100,
+                  maxQuantity: units,
+                  placeId: shop,
+                  asEnterpriseId: e.enterpriseId,
+                  counter: true,
+                  shelf: units,
+                },
+              }),
+            });
+          }
         out.push({
           identity: ['hire', e.enterpriseId],
           snapshot: [e.jobPosting?.wageOffer ?? 0, e.jobPosting?.openSlots ?? 0],

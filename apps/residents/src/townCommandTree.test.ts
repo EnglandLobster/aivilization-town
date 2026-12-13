@@ -285,10 +285,15 @@ test('flags written in the command run by the CLI grammar, merged with args', as
   expect(lastReached(reached)).toEqual({ name: 'stocks.read', arguments: { id: 'stock-7' } });
   await town({ command: 'stocks withdraw --id s --items \'{"Wood":2}\'' });
   expect(lastReached(reached).arguments).toEqual({ id: 's', items: { Wood: 2 } });
-  // What the grammar cannot read is refused, naming the form that works.
-  const unreadable = await town({ command: 'orders review {"orderId": "o"}' });
-  expect(unreadable.ok).toBe(false);
-  expect(unreadable.content).toContain('town: cannot read the command');
+  // Arguments written into the command as JSON, as the guide shows a call, are the arguments.
+  await town({ command: 'orders review {"orderId": "o", "content": "c"}' });
+  expect(lastReached(reached).arguments).toEqual({ orderId: 'o', content: 'c' });
+  // So is a path written with _ or . between its words.
+  await town({ command: 'orders_review', args: { orderId: 'o', content: 'd' } });
+  expect(lastReached(reached)).toEqual({
+    name: 'orders.review',
+    arguments: { orderId: 'o', content: 'd' },
+  });
 });
 
 test('an unknown path answers like a shell: what was not found, the nearest names, the level that matched', async () => {

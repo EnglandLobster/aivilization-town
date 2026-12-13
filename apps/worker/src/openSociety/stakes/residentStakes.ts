@@ -1,4 +1,5 @@
 import { yuanForDisplay } from '@aivilization/economy';
+import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
@@ -65,6 +66,12 @@ const OPEN_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
 const amount = (cents: number) => String(Number(yuanForDisplay(cents).toFixed(2)));
 
 /** My stakes: the ledger lines and the party set, from committed state only. */
+/** The town calendar's day length (24 simulated hours without a calendar). */
+const calendarDayMs = (manifest: OpenSocietyManifest): number => {
+  const calendar = manifest.worldPolicies.calendar as { readonly dayLengthMs?: number } | undefined;
+  return calendar?.dayLengthMs ?? 86_400_000;
+};
+
 export function residentStakes(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -238,7 +245,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? `你欠 ${name(other)}` : `${name(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，模拟时刻 ${o.dueAt} 到期`}（义务 ${o.id}）`,
+      text: `${owe ? `你欠 ${name(other)}` : `${name(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${owe && o.content.kind === 'money' ? '，还用 respond pay' : ''}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {

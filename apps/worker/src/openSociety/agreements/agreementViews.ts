@@ -24,7 +24,11 @@ const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest): Names {
-  return (id) => residentIdentity(state, manifest, id)?.displayName ?? id;
+  // Name and ID, as the dossier writes people: a name alone was taken for another resident's.
+  return (id) => {
+    const display = residentIdentity(state, manifest, id)?.displayName;
+    return display === undefined || display === id ? id : `${display}（${id}）`;
+  };
 }
 
 /** One leg from the viewer's side: "你付 500 元", "对方第 33 天 18:00 前还你 520 元". */

@@ -171,9 +171,11 @@ export function stakesLines(
     ),
     ...ledger.disputes.map(
       (entry) =>
-        `旧账：${entry.subject}，${yuan(entry.amount)}。${
+        // Who the dispute is with, by name and ID, before what each side says: the live run's
+        // resident took the other side's name for a relative's and settled with the wrong person.
+        `旧账（你和${entry.others.map((other) => `${other.name}（${other.id}）`).join('、')}之间，没有定论）：${entry.subject}，${yuan(entry.amount)}。${
           entry.mine === undefined ? '' : `你说：${entry.mine}；`
-        }${entry.others.map((other) => `${other.name}说：${other.says}`).join('；')}`,
+        }${entry.others.map((other) => `${other.name}（${other.id}）说：${other.says}`).join('；')}`,
     ),
   ];
   const earnings = ledger.earnings;

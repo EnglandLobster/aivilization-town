@@ -193,6 +193,18 @@ export function memorySections(
       if (related.length < 4 && !related.includes(episode)) related.push(episode);
   }
   const sections: MemorySection[] = [];
+  // What this resident paid and settled over the last day, counted: before paying again, the
+  // wake sees that it already paid (live run 1: one wage paid three times in three wakes).
+  const last = memory.episodes.at(-1)?.at;
+  const money =
+    last === undefined
+      ? []
+      : moneyLines(
+          memory.episodes.filter((episode) => episode.at > last - 86_400_000),
+          nameOf,
+        ).filter((line) => line.startsWith('- '));
+  if (money.length > 0)
+    sections.push({ title: '【近一天我经手的钱】（我做成的付款和结清，按次数）', lines: money });
   if (memory.checkpoint !== undefined)
     sections.push({
       title: `【我整理过的记忆】（我自己写的，截至 E${memory.checkpoint.through}，${when(memory.checkpoint)}；不是镇上的记录）`,
@@ -292,6 +304,7 @@ export function foldRequest(
     '规则：',
     '- 每条行末用方括号写出处：[E编号]（下面列出的经历），或镇上记录的 id（例如订单、消息、意图的 id）。听来的、没核实的放进“拿不准的”，写明是谁说的。',
     '- 欠账与说好的事：写清谁欠谁、对方 id、什么、多少、什么时候；我对别人说过要做的事和别人对我说过的也算。已了结的移到“经过”。',
+    '- 钱：下面“钱的进出”是从这些经历里做成的事数出来的，次数和金额以它为准。同一个人同样的金额付了几次就写几次（多付的写进欠账与说好的事）；用 respond pay 结清的账从欠账里移到经过。',
     '- 对人的看法：每人一行，以对方 id 开头。',
     '- 以经历原文为准：旧记忆里仍然成立的条目连同出处原样保留；被新经历推翻、办完或过时的改写或移走。不要写经历里没有的事。',
     '- “经过”按时间从旧到新；太长时把最旧的几条并成一条，保留它们的出处。',
@@ -301,12 +314,49 @@ export function foldRequest(
       ? '你以前整理过的记忆：还没有。'
       : `你以前整理过的记忆（截至 E${previous.through}，${when(previous)}）：\n${previous.text}`,
     '',
+    ...moneyLines(pending, nameOf),
     pending.length === 0
       ? '要并进来的经历：没有新的。'
       : `要并进来的经历（原样：当时你写给自己的交接、那次醒来做成的事和牵涉的人）：\n${pending
           .map((episode) => cutToTokens(episodeLine(episode, nameOf), input.episodeTokens))
           .join('\n')}`,
   ].join('\n');
+}
+
+/**
+ * The money acts of these episodes, counted: each payment to one person of one amount with how
+ * many times and where, each debt settled. A fold wrote three payments of the same wage as one
+ * ("结清了 187 元工资") and kept a settled rent as owed (live run 1); the count is the town's.
+ */
+export function moneyLines(
+  episodes: readonly Episode[],
+  nameOf: (id: string) => string = (id) => id,
+): string[] {
+  const paid = new Map<string, number[]>();
+  const settled = new Map<string, number[]>();
+  for (const episode of episodes)
+    for (const act of episode.acts) {
+      const give = /^give\b.*?\bto=(\S+).*?\bamount=([\d.]+)/u.exec(act);
+      if (give !== null) {
+        const key = `给 ${nameOf(give[1]!)} ${give[2]} 元`;
+        paid.set(key, [...(paid.get(key) ?? []), episode.seq]);
+        continue;
+      }
+      const pay = /^respond\b.*?\bref=(\S+).*?\banswer=pay/u.exec(act);
+      if (pay !== null) {
+        const key = `结清 ${pay[1]}`;
+        settled.set(key, [...(settled.get(key) ?? []), episode.seq]);
+      }
+    }
+  if (paid.size === 0 && settled.size === 0) return [];
+  const line = (key: string, seqs: readonly number[]) =>
+    `- ${key}${seqs.length > 1 ? `：${seqs.length} 次` : ''} ${seqs.map((n) => `[E${n}]`).join('')}`;
+  return [
+    '钱的进出（这些经历里做成的付款和结清，按次数）：',
+    ...[...paid].map(([key, seqs]) => line(key, seqs)),
+    ...[...settled].map(([key, seqs]) => line(key, seqs)),
+    '',
+  ];
 }
 
 /** Ids a citation may name: a prefix, a dash and a run of hex or digits (order-…, msg-…). */

@@ -11,8 +11,9 @@ import { ToolRefusal } from '../arguments';
 import { choice, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { timeText } from '../units/humanUnits';
 import { menuLines, menuOf, resolveHandle, type Menu } from './affordances';
-import { GEN2_AFFORDANCE_PROVIDERS, GEN2_APPS } from './providers';
+import { busyUntil, GEN2_AFFORDANCE_PROVIDERS, GEN2_APPS, publicApplications } from './providers';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -52,7 +53,10 @@ export function placeMenuFor(
   actorId: string,
 ): Menu | undefined {
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId });
-  return items.length === 0 ? undefined : menuLines(items, maxItemsOf(definition));
+  const notes = statusLines({ state, manifest, policies, actorId }, undefined);
+  if (items.length === 0 && notes.length === 0) return undefined;
+  const menu = menuLines(items, maxItemsOf(definition));
+  return { lines: [...notes, ...menu.lines], total: menu.total };
 }
 
 export function lookAround(input: {
@@ -69,6 +73,8 @@ export function lookAround(input: {
   const place = state.world.agents[actorId]?.locationId;
   const menu = menuLines(items, args.more === true ? items.length : maxItemsOf(definition));
   const pending = pendingRequestsFor(state, manifest, policies, actorId);
+  const context = { state, manifest, policies, actorId };
+  const notes = statusLines(context, app);
   return {
     ...(app === undefined
       ? {
@@ -78,12 +84,48 @@ export function lookAround(input: {
               : (state.world.locations[place]?.name ?? place),
         }
       : { app }),
+    ...(notes.length === 0 ? {} : { now: notes }),
     menu: menu.lines,
     ...(menu.total > menu.lines.length ? { total: menu.total } : {}),
+    ...(menu.lines.length === 0 ? { empty: EMPTY_MENU[app ?? '此地'] } : {}),
     ...(pending === undefined ? {} : { waitingForYou: pending.lines }),
     apps: [...GEN2_APPS],
     otherwise: '跟人商量用 propose，答复用 respond，说话用 say，给钱给物用 give，起诉用 appeal',
   };
+}
+
+/** Why a menu is empty, so an empty look is not read as "nothing exists". */
+const EMPTY_MENU: Readonly<Record<string, string>> = {
+  此地: '这里眼下没有你能做的事。',
+  市集: '镇上眼下没有柜台在卖东西，也没有等你处理的订单。外地的货见 外地；自己的店可在 组织 里把库存摆上柜台。',
+  银行: '镇上没有银行。',
+  职场: '眼下没有招人的企业，你也没有能申请的公岗。',
+  政务: '眼下没有在投票的提案或选举。',
+  外地: '外地市场眼下没有报价。',
+  组织: '你没有自己经营的企业。',
+};
+
+/** What the resident's own situation means for these menus now: busy until, applications used. */
+export function statusLines(
+  context: Parameters<typeof busyUntil>[0],
+  app: string | undefined,
+): string[] {
+  const lines: string[] = [];
+  const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
+  const townTimeText = (ms: number) => timeText(ms, day);
+  const busy = busyUntil(context);
+  if (busy !== undefined)
+    lines.push(
+      `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待可以）。`,
+    );
+  if (app === '职场') {
+    const applications = publicApplications(context);
+    if (applications !== undefined)
+      lines.push(
+        `公岗申请：本轮已用 ${applications.used}/${applications.allowed}${applications.applied.size > 0 ? `（${[...applications.applied].join('、')}）` : ''}${applications.used >= applications.allowed && applications.nextCycleAt !== undefined ? `，${townTimeText(applications.nextCycleAt)} 起的下一轮才能再申请` : ''}。`,
+      );
+  }
+  return lines;
 }
 
 /** `affordances.do` rewritten into the call its handle names, decided on the current state. */
@@ -97,15 +139,16 @@ export function routeAffordanceDo(input: {
   const args = input.request.arguments;
   if (typeof args.handle !== 'string') throw new ToolRefusal('handle-required');
   const app = typeof args.app === 'string' ? args.app : undefined;
-  const items = menuOf(
-    GEN2_AFFORDANCE_PROVIDERS,
-    {
-      state: input.state,
-      manifest: input.manifest,
-      policies: input.policies,
-      actorId: input.actorId,
-    },
-    app,
+  const context = {
+    state: input.state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId: input.actorId,
+  };
+  // A handle names an action, not the menu it was read from: the named menu first, then the place
+  // and every app (live-run-1: 55 handles read in an app were refused because do left out app).
+  const items = [app, ...[undefined, ...GEN2_APPS].filter((other) => other !== app)].flatMap(
+    (menu) => menuOf(GEN2_AFFORDANCE_PROVIDERS, context, menu),
   );
   const resolved = resolveHandle({
     items,

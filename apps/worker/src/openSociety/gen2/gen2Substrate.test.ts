@@ -117,6 +117,6 @@ test('living-needs-v1: things wear out on their dates and an unmet need reaches 
     unmetNeedsOf(runtime.state, needs, someone).some((category) => category.id === 'hygiene'),
   ).toBe(true);
   expect(
-    moodSocialByAgent(runtime.state, manifest, definition)![someone!]!.unmetNeeds,
+    moodSocialByAgent(runtime.state, manifest, definition)![someone]!.unmetNeeds,
   ).toBeGreaterThan(0);
 }, 120_000);

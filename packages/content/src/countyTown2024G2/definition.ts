@@ -497,7 +497,7 @@ export function countyTownG2DefinitionFor(
               seed,
             },
             passersBy: FISHBOWL_PASSERS_BY,
-            needs: G2_LIVING_NEEDS,
+            needs: FISHBOWL_LIVING_NEEDS,
             circumstances,
             ...SUBSTRATE_CLAUSES,
           },

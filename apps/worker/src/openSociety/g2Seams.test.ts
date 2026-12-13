@@ -89,9 +89,11 @@ describe('generation-2 seam', () => {
           g2.founding.population.kind === 'explicit'
             ? {
                 ...g2.founding.population,
-                residents: g2.founding.population.residents.map(
-                  ({ durablesInUse: _inUse, ...resident }) => resident,
-                ),
+                residents: g2.founding.population.residents.map((resident) => {
+                  const { durablesInUse, ...rest } = resident;
+                  void durablesInUse;
+                  return rest;
+                }),
               }
             : g2.founding.population,
       },

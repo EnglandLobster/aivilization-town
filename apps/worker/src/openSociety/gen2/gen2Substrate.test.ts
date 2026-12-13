@@ -10,8 +10,9 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { digest, verifyOpenSocietyJournal } from '../journal';
 import { OpenSocietyRuntime } from '../runtime';
-import { createTownManifest } from '../runProfile';
+import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { stakesFor, stakesLines } from './stakes';
+import { moodSocialByAgent, unmetNeedsOf } from './moodSocial';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -80,3 +81,35 @@ test('fishbowl obligations: on the book at founding, settled at their due instan
   open = false;
   expect(verifyOpenSocietyJournal(root).stateDigest).toBe(live);
 }, 240_000);
+
+test('living-needs-v1: things wear out on their dates and an unmet need reaches resident-mood-v3', () => {
+  const root = mkdtempSync(join(tmpdir(), 'g2-needs-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = createTownManifest({
+    profile: 'county-g2',
+    count: 40,
+    seed: 's1',
+    ...townV2LifeFeatures(1),
+  });
+  const runtime = new OpenSocietyRuntime(root, manifest);
+  clean.push(() => runtime.close());
+  const definition = manifest.townDefinition!;
+  const needs = definition.gen2!.needs!;
+  // The opening has clothes, shoes, sundries and home furnishings in use: nothing is missing.
+  const adults = Object.keys(runtime.state.residents).filter(
+    (id) => runtime.state.lifeCourse?.residents[id]?.stage === 'adult',
+  );
+  expect(adults.length).toBeGreaterThan(0);
+  for (const id of adults) expect(unmetNeedsOf(runtime.state, needs, id)).toEqual([]);
+  const social = moodSocialByAgent(runtime.state, manifest, definition)!;
+  expect(social[adults[0]!]!.unmetNeeds).toBe(0);
+  // A month and a half later every month's supply of sundries has run out.
+  for (let i = 0; i < 45 * 4; i += 1) runtime.advanceTime(6 * 3_600_000, `wear-${i}`);
+  const someone = adults.find((id) =>
+    unmetNeedsOf(runtime.state, needs, id).some((category) => category.id === 'hygiene'),
+  );
+  expect(someone).toBeDefined();
+  expect(
+    moodSocialByAgent(runtime.state, manifest, definition)![someone!]!.unmetNeeds,
+  ).toBeGreaterThan(0);
+}, 120_000);

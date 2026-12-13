@@ -27,8 +27,14 @@ export function standingOf(
 }
 
 const one = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
-const money = (value: number, unit: string) =>
-  `${Number.isInteger(value) ? value : value.toFixed(2).replace(/0$/u, '')} ${unit}`;
+/**
+ * money-cents-v1: the runtime's context already shows world amounts in 元 — a number in a gen1
+ * town, `human-units-v1` text ("2530 元") in a gen2 one. Text is printed as the town wrote it.
+ */
+const money = (value: number | string, unit: string) =>
+  typeof value === 'string'
+    ? value
+    : `${Number.isInteger(value) ? value : value.toFixed(2).replace(/0$/u, '')} ${unit}`;
 const unitOf = (context: Readonly<Record<string, unknown>>) =>
   isObject(context.units) && typeof context.units.money === 'string' ? context.units.money : '元';
 const place = (value: { readonly id: string; readonly name: string } | null) =>

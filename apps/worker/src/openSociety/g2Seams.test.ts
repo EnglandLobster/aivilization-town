@@ -190,6 +190,6 @@ describe('generation-2 seam', () => {
 
 /**
  * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after track ③,
- * +1 (`partnership.dissolve`), +1 (`commons.set-rules`).
+ * +1 (`commons.set-rules`); `partnership.dissolve` runs through `agreements.propose` instead.
  */
-const FROZEN_FEATURE_OPERATIONS = 171;
+const FROZEN_FEATURE_OPERATIONS = 170;

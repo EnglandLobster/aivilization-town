@@ -80,8 +80,21 @@ describe('generation-2 seam', () => {
       economy: v3.economy,
       w1: v3.w1,
       w2b: v3.w2b,
-      // The outside market trades only what can be carried: no pools for meals and services.
-      founding: { ...g2.founding, endowment: v3.founding.endowment },
+      // The outside market trades only what can be carried: no pools for meals and services; and
+      // every resident starts with the durables they already have in use (living-needs-v1).
+      founding: {
+        ...g2.founding,
+        endowment: v3.founding.endowment,
+        population:
+          g2.founding.population.kind === 'explicit'
+            ? {
+                ...g2.founding.population,
+                residents: g2.founding.population.residents.map(
+                  ({ durablesInUse: _inUse, ...resident }) => resident,
+                ),
+              }
+            : g2.founding.population,
+      },
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     // The 150 band takes its own size's scheduling (a 60-minute lookahead); the rest as written.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });

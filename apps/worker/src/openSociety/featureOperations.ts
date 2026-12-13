@@ -13,7 +13,7 @@
  * the same handler. Neither party can consent for the other.
  */
 import { createHash } from 'node:crypto';
-import { proposeAgreement } from '@aivilization/agreements';
+import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
 import {
@@ -218,6 +218,8 @@ export function consentGate(
   operation: string,
   counterpartyId: string,
   terms: unknown,
+  /** Promises the agreement carries beside the act (a sale's handover by a date). */
+  extraLegs: readonly AgreementLeg[] = [],
 ):
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
@@ -262,7 +264,10 @@ export function consentGate(
       typeof context.payload['note'] === 'string' && context.payload['note'].trim() !== ''
         ? context.payload['note']
         : summary,
-    legs: [{ kind: 'act', by: context.actorId, operation, payload: context.payload, summary }],
+    legs: [
+      { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
+      ...extraLegs,
+    ],
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {

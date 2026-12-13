@@ -1,3 +1,4 @@
+import { estateTitleFacts } from './residentEstateTitles';
 import {
   effectiveController,
   inheritPrincipalControl,
@@ -224,6 +225,26 @@ export function prepareResidentEstateSettlement(
       payload: settlementPayload(w, id, exit.populationEventId, input.householdSuccession),
     }),
   );
+  // The registered properties pass on in the same settlement: a will first, then the household.
+  for (const fact of estateTitleFacts({
+    projection: w,
+    residentId: id,
+    populationEventId: exit.populationEventId,
+    ...(input.householdSuccession === undefined
+      ? {}
+      : { householdSuccession: input.householdSuccession }),
+  }))
+    append(
+      // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: a block Ⅱ local fact, applied by its own applier
+      createEventEnvelope({
+        id: `${input.requestId}:title:${fact.payload.propertyId}`,
+        simulationId: input.simulationId,
+        sequence: input.nextSequence + events.length,
+        occurredAt: w.clock.now,
+        type: fact.type,
+        payload: fact.payload,
+      }) as unknown as WorldEvent,
+    );
   assertEstateConserves(before, w);
   return events;
 }

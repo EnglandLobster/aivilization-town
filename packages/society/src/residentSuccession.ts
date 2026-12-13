@@ -47,9 +47,11 @@ export function assertSuccessionBinding(b: SuccessionBinding) {
         ? 'custody-recovery'
         : b.kind === 'enterprise-capital'
           ? 'capital-rights'
-          : ['stock', 'premises', 'space', 'register', 'group'].includes(b.kind)
-            ? 'control-handover'
-            : undefined;
+          : b.kind === 'property'
+            ? 'title-transfer'
+            : ['stock', 'premises', 'space', 'register', 'group'].includes(b.kind)
+              ? 'control-handover'
+              : undefined;
   require(expected === b.duty, 'succession-duty-source-kind-mismatch');
   require(b.duty === 'cash-settlement'
     ? positive(b.maximumAmountCents) && b.maximumAmountCents <= POLICY.maxAmountCents

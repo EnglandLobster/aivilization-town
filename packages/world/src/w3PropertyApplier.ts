@@ -9,6 +9,7 @@
  * minted). Every other event returns `undefined` for the next family, so a town with the six keys
  * off replays byte-for-byte as before.
  */
+import type { PropertyInheritedPayload } from './residentEstateTitles';
 import {
   emptyFranchiseSignBoard,
   withFranchiseSign,
@@ -373,6 +374,27 @@ export function applyW3PropertyEvent(
           amount: p.amount,
         }),
       }));
+    }
+    case 'PropertyInherited': {
+      // An estate's title passes to its heir (or the public); its liens stay with it.
+      const p = payload as PropertyInheritedPayload;
+      return update(projection, (state) => {
+        const registry = state.property ?? emptyPropertyRegistry();
+        const record = registry.records[p.propertyId];
+        if (record === undefined) throw new Error(`property-unknown:${p.propertyId}`);
+        if (record.holderId !== p.fromId)
+          throw new Error(`property-inherited-not-the-holder:${p.propertyId}`);
+        return {
+          ...state,
+          property: {
+            ...registry,
+            records: {
+              ...registry.records,
+              [p.propertyId]: { ...record, holderId: p.toId, registeredAt: p.at },
+            },
+          },
+        };
+      });
     }
     case 'PropertyLienReleased': {
       const p = payload as W3EventPayloadByType['PropertyLienReleased'];

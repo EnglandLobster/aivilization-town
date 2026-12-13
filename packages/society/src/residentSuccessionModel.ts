@@ -17,12 +17,16 @@ export type SuccessionResourceKind =
   | 'enterprise-capital'
   | 'space'
   | 'register'
-  | 'group';
+  | 'group'
+  /** A registered property (a home's building title): it passes to the beneficiary at death. */
+  | 'property';
 export type SuccessionDuty =
   | 'cash-settlement'
   | 'custody-recovery'
   | 'control-handover'
-  | 'capital-rights';
+  | 'capital-rights'
+  /** The title passes to the beneficiary in the estate settlement at death. */
+  | 'title-transfer';
 /** Ownership/control version is defined by its owning port, never guessed from a title or global projection. */
 export type SuccessionBinding = {
   readonly kind: SuccessionResourceKind;

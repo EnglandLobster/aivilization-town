@@ -11,6 +11,7 @@
  *
  * Types and the event-type list only; no decision and no state lives here.
  */
+import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { CompositeReading, FormatTemplate } from '@aivilization/knowledge';
 import type { ConstructionLedger } from '@aivilization/materials';
@@ -145,6 +146,7 @@ export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
   'FranchiseRoyaltyPaid',
   'ConstructionStarted',
   'ConstructionCompleted',
+  'PropertyInherited',
 ] as const;
 export type W3PropertyLocalEventType = (typeof W3_PROPERTY_LOCAL_EVENT_TYPES)[number];
 
@@ -154,6 +156,7 @@ export type W3PropertyLocalPayloadByType = {
   readonly FranchiseRoyaltyPaid: FranchiseRoyaltyPaidPayload;
   readonly ConstructionStarted: ConstructionStartedPayload;
   readonly ConstructionCompleted: ConstructionCompletedPayload;
+  readonly PropertyInherited: PropertyInheritedPayload;
 };
 
 /** One fact a block Ⅱ handler returns; the application layer wraps it in an envelope. */

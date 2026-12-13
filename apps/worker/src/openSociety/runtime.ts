@@ -35,6 +35,7 @@ import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
+import { migrantRentObligations } from './housing/migrantRent';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { dayLengthOf } from './agreements/agreementPolicy';
@@ -2906,14 +2907,21 @@ export class OpenSocietyRuntime {
     const w1 = this.state.w1;
     if (w1 === undefined) return;
     const requestId = `public-rent-${this.state.world.clock.now}-${this.state.revision}`;
-    const effects = publicRentEffects({
+    let effects = publicRentEffects({
       state: this.state,
       definition: this.townDefinition,
       simulationId: this.manifest.simulationId,
       requestId,
       from: w1.lastRentCheckpointAt,
     });
-    if ((effects.worldEvents ?? []).length === 0) return;
+    // A housed migrant's next month falls due as a debt to the landlord when the paid one ends.
+    const rooms = migrantRentObligations(this.state, this.townDefinition);
+    if (rooms.length > 0)
+      effects = {
+        ...effects,
+        agreementEvents: [...(effects.agreementEvents ?? []), ...rooms],
+      };
+    if ((effects.worldEvents ?? []).length === 0 && rooms.length === 0) return;
     this.systemCommit(
       'system',
       requestId,

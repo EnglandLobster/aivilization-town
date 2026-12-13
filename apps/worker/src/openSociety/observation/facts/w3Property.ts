@@ -32,6 +32,7 @@ const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'FranchiseRoyaltyPaid',
   'ConstructionStarted',
   'ConstructionCompleted',
+  'PropertyInherited',
 ]);
 
 export function isW3PropertyObservedType(type: string): boolean {
@@ -288,6 +289,18 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           change: input.type === 'PropertyLienRegistered' ? 'lien-registered' : 'lien-released',
           status: str(p['kind']),
           amount: num(p['amount']),
+        }),
+      ];
+    case 'PropertyInherited':
+      return [
+        fact({
+          kind: 'property',
+          origin,
+          propertyId: str(p['propertyId']),
+          subjectId: str(p['toId']),
+          counterpartyId: str(p['fromId']),
+          change: 'inherited',
+          status: str(p['basis']),
         }),
       ];
     default:

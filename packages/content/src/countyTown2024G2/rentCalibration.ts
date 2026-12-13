@@ -8,8 +8,12 @@
  * through the recipe graph, no exports): a producer makes its trade's recipes for that demand at
  * producer prices, a shop sells the counter goods households buy at the retail margin, firms of
  * one trade split it evenly; the road's passers-by (`passers-by-v1`) split evenly among the firms that
- * make their dishes. Gross margin = sales − purchases − the hands' wages (26 working days;
- * the owner draws no wage). Content data only, no behaviour.
+ * make their dishes. A producer whose goods the outside port takes (the definition's port list:
+ * goods that can be carried away) also sells what its staff's remaining hours make to the outside
+ * at the port's export price, inputs bought at its import price, up to the port's daily depth
+ * (follow-up 2026-12-13: a carpenter lives on furniture sold out of town). Gross margin = sales −
+ * purchases − the hands' wages (26 working days, 8 hours; the owner draws no wage). Content data
+ * only, no behaviour.
  */
 import {
   buildCountyV2Plan,
@@ -18,12 +22,15 @@ import {
   COUNTY_V2_WHOLESALE_PRICES,
   type CountyV2Opening,
 } from '../countyTown2024V2';
+import { portUnitPrice } from '@aivilization/economy';
 import type { PassersByTerms, TownDefinition } from '@aivilization/world';
 
 export type FirmMonth = {
   readonly firmId: string;
   readonly sales: number;
   readonly purchases: number;
+  /** Of the gross margin, what sales to the outside port add (included in sales and purchases). */
+  readonly exportMargin: number;
   readonly wages: number;
   readonly grossMargin: number;
   readonly rent: number;
@@ -32,6 +39,7 @@ export type FirmMonth = {
 };
 
 const WORKING_DAYS = 26;
+const HOURS_A_DAY = 8;
 
 /** The most of an ordinary month's gross margin the land rent may take. */
 export const FISHBOWL_RENT_SHARE = 0.25;
@@ -109,6 +117,50 @@ export function fishbowlFirmMonths(
       for (const [input, quantity] of Object.entries(dish.inputs))
         purchases += sessions * quantity * price(input);
     }
+    // Exports: the staff's hours the town's demand leaves, on the trade's best recipe for the port.
+    let exportMargin = 0;
+    const port = definition.w1?.port;
+    if (port !== undefined && own.length > 0) {
+      const goods = new Map(port.goods.map((good) => [good.commodity, good]));
+      const at = (good: string, direction: 'import' | 'export') => {
+        const terms = goods.get(good);
+        if (terms === undefined) return direction === 'import' ? price(good) : undefined;
+        return portUnitPrice(port, terms, direction, terms.path.referencePrice);
+      };
+      const staff = 1 + firm.employeeIds.length;
+      let hoursLeft = staff * HOURS_A_DAY * WORKING_DAYS;
+      for (const recipe of own) {
+        const workMs = recipe.skillRequirements[0]?.workMs ?? 0;
+        hoursLeft -= ((plan.sessions[recipe.id] ?? 0) * share * workMs) / 3_600_000;
+      }
+      const best = own
+        .flatMap((recipe) => {
+          const outputs = Object.entries(recipe.outputs);
+          const workMs = recipe.skillRequirements[0]?.workMs ?? 0;
+          if (outputs.length === 0 || !(workMs > 0)) return [];
+          let unitSales = 0;
+          let depth = Infinity;
+          for (const [good, quantity] of outputs) {
+            const unit = at(good, 'export');
+            if (unit === undefined) return [];
+            unitSales += unit * quantity;
+            depth = Math.min(depth, (goods.get(good)!.dailyExportDepth * 30) / quantity);
+          }
+          const unitCost = Object.entries(recipe.inputs).reduce(
+            (sum, [good, quantity]) => sum + (at(good, 'import') ?? 0) * quantity,
+            0,
+          );
+          const unitMargin = unitSales - unitCost;
+          return unitMargin > 0 ? [{ unitSales, unitCost, unitMargin, workMs, depth }] : [];
+        })
+        .sort((a, b) => b.unitMargin / b.workMs - a.unitMargin / a.workMs)[0];
+      if (best !== undefined && hoursLeft > 0) {
+        const units = Math.min((hoursLeft * 3_600_000) / best.workMs, best.depth * share);
+        sales += units * best.unitSales;
+        purchases += units * best.unitCost;
+        exportMargin = units * best.unitMargin;
+      }
+    }
     const wages = opening.employmentContracts
       .filter((contract) => contract.employerId === firm.id && contract.employeeId !== firm.ownerId)
       .reduce((sum, contract) => sum + contract.dailyWage * WORKING_DAYS, 0);
@@ -118,6 +170,7 @@ export function fishbowlFirmMonths(
       firmId: firm.id,
       sales: Math.round(sales),
       purchases: Math.round(purchases),
+      exportMargin: Math.round(exportMargin),
       wages,
       grossMargin: Math.round(grossMargin),
       rent,

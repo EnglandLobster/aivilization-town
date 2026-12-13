@@ -12,6 +12,7 @@ import {
 } from '@aivilization/society';
 import { tradeFactsEqual as equal } from '@aivilization/commerce';
 import type { WorldProjection } from './projection';
+import { propertyRegistryOf } from './handlers/property';
 import type { ResidentPopulationDeparture } from './residentExitCapture';
 /** Exact owning world facts. Open-journal information/service resources require their own adapter; absent means unknown, not a guessed right. */
 export function residentSuccessionResourceFact(
@@ -32,6 +33,19 @@ export function residentSuccessionResourceFact(
       sourceRevision: 1,
       entitlementVersion: 1,
       ownerId: b.id,
+      available: true,
+    };
+  }
+  // A registered property (a home's title): its holder now, from the world's own registry.
+  if (b.kind === 'property') {
+    const record = propertyRegistryOf(w).records[b.id];
+    if (record === undefined) return undefined;
+    return {
+      kind: 'property',
+      id: b.id,
+      sourceRevision: 1,
+      entitlementVersion: 1,
+      ownerId: record.holderId,
       available: true,
     };
   }

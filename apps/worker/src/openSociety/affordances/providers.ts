@@ -32,6 +32,8 @@ import {
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
 import { residenceRightAt } from '../housing/residencePermit';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
 import { readCents, readTime, timeText, yuanText } from '../units/humanUnits';
@@ -962,6 +964,36 @@ const government: AffordanceProvider = {
             }),
           });
         }
+      }
+      // The mayor acts for the town in its own claims: a debt owed to the town (an unpaid rent of
+      // its land) taken to the court in the town's name; the fee is the treasury's own.
+      if (townRepresentativeOf(w) === c.actorId) {
+        const s2 = c.state.agreements;
+        const pending = new Set(
+          Object.values(s2?.cases ?? {})
+            .filter((x) => x.status !== 'withdrawn' && x.subject.kind === 'obligation')
+            .map((x) => (x.subject.kind === 'obligation' ? x.subject.id : '')),
+        );
+        for (const o of Object.values(s2?.obligations ?? {})
+          .filter(
+            (o) =>
+              o.creditorId === PUBLIC_CREDITOR &&
+              (o.status === 'defaulted' || (o.status === 'open' && o.dueAt <= now)) &&
+              !pending.has(o.id),
+          )
+          .sort((a, b) => a.id.localeCompare(b.id, 'en')))
+          out.push({
+            identity: ['town-sue', o.id],
+            snapshot: [o.status],
+            label: `以镇长身份代镇上起诉 ${nameOf(c, o.debtorId)}（${o.debtorId}）：欠镇上 ${o.content.kind === 'money' ? yuanText(o.content.amountCents) : ''}（${o.id}，${o.status === 'defaulted' ? '已违约' : '已到期'}）；诉讼费由财政出，判下的钱进财政`,
+            call: () => ({
+              name: 'cases.file',
+              arguments: {
+                ref: o.id,
+                claim: `镇上起诉：${o.debtorId} 欠镇上的钱到期未还（${o.id}）`,
+              },
+            }),
+          });
       }
       // The office one holds: its payment act, alone and at once (the judge rules with appeal).
       for (const seat of Object.values(offices?.seats ?? {})) {
@@ -2227,6 +2259,49 @@ function willAffordances(c: AffordanceContext): Affordance[] {
       },
     },
   ];
+  // A home one holds, left to someone by name (it passes at death in the estate settlement).
+  for (const record of Object.values(propertyRegistryOf(w).records)
+    .filter((r) => r.holderId === me && r.rightKind === 'building-title')
+    .sort((a, b) => a.propertyId.localeCompare(b.propertyId, 'en')))
+    out.push({
+      identity: ['will-home', record.propertyId],
+      snapshot: [],
+      label: `立遗嘱：身后把你的房子（产权 ${record.propertyId}）留给 to 的第一个人（再写一个 ID 是替你办的执行人）；两人各自答应后生效，没写进遗嘱的房子照家里的继承顺序`,
+      asks: ['to'],
+      call: ({ to, newId }) => {
+        const [beneficiaryId, executorId] = (to ?? '')
+          .split(/[\s,，、]+/u)
+          .map((id) => id.trim())
+          .filter(Boolean);
+        if (beneficiaryId === undefined) throw new ToolRefusal('will-needs-a-beneficiary');
+        return {
+          name: 'household.will',
+          arguments: {
+            command: {
+              type: 'create',
+              terms: {
+                id: `will-${me}-${newId}`,
+                ownerId: me,
+                executorId: executorId ?? beneficiaryId,
+                beneficiaryId,
+                text: `${nameOf(c, me)} 的遗嘱：身后把房子 ${record.propertyId} 留给 ${nameOf(c, beneficiaryId)}`,
+                acceptBy: now + 3 * day,
+                expiresAt: now + 360 * day,
+                executionWindowMs: 7 * day,
+                bindings: [
+                  {
+                    kind: 'property',
+                    id: record.propertyId,
+                    entitlementVersion: 1,
+                    duty: 'title-transfer',
+                  },
+                ],
+              },
+            },
+          },
+        };
+      },
+    });
   for (const a of Object.values(w.residentExits?.arrangements?.arrangements ?? {})
     .filter((x) => x.status === 'offered' && x.acceptBy > now)
     .sort((x, y) => x.id.localeCompare(y.id, 'en')))
@@ -2399,15 +2474,25 @@ const housing: AffordanceProvider = {
         out.push({
           identity: ['sell-home', home.propertyId],
           snapshot: [],
-          label: `把你在这里的房子（产权 ${home.propertyId}）卖给一个人：to=买家 ID，amount=价钱（元）；对方答应时钱和产权一起过户`,
+          label: `把你在这里的房子（产权 ${home.propertyId}）卖给一个人：to=买家 ID，amount=价钱（元），when=你们一家哪天前搬走交房；买家答应时钱和产权一起过户，到日子不搬买家可以起诉`,
           needs: 'amount',
-          asks: ['to'],
-          call: ({ amountCents, to }) =>
-            feature('property.sell', {
+          asks: ['to', 'when'],
+          call: ({ amountCents, to, when }) => {
+            const vacateBy = readTime(
+              when,
+              w.clock.now,
+              c.policies.calendar?.dayLengthMs ?? 86_400_000,
+            );
+            if (vacateBy === undefined || vacateBy <= w.clock.now)
+              throw new ToolRefusal('when-unreadable', { example: '第 5 天 18:00 / 3 天后' });
+            return feature('property.sell', {
               propertyId: home.propertyId,
               counterpartyId: to,
               price: amountCents / 100,
-            }),
+              vacateBy,
+              note: `买我在${w.locations[place]?.name ?? place}的房子：${amountCents / 100} 元，你答应时付钱过户；我们一家在 ${when} 前搬走交房`,
+            });
+          },
         });
       if (!liened && s !== undefined)
         out.push({

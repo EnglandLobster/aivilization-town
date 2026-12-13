@@ -27,12 +27,19 @@ import {
 } from '@aivilization/agreements';
 import type { TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity, readTime } from '../units/humanUnits';
-import { agreementRulesOf, courtJudgeOf, dayLengthOf, townHasCourt } from './agreementPolicy';
+import {
+  agreementRulesOf,
+  courtJudgeOf,
+  dayLengthOf,
+  townHasCourt,
+  townRepresentativeOf,
+} from './agreementPolicy';
 
 /** Who hears a filed case: its judge, or that it waits for the court's seat to be filled. */
 function judgeData(c: { readonly judgeId?: string; readonly judgeKind: string }) {
@@ -551,22 +558,35 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             ? { kind: 'obligation', id: ref }
             : { kind: 'agreement', id: ref };
       }
+      // The town's own claim (a debt owed to `public`, such as an unpaid rent of its land) is filed
+      // by the mayor in office, for the town: the case is the town's, the fee is the treasury's
+      // own (it moves nothing), what the ruling orders paid goes into the treasury.
+      const cited = subject.kind === 'obligation' ? agreements.obligations[subject.id] : undefined;
+      const forTown =
+        cited !== undefined &&
+        (cited.creditorId === PUBLIC_CREDITOR || cited.debtorId === PUBLIC_CREDITOR) &&
+        townRepresentativeOf(state.world) === actorId;
+      const filerId = forTown ? PUBLIC_CREDITOR : actorId;
+      const judgeNow = courtJudgeOf(state.world, [filerId, actorId]);
       const d = decided(
         fileCase({
           state: agreements,
           id: nextCaseId(agreements),
           at,
-          filerId: actorId,
+          filerId,
           subject,
           claim: str(args, 'claim'),
-          ...(courtJudgeOf(state.world, [actorId]) === undefined
-            ? {}
-            : { courtJudgeId: courtJudgeOf(state.world, [actorId])! }),
+          ...(judgeNow === undefined ? {} : { courtJudgeId: judgeNow }),
           court: townHasCourt(state.world),
         }),
       );
       const fee = terms.filingFee;
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
+      if (forTown)
+        return {
+          data: { case: d.case.id, ...judgeData(d.case), forTown: true, feeFrom: 'treasury' },
+          effects,
+        };
       if (fee <= 0 || state.world.treasury === undefined)
         return {
           data: { case: d.case.id, ...judgeData(d.case) },
@@ -605,7 +625,19 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       };
     }
     case 'cases.withdraw': {
-      const d = decided(withdrawCase({ state: agreements, caseId: str(args, 'ref'), actorId, at }));
+      const filed = agreements.cases[str(args, 'ref')];
+      const d = decided(
+        withdrawCase({
+          state: agreements,
+          caseId: str(args, 'ref'),
+          // The town's case is withdrawn by whoever holds the mayor's seat now.
+          actorId:
+            filed?.filerId === PUBLIC_CREDITOR && townRepresentativeOf(state.world) === actorId
+              ? PUBLIC_CREDITOR
+              : actorId,
+          at,
+        }),
+      );
       return {
         data: { ref: str(args, 'ref'), status: 'withdrawn' },
         effects: { agreementEvents: d.events },

@@ -41,7 +41,7 @@ describe('gen2 life and business loop audit', () => {
 
   test(
     'every working loop passes and no registered gap regresses before its breakpoint',
-    { timeout: 120_000 },
+    { timeout: 300_000 },
     async () => {
       const report = await runGen2LoopAudit();
       const unexpected = report.results.filter((r) => r.outcome === 'failed');

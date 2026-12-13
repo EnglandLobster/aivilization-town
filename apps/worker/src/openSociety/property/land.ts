@@ -303,13 +303,38 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
     ? p['transferId']
     : `property-sale:${record.propertyId}:${buyerId}`;
   const counterpartyActor = actingCounterparty(world, asSeller ? buyerId : sellerId);
-  const gate = consentGate(context, 'property.sell', counterpartyActor, {
-    transferId,
-    propertyId: record.propertyId,
-    sellerId,
-    buyerId,
-    price: p['price'],
-  });
+  // A second-hand sale as it is done: the price paid and the title transferred when the buyer
+  // accepts, the seller's household out of the house by `vacateBy` (their promise to the buyer;
+  // not kept, the buyer can take it to the judge).
+  const vacateBy = p['vacateBy'];
+  if (vacateBy !== undefined && !(typeof vacateBy === 'number' && vacateBy > nowOf(context)))
+    return refuse('property:vacate-by');
+  const handover =
+    typeof vacateBy === 'number'
+      ? [
+          {
+            kind: 'deed' as const,
+            from: sellerId,
+            to: buyerId,
+            text: `卖家一家在约定日前搬出 ${record.propertyId} 的房子，把房子交给买家`,
+            due: vacateBy,
+          },
+        ]
+      : [];
+  const gate = consentGate(
+    context,
+    'property.sell',
+    counterpartyActor,
+    {
+      transferId,
+      propertyId: record.propertyId,
+      sellerId,
+      buyerId,
+      price: p['price'],
+      ...(typeof vacateBy === 'number' ? { vacateBy } : {}),
+    },
+    world.agents[sellerId] === undefined ? [] : handover,
+  );
   if (!gate.ready) return gate.outcome;
   const handled = handlePropertySale({
     projection: world,

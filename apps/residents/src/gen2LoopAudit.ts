@@ -438,6 +438,18 @@ export class Gen2Harness {
     return found.agentId;
   }
 
+  /** The adults and elders (the opening records an income for each): who can be woken. */
+  grownUps(): readonly string[] {
+    const grown = new Set(
+      (this.runtime.manifest.townDefinition?.gen2?.circumstances?.referenceIncomes ?? []).map(
+        (entry) => entry.residentId,
+      ),
+    );
+    return Object.keys(this.runtime.state.residents)
+      .filter((id) => grown.has(id) && this.runtime.state.world.agents[id] !== undefined)
+      .sort();
+  }
+
   findPublicWorker(occupation: string): string {
     const found = Object.values(this.runtime.state.world.agents)
       .filter((a) => a.job === occupation)
@@ -469,6 +481,34 @@ export type Gen2LoopDefinition = {
   readonly count?: 150;
   readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
 };
+
+/** A resident stands for an office in the 政务 app and five others vote for them. */
+async function elect(
+  h: Gen2Harness,
+  office: string,
+  title: string,
+  candidate: string,
+  voters: readonly string[],
+): Promise<LoopCheckResult> {
+  const stand = await h.pickAndDo(candidate, {
+    step: `政务 App 参选${title}`,
+    app: '政务',
+    more: true,
+    match: new RegExp(`^参选${title}`, 'u'),
+  });
+  if (!stand.ok) return { ok: false, step: `政务 App 参选${title}`, reason: 'stand-failed' };
+  for (const voter of voters) {
+    const vote = await h.pickAndDo(voter, {
+      step: `${voter} 投票选${title}`,
+      app: '政务',
+      more: true,
+      match: new RegExp(`投票选 .*（${candidate}）当${title}`, 'u'),
+    });
+    if (!vote.ok) return { ok: false, step: `${voter} 投票选${title}`, reason: 'vote-failed' };
+  }
+  void office;
+  return { ok: true };
+}
 
 export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   // ── 1. 零售店主 ─────────────────────────────────────────────────────────────────────────────
@@ -2221,7 +2261,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'housing.buy-home',
     domain: '房东与租客',
-    title: '房主在家「此地」把房子卖给人 → 买家答应 → 钱和产权同时过户（守恒）→ 买家搬进自己的新房',
+    title:
+      '房主在家「此地」卖房（写明哪天前搬走交房）→ 买家答应 → 钱和产权同时过户（守恒），卖家欠一份「搬走交房」承诺 → 买家搬进新房 → 到日子卖家没搬，买家起诉',
     role: '卖房户 + 买房人',
     run: async (h) => {
       const registry = propertyRegistryOf(h.runtime.state.world);
@@ -2237,8 +2278,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
           (a) =>
             a.agentId !== seller &&
             a.residenceLocationId !== home &&
-            a.lifeStage !== 'child' &&
-            h.runtime.state.residents[a.agentId] !== undefined,
+            h.grownUps().includes(a.agentId),
         )
         .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId))[0]!.agentId;
       const price = 200_000;
@@ -2246,7 +2286,12 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const menu = await h.look(seller, { more: true });
       const item = menu.items.find((i) => /^把你在这里的房子.*卖给一个人/u.test(i.label));
       if (item === undefined) return { ok: false, step: '房主挂出卖房', reason: 'no-sell-item' };
-      const offer = await h.g2(seller, 'do', { handle: item.handle, to: buyer, amount: '2000 元' });
+      const offer = await h.g2(seller, 'do', {
+        handle: item.handle,
+        to: buyer,
+        amount: '2000 元',
+        when: '2 小时后',
+      });
       h.record('房主提出卖房', offer.ok, offer.ok ? '已提出' : `${offer.error}`);
       if (!offer.ok) return { ok: false, step: '房主提出卖房', reason: `${offer.error}` };
       const money = h.moneySupply();
@@ -2275,7 +2320,36 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       });
       const moved = move.ok && h.agent(buyer).residenceLocationId === home;
       h.record('买家的家改到新房', moved, `家=${h.agent(buyer).residenceLocationId}`);
-      return moved ? { ok: true } : { ok: false, step: '买家的家改到新房', reason: 'not-moved' };
+      if (!moved) return { ok: false, step: '买家的家改到新房', reason: 'not-moved' };
+      // The seller's promise to move out by the agreed day: an obligation the buyer holds.
+      const handover = Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+        (o) => o.debtorId === seller && o.creditorId === buyer && o.content.kind === 'deed',
+      );
+      h.record(
+        '卖家欠「搬走交房」的承诺',
+        handover !== undefined,
+        handover === undefined ? '没有' : `${handover.id} 到期 ${handover.dueAt / HOUR_MS} 小时`,
+      );
+      if (handover === undefined)
+        return { ok: false, step: '卖家欠「搬走交房」的承诺', reason: 'no-handover' };
+      h.advanceTo(handover.dueAt + 60_000);
+      const stayed = h.agent(seller).residenceLocationId === home;
+      const sue = await h.g2(buyer, 'appeal', {
+        action: 'file',
+        ref: handover.id,
+        text: '卖家到日子没搬走，不交房',
+      });
+      const caseId = (sue.parsed?.data as { case?: string } | undefined)?.case;
+      const filed = caseId === undefined ? undefined : h.runtime.state.agreements?.cases[caseId];
+      const ok2 = stayed && sue.ok && filed?.respondentId === seller;
+      h.record(
+        '到日子卖家没搬，买家起诉',
+        ok2,
+        sue.ok
+          ? `卖家仍住原处=${stayed}；立案 ${caseId}（被告 ${filed?.respondentId}）`
+          : `${sue.error}`,
+      );
+      return ok2 ? { ok: true } : { ok: false, step: '到日子卖家没搬，买家起诉', reason: 'sue' };
     },
   },
   {
@@ -2294,12 +2368,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const home = h.agent(borrower).residenceLocationId!;
       const lender = h
         .adultAgents()
-        .filter(
-          (a) =>
-            a.agentId !== borrower &&
-            a.lifeStage !== 'child' &&
-            h.runtime.state.residents[a.agentId] !== undefined,
-        )
+        .filter((a) => a.agentId !== borrower && h.grownUps().includes(a.agentId))
         .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId))[0]!.agentId;
       await h.goAndArrive(borrower, home);
       const menu = await h.look(borrower, { more: true });
@@ -2416,6 +2485,123 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         `店主付 ${paidByOwner / 100} 元，财政变化 ${toTreasury / 100} 元（含同期其他收支），货币总量不变=${h.moneySupply() === money}`,
       );
       return ok ? { ok: true } : { ok: false, step: '欠债从店主兜里结进镇财政', reason: 'debt' };
+    },
+  },
+  {
+    id: 'housing.town-sues-unpaid-rent',
+    domain: '房东与租客',
+    title:
+      '店主交不起地租、欠镇上的债 → 镇长在「政务」以职位身份代镇上起诉（诉讼费财政出）→ 法官判划款进财政（守恒）',
+    role: '店主 + 镇长 + 法官',
+    run: async (h) => {
+      const lease = Object.values(h.runtime.state.w1?.leases.leases ?? {})
+        .filter((l) => l.lessorId === 'public' && h.runtime.state.world.enterprises[l.lesseeId])
+        .sort(
+          (a, b) => a.due.firstDueAt - b.due.firstDueAt || a.leaseId.localeCompare(b.leaseId),
+        )[0];
+      if (lease === undefined) return { ok: false, step: '找租地的店', reason: 'no-lease' };
+      const firm = h.enterprise(lease.lesseeId);
+      const owner = firm.ownerAgentId;
+      // The shop's cash out to the owner, and the owner's pocket to family but for 50 元.
+      const draw = await h.pickAndDo(owner, {
+        step: '店主把店里的钱都提走',
+        app: '组织',
+        more: true,
+        match: new RegExp(`从${firm.name}提钱给自己`, 'u'),
+        amount: `${Math.floor(firm.balance / 100)} 元`,
+      });
+      if (!draw.ok) return { ok: false, step: '店主把店里的钱都提走', reason: 'draw' };
+      const keep = Math.floor(lease.rentPerPeriod / 2);
+      const give = await h.pickAndDo(owner, {
+        step: '店主把钱垫给家里人，只留一点',
+        more: true,
+        match: /^给家里人 /u,
+        amount: `${Math.floor((h.agent(owner).balance - keep) / 100)} 元`,
+      });
+      if (!give.ok) return { ok: false, step: '店主把钱垫给家里人，只留一点', reason: 'give' };
+      const ids = h.grownUps().filter((id) => id !== owner);
+      const mayor = ids[0]!;
+      const judge = ids[1]!;
+      for (const [who, office, title] of [
+        [mayor, 'mayor', '镇长'],
+        [judge, 'judge', '法官'],
+      ] as const) {
+        const elected = await elect(h, office, title, who, ids.slice(2, 7));
+        if (!elected.ok) return elected;
+      }
+      const closes = Math.max(
+        ...['mayor', 'judge'].map(
+          (office) =>
+            h.runtime.state.world.publicGovernance?.authority.offices?.seats[office]
+              ?.electionClosesAt ?? 0,
+        ),
+      );
+      h.advanceTo(Math.max(closes + 60_000, lease.due.firstDueAt));
+      const seats = h.runtime.state.world.publicGovernance?.authority.offices?.seats;
+      const seated =
+        seats?.['mayor']?.holder?.residentId === mayor &&
+        seats['judge']?.holder?.residentId === judge;
+      h.record(
+        '镇长、法官选出',
+        seated,
+        `镇长=${seats?.['mayor']?.holder?.residentId}，法官=${seats?.['judge']?.holder?.residentId}`,
+      );
+      if (!seated) return { ok: false, step: '镇长、法官选出', reason: 'not-seated' };
+      const debt = Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+        (o) => o.source.kind === 'lease' && o.source.id === lease.leaseId,
+      );
+      h.record(
+        '交不起地租成了欠镇上的债',
+        debt !== undefined && debt.status === 'open' && debt.debtorId === owner,
+        `${debt?.id ?? '无'}：${debt?.debtorId} 欠 ${debt?.creditorId}，状态 ${debt?.status}`,
+      );
+      if (debt === undefined || debt.status !== 'open')
+        return { ok: false, step: '交不起地租成了欠镇上的债', reason: 'no-open-debt' };
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const file = await h.pickAndDo(mayor, {
+        step: '镇长代镇上起诉',
+        app: '政务',
+        more: true,
+        match: /^以镇长身份代镇上起诉/u,
+      });
+      const filed = Object.values(h.runtime.state.agreements?.cases ?? {}).find(
+        (x) => x.subject.kind === 'obligation' && x.subject.id === debt.id,
+      );
+      const feeFromTreasury = (h.runtime.state.world.treasury ?? 0) - treasuryBefore;
+      const okFile = file.ok && filed?.filerId === 'public' && filed.respondentId === owner;
+      h.record(
+        '立案在镇上名下',
+        okFile,
+        `原告=${filed?.filerId}，被告=${filed?.respondentId}，财政因立案变化 ${feeFromTreasury / 100} 元（诉讼费由财政出给财政自己）`,
+      );
+      if (!okFile || filed === undefined)
+        return { ok: false, step: '立案在镇上名下', reason: 'not-filed-for-town' };
+      const money = h.moneySupply();
+      const before = h.runtime.state.world.treasury ?? 0;
+      const ownerBefore = h.agent(owner).balance;
+      const rule = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: filed.id,
+        text: '欠镇上的地租先付能付的部分',
+        remedies: [{ kind: 'transfer', from: owner, to: 'public', amount: `${keep / 100} 元` }],
+      });
+      const toTreasury = (h.runtime.state.world.treasury ?? 0) - before;
+      const fromOwner = ownerBefore - h.agent(owner).balance;
+      // Paid up to what the owner holds now (the rest a judgment debt), all into the treasury.
+      const ok =
+        rule.ok &&
+        toTreasury > 0 &&
+        toTreasury === fromOwner &&
+        fromOwner <= keep &&
+        h.moneySupply() === money;
+      h.record(
+        '判决划款进财政',
+        ok,
+        rule.ok
+          ? `店主付 ${fromOwner / 100} 元，财政收 ${toTreasury / 100} 元，货币总量不变=${h.moneySupply() === money}`
+          : `${rule.error}`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '判决划款进财政', reason: 'ruling' };
     },
   },
   {
@@ -2657,6 +2843,96 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return ok
         ? { ok: true }
         : { ok: false, step: '遗嘱先付，余下归家里人', reason: 'succession' };
+    },
+  },
+  {
+    id: 'household.home-succession',
+    domain: '家庭',
+    title:
+      '房主在家庭菜单立遗嘱把房子留给外人 → 受益人、执行人答应 → 房主去世，房子过户给受益人；另一位房主没立遗嘱去世，房子照继承顺序归伴侣',
+    role: '两位房主 + 受益人 + 执行人 + 伴侣',
+    vitality: true,
+    run: async (h) => {
+      const registry = () => propertyRegistryOf(h.runtime.state.world);
+      const partnersOf = (id: string) =>
+        Object.values(h.runtime.state.households?.partnerships ?? {})
+          .filter((p) => p.status === 'active' && p.memberIds.includes(id))
+          .flatMap((p) => p.memberIds.filter((m) => m !== id));
+      const family = (id: string) =>
+        new Set(
+          [
+            ...Object.values(h.runtime.state.households?.kin ?? {}),
+            ...Object.values(h.runtime.state.households?.partnerships ?? {}),
+          ]
+            .filter((g) => g.memberIds.includes(id))
+            .flatMap((g) => g.memberIds),
+        );
+      const holders = Object.values(registry().records)
+        .filter((r) => r.rightKind === 'building-title' && partnersOf(r.holderId).length > 0)
+        .sort((a, b) => a.propertyId.localeCompare(b.propertyId));
+      const [willed, intestate] = holders;
+      if (willed === undefined || intestate === undefined)
+        return { ok: false, step: '找两位有伴侣的房主', reason: 'none' };
+      const owner = willed.holderId;
+      const kin = family(owner);
+      const outsiders = h
+        .grownUps()
+        .filter(
+          (id) => !kin.has(id) && id !== intestate.holderId && !family(intestate.holderId).has(id),
+        );
+      const [beneficiary, executor] = outsiders;
+      if (beneficiary === undefined || executor === undefined)
+        return { ok: false, step: '找受益人和执行人', reason: 'none' };
+      const menu = await h.look(owner, { more: true });
+      const item = menu.items.find((i) =>
+        new RegExp(`^立遗嘱：身后把你的房子（产权 ${willed.propertyId}）`, 'u').test(i.label),
+      );
+      if (item === undefined) return { ok: false, step: '立遗嘱留房子', reason: 'no-item' };
+      const made = await h.g2(owner, 'do', {
+        handle: item.handle,
+        to: `${beneficiary},${executor}`,
+      });
+      h.record(
+        '立遗嘱留房子',
+        made.ok,
+        made.ok ? `${willed.propertyId} 留给 ${beneficiary}` : `${made.error}`,
+      );
+      if (!made.ok) return { ok: false, step: '立遗嘱留房子', reason: `${made.error}` };
+      for (const [who, role] of [
+        [beneficiary, '受益人'],
+        [executor, '执行人'],
+      ] as const) {
+        const yes = await h.pickAndDo(who, {
+          step: `${role}答应`,
+          more: true,
+          match: new RegExp(`^答应 .*的遗嘱，做${role}`, 'u'),
+        });
+        if (!yes.ok) return { ok: false, step: `${role}答应`, reason: 'respond-failed' };
+      }
+      // The script stands in for nature (health to zero); death and estate are the world's own.
+      (h.agent(owner).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      const toBeneficiary = registry().records[willed.propertyId]?.holderId;
+      h.record(
+        '房主去世，房子照遗嘱过户',
+        toBeneficiary === beneficiary,
+        `产权人=${toBeneficiary}`,
+      );
+      if (toBeneficiary !== beneficiary)
+        return { ok: false, step: '房主去世，房子照遗嘱过户', reason: 'will' };
+      const other = intestate.holderId;
+      const partner = partnersOf(other)[0]!;
+      (h.agent(other).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      const toPartner = registry().records[intestate.propertyId]?.holderId;
+      h.record(
+        '没遗嘱的房主去世，房子归伴侣',
+        toPartner === partner,
+        `产权人=${toPartner}，伴侣=${partner}`,
+      );
+      return toPartner === partner
+        ? { ok: true }
+        : { ok: false, step: '没遗嘱的房主去世，房子归伴侣', reason: 'household-order' };
     },
   },
   {
@@ -3102,6 +3378,95 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return housed
         ? { ok: true }
         : { ok: false, step: '外来务工者答应租屋', reason: moveIn.error ?? 'rent-mismatch' };
+    },
+  },
+
+  {
+    id: 'external.migrant-rent-monthly',
+    domain: '外部',
+    title:
+      '两个外来务工者租屋付了第一个月 → 下个月房租成了欠房东的义务 → 到期：钱包够的那个续交一个月（房东收钱、住到下个月）；钱包空了的那个过宽限记违约',
+    role: '房东 + 两个外来务工者（轻量会话）',
+    run: async (h) => {
+      const cohort = h.runtime.townDefinition.w3?.migrantLabor;
+      if (cohort === undefined) return { ok: false, step: '外来务工条款', reason: 'no-cohort' };
+      const visitors = [`${cohort.cohortId}-0001`, `${cohort.cohortId}-0002`];
+      const city = () => readW3CityProjection(h.runtime.state.world);
+      const landlord = h.findUnemployed(50_000);
+      const home = h.agent(landlord).residenceLocationId!;
+      await h.goAndArrive(landlord, home);
+      for (const visitor of visitors) {
+        const came = h.runtime.migrantInvoke(visitor, {
+          requestId: `loop-room-come-${visitor}`,
+          operation: 'migrant.consider',
+          payload: JSON.stringify({ decision: 'come' }),
+        });
+        if (!came.ok) return { ok: false, step: '外来务工者来镇上', reason: `${came.error}` };
+        const offer = await h.pickAndDo(landlord, {
+          step: `把屋子租给 ${visitor}`,
+          more: true,
+          match: new RegExp(`^把你家（这里）的一间屋租给外来务工的 ${visitor}`, 'u'),
+          amount: '50 元',
+        });
+        if (!offer.ok) return { ok: false, step: `把屋子租给 ${visitor}`, reason: 'offer' };
+        const rent = h.runtime.migrantInvoke(visitor, {
+          requestId: `loop-room-rent-${visitor}`,
+          operation: 'migrant.rent',
+          payload: JSON.stringify({
+            visitorId: visitor,
+            landlordId: landlord,
+            placeId: home,
+            monthlyRent: 50,
+            floorAreaM2: 12,
+          }),
+        });
+        if (!rent.ok) return { ok: false, step: `${visitor} 租下`, reason: `${rent.error}` };
+      }
+      // The second sends all they have home.
+      const [keeper, spender] = visitors as [string, string];
+      const wallet = city()?.migrants?.[spender]?.walletBalance ?? 0;
+      if (wallet > 0) {
+        const remit = h.runtime.migrantInvoke(spender, {
+          requestId: 'loop-room-remit',
+          operation: 'migrant.remit',
+          payload: JSON.stringify({ amount: wallet / 100 }),
+        });
+        if (!remit.ok) return { ok: false, step: '寄钱回家', reason: `${remit.error}` };
+      }
+      h.advance(60_000);
+      const owed = (visitor: string) =>
+        Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+          (o) => o.source.kind === 'lease' && o.source.id === `migrant-room:${visitor}`,
+        );
+      const next = [owed(keeper), owed(spender)];
+      h.record(
+        '下个月房租成了欠房东的义务',
+        next.every((o) => o !== undefined && o.creditorId === landlord),
+        next
+          .map(
+            (o) =>
+              `${o?.debtorId} 欠 ${o?.creditorId} ${o?.content.kind === 'money' ? o.content.amountCents / 100 : '?'} 元，${o === undefined ? '' : o.dueAt / HOUR_MS} 小时到期`,
+          )
+          .join('；'),
+      );
+      if (next.some((o) => o === undefined))
+        return { ok: false, step: '下个月房租成了欠房东的义务', reason: 'no-obligation' };
+      const paidThrough = city()?.migrants?.[keeper]?.housing?.paidThrough ?? 0;
+      const landlordBefore = h.agent(landlord).balance;
+      const walletBefore = city()?.migrants?.[keeper]?.walletBalance ?? 0;
+      h.advanceTo(next[1]!.graceUntil + 60_000);
+      const walletPaid = walletBefore - (city()?.migrants?.[keeper]?.walletBalance ?? 0);
+      const kept = h.runtime.state.agreements?.obligations[next[0]!.id]?.status;
+      const lapsed = h.runtime.state.agreements?.obligations[next[1]!.id]?.status;
+      const extended = city()?.migrants?.[keeper]?.housing?.paidThrough ?? 0;
+      const got = h.agent(landlord).balance - landlordBefore;
+      const ok = kept === 'fulfilled' && extended > paidThrough && lapsed === 'defaulted';
+      h.record(
+        '到期续交与违约',
+        ok,
+        `${keeper}：${kept}，住到 ${extended / HOUR_MS} 小时（原 ${paidThrough / HOUR_MS}），钱包付 ${walletPaid / 100} 元给房东；${spender}：${lapsed}；房东账户这期间净变化 ${got / 100} 元（含他自己的开销）`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '到期续交与违约', reason: 'monthly-rent' };
     },
   },
 

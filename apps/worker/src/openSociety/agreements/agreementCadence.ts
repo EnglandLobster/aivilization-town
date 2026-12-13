@@ -18,6 +18,7 @@ import { unpaidEarnedCents } from '@aivilization/enterprise';
 import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
+import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { mergeStepEffects, settleLegs, withSecurityReleases } from './settlement';
@@ -67,6 +68,20 @@ export function settleAgreementsNow(input: {
         lapsed: lapsedIds.has(o.id),
         requestId: `${input.requestId}:${o.id}`,
       });
+      if (step === undefined) continue;
+      effects = mergeStepEffects(effects, step);
+      running = applyOpenSocietyEffects(running, step);
+      continue;
+    }
+    // A migrant's month of rent is paid from their wallet, extending the paid month.
+    if (isMigrantRoomRent(o)) {
+      const paid = migrantRentPayment(running, input.manifest.simulationId, o, input.requestId);
+      const step =
+        paid !== undefined
+          ? mergeStepEffects({ agreementEvents: [obligationFulfilled(o, at, 'auto')] }, paid)
+          : lapsedIds.has(o.id)
+            ? { agreementEvents: [obligationDefaulted(o, at)] }
+            : undefined;
       if (step === undefined) continue;
       effects = mergeStepEffects(effects, step);
       running = applyOpenSocietyEffects(running, step);

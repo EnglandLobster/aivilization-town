@@ -56,3 +56,18 @@ export function caseJudgeOf(world: WorldProjection, c: Case): string | undefined
     c.judgeKind === 'court' ? courtJudgeOf(world, [c.filerId, c.respondentId]) : undefined,
   );
 }
+
+/**
+ * Who acts for the town in its own claims (opening-tenure-v1 follow-up): the holder of the office
+ * that pays from the treasury (the mayor). Undefined while that seat is vacant: the town's cases
+ * are the town's (filed as `public`), so they wait, as a court case waits for a judge.
+ */
+export function townRepresentativeOf(world: WorldProjection): string | undefined {
+  const offices = world.publicGovernance?.authority.offices;
+  for (const office of offices?.offices ?? []) {
+    if (!office.actions.includes('pay')) continue;
+    const holder = offices!.seats[office.id]?.holder?.residentId;
+    if (holder !== undefined) return holder;
+  }
+  return undefined;
+}

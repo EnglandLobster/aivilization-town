@@ -134,6 +134,7 @@ export * from './publicCourts';
 export * from './agreementSettlement';
 export * from './clinicCare';
 export * from './residencePermit';
+export * from './residentEstateTitles';
 export * from './townDefinition';
 export * from './definitionAudit';
 export * from './definitionAuditV2';

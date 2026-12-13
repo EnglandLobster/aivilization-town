@@ -84,9 +84,10 @@ function settlementEffects(
     projection: state.world,
     ref: input.ref,
     reason: input.reason,
+    // A payment owed to the town (`public`) goes into the treasury.
     transfers: input.transfers.map((t) => ({
       from: t.from,
-      ...(t.to === undefined ? {} : { to: t.to }),
+      ...(t.to === undefined || t.to === PUBLIC_CREDITOR ? {} : { to: t.to }),
       amount: t.amountCents,
     })),
     ...(input.goods === undefined ? {} : { goods: input.goods }),

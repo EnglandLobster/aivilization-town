@@ -46,7 +46,6 @@ import {
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
 import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { verifiedTownDefinition } from '../townDefinition';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -54,15 +53,6 @@ const MONTH_DAYS = 30;
 const MONTH_MS = MONTH_DAYS * DAY_MS;
 const EXPOSURE_DWELL_MS = 8 * 3_600_000;
 const UTILITY_BILL_GRACE_MS = 3 * DAY_MS;
-
-const definitionCache = new WeakMap<OpenSocietyManifest, TownDefinition>();
-function definitionOf(manifest: OpenSocietyManifest): TownDefinition {
-  const cached = definitionCache.get(manifest);
-  if (cached !== undefined) return cached;
-  const loaded = verifiedTownDefinition(manifest);
-  definitionCache.set(manifest, loaded);
-  return loaded;
-}
 
 /** First living adult in a household (deterministic order) to pay household-level utility bills. */
 function householdPayerOf(
@@ -153,8 +143,8 @@ export function advanceFiscalCadences(input: {
   readonly now: number;
 }): OpenSocietyEffects | undefined {
   if (input.now <= input.from) return undefined;
-  const definition = definitionOf(input.manifest);
-  if (definition.gen2 === undefined) return undefined;
+  const definition = input.manifest.townDefinition;
+  if (definition?.gen2 === undefined) return undefined;
 
   const w1 = new Set<string>(input.manifest.enabledW1Features ?? []);
   const w2a = new Set<string>(input.manifest.enabledW2aFeatures ?? []);

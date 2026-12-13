@@ -74,7 +74,7 @@ describe('generation-2 seam', () => {
       ['parcel-commons-woodlot', 'county-woodlot'],
       ['parcel-commons-fishpond', 'county-fishpond'],
     ]);
-    expect(g2.materials.goodIds['鱼']).toBe('county-g2-fish');
+    expect(g2.materials.goodIds?.['鱼']).toBe('county-g2-fish');
     // g2SectorTax sets initial 500-yuan small-business exemption, 5% agriculture subsidy, and
     // adds `agriculture` to governable budget services.
     expect(g2.features.townGovernance?.allowedBudgetServices).toContain('agriculture');

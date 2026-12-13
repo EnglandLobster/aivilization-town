@@ -883,6 +883,10 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         if (!gave.ok) return { ok: false, step: '构造困难户', reason: `${gave.error}` };
       }
 
+      // Snapshot world sequence before enacting subsidy/relief so we capture every SubsidyPaid
+      // emitted both during the second proposal's voting window and during the 2-day advance.
+      const eventsBefore = h.runtime.state.worldSequence;
+
       // Enact low-income subsidy (minimumBalance = 100 元) & hunger relief (satiety < 35 -> 30 元).
       const propSub = await h.pickAndDo(proposer, {
         step: '发起全镇低保提案',
@@ -910,7 +914,6 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         return { ok: false, step: '饥饿救济公投通过执行', reason: 'relief-vote-failed' };
 
       // Advance 2 days so both low-income subsidy & daily hunger relief boundaries settle!
-      const eventsBefore = h.runtime.state.worldSequence;
       h.advanceTo(h.runtime.state.world.clock.now + 2 * DAY_MS);
       const events = committedWorldEvents(h, eventsBefore);
       const subEvents = events.filter((ev) => ev.type === 'SubsidyPaid');

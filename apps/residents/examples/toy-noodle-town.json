@@ -1,6 +1,7 @@
 {
   "version": "town-definition-v1",
   "id": "example-toy-noodle-town-v1",
+  "money": "money-cents-v1",
   "economy": {
     "goods": {
       "goods": [
@@ -133,8 +134,8 @@
       "cadenceMs": 3600000,
       "commodityReserveFloor": 25,
       "commodityReserveCeiling": 100000,
-      "currencyReserveFloor": 250,
-      "currencyReserveCeiling": 1000000,
+      "currencyReserveFloor": 25000,
+      "currencyReserveCeiling": 100000000,
       "maxAdjustmentRatioPerCadence": 0.1
     },
     "outsideTrader": {
@@ -156,17 +157,17 @@
   "enterprise": {
     "firms": {
       "policyVersion": "agent-enterprise-v3",
-      "minimumInitialCapital": 100,
-      "maximumInitialCapital": 1000000,
+      "minimumInitialCapital": 10000,
+      "maximumInitialCapital": 100000000,
       "maximumEmployees": 100,
       "solvency": {
         "evaluationCadenceMs": 3600000,
-        "minimumCashBalance": 1,
+        "minimumCashBalance": 100,
         "gracePeriodMs": 21600000
       },
       "dividend": {
         "paymentCadenceMs": 86400000,
-        "minimumCashReserve": 100,
+        "minimumCashReserve": 10000,
         "payoutRatio": 0.25
       }
     }
@@ -181,7 +182,7 @@
       "reserveRatio": 0.2,
       "maxLoansPerAgent": 1,
       "graceMissedPayments": 3,
-      "baseLoanLimit": 5000,
+      "baseLoanLimit": 500000,
       "creditLimitRepaidBonusRatio": 0.2,
       "creditLimitDefaultPenaltyRatio": 0.5,
       "creditLimitMinMultiplier": 0.1,
@@ -198,7 +199,7 @@
           "minResidentialTier": 1,
           "educationFloor": 0,
           "eligibilityShare": 1,
-          "baseWage": 14,
+          "baseWage": 1400,
           "wageRegime": "static",
           "source": "toy noodle town (example data)"
         },
@@ -208,7 +209,7 @@
           "minResidentialTier": 1,
           "educationFloor": 0,
           "eligibilityShare": 1,
-          "baseWage": 11,
+          "baseWage": 1100,
           "wageRegime": "static",
           "source": "toy noodle town (example data)"
         }
@@ -264,7 +265,7 @@
           }
         ],
         "arrearsDowngradeThresholdHours": 72,
-        "landValueCoefficientPerHour": 1
+        "landValueCoefficientPerHour": 100
       },
       "landValue": {
         "policyVersion": "land-value-v1",
@@ -295,14 +296,14 @@
     "healthcare": {
       "healthRecoveryPerSecond": 1,
       "treatmentCost": {
-        "currencyCostPerSecond": 0.02,
+        "currencyCostPerSecond": 2,
         "source": "AIvilization v0 Section 3.1.1 healthcare recovery action and resource-constrained survival default runtime tuning"
       }
     },
     "education": {
       "investment": {
         "policyVersion": "education-investment-v1",
-        "currencyCostPerHour": 20,
+        "currencyCostPerHour": 2000,
         "inventoryCostsPerHour": {},
         "source": "AIvilization v0 Section 3.2.1 requires resource-consuming education; education-investment-v1 is a repository policy decision because the paper does not specify cost rates"
       },
@@ -321,12 +322,12 @@
           2
         ],
         "levelTuitionPerHour": {
-          "0": 20,
-          "1": 20,
-          "2": 20,
-          "3": 25,
-          "4": 30,
-          "5": 40
+          "0": 2000,
+          "1": 2000,
+          "2": 2000,
+          "3": 2500,
+          "4": 3000,
+          "5": 4000
         },
         "employedStudyEfficiencyRatio": 0.3,
         "examCycleDurationMs": 86400000,
@@ -376,11 +377,11 @@
       "neutralRate": 0.1,
       "incomeTaxBrackets": [
         {
-          "upToAmount": 300,
+          "upToAmount": 30000,
           "rate": 0
         },
         {
-          "upToAmount": 800,
+          "upToAmount": 80000,
           "rate": 0.08
         },
         {
@@ -395,9 +396,9 @@
     "lifestyle": {
       "policyVersion": "lifestyle-v1",
       "netWorthBoundaries": [
-        500,
-        2000,
-        10000
+        50000,
+        200000,
+        1000000
       ],
       "strugglingNonSurvivalSpendCapRatio": 0.3,
       "wellbeingSpendCapMultiplierRange": [
@@ -420,19 +421,19 @@
     "publicBudget": {
       "policyVersion": "public-budget-v1",
       "cadenceMs": 3600000,
-      "minimumTreasuryReserve": 100,
+      "minimumTreasuryReserve": 10000,
       "allocations": [
         {
           "service": "education",
-          "amountPerCadence": 10
+          "amountPerCadence": 1000
         },
         {
           "service": "healthcare",
-          "amountPerCadence": 10
+          "amountPerCadence": 1000
         },
         {
           "service": "infrastructure",
-          "amountPerCadence": 10
+          "amountPerCadence": 1000
         }
       ]
     },
@@ -617,10 +618,10 @@
   },
   "founding": {
     "endowment": {
-      "treasury": 2000,
-      "bankReserves": 10000,
+      "treasury": 200000,
+      "bankReserves": 1000000,
       "marketCommodityReserve": 50,
-      "marketCurrencyReserve": 300
+      "marketCurrencyReserve": 30000
     },
     "population": {
       "kind": "explicit",
@@ -635,7 +636,7 @@
           "locationId": "east-noodles",
           "residenceLocationId": "east-home",
           "educationScore": 30,
-          "balance": 800,
+          "balance": 80000,
           "residentialTier": 1,
           "job": "Cook",
           "inventory": {
@@ -653,7 +654,7 @@
           "locationId": "west-field",
           "residenceLocationId": "west-home",
           "educationScore": 5,
-          "balance": 500,
+          "balance": 50000,
           "residentialTier": 1,
           "job": "Farmer",
           "inventory": {
@@ -667,7 +668,7 @@
           "locationId": "east-square",
           "residenceLocationId": "east-home",
           "educationScore": 10,
-          "balance": 200,
+          "balance": 20000,
           "residentialTier": 1,
           "job": null,
           "inventory": {}
@@ -773,7 +774,7 @@
           "set-courts"
         ],
         "termMs": 259200000,
-        "salaryPerDay": 30
+        "salaryPerDay": 3000
       },
       {
         "id": "treasurer",
@@ -784,7 +785,7 @@
           "set-housing"
         ],
         "termMs": 259200000,
-        "salaryPerDay": 20
+        "salaryPerDay": 2000
       },
       {
         "id": "bank-governor",
@@ -793,7 +794,7 @@
           "set-bank"
         ],
         "termMs": 259200000,
-        "salaryPerDay": 20
+        "salaryPerDay": 2000
       },
       {
         "id": "judge",
@@ -802,34 +803,34 @@
           "rule-case"
         ],
         "termMs": 259200000,
-        "salaryPerDay": 20
+        "salaryPerDay": 2000
       }
     ],
     "courts": {
-      "filingFee": 10,
-      "maxOrderedPayment": 200,
+      "filingFee": 1000,
+      "maxOrderedPayment": 20000,
       "pendingLimitMs": 259200000,
       "docketCapacity": 20
     },
     "transit": {
-      "fare": 5,
+      "fare": 500,
       "headwayMinutes": 60,
       "seats": 8,
       "speedFactor": 2.5,
-      "costPerDeparture": 10
+      "costPerDeparture": 1000
     },
     "logistics": {
       "standard": {
-        "baseFee": 2,
-        "feePerMinute": 0.05,
-        "feePerUnit": 0.2,
+        "baseFee": 200,
+        "feePerMinute": 5,
+        "feePerUnit": 20,
         "speedFactor": 3,
         "dailyCapacityUnitsPerSettlement": 200
       },
       "express": {
-        "baseFee": 5,
-        "feePerMinute": 0.15,
-        "feePerUnit": 0.5,
+        "baseFee": 500,
+        "feePerMinute": 15,
+        "feePerUnit": 50,
         "speedFactor": 1,
         "dailyCapacityUnitsPerSettlement": 50
       },
@@ -853,10 +854,10 @@
         "healthcare",
         "infrastructure"
       ],
-      "maximumAllocationPerCadence": 1000000,
-      "maximumTreasuryReserve": 1000000000,
-      "maximumSubsidyBalanceFloor": 1000000,
-      "maximumSubsidyPerCadence": 1000000,
+      "maximumAllocationPerCadence": 100000000,
+      "maximumTreasuryReserve": 100000000000,
+      "maximumSubsidyBalanceFloor": 100000000,
+      "maximumSubsidyPerCadence": 100000000,
       "source": "toy noodle town (example data)"
     },
     "socialMatters": {

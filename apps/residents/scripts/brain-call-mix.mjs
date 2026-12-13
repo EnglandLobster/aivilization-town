@@ -1457,8 +1457,8 @@ export function collectStage2Metrics(records, manifest) {
         } else if (type === 'PublicCareCharged') {
           // public-services-v1: patient share, healthcare budget and treasury pay one admission.
           clinic.treatmentCharges += 1;
-          if (Number.isFinite(payload?.quote?.totalMicros))
-            clinic.revenue += payload.quote.totalMicros / 1_000_000;
+          if (Number.isFinite(payload?.quote?.totalCents))
+            clinic.revenue += payload.quote.totalCents / 100;
           if (typeof payload?.agentId === 'string') {
             clinic.patients.add(payload.agentId);
             consultationPatients.add(payload.agentId);
@@ -1611,7 +1611,7 @@ export function collectStage2Metrics(records, manifest) {
         'the mechanism left no committed fact in this journal (a disabled stage 2 feature reports 0)',
       faceToFace: 'in-person statements are information facts; direct messages are MessageSent',
       clinic:
-        'revenue from real visit charges: MedicalTreatmentCharged, PublicCareCharged.totalMicros and care-station facility fees; patients deduplicated per person',
+        'revenue from real visit charges: MedicalTreatmentCharged, PublicCareCharged.totalCents and care-station facility fees; patients deduplicated per person',
       reviews:
         'one unified review per (fact, author); legacy market-street order reviews are listed apart',
       follow: 'effective follow/unfollow operations; a command is not counted twice',

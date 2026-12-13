@@ -256,7 +256,7 @@ try {
   const founderBalance = runtime.state.world.agents[founder].balance,
     managerBalance = runtime.state.world.agents[manager].balance;
   await execute(await decision('business.close', { expectedControlVersion: 3 }));
-  assert.equal(runtime.state.world.agents[founder].balance, founderBalance + 100);
+  assert.equal(runtime.state.world.agents[founder].balance, founderBalance + 10_000); // cents
   assert.equal(runtime.state.world.agents[manager].balance, managerBalance);
   assert.equal(runtime.state.world.agents[employee].job, null);
   assert.equal(runtime.state.world.moneySupply, supply);

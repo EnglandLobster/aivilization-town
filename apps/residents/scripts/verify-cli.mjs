@@ -110,7 +110,7 @@ try {
     'town bank deposit --amount 10 --request-id deposit-once',
   ]);
   assert.equal(deposit.code, 0, deposit.stdout + deposit.stderr);
-  assert.equal(runtime.state.world.agents[a].balance, 90);
+  assert.equal(runtime.state.world.agents[a].balance, 9_000); // cents: 100 元 less the 10 元 deposited
   assert.equal(runtime.state.world.moneySupply, runtime.manifest.initialWorld.moneySupply);
   assert.equal(
     (await execute(shell, ['-c', 'town bank deposit --amount 10 --request-id deposit-once']))

@@ -24,13 +24,13 @@ const manifest = createOpenSocietyManifest({
 const initialWorld = {
   ...manifest.initialWorld,
   // Explicit test scenario capital for later recapitalization; not a resident money-creation operation.
-  moneySupply: manifest.initialWorld.moneySupply + 900,
+  moneySupply: manifest.initialWorld.moneySupply + 90_000,
   agents: Object.fromEntries(
     Object.entries(manifest.initialWorld.agents).map(([id, a]) => [
       id,
       {
         ...a,
-        balance: a.balance + (id === manifest.residents[0].id ? 900 : 0),
+        balance: a.balance + (id === manifest.residents[0].id ? 90_000 : 0), // 900 元 in cents
         inventory: { ...a.inventory, Wood: 10 },
         locationId: 'workshop',
         job: null,
@@ -175,7 +175,7 @@ try {
     '--until',
     String(duration),
   ]);
-  assert.equal(claim().earnedMicros, 0);
+  assert.equal(claim().earnedCents, 0);
   assert.equal(runtime.state.world.agents[worker].balance, before.balance);
   await call(
     worker,
@@ -187,7 +187,7 @@ try {
   const advanced = runtime.advanceTime(partial, 'actual-productive-time');
   assert.equal(advanced.ok, true, advanced.error);
   assert.equal(claim().elapsedMs, partial);
-  assert.ok(claim().earnedMicros > claim().paidMicros);
+  assert.ok(claim().earnedCents > claim().paidCents);
   assert.equal(runtime.state.world.materials.productions.job.progressMs, partial);
   assert.equal(runtime.state.world.materials.stocks.stock.inventory.Book, 1);
   const decay = runtime.manifest.worldPolicies.calendar.physiologicalDecay;
@@ -218,14 +218,14 @@ try {
   await collect(other, outstanding, 1);
   await call(owner, ['business', 'fund', '--enterprise-id', 'firm', '--amount', '500']);
   const balance = runtime.state.world.agents[worker].balance,
-    tax = record().withheldMicros;
+    tax = record().withheldCents;
   await collect(worker, outstanding);
-  assert.equal(claim().paidMicros, claim().earnedMicros);
+  assert.equal(claim().paidCents, claim().earnedCents);
   assert.ok(
     Math.abs(
       runtime.state.world.agents[worker].balance -
         balance -
-        (claim().paidMicros - outstanding.paidMicros - record().withheldMicros + tax) / 1e6,
+        (claim().paidCents - outstanding.paidCents - record().withheldCents + tax),
     ) < 1e-8,
   );
   await collect(worker, outstanding, 1);

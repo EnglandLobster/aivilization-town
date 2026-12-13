@@ -174,8 +174,8 @@ try {
     'retry-run',
   );
   assert.deepEqual(again, one);
-  assert.equal(runtime.state.world.agents[b].balance, initial.b - 5);
-  assert.equal(runtime.state.world.agents[c].balance, initial.c + 5);
+  assert.equal(runtime.state.world.agents[b].balance, initial.b - 500); // 5 元 in cents
+  assert.equal(runtime.state.world.agents[c].balance, initial.c + 500);
   const message = Object.values(runtime.state.information.messages).at(-1);
   assert.equal(message.content, '本人授权的原话 $ 不执行');
   assert.equal(message.executedBy, a);

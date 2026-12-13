@@ -112,15 +112,15 @@ try {
   await call(a, ['city', 'observe', '--view', 'study', '--limit', '1']);
   const treasuryBefore = runtime.state.world.treasury;
   await call(b, ['education', 'study', '--duration-seconds', '3600']);
-  assert.ok(session(b).terms.allocation.treasuryMicros > 0);
+  assert.ok(session(b).terms.allocation.treasuryCents > 0);
   time(600000);
   const bPart = session(b);
   await close(b, bPart);
   // Canonical upkeep and other retained initial policies may also run; compare study's exact recorded refund.
   assert.ok(runtime.state.world.treasury < treasuryBefore);
   assert.equal(
-    session(b).applied.treasuryMicros,
-    Math.floor(session(b).terms.allocation.treasuryMicros / 6),
+    session(b).applied.treasuryCents,
+    Math.floor(session(b).terms.allocation.treasuryCents / 6),
   );
   assert.equal(residentStudyEscrowBalance(runtime.state.world.residentStudy), 0);
   await call(b, ['city', 'observe', '--view', 'study', '--section', bPart.id]);

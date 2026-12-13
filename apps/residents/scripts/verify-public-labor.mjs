@@ -94,7 +94,7 @@ try {
     '--labor-seconds',
     '3600',
   ]);
-  assert.equal(session().earnedMicros, 0);
+  assert.equal(session().earnedCents, 0);
   assert.equal(runtime.state.world.agents[worker].balance, before.agents[worker].balance);
   assert.deepEqual(runtime.state.world.agents[worker].physiology, before.agents[worker].physiology);
   assert.ok(runtime.state.world.treasury < before.treasury);
@@ -106,8 +106,8 @@ try {
   );
   assert.equal(runtime.advanceTime(600000, 'actual-public-work').ok, true);
   assert.equal(session().elapsedMs, 600000);
-  assert.ok(session().earnedMicros > 0);
-  assert.equal(session().earnedMicros, session().paidMicros);
+  assert.ok(session().earnedCents > 0);
+  assert.equal(session().earnedCents, session().paidCents);
   await call(worker, ['city', 'observe', '--view', 'labor']);
   const details = await call(worker, [
     'city',
@@ -129,7 +129,7 @@ try {
     String(session().revision),
   ]);
   assert.equal(session().status, 'interrupted');
-  assert.equal(session().paidMicros + session().refundedMicros, session().terms.grossMicros);
+  assert.equal(session().paidCents + session().refundedCents, session().terms.grossCents);
   await call(
     worker,
     [

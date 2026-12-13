@@ -23,13 +23,13 @@ const manifest = createOpenSocietyManifest({
 const initialWorld = {
   ...manifest.initialWorld,
   // Explicit test scenario capital for later recapitalization; not a resident money-creation operation.
-  moneySupply: manifest.initialWorld.moneySupply + 900,
+  moneySupply: manifest.initialWorld.moneySupply + 90_000,
   agents: Object.fromEntries(
     Object.entries(manifest.initialWorld.agents).map(([id, a]) => [
       id,
       {
         ...a,
-        balance: a.balance + (id === manifest.residents[0].id ? 900 : 0),
+        balance: a.balance + (id === manifest.residents[0].id ? 90_000 : 0), // 900 元 in cents
         locationId: 'workshop',
         job: null,
         physiology: { energy: 100, satiety: 100, health: 100 },
@@ -133,7 +133,7 @@ try {
   const before = runtime.state.world.agents[worker].balance;
   await call(worker, ['business', 'work', '--occupation-name', 'Maker', '--labor-seconds', '1800']);
   assert.equal(runtime.state.world.agents[worker].balance, before);
-  assert.equal(claim().earnedMicros, 0);
+  assert.equal(claim().earnedCents, 0);
   const started = session();
   await call(worker, ['city', 'observe', '--view', 'action']);
   await read(other, started.id, 1);
@@ -146,7 +146,7 @@ try {
   const advanced = runtime.advanceTime(600000, 'ten-minutes');
   assert.equal(advanced.ok, true, advanced.error);
   assert.equal(session().elapsedMs, 600000);
-  assert.ok(claim().earnedMicros > claim().paidMicros);
+  assert.ok(claim().earnedCents > claim().paidCents);
   await read(worker);
   await stop(worker, started, 1);
   await call(owner, ['business', 'close', '--enterprise-id', 'firm'], 1);
@@ -156,15 +156,14 @@ try {
   await collect(other, outstanding, 1);
   await call(owner, ['business', 'fund', '--enterprise-id', 'firm', '--amount', '200']);
   const balanceBefore = runtime.state.world.agents[worker].balance;
-  const taxBefore = runtime.state.world.residentLabor.withheldMicrosBySession[session().id] ?? 0;
+  const taxBefore = runtime.state.world.residentLabor.withheldCentsBySession[session().id] ?? 0;
   await collect(worker, outstanding);
-  const paid = claim().paidMicros - outstanding.paidMicros;
-  const tax = runtime.state.world.residentLabor.withheldMicrosBySession[session().id] - taxBefore;
+  const paid = claim().paidCents - outstanding.paidCents;
+  const tax = runtime.state.world.residentLabor.withheldCentsBySession[session().id] - taxBefore;
   assert.ok(
-    Math.abs(runtime.state.world.agents[worker].balance - balanceBefore - (paid - tax) / 1e6) <
-      1e-8,
+    Math.abs(runtime.state.world.agents[worker].balance - balanceBefore - (paid - tax)) < 1e-8,
   );
-  assert.equal(claim().paidMicros, claim().earnedMicros);
+  assert.equal(claim().paidCents, claim().earnedCents);
   assert.equal(runtime.state.world.enterprises.firm.wageArrears, 0);
   await collect(worker, outstanding, 1);
   await read(worker);

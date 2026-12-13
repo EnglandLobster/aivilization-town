@@ -147,8 +147,8 @@ try {
   assert.equal(Object.hasOwn(publicView.data, 'balance'), false);
   await call(c, ['funds', 'ledger', '--id', 'pool'], 1);
   await execute('pay');
-  assert.equal(runtime.state.world.agents[d].balance, targetBefore + 20);
-  assert.equal(runtime.state.world.agents[c].balance, donorBefore - 35);
+  assert.equal(runtime.state.world.agents[d].balance, targetBefore + 2_000); // cents
+  assert.equal(runtime.state.world.agents[c].balance, donorBefore - 3_500);
   await execute('pay', 1);
   const balance = await call(b, ['funds', 'read', '--id', 'pool']);
   assert.equal(balance.data.balance, 15);
@@ -160,7 +160,7 @@ try {
     note: '自主公共出资',
   });
   await execute('public-contribution');
-  assert.equal(runtime.state.world.treasury, treasuryBefore + 5);
+  assert.equal(runtime.state.world.treasury, treasuryBefore + 500); // 5 元 in cents
   await approval('settle', 'funds.beginSettlement', { controlVersion: 1 });
   await execute('settle');
   await call(

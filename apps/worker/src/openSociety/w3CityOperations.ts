@@ -490,8 +490,43 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
       // Shown in yuan per m² (rents are recorded in cents).
       Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
     );
+  // What residents have offered this person (work, a room), each accepted by calling its operation
+  // with the same payload: the offer's terms govern.
+  const offers = Object.values(context.state.agreements?.agreements ?? {})
+    .filter(
+      (a) =>
+        a.status === 'open' &&
+        a.counterpartyId === visitorId &&
+        a.expiresAt > context.state.world.clock.now,
+    )
+    .flatMap((a) =>
+      a.legs.flatMap((leg) =>
+        leg.kind === 'act'
+          ? [
+              {
+                from: a.proposerId,
+                text: a.text,
+                accept: { operation: leg.operation, payload: leg.payload },
+              },
+            ]
+          : [],
+      ),
+    );
+  const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
   return read({
     ...(candidate === undefined ? {} : { candidate }),
+    ...(inTown === undefined
+      ? {}
+      : {
+          inTown: {
+            walletBalance: inTown.walletBalance,
+            employers: inTown.employments
+              .filter((e) => e.to === undefined)
+              .map((e) => ({ employerId: e.employerId, wagePerDay: e.wagePerDay })),
+            ...(inTown.housing === undefined ? {} : { housing: inTown.housing }),
+          },
+        }),
+    ...(offers.length === 0 ? {} : { offers }),
     rentsPerM2ByDistrict: rents,
     seriesPublished: city.seriesPublished ?? {},
     considerationsToday: city.considerations?.visitorIds.length ?? 0,

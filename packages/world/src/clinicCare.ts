@@ -16,7 +16,6 @@ import {
 } from '@aivilization/economy';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
-import { registerWorldEventApplier } from './applierRegistry';
 
 export const CLINIC_CARE_VERSION = 'town-clinic-v1';
 
@@ -88,5 +87,3 @@ export function applyClinicFeeProjection(
     treasury: w.treasury + p.amount,
   };
 }
-
-registerWorldEventApplier(applyClinicFeeProjection);

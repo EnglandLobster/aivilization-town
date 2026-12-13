@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import { createTownManifest, OpenSocietyRuntime, townV2LifeFeatures } from '@aivilization/worker';
+import { readW3CityProjection } from '@aivilization/world';
 import { executeG2Tool, G2_RESIDENT_TOOLS } from './residentAgentToolsG2';
 import type { TownConnection } from './townConnection';
 
@@ -157,25 +158,15 @@ export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
       '在 residentAgentToolsG2.ts 的 respond.answer 枚举加入 enforce，并在 propose 说明中列出 secured-loan 与 mortgage 模板。',
   },
   {
-    id: 'GAP-HOUSING-NO-LEASE-MENU',
+    id: 'GAP-HOUSING-NO-PRIVATE-TITLE',
     severity: 'P1',
     domain: '房东与租客',
     summary:
-      '无租房/换房/续租/房产交易菜单，且 county-g2 开局 propertyRegistry 与 landTenure 为空（无法房产抵押或签租约）',
+      '县城二代开局没有一处私有房产：住宅与铺面都是向镇上（public）租的地，产权簿为空，房产买卖与房产抵押无从谈起；开局租约记了月租却从来没人收（w1 lastRentCheckpointAt 只初始化、无收租节拍），而开局欠款里又写着 h12 租住 h14 的屋子欠房租，文案与租约不一致',
     rootCause:
-      'world.choose_residence / upgrade_home / housing.lower / lease.sign / property.sell 均未接入菜单；county-g2 开局未将住宅与商铺产权写入 propertyRegistry（w3City.rents 仅是静态参考价）。',
+      'fishbowl 开局把全部地块写成 owner=public、全部租约 lessor=public；W1 land-tenure-v1 只建账不收租；W3 property-transfer-v1 的产权簿开局不落任何记录。',
     remedy:
-      '开局将真实住宅与商铺产权落入 propertyRegistry/landTenure，并在菜单或协议模板中提供租房与房产过户入口。',
-  },
-  {
-    id: 'GAP-EXTERNAL-NO-MIGRANT-MENU',
-    severity: 'P2',
-    domain: '外部',
-    summary:
-      '外来务工与落户（migrant.hire / pay / rent / remit / naturalization）全部藏在 feature.invoke，无菜单入口',
-    rootCause:
-      'W3 migrant-labor-v1 已在 county-g2 启用，但所有操作仅注册在 featureCommandTool 中，未接入职场/组织/此地菜单。',
-    remedy: '当外来务工者到镇时，在「此地」或「职场」菜单暴露雇佣、发薪与租房入口。',
+      '需主人定开局产权：哪些户自有住房（登记产权、可卖可押）、哪些户租谁的房；镇上的公租地按期收租进财政（与开局现金一起校准），h12/h14 的租住关系写成一份真实租约。',
   },
 ];
 
@@ -1566,31 +1557,87 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'housing.rent-and-lease',
     domain: '房东与租客',
-    title: '租房/签租约/交房租与开局房产产权登记闭环',
+    title:
+      '房东在家「此地」把屋子租给别人（租房约定）→ 租客答应付清房租 → 租客到房东那里「搬到这里住」',
     role: '房东 + 租客',
-    knownGapId: 'GAP-HOUSING-NO-LEASE-MENU',
     run: async (h) => {
+      const agents = Object.values(h.runtime.state.world.agents);
       const tenant = h.findUnemployed(50_000);
-      const menus = await h.lookEverywhere(tenant);
-      const hasHousingMenu = menus.some((i) => /租房|签租约|换房|买房|交房租/u.test(i.label));
+      const tenantHome = h.agent(tenant).residenceLocationId;
+      const landlord = agents
+        .filter(
+          (a) =>
+            a.agentId !== tenant &&
+            a.lifeStage !== 'child' &&
+            a.residenceLocationId !== undefined &&
+            a.residenceLocationId !== null &&
+            a.residenceLocationId !== tenantHome &&
+            h.runtime.state.residents[a.agentId] !== undefined,
+        )
+        .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0];
+      if (landlord === undefined) return { ok: false, step: '找房东', reason: 'no-landlord' };
+      const home = landlord.residenceLocationId!;
+      await h.goAndArrive(landlord.agentId, home);
+      const menu = await h.look(landlord.agentId, { more: true });
+      const item = menu.items.find((i) => /^把你住处.*的一间屋租给一个人/u.test(i.label));
+      if (item === undefined)
+        return { ok: false, step: '房东挂出租房', reason: 'no-let-room-item' };
+      const offer = await h.g2(landlord.agentId, 'do', {
+        handle: item.handle,
+        to: tenant,
+        amount: '300 元',
+        when: '7 天后',
+      });
+      h.record('房东提出租房约定', offer.ok, offer.ok ? '已提出' : `${offer.error}`);
+      if (!offer.ok) return { ok: false, step: '房东提出租房约定', reason: `${offer.error}` };
+      const moneyBefore = h.moneySupply();
+      const tenantBefore = h.agent(tenant).balance;
+      const landlordBefore = h.agent(landlord.agentId).balance;
+      const accept = await h.pickAndDo(tenant, {
+        step: '租客答应并付房租',
+        more: true,
+        match: /^答应 /u,
+      });
+      if (!accept.ok) return { ok: false, step: '租客答应并付房租', reason: 'accept-failed' };
+      const paid = tenantBefore - h.agent(tenant).balance;
+      const got = h.agent(landlord.agentId).balance - landlordBefore;
+      const conserved = paid === 30_000 && got === 30_000 && h.moneySupply() === moneyBefore;
+      h.record('核对房租从租客进房东', conserved, `租客付 ${paid / 100}元 / 房东收 ${got / 100}元`);
+      if (!conserved) return { ok: false, step: '核对房租从租客进房东', reason: 'rent-mismatch' };
+      await h.goAndArrive(tenant, home);
+      const move = await h.pickAndDo(tenant, {
+        step: '租客搬进来',
+        more: true,
+        match: /^搬到这里住/u,
+      });
+      if (!move.ok) return { ok: false, step: '租客搬进来', reason: 'move-failed' };
+      const moved = h.agent(tenant).residenceLocationId === home;
+      h.record('租客的家改到房东那里', moved, `家=${h.agent(tenant).residenceLocationId}`);
+      return moved
+        ? { ok: true }
+        : { ok: false, step: '租客的家改到房东那里', reason: 'residence-unchanged' };
+    },
+  },
+  {
+    id: 'housing.property-title-and-public-rent',
+    domain: '房东与租客',
+    title: '开局房产登记在产权簿（可买卖、可抵押），开局租约按期收租',
+    role: '开局住户',
+    knownGapId: 'GAP-HOUSING-NO-PRIVATE-TITLE',
+    run: (h) => {
       const properties = Object.keys(
         (h.runtime.state.world as { propertyRegistry?: { records?: Record<string, unknown> } })
           .propertyRegistry?.records ?? {},
       ).length;
-      const ok = hasHousingMenu && properties > 0;
-      h.record(
-        '核对租房菜单与开局产权登记',
-        ok,
-        `租房/换房菜单=${hasHousingMenu}；开局已登记房产数=${properties}`,
-      );
-      return ok
-        ? { ok: true }
-        : {
+      h.record('开局产权登记', properties > 0, `产权簿记录=${properties}`);
+      return properties > 0
+        ? Promise.resolve({ ok: true } as const)
+        : Promise.resolve({
             ok: false,
-            step: '核对租房菜单与开局产权登记',
-            reason: 'no-housing-lease-menu-and-zero-registered-properties',
+            step: '开局产权登记',
+            reason: 'no-private-titles-and-public-rent-never-collected',
             atRegisteredBreakpoint: true,
-          };
+          } as const);
     },
   },
   {
@@ -1939,22 +1986,103 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   {
     id: 'external.migrant-hire-and-rent',
     domain: '外部',
-    title: '通过菜单雇佣外来人口或向其出租房屋',
-    role: '雇主 / 房东',
-    knownGapId: 'GAP-EXTERNAL-NO-MIGRANT-MENU',
+    title:
+      '外来务工者到镇 → 居民在「职场」请他干活（对方在自己的会话里答应）→ 发工钱入他的钱包；在家把屋子租给他',
+    role: '雇主 / 房东 + 外来务工者（轻量会话）',
     run: async (h) => {
-      const owner = h.enterprise('farm-coop').ownerAgentId;
-      const menus = await h.lookEverywhere(owner);
-      const hasMigrant = menus.some((i) => /外来|务工|客工|落户/u.test(i.label));
-      h.record('检查外来人口菜单入口', hasMigrant, `菜单外来人口入口=${hasMigrant}`);
-      return hasMigrant
+      const cohort = h.runtime.townDefinition.w3?.migrantLabor;
+      if (cohort === undefined) return { ok: false, step: '外来务工条款', reason: 'no-cohort' };
+      const visitor = `${cohort.cohortId}-0001`;
+      const came = h.runtime.migrantInvoke(visitor, {
+        requestId: 'loop-migrant-come',
+        operation: 'migrant.consider',
+        payload: JSON.stringify({ decision: 'come' }),
+      });
+      h.record('外来务工者决定来镇上', came.ok, came.ok ? visitor : `${came.error}`);
+      if (!came.ok) return { ok: false, step: '外来务工者决定来镇上', reason: `${came.error}` };
+      const employer = h.findUnemployed(50_000);
+      const hire = await h.pickAndDo(employer, {
+        step: '职场请外来务工者干活',
+        app: '职场',
+        more: true,
+        match: /^请外来务工的 /u,
+        amount: '80 元',
+      });
+      if (!hire.ok) return { ok: false, step: '职场请外来务工者干活', reason: 'hire-offer-failed' };
+      const brief = h.runtime.migrantInvoke(visitor, {
+        requestId: 'loop-migrant-brief',
+        operation: 'migrant.brief',
+      });
+      const offer = (
+        brief.data as { offers?: { accept: { operation: string; payload: unknown } }[] } | undefined
+      )?.offers?.find((o) => o.accept.operation === 'migrant.hire');
+      h.record('外来务工者的简报里看到招工', offer !== undefined, offer ? '看到了' : '没有');
+      if (offer === undefined)
+        return { ok: false, step: '外来务工者的简报里看到招工', reason: 'no-offer-in-brief' };
+      const accept = h.runtime.migrantInvoke(visitor, {
+        requestId: 'loop-migrant-accept',
+        operation: 'migrant.hire',
+        payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
+      });
+      h.record('外来务工者答应', accept.ok, accept.ok ? '成约' : `${accept.error}`);
+      if (!accept.ok) return { ok: false, step: '外来务工者答应', reason: `${accept.error}` };
+      const city = () => readW3CityProjection(h.runtime.state.world);
+      const walletBefore = city()?.migrants?.[visitor]?.walletBalance ?? 0;
+      const cashBefore = h.agent(employer).balance;
+      const pay = await h.pickAndDo(employer, {
+        step: '给外来务工者发 1 天工钱',
+        app: '职场',
+        more: true,
+        match: /^给外来务工的 /u,
+        quantity: '1',
+      });
+      if (!pay.ok) return { ok: false, step: '给外来务工者发 1 天工钱', reason: 'pay-failed' };
+      const paid = cashBefore - h.agent(employer).balance;
+      const got = (city()?.migrants?.[visitor]?.walletBalance ?? 0) - walletBefore;
+      const ok = paid === 8_000 && got === 8_000;
+      h.record(
+        '核对工钱从雇主账户进外来务工者钱包',
+        ok,
+        `雇主付 ${paid / 100}元 / 钱包收 ${got / 100}元`,
+      );
+      if (!ok)
+        return { ok: false, step: '核对工钱从雇主账户进外来务工者钱包', reason: 'wage-mismatch' };
+      const home = h.agent(employer).residenceLocationId;
+      if (home === undefined || home === null)
+        return { ok: false, step: '回家', reason: 'no-home' };
+      await h.goAndArrive(employer, home);
+      const rent = await h.pickAndDo(employer, {
+        step: '在家把屋子租给外来务工者',
+        more: true,
+        match: /^把你家（这里）的一间屋租给外来务工的 /u,
+        amount: '200 元',
+      });
+      if (!rent.ok)
+        return { ok: false, step: '在家把屋子租给外来务工者', reason: 'rent-offer-failed' };
+      const landlordBefore = h.agent(employer).balance;
+      const walletBeforeRent = city()?.migrants?.[visitor]?.walletBalance ?? 0;
+      const moveIn = h.runtime.migrantInvoke(visitor, {
+        requestId: 'loop-migrant-rent',
+        operation: 'migrant.rent',
+        payload: JSON.stringify({
+          visitorId: visitor,
+          landlordId: employer,
+          placeId: home,
+          monthlyRent: 200,
+          floorAreaM2: 12,
+        }),
+      });
+      const rentPaid = walletBeforeRent - (city()?.migrants?.[visitor]?.walletBalance ?? 0);
+      const rentGot = h.agent(employer).balance - landlordBefore;
+      const housed = moveIn.ok && rentPaid === 20_000 && rentGot === 20_000;
+      h.record(
+        '外来务工者答应租屋，房租从钱包进房东账户',
+        housed,
+        moveIn.ok ? `钱包付 ${rentPaid / 100}元 / 房东收 ${rentGot / 100}元` : `${moveIn.error}`,
+      );
+      return housed
         ? { ok: true }
-        : {
-            ok: false,
-            step: '检查外来人口菜单入口',
-            reason: 'no-migrant-menu-items',
-            atRegisteredBreakpoint: true,
-          };
+        : { ok: false, step: '外来务工者答应租屋', reason: moveIn.error ?? 'rent-mismatch' };
     },
   },
 

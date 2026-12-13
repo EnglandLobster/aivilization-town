@@ -14,6 +14,7 @@ import {
   clinicStaffOnDuty,
   enterpriseWorkplace,
   hasPrivateEmployment,
+  readW3CityProjection,
   readW4BankingState,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
@@ -1534,6 +1535,178 @@ const family: AffordanceProvider = {
   },
 };
 
+/**
+ * migrant-labor-v1, the residents' side: whoever came to work in town (and is not yet a resident)
+ * hired by a resident for a day wage (the migrant accepts in their own session; the wage is the
+ * employer's own money), the days worked paid, and a room at one's home let to one. The migrant
+ * accepts by making the same call; their own light session sees these offers in its brief.
+ */
+function migrantsInTown(c: AffordanceContext) {
+  if (!(c.manifest.enabledW3Features ?? []).includes('migrant-labor-v1')) return [];
+  return Object.values(readW3CityProjection(c.state.world)?.migrants ?? {})
+    .filter((m) => m.residentId === undefined)
+    .sort((a, b) => a.visitorId.localeCompare(b.visitorId, 'en'));
+}
+const offeredTo = (c: AffordanceContext, visitorId: string, operation: string) =>
+  Object.values(c.state.agreements?.agreements ?? {}).some(
+    (a) =>
+      a.status === 'open' &&
+      a.proposerId === c.actorId &&
+      a.counterpartyId === visitorId &&
+      a.legs.some((leg) => leg.kind === 'act' && leg.operation === operation),
+  );
+
+const migrantWork: AffordanceProvider = {
+  id: 'migrant-labor',
+  apps: {
+    职场: (c) => {
+      const out: Affordance[] = [];
+      for (const m of migrantsInTown(c)) {
+        const open = m.employments.filter((e) => e.to === undefined);
+        const mine = open.find((e) => e.employerId === c.actorId);
+        if (mine !== undefined) {
+          out.push({
+            identity: ['migrant-pay', m.visitorId, mine.contractId],
+            snapshot: [mine.wagePerDay],
+            unitPriceCents: mine.wagePerDay,
+            label: `给外来务工的 ${m.visitorId}（${m.occupation}）发工钱，每天 ${yuanText(mine.wagePerDay)}，从你账上付（数量写天数）`,
+            needs: 'quantity',
+            call: ({ quantity }) =>
+              feature('migrant.pay', {
+                visitorId: m.visitorId,
+                days: Math.max(1, Math.floor(quantity)),
+              }),
+          });
+          continue;
+        }
+        if (open.length > 0 || offeredTo(c, m.visitorId, 'migrant.hire')) continue;
+        out.push({
+          identity: ['migrant-hire', m.visitorId],
+          snapshot: [],
+          label: `请外来务工的 ${m.visitorId}（${m.occupation}）给你干活：amount=每天工钱（元），从你自己账上付；对方答应才算`,
+          needs: 'amount',
+          call: ({ amountCents }) =>
+            feature('migrant.hire', {
+              visitorId: m.visitorId,
+              employerId: c.actorId,
+              wagePerDay: amountCents / 100,
+            }),
+        });
+      }
+      return out;
+    },
+  },
+  here: (c) => {
+    const place = placeOf(c);
+    const agent = c.state.world.agents[c.actorId];
+    if (place === undefined || agent === undefined || place !== agent.residenceLocationId)
+      return [];
+    return migrantsInTown(c)
+      .filter((m) => m.housing === undefined && !offeredTo(c, m.visitorId, 'migrant.rent'))
+      .map(
+        (m): Affordance => ({
+          identity: ['migrant-rent', m.visitorId, place],
+          snapshot: [],
+          label: `把你家（这里）的一间屋租给外来务工的 ${m.visitorId}（${m.occupation}）住：amount=每月房租（元），对方答应就先付一个月给你`,
+          needs: 'amount',
+          call: ({ amountCents }) =>
+            feature('migrant.rent', {
+              visitorId: m.visitorId,
+              landlordId: c.actorId,
+              placeId: place,
+              monthlyRent: amountCents / 100,
+              floorAreaM2: 12,
+            }),
+        }),
+      );
+  },
+};
+
+/**
+ * Where one lives, between residents (agreements-v1 `rent`): at home, a room let to someone for
+ * rent paid now and a stay until a date; where one has a let room in force, or a registered family
+ * member lives, moving in (the world's own change of residence). Before this no menu could let,
+ * rent or move house (loop audit GAP-HOUSING-NO-LEASE-MENU).
+ */
+const housing: AffordanceProvider = {
+  id: 'housing',
+  here: (c) => {
+    const w = c.state.world;
+    const agent = w.agents[c.actorId];
+    const place = placeOf(c);
+    if (agent === undefined || place === undefined || w.locations[place]?.kind !== 'residence')
+      return [];
+    const out: Affordance[] = [];
+    const s = c.state.agreements;
+    const template = c.manifest.townDefinition?.gen2?.agreements?.templates.find(
+      (t) => t.id === 'rent',
+    );
+    if (place === agent.residenceLocationId && s !== undefined && template !== undefined)
+      out.push({
+        identity: ['let-room', place],
+        snapshot: [],
+        label: `把你住处（${w.locations[place]?.name ?? place}）的一间屋租给一个人：to=对方 ID，amount=房租（元，对方答应时付清），when=住到什么时候；对方答应后就能搬进来`,
+        needs: 'amount',
+        asks: ['to', 'when'],
+        call: ({ amountCents, to, when }) => ({
+          name: 'agreements.propose',
+          arguments: {
+            to,
+            text: `把我在${w.locations[place]?.name ?? place}的一间屋租给你住到 ${when}，房租 ${amountCents / 100} 元`,
+            template: 'rent',
+            values: {
+              rent: `${amountCents / 100} 元`,
+              room: `让对方住在${w.locations[place]?.name ?? place}（${place}）到期满`,
+              until: when,
+            },
+          },
+        }),
+      });
+    if (place === agent.residenceLocationId) return out;
+    const now = w.clock.now;
+    // A let room in force here: the tenancy the landlord owes (a deed not yet due) and the
+    // landlord living here.
+    const lets = Object.values(s?.agreements ?? {}).filter(
+      (a) =>
+        a.status === 'accepted' &&
+        a.templateId === 'rent' &&
+        a.counterpartyId === c.actorId &&
+        w.agents[a.proposerId]?.residenceLocationId === place &&
+        Object.values(s?.obligations ?? {}).some(
+          (o) =>
+            o.source.kind === 'agreement' &&
+            o.source.id === a.id &&
+            o.debtorId === a.proposerId &&
+            o.content.kind === 'deed' &&
+            o.status === 'open' &&
+            o.dueAt > now,
+        ),
+    );
+    const family = new Set<string>();
+    for (const group of [
+      ...Object.values(c.state.households?.partnerships ?? {}),
+      ...Object.values(c.state.households?.kin ?? {}),
+    ])
+      if (group.status === 'active' && group.memberIds.includes(c.actorId))
+        for (const id of group.memberIds)
+          if (id !== c.actorId && w.agents[id]?.residenceLocationId === place) family.add(id);
+    const why =
+      lets.length > 0
+        ? `租 ${nameOf(c, lets[0]!.proposerId)} 的屋（${lets[0]!.id}）`
+        : family.size > 0
+          ? `和家里人 ${[...family].map((id) => nameOf(c, id)).join('、')} 一起住`
+          : undefined;
+    if (why !== undefined)
+      out.push({
+        identity: ['move-in', place],
+        snapshot: [],
+        label: `搬到这里住（${why}）：以后这里是你的家`,
+        call: () => ({ name: 'world.choose_residence', arguments: { locationId: place } }),
+      });
+    return out;
+  },
+};
+
 /** The two answers to each offer waiting for this resident, `answerHandles` shows them. */
 export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
   const s = c.state.agreements;
@@ -1573,6 +1746,8 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   contacts,
   notices,
   family,
+  housing,
+  migrantWork,
   answers,
 ];
 /**

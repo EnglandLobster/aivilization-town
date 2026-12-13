@@ -13,6 +13,7 @@
  */
 import type { ChatCompletionClient } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { readW3CityProjection } from '@aivilization/world';
 
 const MIGRANT_SESSION_OPERATIONS = [
   'migrant.consider',
@@ -34,6 +35,7 @@ const SYSTEM = [
   'You see only their own brief. Choose at most one of their own operations and answer with one JSON object:',
   '{"operation": "<one of the listed operations>", "payload": {…}} or {"operation": "none"}.',
   'For migrant.consider the payload is {"decision": "come"} or {"decision": "stay-away"}.',
+  'An offer in the brief (work, a room) is accepted by its "accept" operation and payload exactly as written.',
 ].join('\n');
 
 /** The JSON object in a model answer, or undefined when there is none. */
@@ -85,10 +87,18 @@ export async function runMigrantLightSessions(input: {
   const cohort = runtime.townDefinition.w3?.migrantLabor;
   if (cohort === undefined || client === undefined) return [];
   const outcomes: MigrantSessionOutcome[] = [];
-  for (const visitorId of migrantWindow(
+  // Today's candidates, and every migrant already in town (before, a migrant had one session, on
+  // the day they were a candidate, so no one in town could ever take an offer of work or a room).
+  const inTown = Object.values(readW3CityProjection(runtime.state.world)?.migrants ?? {})
+    .filter((migrant) => migrant.residentId === undefined)
+    .map((migrant) => migrant.visitorId);
+  const window = migrantWindow(
     cohort.cohortId,
     cohort.dailyConsiderationCap,
     input.day * cohort.dailyConsiderationCap,
+  );
+  for (const visitorId of [...new Set([...window, ...inTown])].sort((a, b) =>
+    a.localeCompare(b, 'en'),
   )) {
     if (input.signal?.aborted) break;
     const requestBase = `migrant-${input.day}-${visitorId}`;

@@ -90,6 +90,9 @@ export function custodyRelease(context: FeatureOperationContext): FeatureOperati
         amount: line['amount'] as number,
       })),
       close: p['close'] === true,
+      ...(w3Of(context)?.custody?.custodyFeeBps === undefined
+        ? {}
+        : { custodyFeeBps: w3Of(context)!.custody!.custodyFeeBps }),
     }),
   );
 }

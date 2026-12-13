@@ -18,7 +18,11 @@ import {
   type CustodySubjectKind,
   type JudicialAuctionTerms,
 } from '@aivilization/authority';
-import { constitutionHoldersOf } from '@aivilization/governance';
+import {
+  constitutionHoldersOf,
+  openingConstitution,
+  type ConstitutionTerms,
+} from '@aivilization/governance';
 import {
   createAccountingTransaction,
   economicAccount,
@@ -155,13 +159,20 @@ export function sittingHoldersOf(
   projection: WorldProjection,
   act: string,
   at: number,
+  constitutionTerms?: ConstitutionTerms,
 ): readonly string[] {
-  const holders = new Set(
-    constitutionHoldersOf(readW3InstitutionState(projection)?.constitution, act, at),
-  );
+  const constitution =
+    readW3InstitutionState(projection)?.constitution ??
+    (constitutionTerms === undefined ? undefined : openingConstitution(constitutionTerms));
+  const holders = new Set(constitutionHoldersOf(constitution, act, at));
   const offices = projection.publicGovernance?.authority.offices;
   for (const office of offices?.offices ?? []) {
-    if (!(office.actions as readonly string[]).includes(act)) continue;
+    const direct = (office.actions as readonly string[]).includes(act);
+    const constitutional = constitution?.components[`office-${office.id}`];
+    const bridged =
+      constitutional?.kind === 'office' &&
+      (constitutional.publicActs as readonly string[]).includes(act);
+    if (!direct && !bridged) continue;
     const holder = offices?.seats[office.id]?.holder;
     if (holder !== undefined && holder.since <= at && at < holder.until)
       holders.add(holder.residentId);
@@ -320,22 +331,46 @@ export function handleCustodyReleaseCommand(input: {
   readonly custodyId: string;
   readonly allocation: readonly CustodyAllocationLine[];
   readonly close: boolean;
+  /** Optional court custody fee rate (bps) routed to treasury out of the released total. */
+  readonly custodyFeeBps?: number;
 }): W3HandlerResult {
   for (const line of input.allocation)
     if (!knownParty(input.projection, line.partyId)) return rejected('custody:unknown-payee');
+  const feeBps = input.custodyFeeBps ?? 0;
+  let allocation: CustodyAllocationLine[] = input.allocation.map((line) => ({ ...line }));
+  let custodyFee = 0;
+  if (feeBps > 0 && allocation.length > 0) {
+    const adjusted: CustodyAllocationLine[] = [];
+    for (const line of allocation) {
+      if (line.partyId === TREASURY_PARTY_ID) {
+        adjusted.push(line);
+        continue;
+      }
+      const lineFee = Math.floor((line.amount * feeBps) / 10_000);
+      custodyFee += lineFee;
+      const net = line.amount - lineFee;
+      if (net > 0) adjusted.push({ partyId: line.partyId, amount: net });
+    }
+    if (custodyFee > 0) adjusted.push({ partyId: TREASURY_PARTY_ID, amount: custodyFee });
+    allocation = adjusted;
+  }
   const builder = eventBuilder(input.command);
   const released = custodyReleaseFact(input.projection, builder, {
     command: input.command,
     custodyId: input.custodyId,
     by: input.command.actorId,
-    allocation: input.allocation,
+    allocation,
     close: input.close,
   });
   if (!released.accepted) return rejected(released.reason);
   return {
     status: 'accepted',
     events: builder.events,
-    data: { custodyId: input.custodyId, released: released.total },
+    data: {
+      custodyId: input.custodyId,
+      released: released.total,
+      ...(custodyFee > 0 ? { custodyFee } : {}),
+    },
   };
 }
 

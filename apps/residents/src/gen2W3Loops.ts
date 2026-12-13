@@ -7,8 +7,10 @@
  */
 import {
   landFundBalance,
+  partyBalance,
   propertyRegistryOf,
   readW3CityProjection,
+  readW3InstitutionState,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
@@ -476,6 +478,517 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       return livesThere
         ? { ok: true }
         : { ok: false, step: '确认居民住址', reason: 'residence-not-updated' };
+    },
+  },
+  {
+    id: 'w3.insolvency-and-auction-stepdown',
+    domain: '金融制度',
+    title:
+      '企业破产申请 → 民选法官受理并指派管理人 → 债权人分层申报（工资优先于普通）→ 确认并表决清算 → 挂司法拍卖 → 时间推进触发自动降价（lowerJudicialAuction）→ 买家按降价后现价拍下 → 按优先顺位分配结案且钱物守恒',
+    role: '企业主 + 民选法官 + 破产管理人 + 两名不同顺位债权人 + 司法拍卖买家',
+    customizeDefinition: (def) => ({
+      ...def,
+      w3: {
+        ...def.w3!,
+        custody: {
+          ...def.w3!.custody!,
+          minimumListingWindowMs: 12 * 3_600_000,
+        },
+        insolvency: {
+          ...def.w3!.insolvency!,
+          claimFilingDays: 1,
+          votingDays: 1,
+        },
+      },
+    }),
+    run: async (h) => {
+      const firm = Object.values(h.runtime.state.world.enterprises)
+        .filter((e) => e.status === 'active' && Object.values(e.inventory).some((q) => q > 0))
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
+      if (firm === undefined)
+        return { ok: false, step: '查找有存货的企业', reason: 'no-firm-with-stock' };
+
+      const owner = firm.ownerAgentId;
+      const others = h.adultIds().filter((id) => id !== owner);
+      const judge = others[0]!;
+      const admin = others[1]!;
+      const wageCreditor = others[2]!;
+      const ordinaryCreditor = others[3]!;
+      const buyer = others[4]!;
+
+      const elected = await electOffice(h, '法官', judge);
+      h.record('选出法官受理破产案', elected.ok, elected.ok ? judge : `${elected.reason}`);
+      if (!elected.ok) return { ok: false, step: '选出法官', reason: `${elected.reason}` };
+
+      const firmCashBefore = h.enterprise(firm.enterpriseId).balance;
+
+      const filed = await h.pickAndDo(owner, {
+        step: `企业主为「${firm.name}」提起破产清算申请`,
+        app: '政务',
+        more: true,
+        match: new RegExp(`^为名下企业「${firm.name}」申请破产清算`, 'u'),
+      });
+      if (!filed.ok) return { ok: false, step: '提起破产申请', reason: 'file-failed' };
+
+      const caseEntry = Object.values(
+        readW3InstitutionState(h.runtime.state.world)?.insolvency ?? {},
+      ).find((c) => c.record.debtorId === firm.enterpriseId);
+      if (caseEntry === undefined)
+        return { ok: false, step: '查验立案记录', reason: 'case-missing' };
+      const caseId = caseEntry.record.caseId;
+
+      const accepted = await h.pickAndDo(judge, {
+        step: '法官受理破产案并指派管理人',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^法官受理破产案 ${caseId}`, 'u'),
+        to: admin,
+      });
+      if (!accepted.ok) return { ok: false, step: '法官受理破产案', reason: 'accept-failed' };
+
+      const afterAccept = readW3InstitutionState(h.runtime.state.world)!.insolvency![caseId]!;
+      const custodyId = afterAccept.custodyId!;
+      const custodyBalAfterAccept = partyBalance(h.runtime.state.world, custodyId);
+      const cashMovedOk =
+        custodyBalAfterAccept === firmCashBefore && h.enterprise(firm.enterpriseId).balance === 0;
+      h.record(
+        '企业账面现金移入司法托管账户',
+        cashMovedOk,
+        `托管=${custodyBalAfterAccept / 100}元 原企业余额=${h.enterprise(firm.enterpriseId).balance / 100}元`,
+      );
+      if (!cashMovedOk)
+        return { ok: false, step: '企业现金移入托管', reason: 'custody-transfer-mismatch' };
+
+      const estatePlusAuction = custodyBalAfterAccept + 18_000;
+      const wageClaimYuan = Math.max(100, Math.floor((estatePlusAuction * 0.7) / 100));
+      const ordinaryClaimYuan = Math.max(100, Math.floor((estatePlusAuction * 0.8) / 100));
+
+      const cWage = await h.pickAndDo(wageCreditor, {
+        step: `优先工资债权人申报 ${wageClaimYuan} 元`,
+        app: '政务',
+        more: true,
+        match: new RegExp(`^向破产案 ${caseId}.*申报优先工资债权`, 'u'),
+        amount: `${wageClaimYuan} 元`,
+        text: `wages:${firm.enterpriseId}`,
+      });
+      if (!cWage.ok) return { ok: false, step: '申报优先工资债权', reason: 'wage-claim-failed' };
+
+      const cOrd = await h.pickAndDo(ordinaryCreditor, {
+        step: `普通债权人申报 ${ordinaryClaimYuan} 元`,
+        app: '政务',
+        more: true,
+        match: new RegExp(`^向破产案 ${caseId}.*申报普通债权`, 'u'),
+        amount: `${ordinaryClaimYuan} 元`,
+        text: `invoice:${firm.enterpriseId}`,
+      });
+      if (!cOrd.ok) return { ok: false, step: '申报普通债权', reason: 'ordinary-claim-failed' };
+
+      for (let i = 0; i < 2; i += 1) {
+        const admit = await h.pickAndDo(admin, {
+          step: `破产管理人确认第 ${i + 1} 笔债权`,
+          app: '政务',
+          more: true,
+          match: /^破产管理人确认债权 /u,
+        });
+        if (!admit.ok) return { ok: false, step: '管理人确认债权', reason: 'admit-failed' };
+      }
+
+      advanceUntil(h, afterAccept.claimsCloseAt! + 60_000);
+      const plan = await h.pickAndDo(admin, {
+        step: '破产管理人提交清算方案',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^破产管理人提交清算方案交债权人表决（案 ${caseId}`, 'u'),
+      });
+      if (!plan.ok) return { ok: false, step: '提交清算方案', reason: 'plan-failed' };
+
+      for (const voter of [wageCreditor, ordinaryCreditor]) {
+        const vote = await h.pickAndDo(voter, {
+          step: `${voter} 表决赞成清算方案`,
+          app: '政务',
+          more: true,
+          match: new RegExp(`^破产方案表决（案 ${caseId}.*投赞成票`, 'u'),
+        });
+        if (!vote.ok) return { ok: false, step: '债权人投票', reason: 'vote-failed' };
+      }
+
+      const votingEndsAt = readW3InstitutionState(h.runtime.state.world)!.insolvency![caseId]!
+        .votingClosesAt!;
+      advanceUntil(h, votingEndsAt + 60_000);
+      if (
+        readW3InstitutionState(h.runtime.state.world)!.insolvency![caseId]!.record.status ===
+        'claims-open'
+      ) {
+        const tallied = await h.pickAndDo(admin, {
+          step: '破产方案计票',
+          app: '政务',
+          more: true,
+          match: new RegExp(`^破产方案投票截止：计票.*（案 ${caseId}）`, 'u'),
+        });
+        if (!tallied.ok) return { ok: false, step: '方案计票', reason: 'tally-failed' };
+      }
+
+      const liq = await h.pickAndDo(admin, {
+        step: '挂拍破产存货进入司法拍卖（起拍 200 元）',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^司法拍卖挂拍破产存货（案 ${caseId}`, 'u'),
+        amount: '200 元',
+      });
+      if (!liq.ok) return { ok: false, step: '挂拍破产存货', reason: 'liquidate-failed' };
+
+      const auctionId = readW3InstitutionState(h.runtime.state.world)!.insolvency![caseId]!
+        .auctionIds[0]!;
+      const initialAuction = readW3InstitutionState(h.runtime.state.world)!.auctions![auctionId]!;
+      const initialAsk = initialAuction.reading.askPrice;
+
+      advanceUntil(
+        h,
+        initialAuction.reading.listedAt + initialAuction.terms.listingWindowMs + 60_000,
+      );
+      const loweredAuction = readW3InstitutionState(h.runtime.state.world)!.auctions![auctionId]!;
+      const steppedDown =
+        loweredAuction.reading.status === 'lowered' &&
+        loweredAuction.reading.askPrice === Math.floor((initialAsk * 9_000) / 10_000);
+      h.record(
+        '司法拍卖窗口期满自动降价（lowerJudicialAuction）',
+        steppedDown,
+        `起拍=${initialAsk / 100}元 → 降价后=${loweredAuction.reading.askPrice / 100}元 status=${loweredAuction.reading.status}`,
+      );
+      if (!steppedDown)
+        return { ok: false, step: '司法拍卖自动降价', reason: 'auction-not-lowered' };
+
+      await ensureFundsViaGive(h, buyer, loweredAuction.reading.askPrice + 5_000);
+      const moneyBeforeBuy = h.moneySupply();
+      const buyerCashBefore = h.agent(buyer).balance;
+      const bought = await h.pickAndDo(buyer, {
+        step: '市集 App 按降价后现价拍下司法拍卖品',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^司法拍卖拍下 .*${auctionId}.*已降价至`, 'u'),
+      });
+      if (!bought.ok) return { ok: false, step: '拍下司法拍卖品', reason: 'auction-buy-failed' };
+      const buyerPaid = buyerCashBefore - h.agent(buyer).balance;
+      const saleOk =
+        buyerPaid === loweredAuction.reading.askPrice && h.moneySupply() === moneyBeforeBuy;
+      h.record('核对司法拍卖成交价款入托管', saleOk, `买家实付=${buyerPaid / 100}元`);
+      if (!saleOk) return { ok: false, step: '核对司法拍卖价款', reason: 'auction-price-mismatch' };
+
+      const moneyBeforeDist = h.moneySupply();
+      const wageBefore = h.agent(wageCreditor).balance;
+      const ordBefore = h.agent(ordinaryCreditor).balance;
+      const estateBeforeDist = partyBalance(h.runtime.state.world, custodyId);
+
+      const dist = await h.pickAndDo(admin, {
+        step: '破产管理人按优先顺位分配并结案',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^按优先顺位分配破产财产并结案（案 ${caseId}`, 'u'),
+      });
+      if (!dist.ok) return { ok: false, step: '破产分配结案', reason: 'distribute-failed' };
+
+      const wageGot = h.agent(wageCreditor).balance - wageBefore;
+      const ordGot = h.agent(ordinaryCreditor).balance - ordBefore;
+      const closedCase = readW3InstitutionState(h.runtime.state.world)!.insolvency![caseId]!;
+      const custodyAfter = partyBalance(h.runtime.state.world, custodyId);
+      const waterfallOk =
+        closedCase.record.status === 'closed' &&
+        custodyAfter === 0 &&
+        wageGot === wageClaimYuan * 100 &&
+        ordGot === estateBeforeDist - wageGot &&
+        ordGot > 0 &&
+        ordGot < ordinaryClaimYuan * 100 &&
+        h.moneySupply() === moneyBeforeDist;
+      h.record(
+        '核对破产受偿顺位（工资全额优先、普通受偿余额）与货币守恒',
+        waterfallOk,
+        `破产财产=${estateBeforeDist / 100}元 工资受偿=${wageGot / 100}元 普通受偿=${ordGot / 100}元 托管余=${custodyAfter / 100}元`,
+      );
+      return waterfallOk
+        ? { ok: true }
+        : { ok: false, step: '核对破产分配与守恒', reason: 'waterfall-or-conservation-mismatch' };
+    },
+  },
+  {
+    id: 'w3.public-debt-and-coupon-service',
+    domain: '金融制度',
+    title:
+      '民选镇长提议发行公债 → 镇民投票通过并结票 → 镇长发债 → 居民在「银行」认购 → 定时付息（advanceDebtServiceCadence）→ 债券转让过户（claim.assign）→ 到期还本付息自动转入受让人且账目守恒',
+    role: '民选镇长 + 投票镇民 + 公债认购人 + 债券受让人',
+    customizeDefinition: (def) => ({
+      ...def,
+      w3: {
+        ...def.w3!,
+        higherLaw: {
+          ...def.w3!.higherLaw!,
+          bounds: { ...def.w3!.higherLaw!.bounds!, minimumNoticeDays: 1 },
+        },
+        constitution: {
+          ...def.w3!.constitution!,
+          minimumNoticeDays: 1,
+          ...(def.w3!.constitution!.openingComponents === undefined
+            ? {}
+            : {
+                openingComponents: def.w3!.constitution!.openingComponents.map((comp) =>
+                  comp.kind === 'procedure' ? { ...comp, publicNoticeDays: 1 } : comp,
+                ),
+              }),
+        },
+        publicDebt: {
+          ...def.w3!.publicDebt!,
+          couponPeriodDays: 1,
+        },
+      },
+    }),
+    run: async (h) => {
+      const adults = h.adultIds();
+      const mayor = adults[0]!;
+      // Pick an investor with no opening obligations or firm rent due during the 2-day bond term.
+      const openingDebtors = new Set(
+        Object.values(h.runtime.state.agreements?.obligations ?? {}).map((o) => o.debtorId),
+      );
+      const investor =
+        adults.find((id) => id !== mayor && !openingDebtors.has(id) && h.agent(id).job === null) ??
+        adults.find((id) => id !== mayor && !openingDebtors.has(id)) ??
+        adults[1]!;
+      const assignee = adults.find((id) => id !== mayor && id !== investor)!;
+
+      const elected = await electOffice(h, '镇长', mayor);
+      h.record('选出镇长', elected.ok, elected.ok ? mayor : `${elected.reason}`);
+      if (!elected.ok) return { ok: false, step: '选出镇长', reason: `${elected.reason}` };
+
+      const proposed = await h.pickAndDo(mayor, {
+        step: '镇长在政务 App 提议发行公债（300 元，2 天，年息 12%）',
+        app: '政务',
+        more: true,
+        match: /^提议发行镇公债/u,
+        amount: '300 元',
+        quantity: '2',
+        text: '1200',
+      });
+      if (!proposed.ok) return { ok: false, step: '提议发行公债', reason: 'debt-propose-failed' };
+
+      const cState = readW3InstitutionState(h.runtime.state.world)?.constitution;
+      const measure = Object.values(cState?.measures ?? {}).find(
+        (m) => m.kind === 'debt-resolution',
+      );
+      if (measure === undefined)
+        return { ok: false, step: '查验公债决议', reason: 'measure-missing' };
+
+      for (const voter of adults.slice(0, 8)) {
+        const voted = await h.pickAndDo(voter, {
+          step: `${voter} 对公债决议投赞成票`,
+          app: '政务',
+          more: true,
+          match: new RegExp(`^对公债决议.*投赞成票（${measure.measureId}）`, 'u'),
+        });
+        if (!voted.ok) return { ok: false, step: '公债决议投票', reason: 'const-vote-failed' };
+      }
+
+      advanceUntil(h, measure.proposedAt + measure.publicNoticeDays * DAY_MS + 60_000);
+      const decided = await h.pickAndDo(mayor, {
+        step: '公债决议公示期满结票通过',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^公债决议.*公示期满：结票决定是否通过（${measure.measureId}）`, 'u'),
+      });
+      if (!decided.ok) return { ok: false, step: '公债决议结票', reason: 'const-decide-failed' };
+
+      await electOffice(h, '镇长', mayor);
+      const issued = await h.pickAndDo(mayor, {
+        step: '镇长依决议正式发行公债',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^依已通过公债决议 ${measure.measureId} 正式发行公债`, 'u'),
+      });
+      if (!issued.ok) return { ok: false, step: '正式发行公债', reason: 'debt-issue-failed' };
+
+      const issue = Object.values(
+        readW3InstitutionState(h.runtime.state.world)?.publicDebt?.issues ?? {},
+      )[0];
+      if (issue === undefined)
+        return { ok: false, step: '查验已发行公债', reason: 'issue-missing' };
+      const issuanceId = issue.issuance.issuanceId;
+
+      await ensureFundsViaGive(h, investor, 60_000);
+      const moneyBeforeSub = h.moneySupply();
+      const invBeforeSub = h.agent(investor).balance;
+      const treasuryBeforeSub = h.runtime.state.world.treasury ?? 0;
+
+      const sub = await h.pickAndDo(investor, {
+        step: '银行 App 认购镇公债 300 元',
+        app: '银行',
+        more: true,
+        match: new RegExp(`^认购镇公债 ${issuanceId}`, 'u'),
+        amount: '300 元',
+      });
+      if (!sub.ok) return { ok: false, step: '认购镇公债', reason: 'debt-subscribe-failed' };
+
+      const subOk =
+        invBeforeSub - h.agent(investor).balance === 30_000 &&
+        (h.runtime.state.world.treasury ?? 0) - treasuryBeforeSub === 30_000 &&
+        h.moneySupply() === moneyBeforeSub;
+      h.record(
+        '核对认购资金入国库且流通总量守恒',
+        subOk,
+        `认购扣款=${(invBeforeSub - h.agent(investor).balance) / 100}元 国库+${((h.runtime.state.world.treasury ?? 0) - treasuryBeforeSub) / 100}元`,
+      );
+      if (!subOk) return { ok: false, step: '核对认购入账', reason: 'subscribe-mismatch' };
+
+      const paymentEvents = (): readonly {
+        readonly issuanceId?: string;
+        readonly holderId: string;
+        readonly coupon: number;
+        readonly principal: number;
+        readonly index?: number;
+        readonly by?: string;
+        readonly transaction?: {
+          readonly entries: readonly {
+            readonly account: { readonly sector: string; readonly accountId: string };
+            readonly amount: number;
+          }[];
+        };
+      }[] =>
+        h.runtime.journal.commits
+          .flatMap((c) => c.worldEvents ?? [])
+          .filter((e) => e.type === 'PublicDebtPaymentMade')
+          .map(
+            (e) =>
+              e.payload as {
+                readonly issuanceId?: string;
+                readonly holderId: string;
+                readonly coupon: number;
+                readonly principal: number;
+                readonly index?: number;
+                readonly by?: string;
+                readonly transaction?: {
+                  readonly entries: readonly {
+                    readonly account: { readonly sector: string; readonly accountId: string };
+                    readonly amount: number;
+                  }[];
+                };
+              },
+          )
+          .filter((p) => p.issuanceId === issuanceId);
+
+      const isBalancedTreasuryPay = (
+        ev: ReturnType<typeof paymentEvents>[number] | undefined,
+        expectedHolder: string,
+      ): boolean => {
+        if (ev === undefined || ev.transaction === undefined) return false;
+        const total = ev.coupon + ev.principal;
+        const sum = ev.transaction.entries.reduce((s, e) => s + e.amount, 0);
+        const debit = ev.transaction.entries.find(
+          (e) => e.account.sector === 'treasury' && e.amount === -total,
+        );
+        const credit = ev.transaction.entries.find(
+          (e) =>
+            e.account.sector === 'agent' &&
+            e.account.accountId === `agent:${expectedHolder}` &&
+            e.amount === total,
+        );
+        return sum === 0 && debit !== undefined && credit !== undefined;
+      };
+
+      // Step across coupon 1 and verify committed PublicDebtPaymentMade pays the subscriber.
+      const due1 = issue.issuance.issuedAt + DAY_MS;
+      advanceUntil(h, due1 + 60_000);
+      const c1Event = paymentEvents().find((p) => p.index === 0);
+      const c1Ok =
+        c1Event !== undefined &&
+        c1Event.holderId === investor &&
+        c1Event.coupon > 0 &&
+        c1Event.principal === 0 &&
+        c1Event.by === 'treasury' &&
+        isBalancedTreasuryPay(c1Event, investor);
+      h.record(
+        '核对第 1 期定时付息自动到账（国库复式出账 = 持有人实收）',
+        c1Ok,
+        c1Event === undefined
+          ? '未生成付息事件'
+          : `收款人=${c1Event.holderId} 利息=${c1Event.coupon / 100}元 本金=${c1Event.principal / 100}元`,
+      );
+      if (!c1Ok) return { ok: false, step: '核对第 1 期定时付息', reason: 'coupon1-mismatch' };
+
+      // Transfer the bond claim to assignee via `银行` App (`claim.assign` + `agreements-v1`).
+      const bondClaim = Object.values(
+        readW3InstitutionState(h.runtime.state.world)?.claims?.entries ?? {},
+      ).find((cl) => cl.kind === 'bond' && cl.holderId === investor);
+      if (bondClaim === undefined)
+        return { ok: false, step: '查找可转让债券登记', reason: 'bond-claim-missing' };
+      await ensureFundsViaGive(h, assignee, 35_000);
+      const invBeforeAssign = h.agent(investor).balance;
+      const assBeforeAssign = h.agent(assignee).balance;
+      const supplyBeforeAssign = h.moneySupply();
+
+      const proposedAssign = await h.pickAndDo(investor, {
+        step: '银行 App 发起债券转让（290 元）',
+        app: '银行',
+        more: true,
+        match: new RegExp(`^转让已登记债权 ${bondClaim.claimId}`, 'u'),
+        to: assignee,
+        amount: '290 元',
+      });
+      const assignRef = (
+        proposedAssign.outcome?.parsed?.data as { readonly agreement?: string } | undefined
+      )?.agreement;
+      if (!proposedAssign.ok || assignRef === undefined)
+        return { ok: false, step: '发起债券转让', reason: 'claim-assign-propose-failed' };
+
+      const waitingView = await h.look(assignee);
+      const seenPending = waitingView.raw.includes(assignRef);
+      const acceptedAssign = await h.g2(assignee, 'respond', {
+        ref: assignRef,
+        answer: 'accept',
+      });
+      h.record(
+        '受让人在待回应列表看到并答应债券转让（付款过户）',
+        seenPending && acceptedAssign.ok,
+        acceptedAssign.ok ? assignRef : (acceptedAssign.error ?? acceptedAssign.raw),
+      );
+      if (!(seenPending && acceptedAssign.ok))
+        return { ok: false, step: '受让人接受债券转让', reason: 'claim-assign-accept-failed' };
+
+      const transferredHolder = readW3InstitutionState(h.runtime.state.world)?.claims?.entries[
+        bondClaim.claimId
+      ]?.holderId;
+      const assignOk =
+        transferredHolder === assignee &&
+        h.agent(investor).balance - invBeforeAssign === 29_000 &&
+        assBeforeAssign - h.agent(assignee).balance === 29_000 &&
+        h.moneySupply() === supplyBeforeAssign;
+      h.record(
+        '核对债券过户与 290 元交割守恒',
+        assignOk,
+        `现持有人=${transferredHolder ?? '无'} 转让收款=${(h.agent(investor).balance - invBeforeAssign) / 100}元`,
+      );
+      if (!assignOk)
+        return { ok: false, step: '核对债券过户交割', reason: 'claim-assign-mismatch' };
+
+      // Advance past maturity: coupon 2 + 300 元 principal must automatically pay `assignee`.
+      const due2 = issue.issuance.issuedAt + issue.issuance.termDays * DAY_MS;
+      advanceUntil(h, due2 + 60_000);
+
+      const finalIssue = readW3InstitutionState(h.runtime.state.world)!.publicDebt!.issues[
+        issuanceId
+      ]!;
+      const matEvent = paymentEvents().find((p) => p.index === 1);
+      const serviceOk =
+        finalIssue.retired === true &&
+        finalIssue.paidCount === 2 &&
+        matEvent !== undefined &&
+        matEvent.holderId === assignee &&
+        matEvent.principal === 30_000 &&
+        matEvent.coupon > 0 &&
+        isBalancedTreasuryPay(matEvent, assignee);
+      h.record(
+        '核对到期还本付息自动转入新持有人（受让人）且国库复式守恒',
+        serviceOk,
+        `retired=${String(finalIssue.retired)} paidCount=${finalIssue.paidCount} 到期收款人=${matEvent?.holderId ?? '无'} 本金=${(matEvent?.principal ?? 0) / 100}元 利息=${(matEvent?.coupon ?? 0) / 100}元`,
+      );
+      return serviceOk
+        ? { ok: true }
+        : { ok: false, step: '核对公债到期还本付息', reason: 'debt-service-mismatch' };
     },
   },
 ];

@@ -387,11 +387,16 @@ export function decideDebtResolutionProposal(
     readonly resolution: DebtResolutionTerms;
     readonly at: number;
     readonly terms: ConstitutionTerms;
+    /** True when an elected office bridges to a constitutional debt office (e.g. `mayor` -> `office-mayor`). */
+    readonly authorizedProposer?: boolean;
   },
 ): ConstitutionDecision<ConstitutionMeasure> {
   if (!isName(input.measureId)) return no('payload');
   if (state.measures[input.measureId] !== undefined) return no('duplicate-measure');
-  if (!constitutionHoldersOf(state, 'issue-debt', input.at).includes(input.proposerId))
+  if (
+    input.authorizedProposer !== true &&
+    !constitutionHoldersOf(state, 'issue-debt', input.at).includes(input.proposerId)
+  )
     return no('proposer-holds-no-debt-office');
   const r = input.resolution;
   if (!(Number.isFinite(r.principal) && r.principal > 0)) return no('principal');

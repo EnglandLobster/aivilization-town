@@ -12,7 +12,6 @@
 import { quoteExternalDebtRate } from '@aivilization/economy';
 import {
   PUBLIC_DEBT_VERSION,
-  constitutionHoldersOf,
   decideDebtService,
   decidePublicDebtIssuance,
   decidePublicDebtSubscription,
@@ -82,7 +81,11 @@ export function handlePublicDebtIssueCommand(input: {
 }): W3HandlerResult {
   const at = input.command.issuedAt;
   const { state } = constitutionStateOf(input.projection, input.constitutionTerms);
-  if (!constitutionHoldersOf(state, 'issue-debt', at).includes(input.command.actorId))
+  if (
+    !sittingHoldersOf(input.projection, 'issue-debt', at, input.constitutionTerms).includes(
+      input.command.actorId,
+    )
+  )
     return rejected('public-debt:not-a-debt-office-holder');
   const measure = state.measures[input.resolutionId];
   if (
@@ -222,11 +225,13 @@ export function handlePublicDebtPlaceOutsideCommand(input: {
 }): W3HandlerResult {
   const law = input.terms.externalRateLaw;
   if (law === undefined) return rejected('public-debt:no-outside-rate-law');
-  const { state } = constitutionStateOf(input.projection, input.constitutionTerms);
   if (
-    !constitutionHoldersOf(state, 'issue-debt', input.command.issuedAt).includes(
-      input.command.actorId,
-    )
+    !sittingHoldersOf(
+      input.projection,
+      'issue-debt',
+      input.command.issuedAt,
+      input.constitutionTerms,
+    ).includes(input.command.actorId)
   )
     return rejected('public-debt:not-a-debt-office-holder');
   const ledger = ledgerOf(input.projection);
@@ -405,7 +410,11 @@ export function handlePublicSpendCommand(input: {
   readonly institutionId?: string;
 }): W3HandlerResult {
   const at = input.command.issuedAt;
-  if (!sittingHoldersOf(input.projection, 'spend-budget', at).includes(input.command.actorId))
+  if (
+    !sittingHoldersOf(input.projection, 'spend-budget', at, input.constitutionTerms).includes(
+      input.command.actorId,
+    )
+  )
     return rejected('public-spend:not-a-budget-office-holder');
   if (!knownParty(input.projection, input.payeeId) || input.payeeId === TREASURY_PARTY_ID)
     return rejected('public-spend:unknown-payee');

@@ -31,6 +31,7 @@ import {
   electorateOf,
   eventBuilder,
   rejected,
+  sittingHoldersOf,
   type W3Command,
   type W3HandlerResult,
 } from './custody';
@@ -145,6 +146,12 @@ export function handleDebtResolutionProposeCommand(input: {
     resolution: input.resolution,
     at: input.command.issuedAt,
     terms: input.terms,
+    authorizedProposer: sittingHoldersOf(
+      input.projection,
+      'issue-debt',
+      input.command.issuedAt,
+      input.terms,
+    ).includes(input.command.actorId),
   });
   if (!decided.accepted) return rejected(`constitution:${decided.reason}`);
   const builder = eventBuilder(input.command);

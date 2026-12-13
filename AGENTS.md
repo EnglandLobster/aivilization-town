@@ -107,6 +107,5 @@
 
 ## 9. 完成
 
-本机跑 `pnpm typecheck`、`pnpm lint` 和改动涉及的测试文件（全量测试只由远端 CI 跑），涉及居民 CLI 时再跑相关的
-`pnpm --filter @aivilization/residents verify:*`。合进一个包就
+跑 `pnpm typecheck` 和改到的测试，涉及居民 CLI 时再跑相关的 `pnpm --filter @aivilization/residents verify:*`。合进一个包就
 更新 `specs/SOCIETY_STATUS.md` 对应的行。汇报行为变化、兼容性、验证结果和仍然存在的真实限制。

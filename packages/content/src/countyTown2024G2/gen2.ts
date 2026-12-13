@@ -326,7 +326,7 @@ export const GEN2_CLAUSES: Gen2Terms = {
     work: {
       minAgeDays: 16 * 365,
       lightWorkUntilAgeDays: 18 * 365,
-      lightWorkMaxHours: 4,
+      lightWorkMaxHoursPerDay: 4,
       heavyOccupations: ['屠宰工', '砖瓦工', '水泥工', '司机'],
     },
   },

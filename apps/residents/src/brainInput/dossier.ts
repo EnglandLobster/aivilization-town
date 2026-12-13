@@ -237,20 +237,58 @@ function personLines(context: Readonly<Record<string, unknown>>, budget: number)
     here: '此刻在你身边',
   };
   const each = Math.max(60, Math.floor(budget / 5));
-  return personCardsOf(context)
+  const cards = personCardsOf(context)
     .slice(0, 5)
     .map((card) => {
       const page =
         card.page === undefined ? '你没写过他的页' : `你写的：${oneLine(card.page.text)}`;
+      // Who can be reached by message, and where you last met (encounter-recall): a phone book
+      // and a memory of faces (live runs 5–6: 80 messages to people the sender could not reach).
+      const reach =
+        card.reach === 'message'
+          ? '能私信；'
+          : card.reach === 'in-person'
+            ? '没有联系方式，私信发不到（见面时在此地菜单把你的联系方式给 TA，TA 来消息后你就能回）；'
+            : '';
+      const met =
+        card.met === undefined
+          ? ''
+          : `见过 ${card.met.count} 次，最近 ${txt(card.met.lastAt)}${card.met.lastPlace === undefined ? '' : ` 在 ${card.met.lastPlace}`}；`;
       const facts =
         card.facts.length === 0
           ? ''
           : `；镇上记下的来往（新→旧）：${card.facts.map((fact) => `${fact.at} ${oneLine(fact.fact)}`).join('；')}`;
       return cutToTokens(
-        `${card.name}（${card.id}，${card.why.map((why) => WHY[why] ?? why).join('、')}）：${page}${facts}`,
+        `${card.name}（${card.id}，${card.why.map((why) => WHY[why] ?? why).join('、')}）：${reach}${met}${page}${facts}`,
         each,
       );
     });
+  return [...cards, ...encounterLines(context, new Set(personCardsOf(context).map((c) => c.id)))];
+}
+
+/**
+ * encounter-recall-v1: the people met lately that no card shows, as one line (the town records
+ * every meeting; the dossier never showed them, wiring audit P1-11): whom, how often, last where.
+ */
+function encounterLines(
+  context: Readonly<Record<string, unknown>>,
+  carded: ReadonlySet<string>,
+): string[] {
+  const self = isObject(context.self) ? context.self : {};
+  const fragments = list(self.encounterRecall)
+    .map((fragment) => (isObject(fragment.values) ? fragment.values : {}))
+    .filter((values) => typeof values.otherId === 'string' && !carded.has(values.otherId));
+  if (fragments.length === 0) return [];
+  const nameOf = namesIn(context);
+  const timeLabel = clockLabel(context);
+  return [
+    `近来碰见过：${fragments
+      .map(
+        (values) =>
+          `${nameOf(txt(values.otherId))} ${txt(values.metCount)} 次，最近 ${timeLabel(values.lastSeenAt, undefined)}${typeof values.lastPlaceId === 'string' ? ` 在 ${values.lastPlaceId}` : ''}`,
+      )
+      .join('；')}`,
+  ];
 }
 
 function notebookLines(context: Readonly<Record<string, unknown>>): string[] {

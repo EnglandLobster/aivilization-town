@@ -275,6 +275,8 @@ type PersonCard = {
     readonly lastAt: string | number;
     readonly lastPlace?: string;
   };
+  /** contact-book-v1: whether a private message reaches them now. */
+  readonly reach?: 'message' | 'in-person';
 };
 export function personCardsOf(context: Readonly<Record<string, unknown>>): readonly PersonCard[] {
   return Array.isArray(context.personCards) ? (context.personCards as PersonCard[]) : [];

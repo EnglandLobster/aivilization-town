@@ -360,28 +360,30 @@ export class Gen2Harness {
 
   /** One raw capability call, outside the gen2 tools: only to check the world's own rule. */
   invokeDirect(actorId: string, name: string, args: Readonly<Record<string, unknown>>): boolean {
+    return this.invokeResult(actorId, name, args).ok === true;
+  }
+
+  /** The same direct call, with its error when refused. */
+  invokeResult(
+    actorId: string,
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): { readonly ok?: boolean; readonly error?: string } {
     this.runtime.beginTurn(actorId);
     try {
-      const result = this.runtime.invoke(actorId, {
+      return this.runtime.invoke(actorId, {
         requestId: `loop-direct-${++this.seq}`,
         name,
         arguments: args,
       });
-      return (result as { readonly ok?: boolean }).ok === true;
     } finally {
       this.runtime.finishTurn(actorId, { summary: 'loop-audit' });
     }
   }
 
+  /** Move the clock on by `ms`: an advance the town shortens (a boundary on the way) continues. */
   advance(ms: number): void {
-    const chunk = 6 * HOUR_MS;
-    let remaining = ms;
-    while (remaining > 0) {
-      const step = Math.min(chunk, remaining);
-      const res = this.runtime.advanceTime(step, `loop-adv-${++this.seq}`);
-      if (!res.ok) throw new Error(`advance-failed:${res.error}`);
-      remaining -= step;
-    }
+    this.advanceTo(this.runtime.state.world.clock.now + ms);
   }
 
   advanceTo(targetMs: number): void {
@@ -3021,6 +3023,118 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'household.birth-pregnancy-and-aging',
+    domain: '家庭',
+    title:
+      '伴侣在家庭菜单商量要孩子 → 对方答应 → 怀孕：干活能力减半、每天从自己账上付孕期开销；人一天天变老，老人健康随年龄下降',
+    role: '一对伴侣 + 镇上的老人',
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const registry = state().households;
+      const couple = Object.values(registry?.partnerships ?? {})
+        .filter((p) => p.status === 'active')
+        .map((p) => p.memberIds)
+        .find(
+          (ids) =>
+            ids.every((id) => legalCapacityOf(state(), id) === 'full') &&
+            !Object.values(state().lifeCourse!.pregnancies).some(
+              (pg) => pg.status === 'expecting' && ids.includes(pg.carryingPartnerId),
+            ),
+        );
+      if (couple === undefined) return { ok: false, step: '找伴侣', reason: 'no-couple' };
+      const [x, y] = couple as [string, string];
+      const asked = await h.pickAndDo(x, {
+        step: '家庭菜单商量要孩子',
+        more: true,
+        match: new RegExp(`^和伴侣 .*（${y}）商量要个孩子`, 'u'),
+      });
+      if (!asked.ok) return { ok: false, step: '商量要孩子', reason: 'no-line' };
+      const brief = h.runtime.context(y) as { pendingRequests?: { lines: readonly string[] } };
+      const line = brief.pendingRequests?.lines.find((l) => /要个孩子/u.test(l)) ?? '';
+      const handle = /答应 do \[(h[0-9a-z]+)\]/u.exec(line)?.[1];
+      const agreed = handle === undefined ? undefined : await h.g2(y, 'do', { handle });
+      const pregnancy = Object.values(state().lifeCourse!.pregnancies).find(
+        (pg) => pg.status === 'expecting' && couple.includes(pg.carryingPartnerId),
+      );
+      h.record(
+        '对方答应，怀上了',
+        agreed?.ok === true && pregnancy !== undefined,
+        `${line || '待回应里没有'}；答应=${agreed?.ok ?? false}`,
+      );
+      if (pregnancy === undefined) return { ok: false, step: '怀孕', reason: 'no-pregnancy' };
+      const carrier = pregnancy.carryingPartnerId;
+      const cash = h.agent(carrier).balance;
+      const oldest = Object.keys(state().lifeCourse!.residents)
+        .filter((id) => state().lifeCourse!.residents[id]!.stage === 'elder')
+        .sort(
+          (l, r) =>
+            state().lifeCourse!.residents[r]!.measuredAgeDays! -
+            state().lifeCourse!.residents[l]!.measuredAgeDays!,
+        )[0];
+      const elderHealth = oldest === undefined ? undefined : h.agent(oldest).physiology.health;
+      h.advance(2 * 24 * HOUR_MS);
+      const capacity = h.agent(carrier).laborCapacity;
+      // Each whole day's prenatal care is charged to the carrier, once a day.
+      const charges = h.runtime.journal.commits.filter(
+        (e) =>
+          e.capability === 'life-course.prenatal-care' &&
+          (e.result as { data?: { pregnancyId?: string } }).data?.pregnancyId ===
+            pregnancy.pregnancyId,
+      ).length;
+      const paid = cash - h.agent(carrier).balance;
+      h.record(
+        '孕期：干活慢、每天付开销',
+        capacity === pregnancy.laborCapacityMultiplier && charges === 2,
+        `干活能力 ${capacity ?? 1}（定义 ${pregnancy.laborCapacityMultiplier}）；两天付了 ${charges} 次孕期开销（每天 ${pregnancy.dailyCost / 100} 元；两天账上共少 ${paid / 100} 元，含日常开销）`,
+      );
+      const aged =
+        oldest !== undefined &&
+        elderHealth !== undefined &&
+        (h.agent(oldest).physiology.health < elderHealth ||
+          state().residents[oldest]?.deceased !== undefined);
+      h.record(
+        '老人健康随年龄下降',
+        aged,
+        `${oldest ?? '没有老人'} 健康 ${elderHealth} → ${oldest === undefined ? '—' : h.agent(oldest).physiology.health}`,
+      );
+      return agreed?.ok === true &&
+        capacity === pregnancy.laborCapacityMultiplier &&
+        charges === 2 &&
+        aged
+        ? { ok: true }
+        : { ok: false, step: '生育与衰老', reason: 'life-course-not-held' };
+    },
+  },
+  {
+    id: 'consumer.founding-work-habit',
+    domain: '消费者日常',
+    title: '开镇前的劳动合同记成上班习惯草稿 → 居民在「职场」菜单确认 → 习惯生效，身体每天照做',
+    role: '开局有雇佣合同的居民',
+    run: async (h) => {
+      const worker = h
+        .adultIds()
+        .find((id) =>
+          (h.runtime.state.residents[id]!.routines ?? []).some(
+            (r) => r.status === 'draft' && r.spec.kind === 'commute-work',
+          ),
+        );
+      if (worker === undefined) return { ok: false, step: '找草稿', reason: 'no-draft' };
+      const confirmed = await h.pickAndDo(worker, {
+        step: '职场菜单确认开局上班钟点',
+        app: '职场',
+        more: true,
+        match: /^开镇前你的上班钟点/u,
+      });
+      const active = (h.runtime.state.residents[worker]!.routines ?? []).some(
+        (r) => r.status === 'active' && r.spec.kind === 'commute-work',
+      );
+      h.record('习惯生效', active, active ? '上班习惯已生效' : '没有生效');
+      return confirmed.ok && active
+        ? { ok: true }
+        : { ok: false, step: '开局习惯', reason: 'draft-not-confirmed' };
+    },
+  },
+  {
     id: 'household.infant-fed-three-days',
     domain: '家庭',
     title:
@@ -3141,9 +3255,58 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
           : h.invokeDirect(working, 'world.join_enterprise', { enterpriseId: heavy.enterpriseId });
       const longShift = h.invokeDirect(working, 'world.work', {
         occupationName: light.occupationName,
-        laborSeconds: (work.lightWorkMaxHours + 2) * 3_600,
+        laborSeconds: (work.lightWorkMaxHoursPerDay + 2) * 3_600,
         enterpriseId: light.enterpriseId,
       });
+      // The cap is a day's, not a session's: three hours, then two more the same day is refused.
+      // Employment is an agreement: the 16-year-old asks the owner for a four-hour shift, the
+      // owner accepts; then three hours today, and two more the same day are refused.
+      const shop = light.placeId ?? 'county-market';
+      const asked = await h.g2(working, 'propose', {
+        to: light.ownerAgentId,
+        template: 'apply-job',
+        text: '想在您店里打工，每天四小时',
+        values: {
+          occupation: light.occupationName,
+          place: shop,
+          leaveAt: '08:00',
+          workUntil: '12:00',
+          wage: '60 元',
+          payEvery: '7',
+          until: '30 天后',
+        },
+      });
+      const ref = (asked.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      const hired =
+        ref !== undefined &&
+        (await h.g2(light.ownerAgentId, 'respond', { ref, answer: 'accept' })).ok;
+      const joinedLight =
+        asked.ok &&
+        hired &&
+        (
+          (h.runtime.state.world.enterprises[light.enterpriseId]?.employeeAgentIds ??
+            []) as readonly string[]
+        ).includes(working);
+      const occupation = light.occupationName;
+      await h.goAndArrive(working, shop);
+      const first = h.invokeResult(working, 'world.work', {
+        occupationName: occupation,
+        laborSeconds: 3 * 3_600,
+        enterpriseId: light.enterpriseId,
+      });
+      const firstShift = first.ok === true;
+      h.advance(3 * HOUR_MS + 5 * 60_000);
+      const second = h.invokeResult(working, 'world.work', {
+        occupationName: occupation,
+        laborSeconds: 2 * 3_600,
+        enterpriseId: light.enterpriseId,
+      });
+      const secondShift = second.ok === true;
+      h.record(
+        '16–18 岁一天最多 4 小时',
+        joinedLight && firstShift && !secondShift,
+        `应聘轻活=${asked.ok ? '提了' : asked.error}、店主答应入职=${joinedLight}；先干 3 小时=${firstShift ? '成' : first.error}；同一天再干 2 小时=${secondShift ? '成' : second.error}`,
+      );
       const longHabit = h.invokeDirect(working, 'habits.set', {
         kind: 'commute-work',
         placeId: light.placeId ?? 'county-market',
@@ -3154,7 +3317,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       h.record(
         '不满 16 岁不入职，16–18 岁不做重活、不做长班',
         !youngJoined && !heavyJoined && !longShift && !longHabit,
-        `${young} 入职=${youngJoined}（职场菜单 ${youngJobs.items.length} 行）；${working} 入职重活=${heavyJoined}、上 ${work.lightWorkMaxHours + 2} 小时班=${longShift}、设 8 小时上班习惯=${longHabit}`,
+        `${young} 入职=${youngJoined}（职场菜单 ${youngJobs.items.length} 行）；${working} 入职重活=${heavyJoined}、上 ${work.lightWorkMaxHoursPerDay + 2} 小时班=${longShift}、设 8 小时上班习惯=${longHabit}`,
       );
       const child = minors[0]!;
       const mind = lightMindOf(state(), child);
@@ -3171,7 +3334,14 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         small,
         `档案 ${context.mind?.dossierTokens ?? '—'} token、${context.budget?.maxCallsPerTurn ?? '—'} 步`,
       );
-      return !youngJoined && !heavyJoined && !longShift && !longHabit && small
+      return !youngJoined &&
+        !heavyJoined &&
+        !longShift &&
+        !longHabit &&
+        small &&
+        joinedLight &&
+        firstShift &&
+        !secondShift
         ? { ok: true }
         : { ok: false, step: '打工年龄与孩子的心智', reason: 'childhood-not-held' };
     },
@@ -4263,6 +4433,122 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return sentDm
         ? { ok: true }
         : { ok: false, step: '异地发私信', reason: `${dm.error ?? 'dm-failed'}` };
+    },
+  },
+  {
+    id: 'information.reply-to-a-message',
+    domain: '信息',
+    title:
+      '只有一方留了联系方式：收到私信的人能直接回（回复权）；他的档案写明谁能私信；没来往的陌生人仍私信不到',
+    role: '两位陌生居民 + 第三人',
+    run: async (h) => {
+      const entries = h.contactEntries();
+      const ids = h.adultIds();
+      const knows = (x: string, y: string) =>
+        entries.some((e) => e.ownerId === x && e.contactId === y);
+      let a: string | undefined;
+      let b: string | undefined;
+      for (const x of ids) {
+        b = ids.find((y) => y !== x && !knows(x, y) && !knows(y, x));
+        if (b !== undefined) {
+          a = x;
+          break;
+        }
+      }
+      const c = ids.find((z) => z !== a && z !== b && !knows(a ?? '', z) && !knows(z, a ?? ''));
+      if (a === undefined || b === undefined || c === undefined)
+        return { ok: false, step: '找陌生人', reason: 'no-strangers' };
+      await h.goAndArrive(a, 'county-gate');
+      await h.goAndArrive(b, 'county-gate');
+      // Only b gives a contact: a can now message b; b had nothing of a's.
+      const give = await h.pickAndDo(b, {
+        step: 'B 把联系方式给 A',
+        more: true,
+        match: new RegExp(`^把你的联系方式给 .*（${a}）`, 'u'),
+      });
+      if (!give.ok) return { ok: false, step: 'B 把联系方式给 A', reason: 'give-failed' };
+      await h.goAndArrive(b, 'county-market');
+      const before = await h.g2(b, 'say', { to: a, text: '你好' });
+      const first = await h.g2(a, 'say', { to: b, text: '今天聊得好，回头找你' });
+      const reply = await h.g2(b, 'say', { to: a, text: '收到，回头见' });
+      h.record(
+        '收到私信后能回',
+        before.error?.startsWith('direct-message-no-contact') === true &&
+          first.ok &&
+          first.capability === 'messages.send' &&
+          reply.ok,
+        `回复前 B→A=${before.ok ? '成功' : before.error}；A→B=${first.ok ? '成功' : first.error}；B 回 A=${reply.ok ? '成功' : reply.error}`,
+      );
+      const cards =
+        (
+          h.runtime.context(b) as {
+            personCards?: readonly { id: string; reach?: string }[];
+          }
+        ).personCards ?? [];
+      const card = cards.find((card) => card.id === a);
+      h.record(
+        '档案写明能私信',
+        card?.reach === 'message',
+        `对 A 的卡片：${card?.reach ?? '没有卡片'}`,
+      );
+      const stranger = await h.g2(a, 'say', { to: c, text: '你好' });
+      const refused = stranger.error?.startsWith('direct-message-no-contact') === true;
+      h.record('陌生人仍私信不到', refused, stranger.ok ? '发出去了' : `${stranger.error}`);
+      return before.error?.startsWith('direct-message-no-contact') === true &&
+        first.ok &&
+        reply.ok &&
+        card?.reach === 'message' &&
+        refused
+        ? { ok: true }
+        : { ok: false, step: '回复权', reason: 'reply-right-not-held' };
+    },
+  },
+  {
+    id: 'square.post-and-review',
+    domain: '信息',
+    title:
+      '「广场」：在公共频道发帖、别人读到；对自己经手的一笔买卖写附事实的评价（按 ROI 只做这两样，关注、群聊、订阅、约见在二代镇关着）',
+    role: '两位居民',
+    run: async (h) => {
+      const owner = h.enterprise('supermarket').ownerAgentId;
+      const buyer = h.findUnemployed(50_000);
+      // A fact to review: the buyer buys at the supermarket's counter.
+      await h.goAndArrive(owner, 'county-supermarket');
+      await h.pickAndDo(owner, {
+        step: '店主上架大米',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*大米.*摆上柜台/u,
+        amount: '8 元',
+      });
+      await h.goAndArrive(buyer, 'county-supermarket');
+      await h.pickAndDo(buyer, { step: '买大米', match: /买 大米，每份 8 元/u, quantity: '1' });
+      const post = await h.pickAndDo(buyer, {
+        step: '在公共频道发帖',
+        app: '广场',
+        more: true,
+        match: /^在「居民评价」发帖/u,
+        text: '惠民超市的大米不错，8 元一份。',
+      });
+      const read = await h.pickAndDo(owner, {
+        step: '店主读频道',
+        app: '广场',
+        more: true,
+        match: /^看「居民评价」最新的帖子/u,
+      });
+      const seen =
+        read.outcome?.raw.includes('惠民超市的大米不错') === true ||
+        read.outcome?.raw.includes(buyer) === true;
+      h.record('店主读到帖子', seen, seen ? '读到了' : (read.outcome?.raw ?? '').slice(0, 200));
+      const review = await h.pickAndDo(buyer, {
+        step: '对这笔买卖写评价',
+        app: '广场',
+        more: true,
+        match: new RegExp(`^评价你和 .*（${owner}）`, 'u'),
+        text: '货真价实，下次还来。',
+      });
+      const ok = post.ok && seen && review.ok;
+      return ok ? { ok: true } : { ok: false, step: '广场', reason: 'square-not-held' };
     },
   },
   {

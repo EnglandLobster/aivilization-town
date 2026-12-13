@@ -32,11 +32,35 @@ export function assertDirectMessageReachable(
     recipientId,
     channel: 'direct',
   });
+  if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
   if (!decision.accepted)
     throw new ToolRefusal(
       `direct-message-${decision.reason}:fallbacks=${decision.alternatives.join('|')}`,
     );
 }
+/**
+ * `contact-book-v1`'s reply right: a message received carries its sender's address, so the
+ * recipient may write back without having exchanged contacts (the contact aggregate's own rule,
+ * "a reply to an inbound message never needs a contact", which nothing applied). Live runs 5 and
+ * 6: 30 of 37 refused private messages in the 40-resident town were replies to a message just
+ * received ("谢谢你的消息…"). Derived from the committed messages, so it holds on replay.
+ */
+export function hasReplyRight(state: OpenSocietyState, senderId: string, recipientId: string) {
+  return Object.values(state.information.messages).some(
+    (message) => message.senderId === recipientId && message.recipientId === senderId,
+  );
+}
+
+/** Whether this resident can send that one a private message now (a contact or a reply right). */
+export function canMessage(state: OpenSocietyState, senderId: string, recipientId: string) {
+  const contacts = state.w2b?.families['contacts'];
+  if (contacts === undefined) return true;
+  return (
+    directMessageDecision(contacts, { senderId, recipientId, channel: 'direct' }).accepted ||
+    hasReplyRight(state, senderId, recipientId)
+  );
+}
+
 export function executeCommunicationTool(
   state: OpenSocietyState,
   actorId: string,

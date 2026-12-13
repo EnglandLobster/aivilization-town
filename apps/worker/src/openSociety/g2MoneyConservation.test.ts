@@ -101,9 +101,16 @@ describe('county-g2 idle money conservation gate', () => {
             expect(bop.unclassified.amount).toBe(0);
             expect(bop.totals.net + bop.monetaryAuthority.net).toBe(moneyDelta);
 
-            // No exogenous v0 residential upkeep drained money out of town.
+            // No exogenous v0 residential upkeep drained money out of town: the only services
+            // spending is the prenatal care of the opening's expecting mothers (childhood-v1).
             const services = bop.totals.byCategory.find((row) => row.category === 'services');
-            expect(services?.debits ?? 0).toBe(0);
+            let prenatal = 0;
+            forEachCommittedRecord(dir, (record) => {
+              if (record.capability !== 'life-course.prenatal-care') return;
+              for (const event of record.worldEvents ?? [])
+                if (event.type === 'MedicalTreatmentCharged') prenatal += event.payload.amount;
+            });
+            expect(services?.debits ?? 0).toBe(prenatal);
 
             let landValueUpdated = 0;
             let upkeepTotal = 0;

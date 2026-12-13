@@ -244,6 +244,11 @@ export type WorldAgentState = {
    */
   readonly lifeStage?: 'child' | 'teen' | 'adult' | 'elderly';
   /**
+   * childhood-v1: a life reason's labour capacity below 1 (a pregnancy); work and production run
+   * at it. Absent at 1 (`ResidentLaborCapacityChanged`).
+   */
+  readonly laborCapacity?: number;
+  /**
    * Simulation time the agent was forcibly retired by town lifecycle, set
    * by AgentRetired. Agents carrying this field accrue the hourly pension;
    * absent means not retired.

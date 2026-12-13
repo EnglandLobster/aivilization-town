@@ -115,6 +115,17 @@ export type PregnancyStartedEventPayload = {
   readonly laborCapacityMultiplier: number;
 };
 
+/**
+ * childhood-v1 (gen2): a resident's labour capacity changed for a life reason (a pregnancy halves
+ * it until the birth restores it). Work and production run at the capacity; 1 removes it.
+ */
+export type ResidentLaborCapacityChangedPayload = {
+  readonly residentId: string;
+  readonly multiplier: number;
+  readonly reason: 'pregnancy' | 'birth';
+  readonly at: number;
+};
+
 /** A ward's inherited amount passed into statutory guardianship custody. */
 export type GuardianshipCustodyEventPayload = {
   readonly wardId: string;
@@ -482,6 +493,7 @@ export const W2A_EVENT_TYPES = [
   'GuardianshipEstablished',
   'GuardianshipCustodyRecorded',
   'PregnancyStarted',
+  'ResidentLaborCapacityChanged',
   'PartnershipFormed',
   'PartnershipContributionTransferred',
   'PartnershipProfitDistributed',
@@ -537,6 +549,7 @@ export type W2AEventPayloadByType = {
   readonly GuardianshipEstablished: LifeCourseEventPayload;
   readonly GuardianshipCustodyRecorded: GuardianshipCustodyEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
+  readonly ResidentLaborCapacityChanged: ResidentLaborCapacityChangedPayload;
   readonly PartnershipFormed: PartnershipFormedEventPayload;
   readonly PartnershipContributionTransferred: PartnershipContributionTransferredPayload;
   readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;

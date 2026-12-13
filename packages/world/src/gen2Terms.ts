@@ -376,7 +376,7 @@ export const CHILDHOOD_VERSION = 'childhood-v1';
  *   leaves the child hungry, which the family is told and the people there see.
  * - `lightMind`: a child with a mind (`brain: 'light'`) wakes with a small dossier and few steps.
  * - `work`: nobody is employed below `minAgeDays` (劳动法 §15: 16 years); until `lightWorkUntilAgeDays`
- *   (18) only light work: at most `lightWorkMaxHours` a session and none of `heavyOccupations`
+ *   (18) only light work: at most `lightWorkMaxHoursPerDay` a town day and none of `heavyOccupations`
  *   (《未成年工特殊保护规定》).
  */
 export type ChildhoodTerms = {
@@ -400,7 +400,7 @@ export type ChildhoodTerms = {
   readonly work: {
     readonly minAgeDays: number;
     readonly lightWorkUntilAgeDays: number;
-    readonly lightWorkMaxHours: number;
+    readonly lightWorkMaxHoursPerDay: number;
     readonly heavyOccupations: readonly string[];
   };
 };
@@ -641,8 +641,8 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       !positiveInteger(w.minAgeDays) ||
       !positiveInteger(w.lightWorkUntilAgeDays) ||
       w.lightWorkUntilAgeDays < w.minAgeDays ||
-      !positiveInteger(w.lightWorkMaxHours) ||
-      w.lightWorkMaxHours > 24 ||
+      !positiveInteger(w.lightWorkMaxHoursPerDay) ||
+      w.lightWorkMaxHoursPerDay > 24 ||
       !Array.isArray(w.heavyOccupations) ||
       w.heavyOccupations.some((o) => !name(o))
     )

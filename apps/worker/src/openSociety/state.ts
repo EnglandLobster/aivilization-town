@@ -1,4 +1,5 @@
 import { applyAgreementEvents } from '@aivilization/agreements';
+import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
 import { g2Enabled } from './g2FeatureSelection';
 import { openingWakeAt } from './scheduling/wakeWindow';
@@ -212,6 +213,18 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
                 }),
           wakeReason: 'free-activity',
           unreadMessageIds: [],
+          // A generation-2 county town: the opening contract's working hours, as a draft habit the
+          // resident may confirm (founding habit drafts, never running unconfirmed).
+          ...(() => {
+            if (manifest.policy.routines === undefined || !g2Enabled(manifest, 'habit-v2'))
+              return {};
+            const drafts = foundingHabitDrafts(
+              manifest.townDefinition,
+              resident.id,
+              manifest.initialWorld.locations,
+            );
+            return drafts.length === 0 ? {} : { routines: drafts };
+          })(),
           ...(manifest.policy.nearby && locationId !== null && locationId !== undefined
             ? {
                 presence: {

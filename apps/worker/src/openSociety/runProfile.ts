@@ -465,7 +465,17 @@ export function createTownManifest(
     readonly g2Variant?: readonly CountyG2Variant[];
   } = {},
 ) {
-  const { profile = TOWN_PROFILE, contactBook, g2Variant, ...seed } = input;
+  const { profile = TOWN_PROFILE, contactBook, g2Variant, ...given } = input;
+  // The owner's ROI rule (2026-12-13): a generation-2 town founds without appointments and
+  // following (deferred, registered in the wiring gate), whoever asks for them.
+  const seed =
+    profile === COUNTY_G2_PROFILE
+      ? (({ appointments: _appointments, follow: _follow, ...rest }) => {
+          void _appointments;
+          void _follow;
+          return rest;
+        })(given)
+      : given;
   if (g2Variant !== undefined && profile !== COUNTY_G2_PROFILE)
     throw Error('g2-variant-requires-county-g2');
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');

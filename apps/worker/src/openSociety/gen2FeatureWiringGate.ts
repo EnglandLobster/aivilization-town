@@ -179,6 +179,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'scoped-visibility-v1',
+    wave: 'w2b',
+    summary: 'Public boards: residents post and read in the town square app (广场).',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /name: 'files\.create'/u,
+        note: '广场 menu posts to a public board and reads its newest posts (files.index)',
+      },
+    ],
+  },
+  {
+    feature: 'encounter-recall-v1',
+    wave: 'w2b',
+    summary: 'The people met lately (and where) are read into the gen2 dossier.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: DOSSIER_FILE,
+        pattern: /encounterRecall/u,
+        note: 'dossier.ts renders self.encounterRecall as 近来碰见过',
+      },
+    ],
+  },
+  {
     feature: 'life-course-v2',
     wave: 'w2a',
     summary:
@@ -1277,31 +1303,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
   },
   // ---- Harness line ----
   {
-    feature: 'appointments-v1',
-    wave: 'social-lab',
-    ownerLine: 'harness',
-    auditRef: 'P1-1',
-    summary:
-      '`settleAppointments` runs every step, but gen2 menus/tools have no `appointment.*` create/respond entry.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /appointment\.(?:propose|respond|create|book)/u,
-        description: 'providers.ts exposes appointment.* handles',
-      },
-      {
-        file: G2_TOOLS_FILE,
-        pattern: /appointment\.(?:propose|respond|create|book)/u,
-        description: 'residentAgentToolsG2.ts dispatches appointment.*',
-      },
-      {
-        file: 'apps/worker/src/openSociety/agreements/settlement.ts',
-        pattern: /appointment/iu,
-        description: 'agreements settlement bridges meet into appointments-v1',
-      },
-    ],
-  },
-  {
     feature: 'attestations-v1',
     wave: 'w2b',
     ownerLine: 'harness',
@@ -1313,40 +1314,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: PROVIDERS_FILE,
         pattern: /attestation\.(?:issue|record|post)/u,
         description: 'providers.ts exposes attestation.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'scoped-visibility-v1',
-    wave: 'w2b',
-    ownerLine: 'harness',
-    auditRef: 'P1-8',
-    summary: 'Public post/document scoped visibility has no gen2 posting/reading entry.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /files\.(?:create|index|read)/u,
-        description: 'providers.ts exposes public files.* handles',
-      },
-      {
-        file: G2_TOOLS_FILE,
-        pattern: /files\.(?:create|index|read)/u,
-        description: 'residentAgentToolsG2.ts dispatches public files.*',
-      },
-    ],
-  },
-  {
-    feature: 'encounter-recall-v1',
-    wave: 'w2b',
-    ownerLine: 'harness',
-    auditRef: 'P1-11',
-    summary:
-      '`EncounterRecorded` is logged every step into context, but gen2 `dossier.ts` never renders `encounterRecall`.',
-    repairedChecks: [
-      {
-        file: DOSSIER_FILE,
-        pattern: /encounterRecall/u,
-        description: 'dossier.ts renders context.encounterRecall for gen2 residents',
       },
     ],
   },
@@ -1370,20 +1337,38 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
       },
     ],
   },
+];
+
+/**
+ * Mechanisms deliberately off in a generation-2 town by the owner's ROI rule (2026-12-13: a detail
+ * that changes no meaningful decision of a resident, nor the town's social or economic course, is
+ * not built). Each must stay off in every county-g2 band; turning one on needs it wired first.
+ */
+export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
+  readonly feature: string;
+  readonly auditRef: string;
+  readonly summary: string;
+}[] = [
+  {
+    feature: 'appointments-v1',
+    auditRef: 'P1-1',
+    summary: '按 ROI 暂不做：约见（typed appointments）；当面说话和约定已够约人见面。',
+  },
   {
     feature: 'subscriptions-v1',
-    wave: 'w3',
-    ownerLine: 'harness',
+    auditRef: 'P1-8',
+    summary: '按 ROI 暂不做：付费专栏订阅。',
+  },
+  {
+    feature: 'resident-follow-v1',
+    auditRef: 'P1-8',
+    summary: '按 ROI 暂不做：关注某人的公开动态（公共频道已能读到）。',
+  },
+  {
+    feature: 'resident-groups',
     auditRef: 'P1-8',
     summary:
-      'Channel subscriptions (`subscription.*`) are only in `feature.invoke`, not in gen2 menus/tools.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /subscription\.(?:create|subscribe|publish)/u,
-        description: 'providers.ts exposes subscription.* handles',
-      },
-    ],
+      '按 ROI 暂不做：群聊。communication-v2 没有单独的群聊开关（私信同一策略），二代菜单不给入口。',
   },
 ];
 
@@ -1412,7 +1397,6 @@ export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
       for (const key of enabledW3FeaturesOfDefinition(definition)) record(key, 'w3', count);
       for (const key of enabledW4FeaturesOfDefinition(definition)) record(key, 'w4', count);
       for (const key of enabledG2FeaturesOf(definition)) record(key, 'g2', count);
-      record('appointments-v1', 'social-lab', count);
       record('social-need-v1', 'social-lab', count);
       continue;
     }
@@ -1459,6 +1443,8 @@ export type Gen2FeatureWiringAuditReport = {
   readonly staleGaps: readonly string[];
   /** Listed in KNOWN_GEN2_WIRING_GAPS, but a repairedCheck now matches production code (graduate to WIRED!). */
   readonly repairedGaps: readonly string[];
+  /** Deferred by ROI, yet enabled in a county-g2 band (turn it off, or wire it and move it). */
+  readonly deferredButEnabled: readonly string[];
 };
 
 function readCached(
@@ -1540,7 +1526,17 @@ export function auditGen2FeatureWiring(repoRoot: string): Gen2FeatureWiringAudit
     }
   }
 
+  // Following is a manifest policy, not a wave key: read it from the bands' manifests.
+  const followOn = COUNTY_G2_BANDS.filter((count) => count !== 300).some(
+    (count) =>
+      createTownManifest({ profile: 'county-g2', count, ...townV2LifeFeatures(1) }).policy
+        .follow !== undefined,
+  );
+  const deferredButEnabled = DEFERRED_BY_ROI_GEN2_FEATURES.map((d) => d.feature).filter(
+    (feature) => enabledSet.has(feature) || (feature === 'resident-follow-v1' && followOn),
+  );
   return {
+    deferredButEnabled,
     enabled,
     wired: WIRED_GEN2_FEATURES,
     gaps: KNOWN_GEN2_WIRING_GAPS,

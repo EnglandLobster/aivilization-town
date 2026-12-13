@@ -19,6 +19,7 @@ import { formatTownClock } from '@aivilization/society';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { speakerOfKey } from '../interrupts/replyWake';
 import { residentIdentity } from '../residentIdentity';
+import { canMessage } from '../communicationTools';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 export const PERSON_CARDS_VERSION = 'person-cards-v1';
@@ -143,6 +144,9 @@ export function personCards(
       name: residentIdentity(state, manifest, id)?.displayName ?? id,
       why: reasons,
       ...(page === undefined ? {} : { page }),
+      // Whether a private message reaches them now (a contact or a reply right), as a phone
+      // book tells: live runs 5 and 6 refused 80 messages to people the sender could not reach.
+      reach: canMessage(state, actorId, id) ? ('message' as const) : ('in-person' as const),
       facts,
       ...(met === undefined
         ? {}

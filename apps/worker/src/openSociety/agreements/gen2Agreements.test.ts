@@ -189,7 +189,7 @@ describe('gen2 agreements', () => {
       expect(first.data).toMatchObject({ status: 'proposed', agreement: 'A1' });
       // The other partner's own call no longer performs it: only accepting the agreement does.
       const brief = runtime.context(b) as { pendingRequests?: { lines: readonly string[] } };
-      expect(brief.pendingRequests?.lines[0]).toMatch(/^\[A1\].*birth\.agree/u);
+      expect(brief.pendingRequests?.lines[0]).toMatch(/^\[A1\].*要个孩子/u);
       expect(call(a, 'agreements.respond', { ref: 'A1', answer: 'accept' }).ok).toBe(false);
       ok(b, 'agreements.respond', { ref: 'A1', answer: 'accept' });
       const pregnancies = Object.values(runtime.state.lifeCourse?.pregnancies ?? {});

@@ -250,8 +250,10 @@ test('when removing results is not enough, the earliest whole steps go, with a n
     { role: 'user', content: '【我是谁】' },
     ...[1, 2, 3, 4, 5].flatMap(step),
   ];
-  fitToBudget(messages, 5_000);
-  expect(requestTokens(messages)).toBeLessThanOrEqual(5_000);
+  // The budget fits the prefix, the dossier and one step (whatever the shared tools weigh today).
+  const budget = requestTokens([messages[0]!, messages[1]!, ...step(5)]) + 200;
+  fitToBudget(messages, budget);
+  expect(requestTokens(messages)).toBeLessThanOrEqual(budget);
   expect(messages[1]!.content).toMatch(/较早的 \d 步已从上下文移除/u);
   const calls = messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []) : []));
   expect(messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(

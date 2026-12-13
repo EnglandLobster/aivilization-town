@@ -58,17 +58,23 @@ export function residentMoodState(
 
 /** The multiplier the labour, production and study paths apply. Never exposed to other residents. */
 export function agentMoodEfficiency(input: {
-  readonly projection: Pick<WorldProjection, 'moodByAgent'>;
+  readonly projection: Pick<WorldProjection, 'moodByAgent'> &
+    Partial<Pick<WorldProjection, 'agents'>>;
   readonly agentId: AgentId | string;
   readonly policy: ResidentMoodPolicy | undefined;
 }): MoodEfficiency {
-  if (input.policy === undefined) return { multiplier: 1, raw: 1 };
+  // childhood-v1: a life reason's labour capacity (a pregnancy) scales real work like mood does.
+  const capacity = input.projection.agents?.[input.agentId]?.laborCapacity ?? 1;
+  if (input.policy === undefined) return { multiplier: capacity, raw: capacity };
   const state = residentMoodState(input.projection, input.agentId, input.policy);
-  return residentMoodEfficiency({
+  const efficiency = residentMoodEfficiency({
     policy: input.policy,
     mood: { mood: state.mood, stress: state.stress },
     ill: state.illness !== undefined,
   });
+  return capacity === 1
+    ? efficiency
+    : { ...efficiency, multiplier: efficiency.multiplier * capacity };
 }
 
 /**

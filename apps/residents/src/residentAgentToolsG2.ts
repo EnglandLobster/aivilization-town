@@ -29,9 +29,9 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'look',
     description:
-      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms).',
+      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms, 广场 boards and reviews).',
     parameters: obj({
-      app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] },
+      app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
       more: { type: 'boolean' },
     }),
   },
@@ -48,7 +48,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         to: s('Who, when the line asks: a resident ID', 96),
         when: s('When, when the line asks: 第 3 天 18:00, 3 天后, or hours 08:00-16:00', 40),
         text: s('Words, when the line asks (a notice)', 500),
-        app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] },
+        app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
       },
       ['handle'],
     ),
@@ -543,7 +543,7 @@ function refusalNext(result: unknown): Record<string, unknown> {
   const error = typeof raw === 'string' ? raw : '';
   if (error.startsWith('direct-message-no-contact'))
     return {
-      next: '对方不在你身边，你们也没交换过联系方式，私信发不出去。去对方在的地方当面说（对方在身边时 say 就是当面说），或请认识对方的人引荐。',
+      next: '对方不在你身边，对方没给过你联系方式，也没给你发过消息，私信发不出去。去对方在的地方当面说（对方在身边时 say 就是当面说），见面时在此地菜单把你的联系方式给对方（对方来消息后你就能回），或请认识对方的人引荐。',
     };
   if (error.startsWith('recipient-not-here:'))
     return {

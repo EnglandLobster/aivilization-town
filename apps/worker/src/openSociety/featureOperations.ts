@@ -201,6 +201,11 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
 
 /** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
 function actSummary(operation: string, payload: Readonly<Record<string, unknown>>): string {
+  // The acts a menu starts read as words in the other side's waiting line, not as JSON.
+  if (operation === 'birth.agree' && typeof payload['carryingPartnerId'] === 'string')
+    return `要个孩子（${String(payload['carryingPartnerId'])} 怀孕）`;
+  if (operation === 'subscription.open')
+    return `订专栏 ${String(payload['periods'])} 期，每期 ${String(payload['feePerPeriod'])} 元（${String(payload['subscriberId'])} 订 ${String(payload['publisherId'])} 的）`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }

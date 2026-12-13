@@ -26,7 +26,13 @@ import {
   W3_MIGRANT_SESSION_OPERATIONS,
 } from './w3FeatureOperations';
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
-import { migrantCandidateOf } from '@aivilization/society';
+import {
+  healthDeclinePerDay,
+  migrantCandidateOf,
+  mortalityDrawKills,
+  mortalityHazardPerDay,
+  residentAgeDays,
+} from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake, lightMindOf } from './lifeCourseV2/legalCapacity';
 import { careForWard, wardsWithoutMind } from './household/wardCare';
@@ -183,7 +189,7 @@ import {
 } from '@aivilization/world';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
-import { createEventEnvelope, type CivEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, createSeededRandom, type CivEnvelope } from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
@@ -2367,6 +2373,8 @@ export class OpenSocietyRuntime {
     this.settleImmigration();
     this.settleOutsideMarket();
     this.settleLifeCourse();
+    this.settleAging();
+    this.settlePregnancies();
     this.settleWardCare();
     this.settleLowCashReminders();
     settleAppointments(this.appointmentPorts());
@@ -2376,6 +2384,149 @@ export class OpenSocietyRuntime {
     this.runDueBody();
     this.settleLifeAfterAdvance();
     return advanced;
+  }
+  /**
+   * childhood-v1: growing old (wiring audit P0-9: the aging laws had tests and no caller). Once a
+   * town day, each living resident's health falls by the age law's daily decline, and one draw
+   * from the town's seed against the day's age hazard may end a life (its health to 0; the body
+   * then dies as any body does, its estate settled). Deterministic: a replay draws the same.
+   */
+  private settleAging(): void {
+    const ledger = this.state.lifeCourse;
+    if (ledger === undefined || this.state.childhood === undefined) return;
+    const day = dayLengthOf(this.policies());
+    const at = this.state.world.clock.now;
+    const dayIndex = Math.floor(at / day);
+    if (dayIndex < 1) return;
+    const requestId = `aging:${dayIndex}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
+    const events: WorldEvent[] = [];
+    const died: string[] = [];
+    for (const id of Object.keys(ledger.residents).sort()) {
+      const agent = this.state.world.agents[id];
+      if (agent === undefined || this.state.residents[id]?.deceased !== undefined) continue;
+      if (agent.physiology.health <= 0) continue;
+      const age = residentAgeDays(ledger, id, at);
+      const decline = healthDeclinePerDay(age, ledger.aging);
+      const roll = createSeededRandom(
+        `${this.manifest.seed}:mortality:${id}:${dayIndex}`,
+      ).nextFloat();
+      const dies = mortalityDrawKills(roll, mortalityHazardPerDay(age, ledger.aging));
+      const health = dies ? 0 : Math.max(0, agent.physiology.health - decline);
+      if (health === agent.physiology.health) continue;
+      if (dies) died.push(id);
+      events.push(
+        createEventEnvelope({
+          id: `${requestId}:${id}`,
+          simulationId: this.manifest.simulationId,
+          type: 'PhysiologyChanged' as const,
+          occurredAt: at,
+          sequence: this.state.worldSequence + 1 + events.length,
+          payload: {
+            agentId: agent.agentId,
+            previous: agent.physiology,
+            next: { ...agent.physiology, health },
+            reason: dies ? 'old-age' : 'aging',
+          },
+        }),
+      );
+    }
+    this.systemCommit(
+      'system',
+      requestId,
+      'life-course.aging',
+      { worldEvents: events },
+      {
+        day: dayIndex,
+        declined: events.length - died.length,
+        ...(died.length === 0 ? {} : { endOfLife: died }),
+      },
+    );
+    if (died.length > 0) this.settleDeaths();
+  }
+  /**
+   * childhood-v1: a pregnancy as lived (wiring audit P0-9: its cost and its labour capacity were
+   * recorded at the start and never applied). The carrier works at the pregnancy's capacity until
+   * the birth (`ResidentLaborCapacityChanged`), and pays each whole day's prenatal care and
+   * nutrition from their own account (a charge to medical services, the same money path as a
+   * consultation); a day they cannot pay is left unpaid. One system commit per change.
+   */
+  private settlePregnancies(): void {
+    const ledger = this.state.lifeCourse;
+    if (ledger === undefined || this.state.childhood === undefined) return;
+    const at = this.state.world.clock.now;
+    const day = dayLengthOf(this.policies());
+    const expecting = Object.values(ledger.pregnancies).filter((p) => p.status === 'expecting');
+    const carriers = new Set(expecting.map((p) => p.carryingPartnerId));
+    const capacity = (id: string, multiplier: number, reason: 'pregnancy' | 'birth') => {
+      const requestId = `labor-capacity:${id}:${reason}:${at}`;
+      if (this.journal.lookup('system', requestId) !== undefined) return;
+      const event = createEventEnvelope({
+        id: requestId,
+        simulationId: this.manifest.simulationId,
+        type: 'ResidentLaborCapacityChanged' as const,
+        occurredAt: at,
+        sequence: this.state.worldSequence + 1,
+        payload: { residentId: id, multiplier, reason, at },
+      });
+      this.systemCommit(
+        'system',
+        requestId,
+        'life-course.labor-capacity',
+        { worldEvents: [event] },
+        {
+          residentId: id,
+          multiplier,
+          reason,
+        },
+      );
+    };
+    for (const pregnancy of expecting) {
+      const carrier = pregnancy.carryingPartnerId;
+      const agent = this.state.world.agents[carrier];
+      if (agent === undefined || this.state.residents[carrier]?.deceased !== undefined) continue;
+      if ((agent.laborCapacity ?? 1) !== pregnancy.laborCapacityMultiplier)
+        capacity(carrier, pregnancy.laborCapacityMultiplier, 'pregnancy');
+      // Days lived in the town's records: a pregnancy the opening carries is charged from then.
+      const from = Math.max(pregnancy.startedAt, this.manifest.initialWorld.clock.now);
+      const days = Math.floor((at - from) / day);
+      for (let d = 1; d <= days; d++) {
+        const requestId = `prenatal:${pregnancy.pregnancyId}:${Math.floor(from / day) + d}`;
+        if (this.journal.lookup('system', requestId) !== undefined) continue;
+        const payer = this.state.world.agents[carrier]!;
+        const cost = Math.round(pregnancy.dailyCost);
+        if (cost <= 0 || payer.balance < cost) continue;
+        const event = createEventEnvelope({
+          id: requestId,
+          simulationId: this.manifest.simulationId,
+          type: 'MedicalTreatmentCharged' as const,
+          occurredAt: at,
+          sequence: this.state.worldSequence + 1,
+          payload: {
+            agentId: payer.agentId,
+            amount: cost,
+            previousBalance: payer.balance,
+            nextBalance: payer.balance - cost,
+            reason: 'prenatal-care',
+          },
+        });
+        this.systemCommit(
+          'system',
+          requestId,
+          'life-course.prenatal-care',
+          { worldEvents: [event] },
+          {
+            pregnancyId: pregnancy.pregnancyId,
+            day: d,
+            amount: cost,
+          },
+        );
+      }
+    }
+    // The birth (or a pregnancy otherwise ended) restores the carrier's capacity.
+    for (const agent of Object.values(this.state.world.agents))
+      if (agent.laborCapacity !== undefined && !carriers.has(agent.agentId))
+        capacity(agent.agentId, 1, 'birth');
   }
   /**
    * childhood-v1 (`guardian-household-routine-v1`): at this instant each child without a mind who

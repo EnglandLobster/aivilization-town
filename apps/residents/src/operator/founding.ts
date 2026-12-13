@@ -82,9 +82,12 @@ function withProfileDefaults(values: OperatorValues): OperatorValues {
     life: true,
     vitality: true,
     'reply-wake': true,
-    // social-lab-v1: typed appointments and company as a body state (both default-off elsewhere).
-    appointments: true,
+    // social-lab-v1: typed appointments (not in a generation-2 town: deferred by ROI) and company
+    // as a body state (both default-off elsewhere).
+    ...(values.profile === 'county-g2' ? {} : { appointments: true }),
     'social-need': true,
+    // A generation-2 town keeps each resident's notebook windows (resident-memory-v1) by default.
+    ...(values.profile === 'county-g2' ? { 'resident-memory': true } : {}),
   };
 }
 

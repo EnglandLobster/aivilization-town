@@ -108,6 +108,22 @@ const positive = (value: string | undefined, name: string) => {
     throw new Error(`${name} must be a positive integer`);
   return parsed;
 };
+/**
+ * memory-continuity-v1 is the default of a generation-2 town's run (wiring audit P2-6: a county-g2
+ * town run with the defaults had no memory across wakes); `AIVILIZATION_RESIDENT_MEMORY=off`
+ * leaves it out. Other towns keep the run setting as given.
+ */
+export function withTownMemoryDefault<T extends ResidentDriverConfig>(
+  config: T,
+  manifest: { readonly enabledG2Features?: readonly string[] },
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): T {
+  if (config.kind !== 'agent' || config.memory !== undefined) return config;
+  if (env.AIVILIZATION_RESIDENT_MEMORY === 'off') return config;
+  if ((manifest.enabledG2Features ?? []).length === 0) return config;
+  return { ...config, memory: 'memory-continuity-v1' };
+}
+
 export function resolveResidentDriver(
   input: {
     readonly driver?: string | undefined;
@@ -196,7 +212,11 @@ export function resolveResidentDriver(
   if (!(RESIDENT_PROMPT_POLICIES as readonly string[]).includes(promptPolicy))
     throw new Error('AIVILIZATION_RESIDENT_PROMPT_POLICY must be continuing-v1 or dossier-v1');
   const dossierBudget = dossierBudgetFrom(env);
-  const memory = env.AIVILIZATION_RESIDENT_MEMORY || undefined;
+  // `off` keeps a generation-2 town's run without the memory it has by default.
+  const memory =
+    env.AIVILIZATION_RESIDENT_MEMORY === 'off'
+      ? undefined
+      : env.AIVILIZATION_RESIDENT_MEMORY || undefined;
   if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
     throw new Error('AIVILIZATION_RESIDENT_MEMORY must be memory-continuity-v1');
   if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')

@@ -24,6 +24,7 @@ import {
   describeResidentDriver,
   residentDriverDirectory,
   resolveResidentDriver,
+  withTownMemoryDefault,
 } from '../residentDriver';
 import { residentReport, verifyResidentChain } from '../report';
 import { startResidentServer } from '../server';
@@ -162,7 +163,7 @@ export const runCommand: OperatorCommand = {
   ],
   async run({ root, values }) {
     // Resolved before the town is opened or anyone's opportunity is taken.
-    const config = resolveResidentDriver({
+    const resolved = resolveResidentDriver({
       driver: values.driver,
       model: values.model,
       endpoint: values.endpoint,
@@ -176,14 +177,16 @@ export const runCommand: OperatorCommand = {
     const routing = resolveBrainRouting({
       brainTiers: values['brain-tiers'],
       brainRouting: values['brain-routing'],
-      model: config.model,
+      model: resolved.model,
     });
     print({
-      ...describeResidentDriver(config),
-      ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
+      ...describeResidentDriver(resolved),
+      ...(resolved.kind === 'opencode' ? { opencode: preflightOpenCode(resolved.executable) } : {}),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
     });
     const { runtime, credentials } = openOperatorRuntime(root);
+    // A generation-2 town runs with memory-continuity-v1 unless the run says otherwise.
+    const config = withTownMemoryDefault(resolved, runtime.manifest);
     if (routing !== undefined) {
       if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
         runtime.close();

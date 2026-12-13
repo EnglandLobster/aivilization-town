@@ -42,7 +42,57 @@ export function legalCapacityOf(state: OpenSocietyState, actorId: string): Civil
   return (ageDaysOf(state, actorId) ?? 0) >= work.minAgeDays ? 'everyday-and-work' : 'everyday';
 }
 
-/** childhood-v1: a minor of working age may do light work only (hours and trade). */
+/**
+ * Seconds of labour credited to this resident since the current town day began (the mood
+ * policy's labour record, which every county-g2 town keeps); 0 in a town without it.
+ */
+export function workedTodaySeconds(state: OpenSocietyState, actorId: string): number {
+  const dayMs = state.interruptClock?.dayLengthMs ?? 86_400_000;
+  const now = state.world.clock.now;
+  const dayStart = Math.floor(now / dayMs) * dayMs;
+  const buckets = state.world.moodByAgent?.[actorId]?.laborBuckets ?? [];
+  return (
+    buckets
+      .filter((bucket) => bucket.at > dayStart && bucket.at <= now)
+      .reduce((sum, bucket) => sum + bucket.laborMs, 0) / 1_000
+  );
+}
+
+/**
+ * The job and shift of an employment agreement this call makes or accepts (template employ or
+ * apply-job; an accepted agreement whose terms are only a job and its shift), else undefined.
+ */
+function employmentTerms(
+  state: OpenSocietyState,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+):
+  | { readonly leaveAt: unknown; readonly workUntil: unknown; readonly occupation: unknown }
+  | undefined {
+  if (
+    name === 'agreements.propose' &&
+    (args.template === 'apply-job' || args.template === 'employ')
+  ) {
+    const values = (args.values ?? {}) as Readonly<Record<string, unknown>>;
+    return { leaveAt: values.leaveAt, workUntil: values.workUntil, occupation: values.occupation };
+  }
+  if (name !== 'agreements.respond' || args.answer !== 'accept' || typeof args.ref !== 'string')
+    return undefined;
+  const agreement = state.agreements?.agreements[args.ref];
+  if (agreement === undefined) return undefined;
+  if (!agreement.legs.every((leg) => leg.kind === 'employ' || leg.kind === 'habit'))
+    return undefined;
+  const shift = agreement.legs.find((leg) => leg.kind === 'habit');
+  if (shift?.kind !== 'habit' || !agreement.legs.some((leg) => leg.kind === 'employ'))
+    return undefined;
+  return {
+    leaveAt: shift.spec.leaveAt,
+    workUntil: shift.spec.workUntil,
+    occupation: shift.spec.occupationName,
+  };
+}
+
+/** childhood-v1: a minor of working age may do light work only (hours a day and trade). */
 function lightWorkRefusal(
   state: OpenSocietyState,
   actorId: string,
@@ -54,11 +104,17 @@ function lightWorkRefusal(
     return undefined;
   const heavy = (occupation: unknown) =>
     typeof occupation === 'string' && work.heavyOccupations.includes(occupation);
-  const maxSeconds = work.lightWorkMaxHours * 3_600;
+  const maxSeconds = work.lightWorkMaxHoursPerDay * 3_600;
   if (name === 'world.work') {
     if (heavy(args.occupationName)) return { occupation: args.occupationName };
-    if (typeof args.laborSeconds === 'number' && args.laborSeconds > maxSeconds)
-      return { maxHours: work.lightWorkMaxHours };
+    // A day's cap, not a session's: what they already worked today counts (the labour the world
+    // credited to them since this town day began).
+    const worked = workedTodaySeconds(state, actorId);
+    if (typeof args.laborSeconds === 'number' && worked + args.laborSeconds > maxSeconds)
+      return {
+        maxHoursPerDay: work.lightWorkMaxHoursPerDay,
+        workedTodayHours: Math.round((worked / 3_600) * 10) / 10,
+      };
   }
   if ((name === 'habits.set' || name === 'routines.set') && args.kind === 'commute-work') {
     if (heavy(args.occupationName)) return { occupation: args.occupationName };
@@ -68,8 +124,8 @@ function lightWorkRefusal(
     };
     const from = minutes(args.leaveAt);
     const to = minutes(args.workUntil);
-    if (from !== undefined && to !== undefined && to - from > work.lightWorkMaxHours * 60)
-      return { maxHours: work.lightWorkMaxHours };
+    if (from !== undefined && to !== undefined && to - from > work.lightWorkMaxHoursPerDay * 60)
+      return { maxHours: work.lightWorkMaxHoursPerDay };
   }
   if (name === 'world.join_enterprise' && typeof args.enterpriseId === 'string')
     if (heavy(state.world.enterprises[args.enterpriseId]?.occupationName))
@@ -156,8 +212,33 @@ export function capacityRefusal(
 ): { readonly reason: string; readonly data: Readonly<Record<string, unknown>> } | undefined {
   const capacity = legalCapacityOf(state, actorId);
   if (capacity === 'full') return undefined;
+  // Being employed is an agreement (employ, apply-job): a minor of working age may make or accept
+  // one whose only terms are the job and its shift, within light work; declining anything is theirs.
+  if (name === 'agreements.respond' && args.answer === 'decline') return undefined;
+  const job = employmentTerms(state, name, args);
+  if (job !== undefined && capacity === 'everyday-and-work') {
+    const light = lightWorkRefusal(state, actorId, 'habits.set', {
+      kind: 'commute-work',
+      leaveAt: job.leaveAt,
+      workUntil: job.workUntil,
+      occupationName: job.occupation,
+    });
+    return light === undefined
+      ? undefined
+      : {
+          reason: 'light-work-only',
+          data: {
+            ...light,
+            note: `Under 18 only light work: at most ${state.childhood?.work.lightWorkMaxHoursPerDay} hours a day, and not ${state.childhood?.work.heavyOccupations.join(', ')}.`,
+          },
+        };
+  }
   const commute =
-    (name === 'habits.set' || name === 'routines.set') && args.kind === 'commute-work';
+    ((name === 'habits.set' || name === 'routines.set') && args.kind === 'commute-work') ||
+    (name === 'routines.confirm' &&
+      (state.residents[actorId]?.routines ?? []).some(
+        (routine) => routine.id === args.id && routine.spec.kind === 'commute-work',
+      ));
   if (capacity === 'everyday' && commute)
     return {
       reason: 'no-legal-capacity',
@@ -170,7 +251,7 @@ export function capacityRefusal(
         reason: 'light-work-only',
         data: {
           ...light,
-          note: `Under 18 only light work: at most ${state.childhood?.work.lightWorkMaxHours} hours at a time, and not ${state.childhood?.work.heavyOccupations.join(', ')}.`,
+          note: `Under 18 only light work: at most ${state.childhood?.work.lightWorkMaxHoursPerDay} hours a day, and not ${state.childhood?.work.heavyOccupations.join(', ')}.`,
         },
       };
   }

@@ -180,6 +180,24 @@ export function applyLifeCourseProjectionEvent(
       requireAgent(projection, payload.wardId);
       return projection;
     }
+    case 'ResidentLaborCapacityChanged': {
+      const payload = event.payload;
+      if (payload.at !== event.occurredAt) throw Error('life-course-labor-capacity-instant');
+      if (!Number.isFinite(payload.multiplier) || payload.multiplier <= 0 || payload.multiplier > 1)
+        throw Error('life-course-labor-capacity-multiplier');
+      const agent = requireAgent(projection, payload.residentId);
+      const { laborCapacity: _previous, ...rest } = agent;
+      void _previous;
+      return {
+        ...projection,
+        agents: cowSet(
+          'agents',
+          projection.agents,
+          payload.residentId,
+          payload.multiplier === 1 ? rest : { ...rest, laborCapacity: payload.multiplier },
+        ),
+      };
+    }
     case 'PregnancyStarted': {
       const payload = event.payload;
       if (payload.at !== event.occurredAt) throw Error('life-course-pregnancy-instant');

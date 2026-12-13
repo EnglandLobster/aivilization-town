@@ -4,6 +4,9 @@
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
+import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
 import { getSpotPrice, outsideQuote } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
@@ -39,6 +42,7 @@ import {
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
   townBankWithdrawRefusal,
+  type TownDefinition,
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
@@ -832,6 +836,21 @@ const jobs: AffordanceProvider = {
   apps: {
     职场: (c) => {
       const out: Affordance[] = [];
+      // Founding habit drafts: the opening contract's working hours, to confirm as a habit (a draft
+      // never runs on its own; wiring audit P2-5).
+      for (const draft of c.state.residents[c.actorId]?.routines ?? []) {
+        if (draft.status !== 'draft' || draft.spec.kind !== 'commute-work') continue;
+        const spec = draft.spec;
+        out.push({
+          identity: ['confirm-habit', draft.id],
+          snapshot: [draft.revision],
+          label: `开镇前你的上班钟点：每天 ${spec.leaveAt} 去 ${c.state.world.locations[spec.placeId]?.name ?? spec.placeId}（${spec.placeId}）做${spec.occupationName}，干到 ${spec.workUntil}——照这样设成习惯，身体每天照做`,
+          call: () => ({
+            name: 'routines.confirm',
+            arguments: { id: draft.id, expectedRevision: draft.revision },
+          }),
+        });
+      }
       for (const e of Object.values(c.state.world.enterprises).sort((a, b) =>
         a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
       )) {
@@ -2367,6 +2386,37 @@ const family: AffordanceProvider = {
           }),
         });
       }
+    // life-course-v2's birth agreement (wiring audit P0-9: only feature.invoke reached it): partners
+    // agree to have a child; the one who carries is the partner who can (the opening's record of
+    // each person), and the other partner's acceptance starts the pregnancy.
+    const ledger = c.state.lifeCourse;
+    if (ledger !== undefined)
+      for (const p of partnerships) {
+        const partner = p.memberIds.find((id) => id !== me)!;
+        if (
+          c.state.residents[partner]?.deceased !== undefined ||
+          legalCapacityOf(c.state, partner) !== 'full'
+        )
+          continue;
+        if (legalCapacityOf(c.state, me) !== 'full') continue;
+        const carriers = [me, partner].filter(
+          (id) => openingGender(c.manifest.townDefinition, id) !== 'male',
+        );
+        for (const carrier of carriers) {
+          if (
+            Object.values(ledger.pregnancies).some(
+              (pg) => pg.status === 'expecting' && pg.carryingPartnerId === carrier,
+            )
+          )
+            continue;
+          out.push({
+            identity: ['birth-agree', p.id, carrier],
+            snapshot: [],
+            label: `和伴侣 ${nameOf(c, partner)}（${partner}）商量要个孩子（${carrier === me ? '你' : '对方'}怀孕；对方答应才算，怀孕期间每天多花些钱、干活慢些）`,
+            call: () => feature('birth.agree', { partnerId: partner, carryingPartnerId: carrier }),
+          });
+        }
+      }
     for (const p of partnerships) {
       const partner = p.memberIds.find((id) => id !== me)!;
       out.push({
@@ -2953,19 +3003,103 @@ const NO_HOMES = { version: 'residence-permit-v1', homes: [] } as const;
 export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
   const s = c.state.agreements;
   if (s === undefined) return [];
-  return s.openAgreements.flatMap((id) => {
-    const a = s.agreements[id]!;
-    if (a.counterpartyId !== c.actorId || a.status !== 'open') return [];
-    return (['accept', 'decline'] as const).map(
-      (answer): Affordance => ({
-        identity: ['answer', a.id, answer],
-        snapshot: [],
-        label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}）`,
-        call: () => ({ name: 'agreements.respond', arguments: { ref: a.id, answer } }),
-      }),
-    );
-  });
+  return [
+    ...s.openAgreements.flatMap((id) => {
+      const a = s.agreements[id]!;
+      if (a.counterpartyId !== c.actorId || a.status !== 'open') return [];
+      return (['accept', 'decline'] as const).map(
+        (answer): Affordance => ({
+          identity: ['answer', a.id, answer],
+          snapshot: [],
+          label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}）`,
+          call: () => ({ name: 'agreements.respond', arguments: { ref: a.id, answer } }),
+        }),
+      );
+    }),
+  ];
 }
+
+const GENDERS = new WeakMap<object, ReadonlyMap<string, string>>();
+/** A resident's gender as the county opening recorded it (undefined in other towns). */
+function openingGender(definition: TownDefinition | undefined, id: string): string | undefined {
+  if (definition === undefined) return undefined;
+  let genders = GENDERS.get(definition);
+  if (genders === undefined) {
+    const opening = countyG2OpeningOfDefinition(definition);
+    genders = new Map((opening?.residents ?? []).map((r) => [r.id, r.gender]));
+    GENDERS.set(definition, genders);
+  }
+  return genders.get(id) || undefined;
+}
+
+/**
+ * The town square (广场, wiring audit P1-8), coarse by the owner's ROI rule: the public boards
+ * (city-channels-v1: post your words, read the newest) and reviews tied to a fact the resident was
+ * party to (attested-reviews-v1). Following, group chats, paid columns and appointments are off
+ * in a generation-2 town (registered as deferred by ROI in the wiring gate).
+ */
+const SQUARE_POSTS = 3;
+const square: AffordanceProvider = {
+  id: 'square',
+  apps: {
+    广场: (c) => {
+      const out: Affordance[] = [];
+      const s = c.state;
+      const spaces = s.information?.spaces ?? {};
+      // The public boards: post your own words, read the newest.
+      for (const space of Object.values(spaces)
+        .filter((sp) => sp.visibility === 'public' && sp.posting === 'everyone')
+        .sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
+        out.push({
+          identity: ['post', space.id],
+          snapshot: [],
+          label: `在「${space.title}」发帖：text=你要说的话（全镇都能看到）`,
+          asks: ['text'],
+          call: ({ text, newId }) => ({
+            name: 'files.create',
+            arguments: {
+              spaceId: space.id,
+              path: `${c.actorId}-${newId}.md`,
+              title: (text ?? '').slice(0, 24),
+              content: text ?? '',
+            },
+          }),
+        });
+        out.push({
+          identity: ['read-board', space.id],
+          snapshot: [],
+          label: `看「${space.title}」最新的帖子`,
+          call: () => ({ name: 'files.index', arguments: { spaceId: space.id, limit: 10 } }),
+        });
+      }
+      // A review needs a fact you were party to: an order, a job, a visit to the clinic …
+      if (s.reviewFacts !== undefined && s.reviews !== undefined)
+        for (const fact of (
+          reviewableFacts(s, c.actorId, { limit: 30 }).items as readonly {
+            readonly kind: string;
+            readonly sourceId: string;
+            readonly parties: readonly { readonly residentId: string }[];
+            readonly reviewedByYou: boolean;
+          }[]
+        )
+          .filter((f) => !f.reviewedByYou)
+          .slice(0, SQUARE_POSTS)) {
+          const other = fact.parties.find((p) => p.residentId !== c.actorId)?.residentId;
+          out.push({
+            identity: ['review', fact.kind, fact.sourceId],
+            snapshot: [],
+            label: `评价你和 ${other === undefined ? '对方' : `${nameOf(c, other)}（${other}）`} 的这件事（${fact.kind} ${fact.sourceId}）：text=你的评价，附在这件事上，全镇可查`,
+            asks: ['text'],
+            call: ({ text }) => ({
+              name: 'reviews.attach',
+              arguments: { kind: fact.kind, sourceId: fact.sourceId, content: text ?? '' },
+            }),
+          });
+        }
+      return out;
+    },
+  },
+};
 
 /**
  * The answers to what waits for the resident: `do` runs them from any menu; the waiting lines
@@ -2999,12 +3133,13 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   w3CommerceProvider,
   w3KnowledgeAndFranchiseProvider,
   answers,
+  square,
 ];
 /**
  * The apps of a generation-2 town: remote places, one provider each. In-person acts (going,
  * working, studying, seeing a doctor, riding) are on place menus only, never in an app.
  */
-export const GEN2_APPS = ['市集', '银行', '职场', '政务', '外地', '组织'] as const;
+export const GEN2_APPS = ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] as const;
 
 /** An employee's own firm in the jobs app: where they work and what the firm makes. */
 export function workLines(c: AffordanceContext): string[] {

@@ -10,6 +10,7 @@ import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from
 import type { ResidentAttentionState } from '../interrupts/interruptTypes';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { soleSettlementWithoutTransit } from '../townSettlements';
+import { walkMsBetween } from '../body/bodyRoute';
 import {
   buildRoutineSpec,
   clockMinutesToDayFraction,
@@ -113,7 +114,8 @@ function assertNoOverlap(
 ): void {
   if (spec.kind !== 'commute-work') return;
   for (const other of routines) {
-    if (other.id === exceptId || other.status === 'cancelled') continue;
+    // A draft (an opening's working hours not yet confirmed) never runs, so it clashes with nothing.
+    if (other.id === exceptId || other.status === 'cancelled' || other.status === 'draft') continue;
     if (other.spec.kind !== 'commute-work') continue;
     if (commuteWindowsOverlap(spec, other.spec))
       throw new ToolRefusal('routine-overlap', {
@@ -149,6 +151,8 @@ function habitBuyArguments(
     throw new ToolRefusal('habit-buy-needs-a-counter', {
       ...(typeof offerId === 'string' ? { offerId } : {}),
       ...(typeof args.commodity === 'string' ? { commodity: args.commodity } : {}),
+      withinWalkMinutes: terms.maxNearbyWalkMinutes,
+      note: 'A buy habit uses a counter within this walk of where you are, or the place you name (placeId).',
     });
   const cap = offer.unitPrice * (1 + terms.maxPriceRisePercent / 100);
   if (typeof args.maxUnitPrice === 'number' && args.maxUnitPrice > cap + 1e-9)
@@ -170,6 +174,15 @@ function counterFor(
 ) {
   const here = state.world.agents[actorId]?.locationId;
   const within = (price: number) => typeof maxUnitPrice !== 'number' || price <= maxUnitPrice;
+  // habit-v2's "nearby": a habit buys where the resident goes, within the definition's walk
+  // (`maxNearbyWalkMinutes`; wiring audit P2-1: the term was never read). A counter named by its
+  // place is the resident's own choice and is not limited.
+  const nearbyMs = (state.habitTerms?.maxNearbyWalkMinutes ?? Infinity) * 60_000;
+  const near = (place: string) => {
+    if (typeof placeId === 'string' || place === here) return true;
+    const walk = walkMsBetween(state.world, here, place);
+    return walk === undefined || walk <= nearbyMs;
+  };
   return Object.values(state.world.residentCommerce?.offers ?? {})
     .filter(
       (o) =>
@@ -178,7 +191,8 @@ function counterFor(
         o.commodity === commodity &&
         o.placeId !== undefined &&
         o.sellerId !== actorId &&
-        (typeof placeId !== 'string' || o.placeId === placeId),
+        (typeof placeId !== 'string' || o.placeId === placeId) &&
+        near(o.placeId),
     )
     .sort(
       (a, b) =>

@@ -248,9 +248,22 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  * its real labour time (`labour.ts`), and an outside market that trades only what can be carried.
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
-  return withServiceLives(
-    withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition))),
+  return withoutDeferredByRoi(
+    withServiceLives(withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)))),
   );
+}
+
+/**
+ * The owner's ROI rule (2026-12-13): mechanisms that change no meaningful decision of a resident
+ * are off in a generation-2 town, not left on unreached. Paid columns (`w3.subscriptions`) are
+ * off; appointments and following are left out of the g2 founding (`runProfile.ts`). Registered
+ * as deferred in the wiring gate.
+ */
+function withoutDeferredByRoi(definition: TownDefinition): TownDefinition {
+  if (definition.w3?.subscriptions === undefined) return definition;
+  const { subscriptions: _subscriptions, ...w3 } = definition.w3;
+  void _subscriptions;
+  return { ...definition, w3 };
 }
 
 /**

@@ -84,6 +84,7 @@ describe('generation-2 seam', () => {
       threshold: 0,
       budgetAccountId: 'agriculture',
     });
+    expect(g2.w3?.subscriptions).toBeUndefined();
     expect({
       ...g2,
       id: 'v3',
@@ -103,6 +104,7 @@ describe('generation-2 seam', () => {
       w1: v3.w1,
       w2: v3.w2,
       w2b: v3.w2b,
+      // Paid columns are off by the owner's ROI rule (deferred in the wiring gate).
       w3: v3.w3,
       // The outside market trades only what can be carried: no pools for meals and services; and
       // every resident starts with the durables they already have in use (living-needs-v1).

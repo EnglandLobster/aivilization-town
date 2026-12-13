@@ -49,6 +49,11 @@ describe('county-g2 enabled-feature wiring gate', () => {
       'These gaps now have production wiring — remove them from KNOWN_GEN2_WIRING_GAPS and add verified entries to WIRED_GEN2_FEATURES',
     ).toEqual([]);
 
+    expect(
+      report.deferredButEnabled,
+      'Deferred by ROI (DEFERRED_BY_ROI_GEN2_FEATURES) must stay off in county-g2',
+    ).toEqual([]);
+
     // Sanity check: table covers every enabled switch exactly once.
     expect(WIRED_GEN2_FEATURES.length + KNOWN_GEN2_WIRING_GAPS.length).toBe(report.enabled.length);
   });

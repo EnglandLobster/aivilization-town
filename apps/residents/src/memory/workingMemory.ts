@@ -298,6 +298,8 @@ export function foldRequest(
     readonly nameOf?: (id: string) => string;
     /** Large tier: the conversation above holds these wakes in full. */
     readonly inConversation?: boolean;
+    /** The town's settlements of this resident's money obligations over the last day. */
+    readonly townMoney?: readonly string[];
   },
 ): string {
   const nameOf = input.nameOf ?? ((id: string) => id);
@@ -323,6 +325,14 @@ export function foldRequest(
       : `你以前整理过的记忆（截至 E${previous.through}，${when(previous)}）：\n${previous.text}`,
     '',
     ...moneyLines(pending, nameOf),
+    // Round 3: a fold kept "20:00 自动扣款" as owed after the town had settled it.
+    ...((input.townMoney ?? []).length === 0
+      ? []
+      : [
+          '镇上近一天已经结清的账（以此为准，从欠账移到经过）：',
+          ...(input.townMoney ?? []).map((line) => `- ${line}`),
+          '',
+        ]),
     pending.length === 0
       ? '要并进来的经历：没有新的。'
       : `要并进来的经历（原样：当时你写给自己的交接、那次醒来做成的事和牵涉的人）：\n${pending

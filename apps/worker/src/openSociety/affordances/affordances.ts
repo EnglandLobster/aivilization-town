@@ -161,7 +161,10 @@ export function resolveHandle(input: {
   if (quantity === undefined) throw new ToolRefusal('quantity-unreadable');
   const amountCents = item.needs === 'amount' ? readCents(input.amount) : 0;
   if (amountCents === undefined)
-    throw new ToolRefusal('amount-in-yuan-required', { example: '500 元' });
+    throw new ToolRefusal('amount-in-yuan-required', {
+      example: '500 元',
+      line: `[${item.handle}] ${item.label}`,
+    });
   const to = typeof input.to === 'string' && input.to.trim() !== '' ? input.to.trim() : undefined;
   const when =
     typeof input.when === 'string' && input.when.trim() !== '' ? input.when.trim() : undefined;

@@ -64,7 +64,13 @@ test(
         '摆上柜台',
       );
       expect(shelve).toBeDefined();
-      ok(owner, 'affordances.do', { handle: shelve, amount: '30 元' });
+      // Round 3: the owner says how many go on the shelf (quantity) and the price (amount).
+      const shelved = ok(owner, 'affordances.do', {
+        handle: shelve,
+        amount: '30 元',
+        quantity: '2',
+      }) as { shelf?: number };
+      expect(shelved.shelf).toBe(2);
       const buyer = Object.keys(runtime.state.residents).find(
         (id) =>
           id !== owner &&

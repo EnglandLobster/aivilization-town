@@ -317,6 +317,9 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         if ('missing' in filled)
           throw new ToolRefusal('agreement:template-values-missing', {
             missing: filled.missing,
+            // Every value the template takes, by name and meaning (round 3: residents wrote the
+            // words of their offer, unitPrice, hours, when, and were told only what was missing).
+            values: Object.fromEntries(template.parameters.map((p) => [p.name, p.label])),
             example: template.example,
           });
         legs = filled.legs;

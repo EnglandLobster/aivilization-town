@@ -1008,9 +1008,9 @@ const organisation: AffordanceProvider = {
             out.push({
               identity: ['shelve', e.enterpriseId, commodity],
               snapshot: [units],
-              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}；写每份价格，元）`,
+              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
               needs: 'amount',
-              call: ({ amountCents, newId }) => ({
+              call: ({ amountCents, newId, quantity }) => ({
                 name: 'offers.publish',
                 arguments: {
                   id: newId,
@@ -1022,7 +1022,7 @@ const organisation: AffordanceProvider = {
                   placeId: shop,
                   asEnterpriseId: e.enterpriseId,
                   counter: true,
-                  shelf: units,
+                  shelf: shelfOf(quantity, units),
                 },
               }),
             });
@@ -1090,6 +1090,10 @@ const organisation: AffordanceProvider = {
   },
 };
 
+/** How many go on a shelf: the quantity written (1 is `do`'s default: all), at most what is held. */
+const shelfOf = (quantity: number, held: number) =>
+  quantity > 1 ? Math.min(Math.floor(quantity), held) : held;
+
 /** "08:00-16:00", "8点到16点", "8:00—16:00" → ["08:00", "16:00"]; a refusal otherwise. */
 function clockSpan(text: string): readonly [string, string] {
   const times = [...text.matchAll(/(\d{1,2})(?:[:：点](\d{2})?)?/gu)].map(
@@ -1146,9 +1150,9 @@ const ownGoods: AffordanceProvider = {
             : {
                 identity: ['shelve-own', here, commodity],
                 snapshot: [units],
-                label: `在这里摆柜台卖你自己的 ${commodity}（你有 ${units}；写每份价格，元）`,
+                label: `在这里摆柜台卖你自己的 ${commodity}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
                 needs: 'amount',
-                call: ({ amountCents, newId }) => ({
+                call: ({ amountCents, newId, quantity }) => ({
                   name: 'offers.publish',
                   arguments: {
                     id: newId,
@@ -1159,7 +1163,7 @@ const ownGoods: AffordanceProvider = {
                     maxQuantity: units,
                     placeId: here,
                     counter: true,
-                    shelf: units,
+                    shelf: shelfOf(quantity, units),
                   },
                 }),
               },

@@ -50,8 +50,12 @@ test(
         until: '06:30',
       });
       expect(habit.ok, habit.content).toBe(true);
-      const note = await run(debtor, 'note', { text: '明天去面馆问工作' });
+      const note = await run(debtor, 'note', { key: '计划', text: '明天去面馆问工作' });
       expect(note.ok, note.content).toBe(true);
+      // Round 3: a key alone is how a resident reads a page back.
+      const read = await run(debtor, 'note', { key: '计划' });
+      expect(read.ok, read.content).toBe(true);
+      expect(read.content).toContain('明天去面馆问工作');
       const yuan = debt.content.kind === 'money' ? debt.content.amountCents / 100 : 0;
       const give = await run(debtor, 'give', {
         to: debt.creditorId,

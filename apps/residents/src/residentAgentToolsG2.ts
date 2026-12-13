@@ -181,7 +181,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'note',
     description:
-      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), list=true shows every page in full, set a reminder (remind: when, with text), or search your memory (search words).',
+      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), key alone reads that page, list=true shows every page in full, set a reminder (remind: when, with text), or search your memory (search words).',
     parameters: obj({
       list: { type: 'boolean', description: 'true: every page of your notebook, in full' },
       key: s('A short name for the page; left out, a new page', 96),
@@ -453,6 +453,9 @@ export function g2Call(
           arguments: { atTime: remind, text: str(args.text) ?? '' },
         };
       const text = str(args.text);
+      // A key alone reads that page (round 3: 23 calls wrote only the key of a page to read it).
+      if (text === undefined && str(args.key) !== undefined)
+        return { name: 'cognition.list', arguments: { key: noteKey(str(args.key)!) } };
       if (text === undefined)
         return { error: 'note: text (with key to name the page), list=true, remind, or search' };
       // Without a key the note is a page of its own, named by its words.
@@ -465,7 +468,7 @@ export function g2Call(
       return {
         name: 'cognition.update',
         arguments: {
-          key: ascii ? key : `note-${createHash('sha256').update(key).digest('hex').slice(0, 12)}`,
+          key: noteKey(key),
           kind: 'note',
           statement: ascii ? text : `${key}：${text}`,
           evidenceIds: [],
@@ -476,6 +479,12 @@ export function g2Call(
       return { error: `unknown-tool:${name}` };
   }
 }
+
+/** Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own. */
+const noteKey = (key: string) =>
+  /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/u.test(key)
+    ? key
+    : `note-${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
 
 /** Runs one generation-2 tool call (all but `org`, which the caller routes through the tree). */
 export async function executeG2Tool(
@@ -538,6 +547,10 @@ function refusalNext(result: unknown): Record<string, unknown> {
   if (error.startsWith('recipient-not-here:'))
     return {
       next: `${error.slice('recipient-not-here:'.length)} 不在你身边。当面说只对在场的人；不在场的人一次给一个人发私信（say to 只写一个 ID）。`,
+    };
+  if (error.startsWith('recipient-in-transit:') || error === 'in-transit')
+    return {
+      next: '对方正在路上，听不到当面的话。有联系方式就发私信（say to 对方，不写 here），或等对方到了地方再去当面说。',
     };
   if (error === 'no-one-nearby')
     return {

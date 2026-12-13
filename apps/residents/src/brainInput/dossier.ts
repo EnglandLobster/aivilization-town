@@ -433,7 +433,9 @@ function hereLines(
   if (nearby !== undefined) {
     const counters = list(nearby.counters).map((item) => oneLine(txt(item.summary ?? '')));
     const posts = list(nearby.publicPosts).map((item) => oneLine(txt(item.summary ?? '')));
-    if (counters.length > 0) lines.push(`这里的柜台：${counters.join('；')}`);
+    // gen2: the place menu lists each counter with its price in 元 and the seller's name; the
+    // nearby summary ("g2-r07 sells 成衣 at 13000", cents) only confused it (round 3).
+    if (counters.length > 0 && !isG2(context)) lines.push(`这里的柜台：${counters.join('；')}`);
     if (posts.length > 0) lines.push(`这里贴着：${posts.join('；')}`);
   }
   return lines;

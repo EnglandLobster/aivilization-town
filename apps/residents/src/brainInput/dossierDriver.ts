@@ -319,6 +319,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             checkpointChars: memoryBudget.checkpointChars,
             episodeTokens: memoryBudget.episodeTokens,
             nameOf,
+            townMoney: townMoneyLines(context),
           });
           try {
             const folded = await options.client.complete({

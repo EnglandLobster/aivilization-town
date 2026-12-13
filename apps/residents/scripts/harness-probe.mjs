@@ -103,7 +103,8 @@ function load(root) {
   const memory = {};
   for (const actor of readdirSync(agentDir)) {
     const dir = join(agentDir, actor);
-    if (!actor.startsWith('g') && !actor.startsWith('r')) continue;
+    // Every resident's directory (g2-r07, ctv2-r114, …); not the shared prefix files.
+    if (!Object.hasOwn(names, actor)) continue;
     let files;
     try {
       files = readdirSync(dir);
@@ -709,7 +710,7 @@ function memoryAudit(data, money) {
       for (const r of refs)
         if (r > cp.through || !eps.has(r))
           issues.push({ actor, kind: 'citation', at: cp.at, text: `引用 E${r} 越界或不存在` });
-      for (const m of cp.text.matchAll(/([一-龥]{2,3})\s*[（(]\s*(g\d-r\d+)\s*[）)]/gu)) {
+      for (const m of cp.text.matchAll(/([一-龥]{2,3})\s*[（(]\s*([a-z0-9]+-r\d+)\s*[）)]/gu)) {
         const real = data.names[m[2]];
         const named = Object.values(data.names).find((n) => m[1].includes(n) || n.includes(m[1]));
         if (real && named && named !== real)

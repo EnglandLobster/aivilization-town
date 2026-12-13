@@ -29,13 +29,15 @@ export function winterScene(
   const ctx = overlay.getContext('2d')!;
   const scene = new Scene(),
     camera = new OrthographicCamera(-50, 50, 40, -40, 0.1, 1200);
-  const sun = new DirectionalLight('#fff0d4', 2.22);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = 0.045;
-  sun.shadow.bias = -0.00025;
-  scene.add(sun, sun.target, new HemisphereLight('#f1f6ff', '#d9deff', 1.86));
-  renderer.setClearColor('#d7e7fb');
+  const moon = new DirectionalLight('#8ebfff', 1.18);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.normalBias = 0.045;
+  moon.shadow.bias = -0.00025;
+  const fill = new DirectionalLight('#ffd0a9', 1.05);
+  fill.position.set(0.5, 0.19, 1.25);
+  scene.add(moon, moon.target, fill, new HemisphereLight('#728edf', '#7970ba', 0.95));
+  renderer.setClearColor('#121a41');
   let frame: TownAtlas | undefined;
   let town: ReturnType<typeof townscape> | undefined,
     crowd: ReturnType<typeof villagers> | undefined;
@@ -47,7 +49,7 @@ export function winterScene(
     zoom = 1,
     rotation = 0,
     scale = 1,
-    labels = true;
+    labels = false;
   let center = { x: 0, z: 0 },
     animation = 0;
   let hover: Selection | null = null;
@@ -315,10 +317,10 @@ export function winterScene(
           scene.add(town.m.group);
           if (initial || zoom === 1) reset();
           const r = town.size * 0.82;
-          sun.target.position.set((town.left + town.right) / 2, 0, (town.front + town.back) / 2);
-          sun.position.copy(sun.target.position).add(new Vector3(-r, r * 1.6, r * 0.62));
-          Object.assign(sun.shadow.camera, { top: r, bottom: -r, left: -r, right: r, far: r * 5 });
-          sun.shadow.camera.updateProjectionMatrix();
+          moon.target.position.set((town.left + town.right) / 2, 0, (town.front + town.back) / 2);
+          moon.position.copy(moon.target.position).add(new Vector3(-r, r * 1.3, -r * 0.66));
+          Object.assign(moon.shadow.camera, { top: r, bottom: -r, left: -r, right: r, far: r * 5 });
+          moon.shadow.camera.updateProjectionMatrix();
         }
         markers = residentsAround(plots, data.people);
         crowd?.dispose();
@@ -355,7 +357,7 @@ export function winterScene(
       cancelAnimationFrame(animation);
       crowd?.dispose();
       town?.m.dispose();
-      sun.shadow.dispose();
+      moon.shadow.dispose();
       renderer.dispose();
     },
   };

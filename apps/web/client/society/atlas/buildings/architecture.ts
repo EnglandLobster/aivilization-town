@@ -22,22 +22,22 @@ export function pine(m: Miniatures, x: number, z: number, h: number, festive = f
     if (festive)
       for (let j = 0; j < 15; j++) {
         const a = (j * 2 * Math.PI) / 15;
-        m.part(
-          'post',
-          [warm, '#fb3626', '#ffc326'][j % 3]!,
+        m.bulb(
           x + Math.cos(a) * w * 0.49,
           y - h * 0.215,
           z + Math.sin(a) * w * 0.49,
-          0.036 * h,
-          0.04 * h,
-          0.036 * h,
+          0.035 * h,
+          ['#ffed8c', '#ff4b29', '#75fbe7'][j % 3],
+          ['#ff9929', '#ff3917', '#28eae7'][j % 3],
         );
       }
   }
   if (festive) {
     const scale = h / 8;
     for (const angle of [0, Math.PI / 4])
-      m.box('#ffbb12', x, h * 1.07, z, 0.77 * scale, 0.77 * scale, 0.32 * scale, angle);
+      m.part('pane', '#fff7a2', x, h * 1.07, z, 0.77 * scale, 0.77 * scale, 0.32 * scale, angle);
+    m.glow(x, h * 1.07, z, h * 0.6, '#ffb039', 0.85);
+    m.pool(x, z, h * 1.35, h * 1.35, 0.84);
     for (let i = 0; i < 6; i++) {
       const px = x + Math.sin(i) * 1.9 * scale,
         pz = z + Math.cos(i) * 1.9 * scale;
@@ -106,6 +106,17 @@ export function roof(
     tile(color, 0, panel + 0.14, 0.32, length);
     tile(snow, 0.2, panel * 0.86, 0.15, length - 0.18);
   }
+  // Fairy lights follow the actual edge of the roof including transverse gables.
+  const count = Math.ceil((cross ? length : span) / 0.48);
+  for (let i = 0; i <= count; i++) {
+    const t = i / count - 0.5;
+    m.bulb(
+      x + t * (cross ? length : span),
+      y + (cross ? 0 : rise * (1 - 2 * Math.abs(t))) - 0.06,
+      z + (cross ? span : length) / 2 + 0.065,
+      0.12,
+    );
+  }
   m.box(color, x, y + rise + 0.1, z, cross ? length : 0.22, 0.23, cross ? 0.22 : length);
 }
 export function mansard(
@@ -144,7 +155,10 @@ export function windowPane(
   glass = warm,
 ) {
   m.box(trim, x, y, z, w + 0.16, h + 0.16, 0.12);
-  m.box(glass, x, y, z + 0.07, w, h, 0.06);
+  const cool = glass === blue;
+  m.part('pane', cool ? '#ffe1a2' : '#ffc456', x, y, z + 0.07, w, h, 0.06);
+  m.glow(x, y, z + 0.19, Math.min(5, w + 2.55), cool ? '#ffb657' : '#ff8325', 0.34);
+  if (y < 2.4) m.pool(x, z + 0.88, w + 3, 4.8, 0.39);
   const bars = Math.max(2, Math.ceil(w / 0.76));
   for (let i = 1; i < bars; i++)
     m.box(trim, x - w / 2 + (w * i) / bars, y, z + 0.12, 0.055, h, 0.06);
@@ -155,7 +169,9 @@ export function sidePanes(m: Miniatures, x: number, z: number, y: number, n: num
   for (let i = 0; i < n; i++) {
     const p = z + (i - (n - 1) / 2) * 1.31;
     m.box(slate, x, y, p, 0.13, 1.14, 0.91);
-    m.box(glass, x + 0.07, y, p, 0.1, 0.96, 0.74);
+    m.part('pane', glass === blue ? '#ffe4a1' : '#ffc156', x + 0.07, y, p, 0.1, 0.96, 0.74);
+    m.glow(x + 0.21, y, p, 3.15, '#ff962a', 0.33);
+    if (y < 2.4) m.pool(x + 0.62, p, 3.95, 3, 0.32);
     m.box(cream, x + 0.1, y - 0.57, p, 0.32, 0.12, 1.04);
     m.box(wood, x + 0.13, y, p, 0.05, 1, 0.06);
   }
@@ -163,7 +179,9 @@ export function sidePanes(m: Miniatures, x: number, z: number, y: number, n: num
 export function door(m: Miniatures, x: number, z: number, trim = wood, w = 1.03) {
   m.box(cream, x, 1.19, z, w + 0.28, 2.22, 0.18);
   m.box(trim, x, 1.14, z + 0.11, w, 2.09, 0.16);
-  m.box(warm, x, 1.53, z + 0.21, w * 0.72, 0.85, 0.06);
+  m.part('pane', '#ffe382', x, 1.53, z + 0.21, w * 0.72, 0.85, 0.06);
+  m.glow(x, 1.53, z + 0.29, 3.45);
+  m.pool(x, z + 1.43, 3.56, 5.48, 0.53);
   m.box(gold, x + w * 0.34, 1, z + 0.25, 0.12, 0.14, 0.1);
   m.box('#a69c8e', x, 0.16, z + 0.26, w + 0.45, 0.21, 0.56);
 }
@@ -181,6 +199,7 @@ export function awning(
       stripe = i % 2 ? cream : color;
     m.box(stripe, dx, y, z + 0.47, w / n + 0.002, 0.13, 1.12, 0, 0, 0.35);
     m.box(stripe, dx, y - 0.29, z + 0.98, w / n, 0.26, 0.09);
+    m.bulb(dx, y - 0.44, z + 1, 0.135);
   }
 }
 export function chimney(m: Miniatures, x: number, z: number, h: number, color = brick, w = 0.61) {
@@ -195,7 +214,15 @@ export function garland(m: Miniatures, x: number, y: number, z: number, w: numbe
       dx = x + (t - 0.5) * w,
       dy = y - 0.33 * Math.sin(t * 2 * Math.PI) ** 2;
     m.part('ball', fir, dx, dy, z, w / 10, 0.31, 0.27);
-    if (i % 2 === 0) m.part('ball', i % 4 ? gold : red, dx, dy - 0.08, z + 0.12, 0.19, 0.22, 0.19);
+    if (i % 2 === 0)
+      m.bulb(
+        dx,
+        dy - 0.08,
+        z + 0.15,
+        0.18,
+        i % 4 ? '#ffec81' : '#ff553a',
+        i % 4 ? '#ffbd30' : '#ff4023',
+      );
   }
 }
 export function barrel(m: Miniatures, x: number, z: number, h = 1.12, color = oak) {
@@ -222,7 +249,8 @@ export function disc(
 }
 export function clock(m: Miniatures, x: number, y: number, z: number, d: number) {
   disc(m, wood, x, y, z, d);
-  disc(m, cream, x, y, z + 0.09, d * 0.86);
+  m.part('litPost', '#ffe097', x, y, z + 0.09, d * 0.86, 0.16, d * 0.86, 0, 0, Math.PI / 2);
+  m.glow(x, y, z + 0.2, d * 2.4, '#ffba42', 0.31);
   m.box(wood, x - d * 0.09, y + d * 0.1, z + 0.18, 0.1, d * 0.33, 0.07, 0.7);
   m.box(wood, x + d * 0.12, y + d * 0.08, z + 0.18, d * 0.34, 0.1, 0.07, 0.54);
 }

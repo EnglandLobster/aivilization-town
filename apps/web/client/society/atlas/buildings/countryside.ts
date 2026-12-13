@@ -40,13 +40,17 @@ export function mill(m: Miniatures, site: AtlasSite) {
         a,
       );
     spoke(wood, 1.94, 0, 2.26, 3.97, 0.19);
+    for (let k = 1; k <= 7; k++) {
+      const r = k * 0.54;
+      m.bulb(Math.cos(a) * r, 5.55 + Math.sin(a) * r, 2.41, 0.13);
+    }
     spoke('#ffe6a3', 2.56, 0.48, 2.25, 2.55, 0.79);
     spoke(oak, 2.56, 0.91, 2.34, 2.55, 0.12);
     for (let j = 0; j < 5; j++) spoke(oak, 1.31 + j * 0.62, 0.46, 2.36, 0.09, 0.86);
   }
   disc(m, wood, 0, 5.55, 1.86, 0.53, 1.42);
   disc(m, brick, 0, 5.55, 2.55, 0.84, 0.37);
-  disc(m, gold, 0, 5.55, 2.77, 0.41);
+  m.bulb(0, 5.55, 2.79, 0.36);
   for (let i = 0; i < 3; i++)
     m.part('ball', '#e5c28c', 2.69, 0.63, -0.18 + i * 0.86, 0.96, 1.19, 0.81);
   return 9.96;
@@ -66,6 +70,10 @@ export function farm(m: Miniatures, site: AtlasSite) {
   m.box(wood, -1.71, 1.07, -0.78, 1.77, 1.77, 0.12);
   for (const s of [-1, 1]) m.box(cream, -1.71, 1.07, -0.67, 2.3, 0.11, 0.09, (s * Math.PI) / 4);
   m.sign(site.name, -1.72, 2.53, -0.53, 3.64, 0.71, fir);
+  for (const x of [-2.94, -0.47]) {
+    m.bulb(x, 1.68, -0.62, 0.27);
+    m.pool(x, -0.32, 5.42, 4.12, 0.56, 0.32);
+  }
   m.part('post', '#a9b8b8', 0.94, 2.02, -2.16, 1.61, 4.04, 1.61);
   m.part('ball', slate, 0.94, 4.04, -2.16, 1.7, 1.35, 1.7);
   m.part('ball', snow, 0.94, 4.33, -2.16, 1.53, 1.01, 1.53);

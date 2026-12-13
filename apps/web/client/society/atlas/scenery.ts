@@ -5,20 +5,26 @@ import { pine } from './buildings/architecture';
 
 function lantern(m: Miniatures, x: number, z: number) {
   m.part('post', '#344756', x, 1.16, z, 0.11, 2.32, 0.11);
-  m.box('#ffb83b', x, 2.47, z, 0.45, 0.55, 0.45);
+  m.part('pane', '#fff3b0', x, 2.47, z, 0.45, 0.55, 0.45);
+  m.glow(x, 2.47, z, 5.25, '#ff8b21', 0.76);
+  m.glow(x, 2.47, z, 1.76, '#ffda68', 0.88);
+  m.pool(x, z, 7.3, 7.3, 0.83);
+  m.pool(x, z, 3.7, 3.7, 0.44);
   m.part('gable', '#433d44', x, 2.92, z, 0.77, 0.35, 0.77);
   m.box('#ce3928', x, 2.08, z, 0.23, 0.2, 0.24);
+  for (const side of [-1, 1]) m.box('#35282c', x + side * 0.21, 2.47, z + 0.21, 0.055, 0.56, 0.055);
+  m.box('#35282c', x, 2.16, z, 0.58, 0.09, 0.58);
 }
 
 function river(m: Miniatures, depth: number, streets: Set<number>) {
   m.at(riverX, 0);
-  m.box('#5ba1b6', 0, -0.18, 0, 10, 0.29, depth);
+  m.box('#1b487b', 0, -0.18, 0, 10, 0.29, depth);
   for (const side of [-1, 1]) {
-    m.box('#b1dbe2', side * 4, 0, 0, 1.68, 0.03, depth);
+    m.box('#578db9', side * 4, 0, 0, 1.68, 0.03, depth);
     for (let z = -depth / 2; z < depth / 2; z += 2) {
       const w = seed(String(z)) % 5;
       m.box('#e8f6fe', side * 4.68, 0.04, z, 1.23 + w * 0.33, 0.15, 2.03);
-      m.box('#84c2ce', side * (0.4 + w * 0.61), 0, z + side * 0.62, 0.11, 0.04, 0.8 + w * 0.34);
+      m.box('#519ccc', side * (0.4 + w * 0.61), 0, z + side * 0.62, 0.11, 0.04, 0.8 + w * 0.34);
     }
   }
   for (const z of streets) {
@@ -30,6 +36,9 @@ function river(m: Miniatures, depth: number, streets: Set<number>) {
       m.box('#703b30', 0, 1, edge, 11.4, 0.17, 0.19);
       for (let i = -5; i <= 5; i++) m.box('#955443', i, 0.65, edge, 0.17, 0.88, 0.16);
       for (const i of [-5, 5]) lantern(m, i, edge);
+      for (let i = -10; i <= 10; i++) m.bulb(i * 0.51, 1.18, edge, 0.13);
+      for (const x of [-2.6, 0, 2.6])
+        m.pool(x, edge + side * 1.52, 1.75, 7.91, 0.48, 0.04, '#ffc863');
     }
   }
 }
@@ -79,7 +88,8 @@ export function townscape(plots: readonly Plot[]) {
           );
       }
     }
-    if (seed(site.id) % 2 === 0) lantern(m, -3.58, 3.65);
+    lantern(m, -3.58, 3.65);
+    if (seed(site.id) % 3 === 0) lantern(m, 3.56, -3.56);
     m.at(x, z, site.id);
     heights.set(site.id, buildSite(m, site));
   }
@@ -98,9 +108,34 @@ export function townscape(plots: readonly Plot[]) {
       if (n % 4 === 0) continue;
       if (n % 11 === 0 && (px < left - 22 || px > right + 22 || pz < back - 22 || pz > front + 22))
         m.part('cone', '#d4e4f4', px, -1, pz, 18 + (n % 17), 7 + (n % 14), 20 + (n % 16));
-      else pine(m, px, pz, 2.2 + ((n >>> 13) % 60) / 10);
+      else {
+        const h = 2.2 + ((n >>> 13) % 60) / 10;
+        pine(m, px, pz, h);
+        if (
+          n % 9 === 2 &&
+          h > 4 &&
+          px > left - 24 &&
+          px < right + 26 &&
+          pz > back - 36 &&
+          pz < front + 32
+        ) {
+          for (let i = 0; i < 26; i++) {
+            const t = i / 26,
+              a = t * Math.PI * 6,
+              radius = h * (0.29 - 0.2 * t);
+            m.bulb(
+              px + Math.sin(a) * radius,
+              h * (0.19 + t * 0.59),
+              pz + Math.cos(a) * radius,
+              0.16,
+            );
+          }
+          m.bulb(px, h * 1.04, pz, 0.26);
+        }
+      }
     }
   m.build();
+  m.lights.mount(m.group);
   return { m, heights, left, right, back, front, size };
 }
 

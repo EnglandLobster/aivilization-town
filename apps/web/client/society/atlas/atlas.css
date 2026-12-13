@@ -1,13 +1,13 @@
 .atlas {
-  --night: #122e43;
+  --text: #f3f7ff;
   --mint: #86efcc;
   --deep: #006755;
-  --quiet: #557185;
+  --quiet: #b8cbe0;
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #d5e4f1;
-  color: var(--night);
+  background: #101836;
+  color: var(--text);
   font:
     14px/1.5 system-ui,
     'Noto Sans CJK SC',
@@ -71,15 +71,20 @@
 .at-flakes {
   pointer-events: none;
 }
+.at-overlay {
+  background: radial-gradient(ellipse at 50% 50%, transparent 42%, #0c194568 73%, #030d32eb 100%);
+}
 .at-flakes {
   inset: -210px 0 0;
   height: calc(100% + 210px);
-  opacity: 0.7;
+  opacity: 0.72;
   background-image:
+    radial-gradient(circle at 20% 12%, #e8f3ffaa 0.5px, transparent 4px),
     radial-gradient(circle at 12% 43%, #fff 0 1.35px, transparent 2.3px),
     radial-gradient(circle at 77% 84%, #fff 0 1px, transparent 1.8px),
     radial-gradient(circle at 47% 20%, #fff 0 1.9px, transparent 2.5px);
   background-size:
+    304px 210px,
     179px 210px,
     133px 105px,
     309px 210px;
@@ -106,7 +111,7 @@
 }
 .at-glass {
   color: white;
-  background: #102b40ef;
+  background: #0c1a35db;
 }
 .at-glass button:hover,
 .at-glass a:hover {
@@ -279,8 +284,8 @@
   bottom: 25px;
   left: 22px;
   font-size: 11px;
-  color: #203e57;
-  background: #f7fcffcd;
+  color: #e0edff;
+  background: #081833bd;
   padding: 5px 11px;
   border-radius: 20px;
 }
@@ -290,7 +295,7 @@
   right: 22px;
   width: 338px;
   max-height: calc(100dvh - 204px);
-  background: #f8fcfff7;
+  background: #0d1c37ed;
   padding: 22px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -298,7 +303,7 @@
   overflow-wrap: anywhere;
 }
 .at-panel button:hover {
-  background: #dfefed;
+  background: #29425c;
 }
 .at-panel header {
   justify-content: space-between;
@@ -309,7 +314,7 @@
   top: 10px;
 }
 .at-kicker {
-  color: var(--deep);
+  color: var(--mint);
   font-size: 12px;
   margin-bottom: 11px;
   font-weight: 650;
@@ -331,7 +336,7 @@
   gap: 8px;
 }
 .at-values span {
-  background: #e7eff5;
+  background: #223754;
   color: var(--quiet);
   font-size: 12px;
   border-radius: 11px;
@@ -339,12 +344,12 @@
 }
 .at-values b {
   display: block;
-  color: var(--night);
+  color: var(--text);
   font-size: 15px;
   margin-top: 3px;
 }
 .at-panel section {
-  border-top: 1px solid #d1e0e8;
+  border-top: 1px solid #ffffff30;
   margin-top: 17px;
   padding-top: 14px;
 }
@@ -390,10 +395,10 @@
 }
 .at-entry blockquote {
   margin: 5px 0;
-  background: #e4f3ee;
+  background: #1b414f;
   padding: 10px;
   border-radius: 0 10px 10px 10px;
-  color: var(--deep);
+  color: var(--mint);
   white-space: pre-wrap;
 }
 .at-entry small {
@@ -406,7 +411,7 @@
   margin: 8px 0 12px;
 }
 .at-tags span {
-  background: #e5edf3;
+  background: #2a4261;
   padding: 4px 8px;
   border-radius: 8px;
   font-size: 12px;
@@ -417,7 +422,7 @@
   gap: 13px;
 }
 .at-panel nav {
-  background: #e6eff4;
+  background: #223754;
   border-radius: 12px;
   padding: 4px;
 }
@@ -428,13 +433,15 @@
 }
 .at-directory label,
 .at-login input {
-  background: white;
-  border: 1px solid #c0d2df;
+  background: #142642;
+  color: white;
+  border: 1px solid #5a7287;
   border-radius: 10px;
   padding: 9px 12px;
 }
 .at-directory input {
-  background: white;
+  background: #142642;
+  color: white;
   border: none;
   width: 100%;
   min-width: 0;
@@ -470,7 +477,7 @@
 .at-login form > svg {
   width: 42px;
   height: 42px;
-  color: var(--deep);
+  color: var(--mint);
 }
 .at-login input,
 .at-login button {
@@ -486,7 +493,7 @@
   position: absolute;
   top: 95px;
   left: 10%;
-  background: white;
+  background: #142642;
   padding: 10px;
 }
 @media (max-width: 1120px) {

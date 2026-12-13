@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { Box3 } from 'three';
+import { Box3, Raycaster, Vector3, InstancedMesh, ShaderMaterial } from 'three';
 import type { AtlasFirm, AtlasSite, TownAtlas } from '@aivilization/observability';
 import { layout, residentsAround, riverX } from '../client/society/atlas/layout';
 import { buildingModel, buildSite } from '../client/society/atlas/models';
@@ -155,6 +155,32 @@ describe('winter town map', () => {
     expect(model({ industryTag: 'logistics' })).toBe(existing('transport'));
     expect(model({ industryTag: 'retail', name: '星星超市' })).toBe(existing('supermarket'));
     expect(model({ occupation: '茶馆老板' })).toBe(existing('teahouse'));
+  });
+
+  test('snow reflections and halos share one pass and never obscure the picked address', () => {
+    const parts = new Miniatures();
+    try {
+      parts.at(7, 3, 'shop');
+      parts.part('pane', '#ffda88', 0, 1, 0, 1, 1, 0.1);
+      parts.pool(0, 1, 4, 4);
+      parts.glow(0, 1, 0.4, 3);
+      parts.build();
+      parts.lights.mount(parts.group);
+      const layers = parts.group.children.filter(
+        (child) => child instanceof InstancedMesh && child.material instanceof ShaderMaterial,
+      );
+      expect(layers).toHaveLength(1);
+      expect(layers[0]).toMatchObject({
+        count: 2,
+        material: { transparent: true, depthWrite: false },
+      });
+      const ray = new Raycaster(new Vector3(7.1, 1.1, 9), new Vector3(0, 0, -1));
+      const hits = ray.intersectObject(parts.group);
+      expect(hits).toHaveLength(1);
+      expect(parts.pick(hits[0]!.object, hits[0]!.instanceId)).toBe('shop');
+    } finally {
+      parts.dispose();
+    }
   });
 
   test('a model override affects a single address', () => {

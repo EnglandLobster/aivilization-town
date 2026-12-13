@@ -38,7 +38,8 @@ export function noodles(m: Miniatures, site: AtlasSite) {
   for (const s of sides) {
     const x = s * 2.5 - 0.32;
     m.part('post', wood, x, 1.21, 2.31, 0.13, 2.34, 0.13);
-    m.part('ball', red, x, 1.97, 2.39, 0.64, 0.86, 0.64);
+    m.part('bulb', '#ff5132', x, 1.97, 2.39, 0.64, 0.86, 0.64);
+    m.glow(x, 1.97, 2.54, 3.4, '#ff3810', 0.79);
     m.part('post', gold, x, 1.94, 2.39, 0.25, 1.15, 0.25);
   }
   const z = -0.58;
@@ -59,7 +60,7 @@ export function noodles(m: Miniatures, site: AtlasSite) {
       0,
       Math.PI / 2,
     );
-    m.box('#ffe385', -0.46 + i * 0.2, 6.19, z, 0.145, 1.45, 0.17);
+    m.part('pane', '#ffdb72', -0.46 + i * 0.2, 6.19, z, 0.145, 1.45, 0.17);
   }
   for (const s of sides) {
     m.box(wood, 0.81, 6.94 + s * 0.13, z + s * 0.12, 3.42, 0.12, 0.12, 0.24);
@@ -67,6 +68,7 @@ export function noodles(m: Miniatures, site: AtlasSite) {
   }
   m.part('ball', cream, -0.65, 5.59, 0.19, 0.95, 0.23, 0.66);
   m.part('ball', gold, -0.65, 5.73, 0.19, 0.47, 0.13, 0.42);
+  m.glow(0, 5.85, 0.05, 3.87, '#ffaf21', 0.32);
   bench(m, 2.93, 1.37, 1.35);
   return 7.7;
 }
@@ -123,9 +125,11 @@ export function diningHall(m: Miniatures, site: AtlasSite) {
 export function tea(m: Miniatures, site: AtlasSite) {
   // Copper conservatory, china teapot and a pair of cafe tables.
   m.part('post', fir, 0, 1.65, -0.66, 5.23, 3.25, 5.23);
-  m.part('post', '#99c8ba', 0, 1.55, -0.66, 5.32, 1.99, 5.32);
+  m.part('litPost', '#ffc967', 0, 1.55, -0.66, 5.32, 1.99, 5.32);
   for (let i = 0; i < 12; i++) {
     const a = (i * Math.PI) / 6;
+    m.bulb(Math.sin(a) * 2.79, 3.04, -0.66 + Math.cos(a) * 2.79, 0.17);
+    m.pool(Math.sin(a) * 2.94, -0.66 + Math.cos(a) * 2.94, 3.5, 3.5, 0.4);
     m.part('post', fir, Math.sin(a) * 2.65, 1.59, -0.66 + Math.cos(a) * 2.65, 0.17, 3.24, 0.17);
   }
   m.part('post', gold, 0, 3.18, -0.66, 5.65, 0.17, 5.65);
@@ -137,7 +141,7 @@ export function tea(m: Miniatures, site: AtlasSite) {
   m.part('ring', fir, 1.14, 5.72, -0.67, 1.43, 1.41, 2.18);
   m.part('taper', fir, -1.35, 5.98, -0.67, 0.7, 1.88, 0.7, 0.95);
   m.part('post', fir, 0, 6.56, -0.67, 1.55, 0.21, 1.55);
-  m.part('ball', gold, 0, 6.83, -0.67, 0.41, 0.4, 0.41);
+  m.bulb(0, 6.83, -0.67, 0.34);
   for (const side of sides) {
     const x = side * 2.53;
     m.part('post', wood, x, 0.61, 1.91, 0.23, 1.11, 0.23);

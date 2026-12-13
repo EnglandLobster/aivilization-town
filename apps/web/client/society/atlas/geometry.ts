@@ -21,6 +21,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { Illumination } from './illumination';
 
 // Unit cross-section, centred on all axes. Pitch and span are independent.
 function section(profile: readonly [number, number][]) {
@@ -36,6 +37,9 @@ function section(profile: readonly [number, number][]) {
 export class Miniatures {
   private readonly shapes = {
     block: new BoxGeometry(),
+    pane: new BoxGeometry(),
+    bulb: new SphereGeometry(0.5, 8, 6),
+    litPost: new CylinderGeometry(0.5, 0.5, 1, 12),
     ridge: section([[0, 0.5]]),
     saw: section([[-0.5, 0.5]]),
     barrel: section(
@@ -60,6 +64,8 @@ export class Miniatures {
   private readonly owners = new Map<object, string[]>();
   private readonly signs = new Map<Mesh<PlaneGeometry, MeshBasicMaterial>, string>();
   private readonly material = new MeshLambertMaterial();
+  private readonly lit = new MeshBasicMaterial();
+  readonly lights = new Illumination();
   readonly group = new Group();
   private origin = new Matrix4();
   private owner = '';
@@ -67,6 +73,24 @@ export class Miniatures {
   at(x: number, z: number, owner = '', angle = 0) {
     this.owner = owner;
     this.origin.makeRotationY(angle).setPosition(x, 0, z);
+  }
+  glow(x: number, y: number, z: number, diameter: number, color = '#ff8e32', power = 0.45) {
+    this.lights.add(this.origin, x, y, z, diameter, diameter, color, power, false);
+  }
+  pool(
+    x: number,
+    z: number,
+    width: number,
+    depth: number,
+    power = 0.6,
+    y = 0.12,
+    color = '#ff9948',
+  ) {
+    this.lights.add(this.origin, x, y, z, width, depth, color, power, true);
+  }
+  bulb(x: number, y: number, z: number, d: number, color = '#ffea94', halo = '#ff922d') {
+    this.part('bulb', color, x, y, z, d, d, d);
+    this.glow(x, y, z, d * 8.6, halo, 0.57);
   }
   // The lettering is part of the facade and obeys occlusion, camera rotation and picking.
   sign(text: string, x: number, y: number, z: number, w: number, h: number, color: string) {
@@ -135,13 +159,17 @@ export class Miniatures {
   }
   build() {
     for (const [geometry, parts] of this.batches) {
-      const mesh = new InstancedMesh(geometry, this.material, parts.length);
+      const luminous =
+        geometry === this.shapes.pane ||
+        geometry === this.shapes.bulb ||
+        geometry === this.shapes.litPost;
+      const mesh = new InstancedMesh(geometry, luminous ? this.lit : this.material, parts.length);
       parts.forEach(({ matrix, color }, i) => {
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, color);
       });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = !luminous;
+      mesh.receiveShadow = !luminous;
       this.group.add(mesh);
       this.owners.set(
         mesh,
@@ -165,6 +193,8 @@ export class Miniatures {
       sign.material.dispose();
     }
     this.material.dispose();
+    this.lit.dispose();
+    this.lights.dispose();
     this.group.removeFromParent();
   }
 }

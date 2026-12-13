@@ -39,7 +39,7 @@ export default function AtlasApp() {
   const [target, setTarget] = useState<Selection | null>(null);
   const [follow, setFollow] = useState(false);
   const [directory, open] = useState<Directory | null>(null);
-  const [labels, showLabels] = useState(true);
+  const [labels, showLabels] = useState(false);
   const [fallback, flat] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -100,7 +100,7 @@ export default function AtlasApp() {
           seek(null);
           setFrames([]);
           select(null);
-          showLabels(true);
+          showLabels(false);
         }
       }
     }
@@ -344,7 +344,7 @@ export default function AtlasApp() {
           实时
         </button>
       </section>
-      <footer>雪景与站位为示意 · 只读</footer>
+      <footer>雪夜灯光与站位为示意 · 只读</footer>
     </main>
   );
 }

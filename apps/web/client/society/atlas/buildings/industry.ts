@@ -27,6 +27,7 @@ export function stack(m: Miniatures, x: number, z: number, h: number, color: str
   for (const y of [h - 1.1, h - 0.52]) m.part('post', cream, x, y, z, w * 0.73, 0.26, w * 0.73);
   m.part('post', slate, x, h, z, w * 0.87, 0.31, w * 0.87);
   m.part('post', '#342526', x, h + 0.16, z, w * 0.55, 0.056, w * 0.55);
+  m.bulb(x + w * 0.32, h + 0.22, z, 0.2, '#ff6866', '#ff3022');
 }
 export function roller(m: Miniatures, x: number, z: number, w: number, h: number) {
   m.box(slate, x, h / 2, z, w, h, 0.19);
@@ -83,7 +84,9 @@ export function brickworks(m: Miniatures, site: AtlasSite) {
       );
     disc(m, wood, x, 1.11, 1.55, 1.17);
     m.box(wood, x, 0.63, 1.54, 1.2, 1, 0.21);
-    m.box('#fa872c', x, 0.57, 1.67, 0.83, 0.61, 0.08);
+    m.glow(x, 0.71, 1.76, 4.68, '#ff4e17', 0.98);
+    m.pool(x, 2.18, 4.21, 6.43, 0.87, 0.13, '#ff6827');
+    m.part('pane', '#ffbf3e', x, 0.57, 1.67, 0.83, 0.61, 0.08);
   }
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 5; j++)
@@ -104,6 +107,10 @@ export function cement(m: Miniatures, site: AtlasSite) {
   walls(m, '#727f8a', -1.57, 1.66, 3.39, 3.76, 4.27);
   terrace(m, -1.57, 3.8, -0.48, 3.39, 4.33, slate);
   roller(m, -1.57, 1.67, 2.42, 2.46);
+  for (const x of [-2.94, -0.2]) {
+    m.bulb(x, 2.35, 1.87, 0.28);
+    m.pool(x, 2.48, 3.78, 4.67);
+  }
   m.sign(site.name, -1.57, 3.07, 1.85, 3.44, 0.79, slate);
   for (const x of [1.14, 2.88]) {
     for (const s of sides) m.box(slate, x + 0.58 * s, 1.52, -0.81, 0.17, 2.93, 1.2);
@@ -153,7 +160,9 @@ export function forge(m: Miniatures, site: AtlasSite) {
   sawRoof(m, -0.57, 3.04, -0.84, 5.74, 4.34, slate, 2);
   stack(m, 2.68, -1.87, 6.53, slate, 1.56);
   m.box(wood, -1.88, 1.19, 1.25, 2.05, 2.19, 0.33);
-  m.box('#ff7324', -1.88, 0.91, 1.43, 1.61, 1.39, 0.09);
+  m.glow(-1.88, 1.07, 1.67, 5.62, '#ff3c10', 0.73);
+  m.pool(-1.88, 2.27, 4.62, 5.72, 0.78, 0.12, '#ff6423');
+  m.part('pane', '#ff8c29', -1.88, 0.91, 1.43, 1.61, 1.39, 0.09);
   for (let i = -2; i <= 2; i++) m.box(slate, -1.88 + i * 0.34, 1.08, 1.52, 0.08, 1.85, 0.09);
   door(m, 0.64, 1.26);
   m.sign(site.name, -0.53, 2.73, 1.45, 4.32, 0.76, slate);
@@ -194,9 +203,11 @@ export function power(m: Miniatures, site: AtlasSite) {
   }
   m.box(slate, -1.76, 4.78, 0.17, 0.23, 2.96, 0.21);
   disc(m, slate, -1.76, 5.03, 0.31, 2.68);
+  m.glow(-1.76, 5.03, 0.65, 4.81, '#ffb83e', 0.44);
+  for (const s of sides) m.bulb(1.87 + s * 1.72, 7.73, -1.51, 0.22, '#ff605c', '#ff2028');
   for (const s of sides)
-    m.box('#ffd034', -1.76 - s * 0.11, 5.03 + s * 0.49, 0.54, 0.44, 1.34, 0.18, -0.56);
-  m.box('#ffd034', -1.76, 5.03, 0.55, 1.04, 0.35, 0.19);
+    m.part('pane', '#ffdd5a', -1.76 - s * 0.11, 5.03 + s * 0.49, 0.54, 0.44, 1.34, 0.18, -0.56);
+  m.part('pane', '#ffdd5a', -1.76, 5.03, 0.55, 1.04, 0.35, 0.19);
   return 8;
 }
 

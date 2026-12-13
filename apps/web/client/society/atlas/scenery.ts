@@ -1,6 +1,7 @@
 import { Miniatures } from './geometry';
 import { riverX, seed, type Plot, type Point } from './layout';
-import { buildSite, pine } from './models';
+import { buildSite } from './models';
+import { pine } from './buildings/architecture';
 
 function lantern(m: Miniatures, x: number, z: number) {
   m.part('post', '#344756', x, 1.16, z, 0.11, 2.32, 0.11);
@@ -22,13 +23,13 @@ function river(m: Miniatures, depth: number, streets: Set<number>) {
   }
   for (const z of streets) {
     if ((z + 5) % 20 !== 0) continue;
-    m.box('#81554a', 1, 0.16, z, 11.3, 0.38, 3.63);
-    m.box('#d8ccbd', 1, 0.36, z, 11.35, 0.05, 3.4);
+    m.box('#81554a', 0, 0.16, z, 11.3, 0.38, 3.63);
+    m.box('#d8ccbd', 0, 0.36, z, 11.35, 0.05, 3.4);
     for (const side of [-1, 1]) {
       const edge = z + side * 1.77;
-      m.box('#703b30', 1, 1, edge, 11.4, 0.17, 0.19);
-      for (let i = -4; i <= 6; i++) m.box('#955443', i, 0.65, edge, 0.17, 0.88, 0.16);
-      for (const i of [-4, 6]) lantern(m, i, edge);
+      m.box('#703b30', 0, 1, edge, 11.4, 0.17, 0.19);
+      for (let i = -5; i <= 5; i++) m.box('#955443', i, 0.65, edge, 0.17, 0.88, 0.16);
+      for (const i of [-5, 5]) lantern(m, i, edge);
     }
   }
 }
@@ -55,7 +56,7 @@ export function townscape(plots: readonly Plot[]) {
     m.at(x, z);
     m.box('#c2c9cf', 0, 0.018, 0, 8.04, 0.1, 8.04);
     m.box('#f0f0ee', 0, 0.078, 0, 7.88, 0.052, 7.88);
-    m.box('#c2b7a8', 0, 0.108, 3, 1.45, 0.02, 1.86);
+
     for (const sign of [-1, 1]) {
       for (const vertical of [true, false]) {
         const a = vertical ? sign * 5 : 0,
@@ -78,15 +79,7 @@ export function townscape(plots: readonly Plot[]) {
           );
       }
     }
-    const n = seed(site.id);
-    pine(m, -3.16, -2.82, 2.65 + (n % 4));
-    pine(m, 3.2, -2.91, 2.55 + ((n >>> 3) % 3));
-    lantern(m, -3.5, 3.48);
-    if (n % 3 === 0) pine(m, 3.22, 2.42, 2.4);
-    if (site.kind === 'residence') {
-      m.box('#955846', 0, 0.51, -3.48, 6.95, 0.13, 0.11);
-      for (let i = -8; i <= 8; i++) m.box('#ad7351', i * 0.42, 0.46, -3.5, 0.18, 0.76, 0.14);
-    }
+    if (seed(site.id) % 2 === 0) lantern(m, -3.58, 3.65);
     m.at(x, z, site.id);
     heights.set(site.id, buildSite(m, site));
   }

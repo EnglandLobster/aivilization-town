@@ -45,22 +45,29 @@ export function winterScene(
   let width = 1,
     height = 1,
     zoom = 1,
-    angle = 0.41,
+    rotation = 0,
     scale = 1,
     labels = true;
   let center = { x: 0, z: 0 },
     animation = 0;
   let hover: Selection | null = null;
-  const elevation = () => (selected ? 0.86 : 0.67);
+  // Look down the gap between the two lots in front of a selected facade.
+  const azimuth = () => rotation + (selected?.kind === 'site' ? 0.54 : 0.41);
+  const elevation = () => (selected?.kind === 'site' ? 0.73 : selected ? 0.86 : 0.71);
   // Leave the bottom sheet clear on a phone, even when following across frames.
-  const focusY = () => height * (selected && width <= 840 ? 0.28 : 0.5);
+  const focusY = () =>
+    height * (selected && width <= 840 ? 0.28 : 0.5) +
+    (selected?.kind === 'site'
+      ? Math.min(height * 0.21, (town?.heights.get(selected.id) ?? 0) * 0.35 * scale)
+      : 0);
+  const focusX = () => width / 2 - (selected && width > 840 ? 155 : 0);
   const ray = new Raycaster();
   let pins: { x: number; y: number; w: number; s: Selection }[] = [];
   function reset() {
     if (!town) return;
     center = { x: (town.left + town.right) / 2, z: (town.front + town.back) / 2 };
     zoom = 1;
-    angle = 0.41;
+    rotation = 0;
   }
   function anchor(item: Selection) {
     return item.kind === 'site' ? plots.find((p) => p.site.id === item.id) : markers.get(item.id);
@@ -130,9 +137,9 @@ export function winterScene(
       ctx.fillStyle = '#fff';
       ctx.fillText(label, x, y);
     }
-    if (selected) pin(selected, true);
+    if (selected && (labels || selected.kind === 'person')) pin(selected, true);
     if (hover) pin(hover, true);
-    if (!labels) return;
+    if (!labels || selected?.kind === 'site') return;
     for (const { site } of plots) {
       if (
         scale < 17 &&
@@ -148,6 +155,7 @@ export function winterScene(
     if (!town) return;
     const dx = town.right - town.left,
       dz = town.front - town.back;
+    const angle = azimuth();
     const cos = Math.cos(angle),
       sin = Math.sin(angle);
     const tilt = elevation();
@@ -161,8 +169,8 @@ export function winterScene(
     camera.lookAt(center.x, 0, center.z);
     const w = width / scale / 2,
       h = height / scale / 2;
-    camera.left = -w;
-    camera.right = w;
+    camera.left = -focusX() / scale;
+    camera.right = camera.left + 2 * w;
     camera.top = focusY() / scale;
     camera.bottom = camera.top - 2 * h;
     camera.updateProjectionMatrix();
@@ -208,6 +216,7 @@ export function winterScene(
     return id ? { kind: 'site', id } : null;
   }
   function pan(dx: number, dy: number) {
+    const angle = azimuth();
     const a = dx / scale,
       b = dy / scale / Math.sin(elevation());
     center.x -= a * Math.cos(angle) + b * Math.sin(angle);
@@ -278,7 +287,7 @@ export function winterScene(
       const old = zoom;
       magnify(Math.exp(-e.deltaY * 0.0015));
       const ratio = old / zoom - 1;
-      pan((e.offsetX - width / 2) * ratio, (e.offsetY - focusY()) * ratio);
+      pan((e.offsetX - focusX()) * ratio, (e.offsetY - focusY()) * ratio);
     },
     { ...options, passive: false },
   );
@@ -289,7 +298,13 @@ export function winterScene(
       if (frame !== data) {
         frame = data;
         const key = JSON.stringify(
-          data.sites.map((site) => [site.id, site.slot, site.name, site.kind]),
+          data.sites.map((site) => [
+            site.id,
+            site.slot,
+            site.name,
+            site.kind,
+            site.firms.map((f) => [f.name, f.occupation, f.industryTag, f.productionRecipeId]),
+          ]),
         );
         if (key !== signature) {
           signature = key;
@@ -317,7 +332,8 @@ export function winterScene(
         const point = anchor(s);
         if (point) {
           center = { x: point.x, z: point.z };
-          if (changed) zoom = Math.max(zoom, 2.8);
+          if (changed)
+            zoom = s.kind === 'site' ? Math.min(6.2, 58 / (town?.heights.get(s.id) ?? 9)) : 2.8;
         }
       }
       redraw();
@@ -327,7 +343,7 @@ export function winterScene(
         reset();
         detach();
       }
-      if (action === 'rotate') angle += Math.PI / 2;
+      if (action === 'rotate') rotation += Math.PI / 2;
       if (action === 'in') magnify(1.33);
       if (action === 'out') magnify(1 / 1.33);
       if (action === 'labels') labels = !labels;

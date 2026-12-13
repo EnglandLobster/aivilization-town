@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import type { AtlasSite, TownAtlas } from '@aivilization/observability';
+import { Box3 } from 'three';
+import type { AtlasFirm, AtlasSite, TownAtlas } from '@aivilization/observability';
 import { layout, residentsAround, riverX } from '../client/society/atlas/layout';
-import { buildSite } from '../client/society/atlas/models';
+import { buildingModel, buildSite } from '../client/society/atlas/models';
 import { parseAtlas } from '../client/society/atlas/source';
 import { Miniatures } from '../client/society/atlas/geometry';
 
@@ -50,6 +51,112 @@ describe('winter town map', () => {
     expect(moved.get('p0')).not.toEqual(markers.get('p0'));
     expect(residentsAround(plots, [{ ...people[0]!, locationId: 'unknown' }]).size).toBe(0);
   });
+  test('county lots have individual models inside their plots, including all eight homes', () => {
+    // The two older archives predate the fishpond and woodlot.
+    const names = [
+      'appliance',
+      'barber',
+      'brickworks',
+      'carpentry',
+      'cement',
+      'clinic',
+      'clothing',
+      'furniture',
+      'garment',
+      'gate',
+      'grocery',
+      'gym',
+      'hardware',
+      'inn',
+      'market',
+      'middle',
+      'mill',
+      'noodle-shop',
+      'office',
+      'oil-press',
+      'power',
+      'repair',
+      'restaurant',
+      'school',
+      'slaughter',
+      'supermarket',
+      'tavern',
+      'teahouse',
+      'textile',
+      'tofu',
+      'transport',
+      'vocational',
+      'warehouse',
+      ...Array.from({ length: 8 }, (_, i) => 'home-' + (i + 1)),
+    ];
+    for (const extra of [[], ['fishpond', 'woodlot']]) {
+      const founding = [...names, ...extra]
+        .map((n) => 'county-' + n)
+        .concat('farm-fields')
+        .sort();
+      const places: AtlasSite[] = founding.map((locationId, slot) => ({
+        ...site(slot),
+        id: 'place:' + locationId,
+        locationId,
+      }));
+      places.push({
+        id: 'institution:bank',
+        kind: 'bank',
+        name: '银行',
+        firms: [],
+        slot: places.length,
+        bankBalance: 0,
+      });
+      const models = places.map((p) => buildingModel(p));
+      expect(new Set(models).size).toBe(places.length);
+      const all = layout([...places, site(66)], founding);
+      expect(new Set(all.map((p) => [p.x, p.z].join('/'))).size).toBe(all.length);
+      expect(layout(places.slice(1), founding)).toEqual(all.slice(1, -1));
+      for (const place of places) {
+        const parts = new Miniatures();
+        try {
+          const height = buildSite(parts, place);
+          const { min, max } = new Box3().setFromObject(parts.build());
+          expect.soft(max.y, place.id).toBeGreaterThan(2);
+          expect.soft(max.y, place.id).toBeLessThanOrEqual(height + 0.1);
+          expect.soft(Math.max(max.x, max.z, -min.x, -min.z), place.id).toBeLessThan(4.5);
+        } finally {
+          parts.dispose();
+        }
+      }
+    }
+  });
+
+  test('new shops use production, descriptive signs and industry even at a shared address', () => {
+    const firm: AtlasFirm = {
+      id: 'new',
+      name: '新店',
+      owner: 'a',
+      occupation: '店员',
+      status: 'active',
+      employees: [],
+      inventory: {},
+      cash: 0,
+      sales: 0,
+      purchases: 0,
+      foundedAt: 1,
+    };
+    const model = (info: Partial<AtlasFirm>) =>
+      buildingModel({
+        ...site(1),
+        id: 'firm:new',
+        name: info.name ?? firm.name,
+        firms: [{ ...firm, ...info }],
+      });
+    const existing = (key: string) => buildingModel({ ...site(2), id: 'place:county-' + key });
+    expect(model({ productionRecipeId: 'make-tofu', name: '老街面馆' })).toBe(existing('tofu'));
+    expect(model({ productionRecipeId: 'mill-rice' })).toBe(existing('mill'));
+    expect(model({ productionRecipeId: 'log-timber' })).toBe(existing('woodlot'));
+    expect(model({ industryTag: 'logistics' })).toBe(existing('transport'));
+    expect(model({ industryTag: 'retail', name: '星星超市' })).toBe(existing('supermarket'));
+    expect(model({ occupation: '茶馆老板' })).toBe(existing('teahouse'));
+  });
+
   test('a model override affects a single address', () => {
     const parts = new Miniatures();
     try {

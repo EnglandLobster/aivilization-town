@@ -11,6 +11,7 @@ export class AtlasAddresses {
     if (previous?.world.locations !== world.locations) {
       for (const id of Object.keys(world.locations).sort()) this.reserve('place:' + id);
     }
+    if (world.bank) this.reserve('institution:bank');
     if (previous?.world.enterprises !== world.enterprises) {
       for (const [id, firm] of Object.entries(world.enterprises).sort(([a], [b]) =>
         a.localeCompare(b),
@@ -35,6 +36,8 @@ export class AtlasAddresses {
         name: firm.name,
         owner: firm.ownerAgentId,
         occupation: firm.occupationName,
+        ...(firm.industryTag ? { industryTag: firm.industryTag } : {}),
+        ...(firm.productionRecipeId ? { productionRecipeId: firm.productionRecipeId } : {}),
         status: firm.status,
         employees: firm.employeeAgentIds,
         inventory: firm.inventory,
@@ -58,6 +61,17 @@ export class AtlasAddresses {
           ...(firm.placeId ? { locationId: firm.placeId } : {}),
         });
       }
+    }
+    if (state.world.bank) {
+      const id = 'institution:bank';
+      sites.push({
+        id,
+        slot: this.slots.get(id)!,
+        name: '银行',
+        kind: 'bank',
+        firms: [],
+        bankBalance: state.world.bank.balance,
+      });
     }
     const buildings = new Map(
       Object.values(state.world.premises?.buildings ?? {}).map((b) => [b.locationId, b]),

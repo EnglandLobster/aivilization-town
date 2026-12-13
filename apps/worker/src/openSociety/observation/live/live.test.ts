@@ -10,6 +10,8 @@ import { createOpenSocietyManifest, serializableWorldPolicy } from '../../manife
 import { OpenSocietyRuntime } from '../../runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import type { OpenSocietyManifest } from '../../types';
+import { createTownManifest, townV2LifeFeatures } from '../../runProfile';
+import { AtlasAddresses } from './atlas';
 import { createTownObserver } from './service';
 
 const HOUR = 3_600_000;
@@ -259,4 +261,19 @@ describe('read-only observation of a committed town', () => {
     expect(() => parseSocietyObservationDocument(document)).not.toThrow();
     expect(document.meta.revision).toBe(observer.history.revision);
   });
+});
+
+test('county atlas records trade metadata and keeps the bank separate from physical locations', () => {
+  const state = initialOpenSocietyState(
+    createTownManifest({ profile: 'county-g2', count: 40, ...townV2LifeFeatures(1) }),
+  );
+  const addresses = new AtlasAddresses();
+  addresses.record(state);
+  const sites = addresses.sites(state);
+  const bank = sites.find((p) => p.id === 'institution:bank');
+  expect(bank).toMatchObject({ bankBalance: state.world.bank!.balance, firms: [] });
+  expect(bank).not.toHaveProperty('locationId');
+  expect(sites.find((p) => p.locationId === 'county-mill')?.firms).toMatchObject([
+    { industryTag: 'food-processing', productionRecipeId: 'mill-flour' },
+  ]);
 });

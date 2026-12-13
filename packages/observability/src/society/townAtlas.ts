@@ -9,6 +9,8 @@ export type AtlasFirm = {
   readonly name: string;
   readonly owner: string;
   readonly occupation: string;
+  readonly industryTag?: string;
+  readonly productionRecipeId?: string;
   readonly status: 'active' | 'closed' | 'bankrupt' | 'insolvent';
   readonly employees: readonly string[];
   readonly inventory: Readonly<Record<string, number>>;
@@ -26,6 +28,8 @@ export type AtlasSite = {
   readonly name: string;
   readonly kind: string;
   readonly firms: readonly AtlasFirm[];
+  /** An institution marker has no implied street address or occupants. */
+  readonly bankBalance?: number;
   readonly building?: {
     readonly id: string;
     readonly area: number;

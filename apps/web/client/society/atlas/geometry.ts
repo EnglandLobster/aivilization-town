@@ -1,5 +1,14 @@
 import {
   BoxGeometry,
+  CanvasTexture,
+  ExtrudeGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Shape,
+  SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
   ConeGeometry,
   CylinderGeometry,
   type BufferGeometry,
@@ -13,11 +22,33 @@ import {
   Vector3,
 } from 'three';
 
+// Unit cross-section, centred on all axes. Pitch and span are independent.
+function section(profile: readonly [number, number][]) {
+  const shape = new Shape();
+  shape.moveTo(-0.5, -0.5);
+  for (const [x, y] of profile) shape.lineTo(x, y);
+  shape.lineTo(0.5, -0.5);
+  shape.closePath();
+  return new ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5);
+}
 // All static details (including windows, snow and tree ornaments) share a handful of draws.
 // Models author in local metres. Retain the owner of each instance for precise picking.
 export class Miniatures {
   private readonly shapes = {
     block: new BoxGeometry(),
+    ridge: section([[0, 0.5]]),
+    saw: section([[-0.5, 0.5]]),
+    barrel: section(
+      Array.from({ length: 13 }, (_, i): [number, number] => [
+        -0.5 * Math.cos((i * Math.PI) / 12),
+        Math.sin((i * Math.PI) / 12) - 0.5,
+      ]),
+    ),
+    ball: new SphereGeometry(0.5, 12, 8),
+    ring: new TorusGeometry(0.4375, 0.0625, 6, 20),
+    taper: new CylinderGeometry(0.32, 0.5, 1, 12),
+    bowl: new CylinderGeometry(0.5, 0.26, 1, 16),
+    hip: new CylinderGeometry(0.32, Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4),
     cone: new ConeGeometry(0.5, 1, 8),
     post: new CylinderGeometry(0.5, 0.5, 1, 12),
     gable: new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4),
@@ -27,6 +58,7 @@ export class Miniatures {
     { matrix: Matrix4; color: Color; owner: string }[]
   >();
   private readonly owners = new Map<object, string[]>();
+  private readonly signs = new Map<Mesh<PlaneGeometry, MeshBasicMaterial>, string>();
   private readonly material = new MeshLambertMaterial();
   readonly group = new Group();
   private origin = new Matrix4();
@@ -35,6 +67,32 @@ export class Miniatures {
   at(x: number, z: number, owner = '', angle = 0) {
     this.owner = owner;
     this.origin.makeRotationY(angle).setPosition(x, 0, z);
+  }
+  // The lettering is part of the facade and obeys occlusion, camera rotation and picking.
+  sign(text: string, x: number, y: number, z: number, w: number, h: number, color: string) {
+    this.box('#492d20', x, y, z, w + 0.12, h + 0.12, 0.16);
+    if (typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.height = 96;
+    canvas.width = Math.ceil((96 * w) / h);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, canvas.width, 96);
+    ctx.strokeStyle = '#ffc768';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(5, 5, canvas.width - 10, 86);
+    ctx.fillStyle = '#fff1c3';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 66px "Noto Serif CJK SC", serif';
+    ctx.fillText(text, canvas.width / 2, 48, canvas.width - 28);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    const face = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map }));
+    face.position.set(x, y, z + 0.09);
+    face.applyMatrix4(this.origin);
+    this.signs.set(face, this.owner);
+    this.group.add(face);
   }
   part(
     shape: keyof Miniatures['shapes'],
@@ -95,11 +153,17 @@ export class Miniatures {
   }
   pick(target: object, index?: number) {
     if (index !== undefined) return this.owners.get(target)?.[index];
+    for (const [face, id] of this.signs) if (target === face) return id;
     return undefined;
   }
   dispose() {
     for (const mesh of this.group.children) if (mesh instanceof InstancedMesh) mesh.dispose();
     for (const geometry of Object.values(this.shapes)) geometry.dispose();
+    for (const sign of this.signs.keys()) {
+      sign.geometry.dispose();
+      sign.material.map?.dispose();
+      sign.material.dispose();
+    }
     this.material.dispose();
     this.group.removeFromParent();
   }

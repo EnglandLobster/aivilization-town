@@ -12,6 +12,7 @@ const reading = (n: number) => String(Number(n.toFixed(1)));
 const quantity = (n: number) => (n > 0 && n < 0.001 ? '<0.001' : String(Number(n.toFixed(3))));
 const status = { active: '营业', insolvent: '资不抵债', bankrupt: '破产', closed: '停业' };
 const kinds: Record<string, string> = {
+  bank: '机构示意',
   market: '商铺',
   residence: '住宅',
   production: '生产',
@@ -120,6 +121,21 @@ export function DirectoryList({
 function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
   const people = data.people.filter((p) => p.locationId === site.locationId);
   const money = (n: number) => formatAmount(n, data.overview.currency);
+  if (site.bankBalance !== undefined)
+    return (
+      <>
+        <small className="at-kicker">
+          <MapPin />
+          机构示意
+        </small>
+        <h2>{site.name}</h2>
+        <section>
+          <h3>银行账户余额</h3>
+          <h2>{money(site.bankBalance)}</h2>
+          <p>镇上有银行账目，未记录营业地址。地图只标示机构，不统计在场人数。</p>
+        </section>
+      </>
+    );
   return (
     <>
       <small className="at-kicker">

@@ -1091,26 +1091,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'household-durables-v1',
-    wave: 'w2a',
-    ownerLine: 'economy',
-    auditRef: 'P0-6',
-    summary:
-      'Durable acquisition/wear handlers have zero production callers and `durable.repair` is not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /handleHouseholdDurableWearCommand\(/u,
-        description: 'runtime.ts drives household durable wear',
-      },
-      {
-        file: PROVIDERS_FILE,
-        pattern: /durable\.repair/u,
-        description: 'providers.ts exposes durable.repair',
-      },
-    ],
-  },
-  {
     feature: 'research-trials-v1',
     wave: 'w2b',
     ownerLine: 'economy',

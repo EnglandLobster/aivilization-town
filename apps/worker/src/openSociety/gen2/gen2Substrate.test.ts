@@ -103,12 +103,19 @@ test('living-needs-v1: things wear out on their dates and an unmet need reaches 
   for (const id of adults) expect(unmetNeedsOf(runtime.state, needs, id)).toEqual([]);
   const social = moodSocialByAgent(runtime.state, manifest, definition)!;
   expect(social[adults[0]!]!.unmetNeeds).toBe(0);
-  // A month and a half later every month's supply of sundries has run out.
-  for (let i = 0; i < 45 * 4; i += 1) runtime.advanceTime(6 * 3_600_000, `wear-${i}`);
-  const someone = adults.find((id) =>
-    unmetNeedsOf(runtime.state, needs, id).some((category) => category.id === 'hygiene'),
-  );
-  expect(someone).toBeDefined();
+  // The first adult whose month's sundries run out: the day after, that need is unmet.
+  const lastSundries = (id: string) =>
+    Math.max(
+      ...(runtime.state.world.agents[id]!.durableGoods ?? [])
+        .filter((lot) => lot.commodityName === '日用品' || lot.commodityName === '日化用品')
+        .map((lot) => lot.expiresAt),
+    );
+  const someone = [...adults].sort((a, b) => lastSundries(a) - lastSundries(b))[0]!;
+  for (let i = 0; runtime.state.world.clock.now <= lastSundries(someone); i += 1)
+    runtime.advanceTime(6 * 3_600_000, `wear-${i}`);
+  expect(
+    unmetNeedsOf(runtime.state, needs, someone).some((category) => category.id === 'hygiene'),
+  ).toBe(true);
   expect(
     moodSocialByAgent(runtime.state, manifest, definition)![someone!]!.unmetNeeds,
   ).toBeGreaterThan(0);

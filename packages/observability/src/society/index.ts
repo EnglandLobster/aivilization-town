@@ -1,7 +1,7 @@
 /**
  * The published observation language (W0.1).
  *
- * These four contracts are the only thing the observer side and the front-end share, and they are
+ * These contracts are the only thing the observer side and the front-end share, and they are
  * types plus light structural validation only: no domain rule, no money arithmetic, no "should".
  * They are exported through this package's barrel (`@aivilization/observability`) so
  * `apps/web → observability` needs no new dependency edge, and write-side code never has to import
@@ -22,6 +22,7 @@ export * from './observationFactsV2';
 export * from './reports';
 export * from './definitionAuditV2';
 export * from './societyObservation';
+export * from './townAtlas';
 export * from './bopReport';
 export * from './vitalityReport';
 export * from './observationFactsV3';

@@ -175,6 +175,13 @@ describe('society observe end to end', () => {
     expect(replay.brains.available).toBe(true);
     expect(replay.brains.wakes.total).toBeGreaterThan(0);
     expect(replay.residents).toHaveLength(3);
+    const pinned = '/observer/v1/atlas?commit=0&resident=' + encodeURIComponent(town.speaker);
+    const founding = await fetch(offline.url + pinned, { headers: bearer('offline-e2e-token') });
+    expect(await founding.json()).toMatchObject({
+      schema: 'town-atlas-v1',
+      commit: 0,
+      resident: { day: { quotes: [] } },
+    });
     expect(directoryDigest(town.root)).toBe(beforeOffline);
 
     // The live listener: the same route through the resident server and its credential separation.
@@ -185,6 +192,16 @@ describe('society observe end to end', () => {
     const beforeLive = directoryDigest(town.root);
     const get = (path: string, token?: string) =>
       fetch(server.url + path, { headers: token === undefined ? {} : bearer(token) });
+    expect((await get(pinned)).status).toBe(401);
+    expect((await get(pinned, credentials.admin)).status).toBe(403);
+    const atlas = await get(
+      '/observer/v1/atlas?resident=' + encodeURIComponent(town.speaker),
+      observerToken,
+    );
+    expect(await atlas.json()).toMatchObject({
+      resident: { day: { quotes: [{ text: '广场见。' }] } },
+    });
+    expect((await get(pinned, observerToken)).status).toBe(200);
     const livePage = await get('/ui/society');
     expect(livePage.status).toBe(200);
     expect(livePage.headers.get('content-security-policy')).toContain("script-src 'self'");

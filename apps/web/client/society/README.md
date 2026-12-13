@@ -62,3 +62,27 @@ cd apps/web && pnpm exec vitest run test/society*.test.ts
 mapping and quote-attribution refusal, source transport and configuration, an SSR render smoke
 test on the committed fixture, and a CSP/source scan (no inline styles or scripts, no `eval`, no
 external resources; the built bundle is scanned when present).
+
+## 冬日小镇（三维观察）
+
+在仓库根目录构建服务和网页，使用独立只读监听器查看正在追加的镇或存档副本。
+
+```sh
+pnpm --filter @aivilization/server... --sort build
+node apps/server/dist/localRuntimeTownCliMain.js society-observe --root .local/my-town --port 4321
+```
+
+打开 `http://127.0.0.1:4321/ui/society?view=town`，在页面粘贴本次启动打印的观察 token。
+加 `&mode=replay` 会停在末帧。也可以从显微镜的“三维小镇”进入。用支持 WebGL 2 的浏览器，
+滚轮缩放、拖动平移、点居民或建筑，也可从名录按姓名、地点、商号查找。跟随锁定居民所在地点，
+手动拖动会退出。无 WebGL 2 时保留名录、详情和回放。
+
+- 地图只读同源 `GET /observer/v1/atlas`（`town-atlas-v1`）。默认每五秒取最新提交。
+  回放沿服务端关键帧及末帧取样，每帧以 `commit` 固定，选人再带 `resident` 请求同一提交的最近一天。
+  缩短 `--keyframe-interval` 能增加取样密度，也会增加服务端内存。独立进程可避免把历史读取放在运行器线程上。
+- 人物、余额、在场名单、经营信息都来自该提交。原话来自已记录的当面发言、私信与评价。
+  雪景、建筑外观、街道及人物站位是示意。商户与地点可多对一，在场不代表雇佣、消费或正在店内。
+- 观察器按首次出现顺序保留地块。开局有地址的企业展示在原地点，后开企业有独立图标，关联到实际经营地点。
+  新建成地点取得新地块。拆除不挪动其他地块。单栋模型在 `atlas/models.ts` 的 `models` 按
+  `place:<locationId>` 或 `firm:<enterpriseId>` 注册。用 `BuildingModel` 函数在本地坐标绘制，
+  中心为原点、Y 向上、正 Z 为正面，主体宜在 7 × 6 米内，返回标签高度。重新构建后生效。

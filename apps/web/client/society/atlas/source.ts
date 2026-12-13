@@ -1,0 +1,65 @@
+import type { TownAtlas } from '@aivilization/observability';
+import { assertDocumentQuotes } from '../logic/card';
+
+export async function readAtlas(
+  token: string,
+  commit: number | null,
+  resident: string | undefined,
+  signal: AbortSignal,
+): Promise<TownAtlas> {
+  const params = new URLSearchParams();
+  if (commit !== null) params.set('commit', String(commit));
+  if (resident) params.set('resident', resident);
+  const response = await fetch('/observer/v1/atlas?' + params.toString(), {
+    method: 'GET',
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok)
+    throw new Error(
+      [401, 403].includes(response.status)
+        ? '观察凭据无效，请重新连接。'
+        : '读取失败 · HTTP ' + response.status,
+    );
+  const data: unknown = await response.json();
+  return parseAtlas(data, commit, resident);
+}
+
+export function parseAtlas(input: unknown, commit: number | null, resident?: string): TownAtlas {
+  const data = input as TownAtlas;
+  if (
+    !data ||
+    !data.overview?.trades ||
+    !data.overview.enterprises ||
+    !Number.isSafeInteger(data.at) ||
+    !Number.isSafeInteger(data.commit) ||
+    data.schema !== 'town-atlas-v1' ||
+    !Array.isArray(data.foundingLocations) ||
+    !Array.isArray(data.people) ||
+    !Array.isArray(data.sites) ||
+    data.people.some(
+      (p: TownAtlas['people'][number]) => typeof p?.residentId !== 'string' || !p.activity,
+    ) ||
+    data.sites.some(
+      (s: TownAtlas['sites'][number]) =>
+        typeof s?.id !== 'string' ||
+        !Number.isSafeInteger(s.slot) ||
+        s.slot < 0 ||
+        !Array.isArray(s.firms),
+    ) ||
+    data.keyframes?.[data.keyframes.length - 1]?.commit !== data.commit ||
+    !Array.isArray(data.keyframes) ||
+    (commit !== null && data.commit !== commit)
+  )
+    throw new Error('地图数据与请求的版本或提交不符。');
+  if (data.resident) {
+    if (
+      data.resident.residentId !== resident ||
+      data.resident.day.quotes.some((q) => q.authorId !== resident)
+    )
+      throw new Error('居民身份与日记不符。');
+    assertDocumentQuotes([data.resident]);
+  }
+  return data;
+}

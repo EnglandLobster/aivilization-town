@@ -15,6 +15,7 @@ import type { ObserverTimeline, ObservationQuery, TownObserverOptions } from './
 import { readObserverManifest } from './source';
 import {
   buildObservationDocument,
+  observationAtlas,
   observationBrains,
   observationFrame,
   observationMoneyFlow,
@@ -121,6 +122,10 @@ export class TownObserver {
         ? {}
         : { frameIntervalMs: options.frameIntervalMs }),
     });
+  }
+
+  atlas(query: ObservationQuery = {}, residentId?: string) {
+    return observationAtlas(this.history, resolveQuery(this.history, query), residentId);
   }
 
   frame(query: ObservationQuery = {}): SocietyObservationFrame {

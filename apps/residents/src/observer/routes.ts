@@ -13,6 +13,7 @@ export const OBSERVER_ROUTES = [
   { method: 'GET', path: '/observer/v1/document' },
   { method: 'GET', path: '/observer/v1/observation' },
   { method: 'GET', path: '/observer/v1/overview' },
+  { method: 'GET', path: '/observer/v1/atlas' },
   { method: 'GET', path: '/observer/v1/frame' },
   { method: 'GET', path: '/observer/v1/places' },
   { method: 'GET', path: '/observer/v1/money-flow' },
@@ -90,7 +91,10 @@ export function serveObserverRequest(input: {
     return;
   }
   const query = queryOf(url);
-  observer.refresh();
+  // A pinned prefix already in memory is immutable. Scrubbing must not rescan a live journal.
+  const atlas = url.pathname === '/observer/v1/atlas';
+  if (!atlas || query.commit === undefined || query.commit > observer.history.revision)
+    observer.refresh();
   if (query.commit !== undefined && query.commit > observer.status.commits)
     throw new ObserverRequestError(400, 'observer-query-commit-out-of-range');
   const pathname = url.pathname;
@@ -107,6 +111,8 @@ export function serveObserverRequest(input: {
       readOnly: true,
       ...observer.status,
     });
+  else if (atlas)
+    respond(200, observer.atlas(query, url.searchParams.get('resident') ?? undefined));
   else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
   else if (pathname === '/observer/v1/document') respond(200, observer.document(query));
   else if (pathname === '/observer/v1/observation') {

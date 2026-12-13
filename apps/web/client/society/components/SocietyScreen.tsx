@@ -157,6 +157,7 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
         </a>
         <SourceBar snapshot={snapshot} actions={actions} />
         <div className="soc-header-tools">
+          <a href="?view=town">三维小镇</a>
           <Badge tone="info">society-observation-v1</Badge>
           <button
             type="button"

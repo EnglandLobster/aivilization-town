@@ -7,6 +7,7 @@ import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { forEachCommittedRecord } from '../../journal';
+import { AtlasAddresses } from './atlas';
 import { counterpartyOf } from './events';
 import { observerCurrency } from './source';
 import { committedTradeRecords } from './trades';
@@ -118,6 +119,7 @@ export class ObservationHistory {
   readonly manifest: OpenSocietyManifest;
   readonly keyframeEveryCommits: number;
   readonly currency: string;
+  readonly addresses = new AtlasAddresses();
   private state: OpenSocietyState;
   private readonly commits: OpenSocietyCommit[] = [];
   /** `times[commit]`, where commit 0 is the founding state. */
@@ -150,6 +152,7 @@ export class ObservationHistory {
     this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);
     this.state = initialOpenSocietyState(manifest);
+    this.addresses.record(this.state);
     this.foundingMoneySupply = this.state.world.moneySupply;
     const foundingAt = this.state.world.clock.now;
     this.times.push(foundingAt);
@@ -308,6 +311,7 @@ export class ObservationHistory {
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
+    this.addresses.record(next, this.state);
     this.state = next;
     this.lastSequence = commit.sequence;
     this.commits.push(commit);

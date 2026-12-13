@@ -208,6 +208,13 @@ describe('read-only observation of a committed town', () => {
     expect(atTarget.meta.revision).toBe(target);
     expect(fromPrefix.meta.revision).toBe(target);
     expect(JSON.stringify(atTarget)).toBe(JSON.stringify(fromPrefix));
+    const map = observer.atlas({ commit: target }, b);
+    expect(map).toEqual(prefixObserver.atlas({}, b));
+    expect(map.resident?.day.quotes).toEqual([]);
+    expect(observer.atlas({}, b).resident?.day.quotes[0]?.text).toContain('第二封');
+    expect(map.people.find((p) => p.residentId === b)?.cash).toBe(
+      prefixObserver.history.currentState.world.agents[b]?.balance,
+    );
     expect(JSON.stringify(atTarget)).not.toContain('第二封');
     expect(JSON.stringify(observer.document())).toContain('第二封');
   });

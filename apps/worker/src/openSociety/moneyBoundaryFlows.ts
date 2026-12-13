@@ -211,6 +211,33 @@ export function committedWorldEventFlows(input: {
             }),
           );
   }
+  // passers-by-v1: outside travellers and seasonal visitors buy meals or lodging at town counters.
+  if (event.type === 'PassersByServed' && Array.isArray(payload.servings)) {
+    for (let i = 0; i < payload.servings.length; i += 1) {
+      const serving = payload.servings[i] as Record<string, unknown> | undefined;
+      if (
+        !serving ||
+        typeof serving.amount !== 'number' ||
+        !Number.isFinite(serving.amount) ||
+        serving.amount <= 0
+      )
+        continue;
+      const item = typeof serving.commodity === 'string' ? serving.commodity : undefined;
+      flows.push(
+        boundaryFlowOfAmount({
+          at: event.occurredAt,
+          transactionId: `${event.id}:serving:${i}`,
+          reason: 'passers-by-purchase',
+          direction: 'in',
+          category: 'services',
+          amount: serving.amount,
+          accountId: 'external:passers-by',
+          sector: 'external',
+          ...(item === undefined ? {} : { commodity: item }),
+        }),
+      );
+    }
+  }
   const embeddedNet = flows.reduce(
     (sum, flow) => sum + (flow.direction === 'in' ? flow.amount : -flow.amount),
     0,

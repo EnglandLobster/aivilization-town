@@ -55,9 +55,12 @@ describe('generation-2 seam', () => {
       .filter(([, n]) => n > 0)
       .map(([name]) => name);
     expect(open).toEqual([]);
-    // town-clinic-v1, the elected offices (a mayor and a judge) and the opening tenure (home
-    // titles, the residence permit, the town's land rent collected) are the only other changes.
+    // town-clinic-v1, no exogenous v0 housing upkeep (homes are held by title or real tenancy),
+    // domestic-cash land value, the elected offices (a mayor and a judge) and the opening tenure
+    // (home titles, the residence permit, the town's land rent collected) are the only other changes.
     expect(g2.society.healthcare.clinic?.version).toBe('town-clinic-v1');
+    expect(g2.society.survival.residentialUpkeep.landValueCoefficientPerHour).toBe(0);
+    expect(g2.society.survival.landValue.liquiditySource).toBe('domestic-cash');
     expect(g2.institutions.offices?.map((office) => office.id)).toEqual(['mayor', 'judge']);
     // Shop rent is a period cost, not an input: g2 recipes list only what goes into the product.
     const rent = (recipes: readonly { readonly inputs: Readonly<Record<string, number>> }[]) =>
@@ -83,6 +86,7 @@ describe('generation-2 seam', () => {
         healthcare: v3.society.healthcare,
         housing: v3.society.housing,
         jobApplication: v3.society.jobApplication,
+        survival: v3.society.survival,
       },
       institutions: v3.institutions,
       economy: v3.economy,

@@ -107,9 +107,29 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
   return { ...base, offices: G2_OFFICES };
 }
 
-/** The g2 society terms on top of a base: the staffed public clinic. */
+/**
+ * The g2 society terms on top of a base: the staffed public clinic, and no exogenous v0 housing
+ * upkeep. Generation-2 homes are held by real titles or domestic tenancies (`opening-tenure-v1`);
+ * county-v2 set tier-1 upkeep to 0 but spread v0's `landValueCoefficientPerHour: 100` on top of
+ * `amm-pools` land value, silently draining 11–49 yuan/resident/hour into
+ * `external:housing-maintenance`. Land value also reads domestic cash rather than outside AMM pools.
+ */
 function g2Society(society: TownDefinition['society']): TownDefinition['society'] {
-  return { ...society, healthcare: { ...society.healthcare, clinic: G2_CLINIC } };
+  return {
+    ...society,
+    healthcare: { ...society.healthcare, clinic: G2_CLINIC },
+    survival: {
+      ...society.survival,
+      residentialUpkeep: {
+        ...society.survival.residentialUpkeep,
+        landValueCoefficientPerHour: 0,
+      },
+      landValue: {
+        ...society.survival.landValue,
+        liquiditySource: 'domestic-cash',
+      },
+    },
+  };
 }
 
 /** Public occupations paid at the public share of their tier's anchor; one nurse post open. */

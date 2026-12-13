@@ -235,6 +235,7 @@ const MONEY_RESULTS = new Set([
   'currentTierWage',
   'currentWage',
   'dailyCost',
+  'debt',
   'deposit',
   'depositBalance',
   'directCurrencyCost',

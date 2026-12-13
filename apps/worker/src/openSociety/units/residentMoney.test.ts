@@ -78,3 +78,30 @@ test('a county-g2 owner observes money only in 元', { timeout: 120_000 }, () =>
     runtime.close();
   }
 });
+
+test('a county-g2 borrower reads their debt in 元', { timeout: 120_000 }, () => {
+  // live-run-1: two 680 元 bank loans showed as "欠款 136000 元" in the status header, and the
+  // borrower spent the rest of the day looking for a creditor of 136,000 元.
+  const dir = mkdtempSync(join(tmpdir(), 'resident-debt-'));
+  roots.push(dir);
+  const runtime = new OpenSocietyRuntime(
+    dir,
+    createTownManifest({ profile: 'county-g2', count: 40, ...townV2LifeFeatures(1) }),
+  );
+  try {
+    const actor = Object.keys(runtime.state.residents).sort()[0]!;
+    runtime.beginTurn(actor);
+    const borrowed = runtime.invoke(actor, {
+      name: 'world.borrow',
+      arguments: { amount: 680 },
+      requestId: 'debt-borrow',
+    });
+    runtime.finishTurn(actor, { summary: 'test' });
+    expect(borrowed.ok, `${borrowed.error}`).toBe(true);
+    const standing = (runtime.context(actor) as unknown as { standing: { debt?: unknown } })
+      .standing;
+    expect(standing.debt).toBe('680 元');
+  } finally {
+    runtime.close();
+  }
+});

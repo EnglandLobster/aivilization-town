@@ -366,7 +366,7 @@ export function validateBodyIntent(
           facts: { leg: index, to: leg.to },
           data: {
             to: leg.to,
-            note: 'go takes a place ID (the part in brackets, e.g. county-grocery).',
+            note: 'go takes a place ID (the part in brackets, e.g. county-grocery). The outside market and the other city apps are not places: look with app (外地, 市集, …) reaches them from anywhere.',
             meant: placesMeant(state.world.locations, leg.to),
           },
         };

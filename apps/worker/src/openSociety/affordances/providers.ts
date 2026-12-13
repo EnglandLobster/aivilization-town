@@ -56,6 +56,7 @@ import { w3InstitutionProvider } from './w3InstitutionProviders';
 import { w3CommerceProvider } from './w3CommerceProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
+import { commonsProvider } from './commonsProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
@@ -2739,6 +2740,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   counters,
   body,
   workplace,
+  commonsProvider,
   banking,
   borrowing,
   market,

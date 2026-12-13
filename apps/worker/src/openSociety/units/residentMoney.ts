@@ -83,6 +83,7 @@ const FEATURE_PAYLOAD_MONEY = new Set([
   'claimedAmount',
   'contribution',
   'deductible',
+  'deposit',
   'fare',
   'farePerSegment',
   'fee',

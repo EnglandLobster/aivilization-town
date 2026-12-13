@@ -184,6 +184,12 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     '{"parcelId"?: text, "visibility"?: "private"|"public"}',
   ),
   w2bOperation(
+    'commons.set-rules',
+    'metered-access-v1',
+    'Sitting mayor sets commons access rules (open or metered with quota, licence fee and deposit) for a commons parcel.',
+    '{"parcelId": text, "mode": "open"|"metered", "quota"?: number, "fee"?: number, "deposit"?: number, "periodDays"?: number}',
+  ),
+  w2bOperation(
     'research.start',
     'research-trials-v1',
     'Start a production trial: a recipe law, a technique and substituted inputs you hold.',

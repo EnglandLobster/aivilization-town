@@ -10,14 +10,17 @@
 import {
   harvestNaturalStock,
   settleRegeneratingStock,
+  type AccountingTransaction,
   type NaturalStockSurvey,
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
 import {
+  assertCommonsAccessRule,
   committedNaturalStock,
   licenseMeteredAccess,
   measureMeteredAccess,
   surveyNaturalStock,
+  type CommonsAccessRule,
   type MeteredAccessLedger,
   type NaturalStockLedger,
 } from '@aivilization/premises';
@@ -156,6 +159,7 @@ export function handleMeteredAccessLicenseCommand(input: {
   readonly ledger: MeteredAccessLedger;
   readonly terms: MeteredAccessTerms;
   readonly license: MeteredAccessLicense;
+  readonly transaction?: AccountingTransaction;
 }): CommonsHandlerResult {
   try {
     const ledger = licenseMeteredAccess({
@@ -166,12 +170,44 @@ export function handleMeteredAccessLicenseCommand(input: {
     void ledger;
     return {
       status: 'accepted',
-      events: [event(input.command, 'MeteredAccessLicensed', { license: input.license })],
+      events: [
+        event(input.command, 'MeteredAccessLicensed', {
+          license: input.license,
+          ...(input.transaction === undefined ? {} : { transaction: input.transaction }),
+        }),
+      ],
     };
   } catch (error) {
     return {
       status: 'rejected',
       reason: error instanceof Error ? error.message : 'license-failed',
+    };
+  }
+}
+
+export function handleCommonsAccessRuleSetCommand(input: {
+  readonly command: CommonsCommandBase;
+  readonly rule: CommonsAccessRule;
+}): CommonsHandlerResult {
+  try {
+    assertCommonsAccessRule(input.rule);
+    const ruleEvent: WorldEvent = createEventEnvelope({
+      id: `${input.command.id}:CommonsAccessRuleSet`,
+      simulationId: input.command.simulationId,
+      commandId: input.command.id,
+      type: 'CommonsAccessRuleSet',
+      occurredAt: input.command.issuedAt,
+      sequence: input.command.nextSequence,
+      payload: { rule: input.rule },
+    });
+    return {
+      status: 'accepted',
+      events: [ruleEvent],
+    };
+  } catch (error) {
+    return {
+      status: 'rejected',
+      reason: error instanceof Error ? error.message : 'commons-rule-failed',
     };
   }
 }

@@ -14,6 +14,8 @@ export type NaturalStockBinding = {
   readonly commodity: string;
   readonly lawId: string;
   readonly openingStock: number;
+  /** Optional map location where residents stand to survey and harvest this commons parcel. */
+  readonly locationId?: string;
 };
 
 export type NaturalStockTerms = {
@@ -51,6 +53,8 @@ export function assertNaturalStockTerms(terms: NaturalStockTerms): void {
       binding.openingStock < 0
     )
       throw new Error(`invalid-natural-stock-terms:stock:${index}`);
+    if (binding.locationId !== undefined && !isName(binding.locationId))
+      throw new Error(`invalid-natural-stock-terms:location:${index}`);
   }
 }
 

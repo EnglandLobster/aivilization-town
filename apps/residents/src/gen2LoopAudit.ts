@@ -33,6 +33,7 @@ import {
   type TownDefinition,
 } from '@aivilization/world';
 import { executeG2Tool } from './residentAgentToolsG2';
+import { GEN2_COMMONS_OUTWORK_LOOPS } from './gen2CommonsOutworkLoops';
 import { GEN2_W3_LOOPS } from './gen2W3Loops';
 import type { TownConnection } from './townConnection';
 
@@ -4054,6 +4055,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   ...GEN2_W3_LOOPS,
+  ...GEN2_COMMONS_OUTWORK_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

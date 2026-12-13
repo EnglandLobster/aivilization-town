@@ -188,6 +188,8 @@ export type NaturalStockSurveyedPayload = {
 /** A metered-access licence, and one measurement that may exceed the quota (never a sanction). */
 export type MeteredAccessLicensedPayload = {
   readonly license: MeteredAccessLicense;
+  /** Optional balanced fee transfer from the licence holder to the treasury. */
+  readonly transaction?: AccountingTransaction;
 };
 
 export type MeteredAccessMeasuredPayload = {

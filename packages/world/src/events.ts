@@ -1,4 +1,5 @@
 import type { PublicBankChanged } from '@aivilization/credit';
+import type { CommonsAccessRule } from '@aivilization/premises';
 import type {
   PublicOfficesSettledPayload,
   ResidentImmigrationLimitsChanged,
@@ -613,6 +614,11 @@ export type PassersByServedPayload = {
     readonly unitPrice: number;
     readonly amount: number;
   }[];
+};
+
+/** metered-access-v1 (gen2): town institution sets commons access rules (mode, quota, fee, deposit). */
+export type CommonsAccessRuleSetPayload = {
+  readonly rule: CommonsAccessRule;
 };
 
 /** firm-production-v1: the owner sets what the firm's work makes (its line). */
@@ -2151,6 +2157,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
   readonly EnterpriseProductionLineSet: EnterpriseProductionLineSetPayload;
   readonly PassersByServed: PassersByServedPayload;
+  readonly CommonsAccessRuleSet: CommonsAccessRuleSetPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

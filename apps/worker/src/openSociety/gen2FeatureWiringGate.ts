@@ -82,6 +82,7 @@ const ALLOWED_CADENCE_FILES = new Set([
 
 const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
+  'apps/worker/src/openSociety/affordances/commonsProviders.ts',
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
   'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',
@@ -93,6 +94,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
 
 const PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/providers.ts';
+const COMMONS_PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/commonsProviders.ts';
 const W3_COMMERCE_PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts';
 const W3_KNOWLEDGE_PROVIDERS_FILE =
   'apps/worker/src/openSociety/affordances/w3KnowledgeAndFranchiseProviders.ts';
@@ -789,7 +791,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
-
   // ---- W3 knowledge, patents, custom venues & franchise (Batch 4) ----
   {
     feature: 'research-trials-v1',
@@ -896,6 +897,54 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: PROPERTY_CADENCES_FILE,
         pattern: /franchiseSignWithdrawalFacts\(/u,
         note: 'advanceBlockIICadences withdraws expired franchise signs automatically',
+      },
+    ],
+  },
+
+  // ---- Commons (P1-7) ----
+  {
+    feature: 'regenerating-stock-v1',
+    wave: 'w2b',
+    summary:
+      'Public woodlot and fishpond mapped to town places with midnight regeneration cadence (`handleNaturalStockSettleCommand`) and gen2 `此地` survey/harvest handles (`commonsProviders.ts`).',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /handleNaturalStockSettleCommand\(/u,
+        note: 'property/cadences.ts runs daily natural stock regeneration at each midnight',
+      },
+      {
+        kind: 'g2-menu',
+        file: COMMONS_PROVIDERS_FILE,
+        pattern: /feature\('commons\.(?:harvest|survey)'/u,
+        note: 'commonsProviders.ts exposes commons.survey and commons.harvest in 此地 menu',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /commonsProvider/u,
+        note: 'providers.ts mounts commonsProvider',
+      },
+    ],
+  },
+  {
+    feature: 'metered-access-v1',
+    wave: 'w2b',
+    summary:
+      'Town-enacted commons rules (open vs metered quota/fee/deposit in 政务) and on-site licence purchase (`commons.license` in 此地) with balanced treasury fee and custody deposit.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: COMMONS_PROVIDERS_FILE,
+        pattern: /feature\('commons\.license'/u,
+        note: 'commonsProviders.ts exposes commons.license in 此地 menu',
+      },
+      {
+        kind: 'g2-menu',
+        file: COMMONS_PROVIDERS_FILE,
+        pattern: /feature\('commons\.set-rules'/u,
+        note: 'commonsProviders.ts exposes commons.set-rules in 政务 menu for sitting mayor',
       },
     ],
   },
@@ -1220,41 +1269,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: 'packages/world/src/handlers/physiology.ts',
         pattern: /handleAdvanceMasteryTier\(/u,
         description: 'physiology.ts advances craft mastery on work',
-      },
-    ],
-  },
-  {
-    feature: 'regenerating-stock-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-7',
-    summary:
-      'Natural stock regeneration (`handleNaturalStockSettleCommand`) has zero production callers and `commons.*` is not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /handleNaturalStockSettleCommand\(/u,
-        description: 'runtime.ts settles natural stock regeneration',
-      },
-      {
-        file: PROVIDERS_FILE,
-        pattern: /commons\.(?:harvest|survey)/u,
-        description: 'providers.ts exposes commons.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'metered-access-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-7',
-    summary:
-      'Commons access licenses (`commons.license`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /commons\.license/u,
-        description: 'providers.ts exposes commons.license',
       },
     ],
   },

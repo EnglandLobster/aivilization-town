@@ -32,11 +32,29 @@ export type MeteredAccessMeasurement = {
   readonly at: number;
 };
 
+export type CommonsAccessMode = 'open' | 'metered';
+
+export type CommonsAccessRule = {
+  readonly version: typeof METERED_ACCESS_VERSION;
+  readonly parcelId: string;
+  readonly mode: CommonsAccessMode;
+  readonly quota: number;
+  readonly fee: number;
+  readonly deposit: number;
+  readonly periodDays: number;
+  readonly setBy: string;
+  readonly setAt: number;
+};
+
 export type MeteredAccessTerms = {
   readonly version: typeof METERED_ACCESS_VERSION;
   readonly defaultQuota: number;
   readonly defaultDeposit: number;
   readonly measurementPeriodDays: number;
+  /** Optional default licence fee in cents (absent: 0). */
+  readonly defaultFee?: number;
+  /** Optional default access mode before the town sets a rule (absent: 'metered'). */
+  readonly defaultMode?: CommonsAccessMode;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -83,6 +101,24 @@ export function assertMeteredAccessMeasurement(measurement: MeteredAccessMeasure
   if (!isTime(measurement.at)) throw new Error('invalid-metered-access-measurement:at');
 }
 
+/** Throws `invalid-commons-access-rule:<detail>`. */
+export function assertCommonsAccessRule(rule: CommonsAccessRule): void {
+  if (!isRecord(rule)) throw new Error('invalid-commons-access-rule:shape');
+  if (rule.version !== METERED_ACCESS_VERSION)
+    throw new Error('invalid-commons-access-rule:version');
+  if (!isName(rule.parcelId)) throw new Error('invalid-commons-access-rule:parcel');
+  if (rule.mode !== 'open' && rule.mode !== 'metered')
+    throw new Error('invalid-commons-access-rule:mode');
+  if (!isAmount(rule.quota) || rule.quota <= 0)
+    throw new Error('invalid-commons-access-rule:quota');
+  if (!isAmount(rule.fee)) throw new Error('invalid-commons-access-rule:fee');
+  if (!isAmount(rule.deposit)) throw new Error('invalid-commons-access-rule:deposit');
+  if (!Number.isSafeInteger(rule.periodDays) || rule.periodDays <= 0)
+    throw new Error('invalid-commons-access-rule:period');
+  if (!isName(rule.setBy)) throw new Error('invalid-commons-access-rule:set-by');
+  if (!isTime(rule.setAt)) throw new Error('invalid-commons-access-rule:set-at');
+}
+
 /** Throws `invalid-metered-access-terms:<detail>`. */
 export function assertMeteredAccessTerms(terms: MeteredAccessTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-metered-access-terms:shape');
@@ -93,6 +129,14 @@ export function assertMeteredAccessTerms(terms: MeteredAccessTerms): void {
   if (!isAmount(terms.defaultDeposit)) throw new Error('invalid-metered-access-terms:deposit');
   if (!Number.isSafeInteger(terms.measurementPeriodDays) || terms.measurementPeriodDays <= 0)
     throw new Error('invalid-metered-access-terms:period');
+  if (terms.defaultFee !== undefined && !isAmount(terms.defaultFee))
+    throw new Error('invalid-metered-access-terms:fee');
+  if (
+    terms.defaultMode !== undefined &&
+    terms.defaultMode !== 'open' &&
+    terms.defaultMode !== 'metered'
+  )
+    throw new Error('invalid-metered-access-terms:mode');
 }
 
 /** Runtime defence keeps a typed array typed: `Array.isArray` alone widens to `any[]`. */

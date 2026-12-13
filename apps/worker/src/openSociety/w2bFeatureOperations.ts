@@ -12,11 +12,18 @@
  */
 import type { BundleItem, BundleParty, VenuePremisesHolding } from '@aivilization/commerce';
 import {
+  createAccountingTransaction,
   harvestNaturalStock,
+  roundCents,
   settleRegeneratingStock,
   type InsuranceClaimRequest,
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
+import {
+  resolveCommonsAccessRule,
+  type CommonsAccessMode,
+  type CommonsAccessRule,
+} from '@aivilization/premises';
 import {
   decideIntroduction,
   decidePostNotice,
@@ -36,6 +43,7 @@ import {
   handleBookCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
+  handleCommonsAccessRuleSetCommand,
   handleCompleteResearchTrial,
   handleLicenseKnowledge,
   handleMeteredAccessLicenseCommand,
@@ -70,6 +78,7 @@ import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
 import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
+import { holdsOffice } from './property/context';
 import type { OpenSocietyEffects } from './types';
 
 const DAY_MS = 86_400_000;
@@ -85,6 +94,7 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'commons.license': 'metered-access-v1',
   'commons.harvest': 'regenerating-stock-v1',
   'commons.survey': 'regenerating-stock-v1',
+  'commons.set-rules': 'metered-access-v1',
   'research.start': 'research-trials-v1',
   'research.complete': 'research-trials-v1',
   'invention.register': 'invention-registry-v1',
@@ -422,10 +432,35 @@ function commonsLicense(context: FeatureOperationContext): FeatureOperationOutco
   const terms = context.definition.w2b?.meteredAccess;
   const found = commonsBinding(context, context.payload['parcelId']);
   if (terms === undefined || found === undefined) return refuse('feature-not-defined');
-  const quota = context.payload['quota'] ?? terms.defaultQuota;
+  const commons = readW2bProjection(context.state.world)?.commons;
+  const rule = resolveCommonsAccessRule(terms, commons?.rules, found.binding.parcelId);
+  const requestedQuota = context.payload['quota'];
+  const quota =
+    requestedQuota === undefined
+      ? rule.quota
+      : rule.enacted
+        ? Math.min(Number(requestedQuota), rule.quota)
+        : requestedQuota;
   if (!isPositive(quota)) return refuse('commons:quota');
   const at = context.state.world.clock.now;
-  const commons = readW2bProjection(context.state.world)?.commons;
+  const fee = roundCents(rule.fee);
+  const depositAmount = roundCents(rule.deposit);
+  const holdCustody = custodyEnabled(context) && depositAmount > 0;
+  const agent = context.state.world.agents[context.actorId];
+  const totalCashNeeded = fee + (holdCustody ? depositAmount : 0);
+  if (totalCashNeeded > 0 && (agent === undefined || agent.balance + 1e-9 < totalCashNeeded))
+    return refuse('commons:insufficient-funds');
+  const transaction =
+    fee > 0
+      ? createAccountingTransaction({
+          transactionId: `${context.requestId}:fee`,
+          reason: 'commons-licence-fee',
+          entries: [
+            { account: { accountId: `agent:${context.actorId}`, sector: 'agent' }, amount: -fee },
+            { account: { accountId: 'treasury:public', sector: 'treasury' }, amount: fee },
+          ],
+        })
+      : undefined;
   const handled = handleMeteredAccessLicenseCommand({
     command: commonsBase(context),
     ledger: commons?.access ?? { licenses: {}, measurements: {} },
@@ -436,32 +471,34 @@ function commonsLicense(context: FeatureOperationContext): FeatureOperationOutco
       parcelId: found.binding.parcelId,
       holderId: context.actorId,
       quota,
-      // No money moves for a licence in this definition: the fee is zero and the deposit is the
-      // agreed figure a later case may reference, not a held balance.
-      fee: 0,
-      deposit: terms.defaultDeposit,
+      fee,
+      deposit: depositAmount,
       adjudicationTermsId: 'none',
       from: at,
-      to: at + terms.measurementPeriodDays * DAY_MS,
+      to: at + rule.periodDays * DAY_MS,
     },
+    ...(transaction === undefined ? {} : { transaction }),
   });
   if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
   // W3 court custody: the agreed deposit is frozen in custody, not a written figure.
-  const deposit = custodyEnabled(context)
-    ? meteredDepositCustody(context, { licenseId: context.requestId, amount: terms.defaultDeposit })
+  const deposit = holdCustody
+    ? meteredDepositCustody(context, { licenseId: context.requestId, amount: depositAmount })
     : undefined;
   if (deposit !== undefined && !deposit.ok) return refuse(`commons:deposit:${deposit.reason}`);
   return worldCommit(
     context,
     'feature.commons-license',
     [...handled.events, ...(deposit?.ok ? deposit.events : [])],
-    { licenseId: context.requestId },
+    { licenseId: context.requestId, quota, fee, deposit: depositAmount },
   );
 }
 
 function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutcome {
   const found = commonsBinding(context, context.payload['parcelId']);
   if (found === undefined) return refuse('feature-not-defined');
+  const actor = context.state.world.agents[context.actorId];
+  if (found.binding.locationId !== undefined && actor?.locationId !== found.binding.locationId)
+    return refuse('commons:not-at-location');
   const effort = context.payload['effort'] ?? 1;
   if (!isPositive(effort) || effort > 24) return refuse('commons:effort');
   const at = context.state.world.clock.now;
@@ -469,14 +506,22 @@ function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutco
   const key = `${found.binding.parcelId}/${found.binding.commodity}`;
   const entry = commons?.stock[key];
   if (entry === undefined) return refuse('commons:unknown-stock');
-  const license = Object.values(commons?.access.licenses ?? {}).find(
-    (candidate) =>
-      candidate.holderId === context.actorId &&
-      candidate.parcelId === found.binding.parcelId &&
-      candidate.from <= at &&
-      at < candidate.to,
+  const rule = resolveCommonsAccessRule(
+    context.definition.w2b?.meteredAccess,
+    commons?.rules,
+    found.binding.parcelId,
   );
-  if (license === undefined) return refuse('commons:no-active-licence');
+  const license =
+    rule.mode === 'metered'
+      ? Object.values(commons?.access.licenses ?? {}).find(
+          (candidate) =>
+            candidate.holderId === context.actorId &&
+            candidate.parcelId === found.binding.parcelId &&
+            candidate.from <= at &&
+            at < candidate.to,
+        )
+      : undefined;
+  if (rule.mode === 'metered' && license === undefined) return refuse('commons:no-active-licence');
   // Whole days since the stock was last settled regenerate first, then the effort harvests.
   const lastAt = commons?.settledAt?.[key] ?? 0;
   const days = Math.max(0, Math.floor(at / DAY_MS) - Math.floor(lastAt / DAY_MS));
@@ -510,18 +555,25 @@ function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutco
         ]
       : []),
   ]);
-  const measured = handleMeteredAccessMeasureCommand({
-    command: { ...commonsBase(context), nextSequence: nextSequence(context) + events.length },
-    ledger: commons!.access,
-    measurement: {
-      version: 'metered-access-v1',
-      licenseId: license.licenseId,
-      measuredQuantity: harvest.harvested,
-      at,
-    },
-  });
-  if (measured.status !== 'accepted') return refuse(`commons:${measured.reason}`);
-  return worldCommit(context, 'feature.commons-harvest', [...events, ...measured.events], {
+  if (license !== undefined) {
+    const measured = handleMeteredAccessMeasureCommand({
+      command: { ...commonsBase(context), nextSequence: nextSequence(context) + events.length },
+      ledger: commons!.access,
+      measurement: {
+        version: 'metered-access-v1',
+        licenseId: license.licenseId,
+        measuredQuantity: harvest.harvested,
+        at,
+      },
+    });
+    if (measured.status !== 'accepted') return refuse(`commons:${measured.reason}`);
+    return worldCommit(context, 'feature.commons-harvest', [...events, ...measured.events], {
+      harvested: harvest.harvested,
+      remaining: harvest.remaining,
+      regeneratedDays: days,
+    });
+  }
+  return worldCommit(context, 'feature.commons-harvest', events, {
     harvested: harvest.harvested,
     remaining: harvest.remaining,
     regeneratedDays: days,
@@ -531,20 +583,98 @@ function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutco
 function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcome {
   const found = commonsBinding(context, context.payload['parcelId']);
   if (found === undefined) return refuse('feature-not-defined');
+  const actor = context.state.world.agents[context.actorId];
+  if (found.binding.locationId !== undefined && actor?.locationId !== found.binding.locationId)
+    return refuse('commons:not-at-location');
   const visibility = context.payload['visibility'] ?? 'private';
   if (visibility !== 'private' && visibility !== 'public') return refuse('commons:visibility');
+  const at = context.state.world.clock.now;
   const commons = readW2bProjection(context.state.world)?.commons;
+  const key = `${found.binding.parcelId}/${found.binding.commodity}`;
+  const entry = commons?.stock[key];
+  if (entry === undefined) return refuse('commons:unknown-stock');
+  const lastAt = commons?.settledAt?.[key] ?? 0;
+  const days = Math.max(0, Math.floor(at / DAY_MS) - Math.floor(lastAt / DAY_MS));
+  const regenerated =
+    days > 0
+      ? settleRegeneratingStock({ law: found.law, openingStock: entry.stock, days })
+      : undefined;
+  const settleEvents: WorldEvent[] =
+    regenerated !== undefined && regenerated.stock !== entry.stock
+      ? envelopes(context, [
+          {
+            type: 'NaturalStockSettled',
+            payload: {
+              parcelId: found.binding.parcelId,
+              commodity: found.binding.commodity,
+              stock: regenerated.stock,
+              at,
+            },
+          },
+        ])
+      : [];
+  const stockLedger =
+    regenerated !== undefined && regenerated.stock !== entry.stock
+      ? { ...commons!.stock, [key]: { ...entry, stock: regenerated.stock } }
+      : (commons?.stock ?? {});
   const handled = handleNaturalStockSurveyCommand({
-    command: commonsBase(context),
-    ledger: commons?.stock ?? {},
+    command: {
+      ...commonsBase(context),
+      nextSequence: nextSequence(context) + settleEvents.length,
+    },
+    ledger: stockLedger,
     surveyId: context.requestId,
     parcelId: found.binding.parcelId,
     commodity: found.binding.commodity,
     visibility,
   });
   if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
-  return worldCommit(context, 'feature.commons-survey', handled.events, {
+  return worldCommit(context, 'feature.commons-survey', [...settleEvents, ...handled.events], {
     surveyId: context.requestId,
+    stock: stockLedger[key]?.stock ?? entry.stock,
+  });
+}
+
+function commonsSetRules(context: FeatureOperationContext): FeatureOperationOutcome {
+  const terms = context.definition.w2b?.meteredAccess;
+  const found = commonsBinding(context, context.payload['parcelId']);
+  if (terms === undefined || found === undefined) return refuse('feature-not-defined');
+  if (!holdsOffice(context.state.world, context.actorId, ['mayor']))
+    return refuse('commons:mayor-only');
+  const mode = context.payload['mode'] as CommonsAccessMode | undefined;
+  if (mode !== 'open' && mode !== 'metered') return refuse('commons:mode');
+  const quota = context.payload['quota'] ?? terms.defaultQuota;
+  if (!isPositive(quota)) return refuse('commons:quota');
+  const fee = context.payload['fee'] ?? 0;
+  if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0) return refuse('commons:fee');
+  const deposit = context.payload['deposit'] ?? (mode === 'open' ? 0 : terms.defaultDeposit);
+  if (typeof deposit !== 'number' || !Number.isFinite(deposit) || deposit < 0)
+    return refuse('commons:deposit');
+  const periodDays = context.payload['periodDays'] ?? terms.measurementPeriodDays;
+  if (typeof periodDays !== 'number' || !Number.isSafeInteger(periodDays) || periodDays <= 0)
+    return refuse('commons:period');
+  const rule: CommonsAccessRule = {
+    version: 'metered-access-v1',
+    parcelId: found.binding.parcelId,
+    mode,
+    quota,
+    fee: roundCents(fee),
+    deposit: roundCents(deposit),
+    periodDays,
+    setBy: context.actorId,
+    setAt: context.state.world.clock.now,
+  };
+  const handled = handleCommonsAccessRuleSetCommand({
+    command: commonsBase(context),
+    rule,
+  });
+  if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
+  return worldCommit(context, 'feature.commons-set-rules', handled.events, {
+    parcelId: rule.parcelId,
+    mode: rule.mode,
+    quota: rule.quota,
+    fee: rule.fee,
+    deposit: rule.deposit,
   });
 }
 
@@ -1301,6 +1431,7 @@ const OPERATIONS: Readonly<
   'commons.license': commonsLicense,
   'commons.harvest': commonsHarvest,
   'commons.survey': commonsSurvey,
+  'commons.set-rules': commonsSetRules,
   'research.start': researchStart,
   'research.complete': researchComplete,
   'invention.register': inventionRegister,

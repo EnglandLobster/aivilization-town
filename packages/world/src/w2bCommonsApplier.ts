@@ -10,6 +10,7 @@ import {
   applyMeteredAccessLicensed,
   applyMeteredAccessMeasured,
   applyNaturalStockSettled,
+  assertCommonsAccessRule,
   EMPTY_METERED_ACCESS_LEDGER,
   type NaturalStockLedger,
 } from '@aivilization/premises';
@@ -17,6 +18,7 @@ import type { NaturalStockSurvey } from '@aivilization/economy';
 import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { applyW2bTransfer } from './w2bAccounts';
 import {
   readW2bProjection,
   writeW2bProjection,
@@ -36,7 +38,8 @@ export function applyW2bCommonsEvent(
     event.type !== 'NaturalStockSettled' &&
     event.type !== 'NaturalStockSurveyed' &&
     event.type !== 'MeteredAccessLicensed' &&
-    event.type !== 'MeteredAccessMeasured'
+    event.type !== 'MeteredAccessMeasured' &&
+    event.type !== 'CommonsAccessRuleSet'
   )
     return undefined;
   const sidecar = readW2bProjection(projection) ?? {};
@@ -87,11 +90,23 @@ export function applyW2bCommonsEvent(
         access: applyMeteredAccessMeasured(commons.access, event.payload.measurement),
       };
       break;
+    case 'CommonsAccessRuleSet': {
+      const { rule } = event.payload;
+      assertCommonsAccessRule(rule);
+      next = {
+        ...commons,
+        rules: { ...(commons.rules ?? {}), [rule.parcelId]: rule },
+      };
+      break;
+    }
     default:
       return undefined;
   }
   const state: W2bProjectionState = { ...sidecar, commons: next };
-  return writeW2bProjection(projection, state);
+  const updated = writeW2bProjection(projection, state);
+  if (event.type === 'MeteredAccessLicensed' && event.payload.transaction !== undefined)
+    return applyW2bTransfer(updated, event.payload.transaction, 'MeteredAccessLicensed');
+  return updated;
 }
 
 registerWorldEventApplier(applyW2bCommonsEvent);

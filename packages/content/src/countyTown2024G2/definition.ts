@@ -48,6 +48,7 @@ import {
 } from './living';
 import { G2_LABOUR_MINUTES, G2_NOT_TRANSPORTABLE, G2_SERVICE_CONSUMPTION } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
+import { withG2Commons } from './commons';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
@@ -429,7 +430,7 @@ export function countyTownG2DefinitionFor(
     return deepFreeze(
       withOpeningTenure(
         withDurablesInUse(
-          {
+          withG2Commons({
             ...g2Economy(v3),
             ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
             society: g2Society(band.society),
@@ -444,7 +445,7 @@ export function countyTownG2DefinitionFor(
               needs: G2_LIVING_NEEDS,
               ...SUBSTRATE_CLAUSES,
             },
-          },
+          }),
           opening,
         ),
         opening,
@@ -468,7 +469,7 @@ export function countyTownG2DefinitionFor(
   return deepFreeze(
     withOpeningTenure(
       withDurablesInUse(
-        {
+        withG2Commons({
           ...base,
           ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
           society: g2Society(fishbowlSociety(v3)),
@@ -501,7 +502,7 @@ export function countyTownG2DefinitionFor(
             circumstances,
             ...SUBSTRATE_CLAUSES,
           },
-        },
+        }),
         opening,
       ),
       opening,

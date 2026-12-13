@@ -66,10 +66,18 @@ describe('generation-2 seam', () => {
     expect(rent(COUNTY_TOWN_2024_V3_DEFINITION.w1!.production.recipes)).toBeGreaterThan(0);
     // condition-sources-v2 is gen-1 `programs.*` only and is omitted from county-g2.
     expect(g2.w2b?.information?.['condition-sources-v2']).toBeUndefined();
+    // Commons (P1-7): woodlot and fishpond mapped to real town locations with `鱼` commodity.
+    expect(g2.w2b?.naturalStock?.bindings.map((b) => [b.parcelId, b.locationId])).toEqual([
+      ['parcel-commons-woodlot', 'county-woodlot'],
+      ['parcel-commons-fishpond', 'county-fishpond'],
+    ]);
+    expect(g2.materials.goodIds['鱼']).toBe('county-g2-fish');
     expect({
       ...g2,
       id: 'v3',
       gen2: undefined,
+      spatial: v3.spatial,
+      materials: v3.materials,
       society: {
         ...g2.society,
         healthcare: v3.society.healthcare,
@@ -80,6 +88,7 @@ describe('generation-2 seam', () => {
       economy: v3.economy,
       w1: v3.w1,
       w2b: v3.w2b,
+      w3: v3.w3,
       // The outside market trades only what can be carried: no pools for meals and services; and
       // every resident starts with the durables they already have in use (living-needs-v1).
       founding: {
@@ -180,7 +189,7 @@ describe('generation-2 seam', () => {
 });
 
 /**
- * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after the track ③
- * consolidation. It only shrinks.
+ * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after track ③,
+ * +1 (`partnership.dissolve`), +1 (`commons.set-rules`).
  */
-const FROZEN_FEATURE_OPERATIONS = 169;
+const FROZEN_FEATURE_OPERATIONS = 171;

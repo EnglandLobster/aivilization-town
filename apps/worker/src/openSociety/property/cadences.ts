@@ -18,13 +18,15 @@
  * and an id derived from the cadence and the boundary, never from the request.
  */
 import { createHash } from 'node:crypto';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   franchiseSignWithdrawalFacts,
+  handleNaturalStockSettleCommand,
   handleSettleMasteryMonth,
   patentExpiryFacts,
   prepaidCardExpiryFacts,
+  readW2bProjection,
   settleBuildingHazardWindow,
   type TownDefinition,
   type WorldEvent,
@@ -42,6 +44,7 @@ const enabled = (manifest: OpenSocietyManifest) => {
     hazard: w2b.includes('hazard-physics-v1'),
     mastery: w2b.includes('craft-mastery-v1'),
     bundles: w2b.includes('bundles-v1'),
+    regeneratingStock: w2b.includes('regenerating-stock-v1'),
     patents: w3.includes('patents-v1'),
     franchise: w3.includes('franchise-v1'),
   };
@@ -122,6 +125,52 @@ function boundaryFacts(
           key: `mastery-month-end:${period}`,
         });
   }
+  if (
+    on.regeneratingStock &&
+    definition.w2b?.regeneratingStock !== undefined &&
+    definition.w2b?.naturalStock !== undefined
+  ) {
+    const commons = readW2bProjection(world)?.commons;
+    if (commons !== undefined) {
+      for (const binding of definition.w2b.naturalStock.bindings) {
+        const law = definition.w2b.regeneratingStock.laws.find(
+          (candidate) => candidate.lawId === binding.lawId,
+        );
+        const key = `${binding.parcelId}/${binding.commodity}`;
+        const entry = commons.stock[key];
+        if (law === undefined || entry === undefined) continue;
+        const lastAt = commons.settledAt?.[key] ?? 0;
+        const days = Math.floor(boundary / DAY_MS) - Math.floor(lastAt / DAY_MS);
+        if (days <= 0) continue;
+        const handled = handleNaturalStockSettleCommand({
+          command: {
+            id: `cadence:commons-day-end:${dayIndex}:${binding.parcelId}:${binding.commodity}`,
+            simulationId: manifest.simulationId,
+            issuedAt: boundary,
+            actorId: asAgentId('system'),
+            nextSequence: 1,
+          },
+          ledger: commons.stock,
+          law,
+          parcelId: binding.parcelId,
+          commodity: binding.commodity,
+          days,
+        });
+        if (handled.status === 'accepted') {
+          for (const event of handled.events) {
+            if (event.type === 'NaturalStockSettled' && event.payload.stock === entry.stock)
+              continue;
+            facts.push({
+              type: event.type,
+              payload: event.payload,
+              at: boundary,
+              key: `commons-day-end:${dayIndex}:${binding.parcelId}:${binding.commodity}`,
+            });
+          }
+        }
+      }
+    }
+  }
   if (on.bundles)
     for (const fact of prepaidCardExpiryFacts(world, boundary - DAY_MS, boundary))
       facts.push({
@@ -162,7 +211,7 @@ export function advanceBlockIICadences(input: {
   const on = enabled(input.manifest);
   if (
     definition === undefined ||
-    !(on.hazard || on.mastery || on.bundles || on.patents || on.franchise)
+    !(on.hazard || on.mastery || on.bundles || on.regeneratingStock || on.patents || on.franchise)
   )
     return { events: [], world: input.state.world };
   let world = input.state.world;

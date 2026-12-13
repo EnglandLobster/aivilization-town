@@ -11,6 +11,8 @@ import {
   assertMeteredAccessLicense,
   assertMeteredAccessMeasurement,
   assertMeteredAccessTerms,
+  type CommonsAccessMode,
+  type CommonsAccessRule,
   type MeteredAccessLicense,
   type MeteredAccessMeasurement,
   type MeteredAccessTerms,
@@ -125,4 +127,39 @@ export function measuredQuantity(ledger: MeteredAccessLedger, licenseId: string)
     (sum, entry) => sum + entry.measuredQuantity,
     0,
   );
+}
+
+export type EffectiveCommonsAccessRule = {
+  readonly mode: CommonsAccessMode;
+  readonly quota: number;
+  readonly fee: number;
+  readonly deposit: number;
+  readonly periodDays: number;
+  readonly enacted: boolean;
+};
+
+/** Resolve the effective rule for a commons parcel: the town's enacted rule, else definition defaults. */
+export function resolveCommonsAccessRule(
+  terms: MeteredAccessTerms | undefined,
+  rules: Readonly<Record<string, CommonsAccessRule>> | undefined,
+  parcelId: string,
+): EffectiveCommonsAccessRule {
+  const enacted = rules?.[parcelId];
+  if (enacted !== undefined)
+    return {
+      mode: enacted.mode,
+      quota: enacted.quota,
+      fee: enacted.fee,
+      deposit: enacted.deposit,
+      periodDays: enacted.periodDays,
+      enacted: true,
+    };
+  return {
+    mode: terms?.defaultMode ?? 'metered',
+    quota: terms?.defaultQuota ?? 30,
+    fee: terms?.defaultFee ?? 0,
+    deposit: terms?.defaultDeposit ?? 0,
+    periodDays: terms?.measurementPeriodDays ?? 30,
+    enacted: false,
+  };
 }

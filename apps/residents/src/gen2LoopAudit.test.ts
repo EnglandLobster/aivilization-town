@@ -1,20 +1,21 @@
 /**
- * Deterministic regression gate for generation-2 life and business loops (`county-g2`).
+ * Structural unit tests for the generation-2 life and business loop catalog (`county-g2`).
  *
- * Every loop uses only the generation-2 resident tools and menus (never `town` or `org`).
- * Working loops must stay green; registered known gaps must not regress before their known
- * breakpoint (and when fixed, are surfaced as `fixed-gap` so they can be promoted to strict gates).
+ * Full end-to-end execution of every loop lives in a single authoritative CI entrypoint:
+ * `pnpm --filter @aivilization/residents verify:loops` (`apps/residents/scripts/verify-gen2-loops.mjs`),
+ * which runs each loop in parallel across worker processes with a per-loop timeout. Keeping full
+ * loop execution out of this Vitest file avoids running the entire 50+ loop suite twice in CI and
+ * prevents a single monolithic Vitest timeout from breaking as loops grow.
  */
 import { describe, expect, test } from 'vitest';
 import {
   formatGen2LoopAuditMarkdown,
   GEN2_LOOP_DEFINITIONS,
   KNOWN_GEN2_LOOP_GAPS,
-  runGen2LoopAudit,
 } from './gen2LoopAudit';
 
-describe('gen2 life and business loop audit', () => {
-  test('catalog covers all ten life/business domains and references valid known gaps', () => {
+describe('gen2 life and business loop audit catalog', () => {
+  test('catalog covers all eleven life/business domains, has unique IDs, and references valid known gaps', () => {
     const domains = new Set(GEN2_LOOP_DEFINITIONS.map((loop) => loop.domain));
     for (const required of [
       '零售店主',
@@ -31,6 +32,13 @@ describe('gen2 life and business loop audit', () => {
     ]) {
       expect(domains.has(required), `missing domain ${required}`).toBe(true);
     }
+
+    const seenIds = new Set<string>();
+    for (const loop of GEN2_LOOP_DEFINITIONS) {
+      expect(seenIds.has(loop.id), `duplicate loop id ${loop.id}`).toBe(false);
+      seenIds.add(loop.id);
+    }
+
     const gapIds = new Set(KNOWN_GEN2_LOOP_GAPS.map((gap) => gap.id));
     for (const loop of GEN2_LOOP_DEFINITIONS) {
       if (loop.knownGapId !== undefined) {
@@ -39,23 +47,27 @@ describe('gen2 life and business loop audit', () => {
     }
   });
 
-  test(
-    'every working loop passes and no registered gap regresses before its breakpoint',
-    { timeout: 300_000 },
-    async () => {
-      const report = await runGen2LoopAudit();
-      const unexpected = report.results.filter((r) => r.outcome === 'failed');
-      expect(
-        unexpected,
-        `Unexpected loop failures:\n${unexpected
-          .map((r) => `- ${r.id} @ ${r.brokenAtStep}: ${r.reason}\n  ${JSON.stringify(r.steps)}`)
-          .join('\n')}`,
-      ).toEqual([]);
-      expect(report.total).toBe(GEN2_LOOP_DEFINITIONS.length);
-      expect(report.passed).toBeGreaterThanOrEqual(25);
-      const md = formatGen2LoopAuditMarkdown(report);
-      expect(md).toContain('# 二代小镇生活与经营闭环检查');
-      expect(md).toContain('retail.shelve-and-sell');
-    },
-  );
+  test('markdown formatter renders report summary and loop rows', () => {
+    const md = formatGen2LoopAuditMarkdown({
+      profile: 'county-g2',
+      seed: 'format-test',
+      total: 1,
+      passed: 1,
+      knownGaps: 0,
+      fixedGaps: 0,
+      failed: 0,
+      results: [
+        {
+          id: 'retail.shelve-and-sell',
+          domain: '零售店主',
+          title: '上架销售并入账',
+          role: '店主',
+          outcome: 'passed',
+          steps: [],
+        },
+      ],
+    });
+    expect(md).toContain('# 二代小镇生活与经营闭环检查');
+    expect(md).toContain('retail.shelve-and-sell');
+  });
 });

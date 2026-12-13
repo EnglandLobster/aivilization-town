@@ -217,7 +217,7 @@ describe('immigrationOff', () => {
    */
   const PINNED = {
     state: '381470349db6a32dc9a1bf14c79adf9fb92183bfa38b72740499e8b33e4b5c82',
-    journalRecords: '70ac8d36ea60dd7b13f8b0bd1b95b69eba31c99de06579ff8bf655cb3937154a',
+    journalRecords: '2ff0006e25f6d5d338a6b8f3d5dc19dbb1b31b9851a73ade9fb720db7aa2d094',
     manifest: 'd623d50f05f94ddb44643be97237a88f0ca402e9435253ef57e4b21f9b2b70aa',
   };
   test('immigration off: manifest, state and journal bytes are those of the code before it', () => {

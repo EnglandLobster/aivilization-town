@@ -8,6 +8,7 @@
  */
 import {
   bookVenueSession,
+  expirePrepaidCard,
   issuePrepaidCard,
   openCustomVenue,
   publishBundle,
@@ -444,4 +445,56 @@ export function handleRefundPrepaidCard(input: {
       ),
     ],
   };
+}
+
+/**
+ * The prepaid-card expiry facts due in `(from, to]`: each active card whose `expiresAt + 1` falls
+ * in `(from, to]` transitions to `'expired'` via `expirePrepaidCard`, recognising its unused value
+ * as revenue with exact partition invariance across time advances.
+ */
+export function prepaidCardExpiryFacts(
+  projection: WorldProjection,
+  from: number,
+  to: number,
+): readonly {
+  readonly type: 'PrepaidCardExpired';
+  readonly payload: {
+    readonly cardId: string;
+    readonly bundleId: string;
+    readonly at: number;
+    readonly recognisedRevenue: number;
+  };
+}[] {
+  const state = commerceFreedomStateOf(projection);
+  if (state === undefined) return [];
+  const facts: {
+    readonly type: 'PrepaidCardExpired';
+    readonly payload: {
+      readonly cardId: string;
+      readonly bundleId: string;
+      readonly at: number;
+      readonly recognisedRevenue: number;
+    };
+  }[] = [];
+  const cards = Object.values(state.bundles.cards).sort((left, right) =>
+    left.cardId.localeCompare(right.cardId, 'en'),
+  );
+  for (const card of cards) {
+    if (card.status !== 'active') continue;
+    const expireAt = card.expiresAt + 1;
+    if (expireAt <= from || expireAt > to) continue;
+    const decided = expirePrepaidCard(state.bundles, card.cardId, expireAt);
+    if (!decided.accepted) continue;
+    const bundleId = state.cardBundles[card.cardId] ?? '';
+    facts.push({
+      type: 'PrepaidCardExpired',
+      payload: {
+        cardId: card.cardId,
+        bundleId,
+        at: expireAt,
+        recognisedRevenue: decided.value.recognisedRevenue,
+      },
+    });
+  }
+  return facts;
 }

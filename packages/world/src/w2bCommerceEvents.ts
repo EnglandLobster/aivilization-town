@@ -73,6 +73,14 @@ export type PrepaidCardRefundedPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
+/** A prepaid card passed its expiry instant; remaining unused value becomes recognised revenue. */
+export type PrepaidCardExpiredPayload = {
+  readonly cardId: string;
+  readonly bundleId: string;
+  readonly at: number;
+  readonly recognisedRevenue: number;
+};
+
 export const W2B_COMMERCE_EVENT_TYPES = [
   'CustomVenueOpened',
   'CustomVenueSessionBooked',
@@ -81,6 +89,7 @@ export const W2B_COMMERCE_EVENT_TYPES = [
   'PrepaidCardIssued',
   'PrepaidCardRedeemed',
   'PrepaidCardRefunded',
+  'PrepaidCardExpired',
 ] as const;
 export type W2bCommerceEventType = (typeof W2B_COMMERCE_EVENT_TYPES)[number];
 
@@ -92,4 +101,5 @@ export type W2BCommerceEventPayloadByType = {
   readonly PrepaidCardIssued: PrepaidCardIssuedPayload;
   readonly PrepaidCardRedeemed: PrepaidCardRedeemedPayload;
   readonly PrepaidCardRefunded: PrepaidCardRefundedPayload;
+  readonly PrepaidCardExpired: PrepaidCardExpiredPayload;
 };

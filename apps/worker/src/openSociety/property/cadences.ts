@@ -24,6 +24,7 @@ import {
   franchiseSignWithdrawalFacts,
   handleSettleMasteryMonth,
   patentExpiryFacts,
+  prepaidCardExpiryFacts,
   settleBuildingHazardWindow,
   type TownDefinition,
   type WorldEvent,
@@ -40,6 +41,7 @@ const enabled = (manifest: OpenSocietyManifest) => {
   return {
     hazard: w2b.includes('hazard-physics-v1'),
     mastery: w2b.includes('craft-mastery-v1'),
+    bundles: w2b.includes('bundles-v1'),
     patents: w3.includes('patents-v1'),
     franchise: w3.includes('franchise-v1'),
   };
@@ -120,6 +122,13 @@ function boundaryFacts(
           key: `mastery-month-end:${period}`,
         });
   }
+  if (on.bundles)
+    for (const fact of prepaidCardExpiryFacts(world, boundary - DAY_MS, boundary))
+      facts.push({
+        ...fact,
+        at: fact.payload.at,
+        key: `prepaid-card-expiry:${fact.payload.cardId}`,
+      });
   if (on.patents)
     for (const fact of patentExpiryFacts(world, boundary - DAY_MS, boundary))
       facts.push({ ...fact, at: fact.payload.at, key: `patent-expiry:${fact.payload.patentId}` });
@@ -151,7 +160,10 @@ export function advanceBlockIICadences(input: {
 }): BlockIICadenceResult {
   const definition = input.manifest.townDefinition;
   const on = enabled(input.manifest);
-  if (definition === undefined || !(on.hazard || on.mastery || on.patents || on.franchise))
+  if (
+    definition === undefined ||
+    !(on.hazard || on.mastery || on.bundles || on.patents || on.franchise)
+  )
     return { events: [], world: input.state.world };
   let world = input.state.world;
   const events: WorldEvent[] = [];

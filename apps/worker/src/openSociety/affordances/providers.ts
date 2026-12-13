@@ -53,6 +53,7 @@ import {
   type AffordanceProvider,
 } from './affordances';
 import { w3InstitutionProvider } from './w3InstitutionProviders';
+import { w3CommerceProvider } from './w3CommerceProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
@@ -2730,6 +2731,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   migrantWork,
   w3LandAndBuildProvider,
   w3InstitutionProvider,
+  w3CommerceProvider,
   answers,
 ];
 /**

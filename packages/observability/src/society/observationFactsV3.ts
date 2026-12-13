@@ -131,7 +131,7 @@ export type ObservationPartnershipFact = ObservationFactBase & {
   readonly kind: 'partnership';
   readonly enterpriseId: string;
   readonly partnershipId: string;
-  readonly change: 'formed' | 'contributed' | 'distributed';
+  readonly change: 'formed' | 'contributed' | 'distributed' | 'dissolved';
   readonly memberIds?: readonly string[];
   /** A distributed surplus's total, or a contributed transfer's total. */
   readonly amount?: number;

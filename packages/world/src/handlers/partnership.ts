@@ -23,6 +23,7 @@ import type { HCommand, HHandlerResult } from './skillTiersV2';
 export const PARTNERSHIP_OPERATIONS = {
   form: 'form-partnership',
   distributeProfit: 'distribute-partnership-profit',
+  dissolve: 'dissolve-partnership',
 } as const;
 
 const rejected = (reason: string): HHandlerResult => ({ status: 'rejected', reason });
@@ -149,6 +150,7 @@ export function handlePartnershipDistributionCommand(input: {
   const state = partnershipProjectionOf(input.projection);
   const partnership = state?.partnerships[payload.partnershipId];
   if (partnership === undefined) return rejected(`partnership:unknown:${payload.partnershipId}`);
+  if (partnership.dissolvedAt !== undefined) return rejected('partnership:already-dissolved');
   if (partnership.terms === undefined) return rejected('partnership:terms-not-committed');
   const authorization = authorized({
     kernel: input.kernel,
@@ -176,6 +178,60 @@ export function handlePartnershipDistributionCommand(input: {
     total: payload.total,
     shares: distribution.value.shares.map((share) => ({ ...share })),
     transaction: distribution.value.transaction,
+  });
+  return { status: 'accepted', events: [event] };
+}
+
+/** Dissolve a partnership and settle any remaining firm cash by its committed charter shares. */
+export function handlePartnershipDissolveCommand(input: {
+  readonly command: HCommand<unknown>;
+  readonly projection: WorldProjection;
+  readonly kernel: CharterKernel;
+  readonly nextSequence: number;
+}): HHandlerResult {
+  const payload = input.command.payload as {
+    partnershipId?: unknown;
+    requesterRoleId?: unknown;
+  };
+  if (!isName(payload.partnershipId)) return rejected('partnership:invalid-id');
+  if (!isName(payload.requesterRoleId)) return rejected('partnership:missing-role');
+  const state = partnershipProjectionOf(input.projection);
+  const partnership = state?.partnerships[payload.partnershipId];
+  if (partnership === undefined) return rejected(`partnership:unknown:${payload.partnershipId}`);
+  if (partnership.dissolvedAt !== undefined) return rejected('partnership:already-dissolved');
+  if (partnership.terms === undefined) return rejected('partnership:terms-not-committed');
+  const authorization = authorized({
+    kernel: input.kernel,
+    actorId: input.command.actorId,
+    requesterRoleId: payload.requesterRoleId,
+    operationId: PARTNERSHIP_OPERATIONS.dissolve,
+    at: input.command.issuedAt,
+  });
+  if (authorization !== undefined) return authorization;
+  const enterprise = input.projection.enterprises[partnership.enterpriseId];
+  if (enterprise === undefined) return rejected('partnership:unknown-enterprise');
+  const total = enterprise.balance;
+  let shares: readonly { readonly memberId: string; readonly amount: number }[] = [];
+  let transaction;
+  if (total > 0) {
+    const distribution = partnershipDistributionTransaction({
+      partnershipId: payload.partnershipId,
+      enterpriseId: partnership.enterpriseId,
+      terms: partnership.terms,
+      total,
+      at: input.command.issuedAt,
+    });
+    if (!distribution.accepted) return rejected(distribution.reason);
+    shares = distribution.value.shares.map((share) => ({ ...share }));
+    transaction = distribution.value.transaction;
+  }
+  const event = hEvent(input.command, 0, input.nextSequence, 'PartnershipDissolved', {
+    enterpriseId: partnership.enterpriseId,
+    partnershipId: payload.partnershipId,
+    at: input.command.issuedAt,
+    total,
+    shares,
+    ...(transaction === undefined ? {} : { transaction }),
   });
   return { status: 'accepted', events: [event] };
 }

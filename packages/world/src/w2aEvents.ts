@@ -158,6 +158,17 @@ export type PartnershipProfitDistributedPayload = {
   readonly transaction: AccountingTransaction;
 };
 
+/** A partnership dissolved by partner consent and settled remaining funds by charter shares. */
+export type PartnershipDissolvedPayload = {
+  readonly enterpriseId: string;
+  readonly partnershipId: string;
+  readonly at: number;
+  readonly total: number;
+  readonly shares: readonly { readonly memberId: string; readonly amount: number }[];
+  /** Absent when the firm held zero balance at dissolution. */
+  readonly transaction?: AccountingTransaction;
+};
+
 /** An apprenticeship agreement was formed: a job agreement carrying a training obligation. */
 export type ApprenticeshipAgreedEventPayload = {
   readonly apprenticeshipId: string;
@@ -470,6 +481,7 @@ export const W2A_EVENT_TYPES = [
   'PartnershipFormed',
   'PartnershipContributionTransferred',
   'PartnershipProfitDistributed',
+  'PartnershipDissolved',
   'ApprenticeshipAgreed',
   'SkillTierPracticeV2Recorded',
   'SkillTierCertificateV2Granted',
@@ -524,6 +536,7 @@ export type W2AEventPayloadByType = {
   readonly PartnershipFormed: PartnershipFormedEventPayload;
   readonly PartnershipContributionTransferred: PartnershipContributionTransferredPayload;
   readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;
+  readonly PartnershipDissolved: PartnershipDissolvedPayload;
   readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
   readonly SkillTierPracticeV2Recorded: SkillTierPracticeV2RecordedPayload;
   readonly SkillTierCertificateV2Granted: SkillTierCertificateV2GrantedPayload;

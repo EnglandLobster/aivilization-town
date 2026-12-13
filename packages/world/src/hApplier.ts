@@ -63,6 +63,7 @@ export type PartnershipProjectionState = {
         readonly enterpriseId: string;
         readonly members: readonly { readonly memberId: string; readonly profitShareBps: number }[];
         readonly terms?: PartnershipTerms;
+        readonly dissolvedAt?: number;
       }
     >
   >;
@@ -477,6 +478,42 @@ function applyPartnershipDistribution(
   return distributed;
 }
 
+function applyPartnershipDissolved(
+  projection: WorldProjection,
+  event: Extract<WorldEvent, { type: 'PartnershipDissolved' }>,
+): WorldProjection {
+  const payload = event.payload;
+  if (!isName(payload.enterpriseId) || !isName(payload.partnershipId))
+    throw new Error('h-partnership:dissolve-identity');
+  if (!isTime(payload.at)) throw new Error('h-partnership:dissolve-at');
+  if (!isFinite(payload.total) || payload.total < 0)
+    throw new Error('h-partnership:dissolve-total');
+  const state = partnershipProjectionOf(projection) ?? emptyPartnerships();
+  const partnership = state.partnerships[payload.partnershipId];
+  if (partnership === undefined) throw new Error(`h-partnership:unknown:${payload.partnershipId}`);
+  if (partnership.dissolvedAt !== undefined)
+    throw new Error(`h-partnership:already-dissolved:${payload.partnershipId}`);
+  const paid =
+    payload.transaction === undefined
+      ? projection
+      : applyBalancedTransactionH(projection, payload.transaction, 'partnership-dissolution');
+  const nextState = partnershipProjectionOf(paid) ?? emptyPartnerships();
+  const next: HProjection = {
+    ...paid,
+    w2aPartnerships: {
+      ...nextState,
+      partnerships: {
+        ...nextState.partnerships,
+        [payload.partnershipId]: {
+          ...partnership,
+          dissolvedAt: payload.at,
+        },
+      },
+    },
+  };
+  return next;
+}
+
 function applyPartnershipEvent(
   projection: WorldProjection,
   event: WorldEvent,
@@ -486,6 +523,7 @@ function applyPartnershipEvent(
     return applyPartnershipContribution(projection, event);
   if (event.type === 'PartnershipProfitDistributed')
     return applyPartnershipDistribution(projection, event);
+  if (event.type === 'PartnershipDissolved') return applyPartnershipDissolved(projection, event);
   return undefined;
 }
 

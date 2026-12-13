@@ -8,6 +8,7 @@
  */
 import {
   applyVenueBooking,
+  expirePrepaidCard,
   redeemPrepaidCard,
   refundPrepaidCard,
   EMPTY_BUNDLE_STATE,
@@ -237,6 +238,14 @@ export function applyW2bCommerceEvent(
       return payload.transaction === undefined
         ? next
         : applyW2bTransfer(next, payload.transaction, event.type);
+    }
+    case 'PrepaidCardExpired': {
+      const state = commerceFreedomStateOf(projection);
+      const payload = event.payload;
+      if (state === undefined) throw new Error(`prepaid-card-unknown:${payload.cardId}`);
+      const decided = expirePrepaidCard(state.bundles, payload.cardId, payload.at);
+      if (!decided.accepted) throw new Error(`prepaid-card-expire:${decided.reason}`);
+      return withCommerce(projection, { ...state, bundles: decided.value.state });
     }
     default:
       return undefined;

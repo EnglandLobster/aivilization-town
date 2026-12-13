@@ -6,7 +6,9 @@
  * `migrantInvoke` for a migrant's own light session — and asserts money and material conservation.
  */
 import {
+  commerceFreedomStateOf,
   landFundBalance,
+  partnershipProjectionOf,
   partyBalance,
   propertyRegistryOf,
   readW3CityProjection,
@@ -989,6 +991,476 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       return serviceOk
         ? { ok: true }
         : { ok: false, step: '核对公债到期还本付息', reason: 'debt-service-mismatch' };
+    },
+  },
+  {
+    id: 'w3.partnership-form-distribute-dissolve',
+    domain: '商业制度',
+    title:
+      '企业主在「组织」发起转合伙（60/40 分成 + 对方出资 200 元）→ 合伙人答应成立 → 按股分红 100 元 → 双方同意解散并按股结清剩余资金且货币守恒',
+    role: '企业主 + 合伙人',
+    run: async (h) => {
+      const firm = Object.values(h.runtime.state.world.enterprises)
+        .filter((e) => e.status === 'active' && e.balance >= 20_000)
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
+      if (firm === undefined) return { ok: false, step: '查找活跃企业', reason: 'no-active-firm' };
+
+      const owner = firm.ownerAgentId;
+      const partner = h.adultIds().find((id) => id !== owner);
+      if (partner === undefined) return { ok: false, step: '查找合伙人', reason: 'no-partner' };
+
+      await ensureFundsViaGive(h, partner, 25_000);
+      const firmBal0 = h.enterprise(firm.enterpriseId).balance;
+      const partnerBal0 = h.agent(partner).balance;
+      const supply0 = h.moneySupply();
+
+      const proposedForm = await h.pickAndDo(owner, {
+        step: `组织 App 发起「${firm.name}」转为合伙企业（60%/40%，对方出资 200 元）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^将名下企业「${firm.name}」转为合伙企业`, 'u'),
+        to: partner,
+        amount: '200 元',
+        text: '6000',
+      });
+      const formRef = (
+        proposedForm.outcome?.parsed?.data as { readonly agreement?: string } | undefined
+      )?.agreement;
+      if (!proposedForm.ok || formRef === undefined)
+        return { ok: false, step: '发起合伙协议', reason: 'partnership-form-propose-failed' };
+
+      const partnerLook = await h.look(partner);
+      const formAccept = await h.g2(partner, 'respond', { ref: formRef, answer: 'accept' });
+      h.record(
+        '合伙人在待回应中答应合伙并缴付 200 元出资',
+        partnerLook.raw.includes(formRef) && formAccept.ok,
+        formAccept.ok ? formRef : (formAccept.error ?? formAccept.raw),
+      );
+      if (!(partnerLook.raw.includes(formRef) && formAccept.ok))
+        return { ok: false, step: '合伙人答应成立', reason: 'partnership-form-accept-failed' };
+
+      const pEntry = Object.entries(
+        partnershipProjectionOf(h.runtime.state.world)?.partnerships ?? {},
+      ).find(([, p]) => p.enterpriseId === firm.enterpriseId && p.dissolvedAt === undefined);
+      const formOk =
+        pEntry !== undefined &&
+        h.enterprise(firm.enterpriseId).balance - firmBal0 === 20_000 &&
+        partnerBal0 - h.agent(partner).balance === 20_000 &&
+        h.moneySupply() === supply0;
+      h.record(
+        '核对合伙成立与 200 元出资入账守恒',
+        formOk,
+        `partnershipId=${pEntry?.[0] ?? '无'} 企业余额+${(h.enterprise(firm.enterpriseId).balance - firmBal0) / 100}元`,
+      );
+      if (!formOk) return { ok: false, step: '核对合伙出资入账', reason: 'form-balance-mismatch' };
+
+      // 2. Distribute 100 元 surplus (60 元 to owner, 40 元 to partner).
+      const ownerBeforeDist = h.agent(owner).balance;
+      const partnerBeforeDist = h.agent(partner).balance;
+      const firmBeforeDist = h.enterprise(firm.enterpriseId).balance;
+      const supplyBeforeDist = h.moneySupply();
+
+      const dist = await h.pickAndDo(owner, {
+        step: '组织 App 按股分红 100 元（60 元 / 40 元）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^合伙企业「${firm.name}」按股分红`, 'u'),
+        amount: '100 元',
+      });
+      if (!dist.ok) return { ok: false, step: '合伙按股分红', reason: 'distribute-failed' };
+
+      const distOk =
+        h.agent(owner).balance - ownerBeforeDist === 6_000 &&
+        h.agent(partner).balance - partnerBeforeDist === 4_000 &&
+        firmBeforeDist - h.enterprise(firm.enterpriseId).balance === 10_000 &&
+        h.moneySupply() === supplyBeforeDist;
+      h.record(
+        '核对按股分红到账（60 元 / 40 元）与货币守恒',
+        distOk,
+        `主+${(h.agent(owner).balance - ownerBeforeDist) / 100}元 伙+${(h.agent(partner).balance - partnerBeforeDist) / 100}元`,
+      );
+      if (!distOk) return { ok: false, step: '核对按股分红', reason: 'distribute-mismatch' };
+
+      // 3. Dissolve partnership with mutual consent and verify remaining firm cash split 60%/40%.
+      const ownerBeforeDis = h.agent(owner).balance;
+      const partnerBeforeDis = h.agent(partner).balance;
+      const firmBeforeDis = h.enterprise(firm.enterpriseId).balance;
+      const supplyBeforeDis = h.moneySupply();
+
+      const proposedDis = await h.pickAndDo(owner, {
+        step: '组织 App 发起解散合伙并结清剩余资金',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^解散合伙企业「${firm.name}」`, 'u'),
+      });
+      const disRef = (
+        proposedDis.outcome?.parsed?.data as { readonly agreement?: string } | undefined
+      )?.agreement;
+      if (!proposedDis.ok || disRef === undefined)
+        return { ok: false, step: '发起解散合伙', reason: 'dissolve-propose-failed' };
+
+      const partnerDisLook = await h.look(partner);
+      const disAccept = await h.g2(partner, 'respond', { ref: disRef, answer: 'accept' });
+      h.record(
+        '合伙人答应解散合伙协议',
+        partnerDisLook.raw.includes(disRef) && disAccept.ok,
+        disAccept.ok ? disRef : (disAccept.error ?? disAccept.raw),
+      );
+      if (!(partnerDisLook.raw.includes(disRef) && disAccept.ok))
+        return { ok: false, step: '合伙人答应解散', reason: 'dissolve-accept-failed' };
+
+      const dissolved = partnershipProjectionOf(h.runtime.state.world)?.partnerships[pEntry[0]];
+      const ownerGain = h.agent(owner).balance - ownerBeforeDis;
+      const partnerGain = h.agent(partner).balance - partnerBeforeDis;
+      const disOk =
+        dissolved?.dissolvedAt !== undefined &&
+        h.enterprise(firm.enterpriseId).balance === 0 &&
+        ownerGain + partnerGain === firmBeforeDis &&
+        Math.abs(ownerGain - Math.round((firmBeforeDis * 6_000) / 10_000)) <= 1 &&
+        h.moneySupply() === supplyBeforeDis;
+      h.record(
+        '核对合伙解散清算分配与货币守恒',
+        disOk,
+        `结清总额=${firmBeforeDis / 100}元 主+${ownerGain / 100}元 伙+${partnerGain / 100}元 企业余=${h.enterprise(firm.enterpriseId).balance / 100}元`,
+      );
+      return disOk
+        ? { ok: true }
+        : { ok: false, step: '核对合伙解散清算', reason: 'dissolve-mismatch' };
+    },
+  },
+  {
+    id: 'w3.prepaid-card-and-expiry',
+    domain: '商业制度',
+    title:
+      '商户发布套餐与预付次卡（3 次/2 天有效）→ 顾客购套餐、买次卡并核销 1 次 → 另一顾客买卡后由商户按余次退款 → 时间推进越过有效期触发定时过期（expirePrepaidCard）且钱物守恒',
+    role: '商户企业主 + 两名顾客',
+    run: async (h) => {
+      const firm = Object.values(h.runtime.state.world.enterprises)
+        .filter((e) => e.status === 'active' && Object.values(e.inventory).some((q) => q >= 5))
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
+      if (firm === undefined)
+        return { ok: false, step: '查找有存货的企业', reason: 'no-stocked-firm' };
+
+      const [commodity] = Object.entries(firm.inventory)
+        .filter(([, q]) => q >= 5)
+        .sort(([a], [b]) => a.localeCompare(b, 'en'))[0]!;
+      const owner = firm.ownerAgentId;
+      const buyers = h.adultIds().filter((id) => id !== owner);
+      const buyerA = buyers[0]!;
+      const buyerB = buyers[1]!;
+
+      await ensureFundsViaGive(h, buyerA, 20_000);
+      await ensureFundsViaGive(h, buyerB, 20_000);
+
+      // 1. Publish bundle (20 元) + 3-use prepaid card (48 元, valid 2 days).
+      const pub = await h.pickAndDo(owner, {
+        step: `组织 App 发布「${firm.name}」${commodity}套餐（20 元）与 3 次预付卡（48 元，2 天有效）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^发布「${firm.name}」${commodity}套餐与预付次卡`, 'u'),
+        amount: '20 元',
+        quantity: '3',
+        text: '2',
+      });
+      if (!pub.ok) return { ok: false, step: '发布套餐与预付卡', reason: 'bundle-publish-failed' };
+
+      // 2. Buyer A buys 1 bundle directly (`bundle.buy`).
+      const firmBalBeforeBundle = h.enterprise(firm.enterpriseId).balance;
+      const firmStockBeforeBundle = h.enterprise(firm.enterpriseId).inventory[commodity] ?? 0;
+      const buyerABalBeforeBundle = h.agent(buyerA).balance;
+      const buyerAStockBeforeBundle = h.agent(buyerA).inventory[commodity] ?? 0;
+      const supplyBeforeBundle = h.moneySupply();
+
+      const boughtBundle = await h.pickAndDo(buyerA, {
+        step: `市集 App 购买「${firm.name}」${commodity}套餐 1 份`,
+        app: '市集',
+        more: true,
+        match: new RegExp(`^购买套餐「${firm.name}·${commodity}组合」`, 'u'),
+        quantity: '1',
+      });
+      if (!boughtBundle.ok) return { ok: false, step: '购买套餐', reason: 'bundle-buy-failed' };
+
+      const bundleOk =
+        h.enterprise(firm.enterpriseId).balance - firmBalBeforeBundle === 2_000 &&
+        buyerABalBeforeBundle - h.agent(buyerA).balance === 2_000 &&
+        firmStockBeforeBundle - (h.enterprise(firm.enterpriseId).inventory[commodity] ?? 0) === 1 &&
+        (h.agent(buyerA).inventory[commodity] ?? 0) - buyerAStockBeforeBundle === 1 &&
+        h.moneySupply() === supplyBeforeBundle;
+      h.record(
+        '核对套餐成交钱物守恒（20 元 + 1 件货物）',
+        bundleOk,
+        `企业收款=${(h.enterprise(firm.enterpriseId).balance - firmBalBeforeBundle) / 100}元`,
+      );
+      if (!bundleOk) return { ok: false, step: '核对套餐成交', reason: 'bundle-mismatch' };
+
+      // 3. Buyer A buys prepaid card #1 (48 元, 3 uses) and redeems 1 use.
+      const firmBalBeforeCard1 = h.enterprise(firm.enterpriseId).balance;
+      const buyerABalBeforeCard1 = h.agent(buyerA).balance;
+      const boughtCard1 = await h.pickAndDo(buyerA, {
+        step: '市集 App 购买 3 次预付卡（48 元，有效 2 天）',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^购买预付次卡「${firm.name}·${commodity}组合」`, 'u'),
+      });
+      if (!boughtCard1.ok) return { ok: false, step: '购买预付卡 #1', reason: 'card1-buy-failed' };
+
+      const card1 = Object.values(
+        commerceFreedomStateOf(h.runtime.state.world)?.bundles.cards ?? {},
+      ).find((c) => c.buyerId === buyerA);
+      if (card1 === undefined) return { ok: false, step: '查验预付卡 #1', reason: 'card1-missing' };
+
+      const card1BuyOk =
+        h.enterprise(firm.enterpriseId).balance - firmBalBeforeCard1 === card1.price &&
+        buyerABalBeforeCard1 - h.agent(buyerA).balance === card1.price;
+      h.record(
+        '核对购卡预收款入账',
+        card1BuyOk,
+        `卡号=${card1.cardId} 购卡价=${card1.price / 100}元`,
+      );
+      if (!card1BuyOk) return { ok: false, step: '核对购卡入账', reason: 'card1-buy-mismatch' };
+
+      const firmStockBeforeRedeem = h.enterprise(firm.enterpriseId).inventory[commodity] ?? 0;
+      const buyerAStockBeforeRedeem = h.agent(buyerA).inventory[commodity] ?? 0;
+      const redeemed = await h.pickAndDo(buyerA, {
+        step: '市集 App 核销预付卡 1 次',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^核销预付卡 ${card1.cardId}`, 'u'),
+        quantity: '1',
+      });
+      if (!redeemed.ok) return { ok: false, step: '核销预付卡', reason: 'card-redeem-failed' };
+
+      const afterRedeem = commerceFreedomStateOf(h.runtime.state.world)!.bundles.cards[
+        card1.cardId
+      ]!;
+      const redeemOk =
+        afterRedeem.remainingUses === 2 &&
+        firmStockBeforeRedeem - (h.enterprise(firm.enterpriseId).inventory[commodity] ?? 0) === 1 &&
+        (h.agent(buyerA).inventory[commodity] ?? 0) - buyerAStockBeforeRedeem === 1;
+      h.record(
+        '核对预付卡核销出货与余次扣减（3 → 2）',
+        redeemOk,
+        `剩余次数=${afterRedeem.remainingUses}`,
+      );
+      if (!redeemOk) return { ok: false, step: '核对预付卡核销', reason: 'card-redeem-mismatch' };
+
+      // 4. Buyer B buys prepaid card #2, then seller refunds it via `组织` App.
+      const boughtCard2 = await h.pickAndDo(buyerB, {
+        step: '顾客 B 在市集 App 购买预付卡 #2',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^购买预付次卡「${firm.name}·${commodity}组合」`, 'u'),
+      });
+      if (!boughtCard2.ok) return { ok: false, step: '购买预付卡 #2', reason: 'card2-buy-failed' };
+
+      const card2 = Object.values(
+        commerceFreedomStateOf(h.runtime.state.world)?.bundles.cards ?? {},
+      ).find((c) => c.buyerId === buyerB);
+      if (card2 === undefined) return { ok: false, step: '查验预付卡 #2', reason: 'card2-missing' };
+
+      const buyerBBalBeforeRefund = h.agent(buyerB).balance;
+      const firmBalBeforeRefund = h.enterprise(firm.enterpriseId).balance;
+      const supplyBeforeRefund = h.moneySupply();
+      const refunded = await h.pickAndDo(owner, {
+        step: '组织 App 为顾客 B 全额退卡',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^退还预付卡 ${card2.cardId}`, 'u'),
+      });
+      if (!refunded.ok) return { ok: false, step: '预付卡退款', reason: 'card-refund-failed' };
+
+      const card2After = commerceFreedomStateOf(h.runtime.state.world)!.bundles.cards[
+        card2.cardId
+      ]!;
+      const refundOk =
+        card2After.status === 'refunded' &&
+        h.agent(buyerB).balance - buyerBBalBeforeRefund === card2.price &&
+        firmBalBeforeRefund - h.enterprise(firm.enterpriseId).balance === card2.price &&
+        h.moneySupply() === supplyBeforeRefund;
+      h.record(
+        '核对预付卡退款守恒与状态变更',
+        refundOk,
+        `status=${card2After.status} 退款=${(h.agent(buyerB).balance - buyerBBalBeforeRefund) / 100}元`,
+      );
+      if (!refundOk) return { ok: false, step: '核对预付卡退款', reason: 'card-refund-mismatch' };
+
+      // 5. Advance past card #1's expiry (+1 day to cross midnight cadence) -> PrepaidCardExpired!
+      advanceUntil(h, card1.expiresAt + DAY_MS + 60_000);
+      const card1Expired = commerceFreedomStateOf(h.runtime.state.world)!.bundles.cards[
+        card1.cardId
+      ]!;
+      const expiryEvent = h.runtime.journal.commits
+        .flatMap((c) => c.worldEvents ?? [])
+        .find(
+          (e) =>
+            e.type === 'PrepaidCardExpired' &&
+            (e.payload as { readonly cardId?: string }).cardId === card1.cardId,
+        );
+      const recognised =
+        (expiryEvent?.payload as { readonly recognisedRevenue?: number } | undefined)
+          ?.recognisedRevenue ?? 0;
+      const marketAfterExpiry = await h.look(buyerA, { app: '市集', more: true });
+      const stillRedeemable = marketAfterExpiry.items.some((i) =>
+        i.label.includes(`核销预付卡 ${card1.cardId}`),
+      );
+      const expiryOk =
+        card1Expired.status === 'expired' &&
+        expiryEvent !== undefined &&
+        recognised === Math.round((card1.price * 2) / 3) &&
+        !stillRedeemable;
+      h.record(
+        '核对预付卡到期自动过期（expirePrepaidCard）、余值确认为收入且禁止再核销',
+        expiryOk,
+        `status=${card1Expired.status} 确认收入=${recognised / 100}元 仍可核销=${String(stillRedeemable)}`,
+      );
+      return expiryOk
+        ? { ok: true }
+        : { ok: false, step: '核对预付卡定时过期', reason: 'card-expiry-mismatch' };
+    },
+  },
+  {
+    id: 'w3.private-carriage',
+    domain: '商业制度',
+    title:
+      '货运车队业主在「组织」发车报价 → 托运人在「市集」下单托运 → 承运人答应锁货收运费 → 时间推进至到站 → 承运人交付货物并实耗柴油且钱物守恒',
+    role: '货运承运人 + 托运人 + 收货人',
+    count: 150,
+    run: async (h) => {
+      const carriage = readW3CityProjection(h.runtime.state.world)?.carriage;
+      const vehicle = Object.values(carriage?.vehicles ?? {}).sort((a, b) =>
+        a.vehicleId.localeCompare(b.vehicleId, 'en'),
+      )[0];
+      if (vehicle === undefined)
+        return { ok: false, step: '查找开镇货运车辆', reason: 'no-opening-vehicle' };
+
+      const carrier = vehicle.ownerId;
+      const others = h.adultIds().filter((id) => id !== carrier);
+      const shipper = others[0]!;
+      const consignee = others[1]!;
+
+      // Carrier buys fuel (`柴油`) and shipper buys a weighted good (`粮食` or first port good) from outside market.
+      await ensureFundsViaGive(h, carrier, 20_000);
+      await ensureFundsViaGive(h, shipper, 20_000);
+
+      const buyFuel = await h.pickAndDo(carrier, {
+        step: `承运人在外地 App 采购货运燃料 ${vehicle.fuelCommodity}×5`,
+        app: '外地',
+        more: true,
+        match: new RegExp(`^从外地买 ${vehicle.fuelCommodity}，`, 'u'),
+        quantity: '5',
+      });
+      if (!buyFuel.ok) return { ok: false, step: '采购货运燃料', reason: 'fuel-buy-failed' };
+
+      const cargoCommodity =
+        h.runtime.townDefinition.w1?.port.goods.find(
+          (g) => g.unitWeightKg > 0 && g.commodity !== vehicle.fuelCommodity,
+        )?.commodity ?? '粮食';
+      const buyCargo = await h.pickAndDo(shipper, {
+        step: `托运人在外地 App 备货 ${cargoCommodity}×2`,
+        app: '外地',
+        more: true,
+        match: new RegExp(`^从外地买 ${cargoCommodity}，`, 'u'),
+        quantity: '2',
+      });
+      if (!buyCargo.ok) return { ok: false, step: '托运人备货', reason: 'cargo-buy-failed' };
+
+      // 1. Carrier posts freight quote in `组织` App.
+      const quoted = await h.pickAndDo(carrier, {
+        step: `组织 App 发布货运发车报价（车辆 ${vehicle.vehicleId}，运费 30 元）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^发车报价（车辆 ${vehicle.vehicleId}`, 'u'),
+        amount: '30 元',
+      });
+      if (!quoted.ok) return { ok: false, step: '发布货运报价', reason: 'carriage-quote-failed' };
+
+      const quoteEntry = Object.values(
+        readW3CityProjection(h.runtime.state.world)?.carriage?.quotes ?? {},
+      ).find((q) => q.vehicleId === vehicle.vehicleId && q.deliveredAt === undefined);
+      if (quoteEntry === undefined)
+        return { ok: false, step: '查验货运报价单', reason: 'quote-missing' };
+
+      // 2. Shipper books consignment in `市集` App -> Carrier accepts via `respond`.
+      const shipperBalBefore = h.agent(shipper).balance;
+      const carrierBalBefore = h.agent(carrier).balance;
+      const shipperCargoBefore = h.agent(shipper).inventory[cargoCommodity] ?? 0;
+      const consigneeCargoBefore = h.agent(consignee).inventory[cargoCommodity] ?? 0;
+      const supplyBeforeAgree = h.moneySupply();
+
+      const booked = await h.pickAndDo(shipper, {
+        step: `市集 App 托运 ${cargoCommodity}×2 给收货人`,
+        app: '市集',
+        more: true,
+        match: new RegExp(`^托运 ${cargoCommodity} 搭车（运单 ${quoteEntry.quote.quoteId}`, 'u'),
+        quantity: '2',
+        to: consignee,
+      });
+      const bookRef = (booked.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
+        ?.agreement;
+      if (!booked.ok || bookRef === undefined)
+        return { ok: false, step: '发起托运协议', reason: 'carriage-agree-propose-failed' };
+
+      const carrierLook = await h.look(carrier);
+      const bookAccept = await h.g2(carrier, 'respond', { ref: bookRef, answer: 'accept' });
+      h.record(
+        '承运人答应托运单并锁定货物、收取运费',
+        carrierLook.raw.includes(bookRef) && bookAccept.ok,
+        bookAccept.ok ? bookRef : (bookAccept.error ?? bookAccept.raw),
+      );
+      if (!(carrierLook.raw.includes(bookRef) && bookAccept.ok))
+        return { ok: false, step: '承运人答应托运', reason: 'carriage-agree-accept-failed' };
+
+      const consignment = Object.values(
+        readW3CityProjection(h.runtime.state.world)?.carriage?.consignments ?? {},
+      ).find((con) => con.agreement.quoteId === quoteEntry.quote.quoteId);
+      const freight = consignment?.agreement.price ?? -1;
+      const agreeOk =
+        consignment !== undefined &&
+        freight > 0 &&
+        shipperBalBefore - h.agent(shipper).balance === freight &&
+        h.agent(carrier).balance - carrierBalBefore === freight &&
+        shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0) === 2 &&
+        h.moneySupply() === supplyBeforeAgree;
+      h.record(
+        '核对按重分摊运费结转与托运人货物扣减守恒',
+        agreeOk,
+        `运费=${freight / 100}元（重 ${consignment?.agreement.weightKg ?? 0}kg） 发货扣减=${shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0)}`,
+      );
+      if (!agreeOk) return { ok: false, step: '核对托运锁货', reason: 'carriage-agree-mismatch' };
+
+      // 3. Advance past departAt + trip duration -> Carrier delivers via `组织` App.
+      const durationMs = Math.ceil((quoteEntry.distanceM * 3_600) / vehicle.speedKmh);
+      advanceUntil(h, quoteEntry.departAt + durationMs + 60_000);
+
+      const fuelBeforeDeliver = h.agent(carrier).inventory[vehicle.fuelCommodity] ?? 0;
+      const delivered = await h.pickAndDo(carrier, {
+        step: `组织 App 完成货运交付（运单 ${quoteEntry.quote.quoteId}）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^完成货运交付并核销燃油（运单 ${quoteEntry.quote.quoteId}`, 'u'),
+      });
+      if (!delivered.ok)
+        return { ok: false, step: '完成货运交付', reason: 'carriage-deliver-failed' };
+
+      const expectedFuel =
+        Math.round((quoteEntry.distanceM / 1000) * vehicle.fuelPerKm * 1000) / 1000;
+      const actualFuelUsed =
+        fuelBeforeDeliver - (h.agent(carrier).inventory[vehicle.fuelCommodity] ?? 0);
+      const consigneeGain =
+        (h.agent(consignee).inventory[cargoCommodity] ?? 0) - consigneeCargoBefore;
+      const deliverOk =
+        consigneeGain === 2 &&
+        Math.abs(actualFuelUsed - expectedFuel) < 1e-6 &&
+        readW3CityProjection(h.runtime.state.world)?.carriage?.quotes[quoteEntry.quote.quoteId]
+          ?.deliveredAt !== undefined;
+      h.record(
+        '核对收货人实收货物 2 件与承运人实耗柴油守恒',
+        deliverOk,
+        `收货+${consigneeGain} 耗油=${actualFuelUsed}（理论 ${expectedFuel}）`,
+      );
+      return deliverOk
+        ? { ok: true }
+        : { ok: false, step: '核对货运交付结果', reason: 'carriage-deliver-mismatch' };
     },
   },
 ];

@@ -117,8 +117,6 @@ import {
   handleSkillTierV2PracticeCommand,
   handleApprenticeshipAgreementCommand,
   handleVocationalTrainingCommand,
-  handlePartnershipFormCommand,
-  handlePartnershipDistributionCommand,
   handleHouseholdDurableRepairCommand,
   planPensionTransfer,
 } from '@aivilization/world';
@@ -159,6 +157,10 @@ import {
   mergeProgramEffectsInOrder,
 } from './programExecution';
 import { executeRulebookTool } from './rulebook';
+import {
+  isPartnershipFeatureOperation,
+  runPartnershipFeatureOperation,
+} from './partnershipOperations';
 import {
   assertCapabilityEffects,
   validateCapabilityBoundaries,
@@ -3457,33 +3459,21 @@ export class OpenSocietyRuntime {
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, `feature.${operation}`, { operation });
     }
-    if (operation === 'partnership.form' || operation === 'partnership.distribute') {
-      if (!w2a.includes('partnership-v1')) return this.failure('feature-not-enabled');
-      const charter = definition?.w2?.charter;
-      if (charter === undefined) return this.failure('feature-not-defined');
-      const command = {
-        id: request.requestId,
-        simulationId: this.manifest.simulationId,
-        issuedAt: this.state.world.clock.now,
+    if (isPartnershipFeatureOperation(operation)) {
+      return this.featureOutcome(
         actorId,
-        payload,
-      };
-      const result =
-        operation === 'partnership.form'
-          ? handlePartnershipFormCommand({
-              command,
-              projection: this.state.world,
-              kernel: charter,
-              nextSequence: this.state.worldSequence + 1,
-            })
-          : handlePartnershipDistributionCommand({
-              command,
-              projection: this.state.world,
-              kernel: charter,
-              nextSequence: this.state.worldSequence + 1,
-            });
-      if (result.status !== 'accepted') return this.failure(result.reason);
-      return commitEvents(result.events, `feature.${operation}`, { operation });
+        request.requestId,
+        () =>
+          runPartnershipFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }) ?? { kind: 'refused', reason: `unknown-feature-operation:${operation}` },
+        fingerprint,
+      );
     }
     if (operation === 'durable.repair') {
       if (!w2a.includes('household-durables-v1')) return this.failure('feature-not-enabled');

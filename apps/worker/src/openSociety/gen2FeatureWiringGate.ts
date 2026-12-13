@@ -84,6 +84,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+  'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
 ]);
@@ -91,6 +92,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
 
 const PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/providers.ts';
+const W3_COMMERCE_PROVIDERS_FILE = 'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts';
 const RUNTIME_FILE = 'apps/worker/src/openSociety/runtime.ts';
 const G2_TOOLS_FILE = 'apps/residents/src/residentAgentToolsG2.ts';
 const DOSSIER_FILE = 'apps/residents/src/brainInput/dossier.ts';
@@ -728,6 +730,62 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+
+  // ---- W3 commerce & mobility (Batch 3) ----
+  {
+    feature: 'partnership-v1',
+    wave: 'w2a',
+    summary:
+      'Partnership formation, profit distribution, and dissolution with per-enterprise charter kernels and bilateral consent in 组织 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_COMMERCE_PROVIDERS_FILE,
+        pattern: /feature\('partnership\.(?:form|distribute|dissolve)'/u,
+        note: '组织 App exposes partnership.form, partnership.distribute and partnership.dissolve handles',
+      },
+      {
+        kind: 'runtime-hook',
+        file: RUNTIME_FILE,
+        pattern: /isPartnershipFeatureOperation\(/u,
+        note: 'runtime.ts dispatches partnership operations with per-enterprise charter kernels and consent gating',
+      },
+    ],
+  },
+  {
+    feature: 'bundles-v1',
+    wave: 'w2b',
+    summary:
+      'Bundles and prepaid use-cards (publish, buy, redeem, seller refund) in 组织/市集 Apps plus daily PrepaidCardExpired cadence.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_COMMERCE_PROVIDERS_FILE,
+        pattern: /feature\('(?:bundle|card)\.(?:publish|buy|redeem|refund)'/u,
+        note: '组织 and 市集 Apps expose bundle and prepaid-card handles',
+      },
+      {
+        kind: 'cadence',
+        file: PROPERTY_CADENCES_FILE,
+        pattern: /prepaidCardExpiryFacts\(/u,
+        note: 'advanceBlockIICadences automatically expires overdue prepaid cards via expirePrepaidCard',
+      },
+    ],
+  },
+  {
+    feature: 'private-carriage-v1',
+    wave: 'w3',
+    summary:
+      'Private freight carriage quotes, consignment agreements and fuel-burning delivery in 组织/市集 Apps.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_COMMERCE_PROVIDERS_FILE,
+        pattern: /feature\('carriage\.(?:quote|agree|deliver)'/u,
+        note: '组织 and 市集 Apps expose carriage.quote, carriage.agree and carriage.deliver handles',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1018,21 +1076,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'partnership-v1',
-    wave: 'w2a',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Partnership formation/distribution (`partnership.*`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /partnership\.(?:form|distribute)/u,
-        description: 'providers.ts exposes partnership.* handles',
-      },
-    ],
-  },
-  {
     feature: 'presence-service-v2',
     wave: 'w2a',
     ownerLine: 'economy',
@@ -1181,21 +1224,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'bundles-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Bundles and prepaid cards (`bundle.*`/`card.*`) are only in `feature.invoke` and `expirePrepaidCard` has zero production callers.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /(?:bundle|card)\.(?:create|buy|redeem|issue)/u,
-        description: 'providers.ts exposes bundle/card handles',
-      },
-    ],
-  },
-  {
     feature: 'composite-invention-v1',
     wave: 'w3',
     ownerLine: 'economy',
@@ -1240,21 +1268,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
       },
     ],
   },
-  {
-    feature: 'private-carriage-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary: 'Private carriage (`carriage.*`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /carriage\.(?:offer|dispatch|book)/u,
-        description: 'providers.ts exposes carriage.* handles',
-      },
-    ],
-  },
-
   // ---- Harness line ----
   {
     feature: 'appointments-v1',

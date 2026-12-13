@@ -272,7 +272,7 @@ function charter(input: W2aTranslateInput, change: 'granted' | 'suspended' | 'am
 
 function partnership(
   input: W2aTranslateInput,
-  change: 'formed' | 'contributed' | 'distributed',
+  change: 'formed' | 'contributed' | 'distributed' | 'dissolved',
 ): W2aTranslateResult {
   const { payload } = input;
   const enterpriseId = str(payload.enterpriseId);
@@ -752,6 +752,8 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return partnership(input, 'contributed');
     case 'PartnershipProfitDistributed':
       return partnership(input, 'distributed');
+    case 'PartnershipDissolved':
+      return partnership(input, 'dissolved');
     case 'ApprenticeshipAgreed':
       return skillTier(input, 'apprenticeship-agreed');
     case 'SkillTierPracticeV2Recorded':

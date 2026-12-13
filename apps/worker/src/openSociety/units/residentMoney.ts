@@ -81,6 +81,7 @@ const FEATURE_PAYLOAD_MONEY = new Set([
   'bid',
   'budget',
   'claimedAmount',
+  'contribution',
   'deductible',
   'fare',
   'farePerSegment',

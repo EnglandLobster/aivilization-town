@@ -20,3 +20,4 @@ export * from './residentAgentPrompt';
 export * from './residentAgentTools';
 export * from './contextDiff';
 export * from './residentDriver';
+export * from './gen2LoopAudit';

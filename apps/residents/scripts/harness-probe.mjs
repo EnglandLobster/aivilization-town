@@ -883,6 +883,367 @@ function retail(data) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Loop breakpoints: silent dead-ends that never produce a tool refusal (zero-sale shops, drained
+// enterprise stock never replenished, long-term unemployed/idle residents, unused menu actions,
+// one-way commodity flows, untreated illnesses, and money accumulation).
+
+const GEN2_MENU_CAPABILITIES = [
+  ['此地:买柜台', 'orders.buy-now'],
+  ['此地:吃饭', 'world.eat'],
+  ['此地:睡觉', 'world.sleep'],
+  ['此地:上班', 'world.work'],
+  ['此地:学习', 'world.study'],
+  ['此地:去上班/逛市集', 'world.move'],
+  ['市集:接单', 'orders.accept'],
+  ['市集:付款', 'orders.pay'],
+  ['市集:收货确认', 'orders.confirm'],
+  ['银行:存钱', 'world.deposit'],
+  ['银行:取钱', 'world.withdraw'],
+  ['职场:应聘私企', 'world.join_enterprise'],
+  ['职场:申请公岗', 'world.apply_job'],
+  ['政务:提案投票', 'governance.vote'],
+  ['政务:公职选举', 'governance.elect'],
+  ['外地:进口买货', 'world.import'],
+  ['外地:出口卖货', 'world.export'],
+  ['组织:上架柜台', 'offers.publish'],
+  ['组织:发布招工', 'world.post_job'],
+];
+
+function latestSnapshotWorld(root) {
+  const snapDir = join(root, 'journal-snapshots');
+  if (!existsSync(snapDir)) return undefined;
+  const files = readdirSync(snapDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort();
+  const last = files.at(-1);
+  if (last === undefined) return undefined;
+  const parsed = parse(readFileSync(join(snapDir, last), 'utf8'));
+  return parsed?.state?.world ?? parsed?.world;
+}
+
+function loopBreakpoints(data, usageStats) {
+  const initialWorld = data.manifest.initialWorld ?? {};
+  const initialEnts = initialWorld.enterprises ?? {};
+  const initialAgents = initialWorld.agents ?? {};
+
+  const entInv = {};
+  const entZeroed = {};
+  const entSales = {};
+  for (const [eid, e] of Object.entries(initialEnts)) {
+    entInv[eid] = { ...(e.inventory ?? {}) };
+    entSales[eid] = {
+      enterpriseId: eid,
+      name: e.name ?? eid,
+      ownerAgentId: e.ownerAgentId,
+      shelvedOffers: 0,
+      orders: 0,
+      units: 0,
+      revenueCents: 0,
+      daysWithSales: new Set(),
+    };
+  }
+
+  const shelves = {};
+  const flows = {};
+  const addFlow = (commodity, key, qty) => {
+    if (!commodity || !(qty > 0)) return;
+    flows[commodity] = flows[commodity] ?? {
+      produced: 0,
+      imported: 0,
+      exported: 0,
+      eaten: 0,
+      consumed: 0,
+      counterSold: 0,
+    };
+    flows[commodity][key] += qty;
+  };
+
+  const agents = {};
+  for (const [aid, a] of Object.entries(initialAgents)) {
+    agents[aid] = {
+      id: aid,
+      name: data.names[aid] ?? aid,
+      initialJob: a.job ?? null,
+      finalJob: a.job ?? null,
+      retired: a.retiredAtMs !== undefined,
+      wakes: 0,
+      workOk: 0,
+      shelveOk: 0,
+      buyOk: 0,
+      applyJobOk: 0,
+      zeroCapRejected: 0,
+      illnesses: 0,
+      treated: 0,
+    };
+  }
+  for (const w of data.wakes) if (agents[w.actor]) agents[w.actor].wakes += 1;
+
+  const capOk = {};
+  let minAt = Infinity;
+  let maxAt = 0;
+  let depositsCount = 0;
+  let depositsCents = 0;
+  let loansIssuedCount = 0;
+  let loansIssuedCents = 0;
+  let productionRecipesReads = 0;
+
+  for (const c of data.commits) {
+    if (c.at < fromSim || c.at >= untilSim) continue;
+    if (c.at < minAt) minAt = c.at;
+    if (c.at > maxAt) maxAt = c.at;
+    const ok = c.result?.ok === true;
+    if (ok) capOk[c.capability] = (capOk[c.capability] ?? 0) + 1;
+    if (c.capability === 'production.recipes' && ok) productionRecipesReads += 1;
+    const actor = agents[c.actorId];
+    if (actor && ok) {
+      if (c.capability === 'world.work') actor.workOk += 1;
+      if (c.capability === 'offers.publish') actor.shelveOk += 1;
+      if (c.capability === 'orders.buy-now') actor.buyOk += 1;
+      if (c.capability === 'world.apply_job') actor.applyJobOk += 1;
+    }
+
+    for (const ev of c.worldEvents ?? []) {
+      const p = ev.payload ?? {};
+      if (ev.type === 'DepositMade' || ev.type === 'TimedDepositMade') {
+        depositsCount += 1;
+        depositsCents += p.amount ?? 0;
+      }
+      if (ev.type === 'LoanIssued') {
+        loansIssuedCount += 1;
+        loansIssuedCents += p.principal ?? 0;
+      }
+      if (ev.type === 'EnterpriseMemberJoined' && agents[p.agentId])
+        agents[p.agentId].finalJob = p.occupationName ?? agents[p.agentId].finalJob;
+      if (
+        (ev.type === 'EnterpriseEmployeeLeft' || ev.type === 'EnterpriseEmployeeLaidOff') &&
+        agents[p.agentId]
+      )
+        agents[p.agentId].finalJob = null;
+      if (ev.type === 'JobAssigned' && agents[p.agentId])
+        agents[p.agentId].finalJob = p.occupationName ?? agents[p.agentId].finalJob;
+      if (ev.type === 'ResidentRetired' && agents[p.residentId]) {
+        agents[p.residentId].retired = true;
+        agents[p.residentId].finalJob = null;
+      }
+      if (
+        ev.type === 'JobApplicationResolved' &&
+        p.status === 'rejected' &&
+        p.reason === 'capacity-exhausted' &&
+        agents[p.agentId]
+      ) {
+        agents[p.agentId].zeroCapRejected += 1;
+      }
+      if (ev.type === 'ResidentIllnessChanged' && agents[p.agentId]) {
+        if (p.status === 'started' || p.status === 'active') agents[p.agentId].illnesses += 1;
+        if (p.status === 'ended' && p.reason === 'treated') agents[p.agentId].treated += 1;
+      }
+      if (ev.type === 'ResidentMealRecorded') addFlow(p.commodityName, 'eaten', p.quantity ?? 1);
+      if (ev.type === 'ResourceConsumed' || ev.type === 'CommodityConsumed')
+        addFlow(p.commodityName, 'consumed', p.quantity ?? 1);
+      if (ev.type === 'ExternalTradeExecuted') {
+        const dir = p.direction === 'import' ? 'imported' : 'exported';
+        addFlow(p.commodityName, dir, p.quantity ?? 0);
+        const eid = p.trader?.enterpriseId;
+        if (eid && entInv[eid]) {
+          const prev = entInv[eid][p.commodityName] ?? 0;
+          const next = dir === 'imported' ? prev + (p.quantity ?? 0) : prev - (p.quantity ?? 0);
+          entInv[eid][p.commodityName] = next;
+          if (dir === 'imported' && entZeroed[eid]?.[p.commodityName])
+            entZeroed[eid][p.commodityName].replenished = true;
+          if (dir === 'exported' && prev > 0 && next <= 0) {
+            entZeroed[eid] = entZeroed[eid] ?? {};
+            entZeroed[eid][p.commodityName] = entZeroed[eid][p.commodityName] ?? {
+              enterpriseId: eid,
+              name: initialEnts[eid]?.name ?? eid,
+              commodity: p.commodityName,
+              initial: initialEnts[eid]?.inventory?.[p.commodityName] ?? prev,
+              zeroAt: c.at,
+              replenished: false,
+            };
+          }
+        }
+      }
+      if (ev.type === 'ResidentMaterialsCommitted') {
+        for (const me of p.events ?? [])
+          if (me.type === 'MaterialReceiptRecorded' && me.receipt?.outputs)
+            for (const [k, v] of Object.entries(me.receipt.outputs)) addFlow(k, 'produced', v);
+      }
+      if (ev.type === 'ResidentCommerceCommitted') {
+        for (const ce of p.events ?? []) {
+          if (ce.type === 'OfferChanged' && ce.offer?.counter) {
+            const o = ce.offer;
+            const prev = shelves[o.id];
+            if (!prev) {
+              const eid = o.sellerAccount?.id;
+              if (eid && entSales[eid]) entSales[eid].shelvedOffers += 1;
+              shelves[o.id] = {
+                offerId: o.id,
+                enterpriseId: eid ?? null,
+                commodity: o.commodity,
+                initialShelf: o.shelf ?? 0,
+                currentShelf: o.shelf ?? 0,
+                sold: 0,
+                active: o.active === true,
+                zeroAt: null,
+                restockedAfterZero: false,
+              };
+            } else {
+              const nextShelf = o.shelf ?? 0;
+              if (prev.currentShelf > 0 && nextShelf === 0) prev.zeroAt = c.at;
+              if (prev.zeroAt !== null && nextShelf > 0) prev.restockedAfterZero = true;
+              prev.currentShelf = nextShelf;
+              prev.active = o.active === true;
+            }
+          }
+          if (ce.type === 'OrderChanged' && ce.order?.status === 'completed') {
+            const ord = ce.order;
+            const eid = ord.sellerAccount?.id;
+            const day = Math.floor(c.at / 86_400_000) + 1;
+            if (eid && entSales[eid]) {
+              entSales[eid].orders += 1;
+              entSales[eid].units += ord.quantity ?? 0;
+              entSales[eid].revenueCents += ord.total ?? 0;
+              entSales[eid].daysWithSales.add(day);
+            }
+            if (shelves[ord.offerId]) shelves[ord.offerId].sold += ord.quantity ?? 0;
+            addFlow(ord.commodity, 'counterSold', ord.quantity ?? 0);
+          }
+        }
+        for (const st of p.stockTransfers ?? []) {
+          if (st.fromKind === 'enterprise' && entInv[st.from]) {
+            const prev = entInv[st.from][st.commodity] ?? 0;
+            const next = prev - (st.quantity ?? 0);
+            entInv[st.from][st.commodity] = next;
+            if (prev > 0 && next <= 0) {
+              entZeroed[st.from] = entZeroed[st.from] ?? {};
+              entZeroed[st.from][st.commodity] = entZeroed[st.from][st.commodity] ?? {
+                enterpriseId: st.from,
+                name: initialEnts[st.from]?.name ?? st.from,
+                commodity: st.commodity,
+                initial: initialEnts[st.from]?.inventory?.[st.commodity] ?? prev,
+                zeroAt: c.at,
+                replenished: false,
+              };
+            }
+          }
+          if (st.toKind === 'enterprise' && entInv[st.to]) {
+            entInv[st.to][st.commodity] = (entInv[st.to][st.commodity] ?? 0) + (st.quantity ?? 0);
+            if (entZeroed[st.to]?.[st.commodity]) entZeroed[st.to][st.commodity].replenished = true;
+          }
+        }
+      }
+    }
+  }
+
+  const backroomZeroed = Object.values(entZeroed)
+    .flatMap((byItem) => Object.values(byItem))
+    .filter((entry) => !entry.replenished)
+    .sort(
+      (a, b) =>
+        a.enterpriseId.localeCompare(b.enterpriseId) ||
+        a.commodity.localeCompare(b.commodity, 'zh'),
+    );
+  const shelvesZeroed = Object.values(shelves).filter(
+    (s) => s.zeroAt !== null && !s.restockedAfterZero,
+  );
+  const totalDays =
+    maxAt > minAt ? Math.max(1, Math.ceil((maxAt - Math.max(0, minAt)) / 86_400_000)) : 1;
+  const zeroSaleEnterprises = Object.values(entSales)
+    .filter((e) => e.orders === 0)
+    .map((e) => ({
+      enterpriseId: e.enterpriseId,
+      name: e.name,
+      ownerAgentId: e.ownerAgentId,
+      shelvedOffers: e.shelvedOffers,
+      orders: e.orders,
+      units: e.units,
+      revenueCents: e.revenueCents,
+    }))
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId));
+  const enterprisesWithZeroSaleDay = Object.values(entSales)
+    .filter((e) => e.daysWithSales.size < totalDays)
+    .map((e) => ({
+      enterpriseId: e.enterpriseId,
+      name: e.name,
+      orders: e.orders,
+      activeDays: e.daysWithSales.size,
+      totalDays,
+    }));
+
+  const unemployed = Object.values(agents)
+    .filter((a) => a.finalJob === null)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const idleEmployed = Object.values(agents)
+    .filter((a) => a.finalJob !== null && a.workOk === 0 && a.shelveOk === 0 && a.buyOk === 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const untreatedIllnesses = Object.values(agents)
+    .filter((a) => a.illnesses > a.treated)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const unusedMenuItems = GEN2_MENU_CAPABILITIES.filter(([, cap]) => (capOk[cap] ?? 0) === 0).map(
+    ([label, cap]) => ({ label, capability: cap }),
+  );
+  const alwaysEmptyApps = Object.entries(usageStats.look)
+    .filter(([app, count]) => count > 0 && (usageStats.lookEmpty[app] ?? 0) === count)
+    .map(([app, count]) => ({ app, looks: count }));
+
+  const outOnly = [];
+  const inOnly = [];
+  for (const [commodity, f] of Object.entries(flows).sort(([a], [b]) => a.localeCompare(b, 'zh'))) {
+    const inflow = f.produced + f.imported;
+    const outflow = f.eaten + f.consumed + f.exported;
+    if (outflow > 0 && inflow === 0) outOnly.push({ commodity, ...f });
+    if (inflow > 0 && outflow === 0 && f.counterSold === 0) inOnly.push({ commodity, ...f });
+  }
+  const totalProduced = Object.values(flows).reduce((sum, f) => sum + f.produced, 0);
+
+  const snap = latestSnapshotWorld(data.root);
+  const sumAgents = (world) =>
+    Object.values(world?.agents ?? {}).reduce((s, a) => s + (a.balance ?? 0), 0);
+  const sumEnts = (world) =>
+    Object.values(world?.enterprises ?? {}).reduce((s, e) => s + (e.balance ?? 0), 0);
+  const sumBudget = (world) =>
+    Object.values(world?.publicBudget?.serviceBalances ?? {}).reduce((s, v) => s + (v ?? 0), 0);
+  const moneyDistribution = {
+    source: snap ? `snapshot@${simLabel(snap.clock?.now ?? 0)}` : 'initial-only',
+    initial: {
+      agentsCents: sumAgents(initialWorld),
+      enterprisesCents: sumEnts(initialWorld),
+      bankCents: initialWorld.bank?.balance ?? 0,
+      treasuryCents: (initialWorld.treasury ?? 0) + sumBudget(initialWorld),
+    },
+    ...(snap
+      ? {
+          latest: {
+            agentsCents: sumAgents(snap),
+            enterprisesCents: sumEnts(snap),
+            bankCents: snap.bank?.balance ?? 0,
+            treasuryCents: (snap.treasury ?? 0) + sumBudget(snap),
+            moneySupplyCents: snap.moneySupply ?? 0,
+          },
+        }
+      : {}),
+    bankActivity: { depositsCount, depositsCents, loansIssuedCount, loansIssuedCents },
+  };
+
+  return {
+    backroomZeroed,
+    shelvesZeroed,
+    zeroSaleEnterprises,
+    enterprisesWithZeroSaleDay,
+    totalEnterprises: Object.keys(initialEnts).length,
+    unemployed,
+    idleEmployed,
+    untreatedIllnesses,
+    unusedMenuItems,
+    alwaysEmptyApps,
+    oneWayCommodities: { outOnly, inOnly },
+    production: { totalProduced, productionRecipesReads },
+    moneyDistribution,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 
 function analyse(root) {
   const data = load(root);
@@ -907,6 +1268,7 @@ function analyse(root) {
   }
   const infra = (ends['time-limit'] ?? 0) + (ends.aborted ?? 0);
   const money = moneyFlows(data);
+  const usageStats = usage(data);
   return {
     root,
     data,
@@ -921,8 +1283,9 @@ function analyse(root) {
     meanSteps: data.wakes.reduce((n, w) => n + w.steps, 0) / Math.max(1, data.wakes.length),
     payments: paymentAudit(data, money),
     memory: memoryAudit(data, money),
-    usage: usage(data),
+    usage: usageStats,
     retail: retail(data),
+    breakpoints: loopBreakpoints(data, usageStats),
   };
 }
 
@@ -1003,6 +1366,43 @@ function markdown(results) {
       (r) =>
         `${Object.values(r.usage.look).reduce((a, b) => a + b, 0)}（${Object.values(r.usage.lookEmpty).reduce((a, b) => a + b, 0)}）`,
     ),
+  );
+  out.push(
+    row('零成交店铺 / 总店铺', (r) =>
+      r.breakpoints
+        ? `${r.breakpoints.zeroSaleEnterprises.length}/${r.breakpoints.totalEnterprises}`
+        : '—',
+    ),
+  );
+  out.push(
+    row('库存归零不再补（库房项/货架）', (r) =>
+      r.breakpoints
+        ? `${r.breakpoints.backroomZeroed.length}/${r.breakpoints.shelvesZeroed.length}`
+        : '—',
+    ),
+  );
+  out.push(
+    row('期末失业居民（人）', (r) => (r.breakpoints ? r.breakpoints.unemployed.length : '—')),
+  );
+  out.push(
+    row('单向流动商品（只出不进/只进不出）', (r) =>
+      r.breakpoints
+        ? `${r.breakpoints.oneWayCommodities.outOnly.length}/${r.breakpoints.oneWayCommodities.inOnly.length}`
+        : '—',
+    ),
+  );
+  out.push(
+    row('从未被用的菜单项', (r) => (r.breakpoints ? r.breakpoints.unusedMenuItems.length : '—')),
+  );
+  out.push(
+    row('物理生产产出 / 查配方次数', (r) =>
+      r.breakpoints
+        ? `${r.breakpoints.production.totalProduced}/${r.breakpoints.production.productionRecipesReads}`
+        : '—',
+    ),
+  );
+  out.push(
+    row('生病未治疗人数', (r) => (r.breakpoints ? r.breakpoints.untreatedIllnesses.length : '—')),
   );
   out.push('');
   for (const r of results.filter((x) => x.retail !== undefined)) {
@@ -1085,6 +1485,71 @@ function markdown(results) {
       `- 约定：${JSON.stringify(r.usage.agreements)}；模板：${JSON.stringify(r.usage.templates)}`,
     );
     out.push(`- 成交：${JSON.stringify(r.usage.trades)}`, '');
+    const bp = r.breakpoints;
+    out.push('### 闭环断点探测', '');
+    out.push(
+      `- **零成交店铺**（${bp.zeroSaleEnterprises.length}/${bp.totalEnterprises}）：${
+        bp.zeroSaleEnterprises.length === 0
+          ? '无'
+          : bp.zeroSaleEnterprises
+              .map((e) => `${e.name}(${e.enterpriseId}，上架 ${e.shelvedOffers} 项)`)
+              .join('、')
+      }`,
+    );
+    const zeroByEnt = new Map();
+    for (const z of bp.backroomZeroed)
+      zeroByEnt.set(z.enterpriseId, [...(zeroByEnt.get(z.enterpriseId) ?? []), z]);
+    out.push(
+      `- **企业库存归零不再补**：库房归零 ${bp.backroomZeroed.length} 项（涉及 ${zeroByEnt.size} 家企业：${
+        zeroByEnt.size === 0
+          ? '无'
+          : [...zeroByEnt.entries()]
+              .map(([eid, list]) => `${list[0].name}(${eid}) ${list.length} 项`)
+              .join('、')
+      }）；柜台货架售罄未补 ${bp.shelvesZeroed.length} 个`,
+    );
+    out.push(
+      `- **长期失业与闲置**：期末失业 ${bp.unemployed.length} 人（其中有工作却 0 上班/0 经营的闲置在岗者 ${bp.idleEmployed.length} 人）；申请公岗被 0 名额拒计 ${bp.unemployed.reduce((s, a) => s + a.zeroCapRejected, 0)} 次`,
+    );
+    out.push(
+      `- **从未被用的菜单项**（${bp.unusedMenuItems.length} 项）：${
+        bp.unusedMenuItems.length === 0
+          ? '无'
+          : bp.unusedMenuItems.map((u) => `${u.label}(${u.capability})`).join('、')
+      }`,
+    );
+    if (bp.alwaysEmptyApps.length > 0)
+      out.push(
+        `- **100% 空菜单 App**：${bp.alwaysEmptyApps.map((a) => `${a.app}(${a.looks}/${a.looks} 空)`).join('、')}`,
+      );
+    out.push(
+      `- **物理生产与医疗**：物理生产产出 ${bp.production.totalProduced} 件（居民查配方 ${bp.production.productionRecipesReads} 次）；生病未治疗 ${bp.untreatedIllnesses.length} 人${
+        bp.untreatedIllnesses.length === 0
+          ? ''
+          : `（${bp.untreatedIllnesses.map((a) => `${a.name}(${a.id})`).join('、')}）`
+      }`,
+    );
+    out.push(
+      `- **单向流动商品**：只出不进 ${bp.oneWayCommodities.outOnly.length} 种（${
+        bp.oneWayCommodities.outOnly.length === 0
+          ? '无'
+          : bp.oneWayCommodities.outOnly
+              .map((c) => `${c.commodity}[吃${c.eaten}/出${c.exported}]`)
+              .join('、')
+      }）；只进不出 ${bp.oneWayCommodities.inOnly.length} 种（${
+        bp.oneWayCommodities.inOnly.length === 0
+          ? '无'
+          : bp.oneWayCommodities.inOnly
+              .map((c) => `${c.commodity}[进${c.imported}/产${c.produced}]`)
+              .join('、')
+      }）`,
+    );
+    const mdMoney = bp.moneyDistribution;
+    const cur = mdMoney.latest ?? mdMoney.initial;
+    out.push(
+      `- **资金分布（${mdMoney.source}）**：居民 ${yuan(cur.agentsCents)} 元、企业 ${yuan(cur.enterprisesCents)} 元、镇银行 ${yuan(cur.bankCents)} 元（存款 ${mdMoney.bankActivity.depositsCount} 笔/${yuan(mdMoney.bankActivity.depositsCents)} 元，放贷 ${mdMoney.bankActivity.loansIssuedCount} 笔/${yuan(mdMoney.bankActivity.loansIssuedCents)} 元）、财政与预算 ${yuan(cur.treasuryCents)} 元`,
+      '',
+    );
   }
   return out.join('\n');
 }
@@ -1138,6 +1603,7 @@ if (jsonOut)
               memory: r.memory,
               usage: r.usage,
               retail: r.retail,
+              breakpoints: r.breakpoints,
             },
       ),
       null,

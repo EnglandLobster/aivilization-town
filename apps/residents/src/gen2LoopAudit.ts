@@ -1,0 +1,2077 @@
+/**
+ * Deterministic end-to-end audit of generation-2 life and business loops (`county-g2`).
+ *
+ * Every loop drives scripted residents strictly through the generation-2 resident surface
+ * (`look`, `do`, `go`, `say`, `propose`, `respond`, `give`, `appeal`, `habit`, `note`, `wait`) —
+ * never the `town` or `org` command tree — on a real founded `county-g2` town (`OpenSocietyRuntime`)
+ * without calling any LLM. It checks both reachability through menus/tools and account correctness
+ * (personal pocket vs. enterprise ledger, money conservation).
+ *
+ * Evidence level: deterministic script against a real founded town; proves mechanism reachability
+ * and accounting invariants, not autonomous model behaviour.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { OpenToolRequest } from '@aivilization/agent-runtime';
+import { createTownManifest, OpenSocietyRuntime, townV2LifeFeatures } from '@aivilization/worker';
+import { executeG2Tool, G2_RESIDENT_TOOLS } from './residentAgentToolsG2';
+import type { TownConnection } from './townConnection';
+
+export type LoopSeverity = 'P0' | 'P1' | 'P2';
+
+export type KnownLoopGap = {
+  readonly id: string;
+  readonly severity: LoopSeverity;
+  readonly domain: string;
+  readonly summary: string;
+  readonly rootCause: string;
+  readonly remedy: string;
+};
+
+/**
+ * Registered breakpoints discovered by the life & business loop audit and pending fix.
+ * When a fix lands, the checker reports `fixed-gap` so the gap can be removed and promoted
+ * into a strict regression gate without breaking CI during transition.
+ */
+export const KNOWN_GEN2_LOOP_GAPS: readonly KnownLoopGap[] = [
+  {
+    id: 'GAP-RETAIL-LOCAL-B2B',
+    severity: 'P1',
+    domain: '零售店主',
+    summary:
+      '本镇向农场/磨坊/作坊批发进货只能进个人口袋，无法进入企业库存（2a9fa037 仅补了市集卖个人货的变通，企业账与企业库存仍断）',
+    rootCause:
+      'packages/commerce 只有 sellerAccount，没有 buyerAccount（orders.buy-now / orders.create 不支持 asEnterpriseId）；agreements 的 deliver 腿也只走个人 AgentGiveResource，且世界层无个人→企业入库命令。',
+    remedy:
+      '在 commerce 订单与 counter buy-now 支持 buyerAccount（asEnterpriseId），并在菜单中为店主提供以企业账户采购的选项。',
+  },
+  {
+    id: 'GAP-RETAIL-NO-WITHDRAW-REPRICE',
+    severity: 'P1',
+    domain: '零售店主',
+    summary: '柜台上架后无法通过菜单下架（offers.withdraw）或调价',
+    rootCause:
+      '2a9fa037 已补齐空柜台隐藏与 offers.restock 补货，但 providers.ts 的「组织」与「市集」仍未暴露 offers.withdraw 或调价入口，定错价或想停售时无法撤回。',
+    remedy: '在「组织」与「市集」App 为在售柜台补齐撤下（offers.withdraw）和改价入口。',
+  },
+  {
+    id: 'GAP-RETAIL-LIFECYCLE',
+    severity: 'P1',
+    domain: '零售店主',
+    summary: '开新店、企业注资、记账、亏损关门全无菜单入口；且新开企业无法解析店铺地点',
+    rootCause:
+      'providers.ts 未接入 world.found_enterprise / fund_enterprise / close_enterprise 及 ledger.post / report.period；且 enterprisePlace() 仅查开局静态定义 countyOpeningOfDefinition()，新开企业 placeId 恒为 undefined。',
+    remedy:
+      '在世界层为企业记录绑定的经营场所（或通过 premises 授权解析），并在「组织」App 暴露开店、注资、关门和报表入口。',
+  },
+  {
+    id: 'GAP-PROD-NO-OUTPUT',
+    severity: 'P0',
+    domain: '生产者',
+    summary:
+      '上班（world.work）只发工资不产货，物理生产无菜单、只认个人库存且全部 37 条配方缺「店铺租金」',
+    rootCause:
+      'residentLabor 仅结算工资与体力，不产生物资；materials 生产（production.create/gather/start、stocks.deposit/withdraw）未接入任何二代菜单，且 residentMaterials 仅读写 agent.inventory 不认 enterprise.inventory；全部 37 条配方均需消耗「店铺租金」货物但开局无人持有。',
+    remedy:
+      '打通企业库存与生产工单（或将生产工序接入工作场所「此地」菜单并支持企业原料/成品入库），同时将「店铺租金」改为租约费用而非可消耗原料货物。',
+  },
+  {
+    id: 'GAP-PROD-OWNER-ISOLATED',
+    severity: 'P1',
+    domain: '生产者',
+    summary: '个体户/小作坊主（0 雇员）无法生产成品，也不能把企业积压库存卖给外地',
+    rootCause:
+      '物理生产未接入菜单且只认个人库存；「外地」App 的 export 只检查 agent.inventory 不检查 enterprise.inventory。',
+    remedy:
+      '在作坊「此地」菜单向店主开放生产/经营工序，在「外地」App 向企业主开放企业库存出口（asEnterpriseId）。',
+  },
+  {
+    id: 'GAP-OWNER-PUBLIC-TREASURY-LEAK',
+    severity: 'P0',
+    domain: '零售店主',
+    summary:
+      '全部 10 家私企老板点击「上班」被 publicLabor 当成公岗员工，直接从镇财政领取公职工资（且 0 产出）',
+    rootCause:
+      '私企老板持有 agent.job 但不在 employeeAgentIds 中，hasPrivateEmployment() 返回 false；同时 county-g2 的 publicLabor.configuration.occupationWages 收录了全部 28 种职业（含店主/木工/磨坊工/豆腐工等私营职业）且 locationIds 包含全部 24 个场所，导致私企老板在任意工坊点击「上班」都走 PublicLaborCommitted 扣镇财政发薪。',
+    remedy:
+      'publicLabor.configuration.occupationWages 仅限真实公岗职业（教师/医生/护士/公务员/环卫工）并按 posts 绑定到对应公岗场所；私企老板不可走公岗领财政工资。',
+  },
+  {
+    id: 'GAP-JOBS-PUBLIC-COMMUTE',
+    severity: 'P1',
+    domain: '打工者',
+    summary: '公岗员工（医生/教师/公务员/环卫工）在家时「此地」菜单没有「去上班」入口',
+    rootCause:
+      'providers.ts 的 workplace provider 只遍历 world.enterprises，未查询 world.publicLabor.configuration.posts / locationIds。',
+    remedy: 'workplace provider 对公岗持有人按 publicLabor 岗位地点生成「去上班」移动句柄。',
+  },
+  {
+    id: 'GAP-JOBS-LIFECYCLE',
+    severity: 'P1',
+    domain: '打工者',
+    summary: '菜单无离职、换工作、裁员、讨薪入口；世界层也无辞去公岗的命令',
+    rootCause:
+      'providers.ts 未暴露 world.leave_enterprise / world.layoff_employee / world.claim_wage；AgentJoinEnterprise 拒绝已有工作的人，且世界层不存在退出公岗的命令。',
+    remedy: '在「职场」增加离职/讨薪入口，在「组织」增加裁员入口，并在世界层补齐辞去公岗能力。',
+  },
+  {
+    id: 'GAP-HABIT-BUY-OFFERID',
+    severity: 'P0',
+    domain: '普通消费者',
+    summary:
+      '二代 habit 工具设置 kind=buy 必然失败（且因 { offerId: undefined } 触发 undefined-journal-value / HTTP 400）',
+    rootCause:
+      'residentAgentToolsG2.ts 的 habit 工具 schema 没有 offerId 参数且 habitSet 从不传 offerId；routineTools.ts 的 habitBuyArguments 强制要求 args.offerId 指向已存在柜台，并在抛出 ToolRefusal("habit-buy-needs-a-counter", { offerId }) 时带入 undefined 字段，触发日志序列化抛错 undefined-journal-value（真跑表现为空泛的 town-http-400）。',
+    remedy:
+      '在 habitSet / routineTools 中支持按商品名自动解析可用柜台，并清理 ToolRefusal 中的 undefined 字段（或由柜台句柄直接建立采买习惯）。',
+  },
+  {
+    id: 'GAP-CONSUMER-NO-DOCTOR',
+    severity: 'P0',
+    domain: '普通消费者',
+    summary: '生病居民走到镇卫生院，「此地」菜单没有任何「看病」（world.doctor）入口',
+    rootCause:
+      'providers.ts 的 body provider 只实现了 eat/sleep/work/study，遗漏了 healthcare 场所的 world.doctor，尽管 ACTIVITY_WORDS 已预留 healthcare: 看病。',
+    remedy:
+      '在 body provider 中当场所具有 health 亲和度或 kind=healthcare 时生成 world.doctor 菜单句柄并显示诊费。',
+  },
+  {
+    id: 'GAP-CONSUMER-NO-TRANSIT',
+    severity: 'P1',
+    domain: '普通消费者',
+    summary: 'go(how=transit) 在 county-g2 永远失败；W3 跨区公交线路未接入菜单和 go',
+    rootCause:
+      'bodyRoute.ts 只读 world.publicTransit（在 county-g2 中未启用为 null），而 county-g2 启用的 w3City.transit（transit-line.board）仅藏在 feature.invoke 中。',
+    remedy:
+      '统一公交接入：将 cross-district-transit-v1 或 publicTransit 接入 bodyRoute 与场所菜单。',
+  },
+  {
+    id: 'GAP-CREDIT-NO-BANK-BORROW',
+    severity: 'P0',
+    domain: '借贷',
+    summary:
+      '「银行」App 仍缺向镇银行借款（world.borrow）与还违约贷（world.repay_loan）入口（2a9fa037 仅加了私人借贷协议，镇银行 96,000 元仍无法放贷）',
+    rootCause:
+      'providers.ts 的 banking provider 只挂载了 world.deposit / world.withdraw，borrowing provider 仅挂了私人 agreements.propose，未挂载已实现的 world.borrow 与 world.repay_loan。',
+    remedy: '在「银行」App 增加向镇银行借款（显示授信额度与利率）和还违约贷款菜单句柄。',
+  },
+  {
+    id: 'GAP-CREDIT-RESPOND-NO-ENFORCE',
+    severity: 'P0',
+    domain: '借贷',
+    summary: '押货借钱/房产抵押违约后，债权人无法通过二代 respond 工具收走押品（缺 enforce）',
+    rootCause:
+      'agreementTools.ts 的 obligations.release 已实现 act=enforce，agreementViews.ts 也提示「或收走押品抵债」，但 residentAgentToolsG2.ts 的 respond.answer 枚举遗漏了 enforce，且 propose 描述未列出 secured-loan/mortgage。',
+    remedy:
+      '在 residentAgentToolsG2.ts 的 respond.answer 枚举加入 enforce，并在 propose 说明中列出 secured-loan 与 mortgage 模板。',
+  },
+  {
+    id: 'GAP-HOUSING-NO-LEASE-MENU',
+    severity: 'P1',
+    domain: '房东与租客',
+    summary:
+      '无租房/换房/续租/房产交易菜单，且 county-g2 开局 propertyRegistry 与 landTenure 为空（无法房产抵押或签租约）',
+    rootCause:
+      'world.choose_residence / upgrade_home / housing.lower / lease.sign / property.sell 均未接入菜单；county-g2 开局未将住宅与商铺产权写入 propertyRegistry（w3City.rents 仅是静态参考价）。',
+    remedy:
+      '开局将真实住宅与商铺产权落入 propertyRegistry/landTenure，并在菜单或协议模板中提供租房与房产过户入口。',
+  },
+  {
+    id: 'GAP-HOUSEHOLD-UNREGISTERED-NO-MENU',
+    severity: 'P1',
+    domain: '家庭',
+    summary:
+      '开局 16 户家庭未注册进 state.households，且家庭分摊/照护/继承（household.*）无任何菜单或二代工具',
+    rootCause:
+      'state.ts 以 emptyHouseholdRegistry() 初始化，开局亲属仅在档案文案里；household.propose / agree / succession 全在命令树中，未接入菜单或二代工具。',
+    remedy:
+      '建镇时将开局家庭成员写入 households 注册表以启用继承与照护，并为家庭分摊/照护/遗嘱提供二代协议模板或菜单入口。',
+  },
+  {
+    id: 'GAP-GOV-PROPOSE-OFFICE-MISSING',
+    severity: 'P1',
+    domain: '政务',
+    summary:
+      '「政务」App 只有投票和选举，缺发起提案/结票/执行/参选/履职；且 county-g2 未启用公职席位，导致政务 App 100% 为空',
+    rootCause:
+      'providers.ts 的 government provider 仅暴露 governance.vote / governance.elect；且 runProfile.ts 未为 county-g2 启用 publicOffices，也没有提案自动结票或菜单发起入口。',
+    remedy:
+      '为 county-g2 启用基础公职席位（含法官/镇长等），并在「政务」App 补齐提案、结票/执行与参选入口。',
+  },
+  {
+    id: 'GAP-DISPUTES-NO-TOWN-JUDGE',
+    severity: 'P0',
+    domain: '纠纷',
+    summary:
+      '对开局欠款、未指定仲裁人的协议或非合同纠纷起诉（appeal file）全部因 case:no-judge 失败',
+    rootCause:
+      'county-g2 未启用 publicOffices/courts，courtJudgeOf() 恒返回 undefined，导致无约定仲裁人的案件一律报 case:no-judge；此外二代 appeal 工具缺少 against/cite 参数，无法起诉非合同纠纷（如开局方桌尾款争议）。',
+    remedy:
+      '在 county-g2 建镇时配置法官公职（或开局在任法官），并在二代 appeal 工具补齐 against/cite 参数支持非合同侵权/争议起诉。',
+  },
+  {
+    id: 'GAP-EXTERNAL-NO-MIGRANT-MENU',
+    severity: 'P2',
+    domain: '外部',
+    summary:
+      '外来务工与落户（migrant.hire / pay / rent / remit / naturalization）全部藏在 feature.invoke，无菜单入口',
+    rootCause:
+      'W3 migrant-labor-v1 已在 county-g2 启用，但所有操作仅注册在 featureCommandTool 中，未接入职场/组织/此地菜单。',
+    remedy: '当外来务工者到镇时，在「此地」或「职场」菜单暴露雇佣、发薪与租房入口。',
+  },
+  {
+    id: 'GAP-INFO-NO-CONTACT-EXCHANGE',
+    severity: 'P0',
+    domain: '信息',
+    summary: '陌生人面对面说话后仍无法交换联系方式或引荐，永远无法转为私信联系人',
+    rootCause:
+      'county-g2 启用了 contact-book-v1 与 introductions-v1，messages.send 强制校验联系人；但 contacts.exchange 与 introduction.propose/accept 仅在 feature.invoke 中，未接入「此地」菜单或任何二代工具。',
+    remedy:
+      '在「此地」菜单对同地陌生人提供「交换联系方式」句柄，或在面对面 say/propose 流程中提供引荐与交换入口。',
+  },
+  {
+    id: 'GAP-INFO-NO-NOTICE-MENU',
+    severity: 'P2',
+    domain: '信息',
+    summary: '居民看得到场所告示，却没有任何菜单或二代工具可以张贴/撤下告示（notice.post）',
+    rootCause:
+      'place-notices-v1 已启用，简报展示「这里贴着」，但 notice.post / notice.withdraw 仅在 feature.invoke 中，未接入「此地」菜单。',
+    remedy: '在公共场所「此地」菜单增加张贴/查看/撤下告示的句柄。',
+  },
+];
+
+const GAPS_BY_ID = new Map(KNOWN_GEN2_LOOP_GAPS.map((gap) => [gap.id, gap]));
+
+export type LoopStepRecord = {
+  readonly step: string;
+  readonly ok: boolean;
+  readonly detail: string;
+};
+
+export type LoopOutcome = 'passed' | 'known-gap' | 'fixed-gap' | 'failed';
+
+export type LoopAuditResult = {
+  readonly id: string;
+  readonly domain: string;
+  readonly title: string;
+  readonly role: string;
+  readonly outcome: LoopOutcome;
+  readonly knownGapId?: string;
+  readonly severity?: LoopSeverity;
+  readonly brokenAtStep?: string;
+  readonly reason?: string;
+  readonly steps: readonly LoopStepRecord[];
+};
+
+export type Gen2LoopAuditReport = {
+  readonly profile: 'county-g2';
+  readonly seed: string;
+  readonly total: number;
+  readonly passed: number;
+  readonly knownGaps: number;
+  readonly fixedGaps: number;
+  readonly failed: number;
+  readonly results: readonly LoopAuditResult[];
+};
+
+type MenuItem = { readonly handle: string; readonly label: string };
+type G2CallOutcome = {
+  readonly ok: boolean;
+  readonly capability?: string;
+  readonly parsed: Record<string, unknown> | undefined;
+  readonly raw: string;
+  readonly error?: string;
+};
+
+const HOUR_MS = 3_600_000;
+
+function parseJsonObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseMenuLines(lines: readonly string[]): MenuItem[] {
+  const items: MenuItem[] = [];
+  for (const line of lines) {
+    const match = /^\[(h[a-z0-9]+)\]\s*(.+)$/u.exec(line);
+    if (match !== null) items.push({ handle: match[1]!, label: match[2]! });
+  }
+  return items;
+}
+
+/**
+ * A deterministic resident harness restricted strictly to generation-2 tools (never `town`/`org`).
+ */
+class Gen2Harness {
+  readonly runtime: OpenSocietyRuntime;
+  private readonly dir: string;
+  private readonly steps: LoopStepRecord[] = [];
+  private seq = 0;
+
+  constructor(seed: string) {
+    this.dir = mkdtempSync(join(tmpdir(), 'g2-loop-audit-'));
+    const manifest = createTownManifest({
+      profile: 'county-g2',
+      count: 40,
+      seed,
+      ...townV2LifeFeatures(1),
+    });
+    this.runtime = new OpenSocietyRuntime(this.dir, manifest);
+  }
+
+  close(): void {
+    this.runtime.close();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  record(step: string, ok: boolean, detail: string): void {
+    this.steps.push({ step, ok, detail });
+  }
+
+  recordedSteps(): readonly LoopStepRecord[] {
+    return [...this.steps];
+  }
+
+  /** Execute one generation-2 tool call; `town` and `org` are explicitly forbidden. */
+  async g2(
+    actorId: string,
+    toolName: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<G2CallOutcome> {
+    if (toolName === 'town' || toolName === 'org')
+      throw new Error(`forbidden-tree-tool:${toolName}`);
+    const dummyConnection: TownConnection = {
+      endpoint: 'in-process://loop-audit',
+      token: actorId,
+    };
+    const invoke = (request: OpenToolRequest) => {
+      const result = this.runtime.invoke(actorId, {
+        ...request,
+        requestId: `loop-${++this.seq}`,
+      });
+      return Promise.resolve(result);
+    };
+    this.runtime.beginTurn(actorId);
+    try {
+      const outcome = await executeG2Tool(toolName, args, dummyConnection, invoke);
+      const parsed = parseJsonObject(outcome.content);
+      const error =
+        typeof parsed?.error === 'string' ? parsed.error : outcome.ok ? undefined : outcome.content;
+      return {
+        ok: outcome.ok,
+        ...(outcome.capability === undefined ? {} : { capability: outcome.capability }),
+        parsed,
+        raw: outcome.content,
+        ...(error === undefined ? {} : { error }),
+      };
+    } finally {
+      this.runtime.finishTurn(actorId, { summary: 'loop-audit' });
+    }
+  }
+
+  async look(
+    actorId: string,
+    options: { readonly app?: string; readonly more?: boolean } = {},
+  ): Promise<{
+    readonly ok: boolean;
+    readonly items: readonly MenuItem[];
+    readonly lines: readonly string[];
+    readonly raw: string;
+  }> {
+    const args: Record<string, unknown> = {};
+    if (options.app !== undefined) args.app = options.app;
+    if (options.more !== undefined) args.more = options.more;
+    const res = await this.g2(actorId, 'look', args);
+    const data = res.parsed?.data as { menu?: readonly string[] } | undefined;
+    const lines = Array.isArray(data?.menu)
+      ? data.menu.filter((entry): entry is string => typeof entry === 'string')
+      : [];
+    return { ok: res.ok, items: parseMenuLines(lines), lines, raw: res.raw };
+  }
+
+  /** Collect every menu item visible to `actorId` across `此地` and all 6 apps. */
+  async lookEverywhere(
+    actorId: string,
+  ): Promise<readonly (MenuItem & { readonly where: string })[]> {
+    const apps = [undefined, '市集', '银行', '职场', '政务', '外地', '组织'] as const;
+    const all: (MenuItem & { readonly where: string })[] = [];
+    for (const app of apps) {
+      const menu = await this.look(actorId, { ...(app === undefined ? {} : { app }), more: true });
+      for (const item of menu.items) all.push({ ...item, where: app ?? '此地' });
+    }
+    return all;
+  }
+
+  async pickAndDo(
+    actorId: string,
+    input: {
+      readonly step: string;
+      readonly app?: string;
+      readonly more?: boolean;
+      readonly match: RegExp;
+      readonly quantity?: string;
+      readonly amount?: string;
+      readonly maxPrice?: string;
+    },
+  ): Promise<{ readonly ok: boolean; readonly item?: MenuItem; readonly outcome?: G2CallOutcome }> {
+    const menu = await this.look(actorId, {
+      ...(input.app === undefined ? {} : { app: input.app }),
+      ...(input.more === undefined ? {} : { more: input.more }),
+    });
+    const item = menu.items.find((candidate) => input.match.test(candidate.label));
+    if (item === undefined) {
+      this.record(
+        input.step,
+        false,
+        `菜单(${input.app ?? '此地'})未找到匹配 ${String(input.match)}；现有 ${menu.items.length} 项：${menu.lines.slice(0, 4).join(' | ')}`,
+      );
+      return { ok: false };
+    }
+    const doArgs: Record<string, unknown> = { handle: item.handle };
+    if (input.app !== undefined) doArgs.app = input.app;
+    if (input.quantity !== undefined) doArgs.quantity = input.quantity;
+    if (input.amount !== undefined) doArgs.amount = input.amount;
+    if (input.maxPrice !== undefined) doArgs.maxPrice = input.maxPrice;
+    const outcome = await this.g2(actorId, 'do', doArgs);
+    this.record(
+      input.step,
+      outcome.ok,
+      outcome.ok
+        ? `[${item.handle}] ${item.label}`
+        : `[${item.handle}] ${item.label} -> 失败: ${outcome.error ?? outcome.raw}`,
+    );
+    return { ok: outcome.ok, item, outcome };
+  }
+
+  /** Move via G2 `go` and advance simulated time until arrival (up to 4 hours). */
+  async goAndArrive(
+    actorId: string,
+    to: string,
+    how: 'walk' | 'transit' | 'auto' = 'walk',
+  ): Promise<{ readonly ok: boolean; readonly reason?: string }> {
+    const planned = await this.g2(actorId, 'go', { to, how });
+    if (!planned.ok) return { ok: false, reason: planned.error ?? planned.raw };
+    const maxSteps = 48;
+    for (let i = 0; i < maxSteps; i += 1) {
+      if (
+        this.runtime.state.world.agents[actorId]?.locationId === to &&
+        this.runtime.state.world.transitByAgent?.[actorId] === undefined
+      )
+        return { ok: true };
+      const intent = this.runtime.state.residents[actorId]?.body?.intent;
+      if (
+        intent?.status === 'stopped' ||
+        intent?.status === 'cancelled' ||
+        intent?.status === 'exited'
+      ) {
+        const reason = intent.stop?.reason ?? `body-${intent.status}`;
+        return { ok: false, reason };
+      }
+      this.advance(5 * 60_000);
+    }
+    const at = this.runtime.state.world.agents[actorId]?.locationId ?? 'null';
+    return { ok: at === to, ...(at === to ? {} : { reason: `still-at:${at}` }) };
+  }
+
+  advance(ms: number): void {
+    const chunk = 6 * HOUR_MS;
+    let remaining = ms;
+    while (remaining > 0) {
+      const step = Math.min(chunk, remaining);
+      const res = this.runtime.advanceTime(step, `loop-adv-${++this.seq}`);
+      if (!res.ok) throw new Error(`advance-failed:${res.error}`);
+      remaining -= step;
+    }
+  }
+
+  advanceTo(targetMs: number): void {
+    const chunk = 6 * HOUR_MS;
+    while (this.runtime.state.world.clock.now < targetMs) {
+      const remaining = targetMs - this.runtime.state.world.clock.now;
+      const step = Math.min(chunk, remaining);
+      const res = this.runtime.advanceTime(step, `loop-adv-${++this.seq}`);
+      if (!res.ok) throw new Error(`advance-failed:${res.error}`);
+    }
+  }
+
+  /** Wait for an active `world.move` transit to arrive (up to 4 hours). */
+  waitForArrival(actorId: string, to: string): boolean {
+    for (let i = 0; i < 48; i += 1) {
+      if (
+        this.runtime.state.world.agents[actorId]?.locationId === to &&
+        this.runtime.state.world.transitByAgent?.[actorId] === undefined
+      )
+        return true;
+      this.advance(5 * 60_000);
+    }
+    return this.runtime.state.world.agents[actorId]?.locationId === to;
+  }
+
+  contactEntries(): readonly { readonly ownerId: string; readonly contactId: string }[] {
+    const contacts = this.runtime.state.w2b?.families['contacts'];
+    const entries = (contacts?.['entries'] ?? {}) as Record<
+      string,
+      { readonly ownerId: string; readonly contactId: string }
+    >;
+    return Object.values(entries);
+  }
+
+  agent(id: string) {
+    const found = this.runtime.state.world.agents[id];
+    if (found === undefined) throw new Error(`missing-agent:${id}`);
+    return found;
+  }
+
+  enterprise(id: string) {
+    const found = this.runtime.state.world.enterprises[id];
+    if (found === undefined) throw new Error(`missing-enterprise:${id}`);
+    return found;
+  }
+
+  moneySupply(): number {
+    return this.runtime.state.world.moneySupply;
+  }
+
+  findUnemployed(minBalanceCents = 50_000): string {
+    const contenders = new Set(
+      (this.runtime.manifest.townDefinition?.gen2?.circumstances?.competitions ?? [])
+        .filter((entry) => entry.kind === 'same-post')
+        .flatMap((entry) => entry.contenderIds),
+    );
+    const workingAge = Object.values(this.runtime.state.world.agents).filter(
+      (a) => a.job === null && a.balance >= minBalanceCents && contenders.has(a.agentId),
+    );
+    const pool =
+      workingAge.length > 0
+        ? workingAge
+        : Object.values(this.runtime.state.world.agents).filter(
+            (a) => a.job === null && a.balance >= minBalanceCents,
+          );
+    const found = pool.sort(
+      (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
+    )[0];
+    if (found === undefined) throw new Error('no-unemployed-resident');
+    return found.agentId;
+  }
+
+  findPublicWorker(occupation: string): string {
+    const found = Object.values(this.runtime.state.world.agents)
+      .filter((a) => a.job === occupation)
+      .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0];
+    if (found === undefined) throw new Error(`no-public-worker:${occupation}`);
+    return found.agentId;
+  }
+}
+
+type LoopCheckResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly step: string;
+      readonly reason: string;
+      /** True when the failure occurred at the expected breakpoint rather than an earlier prerequisite. */
+      readonly atRegisteredBreakpoint?: boolean;
+    };
+
+export type Gen2LoopDefinition = {
+  readonly id: string;
+  readonly domain: string;
+  readonly title: string;
+  readonly role: string;
+  readonly knownGapId?: string;
+  readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
+};
+
+export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
+  // ── 1. 零售店主 ─────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'retail.shelve-and-sell',
+    domain: '零售店主',
+    title: '到店上架库存 → 顾客到店购买 → 货款入企业账',
+    role: '惠民超市店主 + 普通居民',
+    run: async (h) => {
+      const shop = h.enterprise('supermarket');
+      const owner = shop.ownerAgentId;
+      const buyer = h.findUnemployed(50_000);
+      const arriveOwner = await h.goAndArrive(owner, 'county-supermarket');
+      h.record(
+        '店主到店',
+        arriveOwner.ok,
+        arriveOwner.ok ? '已到惠民超市' : `${arriveOwner.reason}`,
+      );
+      if (!arriveOwner.ok) return { ok: false, step: '店主到店', reason: `${arriveOwner.reason}` };
+
+      const shelve = await h.pickAndDo(owner, {
+        step: '组织 App 上架大米',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*大米.*摆上柜台/u,
+        amount: '8 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '组织 App 上架大米', reason: 'shelve-failed' };
+
+      const arriveBuyer = await h.goAndArrive(buyer, 'county-supermarket');
+      h.record(
+        '顾客到店',
+        arriveBuyer.ok,
+        arriveBuyer.ok ? '已到惠民超市' : `${arriveBuyer.reason}`,
+      );
+      if (!arriveBuyer.ok) return { ok: false, step: '顾客到店', reason: `${arriveBuyer.reason}` };
+
+      // Snapshot accounts right before the counter trade (no clock advance during buy-now).
+      const moneyBefore = h.moneySupply();
+      const ownerCashBefore = h.agent(owner).balance;
+      const shopCashBefore = h.enterprise('supermarket').balance;
+      const buyerCashBefore = h.agent(buyer).balance;
+      const buyerRiceBefore = h.agent(buyer).inventory['大米'] ?? 0;
+
+      const buy = await h.pickAndDo(buyer, {
+        step: '此地菜单柜台购买 2 份大米',
+        match: /买 大米，每份 8 元/u,
+        quantity: '2',
+      });
+      if (!buy.ok) return { ok: false, step: '此地菜单柜台购买 2 份大米', reason: 'buy-failed' };
+
+      const shopCashDelta = h.enterprise('supermarket').balance - shopCashBefore;
+      const ownerCashDelta = h.agent(owner).balance - ownerCashBefore;
+      const buyerCashDelta = buyerCashBefore - h.agent(buyer).balance;
+      const buyerRiceDelta = (h.agent(buyer).inventory['大米'] ?? 0) - buyerRiceBefore;
+      const conserved = h.moneySupply() === moneyBefore;
+      const ok =
+        shopCashDelta === 1_600 &&
+        ownerCashDelta === 0 &&
+        buyerCashDelta === 1_600 &&
+        buyerRiceDelta === 2 &&
+        conserved;
+      h.record(
+        '核对账目与库存',
+        ok,
+        `企业收 ${shopCashDelta / 100}元 / 店主个人变 ${ownerCashDelta / 100}元 / 买家付 ${buyerCashDelta / 100}元 / 买家得大米 ${buyerRiceDelta} / 货币守恒=${conserved}`,
+      );
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '核对账目与库存', reason: 'accounting-mismatch' };
+    },
+  },
+  {
+    id: 'retail.restock-from-outside-into-enterprise',
+    domain: '零售店主',
+    title: '零售店通过「外地」App 以店名义进货补齐企业库存',
+    role: '镇口小卖部店主',
+    run: async (h) => {
+      const shop = h.enterprise('grocery');
+      const owner = shop.ownerAgentId;
+      const shopCashBefore = shop.balance;
+      const shopStockBefore = shop.inventory['日用品'] ?? 0;
+      const ownerCashBefore = h.agent(owner).balance;
+      const ownerStockBefore = h.agent(owner).inventory['日用品'] ?? 0;
+
+      const buy = await h.pickAndDo(owner, {
+        step: '外地 App 以店名义采购日用品',
+        app: '外地',
+        more: true,
+        match: /以镇口小卖部的名义从外地进 日用品/u,
+        quantity: '5',
+      });
+      if (!buy.ok)
+        return {
+          ok: false,
+          step: '外地 App 以店名义采购日用品',
+          reason: 'outside-enterprise-buy-failed',
+        };
+
+      const shopCashDelta = shopCashBefore - h.enterprise('grocery').balance;
+      const shopStockDelta = (h.enterprise('grocery').inventory['日用品'] ?? 0) - shopStockBefore;
+      const ownerCashDelta = ownerCashBefore - h.agent(owner).balance;
+      const ownerStockDelta = (h.agent(owner).inventory['日用品'] ?? 0) - ownerStockBefore;
+      const rightAccount =
+        shopCashDelta > 0 && shopStockDelta === 5 && ownerCashDelta === 0 && ownerStockDelta === 0;
+      h.record(
+        '核对进货入账账户（企业 vs 个人）',
+        rightAccount,
+        `企业支出 ${shopCashDelta / 100}元、企业库存+${shopStockDelta}；个人支出 ${ownerCashDelta / 100}元、个人口袋+${ownerStockDelta}`,
+      );
+      return rightAccount
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对进货入账账户（企业 vs 个人）',
+            reason: 'wrong-account-for-enterprise-outside-buy',
+          };
+    },
+  },
+  {
+    id: 'retail.wholesale-local-b2b',
+    domain: '零售店主',
+    title: '零售店向本镇农场批发蔬菜并进入企业库存',
+    role: '镇口小卖部店主 + 丰收种植合作社',
+    knownGapId: 'GAP-RETAIL-LOCAL-B2B',
+    run: async (h) => {
+      const farm = h.enterprise('farm-coop');
+      const grocery = h.enterprise('grocery');
+      const arriveFarm = await h.goAndArrive(farm.ownerAgentId, 'farm-fields');
+      if (!arriveFarm.ok) return { ok: false, step: '农场主到场', reason: `${arriveFarm.reason}` };
+      const shelve = await h.pickAndDo(farm.ownerAgentId, {
+        step: '农场主上架蔬菜',
+        app: '组织',
+        more: true,
+        match: /丰收种植合作社.*蔬菜.*摆上柜台/u,
+        amount: '3 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '农场主上架蔬菜', reason: 'farm-shelve-failed' };
+
+      const arriveBuyer = await h.goAndArrive(grocery.ownerAgentId, 'farm-fields');
+      if (!arriveBuyer.ok)
+        return { ok: false, step: '小卖部店主到农场进货', reason: `${arriveBuyer.reason}` };
+
+      const shopCashBefore = grocery.balance;
+      const shopVegBefore = grocery.inventory['蔬菜'] ?? 0;
+      const buy = await h.pickAndDo(grocery.ownerAgentId, {
+        step: '小卖部店主在农场柜台买 5 份蔬菜',
+        match: /买 蔬菜，每份 3 元/u,
+        quantity: '5',
+      });
+      if (!buy.ok)
+        return { ok: false, step: '小卖部店主在农场柜台买 5 份蔬菜', reason: 'local-buy-failed' };
+
+      // Check whether it entered enterprise stock or whether any menu allows transferring to enterprise.
+      const shopStockDelta = (h.enterprise('grocery').inventory['蔬菜'] ?? 0) - shopVegBefore;
+      const shopCashDelta = shopCashBefore - h.enterprise('grocery').balance;
+      const menus = await h.lookEverywhere(grocery.ownerAgentId);
+      const transferHandle = menus.find((item) => /入库|转入.*小卖部|企业库存/u.test(item.label));
+      const ok = (shopStockDelta === 5 && shopCashDelta > 0) || transferHandle !== undefined;
+      h.record(
+        '核对本镇批发是否入企业库存',
+        ok,
+        `企业库存+${shopStockDelta}、企业支出 ${shopCashDelta / 100}元、个人口袋蔬菜=${h.agent(grocery.ownerAgentId).inventory['蔬菜'] ?? 0}、个人→企业入库菜单=${transferHandle ? '有' : '无'}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对本镇批发是否入企业库存',
+            reason: 'local-wholesale-stuck-in-personal-inventory',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'retail.restock-sold-out-shelf',
+    domain: '零售店主',
+    title: '柜台卖空后隐藏空架 → 外地以店名义进货 → 店里补上柜台 → 顾客再次买到',
+    role: '惠民超市店主 + 顾客',
+    run: async (h) => {
+      const shop = h.enterprise('supermarket');
+      const owner = shop.ownerAgentId;
+      const buyer = h.findUnemployed(100_000);
+      await h.goAndArrive(owner, 'county-supermarket');
+      const shelve = await h.pickAndDo(owner, {
+        step: '上架全部 2 台家电',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*家电.*摆上柜台/u,
+        amount: '100 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '上架全部 2 台家电', reason: 'shelve-failed' };
+
+      await h.goAndArrive(buyer, 'county-supermarket');
+      const buyAll = await h.pickAndDo(buyer, {
+        step: '顾客买空全部 2 台家电',
+        match: /买 家电，每份 100 元/u,
+        quantity: '2',
+      });
+      if (!buyAll.ok) return { ok: false, step: '顾客买空全部 2 台家电', reason: 'buy-failed' };
+
+      const buyerMenuAfter = await h.look(buyer, { more: true });
+      const stillAdvertised = buyerMenuAfter.items.some((item) => /买 家电/u.test(item.label));
+      h.record(
+        '核对售罄后顾客菜单隐藏空柜台',
+        !stillAdvertised,
+        `架上0仍对顾客展示=${stillAdvertised}`,
+      );
+      if (stillAdvertised)
+        return { ok: false, step: '核对售罄后顾客菜单隐藏空柜台', reason: 'empty-shelf-shown' };
+
+      const importMore = await h.pickAndDo(owner, {
+        step: '外地 App 以惠民超市名义进 2 台家电',
+        app: '外地',
+        more: true,
+        match: /以惠民超市的名义从外地进 家电/u,
+        quantity: '2',
+      });
+      if (!importMore.ok)
+        return { ok: false, step: '外地 App 以惠民超市名义进 2 台家电', reason: 'import-failed' };
+
+      const restock = await h.pickAndDo(owner, {
+        step: '组织 App 把家电补上柜台',
+        app: '组织',
+        more: true,
+        match: /把惠民超市的 家电 补上柜台/u,
+        quantity: '2',
+      });
+      if (!restock.ok)
+        return { ok: false, step: '组织 App 把家电补上柜台', reason: 'restock-failed' };
+
+      const shopCashBefore = h.enterprise('supermarket').balance;
+      const buyAgain = await h.pickAndDo(buyer, {
+        step: '顾客再次购买 1 台补货后的家电',
+        match: /买 家电，每份 100 元/u,
+        quantity: '1',
+      });
+      if (!buyAgain.ok)
+        return { ok: false, step: '顾客再次购买 1 台补货后的家电', reason: 'rebuy-failed' };
+
+      const shopGain = h.enterprise('supermarket').balance - shopCashBefore;
+      const ok = shopGain === 10_000;
+      h.record('核对补货后再次成交入企业账', ok, `企业入账 ${shopGain / 100}元`);
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '核对补货后再次成交入企业账', reason: 'rebuy-accounting-mismatch' };
+    },
+  },
+  {
+    id: 'retail.withdraw-or-reprice-counter',
+    domain: '零售店主',
+    title: '柜台上架后店主可通过「组织」App 撤下或调价',
+    role: '惠民超市店主',
+    knownGapId: 'GAP-RETAIL-NO-WITHDRAW-REPRICE',
+    run: async (h) => {
+      const shop = h.enterprise('supermarket');
+      const owner = shop.ownerAgentId;
+      await h.goAndArrive(owner, 'county-supermarket');
+      const shelve = await h.pickAndDo(owner, {
+        step: '上架家电',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*家电.*摆上柜台/u,
+        amount: '100 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '上架家电', reason: 'shelve-failed' };
+
+      const orgMenu = await h.look(owner, { app: '组织', more: true });
+      const hasWithdrawOrReprice = orgMenu.items.some((item) =>
+        /(下架|撤下|停售|调价|改价).*家电|家电.*(下架|撤下|停售|调价|改价)/u.test(item.label),
+      );
+      h.record(
+        '检查组织 App 撤下或调价入口',
+        hasWithdrawOrReprice,
+        `撤下/调价入口=${hasWithdrawOrReprice}`,
+      );
+      return hasWithdrawOrReprice
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查组织 App 撤下或调价入口',
+            reason: 'no-counter-withdraw-or-reprice-menu',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'retail.remote-shelve-from-home',
+    domain: '零售店主',
+    title: '店主在家打开远程「组织」App 不误展到店上架句柄',
+    role: '张木匠家具铺店主',
+    run: async (h) => {
+      const shop = h.enterprise('carpentry');
+      const owner = shop.ownerAgentId;
+      const home = h.agent(owner).residenceLocationId;
+      if (home === null || home === undefined)
+        return { ok: false, step: '定位店主住处', reason: 'no-residence' };
+      const atHome = await h.goAndArrive(owner, home);
+      if (!atHome.ok) return { ok: false, step: '店主回家', reason: `${atHome.reason}` };
+
+      const orgMenu = await h.look(owner, { app: '组织', more: true });
+      const shelveItem = orgMenu.items.find((item) => /家具.*摆上柜台/u.test(item.label));
+      if (shelveItem === undefined) {
+        h.record('在家看组织 App', true, '未在远程 App 展示到店才可用的上架句柄');
+        return { ok: true };
+      }
+      const attempt = await h.g2(owner, 'do', {
+        handle: shelveItem.handle,
+        app: '组织',
+        amount: '200 元',
+      });
+      h.record(
+        '在家点组织 App 上架句柄',
+        attempt.ok,
+        attempt.ok ? '成功' : `被拒: ${attempt.error ?? attempt.raw}`,
+      );
+      return attempt.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '在家点组织 App 上架句柄',
+            reason: attempt.error ?? 'remote-shelve-refused',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'retail.found-fund-close-enterprise',
+    domain: '零售店主',
+    title: '菜单支持开新店、注资、记账报表与亏损关门',
+    role: '有资金的居民 / 店主',
+    knownGapId: 'GAP-RETAIL-LIFECYCLE',
+    run: async (h) => {
+      const owner = h.enterprise('grocery').ownerAgentId;
+      const menus = await h.lookEverywhere(owner);
+      const hasFound = menus.some((i) => /开店|创办企业|新设企业/u.test(i.label));
+      const hasFund = menus.some((i) => /注资|充资|增资/u.test(i.label));
+      const hasBook = menus.some((i) => /记账|账本|报表|损益/u.test(i.label));
+      const hasClose = menus.some((i) => /关门|注销企业|关闭企业/u.test(i.label));
+      const ok = hasFound && hasFund && hasBook && hasClose;
+      h.record(
+        '检索全菜单企业生命周期入口',
+        ok,
+        `开店=${hasFound} 注资=${hasFund} 记账=${hasBook} 关门=${hasClose}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检索全菜单企业生命周期入口',
+            reason: 'enterprise-lifecycle-missing-from-menus',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 2. 生产者 ───────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'production.work-and-produce-output',
+    domain: '生产者',
+    title: '作坊/磨坊/面馆通过上班或菜单工序把原料加工为成品入企业库存',
+    role: '老周磨坊雇工 + 磨坊主',
+    knownGapId: 'GAP-PROD-NO-OUTPUT',
+    run: async (h) => {
+      const mill = h.enterprise('mill');
+      const worker = mill.employeeAgentIds[0]!;
+      const flourBefore = mill.inventory['面粉'] ?? 0;
+      const riceBefore = mill.inventory['大米'] ?? 0;
+
+      const arrive = await h.goAndArrive(worker, 'county-mill');
+      if (!arrive.ok) return { ok: false, step: '雇工到磨坊', reason: `${arrive.reason}` };
+
+      const work = await h.pickAndDo(worker, {
+        step: '磨坊雇工上班 4 小时',
+        match: /上班做磨坊工/u,
+        quantity: '4',
+      });
+      if (!work.ok) return { ok: false, step: '磨坊雇工上班 4 小时', reason: 'work-failed' };
+      h.advance(4 * HOUR_MS + 60_000);
+
+      const flourAfterWork = h.enterprise('mill').inventory['面粉'] ?? 0;
+      const riceAfterWork = h.enterprise('mill').inventory['大米'] ?? 0;
+      const producedByWork = flourAfterWork > flourBefore || riceAfterWork > riceBefore;
+
+      // Also check whether either worker or owner has ANY production menu item at the workshop.
+      const workerMenus = await h.lookEverywhere(worker);
+      await h.goAndArrive(mill.ownerAgentId, 'county-mill');
+      const ownerMenus = await h.lookEverywhere(mill.ownerAgentId);
+      const prodHandle = [...workerMenus, ...ownerMenus].find((item) =>
+        /生产|加工|磨面|做面|配方|采掘|采集/u.test(item.label),
+      );
+      const ok = producedByWork || prodHandle !== undefined;
+      h.record(
+        '核对上班产出与物理生产菜单入口',
+        ok,
+        `上班后磨坊面粉Δ=${flourAfterWork - flourBefore}、大米Δ=${riceAfterWork - riceBefore}；全菜单生产入口=${prodHandle ? prodHandle.label : '无'}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对上班产出与物理生产菜单入口',
+            reason: 'work-yields-zero-goods-and-no-production-menu',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'production.owner-self-work-and-export',
+    domain: '生产者',
+    title: '单人作坊主在自己作坊经营产出并出口企业库存',
+    role: '豆香豆腐坊主（0 雇员）',
+    knownGapId: 'GAP-PROD-OWNER-ISOLATED',
+    run: async (h) => {
+      const tofu = h.enterprise('tofu');
+      const owner = tofu.ownerAgentId;
+      await h.goAndArrive(owner, 'county-tofu');
+      const here = await h.look(owner, { more: true });
+      const canProduce = here.items.some((i) => /生产|加工|做豆腐/u.test(i.label));
+      const outside = await h.look(owner, { app: '外地', more: true });
+      const canExportEnterprise = outside.items.some((i) => /卖给外地 (豆腐|大豆)/u.test(i.label));
+      const ok = canProduce && canExportEnterprise;
+      h.record(
+        '核对个体作坊主生产与企业出口入口',
+        ok,
+        `作坊此地可生产=${canProduce}；外地可卖企业库存大豆/豆腐=${canExportEnterprise}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对个体作坊主生产与企业出口入口',
+            reason: 'owner-cannot-produce-or-export-enterprise-stock',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'retail.owner-work-must-not-drain-treasury',
+    domain: '零售店主',
+    title: '私企店主在自己店里操作不应从镇财政领取公岗工资',
+    role: '镇口小卖部店主',
+    knownGapId: 'GAP-OWNER-PUBLIC-TREASURY-LEAK',
+    run: async (h) => {
+      const shop = h.enterprise('grocery');
+      const owner = shop.ownerAgentId;
+      await h.goAndArrive(owner, 'county-grocery');
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const ownerCashBefore = h.agent(owner).balance;
+      const work = await h.pickAndDo(owner, {
+        step: '检查私企店主在店里是否有「上班」句柄并执行',
+        match: /上班做店主/u,
+        quantity: '4',
+      });
+      if (!work.ok) {
+        h.record('私企店主未走公岗领薪', true, '店主不再被 publicLabor 当作公岗员工');
+        return { ok: true };
+      }
+      h.advance(4 * HOUR_MS + 60_000);
+      const treasuryDrop = treasuryBefore - (h.runtime.state.world.treasury ?? 0);
+      const ownerGain = h.agent(owner).balance - ownerCashBefore;
+      const leaked = treasuryDrop > 0 && ownerGain > 0;
+      h.record(
+        '核对镇财政是否被私企店主「上班」扣款',
+        !leaked,
+        `财政变化 -${treasuryDrop / 100}元 / 店主个人净得 +${ownerGain / 100}元`,
+      );
+      return !leaked
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对镇财政是否被私企店主「上班」扣款',
+            reason: 'private-owner-paid-by-public-treasury',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 3. 打工者与雇佣 ─────────────────────────────────────────────────────────────────────────
+  {
+    id: 'employment.post-hire-work-pay',
+    domain: '打工者',
+    title: '雇主招工 → 失业者应聘 → 去上班 → 干活领工资扣个税',
+    role: '镇口小卖部店主 + 失业居民',
+    run: async (h) => {
+      const shop = h.enterprise('grocery');
+      const owner = shop.ownerAgentId;
+      const worker = h.findUnemployed(10_000);
+      const beforeJoin = h.agent(worker);
+      h.record('选定求职者', true, `${worker} loc=${beforeJoin.locationId} job=${beforeJoin.job}`);
+
+      const post = await h.pickAndDo(owner, {
+        step: '组织 App 发布招工（日薪 160 元）',
+        app: '组织',
+        more: true,
+        match: /镇口小卖部.*招一个店主/u,
+        amount: '160 元',
+      });
+      if (!post.ok) return { ok: false, step: '组织 App 发布招工', reason: 'post-job-failed' };
+
+      const join = await h.pickAndDo(worker, {
+        step: '职场 App 应聘镇口小卖部',
+        app: '职场',
+        more: true,
+        match: /应聘 镇口小卖部/u,
+      });
+      if (!join.ok) return { ok: false, step: '职场 App 应聘镇口小卖部', reason: 'join-failed' };
+
+      const goWork = await h.pickAndDo(worker, {
+        step: '此地菜单点击去上班',
+        match: /去 日杂店 上班/u,
+      });
+      if (!goWork.ok) return { ok: false, step: '此地菜单点击去上班', reason: 'go-to-work-failed' };
+      const arrived = h.waitForArrival(worker, 'county-grocery');
+      const afterArrive = h.agent(worker);
+      const act = h.runtime.state.world.activityTimeByAgent?.[worker];
+      h.record(
+        '到达日杂店',
+        arrived,
+        `loc=${afterArrive.locationId} job=${afterArrive.job} busy=${act?.activity ?? 'none'}@${act?.availableAt ?? 0}/now=${h.runtime.state.world.clock.now}`,
+      );
+      if (!arrived) return { ok: false, step: '到达日杂店', reason: 'not-arrived' };
+
+      const shopCashBefore = h.enterprise('grocery').balance;
+      const workerCashBefore = h.agent(worker).balance;
+      const work = await h.pickAndDo(worker, {
+        step: '到岗后上班 4 小时',
+        match: /上班做店主/u,
+        quantity: '4',
+      });
+      if (!work.ok) return { ok: false, step: '到岗后上班 4 小时', reason: 'work-failed' };
+      h.advance(4 * HOUR_MS + 60_000);
+
+      const wagePaid = h.agent(worker).balance - workerCashBefore;
+      const shopSpent = shopCashBefore - h.enterprise('grocery').balance;
+      const ok = wagePaid > 0 && shopSpent >= wagePaid;
+      h.record(
+        '核对工资结算与企业扣款',
+        ok,
+        `雇工净得 ${wagePaid / 100}元 / 企业支出 ${shopSpent / 100}元`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '核对工资结算与企业扣款', reason: 'no-wage' };
+    },
+  },
+  {
+    id: 'employment.public-post-menu-visibility',
+    domain: '打工者',
+    title: '失业者打开默认「职场」菜单能看到唯一开放公岗（护士）',
+    role: '失业居民',
+    run: async (h) => {
+      const seeker = h.findUnemployed(10_000);
+      const defaultJobs = await h.look(seeker, { app: '职场', more: false });
+      const nurseVisible = defaultJobs.items.some((item) => /申请公岗：护士/u.test(item.label));
+      h.record(
+        '查看默认职场菜单（前 7 项）',
+        nurseVisible,
+        nurseVisible
+          ? '护士在默认菜单中可见'
+          : `默认前 ${defaultJobs.items.length} 项全为 0 名额职业：${defaultJobs.items.map((i) => i.label).join(' | ')}`,
+      );
+      return nurseVisible
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '查看默认职场菜单（前 7 项）',
+            reason: 'open-public-post-buried-under-zero-capacity-occupations',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'employment.public-worker-commute-and-work',
+    domain: '打工者',
+    title: '公岗员工（医生）在家能从「此地」菜单点击去卫生院上班',
+    role: '镇卫生院医生',
+    knownGapId: 'GAP-JOBS-PUBLIC-COMMUTE',
+    run: async (h) => {
+      const doctor = h.findPublicWorker('医生');
+      const home = h.agent(doctor).residenceLocationId;
+      if (home === null || home === undefined)
+        return { ok: false, step: '定位医生住处', reason: 'no-residence' };
+      await h.goAndArrive(doctor, home);
+      const menu = await h.look(doctor, { more: true });
+      const commute = menu.items.find((i) => /去 .*上班/u.test(i.label));
+      h.record(
+        '检查公岗员工在家的去上班句柄',
+        commute !== undefined,
+        commute ? commute.label : `在家菜单无去上班项（现有 ${menu.items.length} 项）`,
+      );
+      return commute !== undefined
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查公岗员工在家的去上班句柄',
+            reason: 'public-worker-missing-commute-handle',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'employment.quit-switch-layoff-claim',
+    domain: '打工者',
+    title: '雇员可离职/换工/讨薪，雇主可裁员',
+    role: '磨坊雇工 + 磨坊主',
+    knownGapId: 'GAP-JOBS-LIFECYCLE',
+    run: async (h) => {
+      const mill = h.enterprise('mill');
+      const worker = mill.employeeAgentIds[0]!;
+      const workerMenus = await h.lookEverywhere(worker);
+      const ownerMenus = await h.lookEverywhere(mill.ownerAgentId);
+      const hasQuit = workerMenus.some((i) => /离职|辞职|退出/u.test(i.label));
+      const hasClaim = workerMenus.some((i) => /讨薪|领欠薪|结算欠薪/u.test(i.label));
+      const hasLayoff = ownerMenus.some((i) => /裁员|解雇|辞退/u.test(i.label));
+      const ok = hasQuit && hasClaim && hasLayoff;
+      h.record('检索雇佣生命周期菜单', ok, `离职=${hasQuit} 讨薪=${hasClaim} 裁员=${hasLayoff}`);
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检索雇佣生命周期菜单',
+            reason: 'quit-claim-layoff-missing-from-menus',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 4. 普通消费者 ───────────────────────────────────────────────────────────────────────────
+  {
+    id: 'consumer.eat-and-sleep',
+    domain: '普通消费者',
+    title: '在家吃饭恢复饱腹、在家睡觉恢复精力',
+    role: '普通居民',
+    run: async (h) => {
+      const actor = Object.values(h.runtime.state.world.agents)
+        .filter((a) => (a.inventory['大米'] ?? 0) >= 1 && a.residenceLocationId !== null)
+        .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0]!.agentId;
+      const home = h.agent(actor).residenceLocationId!;
+      await h.goAndArrive(actor, home);
+      // Advance 6 hours so satiety and energy decay below 100.
+      h.advance(6 * HOUR_MS);
+      const satBefore = h.agent(actor).physiology.satiety;
+      const riceBefore = h.agent(actor).inventory['大米'] ?? 0;
+
+      const eat = await h.pickAndDo(actor, {
+        step: '此地菜单吃大米',
+        match: /吃自己的 大米/u,
+        quantity: '1',
+      });
+      if (!eat.ok) return { ok: false, step: '此地菜单吃大米', reason: 'eat-failed' };
+      const satAfter = h.agent(actor).physiology.satiety;
+      const riceAfter = h.agent(actor).inventory['大米'] ?? 0;
+
+      const energyBefore = h.agent(actor).physiology.energy;
+      const sleep = await h.pickAndDo(actor, {
+        step: '此地菜单在家睡 4 小时',
+        match: /在家睡觉/u,
+        quantity: '4',
+      });
+      if (!sleep.ok) return { ok: false, step: '此地菜单在家睡 4 小时', reason: 'sleep-failed' };
+      h.advance(4 * HOUR_MS + 60_000);
+      const energyAfter = h.agent(actor).physiology.energy;
+
+      const ok = satAfter > satBefore && riceAfter === riceBefore - 1 && energyAfter > energyBefore;
+      h.record(
+        '核对吃睡生理恢复与消耗',
+        ok,
+        `饱腹 ${satBefore.toFixed(1)}->${satAfter.toFixed(1)}, 大米 ${riceBefore}->${riceAfter}, 精力 ${energyBefore.toFixed(1)}->${energyAfter.toFixed(1)}`,
+      );
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '核对吃睡生理恢复与消耗', reason: 'no-recovery' };
+    },
+  },
+  {
+    id: 'consumer.study-at-school',
+    domain: '普通消费者',
+    title: '步行到学校 → 此地菜单学习 → 学历分提升',
+    role: '普通居民',
+    run: async (h) => {
+      const student = h.findUnemployed(50_000);
+      const arrive = await h.goAndArrive(student, 'county-school');
+      if (!arrive.ok) return { ok: false, step: '走到中心小学', reason: `${arrive.reason}` };
+      const eduBefore = h.agent(student).educationScore;
+      const study = await h.pickAndDo(student, {
+        step: '此地菜单学习 2 小时',
+        match: /在这里学习/u,
+        quantity: '2',
+      });
+      if (!study.ok) return { ok: false, step: '此地菜单学习 2 小时', reason: 'study-failed' };
+      h.advance(2 * HOUR_MS + 60_000);
+      const eduAfter = h.agent(student).educationScore;
+      const ok = eduAfter > eduBefore;
+      h.record('核对学历分增长', ok, `educationScore ${eduBefore} -> ${eduAfter}`);
+      return ok ? { ok: true } : { ok: false, step: '核对学历分增长', reason: 'edu-unchanged' };
+    },
+  },
+  {
+    id: 'consumer.habit-sleep-eat-commute',
+    domain: '普通消费者',
+    title: '用二代 habit 工具设置睡觉、吃饭与通勤上班习惯',
+    role: '有工作的居民',
+    run: async (h) => {
+      const mill = h.enterprise('mill');
+      const worker = mill.employeeAgentIds[0]!;
+      const sleepH = await h.g2(worker, 'habit', {
+        action: 'set',
+        kind: 'sleep',
+        at: '22:00',
+        until: '06:30',
+      });
+      h.record('设置睡觉习惯', sleepH.ok, sleepH.ok ? '成功' : `${sleepH.error}`);
+      if (!sleepH.ok) return { ok: false, step: '设置睡觉习惯', reason: `${sleepH.error}` };
+
+      const eatH = await h.g2(worker, 'habit', {
+        action: 'set',
+        kind: 'eat',
+        food: '大米',
+        below: 45,
+      });
+      h.record('设置吃饭习惯', eatH.ok, eatH.ok ? '成功' : `${eatH.error}`);
+      if (!eatH.ok) return { ok: false, step: '设置吃饭习惯', reason: `${eatH.error}` };
+
+      const commuteH = await h.g2(worker, 'habit', {
+        action: 'set',
+        kind: 'commute-work',
+        at: '08:00',
+        until: '16:00',
+        place: 'county-mill',
+      });
+      h.record('设置通勤上班习惯', commuteH.ok, commuteH.ok ? '成功' : `${commuteH.error}`);
+      if (!commuteH.ok) return { ok: false, step: '设置通勤上班习惯', reason: `${commuteH.error}` };
+
+      const listH = await h.g2(worker, 'habit', { action: 'list' });
+      h.record('查看习惯列表', listH.ok, listH.ok ? '3 条习惯已登记' : `${listH.error}`);
+      return listH.ok
+        ? { ok: true }
+        : { ok: false, step: '查看习惯列表', reason: `${listH.error}` };
+    },
+  },
+  {
+    id: 'consumer.habit-buy',
+    domain: '普通消费者',
+    title: '柜台存在大米时，用二代 habit 工具设置自动买大米习惯',
+    role: '普通居民',
+    knownGapId: 'GAP-HABIT-BUY-OFFERID',
+    run: async (h) => {
+      const shop = h.enterprise('supermarket');
+      await h.goAndArrive(shop.ownerAgentId, 'county-supermarket');
+      const shelve = await h.pickAndDo(shop.ownerAgentId, {
+        step: '超市上架大米',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*大米.*摆上柜台/u,
+        amount: '8 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '超市上架大米', reason: 'shelve-failed' };
+
+      const buyer = h.findUnemployed(50_000);
+      const setBuy = await h.g2(buyer, 'habit', {
+        action: 'set',
+        kind: 'buy',
+        food: '大米',
+        below: 2,
+        upTo: 5,
+        maxPrice: '10 元',
+      });
+      h.record(
+        '用 habit set kind=buy 设置买米习惯',
+        setBuy.ok,
+        setBuy.ok ? '成功' : `被拒: ${setBuy.error ?? setBuy.raw}`,
+      );
+      return setBuy.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '用 habit set kind=buy 设置买米习惯',
+            reason: setBuy.error ?? 'habit-buy-failed',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'consumer.see-doctor',
+    domain: '普通消费者',
+    title: '居民走到镇卫生院通过「此地」菜单看病治疗',
+    role: '普通居民',
+    knownGapId: 'GAP-CONSUMER-NO-DOCTOR',
+    run: async (h) => {
+      const patient = h.findUnemployed(50_000);
+      const arrive = await h.goAndArrive(patient, 'county-clinic');
+      if (!arrive.ok) return { ok: false, step: '走到镇卫生院', reason: `${arrive.reason}` };
+
+      const menu = await h.look(patient, { more: true });
+      const doctorItem = menu.items.find((i) => /看病|就诊|治疗/u.test(i.label));
+      h.record(
+        '检查镇卫生院此地菜单看病入口',
+        doctorItem !== undefined,
+        doctorItem ? doctorItem.label : `卫生院菜单无看病项（现有 ${menu.items.length} 项）`,
+      );
+      return doctorItem !== undefined
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查镇卫生院此地菜单看病入口',
+            reason: 'no-see-doctor-menu-item',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'consumer.ride-transit',
+    domain: '普通消费者',
+    title: '居民使用 go(how=transit) 乘坐公交跨区出行',
+    role: '普通居民',
+    knownGapId: 'GAP-CONSUMER-NO-TRANSIT',
+    run: async (h) => {
+      const rider = h.findUnemployed(50_000);
+      const ride = await h.goAndArrive(rider, 'county-warehouse', 'transit');
+      h.record(
+        '调用 go(how=transit) 跨区乘车',
+        ride.ok,
+        ride.ok ? '乘车到达' : `失败: ${ride.reason}`,
+      );
+      return ride.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '调用 go(how=transit) 跨区乘车',
+            reason: ride.reason ?? 'transit-unavailable',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 5. 借贷 ─────────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'credit.bank-deposit-and-withdraw',
+    domain: '借贷',
+    title: '通过「银行」App 向镇银行存钱再取钱',
+    role: '普通居民',
+    run: async (h) => {
+      const actor = h.findUnemployed(50_000);
+      const cashBefore = h.agent(actor).balance;
+      const bankBefore = h.runtime.state.world.bank?.balance ?? 0;
+
+      const dep = await h.pickAndDo(actor, {
+        step: '银行 App 存入 200 元',
+        app: '银行',
+        match: /存钱到镇银行/u,
+        amount: '200 元',
+      });
+      if (!dep.ok) return { ok: false, step: '银行 App 存入 200 元', reason: 'deposit-failed' };
+
+      const wd = await h.pickAndDo(actor, {
+        step: '银行 App 取出 150 元',
+        app: '银行',
+        match: /从镇银行取钱/u,
+        amount: '150 元',
+      });
+      if (!wd.ok) return { ok: false, step: '银行 App 取出 150 元', reason: 'withdraw-failed' };
+
+      const cashDelta = cashBefore - h.agent(actor).balance;
+      const bankDelta = (h.runtime.state.world.bank?.balance ?? 0) - bankBefore;
+      const ok = cashDelta === 5_000 && bankDelta === 5_000;
+      h.record(
+        '核对银行存取账目',
+        ok,
+        `现金净减 ${cashDelta / 100}元 / 银行净增 ${bankDelta / 100}元`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '核对银行存取账目', reason: 'bank-mismatch' };
+    },
+  },
+  {
+    id: 'credit.bank-borrow-and-repay',
+    domain: '借贷',
+    title: '通过「银行」App 向镇银行借款（world.borrow）与归还违约贷款',
+    role: '需要资金的居民',
+    knownGapId: 'GAP-CREDIT-NO-BANK-BORROW',
+    run: async (h) => {
+      const borrower = h.findUnemployed(10_000);
+      const menu = await h.look(borrower, { app: '银行', more: true });
+      const hasBankBorrow = menu.items.some((i) =>
+        /向镇银行借|镇银行.*(借|贷)|从镇银行借|银行贷款|银行借款/u.test(i.label),
+      );
+      const hasBankRepay = menu.items.some((i) => /还贷|向镇银行还/u.test(i.label));
+      const ok = hasBankBorrow;
+      h.record(
+        '检查银行 App 镇银行借贷入口',
+        ok,
+        `镇银行借款入口=${hasBankBorrow} 还贷入口=${hasBankRepay}；现有项：${menu.items.map((i) => i.label).join(' | ')}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查银行 App 镇银行借贷入口',
+            reason: 'bank-app-missing-town-bank-borrow-and-repay',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'credit.private-loan-and-repay',
+    domain: '借贷',
+    title: '私人之间 propose(loan) 借钱 → respond(accept) → respond(pay) 还清',
+    role: '出借人 + 借款人',
+    run: async (h) => {
+      const sorted = Object.values(h.runtime.state.world.agents).sort(
+        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
+      );
+      const lender = sorted[0]!.agentId;
+      const borrower = sorted[1]!.agentId;
+      const lenderBefore = h.agent(lender).balance;
+      const borrowerBefore = h.agent(borrower).balance;
+
+      const prop = await h.g2(lender, 'propose', {
+        to: borrower,
+        text: '借你 300 元，明天还 310 元',
+        template: 'loan',
+        values: { amount: '300 元', repay: '310 元', due: '1 天后' },
+      });
+      const ref = (prop.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      h.record('提出借钱协议', prop.ok && ref !== undefined, ref ? `协议 ${ref}` : `${prop.error}`);
+      if (!prop.ok || ref === undefined)
+        return { ok: false, step: '提出借钱协议', reason: `${prop.error}` };
+
+      const acc = await h.g2(borrower, 'respond', { ref, answer: 'accept' });
+      h.record('借款人接受协议', acc.ok, acc.ok ? '本金已当场划转' : `${acc.error}`);
+      if (!acc.ok) return { ok: false, step: '借款人接受协议', reason: `${acc.error}` };
+
+      const repay = await h.g2(borrower, 'respond', { ref: `${ref}.2`, answer: 'pay' });
+      h.record('借款人提前还清本息', repay.ok, repay.ok ? '已结清' : `${repay.error}`);
+      if (!repay.ok) return { ok: false, step: '借款人提前还清本息', reason: `${repay.error}` };
+
+      const lenderDelta = h.agent(lender).balance - lenderBefore;
+      const borrowerDelta = borrowerBefore - h.agent(borrower).balance;
+      const ok = lenderDelta === 1_000 && borrowerDelta === 1_000;
+      h.record(
+        '核对借贷净利息',
+        ok,
+        `出借人净得 ${lenderDelta / 100}元 / 借款人净付 ${borrowerDelta / 100}元`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '核对借贷净利息', reason: 'interest-mismatch' };
+    },
+  },
+  {
+    id: 'credit.secured-loan-enforce-on-default',
+    domain: '借贷',
+    title: '押货借钱违约后，债权人通过二代 respond 工具收走押品',
+    role: '出借人 + 押大米的借款人',
+    knownGapId: 'GAP-CREDIT-RESPOND-NO-ENFORCE',
+    run: async (h) => {
+      const sorted = Object.values(h.runtime.state.world.agents).sort(
+        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
+      );
+      const lender = sorted[0]!.agentId;
+      const borrower = Object.values(h.runtime.state.world.agents)
+        .filter((a) => a.agentId !== lender && (a.inventory['大米'] ?? 0) >= 2)
+        .sort((a, b) => a.balance - b.balance)[0]!.agentId;
+
+      const prop = await h.g2(lender, 'propose', {
+        to: borrower,
+        text: '借你 100 元押 2 份大米',
+        template: 'secured-loan',
+        values: {
+          amount: '100 元',
+          repay: `${Math.ceil((h.agent(borrower).balance + 50_000) / 100)} 元`,
+          due: '2 小时后',
+          collateral: '大米',
+          collateralQuantity: '2',
+        },
+      });
+      const ref = (prop.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      if (!prop.ok || ref === undefined)
+        return { ok: false, step: '提出押货借钱协议', reason: `${prop.error}` };
+      const acc = await h.g2(borrower, 'respond', { ref, answer: 'accept' });
+      if (!acc.ok) return { ok: false, step: '接受押货借钱', reason: `${acc.error}` };
+
+      // Advance to graceUntil so the obligation defaults cleanly.
+      const graceUntil = h.runtime.state.agreements?.obligations[`${ref}.2`]?.graceUntil;
+      if (graceUntil === undefined)
+        return { ok: false, step: '查找义务宽限截止时刻', reason: 'missing-obligation' };
+      h.advanceTo(graceUntil);
+      const status = h.runtime.state.agreements?.obligations[`${ref}.2`]?.status;
+      h.record('等待逾期违约', status === 'defaulted', `义务 ${ref}.2 状态=${status}`);
+      if (status !== 'defaulted')
+        return { ok: false, step: '等待逾期违约', reason: `not-defaulted:${status}` };
+
+      // Check whether G2 `respond` tool schema exposes `enforce`.
+      const respondTool = G2_RESIDENT_TOOLS.find((t) => t.name === 'respond');
+      const answerEnum =
+        (respondTool?.parameters.properties as Record<string, { enum?: readonly string[] }>)?.answer
+          ?.enum ?? [];
+      const hasEnforceInSchema = answerEnum.includes('enforce');
+      h.record(
+        '检查二代 respond 工具是否允许 enforce 处置押品',
+        hasEnforceInSchema,
+        `respond.answer 枚举=[${answerEnum.join(', ')}]`,
+      );
+      return hasEnforceInSchema
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查二代 respond 工具是否允许 enforce 处置押品',
+            reason: 'respond-enum-missing-enforce',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 6. 房东租客与家庭 ───────────────────────────────────────────────────────────────────────
+  {
+    id: 'housing.rent-and-lease',
+    domain: '房东与租客',
+    title: '租房/签租约/交房租与开局房产产权登记闭环',
+    role: '房东 + 租客',
+    knownGapId: 'GAP-HOUSING-NO-LEASE-MENU',
+    run: async (h) => {
+      const tenant = h.findUnemployed(50_000);
+      const menus = await h.lookEverywhere(tenant);
+      const hasHousingMenu = menus.some((i) => /租房|签租约|换房|买房|交房租/u.test(i.label));
+      const properties = Object.keys(
+        (h.runtime.state.world as { propertyRegistry?: { records?: Record<string, unknown> } })
+          .propertyRegistry?.records ?? {},
+      ).length;
+      const ok = hasHousingMenu && properties > 0;
+      h.record(
+        '核对租房菜单与开局产权登记',
+        ok,
+        `租房/换房菜单=${hasHousingMenu}；开局已登记房产数=${properties}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对租房菜单与开局产权登记',
+            reason: 'no-housing-lease-menu-and-zero-registered-properties',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'household.cost-share-care-succession',
+    domain: '家庭',
+    title: '开局家庭已登记在册，且菜单/二代工具支持分摊、照护与继承',
+    role: '开局家庭成员',
+    knownGapId: 'GAP-HOUSEHOLD-UNREGISTERED-NO-MENU',
+    run: async (h) => {
+      const hh = h.runtime.state.households;
+      const registeredCount =
+        Object.keys(hh?.partnerships ?? {}).length + Object.keys(hh?.kin ?? {}).length;
+      const actor = Object.keys(h.runtime.state.residents).sort()[0]!;
+      const menus = await h.lookEverywhere(actor);
+      const hasHouseholdMenu = menus.some((i) => /家庭|分摊|照护|遗嘱|继承/u.test(i.label));
+      const ok = registeredCount > 0 && hasHouseholdMenu;
+      h.record(
+        '核对开局家庭注册表与家庭功能入口',
+        ok,
+        `开局已注册家庭关系数=${registeredCount}；全菜单家庭入口=${hasHouseholdMenu}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对开局家庭注册表与家庭功能入口',
+            reason: 'households-unregistered-and-missing-from-menus',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 7. 政务 ─────────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'governance.propose-vote-execute-and-elect',
+    domain: '政务',
+    title: '「政务」App 支持发起提案、结票执行、竞选公职且存在公职席位',
+    role: '镇民',
+    knownGapId: 'GAP-GOV-PROPOSE-OFFICE-MISSING',
+    run: async (h) => {
+      const citizen = Object.keys(h.runtime.state.residents).sort()[0]!;
+      const govMenu = await h.look(citizen, { app: '政务', more: true });
+      const seats = Object.keys(
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {},
+      ).length;
+      const hasPropose = govMenu.items.some((i) => /发起提案|提议|提案/u.test(i.label));
+      const hasStand = govMenu.items.some((i) => /参选|竞选/u.test(i.label));
+      const ok = seats > 0 && hasPropose && hasStand;
+      h.record(
+        '检查政务 App 菜单与公职席位',
+        ok,
+        `公职席位数=${seats}；政务菜单项数=${govMenu.items.length}；发起提案=${hasPropose} 参选=${hasStand}`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查政务 App 菜单与公职席位',
+            reason: 'governance-app-empty-and-no-public-offices',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 8. 纠纷 ─────────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'disputes.arbitrated-case-ruling',
+    domain: '纠纷',
+    title: '约定仲裁人的协议违约 → 起诉 → 答辩 → 仲裁人裁决执行',
+    role: '债权人 + 债务人 + 仲裁人',
+    run: async (h) => {
+      const sorted = Object.values(h.runtime.state.world.agents).sort(
+        (a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'),
+      );
+      const creditor = sorted[0]!.agentId;
+      const arbitrator = sorted[1]!.agentId;
+      const debtor = sorted.at(-1)!.agentId;
+      const impossibleRepayYuan = Math.ceil((h.agent(debtor).balance + 100_000) / 100);
+
+      const prop = await h.g2(creditor, 'propose', {
+        to: debtor,
+        text: '借款并约定仲裁人',
+        template: 'loan',
+        values: { amount: '100 元', repay: `${impossibleRepayYuan} 元`, due: '2 小时后' },
+        arbitrator,
+      });
+      const ref = (prop.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      if (!prop.ok || ref === undefined)
+        return { ok: false, step: '提出含仲裁人的借款协议', reason: `${prop.error}` };
+      const acc = await h.g2(debtor, 'respond', { ref, answer: 'accept' });
+      if (!acc.ok) return { ok: false, step: '接受协议', reason: `${acc.error}` };
+
+      const graceUntil = h.runtime.state.agreements?.obligations[`${ref}.2`]?.graceUntil;
+      if (graceUntil === undefined)
+        return { ok: false, step: '查找义务宽限截止时刻', reason: 'missing-obligation' };
+      h.advanceTo(graceUntil);
+      const file = await h.g2(creditor, 'appeal', {
+        action: 'file',
+        ref: `${ref}.2`,
+        text: '到期未还，请求裁决退还 50 元',
+      });
+      const caseId = (file.parsed?.data as { case?: string } | undefined)?.case;
+      h.record(
+        '提起仲裁起诉',
+        file.ok && caseId !== undefined,
+        caseId ? `案件 ${caseId}` : `${file.error}`,
+      );
+      if (!file.ok || caseId === undefined)
+        return { ok: false, step: '提起仲裁起诉', reason: `${file.error}` };
+
+      const ans = await h.g2(debtor, 'appeal', {
+        action: 'answer',
+        ref: caseId,
+        text: '手头紧，同意先赔 50 元',
+      });
+      h.record('被告答辩', ans.ok, ans.ok ? '已答辩' : `${ans.error}`);
+      if (!ans.ok) return { ok: false, step: '被告答辩', reason: `${ans.error}` };
+
+      const creditorBefore = h.agent(creditor).balance;
+      const rule = await h.g2(arbitrator, 'appeal', {
+        action: 'rule',
+        ref: caseId,
+        text: '裁定债务人先支付 50 元',
+        remedies: [{ kind: 'transfer', from: debtor, to: creditor, amount: '50 元' }],
+      });
+      h.record('仲裁人裁决执行', rule.ok, rule.ok ? '已裁决并划转 50 元' : `${rule.error}`);
+      if (!rule.ok) return { ok: false, step: '仲裁人裁决执行', reason: `${rule.error}` };
+
+      const moved = h.agent(creditor).balance - creditorBefore;
+      const ok = moved === 5_000;
+      h.record('核对裁决赔款到账', ok, `债权人收到 ${moved / 100}元`);
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '核对裁决赔款到账', reason: 'ruling-transfer-mismatch' };
+    },
+  },
+  {
+    id: 'disputes.opening-debt-court-appeal',
+    domain: '纠纷',
+    title: '开局欠款违约后债权人调用 appeal(file) 向镇上法官起诉',
+    role: '开局欠款债权人',
+    knownGapId: 'GAP-DISPUTES-NO-TOWN-JUDGE',
+    run: async (h) => {
+      const openingObs = Object.values(h.runtime.state.agreements?.obligations ?? {}).sort(
+        (a, b) => a.dueAt - b.dueAt,
+      );
+      const target = openingObs[0];
+      if (target === undefined)
+        return { ok: false, step: '查找开局欠款', reason: 'no-opening-obligation' };
+      const file = await h.g2(target.creditorId, 'appeal', {
+        action: 'file',
+        ref: target.id,
+        text: '请求镇上法官审理这笔开局欠款',
+      });
+      h.record(
+        '就开局欠款向镇上起诉',
+        file.ok,
+        file.ok ? '受理成功' : `被拒: ${file.error ?? file.raw}`,
+      );
+      return file.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '就开局欠款向镇上起诉',
+            reason: file.error ?? 'appeal-refused',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 9. 外部 ─────────────────────────────────────────────────────────────────────────────────
+  {
+    id: 'external.personal-import-and-export',
+    domain: '外部',
+    title: '个人通过「外地」App 进口与出口商品',
+    role: '普通居民',
+    run: async (h) => {
+      const trader = h.findUnemployed(50_000);
+      const cashBefore = h.agent(trader).balance;
+      const qtyBefore = h.agent(trader).inventory['日用品'] ?? 0;
+
+      const imp = await h.pickAndDo(trader, {
+        step: '外地 App 买 2 份日用品',
+        app: '外地',
+        more: true,
+        match: /从外地买 日用品/u,
+        quantity: '2',
+      });
+      if (!imp.ok) return { ok: false, step: '外地 App 买 2 份日用品', reason: 'import-failed' };
+
+      const exp = await h.pickAndDo(trader, {
+        step: '外地 App 卖 1 份日用品',
+        app: '外地',
+        more: true,
+        match: /卖给外地 日用品/u,
+        quantity: '1',
+      });
+      if (!exp.ok) return { ok: false, step: '外地 App 卖 1 份日用品', reason: 'export-failed' };
+
+      const qtyDelta = (h.agent(trader).inventory['日用品'] ?? 0) - qtyBefore;
+      const cashSpent = cashBefore - h.agent(trader).balance;
+      const ok = qtyDelta === 1 && cashSpent > 0;
+      h.record(
+        '核对个人进出口余额与库存',
+        ok,
+        `日用品净增 ${qtyDelta} / 现金净支出 ${cashSpent / 100}元`,
+      );
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '核对个人进出口余额与库存', reason: 'trade-mismatch' };
+    },
+  },
+  {
+    id: 'external.migrant-hire-and-rent',
+    domain: '外部',
+    title: '通过菜单雇佣外来人口或向其出租房屋',
+    role: '雇主 / 房东',
+    knownGapId: 'GAP-EXTERNAL-NO-MIGRANT-MENU',
+    run: async (h) => {
+      const owner = h.enterprise('farm-coop').ownerAgentId;
+      const menus = await h.lookEverywhere(owner);
+      const hasMigrant = menus.some((i) => /外来|务工|客工|落户/u.test(i.label));
+      h.record('检查外来人口菜单入口', hasMigrant, `菜单外来人口入口=${hasMigrant}`);
+      return hasMigrant
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查外来人口菜单入口',
+            reason: 'no-migrant-menu-items',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+
+  // ── 10. 信息与社交 ──────────────────────────────────────────────────────────────────────────
+  {
+    id: 'information.face-to-face-and-known-dm',
+    domain: '信息',
+    title: '同地当面说话（say）与已有联系人远程私信（say to）',
+    role: '两位已有联系的居民',
+    run: async (h) => {
+      const pair = h.contactEntries().find((entry) => entry.ownerId !== entry.contactId);
+      if (pair === undefined)
+        return { ok: false, step: '查找开局联系人', reason: 'no-opening-contact' };
+
+      const a = pair.ownerId;
+      const b = pair.contactId;
+      await h.goAndArrive(a, 'county-market');
+      await h.goAndArrive(b, 'county-market');
+      const inPersonBefore = Object.keys(h.runtime.state.inPerson?.statements ?? {}).length;
+      const face = await h.g2(a, 'say', { to: b, text: '菜市场见，今天行情怎么样？' });
+      const inPersonAfterFace = Object.keys(h.runtime.state.inPerson?.statements ?? {}).length;
+      const spokeInPerson = face.ok && inPersonAfterFace === inPersonBefore + 1;
+      h.record(
+        '同地当面说话',
+        spokeInPerson,
+        `ok=${face.ok} 当面记录+${inPersonAfterFace - inPersonBefore}`,
+      );
+      if (!spokeInPerson)
+        return {
+          ok: false,
+          step: '同地当面说话',
+          reason: `${face.error ?? 'not-routed-to-in-person'}`,
+        };
+
+      await h.goAndArrive(b, 'county-gate');
+      const dm = await h.g2(a, 'say', { to: b, text: '你到镇口了发个信' });
+      const inPersonAfterDm = Object.keys(h.runtime.state.inPerson?.statements ?? {}).length;
+      const sentDm =
+        dm.ok && dm.capability === 'messages.send' && inPersonAfterDm === inPersonAfterFace;
+      h.record(
+        '异地发私信',
+        sentDm,
+        `ok=${dm.ok} 能力=${dm.capability} 当面记录+${inPersonAfterDm - inPersonAfterFace}`,
+      );
+      return sentDm
+        ? { ok: true }
+        : { ok: false, step: '异地发私信', reason: `${dm.error ?? 'dm-failed'}` };
+    },
+  },
+  {
+    id: 'information.stranger-exchange-contacts-and-dm',
+    domain: '信息',
+    title: '两个陌生人见面认识 → 交换联系方式 → 分开后发私信',
+    role: '两位无开局联系的陌生居民',
+    knownGapId: 'GAP-INFO-NO-CONTACT-EXCHANGE',
+    run: async (h) => {
+      const entries = h.contactEntries();
+      const ids = Object.keys(h.runtime.state.residents).sort();
+      let strangerA: string | undefined;
+      let strangerB: string | undefined;
+      for (const x of ids) {
+        for (const y of ids) {
+          if (x === y) continue;
+          const has = entries.some((e) => e.ownerId === x && e.contactId === y);
+          if (!has) {
+            strangerA = x;
+            strangerB = y;
+            break;
+          }
+        }
+        if (strangerA !== undefined) break;
+      }
+      if (strangerA === undefined || strangerB === undefined)
+        return { ok: false, step: '查找陌生人组合', reason: 'no-strangers' };
+
+      await h.goAndArrive(strangerA, 'county-gate');
+      await h.goAndArrive(strangerB, 'county-gate');
+      const greet = await h.g2(strangerA, 'say', {
+        to: strangerB,
+        text: '你好，认识一下，留个联系方式？',
+      });
+      h.record('陌生人当面打招呼', greet.ok, greet.ok ? '成功' : `${greet.error}`);
+      if (!greet.ok) return { ok: false, step: '陌生人当面打招呼', reason: `${greet.error}` };
+
+      const menuHere = await h.look(strangerA, { more: true });
+      const exchangeItem = menuHere.items.find((i) => /联系|名片|引荐/u.test(i.label));
+      if (exchangeItem !== undefined) {
+        await h.g2(strangerA, 'do', { handle: exchangeItem.handle });
+      }
+      await h.goAndArrive(strangerB, 'county-market');
+      const dm = await h.g2(strangerA, 'say', { to: strangerB, text: '刚才聊得不错，私信联系你' });
+      h.record(
+        '分开后给刚认识的人发私信',
+        dm.ok,
+        dm.ok
+          ? '私信成功'
+          : `此地无交换联系方式菜单(${exchangeItem ? '有' : '无'})，分开后私信被拒: ${dm.error}`,
+      );
+      return dm.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '分开后给刚认识的人发私信',
+            reason: dm.error ?? 'cannot-exchange-contact-via-gen2',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+  {
+    id: 'information.post-and-read-notice',
+    domain: '信息',
+    title: '居民在菜市场通过菜单张贴与撤下告示',
+    role: '普通居民',
+    knownGapId: 'GAP-INFO-NO-NOTICE-MENU',
+    run: async (h) => {
+      const actor = h.findUnemployed(10_000);
+      await h.goAndArrive(actor, 'county-market');
+      const menus = await h.lookEverywhere(actor);
+      const noticeHandle = menus.find((i) => /贴告示|发告示|张贴|公告/u.test(i.label));
+      h.record(
+        '检查场所告示张贴菜单入口',
+        noticeHandle !== undefined,
+        noticeHandle ? noticeHandle.label : '此地及全部 App 均无张贴告示入口',
+      );
+      return noticeHandle !== undefined
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '检查场所告示张贴菜单入口',
+            reason: 'no-notice-post-menu-item',
+            atRegisteredBreakpoint: true,
+          };
+    },
+  },
+];
+
+/** Run the complete (or filtered) deterministic gen2 life & business loop audit. */
+export async function runGen2LoopAudit(
+  options: {
+    readonly seed?: string;
+    readonly loopIds?: readonly string[];
+  } = {},
+): Promise<Gen2LoopAuditReport> {
+  const seed = options.seed ?? 'loop-audit-s0';
+  const selected =
+    options.loopIds === undefined
+      ? GEN2_LOOP_DEFINITIONS
+      : GEN2_LOOP_DEFINITIONS.filter((loop) => options.loopIds!.includes(loop.id));
+
+  const results: LoopAuditResult[] = [];
+  for (const loop of selected) {
+    const harness = new Gen2Harness(seed);
+    try {
+      const check = await loop.run(harness);
+      const gap = loop.knownGapId === undefined ? undefined : GAPS_BY_ID.get(loop.knownGapId);
+      let outcome: LoopOutcome;
+      if (check.ok) {
+        outcome = gap === undefined ? 'passed' : 'fixed-gap';
+      } else if (gap !== undefined && check.atRegisteredBreakpoint === true) {
+        outcome = 'known-gap';
+      } else {
+        outcome = 'failed';
+      }
+      results.push({
+        id: loop.id,
+        domain: loop.domain,
+        title: loop.title,
+        role: loop.role,
+        outcome,
+        ...(gap === undefined ? {} : { knownGapId: gap.id, severity: gap.severity }),
+        ...(check.ok ? {} : { brokenAtStep: check.step, reason: check.reason }),
+        steps: harness.recordedSteps(),
+      });
+    } finally {
+      harness.close();
+    }
+  }
+
+  return {
+    profile: 'county-g2',
+    seed,
+    total: results.length,
+    passed: results.filter((r) => r.outcome === 'passed').length,
+    knownGaps: results.filter((r) => r.outcome === 'known-gap').length,
+    fixedGaps: results.filter((r) => r.outcome === 'fixed-gap').length,
+    failed: results.filter((r) => r.outcome === 'failed').length,
+    results,
+  };
+}
+
+/** Render a concise Chinese Markdown summary of a loop audit run. */
+export function formatGen2LoopAuditMarkdown(report: Gen2LoopAuditReport): string {
+  const lines: string[] = [
+    `# 二代小镇生活与经营闭环检查（${report.profile}，seed=${report.seed}）`,
+    '',
+    `共 ${report.total} 条闭环：通过 **${report.passed}**，已登记待修断点 **${report.knownGaps}**，已修复待摘牌 **${report.fixedGaps}**，未登记回归失败 **${report.failed}**。`,
+    '',
+    '| 状态 | 领域 | 闭环 ID | 说明 | 断点/结果 |',
+    '| --- | --- | --- | --- | --- |',
+  ];
+  const badge: Record<LoopOutcome, string> = {
+    passed: '通过',
+    'known-gap': '已登记待修',
+    'fixed-gap': '已修复(待摘牌)',
+    failed: '回归失败',
+  };
+  for (const r of report.results) {
+    const note =
+      r.outcome === 'passed'
+        ? '全步通且账目守恒'
+        : r.outcome === 'fixed-gap'
+          ? `${r.knownGapId ?? ''} 已走通，请从待修表移除`
+          : `${r.knownGapId ? `[${r.severity} ${r.knownGapId}] ` : ''}${r.brokenAtStep ?? ''}（${r.reason ?? ''}）`;
+    lines.push(`| ${badge[r.outcome]} | ${r.domain} | \`${r.id}\` | ${r.title} | ${note} |`);
+  }
+  return lines.join('\n');
+}

@@ -27,6 +27,7 @@ import {
 } from '@aivilization/agreements';
 import type { TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
@@ -403,6 +404,16 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             meant: placesMeant(state.world.locations, leg.spec.placeId),
           });
       }
+      // An offer the other side could not accept is no offer: the world's own capacity check on
+      // their answer, asked now, refuses it to the proposer with the reason (live run 7: adults
+      // offered contracts to minors, one accepted 16 times and was refused 16 times).
+      const cannotSign = acceptRefusal(state, to, legs);
+      if (cannotSign !== undefined)
+        throw new ToolRefusal('agreement:counterparty-cannot-sign', {
+          to,
+          why: cannotSign.reason,
+          ...cannotSign.data,
+        });
       // The same offer to the same person still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
       const waiting = agreements.openAgreements

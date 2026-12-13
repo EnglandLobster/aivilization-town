@@ -3141,7 +3141,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'lifecourse.infant-never-woken-minor-limited',
     domain: '家庭',
     title:
-      '没有心智的婴幼儿不被调度唤醒、自己什么也做不了；未成年人只做日常的事：菜单不列公岗，直接申请公岗、提约定也被世界层拒',
+      '没有心智的婴幼儿不被调度唤醒、自己什么也做不了；未成年人只做日常的事：菜单不列公岗，直接申请公岗、提约定也被世界层拒；成人向未成年人提他签不了的约定当场被拒，未成年人的待回应里也不列',
     role: '婴儿、小学生',
     count: 150,
     run: async (h) => {
@@ -3206,6 +3206,22 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         !applied && proposed.error === 'no-legal-capacity' && note.ok,
         `申请公岗=${applied}，提约定=${proposed.ok ? '成功' : proposed.error}，记笔记=${note.ok}`,
       );
+      // 4. An adult's offer the child could not sign is refused to the adult on the spot, with the
+      //    reason, and never waits among the child's answers (live run 7: one minor accepted 16).
+      const offered = await h.g2(adult, 'propose', {
+        to: minor,
+        template: 'iou',
+        text: '欠你 10 元',
+        values: { amount: '10 元', due: '1 天后' },
+      });
+      const after = await h.look(minor, {});
+      const waiting = after.raw.includes('waitingForYou');
+      const refusedOffer = offered.error === 'agreement:counterparty-cannot-sign' && !waiting;
+      h.record(
+        '成人向小学生提约定被世界层当场拒绝，小学生的待回应里没有它',
+        refusedOffer,
+        `提约定=${offered.ok ? '成功' : offered.error}，小学生${waiting ? '有' : '没有'}待回应`,
+      );
       const ok =
         wakeCame &&
         !infantDue &&
@@ -3214,7 +3230,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         !postListed &&
         !applied &&
         proposed.error === 'no-legal-capacity' &&
-        note.ok;
+        note.ok &&
+        refusedOffer;
       return ok
         ? { ok: true }
         : { ok: false, step: '人生阶段与行为能力', reason: 'capacity-not-held' };

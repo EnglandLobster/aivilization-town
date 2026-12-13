@@ -4,6 +4,7 @@
  * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
  * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
  */
+import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
 import {
   securityFor,
   type Agreement,
@@ -128,6 +129,8 @@ export function pendingRequestLines(
   for (const id of s.openAgreements) {
     const a = s.agreements[id]!;
     if (a.counterpartyId !== actorId) continue;
+    // What they cannot sign is not theirs to answer (the same check their acceptance meets).
+    if (acceptRefusal(state, actorId, a.legs) !== undefined) continue;
     // A shift the resident already keeps is said as such: answering it changes nothing.
     const kept = (state.residents[actorId]?.routines ?? []).filter((r) => r.status === 'active');
     const same = a.legs.some(

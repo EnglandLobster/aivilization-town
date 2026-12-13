@@ -20,6 +20,7 @@ import {
   residentStage,
   type CivilCapacity,
 } from '@aivilization/society';
+import type { AgreementLeg } from '@aivilization/agreements';
 import type { OpenSocietyState } from '../types';
 
 /** The resident's age in days by the ledger, or undefined when the town keeps none for them. */
@@ -76,15 +77,18 @@ function employmentTerms(
     const values = (args.values ?? {}) as Readonly<Record<string, unknown>>;
     return { leaveAt: values.leaveAt, workUntil: values.workUntil, occupation: values.occupation };
   }
-  if (name !== 'agreements.respond' || args.answer !== 'accept' || typeof args.ref !== 'string')
-    return undefined;
-  const agreement = state.agreements?.agreements[args.ref];
-  if (agreement === undefined) return undefined;
-  if (!agreement.legs.every((leg) => leg.kind === 'employ' || leg.kind === 'habit'))
-    return undefined;
-  const shift = agreement.legs.find((leg) => leg.kind === 'habit');
-  if (shift?.kind !== 'habit' || !agreement.legs.some((leg) => leg.kind === 'employ'))
-    return undefined;
+  if (name !== 'agreements.respond' || args.answer !== 'accept') return undefined;
+  // The legs of the agreement accepted: the one its ref names, or (`acceptRefusal`) one proposed.
+  const legs = Array.isArray(args.legs)
+    ? (args.legs as readonly AgreementLeg[])
+    : typeof args.ref === 'string'
+      ? state.agreements?.agreements[args.ref]?.legs
+      : undefined;
+  if (legs === undefined) return undefined;
+  if (!legs.every((leg) => leg.kind === 'employ' || leg.kind === 'habit')) return undefined;
+  // A job with its shift, or a shift alone (the employer's 排班): light work for a minor who works.
+  const shift = legs.find((leg) => leg.kind === 'habit');
+  if (shift?.kind !== 'habit' || shift.spec.kind !== 'commute-work') return undefined;
   return {
     leaveAt: shift.spec.leaveAt,
     workUntil: shift.spec.workUntil,
@@ -271,6 +275,20 @@ export function capacityRefusal(
           : 'A minor does everyday things in their own name (going about, school, talking, buying at a counter, gifts); contracts, public posts, firms, selling, trade with the outside, credit and lawsuits are for adults.',
     },
   };
+}
+
+/**
+ * Why this resident could not accept an agreement with these legs, or undefined: the very check
+ * their `respond accept` meets, asked before it is offered (the proposer is refused on the spot,
+ * and a minor's pending answers leave out what they cannot sign; live run 7: adults offered
+ * contracts to minors, one accepted 16 times and was refused 16 times).
+ */
+export function acceptRefusal(
+  state: OpenSocietyState,
+  actorId: string,
+  legs: readonly AgreementLeg[],
+): ReturnType<typeof capacityRefusal> {
+  return capacityRefusal(state, actorId, 'agreements.respond', true, { answer: 'accept', legs });
 }
 
 /**

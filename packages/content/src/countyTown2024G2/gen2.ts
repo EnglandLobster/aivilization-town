@@ -5,6 +5,7 @@
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
 import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
+import { COUNTY_V2_SHELF_LIFE_MS } from '../countyTown2024V2/shelfLife';
 
 /** Starting forms; a resident may also write the legs out without one. */
 export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
@@ -298,6 +299,33 @@ export const GEN2_CLAUSES: Gen2Terms = {
     maxNearbyWalkMinutes: 20,
   },
   units: { version: 'human-units-v1' },
+  // perishable-loss-v1: a day's loss is one shelf life's share (the county catalog's shelf lives:
+  // vegetables a week, pork three days, tofu two, cooked food and a bowl of noodles one).
+  perishables: {
+    version: 'perishable-loss-v1',
+    dailyLoss: Object.fromEntries(
+      Object.entries(COUNTY_V2_SHELF_LIFE_MS).map(([good, ms]) => [
+        good,
+        Math.min(1, Math.round((86_400_000 / ms) * 10_000) / 10_000),
+      ]),
+    ),
+  },
+
+  // work-proficiency-v1 (by ROI, one scale): a newcomer to a trade makes 70% of a practised hand
+  // in an hour and, where no wage was agreed, is paid 80% of the going rate; a week of full shifts
+  // (80 h) brings 85% / 90%; about two months (300 h) is a practised hand, the rate the recipes
+  // and wages are calibrated at. The opening's owners and hands are practised. Repository choices
+  // in the range of the learning-curve literature (first-month productivity 60–80%).
+  proficiency: {
+    version: 'work-proficiency-v1',
+    steps: [
+      { fromHours: 0, label: '新手', output: 0.7, wage: 0.8 },
+      { fromHours: 80, label: '生手', output: 0.85, wage: 0.9 },
+      { fromHours: 300, label: '熟手', output: 1, wage: 1 },
+    ],
+    openingHours: 300,
+  },
+
   // Track ②: up to six bystanders, in arrival order, hear one statement; a wake shows the last
   // eight it overheard; twelve ledger lines and twelve feed items. Repository choices.
   overhearing: { version: 'overhearing-v1', maxOverhearers: 6, maxShown: 8 },

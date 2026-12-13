@@ -280,6 +280,9 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
                 ];
           }),
         }),
+    ...(definition.gen2?.proficiency === undefined
+      ? {}
+      : { proficiency: definition.gen2.proficiency }),
     ...(definition.currencyUnit === undefined ? {} : { currencyUnit: definition.currencyUnit }),
     laborCost: { ...physiology.laborCost },
     criticalThresholds: { ...physiology.criticalThresholds },

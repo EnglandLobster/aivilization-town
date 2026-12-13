@@ -261,6 +261,8 @@ export type CommerceState = {
   counter?: CounterPolicy;
   /** passers-by-v1: the last meal time passers-by were served at; absent: never. */
   passersByServedAt?: number;
+  /** perishable-loss-v1: the last midnight spoilage was taken at; absent: never. */
+  spoiledAt?: number;
   /** passers-by-v1: what they bought in the last seven days, by meal time (counter sales facts). */
   passersByRecent?: readonly {
     readonly at: number;

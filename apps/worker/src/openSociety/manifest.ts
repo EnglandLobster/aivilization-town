@@ -85,6 +85,8 @@ import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
 import { foundW4WorldSlices } from './w4Founding';
+import { foundOpeningPractice } from './workProficiency';
+import { foundOpeningEquipment } from './equipment';
 import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
 import { foundW2bWorldSlices } from './w2bFounding';
@@ -339,6 +341,7 @@ export function serializableWorldPolicy(
     goods: undefined,
     occupations: undefined,
     firmRecipes: undefined,
+    proficiency: undefined,
     currencyUnit: undefined,
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
@@ -1301,6 +1304,10 @@ export function createOpenSocietyManifest(input: {
       ...world,
       standingCrops: initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
     };
+  // work-proficiency-v1: the opening's owners and hands already know their trade.
+  world = foundOpeningPractice(world, definition);
+  // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.
+  world = foundOpeningEquipment(world, definition);
   // W4 Wave 0 seam (RFC W4 §6 S8): the one founding call point; a town without W4 keys is unchanged.
   const enabledW4Features = enabledW4FeaturesOfDefinition(definition);
   world = foundW4WorldSlices(world, definition, enabledW4Features);

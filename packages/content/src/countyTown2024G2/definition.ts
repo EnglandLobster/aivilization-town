@@ -15,7 +15,7 @@
  *   (`circumstances.ts`), public posts paid below the private trades of the same tier, one public
  *   opening, and a public purse that can run out.
  */
-import type { Gen2Terms, TownDefinition } from '@aivilization/world';
+import type { EquipmentTerms, Gen2Terms, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_V2_DEFAULT_SEED,
@@ -46,7 +46,13 @@ import {
   withDurablesInUse,
   withServiceLives,
 } from './living';
-import { G2_LABOUR_MINUTES, G2_NOT_TRANSPORTABLE, G2_SERVICE_CONSUMPTION } from './labour';
+import {
+  G2_LABOUR_MINUTES,
+  G2_NOT_TRANSPORTABLE,
+  G2_PORT_EXPORT_DISCOUNTS,
+  G2_RECIPE_INPUTS,
+  G2_SERVICE_CONSUMPTION,
+} from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { withG2Commons } from './commons';
 import { withG2StandingCrops } from './standingCrops';
@@ -267,22 +273,22 @@ function withoutDeferredByRoi(definition: TownDefinition): TownDefinition {
 }
 
 /**
- * Every recipe's session takes its real labour time (`G2_LABOUR_MINUTES`), or the county table's
- * no-arbitrage time where that is the longer.
+ * Every recipe's session takes its real labour time (`G2_LABOUR_MINUTES`); a recipe the table
+ * does not list keeps the county table's time. The port's export prices are calibrated per good
+ * (`G2_PORT_EXPORT_DISCOUNTS`) so no recipe at its real time clears a profit against the port.
  */
 function withLabourTimes(definition: TownDefinition): TownDefinition {
   if (definition.w1 === undefined) return definition;
-  // Real labour, but never below the county table's time where that is longer: there the port's
-  // spread is too thin for the good, and a shorter session would clear a profit against the port
-  // at the audit's wage (a money pump the definition gate refuses).
   const workMsOf = (id: string, solved: number) => {
     const minutes = G2_LABOUR_MINUTES[id];
-    return minutes === undefined ? solved : Math.max(solved, Math.round(minutes * 60_000));
+    return minutes === undefined ? solved : Math.round(minutes * 60_000);
   };
   const recipes = definition.w1.production.recipes.map((recipe) => {
     const workMs = workMsOf(recipe.id, recipe.skillRequirements[0]?.workMs ?? 1);
+    const inputs = G2_RECIPE_INPUTS[recipe.id];
     return {
       ...recipe,
+      ...(inputs === undefined ? {} : { inputs: { ...recipe.inputs, ...inputs } }),
       skillRequirements: recipe.skillRequirements.map((requirement) => ({
         ...requirement,
         workMs,
@@ -351,7 +357,12 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
             ...definition.w1,
             port: {
               ...definition.w1.port,
-              goods: definition.w1.port.goods.filter((good) => !local.has(good.commodity)),
+              goods: definition.w1.port.goods
+                .filter((good) => !local.has(good.commodity))
+                .map((good) => {
+                  const discount = G2_PORT_EXPORT_DISCOUNTS[good.commodity];
+                  return discount === undefined ? good : { ...good, exportDiscount: discount };
+                }),
             },
           },
         }),
@@ -445,11 +456,16 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
  * county-g2 would be a dead switch. Historical county-v2b/v3 definitions keep it unchanged.
  */
 function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
-  if (w2b?.information === undefined || !Object.hasOwn(w2b.information, 'condition-sources-v2'))
-    return w2b;
+  if (w2b === undefined) return w2b;
+  // By ROI (owner decision 2026-12-13): craft mastery is not part of a g2 town; skill is one
+  // proficiency scale (gen2.proficiency, work-proficiency-v1).
+  const { craftMastery: _mastery, ...rest } = w2b;
+  void _mastery;
+  if (w2b.information === undefined || !Object.hasOwn(w2b.information, 'condition-sources-v2'))
+    return rest;
   const information = { ...w2b.information };
   delete information['condition-sources-v2'];
-  return { ...w2b, information };
+  return { ...rest, information };
 }
 
 /**
@@ -519,6 +535,30 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
   };
 }
 
+/**
+ * equipment-depreciation-v1: each opening firm's equipment is its fixed capital in the county
+ * table, worn straight-line over ten years (small-plant machinery and shop fittings: 8–12 years in
+ * the enterprise income tax rules' minimum lives and common practice), carrying a 5% return (about
+ * a one-year bank loan rate), over one 8-hour shift on 300 days a year.
+ */
+function g2Equipment(opening: CountyV2Opening): EquipmentTerms {
+  return {
+    version: 'equipment-depreciation-v1',
+    annualDepreciation: 0.1,
+    annualReturn: 0.05,
+    operatingHoursPerYear: 2_400,
+    firms: Object.fromEntries(
+      opening.enterprises.map((firm) => [
+        firm.id,
+        {
+          value: firm.fixedCapitalValue,
+          ...(firm.productionRecipeId === undefined ? {} : { recipeId: firm.productionRecipeId }),
+        },
+      ]),
+    ),
+  };
+}
+
 /** The g2 definition for one opening: v3 plus the generation-2 part. */
 export function countyTownG2DefinitionFor(
   n: CountyG2Size,
@@ -554,6 +594,7 @@ export function countyTownG2DefinitionFor(
                 // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
                 passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
                 needs: G2_LIVING_NEEDS,
+                equipment: g2Equipment(opening),
                 ...SUBSTRATE_CLAUSES,
               },
             }),
@@ -613,6 +654,7 @@ export function countyTownG2DefinitionFor(
               },
               passersBy: FISHBOWL_PASSERS_BY,
               needs: FISHBOWL_LIVING_NEEDS,
+              equipment: g2Equipment(opening),
               circumstances,
               ...SUBSTRATE_CLAUSES,
             },

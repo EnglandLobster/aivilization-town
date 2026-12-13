@@ -39,6 +39,9 @@ import {
   standingCropHarvestRecipe,
   standingCropIdFromRecipe,
 } from './standingCrops';
+import { proficiencyStep, type WorkProficiencyTerms } from './gen2Terms';
+import { skillTierV2ProjectionOf } from './hApplier';
+import { practiceKeyV2 } from '@aivilization/society';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -439,12 +442,18 @@ export function handleResidentLabor(input: {
       });
       if (budgetRefusal !== undefined) throw Error(budgetRefusal);
       const offer = enterprise.employeeWageOffers?.[actor.agentId];
+      // work-proficiency-v1: practice in the firm's trade scales what an hour makes (the recipe's
+      // time per unit, recorded on the session) and a wage nobody agreed (the regime's).
+      const step = proficiencyOf(w, input.policies, actor.agentId, enterprise.industryTag);
       // Fixed-wage contract: the offer/wage regime is paid as agreed. `resident-mood-v1`
       // efficiency applies to production and study output, not retroactively to an accepted wage.
       const terms = quoteWorldLaborCompensation({
         configuration: state.configuration,
         durationMs: p.laborSeconds * 1000,
-        quotedWage: owner ? 0 : (offer ?? input.policies.wageCalculator(p.occupationName)),
+        quotedWage: owner
+          ? 0
+          : (offer ??
+            Math.round(input.policies.wageCalculator(p.occupationName) * (step?.wage ?? 1))),
         wageSource: owner
           ? 'owner-own-firm'
           : offer === undefined
@@ -472,7 +481,14 @@ export function handleResidentLabor(input: {
         labor,
         terms,
         pay: false,
-        ...(recipe ? { recipe } : {}),
+        ...(recipe
+          ? {
+              recipe:
+                step === undefined || step.output === 1
+                  ? recipe
+                  : { ...recipe, workMs: Math.max(1, Math.round(recipe.workMs / step.output)) },
+            }
+          : {}),
       });
     }
     const p = input.command.payload;
@@ -640,4 +656,98 @@ export function progressResidentLaborEvents(
         input.settledAt % state.configuration.policy.cadenceMs === 0,
     }),
   );
+}
+
+/** The hours of practice the town has recorded for a resident in a trade (0 without any). */
+export function practiceHoursOf(
+  w: WorldProjection,
+  residentId: string,
+  industryTag: string,
+): number {
+  return skillTierV2ProjectionOf(w)?.practiceHours[practiceKeyV2(residentId, industryTag)] ?? 0;
+}
+
+/**
+ * work-proficiency-v1: the step a resident is at in a trade, from the hours of practice the town
+ * has recorded for them in it (skill-tiers-v2). Undefined without the terms or a trade.
+ */
+export function proficiencyOf(
+  w: WorldProjection,
+  policies: Pick<WorldCommandPolicies, 'proficiency'>,
+  actorId: string,
+  industryTag: string | undefined,
+): WorkProficiencyTerms['steps'][number] | undefined {
+  if (policies.proficiency === undefined || industryTag === undefined) return undefined;
+  return proficiencyStep(policies.proficiency, practiceHoursOf(w, actorId, industryTag));
+}
+
+/**
+ * work-proficiency-v1: the hours each labor commit of a command worked, recorded after the
+ * command's events as practice in the firm's trade (the practice-hours fact,
+ * `SkillTierPracticeV2Recorded`, without tiers, exams or apprenticeships). Unchanged without the
+ * terms. One place for every path labor settles on (a stop, a time advance, a departure).
+ */
+export function withWorkPractice(
+  input: {
+    readonly projection: WorldProjection;
+    readonly policies: Pick<WorldCommandPolicies, 'proficiency'>;
+    readonly nextSequence: number;
+  },
+  events: readonly WorldEvent[],
+): WorldEvent[] {
+  if (input.policies.proficiency === undefined) return [...events];
+  const w = input.projection;
+  const elapsed = new Map<string, number>();
+  const practice = new Map<string, { residentId: string; industryTag: string; hours: number }>();
+  let last: WorldEvent | undefined;
+  for (const event of events) {
+    if (event.type !== 'ResidentLaborCommitted') continue;
+    const session = (
+      event.payload as {
+        readonly labor?: {
+          readonly session: {
+            readonly id: string;
+            readonly actorId: string;
+            readonly enterpriseId: string;
+            readonly elapsedMs: number;
+          };
+        };
+      }
+    ).labor?.session;
+    if (session === undefined) continue;
+    const before =
+      elapsed.get(session.id) ?? w.residentLabor?.process.sessions[session.id]?.elapsedMs ?? 0;
+    elapsed.set(session.id, session.elapsedMs);
+    const industryTag = w.enterprises[session.enterpriseId]?.industryTag;
+    if (session.elapsedMs <= before || industryTag === undefined) continue;
+    const key = practiceKeyV2(session.actorId, industryTag);
+    const row = practice.get(key) ?? { residentId: session.actorId, industryTag, hours: 0 };
+    practice.set(key, { ...row, hours: row.hours + (session.elapsedMs - before) / 3_600_000 });
+    last = event;
+  }
+  if (last === undefined) return [...events];
+  const recorded = skillTierV2ProjectionOf(w)?.practiceHours ?? {};
+  const at = events[events.length - 1]!.occurredAt;
+  const added: WorldEvent[] = [];
+  for (const [key, row] of [...practice].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const hours = Math.round(row.hours * 1e6) / 1e6;
+    if (!(hours > 0) || w.agents[row.residentId] === undefined) continue;
+    added.push(
+      createEventEnvelope({
+        id: `${last.id}:practice:${added.length}`,
+        simulationId: last.simulationId,
+        sequence: input.nextSequence + events.length + added.length,
+        occurredAt: at,
+        type: 'SkillTierPracticeV2Recorded',
+        payload: {
+          residentId: row.residentId,
+          industryTag: row.industryTag,
+          hours,
+          accumulatedHours: (recorded[key] ?? 0) + hours,
+          at,
+        },
+      }),
+    );
+  }
+  return [...events, ...added];
 }

@@ -5,6 +5,7 @@
  * or journalled (as `city.act` was), so the call, its events and its state are exactly those of the
  * capability itself.
  */
+import { proficiencyWords } from '../workProficiency';
 import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
@@ -135,6 +136,18 @@ export function statusLines(
     );
   if (app === '职场') {
     lines.push(...workLines(context));
+    // work-proficiency-v1: how practised the resident is at the trade they work in.
+    const proficiency = context.manifest.townDefinition?.gen2?.proficiency;
+    const world = context.state.world;
+    const employer = Object.values(world.enterprises).find(
+      (e) =>
+        (e.employeeAgentIds as readonly string[]).includes(context.actorId) ||
+        e.ownerAgentId === context.actorId,
+    );
+    if (proficiency !== undefined && employer?.industryTag !== undefined)
+      lines.push(
+        `你在${employer.name}这一行：${proficiencyWords(world, proficiency, context.actorId, employer.industryTag)}。`,
+      );
     const applications = publicApplications(context);
     if (applications !== undefined)
       lines.push(
@@ -149,6 +162,14 @@ export function statusLines(
       lines.push(
         `日子里缺着：${unmet.map((category) => `${category.label}（${category.goods.join('、')}都没有在用的）`).join('；')}。买来以后在「此地」用上。`,
       );
+  }
+  // perishable-loss-v1: what the resident holds that spoils a little every night.
+  const loss = context.manifest.townDefinition?.gen2?.perishables?.dailyLoss;
+  if (app === undefined && loss !== undefined) {
+    const held = Object.entries(context.state.world.agents[context.actorId]?.inventory ?? {})
+      .filter(([good, n]) => n > 0 && loss[good] !== undefined)
+      .map(([good]) => `${good} ${Math.round(loss[good]! * 100)}%`);
+    if (held.length > 0) lines.push(`你手上的这些每天夜里坏掉一部分：${held.join('、')}。`);
   }
   // The resident's own applications and last cycle's outcome, here and in 职场.
   if (app === undefined || app === '职场') lines.push(...applicationLines(context, townTimeText));

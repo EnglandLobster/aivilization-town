@@ -29,7 +29,9 @@ export function enabledW2aFeaturesOfDefinition(
   add('charter-kernel-v1');
   add('built-stock-v1');
   add('life-course-v2');
-  if (w2.skillTiers !== undefined) add('skill-tiers-v2');
+  // By ROI, a g2 town's skill is work-proficiency-v1 (practice raises output and wage): no tiers,
+  // exams or apprenticeships.
+  if (w2.skillTiers !== undefined && definition?.gen2 === undefined) add('skill-tiers-v2');
   if (w2.partnership !== undefined) add('partnership-v1');
   if (w2.presenceService !== undefined) add('presence-service-v2');
   // Durables wear only a coordinate the attribute space defines; the two ship together.

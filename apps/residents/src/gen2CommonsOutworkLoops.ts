@@ -328,6 +328,7 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       }
 
       const invBefore = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      const seqBefore = h.runtime.state.worldSequence;
       const remBefore = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
       const wagesBefore = h.enterprise('farm-coop').cumulativeWages;
 
@@ -336,7 +337,10 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
 
       const invAfter = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
       const remAfter = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
-      const harvested = invAfter - invBefore;
+      // perishable-loss-v1: vegetables in the farm's stock lose a share each midnight; what spoiled
+      // in the window was harvested all the same.
+      const harvested =
+        invAfter - invBefore + h.spoiledSince(seqBefore, 'enterprise', 'farm-coop', '蔬菜');
       const deducted = remBefore - remAfter;
       const wagesPaid = h.enterprise('farm-coop').cumulativeWages - wagesBefore;
 
@@ -363,13 +367,18 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         return { ok: false, step: '改回常规农活', reason: 'switch-back-line-failed' };
 
       const invBeforeSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      const seqBeforeSpoil = h.runtime.state.worldSequence;
       advanceUntil(h, veg.spoilAt + 6 * 3_600_000);
       const vegSpoiled = h.runtime.state.world.standingCrops?.[veg.cropId];
       const invAfterSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
       if (
         vegSpoiled?.status !== 'spoiled' ||
         vegSpoiled.remainingQuantity !== 0 ||
-        invAfterSpoil !== invBeforeSpoil
+        Math.abs(
+          invAfterSpoil +
+            h.spoiledSince(seqBeforeSpoil, 'enterprise', 'farm-coop', '蔬菜') -
+            invBeforeSpoil,
+        ) > 1e-6
       )
         return {
           ok: false,
@@ -379,7 +388,7 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       h.record(
         '未收余量逾期烂在地里且不入库',
         true,
-        `${veg.cropId} 状态变为 spoiled，余量归 0，库存保持 ${invAfterSpoil} 公斤不变`,
+        `${veg.cropId} 状态变为 spoiled，余量归 0，没有收进库存（库存 ${invBeforeSpoil} -> ${invAfterSpoil} 公斤只是存着的菜每天坏掉的那部分）`,
       );
       return { ok: true };
     },

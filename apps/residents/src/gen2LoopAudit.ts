@@ -27,6 +27,7 @@ import {
   townV2LifeFeatures,
 } from '@aivilization/worker';
 import {
+  practiceHoursOf,
   propertyRegistryOf,
   readW3CityProjection,
   townDefinitionReference,
@@ -433,6 +434,25 @@ export class Gen2Harness {
   /** passers-by-v1: the last meal time the town served people from outside at. */
   passersByServedAt(): number | undefined {
     return this.runtime.state.world.residentCommerce?.passersByServedAt;
+  }
+
+  /** perishable-loss-v1: what of a good one holder lost at the midnights after a sequence. */
+  spoiledSince(
+    afterSequence: number,
+    holder: 'agent' | 'enterprise' | 'shelf',
+    id: string,
+    commodity: string,
+  ): number {
+    let total = 0;
+    const journal = this.runtime.journal;
+    for (let seq = 1; seq <= journal.commitCount; seq += 512)
+      for (const commit of journal.readCommits(seq, 512))
+        for (const event of commit.worldEvents ?? [])
+          if (event.sequence > afterSequence && event.type === 'GoodsSpoiled')
+            for (const item of event.payload.items)
+              if (item.holder === holder && item.id === id && item.commodity === commodity)
+                total += item.quantity;
+    return total;
   }
 
   moneySupply(): number {
@@ -1186,11 +1206,19 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const flourBefore = before.inventory['面粉'] ?? 0;
       const wheatBefore = before.inventory['小麦'] ?? 0;
       const cashBefore = h.agent(worker).balance;
+      const sequenceBefore = h.runtime.state.worldSequence;
       // A whole day and a half: the next 08:00-16:00 shift is run by the body alone.
       h.advance(36 * HOUR_MS);
       const after = h.enterprise('mill');
-      const flourMade = (after.inventory['面粉'] ?? 0) - flourBefore;
-      const wheatUsed = wheatBefore - (after.inventory['小麦'] ?? 0);
+      // perishable-loss-v1: what spoiled in the mill's stock overnight was made all the same.
+      const flourMade =
+        (after.inventory['面粉'] ?? 0) -
+        flourBefore +
+        h.spoiledSince(sequenceBefore, 'enterprise', 'mill', '面粉');
+      const wheatUsed =
+        wheatBefore -
+        (after.inventory['小麦'] ?? 0) -
+        h.spoiledSince(sequenceBefore, 'enterprise', 'mill', '小麦');
       const wage = h.agent(worker).balance - cashBefore;
       const recipe = h.runtime.manifest.townDefinition?.w1?.production.recipes.find(
         (r) => r.id === 'mill-flour',
@@ -1332,6 +1360,168 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         `在镇游客 ${staying} 人，卖出 ${sold} 间夜，旅馆 +${earned / 100} 元（镇外进账）`,
       );
       return ok ? { ok: true } : { ok: false, step: '游客住店', reason: 'visitors-did-not-stay' };
+    },
+  },
+  {
+    id: 'production.perishables-daily-loss',
+    domain: '生产者',
+    title:
+      '豆腐坊把一半豆腐摆上柜台 →「组织」写明豆腐每天夜里坏一半 → 过了半夜，库存和柜台上的豆腐都按这个比例少了、钱不动',
+    role: '豆香豆腐坊主',
+    run: async (h) => {
+      const owner = h.enterprise('tofu').ownerAgentId;
+      const rate = h.runtime.manifest.townDefinition?.gen2?.perishables?.dailyLoss['豆腐'] ?? 0;
+      await h.goAndArrive(owner, 'county-tofu');
+      const shelve = await h.pickAndDo(owner, {
+        step: '把 6 块豆腐摆上柜台',
+        app: '组织',
+        more: true,
+        match: /把豆香豆腐坊的 豆腐 摆上柜台卖/u,
+        amount: '8 元',
+        quantity: '6',
+      });
+      if (!shelve.ok) return { ok: false, step: '摆上柜台', reason: 'shelve-failed' };
+      const told = (await h.look(owner, { app: '组织' })).raw.includes(
+        `豆腐 ${Math.round(rate * 100)}%`,
+      );
+      h.record('「组织」写明豆腐每天坏多少', told, `每天 ${Math.round(rate * 100)}%`);
+      const offer = Object.values(h.runtime.state.world.residentCommerce?.offers ?? {}).find(
+        (o) => o.active && o.commodity === '豆腐' && o.sellerAccount?.id === 'tofu',
+      )!;
+      const stock = h.enterprise('tofu').inventory['豆腐'] ?? 0;
+      const shelf = offer.shelf ?? 0;
+      const cash = h.enterprise('tofu').balance;
+      const dayMs = 86_400_000;
+      h.advanceTo((Math.floor(h.runtime.state.world.clock.now / dayMs) + 1) * dayMs + 60_000);
+      const stockAfter = h.enterprise('tofu').inventory['豆腐'] ?? 0;
+      const shelfAfter = h.runtime.state.world.residentCommerce?.offers[offer.id]?.shelf ?? 0;
+      const ok =
+        told &&
+        rate > 0 &&
+        Math.abs(stockAfter - stock * (1 - rate)) < 1e-6 &&
+        shelfAfter === shelf - Math.round(shelf * rate) &&
+        h.enterprise('tofu').balance === cash;
+      h.record(
+        '过了半夜，库存和柜台按比例少了，钱不动',
+        ok,
+        `库存 ${stock} → ${stockAfter}，柜台 ${shelf} → ${shelfAfter}`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '每天损耗', reason: 'no-daily-loss' };
+    },
+  },
+  {
+    id: 'production.equipment-depreciates-in-books',
+    domain: '生产者',
+    title:
+      '豆腐坊主在「组织」的账本看到设备现值和每天折多少 → 过了半夜，设备现值少了一天的折旧、累计盈亏跟着少、现金不动 → 账本写明已折旧多少',
+    role: '豆香豆腐坊主',
+    run: async (h) => {
+      const owner = h.enterprise('tofu').ownerAgentId;
+      const before = h.enterprise('tofu');
+      const shown = (await h.look(owner, { app: '组织' })).raw;
+      const told =
+        before.equipmentValue !== undefined &&
+        shown.includes(`设备现值 ${(before.equipmentValue / 100).toFixed(0)}`) &&
+        shown.includes('每天折掉约');
+      h.record(
+        '「组织」账本写明设备现值和每天折旧',
+        told,
+        `设备 ${(before.equipmentValue ?? 0) / 100} 元`,
+      );
+      const dayMs = 86_400_000;
+      h.advanceTo((Math.floor(h.runtime.state.world.clock.now / dayMs) + 1) * dayMs + 60_000);
+      const after = h.enterprise('tofu');
+      const worn = (before.equipmentValue ?? 0) - (after.equipmentValue ?? 0);
+      const booked = (before.retainedEarnings ?? 0) - (after.retainedEarnings ?? 0);
+      const again = (await h.look(owner, { app: '组织' })).raw.includes('设备折旧');
+      const ok =
+        told &&
+        worn > 0 &&
+        (after.equipmentDepreciation ?? 0) - (before.equipmentDepreciation ?? 0) === worn &&
+        booked === worn &&
+        after.balance === before.balance &&
+        again;
+      h.record(
+        '过了半夜，设备少一天折旧、累计盈亏跟着少、现金不动',
+        ok,
+        `设备 -${worn / 100} 元、累计盈亏 -${booked / 100} 元、现金 ${before.balance / 100} → ${after.balance / 100} 元`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '设备折旧', reason: 'no-depreciation' };
+    },
+  },
+  {
+    id: 'production.novice-makes-less',
+    domain: '生产者',
+    title:
+      '豆腐坊主在「组织」看到各人熟练度 → 招一个没干过这一行的新手 → 坊主和新手各上 2 小时班做豆腐，新手做得少 → 新手的练习时数记下，「职场」写明练到多少算熟',
+    role: '豆香豆腐坊主 + 一个失业居民',
+    run: async (h) => {
+      const terms = h.runtime.manifest.townDefinition?.gen2?.proficiency;
+      if (terms === undefined) return { ok: false, step: '熟练度条款', reason: 'no-proficiency' };
+      const firm = h.enterprise('tofu');
+      const owner = firm.ownerAgentId;
+      const novice = h.findUnemployed(10_000);
+      const shown = (await h.look(owner, { app: '组织' })).raw;
+      const facts = shown.includes(`${firm.name}这一行的熟练度`) && shown.includes('熟手');
+      h.record('「组织」写明各人熟练度', facts, facts ? '有' : '无');
+      if (!facts) return { ok: false, step: '「组织」写明熟练度', reason: 'no-proficiency-facts' };
+      const post = await h.pickAndDo(owner, {
+        step: '豆腐坊贴招工启事（日薪 120 元）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`${firm.name} 贴招工启事`, 'u'),
+        amount: '120 元',
+      });
+      if (!post.ok) return { ok: false, step: '贴招工启事', reason: 'post-job-failed' };
+      const hired = await h.applyAndAnswer(
+        novice,
+        new RegExp(`应聘 ${firm.name}`, 'u'),
+        owner,
+        'accept',
+      );
+      const onRoster =
+        hired && (h.enterprise('tofu').employeeAgentIds as readonly string[]).includes(novice);
+      h.record('新手被坊主雇上', onRoster, `${novice}`);
+      if (!onRoster) return { ok: false, step: '应聘豆腐坊', reason: 'join-failed' };
+      const told = (await h.look(novice, { app: '职场' })).raw.includes(
+        `${terms.steps[0]!.label}（这一行练了 0 小时`,
+      );
+      h.record('「职场」写明自己是新手', told, told ? '有' : '无');
+      const shift = async (who: string, step: string) => {
+        const arrive = await h.goAndArrive(who, 'county-tofu');
+        if (!arrive.ok) return undefined;
+        const before = h.enterprise('tofu').inventory['豆腐'] ?? 0;
+        const work = await h.pickAndDo(who, { step, more: true, match: /做 豆腐/u, quantity: '2' });
+        if (!work.ok) return undefined;
+        h.advanceTo(h.runtime.state.world.clock.now + 2 * HOUR_MS + 60_000);
+        return (h.enterprise('tofu').inventory['豆腐'] ?? 0) - before;
+      };
+      // The firm lacks one input of tofu (运输服务): the owner buys it in from outside first.
+      await h.goAndArrive(owner, 'county-tofu');
+      const buyIn = await h.pickAndDo(owner, {
+        step: '外地 App 以作坊名义进 5 份运输服务',
+        app: '外地',
+        more: true,
+        match: /以豆香豆腐坊的名义从外地进 运输服务/u,
+        quantity: '5',
+      });
+      if (!buyIn.ok) return { ok: false, step: '进料', reason: 'cannot-source-inputs' };
+      const practised = await shift(owner, '坊主自己上 2 小时班做豆腐');
+      const newcomer = await shift(novice, '新手上 2 小时班做豆腐');
+      const hours = practiceHoursOf(h.runtime.state.world, novice, firm.industryTag!);
+      const ok =
+        told &&
+        practised !== undefined &&
+        newcomer !== undefined &&
+        newcomer > 0 &&
+        newcomer < practised &&
+        Math.abs(hours - 2) < 0.05;
+      h.record(
+        '新手做得比熟手少，练习时数记下',
+        ok,
+        `坊主豆腐 +${practised}、新手豆腐 +${newcomer}、新手练了 ${Math.round(hours * 100) / 100} 小时`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '新手做得少', reason: 'no-proficiency-effect' };
     },
   },
   {

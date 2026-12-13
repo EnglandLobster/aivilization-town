@@ -47,6 +47,11 @@ export type EnterpriseState = {
   readonly ownershipShares?: Readonly<Record<string, number>>;
   readonly cumulativeDividends?: number;
   readonly retainedEarnings?: number;
+  /** equipment-depreciation-v1: the firm's equipment as one value (cents), its wear so far, and
+   * the instant it was last valued. Absent: the town keeps no equipment books. */
+  readonly equipmentValue?: number;
+  readonly equipmentDepreciation?: number;
+  readonly equipmentValuedAt?: number;
   readonly insolvencyStartedAt?: number;
   readonly lastSolvencyEvaluatedAt?: number;
   readonly lastDividendPaidAt?: number;

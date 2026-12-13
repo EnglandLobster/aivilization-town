@@ -6,6 +6,7 @@
  * `init` gate is the caller that turns a non-zero error count into a refusal, and only for a
  * definition that explicitly declares the gate.
  */
+import { equipmentCapitalPerHour } from './gen2Terms';
 import {
   auditEconomyTermsV2,
   type DefinitionAuditFinding,
@@ -90,6 +91,12 @@ export function auditTownDefinitionV2(input: DefinitionAuditV2Input): Definition
           : { tierWagesPerHour: input.tierWagesPerHour }),
         premisesCostPerSecond: v1.effectiveTerms.premisesMaintenanceCostPerSecond,
         workSecondsPerRecipeSecond: definition.materials.recipeTiming.workMsPerRecipeSecond / 1000,
+        ...(definition.gen2?.equipment === undefined
+          ? {}
+          : {
+              capitalCostPerHour: (recipeId: string) =>
+                equipmentCapitalPerHour(definition.gen2?.equipment, recipeId),
+            }),
       })
     : auditEconomyTermsV2({
         goods: definition.economy.goods,

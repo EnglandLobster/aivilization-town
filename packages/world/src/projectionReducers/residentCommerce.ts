@@ -30,6 +30,8 @@ export function applyResidentCommerceProjection(
   options?: { readonly verifiedCourtRuling?: boolean },
 ): WorldProjection | undefined {
   if (e.type === 'PassersByServed') return applyPassersByServed(w, e);
+  if (e.type === 'GoodsSpoiled') return applyGoodsSpoiled(w, e);
+  if (e.type === 'EnterpriseEquipmentValued') return applyEquipmentValued(w, e);
   if (e.type !== 'ResidentCommerceCommitted') return undefined;
   if (e.payload.policyVersion !== 'resident-commerce-v1')
     throw new Error('unsupported-commerce-policy');
@@ -444,4 +446,99 @@ function applyPassersByServed(
       ],
     },
   };
+}
+
+/** perishable-loss-v1: spoiled goods leave their holder's stock (no money moves). */
+function applyGoodsSpoiled(
+  w: WorldProjection,
+  e: Extract<WorldEvent, { type: 'GoodsSpoiled' }>,
+): WorldProjection {
+  const agents = cowRecord('agents', w.agents);
+  const enterprises = cowRecord('enterprises', w.enterprises);
+  const state = w.residentCommerce;
+  const offers: Record<string, Offer> = { ...(state?.offers ?? {}) };
+  const tolerance = 1e-9;
+  if (state === undefined || e.payload.at <= (state.spoiledAt ?? -1))
+    throw new Error('spoilage-instant');
+  for (const item of e.payload.items) {
+    if (!(Number.isFinite(item.quantity) && item.quantity > 0)) throw new Error('spoiled-quantity');
+    if (item.holder === 'agent') {
+      const agent = agents[item.id];
+      if (!agent || (agent.inventory[item.commodity] ?? 0) + tolerance < item.quantity)
+        throw new Error('spoiled-holder-mismatch');
+      agents[item.id] = {
+        ...agent,
+        inventory: removeInventory(
+          agent.inventory,
+          item.commodity,
+          Math.min(item.quantity, agent.inventory[item.commodity] ?? 0),
+        ),
+      };
+    } else if (item.holder === 'enterprise') {
+      const firm = enterprises[item.id];
+      if (!firm || (firm.inventory[item.commodity] ?? 0) + tolerance < item.quantity)
+        throw new Error('spoiled-holder-mismatch');
+      enterprises[item.id] = {
+        ...firm,
+        inventory: removeInventory(
+          firm.inventory,
+          item.commodity,
+          Math.min(item.quantity, firm.inventory[item.commodity] ?? 0),
+        ),
+      };
+    } else {
+      const offer = offers[item.id];
+      if (
+        !offer ||
+        offer.commodity !== item.commodity ||
+        !Number.isSafeInteger(item.quantity) ||
+        (offer.shelf ?? 0) < item.quantity
+      )
+        throw new Error('spoiled-holder-mismatch');
+      offers[item.id] = { ...offer, shelf: (offer.shelf ?? 0) - item.quantity };
+    }
+  }
+  return {
+    ...w,
+    agents,
+    enterprises,
+    residentCommerce: { ...state, offers, spoiledAt: e.payload.at },
+  };
+}
+
+/** equipment-depreciation-v1: a value set at founding, or a day's wear booked as a cost. */
+function applyEquipmentValued(
+  w: WorldProjection,
+  e: Extract<WorldEvent, { type: 'EnterpriseEquipmentValued' }>,
+): WorldProjection {
+  const enterprises = cowRecord('enterprises', w.enterprises);
+  for (const item of e.payload.items) {
+    const firm = enterprises[item.enterpriseId];
+    if (firm === undefined) throw new Error('equipment-firm-missing');
+    if (
+      !Number.isSafeInteger(item.value) ||
+      !Number.isSafeInteger(item.depreciated) ||
+      item.value < 0 ||
+      item.depreciated < 0
+    )
+      throw new Error('equipment-amount');
+    if (firm.equipmentValuedAt !== undefined && e.payload.at <= firm.equipmentValuedAt)
+      throw new Error('equipment-instant');
+    if (
+      firm.equipmentValue === undefined
+        ? item.depreciated !== 0
+        : firm.equipmentValue - item.depreciated !== item.value
+    )
+      throw new Error('equipment-value-mismatch');
+    enterprises[item.enterpriseId] = {
+      ...firm,
+      equipmentValue: item.value,
+      equipmentDepreciation: (firm.equipmentDepreciation ?? 0) + item.depreciated,
+      equipmentValuedAt: e.payload.at,
+      ...(item.depreciated === 0
+        ? {}
+        : { retainedEarnings: (firm.retainedEarnings ?? 0) - item.depreciated }),
+    };
+  }
+  return { ...w, enterprises };
 }

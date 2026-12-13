@@ -82,6 +82,11 @@ export type DefinitionAuditV2Input = {
   readonly tierWagesPerHour?: Partial<Record<AuditSkillTier, number>>;
   readonly premisesCostPerSecond: number;
   readonly workSecondsPerRecipeSecond?: number;
+  /**
+   * The equipment capital a recipe's session ties up per hour of work (depreciation plus a
+   * return), charged with the premises' capacity. Absent: no capital charge.
+   */
+  readonly capitalCostPerHour?: (recipeId: string) => number;
 };
 
 const EPSILON = 1e-9;
@@ -161,9 +166,16 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
     }
     return Number.isFinite(best) ? best : 0;
   };
+  const capitalCost = (recipe: AuditProcessRecipe): number => {
+    const perHour = finiteNonNegative(input.capitalCostPerHour?.(recipe.id));
+    if (perHour === 0) return 0;
+    const workMs = Math.min(...recipe.skillRequirements.map((requirement) => requirement.workMs));
+    return Number.isFinite(workMs) ? (workMs / 3_600_000) * perHour : 0;
+  };
   const capacityCost = (recipe: AuditProcessRecipe): number =>
     ((recipe.siteCapacity.slots * recipe.siteCapacity.msPerSlot) / 1000) *
-    finiteNonNegative(input.premisesCostPerSecond);
+      finiteNonNegative(input.premisesCostPerSecond) +
+    capitalCost(recipe);
   const toolCost = (recipe: AuditProcessRecipe): { cost: number; missing: string[] } => {
     let cost = 0;
     const missing: string[] = [];
@@ -283,7 +295,10 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
       path: `w1.production.recipes[${recipe.id}]`,
       witness:
         `session occupies ${recipe.siteCapacity.slots} slot(s) × ${recipe.siteCapacity.msPerSlot}ms ` +
-        `= ${formatNumber(capacity)} at ${formatNumber(finiteNonNegative(input.premisesCostPerSecond))}/second`,
+        `= ${formatNumber(capacity - capitalCost(recipe))} at ${formatNumber(finiteNonNegative(input.premisesCostPerSecond))}/second` +
+        (capitalCost(recipe) > 0
+          ? `, plus ${formatNumber(capitalCost(recipe))} equipment capital (depreciation and return)`
+          : ''),
     });
   }
 

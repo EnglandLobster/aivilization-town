@@ -71,6 +71,25 @@ describe('security rights (agreements-v1)', { timeout: 240_000 }, () => {
     )[0]!;
     const pledged = Math.min(2, quantity);
     const goods = held(commodity);
+    // perishable-loss-v1: what of the good spoiled at the midnights since a sequence, per holder
+    // (food spoils whoever holds it; a pledge does not stop that).
+    const startSequence = runtime.state.worldSequence;
+    const spoiled = (afterSequence: number, holder?: string) => {
+      let total = 0;
+      const journal = runtime.journal;
+      for (let seq = 1; seq <= journal.commitCount; seq += 512)
+        for (const commit of journal.readCommits(seq, 512))
+          for (const event of commit.worldEvents ?? [])
+            if (event.sequence > afterSequence && event.type === 'GoodsSpoiled')
+              for (const item of event.payload.items)
+                if (
+                  item.holder === 'agent' &&
+                  item.commodity === commodity &&
+                  (holder === undefined ? !feeding.has(item.id) : item.id === holder)
+                )
+                  total += item.quantity;
+      return total;
+    };
 
     // 1. Pledged goods the borrower does not hold refuse the acceptance.
     ok(lender, 'agreements.propose', {
@@ -112,7 +131,9 @@ describe('security rights (agreements-v1)', { timeout: 240_000 }, () => {
     until(runtime.state.agreements!.obligations['A2.2']!.dueAt + 1);
     expect(runtime.state.agreements!.obligations['A2.2']!.status).toBe('fulfilled');
     expect(runtime.state.agreements!.securities!['A2.3']!.status).toBe('released');
-    expect(agent(borrower).inventory[commodity]).toBeCloseTo(quantity, 6);
+    expect(
+      (agent(borrower).inventory[commodity] ?? 0) + spoiled(startSequence, borrower),
+    ).toBeCloseTo(quantity, 6);
 
     // 3. A default: the lender takes the pledged goods, which settles the secured debt.
     const owed = Math.ceil(agent(borrower).balance + 5_000);
@@ -143,7 +164,7 @@ describe('security rights (agreements-v1)', { timeout: 240_000 }, () => {
     expect((agent(lender).inventory[commodity] ?? 0) - lenderGoods).toBeCloseTo(pledged, 6);
     expect(runtime.state.agreements!.obligations['A3.2']).toMatchObject({ status: 'discharged' });
     expect(runtime.state.agreements!.securities!['A3.3']!.status).toBe('enforced');
-    expect(held(commodity)).toBeCloseTo(goods, 6);
+    expect(held(commodity) + spoiled(startSequence)).toBeCloseTo(goods, 6);
 
     // 4. A mortgage: the borrower takes a public parcel, mortgages it, defaults; the title moves.
     const parcel = 'parcel-grant-centre-1';

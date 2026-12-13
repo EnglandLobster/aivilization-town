@@ -98,3 +98,34 @@ export const G2_SERVICE_CONSUMPTION: Readonly<Record<string, number>> = {
   球馆时段: 8,
   职教课时: 6,
 };
+
+/**
+ * Per-good export discounts at the port, where a good's realised margin differs from the
+ * catalog's uniform 12% (owner decision 2026-12-13: calibrate the port per good, so recipes run at
+ * their real labour times). A small county mill, slaughter point, sand pit or soap workshop sells
+ * unbranded bulk output to an outside wholesaler, who pays the ex-works price: the wholesale
+ * reference less the wholesaler's cut, the bagging/cold chain and the inspection a branded plant
+ * already carries. Calibrated estimates of that gap (flour and rice ex-works prices of small mills
+ * run some 15–25% under city wholesale; carcass pork from a county point ~25% under branded
+ * cuts; bulk sand at the pit ~30% under delivered; unbranded detergent ~20% under wholesale),
+ * chosen inside those ranges so that none of these recipes clears a profit against the port at
+ * the audit's wage. Import prices are unchanged: what a resident pays to bring a good in stays
+ * the catalog's.
+ */
+export const G2_PORT_EXPORT_DISCOUNTS: Readonly<Record<string, number>> = {
+  面粉: 0.22,
+  大米: 0.26,
+  猪肉: 0.28,
+  砂石: 0.3,
+  日化用品: 0.21,
+};
+
+/**
+ * Recipe inputs the county table got wrong by an order of magnitude. A small diesel generating set
+ * burns about 0.25–0.3 litre of diesel per kWh (specific fuel consumption ~210–250 g/kWh; the
+ * county table had 0.024, ten times too little, so the town's own power undercut the grid and
+ * anything that used much of it ran at a profit against the port).
+ */
+export const G2_RECIPE_INPUTS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  'generate-electricity': { 柴油: 0.27 },
+};

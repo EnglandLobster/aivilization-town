@@ -356,6 +356,69 @@ export type LivingNeedsTerms = {
   }[];
 };
 
+export const PERISHABLE_LOSS_VERSION = 'perishable-loss-v1';
+
+/**
+ * `perishable-loss-v1`: goods that spoil lose a share of what is held each day, by kind of good
+ * (a rate in 0..1 a day), in every holder's stock and on every counter (owner decision 2026-12-13:
+ * by ROI, a daily loss rate, not lots).
+ */
+export type PerishableLossTerms = {
+  readonly version: typeof PERISHABLE_LOSS_VERSION;
+  readonly dailyLoss: Readonly<Record<string, number>>;
+};
+
+export const WORK_PROFICIENCY_VERSION = 'work-proficiency-v1';
+
+/**
+ * `work-proficiency-v1`: how practised a person is at a trade, from the hours they have worked in
+ * it (skill-tiers-v2's practice record), and what that does: a newcomer makes less in an hour and,
+ * where no wage was agreed, is paid less; an old hand makes and earns more. The steps are town data
+ * (owner decision 2026-12-13, by ROI: one level, no apprenticeship templates or exams). The opening's
+ * owners and hands start with `openingHours` in their firm's trade.
+ */
+export type WorkProficiencyTerms = {
+  readonly version: typeof WORK_PROFICIENCY_VERSION;
+  readonly steps: readonly {
+    readonly fromHours: number;
+    readonly label: string;
+    readonly output: number;
+    readonly wage: number;
+  }[];
+  readonly openingHours: number;
+};
+
+export const EQUIPMENT_DEPRECIATION_VERSION = 'equipment-depreciation-v1';
+
+/**
+ * `equipment-depreciation-v1`: each firm's equipment as one total value (owner decision
+ * 2026-12-13, by ROI: no item-by-item equipment). The value wears straight-line by
+ * `annualDepreciation` of the opening value a year, taken every town midnight as a cost in the
+ * firm's books (retained earnings), no cash moving. The definition audit charges each recipe the
+ * capital its firm ties up: depreciation plus `annualReturn` on the opening value, spread over
+ * `operatingHoursPerYear` of the firm's work. `firms` are the opening firms: equipment value in
+ * cents and the recipe the firm runs.
+ */
+export type EquipmentTerms = {
+  readonly version: typeof EQUIPMENT_DEPRECIATION_VERSION;
+  readonly annualDepreciation: number;
+  readonly annualReturn: number;
+  readonly operatingHoursPerYear: number;
+  readonly firms: Readonly<Record<string, { readonly value: number; readonly recipeId?: string }>>;
+};
+
+/** The equipment capital a recipe's session ties up, per hour of work (0 without the terms). */
+export function equipmentCapitalPerHour(
+  terms: EquipmentTerms | undefined,
+  recipeId: string,
+): number {
+  if (terms === undefined) return 0;
+  let value = 0;
+  for (const firm of Object.values(terms.firms))
+    if (firm.recipeId === recipeId) value = Math.max(value, firm.value);
+  return (value * (terms.annualDepreciation + terms.annualReturn)) / terms.operatingHoursPerYear;
+}
+
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
 export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
 export type CountyOpeningTerms = {
@@ -420,6 +483,9 @@ export type Gen2Terms = {
   readonly passersBy?: PassersByTerms;
   readonly needs?: LivingNeedsTerms;
   readonly standingCrops?: StandingCropsTerms;
+  readonly perishables?: PerishableLossTerms;
+  readonly proficiency?: WorkProficiencyTerms;
+  readonly equipment?: EquipmentTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
@@ -440,6 +506,9 @@ export const GEN2_TERM_CLAUSES = [
   'passersBy',
   'needs',
   'standingCrops',
+  'perishables',
+  'proficiency',
+  'equipment',
   'stakes',
   'mood',
   'childhood',
@@ -662,6 +731,60 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
+  if (terms.perishables !== undefined) {
+    const p = terms.perishables;
+    if (!isRecord(p) || p.version !== PERISHABLE_LOSS_VERSION)
+      throw new Error('perishables:version');
+    if (
+      !isRecord(p.dailyLoss) ||
+      Object.entries(p.dailyLoss).some(
+        ([good, rate]) => !name(good) || typeof rate !== 'number' || !(rate > 0 && rate <= 1),
+      )
+    )
+      throw new Error('perishables:daily-loss');
+  }
+  if (terms.proficiency !== undefined) {
+    const p = terms.proficiency;
+    if (!isRecord(p) || p.version !== WORK_PROFICIENCY_VERSION)
+      throw new Error('proficiency:version');
+    const listed: unknown = terms.proficiency.steps;
+    if (!Array.isArray(listed)) throw new Error('proficiency:steps');
+    const steps: WorkProficiencyTerms['steps'] = terms.proficiency.steps;
+    if (
+      steps.length === 0 ||
+      steps[0]!.fromHours !== 0 ||
+      steps.some(
+        (step, i) =>
+          !nonNegative(step.fromHours) ||
+          !name(step.label) ||
+          !(step.output > 0) ||
+          !(step.wage > 0) ||
+          (i > 0 && step.fromHours <= steps[i - 1]!.fromHours),
+      ) ||
+      !nonNegative(p.openingHours)
+    )
+      throw new Error('proficiency:steps');
+  }
+  if (terms.equipment !== undefined) {
+    const e = terms.equipment;
+    if (!isRecord(e) || e.version !== EQUIPMENT_DEPRECIATION_VERSION)
+      throw new Error('equipment:version');
+    if (
+      !(e.annualDepreciation > 0 && e.annualDepreciation <= 1) ||
+      !nonNegative(e.annualReturn) ||
+      !(e.operatingHoursPerYear > 0) ||
+      !isRecord(e.firms) ||
+      Object.entries(e.firms).some(
+        ([id, firm]) =>
+          !name(id) ||
+          !isRecord(firm) ||
+          !Number.isSafeInteger(firm.value) ||
+          firm.value < 0 ||
+          (firm.recipeId !== undefined && !name(firm.recipeId)),
+      )
+    )
+      throw new Error('equipment:terms');
+  }
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
@@ -701,6 +824,7 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
       ...(terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
       ...(terms?.needs?.categories ?? []).flatMap((category) => category.goods),
       ...(terms?.standingCrops?.crops ?? []).map((crop) => crop.commodity),
+      ...Object.keys(terms?.perishables?.dailyLoss ?? {}),
     ]),
   ];
 }
@@ -826,4 +950,14 @@ export function gen2ResidentReferences(terms: Gen2Terms): readonly string[] {
       entry.accounts.map((account) => account.residentId),
     ),
   ];
+}
+
+/** The proficiency step a person is at with `hours` of practice in a trade. */
+export function proficiencyStep(
+  terms: WorkProficiencyTerms,
+  hours: number,
+): WorkProficiencyTerms['steps'][number] {
+  let step = terms.steps[0]!;
+  for (const candidate of terms.steps) if (hours >= candidate.fromHours) step = candidate;
+  return step;
 }

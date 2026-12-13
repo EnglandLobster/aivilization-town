@@ -42,6 +42,8 @@ import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
+import { nextSpoilageBoundary, spoilageEffects } from './perishables';
+import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { migrantRentObligations } from './housing/migrantRent';
 import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
@@ -2019,6 +2021,8 @@ export class OpenSocietyRuntime {
     this.settleTransit();
     this.settleCourts();
     this.settlePublicRent();
+    this.settleSpoilage();
+    this.settleDepreciation();
     this.servePassersBy();
     this.settleAgreements();
     this.settleOrderConfirmations();
@@ -2059,6 +2063,9 @@ export class OpenSocietyRuntime {
       nextAgreementBoundary(working) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
+      // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
+      nextSpoilageBoundary(working, this.townDefinition?.gen2?.perishables) ?? requested,
+      nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,
       // passers-by-v1: a meal time, when people on the road stop at the town's counters.
       nextPassersByBoundary(working, this.townDefinition, this.dayLengthMs()) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
@@ -2367,6 +2374,8 @@ export class OpenSocietyRuntime {
     this.settleTransit();
     this.settleCourts();
     this.settlePublicRent();
+    this.settleSpoilage();
+    this.settleDepreciation();
     this.servePassersBy();
     this.settleAgreements();
     this.settleOrderConfirmations();
@@ -3129,6 +3138,38 @@ export class OpenSocietyRuntime {
       ),
       { at: this.state.world.clock.now },
     );
+  }
+  /** perishable-loss-v1: at a town midnight, a day's spoilage, one system commit. */
+  private settleSpoilage(): void {
+    const terms = this.townDefinition?.gen2?.perishables;
+    if (terms === undefined) return;
+    const requestId = `spoilage-${this.state.world.clock.now}-${this.state.revision}`;
+    const effects = spoilageEffects({
+      state: this.state,
+      terms,
+      simulationId: this.manifest.simulationId,
+      requestId,
+    });
+    if ((effects.worldEvents ?? []).length === 0) return;
+    this.systemCommit('system', requestId, 'system.spoilage', effects, {
+      at: this.state.world.clock.now,
+    });
+  }
+  /** equipment-depreciation-v1: the day's wear of every firm's equipment, one system commit. */
+  private settleDepreciation(): void {
+    const terms = this.townDefinition?.gen2?.equipment;
+    if (terms === undefined) return;
+    const requestId = `depreciation-${this.state.world.clock.now}-${this.state.revision}`;
+    const effects = depreciationEffects({
+      state: this.state,
+      terms,
+      simulationId: this.manifest.simulationId,
+      requestId,
+    });
+    if ((effects.worldEvents ?? []).length === 0) return;
+    this.systemCommit('system', requestId, 'system.depreciation', effects, {
+      at: this.state.world.clock.now,
+    });
   }
   /** passers-by-v1: the meal times since the last one served, one system commit. */
   private servePassersBy(): void {

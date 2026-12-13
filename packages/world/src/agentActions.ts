@@ -1,3 +1,4 @@
+import type { WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
 import { publicEmploymentWorldPolicies } from './publicEmployment';
@@ -123,7 +124,12 @@ import type { ResidencePermitPort } from './residencePermit';
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
-import { handleResidentLabor, usesResidentLabor, withEndedEmploymentLabor } from './residentLabor';
+import {
+  handleResidentLabor,
+  usesResidentLabor,
+  withEndedEmploymentLabor,
+  withWorkPractice,
+} from './residentLabor';
 
 // The command handlers live in ./handlers by domain. They are re-exported here
 // so the public @aivilization/world API is unchanged by the split.
@@ -205,6 +211,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * what a firm of a trade makes from what, and how long a unit takes. Absent: work makes nothing.
    */
   readonly firmRecipes?: readonly FirmRecipe[];
+  /** work-proficiency-v1 (g2): practice in a trade scales output and an unagreed wage. */
+  readonly proficiency?: WorkProficiencyTerms;
   /**
    * This town's occupations (town data, not code). Decisions that look an occupation up (public
    * employment, labor and services terms, job applications, firm-join qualification) read it
@@ -418,7 +426,7 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly housingConstruction?: HousingConstructionPolicy;
 };
 
-export function dispatchWorldCommand(input: {
+export type DispatchWorldCommandInput = {
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly command: CommandEnvelope<CoreCommandType, unknown>;
   readonly projection: WorldProjection;
@@ -434,7 +442,14 @@ export function dispatchWorldCommand(input: {
   readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
   /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
-}): WorldEvent[] {
+};
+
+/** Every world command's events; work-proficiency-v1 appends the practice the labor in them did. */
+export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEvent[] {
+  return withWorkPractice(input, dispatchWorldCommandEvents(input));
+}
+
+function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEvent[] {
   input = {
     ...input,
     policies: publicHousingWorldPolicies(

@@ -3,6 +3,8 @@
  * the resident can do here and now (or remotely in an app), with today's price; the world still
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
+import { proficiencyWords } from '../workProficiency';
+import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
@@ -1511,7 +1513,7 @@ export function firmLines(c: AffordanceContext): string[] {
     );
     // The firm's own books, as the world keeps them: what came in, what went out, what is left.
     lines.push(
-      `${e.name}的账本：开张以来卖货收入 ${yuanText(Math.round(e.cumulativeSales))}，进货 ${yuanText(Math.round(e.cumulativePurchases))}，发工钱 ${yuanText(Math.round(e.cumulativeWages))}，分给老板 ${yuanText(Math.round(e.cumulativeDividends ?? 0))}；累计盈亏 ${(e.retainedEarnings ?? 0) < 0 ? '亏' : '赚'} ${yuanText(Math.abs(Math.round(e.retainedEarnings ?? 0)))}${(e.wageArrears ?? 0) > 0 ? `；还欠工钱 ${yuanText(Math.round(e.wageArrears ?? 0))}` : ''}。`,
+      `${e.name}的账本：开张以来卖货收入 ${yuanText(Math.round(e.cumulativeSales))}，进货 ${yuanText(Math.round(e.cumulativePurchases))}，发工钱 ${yuanText(Math.round(e.cumulativeWages))}，分给老板 ${yuanText(Math.round(e.cumulativeDividends ?? 0))}${equipmentWords(c, e)}；累计盈亏 ${(e.retainedEarnings ?? 0) < 0 ? '亏' : '赚'} ${yuanText(Math.abs(Math.round(e.retainedEarnings ?? 0)))}${(e.wageArrears ?? 0) > 0 ? `；还欠工钱 ${yuanText(Math.round(e.wageArrears ?? 0))}` : ''}。`,
     );
     for (const commodity of soldOut)
       lines.push(
@@ -1558,6 +1560,20 @@ export function firmLines(c: AffordanceContext): string[] {
       );
     else if (makes.length > 0)
       lines.push(`${e.name}还没定做什么：雇工照班来上工不出货，先在这里定下做什么。`);
+    // perishable-loss-v1: what of the stock and the counters spoils each day.
+    const loss = c.manifest.townDefinition?.gen2?.perishables?.dailyLoss ?? {};
+    const spoiling = [
+      ...new Set([
+        ...Object.keys(e.inventory).filter((good) => (e.inventory[good] ?? 0) > 0),
+        ...mine.filter((o) => (o.shelf ?? 0) > 0).map((o) => o.commodity),
+      ]),
+    ]
+      .filter((good) => loss[good] !== undefined)
+      .sort((a, b) => a.localeCompare(b, 'zh'));
+    if (spoiling.length > 0)
+      lines.push(
+        `${e.name}的货每天夜里坏掉一部分（库存和柜台一样）：${spoiling.map((good) => `${good} ${Math.round(loss[good]! * 100)}%`).join('、')}。`,
+      );
     // The facts a hiring decision needs, as they stand; how many to hire is the owner's call.
     lines.push(...hiringFacts(c, e, line));
     // What a recipe still lacks, so the owner knows what to buy in (外地, or a counter in town).
@@ -1583,6 +1599,13 @@ export function firmLines(c: AffordanceContext): string[] {
  * days, what a person costs a day, and the cash left. No recommendation (owner decision 2026-12-13:
  * how many to hire is the owner's).
  */
+/** equipment-depreciation-v1: `，设备折旧 X 元（设备现值 Y 元，每天折掉约 Z 元，不动现金）`. */
+function equipmentWords(c: AffordanceContext, e: EnterpriseState): string {
+  const terms = c.manifest.townDefinition?.gen2?.equipment;
+  if (terms === undefined || e.equipmentValue === undefined) return '';
+  return `，设备折旧 ${yuanText(Math.round(e.equipmentDepreciation ?? 0))}（设备现值 ${yuanText(Math.round(e.equipmentValue))}，每天折掉约 ${yuanText(dailyDepreciation(terms, e.enterpriseId))}，记成本、不动现金）`;
+}
+
 function hiringFacts(
   c: AffordanceContext,
   e: EnterpriseState,
@@ -1631,6 +1654,19 @@ function hiringFacts(
     out.push(
       `${e.name}雇一个人干一天（8 小时）要付 ${yuanText(Math.round(wage))}${e.jobPosting === undefined ? `（${e.occupationName}的一般日薪）` : '（你贴出的工钱）'}；现有雇工 ${e.employeeAgentIds.length} 人，店里现金 ${yuanText(Math.round(e.balance))}。`,
     );
+  // work-proficiency-v1: how practised each hand is; a newcomer makes less in an hour.
+  const proficiency = c.manifest.townDefinition?.gen2?.proficiency;
+  if (proficiency !== undefined && e.industryTag !== undefined) {
+    const tag = e.industryTag;
+    const first = proficiency.steps[0]!;
+    out.push(
+      `${e.name}这一行的熟练度：${[e.ownerAgentId, ...e.employeeAgentIds]
+        .map((id) => `${nameOf(c, id)} ${proficiencyWords(w, proficiency, id, tag)}`)
+        .join(
+          '；',
+        )}。没干过这一行的人是${first.label}，一小时做的是熟手的 ${Math.round(first.output * 100)}%，越干越熟。`,
+    );
+  }
   return out;
 }
 

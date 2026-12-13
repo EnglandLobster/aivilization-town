@@ -1247,26 +1247,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'skill-tiers-v2',
-    wave: 'w2a',
-    ownerLine: 'economy',
-    auditRef: 'P1-2',
-    summary:
-      'Apprenticeship/exam/training handlers have zero production callers and `skill.*` is not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /skill\.(?:apprenticeship|training|practice)/u,
-        description: 'providers.ts exposes skill.* handles',
-      },
-      {
-        file: RUNTIME_FILE,
-        pattern: /handleApprenticePracticeV2Command\(/u,
-        description: 'runtime.ts calls handleApprenticePracticeV2Command',
-      },
-    ],
-  },
-  {
     feature: 'presence-service-v2',
     wave: 'w2a',
     ownerLine: 'economy',
@@ -1278,26 +1258,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: PROVIDERS_FILE,
         pattern: /presence\.(?:book|reserve|check-in|complete)/u,
         description: 'providers.ts exposes presence.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'craft-mastery-v1',
-    wave: 'w2b',
-    ownerLine: 'economy',
-    auditRef: 'P1-2',
-    summary:
-      'Monthly mastery decay runs on empty records because `handleAdvanceMasteryTier` has zero production callers.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /handleAdvanceMasteryTier\(/u,
-        description: 'runtime.ts advances craft mastery on work',
-      },
-      {
-        file: 'packages/world/src/handlers/physiology.ts',
-        pattern: /handleAdvanceMasteryTier\(/u,
-        description: 'physiology.ts advances craft mastery on work',
       },
     ],
   },
@@ -1369,6 +1329,17 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
     auditRef: 'P1-8',
     summary:
       '按 ROI 暂不做：群聊。communication-v2 没有单独的群聊开关（私信同一策略），二代菜单不给入口。',
+  },
+  {
+    feature: 'skill-tiers-v2',
+    auditRef: 'P1-2',
+    summary:
+      '按 ROI 暂不做：技能等级、学徒、考证。二代镇的技能只有熟练度一档（gen2.proficiency，work-proficiency-v1：干活记练习时数，熟练度影响产量和没谈过的工钱）。',
+  },
+  {
+    feature: 'craft-mastery-v1',
+    auditRef: 'P1-2',
+    summary: '按 ROI 暂不做：手艺精通等级；熟练度只保留一种（work-proficiency-v1）。',
   },
 ];
 

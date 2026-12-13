@@ -617,6 +617,34 @@ export type PassersByServedPayload = {
   }[];
 };
 
+/**
+ * perishable-loss-v1: one day's spoilage at a town midnight, taken out of its holders' stock (a
+ * resident's goods, a firm's stock, a counter shelf). Nothing is paid; the goods are gone.
+ */
+export type GoodsSpoiledPayload = {
+  readonly at: number;
+  readonly items: readonly {
+    readonly holder: 'agent' | 'enterprise' | 'shelf';
+    /** The resident, the firm, or the counter offer. */
+    readonly id: string;
+    readonly commodity: string;
+    readonly quantity: number;
+  }[];
+};
+
+/**
+ * equipment-depreciation-v1: firms' equipment values set at an instant. At founding the opening
+ * value (`depreciated` 0); at a town midnight the day's wear, booked against retained earnings.
+ */
+export type EnterpriseEquipmentValuedPayload = {
+  readonly at: number;
+  readonly items: readonly {
+    readonly enterpriseId: string;
+    readonly value: number;
+    readonly depreciated: number;
+  }[];
+};
+
 /** firm-production-v1: the owner sets what the firm's work makes (its line). */
 export type EnterpriseProductionLineSetPayload = {
   readonly managementAuthority?: EnterpriseManagementAuthority;
@@ -2155,6 +2183,8 @@ export type WorldEventPayloadByType = {
   readonly PassersByServed: PassersByServedPayload;
   readonly StandingCropMatured: StandingCropMaturedPayload;
   readonly StandingCropSpoiled: StandingCropSpoiledPayload;
+  readonly GoodsSpoiled: GoodsSpoiledPayload;
+  readonly EnterpriseEquipmentValued: EnterpriseEquipmentValuedPayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

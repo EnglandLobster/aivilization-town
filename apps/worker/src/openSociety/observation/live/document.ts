@@ -1,4 +1,5 @@
 import type {
+  TownAtlas,
   SocietyBrainLayer,
   SocietyLedgerLine,
   SocietyMoneyFlowMatrix,
@@ -594,4 +595,46 @@ export function observationBrains(
     dayLengthMs: observerDayLengthMs(history.manifest),
     openingMoneySupply: history.openingMoneySupply,
   });
+}
+
+/** A map request must never join the latest ledger or businesses to an earlier frame. */
+export function observationAtlas(
+  history: ObservationHistory,
+  commit: number,
+  residentId?: string,
+): TownAtlas {
+  const state = commit === history.revision ? history.currentState : history.stateAt(commit);
+  const names = displayNames(history.manifest, state);
+  const at = state.world.clock.now;
+  const keyframes = history.keyframesThrough(commit).map((f) => ({ commit: f.commit, at: f.at }));
+  if (keyframes.at(-1)?.commit !== commit) keyframes.push({ commit, at });
+  const people = residentIdsOf(state)
+    .filter((id) => Object.hasOwn(state.world.agents, id))
+    .map((id) => ({
+      ...personFrame(state, id, names),
+      cash: state.world.agents[id]!.balance,
+    }));
+  return {
+    schema: 'town-atlas-v1',
+    commit,
+    at,
+    overview: overviewOf(state, history, commit),
+    keyframes,
+    foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
+    sites: history.addresses.sites(state),
+    people,
+    ...(residentId && people.some((p) => p.residentId === residentId)
+      ? {
+          resident: cardOf(
+            history,
+            state,
+            residentId,
+            at,
+            observerDayLengthMs(history.manifest),
+            names,
+            commit,
+          ),
+        }
+      : {}),
+  };
 }

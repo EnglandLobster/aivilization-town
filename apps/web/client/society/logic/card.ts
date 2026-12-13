@@ -38,7 +38,7 @@ const RELATIONSHIP_LABELS: Record<SocietyRelationshipView['kind'], string> = {
   other: '其他',
 };
 
-function relationshipLabel(kind: SocietyRelationshipView['kind']): string {
+export function relationshipLabel(kind: SocietyRelationshipView['kind']): string {
   return RELATIONSHIP_LABELS[kind];
 }
 
@@ -49,7 +49,7 @@ const CHANNEL_LABELS: Record<SocietyQuoteView['channel'], string> = {
   review: '评价原文',
 };
 
-function channelLabel(channel: SocietyQuoteView['channel']): string {
+export function channelLabel(channel: SocietyQuoteView['channel']): string {
   return CHANNEL_LABELS[channel];
 }
 

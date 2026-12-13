@@ -1,0 +1,600 @@
+.atlas {
+  --night: #122e43;
+  --mint: #86efcc;
+  --deep: #006755;
+  --quiet: #557185;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #d5e4f1;
+  color: var(--night);
+  font:
+    14px/1.5 system-ui,
+    'Noto Sans CJK SC',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.atlas h1,
+.atlas h2 {
+  font-family: inherit;
+  font-weight: 730;
+  letter-spacing: 0.02em;
+}
+.atlas h2 {
+  font-size: 23px;
+}
+.atlas button,
+.atlas a,
+.at-clock,
+.at-brand,
+.at-stats,
+.at-stats > div,
+.at-links,
+.at-timeline,
+.at-panel header,
+.at-panel nav,
+.at-panel label,
+.at-panel h3,
+.at-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.atlas svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.85;
+  vertical-align: middle;
+}
+.atlas button,
+.atlas a {
+  justify-content: center;
+  padding: 8px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.atlas button:focus-visible,
+.atlas a:focus-visible {
+  outline: 3px solid #ffb547;
+  outline-offset: 1px;
+}
+.at-scene,
+.at-overlay,
+.at-flakes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.at-overlay,
+.at-flakes {
+  pointer-events: none;
+}
+.at-flakes {
+  inset: -210px 0 0;
+  height: calc(100% + 210px);
+  opacity: 0.7;
+  background-image:
+    radial-gradient(circle at 12% 43%, #fff 0 1.35px, transparent 2.3px),
+    radial-gradient(circle at 77% 84%, #fff 0 1px, transparent 1.8px),
+    radial-gradient(circle at 47% 20%, #fff 0 1.9px, transparent 2.5px);
+  background-size:
+    179px 210px,
+    133px 105px,
+    309px 210px;
+  animation: at-snow 9s linear infinite;
+}
+@keyframes at-snow {
+  to {
+    transform: translateY(210px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .at-flakes {
+    animation: none;
+  }
+}
+.at-glass,
+.at-panel {
+  border: 1px solid #ffffff5e;
+  box-shadow:
+    0 10px 32px #163a5733,
+    0 2px 5px #123a5822;
+  backdrop-filter: blur(16px);
+  border-radius: 18px;
+}
+.at-glass {
+  color: white;
+  background: #102b40ef;
+}
+.at-glass button:hover,
+.at-glass a:hover {
+  background: #ffffff20;
+}
+.at-top {
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  right: 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+.at-top > * {
+  pointer-events: auto;
+}
+.at-brand {
+  padding: 10px 19px 10px 12px;
+  gap: 12px;
+}
+.at-brand span {
+  width: 42px;
+  height: 42px;
+  background: #b6f3ed;
+  color: #134852;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+}
+.at-brand svg {
+  width: 29px;
+  height: 29px;
+}
+.at-brand h1 {
+  font-size: 18px;
+  letter-spacing: 0.12em;
+}
+.at-brand small {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: #abdbeb;
+  font-weight: 650;
+}
+.at-stats {
+  gap: 0;
+  padding: 5px 8px;
+}
+.at-stats > button,
+.at-stats > div {
+  padding: 5px 19px;
+  gap: 12px;
+  text-align: left;
+}
+.at-stats span,
+.at-clock small,
+.at-track > div {
+  font-size: 11px;
+  color: #bcd2e2;
+}
+.at-stats b,
+.at-clock b {
+  display: block;
+  color: white;
+  font-size: 17px;
+  line-height: 1.4;
+}
+.at-stats svg,
+.at-tools button[aria-pressed='true'] {
+  color: var(--mint);
+}
+.at-stats > div svg,
+.at-clock svg {
+  color: #ffcd82;
+}
+.at-links {
+  padding: 10px;
+  gap: 3px;
+}
+.at-links a,
+.at-links button {
+  gap: 6px;
+  font-weight: 600;
+}
+.at-links svg {
+  color: #b6f3ed;
+}
+.at-tools {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px;
+  display: grid;
+  gap: 3px;
+  border-radius: 14px;
+}
+.at-tools button {
+  width: 37px;
+  height: 37px;
+}
+.at-timeline {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, 95%);
+  padding: 12px 18px;
+  gap: 12px;
+}
+.at-clock {
+  gap: 12px;
+  margin-right: 6px;
+}
+.at-clock svg {
+  width: 28px;
+  height: 28px;
+}
+.at-clock b {
+  font-size: 20px;
+  line-height: 1.1;
+}
+.at-play {
+  background: var(--mint);
+  color: #0b3b40;
+  border-radius: 50% !important;
+  width: 39px;
+  height: 39px;
+}
+.at-play svg {
+  fill: currentColor;
+  width: 16px;
+}
+.at-timeline .at-play:hover {
+  background: white;
+}
+.at-track {
+  flex: 1;
+  min-width: 0;
+}
+.at-track > div {
+  display: flex;
+  justify-content: space-between;
+}
+.at-track input {
+  display: block;
+  accent-color: var(--mint);
+  cursor: pointer;
+  margin: 4px 0 0;
+  width: 100%;
+  height: 16px;
+}
+.at-live,
+.at-speed {
+  background: #ffffff14;
+  font-weight: 600;
+}
+.at-live[aria-pressed='true'] {
+  background: #185653;
+  color: var(--mint);
+}
+.at-speed {
+  min-width: 40px;
+}
+.atlas footer {
+  position: absolute;
+  bottom: 25px;
+  left: 22px;
+  font-size: 11px;
+  color: #203e57;
+  background: #f7fcffcd;
+  padding: 5px 11px;
+  border-radius: 20px;
+}
+.at-panel {
+  position: absolute;
+  top: 98px;
+  right: 22px;
+  width: 338px;
+  max-height: calc(100dvh - 204px);
+  background: #f8fcfff7;
+  padding: 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.at-panel button:hover {
+  background: #dfefed;
+}
+.at-panel header {
+  justify-content: space-between;
+}
+.at-panel .at-close {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+}
+.at-kicker {
+  color: var(--deep);
+  font-size: 12px;
+  margin-bottom: 11px;
+  font-weight: 650;
+}
+.at-kicker svg,
+.at-panel p svg {
+  width: 16px;
+  height: 16px;
+}
+.at-panel p {
+  font-size: 13px;
+  color: var(--quiet);
+  margin-top: 7px;
+}
+.at-values {
+  margin: 15px 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.at-values span {
+  background: #e7eff5;
+  color: var(--quiet);
+  font-size: 12px;
+  border-radius: 11px;
+  padding: 9px 11px;
+}
+.at-values b {
+  display: block;
+  color: var(--night);
+  font-size: 15px;
+  margin-top: 3px;
+}
+.at-panel section {
+  border-top: 1px solid #d1e0e8;
+  margin-top: 17px;
+  padding-top: 14px;
+}
+.at-panel h3 {
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+.at-panel em,
+.at-panel .at-follow,
+.at-panel nav [aria-pressed='true'] {
+  color: white;
+  background: var(--deep);
+  font-style: normal;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+.at-panel em {
+  margin-left: auto;
+}
+.at-panel .at-follow:hover,
+.at-panel .at-follow[aria-pressed='true'] {
+  background: #0d8173;
+}
+.at-entry {
+  display: flex;
+  gap: 13px;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 14px 0;
+}
+.at-entry > div {
+  min-width: 0;
+}
+.at-entry time {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.at-entry time,
+.at-panel small:not(.at-kicker) {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.at-entry blockquote {
+  margin: 5px 0;
+  background: #e4f3ee;
+  padding: 10px;
+  border-radius: 0 10px 10px 10px;
+  color: var(--deep);
+  white-space: pre-wrap;
+}
+.at-entry small {
+  font-size: 10px !important;
+}
+.at-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.at-tags span {
+  background: #e5edf3;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.at-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.at-panel nav {
+  background: #e6eff4;
+  border-radius: 12px;
+  padding: 4px;
+}
+.at-panel nav button {
+  flex: 1;
+  font-size: 13px;
+  padding: 6px;
+}
+.at-directory label,
+.at-login input {
+  background: white;
+  border: 1px solid #c0d2df;
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.at-directory input {
+  background: white;
+  border: none;
+  width: 100%;
+  min-width: 0;
+}
+.at-list {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.at-panel .at-row {
+  width: 100%;
+  justify-content: space-between;
+  padding: 10px 5px;
+  gap: 6px;
+  text-align: left;
+}
+.at-row small {
+  margin-left: auto;
+}
+.at-row svg {
+  width: 15px;
+  color: var(--quiet);
+}
+.at-login {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 65%, #528894, #17344a);
+}
+.at-login form {
+  position: static;
+  text-align: center;
+  width: min(360px, 95%);
+}
+.at-login form > svg {
+  width: 42px;
+  height: 42px;
+  color: var(--deep);
+}
+.at-login input,
+.at-login button {
+  margin-top: 18px;
+  width: 100%;
+}
+.at-login button,
+.at-login button:hover {
+  background: var(--deep);
+  color: white;
+}
+.at-fallback {
+  position: absolute;
+  top: 95px;
+  left: 10%;
+  background: white;
+  padding: 10px;
+}
+@media (max-width: 1120px) {
+  .atlas footer {
+    display: none;
+  }
+  .at-stats > div,
+  .at-stats > button {
+    padding: 5px 9px;
+  }
+  .at-links span {
+    display: none;
+  }
+}
+@media (max-width: 840px) {
+  .at-brand small,
+  .at-stats > div:last-child,
+  .at-stats svg,
+  .at-step,
+  .at-clock svg,
+  .at-track span:last-child {
+    display: none !important;
+  }
+  .at-brand {
+    padding: 7px;
+  }
+  .at-brand span {
+    width: 32px;
+    height: 32px;
+  }
+  .at-brand h1 {
+    font-size: 15px;
+  }
+  .at-stats b {
+    font-size: 13px;
+  }
+  .at-stats > div,
+  .at-stats > button {
+    padding: 0 6px;
+  }
+  .at-links {
+    padding: 4px;
+  }
+  .at-top {
+    top: 10px;
+    left: 9px;
+    right: 9px;
+    gap: 4px;
+  }
+  .at-tools {
+    left: 9px;
+    top: 39%;
+  }
+  .at-timeline {
+    padding: 9px;
+    gap: 6px;
+    bottom: 10px;
+  }
+  .at-panel:not(form) {
+    top: auto;
+    bottom: 86px;
+    right: 9px;
+    max-height: 42dvh;
+    width: min(338px, 95%);
+    padding: 16px;
+  }
+}
+@media (max-width: 620px) {
+  .at-brand > div,
+  .at-stats > div,
+  .at-live svg {
+    display: none;
+  }
+  .at-stats {
+    flex: 1;
+    justify-content: space-evenly;
+  }
+  .at-tools {
+    top: 28%;
+  }
+  .at-tools button {
+    width: 30px;
+    height: 31px;
+  }
+  .at-clock b {
+    font-size: 16px;
+  }
+  .at-play {
+    width: 32px;
+    height: 32px;
+  }
+  .at-track > div {
+    font-size: 10px;
+  }
+}
+
+.at-details nav {
+  margin-top: 12px;
+}
+.at-details nav button {
+  min-width: 0;
+  white-space: nowrap;
+}
+.at-panel.at-details section {
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.at-details nav + section h3 {
+  font-size: 13px;
+  color: var(--quiet);
+}

@@ -12,6 +12,7 @@ import {
 import type { TownAtlas } from '@aivilization/observability';
 import { layout, residentsAround, type Point, type Selection } from './layout';
 import { townscape, villagers } from './scenery';
+import { winterAir } from './atmosphere';
 import { stageLabel } from '../logic/stage';
 
 export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels';
@@ -19,6 +20,7 @@ export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels';
 export function winterScene(
   canvas: HTMLCanvasElement,
   overlay: HTMLCanvasElement,
+  airCanvas: HTMLCanvasElement,
   onSelect: (s: Selection | null) => void,
   detach: () => void,
 ) {
@@ -26,6 +28,7 @@ export function winterScene(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  const air = winterAir(airCanvas);
   const ctx = overlay.getContext('2d')!;
   const scene = new Scene(),
     camera = new OrthographicCamera(-50, 50, 40, -40, 0.1, 1200);
@@ -177,6 +180,7 @@ export function winterScene(
     camera.bottom = camera.top - 2 * h;
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
+    air.project(town.m.flues, town.m.glints, project, scale);
     annotate();
   }
   function redraw() {
@@ -188,6 +192,7 @@ export function winterScene(
     const ratio = Math.min(window.devicePixelRatio, 2);
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
+    air.resize(width, height, ratio);
     overlay.width = width * ratio;
     overlay.height = height * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -358,6 +363,7 @@ export function winterScene(
       crowd?.dispose();
       town?.m.dispose();
       moon.shadow.dispose();
+      air.dispose();
       renderer.dispose();
     },
   };

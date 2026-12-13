@@ -42,6 +42,7 @@ export default function AtlasApp() {
   const [labels, showLabels] = useState(false);
   const [fallback, flat] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
+    airCanvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof winterScene> | null>(null);
   const select = useCallback((s: Selection | null) => {
@@ -122,13 +123,15 @@ export default function AtlasApp() {
   }, [current, playing, speed, frames.length, data, commit]);
 
   useEffect(() => {
-    if (!ready || !canvas.current || !overlay.current) return;
+    if (!ready || !canvas.current || !overlay.current || !airCanvas.current) return;
     if (!canvas.current.getContext('webgl2', { antialias: true })) {
       flat(true);
       open('地点');
       return;
     }
-    const view = winterScene(canvas.current, overlay.current, select, () => setFollow(false));
+    const view = winterScene(canvas.current, overlay.current, airCanvas.current, select, () =>
+      setFollow(false),
+    );
     scene.current = view;
     return () => {
       view.dispose();
@@ -194,6 +197,7 @@ export default function AtlasApp() {
         className="at-scene"
         aria-label="三维小镇，拖动平移，滚轮缩放。可从名录选择任意居民或地点。"
       />
+      <canvas ref={airCanvas} className="at-air" aria-hidden="true" />
       <canvas ref={overlay} className="at-overlay" aria-hidden="true" />
       <div className="at-flakes" aria-hidden="true" />
       <header className="at-top">

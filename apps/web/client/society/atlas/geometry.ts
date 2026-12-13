@@ -32,10 +32,22 @@ function section(profile: readonly [number, number][]) {
   shape.closePath();
   return new ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5);
 }
+function treeTopper() {
+  const shape = new Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5,
+      r = i % 2 === 0 ? 0.5 : 0.22;
+    if (i === 0) shape.moveTo(0, r);
+    else shape.lineTo(r * Math.sin(a), r * Math.cos(a));
+  }
+  shape.closePath();
+  return new ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5);
+}
 // All static details (including windows, snow and tree ornaments) share a handful of draws.
 // Models author in local metres. Retain the owner of each instance for precise picking.
 export class Miniatures {
   private readonly shapes = {
+    star: treeTopper(),
     block: new BoxGeometry(),
     pane: new BoxGeometry(),
     bulb: new SphereGeometry(0.5, 8, 6),
@@ -73,6 +85,14 @@ export class Miniatures {
   at(x: number, z: number, owner = '', angle = 0) {
     this.owner = owner;
     this.origin.makeRotationY(angle).setPosition(x, 0, z);
+  }
+  readonly flues: Vector3[] = [];
+  readonly glints: Vector3[] = [];
+  chimney(x: number, y: number, z: number) {
+    this.flues.push(new Vector3(x, y, z).applyMatrix4(this.origin));
+  }
+  sparkle(x: number, y: number, z: number) {
+    this.glints.push(new Vector3(x, y, z).applyMatrix4(this.origin));
   }
   glow(x: number, y: number, z: number, diameter: number, color = '#ff8e32', power = 0.45) {
     this.lights.add(this.origin, x, y, z, diameter, diameter, color, power, false);
@@ -160,6 +180,7 @@ export class Miniatures {
   build() {
     for (const [geometry, parts] of this.batches) {
       const luminous =
+        geometry === this.shapes.star ||
         geometry === this.shapes.pane ||
         geometry === this.shapes.bulb ||
         geometry === this.shapes.litPost;

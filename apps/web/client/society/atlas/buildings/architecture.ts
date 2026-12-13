@@ -34,8 +34,8 @@ export function pine(m: Miniatures, x: number, z: number, h: number, festive = f
   }
   if (festive) {
     const scale = h / 8;
-    for (const angle of [0, Math.PI / 4])
-      m.part('pane', '#fff7a2', x, h * 1.07, z, 0.77 * scale, 0.77 * scale, 0.32 * scale, angle);
+    m.part('star', '#ffed83', x, h * 1.07, z, 1.61 * scale, 1.61 * scale, 0.23 * scale);
+    m.sparkle(x, h * 1.11, z);
     m.glow(x, h * 1.07, z, h * 0.6, '#ffb039', 0.85);
     m.pool(x, z, h * 1.35, h * 1.35, 0.84);
     for (let i = 0; i < 6; i++) {
@@ -206,6 +206,7 @@ export function chimney(m: Miniatures, x: number, z: number, h: number, color = 
   m.box(color, x, h / 2, z, w, h, w);
   m.box(wood, x, h, z, w + 0.17, 0.28, w + 0.17);
   m.box(snow, x, h + 0.18, z, w + 0.17, 0.12, w + 0.17);
+  m.chimney(x, h + 0.3, z);
   m.box('#453633', x, h + 0.25, z, w * 0.68, 0.1, w * 0.68);
 }
 export function garland(m: Miniatures, x: number, y: number, z: number, w: number) {

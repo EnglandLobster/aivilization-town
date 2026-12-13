@@ -60,6 +60,7 @@
 }
 .at-scene,
 .at-overlay,
+.at-air,
 .at-flakes {
   position: absolute;
   inset: 0;
@@ -68,6 +69,7 @@
   touch-action: none;
 }
 .at-overlay,
+.at-air,
 .at-flakes {
   pointer-events: none;
 }

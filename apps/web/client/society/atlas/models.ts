@@ -46,7 +46,7 @@ const models = new Map<string, BuildingModel>([
     'place:county-gate',
     (m) => {
       pine(m, 0, 0, 8, true);
-      return 9.2;
+      return 9.5;
     },
   ],
   ['place:county-office', townHall],

@@ -22,6 +22,7 @@ import {
   RESIDENT_DOSSIER_PROMPT_VERSION,
   RESIDENT_DOSSIER_SYSTEM_PROMPT,
   RESIDENT_DOSSIER_TOOLS,
+  RESIDENT_DOSSIER_SYSTEM_PROMPT_G2,
 } from './dossierPrompt';
 import { plainReference, wakeReasonText } from './plainText';
 
@@ -267,4 +268,61 @@ test('the dossier prompt and tools are pinned to their version and snapshotted',
   await expect(`${JSON.stringify(RESIDENT_DOSSIER_TOOLS, null, 2)}\n`).toMatchFileSnapshot(
     `./__snapshots__/${RESIDENT_DOSSIER_PROMPT_VERSION}-tools.json`,
   );
+});
+
+test('a gen2 town: the dossier offers the generation-2 tools and runs look as affordances.look', async () => {
+  // live-run-1 regression: a county-g2 resident on the dossier had only the gen1 functions, so no
+  // app menu, agreement, pledge or shift was reachable.
+  const requests: { system: string; tools: readonly string[] }[] = [];
+  let calls = 0;
+  const client: ChatCompletionClient = {
+    url: 'https://llm.example.test/v1/chat/completions',
+    complete: (request) => {
+      requests.push({
+        system: String(request.messages[0]?.content ?? ''),
+        tools: (request.tools ?? []).map((tool) => tool.name),
+      });
+      const call = calls++ === 0;
+      return Promise.resolve({
+        model: 'm',
+        message: call
+          ? {
+              role: 'assistant',
+              content: null,
+              toolCalls: [{ id: 'c1', name: 'look', arguments: '{"app":"银行"}' }],
+            }
+          : { role: 'assistant', content: '交接：看了银行。' },
+        finishReason: call ? 'tool_calls' : 'stop',
+        usage: { promptTokens: 100, cachedPromptTokens: 0, completionTokens: 10 },
+        attempts: 1,
+      });
+    },
+  };
+  const invoked: { name: string; arguments: unknown }[] = [];
+  const directory = mkdtempSync(join(tmpdir(), 'dossier-g2-'));
+  dirs.push(directory);
+  const run = createDossierResidentDriver({
+    connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+    client,
+    model: 'small',
+    directory,
+    loadTownReference: () =>
+      Promise.resolve({ version: 'town-reference-v1', digest: 'd', text: REFERENCE }),
+    invoke: (request) => {
+      invoked.push({ name: request.name, arguments: request.arguments });
+      return Promise.resolve({
+        ok: true,
+        data: { app: '银行', lines: [] },
+        revision: 1,
+        simulationTime: 1,
+      });
+    },
+  });
+  const result = await wake(run, context('r1', '李四', { toolSet: 'gen2' }), 'turn-g2');
+  expect(result.status).toBe('completed');
+  expect(requests[0]!.system).toBe(RESIDENT_DOSSIER_SYSTEM_PROMPT_G2);
+  for (const name of ['look', 'do', 'propose', 'respond', 'habit', 'wait', 'town', 'read_guide'])
+    expect(requests[0]!.tools).toContain(name);
+  expect(requests[0]!.tools).not.toContain('city_observe');
+  expect(invoked).toEqual([{ name: 'affordances.look', arguments: { app: '银行' } }]);
 });

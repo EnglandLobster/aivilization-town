@@ -23,10 +23,9 @@ import {
 } from './dossier';
 import {
   dossierReference,
-  RESIDENT_DOSSIER_PROMPT_SHA256,
-  RESIDENT_DOSSIER_PROMPT_VERSION,
-  RESIDENT_DOSSIER_SYSTEM_PROMPT,
+  dossierPrefix,
   RESIDENT_DOSSIER_TOOLS,
+  RESIDENT_DOSSIER_TOOLS_G2,
 } from './dossierPrompt';
 import {
   appendMemoryEvent,
@@ -74,7 +73,11 @@ const ESTIMATE_MARGIN = 0.95;
 /** Per-message framing a chat template adds, in tokens. */
 const MESSAGE_OVERHEAD = 4;
 
-const toolsTokens = estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS));
+// The larger of the two static tool sets (gen1 and gen2), so a fit never undercounts.
+const toolsTokens = Math.max(
+  estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS)),
+  estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS_G2)),
+);
 const messageTokens = (message: ChatMessage) =>
   MESSAGE_OVERHEAD +
   estimateTokens(message.content ?? '') +
@@ -160,8 +163,6 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
   const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
   const memoryOn = options.memory !== undefined;
   const memoryBudget = options.memoryBudget ?? SMALL_TIER_MEMORY_BUDGET;
-  // The first message is the same everywhere: no town, resident or memory in it.
-  const system = RESIDENT_DOSSIER_SYSTEM_PROMPT;
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
@@ -170,6 +171,11 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         input.context,
         'function',
       );
+      // The first message is the same for every resident of a tool set (gen1, or gen2 where the
+      // town's context says so): no town, resident or memory in it.
+      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
+      const prefix = dossierPrefix(toolSet);
+      const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps = Math.min(
         budget.maxSteps,
@@ -247,7 +253,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           compactTokens: Number.MAX_SAFE_INTEGER,
           hardLimitTokens: Number.MAX_SAFE_INTEGER,
           balanceOfPayments: balanceOfPaymentsFromContext(context),
-          tools: RESIDENT_DOSSIER_TOOLS,
+          tools: prefix.tools,
+          ...(toolSet === undefined ? {} : { toolSet }),
           maxToolOutputChars: budget.toolResultChars,
           fit: (all) => {
             // Append what the wake added since the last request; rewrite only past the cap.
@@ -316,7 +323,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
                 { role: 'system', content: system },
                 { role: 'user', content: request },
               ],
-              tools: RESIDENT_DOSSIER_TOOLS,
+              tools: prefix.tools,
               toolChoice: 'none',
               signal: input.signal,
             });
@@ -337,7 +344,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
                 ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
                 text: checkpoint.text,
                 unknownRefs: checkpoint.unknownRefs,
-                promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+                promptVersion: prefix.version,
               });
             memoryTrace.fold = {
               sleeping,
@@ -369,8 +376,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           driver: 'agent',
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptPolicy: 'dossier-v1',
-          promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
-          promptSha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+          promptVersion: prefix.version,
+          promptSha256: prefix.sha256,
           dossierVersion: RESIDENT_DOSSIER_VERSION,
           budget,
           transport: RESIDENT_CLI_VERSION,
@@ -398,7 +405,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ...(error === undefined ? {} : { error }),
           sharedPrefix: {
             sha256: createHash('sha256')
-              .update(JSON.stringify({ system, tools: RESIDENT_DOSSIER_TOOLS }))
+              .update(JSON.stringify({ system, tools: prefix.tools }))
               .digest('hex'),
             estimatedTokens: prefixTokens,
             // Only the system message is pinned and shared; the town's facts lead the user message.
@@ -422,7 +429,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           messages: [
             {
               role: 'system',
-              promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+              promptVersion: prefix.version,
               townReference: reference?.digest ?? null,
             },
             { role: 'user', content: user },
@@ -430,9 +437,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ],
         },
         {
-          sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
-          system: RESIDENT_DOSSIER_SYSTEM_PROMPT,
-          tools: RESIDENT_DOSSIER_TOOLS,
+          sha256: prefix.sha256,
+          system: prefix.system,
+          tools: prefix.tools,
         },
       );
       return {

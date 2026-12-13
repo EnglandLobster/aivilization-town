@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { createTownManifest, OpenSocietyRuntime, townV2LifeFeatures } from '@aivilization/worker';
+import { residentCliContext } from './cliContext';
 import { identityBrief, statusHeader } from './residentAgentBrief';
 
 const roots: string[] = [];
@@ -30,6 +31,10 @@ test('a county-g2 resident reads cash as the town wrote it in 元', { timeout: 1
     expect(statusHeader(context)).toContain(`现金 ${String(balance)}`);
     expect(identityBrief(context)).toContain(`现金 ${String(balance)}。`);
     expect(statusHeader(context)).not.toMatch(/元 元/u);
+    // The dossier driver picks the generation-2 tools from this field (live-run-1).
+    expect((residentCliContext(context, 'function') as Record<string, unknown>).toolSet).toBe(
+      'gen2',
+    );
   } finally {
     runtime.close();
   }

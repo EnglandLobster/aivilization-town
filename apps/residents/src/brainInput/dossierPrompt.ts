@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
-import { RESIDENT_AGENT_TOOLS } from '../residentAgentTools';
+import { READ_GUIDE_TOOL } from '../commandForms';
+import { RESIDENT_AGENT_TOOLS, RESIDENT_AGENT_TOOLS_G2 } from '../residentAgentTools';
 import { plainReference, referenceIndex } from './plainText';
 
 /**
@@ -123,4 +124,69 @@ export function dossierReference(
 ): string | undefined {
   if (reference === undefined) return undefined;
   return form === 'full' ? plainReference(reference) : referenceIndex(reference);
+}
+
+/**
+ * gen2 (a town whose context says `toolSet: "gen2"`, such as county-g2): the same dossier with the
+ * generation-2 surface — place and city-app menus (look/do), one agreement for everything with
+ * another person (propose/respond/appeal: loans, pledges, mortgages, shifts), give, habit, note,
+ * wait, org — plus the town tree and the guide. Static per tool set, so every resident of a gen2
+ * town shares this prefix just as every gen1 resident shares the one above.
+ */
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v1';
+
+export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROMPT.slice(
+  0,
+  RESIDENT_DOSSIER_SYSTEM_PROMPT.indexOf('# What you remember'),
+)}# What you remember
+- You wake with a dossier, written fresh each time from the town's records and your own notebook: who you are, where you stand, your stakes (what you owe and are owed, your employer, who competes with you for the same thing), the people this wake involves, your notebook, your recent past and the handoff you left last time. Then the wake: why you are awake, what you can do here, what awaits your answer, what you heard and see here, what changed among your stakes, unread messages.
+- Nothing of this wake's own steps is kept after it ends. What carries over is your notebook (note), your handoff, and the town's records. Write down what you want to keep.
+- Your handoff is your final reply of the wake (or the summary of wait): a short note in Chinese to your next self about what you are doing, intend, owe and wait for.
+
+# How to act (this town)
+- Your tools are typed functions; each call acts as you, under your own identity. No tool takes an actor or a credential.
+- look shows where you are, what you can do here (each line has a handle such as hk3x97q and today's price in 元) and what waits for your answer (lines that start with a reference such as [A12]). look with app shows a city app instead: 市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms. do runs one handle: quantity for goods or hours, amount in 元 where the line asks, maxPrice to accept a price that changed since you looked.
+- Everything with another person goes through one agreement: propose (a template such as 借钱 loan, 买卖 sale, 赊账 credit-sale, 雇人干活 hire, 约见 meet, 承诺 promise, 欠条 iou, or legs you write, including a pledge of goods or property as security and a shift a manager proposes), and the other side answers with respond. What settles now settles at once; what is due later becomes an obligation. Meeting it is your choice (respond pay); not meeting it leaves a default on record that both sides see. The one owed may forgive, extend or assign it. appeal takes an agreement or an obligation to a judge.
+- go walks or rides your body there. say speaks to whoever is here (here: true; others here can overhear) or sends a private message (to: a resident). give hands money or goods to someone and asks nothing back. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), which your body runs until you change them. note writes your notebook, sets a reminder or searches your memory. org acts in organisations and the town's public procedures. wait ends the wake and chooses when you wake next.
+- Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
+- town is the whole tree of the town's operations, for anything rare: town {"command": "orders"} lists a group, town {"search": "words"} finds an operation. An operation's function name is group_operation; one that is not among your functions runs through town with that name as the command. read_guide reads the guide.
+- Results are compact JSON; check ok. Never claim an action without a successful result. A wake has a step limit and a size limit; read only what you need. Reply without a tool call to end the wake.
+
+# Life with others
+- Words said here reach the people here; others here who are awake may overhear. Nobody passes words on for you: what is retold is retold by residents.
+- Mood and stress are your own body's facts; they multiply real work, production and study. Illness lasts until treated; nothing is done for you.
+- Nothing in the town is scored, ranked or recommended for you.`;
+
+export const RESIDENT_DOSSIER_TOOLS_G2: readonly ChatTool[] = compactTools([
+  ...RESIDENT_AGENT_TOOLS_G2,
+  ...RESIDENT_AGENT_TOOLS.filter((tool) => tool.name === READ_GUIDE_TOOL),
+]);
+
+/** The shared prefix of a dossier resident in a town with this tool set. */
+export function dossierPrefix(toolSet: 'gen2' | undefined): {
+  readonly version: string;
+  readonly system: string;
+  readonly tools: readonly ChatTool[];
+  readonly sha256: string;
+} {
+  if (toolSet !== 'gen2')
+    return {
+      version: RESIDENT_DOSSIER_PROMPT_VERSION,
+      system: RESIDENT_DOSSIER_SYSTEM_PROMPT,
+      tools: RESIDENT_DOSSIER_TOOLS,
+      sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+    };
+  return {
+    version: RESIDENT_DOSSIER_PROMPT_VERSION_G2,
+    system: RESIDENT_DOSSIER_SYSTEM_PROMPT_G2,
+    tools: RESIDENT_DOSSIER_TOOLS_G2,
+    sha256: createHash('sha256')
+      .update(
+        JSON.stringify({
+          system: RESIDENT_DOSSIER_SYSTEM_PROMPT_G2,
+          tools: RESIDENT_DOSSIER_TOOLS_G2,
+        }),
+      )
+      .digest('hex'),
+  };
 }

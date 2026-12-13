@@ -311,7 +311,13 @@ export type PassersByTerms = {
   readonly meals: readonly {
     /** Town clock, HH:MM. */
     readonly at: string;
+    /** People off the road at this time (0: only the town's staying visitors, if `visitors`). */
     readonly diners: number;
+    /**
+     * The seasonal visitors in town at this instant (`w2.visitors`, between their arrival and
+     * departure) come too, one each: they eat and they need a bed for the night.
+     */
+    readonly visitors?: true;
     readonly menu: readonly { readonly commodity: string; readonly maxUnitPrice: number }[];
   }[];
 };
@@ -545,7 +551,14 @@ function assertPassersBy(terms: PassersByTerms): void {
     if (typeof meal.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/u.test(meal.at)) fail('at');
     if (times.has(meal.at)) fail(`duplicate-meal:${meal.at}`);
     times.add(meal.at);
-    if (!positiveInteger(meal.diners) || meal.diners > 1000) fail(`diners:${meal.at}`);
+    if (
+      !Number.isSafeInteger(meal.diners) ||
+      meal.diners < 0 ||
+      meal.diners > 1000 ||
+      (meal.diners === 0 && meal.visitors !== true)
+    )
+      fail(`diners:${meal.at}`);
+    if (meal.visitors !== undefined && meal.visitors !== true) fail(`visitors:${meal.at}`);
     if (!Array.isArray(meal.menu) || meal.menu.length === 0) fail(`menu:${meal.at}`);
     for (const dish of meal.menu)
       if (!name(dish.commodity) || !positiveInteger(dish.maxUnitPrice))

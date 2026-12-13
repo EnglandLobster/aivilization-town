@@ -80,9 +80,18 @@ export function passersByEffects(input: {
       )
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const left = (offer: Offer) => shelf.get(offer.id) ?? offer.shelf ?? 0;
+    // The season's visitors staying in town now come as well (visitors-v1's schedule).
+    const staying =
+      meal.visitors === true
+        ? (input.definition?.w2?.visitors ?? []).filter(
+            (visitor) => visitor.arrivesAt <= at && at < visitor.leavesAt,
+          ).length
+        : 0;
+    const diners = meal.diners + staying;
+    if (diners === 0) continue;
     const bought = new Map<string, number>();
     const day = Math.floor(at / dayMs);
-    for (let diner = 0; diner < meal.diners; diner += 1) {
+    for (let diner = 0; diner < diners; diner += 1) {
       const open = counters.filter((offer) => left(offer) >= 1);
       if (open.length === 0) break;
       // Half look for the best price; half stop at the first counter their road passes.

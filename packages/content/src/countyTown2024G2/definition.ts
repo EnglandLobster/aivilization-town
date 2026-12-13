@@ -35,6 +35,7 @@ import {
   FISHBOWL_PUBLIC_WAGE_SHARE,
   FISHBOWL_SIZE,
   FISHBOWL_PASSERS_BY,
+  g2PassersBy,
   FISHBOWL_PUBLIC_OPENINGS,
   FISHBOWL_TREASURY,
   openingPublicPosts,
@@ -415,6 +416,8 @@ export function countyTownG2DefinitionFor(
             ...GEN2_CLAUSES,
             scheduling: GEN2_SCALE_SCHEDULING,
             opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
+            // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
+            passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
             ...SUBSTRATE_CLAUSES,
           },
         },

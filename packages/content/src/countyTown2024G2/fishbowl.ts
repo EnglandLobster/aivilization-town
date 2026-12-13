@@ -870,32 +870,36 @@ export const FISHBOWL_TREASURY = 6_000_000;
 export const FISHBOWL_BANK_RESERVES = 40 * 240_000;
 
 /**
- * passers-by-v1 for the fishbowl: a county-road street sees drivers, carters and market-goers stop
- * to eat. Twenty a day (twelve at noon, eight at dusk) is what one or two small roadside eateries in
- * a hamlet live on beyond their own street (a small county noodle shop serves some 40–80 bowls a
- * day; a hamlet of forty people eats out a handful of times a day). They pay at most a quarter over
- * the county's monitored retail price (一碗面 12 元, 熟食 24 元). With the street's own demand, an
- * eatery that keeps its counter stocked at a fair price can carry its cook; one that does not loses
- * them to the other: two eateries share these twenty, neither is promised a share.
+ * passers-by-v1: who eats and sleeps in town without living here.
+ * - The road (the fishbowl only): a county-road street sees drivers, carters and market-goers stop to
+ *   eat. Twenty a day (twelve at noon, eight at dusk) is what one or two small roadside eateries in
+ *   a hamlet live on beyond their own street (a small county noodle shop serves some 40–80 bowls a
+ *   day; a hamlet of forty people eats out a handful of times a day).
+ * - The season's visitors (every band, `w2.visitors`, visitors-v1's schedule): while one stays they
+ *   eat at noon and at dusk and take a bed for the night.
+ * They pay at most a quarter over the county's monitored retail price (一碗面 12 元, 熟食 24 元,
+ * 住宿 138 元 a night). An eatery or inn that keeps its counter stocked at a fair price gets them;
+ * one that does not loses them to the other: nobody is promised a share.
  */
-export const FISHBOWL_PASSERS_BY = deepFreeze({
-  version: 'passers-by-v1' as const,
-  meals: [
-    {
-      at: '12:00',
-      diners: 12,
-      menu: [
-        { commodity: '一碗面', maxUnitPrice: 1_500 },
-        { commodity: '熟食', maxUnitPrice: 3_000 },
-      ],
-    },
-    {
-      at: '18:00',
-      diners: 8,
-      menu: [
-        { commodity: '一碗面', maxUnitPrice: 1_500 },
-        { commodity: '熟食', maxUnitPrice: 3_000 },
-      ],
-    },
-  ],
-});
+export function g2PassersBy(road: { readonly noon: number; readonly dusk: number }) {
+  const meal = [
+    { commodity: '一碗面', maxUnitPrice: 1_500 },
+    { commodity: '熟食', maxUnitPrice: 3_000 },
+  ];
+  return deepFreeze({
+    version: 'passers-by-v1' as const,
+    meals: [
+      { at: '12:00', diners: road.noon, visitors: true as const, menu: meal },
+      { at: '18:00', diners: road.dusk, visitors: true as const, menu: meal },
+      {
+        at: '21:00',
+        diners: 0,
+        visitors: true as const,
+        menu: [{ commodity: '住宿', maxUnitPrice: 17_250 }],
+      },
+    ],
+  });
+}
+
+/** The fishbowl: its road and its season's visitors. */
+export const FISHBOWL_PASSERS_BY = g2PassersBy({ noon: 12, dusk: 8 });

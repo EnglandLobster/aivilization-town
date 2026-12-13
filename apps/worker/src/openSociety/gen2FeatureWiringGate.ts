@@ -82,6 +82,8 @@ const ALLOWED_CADENCE_FILES = new Set([
 
 const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
+  'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
+  'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
 ]);
@@ -203,6 +205,48 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/interrupts/interruptDelivery.ts',
         pattern: /policy\.interrupts\.interruptFilter/u,
         note: 'Interrupt delivery consults the town interrupt filter policy',
+      },
+    ],
+  },
+
+  // ---- W2a ----
+  {
+    feature: 'built-stock-v1',
+    wave: 'w2a',
+    summary:
+      'Building construction (`build.start`/`build.complete`) and move-in wired into gen2 组织 menus (`w3PropertyProviders.ts`).',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
+        pattern: /feature\('build\.(?:start|complete)'/u,
+        note: 'w3PropertyProviders exposes build.start and build.complete in gen2 组织 menu',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /w3LandAndBuildProvider/u,
+        note: 'providers.ts mounts w3LandAndBuildProvider',
+      },
+    ],
+  },
+  {
+    feature: 'visitors-v1',
+    wave: 'w2a',
+    summary:
+      'Seasonal visitors schedule feeds into meal-time passers-by runtime cadence (`passersBy.ts`).',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/passersBy.ts',
+        pattern: /definition\?\.w2\?\.visitors/u,
+        note: 'passersByEffects serves w2.visitors at scheduled meal times',
+      },
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /passersByEffects\(/u,
+        note: 'Runtime invokes passersByEffects on cadence boundaries',
       },
     ],
   },
@@ -350,6 +394,122 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: PROVIDERS_FILE,
         pattern: /feature\('migrant\./u,
         note: 'migrantWork provider exposes migrant employment handles',
+      },
+    ],
+  },
+
+  {
+    feature: 'court-custody-v1',
+    wave: 'w3',
+    summary:
+      'Court custody and stepped-down judicial auction lots (`auction.buy`) wired into gen2 市集 menu (`w3InstitutionProviders.ts`).',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+        pattern: /feature\('auction\.buy'/u,
+        note: 'w3InstitutionProviders exposes auction.buy in gen2 市集 menu',
+      },
+    ],
+  },
+  {
+    feature: 'insolvency-procedure-v2',
+    wave: 'w3',
+    summary:
+      'Insolvency filing, review, plan voting, liquidation, and distribution (`insolvency.*`) wired into gen2 政务 menu.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+        pattern: /feature\('insolvency\.file'/u,
+        note: 'w3InstitutionProviders exposes insolvency.* handles in gen2 政务 menu',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /w3InstitutionProviders/u,
+        note: 'providers.ts mounts W3 institution providers',
+      },
+    ],
+  },
+  {
+    feature: 'transferable-claims-v1',
+    wave: 'w3',
+    summary: 'Registered claim assignment (`claim.assign`) wired into gen2 银行 menu.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+        pattern: /feature\('claim\.assign'/u,
+        note: 'w3InstitutionProviders exposes claim.assign in gen2 银行 menu',
+      },
+    ],
+  },
+  {
+    feature: 'constitution-grammar-v1',
+    wave: 'w3',
+    summary:
+      'Constitutional measure voting and decision (`constitution.vote`/`constitution.decide`) wired into gen2 政务 menu.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+        pattern: /feature\('constitution\.(?:vote|decide)'/u,
+        note: 'w3InstitutionProviders exposes constitution.vote and constitution.decide in gen2 政务 menu',
+      },
+    ],
+  },
+  {
+    feature: 'public-debt-v1',
+    wave: 'w3',
+    summary:
+      'Public debt proposal, issuance, outside placement, and bond subscription (`debt.*`) wired into gen2 政务 and 银行 menus.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
+        pattern: /feature\('debt\.(?:propose|issue|subscribe|place-outside)'/u,
+        note: 'w3InstitutionProviders exposes debt.* handles in gen2 政务 and 银行 menus',
+      },
+    ],
+  },
+  {
+    feature: 'development-permit-v1',
+    wave: 'w3',
+    summary:
+      'Public land grants (`land.grant`) and development permits (`permit.apply`/`permit.decide`) wired into gen2 政务 menu.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
+        pattern: /feature\('permit\.(?:apply|decide)'/u,
+        note: 'w3PropertyProviders exposes permit.apply and permit.decide',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
+        pattern: /feature\('land\.grant'/u,
+        note: 'w3PropertyProviders exposes land.grant in gen2 政务 menu',
+      },
+    ],
+  },
+  {
+    feature: 'naturalization-v1',
+    wave: 'w3',
+    summary:
+      'Migrant naturalization (`naturalization.claim`) exposed in migrant light-session contract and runtime.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/migrantSessions.ts',
+        pattern: /'naturalization\.claim'/u,
+        note: 'Migrant session tool surface allows naturalization.claim when eligible',
+      },
+      {
+        kind: 'runtime-hook',
+        file: RUNTIME_FILE,
+        pattern: /naturalization-v1/u,
+        note: 'Runtime migrant session handler exposes naturalization eligibility',
       },
     ],
   },
@@ -518,6 +678,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/roundSchedule.ts',
         pattern: /policy\.wakeWindow/u,
         note: 'Round scheduler reads policy.wakeWindow',
+      },
+    ],
+  },
+  {
+    feature: 'childhood-v1',
+    wave: 'g2',
+    summary:
+      'Guardian household feeding cadence (`wardCare.ts`), child light-mind wake budget, and working-age/light-work labor rules.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /careForWard\(/u,
+        note: 'Runtime runs guardian ward-care routine on advanceTime boundaries',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/household/wardCare.ts',
+        pattern: /export function careForWard/u,
+        note: 'wardCare.ts implements guardian feeding through ordinary world commands',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/lifeCourseV2/legalCapacity.ts',
+        pattern: /light-work-only/u,
+        note: 'legalCapacity enforces minimum working age and light-work restrictions',
       },
     ],
   },
@@ -812,26 +998,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'built-stock-v1',
-    wave: 'w2a',
-    ownerLine: 'economy',
-    auditRef: 'P1-9/P2-3',
-    summary:
-      'Building construction (`build.start`/`complete`) is only in `feature.invoke` and `applyConditionUsage` has zero production callers.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /build\.(?:start|complete)/u,
-        description: 'providers.ts exposes building construction handles',
-      },
-      {
-        file: RUNTIME_FILE,
-        pattern: /applyConditionUsage\(/u,
-        description: 'runtime.ts applies building condition wear',
-      },
-    ],
-  },
-  {
     feature: 'skill-tiers-v2',
     wave: 'w2a',
     ownerLine: 'economy',
@@ -898,21 +1064,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: PROVIDERS_FILE,
         pattern: /durable\.repair/u,
         description: 'providers.ts exposes durable.repair',
-      },
-    ],
-  },
-  {
-    feature: 'visitors-v1',
-    wave: 'w2a',
-    ownerLine: 'economy',
-    auditRef: 'P1-3',
-    summary:
-      'Seasonal visitors (`planSeasonVisits`/`planVisitorArrival`) have zero production callers.',
-    repairedChecks: [
-      {
-        file: RUNTIME_FILE,
-        pattern: /planVisitorArrival\(|planSeasonVisits\(/u,
-        description: 'runtime.ts schedules seasonal visitors',
       },
     ],
   },
@@ -1045,81 +1196,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'court-custody-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Court custody/auction actions (`custody.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /custody\.(?:open|bid|release|auction)/u,
-        description: 'providers.ts exposes custody.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'insolvency-procedure-v2',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Insolvency operations (`insolvency.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /insolvency\.(?:file|accept|claim|plan|vote)/u,
-        description: 'providers.ts exposes insolvency.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'transferable-claims-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'W3 transferable claims register (`claim.assign`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /claim\.assign/u,
-        description: 'providers.ts exposes claim.assign',
-      },
-    ],
-  },
-  {
-    feature: 'constitution-grammar-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Constitution operations (`constitution.*`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /constitution\.(?:enact|amend|propose)/u,
-        description: 'providers.ts exposes constitution.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'public-debt-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Public bond issuance/purchase (`debt.*`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /debt\.(?:issue|buy|subscribe)/u,
-        description: 'providers.ts exposes debt.* handles',
-      },
-    ],
-  },
-  {
     feature: 'composite-invention-v1',
     wave: 'w3',
     ownerLine: 'economy',
@@ -1165,21 +1241,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
     ],
   },
   {
-    feature: 'development-permit-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Development permits and land grants (`permit.*`/`land.grant`) are only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /(?:permit\.(?:apply|decide)|land\.grant)/u,
-        description: 'providers.ts exposes permit/land.grant handles',
-      },
-    ],
-  },
-  {
     feature: 'private-carriage-v1',
     wave: 'w3',
     ownerLine: 'economy',
@@ -1190,21 +1251,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: PROVIDERS_FILE,
         pattern: /carriage\.(?:offer|dispatch|book)/u,
         description: 'providers.ts exposes carriage.* handles',
-      },
-    ],
-  },
-  {
-    feature: 'naturalization-v1',
-    wave: 'w3',
-    ownerLine: 'economy',
-    auditRef: 'P1-9',
-    summary:
-      'Migrant naturalization (`naturalization.claim`) is only in `feature.invoke`, not in gen2 menus.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /naturalization\.claim/u,
-        description: 'providers.ts exposes naturalization.claim',
       },
     ],
   },

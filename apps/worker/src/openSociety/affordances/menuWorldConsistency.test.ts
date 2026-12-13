@@ -356,108 +356,124 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
     }
   });
 
-  test('defaulted borrower: zero dead entries both with credit-v2 off and credit-v2 on', () => {
-    for (const creditV2 of [false, true] as const) {
-      const dir = makeTempDir(`g2-scan-default-v2-${String(creditV2)}-`);
-      const manifest = createTownManifest({
-        profile: 'county-g2',
-        count: 40,
-        seed: 'menu-scan-default',
-        ...townV2LifeFeatures(1),
-        ...(creditV2 ? { creditV2: true } : {}),
-      });
-      const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
-      try {
-        const borrower = adultPeer(runtime, []);
-        const peer = adultPeer(runtime, [borrower]);
-        const borrow = runCall(runtime, borrower, 'world.borrow', { amount: 200 }, 'setup-borrow');
-        expect(borrow.ok, borrow.error).toBe(true);
-        // Empty borrower's pocket cash so daily repayments miss and loan defaults.
-        const cash = runtime.state.world.agents[borrower]!.balance;
-        if (cash > 0) {
-          const drain = runCall(
+  test('defaulted borrower: zero dead entries on county-g2 (credit-v2 on) and repay hidden when credit-v2 off', () => {
+    const dir = makeTempDir('g2-scan-default-v2-');
+    const manifest = createTownManifest({
+      profile: 'county-g2',
+      count: 40,
+      seed: 'menu-scan-default',
+      ...townV2LifeFeatures(1),
+    });
+    const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
+    try {
+      const borrower = adultPeer(runtime, []);
+      const peer = adultPeer(runtime, [borrower]);
+      const borrow = runCall(runtime, borrower, 'world.borrow', { amount: 200 }, 'setup-borrow');
+      expect(borrow.ok, borrow.error).toBe(true);
+      // Empty borrower's pocket cash so daily repayments miss and loan defaults.
+      const cash = runtime.state.world.agents[borrower]!.balance;
+      if (cash > 0) {
+        const drain = runCall(
+          runtime,
+          borrower,
+          'payments.transfer',
+          { targetId: peer, amount: cash / 100, note: 'drain-for-default-test' },
+          'setup-drain',
+        );
+        expect(drain.ok, drain.error).toBe(true);
+      }
+      // Pick a borrower with zero opening bank deposit and drain pocket cash so repayments miss.
+      const depositBefore = runtime.state.world.bank?.deposits[borrower] ?? 0;
+      if (depositBefore > 0) {
+        runCall(runtime, borrower, 'world.withdraw', { amount: depositBefore / 100 }, 'setup-wd');
+      }
+      // `advanceTime(DAY_MS)` stops at intermediate body/meal checkpoints (~4–6h apart), so step
+      // until 4 midnight boundaries have passed and the loan transitions to `defaulted`.
+      for (let step = 1; step <= 40; step += 1) {
+        const bal = runtime.state.world.agents[borrower]!.balance;
+        if (bal > 0) {
+          runCall(
             runtime,
             borrower,
             'payments.transfer',
-            { targetId: peer, amount: cash / 100, note: 'drain-for-default-test' },
-            'setup-drain',
+            { targetId: peer, amount: bal / 100, note: `drain-step-${step}` },
+            `setup-drain-${step}`,
           );
-          expect(drain.ok, drain.error).toBe(true);
         }
-        // Pick a borrower with zero opening bank deposit and drain pocket cash so repayments miss.
-        const depositBefore = runtime.state.world.bank?.deposits[borrower] ?? 0;
-        if (depositBefore > 0) {
-          runCall(runtime, borrower, 'world.withdraw', { amount: depositBefore / 100 }, 'setup-wd');
-        }
-        // `advanceTime(DAY_MS)` stops at intermediate body/meal checkpoints (~4–6h apart), so step
-        // until 4 midnight boundaries have passed and the loan transitions to `defaulted`.
-        for (let step = 1; step <= 40; step += 1) {
-          const bal = runtime.state.world.agents[borrower]!.balance;
-          if (bal > 0) {
-            runCall(
-              runtime,
-              borrower,
-              'payments.transfer',
-              { targetId: peer, amount: bal / 100, note: `drain-step-${step}` },
-              `setup-drain-${step}`,
-            );
-          }
-          const adv = runtime.advanceTime(DAY_MS, `default-step-${step}`);
-          expect(adv.ok, adv.error).toBe(true);
-          const defaulted = Object.values(runtime.state.world.bank?.loans ?? {}).some(
-            (l) => l.borrowerAgentId === borrower && l.status === 'defaulted',
-          );
-          if (defaulted) break;
-        }
-        const loans = Object.values(runtime.state.world.bank?.loans ?? {}).filter(
-          (l) => l.borrowerAgentId === borrower,
+        const adv = runtime.advanceTime(DAY_MS, `default-step-${step}`);
+        expect(adv.ok, adv.error).toBe(true);
+        const defaulted = Object.values(runtime.state.world.bank?.loans ?? {}).some(
+          (l) => l.borrowerAgentId === borrower && l.status === 'defaulted',
         );
-        const hasDefault = loans.some((l) => l.status === 'defaulted');
-        expect(
-          hasDefault,
-          JSON.stringify({
-            creditV2,
-            now: runtime.state.world.clock.now,
-            balance: runtime.state.world.agents[borrower]?.balance,
-            deposit: runtime.state.world.bank?.deposits[borrower],
-            loans,
-          }),
-        ).toBe(true);
-        // Give borrower cash back so if credit-v2 is on they can actually repay the default.
-        const refund = runCall(
-          runtime,
-          peer,
-          'payments.transfer',
-          { targetId: borrower, amount: 50, note: 'refund-for-repay-test' },
-          'setup-refund',
-        );
-        expect(refund.ok, refund.error).toBe(true);
-
-        const bankMenu = menuOf(
-          GEN2_AFFORDANCE_PROVIDERS,
-          {
-            state: runtime.state,
-            manifest: runtime.manifest,
-            policies: policiesFor(runtime),
-            actorId: borrower,
-          },
-          '银行',
-        );
-        const hasRepayButton = bankMenu.some((item) => item.label.includes('还镇银行拖欠的贷款'));
-        expect(hasRepayButton).toBe(creditV2);
-
-        const dead = scanActorMenus({
-          scenario: `defaulted-creditV2-${String(creditV2)}`,
-          sourceDir: dir,
-          runtime,
-          actorId: borrower,
-          peerId: peer,
-          allowZeroCashStorefrontRefusal: true,
-        });
-        expect(dead, JSON.stringify(dead, null, 2)).toEqual([]);
-      } finally {
-        runtime.close();
+        if (defaulted) break;
       }
+      const loans = Object.values(runtime.state.world.bank?.loans ?? {}).filter(
+        (l) => l.borrowerAgentId === borrower,
+      );
+      const hasDefault = loans.some((l) => l.status === 'defaulted');
+      expect(
+        hasDefault,
+        JSON.stringify({
+          now: runtime.state.world.clock.now,
+          balance: runtime.state.world.agents[borrower]?.balance,
+          deposit: runtime.state.world.bank?.deposits[borrower],
+          loans,
+        }),
+      ).toBe(true);
+      // Give borrower cash back so they can repay the default under county-g2's credit-v2.
+      const refund = runCall(
+        runtime,
+        peer,
+        'payments.transfer',
+        { targetId: borrower, amount: 50, note: 'refund-for-repay-test' },
+        'setup-refund',
+      );
+      expect(refund.ok, refund.error).toBe(true);
+
+      const bankMenu = menuOf(
+        GEN2_AFFORDANCE_PROVIDERS,
+        {
+          state: runtime.state,
+          manifest: runtime.manifest,
+          policies: policiesFor(runtime),
+          actorId: borrower,
+        },
+        '银行',
+      );
+      expect(bankMenu.some((item) => item.label.includes('还镇银行拖欠的贷款'))).toBe(true);
+
+      // Verify the credit-v2-off precondition directly: when bank has no credit-v2 accrual
+      // (`isTimeWeightedBank(bank) === false`), repay-default stays hidden.
+      const { depositAccrual, ...legacyBank } = runtime.state.world.bank!;
+      expect(depositAccrual).toBeDefined();
+      const bankMenuNoCreditV2 = menuOf(
+        GEN2_AFFORDANCE_PROVIDERS,
+        {
+          state: {
+            ...runtime.state,
+            world: { ...runtime.state.world, bank: legacyBank },
+          },
+          manifest: runtime.manifest,
+          policies: policiesFor(runtime),
+          actorId: borrower,
+        },
+        '银行',
+      );
+      expect(bankMenuNoCreditV2.some((item) => item.label.includes('还镇银行拖欠的贷款'))).toBe(
+        false,
+      );
+
+      const dead = scanActorMenus({
+        scenario: 'defaulted-creditV2-on',
+        sourceDir: dir,
+        runtime,
+        actorId: borrower,
+        peerId: peer,
+        allowZeroCashStorefrontRefusal: true,
+      });
+      expect(dead, JSON.stringify(dead, null, 2)).toEqual([]);
+    } finally {
+      runtime.close();
     }
   });
 
@@ -843,7 +859,14 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
     });
     const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
     try {
-      expect(manifest.versions.residentSpending).toBe('resident-public-spending-v1');
+      expect((manifest.provenance as Record<string, string | undefined>)['residentSpending']).toBe(
+        'resident-public-spending-v1',
+      );
+      expect(
+        Object.values(runtime.state.world.publicBudget?.serviceBalances ?? {}).every(
+          (v) => v === 0,
+        ),
+      ).toBe(true);
       const supplyBefore = runtime.state.world.moneySupply;
       const serviceBalancesBefore = {
         ...(runtime.state.world.publicBudget?.serviceBalances ?? {}),

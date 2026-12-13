@@ -19,6 +19,7 @@ import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
+import { isTownDebt, townDebtInstallment } from './townDebt';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { mergeStepEffects, settleLegs, withSecurityReleases } from './settlement';
@@ -69,6 +70,23 @@ export function settleAgreementsNow(input: {
         requestId: `${input.requestId}:${o.id}`,
       });
       if (step === undefined) continue;
+      effects = mergeStepEffects(effects, step);
+      running = applyOpenSocietyEffects(running, step);
+      continue;
+    }
+    // The town's judgment debt: an installment from the treasury, never a default.
+    if (
+      input.manifest.townDefinition !== undefined &&
+      isTownDebt(o, input.manifest.townDefinition)
+    ) {
+      const step = townDebtInstallment({
+        state: running,
+        manifest: input.manifest,
+        definition: input.manifest.townDefinition,
+        obligation: o,
+        requestId: `${input.requestId}:${o.id}`,
+      });
+      if (Object.keys(step).length === 0) continue;
       effects = mergeStepEffects(effects, step);
       running = applyOpenSocietyEffects(running, step);
       continue;

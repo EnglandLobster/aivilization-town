@@ -349,7 +349,7 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
   // (owner decision 2026-12-13); every adult without an employer starts in the labour market.
   return n === FISHBOWL_SIZE
     ? countyFishbowlOpening(seed).opening
-    : countyTownV2Opening(n, seed, 'owners-only');
+    : countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
 }
 
 /**

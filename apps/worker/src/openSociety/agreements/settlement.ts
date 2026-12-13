@@ -6,6 +6,7 @@
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
 import { yuanText } from '../units/humanUnits';
+import { propertyShareOf } from '@aivilization/premises';
 import {
   securitiesToRelease,
   type AgreementLeg,
@@ -143,7 +144,7 @@ const legText = (leg: AgreementLeg) =>
 export const securityLienId = (securityId: string) => `lien:security:${securityId}`;
 
 /** W3 property facts as world events, sequenced after the running state. */
-function propertyFacts(
+export function propertyFacts(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   requestId: string,
@@ -282,7 +283,10 @@ export function settleLegs(input: {
       }
       const record = propertyRegistryOf(running.world).records[asset.propertyId];
       if (record === undefined) throw new ToolRefusal('pledged-property-unknown');
-      if (record.holderId !== leg.from) throw new ToolRefusal('pledged-property-not-the-grantors');
+      // A property held in shares is pledged share by share: the grantor's own share.
+      const coOwned = record.shares !== undefined;
+      if (coOwned ? propertyShareOf(record, leg.from) === 0 : record.holderId !== leg.from)
+        throw new ToolRefusal('pledged-property-not-the-grantors');
       const securedCents = (input.agreementLegs ?? []).reduce(
         (sum, other) =>
           other.kind === 'pay' &&
@@ -303,6 +307,7 @@ export function settleLegs(input: {
         holderId: leg.to,
         amount: securedCents,
         at: running.world.clock.now,
+        ...(coOwned ? { shareOf: leg.from } : {}),
       });
       if (!lien.accepted) throw new ToolRefusal(lien.reason);
       add(propertyFacts(running, input.manifest, `${input.requestId}:lien-${index}`, lien.facts));

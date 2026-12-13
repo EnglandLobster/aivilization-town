@@ -10,6 +10,7 @@
  * off replays byte-for-byte as before.
  */
 import type { PropertyInheritedPayload } from './residentEstateTitles';
+import type { PropertySharesChangedPayload } from './w3PropertyEvents';
 import {
   emptyFranchiseSignBoard,
   withFranchiseSign,
@@ -32,6 +33,7 @@ import {
 import { constructionLedgerConserves } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
+  assertPropertyRecord,
   assertLandGrant,
   emptyBuiltStockLedger,
   emptyPropertyRegistry,
@@ -416,8 +418,29 @@ export function applyW3PropertyEvent(
           kind: p.kind as PropertyLienKind,
           holderId: p.holderId,
           amount: p.amount,
+          ...(p.shareOf === undefined ? {} : { shareOf: p.shareOf }),
         }),
       }));
+    }
+    case 'PropertySharesChanged': {
+      const p = payload as PropertySharesChangedPayload;
+      assertPropertyRecord(p.record);
+      const next = update(projection, (state) => {
+        const registry = state.property ?? emptyPropertyRegistry();
+        const before = registry.records[p.propertyId];
+        if (before === undefined) throw new Error(`property-unknown:${p.propertyId}`);
+        if (
+          p.record.propertyId !== before.propertyId ||
+          p.record.parcelId !== before.parcelId ||
+          p.record.rightKind !== before.rightKind
+        )
+          throw new Error(`property-slot-changed:${p.propertyId}`);
+        return {
+          ...state,
+          property: { ...registry, records: { ...registry.records, [p.propertyId]: p.record } },
+        };
+      });
+      return withTransaction(next, p.transaction, type);
     }
     case 'PropertyInherited': {
       // An estate's title passes to its heir (or the public); its liens stay with it.
@@ -426,6 +449,16 @@ export function applyW3PropertyEvent(
         const registry = state.property ?? emptyPropertyRegistry();
         const record = registry.records[p.propertyId];
         if (record === undefined) throw new Error(`property-unknown:${p.propertyId}`);
+        // Since co-ownership: the record after (a share passed, or shares among co-heirs).
+        if (p.record !== undefined) {
+          assertPropertyRecord(p.record);
+          if (p.record.parcelId !== record.parcelId || p.record.rightKind !== record.rightKind)
+            throw new Error(`property-slot-changed:${p.propertyId}`);
+          return {
+            ...state,
+            property: { ...registry, records: { ...registry.records, [p.propertyId]: p.record } },
+          };
+        }
         if (record.holderId !== p.fromId)
           throw new Error(`property-inherited-not-the-holder:${p.propertyId}`);
         return {

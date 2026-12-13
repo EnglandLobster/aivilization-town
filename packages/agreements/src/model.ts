@@ -204,6 +204,17 @@ export type CaseRemedy =
       readonly amountCents: number;
       readonly dueAt: number;
     }
+  /**
+   * A court-ordered buyout of a share of a property held in shares (按份共有): `to` pays `from`
+   * the amount and takes `from`'s whole share. Both are parties; it stands only if `to` can pay.
+   */
+  | {
+      readonly kind: 'share-transfer';
+      readonly propertyId: string;
+      readonly from: string;
+      readonly to: string;
+      readonly amountCents: number;
+    }
   /** Releases an open or defaulted obligation of the case's subject. */
   | { readonly kind: 'discharge'; readonly obligationId: string }
   | { readonly kind: 'dismiss' };

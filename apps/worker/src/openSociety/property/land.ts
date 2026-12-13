@@ -17,6 +17,8 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   handlePropertySale,
+  handleSaleConsent,
+  handleShareSale,
   landAuctionSettings,
   landFundBalance,
   permitParcelFacts,
@@ -27,6 +29,7 @@ import {
   debtorUnderStay,
 } from '@aivilization/world';
 import {
+  propertyShareOf,
   landAuctionAsk,
   type BuiltFloor,
   type BuiltStockLaw,
@@ -293,25 +296,41 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
   if (record === undefined) return refuse('property:unknown-property');
   // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
   if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
+  // A co-owner's own consent to a sale of the whole (no other party acts).
+  if (p['coOwnerConsent'] === true) return propertyCoConsent(context);
   const counterpartyId = p['counterpartyId'];
   if (!partyExists(world, counterpartyId)) return refuse('property:unknown-counterparty');
-  const sellerId = record.holderId;
+  // Held in shares (按份共有): the seller is a co-owner (the caller, or the one a buyer names);
+  // `share` sells that co-owner's share alone, else the whole is sold with every co-owner's
+  // consent and its price split by shares.
+  const coOwned = record.shares !== undefined;
+  const share = p['share'] === true;
+  if (share && !coOwned) return refuse('property:not-held-in-shares');
+  const sellerId = !coOwned
+    ? record.holderId
+    : isName(p['sellerId'])
+      ? p['sellerId']
+      : propertyShareOf(record, context.actorId) > 0
+        ? context.actorId
+        : counterpartyId;
+  if (coOwned && propertyShareOf(record, sellerId) === 0)
+    return refuse('property:seller-not-a-co-owner');
   const asSeller = actsFor(context, sellerId);
   if (!asSeller && counterpartyId !== sellerId) return refuse('property:seller-not-a-party');
   const buyerId = asSeller ? counterpartyId : context.actorId;
-  if (record.liens.length > 0) return refuse('property:lien-blocks-transfer');
+  if (!share && record.liens.length > 0) return refuse('property:lien-blocks-transfer');
   const transferId = isName(p['transferId'])
     ? p['transferId']
-    : `property-sale:${record.propertyId}:${buyerId}`;
+    : `property-${share ? 'share' : 'sale'}:${record.propertyId}:${sellerId}:${buyerId}`;
   const counterpartyActor = actingCounterparty(world, asSeller ? buyerId : sellerId);
   // A second-hand sale as it is done: the price paid and the title transferred when the buyer
   // accepts, the seller's household out of the house by `vacateBy` (their promise to the buyer;
-  // not kept, the buyer can take it to the judge).
+  // not kept, the buyer can take it to the judge). A share alone hands over no house.
   const vacateBy = p['vacateBy'];
   if (vacateBy !== undefined && !(typeof vacateBy === 'number' && vacateBy > nowOf(context)))
     return refuse('property:vacate-by');
   const handover =
-    typeof vacateBy === 'number'
+    typeof vacateBy === 'number' && !share
       ? [
           {
             kind: 'deed' as const,
@@ -332,23 +351,57 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
       sellerId,
       buyerId,
       price: p['price'],
+      ...(share ? { share: true } : {}),
       ...(typeof vacateBy === 'number' ? { vacateBy } : {}),
     },
     world.agents[sellerId] === undefined ? [] : handover,
   );
   if (!gate.ready) return gate.outcome;
-  const handled = handlePropertySale({
-    projection: world,
-    transferId,
-    propertyId: record.propertyId,
-    sellerId,
-    buyerId,
+  const handled = share
+    ? handleShareSale({
+        projection: world,
+        transferId,
+        propertyId: record.propertyId,
+        sellerId,
+        buyerId,
+        price: p['price'],
+        at: nowOf(context),
+      })
+    : handlePropertySale({
+        projection: world,
+        transferId,
+        propertyId: record.propertyId,
+        sellerId,
+        buyerId,
+        price: p['price'],
+        transferFeeBps: terms.transferFeeBps,
+        at: nowOf(context),
+      });
+  if (!handled.accepted) return refuse(handled.reason);
+  return factsCommit(context, 'feature.property-sell', handled.facts, handled.data, {});
+}
+
+/**
+ * A co-owner's consent to selling the whole property they hold in shares to this buyer at this
+ * price (按份共有): the sale goes through only when every co-owner has consented to the same terms.
+ */
+function propertyCoConsent(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (context.definition.w3?.property === undefined) return refuse('feature-not-defined');
+  const p = context.payload;
+  if (!isName(p['propertyId'])) return refuse('property:propertyId');
+  if (!isPositive(p['price'])) return refuse('property:price');
+  if (!partyExists(context.state.world, p['counterpartyId']))
+    return refuse('property:unknown-buyer');
+  const handled = handleSaleConsent({
+    projection: context.state.world,
+    propertyId: p['propertyId'],
+    holderId: context.actorId,
+    buyerId: p['counterpartyId'],
     price: p['price'],
-    transferFeeBps: terms.transferFeeBps,
     at: nowOf(context),
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.property-sell', handled.facts, handled.data, {});
+  return factsCommit(context, 'feature.property-co-consent', handled.facts, handled.data, {});
 }
 
 function actingCounterparty(

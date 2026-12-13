@@ -18,6 +18,7 @@ import {
   type PropertyLien,
   type PropertyLienKind,
   type PropertyRecord,
+  type PropertyShare,
   type PropertyRightKind,
   type PropertyTransfer,
 } from '../permits/contracts';
@@ -58,6 +59,75 @@ const refuse = <T>(reason: string): PropertyDecision<T> => ({ accepted: false, r
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
+
+// --- co-ownership in shares (按份共有) ---------------------------------------------------------
+
+/** Every holder of a property with their share: a sole holder holds all 10 000 basis points. */
+export function propertyHolders(record: PropertyRecord): readonly PropertyShare[] {
+  return record.shares ?? [{ holderId: record.holderId, bps: 10_000 }];
+}
+
+/** The share a party holds, in basis points (0: none). */
+export function propertyShareOf(record: PropertyRecord, partyId: string): number {
+  return propertyHolders(record).find((share) => share.holderId === partyId)?.bps ?? 0;
+}
+
+/** The record with these holders: merged by holder, by ID, a single holder holding it alone. */
+export function withPropertyHolders(
+  record: PropertyRecord,
+  holders: readonly PropertyShare[],
+  at: number,
+): PropertyRecord {
+  const merged = new Map<string, number>();
+  for (const share of holders)
+    if (share.bps > 0) merged.set(share.holderId, (merged.get(share.holderId) ?? 0) + share.bps);
+  const shares = [...merged.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([holderId, bps]) => ({ holderId, bps }));
+  if (shares.reduce((sum, share) => sum + share.bps, 0) !== 10_000)
+    throw new Error(`property-shares-total:${record.propertyId}`);
+  const { shares: _old, saleConsents: _consents, ...rest } = record;
+  void _old;
+  void _consents;
+  return {
+    ...rest,
+    holderId: shares[0]!.holderId,
+    ...(shares.length > 1 ? { shares } : {}),
+    registeredAt: at,
+  };
+}
+
+/** One holder's whole share moved to others (`to` splits it by weight; integer basis points). */
+export function withShareMoved(
+  record: PropertyRecord,
+  fromId: string,
+  to: readonly string[],
+  at: number,
+): PropertyRecord {
+  const from = propertyShareOf(record, fromId);
+  if (from === 0 || to.length === 0) throw new Error(`property-share-missing:${fromId}`);
+  const base = Math.floor(from / to.length);
+  const receivers = [...to].sort();
+  const moved = receivers.map((holderId, index) => ({
+    holderId,
+    bps: base + (index < from - base * receivers.length ? 1 : 0),
+  }));
+  return withPropertyHolders(
+    record,
+    [...propertyHolders(record).filter((share) => share.holderId !== fromId), ...moved],
+    at,
+  );
+}
+
+/** Equal shares among several holders (the first IDs take the leftover basis points). */
+export function equalShares(holderIds: readonly string[]): readonly PropertyShare[] {
+  const ids = [...new Set(holderIds)].sort();
+  const base = Math.floor(10_000 / ids.length);
+  return ids.map((holderId, index) => ({
+    holderId,
+    bps: base + (index < 10_000 - base * ids.length ? 1 : 0),
+  }));
+}
 
 /** The holder of a parcel's right of one kind, or undefined. */
 export function parcelRightHolder(
@@ -105,7 +175,9 @@ export function decidePropertyTransfer(input: {
   } catch (error) {
     return refuse(error instanceof Error ? error.message : 'property:transfer');
   }
-  return accept({ ...record, holderId: transfer.buyerId, registeredAt: transfer.at });
+  return accept(
+    withPropertyHolders(record, [{ holderId: transfer.buyerId, bps: 10_000 }], transfer.at),
+  );
 }
 
 /**
@@ -126,7 +198,10 @@ export function decideEnforcedTransfer(input: {
   if (record.liens.some((lien) => lien.lienId !== input.enforcingLienId))
     return refuse('property:other-lien-outstanding');
   if (record.holderId === input.buyerId) return refuse('property:buyer-is-holder');
-  return accept({ ...record, holderId: input.buyerId, liens: [], registeredAt: input.at });
+  return accept({
+    ...withPropertyHolders(record, [{ holderId: input.buyerId, bps: 10_000 }], input.at),
+    liens: [],
+  });
 }
 
 /** A lien registration: the holder's own act (a mortgage or pledge they agreed to). */
@@ -142,6 +217,15 @@ export function decideLienRegistration(input: {
     return refuse('property:lien-kind');
   if (record.liens.some((lien) => lien.lienId === input.lien.lienId))
     return refuse('property:duplicate-lien');
+  // A property held in shares is pledged share by share: each co-owner pledges only their own.
+  if (record.shares !== undefined) {
+    if (input.lien.shareOf === undefined) return refuse('property:co-owned-pledge-names-a-share');
+    if (propertyShareOf(record, input.lien.shareOf) === 0)
+      return refuse('property:pledged-share-not-held');
+    if (input.lien.holderId === input.lien.shareOf) return refuse('property:lien-to-self');
+    return accept(input.lien);
+  }
+  if (input.lien.shareOf !== undefined) return refuse('property:not-held-in-shares');
   if (input.lien.holderId === record.holderId) return refuse('property:lien-to-self');
   return accept(input.lien);
 }

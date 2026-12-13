@@ -41,6 +41,7 @@ import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
 import { householdProposeRefusal } from '../household/householdTools';
 import { residenceRightAt } from '../housing/residencePermit';
+import { propertyShareOf } from '@aivilization/premises';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
@@ -1076,6 +1077,22 @@ const government: AffordanceProvider = {
           });
         }
       }
+      // What the town owes by rulings (town-debt-v1), for every resident to see: paid from the
+      // treasury in installments until met.
+      for (const o of Object.values(c.state.agreements?.obligations ?? {})
+        .filter(
+          (o) =>
+            o.debtorId === PUBLIC_CREDITOR &&
+            o.content.kind === 'money' &&
+            (o.status === 'open' || o.status === 'defaulted'),
+        )
+        .sort((a, b) => a.id.localeCompare(b.id, 'en')))
+        out.push({
+          identity: ['town-debt', o.id],
+          snapshot: [o.content.kind === 'money' ? o.content.amountCents : 0],
+          label: `镇上欠 ${nameOf(c, o.creditorId)}（${o.creditorId}）的判决债还剩 ${o.content.kind === 'money' ? yuanText(o.content.amountCents) : ''}（${o.id}），下一期 ${timeOf(o.dueAt, day)} 从镇财政还：看详情`,
+          call: () => ({ name: 'agreements.read', arguments: { ref: o.id } }),
+        });
       // The mayor acts for the town in its own claims: a debt owed to the town (an unpaid rent of
       // its land) taken to the court in the town's name; the fee is the treasury's own.
       if (townRepresentativeOf(w) === c.actorId) {
@@ -2641,6 +2658,131 @@ const housing: AffordanceProvider = {
       const record = propertyRegistryOf(w).records[home.propertyId];
       if (record === undefined) continue;
       const liened = record.liens.length > 0;
+      // Held in shares (按份共有): my share to sell (to a co-owner buying me out, or to someone
+      // new), the whole to sell once every co-owner has consented to the same terms, a co-owner's
+      // consent to give (their terms seconded, or my own), my share to pledge.
+      const co = record.shares;
+      if (co !== undefined) {
+        const mineBps = propertyShareOf(record, c.actorId);
+        const pct = `${mineBps / 100}%`;
+        const others = co.filter((x) => x.holderId !== c.actorId).map((x) => x.holderId);
+        const consents = record.saleConsents ?? [];
+        if (!record.liens.some((l) => l.shareOf === c.actorId || l.shareOf === undefined))
+          out.push({
+            identity: ['sell-share', home.propertyId],
+            snapshot: [mineBps],
+            label: `把你在这套共有房子（产权 ${home.propertyId}）里的份额（${pct}）卖给一个人：to=买的人 ID（可以是另一位共有人：他买断你的份额），amount=价钱（元）；对方答应时钱到你账上、份额过户`,
+            needs: 'amount',
+            asks: ['to'],
+            call: ({ amountCents, to }) =>
+              feature('property.sell', {
+                propertyId: home.propertyId,
+                counterpartyId: to,
+                sellerId: c.actorId,
+                price: amountCents / 100,
+                share: true,
+                note: `买我在${w.locations[place]?.name ?? place}这套共有房子里的份额（${pct}）：${amountCents / 100} 元`,
+              }),
+          });
+        for (const consent of consents.filter(
+          (x) =>
+            x.holderId !== c.actorId &&
+            !consents.some(
+              (y) => y.holderId === c.actorId && y.buyerId === x.buyerId && y.price === x.price,
+            ),
+        ))
+          out.push({
+            identity: [
+              'co-consent',
+              home.propertyId,
+              consent.holderId,
+              consent.buyerId,
+              consent.price,
+            ],
+            snapshot: [],
+            label: `共有人 ${nameOf(c, consent.holderId)} 同意把这套房子按 ${yuanText(consent.price)} 整套卖给 ${nameOf(c, consent.buyerId)}（${consent.buyerId}）：你也同意（按份你分得约 ${yuanText(Math.floor((consent.price * mineBps) / 10_000))}，过户费按份摊）`,
+            call: () =>
+              feature('property.sell', {
+                propertyId: home.propertyId,
+                counterpartyId: consent.buyerId,
+                price: consent.price / 100,
+                coOwnerConsent: true,
+              }),
+          });
+        out.push({
+          identity: ['co-consent-own', home.propertyId],
+          snapshot: [],
+          label: `同意把你们共有的这套房子整套卖掉：to=买家 ID，amount=总价（元）；共有人 ${others.map((id) => nameOf(c, id)).join('、')} 都同意同样的条件后，任一位共有人就能卖，钱按份分`,
+          needs: 'amount',
+          asks: ['to'],
+          call: ({ amountCents, to }) =>
+            feature('property.sell', {
+              propertyId: home.propertyId,
+              counterpartyId: to,
+              price: amountCents / 100,
+              coOwnerConsent: true,
+            }),
+        });
+        const agreed = consents.find(
+          (x) =>
+            x.holderId === c.actorId &&
+            others.every((id) =>
+              consents.some(
+                (y) => y.holderId === id && y.buyerId === x.buyerId && y.price === x.price,
+              ),
+            ),
+        );
+        if (agreed !== undefined && !liened)
+          out.push({
+            identity: ['sell-co-owned', home.propertyId, agreed.buyerId, agreed.price],
+            snapshot: [],
+            label: `共有人都同意了：把这套房子按 ${yuanText(agreed.price)} 整套卖给 ${nameOf(c, agreed.buyerId)}（${agreed.buyerId}）：when=你们哪天前搬走交房；买家答应时过户，钱按份分给各共有人`,
+            asks: ['when'],
+            call: ({ when }) => {
+              const vacateBy = readTime(
+                when,
+                w.clock.now,
+                c.policies.calendar?.dayLengthMs ?? 86_400_000,
+              );
+              if (vacateBy === undefined || vacateBy <= w.clock.now)
+                throw new ToolRefusal('when-unreadable', { example: '第 5 天 18:00 / 3 天后' });
+              return feature('property.sell', {
+                propertyId: home.propertyId,
+                counterpartyId: agreed.buyerId,
+                sellerId: c.actorId,
+                price: agreed.price / 100,
+                vacateBy,
+                note: `买我们共有的房子（${w.locations[place]?.name ?? place}）：${agreed.price / 100} 元，你答应时付钱过户、钱按份分给共有人；${when} 前搬走交房`,
+              });
+            },
+          });
+        if (s !== undefined && !record.liens.some((l) => l.shareOf === c.actorId))
+          out.push({
+            identity: ['mortgage-share', home.propertyId],
+            snapshot: [],
+            label: `拿你在这套共有房子里的份额（${pct}）作抵押向一个人借钱：to=出借人 ID，amount=借多少（元），when=什么时候还清，text=到期一共还多少元；到期不还对方可以收走你的份额`,
+            needs: 'amount',
+            asks: ['to', 'when', 'text'],
+            call: ({ amountCents, to, when, text }) => {
+              const repay = readCents(text ?? '');
+              if (repay === undefined)
+                throw new ToolRefusal('mortgage-repay-in-yuan', { example: 'text=3300 元' });
+              return {
+                name: 'agreements.propose',
+                arguments: {
+                  to,
+                  text: `份额抵押借钱：借我 ${amountCents / 100} 元，${when} 前还 ${repay / 100} 元，抵押我在 ${home.propertyId} 的份额（${pct}）`,
+                  legs: [
+                    { kind: 'pay', from: 'them', amount: `${amountCents / 100} 元` },
+                    { kind: 'pay', from: 'me', amount: `${repay / 100} 元`, due: when },
+                    { kind: 'pledge', from: 'me', property: home.propertyId },
+                  ],
+                },
+              };
+            },
+          });
+        continue;
+      }
       if (!liened)
         out.push({
           identity: ['sell-home', home.propertyId],

@@ -665,6 +665,12 @@ export function ruleCase(input: {
     readonly to?: string;
     readonly amountCents: number;
   }[];
+  /** Shares the ruling moves (court-ordered buyouts), for the caller to register. */
+  readonly shareOrders: readonly {
+    readonly propertyId: string;
+    readonly from: string;
+    readonly to: string;
+  }[];
 }> {
   const c = input.state.cases[input.caseId];
   if (c === undefined) return refuse('case:unknown');
@@ -677,6 +683,7 @@ export function ruleCase(input: {
   const canDischarge = dischargeable(input.state, c.subject);
   const events: AgreementEvent[] = [];
   const transfers: { from: string; to?: string; amountCents: number }[] = [];
+  const shareOrders: { propertyId: string; from: string; to: string }[] = [];
   const held = new Map<string, number>();
   const take = (party: string, amount: number) => {
     const left = held.get(party) ?? Math.max(0, Math.floor(input.available(party)));
@@ -730,6 +737,15 @@ export function ruleCase(input: {
       if (!Number.isSafeInteger(remedy.dueAt) || remedy.dueAt < input.at)
         return refuse('case:judgment-due');
       judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
+    } else if (remedy.kind === 'share-transfer') {
+      if (!parties.has(remedy.from) || !parties.has(remedy.to) || remedy.from === remedy.to)
+        return refuse('case:share-parties');
+      if (!cents(remedy.amountCents)) return refuse('case:amount');
+      // A buyout stands only when paid in full: the share and its price move together.
+      const paid = take(remedy.to, remedy.amountCents);
+      if (paid < remedy.amountCents) return refuse('case:share-buyer-cannot-pay');
+      transfers.push({ from: remedy.to, to: remedy.from, amountCents: paid });
+      shareOrders.push({ propertyId: remedy.propertyId, from: remedy.from, to: remedy.to });
     } else if (remedy.kind === 'discharge') {
       const o = input.state.obligations[remedy.obligationId];
       if (o === undefined || !canDischarge.has(o.id)) return refuse('case:discharge-subject');
@@ -754,6 +770,7 @@ export function ruleCase(input: {
     ok: true,
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
+    shareOrders,
   };
 }
 

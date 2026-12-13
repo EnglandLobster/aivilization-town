@@ -253,6 +253,8 @@ export type PropertyLienPayload = {
   readonly kind: string;
   readonly holderId: string;
   readonly amount: number;
+  /** A lien on one co-owner's share of a property held in shares. */
+  readonly shareOf?: string;
   readonly at: number;
 };
 /** Districts, transit, diffusion and carriage (D11–D12). */

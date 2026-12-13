@@ -102,15 +102,35 @@ export type PropertyLien = {
   readonly kind: PropertyLienKind;
   readonly holderId: string;
   readonly amount: number;
+  /** On a property held in shares: the co-owner whose share is pledged (only that share). */
+  readonly shareOf?: string;
 };
 
-/** One right holder per property; a lien blocks a transfer until it is released. */
+/** One co-owner's share of a property held in shares (按份共有), in basis points. */
+export type PropertyShare = { readonly holderId: string; readonly bps: number };
+
+/** A co-owner's consent to sell the whole property to this buyer at this price. */
+export type PropertySaleConsent = {
+  readonly holderId: string;
+  readonly buyerId: string;
+  readonly price: number;
+  readonly at: number;
+};
+
+/**
+ * One right holder per property, or co-owners in shares; a lien blocks a transfer of what it
+ * covers until it is released. A property held in shares names its co-owners in `shares` (two or
+ * more, by holder ID, summing to 10 000 basis points) and `holderId` is the first of them.
+ */
 export type PropertyRecord = {
   readonly version: typeof PROPERTY_TRANSFER_VERSION;
   readonly propertyId: string;
   readonly parcelId: string;
   readonly rightKind: PropertyRightKind;
   readonly holderId: string;
+  readonly shares?: readonly PropertyShare[];
+  /** Co-owners' standing consents to a sale of the whole (cleared when the holders change). */
+  readonly saleConsents?: readonly PropertySaleConsent[];
   readonly remainingTermMs?: number;
   readonly liens: readonly PropertyLien[];
   readonly registeredAt: number;
@@ -211,6 +231,23 @@ export function assertPropertyRecord(record: PropertyRecord): void {
     if (!isAmount(lien.amount)) throw new Error('invalid-property-record:lien-amount');
   }
   if (!isTime(record.registeredAt)) throw new Error('invalid-property-record:registered-at');
+  if (record.shares !== undefined) {
+    const shares: unknown = record.shares;
+    if (!Array.isArray(shares) || shares.length < 2)
+      throw new Error('invalid-property-record:shares');
+    let total = 0;
+    let previous = '';
+    for (const share of shares as readonly PropertyShare[]) {
+      if (!isName(share.holderId) || !Number.isSafeInteger(share.bps) || share.bps <= 0)
+        throw new Error('invalid-property-record:share');
+      if (share.holderId <= previous) throw new Error('invalid-property-record:share-order');
+      previous = share.holderId;
+      total += share.bps;
+    }
+    if (total !== 10_000) throw new Error('invalid-property-record:share-total');
+    if (record.holderId !== (shares as readonly PropertyShare[])[0]!.holderId)
+      throw new Error('invalid-property-record:share-lead');
+  }
 }
 
 /** Throws `invalid-property-transfer:<detail>`; a property with a lien cannot be transferred. */

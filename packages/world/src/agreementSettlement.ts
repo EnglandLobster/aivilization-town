@@ -22,7 +22,11 @@ import { registerWorldEventApplier } from './applierRegistry';
 
 export const AGREEMENT_SETTLEMENT_VERSION = 'agreements-v1';
 
+/** The town as a party (a debt owed to or by it, a ruling for or against it): its treasury. */
+export const TOWN_PARTY = 'public';
+
 export type AgreementSettlementTransfer = {
+  /** A resident, or `public`: the town pays from its treasury (a ruling against the town). */
   readonly from: string;
   /** A resident; absent: the public treasury. */
   readonly to?: string;
@@ -81,11 +85,19 @@ function settle(
     };
   }
   for (const t of transfers) {
-    const from = agents[t.from];
-    if (from === undefined) return 'settlement-unknown-payer';
     if (!(Number.isFinite(t.amount) && t.amount > 0)) return 'settlement-amount';
-    if (from.balance < t.amount) return 'insufficient-balance';
-    agents[t.from] = { ...from, balance: from.balance - t.amount };
+    if (t.from === TOWN_PARTY) {
+      // The town pays from its treasury, never past what the treasury holds.
+      if (treasury === undefined) return 'settlement-no-treasury';
+      if (treasury < t.amount) return 'insufficient-balance';
+      if (t.to === undefined) return 'settlement-unknown-payee';
+      treasury -= t.amount;
+    } else {
+      const from = agents[t.from];
+      if (from === undefined) return 'settlement-unknown-payer';
+      if (from.balance < t.amount) return 'insufficient-balance';
+      agents[t.from] = { ...from, balance: from.balance - t.amount };
+    }
     if (t.to === undefined) {
       if (treasury === undefined) return 'settlement-no-treasury';
       treasury += t.amount;
@@ -127,7 +139,10 @@ export function agreementSettlementEvent(input: {
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${index}`,
       reason: `agreement-${input.reason}`,
-      from: economicAccount('agent', t.from),
+      from:
+        t.from === TOWN_PARTY
+          ? economicAccount('treasury', 'public-treasury')
+          : economicAccount('agent', t.from),
       to:
         t.to === undefined
           ? economicAccount('treasury', 'public-treasury')
@@ -168,7 +183,8 @@ export function applyAgreementSettlementProjection(
     assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: 0 });
     const [debit, credit] = t.transaction.entries;
     if (
-      debit?.account.accountId !== `agent:${t.from}` ||
+      debit?.account.accountId !==
+        (t.from === TOWN_PARTY ? 'treasury:public-treasury' : `agent:${t.from}`) ||
       credit?.account.accountId !==
         (t.to === undefined ? 'treasury:public-treasury' : `agent:${t.to}`) ||
       credit.amount !== t.amount

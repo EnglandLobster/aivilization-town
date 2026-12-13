@@ -15,7 +15,12 @@ import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { CompositeReading, FormatTemplate } from '@aivilization/knowledge';
 import type { ConstructionLedger } from '@aivilization/materials';
-import type { BuiltFloor, BuiltStockLaw, GrantableParcel } from '@aivilization/premises';
+import type {
+  BuiltFloor,
+  BuiltStockLaw,
+  GrantableParcel,
+  PropertyRecord,
+} from '@aivilization/premises';
 import type {
   CompositeInventionRefusedPayload,
   CompositeInventionRegisteredPayload,
@@ -162,6 +167,7 @@ export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
   'ConstructionStarted',
   'ConstructionCompleted',
   'PropertyInherited',
+  'PropertySharesChanged',
 ] as const;
 export type W3PropertyLocalEventType = (typeof W3_PROPERTY_LOCAL_EVENT_TYPES)[number];
 
@@ -172,6 +178,24 @@ export type W3PropertyLocalPayloadByType = {
   readonly ConstructionStarted: ConstructionStartedPayload;
   readonly ConstructionCompleted: ConstructionCompletedPayload;
   readonly PropertyInherited: PropertyInheritedPayload;
+  readonly PropertySharesChanged: PropertySharesChangedPayload;
+};
+
+/**
+ * A property held in shares changed (按份共有): a share sold (its price in `transaction`), a
+ * co-owner's consent to a sale of the whole recorded, a pledged share taken by its lien holder, or a
+ * share the court ordered transferred (its price paid in the ruling's own settlement). The record
+ * after the change; the slot (parcel and right) never changes.
+ */
+export type PropertySharesChangedPayload = {
+  readonly propertyId: string;
+  readonly reason: 'share-sale' | 'sale-consent' | 'foreclosure' | 'court';
+  readonly record: PropertyRecord;
+  readonly fromId?: string;
+  readonly toId?: string;
+  readonly price?: number;
+  readonly transaction?: AccountingTransaction;
+  readonly at: number;
 };
 
 /** One fact a block Ⅱ handler returns; the application layer wraps it in an envelope. */

@@ -523,6 +523,55 @@ export type Gen2LoopDefinition = {
   readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
 };
 
+/**
+ * A home whose holder, once their partner has died, leaves it to two or more registered relatives
+ * of one rank (they inherit in shares): the holder, the partner, the relatives and the home.
+ */
+function coHeirs(h: Gen2Harness):
+  | {
+      readonly propertyId: string;
+      readonly home: string;
+      readonly holder: string;
+      readonly partner: string;
+      readonly kin: readonly string[];
+    }
+  | undefined {
+  const registry = h.runtime.state.households;
+  const groups = [
+    ...Object.values(registry?.partnerships ?? {}),
+    ...Object.values(registry?.kin ?? {}),
+  ].filter((g) => g.status === 'active');
+  const permit = h.runtime.manifest.townDefinition?.society.housing.assignment.permit;
+  for (const record of Object.values(propertyRegistryOf(h.runtime.state.world).records).sort(
+    (a, b) => a.propertyId.localeCompare(b.propertyId),
+  )) {
+    const holder = record.holderId;
+    const partner = Object.values(registry?.partnerships ?? {})
+      .find((p) => p.status === 'active' && p.memberIds.includes(holder))
+      ?.memberIds.find((id) => id !== holder);
+    if (partner === undefined) continue;
+    const kin = [
+      ...new Set(
+        Object.values(registry?.kin ?? {})
+          .filter((g) => g.status === 'active' && g.memberIds.includes(holder))
+          .flatMap((g) => g.memberIds),
+      ),
+    ]
+      .filter((id) => id !== holder && id !== partner && h.grownUps().includes(id))
+      .sort();
+    const children = groups.some(
+      (g) =>
+        g.memberIds.includes(holder) &&
+        g.memberIds.some((id) => id !== holder && id !== partner && !h.grownUps().includes(id)),
+    );
+    if (kin.length !== 2 || children) continue;
+    const home = permit?.homes.find((x) => x.parcelId === record.parcelId)?.locationId;
+    if (home === undefined) continue;
+    return { propertyId: record.propertyId, home, holder, partner, kin };
+  }
+  return undefined;
+}
+
 /** A resident stands for an office in the 政务 app and five others vote for them. */
 async function elect(
   h: Gen2Harness,
@@ -3312,6 +3361,325 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return toPartner === partner
         ? { ok: true }
         : { ok: false, step: '没遗嘱的房主去世，房子归伴侣', reason: 'household-order' };
+    },
+  },
+  {
+    id: 'housing.co-owned-inheritance-sale',
+    domain: '房东与租客',
+    title:
+      '房主身后无伴侣、两位亲属同一顺位 → 按份共有（各一半），两人都能搬进去 → 一位共有人押自己的份额借钱、违约后出借人收走这份份额 → 共有人都同意后整套卖掉，钱按份分（守恒）',
+    role: '两位共有人 + 出借人 + 买家',
+    vitality: true,
+    run: async (h) => {
+      const heirs = coHeirs(h);
+      if (heirs === undefined) return { ok: false, step: '找会留下共有产权的房主', reason: 'none' };
+      const { propertyId, home, partner, holder, kin } = heirs;
+      // The script stands in for nature (health to zero); deaths and estates are the world's own.
+      (h.agent(partner).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      (h.agent(holder).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      const record = () => propertyRegistryOf(h.runtime.state.world).records[propertyId]!;
+      const shares = record().shares ?? [];
+      const [a, b] = kin as [string, string];
+      const co =
+        shares.length === 2 &&
+        shares.every((s) => s.bps === 5_000 && (s.holderId === a || s.holderId === b));
+      h.record(
+        '同一顺位的两位亲属按份共有',
+        co,
+        shares.map((s) => `${s.holderId} ${s.bps / 100}%`).join('，'),
+      );
+      if (!co) return { ok: false, step: '同一顺位的两位亲属按份共有', reason: 'shares' };
+      // Either co-owner may live there.
+      const mover = h.agent(b).residenceLocationId === home ? a : b;
+      await h.goAndArrive(mover, home);
+      const moveIn = await h.pickAndDo(mover, {
+        step: '共有人搬进共有的房子',
+        more: true,
+        match: /^搬到这里住（这里有你的房子/u,
+      });
+      if (!moveIn.ok) return { ok: false, step: '共有人搬进共有的房子', reason: 'move-in' };
+      // One co-owner pledges their own share for a loan, and defaults.
+      const lender = h
+        .grownUps()
+        .filter((id) => id !== a && id !== b)
+        .sort((x, y) => h.agent(y).balance - h.agent(x).balance || x.localeCompare(y))[0]!;
+      const pledger = mover;
+      const other = pledger === a ? b : a;
+      const menu = await h.look(pledger, { more: true });
+      const pledge = menu.items.find((i) => /^拿你在这套共有房子里的份额/u.test(i.label));
+      if (pledge === undefined) return { ok: false, step: '押份额借钱', reason: 'no-item' };
+      const offer = await h.g2(pledger, 'do', {
+        handle: pledge.handle,
+        to: lender,
+        amount: '100 元',
+        when: '2 小时后',
+        text: `${Math.ceil((h.agent(pledger).balance + 100_000) / 100)} 元`,
+      });
+      if (!offer.ok) return { ok: false, step: '押份额借钱', reason: `${offer.error}` };
+      const lent = await h.pickAndDo(lender, { step: '出借人答应', more: true, match: /^答应 / });
+      if (!lent.ok) return { ok: false, step: '出借人答应', reason: 'accept' };
+      const lien = record().liens.find((l) => l.holderId === lender);
+      h.record(
+        '抵押只记在这份份额上',
+        lien?.shareOf === pledger,
+        `抵押=${lien?.lienId}，份额属于 ${lien?.shareOf}`,
+      );
+      if (lien?.shareOf !== pledger)
+        return { ok: false, step: '抵押只记在这份份额上', reason: 'lien' };
+      const owed = Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+        (o) => o.debtorId === pledger && o.creditorId === lender && o.content.kind === 'money',
+      )!;
+      h.advanceTo(owed.graceUntil);
+      const enforce = await h.g2(lender, 'respond', { ref: owed.id, answer: 'enforce' });
+      const afterLoan = record().shares ?? [];
+      const took =
+        enforce.ok &&
+        afterLoan.some((s) => s.holderId === lender && s.bps === 5_000) &&
+        record().liens.length === 0;
+      h.record(
+        '违约后出借人收走这份份额',
+        took,
+        enforce.ok
+          ? afterLoan.map((s) => `${s.holderId} ${s.bps / 100}%`).join('，')
+          : `${enforce.error}`,
+      );
+      if (!took) return { ok: false, step: '违约后出借人收走这份份额', reason: 'foreclosure' };
+      // Both co-owners (the remaining heir and the lender) agree to sell the whole.
+      const buyer = h
+        .grownUps()
+        .filter((id) => id !== other && id !== lender && id !== pledger)
+        .sort((x, y) => h.agent(y).balance - h.agent(x).balance || x.localeCompare(y))[0]!;
+      await h.goAndArrive(other, home);
+      await h.goAndArrive(lender, home);
+      const ownMenu = await h.look(other, { more: true });
+      const consentItem = ownMenu.items.find((i) =>
+        /^同意把你们共有的这套房子整套卖掉/u.test(i.label),
+      );
+      if (consentItem === undefined)
+        return { ok: false, step: '共有人同意整套卖', reason: 'no-item' };
+      const c1 = await h.g2(other, 'do', {
+        handle: consentItem.handle,
+        to: buyer,
+        amount: '3000 元',
+      });
+      if (!c1.ok) return { ok: false, step: '共有人同意整套卖', reason: `${c1.error}` };
+      const c2 = await h.pickAndDo(lender, {
+        step: '另一位共有人也同意',
+        more: true,
+        match: /^共有人 .*同意把这套房子按 3000 元 ?整套卖给/u,
+      });
+      if (!c2.ok) return { ok: false, step: '另一位共有人也同意', reason: 'consent' };
+      const sell = await h.look(other, { more: true });
+      const sellItem = sell.items.find((i) =>
+        /^共有人都同意了：把这套房子按 3000 元 ?整套卖给/u.test(i.label),
+      );
+      if (sellItem === undefined) return { ok: false, step: '共有人提出整套卖', reason: 'no-item' };
+      const proposed = await h.g2(other, 'do', { handle: sellItem.handle, when: '3 天后' });
+      if (!proposed.ok) return { ok: false, step: '共有人提出整套卖', reason: `${proposed.error}` };
+      const money = h.moneySupply();
+      const before = [other, lender, buyer].map((id) => h.agent(id).balance);
+      const accept = await h.pickAndDo(buyer, { step: '买家答应', more: true, match: /^答应 / });
+      if (!accept.ok) return { ok: false, step: '买家答应', reason: 'accept' };
+      const [gotOther, gotLender, paid] = [other, lender, buyer].map(
+        (id, i) => (h.agent(id).balance - before[i]!) * (i === 2 ? -1 : 1),
+      );
+      const sold =
+        record().holderId === buyer &&
+        record().shares === undefined &&
+        paid === 300_000 &&
+        gotOther === gotLender &&
+        gotOther! > 0 &&
+        h.moneySupply() === money;
+      h.record(
+        '整套过户，钱按份分',
+        sold,
+        `产权人=${record().holderId}；买家付 ${paid! / 100} 元，两位共有人各得 ${gotOther! / 100}、${gotLender! / 100} 元（过户费按份摊）；货币总量不变=${h.moneySupply() === money}`,
+      );
+      return sold ? { ok: true } : { ok: false, step: '整套过户，钱按份分', reason: 'sale' };
+    },
+  },
+  {
+    id: 'housing.co-owned-buyout-court',
+    domain: '纠纷',
+    title:
+      '按份共有的两位亲属：一位开价卖自己的份额给另一位，对方嫌贵拒绝 → 谈不拢起诉 → 选出的法官判买断（钱和份额同时过户）→ 一人独有',
+    role: '两位共有人 + 法官',
+    vitality: true,
+    run: async (h) => {
+      const heirs = coHeirs(h);
+      if (heirs === undefined) return { ok: false, step: '找会留下共有产权的房主', reason: 'none' };
+      const { propertyId, home, partner, holder, kin } = heirs;
+      (h.agent(partner).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      (h.agent(holder).physiology as { health: number }).health = 0;
+      h.advance(60_000);
+      const record = () => propertyRegistryOf(h.runtime.state.world).records[propertyId]!;
+      const [seller, buyer] = kin as [string, string];
+      if ((record().shares ?? []).length !== 2)
+        return { ok: false, step: '按份共有', reason: 'not-co-owned' };
+      await h.goAndArrive(seller, home);
+      const sellerMenu = await h.look(seller, { more: true });
+      const line = sellerMenu.items.find((i) => /^把你在这套共有房子.*里的份额/u.test(i.label));
+      if (line === undefined)
+        return { ok: false, step: '共有人开价卖自己的份额给另一位', reason: 'no-item' };
+      // An asking price the buyer could pay but finds too high; the court's price is lower.
+      const asking = Math.floor((h.agent(buyer).balance * 0.9) / 100);
+      const fair = Math.floor((h.agent(buyer).balance * 0.3) / 100);
+      const sent = await h.g2(seller, 'do', {
+        handle: line.handle,
+        to: buyer,
+        amount: `${asking} 元`,
+      });
+      h.record('开价卖份额', sent.ok, sent.ok ? `开价 ${asking} 元` : `${sent.error}`);
+      if (!sent.ok) return { ok: false, step: '开价卖份额', reason: `${sent.error}` };
+      const no = await h.pickAndDo(buyer, { step: '对方嫌贵拒绝', more: true, match: /^拒绝 / });
+      if (!no.ok) return { ok: false, step: '对方嫌贵拒绝', reason: 'decline' };
+      const sue = await h.g2(buyer, 'appeal', {
+        action: 'file',
+        against: seller,
+        cite: propertyId,
+        text: '共有的房子谈不拢，请法官按市价判我买断对方的份额',
+      });
+      const caseId = (sue.parsed?.data as { case?: string } | undefined)?.case;
+      h.record(
+        '谈不拢起诉',
+        sue.ok && caseId !== undefined,
+        sue.ok ? `立案 ${caseId}` : `${sue.error}`,
+      );
+      if (!sue.ok || caseId === undefined) return { ok: false, step: '谈不拢起诉', reason: 'sue' };
+      const ids = h.grownUps().filter((id) => id !== seller && id !== buyer);
+      const judge = ids[0]!;
+      const elected = await elect(h, 'judge', '法官', judge, ids.slice(1, 6));
+      if (!elected.ok) return elected;
+      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
+      h.advanceTo((seat?.electionClosesAt ?? 0) + 60_000);
+      const money = h.moneySupply();
+      const sellerBefore = h.agent(seller).balance;
+      const buyerBefore = h.agent(buyer).balance;
+      const rule = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: caseId,
+        text: '按市价判买断：一方付钱，另一方的份额归他',
+        remedies: [
+          {
+            kind: 'share-transfer',
+            property: propertyId,
+            from: seller,
+            to: buyer,
+            amount: `${fair} 元`,
+          },
+        ],
+      });
+      const ok =
+        rule.ok &&
+        record().holderId === buyer &&
+        record().shares === undefined &&
+        h.agent(seller).balance - sellerBefore === fair * 100 &&
+        buyerBefore - h.agent(buyer).balance === fair * 100 &&
+        h.moneySupply() === money;
+      h.record(
+        '法官判买断',
+        ok,
+        rule.ok
+          ? `产权人=${record().holderId}（独有=${record().shares === undefined}）；卖方得 ${(h.agent(seller).balance - sellerBefore) / 100} 元，买方付 ${(buyerBefore - h.agent(buyer).balance) / 100} 元`
+          : `${rule.error}`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '法官判买断', reason: 'ruling' };
+    },
+  },
+  {
+    id: 'governance.town-pays-judgment',
+    domain: '政务',
+    title:
+      '居民起诉镇上 → 法官判镇上赔钱 → 先从财政划能划的（不超过一半），其余记成镇上的判决债，政务 App 人人可见 → 下一期再从财政还一笔（守恒）',
+    role: '起诉的居民 + 法官',
+    run: async (h) => {
+      const ids = h.grownUps();
+      const filer = ids[0]!;
+      const judge = ids[1]!;
+      const sue = await h.g2(filer, 'appeal', {
+        action: 'file',
+        against: 'public',
+        cite: 'county-home-1',
+        text: '镇上修路挖断了我家的水管，请判镇上赔',
+      });
+      const caseId = (sue.parsed?.data as { case?: string } | undefined)?.case;
+      h.record(
+        '起诉镇上',
+        sue.ok && caseId !== undefined,
+        sue.ok ? `立案 ${caseId}` : `${sue.error}`,
+      );
+      if (!sue.ok || caseId === undefined) return { ok: false, step: '起诉镇上', reason: 'sue' };
+      const elected = await elect(h, 'judge', '法官', judge, ids.slice(2, 7));
+      if (!elected.ok) return elected;
+      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
+      h.advanceTo((seat?.electionClosesAt ?? 0) + 60_000);
+      const treasury = () => h.runtime.state.world.treasury ?? 0;
+      const award = Math.floor(treasury() / 100) * 100;
+      const money = h.moneySupply();
+      const t0 = treasury();
+      const f0 = h.agent(filer).balance;
+      const rule = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: caseId,
+        text: '镇上赔偿',
+        remedies: [{ kind: 'transfer', from: 'public', to: filer, amount: `${award / 100} 元` }],
+      });
+      if (!rule.ok) return { ok: false, step: '法官判镇上赔', reason: `${rule.error}` };
+      const paidNow = t0 - treasury();
+      const debt = Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+        (o) => o.debtorId === 'public' && o.creditorId === filer,
+      );
+      const first =
+        paidNow > 0 &&
+        paidNow <= Math.ceil(t0 / 2) &&
+        h.agent(filer).balance - f0 === paidNow &&
+        debt !== undefined &&
+        debt.content.kind === 'money' &&
+        debt.content.amountCents === award - paidNow &&
+        h.moneySupply() === money;
+      h.record(
+        '先从财政划一半，其余记镇上的判决债',
+        first,
+        `判 ${award / 100} 元：财政当场付 ${paidNow / 100} 元；判决债 ${debt?.id} 还剩 ${debt?.content.kind === 'money' ? debt.content.amountCents / 100 : '?'} 元，下一期 ${debt === undefined ? '' : debt.dueAt / HOUR_MS} 小时`,
+      );
+      if (!first || debt === undefined)
+        return { ok: false, step: '先从财政划一半，其余记镇上的判决债', reason: 'first' };
+      const seen = await h.look(ids[3]!, { app: '政务', more: true });
+      const visible = seen.items.some(
+        (i) => i.label.startsWith(`镇上欠 `) && i.label.includes(debt.id),
+      );
+      h.record(
+        '判决债政务 App 人人可见',
+        visible,
+        visible ? '看得到' : seen.lines.slice(0, 3).join(' | '),
+      );
+      if (!visible) return { ok: false, step: '判决债政务 App 人人可见', reason: 'not-visible' };
+      const owedBefore = debt.content.kind === 'money' ? debt.content.amountCents : 0;
+      const f1 = h.agent(filer).balance;
+      // The debt the ruling left waits for its next installment, a day on.
+      h.advance(60_000);
+      const next = h.runtime.state.agreements?.obligations[debt.id]?.dueAt ?? debt.dueAt;
+      h.advanceTo(next + 60_000);
+      const after = h.runtime.state.agreements?.obligations[debt.id];
+      const owedAfter =
+        after?.status === 'fulfilled'
+          ? 0
+          : after?.content.kind === 'money'
+            ? after.content.amountCents
+            : owedBefore;
+      // (The resident also spends on living meanwhile: the installment is what the debt fell by.)
+      const second = owedAfter < owedBefore && h.agent(filer).balance > f1;
+      h.record(
+        '下一期再从财政还一笔',
+        second,
+        `判决债 ${owedBefore / 100} → ${owedAfter / 100} 元（${after?.status}），这期间居民账户 +${(h.agent(filer).balance - f1) / 100} 元`,
+      );
+      return second
+        ? { ok: true }
+        : { ok: false, step: '下一期再从财政还一笔', reason: 'installment' };
     },
   },
   {

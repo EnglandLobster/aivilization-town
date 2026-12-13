@@ -18,6 +18,7 @@ import { insolvencyStayActive } from '@aivilization/credit';
 import {
   decideEnforcedTransfer,
   PROPERTY_TRANSFER_VERSION,
+  withShareMoved,
   type PropertyRecord,
 } from '@aivilization/premises';
 import type { WorldProjection } from '../projection';
@@ -147,15 +148,35 @@ export function handlePropertySecurityForeclosure(input: {
   readonly transferId: string;
   readonly at: number;
 }):
-  | { readonly accepted: true; readonly type: 'PropertyTransferred'; readonly payload: unknown }
+  | {
+      readonly accepted: true;
+      readonly type: 'PropertyTransferred' | 'PropertySharesChanged';
+      readonly payload: unknown;
+    }
   | { readonly accepted: false; readonly reason: string } {
   const registry = propertyRegistryOf(input.projection);
   const property = registry.records[input.propertyId];
   if (property === undefined) return { accepted: false, reason: 'property:unknown-property' };
   const lien = property.liens.find((entry) => entry.lienId === input.lienId);
   if (lien === undefined) return { accepted: false, reason: 'property:enforcing-lien-missing' };
-  if (debtorUnderStay(input.projection, property.holderId))
+  if (debtorUnderStay(input.projection, lien.shareOf ?? property.holderId))
     return { accepted: false, reason: 'insolvency:stay' };
+  // A pledged share (按份共有): only that share goes to the lien holder, the lien with it.
+  if (lien.shareOf !== undefined) {
+    const moved = withShareMoved(property, lien.shareOf, [input.holderId], input.at);
+    return {
+      accepted: true,
+      type: 'PropertySharesChanged',
+      payload: {
+        propertyId: input.propertyId,
+        reason: 'foreclosure',
+        record: { ...moved, liens: moved.liens.filter((entry) => entry.lienId !== lien.lienId) },
+        fromId: lien.shareOf,
+        toId: input.holderId,
+        at: input.at,
+      },
+    };
+  }
   const enforced = decideEnforcedTransfer({
     state: registry,
     propertyId: input.propertyId,

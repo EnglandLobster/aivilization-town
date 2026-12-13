@@ -284,8 +284,11 @@ export const GEN2_CLAUSES: Gen2Terms = {
     maxProposalHours: 24 * 14,
     defaultGraceHours: 24,
     filingFee: 2000,
-    remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
+    remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss', 'share-transfer'],
     templates: GEN2_AGREEMENT_TEMPLATES,
+    // A ruling against the town it cannot pay at once: daily installments of at most half the
+    // treasury, so the town keeps paying its posts (repository choice).
+    townDebt: { version: 'town-debt-v1', installmentHours: 24, treasuryShareBps: 5_000 },
   },
   affordances: { version: 'affordance-menu-v1', maxItems: 7 },
   habits: {

@@ -15,7 +15,12 @@ import type { OpeningBalanceSheet, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES } from './catalog';
 import { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_OCCUPATIONS, countyV2RemittanceRule } from './society';
-import { countyV2ResidenceFor, countyV2BlockOf } from './spatial';
+import {
+  COUNTY_V2_PLACES,
+  COUNTY_V2_RESIDENCE_LOCATIONS,
+  countyV2ResidenceFor,
+  countyV2BlockOf,
+} from './spatial';
 import type {
   CountyV2EmploymentContract,
   CountyV2Enterprise,
@@ -990,10 +995,44 @@ export function countyV2OpeningOfDefinition(
  */
 export type CountyV2Staffing = 'county-sample' | 'owners-only';
 
+/**
+ * How households are given homes. `round-robin` (v2, v3, frozen): household i lives in the i-th
+ * residence in turn, whatever its size, so a band can put more people in a residence than it holds
+ * (300: county-home-1 had 41 for 40). `within-capacity` (g2 bands, 2026-12-13): the same turn, but a
+ * household that would overfill its residence goes to the next one with room for all of it.
+ */
+export type CountyV2Homes = 'round-robin' | 'within-capacity';
+
+/** Each household in its turn's residence, or the next one in turn with room for all of it. */
+function homesWithinCapacity(households: readonly HouseholdDraft[]): Map<string, string> {
+  const capacity = new Map(
+    COUNTY_V2_PLACES.filter((place) => place.type === '住宅').map((place) => [
+      place.locationId,
+      place.capacity,
+    ]),
+  );
+  const occupied = new Map<string, number>();
+  const homes = new Map<string, string>();
+  households.forEach((household, index) => {
+    const size = household.memberIds.length;
+    for (let step = 0; step < COUNTY_V2_RESIDENCE_LOCATIONS.length; step += 1) {
+      const home = countyV2ResidenceFor(index + step);
+      const used = occupied.get(home) ?? 0;
+      if (used + size > (capacity.get(home) ?? 0)) continue;
+      occupied.set(home, used + size);
+      homes.set(household.householdId, home);
+      return;
+    }
+    throw new Error(`county-v2-homes-full:${household.householdId}`);
+  });
+  return homes;
+}
+
 export function countyTownV2Opening(
   n: CountyV2Size,
   seed: string = COUNTY_V2_DEFAULT_SEED,
   staffing: CountyV2Staffing = 'county-sample',
+  homes: CountyV2Homes = 'round-robin',
 ): CountyV2Opening {
   assertSize(n);
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
@@ -1009,12 +1048,15 @@ export function countyTownV2Opening(
   const housingIndex = new Map(
     householdDrafts.map((household, index) => [household.householdId, index]),
   );
-  const homeOf = new Map(
-    householdDrafts.map((household) => [
-      household.householdId,
-      countyV2ResidenceFor(housingIndex.get(household.householdId)!),
-    ]),
-  );
+  const homeOf =
+    homes === 'round-robin'
+      ? new Map(
+          householdDrafts.map((household) => [
+            household.householdId,
+            countyV2ResidenceFor(housingIndex.get(household.householdId)!),
+          ]),
+        )
+      : homesWithinCapacity(householdDrafts);
 
   const eligible = people
     .filter((person) => person.ageDays >= 18 * 365 && person.ageDays < RETIREMENT_AGE_DAYS)

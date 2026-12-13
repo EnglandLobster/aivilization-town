@@ -11,6 +11,7 @@
  * Pure reads; no clock, randomness or I/O.
  */
 import type { ResidencePermitTerms } from '@aivilization/society';
+import { propertyShareOf } from '@aivilization/premises';
 import { propertyRegistryOf } from './handlers/property';
 import type { WorldProjection } from './projection';
 
@@ -46,15 +47,20 @@ export function homeTitlesOf(
     if (parcelId !== undefined && parcelId !== '' && !homeOf.has(parcelId))
       homeOf.set(parcelId, location.locationId);
   }
-  return Object.values(records)
-    .filter((record) => record.holderId === holderId && record.rightKind === 'building-title')
-    .flatMap((record) => {
-      const locationId = homeOf.get(record.parcelId);
-      return locationId === undefined
-        ? []
-        : [{ propertyId: record.propertyId, parcelId: record.parcelId, locationId }];
-    })
-    .sort((a, b) => (a.propertyId < b.propertyId ? -1 : a.propertyId > b.propertyId ? 1 : 0));
+  return (
+    Object.values(records)
+      // A co-owner holds a title too (按份共有): any share lets them live in the home.
+      .filter(
+        (record) => record.rightKind === 'building-title' && propertyShareOf(record, holderId) > 0,
+      )
+      .flatMap((record) => {
+        const locationId = homeOf.get(record.parcelId);
+        return locationId === undefined
+          ? []
+          : [{ propertyId: record.propertyId, parcelId: record.parcelId, locationId }];
+      })
+      .sort((a, b) => (a.propertyId < b.propertyId ? -1 : a.propertyId > b.propertyId ? 1 : 0))
+  );
 }
 
 /** The right `agentId` has to live in `locationId`, or undefined when they have none. */

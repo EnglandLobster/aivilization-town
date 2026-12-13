@@ -132,6 +132,7 @@ export const CASE_REMEDY_KINDS = [
   'judgment-obligation',
   'discharge',
   'dismiss',
+  'share-transfer',
 ] as const;
 export type CaseRemedyKind = (typeof CASE_REMEDY_KINDS)[number];
 
@@ -149,6 +150,16 @@ export type AgreementTerms = {
   /** The remedies judges may order; a subset of `CASE_REMEDY_KINDS`. */
   readonly remedies: readonly CaseRemedyKind[];
   readonly templates: readonly AgreementTemplate[];
+  /**
+   * `town-debt-v1`: what the town owes by a ruling it cannot pay at once is paid in installments:
+   * every `installmentHours`, at most `treasuryShareBps` of what the treasury holds then, until
+   * paid. Absent: a town debt is an ordinary obligation.
+   */
+  readonly townDebt?: {
+    readonly version: 'town-debt-v1';
+    readonly installmentHours: number;
+    readonly treasuryShareBps: number;
+  };
 };
 
 export type AffordanceTerms = {
@@ -531,6 +542,14 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       new Set(a.remedies).size !== a.remedies.length
     )
       throw new Error('agreements:remedies');
+    if (
+      a.townDebt !== undefined &&
+      (a.townDebt.version !== 'town-debt-v1' ||
+        !positiveInteger(a.townDebt.installmentHours) ||
+        !positiveInteger(a.townDebt.treasuryShareBps) ||
+        a.townDebt.treasuryShareBps > 10_000)
+    )
+      throw new Error('agreements:town-debt');
     const ids = new Set<string>();
     for (const template of a.templates) {
       try {

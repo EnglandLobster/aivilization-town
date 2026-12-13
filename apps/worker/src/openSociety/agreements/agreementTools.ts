@@ -63,11 +63,16 @@ import { describeRecord, listFor, openedObligationLines } from './agreementViews
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
+  mergeStepEffects,
+  propertyFacts as propertyFactEffects,
   settleLegs,
   settleTransfers,
   withSecurityReleases,
   type SettlementPorts,
 } from './settlement';
+import { applyOpenSocietyEffects } from '../state';
+import { courtShareTransferFact } from '@aivilization/world';
+import { townSpendable } from './townDebt';
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -259,13 +264,28 @@ function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[
           dueAt,
         };
       }
+      case 'share-transfer':
+        return {
+          kind: 'share-transfer',
+          propertyId: id('property'),
+          from: id('from'),
+          to: id('to'),
+          amountCents: cents(),
+        };
       case 'discharge':
         return { kind: 'discharge', obligationId: id('obligation') };
       case 'dismiss':
         return { kind: 'dismiss' };
       default:
         throw new ToolRefusal(`${at}:kind`, {
-          kinds: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
+          kinds: [
+            'transfer',
+            'fine',
+            'judgment-obligation',
+            'discharge',
+            'dismiss',
+            'share-transfer',
+          ],
         });
     }
   });
@@ -580,7 +600,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         : [];
       let subject: CaseSubject;
       if (against !== undefined) {
-        if (state.world.agents[against] === undefined)
+        // The town can be sued too (`public`): the mayor answers for it, the treasury pays.
+        if (against !== PUBLIC_CREDITOR && state.world.agents[against] === undefined)
           throw new ToolRefusal('case:unknown-respondent');
         subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
       } else {
@@ -647,7 +668,12 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         answerCase({
           state: agreements,
           caseId: str(args, 'ref'),
-          actorId,
+          // The town's answer is given by whoever holds the mayor's seat now.
+          actorId:
+            agreements.cases[str(args, 'ref')]?.respondentId === PUBLIC_CREDITOR &&
+            townRepresentativeOf(state.world) === actorId
+              ? PUBLIC_CREDITOR
+              : actorId,
           answer: str(args, 'text'),
         }),
       );
@@ -686,26 +712,51 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           text: str(args, 'text'),
           remedies: remediesOf(args.remedies, at, dayLengthMs),
           at,
-          available: (id) => state.world.agents[id]?.balance ?? 0,
+          // The town pays from its treasury, up to what an installment may take (town-debt-v1);
+          // the rest becomes the town's judgment debt, paid in installments.
+          available: (id) =>
+            id === PUBLIC_CREDITOR
+              ? townSpendable(state, definition)
+              : (state.world.agents[id]?.balance ?? 0),
           treasury: state.world.treasury !== undefined,
           ...courtJudgeFor(state.world, agreements.cases[ref]),
         }),
       );
-      const effects: OpenSocietyEffects = { agreementEvents: d.events };
+      let effects: OpenSocietyEffects = { agreementEvents: d.events };
+      if (d.transfers.length > 0)
+        effects = settleTransfers({
+          state,
+          manifest,
+          ref,
+          reason: 'case',
+          transfers: d.transfers,
+          requestId,
+          before: effects,
+        });
+      // A court-ordered buyout: the share moves in the same commit as its price.
+      for (const [index, order] of d.shareOrders.entries()) {
+        const running = applyOpenSocietyEffects(state, effects);
+        const fact = courtShareTransferFact({
+          projection: running.world,
+          propertyId: order.propertyId,
+          fromId: order.from,
+          toId: order.to,
+          at,
+        });
+        if (!fact.accepted) throw new ToolRefusal(fact.reason);
+        effects = mergeStepEffects(
+          effects,
+          propertyFactEffects(running, manifest, `${requestId}:share-${index}`, fact.facts),
+        );
+      }
       return {
-        data: { ref, status: 'ruled', moved: d.transfers.length },
-        effects:
-          d.transfers.length === 0
-            ? effects
-            : settleTransfers({
-                state,
-                manifest,
-                ref,
-                reason: 'case',
-                transfers: d.transfers,
-                requestId,
-                before: effects,
-              }),
+        data: {
+          ref,
+          status: 'ruled',
+          moved: d.transfers.length,
+          ...(d.shareOrders.length === 0 ? {} : { shares: d.shareOrders }),
+        },
+        effects,
       };
     }
     default:

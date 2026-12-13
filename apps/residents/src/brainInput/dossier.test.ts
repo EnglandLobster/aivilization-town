@@ -337,3 +337,27 @@ test('a gen2 town: the dossier offers the generation-2 tools and runs look as af
   // Live run 2: residents kept calling after their budget was spent; each step says what is left.
   expect(requests[1]!.last).toContain('本次醒来还剩');
 });
+
+test('a gen2 wake shows the whole place menu when the part has room, and each app count', () => {
+  // Round 7: the wake used 200 of its 721 tokens while the menu showed 2 of 7 lines, and 249 wakes
+  // began by looking at what the brief had cut.
+  const menu = Array.from(
+    { length: 7 },
+    (_, index) => `[hk${index}aaaa] 在镇食堂买一份家常菜，今天 12 元一份，第 ${index} 项`,
+  );
+  const ctx = {
+    ...context('r1', '李四'),
+    toolSet: 'gen2',
+    placeMenu: { lines: menu, total: 7 },
+    appMenus: [
+      { app: '市集', count: 12 },
+      { app: '银行', count: 0 },
+    ],
+  };
+  const wake = renderWake(ctx, 721);
+  for (const line of menu) expect(wake.text).toContain(line);
+  expect(wake.text).toContain('市集 12；银行 0');
+  expect(wake.tokens).toBeLessThanOrEqual(721);
+  const section = wake.sections.find((row) => row.title.startsWith('【此处可做】'));
+  expect(section?.cutLines).toBe(0);
+});

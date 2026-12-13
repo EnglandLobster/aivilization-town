@@ -72,12 +72,31 @@ export function placeMenuFor(
   definition: Pick<TownDefinition, 'gen2'>,
   policies: WorldCommandPolicies,
   actorId: string,
+  /** Every line, for the brief, which cuts to its own budget (round 7: 130 looks asked for more). */
+  all = false,
 ): Menu | undefined {
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId });
   const notes = statusLines({ state, manifest, policies, actorId }, undefined);
   if (items.length === 0 && notes.length === 0) return undefined;
-  const menu = menuLines(items, maxItemsOf(definition));
+  const menu = menuLines(items, all ? items.length : maxItemsOf(definition));
   return { lines: [...notes, ...menu.lines], total: menu.total };
+}
+
+/**
+ * How many lines each city app holds for this resident now, for the brief: an app with nothing is
+ * not looked at blind (round 7: 150 looks returned an empty menu).
+ */
+export function appMenuCounts(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: WorldCommandPolicies,
+  actorId: string,
+): readonly { readonly app: string; readonly count: number }[] {
+  const context = { state, manifest, policies, actorId };
+  return GEN2_APPS.map((app) => ({
+    app,
+    count: menuOf(GEN2_AFFORDANCE_PROVIDERS, context, app).length,
+  }));
 }
 
 export function lookAround(input: {

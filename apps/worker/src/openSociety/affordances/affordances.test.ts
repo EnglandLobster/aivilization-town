@@ -117,6 +117,16 @@ describe('affordance handles', () => {
       });
       expect(done.ok, done.error).toBe(true);
       expect(runtime.state.world.agents[actor]!.balance).toBe(before - 10_000);
+      // The done handle answers with the menu here as it now stands: no look needed next.
+      const here = runtime.invoke(actor, {
+        name: 'affordances.look',
+        arguments: {},
+        requestId: 'look-2',
+      }).data as { now?: string[]; menu: string[] };
+      expect((done.data as { menuNow?: unknown }).menuNow).toEqual([
+        ...(here.now ?? []),
+        ...here.menu,
+      ]);
       // The journal holds the bank's own command, not the facade.
       expect(runtime.journal.lookup(actor, 'do-1')?.result.ok).toBe(true);
       const missing = runtime.invoke(actor, {

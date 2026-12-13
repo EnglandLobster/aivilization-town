@@ -16,7 +16,7 @@ import { wakeReasonText } from './plainText';
  * section over its share is cut from its tail with a line saying how many more there are and
  * where to read them; the budgets are parameters of the small-model tier (`DossierBudget`).
  */
-export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v2';
+export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v3';
 
 export type DossierBudget = {
   /**
@@ -94,8 +94,9 @@ const oneLine = (text: string) => text.replace(/\s*\n+\s*/gu, ' / ').trim();
 const MAX_LINE_TOKENS = 160;
 
 /**
- * One part from its sections: each section within its share of `budget`, cut from its tail; then,
- * if the whole is still over, the last sections are cut further. Empty sections are left out.
+ * One part from its sections: each section within its share of `budget`, cut from its tail; what
+ * the others leave unused then goes to the cut sections in order; if the whole is still over, the
+ * last sections are cut further. Empty sections are left out.
  */
 function renderPart(sections: readonly Section[], budget: number): RenderedPart {
   const rendered = sections
@@ -114,6 +115,7 @@ function renderPart(sections: readonly Section[], budget: number): RenderedPart 
       return {
         title: section.title,
         more: section.more,
+        lines: section.lines,
         body,
         cut: section.lines.length - body.length,
       };
@@ -126,6 +128,17 @@ function renderPart(sections: readonly Section[], budget: number): RenderedPart 
       : []),
   ];
   const textOf = () => rendered.map((section) => linesOf(section).join('\n')).join('\n\n');
+  // What the short sections leave unused goes to the cut ones, in order (round 7: the wake used 200
+  // of its 721 tokens while the place menu showed 2 of 7 lines, and 249 wakes began with a look).
+  for (const section of rendered)
+    while (section.cut > 0) {
+      section.body.push(cutToTokens(section.lines[section.body.length]!, MAX_LINE_TOKENS));
+      section.cut--;
+      if (estimateTokens(textOf()) <= budget) continue;
+      section.body.pop();
+      section.cut++;
+      break;
+    }
   // Over the whole budget: the last sections give up lines first, one at a time.
   for (let index = rendered.length - 1; index >= 0; index--)
     while (rendered[index]!.body.length > 0 && estimateTokens(textOf()) > budget) {
@@ -501,6 +514,12 @@ function inboxLines(
 }
 
 function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
+  // gen2: how many lines each city app holds for me now, so an empty one is not looked at blind.
+  const appMenus = list(context.appMenus);
+  if (appMenus.length > 0)
+    return [
+      `各 app 此刻的条数（look app=… 查看）：${appMenus.map((row) => `${txt(row.app)} ${txt(row.count ?? 0)}`).join('；')}`,
+    ];
   const life = isObject(context.lifeInbox) ? context.lifeInbox : {};
   const apps = isObject(life.cityApps) ? list(life.cityApps.signposts) : [];
   if (apps.length > 0)
@@ -547,7 +566,16 @@ export function renderWake(
         share: 0.25,
       },
       { title: '【身边所见】', lines: hereLines(context, nameOf), share: 0.12 },
-      { title: '【此处可做】', lines: menu.lines, share: 0.2 },
+      {
+        // The menu as of this wake: its handles work with do as they are (round 7: 249 wakes began
+        // by looking again at what the brief had cut).
+        title: isG2(context)
+          ? '【此处可做】（此刻的菜单，句柄直接 do，不必先 look）'
+          : '【此处可做】',
+        lines: menu.lines,
+        share: 0.25,
+        ...(isG2(context) ? { more: 'look 带 more=true 看全' } : {}),
+      },
       {
         title: '【和你利害相关的新事】（自上次醒来，新→旧）',
         lines: feedLines(context),

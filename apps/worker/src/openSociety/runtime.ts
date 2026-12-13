@@ -52,6 +52,7 @@ import {
   AFFORDANCE_TOOLS,
   AFFORDANCE_TOOLS_BY_NAME,
   lookAround,
+  placeMenuFor,
   routeAffordanceDo,
 } from './affordances/affordanceTools';
 import { g2Enabled } from './g2FeatureSelection';
@@ -1138,7 +1139,8 @@ export class OpenSocietyRuntime {
     if (routed !== undefined) request = routed.request;
     // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
     // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
-    if (request.name === 'affordances.do') {
+    const viaDo = request.name === 'affordances.do';
+    if (viaDo) {
       if (this.state.affordanceMenu === undefined) return this.failure('affordances-not-enabled');
       try {
         request = routeAffordanceDo({
@@ -1772,6 +1774,28 @@ export class OpenSocietyRuntime {
       effects,
     });
     this.afterLifeCommit();
+    // gen2: a done handle answers with the menu here as it now stands, so the next step needs no
+    // look (round 7: 62 looks came straight after a do). A reading, not journalled.
+    if (viaDo && committed.ok && this.state.affordanceMenu !== undefined) {
+      const menu = placeMenuFor(
+        this.state,
+        this.manifest,
+        this.townDefinition,
+        this.policies(),
+        actorId,
+      );
+      return {
+        ...committed,
+        data: {
+          ...(committed.data !== null &&
+          typeof committed.data === 'object' &&
+          !Array.isArray(committed.data)
+            ? committed.data
+            : { result: committed.data }),
+          menuNow: menu?.lines ?? [],
+        },
+      };
+    }
     return committed;
   }
   /**

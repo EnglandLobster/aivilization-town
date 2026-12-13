@@ -1,7 +1,7 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourseV2/legalCapacity';
-import { placeMenuFor, withAnswerHandles } from './affordances/affordanceTools';
+import { appMenuCounts, placeMenuFor, withAnswerHandles } from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
@@ -247,7 +247,11 @@ export function buildOpenResidentContext(
   const placeMenu =
     state.affordanceMenu === undefined
       ? undefined
-      : placeMenuFor(state, manifest, townDefinitionOf(manifest), policies, actorId);
+      : placeMenuFor(state, manifest, townDefinitionOf(manifest), policies, actorId, true);
+  const appMenus =
+    state.affordanceMenu === undefined
+      ? undefined
+      : appMenuCounts(state, manifest, policies, actorId);
   const featureOperations =
     gen2 || featureEnabled.length === 0
       ? undefined
@@ -261,6 +265,7 @@ export function buildOpenResidentContext(
     ...(gen2 ? { toolSet: 'gen2' as const } : {}),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
     ...(placeMenu === undefined ? {} : { placeMenu }),
+    ...(appMenus === undefined ? {} : { appMenus }),
     ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),

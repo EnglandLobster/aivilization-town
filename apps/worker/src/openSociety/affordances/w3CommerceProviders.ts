@@ -109,12 +109,29 @@ export const w3CommerceProvider: AffordanceProvider = {
                   }),
               });
             }
-            out.push({
-              identity: ['w3-partnership-dissolve', active.id],
-              snapshot: [firm.balance],
-              label: `解散合伙企业「${firm.name}」并按股结清剩余资金（${yuanText(firm.balance)}，${partnerNames}）；需合伙人答应`,
-              call: () => feature('partnership.dissolve', { partnershipId: active.id }),
-            });
+            const otherPartner = active.members.find((m) => m.memberId !== c.actorId);
+            if (otherPartner !== undefined) {
+              out.push({
+                identity: ['w3-partnership-dissolve', active.id],
+                snapshot: [firm.balance],
+                label: `解散合伙企业「${firm.name}」并按股结清剩余资金（${yuanText(firm.balance)}，${partnerNames}）；需合伙人答应`,
+                call: () => ({
+                  name: 'agreements.propose',
+                  arguments: {
+                    to: otherPartner.memberId,
+                    text: `解散合伙企业「${firm.name}」并按股结清剩余资金（${yuanText(firm.balance)}）`,
+                    legs: [
+                      {
+                        kind: 'act',
+                        operation: 'partnership.dissolve',
+                        payload: { partnershipId: active.id },
+                        summary: `解散合伙企业「${firm.name}」并按股结清剩余资金`,
+                      },
+                    ],
+                  },
+                }),
+              });
+            }
           }
         }
       }

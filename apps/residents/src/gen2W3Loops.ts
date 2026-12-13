@@ -1101,8 +1101,8 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         match: new RegExp(`^解散合伙企业「${firm.name}」`, 'u'),
       });
       const disRef = (
-        proposedDis.outcome?.parsed?.data as { readonly agreement?: string } | undefined
-      )?.agreement;
+        proposedDis.outcome?.parsed?.data as { readonly proposed?: string } | undefined
+      )?.proposed;
       if (!proposedDis.ok || disRef === undefined)
         return { ok: false, step: '发起解散合伙', reason: 'dissolve-propose-failed' };
 

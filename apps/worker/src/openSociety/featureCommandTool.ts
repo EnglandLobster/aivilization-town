@@ -99,12 +99,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     description: 'Distribute partnership surplus by shares.',
   },
   {
-    name: 'partnership.dissolve',
-    feature: 'partnership-v1',
-    description:
-      'Dissolve a partnership with partner consent and settle remaining funds by shares.',
-  },
-  {
     name: 'presence.reserve',
     feature: 'presence-service-v2',
     description: 'Reserve a presence service slot.',

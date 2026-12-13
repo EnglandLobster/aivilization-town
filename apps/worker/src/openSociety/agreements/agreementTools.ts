@@ -102,6 +102,26 @@ function writtenLeg(
 ): AgreementLeg {
   const at = `leg-${index + 1}`;
   if (!isRecord(raw)) throw new ToolRefusal(`${at}:must-be-an-object`);
+  if (raw.kind === 'act') {
+    if (
+      raw.operation !== 'partnership.dissolve' ||
+      !isRecord(raw.payload) ||
+      typeof raw.payload.partnershipId !== 'string' ||
+      raw.payload.partnershipId.trim() === ''
+    )
+      throw new ToolRefusal(`${at}:unsupported-act`);
+    const summary =
+      typeof raw.summary === 'string' && raw.summary.trim() !== ''
+        ? raw.summary.trim()
+        : `办理 ${raw.operation}`;
+    return {
+      kind: 'act',
+      by: me,
+      operation: raw.operation,
+      payload: { partnershipId: raw.payload.partnershipId.trim() },
+      summary,
+    };
+  }
   const from = raw.from === 'me' ? me : raw.from === 'them' ? them : undefined;
   if (from === undefined) throw new ToolRefusal(`${at}:from-is-me-or-them`);
   const to = from === me ? them : me;
@@ -340,7 +360,18 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
       // keeper's own habit at county-slaughter). Refused with the places the words may mean.
-      for (const leg of legs)
+      for (const leg of legs) {
+        if (leg.kind === 'act') {
+          ports.performAct({
+            state,
+            proposerId: actorId,
+            counterpartyId: to,
+            agreementId: 'trial',
+            operation: leg.operation,
+            payload: leg.payload,
+            requestId: `${requestId}:trial`,
+          });
+        }
         if (
           leg.kind === 'habit' &&
           typeof leg.spec.placeId === 'string' &&
@@ -351,6 +382,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             note: 'A shift names the place by its ID (the part in brackets, e.g. county-noodle-shop).',
             meant: placesMeant(state.world.locations, leg.spec.placeId),
           });
+      }
       // The same offer to the same person still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
       const waiting = agreements.openAgreements

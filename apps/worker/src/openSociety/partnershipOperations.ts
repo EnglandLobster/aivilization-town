@@ -39,7 +39,6 @@ import {
 export const PARTNERSHIP_FEATURE_OPERATIONS = new Set([
   'partnership.form',
   'partnership.distribute',
-  'partnership.dissolve',
 ]);
 
 export function isPartnershipFeatureOperation(operation: string): boolean {
@@ -312,41 +311,46 @@ export function runPartnershipFeatureOperation(
     };
   }
 
-  if (operation === 'partnership.dissolve') {
-    const p = context.payload;
-    const partnershipId = p['partnershipId'];
-    if (!isName(partnershipId)) return refuse('partnership:invalid-id');
-    const partnership = partnershipProjectionOf(context.state.world)?.partnerships[partnershipId];
-    if (partnership === undefined) return refuse(`partnership:unknown:${partnershipId}`);
-    if (partnership.dissolvedAt !== undefined) return refuse('partnership:already-dissolved');
-    const kernel = charterKernelForEnterprise(
-      context.state.world,
-      context.definition,
-      partnership.enterpriseId,
-    );
-    if (kernel === undefined) return refuse('partnership:unknown-enterprise');
-    const otherPartner = partnership.members.find((m) => m.memberId !== context.actorId);
-    if (context.state.agreements !== undefined && otherPartner !== undefined) {
-      const gate = consentGate(context, 'partnership.dissolve', otherPartner.memberId, {
-        partnershipId,
-      });
-      if (!gate.ready) return gate.outcome;
-    }
-    const requesterRoleId = isName(p['requesterRoleId']) ? p['requesterRoleId'] : 'owner';
-    const result = handlePartnershipDissolveCommand({
-      command: { ...commandBase, payload: { partnershipId, requesterRoleId } },
-      kernel,
-      projection: context.state.world,
-      nextSequence: context.state.worldSequence + 1,
-    });
-    if (result.status !== 'accepted') return refuse(result.reason);
-    return {
-      kind: 'commit',
-      capability: 'feature.partnership.dissolve',
-      effects: { worldEvents: sequenced(context, result.events) },
-      data: { operation, partnershipId },
-    };
-  }
-
   return undefined;
+}
+
+/**
+ * Gen2 agreed-act execution for dissolving a partnership (invoked via `agreements.propose` +
+ * `agreements.respond` from the `组织` App menu, never through the frozen `feature.invoke` tree).
+ */
+export function runPartnershipDissolve(context: FeatureOperationContext): FeatureOperationOutcome {
+  const w2a = context.manifest.enabledW2aFeatures ?? [];
+  if (!w2a.includes('partnership-v1')) return refuse('feature-not-enabled');
+  const p = context.payload;
+  const partnershipId = p['partnershipId'];
+  if (!isName(partnershipId)) return refuse('partnership:invalid-id');
+  const partnership = partnershipProjectionOf(context.state.world)?.partnerships[partnershipId];
+  if (partnership === undefined) return refuse(`partnership:unknown:${partnershipId}`);
+  if (partnership.dissolvedAt !== undefined) return refuse('partnership:already-dissolved');
+  const kernel = charterKernelForEnterprise(
+    context.state.world,
+    context.definition,
+    partnership.enterpriseId,
+  );
+  if (kernel === undefined) return refuse('partnership:unknown-enterprise');
+  const requesterRoleId = isName(p['requesterRoleId']) ? p['requesterRoleId'] : 'owner';
+  const result = handlePartnershipDissolveCommand({
+    command: {
+      id: context.requestId,
+      simulationId: context.manifest.simulationId,
+      issuedAt: context.state.world.clock.now,
+      actorId: context.actorId,
+      payload: { partnershipId, requesterRoleId },
+    },
+    kernel,
+    projection: context.state.world,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (result.status !== 'accepted') return refuse(result.reason);
+  return {
+    kind: 'commit',
+    capability: 'feature.partnership.dissolve',
+    effects: { worldEvents: sequenced(context, result.events) },
+    data: { operation: 'partnership.dissolve', partnershipId },
+  };
 }

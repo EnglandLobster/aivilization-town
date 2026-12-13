@@ -16,6 +16,7 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOperations';
 import {
   isPartnershipFeatureOperation,
+  runPartnershipDissolve,
   runPartnershipFeatureOperation,
 } from '../partnershipOperations';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
@@ -51,22 +52,24 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
       counterpartyId: input.counterpartyId,
     },
     () =>
-      isBatch4FeatureOperation(input.operation)
-        ? runBatch4FeatureOperation(input.operation, context)
-        : isPartnershipFeatureOperation(input.operation)
-          ? (runPartnershipFeatureOperation(input.operation, context) ?? {
-              kind: 'refused',
-              reason: `act-not-wired:${input.operation}`,
-            })
-          : isW2bFeatureOperation(input.operation)
-            ? (runW2bFeatureOperation(input.operation, context) ?? {
+      input.operation === 'partnership.dissolve'
+        ? runPartnershipDissolve(context)
+        : isBatch4FeatureOperation(input.operation)
+          ? runBatch4FeatureOperation(input.operation, context)
+          : isPartnershipFeatureOperation(input.operation)
+            ? (runPartnershipFeatureOperation(input.operation, context) ?? {
                 kind: 'refused',
                 reason: `act-not-wired:${input.operation}`,
               })
-            : (runW3FeatureOperation(input.operation, context) ?? {
-                kind: 'refused',
-                reason: `act-not-wired:${input.operation}`,
-              }),
+            : isW2bFeatureOperation(input.operation)
+              ? (runW2bFeatureOperation(input.operation, context) ?? {
+                  kind: 'refused',
+                  reason: `act-not-wired:${input.operation}`,
+                })
+              : (runW3FeatureOperation(input.operation, context) ?? {
+                  kind: 'refused',
+                  reason: `act-not-wired:${input.operation}`,
+                }),
   );
 }
 

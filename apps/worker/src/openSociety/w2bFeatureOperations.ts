@@ -19,11 +19,7 @@ import {
   type InsuranceClaimRequest,
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
-import {
-  resolveCommonsAccessRule,
-  type CommonsAccessMode,
-  type CommonsAccessRule,
-} from '@aivilization/premises';
+import { resolveCommonsAccessRule } from '@aivilization/premises';
 import {
   decideIntroduction,
   decidePostNotice,
@@ -43,7 +39,6 @@ import {
   handleBookCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
-  handleCommonsAccessRuleSetCommand,
   handleCompleteResearchTrial,
   handleLicenseKnowledge,
   handleMeteredAccessLicenseCommand,
@@ -78,7 +73,6 @@ import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
 import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
-import { holdsOffice } from './property/context';
 import type { OpenSocietyEffects } from './types';
 
 const DAY_MS = 86_400_000;
@@ -94,7 +88,6 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'commons.license': 'metered-access-v1',
   'commons.harvest': 'regenerating-stock-v1',
   'commons.survey': 'regenerating-stock-v1',
-  'commons.set-rules': 'metered-access-v1',
   'research.start': 'research-trials-v1',
   'research.complete': 'research-trials-v1',
   'invention.register': 'invention-registry-v1',
@@ -657,49 +650,6 @@ function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcom
   return worldCommit(context, 'feature.commons-survey', [...settleEvents, ...handled.events], {
     surveyId: context.requestId,
     stock: stockLedger[key]?.stock ?? entry.stock,
-  });
-}
-
-function commonsSetRules(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w2b?.meteredAccess;
-  const found = commonsBinding(context, context.payload['parcelId']);
-  if (terms === undefined || found === undefined) return refuse('feature-not-defined');
-  if (!holdsOffice(context.state.world, context.actorId, ['mayor']))
-    return refuse('commons:mayor-only');
-  const mode = context.payload['mode'] as CommonsAccessMode | undefined;
-  if (mode !== 'open' && mode !== 'metered') return refuse('commons:mode');
-  const quota = context.payload['quota'] ?? terms.defaultQuota;
-  if (!isPositive(quota)) return refuse('commons:quota');
-  const fee = context.payload['fee'] ?? 0;
-  if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0) return refuse('commons:fee');
-  const deposit = context.payload['deposit'] ?? (mode === 'open' ? 0 : terms.defaultDeposit);
-  if (typeof deposit !== 'number' || !Number.isFinite(deposit) || deposit < 0)
-    return refuse('commons:deposit');
-  const periodDays = context.payload['periodDays'] ?? terms.measurementPeriodDays;
-  if (typeof periodDays !== 'number' || !Number.isSafeInteger(periodDays) || periodDays <= 0)
-    return refuse('commons:period');
-  const rule: CommonsAccessRule = {
-    version: 'metered-access-v1',
-    parcelId: found.binding.parcelId,
-    mode,
-    quota,
-    fee: roundCents(fee),
-    deposit: roundCents(deposit),
-    periodDays,
-    setBy: context.actorId,
-    setAt: context.state.world.clock.now,
-  };
-  const handled = handleCommonsAccessRuleSetCommand({
-    command: commonsBase(context),
-    rule,
-  });
-  if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
-  return worldCommit(context, 'feature.commons-set-rules', handled.events, {
-    parcelId: rule.parcelId,
-    mode: rule.mode,
-    quota: rule.quota,
-    fee: rule.fee,
-    deposit: rule.deposit,
   });
 }
 
@@ -1456,7 +1406,6 @@ const OPERATIONS: Readonly<
   'commons.license': commonsLicense,
   'commons.harvest': commonsHarvest,
   'commons.survey': commonsSurvey,
-  'commons.set-rules': commonsSetRules,
   'research.start': researchStart,
   'research.complete': researchComplete,
   'invention.register': inventionRegister,

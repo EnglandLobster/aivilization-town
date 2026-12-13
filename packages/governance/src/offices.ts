@@ -251,6 +251,7 @@ export const OFFICE_ACTION_KINDS = [
   'set-courts',
   'set-sector-tax',
   'set-land-tenure',
+  'set-commons-rules',
   'rule-case',
 ] as const satisfies readonly PublicAction['kind'][];
 export type PublicOffice = {
@@ -580,6 +581,9 @@ export function enablePublicOfficesAuthority(
     'remove-officer',
     'set-bank',
     ...(input.immigration ? (['set-immigration'] as const) : []),
+    ...(held.has('set-commons-rules') && !s.grant.actions.includes('set-commons-rules')
+      ? (['set-commons-rules'] as const)
+      : []),
   ];
   const grant = {
     ...s.grant,

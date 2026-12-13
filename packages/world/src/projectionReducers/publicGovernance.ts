@@ -33,6 +33,7 @@ import {
 } from '../publicOffices';
 import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
+import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
 import { applyTransitAction } from '../publicTransit';
 import { applyServicesAction } from '../publicServices';
 import { applyLogisticsAction } from '../residentLogistics';
@@ -399,6 +400,33 @@ export function applyResidentPublicGovernanceProjection(
     } else if (p.action.kind === 'set-sector-tax' || p.action.kind === 'set-land-tenure') {
       // These settings are facts in the committed proposal itself; no second state is written.
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
+    } else if (p.action.kind === 'set-commons-rules') {
+      if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
+      const sidecar = readW2bProjection(w) ?? {};
+      const commons = sidecar.commons;
+      if (commons !== undefined) {
+        const t = p.action.terms;
+        next = writeW2bProjection(w, {
+          ...sidecar,
+          commons: {
+            ...commons,
+            rules: {
+              ...(commons.rules ?? {}),
+              [t.parcelId]: {
+                version: 'metered-access-v1',
+                parcelId: t.parcelId,
+                mode: t.mode,
+                quota: t.quota,
+                fee: t.fee,
+                deposit: t.deposit,
+                periodDays: t.periodDays,
+                setBy: actorId,
+                setAt: first.at,
+              },
+            },
+          },
+        });
+      }
     } else if (command && 'expectedRevision' in p.action) {
       const common = {
         governancePolicyVersion: current.institutionPolicy.policyVersion,

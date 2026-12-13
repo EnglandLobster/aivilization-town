@@ -10,7 +10,6 @@ import {
   applyMeteredAccessLicensed,
   applyMeteredAccessMeasured,
   applyNaturalStockSettled,
-  assertCommonsAccessRule,
   EMPTY_METERED_ACCESS_LEDGER,
   type NaturalStockLedger,
 } from '@aivilization/premises';
@@ -38,8 +37,7 @@ export function applyW2bCommonsEvent(
     event.type !== 'NaturalStockSettled' &&
     event.type !== 'NaturalStockSurveyed' &&
     event.type !== 'MeteredAccessLicensed' &&
-    event.type !== 'MeteredAccessMeasured' &&
-    event.type !== 'CommonsAccessRuleSet'
+    event.type !== 'MeteredAccessMeasured'
   )
     return undefined;
   const sidecar = readW2bProjection(projection) ?? {};
@@ -90,15 +88,6 @@ export function applyW2bCommonsEvent(
         access: applyMeteredAccessMeasured(commons.access, event.payload.measurement),
       };
       break;
-    case 'CommonsAccessRuleSet': {
-      const { rule } = event.payload;
-      assertCommonsAccessRule(rule);
-      next = {
-        ...commons,
-        rules: { ...(commons.rules ?? {}), [rule.parcelId]: rule },
-      };
-      break;
-    }
     default:
       return undefined;
   }

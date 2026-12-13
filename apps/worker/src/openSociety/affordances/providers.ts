@@ -32,6 +32,9 @@ import {
   publicPostVacancies,
   readW3CityProjection,
   readW4BankingState,
+  standingCropHarvestRecipe,
+  standingCropIdFromRecipe,
+  standingCropRecipeId,
   townBankDepositRefusal,
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
@@ -210,10 +213,40 @@ function workAffordances(c: AffordanceContext): Affordance[] {
           (r) =>
             r.industryTag === firm.industryTag && firmRecipeUnitsInStock(r, firm.inventory) >= 1,
         );
-  const out: Affordance[] = recipes.map((recipe) => {
+  const out: Affordance[] = [];
+  const dayMs = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+  const ripeCrops = Object.values(c.state.world.standingCrops ?? {})
+    .filter(
+      (crop) =>
+        crop.enterpriseId === firm.enterpriseId &&
+        crop.locationId === placeOf(c) &&
+        crop.status === 'ready' &&
+        crop.remainingQuantity > 0,
+    )
+    .sort((a, b) => a.spoilAt - b.spoilAt || a.cropId.localeCompare(b.cropId, 'en'));
+  for (const crop of ripeCrops) {
+    const recipeId = standingCropRecipeId(crop.cropId);
+    const perHour = Math.floor(3_600_000 / crop.harvestWorkMsPerUnit);
+    out.push({
+      identity: ['harvest-crop', firm.enterpriseId, crop.cropId],
+      snapshot: [Math.floor(crop.remainingQuantity), crop.status],
+      label: `${owner ? `在自家${firm.name}` : `上班做${occupation}`}收割在田${crop.commodity}${recipeId === firm.productionRecipeId ? '（店里在做的）' : ''}（待收 ${Math.floor(crop.remainingQuantity)} 公斤，${timeText(crop.spoilAt, dayMs)}后烂在地里；每小时约收 ${perHour} 公斤），4 小时（数量写小时数）：收割入${firm.name}库存`,
+      needs: 'quantity',
+      call: ({ quantity }) => ({
+        name: 'world.work',
+        arguments: {
+          occupationName: occupation,
+          laborSeconds: hours(quantity),
+          enterpriseId: firm.enterpriseId,
+          recipeId,
+        },
+      }),
+    });
+  }
+  for (const recipe of recipes) {
     const units = firmRecipeUnitsInStock(recipe, firm.inventory);
     const minutes = recipe.workMs / 60_000;
-    return {
+    out.push({
       identity: ['make', firm.enterpriseId, recipe.id],
       snapshot: [Math.min(units, 9999)],
       label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}${recipe.id === firm.productionRecipeId ? '（店里在做的）' : ''}（每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
@@ -227,12 +260,12 @@ function workAffordances(c: AffordanceContext): Affordance[] {
           recipeId: recipe.id,
         },
       }),
-    };
-  });
+    });
+  }
   const line = (c.policies.firmRecipes ?? []).find(
     (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
   );
-  if (!owner && recipes.length === 0)
+  if (!owner && recipes.length === 0 && ripeCrops.length === 0)
     out.push({
       identity: ['work', occupation, firm.enterpriseId],
       snapshot: [],
@@ -1471,10 +1504,36 @@ export function firmLines(c: AffordanceContext): string[] {
         `${e.name}能做：${makes.join('；')}。在店里「此地」干活就做这些（料从店里库存出，货进店里库存）。`,
       );
     // The firm's line: what its people make when they come to work (a shift kept by habit too).
-    const line = (c.policies.firmRecipes ?? []).find(
-      (r) => r.id === e.productionRecipeId && r.industryTag === e.industryTag,
-    );
-    if (line !== undefined)
+    const dayMsOrg = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+    const firmCrops = Object.values(w.standingCrops ?? {})
+      .filter((crop) => crop.enterpriseId === e.enterpriseId)
+      .sort((a, b) => a.readyAt - b.readyAt || a.cropId.localeCompare(b.cropId, 'en'));
+    for (const crop of firmCrops) {
+      const placeLabel = w.locations[crop.locationId]?.name ?? crop.locationId;
+      if (crop.status === 'growing')
+        lines.push(
+          `${e.name}在田作物（${placeLabel}）：${crop.commodity} ${Math.floor(crop.remainingQuantity)} 公斤，生长中，${timeText(crop.readyAt, dayMsOrg)}成熟可收。`,
+        );
+      else if (crop.status === 'ready')
+        lines.push(
+          `${e.name}在田作物（${placeLabel}）：${crop.commodity} 已成熟待收 ${Math.floor(crop.remainingQuantity)} 公斤，${timeText(crop.spoilAt, dayMsOrg)}后烂在地里。`,
+        );
+      else if (crop.status === 'spoiled')
+        lines.push(`${e.name}在田作物（${placeLabel}）：${crop.commodity} 逾期未收，已烂在地里。`);
+    }
+    const lineCropId = standingCropIdFromRecipe(e.productionRecipeId);
+    const lineCrop = lineCropId === undefined ? undefined : w.standingCrops?.[lineCropId];
+    const line =
+      lineCrop !== undefined && lineCrop.enterpriseId === e.enterpriseId
+        ? standingCropHarvestRecipe(lineCrop, e.industryTag ?? 'agriculture')
+        : (c.policies.firmRecipes ?? []).find(
+            (r) => r.id === e.productionRecipeId && r.industryTag === e.industryTag,
+          );
+    if (lineCrop !== undefined && lineCrop.enterpriseId === e.enterpriseId)
+      lines.push(
+        `${e.name}现在做 收割在田${lineCrop.commodity}：雇工照班来上工就收割入库（待收 ${Math.floor(lineCrop.remainingQuantity)} 公斤，状态：${lineCrop.status === 'ready' ? '成熟待收' : lineCrop.status === 'harvested' ? '已收完' : lineCrop.status === 'spoiled' ? '已烂在地里' : '未成熟'}）。`,
+      );
+    else if (line !== undefined)
       lines.push(
         `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory)} 份）；要改做别的，在这里改。`,
       );
@@ -1626,6 +1685,31 @@ const organisation: AffordanceProvider = {
               }),
             });
           }
+        // Standing crops ready to harvest: owner can set the firm's line to harvest them (shifts harvest too).
+        const dayMsForCrop = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+        for (const crop of Object.values(w.standingCrops ?? {})
+          .filter(
+            (entry) =>
+              entry.enterpriseId === e.enterpriseId &&
+              entry.status === 'ready' &&
+              entry.remainingQuantity > 0 &&
+              standingCropRecipeId(entry.cropId) !== e.productionRecipeId,
+          )
+          .sort((a, b) => a.spoilAt - b.spoilAt || a.cropId.localeCompare(b.cropId, 'en'))) {
+          const placeName = w.locations[crop.locationId]?.name ?? crop.locationId;
+          out.push({
+            identity: ['line-crop', e.enterpriseId, crop.cropId],
+            snapshot: [Math.floor(crop.remainingQuantity)],
+            label: `让${e.name}改做 收割在田${crop.commodity}（在 ${placeName}，待收 ${Math.floor(crop.remainingQuantity)} 公斤，${timeText(crop.spoilAt, dayMsForCrop)}后烂在地里）：雇工照班来上工就收割入库`,
+            call: () => ({
+              name: 'world.set_production_line',
+              arguments: {
+                enterpriseId: e.enterpriseId,
+                recipeId: standingCropRecipeId(crop.cropId),
+              },
+            }),
+          });
+        }
         // The firm's line: what its people's work makes (the owner chalks it up on the board).
         for (const recipe of (c.policies.firmRecipes ?? []).filter(
           (r) => r.industryTag === e.industryTag && r.id !== e.productionRecipeId,

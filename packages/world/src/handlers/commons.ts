@@ -15,12 +15,16 @@ import {
   type RegeneratingStockLaw,
 } from '@aivilization/economy';
 import {
-  assertCommonsAccessRule,
+  assertPublicCommonsRuleTerms,
+  publicParameterRevision,
+  type PublicParameterDecision,
+  type PublicProposal,
+} from '@aivilization/governance';
+import {
   committedNaturalStock,
   licenseMeteredAccess,
   measureMeteredAccess,
   surveyNaturalStock,
-  type CommonsAccessRule,
   type MeteredAccessLedger,
   type NaturalStockLedger,
 } from '@aivilization/premises';
@@ -31,7 +35,9 @@ import type {
 } from '@aivilization/premises';
 import { createEventEnvelope, type AgentId } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
+import type { WorldProjection } from '../projection';
 import type { W2BEventOf } from '../w2bEvents';
+import { readW2bProjection } from '../w2bSidecar';
 
 export type CommonsHandlerResult =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[] }
@@ -185,31 +191,34 @@ export function handleMeteredAccessLicenseCommand(input: {
   }
 }
 
-export function handleCommonsAccessRuleSetCommand(input: {
-  readonly command: CommonsCommandBase;
-  readonly rule: CommonsAccessRule;
-}): CommonsHandlerResult {
+/**
+ * Validate a `set-commons-rules` public action (mayor office act or public referendum) against
+ * committed governance revisions and the town's natural-stock commons parcels.
+ */
+export function decideCommonsRuleAction(
+  projection: WorldProjection,
+  proposal: PublicProposal,
+): PublicParameterDecision<PublicProposal['action']> {
+  const action = proposal.action;
+  if (action.kind !== 'set-commons-rules') return { accepted: false, reason: 'commons-rule:kind' };
+  const proposals = projection.publicGovernance?.authority.proposals ?? {};
+  const expected = publicParameterRevision(proposals, 'set-commons-rules');
+  if (action.expectedRevision !== expected)
+    return { accepted: false, reason: 'commons-rule:revision-mismatch' };
   try {
-    assertCommonsAccessRule(input.rule);
-    const ruleEvent: WorldEvent = createEventEnvelope({
-      id: `${input.command.id}:CommonsAccessRuleSet`,
-      simulationId: input.command.simulationId,
-      commandId: input.command.id,
-      type: 'CommonsAccessRuleSet',
-      occurredAt: input.command.issuedAt,
-      sequence: input.command.nextSequence,
-      payload: { rule: input.rule },
-    });
-    return {
-      status: 'accepted',
-      events: [ruleEvent],
-    };
+    assertPublicCommonsRuleTerms(action.terms);
   } catch (error) {
     return {
-      status: 'rejected',
-      reason: error instanceof Error ? error.message : 'commons-rule-failed',
+      accepted: false,
+      reason: error instanceof Error ? error.message : 'invalid-public-commons-rule',
     };
   }
+  const commons = readW2bProjection(projection)?.commons;
+  const hasParcel =
+    commons !== undefined &&
+    Object.values(commons.stock).some((entry) => entry.parcelId === action.terms.parcelId);
+  if (!hasParcel) return { accepted: false, reason: 'commons-rule:unknown-parcel' };
+  return { accepted: true, action };
 }
 
 /** Record a measurement. Over quota is possible; it is measured and reported, never punished. */

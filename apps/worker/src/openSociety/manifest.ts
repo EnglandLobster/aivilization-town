@@ -52,7 +52,11 @@ import {
   RESIDENT_LABOR_POLICY,
   RESIDENT_REST_POLICY,
 } from '@aivilization/society';
-import { assertResidentRestTimeCompatibility, applyWorldEvent } from '@aivilization/world';
+import {
+  assertResidentRestTimeCompatibility,
+  applyWorldEvent,
+  initialStandingCropsState,
+} from '@aivilization/world';
 import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
 import {
   PREMISES_POLICY_VERSION,
@@ -1291,6 +1295,12 @@ export function createOpenSocietyManifest(input: {
   world = foundW3CityWorldSlices(world, definition, enabledW3FeaturesOfDefinition(definition));
   // opening-tenure-v1: the opening's home titles, registered as the town opens.
   world = foundOpeningTitles(world, definition);
+  // standing-crops-v1 (P2-2): opening standing crops on leased farmland parcels.
+  if (definition.gen2?.standingCrops !== undefined)
+    world = {
+      ...world,
+      standingCrops: initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
+    };
   // W4 Wave 0 seam (RFC W4 §6 S8): the one founding call point; a town without W4 keys is unchanged.
   const enabledW4Features = enabledW4FeaturesOfDefinition(definition);
   world = foundW4WorldSlices(world, definition, enabledW4Features);

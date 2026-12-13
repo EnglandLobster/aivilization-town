@@ -945,8 +945,8 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       {
         kind: 'g2-menu',
         file: COMMONS_PROVIDERS_FILE,
-        pattern: /feature\('commons\.set-rules'/u,
-        note: 'commonsProviders.ts exposes commons.set-rules in 政务 menu for sitting mayor',
+        pattern: /kind:\s*'set-commons-rules'/u,
+        note: 'commonsProviders.ts exposes set-commons-rules via governance.act in 政务 menu for sitting mayor',
       },
     ],
   },

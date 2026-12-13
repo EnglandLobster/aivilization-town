@@ -18,7 +18,11 @@ import type { CourtScale } from './courts';
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
-import type { PublicLandTenureTerms, PublicSectorTaxTerms } from './publicParameters';
+import type {
+  PublicCommonsRuleTerms,
+  PublicLandTenureTerms,
+  PublicSectorTaxTerms,
+} from './publicParameters';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
 /**
@@ -194,6 +198,15 @@ export type PublicAction =
       readonly kind: 'set-sector-tax';
       readonly expectedRevision: number;
       readonly terms: PublicSectorTaxTerms;
+    }
+  | {
+      /**
+       * `metered-access-v1`: town-enacted commons access rules (open vs metered quota, fee and
+       * deposit) for one public natural-resource parcel.
+       */
+      readonly kind: 'set-commons-rules';
+      readonly expectedRevision: number;
+      readonly terms: PublicCommonsRuleTerms;
     }
   | {
       readonly kind: 'set-procedure';

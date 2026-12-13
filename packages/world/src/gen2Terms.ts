@@ -1,3 +1,5 @@
+import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
+
 /**
  * The generation-2 part of a town definition (`gen2`), owner decision 2026-12-12.
  *
@@ -417,6 +419,7 @@ export type Gen2Terms = {
   readonly tenure?: OpeningTenureTerms;
   readonly passersBy?: PassersByTerms;
   readonly needs?: LivingNeedsTerms;
+  readonly standingCrops?: StandingCropsTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
@@ -436,6 +439,7 @@ export const GEN2_TERM_CLAUSES = [
   'tenure',
   'passersBy',
   'needs',
+  'standingCrops',
   'stakes',
   'mood',
   'childhood',
@@ -657,6 +661,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
+  if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
@@ -695,6 +700,7 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
     ...new Set([
       ...(terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
       ...(terms?.needs?.categories ?? []).flatMap((category) => category.goods),
+      ...(terms?.standingCrops?.crops ?? []).map((crop) => crop.commodity),
     ]),
   ];
 }

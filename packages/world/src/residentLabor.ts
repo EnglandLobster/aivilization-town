@@ -34,6 +34,11 @@ import type {
 } from './residentLaborModel';
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
+import {
+  standingCropHarvestMade,
+  standingCropHarvestRecipe,
+  standingCropIdFromRecipe,
+} from './standingCrops';
 import { decideStationUse } from '@aivilization/premises';
 import {
   enterpriseWorkplace,
@@ -136,18 +141,24 @@ export function residentLaborCommit(
   const terms = input.terms ?? state.termsBySession[session.id];
   if (!terms) throw Error('labor-compensation-missing');
   const id = `${input.requestId}:labor`;
-  // firm-production-v1: the whole units the work settled now completes, from the firm's stock.
+  // firm-production-v1: the whole units the work settled now completes, from the firm's stock
+  // (or from a ripe standing crop in the field when the session harvests one).
   const recipe = input.recipe ?? state.recipeBySession?.[session.id];
   const utilityCap = enterpriseUtilityLimit(w, session.enterpriseId, session.settledAt)?.maxUnits;
+  const fromMs = input.recipe ? 0 : (state.process.sessions[session.id]?.elapsedMs ?? 0);
+  const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
     recipe && input.labor
-      ? firmProductionMade(
-          recipe,
-          enterprise.inventory,
-          input.recipe ? 0 : (state.process.sessions[session.id]?.elapsedMs ?? 0),
-          session.elapsedMs,
-          utilityCap,
-        )
+      ? standingCropId !== undefined
+        ? standingCropHarvestMade(
+            w.standingCrops?.[standingCropId],
+            recipe,
+            enterprise.enterpriseId,
+            session.locationId,
+            fromMs,
+            session.elapsedMs,
+          )
+        : firmProductionMade(recipe, enterprise.inventory, fromMs, session.elapsedMs, utilityCap)
       : undefined;
   const compensation = decideEarnedCompensation({
     enterprise,
@@ -333,19 +344,42 @@ export function handleResidentLabor(input: {
       // Work that names no recipe makes the firm's line (the owner's board): a shift kept by habit
       // comes to work and makes what the shop is making. The line's inputs need not be in stock
       // now; a unit the stock cannot supply when the work settles is not made.
+      const resolveStandingCropRecipe = (
+        recipeId: string | undefined,
+        explicit: boolean,
+      ): FirmRecipe | undefined => {
+        const cropId = standingCropIdFromRecipe(recipeId);
+        if (cropId === undefined) return undefined;
+        const crop = w.standingCrops?.[cropId];
+        if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId) {
+          if (explicit) throw Error(`unknown-standing-crop:${cropId}`);
+          return undefined;
+        }
+        if (explicit) {
+          if (crop.locationId !== actor.locationId)
+            throw Error(`standing-crop-wrong-place:${cropId}`);
+          if (crop.status !== 'ready' || !(crop.remainingQuantity > 0))
+            throw Error(`standing-crop-not-ready:${cropId}`);
+        }
+        return standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
+      };
       const line =
         p.recipeId === undefined && enterprise.productionRecipeId !== undefined
-          ? input.policies.firmRecipes?.find(
+          ? (resolveStandingCropRecipe(enterprise.productionRecipeId, false) ??
+            input.policies.firmRecipes?.find(
               (candidate) =>
                 candidate.id === enterprise.productionRecipeId &&
                 candidate.industryTag === enterprise.industryTag,
-            )
+            ))
           : undefined;
+      const explicitStandingCrop =
+        p.recipeId === undefined ? undefined : resolveStandingCropRecipe(p.recipeId, true);
       const recipe =
         p.recipeId === undefined
           ? line
-          : input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId);
-      if (p.recipeId !== undefined) {
+          : (explicitStandingCrop ??
+            input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
+      if (p.recipeId !== undefined && explicitStandingCrop === undefined) {
         if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
         if (recipe.industryTag !== enterprise.industryTag)
           throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);

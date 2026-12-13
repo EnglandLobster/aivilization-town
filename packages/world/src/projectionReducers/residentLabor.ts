@@ -19,6 +19,11 @@ import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { ownsFirmWithoutPayroll } from '../residentLabor';
 import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
 import { enterpriseUtilityLimit } from '../handlers/utilityNetwork';
+import {
+  applyStandingCropHarvest,
+  standingCropHarvestMade,
+  standingCropIdFromRecipe,
+} from '../standingCrops';
 
 export function applyResidentLaborProjection(
   w: WorldProjection,
@@ -188,15 +193,25 @@ export function applyResidentLaborProjection(
   }
   const recipe = p.recipe ?? state.recipeBySession?.[s.id];
   const utilityCap = enterpriseUtilityLimit(w, s.enterpriseId, s.settledAt)?.maxUnits;
+  const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
     recipe && p.labor
-      ? firmProductionMade(
-          recipe,
-          initialEnterprise.inventory,
-          old?.elapsedMs ?? 0,
-          s.elapsedMs,
-          utilityCap,
-        )
+      ? standingCropId !== undefined
+        ? standingCropHarvestMade(
+            w.standingCrops?.[standingCropId],
+            recipe,
+            initialEnterprise.enterpriseId,
+            s.locationId,
+            old?.elapsedMs ?? 0,
+            s.elapsedMs,
+          )
+        : firmProductionMade(
+            recipe,
+            initialEnterprise.inventory,
+            old?.elapsedMs ?? 0,
+            s.elapsedMs,
+            utilityCap,
+          )
       : undefined;
   if (canonicalJsonDigest(made ?? null) !== canonicalJsonDigest(p.made ?? null))
     throw Error('firm-production-mismatch');
@@ -269,9 +284,16 @@ export function applyResidentLaborProjection(
     if (recipeBySession !== undefined)
       recipeBySession = Object.fromEntries(Object.entries(recipeBySession).filter(kept));
   }
+  const nextStandingCrops =
+    standingCropId !== undefined && made !== undefined
+      ? applyStandingCropHarvest(w.standingCrops, standingCropId, made.units)
+      : w.standingCrops;
   return {
     ...w,
     enterprises,
+    ...(nextStandingCrops !== undefined && nextStandingCrops !== w.standingCrops
+      ? { standingCrops: nextStandingCrops }
+      : {}),
     agents: a
       ? cowSet('agents', w.agents, s.actorId, {
           ...a,

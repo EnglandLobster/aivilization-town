@@ -675,11 +675,13 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
 
   const standingCrops: CountyV2StandingCrop[] = [
     {
+      // Mid-season opening: a standing vegetable plot is two days from harvest (spoils after 7 days
+      // if left unharvested), while paddy is still months away.
       parcelId: 'parcel-e-farm-coop',
       crop: '蔬菜',
       areaSqm: 3_000,
       plantedOnDay: 0,
-      expectedHarvestDay: 30,
+      expectedHarvestDay: 2,
       expectedQuantity: 2_600,
     },
     {

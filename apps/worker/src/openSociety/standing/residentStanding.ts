@@ -58,6 +58,7 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   'set-budget': '公共预算',
   pay: '公共支付',
   'set-employment': '公共岗位',
+  'set-commons-rules': '公地采集规则',
   'control-resource': '公共资源',
   'set-immigration': '移民上限',
   'set-relief': '救济',

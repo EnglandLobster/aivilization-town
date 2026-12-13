@@ -21,7 +21,11 @@ import {
 import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import { publicServicesGrant, publicTransitGrant } from './housing';
-import { assertPublicLandTenureTerms, assertPublicSectorTaxTerms } from './publicParameters';
+import {
+  assertPublicCommonsRuleTerms,
+  assertPublicLandTenureTerms,
+  assertPublicSectorTaxTerms,
+} from './publicParameters';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -257,6 +261,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'rule-case',
           'set-sector-tax',
           'set-land-tenure',
+          'set-commons-rules',
         ].includes(a),
       ),
   );
@@ -517,6 +522,16 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(a.expectedRevision >= 1);
     try {
       assertPublicLandTenureTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-commons-rules') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      assertPublicCommonsRuleTerms(a.terms);
     } catch {
       require(false);
     }

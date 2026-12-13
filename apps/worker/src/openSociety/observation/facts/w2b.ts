@@ -43,7 +43,7 @@ export const W2B_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set(W2B_EVENT_T
 export const W2B_KNOWN_IGNORED_EVENT_TYPES: ReadonlySet<string> = new Set([]);
 
 export function isW2bObservedType(type: string): boolean {
-  return W2B_OBSERVED_EVENT_TYPES.has(type) || type === 'CommonsAccessRuleSet';
+  return W2B_OBSERVED_EVENT_TYPES.has(type);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -432,22 +432,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           change: 'measured',
           ...optionalNumber('quantity', measurement?.measuredQuantity),
           status: payload.overQuota === true ? 'over-quota' : 'within-quota',
-        }),
-      );
-    }
-    case 'CommonsAccessRuleSet': {
-      const rule = record(payload.rule);
-      const parcelId = str(rule?.parcelId);
-      if (parcelId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'metered-access',
-          parcelId,
-          change: 'rule-set',
-          ...optionalNumber('quantity', rule?.quota),
-          ...optionalNumber('amount', rule?.fee),
-          ...optionalField('residentId', rule?.setBy),
-          ...optionalField('status', rule?.mode),
         }),
       );
     }

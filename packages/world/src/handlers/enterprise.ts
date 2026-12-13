@@ -34,6 +34,7 @@ import {
 } from '../commands';
 import type { FirmRecipe } from '../residentLaborModel';
 import { firmRecipeUnitsInStock } from '../firmProduction';
+import { standingCropHarvestRecipe, standingCropIdFromRecipe } from '../standingCrops';
 import {
   decideCloseEnterprise,
   decideFoundEnterprise,
@@ -470,10 +471,23 @@ export function handleAgentSetProductionLineCommand(input: {
     })
   )
     return reject('charter-grant-suspended');
-  const recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
-  if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
-  if (recipe.industryTag !== enterprise.industryTag)
-    return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+  const standingCropId = standingCropIdFromRecipe(payload.recipeId);
+  let recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
+  let availableUnits = 0;
+  if (standingCropId !== undefined) {
+    const crop = input.projection.standingCrops?.[standingCropId];
+    if (crop === undefined || crop.enterpriseId !== enterprise.enterpriseId)
+      return reject(`unknown-standing-crop:${standingCropId}`);
+    if (crop.status !== 'ready' || !(crop.remainingQuantity > 0))
+      return reject(`standing-crop-not-ready:${standingCropId}`);
+    recipe = standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
+    availableUnits = Math.floor(crop.remainingQuantity);
+  } else {
+    if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
+    if (recipe.industryTag !== enterprise.industryTag)
+      return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+    availableUnits = firmRecipeUnitsInStock(recipe, enterprise.inventory);
+  }
   const decision = decideSetProductionLine({
     enterprise,
     actorAgentId: actor.agentId,
@@ -482,7 +496,6 @@ export function handleAgentSetProductionLineCommand(input: {
   });
   if (decision.status === 'rejected') return reject(decision.reason);
   const set = decision.events[0]!;
-  const units = firmRecipeUnitsInStock(recipe, enterprise.inventory);
   return [
     makeEvent(input, 0, 'EnterpriseProductionLineSet', {
       ...(set.type === 'EnterpriseProductionLineSet' && set.authority
@@ -493,7 +506,7 @@ export function handleAgentSetProductionLineCommand(input: {
       recipeId: recipe.id,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${units} unit(s).`,
+      summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${availableUnits} unit(s).`,
       status: 'succeeded',
       tags: ['enterprise', 'production-line', enterprise.enterpriseId, recipe.id],
       sourceEventOffsets: [0],

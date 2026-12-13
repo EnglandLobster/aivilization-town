@@ -158,6 +158,12 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       });
       if (!setRule.ok)
         return { ok: false, step: '设定林地规则', reason: 'set-commons-rule-failed' };
+      // If officeNotice is enabled, wait out the published notice period so the rule takes effect.
+      const pendingRuleAct = Object.values(
+        h.runtime.state.world.publicGovernance?.authority.offices?.acts ?? {},
+      ).find((act) => act.action.kind === 'set-commons-rules' && act.status === 'pending-notice');
+      if (pendingRuleAct?.effectiveAt !== undefined)
+        advanceUntil(h, pendingRuleAct.effectiveAt + 60_000);
 
       // 5. Harvester walks back to woodlot: cannot harvest without licence, buys licence (fee -> treasury, deposit -> custody), then harvests.
       const backToWood = await h.goAndArrive(harvester, 'county-woodlot');
@@ -224,6 +230,157 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       if (totalMeasurements < 1)
         return { ok: false, step: '核对持证计量记录', reason: 'no-measurement-recorded' };
       h.record('持证采集并写入计量台账', true, `已记 ${totalMeasurements} 条计量记录`);
+      return { ok: true };
+    },
+  },
+  {
+    id: 'agriculture.standing-crops-harvest-and-spoil',
+    domain: '生产者',
+    title:
+      '开局在田作物落到农田 → 到期设收割工序+排班雇工自动收割入库 → 未收余量逾期烂在地里（P2-2）',
+    role: '丰收合作社老板 + 雇工',
+    run: async (h) => {
+      const farm = h.enterprise('farm-coop');
+      const owner = farm.ownerAgentId;
+      const worker = farm.employeeAgentIds[0]!;
+      const crops = Object.values(h.runtime.state.world.standingCrops ?? {});
+      const veg = crops.find(
+        (c) =>
+          c.enterpriseId === 'farm-coop' &&
+          c.commodity === '蔬菜' &&
+          c.locationId === 'farm-fields',
+      );
+      if (veg === undefined)
+        return { ok: false, step: '核对开局在田蔬菜落到农田', reason: 'no-opening-veg-crop' };
+      h.record(
+        '开局在田作物落到丰收合作社农田',
+        veg.status === 'growing',
+        `${veg.cropId}（${veg.commodity} ${veg.expectedQuantity} 公斤，第 ${veg.readyAt / DAY_MS} 天成熟，第 ${veg.spoilAt / DAY_MS} 天烂在地里）`,
+      );
+      if (veg.status !== 'growing')
+        return { ok: false, step: '开局作物应处于生长中', reason: `status=${veg.status}` };
+
+      // 1. Before maturity: 组织 must NOT offer harvesting 蔬菜 yet.
+      const earlyOrg = await h.look(owner, { app: '组织', more: true });
+      const earlyOffer = earlyOrg.items.some((item) => /收割在田蔬菜/u.test(item.label));
+      if (earlyOffer)
+        return { ok: false, step: '未成熟前不应允许设收割工序', reason: 'early-harvest-shown' };
+      h.record('未成熟前不能收割', true, '组织菜单显示生长中，无收割句柄');
+
+      // 2. Advance to Day 30 06:00 (after midnight cadence matures the crop at Day 30 00:00).
+      advanceUntil(h, veg.readyAt + 6 * 3_600_000);
+      const vegReady = h.runtime.state.world.standingCrops?.[veg.cropId];
+      if (vegReady?.status !== 'ready')
+        return {
+          ok: false,
+          step: '核对到期自动成熟',
+          reason: `status=${String(vegReady?.status)}`,
+        };
+      h.record(
+        '到期自动成熟可收',
+        true,
+        `${veg.cropId} 状态变为 ready，待收 ${vegReady.remainingQuantity} 公斤`,
+      );
+
+      // 3. Owner switches farm-coop's line to harvest standing 蔬菜 and schedules employee shift.
+      const setLine = await h.pickAndDo(owner, {
+        step: '合作社老板在组织改做「收割在田蔬菜」',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^让${farm.name}改做 收割在田蔬菜`, 'u'),
+      });
+      if (!setLine.ok)
+        return { ok: false, step: '设定收割工序', reason: 'set-harvest-line-failed' };
+
+      const proposeShift = await h.pickAndDo(owner, {
+        step: '老板给雇工排班 08:00-12:00 收割',
+        app: '组织',
+        more: true,
+        match: new RegExp(`给 .*（${worker}）排班`, 'u'),
+        when: '08:00-12:00',
+      });
+      const shiftRef = (proposeShift.outcome?.parsed?.data as { proposed?: string } | undefined)
+        ?.proposed;
+      if (!proposeShift.ok || shiftRef === undefined)
+        return { ok: false, step: '给雇工排班', reason: 'shift-propose-failed' };
+      const acceptShift = await h.g2(worker, 'respond', { ref: shiftRef, answer: 'accept' });
+      if (!acceptShift.ok)
+        return { ok: false, step: '雇工答应排班', reason: acceptShift.error ?? 'accept-failed' };
+
+      // Ensure worker is rested and fed on Day 30 before Day 31's 08:00-12:00 shift runs.
+      const workerHome = h.agent(worker).residenceLocationId;
+      if (workerHome !== undefined && workerHome !== null) {
+        const toHome = await h.goAndArrive(worker, workerHome);
+        if (!toHome.ok)
+          return { ok: false, step: '雇工回住处休息', reason: toHome.reason ?? 'go-home-failed' };
+      }
+      for (let i = 0; i < 3; i += 1) {
+        const menu = await h.look(worker, { more: true });
+        const eatItem = menu.items.find((item) => /^吃自己的 /u.test(item.label));
+        if (eatItem === undefined) break;
+        await h.g2(worker, 'do', { handle: eatItem.handle });
+      }
+      const sleepMenu = await h.look(worker, { more: true });
+      const sleepItem = sleepMenu.items.find((item) => /^在这里睡觉/u.test(item.label));
+      if (sleepItem !== undefined) {
+        await h.g2(worker, 'do', { handle: sleepItem.handle, quantity: '8' });
+        advanceUntil(h, h.runtime.state.world.clock.now + 9 * 3_600_000);
+      }
+
+      const invBefore = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      const remBefore = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
+      const wagesBefore = h.enterprise('farm-coop').cumulativeWages;
+
+      // Advance 36 hours so the scheduled shift habit runs automatically and harvests into inventory.
+      advanceUntil(h, h.runtime.state.world.clock.now + 36 * 3_600_000);
+
+      const invAfter = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      const remAfter = h.runtime.state.world.standingCrops![veg.cropId]!.remainingQuantity;
+      const harvested = invAfter - invBefore;
+      const deducted = remBefore - remAfter;
+      const wagesPaid = h.enterprise('farm-coop').cumulativeWages - wagesBefore;
+
+      if (!(harvested > 0) || Math.abs(harvested - deducted) > 1e-6 || !(wagesPaid > 0))
+        return {
+          ok: false,
+          step: '核对排班雇工自动收割入库与工钱',
+          reason: `harvested=${harvested}, deducted=${deducted}, wagesPaid=${wagesPaid}`,
+        };
+      h.record(
+        '排班雇工自动收割入库且实物守恒',
+        true,
+        `蔬菜入库 +${harvested} 公斤，田间余量 ${remBefore} -> ${remAfter}，合作社发工钱 ${wagesPaid / 100} 元`,
+      );
+
+      // 4. Switch line back off harvest so remaining standing crop is left unharvested, advance past spoilAt.
+      const switchBack = await h.pickAndDo(owner, {
+        step: '老板改回常规农活（余下蔬菜不收）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^让${farm.name}改做 稻谷`, 'u'),
+      });
+      if (!switchBack.ok)
+        return { ok: false, step: '改回常规农活', reason: 'switch-back-line-failed' };
+
+      const invBeforeSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      advanceUntil(h, veg.spoilAt + 6 * 3_600_000);
+      const vegSpoiled = h.runtime.state.world.standingCrops?.[veg.cropId];
+      const invAfterSpoil = h.enterprise('farm-coop').inventory['蔬菜'] ?? 0;
+      if (
+        vegSpoiled?.status !== 'spoiled' ||
+        vegSpoiled.remainingQuantity !== 0 ||
+        invAfterSpoil !== invBeforeSpoil
+      )
+        return {
+          ok: false,
+          step: '核对未收余量逾期烂在地里',
+          reason: `status=${String(vegSpoiled?.status)}, rem=${String(vegSpoiled?.remainingQuantity)}, inv:${invBeforeSpoil}->${invAfterSpoil}`,
+        };
+      h.record(
+        '未收余量逾期烂在地里且不入库',
+        true,
+        `${veg.cropId} 状态变为 spoiled，余量归 0，库存保持 ${invAfterSpoil} 公斤不变`,
+      );
       return { ok: true };
     },
   },

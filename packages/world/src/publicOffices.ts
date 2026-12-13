@@ -294,7 +294,8 @@ export function standingSetting(
       return { revision: r, action: { kind, expectedRevision: r, terms: { ...terms } } };
     }
     case 'set-sector-tax':
-    case 'set-land-tenure': {
+    case 'set-land-tenure':
+    case 'set-commons-rules': {
       const proposals = w.publicGovernance?.authority.proposals ?? {};
       const acts = w.publicGovernance?.authority.offices?.acts;
       const action = standingPublicParameterAction(proposals, kind, acts);

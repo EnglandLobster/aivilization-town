@@ -124,6 +124,8 @@ describe('generation-2 seam', () => {
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
     // The 150 band takes its own size's scheduling (a 60-minute lookahead); the rest as written.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });
+    expect(g2.gen2?.standingCrops?.crops.length).toBeGreaterThan(0);
+    expect(g2.gen2?.standingCrops?.crops.every((c) => c.locationId === 'farm-fields')).toBe(true);
     expect(g2.gen2?.tenure?.titles.length).toBe(g2.society.housing.assignment.permit?.homes.length);
     expect(g2.w1!.land.leases.every((lease) => lease.use !== 'residence')).toBe(true);
     // The 150 band has no opening circumstances; every other g2 key is on.
@@ -204,7 +206,7 @@ describe('generation-2 seam', () => {
 });
 
 /**
- * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after track ③,
- * +1 (`commons.set-rules`); `partnership.dissolve` runs through `agreements.propose` instead.
+ * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after the track ③
+ * consolidation. It only shrinks.
  */
-const FROZEN_FEATURE_OPERATIONS = 170;
+const FROZEN_FEATURE_OPERATIONS = 169;

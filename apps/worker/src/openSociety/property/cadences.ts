@@ -31,6 +31,7 @@ import {
   readW2bProjection,
   settleBuildingHazardWindow,
   settleWorkInjuryWindow,
+  standingCropCadenceFacts,
   workInjuryLossFact,
   type TownDefinition,
   type WorkSession,
@@ -275,6 +276,8 @@ function boundaryFacts(
       }
     }
   }
+  if (world.standingCrops !== undefined)
+    for (const fact of standingCropCadenceFacts(world, boundary)) facts.push(fact);
   if (on.bundles)
     for (const fact of prepaidCardExpiryFacts(world, boundary - DAY_MS, boundary))
       facts.push({
@@ -315,7 +318,15 @@ export function advanceBlockIICadences(input: {
   const on = enabled(input.manifest);
   if (
     definition === undefined ||
-    !(on.hazard || on.mastery || on.bundles || on.regeneratingStock || on.patents || on.franchise)
+    !(
+      on.hazard ||
+      on.mastery ||
+      on.bundles ||
+      on.regeneratingStock ||
+      on.patents ||
+      on.franchise ||
+      input.state.world.standingCrops !== undefined
+    )
   )
     return { events: [], world: input.state.world };
   let world = input.state.world;

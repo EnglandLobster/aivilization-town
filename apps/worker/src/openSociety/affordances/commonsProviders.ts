@@ -10,6 +10,10 @@
  * Every handle maps directly to `commons.*` via `feature.invoke` and only appears when the world's
  * objective rules accept it now.
  */
+import {
+  PUBLIC_COMMONS_RULE_PARAMETER_VERSION,
+  publicParameterRevision,
+} from '@aivilization/governance';
 import { measuredQuantity, resolveCommonsAccessRule } from '@aivilization/premises';
 import { readW2bProjection } from '@aivilization/world';
 import { holdsOffice } from '../property/context';
@@ -142,11 +146,15 @@ export const commonsProvider: AffordanceProvider = {
     政务: (c) => {
       if (!hasW2b(c, 'metered-access-v1')) return [];
       const w = c.state.world;
-      if (!holdsOffice(w, c.actorId, ['mayor'])) return [];
+      const authority = w.publicGovernance?.authority;
+      if (authority === undefined || !holdsOffice(w, c.actorId, ['mayor'])) return [];
+      const mayorOffice = authority.offices?.offices.find((office) => office.id === 'mayor');
+      if (mayorOffice?.actions.includes('set-commons-rules') !== true) return [];
       const bindings = c.manifest.townDefinition?.w2b?.naturalStock?.bindings;
       const terms = c.manifest.townDefinition?.w2b?.meteredAccess;
       if (bindings === undefined || terms === undefined) return [];
       const commons = readW2bProjection(w)?.commons;
+      const expectedRevision = publicParameterRevision(authority.proposals, 'set-commons-rules');
       const out: Affordance[] = [];
 
       for (const binding of bindings) {
@@ -158,33 +166,55 @@ export const commonsProvider: AffordanceProvider = {
             : `现行：持证采集（限额 ${rule.quota}，领证费 ${yuanText(rule.fee)}，押金 ${yuanText(rule.deposit)}）`;
         out.push({
           identity: ['commons-set-metered', binding.parcelId],
-          snapshot: [rule.mode, rule.quota, rule.fee, rule.deposit],
+          snapshot: [rule.mode, rule.quota, rule.fee, rule.deposit, expectedRevision],
           label: `设定公地「${placeName}」（${binding.commodity}）为持证限额采集（${currentNote}）：amount=领证费（元，入国库），quantity=限额（默认 ${terms.defaultQuota}，押金 ${yuanText(terms.defaultDeposit)}）`,
           needs: 'amount',
-          call: ({ amountCents, quantity }) =>
-            feature('commons.set-rules', {
-              parcelId: binding.parcelId,
-              mode: 'metered',
-              fee: amountCents / 100,
-              quota: quantity === 1 ? terms.defaultQuota : quantity,
-              deposit: terms.defaultDeposit / 100,
-              periodDays: terms.measurementPeriodDays,
-            }),
+          call: ({ amountCents, quantity }) => ({
+            name: 'governance.act',
+            arguments: {
+              office: 'mayor',
+              action: {
+                kind: 'set-commons-rules',
+                expectedRevision,
+                terms: {
+                  version: PUBLIC_COMMONS_RULE_PARAMETER_VERSION,
+                  parcelId: binding.parcelId,
+                  mode: 'metered',
+                  quota: quantity === 1 ? terms.defaultQuota : quantity,
+                  fee: amountCents,
+                  deposit: terms.defaultDeposit,
+                  periodDays: terms.measurementPeriodDays,
+                },
+              },
+              text: `镇长设定公地「${placeName}」为持证限额采集`,
+            },
+          }),
         });
         if (rule.mode === 'metered') {
           out.push({
             identity: ['commons-set-open', binding.parcelId],
-            snapshot: [rule.mode, rule.quota, rule.fee],
+            snapshot: [rule.mode, rule.quota, rule.fee, expectedRevision],
             label: `将公地「${placeName}」（${binding.commodity}）改为自由开放采集（取消持证与收费）`,
-            call: () =>
-              feature('commons.set-rules', {
-                parcelId: binding.parcelId,
-                mode: 'open',
-                quota: terms.defaultQuota,
-                fee: 0,
-                deposit: 0,
-                periodDays: terms.measurementPeriodDays,
-              }),
+            call: () => ({
+              name: 'governance.act',
+              arguments: {
+                office: 'mayor',
+                action: {
+                  kind: 'set-commons-rules',
+                  expectedRevision,
+                  terms: {
+                    version: PUBLIC_COMMONS_RULE_PARAMETER_VERSION,
+                    parcelId: binding.parcelId,
+                    mode: 'open',
+                    quota: terms.defaultQuota,
+                    fee: 0,
+                    deposit: 0,
+                    periodDays: terms.measurementPeriodDays,
+                  },
+                },
+                text: `镇长将公地「${placeName}」改为自由开放采集`,
+              },
+            }),
           });
         }
       }

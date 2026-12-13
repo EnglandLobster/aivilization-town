@@ -26,8 +26,14 @@ import {
   OpenSocietyRuntime,
   townV2LifeFeatures,
 } from '@aivilization/worker';
-import { propertyRegistryOf, readW3CityProjection } from '@aivilization/world';
+import {
+  propertyRegistryOf,
+  readW3CityProjection,
+  townDefinitionReference,
+  type TownDefinition,
+} from '@aivilization/world';
 import { executeG2Tool } from './residentAgentToolsG2';
+import { GEN2_W3_LOOPS } from './gen2W3Loops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -124,10 +130,14 @@ export class Gen2Harness {
 
   constructor(
     seed: string,
-    options: { readonly vitality?: boolean; readonly count?: 40 | 150 | 300 } = {},
+    options: {
+      readonly vitality?: boolean;
+      readonly count?: 40 | 150 | 300;
+      readonly customizeDefinition?: (definition: TownDefinition) => TownDefinition;
+    } = {},
   ) {
     this.dir = mkdtempSync(join(tmpdir(), 'g2-loop-audit-'));
-    const manifest = createTownManifest({
+    const baseManifest = createTownManifest({
       profile: 'county-g2',
       count: options.count ?? 40,
       seed,
@@ -135,6 +145,21 @@ export class Gen2Harness {
       // A town whose bodies can die (as `pnpm residents init` founds county-g2): wills need it.
       ...(options.vitality === true ? { vitality: true } : {}),
     });
+    const customDef =
+      options.customizeDefinition === undefined || baseManifest.townDefinition === undefined
+        ? undefined
+        : options.customizeDefinition(baseManifest.townDefinition);
+    const manifest =
+      customDef === undefined
+        ? baseManifest
+        : {
+            ...baseManifest,
+            townDefinition: customDef,
+            provenance: {
+              ...baseManifest.provenance,
+              townDefinition: townDefinitionReference(customDef),
+            },
+          };
     this.runtime = new OpenSocietyRuntime(this.dir, manifest);
   }
 
@@ -233,6 +258,7 @@ export class Gen2Harness {
       readonly maxPrice?: string;
       readonly to?: string;
       readonly when?: string;
+      readonly text?: string;
     },
   ): Promise<{ readonly ok: boolean; readonly item?: MenuItem; readonly outcome?: G2CallOutcome }> {
     const menu = await this.look(actorId, {
@@ -255,6 +281,7 @@ export class Gen2Harness {
     if (input.maxPrice !== undefined) doArgs.maxPrice = input.maxPrice;
     if (input.to !== undefined) doArgs.to = input.to;
     if (input.when !== undefined) doArgs.when = input.when;
+    if (input.text !== undefined) doArgs.text = input.text;
     const outcome = await this.g2(actorId, 'do', doArgs);
     this.record(
       input.step,
@@ -489,6 +516,8 @@ export type Gen2LoopDefinition = {
   readonly vitality?: true;
   /** Found the 150 opening (it has infants and small children) instead of the 40 fishbowl. */
   readonly count?: 150;
+  /** Optional definition parameter adjustment (e.g. shorter statutory windows for fast CI loops). */
+  readonly customizeDefinition?: (definition: TownDefinition) => TownDefinition;
   readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
 };
 
@@ -3961,6 +3990,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         : { ok: false, step: '撤下告示', reason: 'withdraw-failed' };
     },
   },
+  ...GEN2_W3_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */
@@ -3981,6 +4011,9 @@ export async function runGen2LoopAudit(
     const harness = new Gen2Harness(seed, {
       ...(loop.vitality === true ? { vitality: true } : {}),
       ...(loop.count === undefined ? {} : { count: loop.count }),
+      ...(loop.customizeDefinition === undefined
+        ? {}
+        : { customizeDefinition: loop.customizeDefinition }),
     });
     try {
       const check = await loop.run(harness);

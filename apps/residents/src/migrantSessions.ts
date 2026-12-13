@@ -36,6 +36,8 @@ const SYSTEM = [
   '{"operation": "<one of the listed operations>", "payload": {…}} or {"operation": "none"}.',
   'For migrant.consider the payload is {"decision": "come"} or {"decision": "stay-away"}.',
   'An offer in the brief (work, a room) is accepted by its "accept" operation and payload exactly as written.',
+  'When brief.naturalization.eligible is true, you may register as a full resident with {"operation": "naturalization.claim", "payload": {}}.',
+  'To send savings home from your wallet, use {"operation": "migrant.remit", "payload": {"amount": <yuan>}}.',
 ].join('\n');
 
 /** The JSON object in a model answer, or undefined when there is none. */

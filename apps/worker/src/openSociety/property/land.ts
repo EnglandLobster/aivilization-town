@@ -191,6 +191,7 @@ export function constructionComplete(context: FeatureOperationContext): FeatureO
     law,
     wasteBps: ledgerTerms.maximumWasteBps,
     parcelAreaSqm: parcel.areaSqm,
+    ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
     processId,
     actorId: context.actorId,
     at: nowOf(context),

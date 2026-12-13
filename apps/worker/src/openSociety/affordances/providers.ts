@@ -43,6 +43,7 @@ import {
   type AffordanceContext,
   type AffordanceProvider,
 } from './affordances';
+import { w3LandAndBuildProvider } from './w3PropertyProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
@@ -2396,13 +2397,23 @@ const migrantWork: AffordanceProvider = {
     const agent = c.state.world.agents[c.actorId];
     if (place === undefined || agent === undefined || place !== agent.residenceLocationId)
       return [];
+    const now = c.state.world.clock.now;
+    const monthMs = 30 * 86_400_000;
     return migrantsInTown(c)
-      .filter((m) => m.housing === undefined && !offeredTo(c, m.visitorId, 'migrant.rent'))
+      .filter(
+        (m) =>
+          (m.housing === undefined ||
+            (m.housing.placeId === place && m.housing.paidThrough <= now + monthMs)) &&
+          !offeredTo(c, m.visitorId, 'migrant.rent'),
+      )
       .map(
         (m): Affordance => ({
           identity: ['migrant-rent', m.visitorId, place],
-          snapshot: [],
-          label: `把你家（这里）的一间屋租给外来务工的 ${m.visitorId}（${m.occupation}）住：amount=每月房租（元），对方答应就先付一个月给你`,
+          snapshot: [m.housing?.paidThrough ?? 0],
+          label:
+            m.housing === undefined
+              ? `把你家（这里）的一间屋租给外来务工的 ${m.visitorId}（${m.occupation}）住：amount=每月房租（元），对方答应就先付一个月给你`
+              : `给住在这里的外来务工的 ${m.visitorId}（${m.occupation}）续租一个月：amount=每月房租（元），对方答应就付给你`,
           needs: 'amount',
           call: ({ amountCents }) =>
             feature('migrant.rent', {
@@ -2593,6 +2604,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   family,
   housing,
   migrantWork,
+  w3LandAndBuildProvider,
   answers,
 ];
 /**

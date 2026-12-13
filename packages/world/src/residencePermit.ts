@@ -40,6 +40,12 @@ export function homeTitlesOf(
 }[] {
   const records = propertyRegistryOf(projection).records;
   const homeOf = new Map(terms.homes.map((home) => [home.parcelId, home.locationId]));
+  for (const location of Object.values(projection.locations)) {
+    if (location.kind !== 'residence' || !location.source?.startsWith('built-stock:')) continue;
+    const parcelId = location.source.slice('built-stock:'.length).split(':')[0];
+    if (parcelId !== undefined && parcelId !== '' && !homeOf.has(parcelId))
+      homeOf.set(parcelId, location.locationId);
+  }
   return Object.values(records)
     .filter((record) => record.holderId === holderId && record.rightKind === 'building-title')
     .flatMap((record) => {

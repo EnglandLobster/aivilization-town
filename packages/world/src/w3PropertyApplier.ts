@@ -42,6 +42,7 @@ import {
   type PropertyLienKind,
 } from '@aivilization/premises';
 import type { AccountingTransaction } from '@aivilization/economy';
+import { asLocationId } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -60,6 +61,7 @@ import type {
   PatentRoyaltyPaidPayload,
   W3CompositeRefusedPayload,
   W3CompositeRegisteredPayload,
+  W3DevelopmentPermitDecidedPayload,
   W3FormatTemplateRegisteredPayload,
   W3LandGrantedPayload,
   W3PropertyRegisteredPayload,
@@ -131,6 +133,45 @@ function applyConstructionCompleted(
       parcelAreaM2: { ...ledger.parcelAreaM2, [payload.ledger.parcelId]: payload.parcelAreaSqm },
     };
   next = { ...next, premises: { ...premises, builtStock: ledger } };
+  const loc = payload.createdLocation;
+  if (loc !== undefined) {
+    const parent = next.locations[loc.parentLocationId];
+    if (parent?.connections !== undefined && next.locations[loc.locationId] === undefined) {
+      const locationId = asLocationId(loc.locationId);
+      next = {
+        ...next,
+        locations: {
+          ...next.locations,
+          [loc.locationId]: {
+            locationId,
+            name: loc.name,
+            kind: loc.kind,
+            capacity: loc.capacity,
+            activityAffinities: [],
+            source: `built-stock:${payload.ledger.parcelId}:${payload.ledger.buildingId}`,
+            connections: [
+              {
+                targetLocationId: parent.locationId,
+                travelDurationSeconds: loc.travelDurationSeconds,
+              },
+            ],
+            ...(parent.regionId === undefined ? {} : { regionId: parent.regionId }),
+            ...(parent.areaId === undefined ? {} : { areaId: parent.areaId }),
+          },
+          [parent.locationId]: {
+            ...parent,
+            connections: [
+              ...parent.connections,
+              {
+                targetLocationId: locationId,
+                travelDurationSeconds: loc.travelDurationSeconds,
+              },
+            ],
+          },
+        },
+      };
+    }
+  }
   return next;
 }
 
@@ -272,9 +313,9 @@ export function applyW3PropertyEvent(
     // --- permits and construction ----------------------------------------------------------------
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {
-      const p = payload as W3EventPayloadByType['DevelopmentPermitApplied'];
+      const p = payload as W3DevelopmentPermitDecidedPayload;
       assertDevelopmentPermit(p.permit);
-      return update(projection, (state) => {
+      const next = update(projection, (state) => {
         const permits = state.permits ?? {};
         const before = permits[p.permit.permitId];
         if (type === 'DevelopmentPermitApplied' && before !== undefined)
@@ -283,6 +324,9 @@ export function applyW3PropertyEvent(
           throw new Error(`permit-not-pending:${p.permit.permitId}`);
         return { ...state, permits: { ...permits, [p.permit.permitId]: p.permit } };
       });
+      return type === 'DevelopmentPermitDecided'
+        ? withTransaction(next, p.transaction, type)
+        : next;
     }
     case 'ConstructionStarted': {
       const p = payload as ConstructionStartedPayload;

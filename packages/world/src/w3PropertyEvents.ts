@@ -19,11 +19,17 @@ import type { BuiltFloor, BuiltStockLaw, GrantableParcel } from '@aivilization/p
 import type {
   CompositeInventionRefusedPayload,
   CompositeInventionRegisteredPayload,
+  DevelopmentPermitDecidedPayload,
   FormatTemplateRegisteredPayload,
   LandGrantedPayload,
   PropertyRegisteredPayload,
   PropertyTransferredPayload,
 } from './w3Events';
+
+/** A decided permit plus the change-of-use fee transaction when one is charged on grant. */
+export type W3DevelopmentPermitDecidedPayload = DevelopmentPermitDecidedPayload & {
+  readonly transaction?: AccountingTransaction;
+};
 
 /** The frozen registration plus the registrant, the parent quantities and the law's reading. */
 export type W3CompositeRegisteredPayload = CompositeInventionRegisteredPayload & {
@@ -137,6 +143,15 @@ export type ConstructionCompletedPayload = {
   readonly builderId: string;
   readonly parcelAreaSqm: number;
   readonly openLedger?: { readonly law: BuiltStockLaw };
+  /** The reachable map location opened by this building, when its district has a gateway. */
+  readonly createdLocation?: {
+    readonly locationId: string;
+    readonly name: string;
+    readonly kind: 'residence' | 'production' | 'social';
+    readonly capacity: number | null;
+    readonly parentLocationId: string;
+    readonly travelDurationSeconds: number;
+  };
   readonly at: number;
 };
 

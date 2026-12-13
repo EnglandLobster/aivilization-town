@@ -21,7 +21,11 @@ import {
   FIELD_DIFFUSION_SCALE,
   rationDistrictSupply,
 } from '@aivilization/premises';
-import { migrantCandidateOf } from '@aivilization/society';
+import {
+  decideNaturalization,
+  measureNaturalizationClaim,
+  migrantCandidateOf,
+} from '@aivilization/society';
 import {
   createDistrictMapPort,
   planCarriageAgreement,
@@ -513,6 +517,55 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
       ),
     );
   const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
+  const natConditions = context.definition.w3?.naturalization;
+  const naturalization =
+    isName(visitorId) &&
+    inTown !== undefined &&
+    inTown.residentId === undefined &&
+    natConditions !== undefined
+      ? (() => {
+          const claim = measureNaturalizationClaim({
+            claimId: `preview:${visitorId}`,
+            applicantId: visitorId,
+            facts: {
+              arrivedAt: inTown.arrivedAt,
+              ...(inTown.housing === undefined
+                ? {}
+                : {
+                    housing: {
+                      since: inTown.housing.since,
+                      paidThrough: inTown.housing.paidThrough,
+                    },
+                  }),
+              employmentSpans: inTown.employments.map((employment) => ({
+                from: employment.from,
+                ...(employment.to === undefined ? {} : { to: employment.to }),
+              })),
+              factRefs: inTown.factRefs,
+            },
+            at: context.state.world.clock.now,
+          });
+          const decision = decideNaturalization({
+            claim,
+            conditions: natConditions,
+            offered: {},
+          });
+          return {
+            eligible: decision.accepted,
+            ...(decision.accepted ? {} : { missingReason: decision.reason }),
+            residentDays: claim.residentDays,
+            employedDays: claim.employedDays,
+            lawfulHousing: claim.lawfulHousing,
+            arrearsDays: claim.arrearsDays,
+            conditions: {
+              minimumResidentDays: natConditions.minimumResidentDays,
+              minimumEmployedDays: natConditions.minimumEmployedDays,
+              requiresLawfulHousing: natConditions.requiresLawfulHousing,
+              maximumArrearsDays: natConditions.maximumArrearsDays,
+            },
+          };
+        })()
+      : undefined;
   return read({
     ...(candidate === undefined ? {} : { candidate }),
     ...(inTown === undefined
@@ -526,6 +579,7 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
             ...(inTown.housing === undefined ? {} : { housing: inTown.housing }),
           },
         }),
+    ...(naturalization === undefined ? {} : { naturalization }),
     ...(offers.length === 0 ? {} : { offers }),
     rentsPerM2ByDistrict: rents,
     seriesPublished: city.seriesPublished ?? {},

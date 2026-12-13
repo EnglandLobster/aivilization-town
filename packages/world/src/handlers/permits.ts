@@ -36,8 +36,13 @@ import {
 import type { WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { builtStockLedgerOf } from './builtStock';
+import { readW3CityProjection } from './districts';
 import {
+  balancedTransaction,
+  propertyPartyAccount,
+  propertyPartyBalance,
   propertyRegistryOf,
+  TREASURY_ACCOUNT,
   w3Accepted,
   w3Refused,
   type W3PropertyHandlerResult,
@@ -115,9 +120,42 @@ export function handlePermitDecide(input: {
     at: input.at,
   });
   if (!decision.accepted) return w3Refused(decision.reason);
+  const fee =
+    decision.permit.status === 'granted' && decision.permit.workKind === 'change-of-use'
+      ? input.terms.changeOfUseFee
+      : 0;
+  let transaction;
+  if (fee > 0) {
+    const balance = propertyPartyBalance(input.projection, decision.permit.applicantId) ?? 0;
+    if (balance + 1e-9 < fee) return w3Refused('permit:change-of-use-fee-unpaid');
+    transaction = balancedTransaction(
+      `${input.permitId}:change-of-use-fee`,
+      'permit-change-of-use-fee',
+      [
+        {
+          account: propertyPartyAccount(input.projection, decision.permit.applicantId),
+          amount: -fee,
+        },
+        { account: TREASURY_ACCOUNT, amount: fee },
+      ],
+    );
+  }
   return w3Accepted(
-    [{ type: 'DevelopmentPermitDecided', payload: { permit: decision.permit, at: input.at } }],
-    { permitId: input.permitId, status: decision.permit.status },
+    [
+      {
+        type: 'DevelopmentPermitDecided',
+        payload: {
+          permit: decision.permit,
+          at: input.at,
+          ...(transaction === undefined ? {} : { transaction }),
+        },
+      },
+    ],
+    {
+      permitId: input.permitId,
+      status: decision.permit.status,
+      ...(fee > 0 ? { changeOfUseFee: fee } : {}),
+    },
   );
 }
 
@@ -222,6 +260,7 @@ export function handleConstructionComplete(input: {
   readonly law: BuiltStockLaw;
   readonly wasteBps: number;
   readonly parcelAreaSqm: number;
+  readonly districtId?: string;
   readonly processId: string;
   readonly actorId: string;
   readonly at: number;
@@ -283,6 +322,35 @@ export function handleConstructionComplete(input: {
   if (!registration.accepted) return w3Refused(registration.reason);
   const { type: _type, ...builtPayload } = completion.event;
   void _type;
+  const gatewayId =
+    input.districtId === undefined
+      ? undefined
+      : readW3CityProjection(projection)?.districts?.gateways[input.districtId];
+  const parentId =
+    gatewayId !== undefined && projection.locations[gatewayId]?.connections !== undefined
+      ? gatewayId
+      : Object.values(projection.locations)
+          .filter((loc) => loc.connections !== undefined)
+          .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0]?.locationId;
+  const locationId = `built-${open.buildingId}`;
+  const residentialArea = open.floors
+    .filter((floor) => floor.use === 'residential')
+    .reduce((sum, floor) => sum + floor.areaM2, 0);
+  const createdLocation =
+    parentId !== undefined && projection.locations[locationId] === undefined
+      ? {
+          locationId,
+          name:
+            residentialArea > 0 ? `新建住宅（${open.parcelId}）` : `新建建筑（${open.parcelId}）`,
+          kind: (residentialArea > 0 ? 'residence' : 'production') as
+            | 'residence'
+            | 'production'
+            | 'social',
+          capacity: residentialArea > 0 ? Math.max(1, Math.floor(residentialArea / 20)) : null,
+          parentLocationId: parentId,
+          travelDurationSeconds: 180,
+        }
+      : undefined;
   return w3Accepted(
     [
       {
@@ -292,6 +360,7 @@ export function handleConstructionComplete(input: {
           builderId: open.builderId,
           parcelAreaSqm: input.parcelAreaSqm,
           ...(opening ? { openLedger: { law: input.law } } : {}),
+          ...(createdLocation === undefined ? {} : { createdLocation }),
           at: input.at,
         },
       },
@@ -302,6 +371,7 @@ export function handleConstructionComplete(input: {
       processId: open.processId,
       buildingId: open.buildingId,
       propertyId: title.propertyId,
+      ...(createdLocation === undefined ? {} : { locationId: createdLocation.locationId }),
       built: constructionLedger.materialToBuiltByCommodity,
       waste: constructionLedger.wasteByCommodity,
     },

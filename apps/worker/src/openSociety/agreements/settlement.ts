@@ -27,6 +27,7 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { executeRoutineTool } from '../routines/routineTools';
+import { sameShift } from '../routines/routineSpec';
 
 export type SettlementPorts = {
   readonly policies: WorldCommandPolicies;
@@ -222,17 +223,35 @@ export function settleLegs(input: {
         });
       add({ worldEvents: events });
     } else if (leg.kind === 'habit') {
-      // The keeper's own habit from now on, written as they would write it themselves.
+      // The keeper's own habit from now on, written as they would write it themselves. A new shift
+      // at a workplace where the keeper already keeps one with other hours is that shift moved:
+      // the manager changed the hours of the same job, so the old ones go rather than clash.
+      const moved =
+        leg.spec.kind === 'commute-work'
+          ? (running.residents[leg.from]?.routines ?? []).find(
+              (routine) =>
+                routine.status === 'active' &&
+                routine.spec.kind === 'commute-work' &&
+                routine.spec.placeId === leg.spec.placeId,
+            )
+          : undefined;
       const habit = executeRoutineTool(
         running,
         input.manifest,
         leg.from,
         'routines.set',
-        leg.spec,
+        moved === undefined || sameShift(moved.spec, leg.spec)
+          ? leg.spec
+          : { ...leg.spec, id: moved.id, expectedRevision: moved.revision },
         `${input.requestId}:habit-${index}`,
       );
       add(habit.effects);
-      acts.push({ habit: (habit.data as { routine?: { id?: string } } | undefined)?.routine?.id });
+      const kept = habit.data as { routine?: { id?: string }; already?: string } | undefined;
+      // The same shift the keeper already has is that habit (no second one, no clash).
+      acts.push({
+        habit: kept?.routine?.id,
+        ...(kept?.already === undefined ? {} : { already: kept.already }),
+      });
     } else if (leg.kind === 'pledge') {
       const asset = leg.asset;
       if (asset.kind === 'goods') {

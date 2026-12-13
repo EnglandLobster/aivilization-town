@@ -35,7 +35,7 @@ import {
   FISHBOWL_TREASURY,
   fishbowlPublicPosts,
 } from './fishbowl';
-import { GEN2_CLAUSES } from './gen2';
+import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
@@ -258,6 +258,7 @@ export function countyTownG2DefinitionFor(
       id: COUNTY_G2_DEFINITION_ID,
       gen2: {
         ...GEN2_CLAUSES,
+        scheduling: GEN2_SCALE_SCHEDULING,
         opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
         ...SUBSTRATE_CLAUSES,
       },

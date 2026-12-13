@@ -1432,26 +1432,35 @@ const organisation: AffordanceProvider = {
               },
             }),
           });
-          for (const employee of [...e.employeeAgentIds].sort())
-            if (shop !== undefined)
-              out.push({
-                identity: ['shift', e.enterpriseId, employee],
-                snapshot: [],
-                label: `给 ${nameOf(c, employee)}（${employee}）排班：when=每天几点到几点（如 08:00-16:00），在${e.name}做${e.occupationName}；对方答应后照班上工`,
-                asks: ['when'],
-                call: ({ when }) => {
-                  const [leaveAt, workUntil] = clockSpan(when ?? '');
-                  return {
-                    name: 'agreements.propose',
-                    arguments: {
-                      to: employee,
-                      text: `请你每天 ${leaveAt} 到 ${workUntil} 来${e.name}做${e.occupationName}`,
-                      template: 'shift',
-                      values: { occupation: e.occupationName, place: shop, leaveAt, workUntil },
-                    },
-                  };
-                },
-              });
+          for (const employee of [...e.employeeAgentIds].sort()) {
+            if (shop === undefined) continue;
+            // A shift already offered and waiting is not offered again from the menu; one already
+            // agreed is said on the line, as an order book shows what was ordered (live run 4: one
+            // employer sent the same shift twice; 13 offers among 112 repeated an earlier one).
+            const shifts = shiftsWith(c, employee, shop);
+            if (shifts.waiting !== undefined) continue;
+            out.push({
+              identity: ['shift', e.enterpriseId, employee],
+              snapshot: [shifts.agreed?.id ?? ''],
+              label:
+                shifts.agreed === undefined
+                  ? `给 ${nameOf(c, employee)}（${employee}）排班：when=每天几点到几点（如 08:00-16:00），在${e.name}做${e.occupationName}；对方答应后照班上工`
+                  : `给 ${nameOf(c, employee)}（${employee}）改班：现在按 ${shifts.agreed.id} 每天 ${shifts.agreed.hours} 上工；when=新的钟点（如 09:00-17:00）`,
+              asks: ['when'],
+              call: ({ when }) => {
+                const [leaveAt, workUntil] = clockSpan(when ?? '');
+                return {
+                  name: 'agreements.propose',
+                  arguments: {
+                    to: employee,
+                    text: `请你每天 ${leaveAt} 到 ${workUntil} 来${e.name}做${e.occupationName}`,
+                    template: 'shift',
+                    values: { occupation: e.occupationName, place: shop, leaveAt, workUntil },
+                  },
+                };
+              },
+            });
+          }
         }
       }
       out.push(...foundingHere(c));
@@ -1459,6 +1468,35 @@ const organisation: AffordanceProvider = {
     },
   },
 };
+
+/** The shifts this resident offered an employee at a shop: one still waiting, the latest agreed. */
+function shiftsWith(
+  c: AffordanceContext,
+  employee: string,
+  shop: string,
+): {
+  readonly waiting?: { readonly id: string };
+  readonly agreed?: { readonly id: string; readonly hours: string };
+} {
+  let waiting: { readonly id: string } | undefined;
+  let agreed: { readonly id: string; readonly hours: string; readonly at: number } | undefined;
+  for (const a of Object.values(c.state.agreements?.agreements ?? {})) {
+    if (a.proposerId !== c.actorId || a.counterpartyId !== employee) continue;
+    const leg = a.legs.find((l) => l.kind === 'habit' && l.spec.placeId === shop);
+    if (leg?.kind !== 'habit') continue;
+    if (a.status === 'open') waiting = { id: a.id };
+    else if (a.status === 'accepted' && (agreed === undefined || (a.decidedAt ?? 0) >= agreed.at))
+      agreed = {
+        id: a.id,
+        hours: `${String(leg.spec.leaveAt)}-${String(leg.spec.workUntil)}`,
+        at: a.decidedAt ?? 0,
+      };
+  }
+  return {
+    ...(waiting === undefined ? {} : { waiting }),
+    ...(agreed === undefined ? {} : { agreed: { id: agreed.id, hours: agreed.hours } }),
+  };
+}
 
 /** How many go on a shelf: the quantity written (1 is `do`'s default: all), at most what is held. */
 const shelfOf = (quantity: number, held: number) =>

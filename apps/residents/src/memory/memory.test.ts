@@ -20,6 +20,7 @@ import { RESIDENT_AGENT_SYSTEM_PROMPT } from '../residentAgentPrompt';
 import { episodeOf, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import {
   CHECKPOINT_HEADINGS,
+  foldRequest,
   memorySections,
   memoryText,
   parseCheckpoint,
@@ -169,6 +170,7 @@ test('a fold is kept only with every heading; citations it cannot back are repor
     ok: true,
     text: CHECKPOINT,
     unknownRefs: [],
+    wrongNames: [],
   });
   const invented = CHECKPOINT.replace('[E1]', '[E7]').replace('msg-abc12345', 'msg-feedbeef99');
   expect(parseCheckpoint(invented, { lastSeq: 1, material: 'msg-abc12345' })).toMatchObject({
@@ -409,4 +411,57 @@ test('the first message is byte-identical across towns, residents and the memory
   expect(new Set(firsts.map((first) => JSON.stringify(first))).size).toBe(1);
   // The town's facts are in the user message instead.
   for (const head of userHeads) expect(head).toMatch(/^TOWN REFERENCE/u);
+});
+
+test('a name the resident wrote keeps the id the town showed it with; a fold checks old pairs', () => {
+  // The town's ledger line names 郭丽娟 with her id; no card shows her. The handoff names her.
+  const lived = context({
+    personCards: [{ id: 'g2-r20', name: '王海涛', why: ['here'], facts: [] }],
+    stakes: { lines: [{ text: '账：郭丽娟（g2-r33）欠你 750 元，Day 5 · 09:00 到期' }] },
+  });
+  const episode = episodeOf({
+    seq: 1,
+    turnId: 'turn-1-r1',
+    context: lived,
+    end: 'waiting',
+    handoff: '郭丽娟欠我750元Day5到期；王海涛在身边。',
+    wake: [],
+    heldCalls: [],
+    tier: 'dossier',
+  });
+  expect(episode.people).toEqual(['g2-r20', 'g2-r33']);
+  expect(episode.names).toEqual({ 'g2-r20': '王海涛', 'g2-r33': '郭丽娟' });
+  // An old memory that paired 郭丽娟 with g2-r20 (round 3, copied through three folds) is named
+  // to the fold with the roster, so it is corrected rather than copied on.
+  const wrong = CHECKPOINT.replace('（无）', '- 郭丽娟 (g2-r20) 欠我 750 元 [E1]');
+  const memory = projectWorkingMemory([
+    episode,
+    {
+      type: 'checkpoint',
+      through: 1,
+      turnId: 'turn-1-r1',
+      at: 1,
+      text: wrong,
+      unknownRefs: [],
+      promptVersion: 'x',
+    },
+    { ...episode, seq: 2, turnId: 'turn-2-r1' },
+  ]);
+  const request = foldRequest(memory, { checkpointChars: 600, episodeTokens: 180 });
+  expect(request).toContain(
+    '名册（镇上记下的名字和 id，以此为准）：王海涛（g2-r20）、郭丽娟（g2-r33）',
+  );
+  expect(request).toContain('- 郭丽娟（g2-r20）：g2-r20 是 王海涛，郭丽娟 是 g2-r33');
+  expect(request).toContain('牵涉：王海涛（g2-r20）、郭丽娟（g2-r33）');
+  const parsed = parseCheckpoint(wrong, {
+    lastSeq: 2,
+    material: request,
+    roster: new Map([
+      ['g2-r20', '王海涛'],
+      ['g2-r33', '郭丽娟'],
+    ]),
+  });
+  expect(parsed.ok && parsed.wrongNames).toEqual([
+    '郭丽娟（g2-r20）：g2-r20 是 王海涛，郭丽娟 是 g2-r33',
+  ]);
 });

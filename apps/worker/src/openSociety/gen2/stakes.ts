@@ -23,10 +23,30 @@ export type StakesDebt = {
   readonly overdue: boolean;
   readonly label?: string;
 };
+/** An agreement of mine as I see it: one I offered still waiting, or one made lately or standing. */
+export type StakesAgreement = {
+  readonly ref: string;
+  readonly counterparty: StakesParty;
+  readonly text: string;
+  readonly youProposed: boolean;
+  /** Open: the instant the offer lapses. Accepted: the instant it was made. */
+  readonly at: number;
+  /** A habit one side keeps under it (a shift), as the agreement words it. */
+  readonly habit?: string;
+};
 export type StakesLedger = {
   readonly version: typeof STAKES_VERSION;
   readonly iOwe: readonly StakesDebt[];
   readonly owedToMe: readonly StakesDebt[];
+  /**
+   * What I agreed with whom, as an order confirmation: offers I made that still wait for an answer,
+   * and agreements made in the last day or still standing (a shift). Live runs 3 and 4: residents
+   * who did not see their own offer or its acceptance offered the same thing again (13 repeated offers among 112).
+   */
+  readonly waiting: readonly StakesAgreement[];
+  readonly agreed: readonly StakesAgreement[];
+  /** Offers of mine the other side turned down in the last day (live run 4: 5 sales re-offered). */
+  readonly declined: readonly StakesAgreement[];
   readonly competitions: readonly {
     readonly id: string;
     readonly kind: string;
@@ -49,6 +69,8 @@ export type StakesLedger = {
 };
 
 const DAY_MS = 86_400_000;
+const clip = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 export function stakesFor(
   state: OpenSocietyState,
@@ -72,7 +94,11 @@ export function stakesFor(
     if (o.content.kind !== 'money') continue;
     const mine = o.debtorId === actorId;
     if (!mine && o.creditorId !== actorId) continue;
-    const label = labels.get(o.id);
+    // An agreement's debt names the agreement it came from: a wage owed is the hire it pays.
+    const source = o.source.kind === 'agreement' ? agreements!.agreements[o.source.id] : undefined;
+    const label =
+      labels.get(o.id) ??
+      (source === undefined ? undefined : `约定 ${source.id}「${clip(source.text, 24)}」`);
     const entry: StakesDebt = {
       contractId: o.id,
       counterparty: party(mine ? o.creditorId : o.debtorId),
@@ -83,6 +109,35 @@ export function stakesFor(
     };
     (mine ? iOwe : owedToMe).push(entry);
   }
+  const waiting: StakesAgreement[] = [];
+  const agreed: StakesAgreement[] = [];
+  const declined: StakesAgreement[] = [];
+  for (const a of Object.values(agreements?.agreements ?? {})) {
+    if (a.proposerId !== actorId && a.counterpartyId !== actorId) continue;
+    const youProposed = a.proposerId === actorId;
+    const habit = a.legs.find((leg) => leg.kind === 'habit');
+    const entry = {
+      ref: a.id,
+      counterparty: party(youProposed ? a.counterpartyId : a.proposerId),
+      text: a.text,
+      youProposed,
+      ...(habit?.kind === 'habit' ? { habit: habit.summary } : {}),
+    };
+    if (a.status === 'open' && youProposed) waiting.push({ ...entry, at: a.expiresAt });
+    else if (
+      a.status === 'accepted' &&
+      a.decidedAt !== undefined &&
+      (habit !== undefined || a.decidedAt > now - DAY_MS)
+    )
+      agreed.push({ ...entry, at: a.decidedAt });
+    else if (
+      a.status === 'declined' &&
+      youProposed &&
+      a.decidedAt !== undefined &&
+      a.decidedAt > now - DAY_MS
+    )
+      declined.push({ ...entry, at: a.decidedAt });
+  }
   const byDue = (a: StakesDebt, b: StakesDebt) =>
     a.dueAt - b.dueAt || a.contractId.localeCompare(b.contractId);
   const reference = circumstances?.referenceIncomes.find((entry) => entry.residentId === actorId);
@@ -91,6 +146,10 @@ export function stakesFor(
     version: STAKES_VERSION,
     iOwe: iOwe.sort(byDue),
     owedToMe: owedToMe.sort(byDue),
+    waiting: waiting.sort((a, b) => a.at - b.at || a.ref.localeCompare(b.ref)),
+    // Newest first: the one just made is the one a resident is about to make again.
+    agreed: agreed.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref)),
+    declined: declined.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref)),
     competitions: (circumstances?.competitions ?? [])
       .filter((entry) => entry.contenderIds.includes(actorId))
       .map((entry) => ({
@@ -169,6 +228,9 @@ export function stakesParties(ledger: StakesLedger): readonly string[] {
     ...ledger.owedToMe.map((debt) => debt.counterparty.id),
     ...ledger.competitions.flatMap((entry) => entry.rivals.map((rival) => rival.id)),
     ...ledger.disputes.flatMap((entry) => entry.others.map((other) => other.id)),
+    ...ledger.waiting.map((entry) => entry.counterparty.id),
+    ...ledger.agreed.map((entry) => entry.counterparty.id),
+    ...ledger.declined.map((entry) => entry.counterparty.id),
   ];
 }
 
@@ -187,14 +249,15 @@ export function stakesLines(
   const when = (at: number) => formatTownClock(at, dayLengthMs).label;
   // The ledger holds cents (money-cents-v1); a line reads in yuan.
   const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
+  const who = (party: StakesParty) => `${party.name}（${party.id}）`;
   const debt = (entry: StakesDebt, owe: boolean) => {
-    const who = `${entry.counterparty.name}（${entry.counterparty.id}）`;
+    const them = who(entry.counterparty);
     const what = entry.label === undefined ? '' : `（${entry.label}）`;
     const due = entry.overdue ? `${when(entry.dueAt)} 已到期未清` : `${when(entry.dueAt)} 到期`;
     // agreements-v1 settles a money obligation at its due time from the debtor's account.
     return owe
-      ? `账：你欠${who} ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期镇上自动从你账上付，不用再给）'}`
-      : `账：${who}欠你 ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期自动付到你账上）'}`;
+      ? `账：你欠${them} ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期镇上自动从你账上付，不用再给）'}`
+      : `账：${them}欠你 ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期自动付到你账上）'}`;
   };
   const lines = [
     ...[
@@ -204,6 +267,24 @@ export function stakesLines(
       .sort((a, b) => a.entry.dueAt - b.entry.dueAt)
       .slice(0, limit)
       .map(({ entry, owe }) => debt(entry, owe)),
+    ...ledger.waiting
+      .slice(0, limit)
+      .map(
+        (entry) =>
+          `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」还在等对方答复（${when(entry.at)} 前）`,
+      ),
+    ...ledger.agreed
+      .slice(0, limit)
+      .map(
+        (entry) =>
+          `约：${entry.ref}「${clip(entry.text, 30)}」已成约（${entry.youProposed ? `${who(entry.counterparty)}答应了你` : `你答应了${who(entry.counterparty)}`}，${when(entry.at)}）${entry.habit === undefined ? '' : `，照班：${clip(entry.habit, 40)}`}`,
+      ),
+    ...ledger.declined
+      .slice(0, limit)
+      .map(
+        (entry) =>
+          `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」对方没答应（${when(entry.at)}）`,
+      ),
     ...ledger.competitions.map(
       (entry) =>
         `争：你和${entry.rivals.map((rival) => `${rival.name}（${rival.id}）`).join('、')}${

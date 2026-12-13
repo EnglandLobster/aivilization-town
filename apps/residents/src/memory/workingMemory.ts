@@ -40,6 +40,12 @@ export type Episode = {
   readonly acts: readonly string[];
   /** People this wake involved: those the town brought before the resident and those they addressed. */
   readonly people: readonly string[];
+  /**
+   * Their names as the town wrote them when the wake was lived (id → name). A later fold reads an
+   * old episode without the context it was lived in; a bare id beside a name in the handoff was
+   * paired by guess (round 3: "郭丽娟 (g2-r20)" for g2-r33, copied through three folds).
+   */
+  readonly names?: Readonly<Record<string, string>>;
   /** Source ids of this wake's records (`memory_search {"sourceId": …}`). */
   readonly sources: readonly string[];
   /** Which tier lived it. */
@@ -58,6 +64,8 @@ export type Checkpoint = {
   readonly tail?: string;
   /** Citations that name neither a known episode nor an id in the material it was written from. */
   readonly unknownRefs: readonly string[];
+  /** "名字（ID）" pairs the roster contradicts (`nameIdMismatches`), for the record. */
+  readonly wrongNames?: readonly string[];
   readonly promptVersion: string;
 };
 export type MemoryEvent = Episode | Checkpoint;
@@ -150,6 +158,10 @@ const ACT_CHARS = 90;
  * keeps them), the handoff as written, who was involved.
  */
 export function episodeLine(episode: Episode, nameOf: (id: string) => string = (id) => id) {
+  const named = (id: string) => {
+    const name = episode.names?.[id];
+    return name === undefined ? nameOf(id) : `${name}（${id}）`;
+  };
   const acts = episode.acts
     .slice(0, ACTS_SHOWN)
     .map((act) => (act.length > ACT_CHARS ? `${act.slice(0, ACT_CHARS - 1)}…` : act));
@@ -158,7 +170,7 @@ export function episodeLine(episode: Episode, nameOf: (id: string) => string = (
     `[E${episode.seq}] ${when(episode)}`,
     ...(acts.length === 0 ? [] : [`做成：${acts.join('；')}${more > 0 ? `；另 ${more} 项` : ''}`]),
     episode.text === '' ? '（没写交接）' : `我写的：${oneLine(episode.text)}`,
-    ...(episode.people.length === 0 ? [] : [`牵涉：${episode.people.map(nameOf).join('、')}`]),
+    ...(episode.people.length === 0 ? [] : [`牵涉：${episode.people.map(named).join('、')}`]),
   ];
   return parts.join('｜');
 }
@@ -288,6 +300,54 @@ export function memoryText(
     .join('\n\n');
 }
 
+/** A resident id as the towns write them: g2-r07, ctv2-r114, bl:ctv2-r052. */
+const PERSON_ID = String.raw`[a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+`;
+const NAME_THEN_ID = new RegExp(
+  String.raw`(\p{Script=Han}{2,6})\s*[（(]\s*(${PERSON_ID})\s*[）)]`,
+  'gu',
+);
+const ID_THEN_NAME = new RegExp(
+  String.raw`(?<![a-z0-9:-])(${PERSON_ID})\s*[：:]?\s*(\p{Script=Han}{2,6})`,
+  'gu',
+);
+
+/** The "名字（ID）" pairs a text writes, as written (the name may carry words before it). */
+export function namedPairs(text: string): { readonly name: string; readonly id: string }[] {
+  return [...text.matchAll(NAME_THEN_ID)].map((m) => ({ name: m[1]!, id: m[2]! }));
+}
+
+/** Everyone the memory's episodes name, id → name as the town wrote it (the latest wins). */
+export function rosterOf(
+  memory: Pick<WorkingMemory, 'episodes'>,
+  more: ReadonlyMap<string, string> = new Map(),
+): Map<string, string> {
+  const roster = new Map<string, string>();
+  for (const episode of memory.episodes)
+    for (const [id, name] of Object.entries(episode.names ?? {})) roster.set(id, name);
+  for (const [id, name] of more) if (name !== id && name !== '') roster.set(id, name);
+  return roster;
+}
+
+/**
+ * The name/ID pairs in a text that the roster contradicts: "郭丽娟（g2-r20）" where g2-r20 is someone
+ * else and 郭丽娟 is on the roster under another id. A name the roster does not know is not judged.
+ */
+export function nameIdMismatches(text: string, roster: ReadonlyMap<string, string>): string[] {
+  const idOf = new Map<string, string>();
+  for (const [id, name] of roster) if (!idOf.has(name)) idOf.set(name, id);
+  const names = [...idOf.keys()].sort((a, b) => b.length - a.length);
+  const out = new Set<string>();
+  const judge = (id: string, fits: (name: string) => boolean) => {
+    const name = names.find(fits);
+    const real = roster.get(id);
+    if (name === undefined || real === undefined || real === name) return;
+    out.add(`${name}（${id}）：${id} 是 ${real}，${name} 是 ${idOf.get(name)}`);
+  };
+  for (const m of text.matchAll(NAME_THEN_ID)) judge(m[2]!, (name) => m[1]!.endsWith(name));
+  for (const m of text.matchAll(ID_THEN_NAME)) judge(m[1]!, (name) => m[2]!.startsWith(name));
+  return [...out];
+}
+
 /** The fold request: the previous checkpoint and the raw episodes it is to take in. */
 export function foldRequest(
   memory: WorkingMemory,
@@ -300,11 +360,24 @@ export function foldRequest(
     readonly inConversation?: boolean;
     /** The town's settlements of this resident's money obligations over the last day. */
     readonly townMoney?: readonly string[];
+    /** People the waking context names, id → name, beside those the episodes recorded. */
+    readonly known?: ReadonlyMap<string, string>;
   },
 ): string {
   const nameOf = input.nameOf ?? ((id: string) => id);
   const previous = memory.checkpoint;
   const pending = memory.pending;
+  // The roster the fold checks every "名字（ID）" against: the names the town wrote when each
+  // episode was lived, and the people of this wake. A pair the old memory got wrong is named, so
+  // the fold corrects it instead of copying it on.
+  const roster = rosterOf(memory, input.known);
+  const wrong = previous === undefined ? [] : nameIdMismatches(previous.text, roster);
+  // Only the people this fold's material names: the episodes it takes in and the old memory.
+  const named = new Set(pending.flatMap((episode) => episode.people));
+  for (const [id, name] of roster)
+    if (previous?.text.includes(id) === true || previous?.text.includes(name) === true)
+      named.add(id);
+  const shown = [...roster].filter(([id]) => named.has(id));
   return [
     `整理记忆：把${input.inConversation ? '这段对话里的经历和下面' : '下面'}这些经历并进你自己的记忆。之后醒来时，你面前是这份记忆、最近几次醒来你写的交接原文，以及和当时牵涉的人有关的旧经历原文${input.inConversation ? '；这段对话里较早的内容会收起' : ''}。这是你的记忆，不是镇上的记录：事实以镇上的记录为准。`,
     '',
@@ -316,6 +389,7 @@ export function foldRequest(
     '- 欠账与说好的事：写清谁欠谁、对方 id、什么、多少、什么时候；我对别人说过要做的事和别人对我说过的也算。已了结的移到“经过”。',
     '- 钱：下面“钱的进出”是从这些经历里做成的事数出来的，次数和金额以它为准。同一个人同样的金额付了几次就写几次（多付的写进欠账与说好的事）；用 respond pay 结清的账从欠账里移到经过。',
     '- 对人的看法：每人一行，以对方 id 开头。',
+    '- 人名和 id：按下面的名册写，名字和 id 要对上；名册里没有的人不要猜 id，只写名字。',
     '- 以经历原文为准：旧记忆里仍然成立的条目连同出处原样保留；被新经历推翻、办完或过时的改写或移走。不要写经历里没有的事。',
     '- “经过”按时间从旧到新；太长时把最旧的几条并成一条，保留它们的出处。',
     `- 总长不超过约 ${input.checkpointChars} 字。只输出这六节，不调用工具，不写别的话。`,
@@ -324,6 +398,18 @@ export function foldRequest(
       ? '你以前整理过的记忆：还没有。'
       : `你以前整理过的记忆（截至 E${previous.through}，${when(previous)}）：\n${previous.text}`,
     '',
+    ...(shown.length === 0
+      ? []
+      : [
+          `名册（镇上记下的名字和 id，以此为准）：${shown
+            .sort(([a], [b]) => a.localeCompare(b, 'en'))
+            .map(([id, name]) => `${name}（${id}）`)
+            .join('、')}`,
+          '',
+        ]),
+    ...(wrong.length === 0
+      ? []
+      : ['旧记忆里这些名字和 id 对不上（按名册改正）：', ...wrong.map((line) => `- ${line}`), '']),
     ...moneyLines(pending, nameOf),
     // Round 3: a fold kept "20:00 自动扣款" as owed after the town had settled it.
     ...((input.townMoney ?? []).length === 0
@@ -381,7 +467,12 @@ export function moneyLines(
 const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
 
 export type ParsedCheckpoint =
-  | { readonly ok: true; readonly text: string; readonly unknownRefs: readonly string[] }
+  | {
+      readonly ok: true;
+      readonly text: string;
+      readonly unknownRefs: readonly string[];
+      readonly wrongNames: readonly string[];
+    }
   | { readonly ok: false; readonly missing: readonly string[] };
 
 /**
@@ -391,7 +482,12 @@ export type ParsedCheckpoint =
  */
 export function parseCheckpoint(
   reply: string,
-  input: { readonly lastSeq: number; readonly material: string },
+  input: {
+    readonly lastSeq: number;
+    readonly material: string;
+    /** The fold's roster (`rosterOf`): pairs it contradicts are reported as `wrongNames`. */
+    readonly roster?: ReadonlyMap<string, string>;
+  },
 ): ParsedCheckpoint {
   const start = reply.indexOf(CHECKPOINT_HEADINGS[0]);
   const text = (start < 0 ? reply : reply.slice(start)).trim();
@@ -404,7 +500,12 @@ export function parseCheckpoint(
   for (const bracket of text.matchAll(/\[([^\]]*)\]/gu))
     for (const id of bracket[1]!.matchAll(RECORD_ID))
       if (!input.material.includes(id[0])) unknown.add(id[0]);
-  return { ok: true, text, unknownRefs: [...unknown].sort() };
+  return {
+    ok: true,
+    text,
+    unknownRefs: [...unknown].sort(),
+    wrongNames: input.roster === undefined ? [] : nameIdMismatches(text, input.roster),
+  };
 }
 
 /**

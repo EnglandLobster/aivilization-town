@@ -18,6 +18,7 @@ import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
 import { caseJudgeOf, dayLengthOf } from './agreementPolicy';
+import { sameShift } from '../routines/routineSpec';
 
 type Names = (id: string) => string;
 const clip = (text: string, max: number) =>
@@ -117,10 +118,20 @@ export function pendingRequestLines(
   for (const id of s.openAgreements) {
     const a = s.agreements[id]!;
     if (a.counterpartyId !== actorId) continue;
+    // A shift the resident already keeps is said as such: answering it changes nothing.
+    const kept = (state.residents[actorId]?.routines ?? []).filter((r) => r.status === 'active');
+    const same = a.legs.some(
+      (leg) =>
+        leg.kind === 'habit' &&
+        leg.from === actorId &&
+        kept.some((routine) => sameShift(routine.spec, leg.spec)),
+    );
     lines.push(
       `[${a.id}] ${name(a.proposerId)}提议「${clip(a.text, 50)}」：${a.legs
         .map((leg) => legLine(leg, actorId, name, day))
-        .join('；')}。${timeText(a.expiresAt, day)}前答复（答应/拒绝/还价）`,
+        .join(
+          '；',
+        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}。${timeText(a.expiresAt, day)}前答复（答应/拒绝/还价）`,
     );
   }
   for (const id of s.openObligations) {

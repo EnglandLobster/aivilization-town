@@ -156,16 +156,26 @@ export function executeNearbyTool(
       )
     : [];
   const asleep = (id: string) => residentActivityStage(state, id).stage === 'sleeping';
+  const named = autoRecipients ? [] : [...new Set(stringArrayArg(args, 'recipientIds'))];
+  // Named beyond `maxSpeakingTo` (a table of people): the first ones, awake first, are spoken to
+  // and the rest hear it as bystanders, not woken, when the town has overhearing-v1. The cap bounds
+  // who is woken and answers, not who may hear; live run 4 refused 15 greetings to a table of four
+  // to six for naming them all. Without overhearing the cap stays a refusal.
+  const awakeFirst = (ids: readonly string[]) => [
+    ...ids.filter((id) => !asleep(id)),
+    ...ids.filter(asleep),
+  ];
+  const overflowHeard = overhearing !== undefined && named.length > policy.maxSpeakingTo;
   const recipientIds = autoRecipients
-    ? [...present.filter((id) => !asleep(id)), ...present.filter(asleep)].slice(
-        0,
-        policy.maxSpeakingTo,
-      )
-    : [...new Set(stringArrayArg(args, 'recipientIds'))];
+    ? awakeFirst(present).slice(0, policy.maxSpeakingTo)
+    : overflowHeard
+      ? awakeFirst(named).slice(0, policy.maxSpeakingTo)
+      : named;
   if (autoRecipients && recipientIds.length === 0) throw new ToolRefusal('no-one-nearby');
   if (recipientIds.length === 0) throw new ToolRefusal('no-recipients');
   if (recipientIds.length > policy.maxSpeakingTo)
     throw new ToolRefusal('too-many-recipients', { maxSpeakingTo: policy.maxSpeakingTo });
+  const alsoNamed = overflowHeard ? named.filter((id) => !recipientIds.includes(id)) : [];
   const content = stringArg(args, 'content');
   if (content.trim().length === 0) throw new ToolRefusal('empty-statement');
   if (content.length > policy.maxSpokenChars)
@@ -174,7 +184,8 @@ export function executeNearbyTool(
       maxSpokenChars: policy.maxSpokenChars,
       overBy: content.length - policy.maxSpokenChars,
     });
-  for (const recipientId of recipientIds) {
+  // Everyone named is checked alike: the ones beyond the cap must be here to hear it too.
+  for (const recipientId of [...recipientIds, ...alsoNamed]) {
     if (recipientId === actorId) throw new ToolRefusal('cannot-speak-to-self');
     const recipient = state.residents[recipientId];
     if (recipient === undefined) throw new ToolRefusal(`unknown-recipient:${recipientId}`);
@@ -193,17 +204,21 @@ export function executeNearbyTool(
   const at = state.world.clock.now;
   const whisper = args.whisper === true;
   // overhearing-v1: the others here who are awake and not travelling, in arrival order.
+  // The people named beyond the cap come first, so the cap on bystanders never leaves them out.
+  const awakeHere = (id: string) =>
+    !recipientIds.includes(id) &&
+    state.residents[id]?.deceased === undefined &&
+    residentActivityStage(state, id).stage !== 'sleeping';
+  const namedHearers = alsoNamed.filter(awakeHere);
   const bystanders =
     overhearing === undefined
       ? []
-      : presentResidentIdsAt(state, locationId, actorId)
-          .filter(
-            (id) =>
-              !recipientIds.includes(id) &&
-              state.residents[id]?.deceased === undefined &&
-              residentActivityStage(state, id).stage !== 'sleeping',
-          )
-          .slice(0, overhearing.maxOverhearers);
+      : [
+          ...namedHearers,
+          ...presentResidentIdsAt(state, locationId, actorId).filter(
+            (id) => awakeHere(id) && !namedHearers.includes(id),
+          ),
+        ].slice(0, Math.max(overhearing.maxOverhearers, namedHearers.length));
   const statement: InPersonStatement = {
     id: `spk-${digest([actorId, requestId]).slice(0, 24)}`,
     speakerId: actorId,
@@ -242,8 +257,24 @@ export function executeNearbyTool(
     people,
     provenance: ownerId === actorId ? ('firsthand' as const) : ('message-claim' as const),
   }));
+  // What became of the people named beyond the cap, said to the speaker plainly.
+  const beyond =
+    alsoNamed.length === 0
+      ? {}
+      : {
+          alsoHeard: namedHearers,
+          ...(namedHearers.length < alsoNamed.length
+            ? { asleepDidNotHear: alsoNamed.filter((id) => !namedHearers.includes(id)) }
+            : {}),
+          note: `Spoken to the first ${policy.maxSpeakingTo} (awake first); the others you named heard it standing by and are not woken to answer.`,
+        };
   return {
-    data: reply === undefined ? statement : { ...statement, ...whenHeard(state, statement, reply) },
+    data: {
+      ...(reply === undefined
+        ? statement
+        : { ...statement, ...whenHeard(state, statement, reply) }),
+      ...beyond,
+    },
     effects: { inPersonStatements: [statement], experiences: [...experiences, ...heard] },
   };
 }

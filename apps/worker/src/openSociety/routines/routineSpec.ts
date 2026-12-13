@@ -97,6 +97,26 @@ export function commuteWindowsOverlap(a: RoutineSpec, b: RoutineSpec): boolean {
   );
 }
 
+/**
+ * Whether two `commute-work` habits are the same shift: the same place, the same hours. How one
+ * gets there (travel, coming home) is the keeper's own detail, not part of the shift.
+ */
+export function sameShift(
+  a: RoutineSpec,
+  other: RoutineSpec | Readonly<Record<string, unknown>>,
+): boolean {
+  if (a.kind !== 'commute-work') return false;
+  const b = other as Readonly<Record<string, unknown>>;
+  const minutes = (value: unknown) =>
+    typeof value === 'string' ? parseClockMinutes(value) : undefined;
+  return (
+    a.placeId === b.placeId &&
+    minutes(a.leaveAt) !== undefined &&
+    minutes(a.leaveAt) === minutes(b.leaveAt) &&
+    minutes(a.workUntil) === minutes(b.workUntil)
+  );
+}
+
 /** Field paths that make a specification incomplete or unreasonable, in a stable order. */
 export function routineSpecProblems(
   spec: RoutineSpec,

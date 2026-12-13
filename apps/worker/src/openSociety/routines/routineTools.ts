@@ -19,6 +19,7 @@ import {
   routineDayLength,
   routineSpecExample,
   routineSpecProblems,
+  sameShift,
   suppliesRoutineTerms,
 } from './routineSpec';
 
@@ -331,12 +332,6 @@ export function executeRoutineTool(
         },
       };
     }
-    const live = routines.filter((routine) => routine.status !== 'cancelled').length;
-    // habit-v2: the definition's cap on habits a resident keeps, when it is the tighter one.
-    if (state.habitTerms !== undefined && live >= state.habitTerms.maxHabits)
-      throw new ToolRefusal('habit-limit', { maxHabits: state.habitTerms.maxHabits });
-    if (routines.length >= policy.maxRoutines)
-      throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
     if (kindArg === undefined)
       throw new ToolRefusal('routine-spec-incomplete', {
         missing: ['kind'],
@@ -344,6 +339,28 @@ export function executeRoutineTool(
       });
     const spec = buildSpecFromArgs(state, manifest, actorId, args, kindArg);
     assertSpec(spec, policy);
+    // The same shift as one already kept is that habit, not a clash with it: the resident (or the
+    // manager whose shift they accept) asks for what already runs. Live run 4: of 69 routine-overlap
+    // refusals, 49 accepted a shift and 39 of those had the same place and hours; one resident tried
+    // nine times.
+    const kept = routines.find(
+      (routine) => routine.status === 'active' && sameShift(routine.spec, spec),
+    );
+    if (kept !== undefined)
+      return {
+        data: {
+          routine: routineData(kept),
+          already: 'same-shift',
+          note: 'You already keep this shift; nothing was added and it runs as before.',
+        },
+        effects: {},
+      };
+    const live = routines.filter((routine) => routine.status !== 'cancelled').length;
+    // habit-v2: the definition's cap on habits a resident keeps, when it is the tighter one.
+    if (state.habitTerms !== undefined && live >= state.habitTerms.maxHabits)
+      throw new ToolRefusal('habit-limit', { maxHabits: state.habitTerms.maxHabits });
+    if (routines.length >= policy.maxRoutines)
+      throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
     assertNoOverlap(routines, spec, undefined);
     const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
     const routineId = generated;

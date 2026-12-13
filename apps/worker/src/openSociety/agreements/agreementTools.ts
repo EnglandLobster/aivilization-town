@@ -27,6 +27,8 @@ import {
 } from '@aivilization/agreements';
 import type { TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { placesMeant } from '../body/bodyIntent';
+import { stableJson } from '../jsonCommitments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity, readTime } from '../units/humanUnits';
@@ -327,6 +329,41 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
         legs = args.legs.map((leg, i) => writtenLeg(leg, i, actorId, to, at, dayLengthMs));
       }
+      // A shift is kept at a place the town knows: a habit with a name or a made-up place would
+      // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
+      // keeper's own habit at county-slaughter). Refused with the places the words may mean.
+      for (const leg of legs)
+        if (
+          leg.kind === 'habit' &&
+          typeof leg.spec.placeId === 'string' &&
+          state.world.locations[leg.spec.placeId] === undefined
+        )
+          throw new ToolRefusal('agreement:unknown-place', {
+            place: leg.spec.placeId,
+            note: 'A shift names the place by its ID (the part in brackets, e.g. county-noodle-shop).',
+            meant: placesMeant(state.world.locations, leg.spec.placeId),
+          });
+      // The same offer to the same person still waiting for their answer is that offer: a second
+      // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
+      const waiting = agreements.openAgreements
+        .map((id) => agreements.agreements[id]!)
+        .find(
+          (a) =>
+            a.proposerId === actorId &&
+            a.counterpartyId === to &&
+            a.status === 'open' &&
+            stableJson(a.legs) === stableJson(legs),
+        );
+      if (waiting !== undefined)
+        return {
+          data: {
+            proposed: waiting.id,
+            status: 'waiting-for-their-answer',
+            already: 'same-offer-waiting',
+            note: `You made this same offer as ${waiting.id}; it is still waiting for their answer, so nothing new was sent.`,
+          },
+          effects: {},
+        };
       const expiresText = optional(args, 'expires');
       const expiresAt =
         expiresText === undefined ? undefined : readTime(expiresText, at, dayLengthMs);

@@ -249,7 +249,7 @@ function inspect(
  * ("名字（ID）"): IDs the words contain, then places whose name they contain. Shown in a refusal,
  * never bound: the resident writes the ID next time.
  */
-function placesMeant(
+export function placesMeant(
   locations: Readonly<Record<string, { readonly name?: string }>>,
   written: string,
 ): readonly string[] {

@@ -609,7 +609,16 @@ function moneyFlows(data) {
       closedAt: undefined,
       label: o.label,
     });
+  const agreements = new Map();
   for (const c of data.commits) {
+    // The agreement this commit settles (an acceptance, a payment of one of its debts), if any.
+    let agreement;
+    for (const e of c.agreementEvents ?? []) {
+      if (e.agreement?.id !== undefined) agreements.set(e.agreement.id, e.agreement);
+      agreement ??=
+        e.agreement?.id ??
+        (e.obligation?.source?.kind === 'agreement' ? e.obligation.source.id : undefined);
+    }
     for (const e of c.agreementEvents ?? []) {
       const ob = e.obligation;
       if (ob?.id === undefined) continue;
@@ -643,11 +652,12 @@ function moneyFlows(data) {
           cents: entries.find((x) => x.amount > 0).amount,
           how: c.capability,
           ref: p.ref,
+          ...(agreement === undefined ? {} : { agreement }),
         });
       }
     }
   }
-  return { flows, obligations: [...obligations.values()] };
+  return { flows, obligations: [...obligations.values()], agreements };
 }
 
 function paymentAudit(data, money) {
@@ -657,18 +667,34 @@ function paymentAudit(data, money) {
     pairs.set(k, [...(pairs.get(k) ?? []), f]);
   }
   const repeated = [];
+  const distinctSales = [];
   const giftToCreditor = [];
   for (const [k, list] of pairs) {
     const byAmount = new Map();
     for (const f of list) byAmount.set(f.cents, [...(byAmount.get(f.cents) ?? []), f]);
-    for (const [cents, same] of byAmount)
+    for (const [cents, same] of byAmount) {
+      // The same amount for goods under different agreements is two purchases, not a payment
+      // made twice (round 3: two diesel deals of 50 at 550 元 each, A10 and A22).
+      const sales = same.map((f) => money.agreements.get(f.agreement));
+      if (
+        same.length > 1 &&
+        sales.every((a) => a?.legs?.some((leg) => leg.kind === 'deliver')) &&
+        new Set(same.map((f) => f.agreement)).size === same.length
+      ) {
+        distinctSales.push({ pair: k, cents, agreements: same.map((f) => f.agreement) });
+        continue;
+      }
       if (same.length > 1)
         repeated.push({
           pair: k,
           cents,
           times: same.length,
-          hows: same.map((x) => `${simLabel(x.at)} ${x.how}`),
+          hows: same.map(
+            (x) =>
+              `${simLabel(x.at)} ${x.how}${x.agreement === undefined ? '' : ` ${x.agreement}`}`,
+          ),
         });
+    }
     for (const f of list) {
       if (f.how !== 'payments.transfer') continue;
       const owed = money.obligations.find(
@@ -689,7 +715,7 @@ function paymentAudit(data, money) {
         });
     }
   }
-  return { repeated, giftToCreditor };
+  return { repeated, distinctSales, giftToCreditor };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -710,7 +736,22 @@ function memoryAudit(data, money) {
       for (const r of refs)
         if (r > cp.through || !eps.has(r))
           issues.push({ actor, kind: 'citation', at: cp.at, text: `引用 E${r} 越界或不存在` });
-      for (const m of cp.text.matchAll(/([一-龥]{2,3})\s*[（(]\s*([a-z0-9]+-r\d+)\s*[）)]/gu)) {
+      // "名字（ID）" and "ID 名字" (a line of 对人的看法 starts with the id: round 3 wrote
+      // "g2-r23 韩秀兰" for g2-r39, which the first form alone missed).
+      const pairs = [
+        ...[...cp.text.matchAll(/([一-龥]{2,3})\s*[（(]\s*([a-z0-9]+-r\d+)\s*[）)]/gu)].map((m) => [
+          m[1],
+          m[2],
+        ]),
+        ...[...cp.text.matchAll(/(?<![a-z0-9-])([a-z0-9]+-r\d+)\s*[：:]?\s*([一-龥]{2,3})/gu)].map(
+          (m) => [m[2], m[1]],
+        ),
+      ];
+      const seenPairs = new Set();
+      for (const m of pairs.map(([name, id]) => [`${name}(${id})`, name, id])) {
+        // One fold writing a pair in both forms is one wrong pairing.
+        if (seenPairs.has(m[0])) continue;
+        seenPairs.add(m[0]);
         const real = data.names[m[2]];
         const named = Object.values(data.names).find((n) => m[1].includes(n) || n.includes(m[1]));
         if (real && named && named !== real)
@@ -973,6 +1014,7 @@ function loopBreakpoints(data, usageStats) {
       buyOk: 0,
       applyJobOk: 0,
       zeroCapRejected: 0,
+      lostCompetition: 0,
       illnesses: 0,
       treated: 0,
     };
@@ -980,6 +1022,7 @@ function loopBreakpoints(data, usageStats) {
   for (const w of data.wakes) if (agents[w.actor]) agents[w.actor].wakes += 1;
 
   const capOk = {};
+  const resolutions = [];
   let minAt = Infinity;
   let maxAt = 0;
   let depositsCount = 0;
@@ -1026,14 +1069,7 @@ function loopBreakpoints(data, usageStats) {
         agents[p.residentId].retired = true;
         agents[p.residentId].finalJob = null;
       }
-      if (
-        ev.type === 'JobApplicationResolved' &&
-        p.status === 'rejected' &&
-        p.reason === 'capacity-exhausted' &&
-        agents[p.agentId]
-      ) {
-        agents[p.agentId].zeroCapRejected += 1;
-      }
+      if (ev.type === 'JobApplicationResolved') resolutions.push(p);
       if (ev.type === 'ResidentIllnessChanged' && agents[p.agentId]) {
         if (p.status === 'started' || p.status === 'active') agents[p.agentId].illnesses += 1;
         if (p.status === 'ended' && p.reason === 'treated') agents[p.agentId].treated += 1;
@@ -1171,6 +1207,21 @@ function loopBreakpoints(data, usageStats) {
       totalDays,
     }));
 
+  // "Full" means one of two things: the post took nobody this cycle (no place at all), or others
+  // were taken before this applicant (lost the competition). Round 3 counted 14 applicants for
+  // one nurse place as 13 refusals "by a post with no places".
+  const acceptedIn = new Map();
+  for (const p of resolutions)
+    if (p.status === 'accepted') {
+      const key = `${p.cycleNumber}|${p.occupationName}`;
+      acceptedIn.set(key, (acceptedIn.get(key) ?? 0) + 1);
+    }
+  for (const p of resolutions)
+    if (p.status === 'rejected' && p.reason === 'capacity-exhausted' && agents[p.agentId]) {
+      if ((acceptedIn.get(`${p.cycleNumber}|${p.occupationName}`) ?? 0) === 0)
+        agents[p.agentId].zeroCapRejected += 1;
+      else agents[p.agentId].lostCompetition += 1;
+    }
   const unemployed = Object.values(agents)
     .filter((a) => a.finalJob === null)
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -1464,6 +1515,10 @@ function markdown(results) {
       out.push(
         `- 同额重复：${p.pair.replace('>', ' → ')} ${yuan(p.cents)} 元 ×${p.times}（${p.hows.join('；')}）`,
       );
+    for (const p of (r.payments.distinctSales ?? []).slice(0, 12))
+      out.push(
+        `- 同额但是不同约定的买卖（不算重复）：${p.pair.replace('>', ' → ')} ${yuan(p.cents)} 元（${p.agreements.join('、')}）`,
+      );
     for (const p of r.payments.giftToCreditor.slice(0, 12))
       out.push(
         `- give 给债主：${p.pair.replace('>', ' → ')} ${yuan(p.cents)} 元，${simLabel(p.at)}，当时欠 ${p.obligation} ${yuan(p.owedCents ?? 0)} 元${p.laterSettled ? '，之后又结清了这笔义务（重复付款）' : ''}`,
@@ -1510,7 +1565,7 @@ function markdown(results) {
       }）；柜台货架售罄未补 ${bp.shelvesZeroed.length} 个`,
     );
     out.push(
-      `- **长期失业与闲置**：期末失业 ${bp.unemployed.length} 人（其中有工作却 0 上班/0 经营的闲置在岗者 ${bp.idleEmployed.length} 人）；申请公岗被 0 名额拒计 ${bp.unemployed.reduce((s, a) => s + a.zeroCapRejected, 0)} 次`,
+      `- **长期失业与闲置**：期末失业 ${bp.unemployed.length} 人（其中有工作却 0 上班/0 经营的闲置在岗者 ${bp.idleEmployed.length} 人）；申请公岗落选：岗位本轮 0 名额 ${bp.unemployed.reduce((s, a) => s + a.zeroCapRejected, 0)} 次，有名额但竞争落选 ${bp.unemployed.reduce((s, a) => s + a.lostCompetition, 0)} 次`,
     );
     out.push(
       `- **从未被用的菜单项**（${bp.unusedMenuItems.length} 项）：${

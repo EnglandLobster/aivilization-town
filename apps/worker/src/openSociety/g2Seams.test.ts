@@ -8,6 +8,7 @@ import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown
 import {
   COUNTY_TOWN_2024_G2_DEFINITION,
   GEN2_CLAUSES,
+  GEN2_SCALE_SCHEDULING,
 } from '@aivilization/content/countyTown2024G2';
 import { assertFeatureRegistry, G2_FEATURE_KEYS, G2_FEATURE_REGISTRY } from './featureRegistry';
 import { FEATURE_OPERATIONS } from './featureCommandTool';
@@ -46,7 +47,8 @@ describe('generation-2 seam', () => {
       economy: v3.economy,
       w1: v3.w1,
     }).toEqual({ ...v3, id: 'v3', gen2: undefined });
-    expect(g2.gen2).toMatchObject(GEN2_CLAUSES);
+    // The 150 band takes its own size's scheduling (a 60-minute lookahead); the rest as written.
+    expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });
     // The 150 band has no opening circumstances; every other g2 key is on.
     expect(enabledG2FeaturesOf(g2)).toEqual(
       G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
@@ -83,13 +85,15 @@ describe('generation-2 seam', () => {
     );
     const fishbowl = createTownManifest({ profile: 'county-g2', count: 40 });
     expect(fishbowl.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
-    // gen2.scheduling founds the wake window; a gen1 town keeps the barrier schedule.
+    // gen2.scheduling founds the wake window; a gen1 town keeps the barrier schedule. The 150
+    // band looks an hour ahead (its size bound the 30-minute window), the fishbowl 30 minutes.
     expect(g2.policy.wakeWindow).toEqual({
       version: 'wake-window-v1',
-      lookaheadMs: 1_800_000,
+      lookaheadMs: 3_600_000,
       holdAtPlace: true,
       openingSpreadMs: 3_600_000,
     });
+    expect(fishbowl.policy.wakeWindow?.lookaheadMs).toBe(1_800_000);
     expect(g2.townDefinition?.id).toBe('county-town-2024-g2');
     const v3 = createTownManifest({ profile: 'county-v3', count: 150 });
     expect('enabledG2Features' in v3).toBe(false);

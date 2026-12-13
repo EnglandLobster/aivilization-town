@@ -30,6 +30,7 @@ import {
   knownPeople,
   loadWorkingMemory,
   recentTranscript,
+  townRoster,
 } from './memory/memoryLog';
 import {
   episodeLine,
@@ -38,6 +39,7 @@ import {
   memorySections,
   memoryText,
   parseCheckpoint,
+  rosterOf,
   type MemoryBudget,
   type ResidentMemoryPolicy,
   type WorkingMemory,
@@ -529,6 +531,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                     // The conversation holds these wakes in full: a short line each, to cite.
                     episodeTokens: Math.min(150, memoryBudget.episodeTokens),
                     inConversation: true,
+                    known: townRoster(context),
                   }),
                 }),
             // Each completed step is saved, so a runner killed mid-wake leaves it in the
@@ -661,6 +664,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           const checkpoint = parseCheckpoint(wake.closingText, {
             lastSeq: episode.seq,
             material: JSON.stringify(messages.slice(0, ownEnd)),
+            roster: rosterOf(memory, townRoster(context)),
           });
           if (checkpoint.ok)
             appendMemoryEvent(options.directory, {
@@ -676,6 +680,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 estimateTokens,
               ),
               unknownRefs: checkpoint.unknownRefs,
+              ...(checkpoint.wrongNames.length === 0 ? {} : { wrongNames: checkpoint.wrongNames }),
               promptVersion,
             });
           memoryTrace.checkpoint = checkpoint.ok

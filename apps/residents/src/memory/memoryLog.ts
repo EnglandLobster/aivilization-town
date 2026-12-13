@@ -10,6 +10,7 @@ import {
   EPISODE_TEXT_CHARS,
   type Episode,
   type MemoryEvent,
+  namedPairs,
   projectWorkingMemory,
   type WorkingMemory,
 } from './workingMemory';
@@ -88,6 +89,26 @@ export function knownPeople(context: Readonly<Record<string, unknown>>): Map<str
   if (Array.isArray(inbox))
     for (const message of inbox.filter(isObject)) add(message.senderId, undefined);
   return names;
+}
+
+/**
+ * Everyone this wake's context names, id → name: `knownPeople`, and every "名字（ID）" the town's
+ * lines write (the stakes ledger, the requests waiting, menus), which name people no card shows.
+ */
+export function townRoster(context: Readonly<Record<string, unknown>>): Map<string, string> {
+  const roster = knownPeople(context);
+  // The pattern takes the whole Han run before the bracket ("你欠郭丽娟（g2-r33）"); the name is
+  // what every run written for that id ends with.
+  const runs = new Map<string, string[]>();
+  for (const text of stringsIn(context))
+    for (const { name, id } of namedPairs(text)) runs.set(id, [...(runs.get(id) ?? []), name]);
+  for (const [id, written] of runs) {
+    if (roster.has(id) && roster.get(id) !== id) continue;
+    let name = written[0]!;
+    for (const run of written) while (!run.endsWith(name)) name = name.slice(1);
+    if (name.length >= 2) roster.set(id, name);
+  }
+  return roster;
 }
 
 const parsed = (text: string): unknown => {
@@ -172,8 +193,13 @@ export function episodeOf(input: {
   readonly tier: Episode['tier'];
 }): Episode {
   const { context, wake } = input;
-  const known = knownPeople(context);
+  const known = townRoster(context);
   const people = new Set(personCardsOf(context).map((card) => card.id));
+  // The people the resident's own words name, by the names the town showed this wake: the
+  // episode keeps their ids with them, so no later fold pairs a name with someone else's id.
+  const handoff = input.handoff.trim().slice(0, EPISODE_TEXT_CHARS);
+  for (const [id, name] of known)
+    if (name !== id && name.length >= 2 && handoff.includes(name)) people.add(id);
   const answers = new Map<string, string>();
   for (const message of wake)
     if (message.role === 'tool') answers.set(message.toolCallId, message.content ?? '');
@@ -202,6 +228,12 @@ export function episodeOf(input: {
   const clock = isObject(context.clock) ? context.clock : undefined;
   const actorId = isObject(context.identity) ? context.identity.id : undefined;
   if (typeof actorId === 'string') people.delete(actorId);
+  const names = Object.fromEntries(
+    [...people].sort().flatMap((id) => {
+      const name = known.get(id);
+      return name === undefined || name === id ? [] : [[id, name] as const];
+    }),
+  );
   return {
     type: 'episode',
     seq: input.seq,
@@ -209,9 +241,10 @@ export function episodeOf(input: {
     at: typeof context.simulationTime === 'number' ? context.simulationTime : 0,
     ...(typeof clock?.now === 'string' ? { atLabel: clock.now } : {}),
     end: input.end,
-    text: input.handoff.trim().slice(0, EPISODE_TEXT_CHARS),
+    text: handoff,
     acts,
     people: [...people].sort(),
+    ...(Object.keys(names).length === 0 ? {} : { names }),
     sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
     tier: input.tier,
   };

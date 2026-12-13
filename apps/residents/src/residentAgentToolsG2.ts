@@ -69,7 +69,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'say',
     description:
-      'Say something to someone. to: who (a resident ID, or several separated by commas, at most 3). If they are here with you, you say it to their face (others here who are awake may overhear); if not, it goes as a private message, which needs their contact (exchanged before). Without to: to the people here (the first 3 to arrive, awake ones first; the others here who are awake overhear).',
+      'Say something to someone. to: who (a resident ID, or several separated by commas; past 3, the rest overhear). If they are here with you, you say it to their face (others here who are awake may overhear); if not, it goes as a private message, which needs their contact (exchanged before). Without to: to the people here (the first 3 to arrive, awake ones first; the others here who are awake overhear).',
     parameters: obj(
       {
         text: s('What you say', 2000),

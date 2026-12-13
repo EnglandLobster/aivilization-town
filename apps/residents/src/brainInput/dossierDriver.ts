@@ -30,9 +30,9 @@ import {
 import {
   appendMemoryEvent,
   episodeOf,
-  knownPeople,
   loadWorkingMemory,
   wentToSleep,
+  townRoster,
 } from '../memory/memoryLog';
 import {
   foldDue,
@@ -40,6 +40,7 @@ import {
   memorySections,
   memoryText,
   parseCheckpoint,
+  rosterOf,
   projectWorkingMemory,
   SMALL_TIER_MEMORY_BUDGET,
   type MemoryBudget,
@@ -197,7 +198,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         (facts === undefined ? 0 : estimateTokens(facts) + 1);
       const parts = partBudgets(budget, prefixTokens);
       const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
-      const people = knownPeople(context);
+      const people = townRoster(context);
       const nameOf = (id: string) => {
         const name = people.get(id);
         return name === undefined || name === id ? id : `${name}（${id}）`;
@@ -320,6 +321,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             episodeTokens: memoryBudget.episodeTokens,
             nameOf,
             townMoney: townMoneyLines(context),
+            known: townRoster(context),
           });
           try {
             const folded = await options.client.complete({
@@ -339,6 +341,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             const checkpoint = parseCheckpoint(folded.message.content ?? '', {
               lastSeq: episode.seq,
               material: `${after.checkpoint?.text ?? ''}\n${request}`,
+              roster: rosterOf(after, townRoster(context)),
             });
             if (checkpoint.ok)
               appendMemoryEvent(options.directory, {
@@ -349,6 +352,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
                 ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
                 text: checkpoint.text,
                 unknownRefs: checkpoint.unknownRefs,
+                ...(checkpoint.wrongNames.length === 0
+                  ? {}
+                  : { wrongNames: checkpoint.wrongNames }),
                 promptVersion: prefix.version,
               });
             memoryTrace.fold = {

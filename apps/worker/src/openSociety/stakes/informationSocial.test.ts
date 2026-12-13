@@ -37,12 +37,12 @@ const GEN2: TownDefinition = {
   },
 };
 
-function town(definition: TownDefinition = GEN2) {
+function town(definition: TownDefinition = GEN2, count = 4) {
   const root = mkdtempSync(join(tmpdir(), 'information-social-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
     definition,
-    count: 4,
+    count,
     seed: 'information-social',
     simulationId: 'information-social',
     continuity: true,
@@ -118,6 +118,35 @@ test('words said here are heard by the others awake here; a whisper only by the 
   const reopened = new OpenSocietyRuntime(t.root);
   runtimes.push(reopened);
   expect(stableJson(reopened.state.inPerson)).toBe(live);
+});
+
+test('naming a table of more than three: the first three are spoken to, the rest hear it, none refused', () => {
+  const t = town(GEN2, 6);
+  const [a, b, c, d, e, f] = t.ids as [string, string, string, string, string, string];
+  // f sleeps at the workshop: named, but a sleeper hears nothing.
+  t.call(f, 'world.sleep', { durationSeconds: 3_600 });
+  const said = t.call(a, 'nearby.speak', { recipientIds: [b, c, d, e, f], content: '各位好。' })
+    .data as {
+    recipientIds: string[];
+    overheardBy: string[];
+    alsoHeard: string[];
+    asleepDidNotHear: string[];
+  };
+  expect(said.recipientIds).toEqual([b, c, d]);
+  expect(said.alsoHeard).toEqual([e]);
+  expect(said.asleepDidNotHear).toEqual([f]);
+  expect(said.overheardBy).toEqual([e]);
+  const heard = t.runtime.context(e) as unknown as { overheard: { items: { text: string }[] } };
+  expect(heard.overheard.items.map((item) => item.text).join('\n')).toContain('各位好');
+  // Without overhearing the cap stays a refusal (no place for the rest to hear it).
+  const off = town({ ...TOWN_DEFINITION_V0, id: 'information-social-off' }, 5);
+  off.runtime.beginTurn(off.ids[0]!);
+  const refused = off.runtime.invoke(off.ids[0]!, {
+    name: 'nearby.speak',
+    arguments: { recipientIds: off.ids.slice(1), content: '各位好。' },
+    requestId: 'social-off-1',
+  });
+  expect(refused.error).toBe('too-many-recipients');
 });
 
 test('without the gen2 clause the words stay between speaker and recipients, bytes as before', () => {

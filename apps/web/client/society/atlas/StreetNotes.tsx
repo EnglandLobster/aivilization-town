@@ -6,12 +6,14 @@ import { simClock } from '../logic/format';
 
 export function StreetNotes({
   data,
+  name,
   time,
   select,
   target,
   revisit,
 }: {
   data: TownAtlas;
+  name: (id: string) => string;
   time: number;
   select: (target: Selection) => void;
   target: Selection | null;
@@ -41,11 +43,17 @@ export function StreetNotes({
             <Icon />
             <span>
               {note.kind === 'resident'
-                ? '新居民到镇'
+                ? data.keyframes
+                    .at(-1)
+                    ?.facts?.some((f) => f.kind === 'naturalized' && f.id === note.id)
+                  ? '新居民入籍'
+                  : '新居民到镇'
                 : note.kind === 'shop'
                   ? '新店开张'
-                  : '新建筑落成'}
-              <b>{note.name}</b>
+                  : note.buildingId
+                    ? '新建筑落成'
+                    : '新增地点'}
+              <b>{note.kind === 'resident' ? name(note.id) : note.name}</b>
             </span>
           </button>
         );
@@ -59,7 +67,7 @@ export function StreetNotes({
           <span>
             {moving.length} 人在路上 · 跟随
             <b>
-              {person.displayName ?? person.residentId} → {names(trip.to)}
+              {name(person.residentId)} → {names(trip.to)}
             </b>
           </span>
         </button>
@@ -68,7 +76,7 @@ export function StreetNotes({
         <div className="at-route at-glass">
           <small>
             {trip.mode === 'ride' ? <Bus /> : <Footprints />}
-            {trip.mode === 'ride' ? '乘车' : '步行'} · {person?.displayName ?? id}
+            {trip.mode === 'ride' ? '乘车' : '步行'} · {name(id)}
           </small>
           <b>
             {names(trip.from)} → {names(trip.to)}

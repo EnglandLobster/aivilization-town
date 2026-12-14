@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { TownAtlas } from '@aivilization/observability';
 import {
   Snowflake,
-  Coins,
+  Newspaper,
   Users,
   Store,
   ChartNoAxesCombined,
@@ -19,11 +19,12 @@ import {
   SunSnow,
   MoonStar,
   Sunset,
-  ArrowLeftRight,
 } from 'lucide-react';
 import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../source';
-import { formatAmount, simClock } from '../logic/format';
+import { simClock } from '../logic/format';
 import { Details, DirectoryList, type Directory } from './Details';
+import { Gazette, type Edition } from './Gazette';
+import { chronicle, growth } from './chronicle';
 import { winterScene } from './scene';
 import { winterLight } from './daylight';
 import { StreetNotes } from './StreetNotes';
@@ -37,6 +38,10 @@ export default function AtlasApp() {
   const [token, connect] = useState(config.token);
   const [error, fail] = useState('');
   const [data, setData] = useState<TownAtlas>();
+  const news = useMemo(() => (data ? chronicle(data) : undefined), [data]);
+  const [edition, publish] = useState<Edition | null>(() =>
+    window.innerWidth > 1000 ? '日报' : null,
+  );
   const [frames, setFrames] = useState<TownAtlas['keyframes']>([]);
   const [cursor, seek] = useState<number | null>(null);
   const [liveAt, setLiveAt] = useState(0);
@@ -53,6 +58,7 @@ export default function AtlasApp() {
   const scene = useRef<ReturnType<typeof winterScene> | null>(null);
   const select = useCallback((s: Selection | null) => {
     setTarget(s);
+    publish(null);
     open(null);
     setFollow(false);
   }, []);
@@ -166,6 +172,7 @@ export default function AtlasApp() {
     if (!ready || !canvas.current || !overlay.current || !airCanvas.current) return;
     if (!canvas.current.getContext('webgl2', { antialias: true })) {
       flat(true);
+      publish(null);
       open('地点');
       return;
     }
@@ -179,13 +186,14 @@ export default function AtlasApp() {
     };
   }, [ready, select]);
   useEffect(() => {
-    if (data) scene.current?.update(data, target, follow);
-  }, [data, target, follow]);
+    if (data && news && (commit === null || data.commit === commit))
+      scene.current?.update(data, target, follow, news, !!edition);
+  }, [data, target, follow, commit, news, edition]);
 
   useEffect(() => {
     if (data) scene.current?.sample(at);
   }, [at, data, target, follow]);
-  if (!data)
+  if (!data || !news)
     return (
       <main className="atlas at-login">
         <form
@@ -225,6 +233,10 @@ export default function AtlasApp() {
     select(null);
     open(directory === mode ? null : mode);
   };
+  const paper = (mode: Edition) => {
+    select(null);
+    publish(edition === mode ? null : mode);
+  };
   const jump = (index: number | null) => {
     play(false);
     seek(index);
@@ -260,26 +272,39 @@ export default function AtlasApp() {
               在镇居民<b>{data.people.length}</b>
             </span>
           </button>
-          <div>
-            <Coins />
-            <span>
-              流通货币<b>{formatAmount(overview.moneySupply, overview.currency)}</b>
-            </span>
-          </div>
+          <section className="at-growth" aria-label="建镇以来">
+            <small>
+              建镇
+              <br />
+              以来
+            </small>
+            {growth.map((topic) => (
+              <button key={topic} aria-pressed={edition === topic} onClick={() => paper(topic)}>
+                <span>
+                  {topic}
+                  <b>{news.counts[topic]}</b>
+                </span>
+              </button>
+            ))}
+          </section>
           <button onClick={() => show('商户')}>
             <Store />
             <span>
               营业企业<b>{overview.enterprises.open}</b>
             </span>
           </button>
-          <div>
-            <ArrowLeftRight />
-            <span>
-              累计成交<b>{overview.trades.total} 笔</b>
-            </span>
-          </div>
         </div>
         <div className="at-links at-glass">
+          <button
+            className="at-read"
+            aria-label="日报"
+            title="日报"
+            aria-pressed={!!edition}
+            onClick={() => paper('日报')}
+          >
+            <Newspaper />
+            <span>日报</span>
+          </button>
           <button title="小镇名录" aria-label="小镇名录" onClick={() => show('居民')}>
             <Search />
             <span>名录</span>
@@ -293,11 +318,29 @@ export default function AtlasApp() {
       {fallback ? (
         <p className="at-fallback">此浏览器无法使用 WebGL 2，请用名录查阅记录。</p>
       ) : null}
+      {edition && (
+        <Gazette
+          key={edition + news.today}
+          data={data}
+          news={news}
+          mode={edition}
+          open={publish}
+          select={select}
+          frames={frames}
+          jump={jump}
+          visit={(story) => {
+            const index = frames.findIndex((f) => f.commit === story.commit);
+            if (index >= 0) jump(index);
+            select(story.target);
+          }}
+        />
+      )}
       {directory ? (
-        <DirectoryList data={data} select={select} mode={directory} change={open} />
+        <DirectoryList news={news} data={data} select={select} mode={directory} change={open} />
       ) : null}
       {target ? (
         <Details
+          news={news}
           key={target.kind + target.id}
           data={data}
           select={select}
@@ -306,8 +349,9 @@ export default function AtlasApp() {
           toggle={() => setFollow((v) => !v)}
         />
       ) : null}
-      {!directory && (
+      {!edition && !directory && (
         <StreetNotes
+          name={news.name}
           data={data}
           time={at}
           target={target}

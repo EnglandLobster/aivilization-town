@@ -284,3 +284,26 @@ export function materialsYard(m: Miniatures, site: AtlasSite) {
   m.box(wood, 3.61, 0.53, 2.19, 0.14, 0.91, 1.93);
   return 5.52;
 }
+
+export function waterWorks(m: Miniatures, site: AtlasSite) {
+  const aqua = '#30869c';
+  walls(m, '#acdbe1', -1.72, 1.68, 3.42, 2.8, 4.12);
+  terrace(m, -1.72, 2.86, -0.38, 3.55, 4.29, aqua);
+  windowPane(m, -2.46, 1.18, 1.68, 1.28, 1.14, slate);
+  m.box(slate, -0.78, 0.98, 1.76, 0.88, 1.93, 0.13);
+  m.sign(site.name, -1.72, 2.41, 1.83, 3.18, 0.79, aqua);
+  // Elevated tank with a service ladder and two low settling basins.
+  for (const s of sides) {
+    for (const z of [-2.4, -0.6]) m.part('post', slate, 1.87 + s * 0.9, 2, z, 0.24, 4, 0.24);
+    m.box(slate, 1.87, 2, -0.58, 0.14, 3.4, 0.14, s * 0.55);
+    m.part('post', aqua, 1.86 + s * 0.86, 0.55, 1.55, 1.63, 1, 1.63);
+    m.part('post', '#75cef0', 1.86 + s * 0.86, 1.06, 1.55, 1.41, 0.08, 1.41);
+    m.box(cream, 1.86 + s * 0.24, 2.45, 0.17, 0.07, 4.8, 0.07);
+  }
+  for (let i = 0; i < 12; i++) m.box(cream, 1.86, 0.42 + i * 0.38, 0.17, 0.51, 0.08, 0.08);
+  m.part('post', aqua, 1.87, 4.94, -1.5, 3.29, 2.3, 3.29);
+  for (const y of [3.92, 5.8, 6.1]) m.part('post', snow, 1.87, y, -1.5, 3.44, 0.19, 3.44);
+  m.part('cone', snow, 1.87, 6.39, -1.5, 3.49, 0.53, 3.49);
+  m.bulb(1.87, 6.79, -1.5, 0.22, '#ff605c', '#ff2028');
+  return 7;
+}

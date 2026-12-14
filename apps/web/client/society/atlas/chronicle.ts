@@ -1,0 +1,283 @@
+import type { AtlasFact, TownAtlas } from '@aivilization/observability';
+import { formatAmount, simClock } from '../logic/format';
+import type { Selection } from './layout';
+
+export const growth = ['出生', '去世', '新来', '新房', '新店'] as const;
+export type Topic = (typeof growth)[number] | '镇务' | '水电' | '孕讯' | '务工' | '建设' | '出行';
+export type Story = {
+  at: number;
+  commit: number;
+  topic: Topic;
+  text: string;
+  target: Selection;
+  related: string[];
+};
+export type Chronicle = ReturnType<typeof chronicle>;
+const causes = { 'old-age': '年老', illness: '疾病', starvation: '饥饿', exhaustion: '体力耗尽' };
+const person = (id: string): Selection => ({ kind: 'person', id });
+const site = (id: string): Selection => ({ kind: 'site', id });
+
+/** Use only the requested prefix, never the scrubber's full index. Short labels describe
+ * unnamed residents by recorded relationships, without assigning them fictional names. */
+export function chronicle(data: TownAtlas) {
+  const stories: Story[] = [];
+  const names = new Map(data.people.map((p) => [p.residentId, p.displayName ?? p.residentId]));
+  for (const frame of data.keyframes)
+    for (const fact of frame.facts ?? []) {
+      if (fact.kind === 'death') names.set(fact.id, fact.name);
+    }
+  const roles = new Map<string, string[]>();
+  const badge = (id: string, label: string) => roles.set(id, [...(roles.get(id) ?? []), label]);
+  const name = (id: string) => names.get(id) ?? id;
+  const firms = new Map(
+    data.sites.flatMap((s) => s.firms.map((f) => [f.id, { firm: f, site: s }] as const)),
+  );
+  const address = (id: string) => data.sites.find((s) => s.id === 'place:' + id)?.name ?? id;
+  const money = (n: number) => formatAmount(n, data.overview.currency);
+  const additions = new Set<string>();
+  const pregnancies = new Map<string, string>();
+  const bills = new Map<
+    string,
+    (Extract<AtlasFact, { kind: 'bills' }> & { at: number; commit: number })[]
+  >();
+  const today = simClock(data.at).day;
+  const counts = { 出生: 0, 去世: 0, 新来: 0, 新房: 0, 新店: 0 };
+  const journeys = new Map<string, { at: number; commit: number; count: number }>();
+  for (const p of data.people) if (p.office) badge(p.residentId, p.office);
+  for (const frame of data.keyframes) {
+    const { at, commit } = frame;
+    if (simClock(at).day === today)
+      for (const id of frame.departures ?? []) {
+        const day = journeys.get(id) ?? { at, commit, count: 0 };
+        day.count++;
+        journeys.set(id, day);
+      }
+    if (!frame.facts && !frame.changes) continue;
+    const add = (topic: Topic, text: string, target: Selection, ...related: string[]) => {
+      stories.push({ at, commit, topic, text, target, related });
+      if (topic in counts) counts[topic as keyof typeof counts]++;
+    };
+    for (const fact of frame.facts ?? []) {
+      if (fact.kind === 'bills') {
+        const f = firms.get(fact.firm);
+        const rows = bills.get(fact.firm) ?? [];
+        rows.push({ ...fact, at, commit });
+        bills.set(fact.firm, rows);
+        if (f)
+          add(
+            '水电',
+            fact.count
+              ? `${f.firm.name}收到 ${fact.count} 笔${fact.commodity}费，合计 ${money(fact.paid)}。`
+              : `${f.firm.name}有 ${money(fact.unpaid)} ${fact.commodity}费未收。`,
+            site(f.site.id),
+          );
+        continue;
+      }
+      const id = fact.id;
+      const who = person(id);
+      switch (fact.kind) {
+        case 'birth': {
+          const parents = fact.parents.map(name);
+          if (fact.pregnancyId) pregnancies.delete(fact.pregnancyId);
+          if (name(id) === id) names.set(id, parents.length ? parents[0] + '家的孩子' : '新生儿');
+          badge(id, simClock(at).day === today ? '今天出生' : `第 ${simClock(at).day + 1} 天出生`);
+          add(
+            '出生',
+            parents.length ? parents.join('和') + '家添了一个孩子。' : name(id) + '出生了。',
+            who,
+            ...fact.parents,
+          );
+          break;
+        }
+        case 'pregnancy':
+          pregnancies.set(fact.pregnancyId, id);
+          add('孕讯', `${name(id)}怀孕了，预产期在第 ${simClock(fact.dueAt).day + 1} 天。`, who);
+          break;
+        case 'death':
+          add('去世', name(id) + '因' + causes[fact.cause] + '去世了。', who);
+          break;
+        case 'migrant':
+          if (name(id) === id) {
+            const suffix = id.split('-').at(-1);
+            names.set(id, (fact.occupation ?? '务工者') + '（' + (suffix || id) + '）');
+          }
+          add('务工', name(id) + '来到镇上务工。', who);
+          break;
+        case 'hired':
+          add(
+            '务工',
+            name(fact.employer) +
+              '雇了' +
+              name(id) +
+              (fact.wage === undefined ? '' : '，日薪 ' + money(fact.wage)) +
+              '。',
+            who,
+            fact.employer,
+          );
+          break;
+        case 'rented':
+          add(
+            '务工',
+            name(id) + '在' + address(fact.location) + '租了房，月租 ' + money(fact.rent) + '。',
+            who,
+            'place:' + fact.location,
+          );
+          break;
+        case 'naturalized':
+          badge(id, '新入籍');
+          add(
+            '新来',
+            name(id) +
+              (fact.days === undefined ? '' : '在镇上住了 ' + fact.days + ' 天，') +
+              '正式入籍了。',
+            who,
+          );
+          break;
+        case 'office':
+          add(
+            '镇务',
+            fact.appointed
+              ? '上级任命' + name(id) + '担任' + fact.title + '。'
+              : name(id) + '就任' + fact.title + '。',
+            who,
+          );
+          break;
+        case 'petition':
+          add(
+            '镇务',
+            name(id) +
+              '向' +
+              fact.title +
+              name(fact.official) +
+              '反映了「' +
+              fact.topic +
+              '」问题。',
+            who,
+            fact.official,
+          );
+          break;
+        case 'answer':
+          add(
+            '镇务',
+            fact.title +
+              name(fact.official) +
+              '答复了' +
+              name(id) +
+              '关于「' +
+              fact.topic +
+              '」的信访。',
+            person(fact.official),
+            id,
+          );
+          break;
+        case 'grant':
+        case 'permit':
+        case 'construction': {
+          const action = {
+            grant: '拿到了地块',
+            permit: '拿到了开发许可，地块为',
+            construction: '开工建设，地块为',
+          }[fact.kind];
+          add(
+            '建设',
+            name(id) + action + ' ' + fact.parcel + '。',
+            firms.has(id) ? site(firms.get(id)!.site.id) : who,
+            fact.parcel,
+          );
+          break;
+        }
+        case 'relief':
+          add('镇务', `镇上向 ${fact.count} 人发放了 ${money(fact.amount)} 救济金。`, who);
+          break;
+        case 'policy': {
+          const s = fact.setting;
+          const actor = fact.title + name(id);
+          const action =
+            s.kind === 'aid'
+              ? s.amount
+                ? '救济标准为每人 ' + money(s.amount)
+                : '暂停救济'
+              : s.kind === 'payment'
+                ? '向' + name(s.recipient) + '拨付 ' + money(s.amount)
+                : s.kind === 'jobs'
+                  ? '调整公益岗招聘名额' +
+                    Object.entries(s.quotas)
+                      .map(([job, n]) => `，${job}每轮 ${n} 人`)
+                      .join('')
+                  : `${firms.get(s.firm)?.firm.name ?? s.firm}的${s.commodity}价范围为每单位 ${money(s.min)} 至 ${money(s.max)}`;
+          add(
+            '镇务',
+            actor + (fact.pending ? '发布公示，' : '的决定已生效，') + action + '。',
+            who,
+            ...(s.kind === 'utility'
+              ? [firms.get(s.firm)?.site.id ?? s.firm]
+              : s.kind === 'payment'
+                ? [s.recipient]
+                : []),
+          );
+          break;
+        }
+      }
+    }
+    for (const c of frame.changes ?? []) {
+      if (c.kind === 'resident') {
+        if (
+          !frame.facts?.some(
+            (f) => (f.kind === 'naturalized' || f.kind === 'birth') && f.id === c.id,
+          )
+        ) {
+          badge(c.id, '新居民');
+          add('新来', c.name + '成为镇上的居民。', person(c.id));
+        }
+      } else {
+        additions.add(c.id);
+        const owner = c.owner ? name(c.owner) : '';
+        if (c.kind === 'shop')
+          add(
+            '新店',
+            owner ? owner + '开了一家新店，叫「' + c.name + '」。' : c.name + '开张了。',
+            site(c.id),
+            ...(c.owner ? [c.owner] : []),
+          );
+        else
+          add(
+            c.residential ? '新房' : '建设',
+            (owner ? owner + '建的' : '') + c.name + (c.buildingId ? '落成了。' : '出现在地图上。'),
+            site(c.id),
+            ...(c.owner ? [c.owner] : []),
+          );
+      }
+    }
+  }
+  for (const id of pregnancies.values()) badge(id, '怀孕记录');
+  const daily = stories.filter((s) => simClock(s.at).day === today);
+  const traveller = [...journeys].sort((a, b) => b[1].count - a[1].count)[0];
+  if (traveller) {
+    const [id, { at, commit, count }] = traveller;
+    daily.push({
+      at,
+      commit,
+      topic: '出行',
+      text: `${name(id)}今天已经出发 ${count} 次，点这里回看第一次出门。`,
+      target: person(id),
+      related: [],
+    });
+  }
+  const order: Topic[] = [
+    '出生',
+    '新店',
+    '新房',
+    '新来',
+    '镇务',
+    '水电',
+    '孕讯',
+    '去世',
+    '建设',
+    '务工',
+    '出行',
+  ];
+  // Give each beat one headline before filling empty columns from the remaining stories.
+  const leads = order.flatMap((topic) => daily.filter((s) => s.topic === topic).slice(-1));
+  const highlights = [...leads, ...daily.filter((s) => !leads.includes(s)).reverse()].slice(0, 5);
+  return { roles, name, counts, bills, stories, daily, highlights, today, additions };
+}

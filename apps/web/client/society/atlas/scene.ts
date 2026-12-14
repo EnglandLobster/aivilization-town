@@ -1,3 +1,4 @@
+import type { Chronicle } from './chronicle';
 import {
   Color,
   DirectionalLight,
@@ -82,6 +83,7 @@ export function winterScene(
     | undefined;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   let selected: Selection | null = null;
+  let paperOpen = false;
   let width = 1,
     height = 1,
     zoom = 1,
@@ -96,11 +98,11 @@ export function winterScene(
   const elevation = () => (selected?.kind === 'site' ? 0.73 : selected ? 1.06 : 0.71);
   // Leave the bottom sheet clear on a phone, even when following across frames.
   const focusY = () =>
-    height * (selected && width <= 840 ? 0.28 : 0.5) +
+    height * (width <= 840 && (selected || paperOpen) ? 0.28 : 0.5) +
     (selected?.kind === 'site'
       ? Math.min(height * 0.21, (town?.heights.get(selected.id) ?? 0) * 0.35 * scale)
       : 0);
-  const focusX = () => width / 2 - (selected && width > 840 ? 155 : 0);
+  const focusX = () => width / 2 - ((selected || paperOpen) && width > 840 ? 155 : 0);
   const ray = new Raycaster();
   let pins: { x: number; y: number; w: number; s: Selection }[] = [];
   function reset() {
@@ -132,10 +134,18 @@ export function winterScene(
       const site = s.kind === 'site' ? plots.find((p) => p.site.id === s.id)?.site : undefined;
       const person =
         s.kind === 'person' ? frame.people.find((p) => p.residentId === s.id) : undefined;
-      const count = site?.locationId ? occupied.get(site.locationId) : undefined;
+      const count = site?.locationId && !opening ? occupied.get(site.locationId) : undefined;
       const label = person
-        ? (person.displayName ?? person.residentId) + '  ·  ' + stageLabel(person.activity.stage)
-        : (site?.name ?? '') + (count ? '  ' + count : '');
+        ? news.name(person.residentId) + '  ·  ' + stageLabel(person.activity.stage)
+        : (site && opening
+            ? site.firms.length
+              ? '新店 · '
+              : site.kind === 'residence'
+                ? '新房 · '
+                : '新址 · '
+            : '') +
+          (site?.name ?? '') +
+          (count ? '  ' + count : '');
       const inside = person && traffic.indoors.get(person.residentId);
       if (highlight && person && !inside && person.journey?.mode !== 'ride') {
         const foot = project(point, 0.2);
@@ -243,6 +253,8 @@ export function winterScene(
       pin({ kind: change.kind === 'resident' ? 'person' : 'site', id: change.id }, true, true);
     }
     if (hover) pin(hover, true);
+    if (!selected && news.additions.size)
+      for (const id of news.additions) pin({ kind: 'site', id }, false, true);
     if (!labels || selected?.kind === 'site') return;
     for (const { site } of plots) {
       if (
@@ -409,8 +421,17 @@ export function winterScene(
     { ...options, passive: false },
   );
   let signature = '';
+  let news: Chronicle;
   return {
-    update(data: TownAtlas, s: Selection | null, follow: boolean) {
+    update(
+      data: TownAtlas,
+      s: Selection | null,
+      follow: boolean,
+      chronicle: Chronicle,
+      reading: boolean,
+    ) {
+      news = chronicle;
+      paperOpen = reading;
       const changed = selected?.id !== s?.id || selected?.kind !== s?.kind;
       if (frame !== data) {
         const notices = data.keyframes.at(-1)?.changes;

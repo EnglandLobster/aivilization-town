@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { channelLabel, relationshipLabel } from '../logic/card';
 import { simClock, formatAmount } from '../logic/format';
 import { stageLabel, factLabel } from '../logic/stage';
+import type { Chronicle } from './chronicle';
 import type { Selection } from './layout';
 
 export type Directory = '居民' | '商户' | '地点';
-type Props = { data: TownAtlas; select: (target: Selection | null) => void };
+type Props = { news: Chronicle; data: TownAtlas; select: (target: Selection | null) => void };
 const reading = (n: number) => String(Number(n.toFixed(1)));
 const quantity = (n: number) => (n > 0 && n < 0.001 ? '<0.001' : String(Number(n.toFixed(3))));
 const status = { active: '营业', insolvent: '资不抵债', bankrupt: '破产', closed: '停业' };
@@ -22,11 +23,29 @@ const kinds: Record<string, string> = {
   social: '公共空间',
 };
 const address = (data: TownAtlas, id: string) =>
-  data.sites.find((s) => s.id === 'place:' + id)?.name ?? id;
-const residentName = (data: TownAtlas, id: string) =>
-  data.people.find((p) => p.residentId === id)?.displayName ?? id;
+  id === 'unknown' ? '地点未记录' : (data.sites.find((s) => s.id === 'place:' + id)?.name ?? id);
+const ownership = (firm: AtlasSite['firms'][number]) =>
+  firm.ownership === 'state-owned' ? '国营' : firm.ownership === 'private' ? '私营' : '';
+function Milestones({ news, id }: { news: Chronicle; id: string }) {
+  const rows = news.stories
+    .filter((s) => s.topic !== '水电' && (s.target.id === id || s.related.includes(id)))
+    .reverse();
+  if (!rows.length) return null;
+  return (
+    <div className="at-history">
+      {rows.slice(0, 5).map((s, i) => (
+        <p key={i}>
+          <time>
+            {simClock(s.at).label} · #{s.commit}
+          </time>
+          {s.text}
+        </p>
+      ))}
+    </div>
+  );
+}
 
-function Roster({ data, select, people }: Props & { people: TownAtlas['people'] }) {
+function Roster({ data, news, select, people }: Props & { people: TownAtlas['people'] }) {
   return (
     <>
       {people.map((p) => (
@@ -35,7 +54,9 @@ function Roster({ data, select, people }: Props & { people: TownAtlas['people'] 
           key={p.residentId}
           onClick={() => select({ kind: 'person', id: p.residentId })}
         >
-          <b>{p.displayName ?? p.residentId}</b>
+          <b>
+            {news.name(p.residentId)} {news.roles.get(p.residentId)?.join(' · ')}
+          </b>
           <small>
             {p.journey
               ? address(data, p.journey.from) + ' → ' + address(data, p.journey.to)
@@ -51,6 +72,7 @@ function Roster({ data, select, people }: Props & { people: TownAtlas['people'] 
 
 export function DirectoryList({
   data,
+  news,
   select,
   mode,
   change,
@@ -58,12 +80,20 @@ export function DirectoryList({
   const [query, search] = useState('');
   const match = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
   const people = data.people.filter((p) =>
-    match(p.residentId + ' ' + p.displayName + ' ' + address(data, p.locationId)),
+    match(
+      p.residentId +
+        ' ' +
+        news.name(p.residentId) +
+        ' ' +
+        news.roles.get(p.residentId)?.join(' ') +
+        ' ' +
+        address(data, p.locationId),
+    ),
   );
   const sites = data.sites.filter(
     (s) =>
       (mode !== '商户' || s.firms.length > 0) &&
-      match([s.name, s.id, ...s.firms.map((f) => f.name)].join(' ')),
+      match([s.name, s.id, ...s.firms.map((f) => ownership(f) + f.name)].join(' ')),
   );
   return (
     <aside className="at-panel at-directory">
@@ -98,7 +128,7 @@ export function DirectoryList({
       <div className="at-list">
         {(mode === '居民' ? people : sites).length === 0 ? <p>没有匹配的记录</p> : null}
         {mode === '居民' ? (
-          <Roster data={data} select={select} people={people} />
+          <Roster news={news} data={data} select={select} people={people} />
         ) : (
           sites.map((s) => (
             <button
@@ -106,7 +136,13 @@ export function DirectoryList({
               key={s.id}
               onClick={() => select({ kind: 'site', id: s.id })}
             >
-              <b>{mode === '商户' ? s.firms.map((f) => f.name).join('、') : s.name}</b>
+              <b>
+                {mode === '商户'
+                  ? s.firms
+                      .map((f) => [ownership(f), f.name].filter(Boolean).join(' · '))
+                      .join('、')
+                  : s.name}
+              </b>
               <small>
                 {mode === '商户' && s.firms[0]?.name !== s.name
                   ? s.name
@@ -121,7 +157,7 @@ export function DirectoryList({
   );
 }
 
-function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
+function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
   const people = data.people.filter((p) => !p.journey && p.locationId === site.locationId);
   const money = (n: number) => formatAmount(n, data.overview.currency);
   if (site.bankBalance !== undefined)
@@ -149,21 +185,64 @@ function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
           : ''}
       </small>
       <h2>{site.name}</h2>
+      {site.id === 'place:county-office' &&
+        data.people
+          .filter((p) => p.office)
+          .map((p) => (
+            <button
+              className="at-row"
+              key={p.residentId}
+              onClick={() => select({ kind: 'person', id: p.residentId })}
+            >
+              {p.office} · {news.name(p.residentId)}
+              <ChevronRight />
+            </button>
+          ))}
       {site.building ? (
         <p>
-          {site.building.area} m² · {site.building.status}
+          {site.building.area} m² ·{' '}
+          {site.building.status === 'completed' ? '已落成' : site.building.status}
+          {site.building.floors && ' · ' + site.building.floors + ' 层'}
+          {site.building.parcel && ' · 地块 ' + site.building.parcel}
+          {site.building.builder && ' · 建造人 ' + news.name(site.building.builder)}
         </p>
       ) : null}
+      {site.building?.parcel && <Milestones news={news} id={site.building.parcel} />}
       {site.firms.map((f) => (
         <section key={f.id}>
           <h3>
             <Store />
-            {f.name}
+            {ownership(f)} {f.name}
             <em>{status[f.status]}</em>
           </h3>
           <p>
-            经营者 · {residentName(data, f.owner)} {f.occupation}
+            {f.ownership === 'state-owned' ? '负责人' : '经营者'} · {news.name(f.owner)}{' '}
+            {f.occupation}
           </p>
+          {f.utility && (
+            <p>
+              {f.utility.commodity}价范围 · 每单位 {money(f.utility.min)} 至 {money(f.utility.max)}
+            </p>
+          )}
+          {(news.bills.has(f.id) || f.utility) && (
+            <div className="at-history">
+              <b>最近两期 · {f.utility?.commodity ?? '公用事业'}费实收</b>
+              {!news.bills.has(f.id) && <p>暂无结算记录</p>}
+              {news.bills
+                .get(f.id)
+                ?.slice(-2)
+                .reverse()
+                .map((b) => (
+                  <p key={b.commit + b.commodity}>
+                    <time>
+                      {simClock(b.at).label} · #{b.commit}
+                    </time>
+                    <strong>{money(b.paid)}</strong> · {b.count} 笔{' '}
+                    {b.unpaid > 0 && ' · 未收 ' + money(b.unpaid)}
+                  </p>
+                ))}
+            </div>
+          )}
           <div className="at-values">
             <span>
               账上现金<b>{money(f.cash)}</b>
@@ -188,10 +267,11 @@ function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
             {Object.keys(f.inventory).length === 0 ? '暂无库存' : null}
           </div>
           {f.employees.length ? (
-            <p>在职 · {f.employees.map((id) => residentName(data, id)).join('、')}</p>
+            <p>在职 · {f.employees.map((id) => news.name(id)).join('、')}</p>
           ) : null}
         </section>
       ))}
+      <Milestones news={news} id={site.id} />
       <section>
         <h3>
           <Users />
@@ -199,11 +279,11 @@ function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
         </h3>
         {site.locationId ? (
           <>
-            <Roster data={data} people={people} select={select} />
+            <Roster news={news} data={data} people={people} select={select} />
             {!people.length ? <p>此刻没有居民在场</p> : null}
           </>
         ) : (
-          <p>未记录经营地址</p>
+          <p>未记录实际地址，地图为示意。</p>
         )}
       </section>
     </>
@@ -212,15 +292,33 @@ function Storefront({ data, select, site }: Props & { site: AtlasSite }) {
 
 function Diary({
   data,
+  news,
   id,
   follow,
   toggle,
-}: Pick<Props, 'data'> & { id: string; follow: boolean; toggle: () => void }) {
+}: Pick<Props, 'data' | 'news'> & { id: string; follow: boolean; toggle: () => void }) {
   const [tab, change] = useState('行程');
   const p = data.people.find((item) => item.residentId === id);
   const day = data.resident?.residentId === id ? data.resident.day : null;
-  if (!p) return <p>在此提交没有这位居民的在镇记录。</p>;
-  const name = p.displayName ?? id;
+  const name = news.name(id);
+  if (!p) {
+    const entries = news.stories.filter((s) => s.target.kind === 'person' && s.target.id === id);
+    if (!entries.length) return <p>在此提交没有这位居民的在镇记录。</p>;
+    return (
+      <>
+        <small className="at-kicker">
+          {entries.some((s) => s.topic === '去世')
+            ? '追忆'
+            : entries.some((s) => s.topic === '务工')
+              ? '外来务工记录'
+              : '历史记录'}
+        </small>
+        <h2>{name}</h2>
+        <p>{id}</p>
+        <Milestones news={news} id={id} />
+      </>
+    );
+  }
   return (
     <>
       <small className="at-kicker">
@@ -234,6 +332,13 @@ function Diary({
           {follow ? '跟随中' : '跟随'}
         </button>
       </header>
+      <div className="at-tags">
+        {news.roles.get(id)?.map((role) => (
+          <span key={role}>{role}</span>
+        ))}
+        {p.lifeStage === 'child' && <span>儿童</span>}
+      </div>
+      <Milestones news={news} id={id} />
       <p>
         <MapPin />
         {p.journey
@@ -312,7 +417,7 @@ function Diary({
                     {r.kind === 'employer'
                       ? (data.sites.flatMap((s) => s.firms).find((f) => f.id === r.otherId)?.name ??
                         r.otherId)
-                      : residentName(data, r.otherId)}{' '}
+                      : news.name(r.otherId)}{' '}
                     × {r.count}
                   </p>
                 ))
@@ -353,6 +458,7 @@ function Diary({
 
 export function Details({
   data,
+  news,
   select,
   target,
   follow,
@@ -365,9 +471,9 @@ export function Details({
         <X />
       </button>
       {target.kind === 'person' ? (
-        <Diary data={data} id={target.id} follow={follow} toggle={toggle} />
+        <Diary news={news} data={data} id={target.id} follow={follow} toggle={toggle} />
       ) : site ? (
-        <Storefront data={data} select={select} site={site} />
+        <Storefront news={news} data={data} select={select} site={site} />
       ) : (
         <p>这个时点没有该建筑。</p>
       )}

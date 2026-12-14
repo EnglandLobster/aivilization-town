@@ -8,9 +8,10 @@ import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { forEachCommittedRecord } from '../../journal';
+import { atlasFacts } from './atlasFacts';
 import { AtlasAddresses, atlasMoment } from './atlas';
 import { counterpartyOf } from './events';
-import { observerCurrency } from './source';
+import { observerCurrency, observerDayLengthMs } from './source';
 import { committedTradeRecords } from './trades';
 
 type StageRecord = {
@@ -140,6 +141,8 @@ export class ObservationHistory {
   };
   private readonly countedOrders = new Set<string>();
   private readonly counterHistory: ObservationCounters[] = [];
+  private readonly dayLength: number;
+  private readonly foundingNames: ReadonlyMap<string, string>;
   private readonly foundingMoneySupply: number;
   private lastSequence = 0;
 
@@ -151,8 +154,10 @@ export class ObservationHistory {
       throw new Error('invalid-observer-keyframe-interval');
     this.root = root;
     this.manifest = manifest;
+    this.foundingNames = new Map(manifest.residents.map((r) => [r.id, r.displayName]));
     this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);
+    this.dayLength = observerDayLengthMs(manifest);
     this.state = initialOpenSocietyState(manifest);
     this.addresses.record(this.state);
     this.foundingMoneySupply = this.state.world.moneySupply;
@@ -320,8 +325,15 @@ export class ObservationHistory {
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
-    const moment = atlasMoment(this.state, next, commit.sequence);
-    if (moment || commit.sequence % this.keyframeEveryCommits === 0)
+    const facts = atlasFacts(this.state, next, commit, this.foundingNames);
+    const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
+
+    const changedDay =
+      Math.floor(this.simulationTime / this.dayLength) !== Math.floor(at / this.dayLength);
+    // Keep the final committed prefix of each day available from the daily paper.
+    if (changedDay && this.atlasFrames.at(-1)?.commit !== this.revision)
+      this.atlasFrames.push({ commit: this.revision, at: this.simulationTime });
+    if (moment || commit.sequence % this.keyframeEveryCommits === 0 || changedDay)
       this.atlasFrames.push(moment ?? { commit: commit.sequence, at });
     this.addresses.record(next, this.state);
     this.state = next;

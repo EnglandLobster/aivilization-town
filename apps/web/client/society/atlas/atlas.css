@@ -704,3 +704,189 @@
     font-size: 12px;
   }
 }
+
+.at-growth {
+  display: flex;
+  align-items: center;
+  border-inline: 1px solid #ffffff36;
+  padding: 0 12px;
+}
+.at-growth small {
+  color: #8eaec6;
+  font-size: 11px;
+  margin-right: 7px;
+}
+.at-growth button {
+  padding: 5px 14px;
+}
+.at-growth b {
+  color: #baf7da;
+}
+.at-growth button:nth-of-type(2) b {
+  color: #e1e5f6;
+}
+.at-growth button[aria-pressed='true'] {
+  background: #23605c;
+}
+.at-links .at-read {
+  background: #ffdc98;
+  color: #432e15;
+}
+.at-links .at-read svg {
+  color: inherit;
+}
+.at-links .at-read:hover {
+  background: #fff1d4;
+}
+.atlas .at-paper {
+  background: linear-gradient(148deg, #fff9e9f7, #fffdf7f7);
+  color: #173844;
+  border-color: #ffffffd9;
+  width: 354px;
+  padding: 14px 21px 18px;
+  --quiet: #576b75;
+}
+.at-paper .at-kicker {
+  color: #99602c;
+  margin: 0;
+  letter-spacing: 0.12em;
+}
+.at-paper h2 {
+  font:
+    800 24px/1.55 'Noto Serif CJK SC',
+    serif;
+  padding-bottom: 8px;
+  border-bottom: 3px double #33575d;
+}
+.at-paper button:hover {
+  background: #146e6012;
+}
+.at-paper button:disabled {
+  opacity: 0.3;
+}
+.at-date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 650;
+}
+.at-paper .at-back {
+  font-size: 12px;
+}
+.at-paper .at-story {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  gap: 5px;
+  width: 100%;
+  border-radius: 0;
+  border-top: 1px solid #17455329;
+  padding: 10px 3px;
+}
+.at-story span {
+  color: #637782;
+  font-size: 11px;
+}
+.at-story b {
+  color: #0c705d;
+  margin-right: 6px;
+  font-size: 12px;
+}
+.at-story strong {
+  grid-column: 1;
+  font-weight: 550;
+  line-height: 1.55;
+}
+.at-story svg {
+  grid-column: 2;
+  grid-row: 1/3;
+  color: #748989;
+  width: 15px;
+}
+.at-paper summary {
+  cursor: pointer;
+  color: #99602c;
+  font-size: 12px;
+  padding: 6px 2px;
+}
+.at-paper nav {
+  margin-top: 10px;
+  background: #19475a0e;
+}
+.at-paper > p {
+  font-size: 11px;
+}
+.at-history {
+  padding: 10px 13px;
+  background: #86efcc12;
+  border-radius: 12px;
+  margin-block: 12px;
+  font-size: 13px;
+}
+.at-history time {
+  color: var(--mint);
+  font-size: 11px;
+  display: block;
+}
+.at-history strong {
+  font-size: 17px;
+  color: white;
+}
+.at-history p:first-child {
+  margin-top: 0;
+}
+@media (max-width: 1120px) {
+  .at-growth button {
+    padding: 5px 9px;
+  }
+}
+@media (max-width: 840px) {
+  .at-growth {
+    padding: 0 3px;
+  }
+  .at-growth button {
+    padding: 0 6px;
+  }
+  .at-growth small {
+    display: none;
+  }
+  .at-paper h2 {
+    font-size: 20px;
+  }
+  .at-stats {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 620px) {
+  .at-brand,
+  .at-stats > button:last-child {
+    display: none;
+  }
+  .at-growth {
+    border: 0;
+    flex: 1;
+    justify-content: space-around;
+  }
+  .at-growth button {
+    padding: 0 2px;
+  }
+  .at-stats {
+    padding: 4px;
+  }
+  .at-links {
+    gap: 0;
+  }
+  .at-links button,
+  .at-links a {
+    padding: 6px;
+  }
+  .at-stats > button {
+    padding: 0 3px;
+  }
+}
+@media (max-width: 355px) {
+  .at-links a {
+    display: none;
+  }
+}

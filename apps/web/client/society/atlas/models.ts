@@ -32,6 +32,7 @@ import {
   forge,
   materialsYard,
   power,
+  waterWorks,
   textile,
   transport,
   warehouse,
@@ -79,6 +80,7 @@ const models = new Map<string, BuildingModel>([
   ['place:county-carpentry', carpentry],
   ['place:county-hardware', forge],
   ['place:county-power', power],
+  ['place:county-water', waterWorks],
   ['place:county-transport', transport],
   ['place:county-warehouse', warehouse],
   ['place:county-woodlot', woodlot],
@@ -152,6 +154,7 @@ const trades = new Map<string, BuildingModel>([
 // Name matching selects illustrative geometry only. It never sets the recorded business.
 const signs: readonly [RegExp, BuildingModel][] = [
   [/银行|bank/i, bank],
+  [/供水站|自来水厂/, waterWorks],
   [/政府|市政|town hall/i, townHall],
   [/小学/, primary],
   [/中学/, secondary],

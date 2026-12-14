@@ -1,0 +1,148 @@
+import { expect, test } from 'vitest';
+import type { TownAtlas } from '@aivilization/observability';
+import { chronicle } from '../client/society/atlas/chronicle';
+import { buildingModel } from '../client/society/atlas/models';
+
+const midnight = 86400000;
+const town: TownAtlas = {
+  schema: 'town-atlas-v1',
+  commit: 4,
+  at: midnight,
+  foundingLocations: [],
+  people: [
+    {
+      residentId: 'a',
+      displayName: '小王',
+      office: '镇长',
+      category: 'resident',
+      locationId: 'square',
+      activity: { stage: 'idle', since: 0 },
+    },
+  ],
+  sites: [],
+  overview: {
+    population: { residents: 1, visitors: 0 },
+    enterprises: { open: 0, founded: 0, closed: 0, bankrupt: 0 },
+    currency: '元',
+    moneySupply: 0,
+    trades: { total: 0, insideTown: 0 },
+    speech: { inPerson: 0, directMessages: 0 },
+  },
+  keyframes: [
+    { commit: 0, at: 0 },
+    {
+      commit: 1,
+      at: 1,
+      facts: [
+        { kind: 'migrant', id: 'worker-02', occupation: '泥瓦匠' },
+        { kind: 'pregnancy', id: 'a', pregnancyId: 'p', dueAt: midnight },
+      ],
+    },
+    {
+      commit: 2,
+      at: midnight,
+      changes: [{ kind: 'resident', id: 'child', name: 'child' }],
+      facts: [{ kind: 'birth', id: 'child', parents: ['a'], pregnancyId: 'p' }],
+    },
+    {
+      commit: 3,
+      at: midnight,
+      changes: [{ kind: 'resident', id: 'worker-02', name: 'worker-02' }],
+      facts: [{ kind: 'naturalized', id: 'worker-02', days: 3 }],
+    },
+    {
+      commit: 4,
+      at: midnight,
+      facts: [{ kind: 'death', id: 'b', name: '小周', cause: 'illness' }],
+      changes: [
+        { kind: 'building', id: 'place:home', name: '新院子', residential: true, buildingId: 'b' },
+        { kind: 'building', id: 'place:factory', name: '厂房', residential: false },
+        { kind: 'shop', id: 'firm:shop', name: '小店', owner: 'a' },
+      ],
+    },
+  ],
+};
+test('the bulletin separates todays headlines from cumulative growth and cuts between simultaneous commits', () => {
+  const before = chronicle({ ...town, commit: 2, keyframes: town.keyframes.slice(0, 3) });
+  expect(before.counts).toEqual({ 出生: 1, 新来: 0, 去世: 0, 新房: 0, 新店: 0 });
+  expect(before.highlights.map((h) => h.commit)).toEqual([2]);
+  expect(before.roles.get('a')).toEqual(['镇长']);
+  expect(before.roles.get('worker-02')).toBeUndefined();
+  expect(before.additions.size).toBe(0);
+  const news = chronicle(town);
+  expect(news.counts).toEqual({ 出生: 1, 新来: 1, 去世: 1, 新房: 1, 新店: 1 });
+  expect(news.highlights).toHaveLength(5);
+  expect(news.highlights.find((s) => s.topic === '新来')).toMatchObject({
+    commit: 3,
+    target: { kind: 'person', id: 'worker-02' },
+    text: '泥瓦匠（02）在镇上住了 3 天，正式入籍了。',
+  });
+  expect(news.highlights.find((s) => s.topic === '新房')?.target).toEqual({
+    kind: 'site',
+    id: 'place:home',
+  });
+  expect(news.name('b')).toBe('小周');
+  expect(news.roles.get('child')).toEqual(['今天出生']);
+  expect(news.roles.get('worker-02')).toEqual(['新入籍']);
+});
+test('pending policies remain notices and utility settlement links use the payee site', () => {
+  const grid = {
+    id: 'place:station',
+    name: '变电所',
+    kind: 'production',
+    slot: 1,
+    firms: [
+      {
+        id: 'grid',
+        name: '变电所',
+        owner: 'a',
+        occupation: '工人',
+        status: 'active',
+        employees: [],
+        inventory: {},
+        cash: 0,
+        sales: 999,
+        purchases: 0,
+        foundedAt: 0,
+      },
+    ],
+  } as const;
+  const news = chronicle({
+    ...town,
+    sites: [grid],
+    keyframes: [
+      {
+        commit: 4,
+        at: midnight,
+        facts: [
+          {
+            kind: 'policy',
+            id: 'a',
+            title: '镇长',
+            pending: true,
+            setting: { kind: 'jobs', quotas: { 护士: 3 } },
+          },
+          { kind: 'bills', firm: 'grid', commodity: '电', paid: 505, count: 2, unpaid: 300 },
+          { kind: 'answer', id: 'c', official: 'a', title: '镇长', topic: '住房' },
+        ],
+      },
+    ],
+  });
+  expect(news.daily[0]?.text).toContain('公示');
+  expect(news.daily[0]?.text).toContain('护士每轮 3 人');
+  expect(news.daily[1]).toMatchObject({
+    target: { kind: 'site', id: grid.id },
+    text: '变电所收到 2 笔电费，合计 5.05 元。',
+  });
+  expect(news.bills.get('grid')?.[0]?.unpaid).toBe(300);
+  expect(news.daily[2]?.target.id).toBe('a');
+  expect(buildingModel({ ...grid, id: 'place:county-water' })).not.toBe(buildingModel(grid));
+});
+test('a quiet day can feature a real outing but never invents one', () => {
+  const quiet = { ...town, keyframes: [{ at: 0, commit: 0 }] };
+  expect(chronicle(quiet).daily).toEqual([]);
+  expect(
+    chronicle({ ...quiet, keyframes: [{ at: midnight, commit: 4, departures: ['a'] }] })
+      .highlights[0],
+  ).toMatchObject({ topic: '出行', target: { kind: 'person', id: 'a' }, commit: 4 });
+});

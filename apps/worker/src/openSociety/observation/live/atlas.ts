@@ -1,11 +1,14 @@
 import type {
   AtlasFirm,
+  AtlasFact,
   AtlasSite,
   AtlasMoment,
   AtlasChange,
   AtlasJourney,
 } from '@aivilization/observability';
 import { CITY_RIDE_REASON } from '../../body/cityLines';
+import { stateOwnedRecordOf } from '@aivilization/world';
+import type { StreetEvent } from './atlasFacts';
 import type { OpenSocietyState } from '../../types';
 
 /** Reserve addresses in first-commit order. Keyframes may skip an entire building's lifetime. */
@@ -17,6 +20,10 @@ export class AtlasAddresses {
     const world = state.world;
     if (previous?.world.locations !== world.locations) {
       for (const id of Object.keys(world.locations).sort()) this.reserve('place:' + id);
+    }
+    if (previous?.world.premises?.builtStock !== world.premises?.builtStock) {
+      for (const id of Object.keys(world.premises?.builtStock?.buildings ?? {}).sort())
+        this.reserve('stock:' + id);
     }
     if (world.bank) this.reserve('institution:bank');
     if (previous?.world.enterprises !== world.enterprises) {
@@ -34,15 +41,26 @@ export class AtlasAddresses {
     if (!this.slots.has(id)) this.slots.set(id, this.slots.size);
   }
 
-  sites(state: OpenSocietyState): AtlasSite[] {
+  sites(state: OpenSocietyState, frames: readonly AtlasMoment[] = []): AtlasSite[] {
     const sites: AtlasSite[] = [];
     const tenants = new Map<string, AtlasFirm[]>();
     for (const firm of Object.values(state.world.enterprises)) {
+      const utility = stateOwnedRecordOf(state.world, firm.enterpriseId);
       const info: AtlasFirm = {
         id: firm.enterpriseId,
         name: firm.name,
         owner: firm.ownerAgentId,
         occupation: firm.occupationName,
+        ownership: firm.ownership ?? 'private',
+        ...(utility
+          ? {
+              utility: {
+                commodity: utility.commodity,
+                min: utility.minPrice,
+                max: utility.maxPrice,
+              },
+            }
+          : {}),
         ...(firm.industryTag ? { industryTag: firm.industryTag } : {}),
         ...(firm.productionRecipeId ? { productionRecipeId: firm.productionRecipeId } : {}),
         status: firm.status,
@@ -83,7 +101,42 @@ export class AtlasAddresses {
     const buildings = new Map(
       Object.values(state.world.premises?.buildings ?? {}).map((b) => [b.locationId, b]),
     );
+    // A construction completion may open a reachable location. Link only by that
+    // recorded fact. A building without a street address gets its own illustrative lot.
+    const completed = new Map<string, AtlasChange>();
+    for (const frame of frames)
+      for (const change of frame.changes ?? []) {
+        if (change.buildingId) completed.set(change.buildingId, change);
+      }
+    const mapped = new Map<string, AtlasSite['building']>();
+    for (const change of completed.values())
+      if (change.locationId) mapped.set(change.locationId, undefined);
+    for (const b of Object.values(state.world.premises?.builtStock?.buildings ?? {})) {
+      const change = completed.get(b.buildingId);
+      const building = {
+        id: b.buildingId,
+        parcel: b.parcelId,
+        status: 'completed',
+        floors: b.floors.length,
+        area: b.floors.reduce((sum, f) => sum + f.areaM2, 0),
+        ...(change?.owner ? { builder: change.owner } : {}),
+      };
+      if (change?.locationId) mapped.set(change.locationId, building);
+      else {
+        const id = 'stock:' + b.buildingId;
+        const home = b.floors.some((f) => f.use === 'residential');
+        sites.push({
+          id,
+          slot: this.slots.get(id)!,
+          name: change?.name ?? b.buildingId,
+          kind: home ? 'residence' : 'production',
+          firms: [],
+          building,
+        });
+      }
+    }
     for (const location of Object.values(state.world.locations)) {
+      if (mapped.has(location.locationId) && !mapped.get(location.locationId)) continue;
       const id = 'place:' + location.locationId;
       const building = buildings.get(location.locationId);
       if (building?.status === 'demolished') continue;
@@ -94,6 +147,7 @@ export class AtlasAddresses {
         name: location.name,
         kind: location.kind,
         firms: tenants.get(location.locationId) ?? [],
+        ...(mapped.get(location.locationId) ? { building: mapped.get(location.locationId)! } : {}),
         ...(building
           ? {
               building: {
@@ -128,17 +182,43 @@ export function atlasMoment(
   previous: OpenSocietyState,
   state: OpenSocietyState,
   commit: number,
+  facts: readonly AtlasFact[] = [],
+  events: readonly StreetEvent[] = [],
 ): AtlasMoment | undefined {
   const world = state.world,
     before = previous.world;
   const changes: AtlasChange[] = [];
+  for (const event of events) {
+    if (event.type !== 'BuiltStockCompleted') continue;
+    const { buildingId, parcelId, floors } = event.payload;
+    const completion = events.find(
+      (e) => e.type === 'ConstructionCompleted' && e.payload.ledger.buildingId === buildingId,
+    );
+    const project = completion?.type === 'ConstructionCompleted' ? completion.payload : undefined;
+    const location = project?.createdLocation;
+    const residential =
+      location?.kind === 'residence' || !!floors?.some((f) => f.use === 'residential');
+    changes.push({
+      kind: 'building',
+      buildingId,
+      residential,
+      id: location ? 'place:' + location.locationId : 'stock:' + buildingId,
+      name: location?.name ?? (residential ? '新住宅' : '新建筑') + '（' + parcelId + '）',
+      ...(location ? { locationId: location.locationId } : {}),
+      ...(project ? { owner: project.builderId } : {}),
+    });
+  }
   if (before.locations !== world.locations) {
     for (const place of Object.values(world.locations)) {
-      if (!before.locations[place.locationId])
+      if (
+        !before.locations[place.locationId] &&
+        !changes.some((c) => c.locationId === place.locationId)
+      )
         changes.push({
           kind: 'building',
           id: 'place:' + place.locationId,
           name: place.name,
+          residential: place.kind === 'residence',
           locationId: place.locationId,
         });
     }
@@ -150,6 +230,7 @@ export function atlasMoment(
           kind: 'shop',
           id: 'firm:' + firm.enterpriseId,
           name: firm.name,
+          owner: firm.ownerAgentId,
           ...(firm.placeId ? { locationId: firm.placeId } : {}),
         });
     }
@@ -157,7 +238,11 @@ export function atlasMoment(
   if (previous.arrivedResidents !== state.arrivedResidents) {
     for (const [id, person] of Object.entries(state.arrivedResidents ?? {})) {
       const agent = world.agents[id];
-      if (!previous.arrivedResidents?.[id] && agent)
+      if (
+        !previous.arrivedResidents?.[id] &&
+        agent &&
+        !facts.some((f) => f.kind === 'birth' && f.id === id)
+      )
         changes.push({
           kind: 'resident',
           id,
@@ -186,10 +271,18 @@ export function atlasMoment(
         arrivals.push(id);
     }
   }
-  if (!departures.length && !arrivals.length && !changes.length) return undefined;
+  const boundary =
+    events.some((e) => e.type === 'AgentEmigrated' || e.type === 'BuiltStockDemolished') ||
+    (previous.world.publicGovernance?.authority.offices &&
+      Object.values(previous.world.publicGovernance.authority.offices.seats).some(
+        (s) => s.holder && !world.publicGovernance?.authority.offices?.seats[s.officeId]?.holder,
+      ));
+  if (!boundary && !facts.length && !departures.length && !arrivals.length && !changes.length)
+    return undefined;
   return {
     commit,
     at: world.clock.now,
+    ...(facts.length ? { facts } : {}),
     ...(departures.length ? { departures } : {}),
     ...(arrivals.length ? { arrivals } : {}),
     ...(changes.length ? { changes } : {}),

@@ -9,6 +9,8 @@ export type AtlasFirm = {
   readonly name: string;
   readonly owner: string;
   readonly occupation: string;
+  readonly ownership?: 'private' | 'state-owned';
+  readonly utility?: { readonly commodity: string; readonly min: number; readonly max: number };
   readonly industryTag?: string;
   readonly productionRecipeId?: string;
   readonly status: 'active' | 'closed' | 'bankrupt' | 'insolvent';
@@ -33,6 +35,9 @@ export type AtlasSite = {
   readonly building?: {
     readonly id: string;
     readonly area: number;
+    readonly parcel?: string;
+    readonly builder?: string;
+    readonly floors?: number;
     readonly status: string;
   };
 };
@@ -52,11 +57,99 @@ export type AtlasChange = {
   readonly id: string;
   readonly name: string;
   readonly locationId?: string;
+  readonly residential?: boolean;
+  readonly buildingId?: string;
+  readonly owner?: string;
 };
+
+/** Sparse events on the same commit boundary as the map. Monetary amounts are cents. */
+export type AtlasFact =
+  | {
+      readonly kind: 'birth';
+      readonly id: string;
+      readonly parents: readonly string[];
+      readonly pregnancyId?: string;
+    }
+  | {
+      readonly kind: 'pregnancy';
+      readonly id: string;
+      readonly pregnancyId: string;
+      readonly dueAt: number;
+    }
+  | {
+      readonly kind: 'death';
+      readonly id: string;
+      readonly name: string;
+      readonly cause: 'old-age' | 'illness' | 'starvation' | 'exhaustion';
+    }
+  | { readonly kind: 'migrant'; readonly id: string; readonly occupation?: string }
+  | {
+      readonly kind: 'hired';
+      readonly id: string;
+      readonly employer: string;
+      readonly wage?: number;
+    }
+  | {
+      readonly kind: 'rented';
+      readonly id: string;
+      readonly location: string;
+      readonly rent: number;
+    }
+  | { readonly kind: 'naturalized'; readonly id: string; readonly days?: number }
+  | {
+      readonly kind: 'office';
+      readonly id: string;
+      readonly title: string;
+      readonly appointed: boolean;
+    }
+  | {
+      readonly kind: 'petition' | 'answer';
+      readonly id: string;
+      readonly official: string;
+      readonly title: string;
+      readonly topic: string;
+    }
+  | {
+      readonly kind: 'grant' | 'permit' | 'construction';
+      readonly id: string;
+      readonly parcel: string;
+    }
+  | {
+      readonly kind: 'relief';
+      readonly id: string;
+      readonly amount: number;
+      readonly count: number;
+    }
+  | {
+      readonly kind: 'policy';
+      readonly id: string;
+      readonly title: string;
+      readonly pending: boolean;
+      readonly setting:
+        | { readonly kind: 'aid'; readonly amount: number }
+        | { readonly kind: 'jobs'; readonly quotas: Readonly<Record<string, number>> }
+        | {
+            readonly kind: 'utility';
+            readonly firm: string;
+            readonly commodity: string;
+            readonly min: number;
+            readonly max: number;
+          }
+        | { readonly kind: 'payment'; readonly amount: number; readonly recipient: string };
+    }
+  | {
+      readonly kind: 'bills';
+      readonly firm: string;
+      readonly commodity: string;
+      readonly paid: number;
+      readonly count: number;
+      readonly unpaid: number;
+    };
 
 export type AtlasMoment = {
   readonly commit: number;
   readonly at: number;
+  readonly facts?: readonly AtlasFact[];
   readonly departures?: readonly string[];
   readonly arrivals?: readonly string[];
   readonly changes?: readonly AtlasChange[];
@@ -72,6 +165,8 @@ export type TownAtlas = {
   readonly sites: readonly AtlasSite[];
   readonly people: readonly (SocietyPersonFrame & {
     readonly cash?: number;
+    readonly office?: string;
+    readonly lifeStage?: string;
     readonly journey?: AtlasJourney;
   })[];
   readonly resident?: SocietyResidentCard;

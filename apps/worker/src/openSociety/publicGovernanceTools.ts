@@ -23,6 +23,7 @@ import { digest } from './journal';
 import { controllerAvailable } from './resourceControlAccess';
 import { publicMoneyView } from './publicMoney';
 import { placeReadEffects } from './publicRegistries';
+import { householdVoting, officeRefusal } from './gen2/townVoice';
 
 /** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
 const MEMBER_PREVIEW = 100;
@@ -190,6 +191,22 @@ export function executePublicGovernanceTool(
     });
   }
   let command: ResidentPublicGovernanceCommand;
+  // town-voice-v1: one ballot per household. A household's vote, proposal or execution is made in
+  // the name of its first living adult, whichever adult of the household acts; standing is personal
+  // and bound by the county's hard conditions.
+  const voice =
+    m.townDefinition?.gen2?.governance === undefined ? undefined : householdVoting(s, m);
+  let actor = actorId;
+  if (voice !== undefined) {
+    if (name === 'governance.stand') {
+      const refusal = officeRefusal(s, actorId);
+      if (refusal !== undefined) throw new ToolRefusal('public-office-hard-condition', { refusal });
+    } else if (name !== 'governance.act' && name !== 'governance.withdraw-candidacy') {
+      const voter = voice.voterOf(actorId);
+      if (voter === undefined) throw new ToolRefusal('public-voter-not-eligible');
+      actor = voter;
+    }
+  }
   const office = () => stringArg(args, 'office');
   const catalogs = publicTermsCatalogsOf(policies);
   if (name === 'governance.stand')
@@ -259,8 +276,9 @@ export function executePublicGovernanceTool(
       Object.values(s.collectives?.charters ?? {})
         .filter((c) => c.members.includes(residentId))
         .map((c) => c.id),
-    actorId,
+    actorId: actor,
     command,
+    ...(voice === undefined ? {} : { voters: voice.voters }),
     requestId: `public-${digest([actorId, requestId]).slice(0, 32)}`,
     simulationId: m.simulationId,
     nextSequence: s.worldSequence + 1,

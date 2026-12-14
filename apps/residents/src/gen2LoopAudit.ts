@@ -10,13 +10,14 @@
  * Evidence level: deterministic script against a real founded town; proves mechanism reachability
  * and accounting invariants, not autonomous model behaviour.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   ageDaysOf,
   createTownManifest,
+  digest,
   dueResidents,
   guardianOfWard,
   legalCapacityOf,
@@ -457,6 +458,25 @@ export class Gen2Harness {
     return total;
   }
 
+  /** A copy of the town's directory, replayed from its journal, is the same town as the live one. */
+  replayIsExact(): boolean {
+    const copy = mkdtempSync(join(tmpdir(), 'g2-loop-replay-'));
+    try {
+      cpSync(this.dir, copy, { recursive: true });
+      // The copy is a reader's: the live town's writer lock does not come with it.
+      for (const name of readdirSync(copy))
+        if (/lock/iu.test(name)) rmSync(join(copy, name), { force: true });
+      const replayed = new OpenSocietyRuntime(copy);
+      try {
+        return digest(replayed.state) === digest(this.runtime.state);
+      } finally {
+        replayed.close();
+      }
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }
+
   moneySupply(): number {
     return this.runtime.state.world.moneySupply;
   }
@@ -633,6 +653,18 @@ const withDetailedDependentBodies = (definition: TownDefinition): TownDefinition
   const { dependentBodies: _coarse, ...detailed } = childhood;
   void _coarse;
   return { ...definition, gen2: { ...definition.gen2, childhood: detailed } };
+};
+
+/**
+ * The children's keep (`childhood.support`) buys from the same counters other loops watch item by
+ * item; those loops run without it so a counter holds only what the loop put there.
+ */
+const withoutWardSupport = (definition: TownDefinition): TownDefinition => {
+  const childhood = definition.gen2?.childhood;
+  if (definition.gen2 === undefined || childhood === undefined) return definition;
+  const { support: _keep, ...rest } = childhood;
+  void _keep;
+  return { ...definition, gen2: { ...definition.gen2, childhood: rest } };
 };
 
 export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
@@ -1368,6 +1400,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title:
       '豆腐坊把一半豆腐摆上柜台 →「组织」写明豆腐每天夜里坏一半 → 过了半夜，库存和柜台上的豆腐都按这个比例少了、钱不动',
     role: '豆香豆腐坊主',
+    customizeDefinition: withoutWardSupport,
     run: async (h) => {
       const owner = h.enterprise('tofu').ownerAgentId;
       const rate = h.runtime.manifest.townDefinition?.gen2?.perishables?.dailyLoss['豆腐'] ?? 0;
@@ -2106,6 +2139,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     domain: '普通消费者',
     title: '柜台有大米时，用二代 habit 工具设置自动买米习惯 → 身体按习惯去买 → 钱进店、米进口袋',
     role: '普通居民',
+    customizeDefinition: withoutWardSupport,
     run: async (h) => {
       const shop = h.enterprise('supermarket');
       await h.goAndArrive(shop.ownerAgentId, 'county-supermarket');
@@ -4513,11 +4547,11 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
   // ── 7. 政务 ─────────────────────────────────────────────────────────────────────────────────
   {
-    id: 'governance.appointed-mayor-pays-no-ballots',
+    id: 'governance.acting-mayor-pays-no-ballots-in-an-ordinary-term',
     domain: '政务',
     title:
-      '县里按规则任命镇长和法官（不选举）→ 政务菜单里没有参选、投票、提案、罢免 → 镇长直接从镇财政付一笔钱，当场入账、货币守恒',
-    role: '镇民 + 县里任命的镇长',
+      '开局空缺由县里临时指定镇长和法官 → 任期中间普通居民的政务菜单里没有参选、投票，简报里没有政务 → 镇长直接从镇财政付一笔钱，当场入账、货币守恒',
+    role: '镇民 + 县里临时指定的镇长',
     run: async (h) => {
       h.advanceTo(h.runtime.state.world.clock.now + 60_000);
       const seatsOf = () => h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {};
@@ -4535,15 +4569,19 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const citizen = ids.find((id) => id !== mayor && id !== judge)!;
       const govMenu = await h.look(citizen, { app: '政务', more: true });
       const ballot = govMenu.items.filter((i) =>
-        /^(参选|投票选|发起提案|对提案|退出.*竞选)|罢免/u.test(i.label),
+        /^(报名当|投票选|发起提案|对提案|全镇各户表决|联名支持|退出.*竞选)/u.test(i.label),
       );
       h.record(
-        '政务菜单没有选举、公投、罢免',
+        '任期中间政务菜单没有参选、投票',
         ballot.length === 0,
         ballot.map((i) => i.label).join('；') || '无',
       );
       if (ballot.length > 0)
-        return { ok: false, step: '政务菜单没有选举、公投、罢免', reason: 'ballot-lines-offered' };
+        return {
+          ok: false,
+          step: '任期中间政务菜单没有参选、投票',
+          reason: 'ballot-lines-offered',
+        };
       const petition = govMenu.items.some((i) => /^向镇政府镇长/u.test(i.label));
       h.record('居民有信访入口', petition, petition ? '有' : '没有');
       if (!petition) return { ok: false, step: '信访入口', reason: 'no-petition-line' };

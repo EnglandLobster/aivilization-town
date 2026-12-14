@@ -167,16 +167,26 @@ export type AgreementTerms = {
 };
 
 /**
- * `appointed-governance-v1`: the town's public offices are filled by its superior (the county),
- * not elected: a vacant seat goes to the first living adult of the listed occupations (lowest ID),
- * else any living adult. In such a town the menus offer no candidacy, ballot, referendum or recall.
+ * `town-voice-v1`: the town's mayor and judge are chosen by its households, one ballot each. A seat
+ * runs a term; at the term's end the households vote again, and whoever stands (the sitting holder
+ * too, if they want to continue) and has the most ballots takes it. Between votes a share of the
+ * households (`petitionShare`) may petition to remove an official or to take back one of their
+ * decisions, which asks every household to vote. A seat with no holder (a death, or the opening)
+ * is filled by the county for the time being (`appointments`: whom it prefers). The code checks
+ * the county's hard conditions and counts ballots; whether an official did well is the households'
+ * judgment alone. Ordinary residents are asked to vote only inside `ballotWindowMs` before a
+ * term ends, or once a petition has its share.
  */
-export type AppointedGovernanceTerms = {
-  readonly version: 'appointed-governance-v1';
+export type TownVoiceTerms = {
+  readonly version: 'town-voice-v1';
   readonly appointments: readonly {
     readonly officeId: string;
     readonly occupations: readonly string[];
   }[];
+  /** The share of households whose backing opens a petition to a vote of all, in (0, 1]. */
+  readonly petitionShare: number;
+  /** The last stretch of a term in which candidates stand and households are asked to vote. */
+  readonly ballotWindowMs: number;
 };
 
 export type AffordanceTerms = {
@@ -477,6 +487,15 @@ export type ChildhoodTerms = {
     /** Below this a child is visibly hungry (crying), to the people there and their family. */
     readonly hungryBelowSatiety: number;
   };
+  /**
+   * `ward-support-v1` (抚养费): each day a child without a mind is kept by their guardian, who buys
+   * that many portions at a local food counter (the shop is paid, money is conserved), by the
+   * child's life stage. A guardian who cannot pay owes it (arrears), and the child comes to no harm.
+   */
+  readonly support?: {
+    readonly version: 'ward-support-v1';
+    readonly portionsByStage: Readonly<Record<string, number>>;
+  };
   readonly lightMind: {
     readonly dossierTokens: number;
     readonly wakeTokens: number;
@@ -513,7 +532,7 @@ export type Gen2Terms = {
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
   readonly stateOwned?: StateOwnedTerms;
-  readonly governance?: AppointedGovernanceTerms;
+  readonly governance?: TownVoiceTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -726,6 +745,17 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       c.buyPortions > 100
     )
       throw new Error('childhood:care');
+    const sup = ch.support;
+    if (
+      sup !== undefined &&
+      (!isRecord(sup) ||
+        sup.version !== 'ward-support-v1' ||
+        !isRecord(sup.portionsByStage) ||
+        !Object.values(sup.portionsByStage).every(
+          (n) => Number.isSafeInteger(n) && n >= 0 && n <= 20,
+        ))
+    )
+      throw new Error('childhood:support');
     const m = ch.lightMind;
     if (
       !isRecord(m) ||
@@ -764,8 +794,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.stateOwned !== undefined) assertStateOwnedTerms(terms.stateOwned);
   if (terms.governance !== undefined) {
     const g = terms.governance;
-    if (!isRecord(g) || g.version !== 'appointed-governance-v1')
-      throw new Error('governance:version');
+    if (!isRecord(g) || g.version !== 'town-voice-v1') throw new Error('governance:version');
     if (
       !Array.isArray(g.appointments) ||
       g.appointments.length === 0 ||
@@ -780,6 +809,13 @@ export function assertGen2Terms(terms: Gen2Terms): void {
         terms.governance.appointments.length
     )
       throw new Error('governance:appointments');
+    if (
+      typeof g.petitionShare !== 'number' ||
+      !(g.petitionShare > 0 && g.petitionShare <= 1) ||
+      !positiveInteger(g.ballotWindowMs) ||
+      g.ballotWindowMs > 7 * 86_400_000
+    )
+      throw new Error('governance:voice');
   }
   if (terms.perishables !== undefined) {
     const p = terms.perishables;

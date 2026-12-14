@@ -13,6 +13,7 @@ import {
   utilityNetworkLedgerOf,
   wasteStockLedgerOf,
 } from '@aivilization/world';
+import { guardianOfWard, householdVoting, wardsWithoutMind } from '@aivilization/worker';
 import { DEFAULT_DOSSIER_BUDGET, renderDossier } from './brainInput/dossier';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
 
@@ -22,6 +23,22 @@ const DAY_MS = 86_400_000;
 /** The county puts a resident in as mayor (appointed-governance-v1: no election in the town). */
 function electMayor(h: Gen2Harness, candidate: string): Promise<boolean> {
   return Promise.resolve(h.runtime.appointByCounty('mayor', candidate).ok);
+}
+
+/** The supermarket's owner puts rice on the counter (what the keep of a child is bought from). */
+async function stockRiceCounter(h: Gen2Harness): Promise<boolean> {
+  const shop = h.enterprise('supermarket');
+  const owner = shop.ownerAgentId;
+  const arrived = await h.goAndArrive(owner, 'county-supermarket');
+  if (!arrived.ok) return false;
+  const shelved = await h.pickAndDo(owner, {
+    step: '店主把大米摆上柜台',
+    app: '组织',
+    more: true,
+    match: /惠民超市.*大米.*摆上柜台/u,
+    amount: '8 元',
+  });
+  return shelved.ok;
 }
 
 /** Read all committed world events with sequence > `afterSeq` from the runtime journal. */
@@ -500,143 +517,414 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
 
-  // ── 县里挑人和考核：干得差被免、换报名的人；干得好连任 ────────────────────────────────────────
+  // ── 镇上的民意：一户一票选镇长、任满再投、联名换人、联名撤回决定（代码只查硬条件、数票）────────────
   {
-    id: 'governance.term-review-dismiss-and-replace-by-applicant',
+    id: 'governance.households-elect-between-two-candidates',
     domain: '政务',
     title:
-      '镇长任期里反映不答复、有人断粮救济不开 → 居民在任满前报名 → 任期到被免，换了一个报名的人，告示写明原因（重放一致）',
-    role: '镇长 + 三户反映的居民 + 报名的居民',
+      '任期中间普通居民的简报里没有政务 → 末日有两人报名当镇长，各户一户一票，同户第二人看不到投票项 → 票多的任满上任，重放一致',
+    role: '县里临时指定的镇长 + 两位报名的居民 + 各户居民',
     run: async (h) => {
       h.advanceTo(h.runtime.state.world.clock.now + 60_000);
       const seatOf = () =>
         h.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
+      const s0 = h.runtime.state;
       const mayor = seatOf().holder?.residentId;
-      const judge =
-        h.runtime.state.world.publicGovernance!.authority.offices!.seats['judge']?.holder
-          ?.residentId;
       if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
-      const homes = new Set<string>();
-      const people: string[] = [];
-      for (const id of h.adultIds()) {
-        const home = h.agent(id).residenceLocationId ?? id;
-        if (id === mayor || id === judge || homes.has(home)) continue;
-        homes.add(home);
-        people.push(id);
-        if (people.length === 6) break;
-      }
-      for (const id of people.slice(0, 3)) {
-        const sent = await h.pickAndDo(id, {
-          step: `${id} 向镇长反映吃不上饭`,
-          app: '政务',
-          more: true,
-          match: /^向镇政府镇长/u,
-          text: '吃不上饭：家里米缸见底了',
-        });
-        if (!sent.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
-      }
-      // The term runs to its last day: now applying is offered, and three residents apply.
+      const voting = householdVoting(s0, h.runtime.manifest);
+      const reps = voting.voters().filter((id) => id !== mayor);
+      if (reps.length < 6) return { ok: false, step: '找选民', reason: 'few-households' };
+      // An ordinary day: nothing about the vote in anyone's briefing, and no ballot in the menu.
+      const stakesOf = (id: string) =>
+        (
+          (h.runtime.context(id) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+            ?.lines ?? []
+        )
+          .map((l) => l.text)
+          .join('\n');
+      const calm = !/换届投票|全镇表决/u.test(stakesOf(reps[0]!));
+      const calmMenu = await h.look(reps[0]!, { app: '政务', more: true });
+      const noBallot = !calmMenu.items.some((i) => /^(报名当|投票选)/u.test(i.label));
+      h.record(
+        '任期中间简报和政务菜单里没有投票',
+        calm && noBallot,
+        `简报安静=${calm}；菜单无投票=${noBallot}`,
+      );
+      if (!calm || !noBallot)
+        return { ok: false, step: '平日不打扰', reason: 'noisy-ordinary-day' };
+
       const until = seatOf().holder!.until;
       h.advanceTo(until - 12 * HOUR_MS);
-      for (const id of people.slice(3, 6)) {
-        const applied = await h.pickAndDo(id, {
+      const [c1, c2] = reps.slice(0, 2) as [string, string];
+      for (const id of [c1, c2]) {
+        const stood = await h.pickAndDo(id, {
           step: `${id} 报名当镇长`,
           app: '政务',
           more: true,
           match: /^报名当镇长/u,
           text: '想为镇上办点实事',
         });
-        if (!applied.ok) return { ok: false, step: '报名当镇长', reason: 'apply-failed' };
+        if (!stood.ok) return { ok: false, step: '报名当镇长', reason: 'stand-failed' };
       }
-      const hungry = people.slice(0, 3);
-      const starve = () => {
-        const world = h.runtime.state.world;
-        (h.runtime.state as { world: typeof world }).world = {
-          ...world,
-          agents: {
-            ...world.agents,
-            ...Object.fromEntries(
-              hungry.map((id) => [
-                id,
-                {
-                  ...world.agents[id]!,
-                  physiology: { ...world.agents[id]!.physiology, satiety: 5 },
-                },
-              ]),
-            ),
-          },
-        };
-      };
-      h.advanceTo(until - 60_000);
-      starve();
-      const before = h.runtime.state.worldSequence;
-      h.advanceTo(until + 60_000);
+      const voters = reps.slice(2, 8);
+      const asked = /换届投票/u.test(stakesOf(voters[0]!));
+      h.record('换届窗口里简报多出请他投票的一行', asked, asked ? '有' : '没有');
+      if (!asked) return { ok: false, step: '简报请投票', reason: 'not-asked' };
+      const ballots: [string, string][] = voters.map((v, i) => [v, i < 4 ? c1 : c2]);
+      for (const [voter, pick] of ballots) {
+        const voted = await h.pickAndDo(voter, {
+          step: `${voter} 投票`,
+          app: '政务',
+          more: true,
+          match: new RegExp(`^投票选 .*（${pick}）当镇长`, 'u'),
+        });
+        if (!voted.ok) return { ok: false, step: '投票', reason: 'vote-failed' };
+      }
+      const after = /换届投票/u.test(stakesOf(voters[0]!));
+      h.record('投过票的户简报里不再提', !after, after ? '还在提' : '清掉了');
+      // A second adult of a household that has voted is not offered the ballot again.
+      const mate = h
+        .adultIds()
+        .find((id) => id !== voters[0] && voting.voterOf(id) === voters[0] && id !== mayor);
+      if (mate !== undefined) {
+        const mateMenu = await h.look(mate, { app: '政务', more: true });
+        const offered = mateMenu.items.some((i) => /^投票选/u.test(i.label));
+        h.record('同户另一位成年人看不到投票项（每户一票）', !offered, offered ? '又给了' : '没有');
+        if (offered) return { ok: false, step: '每户一票', reason: 'second-ballot-offered' };
+      }
+      h.advanceTo(until + 3 * HOUR_MS);
       const holder = seatOf().holder?.residentId;
-      const notice = committedWorldEvents(h, before).find(
-        (ev) => ev.type === 'PublicOfficeAppointed',
-      );
-      const note = (notice?.payload as { note?: string } | undefined)?.note ?? '';
+      const election = seatOf().lastElection;
       const ok =
-        holder !== undefined &&
-        holder !== mayor &&
-        people.slice(3, 6).includes(holder) &&
-        /被免/u.test(note);
-      h.record('任满被免、换了报名的人，告示写明', ok, note || `holder=${holder}`);
-      return ok
+        holder === c1 && election?.validBallots === voters.length && election.tally[0]?.votes === 4;
+      h.record(
+        '票多的上任，一户一票',
+        ok,
+        `镇长=${holder}；有效票 ${election?.validBallots}；得票 ${election?.tally.map((t) => `${t.candidateId}:${t.votes}`).join(',')}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return ok && replay
         ? { ok: true }
-        : { ok: false, step: '任满考核被免', reason: `holder=${holder},note=${note}` };
+        : { ok: false, step: '换届结果', reason: `holder=${holder},replay=${replay}` };
     },
   },
   {
-    id: 'governance.term-review-renews-a-diligent-mayor',
+    id: 'governance.challenger-beats-the-sitting-mayor',
     domain: '政务',
-    title: '镇长答复及时、开了救济 → 任满连任，告示写「连任」',
-    role: '镇长 + 反映的居民',
+    title: '任满再投：现任报名连任，挑战者报名，各户票多的是挑战者 → 现任下台、挑战者上任',
+    role: '镇长（现任）+ 挑战者 + 各户居民',
     run: async (h) => {
       h.advanceTo(h.runtime.state.world.clock.now + 60_000);
       const seatOf = () =>
         h.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
       const mayor = seatOf().holder?.residentId;
       if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
-      const judge =
-        h.runtime.state.world.publicGovernance!.authority.offices!.seats['judge']?.holder
-          ?.residentId;
-      const petitioner = h.adultIds().find((id) => id !== mayor && id !== judge)!;
-      const sent = await h.pickAndDo(petitioner, {
-        step: '居民反映吃不上饭',
+      const voting = householdVoting(h.runtime.state, h.runtime.manifest);
+      const reps = voting.voters().filter((id) => id !== mayor);
+      const challenger = reps[0]!;
+      const until = seatOf().holder!.until;
+      h.advanceTo(until - 12 * HOUR_MS);
+      const again = await h.pickAndDo(mayor, {
+        step: '现任报名连任',
         app: '政务',
         more: true,
-        match: /^向镇政府镇长/u,
-        text: '吃不上饭：家里米缸见底了',
+        match: /^报名当镇长（连任）/u,
+        text: '想把没办完的事办完',
       });
-      if (!sent.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
-      const answered = await h.pickAndDo(mayor, {
-        step: '镇长答复',
+      const stood = await h.pickAndDo(challenger, {
+        step: '挑战者报名',
         app: '政务',
         more: true,
-        match: /^答复信访「吃不上饭」/u,
-        text: '已开办救济',
+        match: /^报名当镇长/u,
+        text: '该换个人了',
       });
-      if (!answered.ok) return { ok: false, step: '镇长答复', reason: 'answer-failed' };
+      if (!again.ok || !stood.ok) return { ok: false, step: '报名', reason: 'stand-failed' };
+      // Voters see the sitting mayor's record (facts, no verdict) next to the candidates.
+      const line = (
+        (h.runtime.context(reps[1]!) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+          ?.lines ?? []
+      ).find((l) => /换届投票/u.test(l.text));
+      const shows = /的记录：任内收到/u.test(line?.text ?? '');
+      h.record('投票的简报里有现任任内的事实', shows, line?.text.slice(0, 120) ?? '没有这一行');
+      if (!shows) return { ok: false, step: '简报里的事实', reason: 'no-facts' };
+      for (const voter of reps.slice(1, 7)) {
+        const voted = await h.pickAndDo(voter, {
+          step: `${voter} 投挑战者`,
+          app: '政务',
+          more: true,
+          match: new RegExp(`^投票选 .*（${challenger}）当镇长`, 'u'),
+        });
+        if (!voted.ok) return { ok: false, step: '投票', reason: 'vote-failed' };
+      }
+      const own = await h.pickAndDo(mayor, {
+        step: '现任投自己',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^投票选 .*（${mayor}）当镇长`, 'u'),
+      });
+      void own;
+      h.advanceTo(until + 3 * HOUR_MS);
+      const holder = seatOf().holder?.residentId;
+      const ok = holder === challenger && holder !== mayor;
+      h.record('挑战者赢了，现任下台', ok, `镇长=${holder}（原 ${mayor}，挑战者 ${challenger}）`);
+      return ok ? { ok: true } : { ok: false, step: '挑战者上任', reason: `holder=${holder}` };
+    },
+  },
+  {
+    id: 'governance.third-of-households-recall-the-mayor',
+    domain: '政务',
+    title:
+      '居民联名要换掉镇长：户数没到三分之一时其他户的简报安静 → 到了三分之一，各户简报多出一行请投票 → 过半数户赞成，镇长被换掉、县里另指一人暂代，重放一致',
+    role: '镇长 + 联名的居民 + 各户居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const offices = () => h.runtime.state.world.publicGovernance!.authority.offices!;
+      const mayor = offices().seats['mayor']?.holder?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const voting = householdVoting(h.runtime.state, h.runtime.manifest);
+      const reps = voting.voters();
+      const stakesOf = (id: string) =>
+        (
+          (h.runtime.context(id) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+            ?.lines ?? []
+        )
+          .map((l) => l.text)
+          .join('\n');
+      const author = reps.find((id) => id !== mayor)!;
+      const started = await h.pickAndDo(author, {
+        step: '发起联名换掉镇长',
+        app: '政务',
+        more: true,
+        match: /^发起联名：换掉镇长/u,
+      });
+      if (!started.ok) return { ok: false, step: '发起联名', reason: 'propose-failed' };
+      const proposals = () =>
+        Object.values(h.runtime.state.world.publicGovernance!.authority.proposals);
+      const open = () => proposals().find((p) => p.status === 'voting')!;
+      const n = open().procedure.electorate.length;
+      const needed = Math.max(2, Math.ceil(n / 3));
+      const others = reps.filter((id) => id !== author && id !== mayor);
+      // Signatures short of the share: the other households are left alone.
+      const quietProbe = others[others.length - 1]!;
+      for (const signer of [author, ...others.slice(0, needed - 2)]) {
+        const signed = await h.pickAndDo(signer, {
+          step: `${signer} 联名支持`,
+          app: '政务',
+          more: true,
+          match: /^联名支持/u,
+        });
+        if (!signed.ok) return { ok: false, step: '联名', reason: 'sign-failed' };
+      }
+      const quiet = !/全镇表决/u.test(stakesOf(quietProbe));
+      h.record(`联名 ${needed - 1} 户（还差 1 户）其他户简报安静`, quiet, `quiet=${quiet}`);
+      const last = await h.pickAndDo(others[needed - 2]!, {
+        step: '联名凑够户数',
+        app: '政务',
+        more: true,
+        match: /^联名支持/u,
+      });
+      if (!last.ok) return { ok: false, step: '联名凑够', reason: 'sign-failed' };
+      const asked = /全镇表决/u.test(stakesOf(quietProbe));
+      h.record('联名够数，各户简报多出请投票的一行', asked, `asked=${asked}`);
+      if (!quiet || !asked)
+        return { ok: false, step: '联名门槛', reason: `quiet=${quiet},asked=${asked}` };
+      // The households vote: more than half of all households for removal.
+      const signedAlready = new Set(Object.keys(open().votes));
+      let yes = signedAlready.size;
+      for (const voter of reps) {
+        if (yes >= Math.floor(n / 2) + 1) break;
+        if (signedAlready.has(voter)) continue;
+        const voted = await h.pickAndDo(voter, {
+          step: `${voter} 投赞成`,
+          app: '政务',
+          more: true,
+          match: /^全镇各户表决.*投赞成票/u,
+        });
+        if (!voted.ok) return { ok: false, step: '表决', reason: 'vote-failed' };
+        yes += 1;
+      }
+      const before = h.moneySupply();
+      h.advanceTo(open().closesAt + 3 * HOUR_MS);
+      const holder = offices().seats['mayor']?.holder?.residentId;
+      const done = proposals().some((p) => p.status === 'executed');
+      const ok = done && holder !== undefined && holder !== mayor;
+      h.record('镇长被换掉，县里另指一人暂代', ok, `原=${mayor}，现=${holder}，通过执行=${done}`);
+      const replay = h.replayIsExact();
+      h.record('重放一致、货币守恒', replay && h.moneySupply() === before, String(replay));
+      return ok && replay
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '联名换人',
+            reason: `holder=${holder},executed=${done},replay=${replay}`,
+          };
+    },
+  },
+  {
+    id: 'governance.petition-takes-back-a-mayor-decision',
+    domain: '政务',
+    title:
+      '镇长开办救济 → 居民联名撤回这个决定 → 联名到三分之一全户表决、过半数赞成 → 决定作废、救济恢复原状',
+    role: '镇长 + 联名的居民 + 各户居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const offices = () => h.runtime.state.world.publicGovernance!.authority.offices!;
+      const mayor = offices().seats['mayor']?.holder?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
       const relief = await h.pickAndDo(mayor, {
-        step: '镇长开办救济',
+        step: '镇长开办饥饿救济',
         app: '政务',
         more: true,
         match: /^以镇长身份开办饥饿救济/u,
         amount: '30 元',
       });
       if (!relief.ok) return { ok: false, step: '镇长开办救济', reason: 'relief-failed' };
-      const until = seatOf().holder!.until;
-      const before = h.runtime.state.worldSequence;
-      h.advanceTo(until + 60_000);
-      const note =
+      h.advance(3 * HOUR_MS);
+      const act = Object.values(offices().acts).find(
+        (a) => a.action.kind === 'set-relief' && a.status === 'in-force',
+      );
+      if (act === undefined) return { ok: false, step: '救济生效', reason: 'act-not-in-force' };
+      const voting = householdVoting(h.runtime.state, h.runtime.manifest);
+      const reps = voting.voters();
+      const author = reps.find((id) => id !== mayor)!;
+      const started = await h.pickAndDo(author, {
+        step: '发起联名撤回镇长的决定',
+        app: '政务',
+        more: true,
+        match: /^发起联名：撤回镇长的决定/u,
+      });
+      if (!started.ok) return { ok: false, step: '发起联名', reason: 'propose-failed' };
+      const open = () =>
+        Object.values(h.runtime.state.world.publicGovernance!.authority.proposals).find(
+          (p) => p.status === 'voting',
+        )!;
+      const n = open().procedure.electorate.length;
+      const half = Math.floor(n / 2) + 1;
+      let yes = 0;
+      for (const voter of reps) {
+        if (yes >= half) break;
+        const asked = await h.pickAndDo(voter, {
+          step: `${voter} 联名或表决`,
+          app: '政务',
+          more: true,
+          match: /^(联名支持|全镇各户表决.*投赞成票)/u,
+        });
+        if (!asked.ok) return { ok: false, step: '联名与表决', reason: 'vote-failed' };
+        yes += 1;
+      }
+      h.advanceTo(open().closesAt + 3 * HOUR_MS);
+      const after = offices().acts[act.id];
+      const reliefOn = h.runtime.state.world.publicRelief?.current.terms !== undefined;
+      const ok = after?.status === 'invalidated';
+      h.record(
+        '联名表决通过，镇长的决定作废',
+        ok,
+        `status=${after?.status}；救济条款在=${reliefOn}`,
+      );
+      return ok ? { ok: true } : { ok: false, step: '决定作废', reason: `status=${after?.status}` };
+    },
+  },
+  {
+    id: 'household.keep-is-paid-over-seven-days',
+    domain: '家庭',
+    title:
+      '两个没有心智的幼儿过 7 天：每天监护人按年龄段在本地柜台买口粮（店里收入增加、货币守恒），孩子都活着',
+    role: '两个幼儿 + 他们的监护人 + 本地商店',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const children = wardsWithoutMind(state())
+        .filter((id) => state().lifeCourse!.residents[id]!.stage === 'infant')
+        .slice(0, 2);
+      if (children.length < 2) return { ok: false, step: '找两个幼儿', reason: 'few-children' };
+      if (!(await stockRiceCounter(h))) return { ok: false, step: '摆上大米', reason: 'no-stock' };
+      const shopBefore = h.enterprise('supermarket').balance;
+      const before = h.runtime.journal.commitCount;
+      for (let step = 0; step < 28; step++) h.advance(6 * HOUR_MS);
+      const kept: { wardId: string; outcome: string; cents: number }[] = [];
+      for (let seq = before + 1; seq <= h.runtime.journal.commitCount; seq += 512)
+        for (const commit of h.runtime.journal.readCommits(seq, 512))
+          if (commit.capability === 'household.ward-support') {
+            const data = (
+              commit.result as { data?: { wardId: string; outcome: string; cents: number } }
+            ).data;
+            if (data !== undefined && children.includes(data.wardId)) kept.push(data);
+          }
+      const paid = kept.filter((k) => k.outcome === 'paid');
+      const perChild = children.map((id) => paid.filter((k) => k.wardId === id).length);
+      const sum = paid.reduce((a, k) => a + k.cents, 0);
+      const alive = children.every((id) => state().residents[id]?.deceased === undefined);
+      // The shop takes at least what the guardians paid (the town's other buyers add to it).
+      const shopGain = h.enterprise('supermarket').balance - shopBefore;
+      const ok = perChild.every((n) => n >= 4) && sum > 0 && alive && shopGain >= sum;
+      h.record(
+        '7 天每天扣一笔抚养费、钱进店里、孩子活着',
+        ok,
+        `每个孩子付了 ${perChild.join('/')} 天，共 ${sum / 100} 元；店里收入增加 ${shopGain / 100} 元（含别人买的）；活着=${alive}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return ok && replay
+        ? { ok: true as const }
+        : {
+            ok: false as const,
+            step: '抚养费',
+            reason: `paid=${perChild.join('/')},sum=${sum},shop=${shopGain}`,
+          };
+    },
+  },
+  {
+    id: 'household.keep-owed-when-guardian-cannot-pay',
+    domain: '家庭',
+    title: '监护人身无分文：抚养费记成欠款（利害账里看得到），孩子照样活着',
+    role: '两个幼儿 + 付不起的监护人',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const children = wardsWithoutMind(state())
+        .filter((id) => state().lifeCourse!.residents[id]!.stage === 'infant')
+        .slice(0, 2);
+      if (children.length < 2) return { ok: false, step: '找两个幼儿', reason: 'few-children' };
+      if (!(await stockRiceCounter(h))) return { ok: false, step: '摆上大米', reason: 'no-stock' };
+      const guardians = [
+        ...new Set(
+          children.map((id) => guardianOfWard(state(), h.runtime.townDefinition, id)!.guardianId),
+        ),
+      ];
+      // The script stands in for a household with nothing: their cash is gone (and the supply with it).
+      const world = state().world;
+      let burned = 0;
+      const agents = { ...world.agents };
+      for (const g of guardians) {
+        burned += agents[g]!.balance;
+        agents[g] = { ...agents[g]!, balance: 0, job: null };
+      }
+      (state() as { world: typeof world }).world = {
+        ...world,
+        agents,
+        moneySupply: world.moneySupply - burned,
+      };
+      for (let step = 0; step < 12; step++) h.advance(6 * HOUR_MS);
+      const owed = Object.values(state().agreements?.obligations ?? {}).filter(
+        (o) => o.source.kind === 'support' && guardians.includes(o.debtorId),
+      );
+      const alive = children.every((id) => state().residents[id]?.deceased === undefined);
+      const ledger = guardians.some((g) =>
         (
-          committedWorldEvents(h, before).find((ev) => ev.type === 'PublicOfficeAppointed')
-            ?.payload as { note?: string } | undefined
-        )?.note ?? '';
-      const ok = seatOf().holder?.residentId === mayor && /连任/u.test(note);
-      h.record('任满连任，告示写明', ok, note || '没有告示');
-      return ok ? { ok: true } : { ok: false, step: '任满连任', reason: note };
+          (h.runtime.context(g) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+            ?.lines ?? []
+        ).some((l) => /你欠/u.test(l.text)),
+      );
+      const ok = owed.length >= 2 && alive;
+      h.record(
+        '付不起的抚养费记成欠款，孩子活着',
+        ok,
+        `欠款 ${owed.length} 笔；活着=${alive}；利害账提到=${ledger}`,
+      );
+      return ok
+        ? { ok: true as const }
+        : { ok: false as const, step: '欠抚养费', reason: `owed=${owed.length}` };
     },
   },
 

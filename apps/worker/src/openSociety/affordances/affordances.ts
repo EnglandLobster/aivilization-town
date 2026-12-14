@@ -111,20 +111,22 @@ export function menuOf(
 }
 
 /**
- * appointed-governance-v1: in a town whose offices the county fills, the menus have no candidacy,
- * ballot, referendum, recall or objection-to-overturn lines (按国情与 ROI 暂不做，见接线门禁登记).
- * The mayor's own acts (`governance.act`) and the courts stay.
+ * town-voice-v1: the town has one voice (an election each term, and a petition of households to
+ * remove an official or take back a decision). Other ballot lines (a proposal to pay, an objection,
+ * counting or carrying out by hand) are not offered: the lines that belong to the voice are
+ * identified by their own identity, and counting and carrying out are done by the town itself.
  */
 const BALLOT_CAPABILITIES: ReadonlySet<string> = new Set([
   'governance.propose',
-  'governance.vote',
   'governance.close',
   'governance.execute',
   'governance.object',
-  'governance.elect',
   'governance.withdraw',
 ]);
+const VOICE_LINES: ReadonlySet<string> = new Set(['propose-remove', 'propose-overturn']);
 function isBallotAffordance(context: AffordanceContext, affordance: Affordance): boolean {
+  const kind: unknown = Array.isArray(affordance.identity) ? affordance.identity[0] : undefined;
+  if (typeof kind === 'string' && VOICE_LINES.has(kind)) return false;
   try {
     return BALLOT_CAPABILITIES.has(
       affordance.call({

@@ -105,8 +105,16 @@ export function applyResidentPublicGovernanceProjection(
   // them from the agents before the commit so a tampered snapshot or `approved` is refused.
   const liveFacts = (authority: typeof current.authority, event: PublicGovernanceEvent): void => {
     if (event.type === 'PublicProposalOpened' && event.proposal.procedure.electorateRule) {
-      const expected = Object.keys(w.agents).sort();
-      if (!publicEqual(event.proposal.procedure.electorate, expected))
+      // The electorate is the residents in town, or (a household town) one living member per
+      // household: either way sorted, without repeats, and only people in town.
+      const snapshot = event.proposal.procedure.electorate;
+      const sorted = [...snapshot].sort();
+      if (
+        snapshot.length === 0 ||
+        !publicEqual(snapshot, sorted) ||
+        new Set(snapshot).size !== snapshot.length ||
+        !snapshot.every((id) => Object.hasOwn(w.agents, id))
+      )
         throw Error('public-electorate-snapshot-mismatch');
     }
     if (event.type === 'PublicBallotClosed') {

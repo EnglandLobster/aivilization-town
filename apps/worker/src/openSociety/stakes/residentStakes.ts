@@ -11,7 +11,14 @@ import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
 import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
-import { reviewOffice } from '../gen2/appointments';
+import {
+  ballotOpen,
+  factsLine,
+  householdVoting,
+  officialFacts,
+  proposalProgress,
+  voiceTerms,
+} from '../gen2/townVoice';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
@@ -282,12 +289,35 @@ export function residentStakes(
   const clockAt = (at: number) => formatTownClock(at, dayMs).label;
   // Open governance proposals touching the resident's money, office, tax or town rules (live-run-10:
   // governance.vote went completely unused because voters never saw active proposals in stakes).
+  // town-voice-v1: a household is asked to vote only inside a term's last stretch, or once a
+  // petition has its share of households; the line carries the facts the voter judges by.
+  const townVoice = manifest.townDefinition?.gen2?.governance !== undefined;
+  const ballotHolder = townVoice ? householdVoting(state, manifest).voterOf(actorId) : actorId;
+  const voiceHome = householdResolver(manifest);
+  const recordOf = (officeId: string, holderId: string | undefined, since: number) =>
+    holderId === undefined
+      ? ''
+      : `（${name(holderId)}的记录：${factsLine(officeId, officialFacts(state, { residentId: holderId, since }, voiceHome), numberYuan)}）`;
   for (const proposal of Object.values(governance?.proposals ?? {}).sort(
     (a, b) => a.closesAt - b.closesAt || a.id.localeCompare(b.id, 'en'),
   )) {
     if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
-    if (proposal.votes[actorId] !== undefined) continue;
+    if (ballotHolder === undefined || proposal.votes[ballotHolder] !== undefined) continue;
+    if (townVoice && !proposalProgress(state, manifest, proposal).ballotOpen) continue;
     const action = proposal.action;
+    if (townVoice) {
+      const target =
+        action.kind === 'remove-officer'
+          ? governance?.offices?.seats[action.officeId]?.holder
+          : undefined;
+      if (action.kind === 'remove-officer') party(action.holderId);
+      lines.push({
+        relation: 'governance-vote',
+        at: proposal.closesAt,
+        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；在政务菜单投赞成或反对，投什么由你家定）`,
+      });
+      continue;
+    }
     const why =
       action.kind === 'pay' &&
       action.recipient.kind === 'resident' &&
@@ -323,6 +353,33 @@ export function residentStakes(
     a.officeId.localeCompare(b.officeId, 'en'),
   )) {
     const candidateIds = Object.keys(seat.candidates).sort();
+    if (townVoice) {
+      if (!ballotOpen(seat, now, voiceTerms(manifest).ballotWindowMs)) continue;
+      candidateIds.forEach(party);
+      if (Object.hasOwn(seat.candidates, actorId))
+        lines.push({
+          relation: 'election-rival',
+          at: seat.electionClosesAt,
+          text: `你在竞选 ${officeTitle(seat.officeId)}（${clockAt(seat.electionClosesAt)} 全镇各户投票）；对手：${
+            candidateIds
+              .filter((id) => id !== actorId)
+              .map(name)
+              .join('、') || '暂无'
+          }`,
+        });
+      else if (ballotHolder !== undefined && seat.ballots[ballotHolder] === undefined)
+        lines.push({
+          relation: 'governance-vote',
+          at: seat.electionClosesAt,
+          text: `换届投票：${officeTitle(seat.officeId)} 任期将满（${clockAt(seat.electionClosesAt)} 截止，每户一票）。候选人：${candidateIds
+            .map((id) => {
+              const sitting = seat.holder?.residentId === id ? seat.holder : undefined;
+              return `${name(id)}「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
+            })
+            .join('；')}；在政务菜单投票，投谁由你家定`,
+        });
+      continue;
+    }
     if (Object.hasOwn(seat.candidates, actorId)) {
       const rivals = candidateIds.filter((id) => id !== actorId);
       rivals.forEach(party);
@@ -453,25 +510,18 @@ export function residentStakes(
         }`,
       });
     }
-    for (const seat of Object.values(governance?.offices?.seats ?? {}))
-      if (Object.hasOwn(seat.candidates, actorId))
-        lines.push({
-          relation: 'petition',
-          text: `你报名了${officeTitle(seat.officeId)}，县里在现任任期结束时和它自己看中的人一起比`,
-        });
     const holds = Object.values(governance?.offices?.seats ?? {}).some(
       (seat) => seat.holder?.residentId === actorId,
     );
+    if (holds)
+      for (const seat of Object.values(governance?.offices?.seats ?? {}))
+        if (seat.holder?.residentId === actorId)
+          duty.push({
+            relation: 'town-duty',
+            at: seat.holder.until,
+            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；想连任就在最后一天内到政务菜单报名，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
+          });
     if (holds) {
-      for (const seat of Object.values(governance?.offices?.seats ?? {})) {
-        if (seat.holder?.residentId !== actorId) continue;
-        const r = reviewOffice(state, seat.officeId, seat.holder, homeOf, now);
-        duty.push({
-          relation: 'town-duty',
-          at: seat.holder.until,
-          text: `你的考核（${clockAt(seat.holder.until)} 任满，县里在看）：任内 ${r.petitions} 户反映、${r.unanswered} 户没答复；饿死 ${r.starved} 人；断粮 ${r.hungryHouseholds} 户${r.reliefOn ? '（救济已开）' : '（救济没开）'}；${seat.officeId === 'judge' ? `拖着不判 ${r.staleCases} 件；` : ''}${r.failures.length === 0 ? '目前合格，到期连任' : `目前不合格：${r.failures.join('、')}，到期会被免`}`,
-        });
-      }
       const n = townNumbers(state, homeOf);
       const groups = openPetitionGroups(state, actorId, homeOf);
       duty.push({

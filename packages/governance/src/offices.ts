@@ -1596,9 +1596,9 @@ function seatUpdate(
 }
 
 /**
- * appointed-governance-v1 (gen2): a seat with no holder is filled by the town's superior (the
- * county, outside the town's own choices), not by ballots. The holder serves a term from `at`; a
- * standing election for the seat is replaced by the term's end, when the superior appoints again.
+ * town-voice-v1 (gen2): a seat with no holder (the opening, a death, a recall) is given to an acting
+ * holder by the town's superior (the county) until the next vote: the holder serves a term from
+ * `at`, and the residents' ballot for the seat closes with it (`electionClosesAt = until`).
  * Throws when the seat is held or waits for a winner, or the resident is not eligible.
  */
 export function appointPublicOffice(
@@ -1637,9 +1637,8 @@ export function appointPublicOffice(
         ...seat,
         revision: seat.revision + 1,
         holder: { residentId: input.residentId, since: input.at, until },
-        // No ballot closes this seat: the county reviews it when the term ends (`until`), and
-        // residents' applications (candidacies) stay on the seat until then.
-        electionClosesAt: until + 3_650 * 86_400_000,
+        // The county's pick serves until the next vote: the residents' ballot closes with the term.
+        electionClosesAt: until,
         candidates: {},
         candidateCount: 0,
         ballots: {},

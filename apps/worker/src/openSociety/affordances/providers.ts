@@ -58,6 +58,7 @@ import {
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
+import { householdVoting, officeRefusal, proposalProgress, voiceTerms } from '../gen2/townVoice';
 import {
   householdResolver,
   openPetitionGroups,
@@ -1023,16 +1024,30 @@ const government: AffordanceProvider = {
       const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
       const out: Affordance[] = [];
       const clip = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
+      // town-voice-v1: a household has one ballot, held by its first living adult.
+      const townVoice = c.manifest.townDefinition?.gen2?.governance !== undefined;
+      const voting = townVoice ? householdVoting(c.state, c.manifest) : undefined;
+      const ballotHolder = voting?.voterOf(c.actorId);
       for (const p of Object.values(authority.proposals).sort(
         (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id, 'en'),
       )) {
         if (p.status === 'voting' && p.closesAt > now) {
-          if (p.votes[c.actorId] !== undefined) continue;
-          for (const choice of ['yes', 'no'] as const)
+          if (voting !== undefined && ballotHolder === undefined) continue;
+          if (p.votes[ballotHolder ?? c.actorId] !== undefined) continue;
+          const progress =
+            voting === undefined ? undefined : proposalProgress(c.state, c.manifest, p);
+          for (const choice of progress?.ballotOpen === false
+            ? (['yes'] as const)
+            : (['yes', 'no'] as const))
             out.push({
               identity: ['vote', p.id, choice],
-              snapshot: [p.revision],
-              label: `对提案「${clip(p.text)}」投${choice === 'yes' ? '赞成' : '反对'}票`,
+              snapshot: [p.revision, progress?.signed ?? 0],
+              label:
+                progress === undefined
+                  ? `对提案「${clip(p.text)}」投${choice === 'yes' ? '赞成' : '反对'}票`
+                  : progress.ballotOpen
+                    ? `全镇各户表决「${clip(p.text)}」（每户一票，${timeOf(p.closesAt, day)} 截止）：投${choice === 'yes' ? '赞成' : '反对'}票`
+                    : `联名支持「${clip(p.text)}」（已有 ${progress.signed} 户，到 ${progress.needed} 户就请全镇各户表决；${timeOf(p.closesAt, day)} 截止）：签名`,
               call: () => ({
                 name: 'governance.vote',
                 arguments: { id: p.id, expectedRevision: p.revision, choice },
@@ -1059,8 +1074,10 @@ const government: AffordanceProvider = {
             }),
           });
       }
-      const closesAt = now + Math.min(day, authority.procedure.maximumVotingMs);
-      if (authority.grant.payments !== undefined)
+      // A petition (联名) runs two days; an ordinary proposal one.
+      const closesAt =
+        now + Math.min(townVoice ? 2 * day : day, authority.procedure.maximumVotingMs);
+      if (authority.grant.payments !== undefined && !townVoice)
         out.push({
           identity: ['propose-pay'],
           snapshot: [authority.procedureRevision],
@@ -1092,11 +1109,20 @@ const government: AffordanceProvider = {
       )) {
         const office = offices!.offices.find((o) => o.id === seat.officeId);
         const holder = seat.holder?.residentId;
-        if (holder !== undefined && holder !== c.actorId)
+        const alreadyAsked = Object.values(authority.proposals).some(
+          (q) =>
+            q.status === 'voting' &&
+            q.closesAt > now &&
+            q.action.kind === 'remove-officer' &&
+            q.action.officeId === seat.officeId,
+        );
+        if (holder !== undefined && holder !== c.actorId && !(townVoice && alreadyAsked))
           out.push({
             identity: ['propose-remove', seat.officeId, holder],
             snapshot: [authority.procedureRevision],
-            label: `发起提案：罢免${title(seat.officeId)} ${nameOf(c, holder)}（${holder}）；全镇投票到 ${timeOf(closesAt, day)}`,
+            label: townVoice
+              ? `发起联名：换掉${title(seat.officeId)} ${nameOf(c, holder)}（${holder}）；联名的户数到全镇的 ${Math.round(voiceTerms(c.manifest).petitionShare * 100)}%，就请各户表决；联名到 ${timeOf(closesAt, day)}`
+              : `发起提案：罢免${title(seat.officeId)} ${nameOf(c, holder)}（${holder}）；全镇投票到 ${timeOf(closesAt, day)}`,
             call: ({ newId }) => ({
               name: 'governance.propose',
               arguments: {
@@ -1113,39 +1139,86 @@ const government: AffordanceProvider = {
               },
             }),
           });
+        // town-voice-v1: take back one of the holder's decisions (a petition for a vote of all).
+        if (townVoice && holder !== undefined && holder !== c.actorId)
+          for (const act of Object.values(offices?.acts ?? {})
+            .filter(
+              (x) =>
+                x.officeId === seat.officeId &&
+                x.holderId === holder &&
+                (x.status === 'in-force' || x.status === 'pending-notice') &&
+                !Object.values(authority.proposals).some(
+                  (q) =>
+                    q.status === 'voting' &&
+                    q.action.kind === 'invalidate-decision' &&
+                    q.action.proposalId === x.id,
+                ),
+            )
+            .sort((l, r) => r.at - l.at || l.id.localeCompare(r.id, 'en'))
+            .slice(0, 3))
+            out.push({
+              identity: ['propose-overturn', act.id],
+              snapshot: [act.revision],
+              label: `发起联名：撤回${title(seat.officeId)}的决定「${clip(act.text ?? act.action.kind)}」（${act.id}）；联名的户数到全镇的 ${Math.round(voiceTerms(c.manifest).petitionShare * 100)}%，就请各户表决；联名到 ${timeOf(closesAt, day)}`,
+              call: ({ newId }) => ({
+                name: 'governance.propose',
+                arguments: {
+                  id: newId,
+                  text: `提议撤回${title(seat.officeId)}的决定：${clip(act.text ?? act.action.kind)}`,
+                  action: {
+                    kind: 'invalidate-decision',
+                    proposalId: act.id,
+                    expectedRevision: act.revision,
+                    reason: `联名撤回${title(seat.officeId)}的决定`,
+                  },
+                  closesAt,
+                  expectedProcedureRevision: authority.procedureRevision,
+                },
+              }),
+            });
         if (seat.electionClosesAt <= now) continue;
         const standing = Object.hasOwn(seat.candidates, c.actorId);
-        // appointed-governance-v1: applying is for those who want the seat, and only offered when
-        // the county is about to choose (the seat is empty or its term ends within a day).
-        const appointed = c.manifest.townDefinition?.gen2?.governance !== undefined;
-        if (appointed) {
-          const choosing = holder === undefined || seat.holder!.until - now <= day;
-          if (holder === c.actorId || (!choosing && !standing)) continue;
-          out.push(
-            standing
-              ? {
-                  identity: ['withdraw-candidacy', seat.officeId],
-                  snapshot: [seat.revision],
-                  label: `撤回报名${title(seat.officeId)}`,
-                  call: () => ({
-                    name: 'governance.withdraw-candidacy',
-                    arguments: { office: seat.officeId },
-                  }),
-                }
-              : {
-                  identity: ['stand', seat.officeId],
-                  snapshot: [seat.revision],
-                  label: `报名当${title(seat.officeId)}（县里挑人，看学历、经历、口碑和有无赖账，报名的和县里自己看中的一起比；任期 ${Math.round((office?.termMs ?? 0) / day)} 天，每天薪水 ${yuanText(office?.salaryPerDay ?? 0)}；text=写一句为什么）`,
-                  asks: ['text'],
-                  call: ({ text }) => ({
-                    name: 'governance.stand',
-                    arguments: {
-                      office: seat.officeId,
-                      statement: (text ?? '').trim() || `我想当${title(seat.officeId)}`,
-                    },
-                  }),
+        // town-voice-v1: standing and voting are offered only in the last stretch of a term (and a
+        // candidate may always step back). The county's hard conditions apply to standing.
+        if (townVoice) {
+          const open = seat.electionClosesAt - now <= voiceTerms(c.manifest).ballotWindowMs;
+          if (standing)
+            out.push({
+              identity: ['withdraw-candidacy', seat.officeId],
+              snapshot: [seat.revision],
+              label: `退出${title(seat.officeId)}的竞选`,
+              call: () => ({
+                name: 'governance.withdraw-candidacy',
+                arguments: { office: seat.officeId },
+              }),
+            });
+          else if (open && officeRefusal(c.state, c.actorId) === undefined)
+            out.push({
+              identity: ['stand', seat.officeId],
+              snapshot: [seat.revision],
+              label: `报名当${title(seat.officeId)}${holder === c.actorId ? '（连任）' : ''}（${timeOf(seat.electionClosesAt, day)} 全镇各户投票，每户一票，票多的上任；县里只查成年、没有赖账和违法记录；任期 ${Math.round((office?.termMs ?? 0) / day)} 天，每天薪水 ${yuanText(office?.salaryPerDay ?? 0)}；text=写一句为什么）`,
+              asks: ['text'],
+              call: ({ text }) => ({
+                name: 'governance.stand',
+                arguments: {
+                  office: seat.officeId,
+                  statement: (text ?? '').trim() || `我想当${title(seat.officeId)}`,
                 },
-          );
+              }),
+            });
+          // One ballot a household: once it has voted, the menu asks no more.
+          if (open && ballotHolder !== undefined && seat.ballots[ballotHolder] === undefined)
+            for (const candidateId of Object.keys(seat.candidates).sort()) {
+              out.push({
+                identity: ['elect', seat.officeId, candidateId],
+                snapshot: [seat.revision],
+                label: `投票选 ${nameOf(c, candidateId)}（${candidateId}）当${title(seat.officeId)}（每户一票，${timeOf(seat.electionClosesAt, day)} 截止）`,
+                call: () => ({
+                  name: 'governance.elect',
+                  arguments: { office: seat.officeId, candidate: candidateId },
+                }),
+              });
+            }
           continue;
         }
         out.push(

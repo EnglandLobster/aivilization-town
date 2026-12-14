@@ -106,6 +106,11 @@ type Context = {
    * so an office cannot pay their common accounts. Absent: no collective ties are known.
    */
   readonly memberCollectives?: (residentId: string) => readonly string[];
+  /**
+   * A household town (town-voice-v1): who counts in the electorate of a proposal opened now, one
+   * living adult per household, ascending. Absent: every resident in town.
+   */
+  readonly voters?: () => readonly string[];
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
 /**
@@ -425,7 +430,7 @@ export function residentPublicGovernanceCommand(
     alive = (id: string) => Object.hasOwn(input.projection.agents, id),
     residency: PublicResidency = {
       isResident: alive,
-      residents: () => Object.keys(input.projection.agents).sort(),
+      residents: () => input.voters?.() ?? Object.keys(input.projection.agents).sort(),
     };
   if (c.type === 'stand' || c.type === 'withdraw-candidacy' || c.type === 'elect') {
     const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, alive);

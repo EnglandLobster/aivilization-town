@@ -41,6 +41,7 @@ import {
   guardianshipEvent,
   wardsWithoutMind,
 } from './household/wardCare';
+import { supportForWard } from './household/wardSupport';
 import { bodyEatForResident } from './body/bodySurvival';
 import { bodySleepForResident } from './body/bodySleep';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
@@ -321,6 +322,8 @@ export class OpenSocietyRuntime {
   readonly townDefinition: TownDefinition;
   /** A reopened town drains prepared body work once, before it admits time or a new command. */
   private bodyRecoveryPending = true;
+  /** The latest day the children's keep was settled (the journal guards a restart). */
+  private wardSupportDay = -1;
   private recoveringBody = false;
   /**
    * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
@@ -2087,8 +2090,6 @@ export class OpenSocietyRuntime {
             (id) => working.world.agents[id] !== undefined,
           ) ?? requested)
         : requested,
-      // appointed-governance-v1: a term's end and each day while an office is held.
-      this.nextAppointmentBoundary(working) ?? requested,
       // gen2: a vote's deadline is counted and its decision carried out at that instant.
       this.nextDecisionBoundary(working) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
@@ -2431,6 +2432,7 @@ export class OpenSocietyRuntime {
     this.settleAging();
     this.settlePregnancies();
     this.settleWardCare();
+    this.settleWardSupport();
     this.settleBodySurvival();
     this.settleBodySleep();
     this.settleLowCashReminders();
@@ -2623,6 +2625,40 @@ export class OpenSocietyRuntime {
         ...(cared.sellerEnterpriseId === undefined
           ? {}
           : { sellerEnterpriseId: cared.sellerEnterpriseId }),
+      });
+    }
+  }
+  /**
+   * ward-support-v1 (`childhood.support`): once a day, the keep of each child without a mind is
+   * bought by their guardian at a local food counter (the shop is paid), or recorded as a debt the
+   * guardian owes when they cannot pay. One system commit per child and day.
+   */
+  private settleWardSupport(): void {
+    if (this.state.childhood?.support === undefined) return;
+    const at = this.state.world.clock.now;
+    const dayMs = this.dayLengthMs();
+    const dayIndex = Math.floor(at / dayMs);
+    if (dayIndex <= this.wardSupportDay) return;
+    this.wardSupportDay = dayIndex;
+    for (const wardId of wardsWithoutMind(this.state)) {
+      const requestId = `ward-support:${dayIndex}:${wardId}`;
+      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      const kept = supportForWard({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        definition: this.townDefinition,
+        wardId,
+        dayIndex,
+        requestId,
+        dayMs,
+      });
+      if (kept === undefined) continue;
+      this.systemCommit('system', requestId, 'household.ward-support', kept.effects, {
+        wardId,
+        guardianId: kept.guardianId,
+        outcome: kept.outcome,
+        cents: kept.cents,
       });
     }
   }
@@ -3115,68 +3151,32 @@ export class OpenSocietyRuntime {
     );
   }
   /**
-   * appointed-governance-v1 (gen2): the county fills a vacant public office, and at the end of a
-   * term reviews the holder (renew or replace); a plain neglect is acted on early, checked daily.
-   * Who is picked and what is reviewed: `gen2/appointments.ts`. One system commit per seat, with a
-   * notice (告示) the town reads. The residents do not vote on it.
+   * town-voice-v1 (gen2): a seat with no holder (the opening, a death, a recall) is given to an
+   * acting holder by the county until the next vote; the households choose the permanent one. The
+   * pick (`gen2/townVoice.ts`) is by the county's rough read and its hard conditions, one system
+   * commit per seat, with a notice (告示) the town reads. The code never removes or reviews anyone.
    */
   private settleAppointments(): void {
     const rules = this.townDefinition.gen2?.governance?.appointments;
     if (rules === undefined) return;
-    const homeOf = householdResolver(this.manifest);
-    const dayMs = this.dayLengthMs();
     for (const rule of rules) {
       const now = this.state.world.clock.now;
       const offices = this.state.world.publicGovernance?.authority.offices;
       const seat = offices?.seats[rule.officeId];
       if (offices === undefined || seat === undefined) continue;
+      if (seat.holder !== undefined || seat.elect !== undefined) continue;
       const title = offices.offices.find((o) => o.id === rule.officeId)?.title ?? rule.officeId;
-      const nameOf = (id: string) =>
-        residentIdentity(this.state, this.manifest, id)?.displayName ?? id;
-      let change: 'filled' | 'renewed' | 'replaced' = 'filled';
-      let residentId: string | undefined;
-      let previousId: string | undefined;
-      let note = '';
-      const holder = seat.holder;
-      if (holder === undefined) {
-        residentId = pickAppointee(this.state, this.manifest, rule, now, new Set());
-        if (residentId !== undefined) note = `县里任命 ${nameOf(residentId)} 为${title}`;
-      } else {
-        const review = reviewOffice(this.state, rule.officeId, holder, homeOf, now);
-        const ended = now >= holder.until;
-        const early =
-          !ended &&
-          now % dayMs === 0 &&
-          earlyRemoval(this.state, rule.officeId, review, now - holder.since);
-        if (!ended && !early) continue;
-        previousId = holder.residentId;
-        const figures = `任内${review.petitions} 户反映、${review.unanswered} 户没答复`;
-        if (review.failures.length === 0 && ended) {
-          residentId = holder.residentId;
-          change = 'renewed';
-          note = `${nameOf(holder.residentId)}连任${title}（${figures}）`;
-        } else {
-          const next = pickAppointee(
-            this.state,
-            this.manifest,
-            rule,
-            now,
-            new Set([holder.residentId]),
-          );
-          const why = review.failures.length === 0 ? '任期考核不合格' : review.failures.join('、');
-          if (next === undefined) {
-            if (!ended) continue;
-            residentId = holder.residentId;
-            change = 'renewed';
-            note = `${nameOf(holder.residentId)}继续任${title}（无人可换；${why}）`;
-          } else {
-            residentId = next;
-            change = 'replaced';
-            note = `${nameOf(holder.residentId)}因${why}${early ? '被提前撤换' : '被免'}，由 ${nameOf(next)} 接任${title}`;
-          }
-        }
-      }
+      const residentId = pickAppointee(
+        this.state,
+        this.manifest,
+        rule,
+        now,
+        recalledFrom(this.state, rule.officeId),
+      );
       if (residentId === undefined) continue;
+      const name =
+        residentIdentity(this.state, this.manifest, residentId)?.displayName ?? residentId;
+      const note = `县里指定 ${name} 暂代${title}，到下一次投票为止`;
       const requestId = `appoint-${rule.officeId}-${now}-${residentId}`;
       const event = publicOfficeAppointedEvent({
         projection: this.state.world,
@@ -3185,40 +3185,17 @@ export class OpenSocietyRuntime {
         nextSequence: this.state.worldSequence + 1,
         officeId: rule.officeId,
         residentId,
-        change,
+        change: 'filled',
         note,
-        ...(previousId === undefined ? {} : { previousId, replace: true }),
       });
       this.systemCommit(
         'system',
         requestId,
         'system.appointment',
         { worldEvents: [event] },
-        {
-          officeId: rule.officeId,
-          residentId,
-          change,
-          note,
-        },
+        { officeId: rule.officeId, residentId, change: 'filled', note },
       );
     }
-  }
-  /** The next term end (or day, while an office is held) when the county looks at an office. */
-  private nextAppointmentBoundary(state: OpenSocietyState): number | undefined {
-    if (state.world.publicGovernance?.authority.offices === undefined) return undefined;
-    if (this.townDefinition.gen2?.governance === undefined) return undefined;
-    const now = state.world.clock.now;
-    const dayMs = this.dayLengthMs();
-    let next: number | undefined;
-    for (const seat of Object.values(state.world.publicGovernance.authority.offices.seats)) {
-      if (seat.holder === undefined) continue;
-      const stop =
-        seat.holder.until > now
-          ? Math.min(seat.holder.until, (Math.floor(now / dayMs) + 1) * dayMs)
-          : undefined;
-      if (stop !== undefined && (next === undefined || stop < next)) next = stop;
-    }
-    return next;
   }
   /**
    * The county transfers a resident into a public office (appointed-governance-v1), replacing the
@@ -4432,8 +4409,7 @@ import {
 } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
-import { householdResolver } from './gen2/petitions';
-import { earlyRemoval, pickAppointee, reviewOffice } from './gen2/appointments';
+import { pickAppointee, recalledFrom } from './gen2/townVoice';
 import { residentIdentity } from './residentIdentity';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';

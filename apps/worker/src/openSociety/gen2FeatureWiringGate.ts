@@ -730,6 +730,12 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         note: 'Runtime runs guardian ward-care routine on advanceTime boundaries',
       },
       {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleWardSupport\(\)/u,
+        note: 'Runtime settles each day’s keep of the children (抚养费) at a local food counter',
+      },
+      {
         kind: 'runtime-hook',
         file: 'apps/worker/src/openSociety/household/wardCare.ts',
         pattern: /export function careForWard/u,
@@ -740,6 +746,39 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/lifeCourseV2/legalCapacity.ts',
         pattern: /light-work-only/u,
         note: 'legalCapacity enforces minimum working age and light-work restrictions',
+      },
+    ],
+  },
+
+  {
+    feature: 'town-voice-v1',
+    wave: 'g2',
+    summary:
+      '镇上的民意：镇长和法官由各户一户一票选出、任满再投；联名到全镇三分之一就全户表决换人或撤回决定；代码只查硬条件、数票；空缺由县里临时指定。选举、公投、罢免三项合成这一项登记。',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleAppointments\(\)/u,
+        note: 'Runtime fills an empty seat with the county’s acting holder on time advance',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /name:\s*'governance\.elect'/u,
+        note: 'Government provider offers standing and one ballot per household in the term’s last stretch',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /propose-overturn/u,
+        note: 'Government provider offers petitions to remove an official or take back a decision',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/stakes/residentStakes.ts',
+        pattern: /proposalProgress\(/u,
+        note: 'A household is asked to vote only in the ballot window or once a petition has its share',
       },
     ],
   },
@@ -1338,24 +1377,6 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
       '按 ROI 暂不做：技能等级、学徒、考证。二代镇的技能只有熟练度一档（gen2.proficiency，work-proficiency-v1：干活记练习时数，熟练度影响产量和没谈过的工钱）。',
   },
   {
-    feature: 'public-elections',
-    auditRef: 'governance-simplify',
-    summary:
-      '按国情与 ROI 暂不做：官员选举（参选、投票）。二代镇的镇长和法官由县里按规则任命（gen2.governance，appointed-governance-v1），空缺由县里补任；以后要加，只加居委会选举这一种。',
-  },
-  {
-    feature: 'public-referendum',
-    auditRef: 'governance-simplify',
-    summary:
-      '按国情与 ROI 暂不做：全镇公投（居民提案、投票、结票、执行）。公共事务由镇长在政务菜单里直接决定，居民靠信访（向镇政府反映、建议、投诉）和当面谈影响决定；到期自动结票只在有公投的镇里起作用。',
-  },
-  {
-    feature: 'public-recall',
-    auditRef: 'governance-simplify',
-    summary:
-      '按国情与 ROI 暂不做：罢免官员和居民推翻公示中的决定。对官员的不满改走信访；官员去世或任满由县里补任。',
-  },
-  {
     feature: 'craft-mastery-v1',
     auditRef: 'P1-2',
     summary: '按 ROI 暂不做：手艺精通等级；熟练度只保留一种（work-proficiency-v1）。',
@@ -1376,7 +1397,7 @@ export const COARSENED_BY_ROI_GEN2: readonly {
     feature: 'childhood-v1.dependentBodies',
     auditRef: 'dependents-coarse',
     summary:
-      '按 ROI 粗化：无心智的孩子不逐项模拟饱腹、精力、健康，也不因此夭折（gen2.childhood.dependentBodies = not-simulated）；他们照常长大、到脑档年龄醒来。有心智的居民的身体照常。抚养费和夭折概率按 ROI 不做。',
+      '按 ROI 粗化：无心智的孩子不逐项模拟饱腹、精力、健康，也不因此夭折（gen2.childhood.dependentBodies = not-simulated）；他们照常长大、到脑档年龄醒来。有心智的居民的身体照常。夭折概率按 ROI 不做；抚养费照常（gen2.childhood.support，ward-support-v1：每天监护人在本地柜台买口粮，付不起记欠款）。',
     isCoarse: (definition) => definition.gen2?.childhood?.dependentBodies === 'not-simulated',
   },
 ];
@@ -1407,6 +1428,7 @@ export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
       for (const key of enabledW4FeaturesOfDefinition(definition)) record(key, 'w4', count);
       for (const key of enabledG2FeaturesOf(definition)) record(key, 'g2', count);
       record('social-need-v1', 'social-lab', count);
+      if (definition.gen2?.governance !== undefined) record('town-voice-v1', 'g2', count);
       continue;
     }
     const manifest = createTownManifest({
@@ -1424,6 +1446,8 @@ export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
     for (const key of manifest.enabledW4Features ?? []) record(key, 'w4', count);
     for (const key of manifest.enabledW5Features ?? []) record(key, 'w5', count);
     for (const key of manifest.enabledG2Features ?? []) record(key, 'g2', count);
+    if (manifest.townDefinition?.gen2?.governance !== undefined)
+      record('town-voice-v1', 'g2', count);
     if (manifest.policy.appointments !== undefined) record('appointments-v1', 'social-lab', count);
     if (manifest.policy.socialNeed !== undefined) record('social-need-v1', 'social-lab', count);
     if (manifest.policy.tieredHistory !== undefined)

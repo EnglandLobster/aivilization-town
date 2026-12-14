@@ -352,6 +352,11 @@ export const GEN2_CLAUSES: Gen2Terms = {
       buyPortions: 6,
       hungryBelowSatiety: 35,
     },
+    // ward-support-v1 (抚养费, 2026-12-14): the day's keep of a child, in portions by life stage.
+    support: {
+      version: 'ward-support-v1',
+      portionsByStage: { infant: 1, child: 2, adolescent: 2 },
+    },
     lightMind: { dossierTokens: 1_400, wakeTokens: 1_000, maxSteps: 4 },
     work: {
       minAgeDays: 16 * 365,

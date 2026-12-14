@@ -298,6 +298,7 @@ export {
   legalCapacityOf,
   lightMindOf,
 } from './openSociety/lifeCourseV2/legalCapacity';
+export { householdVoting, officeRefusal } from './openSociety/gen2/townVoice';
 export {
   careForWard,
   guardianOfWard,

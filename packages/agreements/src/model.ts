@@ -168,7 +168,7 @@ export type Obligation = {
    * the town's land whose rent was not paid when it fell due (opening-tenure-v1).
    */
   readonly source: {
-    readonly kind: 'agreement' | 'case' | 'opening' | 'lease' | 'utility';
+    readonly kind: 'agreement' | 'case' | 'opening' | 'lease' | 'utility' | 'support';
     readonly id: string;
   };
   readonly debtorId: string;

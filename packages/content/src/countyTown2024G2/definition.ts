@@ -80,15 +80,18 @@ const SUBSTRATE_CLAUSES = {
   stakes: { version: 'stakes-v1' },
   mood: { version: 'resident-mood-v3' },
   /**
-   * 镇政府办公共事务（2026-12-13 主人）：镇长和法官由县里按规则任命，不选举、不公投、不罢免。
-   * 镇长从公务员里补任，法官同；官员去世或任满，县里再补。
+   * 镇上的民意（2026-12-14 主人）：镇长和法官由各户一户一票选出，任满再投；居民联名到全镇三分之一，
+   * 就全户表决「换掉某个干部」或「撤回干部的某个决定」。代码只查硬条件、数票，干得好不好由镇上的人
+   * 自己判断。开局和去世留下的空缺，县里先临时指定一个人代理到下一次投票（公务员优先）。
    */
   governance: {
-    version: 'appointed-governance-v1',
+    version: 'town-voice-v1',
     appointments: [
       { officeId: 'mayor', occupations: ['公务员'] },
       { officeId: 'judge', occupations: ['公务员'] },
     ],
+    petitionShare: 1 / 3,
+    ballotWindowMs: 86_400_000,
   },
 } as const satisfies Partial<Gen2Terms>;
 

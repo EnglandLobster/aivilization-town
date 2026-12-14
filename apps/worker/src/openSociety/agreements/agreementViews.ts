@@ -13,7 +13,9 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
+import { permitsOf } from '@aivilization/world';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
+import { holdsOffice } from '../property/context';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -201,6 +203,38 @@ export function pendingRequestLines(
     else if (caseJudgeOf(state.world, c) === actorId)
       lines.push(
         `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）`,
+      );
+  }
+  lines.push(...permitLines(state, manifest, actorId, name));
+  return lines;
+}
+
+/**
+ * Development permits are decided by the competent office, not signed as an agreement, so they
+ * would wait unseen: the office-holder reads each application here, and the builder reads that
+ * theirs was granted (the next step is in 组织) or refused.
+ */
+function permitLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  name: Names,
+): string[] {
+  const terms = manifest.townDefinition?.w3?.permits;
+  if (terms === undefined) return [];
+  const w = state.world;
+  const decides = holdsOffice(w, actorId, terms.authorityOfficeIds);
+  const lines: string[] = [];
+  for (const permit of Object.values(permitsOf(w)).sort((a, b) =>
+    a.permitId.localeCompare(b.permitId, 'en'),
+  )) {
+    if (permit.status === 'applied' && decides && permit.applicantId !== actorId)
+      lines.push(
+        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批（政务 App：批准或驳回开发许可）`,
+      );
+    else if (permit.status === 'granted' && permit.applicantId === actorId)
+      lines.push(
+        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准：备齐建材后到 组织 App「开工盖房」，竣工后领产权、搬进去住（缺什么料，组织 App 里那一行会写）`,
       );
   }
   return lines;

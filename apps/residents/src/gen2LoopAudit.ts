@@ -3242,7 +3242,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'household.birth-pregnancy-and-aging',
     domain: '家庭',
     title:
-      '伴侣在家庭菜单商量要孩子 → 对方答应 → 怀孕：干活能力减半、每天从自己账上付孕期开销；人一天天变老，老人健康随年龄下降',
+      '伴侣在家庭菜单商量要孩子 → 对方答应 → 怀孕：干活能力减半、每天从自己账上付孕期开销 → 到期孩子出生（登记成镇上居民、父母监护）；人一天天变老，老人健康随年龄下降',
     role: '一对伴侣 + 镇上的老人',
     run: async (h) => {
       const state = () => h.runtime.state;
@@ -3288,7 +3288,9 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
             state().lifeCourse!.residents[l]!.measuredAgeDays!,
         )[0];
       const elderHealth = oldest === undefined ? undefined : h.agent(oldest).physiology.health;
-      h.advance(2 * 24 * HOUR_MS);
+      // The town's gestation is two days (`growthClock.ts`): one day in, the carrier works slow and
+      // has paid one day's care; after the due instant the child is born.
+      h.advance(24 * HOUR_MS);
       const capacity = readAgentLaborCapacity(h.agent(carrier));
       // Each whole day's prenatal care is charged to the carrier, once a day.
       const charges = h.runtime.journal.commits.filter(
@@ -3300,8 +3302,27 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const paid = cash - h.agent(carrier).balance;
       h.record(
         '孕期：干活慢、每天付开销',
-        capacity === pregnancy.laborCapacityMultiplier && charges === 2,
-        `干活能力 ${capacity ?? 1}（定义 ${pregnancy.laborCapacityMultiplier}）；两天付了 ${charges} 次孕期开销（每天 ${pregnancy.dailyCost / 100} 元；两天账上共少 ${paid / 100} 元，含日常开销）`,
+        capacity === pregnancy.laborCapacityMultiplier && charges === 1,
+        `干活能力 ${capacity ?? 1}（定义 ${pregnancy.laborCapacityMultiplier}）；一天付了 ${charges} 次孕期开销（每天 ${pregnancy.dailyCost / 100} 元；一天账上共少 ${paid / 100} 元，含日常开销）`,
+      );
+      const residentsBefore = new Set(Object.keys(state().residents));
+      h.advance(pregnancy.dueAt - h.runtime.state.world.clock.now + HOUR_MS);
+      const newborn =
+        Object.keys(state().residents).find(
+          (id) => !residentsBefore.has(id) && id.includes(pregnancy.pregnancyId),
+        ) ??
+        Object.keys(state().residents).find((id) => !residentsBefore.has(id)) ??
+        '';
+      const born =
+        newborn !== '' &&
+        h.agent(newborn) !== undefined &&
+        state().lifeCourse!.residents[newborn]?.stage === 'infant' &&
+        state().lifeCourse!.pregnancies[pregnancy.pregnancyId]?.status !== 'expecting';
+      const guardian = guardianOfWard(state(), h.runtime.townDefinition, newborn)?.guardianId;
+      h.record(
+        '到期孩子出生：登记成镇上的居民、父母监护',
+        born && guardian !== undefined && couple.includes(guardian),
+        `${newborn} 监护人=${guardian ?? '无'}；孕妇干活能力 ${readAgentLaborCapacity(h.agent(carrier)) ?? 1}`,
       );
       const aged =
         oldest !== undefined &&
@@ -3315,10 +3336,61 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       );
       return agreed?.ok === true &&
         capacity === pregnancy.laborCapacityMultiplier &&
-        charges === 2 &&
+        charges === 1 &&
+        born &&
+        guardian !== undefined &&
+        couple.includes(guardian) &&
         aged
         ? { ok: true }
         : { ok: false, step: '生育与衰老', reason: 'life-course-not-held' };
+    },
+  },
+  {
+    id: 'household.form-family-at-home',
+    domain: '家庭',
+    title:
+      '两个没成家的成年人在其中一人家里碰面 → 一方在家庭菜单提议结为伴侣 → 对方在「待你回应」答应 → 登记成一家（之后才轮得到商量要孩子）',
+    role: '两个单身成年居民',
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const partnered = new Set(
+        Object.values(state().households?.partnerships ?? {})
+          .filter((p) => p.status === 'active')
+          .flatMap((p) => [...p.memberIds]),
+      );
+      const singles = h.adultIds().filter((id) => !partnered.has(id));
+      if (singles.length < 2) return { ok: false, step: '找两个单身成年人', reason: 'no-singles' };
+      const [x, y] = singles as [string, string];
+      const home = h.agent(x).residenceLocationId;
+      if (home === null || home === undefined)
+        return { ok: false, step: '去其中一人家里', reason: 'no-home' };
+      for (const id of [x, y]) {
+        const arrived = await h.goAndArrive(id, home);
+        if (!arrived.ok) return { ok: false, step: '两人到同一个家', reason: `${arrived.reason}` };
+      }
+      const asked = await h.pickAndDo(x, {
+        step: '家庭菜单提议结为伴侣',
+        more: true,
+        match: new RegExp(`^向 .*（${y}）提议结为伴侣`, 'u'),
+      });
+      if (!asked.ok) return { ok: false, step: '提议结为伴侣', reason: 'no-line' };
+      const brief = h.runtime.context(y) as { pendingRequests?: { lines: readonly string[] } };
+      const answered = await h.pickAndDo(y, {
+        step: '对方在家庭菜单答应',
+        more: true,
+        match: new RegExp(`^答应 .*（${x}）结为伴侣`, 'u'),
+      });
+      const registered = Object.values(state().households?.partnerships ?? {}).some(
+        (p) => p.status === 'active' && p.memberIds.includes(x) && p.memberIds.includes(y),
+      );
+      h.record(
+        '两人登记成一家',
+        answered.ok && registered,
+        `待回应 ${brief.pendingRequests?.lines.length ?? 0} 条；答应=${answered.ok}`,
+      );
+      return answered.ok && registered
+        ? { ok: true }
+        : { ok: false, step: '登记成一家', reason: 'partnership-not-registered' };
     },
   },
   {

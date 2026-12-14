@@ -26,6 +26,9 @@ import type { OpenSocietyManifest } from './types';
 import { seedLifeCourseResident } from './lifeCourseV2/ledger';
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
 
+/** The gestation (days) the county opening's `elapsedDays` were measured against. */
+const OPENING_GESTATION_DAYS = 280;
+
 /** The county schedule: the default cohorts under the definition's own schedule id. */
 export function pensionScheduleForTerms(terms: LifeCourseTerms): PensionSchedule {
   const scheduleId = terms.retirement.pensionScheduleId;
@@ -68,14 +71,20 @@ export function initialLifeCourseStateFor(
   const dayLengthMs = policy.aging.dayLengthMs;
   const gestationDays = policy.terms.birth.gestationDays;
   for (const pregnancy of opening.pregnancies) {
+    // The opening measured its pregnancies against a natural gestation; a town whose definition
+    // compresses gestation keeps each one at the same fraction of the way (never past due).
+    const elapsedDays = Math.min(
+      pregnancy.elapsedDays * (gestationDays / OPENING_GESTATION_DAYS),
+      gestationDays - 0.01,
+    );
     const record: PregnancyRecord = {
       version: 'birth-policy-v1',
       pregnancyId: pregnancy.registrationId,
       householdId: pregnancy.householdId,
       partnerIds: [pregnancy.motherId, pregnancy.partnerId],
       carryingPartnerId: pregnancy.motherId,
-      startedAt: at - pregnancy.elapsedDays * dayLengthMs,
-      dueAt: at + (gestationDays - pregnancy.elapsedDays) * dayLengthMs,
+      startedAt: at - Math.round(elapsedDays * dayLengthMs),
+      dueAt: at + Math.round((gestationDays - elapsedDays) * dayLengthMs),
       gestationDays,
       dailyCost: policy.birth.gestationCostPerDay,
       laborCapacityMultiplier: policy.birth.gestationLaborCapacityMultiplier,

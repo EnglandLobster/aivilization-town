@@ -9,3 +9,4 @@ export * from './living';
 export * from './commons';
 export * from './standingCrops';
 export * from './outwork';
+export * from './growthClock';

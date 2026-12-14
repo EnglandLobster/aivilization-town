@@ -111,19 +111,8 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '外来务工者到镇 → 居民雇佣并出租续租房屋 → 未满条件时简报提示未达标并拒绝入籍 → 满条件后简报显示达标并落户（naturalization.claim）→ 钱包 1:1 转入国内现金并以二代居民行动',
     role: '外来务工者（轻量会话）+ 雇主 / 房东',
-    // Keep the exact same naturalization engine and objective conditions, with a 2-day residency
-    // window in this loop definition so CI completes in seconds instead of simulating 365 days.
-    customizeDefinition: (def) => ({
-      ...def,
-      w3: {
-        ...def.w3!,
-        naturalization: {
-          ...def.w3!.naturalization!,
-          minimumResidentDays: 2,
-          minimumEmployedDays: 1,
-        },
-      },
-    }),
+    // Runs on the g2 definition's own clock (3 days of residence, 2 of work: `growthClock.ts`), so
+    // the road a migrant walks in a real 2–7 day run is the road this loop proves.
     run: async (h) => {
       const cohort = h.runtime.townDefinition.w3?.migrantLabor;
       const nat = h.runtime.townDefinition.w3?.naturalization;
@@ -240,7 +229,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       if (!renewAccept.ok)
         return { ok: false, step: '外来者答应续租', reason: `${renewAccept.error}` };
 
-      // Advance past minimumResidentDays (2 days) while housing is lawfully paid through.
+      // Advance past minimumResidentDays while housing is lawfully paid through.
       const arrivedAt =
         readW3CityProjection(h.runtime.state.world)?.migrants?.[visitor]?.arrivedAt ?? 0;
       advanceUntil(h, arrivedAt + (nat.minimumResidentDays + 1) * DAY_MS);
@@ -358,6 +347,18 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       if (!applyPermit.ok)
         return { ok: false, step: '申请改用途许可', reason: 'permit-apply-failed' };
 
+      // The mayor's brief names the application waiting for their decision (nobody else signs it).
+      const mayorBrief = h.runtime.context(mayor) as {
+        pendingRequests?: { lines: readonly string[] };
+      };
+      const mayorSees = (mayorBrief.pendingRequests?.lines ?? []).some((l) => /等你批/u.test(l));
+      h.record(
+        '镇长的待办里看得到这份许可申请',
+        mayorSees,
+        `${mayorBrief.pendingRequests?.lines.length ?? 0} 条`,
+      );
+      if (!mayorSees) return { ok: false, step: '镇长看到许可申请', reason: 'permit-not-in-brief' };
+
       const treasuryBeforePermit = h.runtime.state.world.treasury ?? 0;
       const builderBeforePermit = h.agent(builder).balance;
       const decidePermit = await h.pickAndDo(mayor, {
@@ -379,6 +380,24 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         `实扣=${feePaid / 100}元 国库+${treasuryGain / 100}元 约定=${permitTerms.changeOfUseFee / 100}元`,
       );
       if (!feeOk) return { ok: false, step: '核对改用途费', reason: 'change-of-use-fee-mismatch' };
+
+      // The permit is granted and the builder holds no bricks yet: the 组织 menu still names the next
+      // step and what is short, and the brief says the permit stands.
+      const shortMenu = await h.look(builder, { app: '组织', more: true });
+      const sawShort = shortMenu.lines.some((l) => /^.{0,12}开工盖房.*建材还不够，还缺/u.test(l));
+      const builderBrief = h.runtime.context(builder) as {
+        pendingRequests?: { lines: readonly string[] };
+      };
+      const sawGranted = (builderBrief.pendingRequests?.lines ?? []).some((l) =>
+        /开发许可已批准/u.test(l),
+      );
+      h.record(
+        '批后缺料：组织菜单写明还缺什么、待办提示许可已批',
+        sawShort && sawGranted,
+        `缺料行=${sawShort} 许可提示=${sawGranted}`,
+      );
+      if (!(sawShort && sawGranted))
+        return { ok: false, step: '批后下一步可见', reason: 'next-step-not-visible' };
 
       // 3. Buy required construction materials from the outside market (`外地` App) for `old-brick`.
       const spec = h.runtime.townDefinition.w2!.builtStock.specs.find(

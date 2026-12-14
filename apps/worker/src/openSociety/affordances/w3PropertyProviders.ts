@@ -282,6 +282,11 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
             usedPermits[entry.permitId] === undefined,
         )
         .sort((a, b) => a.permitId.localeCompare(b.permitId, 'en'))) {
+        // A spec the builder holds all materials for is offered as it is; when no spec is covered,
+        // the first one is still offered with what is short, so a resident who holds a permit
+        // reads what to buy (市集 / 外地) instead of finding the next step missing.
+        let offered = false;
+        let firstShort: { spec: (typeof law.specs)[number]; area: number } | undefined;
         for (const spec of law.specs) {
           const maxSpecArea = spec.maxFloorAreaM2 * spec.maxFloors;
           const area = Math.min(permit.floorAreaSqm, maxSpecArea);
@@ -302,7 +307,11 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
           const hasAll = Object.entries(materials).every(
             ([commodity, qty]) => (agent.inventory[commodity] ?? 0) + 1e-9 >= qty,
           );
-          if (!hasAll) continue;
+          if (!hasAll) {
+            firstShort ??= { spec, area };
+            continue;
+          }
+          offered = true;
           const matText = Object.entries(materials)
             .map(([k, v]) => `${k}×${Math.round(v * 100) / 100}`)
             .join('、');
@@ -320,6 +329,26 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
                 durationDays: Math.max(1, Math.floor(quantity)),
                 laborHours: Math.max(8, Math.floor(quantity) * 8),
               }),
+          });
+        }
+        if (!offered && firstShort !== undefined) {
+          const { spec, area } = firstShort;
+          const materials = constructionMaterialNeed(spec.materialCosts, area);
+          const short = Object.entries(materials)
+            .map(([k, v]) => [k, Math.ceil((v - (agent.inventory[k] ?? 0)) * 100) / 100] as const)
+            .filter(([, lack]) => lack > 1e-9)
+            .map(([k, lack]) => `${k}×${lack}`)
+            .join('、');
+          out.push({
+            identity: ['w3-build-start-short', permit.permitId, spec.specId],
+            snapshot: [area, short],
+            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${short}（到 市集 或 外地 买齐再开工）`,
+            call: () => {
+              throw new ToolRefusal('construction-materials-short', {
+                short,
+                where: '市集 / 外地',
+              });
+            },
           });
         }
       }

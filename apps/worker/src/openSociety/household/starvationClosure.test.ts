@@ -361,4 +361,153 @@ describe('starvation & basic life-loop closure', () => {
       runtime.close();
     }
   }, 120_000);
+
+  test('body.daily-meal and wardCare buy from the cheapest stocked local food shop (shop gets cash, shelf drops, money conserved), importing only when no local seller has food', () => {
+    const runtime = createG2Town('closure-local-shop');
+    try {
+      // Find two active enterprises with distinct owners so we can stock two local counters at
+      // different prices and verify cheapest-local preference + shop revenue + shelf deduction.
+      const enterprises = Object.values(runtime.state.world.enterprises).filter(
+        (e) =>
+          e.status === 'active' &&
+          e.placeId !== null &&
+          runtime.state.world.agents[e.ownerAgentId]?.locationId === e.placeId,
+      );
+      expect(enterprises.length).toBeGreaterThanOrEqual(2);
+      const priceyShop = enterprises[0]!;
+      const cheapShop = enterprises[1]!;
+
+      // Pick a ward + guardian who is neither owner, starts with no inventory, and move guardian home.
+      const wardId = wardsWithoutMind(runtime.state).find((id) => {
+        const g = guardianOfWard(runtime.state, runtime.townDefinition, id)?.guardianId;
+        return (
+          g !== undefined &&
+          g !== priceyShop.ownerAgentId &&
+          g !== cheapShop.ownerAgentId &&
+          Object.keys(runtime.state.world.agents[g]!.inventory).length === 0
+        );
+      })!;
+      expect(wardId).toBeDefined();
+      const home = runtime.state.world.agents[wardId]!.residenceLocationId!;
+      const guardianId = guardianOfWard(runtime.state, runtime.townDefinition, wardId)!.guardianId;
+
+      if (runtime.state.world.agents[guardianId]!.locationId !== home) {
+        const move = callInTurn(runtime, guardianId, {
+          name: 'world.move',
+          arguments: { targetLocationId: home },
+          requestId: 'move-local-shop-guardian',
+        });
+        expect(move.ok).toBe(true);
+        const arrival = runtime.state.world.transitByAgent?.[guardianId]?.arrivesAt;
+        if (arrival !== undefined) advanceTo(runtime, arrival, 'arrive-local-shop-guardian');
+      }
+
+      // Stock both local shops with 大米 via ordinary import + offers.publish (counter = true).
+      // Use a generous shelf on cheapShop so all hungry residents in the 150-band town are served
+      // locally without exhausting the shelf mid-window.
+      const publishCounter = (
+        shop: (typeof enterprises)[number],
+        offerId: string,
+        unitPriceYuan: number,
+        shelf: number,
+      ) => {
+        const imp = callInTurn(runtime, shop.ownerAgentId, {
+          name: 'world.import',
+          arguments: { commodityName: '大米', quantity: shelf },
+          requestId: `stock-import-${offerId}`,
+        });
+        expect(imp.ok, `import ${offerId}: ${imp.error ?? ''}`).toBe(true);
+        const pub = callInTurn(runtime, shop.ownerAgentId, {
+          name: 'offers.publish',
+          arguments: {
+            id: offerId,
+            kind: 'goods',
+            commodity: '大米',
+            description: '本地大米柜台',
+            unitPrice: unitPriceYuan,
+            maxQuantity: shelf,
+            placeId: shop.placeId!,
+            counter: true,
+            shelf,
+          },
+          requestId: `publish-${offerId}`,
+        });
+        expect(pub.ok, `publish ${offerId}: ${pub.error ?? ''}`).toBe(true);
+      };
+
+      publishCounter(priceyShop, 'local-rice-pricey', 8, 50);
+      publishCounter(cheapShop, 'local-rice-cheap', 4, 400);
+
+      const cheapSellerBefore = runtime.state.world.agents[cheapShop.ownerAgentId]!.balance;
+      const commitsBefore = runtime.journal.commits.length;
+
+      // Advance 36h so BOTH wardCare (below 60) and body.daily-meal (below 40) trigger.
+      advanceTo(runtime, runtime.state.world.clock.now + 36 * HOUR_MS, 'local-shop-eat');
+
+      const newCommits = runtime.journal.commits.slice(commitsBefore);
+      const guardianMeals = newCommits.filter(
+        (c) =>
+          c.capability === 'body.daily-meal' &&
+          (c.result as { data?: { residentId?: string } }).data?.residentId === guardianId,
+      );
+      const wardMeals = newCommits.filter(
+        (c) =>
+          c.capability === 'household.ward-care' &&
+          (c.result as { data?: { wardId?: string; outcome?: string } }).data?.wardId === wardId &&
+          (c.result as { data?: { outcome?: string } }).data?.outcome === 'bought-and-fed',
+      );
+
+      expect(guardianMeals.length).toBeGreaterThan(0);
+      expect(wardMeals.length).toBeGreaterThan(0);
+
+      // Every meal purchase by guardian/ward must come from the CHEAP local counter, NOT import!
+      for (const commit of [...guardianMeals, ...wardMeals]) {
+        const data = (commit.result as { data?: { offerId?: string; outcome?: string } }).data;
+        if (data?.outcome === 'fed') continue;
+        expect(data?.offerId).toBe('local-rice-cheap');
+        expect(
+          (commit.worldEvents ?? []).some((e) => e.type === 'ExternalTradeExecuted'),
+          'must not import while local counter has stock',
+        ).toBe(false);
+        expect(
+          (commit.worldEvents ?? []).some((e) => e.type === 'ResidentCommerceCommitted'),
+          'must execute ordinary counter commerce event',
+        ).toBe(true);
+      }
+
+      // Cheap shop's shelf went down and seller received the money.
+      const cheapOfferAfter = runtime.state.world.residentCommerce!.offers['local-rice-cheap']!;
+      expect(cheapOfferAfter.shelf!).toBeLessThan(400);
+      const cheapSellerAfter = runtime.state.world.agents[cheapShop.ownerAgentId]!.balance;
+      expect(cheapSellerAfter).toBeGreaterThan(cheapSellerBefore);
+
+      // Withdraw both local counters (zero local food in town) -> body falls back to import.
+      const w1 = callInTurn(runtime, cheapShop.ownerAgentId, {
+        name: 'offers.withdraw',
+        arguments: { id: 'local-rice-cheap', expectedRevision: cheapOfferAfter.revision },
+        requestId: 'withdraw-cheap',
+      });
+      const priceyOfferNow = runtime.state.world.residentCommerce!.offers['local-rice-pricey']!;
+      const w2 = callInTurn(runtime, priceyShop.ownerAgentId, {
+        name: 'offers.withdraw',
+        arguments: { id: 'local-rice-pricey', expectedRevision: priceyOfferNow.revision },
+        requestId: 'withdraw-pricey',
+      });
+      expect(w1.ok && w2.ok).toBe(true);
+
+      const beforeFallback = runtime.journal.commits.length;
+      advanceTo(runtime, runtime.state.world.clock.now + 36 * HOUR_MS, 'fallback-import');
+      const fallbackImports = runtime.journal.commits
+        .slice(beforeFallback)
+        .filter(
+          (c) =>
+            c.capability === 'body.daily-meal' &&
+            (c.result as { data?: { outcome?: string } }).data?.outcome === 'bought-and-fed' &&
+            (c.worldEvents ?? []).some((e) => e.type === 'ExternalTradeExecuted'),
+        );
+      expect(fallbackImports.length).toBeGreaterThan(0);
+    } finally {
+      runtime.close();
+    }
+  }, 120_000);
 });

@@ -31,6 +31,7 @@ import type { WorldEvent } from './events';
 import { commoditySatietyRecovery } from './handlers/physiology';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
+import { isAgentOnOutwork } from './outwork';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
   /** The resident whose command produced the events; absent on old records. */
@@ -81,6 +82,12 @@ export function residentCommerceEvent(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;
   /** commerce-enterprise-sellers-v1: the collectives a resident belongs to (insider checks). */
   memberCollectives?: (agentId: string) => readonly string[];
+  /**
+   * Body-layer routine errand (daily meal / ward care): allows buying from a stocked local town
+   * counter in the same town while idle and not on outwork. Direct resident tool calls leave this
+   * unset and still require standing at the counter.
+   */
+  inTownCounterErrand?: boolean;
 }):
   | { accepted: true; events: readonly WorldEvent[] }
   | { accepted: false; reason: string; guidance?: CommerceGuidance } {
@@ -125,7 +132,11 @@ export function residentCommerceEvent(input: {
                   ? undefined
                   : ('may-not-sell-here' as const),
             isAt: (id: string, placeId: string) =>
-              w.agents[id]?.locationId === placeId && w.transitByAgent?.[id] === undefined,
+              (input.inTownCounterErrand === true
+                ? w.agents[id]?.locationId !== null &&
+                  !isAgentOnOutwork(w, id) &&
+                  Object.hasOwn(w.locations, placeId)
+                : w.agents[id]?.locationId === placeId) && w.transitByAgent?.[id] === undefined,
             edible: (commodity: string) =>
               (commoditySatietyRecovery(w, input.satietyRecoveryByCommodity ?? {}, commodity) ??
                 0) > 0,

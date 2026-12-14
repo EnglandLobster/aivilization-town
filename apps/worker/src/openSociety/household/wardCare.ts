@@ -29,6 +29,7 @@ import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
+import { buyFromLocalFoodCounter } from '../body/localFoodPurchase';
 import { activeKinIdsOf } from './householdRegistry';
 
 export type WardCareOutcome =
@@ -201,6 +202,9 @@ export function careForWard(input: {
       readonly guardianId?: string;
       readonly commodity?: string;
       readonly portions?: number;
+      readonly offerId?: string;
+      readonly sellerId?: string;
+      readonly sellerEnterpriseId?: string;
     }
   | undefined {
   const { state, wardId } = input;
@@ -293,33 +297,71 @@ export function careForWard(input: {
   let outcome: WardCareOutcome = 'fed';
   const stock = (f: string) => (town ? held(wardId, f) : held(keeper, f) + held(wardId, f));
   let food = foods.find((f) => stock(f) > 0);
+  let boughtOfferId: string | undefined;
+  let boughtSellerId: string | undefined;
+  let boughtSellerEnterpriseId: string | undefined;
   if (food === undefined) {
-    // No food at home: the keeper buys some with their own money (the outside market). If cash is
-    // too tight for the full batch (`buyPortions`), fall back to what is needed for this meal or 1.
-    for (const candidate of foods) {
-      const batchSizes = town
-        ? [care.buyPortions]
-        : [...new Set([care.buyPortions, needed(candidate), 1].filter((q) => q >= 1))];
-      let bought = false;
-      for (const quantity of batchSizes) {
-        if (town && !topUpFromTreasury(run, input, candidate, quantity)) continue;
-        bought = dispatch(run, {
-          manifest: input.manifest,
-          policies: input.policies,
-          actorId: keeper,
-          requestId:
-            quantity === care.buyPortions
-              ? `${input.requestId}:buy:${candidate}`
-              : `${input.requestId}:buy:${candidate}:${quantity}`,
-          commandType: 'AgentImportCommodity',
-          payload: { commodityName: candidate, quantity },
-        });
-        if (bought) break;
-      }
-      if (bought) {
-        food = candidate;
-        outcome = 'bought-and-fed';
-        break;
+    // No food at home: buy from a stocked local town counter first (cheapest per satiety, then
+    // nearest). Import from the outside market ONLY when no local seller in town has any food.
+    const local = buyFromLocalFoodCounter({
+      state: run.state,
+      manifest: input.manifest,
+      policies: input.policies,
+      buyerId: keeper,
+      requestId: `${input.requestId}:local`,
+      desiredQuantity: () => care.buyPortions,
+      ...(town
+        ? {
+            prepareFunds: (totalCents, offer, quantity) =>
+              topUpTreasuryForAmount({
+                state: run.state,
+                manifest: input.manifest,
+                wardId,
+                requestId: `${input.requestId}:town:${offer.id}:${quantity}`,
+                totalCents,
+              }),
+          }
+        : {}),
+    });
+    if (local.status === 'bought') {
+      run.state = applyOpenSocietyEffects(run.state, { worldEvents: local.events });
+      run.effects = {
+        ...run.effects,
+        worldEvents: [...(run.effects.worldEvents ?? []), ...local.events],
+      };
+      food = local.commodity;
+      outcome = 'bought-and-fed';
+      boughtOfferId = local.offerId;
+      boughtSellerId = local.sellerId;
+      boughtSellerEnterpriseId = local.sellerEnterpriseId;
+    } else if (local.status === 'no-local-food') {
+      // No local seller has any edible stock: fall back to the outside market. If cash is too
+      // tight for the full batch (`buyPortions`), fall back to what is needed for this meal or 1.
+      for (const candidate of foods) {
+        const batchSizes = town
+          ? [care.buyPortions]
+          : [...new Set([care.buyPortions, needed(candidate), 1].filter((q) => q >= 1))];
+        let bought = false;
+        for (const quantity of batchSizes) {
+          if (town && !topUpFromTreasury(run, input, candidate, quantity)) continue;
+          bought = dispatch(run, {
+            manifest: input.manifest,
+            policies: input.policies,
+            actorId: keeper,
+            requestId:
+              quantity === care.buyPortions
+                ? `${input.requestId}:buy:${candidate}`
+                : `${input.requestId}:buy:${candidate}:${quantity}`,
+            commandType: 'AgentImportCommodity',
+            payload: { commodityName: candidate, quantity },
+          });
+          if (bought) break;
+        }
+        if (bought) {
+          food = candidate;
+          outcome = 'bought-and-fed';
+          break;
+        }
       }
     }
   }
@@ -346,8 +388,50 @@ export function careForWard(input: {
     payload: { commodityName: food, quantity: Math.min(portions, held(wardId, food)) },
   });
   return ate
-    ? { outcome, effects: run.effects, guardianId: carerId, commodity: food, portions }
+    ? {
+        outcome,
+        effects: run.effects,
+        guardianId: carerId,
+        commodity: food,
+        portions,
+        ...(boughtOfferId === undefined ? {} : { offerId: boughtOfferId }),
+        ...(boughtSellerId === undefined ? {} : { sellerId: boughtSellerId }),
+        ...(boughtSellerEnterpriseId === undefined
+          ? {}
+          : { sellerEnterpriseId: boughtSellerEnterpriseId }),
+      }
     : { outcome: 'no-food', effects: run.effects, guardianId: carerId };
+}
+
+/**
+ * Pure treasury top-up for a known local counter total (used for town-care wards before buying
+ * from a stocked local counter): pays exact shortfall via one `ward-care` settlement.
+ */
+function topUpTreasuryForAmount(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly wardId: string;
+  readonly requestId: string;
+  readonly totalCents: number;
+}): { readonly state: OpenSocietyState; readonly events: readonly WorldEvent[] } | undefined {
+  const ward = input.state.world.agents[input.wardId];
+  if (ward === undefined) return undefined;
+  const short = Math.ceil(input.totalCents) - ward.balance;
+  if (short <= 0) return { state: input.state, events: [] };
+  const paid = agreementSettlementEvent({
+    projection: input.state.world,
+    ref: `ward-care:${input.wardId}`,
+    reason: 'ward-care',
+    transfers: [{ from: TOWN_PARTY, to: input.wardId, amount: short }],
+    requestId: input.requestId,
+    simulationId: input.manifest.simulationId,
+    nextSequence: input.state.worldSequence + 1,
+  });
+  if (!paid.accepted) return undefined;
+  return {
+    state: applyOpenSocietyEffects(input.state, { worldEvents: [paid.event] }),
+    events: [paid.event],
+  };
 }
 
 /**

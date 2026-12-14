@@ -2596,13 +2596,19 @@ export class OpenSocietyRuntime {
         ...(cared.guardianId === undefined ? {} : { guardianId: cared.guardianId }),
         ...(cared.commodity === undefined ? {} : { commodity: cared.commodity }),
         ...(cared.portions === undefined ? {} : { portions: cared.portions }),
+        ...(cared.offerId === undefined ? {} : { offerId: cared.offerId }),
+        ...(cared.sellerId === undefined ? {} : { sellerId: cared.sellerId }),
+        ...(cared.sellerEnterpriseId === undefined
+          ? {}
+          : { sellerEnterpriseId: cared.sellerEnterpriseId }),
       });
     }
   }
   /**
    * Body-layer daily eating for generation-2 residents with a simulated mind: eats from own
-   * inventory or buys staple food with own money when satiety falls below the resident's eat
-   * tolerance. Only runs when `childhood` (gen2) is enabled so v0/gen-1 towns stay byte-identical.
+   * inventory or buys from a stocked local town counter (falling back to outside market only when
+   * no local seller has food) when satiety falls below the resident's eat tolerance. Only runs
+   * when `childhood` (gen2) is enabled so v0/gen-1 towns stay byte-identical.
    */
   private settleBodySurvival(): void {
     if (this.state.childhood === undefined) return;
@@ -2624,6 +2630,11 @@ export class OpenSocietyRuntime {
         outcome: meal.outcome,
         ...(meal.commodity === undefined ? {} : { commodity: meal.commodity }),
         ...(meal.portions === undefined ? {} : { portions: meal.portions }),
+        ...(meal.offerId === undefined ? {} : { offerId: meal.offerId }),
+        ...(meal.sellerId === undefined ? {} : { sellerId: meal.sellerId }),
+        ...(meal.sellerEnterpriseId === undefined
+          ? {}
+          : { sellerEnterpriseId: meal.sellerEnterpriseId }),
       });
     }
   }

@@ -17,6 +17,7 @@ import {
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
+import { buyFromLocalFoodCounter } from './localFoodPurchase';
 
 export const DEFAULT_BODY_EAT_SATIETY = 40;
 const MAX_BODY_EAT_SATIETY = 90;
@@ -24,7 +25,7 @@ const TARGET_SATIETY_MARGIN = 30;
 const MAX_PORTIONS_PER_MEAL = 3;
 const MIN_FRACTIONAL_RECOVERY = 5;
 
-export type BodyMealOutcome = 'fed' | 'bought-and-fed' | 'no-food';
+export type BodyMealOutcome = 'fed' | 'bought-local-and-fed' | 'bought-and-fed' | 'no-food';
 
 /** The satiety threshold below which this resident's body eats automatically. */
 export function bodyEatThresholdOf(state: OpenSocietyState, residentId: string): number {
@@ -99,6 +100,9 @@ export function bodyEatForResident(input: {
       readonly effects: OpenSocietyEffects;
       readonly commodity?: string;
       readonly portions?: number;
+      readonly offerId?: string;
+      readonly sellerId?: string;
+      readonly sellerEnterpriseId?: string;
     }
   | undefined {
   const { state, residentId } = input;
@@ -152,42 +156,68 @@ export function bodyEatForResident(input: {
 
   let outcome: BodyMealOutcome = 'fed';
   let chosen = ownedEdibles[0];
+  let boughtOfferId: string | undefined;
+  let boughtSellerId: string | undefined;
+  let boughtSellerEnterpriseId: string | undefined;
 
   if (chosen === undefined) {
-    // No edible food on hand: buy staple food with own money at the outside market (2 portions so
-    // a spare meal stays in the larder, falling back to 1 when cash is tight).
-    const purchasable = Object.keys(recoveryTable)
-      .filter((food) => (recoveryTable[food] ?? 0) > 0)
-      .sort((a, b) => {
-        const pa = preferred.indexOf(a);
-        const pb = preferred.indexOf(b);
-        if (pa !== -1 || pb !== -1) {
-          if (pa === -1) return 1;
-          if (pb === -1) return -1;
-          return pa - pb;
-        }
-        return recoveryTable[b]! - recoveryTable[a]! || a.localeCompare(b, 'zh');
-      });
-
-    for (const candidate of purchasable) {
-      const want = Math.min(MAX_PORTIONS_PER_MEAL, neededFor(candidate) + 1);
-      const quantities = want > 1 ? [want, 1] : [1];
-      let bought = false;
-      for (const quantity of quantities) {
-        bought = dispatch(run, {
-          manifest: input.manifest,
-          policies: input.policies,
-          actorId: residentId,
-          requestId: `${input.requestId}:buy:${candidate}:${quantity}`,
-          commandType: 'AgentImportCommodity',
-          payload: { commodityName: candidate, quantity },
+    // No edible food on hand: buy from a stocked local town counter first (cheapest per satiety,
+    // then nearest). Import from the outside market ONLY when no local seller in town has any food.
+    const local = buyFromLocalFoodCounter({
+      state: run.state,
+      manifest: input.manifest,
+      policies: input.policies,
+      buyerId: residentId,
+      requestId: `${input.requestId}:local`,
+      preferredFoods: preferred,
+      desiredQuantity: (offer) => Math.min(MAX_PORTIONS_PER_MEAL, neededFor(offer.commodity) + 1),
+    });
+    if (local.status === 'bought') {
+      run.state = applyOpenSocietyEffects(run.state, { worldEvents: local.events });
+      run.effects = {
+        ...run.effects,
+        worldEvents: [...(run.effects.worldEvents ?? []), ...local.events],
+      };
+      chosen = local.commodity;
+      outcome = 'bought-local-and-fed';
+      boughtOfferId = local.offerId;
+      boughtSellerId = local.sellerId;
+      boughtSellerEnterpriseId = local.sellerEnterpriseId;
+    } else if (local.status === 'no-local-food') {
+      // No local seller in town has any edible stock: fall back to the outside market.
+      const purchasable = Object.keys(recoveryTable)
+        .filter((food) => (recoveryTable[food] ?? 0) > 0)
+        .sort((a, b) => {
+          const pa = preferred.indexOf(a);
+          const pb = preferred.indexOf(b);
+          if (pa !== -1 || pb !== -1) {
+            if (pa === -1) return 1;
+            if (pb === -1) return -1;
+            return pa - pb;
+          }
+          return recoveryTable[b]! - recoveryTable[a]! || a.localeCompare(b, 'zh');
         });
-        if (bought) break;
-      }
-      if (bought) {
-        chosen = candidate;
-        outcome = 'bought-and-fed';
-        break;
+
+      for (const candidate of purchasable) {
+        const want = Math.min(MAX_PORTIONS_PER_MEAL, neededFor(candidate) + 1);
+        const quantities = want > 1 ? [want, 1] : [1];
+        let bought = false;
+        for (const quantity of quantities) {
+          bought = dispatch(run, {
+            manifest: input.manifest,
+            policies: input.policies,
+            actorId: residentId,
+            requestId: `${input.requestId}:buy:${candidate}:${quantity}`,
+            commandType: 'AgentImportCommodity',
+            payload: { commodityName: candidate, quantity },
+          });
+          if (bought) break;
+        }
+        if (bought) {
+          chosen = candidate;
+          outcome = 'bought-and-fed';
+          break;
+        }
       }
     }
   }
@@ -207,6 +237,16 @@ export function bodyEatForResident(input: {
     payload: { commodityName: chosen, quantity: portions },
   });
   return ate
-    ? { outcome, effects: run.effects, commodity: chosen, portions }
+    ? {
+        outcome,
+        effects: run.effects,
+        commodity: chosen,
+        portions,
+        ...(boughtOfferId === undefined ? {} : { offerId: boughtOfferId }),
+        ...(boughtSellerId === undefined ? {} : { sellerId: boughtSellerId }),
+        ...(boughtSellerEnterpriseId === undefined
+          ? {}
+          : { sellerEnterpriseId: boughtSellerEnterpriseId }),
+      }
     : { outcome: 'no-food', effects: run.effects };
 }

@@ -21,6 +21,10 @@ import {
   isEnterpriseOperational,
 } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
+import {
+  consumeIndustryInventoryBatches,
+  moveIndustryInventoryForStockTransfers,
+} from '../industryInventory';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
 export function applyResidentCommerceProjection(
@@ -367,7 +371,7 @@ export function applyResidentCommerceProjection(
   ]))
     if (Math.abs((next[item] ?? 0) - (previous[item] ?? 0) - (stockDelta[item] ?? 0)) > 1e-8)
       throw new Error('commerce-stock-mismatch');
-  return {
+  const projected: WorldProjection = {
     ...w,
     agents,
     ...(enterprisesChanged ? { enterprises } : {}),
@@ -384,6 +388,7 @@ export function applyResidentCommerceProjection(
         }
       : {}),
   };
+  return moveIndustryInventoryForStockTransfers(projected, e.payload.stockTransfers, e.id);
 }
 
 /**
@@ -431,7 +436,7 @@ function applyPassersByServed(
     }
     total += s.amount;
   }
-  return {
+  let projected: WorldProjection = {
     ...w,
     agents,
     enterprises,
@@ -446,6 +451,14 @@ function applyPassersByServed(
       ],
     },
   };
+  for (const [index, serving] of p.servings.entries())
+    projected = consumeIndustryInventoryBatches(projected, {
+      commodity: serving.commodity,
+      quantity: serving.quantity,
+      owner: { kind: 'escrow', id: 'escrow' },
+      key: `${e.id}:${index}`,
+    });
+  return projected;
 }
 
 /** perishable-loss-v1: spoiled goods leave their holder's stock (no money moves). */
@@ -498,12 +511,25 @@ function applyGoodsSpoiled(
       offers[item.id] = { ...offer, shelf: (offer.shelf ?? 0) - item.quantity };
     }
   }
-  return {
+  let projected: WorldProjection = {
     ...w,
     agents,
     enterprises,
     residentCommerce: { ...state, offers, spoiledAt: e.payload.at },
   };
+  for (const [index, item] of e.payload.items.entries())
+    projected = consumeIndustryInventoryBatches(projected, {
+      commodity: item.commodity,
+      quantity: item.quantity,
+      owner:
+        item.holder === 'agent'
+          ? { kind: 'agent', id: item.id }
+          : item.holder === 'enterprise'
+            ? { kind: 'enterprise', id: item.id }
+            : { kind: 'escrow', id: 'escrow' },
+      key: `${e.id}:${index}`,
+    });
+  return projected;
 }
 
 /** equipment-depreciation-v1: a value set at founding, or a day's wear booked as a cost. */

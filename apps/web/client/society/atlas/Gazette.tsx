@@ -93,7 +93,7 @@ export function Gazette({
         </details>
       )}
       <nav aria-label="专题">
-        {(['镇务', '务工', '建设', '水电'] as const).map((t) => (
+        {(['镇务', '工艺', '务工', '建设', '水电'] as const).map((t) => (
           <button key={t} aria-pressed={mode === t} onClick={() => open(t)}>
             {t}
           </button>

@@ -2162,6 +2162,241 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'industry.trial-shelve-and-buy',
+    domain: '创新与专利',
+    title:
+      '乙用真实材料试做出新产品（带画像进普通库存）→ 到自家/店里把产品摆上柜台 → 丙走到柜台买走 → 货与批次画像转给丙、钱守恒',
+    role: '试做并卖货的乙 + 买货的丙',
+    run: async (h) => {
+      const adults = h.adultIds();
+      const maker = adults[1]!;
+      const buyer = adults[2]!;
+      await ensureFundsViaGive(h, maker, 300_000);
+      await ensureFundsViaGive(h, buyer, 100_000);
+      for (const [good, quantity] of [
+        ['稻谷', '20'],
+        ['工具', '1'],
+      ] as const) {
+        const bought = await h.pickAndDo(maker, {
+          step: `乙采购试做材料 ${good}×${quantity}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          quantity,
+        });
+        if (!bought.ok) return { ok: false, step: `乙采购 ${good}`, reason: 'buy-input-failed' };
+      }
+
+      let definitionId: string | undefined;
+      let producedCoordinates: Readonly<Record<string, number>> | undefined;
+      for (let attempt = 0; attempt < 8 && definitionId === undefined; attempt += 1) {
+        const did = await h.pickAndDo(maker, {
+          step: `乙在组织 App 试做新产品（第 ${attempt + 1} 次）`,
+          app: '组织',
+          more: true,
+          match: /^试做：/u,
+          text: '柜台试作品',
+        });
+        if (!did.ok) return { ok: false, step: '乙试做', reason: 'trial-command-failed' };
+        const world = h.runtime.state.world;
+        const ownTrials = Object.values(industryStateOf(world).trials)
+          .filter((trial) => trial.actorId === maker)
+          .sort(
+            (left, right) => left.at - right.at || left.trialId.localeCompare(right.trialId, 'en'),
+          );
+        const trial = ownTrials[ownTrials.length - 1];
+        if (trial === undefined)
+          return { ok: false, step: '查验乙试做', reason: 'trial-fact-missing' };
+        const held = h.agent(maker).inventory[trial.definitionId] ?? 0;
+        if ((trial.evaluation.outcome ?? 'success') === 'failed') {
+          h.advance(2 * 3_600_000);
+          continue;
+        }
+        if (held + 1e-9 >= 1) {
+          const batchId = trial.outputBatchIds[0];
+          const batch = batchId === undefined ? undefined : industryStateOf(world).batches[batchId];
+          if (batch !== undefined) {
+            definitionId = trial.definitionId;
+            producedCoordinates = batch.coordinates;
+          }
+        }
+        h.advance(2 * 3_600_000);
+        if (definitionId !== undefined) break;
+      }
+      const world = h.runtime.state.world;
+      const definitionIdResolved = definitionId;
+      if (definitionIdResolved === undefined || producedCoordinates === undefined)
+        return { ok: false, step: '凑够一件可卖的新产品', reason: 'no-sellable-product-batch' };
+      const product = industryStateOf(world).products.definitions[definitionIdResolved];
+      if (product === undefined) {
+        const registered = await h.pickAndDo(maker, {
+          step: '乙在组织 App 把试做成果登记为产品定义',
+          app: '组织',
+          more: true,
+          match: /^登记试做成果「柜台试作品」为产品定义/u,
+        });
+        if (!registered.ok)
+          return { ok: false, step: '登记产品定义', reason: 'product-register-failed' };
+      }
+      const registeredProduct = industryStateOf(h.runtime.state.world).products.definitions[
+        definitionIdResolved
+      ];
+      if (registeredProduct === undefined)
+        return { ok: false, step: '查验产品定义', reason: 'product-definition-missing' };
+      const productName = registeredProduct.displayName;
+      const makerHeld = h.agent(maker).inventory[definitionIdResolved] ?? 0;
+      const makerBatchList = Object.values(industryStateOf(world).batches).filter(
+        (batch) => batch.ownerId === maker && batch.definitionId === definitionIdResolved,
+      );
+      const makerBatches = makerBatchList.reduce((sum, batch) => sum + batch.quantity, 0);
+      const makerProfiles = makerBatchList.map((batch) => batch.coordinates);
+      const stocked = makerHeld + 1e-9 >= 1 && Math.abs(makerHeld - makerBatches) < 1e-6;
+      h.record(
+        '核对试做产品带画像进入乙的普通库存',
+        stocked,
+        `库存=${makerHeld} 批次合计=${makerBatches} 画像维度=${Object.keys(producedCoordinates).length}`,
+      );
+      if (!stocked)
+        return {
+          ok: false,
+          step: '核对产品进普通库存',
+          reason: 'product-inventory-batch-mismatch',
+        };
+
+      const home = h.agent(maker).residenceLocationId;
+      if (home === null || home === undefined)
+        return { ok: false, step: '找乙的住处', reason: 'maker-no-residence' };
+      const arrivedHome = await h.goAndArrive(maker, home);
+      if (!arrivedHome.ok) return { ok: false, step: '乙回家', reason: 'maker-home-failed' };
+      const shelved = await h.pickAndDo(maker, {
+        step: `乙在住所的市集菜单把「${productName}」摆上柜台`,
+        app: '市集',
+        more: true,
+        match: new RegExp(`^在这里摆柜台卖你自己的 ${productName}`, 'u'),
+        amount: '30 元',
+        quantity: '1',
+      });
+      if (!shelved.ok) return { ok: false, step: '乙把产品摆上柜台', reason: 'shelve-failed' };
+      const afterShelf = h.runtime.state.world;
+      const offer = Object.values(afterShelf.residentCommerce?.offers ?? {}).find(
+        (candidate) =>
+          candidate.active &&
+          candidate.counter === true &&
+          candidate.sellerId === maker &&
+          candidate.commodity === definitionIdResolved &&
+          (candidate.shelf ?? 0) >= 1,
+      );
+      const escrowBatches = Object.values(industryStateOf(afterShelf).batches)
+        .filter(
+          (batch) => batch.ownerKind === 'escrow' && batch.definitionId === definitionIdResolved,
+        )
+        .reduce((sum, batch) => sum + batch.quantity, 0);
+      const shelfOk =
+        offer !== undefined &&
+        Math.abs((h.agent(maker).inventory[definitionIdResolved] ?? 0) + 1 - makerHeld) < 1e-6 &&
+        Math.abs(escrowBatches - 1) < 1e-6;
+      h.record(
+        '核对柜台货与产业批次一起进入寄售',
+        shelfOk,
+        `架上=${offer?.shelf ?? 0} 寄售批次=${escrowBatches}`,
+      );
+      if (!shelfOk) return { ok: false, step: '核对上柜', reason: 'shelf-stock-mismatch' };
+
+      const arrivedBuyer = await h.goAndArrive(buyer, home);
+      if (!arrivedBuyer.ok) return { ok: false, step: '丙到柜台', reason: 'buyer-arrive-failed' };
+      const makerBefore = h.agent(maker).balance;
+      const buyerBefore = h.agent(buyer).balance;
+      const supplyBefore = h.moneySupply();
+      const bought = await h.pickAndDo(buyer, {
+        step: `丙在柜台买走「${productName}」`,
+        more: true,
+        match: new RegExp(`^买 ${productName}，`, 'u'),
+        quantity: '1',
+      });
+      if (!bought.ok) return { ok: false, step: '丙买产品', reason: 'buy-failed' };
+      const afterBuy = h.runtime.state.world;
+      const buyerHeld = h.agent(buyer).inventory[definitionIdResolved] ?? 0;
+      const buyerBatches = Object.values(industryStateOf(afterBuy).batches).filter(
+        (batch) =>
+          batch.ownerId === buyer &&
+          batch.ownerKind === 'agent' &&
+          batch.definitionId === definitionIdResolved,
+      );
+      const buyerBatchQuantity = buyerBatches.reduce((sum, batch) => sum + batch.quantity, 0);
+      const sameProfile =
+        buyerBatches.length > 0 &&
+        buyerBatches.every((batch) =>
+          makerProfiles.some((profile) =>
+            Object.entries(profile).every(
+              ([dimensionId, value]) =>
+                Math.abs((batch.coordinates[dimensionId] ?? 0) - value) < 1e-6,
+            ),
+          ),
+        );
+      const paidOk =
+        h.agent(maker).balance - makerBefore === 3_000 &&
+        buyerBefore - h.agent(buyer).balance === 3_000 &&
+        h.moneySupply() === supplyBefore;
+      const escrowAfter = Object.values(industryStateOf(afterBuy).batches)
+        .filter(
+          (batch) => batch.ownerKind === 'escrow' && batch.definitionId === definitionIdResolved,
+        )
+        .reduce((sum, batch) => sum + batch.quantity, 0);
+      const boughtOk =
+        Math.abs(buyerHeld - 1) < 1e-6 &&
+        Math.abs(buyerBatchQuantity - 1) < 1e-6 &&
+        sameProfile &&
+        paidOk &&
+        escrowAfter === 0;
+      h.record(
+        '核对丙买走：普通库存与产业批次画像一起转给丙、货款守恒',
+        boughtOk,
+        `丙库存=${buyerHeld} 同一画像=${String(sameProfile)} 货款=${(h.agent(maker).balance - makerBefore) / 100}元 寄售余=${escrowAfter}`,
+      );
+      if (!boughtOk)
+        return { ok: false, step: '核对柜台成交', reason: 'counter-product-sale-mismatch' };
+
+      // 转手：丙把刚买的产品送给乙，普通库存与批次画像一起随人走，钱不再动。
+      const makerBeforeGive = h.agent(maker).inventory[definitionIdResolved] ?? 0;
+      const supplyBeforeGive = h.moneySupply();
+      const gave = await h.g2(buyer, 'give', {
+        to: maker,
+        commodity: definitionIdResolved,
+        quantity: '1',
+        note: '把试作品给回乙看看',
+      });
+      const afterGive = h.runtime.state.world;
+      const makerGave = h.agent(maker).inventory[definitionIdResolved] ?? 0;
+      const buyerGave = h.agent(buyer).inventory[definitionIdResolved] ?? 0;
+      const makerBatchAfter = Object.values(industryStateOf(afterGive).batches)
+        .filter(
+          (batch) =>
+            batch.ownerId === maker &&
+            batch.ownerKind === 'agent' &&
+            batch.definitionId === definitionIdResolved,
+        )
+        .reduce((sum, batch) => sum + batch.quantity, 0);
+      const transferOk =
+        gave.ok &&
+        Math.abs(makerGave - makerBeforeGive - 1) < 1e-6 &&
+        Math.abs(buyerGave) < 1e-6 &&
+        Math.abs(makerBatchAfter - 1) < 1e-6 &&
+        h.moneySupply() === supplyBeforeGive;
+      h.record(
+        '核对转手：产品普通库存与产业批次一起转给乙、钱守恒',
+        transferOk,
+        `乙库存=${makerGave} 丙库存=${buyerGave} 乙批次画像合计=${makerBatchAfter} 钱=${(h.moneySupply() - supplyBeforeGive) / 100}元`,
+      );
+      if (!transferOk)
+        return { ok: false, step: '核对产品转手', reason: 'product-transfer-mismatch' };
+      const replayExact = h.replayIsExact();
+      h.record('核对柜台买卖与转手后的整镇重放一致', replayExact, String(replayExact));
+      return replayExact
+        ? { ok: true }
+        : { ok: false, step: '核对重放一致', reason: 'replay-mismatch' };
+    },
+  },
+  {
     id: 'w3.franchise-venue-and-royalty',
     domain: '创新与专利',
     title:

@@ -231,6 +231,51 @@ export function atlasFacts(
           });
         break;
       }
+      case 'TransformationTrialCommitted': {
+        const evaluation = event.payload.evaluation as
+          | {
+              readonly outcome?: string;
+              readonly output?: { readonly quantity?: number };
+            }
+          | undefined;
+        facts.push({
+          kind: 'trial',
+          id: event.payload.actorId,
+          definitionId: event.payload.definitionId,
+          methodId: event.payload.methodId,
+          outcome: evaluation?.outcome ?? 'success',
+          quantity: evaluation?.output?.quantity ?? 0,
+        });
+        break;
+      }
+      case 'ProductDefinitionRegistered':
+        facts.push({
+          kind: 'product',
+          id: event.payload.record.registrantId,
+          definitionId: event.payload.record.definitionId,
+          displayName: event.payload.record.displayName,
+          change: 'registered',
+        });
+        break;
+      case 'ProductDefinitionRegistrationRefused':
+        facts.push({
+          kind: 'product',
+          id: event.payload.registrantId,
+          definitionId: event.payload.definitionId,
+          displayName: event.payload.definitionId,
+          change: 'refused',
+          reason: event.payload.reason,
+        });
+        break;
+      case 'ProductDefinitionLabelChanged':
+        facts.push({
+          kind: 'product',
+          id: event.payload.by,
+          definitionId: event.payload.definitionId,
+          displayName: event.payload.displayName,
+          change: 'relabeled',
+        });
+        break;
       case 'NetworkUsageBilled': {
         const { payeeEnterpriseId: firm, carrier, amount, unpaid } = event.payload;
         if (!firm || !amount) break; // No named payee means the treasury receives it.

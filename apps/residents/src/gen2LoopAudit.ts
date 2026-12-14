@@ -139,15 +139,26 @@ export class Gen2Harness {
     options: {
       readonly vitality?: boolean;
       readonly count?: 40 | 150 | 300;
+      readonly withoutLife?: boolean;
       readonly customizeDefinition?: (definition: TownDefinition) => TownDefinition;
     } = {},
   ) {
     this.dir = mkdtempSync(join(tmpdir(), 'g2-loop-audit-'));
+    const life = townV2LifeFeatures(1);
     const baseManifest = createTownManifest({
       profile: 'county-g2',
       count: options.count ?? 40,
       seed,
-      ...townV2LifeFeatures(1),
+      // The minimal body group keeps walking/working for menus while skipping the optional
+      // nearby/mood/ledger/social layers whose per-tick physiology costs dominate a month advance.
+      ...(options.withoutLife === true
+        ? {
+            body: life.body,
+            routines: life.routines,
+            interrupts: life.interrupts,
+            readableTime: life.readableTime,
+          }
+        : life),
       // A town whose bodies can die (as `pnpm residents init` founds county-g2): wills need it.
       ...(options.vitality === true ? { vitality: true } : {}),
     });
@@ -562,6 +573,12 @@ export type Gen2LoopDefinition = {
   readonly vitality?: true;
   /** Found the 150 opening (it has infants and small children) instead of the 40 fishbowl. */
   readonly count?: 150;
+  /**
+   * Keep only the body/routines/interrupts/readableTime group and skip the optional Stage-2
+   * nearby/mood/city-ledger/social bundle when the loop only exercises a world cadence (e.g. a
+   * 30-day monthly fiscal boundary); the county-g2 definition and fiscal/economy features stay on.
+   */
+  readonly withoutLife?: true;
   /** Optional definition parameter adjustment (e.g. shorter statutory windows for fast CI loops). */
   readonly customizeDefinition?: (definition: TownDefinition) => TownDefinition;
   readonly run: (h: Gen2Harness) => Promise<LoopCheckResult>;
@@ -5353,6 +5370,7 @@ export async function runGen2LoopAudit(
     const harness = new Gen2Harness(seed, {
       ...(loop.vitality === true ? { vitality: true } : {}),
       ...(loop.count === undefined ? {} : { count: loop.count }),
+      ...(loop.withoutLife === true ? { withoutLife: true } : {}),
       ...(loop.customizeDefinition === undefined
         ? {}
         : { customizeDefinition: loop.customizeDefinition }),

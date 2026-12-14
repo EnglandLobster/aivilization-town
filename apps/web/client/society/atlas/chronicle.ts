@@ -3,7 +3,15 @@ import { formatAmount, simClock } from '../logic/format';
 import type { Selection } from './layout';
 
 export const growth = ['出生', '去世', '新来', '新房', '新店'] as const;
-export type Topic = (typeof growth)[number] | '镇务' | '水电' | '孕讯' | '务工' | '建设' | '出行';
+export type Topic =
+  | (typeof growth)[number]
+  | '镇务'
+  | '工艺'
+  | '水电'
+  | '孕讯'
+  | '务工'
+  | '建设'
+  | '出行';
 export type Story = {
   at: number;
   commit: number;
@@ -186,6 +194,30 @@ export function chronicle(data: TownAtlas) {
           );
           break;
         }
+        case 'trial':
+          add(
+            '工艺',
+            `${name(id)}试做了 ${fact.methodId}，${
+              fact.outcome === 'failed'
+                ? '这回没做成'
+                : fact.outcome === 'degraded'
+                  ? '做出来不太理想'
+                  : '做成了'
+            }${fact.quantity > 0 ? `，得了 ${fact.quantity} 件` : ''}。`,
+            who,
+          );
+          break;
+        case 'product':
+          add(
+            '工艺',
+            fact.change === 'registered'
+              ? `${name(id)}登记了新产品「${fact.displayName}」。`
+              : fact.change === 'refused'
+                ? `${name(id)}登记产品「${fact.displayName}」被拒（${fact.reason ?? '不符合规律'}）。`
+                : `${name(id)}把产品改名为「${fact.displayName}」。`,
+            who,
+          );
+          break;
         case 'relief':
           add('镇务', `镇上向 ${fact.count} 人发放了 ${money(fact.amount)} 救济金。`, who);
           break;
@@ -269,6 +301,7 @@ export function chronicle(data: TownAtlas) {
     '新房',
     '新来',
     '镇务',
+    '工艺',
     '水电',
     '孕讯',
     '去世',

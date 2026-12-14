@@ -940,19 +940,22 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 
 设计见 `/tmp/opencode/industry-rfc.md` 与审定意见；`county-g2` 就地启用 `use-space-v1`、`transformation-laws-v1`、`product-registry-v1`，旧 `research-trials-v1` / `invention-registry-v1` / `composite-invention-v1` 在二代镇停用并移出菜单与闭环（一代定义与代码留在一代标签上）。证据只有脚本（确定性试做与闭环），没有真模型运行。
 
-| 代码让什么成立                         | 状态 | 开关                     | 证据 | 说明                                                                                                                                                                                                                                               |
-| -------------------------------------- | ---- | ------------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 七族转化规律与体检 `packages/industry` | ●    | `transformation-laws-v1` | 脚本 | `mix/heat/cut/assemble/refine/grow/extract` 纯求值；广延守恒（`grow`/`extract` 只按面积季节/天然存量记账）、强度有界、需付费的升级（热量/能耗/工具磨损/工时）、深度与谱系无环；旧的 T1 参考价价差门槛不在二代登记路径，改为守恒/有界/深度/谱系体检 |
-| 真实试做                               | ●    | `transformation-laws-v1` | 脚本 | `industry.trial` 经世界处理器与 applier：扣真实投入批次、扣工具磨损、占居民工时（`AgentActivityTimeCommitted`）、按镇种子与试做 id 的确定性隐藏参数成功/降级/失败，失败也扣料并留失败事实；回放重算求值，对不上即拒                                |
-| 产品定义登记                           | ●    | `product-registry-v1`    | 脚本 | `industry.register` 生成 `pd:<contentHash>` 内容寻址、带版本的 `product-definition-v1`（名字与说明只是可改标签，不进入哈希；同一物理重复登记留拒绝事实）；专利与 `knowledge.teach` 扩展到产品定义                                                  |
-| 菜单直接列出「你现在就能试的做法」     | ●    | `transformation-laws-v1` | 脚本 | 组织 App 从本人/企业库存、工具、场地、开放需求单与熟人在售算出几条可立即开始的做法，写清用什么、预计画像区间、工时与料钱；`do` 只写名字就开做，参数微调可选                                                                                        |
-| 二代镇替换旧三件套                     | ●    | 无                       | 脚本 | `county-g2` 不再携带 `researchTrials`、`invention-registry-v1` 信息条款与 `w3.composite`，菜单删除旧研发/发明/复合路径；闭环 `w3.research-composite-patent-and-infringement` 删除，换成 `industry.trial-register-patent-and-transfer`              |
+| 代码让什么成立                         | 状态 | 开关                                             | 证据 | 说明                                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | ---- | ------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 七族转化规律与体检 `packages/industry` | ●    | `transformation-laws-v1`                         | 脚本 | `mix/heat/cut/assemble/refine/grow/extract` 纯求值；广延守恒（`grow`/`extract` 只按面积季节/天然存量记账）、强度有界、需付费的升级（热量/能耗/工具磨损/工时）、深度与谱系无环；旧的 T1 参考价价差门槛不在二代登记路径，改为守恒/有界/深度/谱系体检                                                |
+| 真实试做                               | ●    | `transformation-laws-v1`                         | 脚本 | `industry.trial` 经世界处理器与 applier：扣真实投入批次、扣工具磨损、占居民工时（`AgentActivityTimeCommitted`）、按镇种子与试做 id 的确定性隐藏参数成功/降级/失败，失败也扣料并留失败事实；回放重算求值，对不上即拒                                                                               |
+| 产品定义登记                           | ●    | `product-registry-v1`                            | 脚本 | `industry.register` 生成 `pd:<contentHash>` 内容寻址、带版本的 `product-definition-v1`（名字与说明只是可改标签，不进入哈希；同一物理重复登记留拒绝事实）；专利与 `knowledge.teach` 扩展到产品定义                                                                                                 |
+| 菜单直接列出「你现在就能试的做法」     | ●    | `transformation-laws-v1`                         | 脚本 | 组织 App 从本人/企业库存、工具、场地、开放需求单与熟人在售算出几条可立即开始的做法，写清用什么、预计画像区间、工时与料钱；`do` 只写名字就开做，参数微调可选                                                                                                                                       |
+| 二代镇替换旧三件套                     | ●    | 无                                               | 脚本 | `county-g2` 不再携带 `researchTrials`、`invention-registry-v1` 信息条款与 `w3.composite`，菜单删除旧研发/发明/复合路径；闭环 `w3.research-composite-patent-and-infringement` 删除，换成 `industry.trial-register-patent-and-transfer`                                                             |
+| 产品批次接入普通库存与转手             | ●    | `transformation-laws-v1` / `product-registry-v1` | 脚本 | 试做主产/副产同时进入个人/企业普通库存（按 `pd:...` 定义 id 计总量）与带画像/深度的产业批次台账；柜台与订单寄售、买卖、赠送、消费、腐坏都同步批次归属与数量；可被后续试做当投入选中，菜单与重放一致；新增闭环 `industry.trial-shelve-and-buy`（乙试做→上柜台→丙买走→送给乙，含整镇重放）          |
+| 四个产业事件进入观察层与日报           | ●    | 无                                               | 脚本 | `TransformationTrialCommitted` 与 `ProductDefinitionRegistered` / `Refused` / `LabelChanged` 翻译为中性 `research-trial` / `invention` 事实；实时地图与日报（`atlasFacts`/`chronicle`）新增「工艺」故事与专题；观察报告知识区在 `product-registry-v1`/`transformation-laws-v1` 下也开放           |
+| 行业税月度闭环提速                     | ●    | 无                                               | 脚本 | 根因：30 天逐日推进整镇生活层（一周产生 4 万多条 `PhysiologyChanged`）叠加 `committedWorldEvents` 每次从日志开头全量重读校验；修复为事件扫描只读动作后新增提交，并让该纯世界财政 cadence 闭环只带 body/routines/interrupts/readableTime 基础组；仍走真实运行时的月底行业税/补贴结算，不改财政规则 |
 
 未做、已知限制：
 
-- S2 的试做产出批次记在 industry 批次账本（按内容寻址定义与实际画像），尚未进入旧商品库存/市场/消费匹配；企业产线与批量工序属 S3。
 - `grow`/`extract` 的场地/天然存量事实尚未接入二代菜单（求值与体检已支持，菜单默认只给工作台做法）；需求单尚未有线上的状态投影（S4 接入后才进入建议证据）。
-- 观测 ACL 尚未翻译 `TransformationTrialCommitted` / `ProductDefinition*` 事件，出现时按约定计入 untranslated。
+- 企业产线、批量工序、容量排他与工具耐久批次统一属于 S3；试做产出批次在普通库存里按内容寻址定义 id 记账，显示名只是标签。
+- 一代（v2b/v3）定义与旧研究/发明/复合实现仍在仓库/一代标签路径，不在 `county-g2` 启用或菜单出现；旧 T1 审查仅留在旧路径。
 
 ## 33. 产业 S1 用途坐标与种子画像（2026-12-14）
 

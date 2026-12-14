@@ -91,6 +91,7 @@ import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
 import type { CommerceState } from '@aivilization/commerce';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
+import { consumeIndustryInventoryBatches, moveIndustryInventoryBatches } from './industryInventory';
 import {
   addInventory,
   assertMoneySupplyDelta,
@@ -1945,7 +1946,7 @@ function applyWorldEventUnobserved(
               event.payload.quantity,
             ),
           }));
-      return !hasTarget
+      const afterTarget = !hasTarget
         ? afterSource
         : updateAgent(afterSource, event.payload.targetAgentId, (agent) => ({
             ...agent,
@@ -1955,9 +1956,18 @@ function applyWorldEventUnobserved(
               event.payload.quantity,
             ),
           }));
+      return hasSource && hasTarget
+        ? moveIndustryInventoryBatches(afterTarget, {
+            commodity: event.payload.commodityName,
+            quantity: event.payload.quantity,
+            from: { kind: 'agent', id: event.payload.sourceAgentId },
+            to: { kind: 'agent', id: event.payload.targetAgentId },
+            key: event.id,
+          })
+        : afterTarget;
     }
-    case 'CommodityConsumed':
-      return updateAgent(projection, event.payload.agentId, (agent) => ({
+    case 'CommodityConsumed': {
+      const consumed = updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
         inventory: removeInventory(
           agent.inventory,
@@ -1982,6 +1992,13 @@ function applyWorldEventUnobserved(
             }
           : {}),
       }));
+      return consumeIndustryInventoryBatches(consumed, {
+        commodity: event.payload.commodityName,
+        quantity: event.payload.quantity,
+        owner: { kind: 'agent', id: event.payload.agentId },
+        key: event.id,
+      });
+    }
     case 'DurableGoodExpired':
       return updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
@@ -2403,14 +2420,23 @@ function applyWorldEventUnobserved(
         ],
         socialCommitments: applyConversationCommitmentChanges(projection, event),
       };
-    case 'InventoryChanged':
-      return updateAgent(projection, event.payload.agentId, (agent) => ({
+    case 'InventoryChanged': {
+      const changed = updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
         inventory:
           event.payload.delta >= 0
             ? addInventory(agent.inventory, event.payload.itemName, event.payload.delta)
             : removeInventory(agent.inventory, event.payload.itemName, -event.payload.delta),
       }));
+      return event.payload.delta < 0
+        ? consumeIndustryInventoryBatches(changed, {
+            commodity: event.payload.itemName,
+            quantity: -event.payload.delta,
+            owner: { kind: 'agent', id: event.payload.agentId },
+            key: event.id,
+          })
+        : changed;
+    }
     case 'PhysiologyChanged':
       return updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,

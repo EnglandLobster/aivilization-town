@@ -9,7 +9,7 @@
  * fact reports `untranslated` and the caller counts it under the write-side type.
  */
 import type { ObservationW2bFact } from '@aivilization/observability';
-import { W2B_EVENT_TYPES } from '@aivilization/world';
+import { INDUSTRY_EVENT_TYPES, W2B_EVENT_TYPES } from '@aivilization/world';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -34,7 +34,10 @@ export type W2bTranslateResult = {
   readonly untranslated?: true;
 };
 
-export const W2B_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set(W2B_EVENT_TYPES);
+export const W2B_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ...W2B_EVENT_TYPES,
+  ...INDUSTRY_EVENT_TYPES,
+]);
 
 /**
  * W2b types understood but carrying no fact of their own. Today every frozen type maps to at
@@ -374,6 +377,69 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           ...optionalNumber('amount', payload.fee),
           ...optionalField('residentId', payload.holderId),
           ...optionalField('subjectId', payload.licenseId),
+        }),
+      );
+    }
+    case 'TransformationTrialCommitted': {
+      const trialId = str(payload.trialId);
+      const actorId = str(payload.actorId);
+      if (trialId === undefined || actorId === undefined) return missing(true);
+      const evaluation = record(payload.evaluation);
+      const output = record(evaluation?.output);
+      const outcome = str(evaluation?.outcome) ?? 'success';
+      return one(
+        emit({
+          kind: 'research-trial',
+          subjectId: trialId,
+          residentId: actorId,
+          change: 'completed',
+          ...optionalField('artifactId', payload.definitionId),
+          ...optionalNumber('quantity', output?.quantity),
+          status: outcome,
+        }),
+      );
+    }
+    case 'ProductDefinitionRegistered': {
+      const recordValue = record(payload.record);
+      const definitionId = str(recordValue?.definitionId);
+      if (definitionId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'invention',
+          artifactId: definitionId,
+          subjectId: definitionId,
+          ...optionalField('residentId', recordValue?.registrantId),
+          change: 'registered',
+          ...optionalField('status', recordValue?.displayName),
+        }),
+      );
+    }
+    case 'ProductDefinitionRegistrationRefused': {
+      const definitionId = str(payload.definitionId);
+      const registrantId = str(payload.registrantId);
+      if (definitionId === undefined || registrantId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'invention',
+          artifactId: definitionId,
+          subjectId: definitionId,
+          residentId: registrantId,
+          change: 'registration-refused',
+          ...optionalField('status', payload.reason),
+        }),
+      );
+    }
+    case 'ProductDefinitionLabelChanged': {
+      const definitionId = str(payload.definitionId);
+      if (definitionId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'invention',
+          artifactId: definitionId,
+          subjectId: definitionId,
+          ...optionalField('residentId', payload.by),
+          change: 'relabeled',
+          ...optionalField('status', payload.displayName),
         }),
       );
     }

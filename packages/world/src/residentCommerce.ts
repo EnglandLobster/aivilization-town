@@ -30,6 +30,7 @@ import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import { commoditySatietyRecovery } from './handlers/physiology';
+import { industryStateOf } from './industryProjection';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { isAgentOnOutwork } from './outwork';
@@ -131,14 +132,23 @@ export function residentCommerceEvent(input: {
       exists: (id) => Object.hasOwn(w.agents, id),
       balance: (id) => w.agents[id]?.balance ?? 0,
       stock: (id, item) => w.agents[id]?.inventory[item] ?? 0,
-      commodityExists: (name) =>
-        Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
-        !!residentProduct(w.materials, name) ||
-        // A good a seeded recipe makes or uses exists even where the outside market has no pool
-        // for it (town-interdependent-v1 buys and sells raw materials only).
-        !!w.materials?.policy.recipes.some(
-          (r) => Object.hasOwn(r.inputs, name) || Object.hasOwn(r.outputs, name),
-        ),
+      commodityExists: (name) => {
+        if (
+          Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
+          !!residentProduct(w.materials, name) ||
+          // A good a seeded recipe makes or uses exists even where the outside market has no pool
+          // for it (town-interdependent-v1 buys and sells raw materials only).
+          !!w.materials?.policy.recipes.some(
+            (r) => Object.hasOwn(r.inputs, name) || Object.hasOwn(r.outputs, name),
+          )
+        )
+          return true;
+        const industry = industryStateOf(w);
+        return (
+          industry.products.definitions[name] !== undefined ||
+          Object.values(industry.batches).some((batch) => batch.definitionId === name)
+        );
+      },
       coLocated: (a, b) =>
         idle(a) &&
         idle(b) &&

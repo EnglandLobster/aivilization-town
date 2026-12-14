@@ -164,12 +164,15 @@ function sectionFor(
     }
     case 'knowledge': {
       const available =
-        enabled.has('invention-registry-v1') || enabled.has('knowledge-transfer-v1');
+        enabled.has('invention-registry-v1') ||
+        enabled.has('knowledge-transfer-v1') ||
+        enabled.has('product-registry-v1') ||
+        enabled.has('transformation-laws-v1');
       if (!available)
         return {
           id,
           available: false,
-          note: 'feature-off:invention-registry-v1,knowledge-transfer-v1',
+          note: 'feature-off:invention-registry-v1,knowledge-transfer-v1,product-registry-v1,transformation-laws-v1',
           figures: {},
         };
       const artifacts = new Set<string>();

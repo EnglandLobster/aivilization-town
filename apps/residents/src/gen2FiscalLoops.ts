@@ -42,10 +42,10 @@ async function stockRiceCounter(h: Gen2Harness): Promise<boolean> {
 }
 
 /** Read all committed world events with sequence > `afterSeq` from the runtime journal. */
-function committedWorldEvents(h: Gen2Harness, afterSeq: number) {
+function committedWorldEvents(h: Gen2Harness, afterSeq: number, afterCommit = 0) {
   const j = h.runtime.journal;
   const out = [];
-  for (let seq = 1; seq <= j.commitCount; seq += 512)
+  for (let seq = Math.max(1, afterCommit + 1); seq <= j.commitCount; seq += 512)
     for (const commit of j.readCommits(seq, 512))
       for (const ev of commit.worldEvents ?? []) if (ev.sequence > afterSeq) out.push(ev);
   return out;
@@ -69,6 +69,9 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     title:
       '镇长设农业预算并调行业税率 → 商铺与农场售货 → 月底自动收行业税进国库、从农业预算发农业补贴（守恒）',
     role: '镇长 + 商铺老板 + 农场主 + 顾客',
+    // The 30-day month-end boundary is a world fiscal cadence; the optional body/life bundle
+    // adds tens of thousands of physiology events per week and is not what this loop guards.
+    withoutLife: true,
     run: async (h) => {
       const enterprises = Object.values(h.runtime.state.world.enterprises).filter(
         (e) => e.status === 'active',
@@ -177,8 +180,12 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (!buyFarm.ok) return { ok: false, step: '顾客在农场买货', reason: 'farm-buy-failed' };
 
       // 3. Advance to 30-day month end; check SectorTaxCharged & SectorSubsidyPaid and conservation.
+      // Stop just before the boundary so the final event scan reads only the month-end commits,
+      // not the whole month's 2,700+ journal records (hash verification dominates the loop).
+      h.advanceTo(30 * DAY_MS - 4 * HOUR_MS);
       const supplyBeforeMonthEnd = h.moneySupply();
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
       h.advanceTo(30 * DAY_MS + HOUR_MS);
       const supplyAfterMonthEnd = h.moneySupply();
 
@@ -190,7 +197,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const farmSubsidy = Object.entries(subsidies ?? {})
         .filter(([key]) => key.includes(`|${farm.enterpriseId}`))
         .reduce((sum, [, v]) => sum + v, 0);
-      const taxEvents = committedWorldEvents(h, eventsBefore).filter(
+      const taxEvents = committedWorldEvents(h, eventsBefore, commitBefore).filter(
         (ev) => ev.type === 'SectorTaxCharged',
       );
       const shopTax = taxEvents
@@ -468,6 +475,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (!act.ok) return { ok: false, step: '镇长开办救济', reason: 'set-relief-failed' };
       const decidedAt = h.runtime.state.world.clock.now;
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
       // After the public notice the relief is on; the town is still hungry at its next boundary.
       h.advanceTo(decidedAt + 3 * HOUR_MS);
       const boundary = h.runtime.state.world.publicRelief?.nextAt;
@@ -476,7 +484,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       starve();
       const treasuryBeforeBoundary = h.runtime.state.world.treasury ?? 0;
       h.advanceTo(boundary + 60_000);
-      const settled = committedWorldEvents(h, eventsBefore).filter(
+      const settled = committedWorldEvents(h, eventsBefore, commitBefore).filter(
         (ev) => ev.type === 'PublicReliefSettled',
       );
       const payments = settled.flatMap(
@@ -1087,10 +1095,11 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
       // 3. Advance to 30-day utility period end.
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
       h.advanceTo(30 * DAY_MS + HOUR_MS);
 
       const ledgerAfter = utilityNetworkLedgerOf(h.runtime.state.world)!;
-      const recentUtilityEvents = committedWorldEvents(h, eventsBefore);
+      const recentUtilityEvents = committedWorldEvents(h, eventsBefore, commitBefore);
       const billedEvents = recentUtilityEvents.filter((ev) => ev.type === 'NetworkUsageBilled');
       const meterEvents = recentUtilityEvents.filter((ev) => ev.type === 'MeterReadingRecorded');
       const paidBills = billedEvents.filter(
@@ -1378,6 +1387,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       // Snapshot world sequence before enacting subsidy/relief so we capture every SubsidyPaid
       // emitted during the 2-day advance.
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
 
       // 信访: the hungry resident tells the town government; the mayor (county-appointed) is woken
       // and decides for himself: low-income subsidy (minimumBalance = 100 元) and hunger relief.
@@ -1420,7 +1430,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
       // Advance 2 days so both low-income subsidy & daily hunger relief boundaries settle!
       h.advanceTo(h.runtime.state.world.clock.now + 2 * DAY_MS);
-      const events = committedWorldEvents(h, eventsBefore);
+      const events = committedWorldEvents(h, eventsBefore, commitBefore);
       const subEvents = events.filter((ev) => ev.type === 'SubsidyPaid');
       const relEvents = events.filter((ev) => ev.type === 'PublicReliefSettled');
 
@@ -1513,8 +1523,9 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       });
       if (!worked.ok) return { ok: false, step: '工人上班', reason: 'work-failed' };
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
       h.advanceTo(DAY_MS + HOUR_MS);
-      const hazardEvents = committedWorldEvents(h, eventsBefore).filter(
+      const hazardEvents = committedWorldEvents(h, eventsBefore, commitBefore).filter(
         (ev) =>
           ev.type === 'HazardSettled' &&
           String((ev.payload as { settlementId?: string }).settlementId ?? '').startsWith(
@@ -1688,8 +1699,9 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
       // 2. Keep worker at the waste-piled shop past midnight -> EnvironmentFieldSettled + EnvironmentExposureRecorded!
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
       h.advanceTo(DAY_MS + HOUR_MS);
-      const dayEvents = committedWorldEvents(h, eventsBefore);
+      const dayEvents = committedWorldEvents(h, eventsBefore, commitBefore);
       const settledFields = dayEvents.filter((ev) => ev.type === 'EnvironmentFieldSettled');
       const exposures = dayEvents.filter(
         (ev) =>
@@ -1823,11 +1835,12 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const powerSalesBefore = power0.cumulativeSales;
       const waterSalesBefore = water0.cumulativeSales;
       const eventsBefore = h.runtime.state.worldSequence;
+      const commitBefore = h.runtime.journal.commitCount;
 
       // Advance across the compressed billing cadence (periodDays = 2 days).
       h.advanceTo(ledger0.law.periodDays * DAY_MS + HOUR_MS);
 
-      const recentEvents = committedWorldEvents(h, eventsBefore);
+      const recentEvents = committedWorldEvents(h, eventsBefore, commitBefore);
       const billedEvents = recentEvents.filter((ev) => ev.type === 'NetworkUsageBilled');
       const paidPowerBills = billedEvents.filter((ev) => {
         const p = ev.payload as { unpaid?: boolean; payeeEnterpriseId?: string };

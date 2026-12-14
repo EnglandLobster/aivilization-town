@@ -266,4 +266,5 @@ export * from './publicAppointments';
 
 export * from './industryEvents';
 export * from './industryProjection';
+export * from './industryInventory';
 export * from './handlers/industry';

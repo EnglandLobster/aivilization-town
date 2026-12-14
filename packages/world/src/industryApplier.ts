@@ -159,20 +159,21 @@ function applyTrialCommitted(
   let next = projection;
   let batches: Record<string, IndustryBatchRecord> = { ...current.batches };
   for (const consumed of evaluation.consumed) {
+    // Normal inventory carries the aggregate quantity under the definition id; the batch ledger
+    // carries the per-batch profile and provenance. Both move together.
+    next = adjustInventory(
+      next,
+      payload.ownerId,
+      payload.ownerKind,
+      consumed.definitionId,
+      -consumed.quantity,
+    );
     const existing = batches[consumed.batchId];
     if (existing !== undefined) {
       const remaining = round(existing.quantity - consumed.quantity);
       if (remaining < -EPSILON) throw new Error(`industry-batch-overdrawn:${consumed.batchId}`);
       if (Math.abs(remaining) <= EPSILON) delete batches[consumed.batchId];
       else batches = { ...batches, [consumed.batchId]: { ...existing, quantity: remaining } };
-    } else {
-      next = adjustInventory(
-        next,
-        payload.ownerId,
-        payload.ownerKind,
-        consumed.definitionId,
-        -consumed.quantity,
-      );
     }
   }
   const toolDurability = { ...current.toolDurability };
@@ -207,6 +208,13 @@ function applyTrialCommitted(
       family: payload.family,
     };
     outputBatchIds.push(batchId);
+    next = adjustInventory(
+      next,
+      payload.ownerId,
+      payload.ownerKind,
+      payload.definitionId,
+      evaluation.output.quantity,
+    );
   }
   for (const byproduct of evaluation.byproducts) {
     if (byproduct.quantity <= 0) continue;
@@ -227,6 +235,13 @@ function applyTrialCommitted(
       family: payload.family,
     };
     byproductBatchIds.push(batchId);
+    next = adjustInventory(
+      next,
+      payload.ownerId,
+      payload.ownerKind,
+      `${payload.definitionId}:byproduct:${byproduct.byproductId}`,
+      byproduct.quantity,
+    );
   }
   const trial: IndustryTrialRecord = {
     trialId: payload.trialId,

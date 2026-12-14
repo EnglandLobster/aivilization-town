@@ -40,6 +40,7 @@ import {
   laborEffortBudgetRefusal,
   payDividendRefusal,
   postEnterpriseJobRefusal,
+  productRecordOf,
   propertyRegistryOf,
   publicPostVacancies,
   readStandingCrops,
@@ -94,6 +95,8 @@ import {
 } from './fiscalProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
+const goodLabelOf = (c: AffordanceContext, commodity: string): string =>
+  productRecordOf(c.state.world, commodity)?.displayName ?? commodity;
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
   placeId === undefined ? [] : (c.state.world.locations[placeId]?.activityAffinities ?? []);
 const HOUR_SECONDS = 3600;
@@ -440,7 +443,7 @@ const counters: AffordanceProvider = {
             identity: ['counter', o.id],
             snapshot: [o.revision, o.unitPrice],
             unitPriceCents: Math.round(o.unitPrice),
-            label: `买 ${o.commodity}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
+            label: `买 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
             needs: 'quantity',
             call: ({ quantity, newId }) => ({
               name: 'orders.buy-now',
@@ -456,7 +459,7 @@ const counters: AffordanceProvider = {
                 identity: ['counter-for', o.id, e.enterpriseId],
                 snapshot: [o.revision, o.unitPrice],
                 unitPriceCents: Math.round(o.unitPrice),
-                label: `以${e.name}的名义进 ${o.commodity}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}，架上 ${o.shelf ?? 0}；店里现金 ${yuanText(Math.round(e.balance))}，货进店里库存）`,
+                label: `以${e.name}的名义进 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}，架上 ${o.shelf ?? 0}；店里现金 ${yuanText(Math.round(e.balance))}，货进店里库存）`,
                 needs: 'quantity',
                 call: ({ quantity, newId }) => ({
                   name: 'orders.buy-now',
@@ -782,7 +785,7 @@ const market: AffordanceProvider = {
           identity: ['counter-elsewhere', o.id],
           snapshot: [o.revision, o.unitPrice],
           unitPriceCents: Math.round(o.unitPrice),
-          label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${o.commodity} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买`,
+          label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${goodLabelOf(c, o.commodity)} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买`,
           call: () => ({ name: 'world.move', arguments: { targetLocationId: place } }),
         });
       }
@@ -804,7 +807,7 @@ const market: AffordanceProvider = {
           identity: ['order', o.id, step[0]],
           snapshot: [o.revision],
           unitPriceCents: Math.round(o.total),
-          label: `订单 ${o.commodity} ${o.quantity}（${nameOf(c, o.buyerId === c.actorId ? o.sellerId : o.buyerId)}）：${step[1]}`,
+          label: `订单 ${goodLabelOf(c, o.commodity)} ${o.quantity}（${nameOf(c, o.buyerId === c.actorId ? o.sellerId : o.buyerId)}）：${step[1]}`,
           call: () => ({ name: step[0], arguments: { id: o.id, expectedRevision: o.revision } }),
         });
       }
@@ -2074,7 +2077,7 @@ const organisation: AffordanceProvider = {
               out.push({
                 identity: ['restock', counter.id],
                 snapshot: [units, counter.shelf ?? 0],
-                label: `把${e.name}的 ${commodity} 补上柜台（店里有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
+                label: `把${e.name}的 ${goodLabelOf(c, commodity)} 补上柜台（店里有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
                   name: 'offers.restock',
@@ -2090,7 +2093,7 @@ const organisation: AffordanceProvider = {
             out.push({
               identity: ['shelve', e.enterpriseId, commodity],
               snapshot: [units],
-              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}${priceHint}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
+              label: `把${e.name}的 ${goodLabelOf(c, commodity)} 摆上柜台卖（库存 ${units}${priceHint}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
               needs: 'amount',
               call: ({ amountCents, newId, quantity }) => ({
                 name: 'offers.publish',
@@ -2098,7 +2101,7 @@ const organisation: AffordanceProvider = {
                   id: newId,
                   kind: 'goods',
                   commodity,
-                  description: `${e.name}现货 ${commodity}`,
+                  description: `${e.name}现货 ${goodLabelOf(c, commodity)}`,
                   unitPrice: amountCents / 100,
                   maxQuantity: units,
                   placeId: shop,
@@ -2489,7 +2492,7 @@ const ownGoods: AffordanceProvider = {
             ? {
                 identity: ['restock-own', counter.id],
                 snapshot: [units, counter.shelf ?? 0],
-                label: `把你自己的 ${commodity} 补上这里的柜台（你有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
+                label: `把你自己的 ${goodLabelOf(c, commodity)} 补上这里的柜台（你有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
                   name: 'offers.restock',
@@ -2499,7 +2502,7 @@ const ownGoods: AffordanceProvider = {
             : {
                 identity: ['shelve-own', here, commodity],
                 snapshot: [units],
-                label: `在这里摆柜台卖你自己的 ${commodity}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
+                label: `在这里摆柜台卖你自己的 ${goodLabelOf(c, commodity)}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
                 needs: 'amount',
                 call: ({ amountCents, newId, quantity }) => ({
                   name: 'offers.publish',
@@ -2507,7 +2510,7 @@ const ownGoods: AffordanceProvider = {
                     id: newId,
                     kind: 'goods',
                     commodity,
-                    description: `${nameOf(c, c.actorId)}的 ${commodity}`,
+                    description: `${nameOf(c, c.actorId)}的 ${goodLabelOf(c, commodity)}`,
                     unitPrice: amountCents / 100,
                     maxQuantity: units,
                     placeId: here,

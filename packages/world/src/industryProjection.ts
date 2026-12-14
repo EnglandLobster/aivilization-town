@@ -41,7 +41,7 @@ export type IndustryBatchRecord = {
   readonly batchId: string;
   readonly definitionId: string;
   readonly ownerId: string;
-  readonly ownerKind: 'agent' | 'enterprise';
+  readonly ownerKind: 'agent' | 'enterprise' | 'escrow';
   readonly quantity: number;
   readonly coordinates: Readonly<Record<string, number>>;
   readonly provenanceDepth: number;

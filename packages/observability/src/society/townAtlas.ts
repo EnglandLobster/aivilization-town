@@ -145,6 +145,22 @@ export type AtlasFact =
       readonly paid: number;
       readonly count: number;
       readonly unpaid: number;
+    }
+  | {
+      readonly kind: 'trial';
+      readonly id: string;
+      readonly definitionId: string;
+      readonly methodId: string;
+      readonly outcome: string;
+      readonly quantity: number;
+    }
+  | {
+      readonly kind: 'product';
+      readonly id: string;
+      readonly definitionId: string;
+      readonly displayName: string;
+      readonly change: 'registered' | 'refused' | 'relabeled';
+      readonly reason?: string;
     };
 
 export type AtlasMoment = {

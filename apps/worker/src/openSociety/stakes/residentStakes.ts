@@ -20,6 +20,7 @@ import {
   voiceTerms,
 } from '../gen2/townVoice';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
+import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -526,8 +527,16 @@ export function residentStakes(
       const groups = openPetitionGroups(state, actorId, homeOf);
       duty.push({
         relation: 'town-duty',
-        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（手段见政务菜单：救济、低保、临时补助、紧急调粮、公共工程、公岗、水电价格与补贴、税）`,
+        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（手段见政务菜单：救济、低保、临时补助、紧急调粮、公共工程、公岗、水电价格与补贴、银行利率、税）`,
       });
+      const latestStats = state.townStats?.bulletins.at(-1);
+      if (latestStats !== undefined) {
+        duty.push({
+          relation: 'town-duty',
+          at: latestStats.periodEndAt,
+          text: formatTownStatsBriefLine(latestStats),
+        });
+      }
       for (const g of groups)
         duty.push({
           relation: 'town-duty',

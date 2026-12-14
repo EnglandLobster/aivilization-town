@@ -21,6 +21,7 @@ import { OBSERVATION_ACTIVITY_STAGES, OBSERVATION_FACTS_VERSION } from './observ
 import type { ObservationActivityStage, ObservationParty } from './observationFacts';
 import type { EnterprisePnlView } from './reports';
 import { parseEnterprisePnlView } from './reports';
+import type { SocietyTownStatsLayer } from './townStats';
 import {
   OBSERVATION_FLOW_SECTORS,
   OBSERVATION_SECTORS,
@@ -369,6 +370,8 @@ export type SocietyObservationDocument = {
    * a W4 key, so earlier documents keep their bytes; each panel is itself optional.
    */
   readonly w4?: SocietyW4Layer;
+  /** Periodic Town Statistics Bulletin layer (gen2); absent on towns without it. */
+  readonly townStats?: SocietyTownStatsLayer;
 };
 
 /** One directed movement of one good between two parties (a resident, enterprise or outside). */

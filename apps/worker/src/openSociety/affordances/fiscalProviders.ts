@@ -6,6 +6,7 @@
  * same preconditions the world enforces (office checks, parameter step bounds, active policies,
  * utility availability, waste stocks) so the menu never offers dead handles.
  */
+import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { yuanForDisplay } from '@aivilization/economy';
 import {
   officeChecksOf,
@@ -110,6 +111,11 @@ function actLabel(action: PublicAction): string {
       return `调整行业税率`;
     case 'set-state-owned':
       return `调整国营企业 ${action.terms.enterpriseId}（管事人 ${action.terms.managerAgentId}，${action.terms.commodity}限价 ${yuanText(action.terms.minPrice)}～${yuanText(action.terms.maxPrice)}，日兜底上限 ${yuanText(action.terms.dailySubsidyCap)}）`;
+    case 'set-bank': {
+      const dep = (action.terms.depositDailyInterestRate * 365 * 100).toFixed(2);
+      const loan = (action.terms.loanDailyInterestRate * 365 * 100).toFixed(2);
+      return `调整镇银行利率（存款年息 ${dep}%，贷款年息 ${loan}%）`;
+    }
     default:
       return action.kind;
   }
@@ -583,6 +589,76 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
           });
         }
 
+        // set-bank (mayor adjusts town bank deposit / loan annual interest rates; takes effect after notice)
+        if (office.actions.includes('set-bank') && w.publicBank !== undefined) {
+          const bank = w.publicBank;
+          const cur = bank.terms;
+          const bounds = PUBLIC_BANK_RATES_POLICY.bounds;
+          const depAnnual = (cur.depositDailyInterestRate * 365 * 100).toFixed(2);
+          const loanAnnual = (cur.loanDailyInterestRate * 365 * 100).toFixed(2);
+          out.push({
+            identity: ['office-set-bank-deposit', seat.officeId],
+            snapshot: [bank.revision, depAnnual, loanAnnual],
+            label: `以${title}身份调整镇银行存款年利率（当前 ${depAnnual}%，贷款年利率 ${loanAnnual}%；quantity=新年利率百分数如 0.5 代表 0.5%，不高于贷款利率；公示后生效）`,
+            needs: 'quantity',
+            call: ({ quantity }) => {
+              const depositDailyInterestRate = Math.max(
+                bounds.depositDailyInterestRate.min,
+                Math.min(
+                  cur.loanDailyInterestRate,
+                  bounds.depositDailyInterestRate.max,
+                  quantity / 100 / 365,
+                ),
+              );
+              const nextPct = (depositDailyInterestRate * 365 * 100).toFixed(2);
+              const action: PublicAction = {
+                kind: 'set-bank',
+                expectedRevision: bank.revision,
+                terms: { ...cur, depositDailyInterestRate },
+              };
+              if (!officeActionAllowed(c, action))
+                throw new ToolRefusal('public-office-parameter-step-too-large');
+              return {
+                name: 'governance.act',
+                arguments: {
+                  office: seat.officeId,
+                  text: `调整镇银行存款年利率为 ${nextPct}%`,
+                  action,
+                },
+              };
+            },
+          });
+          out.push({
+            identity: ['office-set-bank-loan', seat.officeId],
+            snapshot: [bank.revision, depAnnual, loanAnnual],
+            label: `以${title}身份调整镇银行贷款年利率（当前 ${loanAnnual}%，存款年利率 ${depAnnual}%；quantity=新年利率百分数如 3.5 代表 3.5%，不低于存款利率；公示后生效）`,
+            needs: 'quantity',
+            call: ({ quantity }) => {
+              const loanDailyInterestRate = Math.max(
+                cur.depositDailyInterestRate,
+                bounds.loanDailyInterestRate.min,
+                Math.min(bounds.loanDailyInterestRate.max, quantity / 100 / 365),
+              );
+              const nextPct = (loanDailyInterestRate * 365 * 100).toFixed(2);
+              const action: PublicAction = {
+                kind: 'set-bank',
+                expectedRevision: bank.revision,
+                terms: { ...cur, loanDailyInterestRate },
+              };
+              if (!officeActionAllowed(c, action))
+                throw new ToolRefusal('public-office-parameter-step-too-large');
+              return {
+                name: 'governance.act',
+                arguments: {
+                  office: seat.officeId,
+                  text: `调整镇银行贷款年利率为 ${nextPct}%`,
+                  action,
+                },
+              };
+            },
+          });
+        }
+
         // set-state-owned (mayor adjusts state-owned utility price ceiling, subsidy cap, or manager)
         const stateOwnedOffice = readStateOwnedState(w);
         if (office.actions.includes('set-state-owned') && stateOwnedOffice !== undefined) {
@@ -962,6 +1038,12 @@ export function govLines(c: AffordanceContext): string[] {
     lines.push(
       `现行税率：交易税 ${Math.round(tax.tradeTaxRate * 100)}%，分红税 ${Math.round((tax.dividendTaxRate ?? 0) * 100)}%（关店剩余现金同征分红税）。`,
     );
+  }
+  if (w.publicBank !== undefined) {
+    const depAnnual = (w.publicBank.terms.depositDailyInterestRate * 365 * 100).toFixed(2);
+    const loanAnnual = (w.publicBank.terms.loanDailyInterestRate * 365 * 100).toFixed(2);
+    const rrPct = Math.round(w.publicBank.terms.reserveRatio * 100);
+    lines.push(`镇银行利率：存款年息 ${depAnnual}%，贷款年息 ${loanAnnual}%，准备金率 ${rrPct}%。`);
   }
   const def = c.manifest.townDefinition;
   if (def?.w1?.sectorTax !== undefined && def?.w2?.sectorTax !== undefined) {

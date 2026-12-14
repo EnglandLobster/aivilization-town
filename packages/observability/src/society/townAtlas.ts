@@ -3,6 +3,7 @@ import type {
   SocietyPersonFrame,
   SocietyResidentCard,
 } from './societyObservation';
+import type { SocietyTownStatsLayer } from './townStats';
 
 export type AtlasFirm = {
   readonly id: string;
@@ -171,4 +172,6 @@ export type TownAtlas = {
   })[];
   readonly resident?: SocietyResidentCard;
   readonly keyframes: readonly AtlasMoment[];
+  /** Periodic Town Statistics Bulletin layer, when published on this town. */
+  readonly townStats?: SocietyTownStatsLayer;
 };

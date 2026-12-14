@@ -123,6 +123,7 @@ const G2_OFFICES = [
       'set-sector-tax',
       'set-commons-rules',
       'set-state-owned',
+      'set-bank',
     ],
     termMs: 3 * DAY_MS,
     salaryPerDay: 5_000,

@@ -1954,4 +1954,165 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
           };
     },
   },
+
+  // ── 镇统计公报 + 镇长调银行利率 + 失业口径修复 + 普通居民简报不打扰 ─────────────────────────────
+  {
+    id: 'fiscal.town-stats-bulletin-and-bank-rate',
+    domain: '财政',
+    title:
+      '跑两期镇统计公报（M2=现金+存款逐分对平，失业数=真实劳动年龄无业人数）→ 镇长在政务菜单调低存款利率公示生效并在下期公报体现（钱守恒、可重放）→ 普通居民简报无公报、广场可见',
+    role: '镇长 + 法官 + 普通居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const seats = h.runtime.state.world.publicGovernance?.authority.offices?.seats;
+      const mayor = seats?.['mayor']?.holder?.residentId;
+      const judge = seats?.['judge']?.holder?.residentId;
+      if (mayor === undefined || judge === undefined) {
+        return { ok: false, step: '镇长与法官就位', reason: 'no-officials' };
+      }
+      const ordinary = h
+        .adultIds()
+        .find((id) => id !== mayor && id !== judge && h.agent(id).balance >= 60_000);
+      if (ordinary === undefined) {
+        return { ok: false, step: '选普通成年居民', reason: 'no-ordinary-resident' };
+      }
+
+      // 居民在银行菜单存钱并借一笔款，验证货币统计和贷款口径
+      const dep = await h.pickAndDo(ordinary, {
+        step: '居民向镇银行存钱 500 元',
+        app: '银行',
+        match: /存钱到镇银行/u,
+        amount: '500 元',
+      });
+      if (!dep.ok) return { ok: false, step: '存钱', reason: 'deposit-failed' };
+      const loan = await h.pickAndDo(ordinary, {
+        step: '居民向镇银行借钱 300 元',
+        app: '银行',
+        match: /向镇银行借钱/u,
+        amount: '300 元',
+      });
+      if (!loan.ok) return { ok: false, step: '借钱', reason: 'borrow-failed' };
+
+      // 推进到第 1 期公报发布（满 2 个模拟日 = 48 小时）
+      h.advanceTo(2 * DAY_MS);
+      const p1 = h.runtime.state.townStats?.bulletins[0];
+      if (p1 === undefined || p1.period !== 1) {
+        return { ok: false, step: '第 1 期公报发布', reason: 'p1-missing' };
+      }
+      const w1 = h.runtime.state.world;
+      const cash1 =
+        Object.values(w1.agents).reduce((s, a) => s + Math.round(a.balance), 0) +
+        Object.values(w1.enterprises).reduce((s, e) => s + Math.round(e.balance), 0);
+      const deposits1 = Object.values(w1.bank?.deposits ?? {}).reduce(
+        (s, v) => s + Math.round(v),
+        0,
+      );
+      const m2Exact1 = p1.monetary.m2Cents === cash1 + deposits1 && p1.monetary.m0Cents === cash1;
+      const unemployedReal1 =
+        p1.livelihood.unemployedCount > 0 &&
+        p1.livelihood.unemployedCount <= p1.livelihood.workingAgeCount;
+      h.record(
+        '第 1 期公报 M2 与账本逐分对平且失业为真实人数',
+        m2Exact1 && unemployedReal1,
+        `M2=${p1.monetary.m2Cents} (cash+dep=${cash1 + deposits1}), 失业=${p1.livelihood.unemployedCount}/${p1.livelihood.workingAgeCount}`,
+      );
+      if (!m2Exact1 || !unemployedReal1) {
+        return {
+          ok: false,
+          step: '第 1 期口径核对',
+          reason: `m2=${m2Exact1},unemp=${unemployedReal1}`,
+        };
+      }
+
+      // 镇长与法官简报可见公报；普通居民简报不可见；广场可见
+      const linesOf = (id: string) =>
+        (h.runtime.context(id) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+          ?.lines ?? [];
+      const mayorHas = linesOf(mayor).some((l) => l.text.includes('统计公报第1期'));
+      const judgeHas = linesOf(judge).some((l) => l.text.includes('统计公报第1期'));
+      const ordinaryHas = linesOf(ordinary).some((l) => /统计公报|全镇底数/u.test(l.text));
+      const squareLook = await h.g2(ordinary, 'look', { app: '广场' });
+      const squareHas =
+        squareLook.ok &&
+        squareLook.raw.includes('统计公报第1期') &&
+        h.runtime.state.information.documents['app-community/town-stats-p1.md'] !== undefined;
+      h.record(
+        '公报进镇长和法官简报、发到广场，不进普通居民简报',
+        mayorHas && judgeHas && !ordinaryHas && squareHas,
+        `mayor=${mayorHas} judge=${judgeHas} ordinary=${ordinaryHas} square=${squareHas}`,
+      );
+      if (!mayorHas || !judgeHas || ordinaryHas || !squareHas) {
+        return { ok: false, step: '公报可见范围', reason: 'visibility-mismatch' };
+      }
+
+      // 镇长在政务菜单把存款年利率从 1.50% 调低到 0.50%，公示后生效
+      const lower = await h.pickAndDo(mayor, {
+        step: '镇长在政务菜单调低存款年利率至 0.50%',
+        app: '政务',
+        more: true,
+        match: /调整镇银行存款年利率/u,
+        quantity: '0.5',
+      });
+      if (!lower.ok) return { ok: false, step: '镇长调低存款利率', reason: 'set-bank-failed' };
+      h.advanceTo(h.runtime.state.world.clock.now + 3 * HOUR_MS);
+      const rateAfterNotice = Math.round(
+        (h.runtime.state.world.publicBank?.terms.depositDailyInterestRate ?? 0) * 365 * 10_000,
+      );
+      h.record(
+        '调低存款利率公示后生效',
+        rateAfterNotice === 50,
+        `生效后存款年利率=${(rateAfterNotice / 100).toFixed(2)}%`,
+      );
+      if (rateAfterNotice !== 50) {
+        return { ok: false, step: '存款利率生效', reason: `rate=${rateAfterNotice}` };
+      }
+
+      // 推进到第 2 期公报发布（满 4 个模拟日 = 96 小时）
+      h.advanceTo(4 * DAY_MS);
+      const p2 = h.runtime.state.townStats?.bulletins[1];
+      if (p2 === undefined || p2.period !== 2) {
+        return { ok: false, step: '第 2 期公报发布', reason: 'p2-missing' };
+      }
+      const w2 = h.runtime.state.world;
+      const cash2 =
+        Object.values(w2.agents).reduce((s, a) => s + Math.round(a.balance), 0) +
+        Object.values(w2.enterprises).reduce((s, e) => s + Math.round(e.balance), 0);
+      const deposits2 = Object.values(w2.bank?.deposits ?? {}).reduce(
+        (s, v) => s + Math.round(v),
+        0,
+      );
+      const m2Exact2 = p2.monetary.m2Cents === cash2 + deposits2;
+      const rateReflected =
+        p2.monetary.depositAnnualRateBps === 50 && p2.delta?.depositAnnualRateBps === -100;
+      const domesticMoney2 =
+        cash2 +
+        Math.round(w2.treasury ?? 0) +
+        Math.round(w2.bank?.balance ?? 0) +
+        Object.values(w2.commonAccounts?.accounts ?? {}).reduce(
+          (s, a) => s + Math.round(a.balance),
+          0,
+        ) +
+        Object.values(w2.publicBudget?.serviceBalances ?? {}).reduce(
+          (s, v) => s + Math.round(v),
+          0,
+        ) +
+        Object.values(w2.residentExits?.cash?.accounts ?? {}).reduce(
+          (s, a) => s + Math.round(a.balance),
+          0,
+        );
+      const moneyOk = domesticMoney2 === h.moneySupply();
+      h.record(
+        '第 2 期公报体现新利率、M2 对平且账本货币守恒',
+        m2Exact2 && rateReflected && moneyOk,
+        `rate=${p2.monetary.depositAnnualRateBps}bps (delta=${p2.delta?.depositAnnualRateBps}), M2=${p2.monetary.m2Cents}, domestic=${domesticMoney2}/${h.moneySupply()}`,
+      );
+      return m2Exact2 && rateReflected && moneyOk
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '第 2 期公报校验',
+            reason: `m2=${m2Exact2},rate=${rateReflected},money=${moneyOk}`,
+          };
+    },
+  },
 ];

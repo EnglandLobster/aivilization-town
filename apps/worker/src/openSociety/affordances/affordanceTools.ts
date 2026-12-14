@@ -33,6 +33,7 @@ import {
 } from './providers';
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
 import { outworkStatusLines } from './outworkProviders';
+import { formatTownStatsBriefLine } from '../gen2/townStats';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -227,6 +228,12 @@ export function statusLines(
     lines.push(...insuranceLines(context));
   }
   if (app === '政务') lines.push(...govLines(context));
+  if (app === '广场') {
+    const latestStats = context.state.townStats?.bulletins.at(-1);
+    if (latestStats !== undefined) {
+      lines.push(`广场告示·${formatTownStatsBriefLine(latestStats)}（全文见「社区论坛」最新帖子）`);
+    }
+  }
   return lines;
 }
 

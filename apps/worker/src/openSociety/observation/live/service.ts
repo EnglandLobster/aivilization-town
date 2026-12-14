@@ -8,6 +8,7 @@ import type {
   SocietyOverview,
   SocietyPlaceObservation,
   SocietyResidentCard,
+  SocietyTownStatsLayer,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest } from '../../types';
 import { ObservationHistory } from './history';
@@ -23,6 +24,7 @@ import {
   observationPlaces,
   observationResidentCard,
   observationResidentCards,
+  observationTownStats,
 } from './document';
 
 const CONTRACT = 'society-observation-v1';
@@ -162,6 +164,10 @@ export class TownObserver {
       resolveQuery(this.history, query),
       this.brainLayerProvider,
     );
+  }
+
+  townStats(query: ObservationQuery = {}): SocietyTownStatsLayer | undefined {
+    return observationTownStats(this.history, resolveQuery(this.history, query));
   }
 }
 

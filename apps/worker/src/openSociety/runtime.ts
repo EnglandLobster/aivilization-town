@@ -162,6 +162,7 @@ import {
 } from '@aivilization/collaboration';
 import {
   applyCommunicationEvent,
+  decideInformationCommand,
   groupsWithoutDeceased,
   type CommunicationEvent,
 } from '@aivilization/information';
@@ -217,7 +218,7 @@ import {
 } from '@aivilization/agent-runtime';
 import { validInformationId } from '@aivilization/information';
 import { executeCommunicationTool } from './communicationTools';
-import { CITY_CHANNELS_VERSION } from '@aivilization/content';
+import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
 import { routeCityAppAct, CITY_APP_TOOLS_BY_NAME_V1 } from './cityApps/cityAppTools';
 import { executeCityAppTool } from './cityApps/cityAppExecute';
@@ -312,6 +313,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.inPersonStatements?.length ||
     effects.householdEvents?.length ||
     effects.cityChannels !== undefined ||
+    effects.townStatsBulletin !== undefined ||
     effects.effectOrder !== undefined,
   );
 }
@@ -2067,6 +2069,7 @@ export class OpenSocietyRuntime {
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
+    this.settleTownStats();
     const events: WorldEvent[] = [];
     let working = this.state;
     // One advance's time steps share the full-table copies: a table copied for the first step is
@@ -2090,6 +2093,8 @@ export class OpenSocietyRuntime {
             (id) => working.world.agents[id] !== undefined,
           ) ?? requested)
         : requested,
+      // town-stats-bulletin-v1 (gen2): publish one immutable bulletin every 2 simulated days.
+      this.nextTownStatsBoundary(working) ?? requested,
       // gen2: a vote's deadline is counted and its decision carried out at that instant.
       this.nextDecisionBoundary(working) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
@@ -2436,6 +2441,7 @@ export class OpenSocietyRuntime {
     this.settleBodySurvival();
     this.settleBodySleep();
     this.settleLowCashReminders();
+    this.settleTownStats();
     settleAppointments(this.appointmentPorts());
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
     // intent, which the one body executor then carries out at this same boundary.
@@ -3196,6 +3202,67 @@ export class OpenSocietyRuntime {
         { officeId: rule.officeId, residentId, change: 'filled', note },
       );
     }
+  }
+  /** The next 2-day boundary when the town publishes its periodic statistics bulletin. */
+  private nextTownStatsBoundary(state: OpenSocietyState): number | undefined {
+    const stats = state.townStats;
+    if (stats === undefined) return undefined;
+    const dueAt = stats.periodStartAt + stats.periodDays * this.dayLengthMs();
+    return dueAt > state.world.clock.now ? dueAt : undefined;
+  }
+  /**
+   * town-stats-bulletin-v1 (gen2): every 2 simulated days, publish one immutable statistics
+   * bulletin from committed state and post it to the town square board (`app-community`).
+   */
+  private settleTownStats(): void {
+    const stats = this.state.townStats;
+    if (stats === undefined) return;
+    const dueAt = stats.periodStartAt + stats.periodDays * this.dayLengthMs();
+    if (this.state.world.clock.now < dueAt) return;
+    const now = this.state.world.clock.now;
+    const bulletin = buildTownStatsBulletin({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      periodEndAt: now,
+    });
+    const informationEvents =
+      this.state.information.spaces['app-community'] === undefined
+        ? []
+        : (() => {
+            const decision = decideInformationCommand({
+              state: this.state.information,
+              actorId: CITY_SERVICES_AUTHOR,
+              at: now,
+              command: {
+                type: 'file.create',
+                spaceId: 'app-community',
+                path: `town-stats-p${bulletin.period}.md`,
+                title: `第 ${bulletin.period} 期镇统计公报（第 ${bulletin.fromDay}–${bulletin.toDay} 天）`,
+                content: formatTownStatsNotice(bulletin),
+                tags: ['统计公报', '告示'],
+              },
+              policy: this.manifest.informationPolicy,
+              agentExists: (id) =>
+                id === CITY_SERVICES_AUTHOR || Object.hasOwn(this.state.world.agents, id),
+            });
+            return decision.accepted ? decision.events : [];
+          })();
+    const requestId = `town-stats-p${bulletin.period}-${now}`;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.town-stats',
+      {
+        townStatsBulletin: bulletin,
+        ...(informationEvents.length > 0 ? { informationEvents } : {}),
+      },
+      {
+        period: bulletin.period,
+        periodStartAt: bulletin.periodStartAt,
+        periodEndAt: bulletin.periodEndAt,
+      },
+    );
   }
   /**
    * The county transfers a resident into a public office (appointed-governance-v1), replacing the
@@ -4424,3 +4491,4 @@ import { executeCourtsTool } from './courtsTools';
 import { executeHistoryTool } from './townArchive';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';
 import { moodSocialByAgent } from './gen2/moodSocial';
+import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';

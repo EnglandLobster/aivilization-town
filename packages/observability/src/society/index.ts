@@ -23,6 +23,7 @@ export * from './reports';
 export * from './definitionAuditV2';
 export * from './societyObservation';
 export * from './townAtlas';
+export * from './townStats';
 export * from './bopReport';
 export * from './vitalityReport';
 export * from './observationFactsV3';

@@ -9,6 +9,7 @@ import {
   type FoundingResident,
   type Physiology,
   type TownDefinition,
+  type WorldAgentState,
   type WorldEnterpriseState,
   type WorldProjection,
 } from '@aivilization/world';
@@ -110,6 +111,8 @@ export function foundingWorld(input: {
   readonly enterprises?: readonly WorldEnterpriseState[];
   /** Enterprise cash the opening holds; it is part of circulating money. */
   readonly enterpriseCash?: number;
+  /** Founding life stage per resident (from county opening); absent on definitions without ages. */
+  readonly lifeStageByResident?: ReadonlyMap<string, NonNullable<WorldAgentState['lifeStage']>>;
 }): WorldProjection {
   const { layout, founders, treasury, bankReserves } = input;
   return createWorldProjection({
@@ -127,30 +130,34 @@ export function foundingWorld(input: {
       ...(location.areaId === undefined ? {} : { areaId: location.areaId }),
     })),
     ...(layout.areas === undefined ? {} : { areas: layout.areas }),
-    agents: founders.map((founder) => ({
-      agentId: founder.id,
-      locationId: founder.locationId,
-      residenceLocationId: founder.residenceLocationId,
-      physiology: founder.physiology,
-      educationScore: founder.educationScore,
-      balance: founder.balance,
-      residentialTier: founder.residentialTier,
-      job: founder.job,
-      inventory: founder.inventory,
-      // Durables already in use at the opening, each wearing out on its own date.
-      ...(founder.durablesInUse === undefined
-        ? {}
-        : {
-            durableGoods: founder.durablesInUse.map((lot, index) => ({
-              lotId: `opening:${founder.id}:durable:${index}`,
-              commodityName: lot.commodity,
-              quantity: lot.quantity,
-              utilityPoints: lot.utilityPoints,
-              acquiredAt: 0,
-              expiresAt: lot.expiresAt,
-            })),
-          }),
-    })),
+    agents: founders.map((founder) => {
+      const lifeStage = input.lifeStageByResident?.get(founder.id);
+      return {
+        agentId: founder.id,
+        locationId: founder.locationId,
+        residenceLocationId: founder.residenceLocationId,
+        physiology: founder.physiology,
+        educationScore: founder.educationScore,
+        balance: founder.balance,
+        residentialTier: founder.residentialTier,
+        job: founder.job,
+        inventory: founder.inventory,
+        ...(lifeStage === undefined ? {} : { lifeStage }),
+        // Durables already in use at the opening, each wearing out on its own date.
+        ...(founder.durablesInUse === undefined
+          ? {}
+          : {
+              durableGoods: founder.durablesInUse.map((lot, index) => ({
+                lotId: `opening:${founder.id}:durable:${index}`,
+                commodityName: lot.commodity,
+                quantity: lot.quantity,
+                utilityPoints: lot.utilityPoints,
+                acquiredAt: 0,
+                expiresAt: lot.expiresAt,
+              })),
+            }),
+      };
+    }),
     marketPools: input.marketPools.map((pool) => ({
       commodity: pool.commodity,
       commodityReserve: pool.commodityReserve,

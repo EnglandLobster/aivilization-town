@@ -842,6 +842,24 @@ export function createOpenSocietyManifest(input: {
   const pools = input.outsideTrader ? valueAddedPools(seededPools, definition) : seededPools;
   const processed = processedGoods(definition.economy.goods);
   const countyV2 = countyV2FoundingSeed(definition);
+  const lifeStageByResident =
+    countyV2 === undefined
+      ? undefined
+      : new Map(
+          countyV2.opening.residents.map(
+            (resident) =>
+              [
+                resident.id,
+                resident.lifeStage === 'infant' || resident.lifeStage === 'child'
+                  ? ('child' as const)
+                  : resident.lifeStage === 'adolescent'
+                    ? ('teen' as const)
+                    : resident.lifeStage === 'adult'
+                      ? ('adult' as const)
+                      : ('elderly' as const),
+              ] as const,
+          ),
+        );
   const baseWorld = foundingWorld({
     layout,
     founders,
@@ -853,6 +871,7 @@ export function createOpenSocietyManifest(input: {
         : pools,
     ...(countyV2 === undefined ? {} : { enterprises: countyV2.enterprises }),
     ...(countyV2 === undefined ? {} : { enterpriseCash: countyV2.enterpriseCash }),
+    ...(lifeStageByResident === undefined ? {} : { lifeStageByResident }),
   });
   const lifeWorld =
     input.life === false

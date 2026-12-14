@@ -4,6 +4,7 @@
  */
 import { yuanForDisplay } from '@aivilization/economy';
 import type { OpenSocietyState } from '../types';
+import { countWorkingAgeEmployment } from './townStats';
 
 /** Satiety below this is "going hungry" (the same line the hunger relief uses). */
 export const HUNGRY_BELOW = 35;
@@ -22,12 +23,11 @@ export function townNumbers(
 ): TownNumbers {
   const w = state.world;
   const hungry = new Set<string>();
-  let unemployed = 0;
   for (const [id, a] of Object.entries(w.agents)) {
     if (state.residents[id]?.deceased !== undefined) continue;
     if ((a.physiology?.satiety ?? 100) < HUNGRY_BELOW) hungry.add(householdOf(id));
-    if (a.lifeStage === 'adult' && (a.job === null || a.job === undefined)) unemployed++;
   }
+  const { unemployedCount: unemployed } = countWorkingAgeEmployment(state);
   const arrears = new Set<string>();
   for (const id of state.agreements?.openObligations ?? []) {
     const o = state.agreements!.obligations[id]!;

@@ -40,6 +40,7 @@ import type { BrainCostProvider, BrainLayerProvider, MoneyFlowProvider } from '.
 import { buildW4Layer } from './w4Layer';
 import { observationFactsV6OfCommits } from '../facts/translate';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
+import { townStatsLayerOf } from '../../gen2/townStats';
 
 type KeyframeView = {
   readonly commit: number;
@@ -504,6 +505,10 @@ export function buildObservationDocument(
     ...(w1 === undefined ? {} : { w1 }),
     ...(w2a === undefined ? {} : { w2a }),
     ...(w4 === undefined ? {} : { w4 }),
+    ...(() => {
+      const townStats = townStatsLayerOf(state);
+      return townStats === undefined ? {} : { townStats };
+    })(),
   };
 }
 
@@ -652,5 +657,14 @@ export function observationAtlas(
           ),
         }
       : {}),
+    ...(() => {
+      const townStats = townStatsLayerOf(state);
+      return townStats === undefined ? {} : { townStats };
+    })(),
   };
+}
+
+/** Periodic Town Statistics Bulletin layer at a commit, or undefined when not enabled. */
+export function observationTownStats(history: ObservationHistory, commit: number) {
+  return townStatsLayerOf(history.stateAt(commit));
 }

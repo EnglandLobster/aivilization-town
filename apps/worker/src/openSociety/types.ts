@@ -1,4 +1,6 @@
 import type { OpenSocietyGen2State } from './gen2/earnings';
+import type { TownStatsState } from './gen2/townStats';
+import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
 import type { AffordanceTerms, ChildhoodTerms, HabitTerms } from '@aivilization/world';
 import type { TieredHistoryState } from './tieredHistory/tieredHistory';
@@ -384,6 +386,11 @@ export type OpenSocietyState = {
    * movements. Present exactly when the definition carries `gen2.stakes` or `gen2.mood`.
    */
   readonly gen2?: OpenSocietyGen2State;
+  /**
+   * Periodic Town Statistics Bulletin ledger (gen2): period accumulator + published immutable
+   * bulletins every 2 simulated days. Absent on towns without `townDefinition.gen2`.
+   */
+  readonly townStats?: TownStatsState;
   readonly revision: number;
   readonly worldSequence: number;
   readonly world: WorldProjection;
@@ -448,6 +455,8 @@ export type OpenSocietyEffects = {
   readonly agreementEvents?: readonly AgreementEvent[];
   /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
   readonly interruptPreferences?: readonly InterruptFilterPreferences[];
+  /** town-stats-bulletin-v1 (gen2): one immutable 2-day bulletin published at a period boundary. */
+  readonly townStatsBulletin?: TownStatsBulletin;
 };
 /**
  * One party's consent to the exact terms of a two-party mechanism act, as the act's handler reads it

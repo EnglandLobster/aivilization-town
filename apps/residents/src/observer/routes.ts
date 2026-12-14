@@ -14,6 +14,7 @@ export const OBSERVER_ROUTES = [
   { method: 'GET', path: '/observer/v1/observation' },
   { method: 'GET', path: '/observer/v1/overview' },
   { method: 'GET', path: '/observer/v1/atlas' },
+  { method: 'GET', path: '/observer/v1/stats' },
   { method: 'GET', path: '/observer/v1/frame' },
   { method: 'GET', path: '/observer/v1/places' },
   { method: 'GET', path: '/observer/v1/money-flow' },
@@ -125,6 +126,8 @@ export function serveObserverRequest(input: {
       requested ?? (query.commit === undefined && query.at === undefined ? 'live' : 'replay');
     respond(200, observer.document(query, { mode }));
   } else if (pathname === '/observer/v1/overview') respondWith(observer.overview(query));
+  else if (pathname === '/observer/v1/stats')
+    respondWith({ townStats: observer.townStats(query) ?? null });
   else if (pathname === '/observer/v1/frame') respondWith(observer.frame(query));
   else if (pathname === '/observer/v1/places') respondWith({ places: observer.places(query) });
   else if (pathname === '/observer/v1/money-flow') respondWith(observer.moneyFlow(query));

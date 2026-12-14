@@ -43,6 +43,11 @@ import { applyW3StateEvent, initialW3State } from './w3StateAppliers';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
 import { applyGen2StateEvent, initialGen2State } from './gen2/earnings';
+import {
+  applyTownStatsBulletinPublished,
+  applyTownStatsWorldEvent,
+  initialTownStatsState,
+} from './gen2/townStats';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
@@ -333,6 +338,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       const gen2 = initialGen2State(manifest);
       return gen2 === undefined ? {} : { gen2 };
     })(),
+    ...(() => {
+      const townStats = initialTownStatsState(manifest);
+      return townStats === undefined ? {} : { townStats };
+    })(),
     revision: 0,
     worldSequence: 0,
     world: structuredClone(manifest.initialWorld),
@@ -584,6 +593,7 @@ function applyUnorderedSocietyEffects(
 ): OpenSocietyState {
   let world = state.world;
   let balanceOfPayments = state.balanceOfPayments;
+  let townStats = state.townStats;
   const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
   // resident-nearby-v1 reads the journeys in flight when this packet starts. The commit's draft
@@ -607,8 +617,18 @@ function applyUnorderedSocietyEffects(
             before,
             after: world,
           });
+        if (townStats !== undefined)
+          townStats = applyTownStatsWorldEvent(townStats, {
+            event,
+            before,
+            after: world,
+          });
       }
     });
+  if (effects.townStatsBulletin !== undefined) {
+    if (townStats === undefined) throw new Error('town-stats-not-enabled');
+    townStats = applyTownStatsBulletinPublished(townStats, effects.townStatsBulletin);
+  }
   // The W1 application ledgers are folds of the same committed facts the projection just applied.
   // A town without W1 features keeps `w1` absent and this loop changes nothing.
   let w1 = state.w1;
@@ -810,6 +830,7 @@ function applyUnorderedSocietyEffects(
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
     ...(gen2 === state.gen2 ? {} : { gen2 }),
+    ...(townStats === state.townStats ? {} : { townStats }),
     ...(w2b === undefined ? {} : { w2b }),
     ...(w3 === undefined ? {} : { w3 }),
     ...(agreements === undefined ? {} : { agreements }),

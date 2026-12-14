@@ -59,6 +59,7 @@ import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
 import { withG2StandingCrops } from './standingCrops';
 import { withG2StateOwned, withG2StateOwnedOpening } from './stateOwned';
+import { g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
@@ -149,6 +150,16 @@ function g2Scale(base: TownDefinition['scale']): NonNullable<TownDefinition['sca
 /** The g2 institutions on top of a base: the appointed offices. */
 function g2Institutions(base: TownDefinition['institutions']): TownDefinition['institutions'] {
   return { ...base, offices: G2_OFFICES };
+}
+
+/** The g2 homes' beds per house: near full at opening (`opening.ts`, housing check 2026-12-14). */
+function g2Spatial(base: TownDefinition['spatial'], n: CountyG2Size): TownDefinition['spatial'] {
+  if (base.layout !== 'explicit-areas') return base;
+  const capacity = g2HomeCapacity(n);
+  return {
+    ...base,
+    places: base.places.map((place) => (place.type === '住宅' ? { ...place, capacity } : place)),
+  };
 }
 
 /**
@@ -399,15 +410,16 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
 
 /** The opening a size and seed found with. */
 export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
-  // The 150/300 bands place no hand by formula: how many a firm employs is its owner's decision
-  // (owner decision 2026-12-13); every adult without an employer starts in the labour market.
+  // The 150/300 bands open as a working small town: each private firm opens with the few hands its
+  // trade needs, working capital for their first weeks, and households with purses that match
+  // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
   if (n === FISHBOWL_SIZE) return countyFishbowlOpening(seed).opening;
   const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
   // Preschool children (under 6, without a simulated mind) start at home with their household
   // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
   // in live-run-12 remained at `county-school` and `guardian-household-routine-v1` saw every
   // guardian as away until the children starved.
-  return withG2StateOwnedOpening({
+  const stateOwned = withG2StateOwnedOpening({
     ...opening,
     residents: opening.residents.map((resident) =>
       resident.ageDays < 6 * 365 && resident.locationId === 'county-school'
@@ -415,6 +427,7 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
         : resident,
     ),
   });
+  return withG2OpeningTune(stateOwned, seed);
 }
 
 /**
@@ -625,6 +638,7 @@ export function countyTownG2DefinitionFor(
                 withG2Commons({
                   ...g2SectorTax(g2Economy(v3)),
                   ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
+                  spatial: g2Spatial(v3.spatial, n),
                   society: g2Society(band.society),
                   institutions: g2Institutions(band.institutions),
                   scale: g2Scale(v3.scale),
@@ -679,6 +693,7 @@ export function countyTownG2DefinitionFor(
             withG2Commons({
               ...base,
               ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
+              spatial: g2Spatial(base.spatial, n),
               society: g2Society(fishbowlSociety(v3)),
               scale: g2Scale(v3.scale),
               institutions: {

@@ -16,6 +16,7 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
+import { g2HomeCapacity } from './opening';
 import {
   COUNTY_V2_ENTERPRISE_TEMPLATES,
   COUNTY_V2_PUBLIC_TEMPLATES,
@@ -401,7 +402,34 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
     rng,
   );
   const householdId = (household: number) => `g2-h${pad(houseOrder[household]! + 1, 2)}`;
-  const homeOf = (household: number) => countyV2ResidenceFor(houseOrder[household]!);
+  // Homes are packed near capacity (6 beds each, 48 for 40 residents) leaving a spare bed per
+  // home: a lodger fits, a new household looks for land. Seeded home order breaks ties.
+  const homeOrder = [...new Set(houseOrder.map((index) => index % 8))].map((index) =>
+    countyV2ResidenceFor(index),
+  );
+  const homeCapacity = g2HomeCapacity(FISHBOWL_SIZE);
+  const occupied = new Map<string, number>();
+  const homeByHousehold = new Map<number, string>();
+  const bySize = FISHBOWL_HOUSEHOLDS.map((members, household) => ({
+    household,
+    size: members.length,
+  })).sort((left, right) => right.size - left.size || left.household - right.household);
+  for (const { household, size } of bySize) {
+    let best: string | undefined;
+    let bestRoom = -1;
+    for (const home of homeOrder) {
+      const room = homeCapacity - (occupied.get(home) ?? 0);
+      if (room < size) continue;
+      if (room > bestRoom) {
+        bestRoom = room;
+        best = home;
+      }
+    }
+    if (best === undefined) throw new Error(`fishbowl-homes-full:${household}`);
+    occupied.set(best, (occupied.get(best) ?? 0) + size);
+    homeByHousehold.set(household, best);
+  }
+  const homeOf = (household: number) => homeByHousehold.get(household)!;
 
   // Names: one surname per household (a wife keeps her own), given names drawn without repeat.
   const surnames = shuffled(SURNAMES, rng);

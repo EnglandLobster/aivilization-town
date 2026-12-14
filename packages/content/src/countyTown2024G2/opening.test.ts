@@ -1,0 +1,157 @@
+import { describe, expect, test } from 'vitest';
+import { applyCountyV2Founding, countyTownV2Opening } from '../countyTown2024V2';
+import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
+
+const DEFAULT_SEED = 'county-town-2024-v2';
+
+function workingAge(opening: ReturnType<typeof countyG2Opening>) {
+  const owners = new Set(opening.enterprises.map((enterprise) => enterprise.ownerId));
+  const adults = opening.residents.filter((resident) => resident.lifeStage === 'adult');
+  const employed = adults.filter((resident) => resident.job !== null || owners.has(resident.id));
+  return {
+    adults,
+    employed,
+    unemployed: adults.filter((resident) => !employed.includes(resident)),
+  };
+}
+
+describe('county-g2 opening tune', () => {
+  for (const size of [150, 300] as const) {
+    test(`${size}-resident opening gives most adults work, leaves some without, and keeps books coherent`, () => {
+      const opening = countyG2Opening(size, DEFAULT_SEED);
+      const { adults, employed, unemployed } = workingAge(opening);
+
+      // Most working-age adults have work or an own account; some are still looking for work.
+      expect(employed.length / adults.length).toBeGreaterThan(2 / 3);
+      expect(employed.length).toBeLessThan(adults.length);
+      expect(unemployed.length).toBeGreaterThan(0);
+
+      // Every private opening hand is on the firm's roster, holds its job and stands at its place.
+      const residents = new Map(opening.residents.map((resident) => [resident.id, resident]));
+      const contracts = new Map(
+        opening.employmentContracts.map((contract) => [contract.employeeId, contract]),
+      );
+      for (const enterprise of opening.enterprises) {
+        for (const employeeId of enterprise.employeeIds) {
+          const resident = residents.get(employeeId)!;
+          const contract = contracts.get(employeeId)!;
+          expect(contract?.employerId).toBe(enterprise.id);
+          expect(contract?.employerKind).toBe('private');
+          expect(resident.job).toBe(contract?.occupationName);
+          expect(resident.employerId).toBe(enterprise.id);
+          expect(resident.locationId).toBe(resident.residenceLocationId);
+        }
+        expect(enterprise.cash).toBeGreaterThan(0);
+        // Opening cash covers the first month's rent and a week of its opening payroll.
+        const weeklyWages = opening.employmentContracts
+          .filter((contract) => contract.employerId === enterprise.id)
+          .reduce((sum, contract) => sum + contract.dailyWage * 5, 0);
+        expect(enterprise.cash, enterprise.id).toBeGreaterThanOrEqual(
+          enterprise.monthlyRent + weeklyWages,
+        );
+      }
+
+      // The founding transcript applies through the ordinary enterprise aggregate unchanged.
+      const founded = applyCountyV2Founding(opening);
+      expect(founded.enterprises.size).toBe(opening.enterprises.length);
+      expect(founded.privateEmployeeCount).toBe(
+        opening.enterprises
+          .filter((enterprise) => enterprise.ownership !== 'state-owned')
+          .reduce((sum, enterprise) => sum + enterprise.employeeIds.length, 0),
+      );
+
+      // Household cash has real differences between poor and better-off residents, no extremes.
+      const balances = opening.residents.map((resident) => resident.balance).sort((a, b) => a - b);
+      const median = balances[Math.floor(balances.length / 2)]!;
+      const p90 = balances[Math.floor(balances.length * 0.9)]!;
+      expect(median).toBeGreaterThan(0);
+      expect(p90).toBeGreaterThan(median * 1.5);
+      expect(balances[balances.length - 1]!).toBeLessThan(10_000_000);
+      expect(balances[0]!).toBeLessThan(median / 3);
+
+      // Opening balance sheet matches the people and firms it describes.
+      const householdCash = opening.residents.reduce((sum, resident) => sum + resident.balance, 0);
+      const enterpriseCash = opening.enterprises.reduce(
+        (sum, enterprise) => sum + enterprise.cash,
+        0,
+      );
+      expect(
+        opening.openingBalanceSheet.accounts.find((account) => account.sector === 'household')
+          ?.cash,
+      ).toBe(householdCash);
+      expect(
+        opening.openingBalanceSheet.accounts.find((account) => account.sector === 'enterprise')
+          ?.cash,
+      ).toBe(enterpriseCash);
+
+      // Some adults without work have real savings to start a trade or rent a room.
+      expect(unemployed.some((resident) => resident.balance >= 800_000)).toBe(true);
+    });
+  }
+
+  for (const [size, seed] of [
+    [40, 's0'],
+    [150, DEFAULT_SEED],
+    [300, DEFAULT_SEED],
+  ] as const) {
+    test(`${size}-resident opening homes are packed near capacity and fit every resident`, () => {
+      const definition = countyTownG2DefinitionFor(size, seed);
+      const opening = countyG2Opening(size, seed);
+      expect(definition.spatial.layout).toBe('explicit-areas');
+      if (definition.spatial.layout !== 'explicit-areas') return;
+      const capacities = new Map(
+        definition.spatial.places
+          .filter((place) => place.type === '住宅')
+          .map((place) => [place.locationId, place.capacity]),
+      );
+      const occupancy = new Map<string, number>();
+      for (const resident of opening.residents)
+        occupancy.set(
+          resident.residenceLocationId,
+          (occupancy.get(resident.residenceLocationId) ?? 0) + 1,
+        );
+      expect(occupancy.size).toBe(capacities.size);
+      let total = 0;
+      let beds = 0;
+      for (const [home, capacity] of capacities) {
+        const used = occupancy.get(home) ?? 0;
+        expect(used, home).toBeGreaterThan(0);
+        expect(used, home).toBeLessThanOrEqual(capacity);
+        // A spare bed or two per home: a lodger fits, a new household has to look for land.
+        expect(capacity - used, home).toBeGreaterThanOrEqual(1);
+        total += used;
+        beds += capacity;
+      }
+      expect(total).toBe(opening.residents.length);
+      expect(total / beds).toBeGreaterThan(0.8);
+      for (const household of opening.households) {
+        expect(occupancy.get(household.residenceLocationId), household.householdId).toBeDefined();
+      }
+    });
+  }
+
+  test('opening is deterministic per seed and varies with the seed', () => {
+    expect(countyG2Opening(150, DEFAULT_SEED)).toEqual(countyG2Opening(150, DEFAULT_SEED));
+    expect(countyG2Opening(150, 'another-seed')).not.toEqual(countyG2Opening(150, DEFAULT_SEED));
+  });
+
+  test('the 40-resident fishbowl and the generation-1 county openings keep their own shape', () => {
+    const fishbowl = countyG2Opening(40, 's0');
+    const { adults, employed, unemployed } = workingAge(fishbowl);
+    expect(employed.length / adults.length).toBeGreaterThan(2 / 3);
+    expect(unemployed.length).toBeGreaterThan(0);
+
+    // Generation-1 openings still use their own staffing rule (no g2 tune applied).
+    const v2 = countyTownV2Opening(150, DEFAULT_SEED);
+    const v2PrivateEmployees = v2.enterprises.reduce(
+      (sum, enterprise) => sum + enterprise.employeeIds.length,
+      0,
+    );
+    expect(v2PrivateEmployees).not.toBe(
+      countyG2Opening(150, DEFAULT_SEED).enterprises.reduce(
+        (sum, enterprise) => sum + enterprise.employeeIds.length,
+        0,
+      ),
+    );
+  });
+});

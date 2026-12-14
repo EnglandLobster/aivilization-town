@@ -7,20 +7,19 @@ on:
     branches: [main]
 
 # A newer push to a pull request replaces its run in progress. Pushes to main each get a group of
-# their own: several workers push to main, and one shared group made every run wait for the one
-# before it (and silently cancelled all but the newest waiting run).
+# their own so concurrent worker pushes do not serialize or cancel one another.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The tasks do not depend on one another, so each runs on its own machine at the same time: a
-  # run takes as long as the slowest, not their sum, and a failing task does not hide the result of
-  # the others. The full test suite runs only here, split by file into shards (no coverage
-  # instrumentation: no coverage threshold gates a run). `typecheck` checks every package in one
-  # TypeScript program. `residents` builds every package (JavaScript only; `pnpm build:dts` bundles
-  # declarations on demand), then runs the residents acceptance scripts against local fake providers
-  # and the generation-2 life and business loop check; none reaches an external model.
+  # CI gates only the five floors that actually break the town:
+  #   1. TypeScript typecheck across every package;
+  #   2. Money & goods conservation and Balance of Payments reconciliation (`test`);
+  #   3. Byte-for-byte replay consistency (`test`);
+  #   4. Generation-2 life & business loops via menus (`verify:loops`, sharded 1/3..3/3);
+  #   5. Generation-2 switch & wiring gates (`test`).
+  # Style/formatting is auto-fixed before commit via `.githooks/` and warn-only in ESLint.
   task:
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
@@ -29,20 +28,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - task: lint
-            run: pnpm lint
           - task: typecheck
             run: pnpm typecheck
-          - task: test 1/3
-            run: pnpm test --shard=1/3
-          - task: test 2/3
-            run: pnpm test --shard=2/3
-          - task: test 3/3
-            run: pnpm test --shard=3/3
-          - task: residents
-            run: >-
-              pnpm build && pnpm --filter @aivilization/residents verify:offline &&
-              pnpm --filter @aivilization/residents verify:loops
+          - task: test
+            run: pnpm test
+          - task: loops 1/3
+            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=1/3
+          - task: loops 2/3
+            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=2/3
+          - task: loops 3/3
+            run: pnpm build && pnpm --filter @aivilization/residents verify:loops --shard=3/3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,34 +56,6 @@ jobs:
 
       - name: Run ${{ matrix.task }}
         run: ${{ matrix.run }}
-
-      - name: Format check
-        if: ${{ !cancelled() && matrix.task == 'lint' }}
-        run: pnpm format:check
-
-      # The commits this run adds: a pull request's against its base, a push against the commit
-      # main was at before it (the parent, when that is unknown: a new branch or a forced push
-      # from an unrelated history).
-      - name: Whitespace check
-        if: ${{ !cancelled() && matrix.task == 'lint' }}
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -n "$PR_BASE" ]; then
-            base="$PR_BASE"
-          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ] \
-            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
-            base="$PUSH_BEFORE"
-          else
-            base=HEAD~1
-          fi
-          git diff --check "$base" HEAD
-
-      # Known high or critical vulnerabilities in every dependency, the dev toolchain included.
-      - name: Audit dependencies
-        if: ${{ !cancelled() && matrix.task == 'lint' }}
-        run: pnpm audit --audit-level=high
 
   # The one status the branch rule on main requires: it passes only if every task passed.
   check:

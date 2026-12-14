@@ -27,10 +27,11 @@ Node.js 22+, Corepack, pnpm 10.12.4 (`corepack enable`).
 
 ```sh
 pnpm install
-pnpm check        # format:check + lint + typecheck + test (full suite: CI only)
+pnpm check        # typecheck + test (CI also runs sharded verify:loops)
 pnpm build        # every package/app, topologically sorted
+pnpm fix          # prettier --write . && eslint --fix . (auto-fix, warnings never block)
 pnpm format       # prettier --write .
-pnpm verify:residents  # build the residents CLI, its acceptance scripts, the gen2 loop check
+pnpm verify:residents  # build the residents CLI and run the gen2 loop check
 
 pnpm --filter @aivilization/worker exec vitest run src/tickRunner.test.ts   # one file
 pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"         # one test name

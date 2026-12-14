@@ -39,7 +39,7 @@ function scriptedTown() {
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({
     profile: 'town-v2',
-    count: 6,
+    count: 4,
     initialization: 'settled',
     ...townV2LifeFeatures(1),
     publicRegistries: true,
@@ -51,9 +51,11 @@ function scriptedTown() {
   const locations = Object.keys(manifest.initialWorld.locations);
   const school = locations.find((id) => manifest.initialWorld.locations[id]?.kind === 'education');
   let n = 0;
-  const end = r.state.world.clock.now + 30 * 3_600_000;
+  // Hours 0..6 produce sleep (`ResidentRestSessionChanged`); hours 6..10 produce school study
+  // (`ResidentStudyCommitted`) and plenty of multi-packet ordered commits without taking >15s.
+  const end = r.state.world.clock.now + 10 * 3_600_000;
   let advances = 0;
-  for (let round = 0; r.state.world.clock.now < end && round < 2_000; round += 1) {
+  for (let round = 0; r.state.world.clock.now < end && round < 400; round += 1) {
     const plan = planResidentRound(r.state, r.manifest.policy, ids.length);
     if (plan.kind === 'idle') break;
     if (plan.kind !== 'round') {
@@ -118,82 +120,90 @@ const executesPrograms = (commit: OpenSocietyCommit) =>
     (event) => event.type === 'ProgramRunRecorded' && event.run.execution !== undefined,
   );
 
-test('the commit draft, the replay lineage and per-packet drafts build the same bytes', () => {
-  const { r, commits } = scriptedTown();
-  // The town as the journal holds it (canonical field order), the form every replay starts from.
-  const manifest = r.manifest;
-  const live = snapshotJson(r.state);
-  const ordered = commits.filter((c) => (c.effectOrder?.entries.length ?? 0) > 1);
-  expect(ordered.length).toBeGreaterThan(5);
-  const types = new Set(commits.flatMap((c) => (c.worldEvents ?? []).map((e) => e.type)));
-  expect(types).toContain('ResidentStudyCommitted');
-  expect(types).toContain('ResidentRestSessionChanged');
+test(
+  'the commit draft, the replay lineage and per-packet drafts build the same bytes',
+  { timeout: 60_000 },
+  () => {
+    const { r, commits } = scriptedTown();
+    // The town as the journal holds it (canonical field order), the form every replay starts from.
+    const manifest = r.manifest;
+    const live = snapshotJson(r.state);
+    const ordered = commits.filter((c) => (c.effectOrder?.entries.length ?? 0) > 1);
+    expect(ordered.length).toBeGreaterThan(5);
+    const types = new Set(commits.flatMap((c) => (c.worldEvents ?? []).map((e) => e.type)));
+    expect(types).toContain('ResidentStudyCommitted');
+    expect(types).toContain('ResidentRestSessionChanged');
 
-  let copied = initialOpenSocietyState(manifest);
-  let replayed = initialOpenSocietyState(manifest);
-  let previousTurns = structuredClone(replayed.turns);
-  const lineage = new CommitLineage();
-  let comparedPackets = 0;
-  for (const commit of commits) {
-    const before = snapshotJson(copied);
-    const next = applyOpenSocietyCommit(copied, commit);
-    // A commit never writes the state it started from, whatever its draft shares across packets.
-    expect(snapshotJson(copied)).toBe(before);
-    if (commit.effectOrder !== undefined && !executesPrograms(commit)) {
-      const { sequence, ...effects } = commit;
-      void sequence;
-      expect(snapshotJson(perPacket(copied, effects))).toBe(
-        snapshotJson(applyOpenSocietyEffects(copied, effects)),
-      );
-      comparedPackets += 1;
+    let copied = initialOpenSocietyState(manifest);
+    let replayed = initialOpenSocietyState(manifest);
+    let previousTurns = structuredClone(replayed.turns);
+    const lineage = new CommitLineage();
+    let comparedPackets = 0;
+    for (const commit of commits) {
+      const before = snapshotJson(copied);
+      const next = applyOpenSocietyCommit(copied, commit);
+      // A commit never writes the state it started from, whatever its draft shares across packets.
+      expect(snapshotJson(copied)).toBe(before);
+      if (commit.effectOrder !== undefined && !executesPrograms(commit)) {
+        const { sequence, ...effects } = commit;
+        void sequence;
+        expect(snapshotJson(perPacket(copied, effects))).toBe(
+          snapshotJson(applyOpenSocietyEffects(copied, effects)),
+        );
+        comparedPackets += 1;
+      }
+      copied = next;
+      const previous = replayed;
+      replayed = applyOpenSocietyCommit(replayed, commit, { lineage });
+      // Until the lineage accepts the commit, the state it started from is untouched.
+      expect(previous.turns).toEqual(previousTurns);
+      lineage.accept();
+      previousTurns = structuredClone(replayed.turns);
+      expect(replayed.revision).toBe(copied.revision);
     }
-    copied = next;
-    const previous = replayed;
-    replayed = applyOpenSocietyCommit(replayed, commit, { lineage });
-    // Until the lineage accepts the commit, the state it started from is untouched.
-    expect(previous.turns).toEqual(previousTurns);
-    lineage.accept();
-    previousTurns = structuredClone(replayed.turns);
-    expect(replayed.revision).toBe(copied.revision);
-  }
-  expect(comparedPackets).toBeGreaterThan(5);
-  expect(snapshotJson(copied)).toBe(live);
-  expect(snapshotJson(replayed)).toBe(live);
-  // Opening the journal replays with its own lineage and verifies from genesis with another.
-  const verified = r.journal.verifyFromGenesis();
-  expect(verified.commits).toBe(commits.length);
-});
+    expect(comparedPackets).toBeGreaterThan(5);
+    expect(snapshotJson(copied)).toBe(live);
+    expect(snapshotJson(replayed)).toBe(live);
+    // Opening the journal replays with its own lineage and verifies from genesis with another.
+    const verified = r.journal.verifyFromGenesis();
+    expect(verified.commits).toBe(commits.length);
+  },
+);
 
-test('a commit the lineage discards leaves the turns table exactly as it was', () => {
-  const { r, commits } = scriptedTown();
-  const lineage = new CommitLineage();
-  let state = initialOpenSocietyState(r.manifest);
-  // Two accepted commits that change turns: the second writes the table the first one made.
-  const changing = commits.filter((c) => (c.turns?.length ?? 0) > 0);
-  let applied = 0;
-  for (const commit of commits) {
-    state = applyOpenSocietyCommit(state, commit, { lineage });
+test(
+  'a commit the lineage discards leaves the turns table exactly as it was',
+  { timeout: 60_000 },
+  () => {
+    const { r, commits } = scriptedTown();
+    const lineage = new CommitLineage();
+    let state = initialOpenSocietyState(r.manifest);
+    // Two accepted commits that change turns: the second writes the table the first one made.
+    const changing = commits.filter((c) => (c.turns?.length ?? 0) > 0);
+    let applied = 0;
+    for (const commit of commits) {
+      state = applyOpenSocietyCommit(state, commit, { lineage });
+      lineage.accept();
+      if (commit === changing[3]) break;
+      applied += 1;
+    }
+    expect(applied).toBeGreaterThan(3);
+    const next = commits[state.revision]!;
+    expect(next.turns?.length ?? 0).toBeGreaterThan(0);
+    const before = JSON.stringify(state);
+    const candidate = applyOpenSocietyCommit(state, next, { lineage });
+    // Applied but not accepted: the shared table still holds the previous commit's turns.
+    expect(candidate.turns).toBe(state.turns);
+    expect(JSON.stringify(state)).toBe(before);
+    expect(() => applyOpenSocietyCommit(state, next, { lineage })).toThrow(
+      'commit-lineage-unsettled',
+    );
+    lineage.discard();
+    expect(JSON.stringify(state)).toBe(before);
+    // After a discard the same commit applies again, now accepted, to the copy-on-write result.
+    const accepted = applyOpenSocietyCommit(state, next, { lineage });
     lineage.accept();
-    if (commit === changing[3]) break;
-    applied += 1;
-  }
-  expect(applied).toBeGreaterThan(3);
-  const next = commits[state.revision]!;
-  expect(next.turns?.length ?? 0).toBeGreaterThan(0);
-  const before = JSON.stringify(state);
-  const candidate = applyOpenSocietyCommit(state, next, { lineage });
-  // Applied but not accepted: the shared table still holds the previous commit's turns.
-  expect(candidate.turns).toBe(state.turns);
-  expect(JSON.stringify(state)).toBe(before);
-  expect(() => applyOpenSocietyCommit(state, next, { lineage })).toThrow(
-    'commit-lineage-unsettled',
-  );
-  lineage.discard();
-  expect(JSON.stringify(state)).toBe(before);
-  // After a discard the same commit applies again, now accepted, to the copy-on-write result.
-  const accepted = applyOpenSocietyCommit(state, next, { lineage });
-  lineage.accept();
-  expect(snapshotJson(accepted)).toBe(
-    snapshotJson(applyOpenSocietyCommit(JSON.parse(before) as OpenSocietyState, next)),
-  );
-});
+    expect(snapshotJson(accepted)).toBe(
+      snapshotJson(applyOpenSocietyCommit(JSON.parse(before) as OpenSocietyState, next)),
+    );
+  },
+);

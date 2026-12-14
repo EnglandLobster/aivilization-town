@@ -83,27 +83,19 @@
 - 城市 App 的 wiki 只索引原文和作者填写的元数据：不做自动摘要、合并观点、共识、评分或排名。
 - 提示式验收和无剧情自由运行分开报告；实验 journal 里的成功不等于 canonical 或跨分区支持。
 
-## 8. 已由检查强制的规则
+## 8. 远端 CI 门禁与本地自动修复
 
-这些规则违反时 `pnpm check` 会失败，改规则就改检查本身：
+远端 CI 只拦五条会让小镇坏掉的底线（`pnpm check` / `.github/workflows/ci.yml`）：
 
-| 规则                                                                                      | 检查                                                                            |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 包依赖方向、禁止深路径与相对路径跨包导入、领域包不导入 `content`                          | `eslint.config.js` `WORKSPACE_LAYERS`                                           |
-| 读侧（`observation/`、`vitality/`）不被写侧与居民侧导入                                   | `eslint.config.js` + `apps/worker/src/openSociety/observation/boundary.test.ts` |
-| 纯层不读墙钟、随机、环境、定时器、网络、文件系统；不用 `as unknown as`                    | `eslint.config.js` `PURE_LAYER` + `apps/server/src/repositoryRules.test.ts`     |
-| `import type`、无悬空 promise、无失效的 disable 注释                                      | `eslint.config.js`                                                              |
-| 严格类型（含 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`）                   | `tsconfig.base.json`                                                            |
-| 每个包只暴露 `src/index.ts`（加声明过的只读入口）；无 utils/helpers/Manager 杂物模块      | `apps/server/src/repositoryRules.test.ts`                                       |
-| 文档与注释里引用的仓库文档和 `AGENTS.md §N` 都存在；根指令的字节上限                      | `apps/server/src/repositoryRules.test.ts`                                       |
-| 居民静态提示词与工具改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`                            | `apps/residents/src/residentAgentPrompt.test.ts`                                |
-| 能力目录的名称与参数改动必须升 `OPEN_CAPABILITY_CATALOG_VERSION`                          | `apps/worker/src/openSociety/catalogVersion.test.ts`                            |
-| 每个能力有能力边界                                                                        | `apps/worker/src/openSociety/capabilityBoundaries.test.ts`、`kernel.test.ts`    |
-| 提交的 Skill 与生成源一致（改 `residentSkill.ts`/`societySkill.ts`，不改生成的 Markdown） | `apps/residents/src/skillCommitted.test.ts`                                     |
-| 实验特性注册表：键、CLI 旗标、环境变量唯一且成形，并写进 `runtime.env.example`            | `apps/worker/src/experimentalFeatures.test.ts`                                  |
-| v0 定义字节永不改变                                                                       | `apps/worker/src/openSociety/v0*.test.ts`                                       |
-| 复式交易平衡                                                                              | `packages/economy/src/accounting.ts`                                            |
-| 格式（Prettier）与提交空白                                                                | `pnpm format:check`、CI `git diff --check`                                      |
+| 底线                                                                    | 检查                                                                                                                                          |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 严格类型（含 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`） | `pnpm typecheck`（`tsconfig.base.json`）                                                                                                      |
+| 钱物守恒、国际收支对平、复式交易平衡                                    | `packages/economy/src/accounting.ts`、`apps/worker/src/openSociety/g2MoneyConservation.test.ts`、`moneyMagnitudeGuard.test.ts`                |
+| 重放一致（按提交逐字节重放与快照恢复）                                  | `packages/sim-core/src/replay.test.ts`、`apps/worker/src/openSociety/liveStateIsReplayState.test.ts`、`commitDraftLineage.test.ts`            |
+| 二代镇生活与经营闭环（脚本居民只用菜单走通）                            | `pnpm --filter @aivilization/residents verify:loops`                                                                                          |
+| 二代开关接线门禁、菜单世界一致性与能力边界（没接上的机制不能悄悄开着）  | `apps/worker/src/openSociety/gen2FeatureWiringGate.test.ts`、`menuWorldConsistency.test.ts`、`capabilityBoundaries.test.ts`、`kernel.test.ts` |
+
+代码规范与格式（`eslint.config.js` 的层级/纯层/风格规则、Prettier）不再拦推送：提交前由 `.githooks/pre-commit` 自动跑 `prettier --write` 与 `eslint --fix`（或手动跑 `pnpm fix` / `pnpm lint`），修不了的只报警告。一代镇冻结在 git 标签上，主干不再逐字节钉死历史文件哈希。
 
 ## 9. 完成
 

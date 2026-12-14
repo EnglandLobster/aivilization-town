@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Non-blocking pre-push check: prints formatting/lint warnings on changed files if any were
+# committed with --no-verify, and NEVER blocks pushing.
+set -u
+
+upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo 'origin/main')"
+if ! git rev-parse --verify "$upstream" >/dev/null 2>&1; then
+  exit 0
+fi
+
+mapfile -t changed < <(git diff --name-only --diff-filter=ACMR "$upstream...HEAD" 2>/dev/null || true)
+if [ "${#changed[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+existing=()
+for f in "${changed[@]}"; do
+  [ -f "$f" ] && existing+=("$f")
+done
+
+if [ "${#existing[@]}" -gt 0 ]; then
+  if ! pnpm exec prettier --check --ignore-unknown --log-level error "${existing[@]}" >/dev/null 2>&1; then
+    echo "[pre-push warning] Some files differ from prettier formatting. Run 'pnpm fix' when convenient (push is not blocked)." >&2
+  fi
+fi
+
+exit 0

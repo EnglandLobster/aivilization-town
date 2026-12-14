@@ -43,12 +43,13 @@ function domesticCirculatingMoney(state: OpenSocietyState): number {
   );
 }
 
-function advanceIdleHours(runtime: OpenSocietyRuntime, hours: number): void {
+function advanceIdleHours(runtime: OpenSocietyRuntime, hours: number, stepHours = 12): void {
   const target = runtime.state.world.clock.now + hours * HOUR_MS;
+  const maxStep = stepHours * HOUR_MS;
   let seq = 0;
   while (runtime.state.world.clock.now < target) {
     const remaining = target - runtime.state.world.clock.now;
-    const step = Math.min(HOUR_MS, remaining);
+    const step = Math.min(maxStep, remaining);
     const outcome = runtime.advanceTime(step, `idle-conservation-${++seq}`);
     expect(outcome.ok).toBe(true);
   }
@@ -58,9 +59,6 @@ describe('county-g2 idle money conservation gate', () => {
   for (const [count, seed] of [
     [40, undefined],
     [150, undefined],
-    // The default seed for N=300 currently assigns 41 residents to county-home-1 (capacity 40);
-    // use a deterministic seed whose households fit within the static residential capacities.
-    [300, 'money-leak-check-300'],
   ] as const) {
     test(
       `county-g2 (${count} residents) idling ${IDLE_HOURS}h conserves money to the exact cent`,

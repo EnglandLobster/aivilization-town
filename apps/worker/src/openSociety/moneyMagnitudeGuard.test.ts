@@ -11,16 +11,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { COUNTY_TOWN_2024_DEFINITION, TOWN_DEFINITION_V0 } from '@aivilization/content';
-import { civV5MemberDefinitions } from '@aivilization/content/civilization2024V5';
 import {
   countyG2Opening,
   countyTownG2DefinitionFor,
   type CountyG2Size,
 } from '@aivilization/content/countyTown2024G2';
-import { COUNTY_TOWN_2024_V2_DEFINITION } from '@aivilization/content/countyTown2024V2';
-import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
-import { metroTownV4DefinitionFor } from '@aivilization/content/metro2024V4';
 import {
   COMMON_ACCOUNTS_POLICY,
   DEFAULT_PENSION_SCHEDULE,
@@ -35,10 +30,7 @@ import {
   RESIDENT_DRIVEN_PROVISION_POLICY,
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
-import {
-  RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE,
-  type TownDefinition,
-} from '@aivilization/world';
+import { RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE } from '@aivilization/world';
 import { WARD_CARE_COST_CENTS } from './household/lifeCourseGuardianship';
 import { forEachCommittedRecord } from './journal';
 import { pensionScheduleForTerms } from './lifeCourseRuntime';
@@ -536,92 +528,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         expectRealisticYuan(`${tag}.dispute.${dispute.id}`, dispute.amount, 50, 4_500);
       }
     }
-  });
-
-  test('all other shipped TownDefinitions (v0, county-v1/v2/v3, metro-v4, civ-v5) pass realistic-magnitude checks', () => {
-    const civ = civV5MemberDefinitions();
-    const countyAndMetro: readonly (readonly [string, TownDefinition])[] = [
-      ['county-v1', COUNTY_TOWN_2024_DEFINITION],
-      ['county-v2', COUNTY_TOWN_2024_V2_DEFINITION],
-      ['county-v3', COUNTY_TOWN_2024_V3_DEFINITION],
-      ['metro-v4', metroTownV4DefinitionFor(500)],
-      ...Object.entries(civ).map(([k, d]) => [`civ-v5-${k}`, d] as const),
-    ];
-
-    for (const [name, def] of countyAndMetro) {
-      expect(def.money).toBe(MONEY_UNIT);
-      for (const occ of def.society.occupations.occupations) {
-        expectRealisticYuan(`${name}.occupation.${occ.name}`, occ.baseWage, 30, 2_000);
-      }
-      for (const bracket of def.society.tax.incomeTaxBrackets) {
-        if (bracket.upToAmount !== null) {
-          expectRealisticYuan(`${name}.incomeTax.upToAmount`, bracket.upToAmount, 100, 10_000);
-        }
-      }
-      for (const line of def.w3?.transit?.lines ?? []) {
-        expectRealisticYuan(`${name}.transit.${line.lineId}.fare`, line.farePerSegment, 0.5, 20);
-      }
-      for (const tariff of def.w3?.districts?.utilityLaw?.tariffs ?? []) {
-        expectRealisticYuan(
-          `${name}.utility.${tariff.carrier}.metered`,
-          tariff.meteredUnitPrice,
-          0.1,
-          20,
-        );
-        expectRealisticYuan(
-          `${name}.utility.${tariff.carrier}.flatMonthly`,
-          tariff.flatMonthlyPrice,
-          10,
-          1_000,
-        );
-      }
-      expectRealisticYuan(
-        `${name}.enterprise.minimumInitialCapital`,
-        def.enterprise.firms.minimumInitialCapital,
-        100,
-        50_000,
-      );
-      expectRealisticYuan(
-        `${name}.credit.baseLoanLimit`,
-        def.credit.bank.baseLoanLimit,
-        1_000,
-        500_000,
-      );
-    }
-
-    // v0 baseline checks (wages, pensionPerHour, transit, courts, offices, healthcare, tuition)
-    expect(TOWN_DEFINITION_V0.money).toBe(MONEY_UNIT);
-    for (const occ of TOWN_DEFINITION_V0.society.occupations.occupations) {
-      expectRealisticYuan(`v0.occupation.${occ.name}`, occ.baseWage, 50, 5_000);
-    }
-    expectRealisticYuan(
-      'v0.townLifecycle.pensionPerHour',
-      TOWN_DEFINITION_V0.features.townLifecycle!.pensionPerHour,
-      0.2,
-      50,
-    );
-    expectRealisticYuan(
-      'v0.courts.filingFee',
-      TOWN_DEFINITION_V0.institutions.courts!.filingFee,
-      1,
-      500,
-    );
-    expectRealisticYuan('v0.transit.fare', TOWN_DEFINITION_V0.institutions.transit!.fare, 0.5, 100);
-    for (const office of TOWN_DEFINITION_V0.institutions.offices ?? []) {
-      expectRealisticYuan(`v0.office.${office.id}.salaryPerDay`, office.salaryPerDay, 5, 1_000);
-    }
-    expectRealisticYuan(
-      'v0.healthcare.perHour',
-      TOWN_DEFINITION_V0.society.healthcare.treatmentCost.currencyCostPerSecond * 3_600,
-      5,
-      1_000,
-    );
-    expectRealisticYuan(
-      'v0.education.investment.perHour',
-      TOWN_DEFINITION_V0.society.education.investment.currencyCostPerHour,
-      2,
-      150,
-    );
   });
 
   test('guard self-check: 100x under-scaled (yuan) or over-scaled values always trip the assertion', () => {

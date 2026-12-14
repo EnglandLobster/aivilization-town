@@ -2,7 +2,7 @@
 // Deterministic generation-2 life & business loop checker (no LLM required).
 //
 //   pnpm --filter @aivilization/residents verify:loops [--strict] [--seed S] [--loop ID]
-//     [--concurrency N] [--timeout-ms MS] [--md OUT] [--json OUT]
+//     [--shard K/N] [--concurrency N] [--timeout-ms MS] [--md OUT] [--json OUT]
 //
 // Runs scripted residents strictly through generation-2 menus and tools (never `town`/`org`) on a
 // real founded `county-g2` town. By default runs loops in parallel across child Node processes with
@@ -24,13 +24,17 @@ const RESULT_PREFIX = '__GEN2_LOOP_RESULT__';
 const argv = process.argv.slice(2);
 const flag = (name) => {
   const index = argv.indexOf(name);
-  return index < 0 ? undefined : argv[index + 1];
+  if (index >= 0) return argv[index + 1];
+  const prefix = `${name}=`;
+  const eq = argv.find((arg) => arg.startsWith(prefix));
+  return eq === undefined ? undefined : eq.slice(prefix.length);
 };
 const strict = argv.includes('--strict');
 const workerMode = argv.includes('--worker');
 const seed = flag('--seed');
 const mdOut = flag('--md');
 const jsonOut = flag('--json');
+const shardArg = flag('--shard');
 const concurrencyArg = flag('--concurrency');
 const timeoutArg = flag('--timeout-ms');
 const loopIds = argv.flatMap((arg, index) =>
@@ -46,14 +50,54 @@ if (workerMode) {
   process.exit(0);
 }
 
-const defaultConcurrency = Math.min(Math.max(1, availableParallelism()), 4);
+const defaultConcurrency = Math.min(Math.max(1, availableParallelism()), 8);
 const concurrency = Math.max(1, Number(concurrencyArg ?? defaultConcurrency) || defaultConcurrency);
 const perLoopTimeoutMs = Math.max(10_000, Number(timeoutArg ?? 240_000) || 240_000);
 
-const selected =
+const heavyRank = (loop) => {
+  if (
+    loop.id === 'fiscal.sector-tax-and-subsidy' ||
+    loop.id === 'fiscal.utility-metering-billing-rationing-and-mood' ||
+    loop.id === 'fiscal.state-owned-household-utility-billing' ||
+    loop.id === 'retail.seasonal-visitors-stay-and-eat' ||
+    loop.id === 'household.dependents-alive-seven-days' ||
+    loop.id.includes('migrant-rent-monthly') ||
+    loop.id.includes('naturalization')
+  ) {
+    return 0;
+  }
+  if ((loop.count ?? 40) > 40 || loop.id.startsWith('w3.') || loop.id.startsWith('fiscal.')) {
+    return 1;
+  }
+  return 2;
+};
+
+let selected =
   loopIds.length === 0
     ? GEN2_LOOP_DEFINITIONS
     : GEN2_LOOP_DEFINITIONS.filter((loop) => loopIds.includes(loop.id));
+
+if (shardArg !== undefined) {
+  const match = /^(\d+)\/(\d+)$/.exec(shardArg);
+  if (match === null) {
+    console.error(`Invalid --shard value: ${shardArg} (expected K/N, e.g. 1/2)`);
+    process.exit(2);
+  }
+  const shardIndex = Number(match[1]);
+  const shardCount = Number(match[2]);
+  if (shardIndex < 1 || shardCount < 1 || shardIndex > shardCount) {
+    console.error(`Invalid --shard range: ${shardArg}`);
+    process.exit(2);
+  }
+  // Distribute heavy and light loops evenly across shards while keeping catalog order inside each.
+  const ranked = selected
+    .map((loop, index) => ({ loop, index, rank: heavyRank(loop) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const picked = new Set(
+    ranked.filter((_, pos) => pos % shardCount === shardIndex - 1).map((entry) => entry.index),
+  );
+  selected = selected.filter((_, index) => picked.has(index));
+}
 
 const scriptPath = fileURLToPath(import.meta.url);
 
@@ -138,15 +182,8 @@ async function runParallel(loops) {
   const results = new Array(loops.length);
   // Schedule heavier multi-day / larger-town loops first (LPT) so they do not sit at the tail
   // while other worker slots go idle; results are still stored in original catalog order.
-  const heavy = (loop) =>
-    (loop.count ?? 40) > 40 ||
-    loop.id.includes('migrant-rent-monthly') ||
-    loop.id.includes('naturalization') ||
-    loop.id.includes('seasonal-visitors')
-      ? 0
-      : 1;
   const order = loops
-    .map((loop, index) => ({ loop, index, rank: heavy(loop) }))
+    .map((loop, index) => ({ loop, index, rank: heavyRank(loop) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index);
   let nextPos = 0;
   const workerCount = Math.min(concurrency, loops.length);

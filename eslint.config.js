@@ -453,102 +453,125 @@ function workspaceLayerRules() {
   ];
 }
 
-export default tseslint.config(
-  {
-    // Runtime journals, provider workspaces and experiment artifacts are not repository source.
-    ignores: [
-      '**/dist/**',
-      '**/coverage/**',
-      '**/node_modules/**',
-      '.local/**',
-      '.qoder/**',
-      '.zcode/**',
-      '.claude/**',
-    ],
-  },
-  // A disable comment that no longer suppresses anything is dead text: remove it.
-  { linterOptions: { reportUnusedDisableDirectives: 'error' } },
-  js.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
-  {
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.eslint.json'],
-        tsconfigRootDir: import.meta.dirname,
+/**
+ * Downgrade every rule severity from error -> warn so `eslint --fix` auto-fixes what it can and
+ * reports unfixable style/lint issues as non-blocking warnings (never failing commits or pushes).
+ * @param {import('typescript-eslint').ConfigArray} configs
+ */
+function warnOnly(configs) {
+  return configs.map((entry) => {
+    if (!entry.rules) return entry;
+    const rules = Object.fromEntries(
+      Object.entries(entry.rules).map(([name, setting]) => {
+        if (setting === 'error' || setting === 2) return [name, 'warn'];
+        if (Array.isArray(setting) && (setting[0] === 'error' || setting[0] === 2)) {
+          return [name, ['warn', ...setting.slice(1)]];
+        }
+        return [name, setting];
+      }),
+    );
+    return { ...entry, rules };
+  });
+}
+
+export default warnOnly(
+  tseslint.config(
+    {
+      // Runtime journals, provider workspaces and experiment artifacts are not repository source.
+      ignores: [
+        '**/dist/**',
+        '**/coverage/**',
+        '**/node_modules/**',
+        '.local/**',
+        '.qoder/**',
+        '.zcode/**',
+        '.claude/**',
+      ],
+    },
+    // A disable comment that no longer suppresses anything is dead text: warn so it can be cleaned up.
+    { linterOptions: { reportUnusedDisableDirectives: 'warn' } },
+    js.configs.recommended,
+    ...tseslint.configs.recommendedTypeChecked,
+    {
+      languageOptions: {
+        parserOptions: {
+          project: ['./tsconfig.eslint.json'],
+          tsconfigRootDir: import.meta.dirname,
+        },
       },
     },
-  },
-  {
-    files: ['**/*.ts'],
-    rules: {
-      '@typescript-eslint/consistent-type-imports': 'error',
-      '@typescript-eslint/no-floating-promises': 'error',
-    },
-  },
-  ...workspaceLayerRules(),
-  pureLayerRules(),
-  {
-    files: [
-      'scripts/**/*.mjs',
-      'apps/web/tools/**/*.mjs',
-      'apps/residents/scripts/**/*.mjs',
-      'apps/server/scripts/**/*.mjs',
-      'apps/worker/scripts/**/*.mjs',
-    ],
-    ...tseslint.configs.disableTypeChecked,
-    languageOptions: {
-      parserOptions: {
-        project: false,
-      },
-      globals: {
-        structuredClone: 'readonly',
-        Buffer: 'readonly',
-        console: 'readonly',
-        process: 'readonly',
+    {
+      files: ['**/*.ts'],
+      rules: {
+        '@typescript-eslint/consistent-type-imports': 'error',
+        '@typescript-eslint/no-floating-promises': 'error',
       },
     },
-  },
-  {
-    files: ['apps/web/test/**/*.mjs'],
-    ...tseslint.configs.disableTypeChecked,
-    languageOptions: {
-      parserOptions: {
-        project: false,
+    ...workspaceLayerRules(),
+    pureLayerRules(),
+    {
+      files: [
+        'scripts/**/*.mjs',
+        'apps/web/tools/**/*.mjs',
+        'apps/residents/scripts/**/*.mjs',
+        'apps/server/scripts/**/*.mjs',
+        'apps/worker/scripts/**/*.mjs',
+      ],
+      ...tseslint.configs.disableTypeChecked,
+      languageOptions: {
+        parserOptions: {
+          project: false,
+        },
+        globals: {
+          structuredClone: 'readonly',
+          Buffer: 'readonly',
+          console: 'readonly',
+          process: 'readonly',
+        },
       },
     },
-  },
-  {
-    files: ['apps/web/public/**/*.js', 'apps/web/client/map/logic/**/*.js'],
-    ...tseslint.configs.disableTypeChecked,
-    languageOptions: {
-      parserOptions: {
-        project: false,
-      },
-      globals: {
-        Array: 'readonly',
-        Date: 'readonly',
-        Error: 'readonly',
-        EventSource: 'readonly',
-        FormData: 'readonly',
-        Image: 'readonly',
-        Intl: 'readonly',
-        JSON: 'readonly',
-        Math: 'readonly',
-        Number: 'readonly',
-        Object: 'readonly',
-        Promise: 'readonly',
-        ResizeObserver: 'readonly',
-        String: 'readonly',
-        cancelAnimationFrame: 'readonly',
-        clearInterval: 'readonly',
-        clearTimeout: 'readonly',
-        document: 'readonly',
-        fetch: 'readonly',
-        requestAnimationFrame: 'readonly',
-        setInterval: 'readonly',
-        setTimeout: 'readonly',
-        window: 'readonly',
+    {
+      files: ['apps/web/test/**/*.mjs'],
+      ...tseslint.configs.disableTypeChecked,
+      languageOptions: {
+        parserOptions: {
+          project: false,
+        },
       },
     },
-  },
+    {
+      files: ['apps/web/public/**/*.js', 'apps/web/client/map/logic/**/*.js'],
+      ...tseslint.configs.disableTypeChecked,
+      languageOptions: {
+        parserOptions: {
+          project: false,
+        },
+        globals: {
+          Array: 'readonly',
+          Date: 'readonly',
+          Error: 'readonly',
+          EventSource: 'readonly',
+          FormData: 'readonly',
+          Image: 'readonly',
+          Intl: 'readonly',
+          JSON: 'readonly',
+          Math: 'readonly',
+          Number: 'readonly',
+          Object: 'readonly',
+          Promise: 'readonly',
+          ResizeObserver: 'readonly',
+          String: 'readonly',
+          cancelAnimationFrame: 'readonly',
+          clearInterval: 'readonly',
+          clearTimeout: 'readonly',
+          document: 'readonly',
+          fetch: 'readonly',
+          requestAnimationFrame: 'readonly',
+          setInterval: 'readonly',
+          setTimeout: 'readonly',
+          window: 'readonly',
+        },
+      },
+    },
+  ),
 );

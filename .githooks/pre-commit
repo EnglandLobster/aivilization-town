@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Auto-fix formatting and lint on staged files before commit.
+# Fixable issues are applied and re-staged; unfixable issues print as warnings and never block.
+set -u
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+if [ "${#staged[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+existing=()
+lint_files=()
+for f in "${staged[@]}"; do
+  if [ -f "$f" ]; then
+    existing+=("$f")
+    case "$f" in
+      *.ts|*.tsx|*.js|*.mjs|*.cjs) lint_files+=("$f") ;;
+    esac
+  fi
+done
+
+if [ "${#existing[@]}" -gt 0 ]; then
+  pnpm exec prettier --write --ignore-unknown --log-level warn "${existing[@]}" || true
+fi
+
+if [ "${#lint_files[@]}" -gt 0 ]; then
+  pnpm exec eslint --fix --no-warn-ignored "${lint_files[@]}" || true
+fi
+
+if [ "${#existing[@]}" -gt 0 ]; then
+  git add -- "${existing[@]}" || true
+fi
+
+exit 0

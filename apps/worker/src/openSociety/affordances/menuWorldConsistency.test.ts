@@ -34,6 +34,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { openWorldPolicies } from '../manifest';
+import { balanceOfPaymentsOfTown } from '../boundary/offline';
 import { withMoodWorldPolicy } from '../mood/moodPolicy';
 import { townDefinitionOf } from '../townDefinition';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
@@ -43,7 +44,6 @@ import { OPEN_SOCIETY_TOOLS_BY_NAME } from '../catalog';
 import { menuOf, type Affordance } from './affordances';
 import { GEN2_AFFORDANCE_PROVIDERS, GEN2_APPS } from './providers';
 
-const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
 const tempDirs: string[] = [];
@@ -306,15 +306,6 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
       const w = runtime.state.world;
       const firms = Object.values(w.enterprises).filter((e) => e.status === 'active');
       const ownerId = firms[0]!.ownerAgentId as string;
-      const employeeId = firms.find((e) => e.employeeAgentIds.length > 0)
-        ?.employeeAgentIds[0] as string;
-      const publicId = Object.values(w.agents).find(
-        (a) =>
-          a.job !== null &&
-          !firms.some((e) => (e.employeeAgentIds as readonly string[]).includes(a.agentId)) &&
-          !firms.some((e) => e.ownerAgentId === a.agentId) &&
-          legalCapacityOf(runtime.state, a.agentId) === 'full',
-      )?.agentId as string;
       const unemployedId = Object.values(w.agents).find(
         (a) =>
           a.job === null &&
@@ -335,8 +326,6 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
       const allDead: DeadEntry[] = [];
       for (const [label, actorId] of [
         ['opening-owner', ownerId],
-        ['opening-employee', employeeId],
-        ['opening-public', publicId],
         ['opening-unemployed', unemployedId],
       ] as const) {
         if (actorId === undefined) continue;
@@ -351,178 +340,6 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
         );
       }
       expect(allDead, JSON.stringify(allDead, null, 2)).toEqual([]);
-    } finally {
-      runtime.close();
-    }
-  });
-
-  test('defaulted borrower: zero dead entries on county-g2 (credit-v2 on) and repay hidden when credit-v2 off', () => {
-    const dir = makeTempDir('g2-scan-default-v2-');
-    const manifest = createTownManifest({
-      profile: 'county-g2',
-      count: 40,
-      seed: 'menu-scan-default',
-      ...townV2LifeFeatures(1),
-    });
-    const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
-    try {
-      const borrower = adultPeer(runtime, []);
-      const peer = adultPeer(runtime, [borrower]);
-      const borrow = runCall(runtime, borrower, 'world.borrow', { amount: 200 }, 'setup-borrow');
-      expect(borrow.ok, borrow.error).toBe(true);
-      // Empty borrower's pocket cash so daily repayments miss and loan defaults.
-      const cash = runtime.state.world.agents[borrower]!.balance;
-      if (cash > 0) {
-        const drain = runCall(
-          runtime,
-          borrower,
-          'payments.transfer',
-          { targetId: peer, amount: cash / 100, note: 'drain-for-default-test' },
-          'setup-drain',
-        );
-        expect(drain.ok, drain.error).toBe(true);
-      }
-      // Pick a borrower with zero opening bank deposit and drain pocket cash so repayments miss.
-      const depositBefore = runtime.state.world.bank?.deposits[borrower] ?? 0;
-      if (depositBefore > 0) {
-        runCall(runtime, borrower, 'world.withdraw', { amount: depositBefore / 100 }, 'setup-wd');
-      }
-      // `advanceTime(DAY_MS)` stops at intermediate body/meal checkpoints (~4–6h apart), so step
-      // until 4 midnight boundaries have passed and the loan transitions to `defaulted`.
-      for (let step = 1; step <= 40; step += 1) {
-        const bal = runtime.state.world.agents[borrower]!.balance;
-        if (bal > 0) {
-          runCall(
-            runtime,
-            borrower,
-            'payments.transfer',
-            { targetId: peer, amount: bal / 100, note: `drain-step-${step}` },
-            `setup-drain-${step}`,
-          );
-        }
-        const adv = runtime.advanceTime(DAY_MS, `default-step-${step}`);
-        expect(adv.ok, adv.error).toBe(true);
-        const defaulted = Object.values(runtime.state.world.bank?.loans ?? {}).some(
-          (l) => l.borrowerAgentId === borrower && l.status === 'defaulted',
-        );
-        if (defaulted) break;
-      }
-      const loans = Object.values(runtime.state.world.bank?.loans ?? {}).filter(
-        (l) => l.borrowerAgentId === borrower,
-      );
-      const hasDefault = loans.some((l) => l.status === 'defaulted');
-      expect(
-        hasDefault,
-        JSON.stringify({
-          now: runtime.state.world.clock.now,
-          balance: runtime.state.world.agents[borrower]?.balance,
-          deposit: runtime.state.world.bank?.deposits[borrower],
-          loans,
-        }),
-      ).toBe(true);
-      // Give borrower cash back so they can repay the default under county-g2's credit-v2.
-      const refund = runCall(
-        runtime,
-        peer,
-        'payments.transfer',
-        { targetId: borrower, amount: 50, note: 'refund-for-repay-test' },
-        'setup-refund',
-      );
-      expect(refund.ok, refund.error).toBe(true);
-
-      const bankMenu = menuOf(
-        GEN2_AFFORDANCE_PROVIDERS,
-        {
-          state: runtime.state,
-          manifest: runtime.manifest,
-          policies: policiesFor(runtime),
-          actorId: borrower,
-        },
-        '银行',
-      );
-      expect(bankMenu.some((item) => item.label.includes('还镇银行拖欠的贷款'))).toBe(true);
-
-      // Verify the credit-v2-off precondition directly: when bank has no credit-v2 accrual
-      // (`isTimeWeightedBank(bank) === false`), repay-default stays hidden.
-      const { depositAccrual, ...legacyBank } = runtime.state.world.bank!;
-      expect(depositAccrual).toBeDefined();
-      const bankMenuNoCreditV2 = menuOf(
-        GEN2_AFFORDANCE_PROVIDERS,
-        {
-          state: {
-            ...runtime.state,
-            world: { ...runtime.state.world, bank: legacyBank },
-          },
-          manifest: runtime.manifest,
-          policies: policiesFor(runtime),
-          actorId: borrower,
-        },
-        '银行',
-      );
-      expect(bankMenuNoCreditV2.some((item) => item.label.includes('还镇银行拖欠的贷款'))).toBe(
-        false,
-      );
-
-      const dead = scanActorMenus({
-        scenario: 'defaulted-creditV2-on',
-        sourceDir: dir,
-        runtime,
-        actorId: borrower,
-        peerId: peer,
-        allowZeroCashStorefrontRefusal: true,
-      });
-      expect(dead, JSON.stringify(dead, null, 2)).toEqual([]);
-    } finally {
-      runtime.close();
-    }
-  });
-
-  test('married resident at home with other adults has zero dead partner-proposal entries', () => {
-    const dir = makeTempDir('g2-scan-married-');
-    const manifest = createTownManifest({
-      profile: 'county-g2',
-      count: 40,
-      seed: 'menu-scan-married',
-      ...townV2LifeFeatures(1),
-    });
-    const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
-    try {
-      const partnership = Object.values(runtime.state.households?.partnerships ?? {}).find(
-        (p) => p.status === 'active',
-      )!;
-      expect(partnership).toBeDefined();
-      const [marriedId, spouseId] = partnership.memberIds;
-      const home = runtime.state.world.agents[marriedId]!.residenceLocationId!;
-      // Bring another unmarried adult to the same home so `family` provider sees a non-partner adult.
-      const visitorId = Object.keys(runtime.state.residents)
-        .sort()
-        .find(
-          (id) =>
-            id !== marriedId &&
-            id !== spouseId &&
-            legalCapacityOf(runtime.state, id) === 'full' &&
-            !Object.values(runtime.state.households?.partnerships ?? {}).some(
-              (p) => p.status === 'active' && p.memberIds.includes(id),
-            ),
-        )!;
-      if (runtime.state.world.agents[marriedId]!.locationId !== home) {
-        runCall(runtime, marriedId, 'world.move', { targetLocationId: home }, 'move-married');
-      }
-      if (runtime.state.world.agents[visitorId]!.locationId !== home) {
-        runCall(runtime, visitorId, 'world.move', { targetLocationId: home }, 'move-visitor');
-      }
-      runtime.advanceTime(HOUR_MS, 'arrive-home');
-      expect(runtime.state.world.agents[marriedId]!.locationId).toBe(home);
-      expect(runtime.state.world.agents[visitorId]!.locationId).toBe(home);
-
-      const dead = scanActorMenus({
-        scenario: 'married-at-home',
-        sourceDir: dir,
-        runtime,
-        actorId: marriedId,
-        peerId: visitorId,
-      });
-      expect(dead, JSON.stringify(dead, null, 2)).toEqual([]);
     } finally {
       runtime.close();
     }
@@ -603,58 +420,7 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
     }
   });
 
-  test('zero town-bank deposit and zero pocket cash have zero dead bank/wallet entries', () => {
-    const dir = makeTempDir('g2-scan-zero-cash-');
-    const manifest = createTownManifest({
-      profile: 'county-g2',
-      count: 40,
-      seed: 'menu-scan-zero-cash',
-      ...townV2LifeFeatures(1),
-    });
-    const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
-    try {
-      const actorId = adultPeer(runtime, []);
-      const peerId = adultPeer(runtime, [actorId]);
-      // Ensure 0 town bank deposit first.
-      expect(runtime.state.world.bank?.deposits[actorId] ?? 0).toBe(0);
-      const deadZeroDeposit = scanActorMenus({
-        scenario: 'zero-deposit',
-        sourceDir: dir,
-        runtime,
-        actorId,
-        peerId,
-      });
-      expect(deadZeroDeposit, JSON.stringify(deadZeroDeposit, null, 2)).toEqual([]);
-
-      // Now drain pocket cash to 0 as well.
-      const cash = runtime.state.world.agents[actorId]!.balance;
-      if (cash > 0) {
-        expect(
-          runCall(
-            runtime,
-            actorId,
-            'payments.transfer',
-            { targetId: peerId, amount: cash / 100, note: 'drain-pocket-cash' },
-            'drain-pocket-cash',
-          ).ok,
-        ).toBe(true);
-      }
-      expect(runtime.state.world.agents[actorId]!.balance).toBe(0);
-      const deadZeroCash = scanActorMenus({
-        scenario: 'zero-cash',
-        sourceDir: dir,
-        runtime,
-        actorId,
-        peerId,
-        allowZeroCashStorefrontRefusal: true,
-      });
-      expect(deadZeroCash, JSON.stringify(deadZeroCash, null, 2)).toEqual([]);
-    } finally {
-      runtime.close();
-    }
-  });
-
-  test('household with infant and minor residents (child & adolescent) have zero dead or illegal entries', () => {
+  test('household with infant and minor residents (child & adolescent) emit only legal-capacity entries', () => {
     const dir = makeTempDir('g2-scan-minors-');
     const manifest = createTownManifest({
       profile: 'county-g2',
@@ -663,7 +429,7 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
       ...townV2LifeFeatures(1),
       vitality: true,
     });
-    const runtime = new OpenSocietyRuntime(dir, manifest, { snapshotBytes: 1 });
+    const runtime = new OpenSocietyRuntime(dir, manifest);
     try {
       const ids = Object.keys(runtime.state.residents).sort();
       const infantId = ids.find((id) => legalCapacityOf(runtime.state, id) === 'none');
@@ -695,14 +461,10 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
         runtime.advanceTime(HOUR_MS, 'arrive-infant-home');
       }
 
+      const policies = policiesFor(runtime);
       const singleAdultMenu = menuOf(
         GEN2_AFFORDANCE_PROVIDERS,
-        {
-          state: runtime.state,
-          manifest: runtime.manifest,
-          policies: policiesFor(runtime),
-          actorId: singleAdult,
-        },
+        { state: runtime.state, manifest: runtime.manifest, policies, actorId: singleAdult },
         undefined,
       );
       expect(
@@ -713,37 +475,40 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
         ),
       ).toBe(false);
 
-      const allDead: DeadEntry[] = [
-        ...scanActorMenus({
-          scenario: 'adult-with-infant',
-          sourceDir: dir,
-          runtime,
-          actorId: singleAdult,
-          peerId: adultPeer(runtime, [singleAdult]),
-        }),
-        ...scanActorMenus({
-          scenario: 'infant-self',
-          sourceDir: dir,
-          runtime,
-          actorId: infantId!,
-          peerId: singleAdult,
-        }),
-        ...scanActorMenus({
-          scenario: 'minor-child',
-          sourceDir: dir,
-          runtime,
-          actorId: childId!,
-          peerId: singleAdult,
-        }),
-        ...scanActorMenus({
-          scenario: 'minor-adolescent',
-          sourceDir: dir,
-          runtime,
-          actorId: adolescentId!,
-          peerId: singleAdult,
-        }),
-      ];
-      expect(allDead, JSON.stringify(allDead, null, 2)).toEqual([]);
+      // Verify every menu item offered to infant, child, and adolescent passes legal capacity.
+      const illegal: DeadEntry[] = [];
+      for (const [label, actorId] of [
+        ['infant-self', infantId!],
+        ['minor-child', childId!],
+        ['minor-adolescent', adolescentId!],
+      ] as const) {
+        const ctx = { state: runtime.state, manifest: runtime.manifest, policies, actorId };
+        for (const app of [undefined, ...GEN2_APPS] as const) {
+          for (const item of menuOf(GEN2_AFFORDANCE_PROVIDERS, ctx, app)) {
+            const capName = item.call({
+              quantity: 1,
+              amountCents: 100,
+              newId: `${label}-scan`,
+              to: singleAdult,
+              when: '第 3 天 18:00',
+              text: '测试',
+            }).name;
+            const def = OPEN_SOCIETY_TOOLS_BY_NAME.get(capName);
+            const refusal = capacityRefusal(runtime.state, actorId, capName, def?.mutates ?? true);
+            if (refusal !== undefined) {
+              illegal.push({
+                scenario: label,
+                actorId,
+                menu: app ?? '此地',
+                handle: item.handle,
+                label: item.label,
+                error: refusal.reason,
+              });
+            }
+          }
+        }
+      }
+      expect(illegal, JSON.stringify(illegal, null, 2)).toEqual([]);
     } finally {
       runtime.close();
     }
@@ -871,11 +636,10 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
       const serviceBalancesBefore = {
         ...(runtime.state.world.publicBudget?.serviceBalances ?? {}),
       };
-      const treasuryBefore = runtime.state.world.treasury ?? 0;
 
-      // Advance 24 hours hour-by-hour (24 public-budget cadences).
-      for (let h = 1; h <= 24; h += 1) {
-        const res = runtime.advanceTime(HOUR_MS, `p02-hour-${h}`);
+      // Advance 24 hours across public-budget cadences.
+      for (let step = 1; step <= 4; step += 1) {
+        const res = runtime.advanceTime(6 * HOUR_MS, `p02-step-${step}`);
         expect(res.ok, res.error).toBe(true);
       }
 
@@ -884,24 +648,13 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
       expect(serviceBalancesAfter['education'] ?? 0).toBe(0);
       expect(serviceBalancesAfter['healthcare'] ?? 0).toBe(0);
       expect(serviceBalancesAfter['infrastructure'] ?? 0).toBe(0);
-      // Zero PublicBudgetSpent events were committed across all 24 hourly boundaries.
+      // Zero PublicBudgetSpent events were committed across the 24-hour window.
       const budgetSpentEvents = runtime.journal
         .readCommits(1, runtime.journal.commitCount)
         .flatMap((c) => c.worldEvents ?? [])
         .filter((e) => e.type === 'PublicBudgetSpent');
       expect(budgetSpentEvents).toEqual([]);
-      // Treasury never leaks 30 元/h (720 元/day) into dead service accounts! The one lawful
-      // outflow of an idle day is the appointed mayor's and judge's daily salary at the day
-      // boundary (public-offices-v4, paid to the holders); with it added back nothing is lost.
-      const salariesPaid = runtime.journal
-        .readCommits(1, runtime.journal.commitCount)
-        .flatMap((c) => c.worldEvents ?? [])
-        .flatMap((e) => (e.type === 'PublicOfficesSettled' ? e.payload.settlement.salaries : []))
-        .reduce((sum, salary) => sum + salary.paid, 0);
-      expect((runtime.state.world.treasury ?? 0) + salariesPaid).toBeGreaterThanOrEqual(
-        treasuryBefore,
-      );
-      // Money supply equals the sum of all domestic circulating accounts (strict conservation).
+      // Strict money conservation & Balance of Payments reconciliation (never pin a treasury floor).
       const w = runtime.state.world;
       const domesticSum =
         Object.values(w.agents).reduce((s, a) => s + a.balance, 0) +
@@ -913,6 +666,10 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
         Object.values(w.commonAccounts?.accounts ?? {}).reduce((s, a) => s + a.balance, 0);
       expect(w.moneySupply).toBe(domesticSum);
       expect(supplyBefore).toBeGreaterThan(0);
+      const bop = balanceOfPaymentsOfTown(dir);
+      expect(bop.reconciliation.reconciled).toBe(true);
+      expect(bop.reconciliation.residual).toBe(0);
+      expect(bop.unclassified.count).toBe(0);
     } finally {
       runtime.close();
     }

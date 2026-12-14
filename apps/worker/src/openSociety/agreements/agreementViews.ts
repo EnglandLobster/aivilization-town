@@ -13,7 +13,7 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
-import { parseEnterprisePartyId, permitsOf } from '@aivilization/world';
+import { parseEnterprisePartyId, permitsOf, w3PropertyStateOf } from '@aivilization/world';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { holdsOffice } from '../property/context';
@@ -231,6 +231,7 @@ function permitLines(
   if (terms === undefined) return [];
   const w = state.world;
   const decides = holdsOffice(w, actorId, terms.authorityOfficeIds);
+  const used = w3PropertyStateOf(w).construction?.usedPermits ?? {};
   const lines: string[] = [];
   for (const permit of Object.values(permitsOf(w)).sort((a, b) =>
     a.permitId.localeCompare(b.permitId, 'en'),
@@ -239,7 +240,11 @@ function permitLines(
       lines.push(
         `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批（政务 App：批准或驳回开发许可）`,
       );
-    else if (permit.status === 'granted' && permit.applicantId === actorId)
+    else if (
+      permit.status === 'granted' &&
+      permit.applicantId === actorId &&
+      used[permit.permitId] === undefined
+    )
       lines.push(
         `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准：备齐建材后到 组织 App「开工盖房」，竣工后领产权、搬进去住（缺什么料，组织 App 里那一行会写）`,
       );

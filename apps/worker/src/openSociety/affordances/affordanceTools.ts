@@ -34,6 +34,7 @@ import {
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
 import { outworkStatusLines } from './outworkProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
+import { selfBuildPathLines } from '../housing/selfBuildPath';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -174,6 +175,8 @@ export function statusLines(
       `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`,
     );
   }
+  if (app === undefined || app === '政务' || app === '组织')
+    lines.push(...selfBuildPathLines(context));
   if (app === '职场') {
     lines.push(...workLines(context));
     // work-proficiency-v1: how practised the resident is at the trade they work in.

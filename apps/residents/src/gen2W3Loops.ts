@@ -253,6 +253,323 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'housing.self-build-home-for-a-resident-without-a-title',
+    domain: '城市生长',
+    title:
+      '名下无房的居民在简报看到盖房路 → 政务 App 协议申请住宅公地（镇长在待办里答应、价款进土地基金、货币守恒）→ 政务 App 申请建房开发许可、镇长批准 → 外地买料 → 组织 App 开工 → 竣工验收领产权（建材守恒）→ 搬进新家（重放一致）',
+    role: '名下无房的居民（建房人）+ 镇长',
+    run: async (h) => {
+      const registryBefore = propertyRegistryOf(h.runtime.state.world);
+      const titleHolders = new Set(
+        Object.values(registryBefore.records)
+          .filter((record) => record.rightKind === 'building-title')
+          .map((record) => record.holderId),
+      );
+      const adults = h.adultIds();
+      const builder = adults.find((id) => !titleHolders.has(id));
+      const mayor = adults.find((id) => id !== builder);
+      if (builder === undefined || mayor === undefined)
+        return { ok: false, step: '找名下无房的成年居民和镇长', reason: 'no-unhoused-builder' };
+
+      const elected = await electOffice(h, '镇长', mayor);
+      h.record('选出镇长负责规划和批地', elected.ok, elected.ok ? mayor : `${elected.reason}`);
+      if (!elected.ok) return { ok: false, step: '选出镇长', reason: `${elected.reason}` };
+
+      const briefBeforeFunds = h.runtime.context(builder) as {
+        placeMenu?: { lines?: readonly string[] };
+      };
+      const roadLine = (briefBeforeFunds.placeMenu?.lines ?? []).find(
+        (line) =>
+          /名下没有自己的房子/u.test(line) &&
+          /盖房/u.test(line) &&
+          /parcel-grant-west-1/u.test(line),
+      );
+      h.record(
+        '名下无房的居民简报里看得到盖房这条路和要多少钱',
+        roadLine !== undefined && /现有现金/u.test(roadLine),
+        roadLine?.slice(0, 160) ?? '未在简报看到盖房路',
+      );
+      if (roadLine === undefined)
+        return { ok: false, step: '简报显示盖房路', reason: 'self-build-road-not-in-brief' };
+
+      const funded = await ensureFundsViaGive(h, builder, 10_000_000);
+      h.record(
+        '筹集批地与建房资金（真实转账）',
+        funded,
+        `余额=${h.agent(builder).balance / 100}元`,
+      );
+      if (!funded) return { ok: false, step: '筹集资金', reason: 'insufficient-town-cash' };
+
+      const landTerms = h.runtime.townDefinition.w3!.landGrant!;
+      const westParcel = landTerms.parcels?.find(
+        (parcel) => parcel.parcelId === 'parcel-grant-west-1',
+      );
+      if (westParcel === undefined)
+        return { ok: false, step: '找住宅公地', reason: 'no-residential-parcel' };
+      const expectedLandPrice = westParcel.floorPrice;
+      const landFundBefore = landFundBalance(h.runtime.state.world, landTerms);
+      const moneyBeforeGrant = h.moneySupply();
+      const builderBeforeGrant = h.agent(builder).balance;
+
+      const appliedLand = await h.pickAndDo(builder, {
+        step: '政务 App 协议申请住宅公地 parcel-grant-west-1',
+        app: '政务',
+        more: true,
+        match: /^协议申请公地 parcel-grant-west-1/u,
+        amount: `${expectedLandPrice / 100} 元`,
+      });
+      if (!appliedLand.ok)
+        return { ok: false, step: '协议申请公地', reason: 'land-grant-proposal-failed' };
+
+      const landProposal = Object.values(h.runtime.state.agreements?.agreements ?? {}).find(
+        (agreement) =>
+          agreement.status === 'open' &&
+          agreement.proposerId === builder &&
+          agreement.counterpartyId === mayor &&
+          agreement.legs.some((leg) => leg.kind === 'act' && leg.operation === 'land.grant'),
+      );
+      const mayorBrief = h.runtime.context(mayor) as {
+        pendingRequests?: { lines?: readonly string[] };
+      };
+      const mayorSeesLand = (mayorBrief.pendingRequests?.lines ?? []).some(
+        (line) =>
+          landProposal !== undefined &&
+          line.includes(landProposal.id) &&
+          /申请批地/u.test(line) &&
+          /答应/u.test(line),
+      );
+      h.record(
+        '镇长在待办里收到这份批地申请（可答应）',
+        mayorSeesLand,
+        landProposal === undefined
+          ? '未生成批地约定'
+          : `${landProposal.id}：${(mayorBrief.pendingRequests?.lines ?? []).find((line) => line.includes(landProposal.id))?.slice(0, 120) ?? '无'}`,
+      );
+      if (!mayorSeesLand || landProposal === undefined)
+        return { ok: false, step: '镇长收到批地申请', reason: 'land-proposal-not-in-mayor-brief' };
+
+      const approvedLand = await h.pickAndDo(mayor, {
+        step: '镇长在待办里答应批地',
+        more: true,
+        match: new RegExp(`^答应 ${landProposal.id}`, 'u'),
+      });
+      if (!approvedLand.ok)
+        return { ok: false, step: '镇长答应批地', reason: 'land-grant-accept-failed' };
+
+      const registryAfterGrant = propertyRegistryOf(h.runtime.state.world);
+      const useRight = Object.values(registryAfterGrant.records).find(
+        (record) =>
+          record.parcelId === 'parcel-grant-west-1' &&
+          record.rightKind === 'use-right' &&
+          record.holderId === builder,
+      );
+      const landFundGain = landFundBalance(h.runtime.state.world, landTerms) - landFundBefore;
+      const paidForLand = builderBeforeGrant - h.agent(builder).balance;
+      const grantOk =
+        useRight !== undefined &&
+        landFundGain === expectedLandPrice &&
+        paidForLand === expectedLandPrice &&
+        h.moneySupply() === moneyBeforeGrant;
+      h.record(
+        '批地款全额进土地基金、拿使用权、流通总量守恒',
+        grantOk,
+        `支付=${paidForLand / 100}元 土地基金+${landFundGain / 100}元 使用权=${useRight?.propertyId ?? '无'}`,
+      );
+      if (!grantOk)
+        return { ok: false, step: '核对批地结果', reason: 'land-grant-invariant-failed' };
+
+      const buildArea = 20;
+      const applyPermit = await h.pickAndDo(builder, {
+        step: `政务 App 申请建房开发许可（住宅 ${buildArea}㎡）`,
+        app: '政务',
+        more: true,
+        match: /^申请建房开发许可（地块 parcel-grant-west-1/u,
+        quantity: String(buildArea),
+      });
+      if (!applyPermit.ok)
+        return { ok: false, step: '申请建房许可', reason: 'permit-apply-failed' };
+
+      const builderAppliedBrief = h.runtime.context(builder) as {
+        placeMenu?: { lines?: readonly string[] };
+      };
+      const seesApplied = (builderAppliedBrief.placeMenu?.lines ?? []).some((line) =>
+        /开发许可申请 .*已提交/u.test(line),
+      );
+      h.record('建房人简报显示许可已提交、等镇长批', seesApplied, String(seesApplied));
+
+      const mayorPermitBrief = h.runtime.context(mayor) as {
+        pendingRequests?: { lines?: readonly string[] };
+      };
+      const mayorSeesPermit = (mayorPermitBrief.pendingRequests?.lines ?? []).some(
+        (line) => /等你批/u.test(line) && /parcel-grant-west-1/u.test(line),
+      );
+      h.record(
+        '镇长的待办里看到建房许可申请',
+        mayorSeesPermit,
+        `${mayorPermitBrief.pendingRequests?.lines?.length ?? 0} 条`,
+      );
+      if (!mayorSeesPermit)
+        return { ok: false, step: '镇长看到许可申请', reason: 'permit-not-in-mayor-brief' };
+
+      const treasuryBeforePermit = h.runtime.state.world.treasury ?? 0;
+      const decidePermit = await h.pickAndDo(mayor, {
+        step: '镇长批准建房开发许可',
+        app: '政务',
+        more: true,
+        match: /^批准开发许可 .*地块 parcel-grant-west-1/u,
+      });
+      if (!decidePermit.ok)
+        return { ok: false, step: '镇长批准许可', reason: 'permit-decide-failed' };
+      h.record(
+        '住宅新建许可不收费（国库不变）',
+        (h.runtime.state.world.treasury ?? 0) === treasuryBeforePermit,
+        `国库变化=${(h.runtime.state.world.treasury ?? 0) - treasuryBeforePermit}`,
+      );
+
+      const shortMenu = await h.look(builder, { app: '组织', more: true });
+      const sawShort = shortMenu.lines.some((line) =>
+        /^.{0,12}开工盖房.*建材还不够，还缺/u.test(line),
+      );
+      const builderBrief = h.runtime.context(builder) as {
+        pendingRequests?: { lines?: readonly string[] };
+      };
+      const sawGranted = (builderBrief.pendingRequests?.lines ?? []).some((line) =>
+        /开发许可已批准/u.test(line),
+      );
+      h.record(
+        '批后缺料：组织菜单写明还缺什么、待办提示许可已批',
+        sawShort && sawGranted,
+        `缺料行=${sawShort} 许可提示=${sawGranted}`,
+      );
+      if (!(sawShort && sawGranted))
+        return { ok: false, step: '批后下一步可见', reason: 'next-step-not-visible' };
+
+      const spec = h.runtime.townDefinition.w2!.builtStock.specs.find(
+        (entry) => entry.specId === 'old-brick',
+      )!;
+      for (const [commodity, perSqm] of Object.entries(spec.materialCosts)) {
+        const need = Math.ceil(perSqm * buildArea);
+        const have = h.agent(builder).inventory[commodity] ?? 0;
+        if (have >= need) continue;
+        const buy = await h.pickAndDo(builder, {
+          step: `外地买建材 ${commodity}×${need - have}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          quantity: String(need - have),
+        });
+        if (!buy.ok)
+          return { ok: false, step: `外地买建材 ${commodity}`, reason: 'buy-material-failed' };
+      }
+
+      const invBeforeBuild = { ...h.agent(builder).inventory };
+      const started = await h.pickAndDo(builder, {
+        step: `组织 App 开工盖房（parcel-grant-west-1 old-brick ${buildArea}㎡，工期 1 天）`,
+        app: '组织',
+        more: true,
+        match: /^开工盖房（地块 parcel-grant-west-1.*规格 old-brick/u,
+        quantity: '1',
+      });
+      if (!started.ok) return { ok: false, step: '开工盖房', reason: 'build-start-failed' };
+
+      const openProcesses = Object.values(
+        w3PropertyStateOf(h.runtime.state.world).construction?.open ?? {},
+      );
+      const proc = openProcesses.find((process) => process.parcelId === 'parcel-grant-west-1');
+      if (proc === undefined)
+        return { ok: false, step: '核对在建工程', reason: 'missing-open-process' };
+      const matDeductedOk = Object.entries(proc.materials).every(
+        ([commodity, qty]) =>
+          Math.abs(
+            (invBeforeBuild[commodity] ?? 0) - (h.agent(builder).inventory[commodity] ?? 0) - qty,
+          ) < 1e-6,
+      );
+      h.record('核对建材从建房人库存扣减', matDeductedOk, `工程=${proc.processId}`);
+      if (!matDeductedOk)
+        return { ok: false, step: '核对建材扣减', reason: 'material-not-deducted' };
+
+      const buildingBrief = h.runtime.context(builder) as {
+        placeMenu?: { lines?: readonly string[] };
+      };
+      const seesBuilding = (buildingBrief.placeMenu?.lines ?? []).some((line) =>
+        /盖房的工程 .*在建/u.test(line),
+      );
+      h.record('在建时简报显示完工后可验收下一步', seesBuilding, String(seesBuilding));
+
+      advanceUntil(h, proc.at + proc.durationMs + 60_000);
+      const completed = await h.pickAndDo(builder, {
+        step: '组织 App 竣工验收并领取产权',
+        app: '组织',
+        more: true,
+        match: /^竣工验收并领取产权（地块 parcel-grant-west-1/u,
+      });
+      if (!completed.ok) return { ok: false, step: '竣工验收', reason: 'build-complete-failed' };
+
+      const ledger = w3PropertyStateOf(h.runtime.state.world).construction?.completed[
+        proc.processId
+      ];
+      const title = Object.values(propertyRegistryOf(h.runtime.state.world).records).find(
+        (record) =>
+          record.parcelId === 'parcel-grant-west-1' &&
+          record.rightKind === 'building-title' &&
+          record.holderId === builder,
+      );
+      const builtLocation = Object.values(h.runtime.state.world.locations).find(
+        (location) =>
+          location.kind === 'residence' &&
+          location.source?.startsWith('built-stock:parcel-grant-west-1:'),
+      );
+      const conserved =
+        ledger !== undefined &&
+        Object.entries(ledger.materialInByCommodity).every(
+          ([commodity, qty]) =>
+            Math.abs(
+              (ledger.materialToBuiltByCommodity[commodity] ?? 0) +
+                (ledger.wasteByCommodity[commodity] ?? 0) -
+                qty,
+            ) < 1e-6,
+        );
+      h.record(
+        '核对建材守恒、房产证登记与新住宅落图',
+        conserved && title !== undefined && builtLocation !== undefined,
+        `产权=${title?.propertyId ?? '无'} 地点=${builtLocation?.locationId ?? '无'}`,
+      );
+      if (!(conserved && title !== undefined && builtLocation !== undefined))
+        return { ok: false, step: '核对竣工结果', reason: 'completion-invariant-failed' };
+
+      const arrived = await h.goAndArrive(builder, builtLocation.locationId);
+      h.record(
+        '步行前往新建住宅',
+        arrived.ok,
+        arrived.ok ? builtLocation.locationId : `${arrived.reason}`,
+      );
+      if (!arrived.ok) return { ok: false, step: '步行前往新建住宅', reason: `${arrived.reason}` };
+
+      const movedIn = await h.pickAndDo(builder, {
+        step: '此地菜单搬入新建住宅',
+        more: true,
+        match: /^搬到这里住（这里有你的房子/u,
+      });
+      if (!movedIn.ok) return { ok: false, step: '搬入新建住宅', reason: 'move-in-failed' };
+
+      const livesThere = h.agent(builder).residenceLocationId === builtLocation.locationId;
+      h.record(
+        '确认居民已住进新建住宅',
+        livesThere,
+        `住址=${h.agent(builder).residenceLocationId}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return livesThere && replay
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对住址或重放',
+            reason: `livesThere=${livesThere},replay=${replay}`,
+          };
+    },
+  },
+  {
     id: 'w3.land-grant-build-and-move-in',
     domain: '城市生长',
     title:

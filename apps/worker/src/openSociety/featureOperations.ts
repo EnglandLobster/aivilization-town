@@ -50,6 +50,7 @@ import {
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
 import { startPregnancy } from './lifeCourseV2/service';
 import { ledgerStatementsFor } from './institutions/ledgerReports';
+import { yuanText } from './units/humanUnits';
 import type {
   FeatureConsent,
   OpenSocietyEffects,
@@ -206,6 +207,11 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
     return `要个孩子（${String(payload['carryingPartnerId'])} 怀孕）`;
   if (operation === 'subscription.open')
     return `订专栏 ${String(payload['periods'])} 期，每期 ${String(payload['feePerPeriod'])} 元（${String(payload['subscriberId'])} 订 ${String(payload['publisherId'])} 的）`;
+  if (operation === 'land.grant') {
+    const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
+    const offer = typeof payload['offer'] === 'number' ? payload['offer'] : undefined;
+    return `申请批地 ${parcelId}${offer === undefined ? '' : `，报价 ${yuanText(offer)}`}`;
+  }
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }

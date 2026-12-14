@@ -623,6 +623,18 @@ function elect(
   );
 }
 
+/**
+ * The item-by-item dependent body (satiety, energy and health of a child without a mind), for the
+ * loops that still prove the guardian's care code: county-g2 runs it off (`dependentBodies`).
+ */
+const withDetailedDependentBodies = (definition: TownDefinition): TownDefinition => {
+  const childhood = definition.gen2?.childhood;
+  if (definition.gen2 === undefined || childhood === undefined) return definition;
+  const { dependentBodies: _coarse, ...detailed } = childhood;
+  void _coarse;
+  return { ...definition, gen2: { ...definition.gen2, childhood: detailed } };
+};
+
 export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   // ── 1. 零售店主 ─────────────────────────────────────────────────────────────────────────────
   {
@@ -3386,6 +3398,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       '伴侣商量要孩子、对方答应、孕满出生 → 父母此后什么都不做 → 新生儿和开局的婴儿一样：登记在家里、有监护记录、没有心智，由家里日常照料连着三天喂饱，监护人的账上写着孩子在家',
     role: '一对伴侣 + 新生儿',
     count: 150,
+    customizeDefinition: withDetailedDependentBodies,
     run: async (h) => {
       const state = () => h.runtime.state;
       const couple = Object.values(state().households?.partnerships ?? {})
@@ -3483,54 +3496,46 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
-    id: 'household.ward-stays-alive-five-days',
+    id: 'household.dependents-alive-seven-days',
     domain: '家庭',
     title:
-      '没有心智的幼儿，监护人什么都不做，连着五天：吃饭有人喂、夜里自己睡、精力不见底、健康不掉，活得好好的（身体层把每一样会致命的需要都托住）',
-    role: '幼儿 + 不作为的监护人',
+      '两个没有心智的幼儿，监护人什么都不做，过 7 天：都活着、饱腹精力健康原样不动（二代镇按 ROI 粗化，孩子不逐项模拟身体），年龄照常增长',
+    role: '两个幼儿 + 不作为的监护人',
     count: 150,
-    run: async (h) => {
+    run: (h) => {
       const state = () => h.runtime.state;
-      const child = wardsWithoutMind(state()).find(
-        (id) => state().lifeCourse!.residents[id]!.stage === 'infant',
+      const children = wardsWithoutMind(state())
+        .filter((id) => state().lifeCourse!.residents[id]!.stage === 'infant')
+        .slice(0, 2);
+      if (children.length < 2)
+        return Promise.resolve({ ok: false, step: '找两个幼儿', reason: 'few-children' });
+      const age = (id: string) => ageDaysOf(state(), id) ?? 0;
+      const before = children.map(age);
+      const bodyBefore = children.map((id) => ({ ...h.agent(id).physiology }));
+      for (let step = 0; step < 28; step++) h.advance(6 * HOUR_MS);
+      const alive = children.every(
+        (id) => h.agent(id) !== undefined && state().residents[id]?.deceased === undefined,
       );
-      if (child === undefined) return { ok: false, step: '找幼儿', reason: 'no-child' };
-      const guardian = guardianOfWard(state(), h.runtime.townDefinition, child)?.guardianId;
-      if (guardian === undefined) return { ok: false, step: '找监护人', reason: 'no-guardian' };
-      const home = h.agent(child).locationId!;
-      if (h.agent(guardian).locationId !== home) await h.goAndArrive(guardian, home);
-      // Five days in three-hour steps; the guardians do nothing.
-      let lowestEnergy = 100;
-      let lowestHealth = 100;
-      let lowestSatiety = 100;
-      for (let step = 0; step < 40; step++) {
-        h.advance(3 * HOUR_MS);
-        const body = h.agent(child)?.physiology;
-        if (body === undefined) break;
-        lowestEnergy = Math.min(lowestEnergy, body.energy);
-        lowestHealth = Math.min(lowestHealth, body.health);
-        lowestSatiety = Math.min(lowestSatiety, body.satiety);
-      }
-      const alive =
-        h.agent(child) !== undefined && state().residents[child]?.deceased === undefined;
-      const care = state().childhood!.care;
-      const slept = h.runtime.journal.commits.filter(
-        (c) =>
-          c.capability === 'body.sleep' &&
-          (c.result as { data?: { residentId?: string } }).data?.residentId === child,
-      ).length;
-      const well =
-        alive &&
-        lowestEnergy >= 20 &&
-        lowestHealth >= 80 &&
-        lowestSatiety >= care.hungryBelowSatiety &&
-        slept >= 4;
+      const body = children.map((id) => h.agent(id)?.physiology);
+      // Not simulated item by item: nothing of the body moved in the week.
+      const intact = body.every(
+        (b, i) =>
+          b !== undefined &&
+          b.satiety === bodyBefore[i]!.satiety &&
+          b.energy === bodyBefore[i]!.energy &&
+          b.health === bodyBefore[i]!.health,
+      );
+      const grew = children.every((id, i) => age(id) - before[i]! >= 6.9);
       h.record(
-        '五天：吃、睡、健康都稳',
-        well,
-        `活着=${alive}；最低精力 ${Math.round(lowestEnergy)}、最低健康 ${Math.round(lowestHealth)}、最低饱腹 ${Math.round(lowestSatiety)}（饿的线 ${care.hungryBelowSatiety}）；身体层让孩子睡了 ${slept} 回`,
+        '7 天后两个孩子都活着、年龄增长',
+        alive && intact && grew,
+        `活着=${alive}；原样=${intact}；长大=${grew}；起初=${bodyBefore.map((b) => `${Math.round(b.satiety)}/${Math.round(b.energy)}/${Math.round(b.health)}`).join('，')}；身体=${body.map((b) => (b === undefined ? '无' : `${Math.round(b.satiety)}/${Math.round(b.energy)}/${Math.round(b.health)}`)).join('，')}；长了 ${children.map((id, i) => (age(id) - before[i]!).toFixed(1)).join('、')} 天`,
       );
-      return well ? { ok: true } : { ok: false, step: '幼儿五天', reason: 'ward-not-held' };
+      return Promise.resolve(
+        alive && intact && grew
+          ? { ok: true }
+          : { ok: false, step: '幼儿 7 天', reason: 'dependents-not-held' },
+      );
     },
   },
   {
@@ -3606,6 +3611,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       '婴儿的监护人去世：监护按家里的顺序登记移交给下一位大人，孩子照样有人喂；家里大人都不在了，由镇上接手，镇财政出钱，孩子照样吃上饭（守恒）',
     role: '婴儿 + 家里的大人',
     count: 150,
+    customizeDefinition: withDetailedDependentBodies,
     vitality: true,
     run: async (h) => {
       const state = () => h.runtime.state;
@@ -3732,6 +3738,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       '没有心智的婴儿连着三天由监护人从家里的存粮或用家里的钱买来喂，饱腹度不掉；监护人出门不在，孩子饿得直哭，在场的人看得见，监护人的账上写着',
     role: '婴儿 + 监护人',
     count: 150,
+    customizeDefinition: withDetailedDependentBodies,
     run: async (h) => {
       const state = () => h.runtime.state;
       const infant = wardsWithoutMind(state()).find(

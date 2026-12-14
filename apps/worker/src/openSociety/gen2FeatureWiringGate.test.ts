@@ -6,9 +6,11 @@
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import { describe, expect, test } from 'vitest';
 import {
   auditGen2FeatureWiring,
+  COARSENED_BY_ROI_GEN2,
   KNOWN_GEN2_WIRING_GAPS,
   WIRED_GEN2_FEATURES,
 } from './gen2FeatureWiringGate';
@@ -61,5 +63,14 @@ describe('county-g2 enabled-feature wiring gate', () => {
   test('condition-sources-v2 is no longer enabled as a dead switch in county-g2', () => {
     const report = auditGen2FeatureWiring(REPO_ROOT);
     expect(report.enabled.some((e) => e.feature === 'condition-sources-v2')).toBe(false);
+  });
+
+  test('coarsened-by-ROI switches are on in every county-g2 band', () => {
+    for (const band of [40, 150, 300] as const)
+      for (const row of COARSENED_BY_ROI_GEN2)
+        expect(
+          row.isCoarse(countyTownG2DefinitionFor(band)),
+          `${row.feature} in band ${band}`,
+        ).toBe(true);
   });
 });

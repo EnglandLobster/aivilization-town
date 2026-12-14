@@ -459,6 +459,13 @@ export const CHILDHOOD_VERSION = 'childhood-v1';
  */
 export type ChildhoodTerms = {
   readonly version: typeof CHILDHOOD_VERSION;
+  /**
+   * The one switch for dependents (children without a mind): `not-simulated` leaves their
+   * satiety, energy and health out of time advancement and out of ageing mortality, so they grow up
+   * and wake at the brain threshold but never starve, tire or fall ill (coarsened per ROI: it
+   * changes no decision a resident makes). Absent keeps the item-by-item body (and its care code).
+   */
+  readonly dependentBodies?: 'not-simulated';
   readonly care: {
     readonly version: 'guardian-household-routine-v1';
     /** The guardian feeds the child when the child's satiety is below this (0–100). */
@@ -703,6 +710,8 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   const ch = terms.childhood;
   if (ch !== undefined) {
     if (!isRecord(ch) || ch.version !== CHILDHOOD_VERSION) throw new Error('childhood:version');
+    if (ch.dependentBodies !== undefined && ch.dependentBodies !== 'not-simulated')
+      throw new Error('childhood:dependentBodies');
     const c = ch.care;
     const percent = (value: unknown) => nonNegative(value) && (value as number) <= 100;
     if (

@@ -2197,6 +2197,9 @@ export class OpenSocietyRuntime {
             commandType: 'AdvanceSimulationTime',
             payload: { deltaMs: to - before.world.clock.now },
             ...(moodSocial === undefined ? {} : { moodSocialByAgent: moodSocial }),
+            ...(before.childhood?.dependentBodies === 'not-simulated'
+              ? { bodyDecayExemptAgentIds: new Set(wardsWithoutMind(before)) }
+              : {}),
           });
           return { step, after: applyTimeStep(before, { worldEvents: step }, stepTables) };
         };
@@ -2458,6 +2461,12 @@ export class OpenSocietyRuntime {
       const agent = this.state.world.agents[id];
       if (agent === undefined || this.state.residents[id]?.deceased !== undefined) continue;
       if (agent.physiology.health <= 0) continue;
+      // Dependents are not simulated item by item (`childhood.dependentBodies`): no decline, no death.
+      if (
+        this.state.childhood?.dependentBodies === 'not-simulated' &&
+        ledger.residents[id]?.brain === 'none'
+      )
+        continue;
       const age = residentAgeDays(ledger, id, at);
       const decline = healthDeclinePerDay(age, ledger.aging);
       const roll = createSeededRandom(

@@ -12,6 +12,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { townDefinitionReference } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -51,14 +52,28 @@ function advanceTo(runtime: OpenSocietyRuntime, target: number, tag: string) {
   }
 }
 
+/**
+ * The detailed dependent body (a child's satiety, energy and health item by item), which county-g2
+ * runs off (`childhood.dependentBodies`): these tests prove the care code that stays behind it.
+ */
 function createG2Town(seed = 'starvation-closure-1') {
   const dir = mkdtempSync(join(tmpdir(), 'starvation-closure-'));
   dirs.push(dir);
-  const runtime = new OpenSocietyRuntime(
-    dir,
-    createTownManifest({ profile: 'county-g2', count: 150, seed, ...townV2LifeFeatures(1) }),
-  );
-  return runtime;
+  const base = createTownManifest({
+    profile: 'county-g2',
+    count: 150,
+    seed,
+    ...townV2LifeFeatures(1),
+  });
+  const definition = base.townDefinition!;
+  const { dependentBodies: _coarse, ...childhood } = definition.gen2!.childhood!;
+  void _coarse;
+  const detailed = { ...definition, gen2: { ...definition.gen2!, childhood } };
+  return new OpenSocietyRuntime(dir, {
+    ...base,
+    townDefinition: detailed,
+    provenance: { ...base.provenance, townDefinition: townDefinitionReference(detailed) },
+  });
 }
 
 describe('starvation & basic life-loop closure', () => {

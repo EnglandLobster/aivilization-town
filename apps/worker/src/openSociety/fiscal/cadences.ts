@@ -34,6 +34,7 @@ import {
 } from '@aivilization/premises';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { guardianOf } from '@aivilization/society';
+import { wardsWithoutMind } from '../household/wardCare';
 import {
   applyWorldEvent,
   chargeSectorTax,
@@ -297,8 +298,14 @@ export function advanceFiscalCadences(input: {
 
         const updatedFields = environmentFieldLedgerOf(world)!;
         const travelling = world.transitByAgent ?? {};
+        const dependents: ReadonlySet<string> =
+          input.state.childhood?.dependentBodies === 'not-simulated'
+            ? new Set(wardsWithoutMind(input.state))
+            : new Set();
         for (const residentId of Object.keys(input.state.residents).sort()) {
           if (input.state.residents[residentId]?.deceased !== undefined) continue;
+          // Dependents' bodies are not simulated (`childhood.dependentBodies`): no exposure harm.
+          if (dependents.has(residentId)) continue;
           const agent = world.agents[residentId];
           if (
             agent === undefined ||

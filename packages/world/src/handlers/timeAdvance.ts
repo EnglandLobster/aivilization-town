@@ -251,6 +251,8 @@ export type AdvanceSimulationTimeInput = {
    * facts at the start of this advance and constant over it. Ignored by v1; absent means none.
    */
   readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
+  /** Bodies this advance leaves alone: no hunger, tiredness, illness or mood settlement. */
+  readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
   readonly timeSettlementAmortization?: { readonly buckets: number };
   readonly nextSequence: number;
 };
@@ -662,7 +664,11 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     if (budgetInSettlement) settleBudgetThrough(currentSettlementTime);
     let eventStart = events.length;
     const agents = (endingAt.get(currentSettlementTime) ?? [])
-      .filter((agent) => !deceasedAgentIds.has(agent.agentId))
+      .filter(
+        (agent) =>
+          !deceasedAgentIds.has(agent.agentId) &&
+          input.bodyDecayExemptAgentIds?.has(agent.agentId) !== true,
+      )
       .map((agent) => settlementProjection.agents[agent.agentId] ?? agent);
     const currentInterval = (agent: WorldAgentState) => {
       const interval = intervalEndingAt.get(agent.agentId)?.get(currentSettlementTime);

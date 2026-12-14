@@ -343,6 +343,8 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // trades). Repository choices after 劳动法 §15 and 《未成年工特殊保护规定》.
   childhood: {
     version: 'childhood-v1',
+    // Coarsened per ROI: a child without a mind does not starve, tire or fall ill item by item.
+    dependentBodies: 'not-simulated',
     care: {
       version: 'guardian-household-routine-v1',
       feedBelowSatiety: 60,

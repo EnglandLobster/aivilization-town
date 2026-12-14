@@ -3463,7 +3463,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         );
       const ledger = (
         (
-          h.runtime.context(found!.guardianId) as {
+          h.runtime.context(found.guardianId) as {
             stakes?: { lines: readonly { text: string }[] };
           }
         ).stakes?.lines ?? []

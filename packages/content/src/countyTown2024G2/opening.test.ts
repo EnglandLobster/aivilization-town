@@ -102,7 +102,7 @@ describe('county-g2 opening tune', () => {
       const capacities = new Map(
         definition.spatial.places
           .filter((place) => place.type === '住宅')
-          .map((place) => [place.locationId, place.capacity]),
+          .map((place) => [place.locationId, place.capacity ?? 0]),
       );
       const occupancy = new Map<string, number>();
       for (const resident of opening.residents)

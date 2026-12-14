@@ -1822,7 +1822,6 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
       const powerSalesBefore = power0.cumulativeSales;
       const waterSalesBefore = water0.cumulativeSales;
-      const bankerCashBefore = h.agent(bankerId).balance;
       const eventsBefore = h.runtime.state.worldSequence;
 
       // Advance across the compressed billing cadence (periodDays = 2 days).
@@ -1843,23 +1842,33 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const waterAfter = h.runtime.state.world.enterprises['water-works']!;
       const powerRevenueRise = powerAfter.cumulativeSales - powerSalesBefore;
       const waterRevenueRise = waterAfter.cumulativeSales - waterSalesBefore;
-      const payingCashDrop = bankerCashBefore - h.agent(bankerId).balance;
+      // Whose account paid the bills, from the bills' own transactions (a salaried official's net
+      // balance can rise the same days; the utility payment is a debit on its account).
+      const bankerPaid = [...paidPowerBills, ...paidWaterBills].filter(
+        (ev) => (ev.payload as { payerAccountId?: string }).payerAccountId === bankerId,
+      );
+      const bankerUtilityDebits = bankerPaid.reduce(
+        (sum, ev) => sum + Number((ev.payload as { amount?: number }).amount ?? 0),
+        0,
+      );
+      const bankerUtilityCredits = powerRevenueRise + waterRevenueRise;
       const billingOk =
         paidPowerBills.length > 0 &&
         paidWaterBills.length > 0 &&
         powerRevenueRise > 0 &&
         waterRevenueRise > 0 &&
-        payingCashDrop > 0;
+        bankerUtilityDebits > 0 &&
+        bankerUtilityCredits > 0;
       h.record(
         '家庭现金缴水电费且变电所/供水站营收上升',
         billingOk,
-        `实缴电费 ${paidPowerBills.length} 户(+${(powerRevenueRise / 100).toFixed(2)}元)，水费 ${paidWaterBills.length} 户(+${(waterRevenueRise / 100).toFixed(2)}元)`,
+        `实缴电费 ${paidPowerBills.length} 户(+${(powerRevenueRise / 100).toFixed(2)}元)，水费 ${paidWaterBills.length} 户(+${(waterRevenueRise / 100).toFixed(2)}元)；缴费户扣款 ${(bankerUtilityDebits / 100).toFixed(2)} 元`,
       );
       if (!billingOk) {
         return {
           ok: false,
           step: '家庭缴费入国营水电站营收',
-          reason: `paidPower=${paidPowerBills.length},paidWater=${paidWaterBills.length},powerRev=${powerRevenueRise},waterRev=${waterRevenueRise},cashDrop=${payingCashDrop}`,
+          reason: `paidPower=${paidPowerBills.length},paidWater=${paidWaterBills.length},powerRev=${powerRevenueRise},waterRev=${waterRevenueRise},bankerPaid=${bankerUtilityDebits}`,
         };
       }
 

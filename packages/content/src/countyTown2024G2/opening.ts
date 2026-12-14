@@ -2,7 +2,7 @@
  * Opening tuning for the 150/300 county-g2 bands (owner request 2026-12-14: turn the opening into a
  * good opening).
  *
- * What the 2023-13 owner decision left out was the town's ordinary working life: `owners-only`
+ * What the 2026-12-13 owner decision left out was the town's ordinary working life: `owners-only`
  * started every firm with its proprietor alone (one partnership hand elsewhere), so 49 of the 90
  * working-age adults in the 150 band had no job and the town's shops were one-person stalls with
  * no capital for a second hand. This module adjusts only opening facts, before any rule runs:
@@ -13,12 +13,15 @@
  * - firm capital: working capital scaled with the band and with each firm's opening payroll
  *   (`HIRING_BUFFER_CENTS_PER_EMPLOYEE`), so a firm can pay its people and its first inputs;
  * - household cash: balances by what a person is in town (proprietor, wage earner, elder, person
- *   without work, child) instead of one flat lottery for every adult, so the town has plain
- *   differences between poor and better-off households without extremes.
+ *   without work, student) instead of one flat lottery for every adult, so the town has plain
+ *   differences between poor and better-off households without extremes;
+ * - homes: households are packed within each home's opening capacity (`g2HomeCapacity`): 20 beds
+ *   per home in the 150 band and 40 in the 300 band, about 94% taken, so a lodger fits while a
+ *   new household has reason to apply for land and build (the housing check, 2026-12-14).
  *
  * The 40-resident fishbowl is assembled by hand from roles and already carries its own working
- * households and three people without work; it is left unchanged here. No goods, recipes, prices,
- * wages, rents, taxes or decisions change.
+ * households and three people without work; only its homes are packed to 6 beds each in
+ * `fishbowl.ts`. No goods, recipes, prices, wages, rents, taxes or decisions change.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
 import { deepFreeze } from '../deepFreeze';

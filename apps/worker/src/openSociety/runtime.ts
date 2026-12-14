@@ -20,6 +20,7 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
+import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import {
   isW3FeatureOperation,
   runW3FeatureOperation,
@@ -4152,6 +4153,25 @@ export class OpenSocietyRuntime {
     }
     // W3 (W3.F): one dispatch for the three block tables; each refuses a key the town did not
     // enable by name, and the commit carries the entry's fingerprint like every branch above.
+    if (isIndustryFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runIndustryFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
+        fingerprint,
+      );
+    }
     if (isW3FeatureOperation(operation))
       return this.featureOutcome(
         actorId,

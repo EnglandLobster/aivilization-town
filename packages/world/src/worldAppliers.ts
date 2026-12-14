@@ -46,6 +46,8 @@ import './interTownMigrationApplier';
 import './agreementSettlement';
 import './clinicCareApplier';
 import './gen2DomainApplier';
+// Industry S2: transformation trials and product definitions.
+import './industryApplier';
 
 export {
   applyRegisteredWorldEvent,

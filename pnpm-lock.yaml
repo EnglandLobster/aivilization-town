@@ -306,7 +306,11 @@ importers:
         specifier: workspace:*
         version: link:../society
 
-  packages/industry: {}
+  packages/industry:
+    dependencies:
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/information:
     dependencies:

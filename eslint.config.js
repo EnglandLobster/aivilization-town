@@ -28,7 +28,7 @@ const WORKSPACE_LAYERS = {
   // Industry S0 leaves: use/transformation/product contracts and the unified service-order
   // envelope. Both point downward only; commerce reads the use-requirement value object, and
   // services reads the same requirement for state-changing work.
-  'packages/industry': [],
+  'packages/industry': ['sim-core'],
   'packages/services': ['industry'],
   'packages/commerce': ['authority', 'economy', 'industry'],
   'packages/collaboration': ['authority'],

@@ -236,6 +236,7 @@ export * from './w4Metro';
 // during W5.
 export * from './civTerms';
 export * from './gen2Terms';
+export * from './industryTerms';
 export * from './interTownEvents';
 export * from './civilizationDefinition';
 export * from './civPresence';
@@ -261,3 +262,7 @@ export * from './standingCrops';
 export * from './outwork';
 export * from './stateOwned';
 export * from './publicAppointments';
+
+export * from './industryEvents';
+export * from './industryProjection';
+export * from './handlers/industry';

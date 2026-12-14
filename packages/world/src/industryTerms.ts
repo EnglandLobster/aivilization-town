@@ -1,0 +1,73 @@
+/**
+ * The `industry` part of a town definition: the frozen seed use-space, seed transformation
+ * methods and the transformation policy. Definition data only; the evaluator and registry are
+ * code plus policy version.
+ */
+import {
+  assertMethodSpec,
+  assertUseSpaceTerms,
+  auditMethodSpec,
+  methodFitsUseSpace,
+  type MethodSpec,
+  type UseSpaceTerms,
+} from '@aivilization/industry';
+
+export const INDUSTRY_TERMS_VERSION = 'industry-terms-v1' as const;
+export const TRANSFORMATION_POLICY_VERSION = 'transformation-policy-v1' as const;
+
+export type TransformationPolicyTerms = {
+  readonly version: typeof TRANSFORMATION_POLICY_VERSION;
+  /** Maximum provenance depth of an input batch accepted by a transformation. */
+  readonly maxDepth: number;
+};
+
+export type IndustryTerms = {
+  readonly version: typeof INDUSTRY_TERMS_VERSION;
+  readonly useSpace: UseSpaceTerms;
+  readonly methods: readonly MethodSpec[];
+  readonly policy: TransformationPolicyTerms;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Throws `invalid-industry-terms:<detail>`. */
+export function assertIndustryTerms(terms: IndustryTerms): void {
+  if (!isRecord(terms)) throw new Error('invalid-industry-terms:shape');
+  if (terms.version !== INDUSTRY_TERMS_VERSION)
+    throw new Error(`invalid-industry-terms:version:${String(terms.version)}`);
+  try {
+    assertUseSpaceTerms(terms.useSpace);
+  } catch (error) {
+    throw new Error(
+      `invalid-industry-terms:use-space:${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!Array.isArray(terms.methods) || terms.methods.length === 0)
+    throw new Error('invalid-industry-terms:methods');
+  const ids = new Set<string>();
+  const listedMethods: readonly MethodSpec[] = terms.methods;
+  for (const method of listedMethods) {
+    try {
+      assertMethodSpec(method);
+      if (!methodFitsUseSpace(method, terms.useSpace)) throw new Error('use-space-mismatch');
+      const audit = auditMethodSpec(method, terms.useSpace);
+      if (!audit.ok)
+        throw new Error(
+          audit.findings.map((finding) => `${finding.code}:${finding.detail}`).join(','),
+        );
+    } catch (error) {
+      throw new Error(
+        `invalid-industry-terms:method:${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (ids.has(method.methodId))
+      throw new Error(`invalid-industry-terms:duplicate-method:${method.methodId}`);
+    ids.add(method.methodId);
+  }
+  const policy = terms.policy;
+  if (!isRecord(policy) || policy.version !== TRANSFORMATION_POLICY_VERSION)
+    throw new Error('invalid-industry-terms:policy:version');
+  if (!Number.isSafeInteger(policy.maxDepth) || policy.maxDepth < 1)
+    throw new Error('invalid-industry-terms:policy:max-depth');
+}

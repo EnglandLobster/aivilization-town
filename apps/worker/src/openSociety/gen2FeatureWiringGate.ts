@@ -19,6 +19,7 @@ import {
   type CountyG2Size,
 } from '@aivilization/content/countyTown2024G2';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
+import { enabledIndustryFeaturesOfDefinition } from './industryFeatureSelection';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
@@ -870,34 +871,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
   },
   // ---- W3 knowledge, patents, custom venues & franchise (Batch 4) ----
   {
-    feature: 'research-trials-v1',
-    wave: 'w2b',
-    summary:
-      'Research trials (start and complete) exposed in 组织 App gated by input stock and trial cap.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('research\.(?:start|complete)'/u,
-        note: '组织 App exposes research.start and research.complete handles',
-      },
-    ],
-  },
-  {
-    feature: 'invention-registry-v1',
-    wave: 'w2b',
-    summary:
-      'Completed research trials register as inventions in 组织 App with treasury fee settlement.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('invention\.register'/u,
-        note: '组织 App exposes invention.register handles',
-      },
-    ],
-  },
-  {
     feature: 'knowledge-transfer-v1',
     wave: 'w2b',
     summary:
@@ -908,19 +881,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: W3_KNOWLEDGE_PROVIDERS_FILE,
         pattern: /feature\('knowledge\.teach'/u,
         note: '组织 App exposes knowledge.teach handles',
-      },
-    ],
-  },
-  {
-    feature: 'composite-invention-v1',
-    wave: 'w3',
-    summary: 'Cross-family composite inventions register and produce through 组织 and 市集 Apps.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('composite\.(?:register|produce)'/u,
-        note: '组织 and 市集 Apps expose composite.register and composite.produce handles',
       },
     ],
   },
@@ -1181,6 +1141,67 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  // ---- Industry S2: use-space, transformation laws and product registry ----
+  {
+    feature: 'use-space-v1',
+    wave: 'industry',
+    summary:
+      'Frozen attribute-space-v2 profiles feed gen2 trial suggestions, requirement matching and the trial evaluator.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /suggestTrials\(/u,
+        note: '组织 App lists "try one of these now" suggestions from the actor inventory, tools, sites and demands',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/industry.ts',
+        pattern: /evaluateTransformation\(/u,
+        note: 'Transformation trials match batch profiles against requirements and evaluate the frozen use-space',
+      },
+    ],
+  },
+  {
+    feature: 'transformation-laws-v1',
+    wave: 'industry',
+    summary:
+      'Real transformation trials (consume inputs, occupy work time, deterministic failure/success) in 组织 App.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('industry\.trial'/u,
+        note: '组织 App starts a menu suggestion by naming the trial product',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/industry.ts',
+        pattern: /handleTransformationTrial\(/u,
+        note: 'World handler evaluates the seven-family law and commits real consumption/work facts',
+      },
+    ],
+  },
+  {
+    feature: 'product-registry-v1',
+    wave: 'industry',
+    summary:
+      'Content-addressed product definitions register from successful trials and support labels, patents and teaching.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: W3_KNOWLEDGE_PROVIDERS_FILE,
+        pattern: /feature\('industry\.register'/u,
+        note: '组织 App registers successful trials as versioned product definitions',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/industry.ts',
+        pattern: /handleProductDefinitionRegistration\(/u,
+        note: 'World handler audits and registers content-addressed definitions',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1393,30 +1414,15 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
 ];
 
 /**
- * Industry S0 contracts registered in the central feature registry and kept OFF in every county-g2
- * band until their wiring step lands with concrete production evidence. Turning one on in a band
- * fails this gate (and this list must be updated in the same step that wires it).
+ * Industry contracts not yet wired into county-g2, kept OFF in every band until their wiring step
+ * lands with concrete production evidence. Turning one on in a band fails this gate (and this list
+ * must be updated in the same step that wires it).
  */
 export const PLANNED_OFF_GEN2_FEATURES: readonly {
   readonly feature: string;
   readonly wave: FeatureWave;
   readonly summary: string;
 }[] = [
-  {
-    feature: 'use-space-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：用途坐标与要求匹配；S1 接线前在 county-g2 保持关闭。',
-  },
-  {
-    feature: 'transformation-laws-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：闭集转化规律；S2 接线前在 county-g2 保持关闭。',
-  },
-  {
-    feature: 'product-registry-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：版本化产品定义登记；S2 接线前在 county-g2 保持关闭。',
-  },
   {
     feature: 'factory-lines-v1',
     wave: 'industry',
@@ -1478,6 +1484,8 @@ export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
       for (const key of enabledW3FeaturesOfDefinition(definition)) record(key, 'w3', count);
       for (const key of enabledW4FeaturesOfDefinition(definition)) record(key, 'w4', count);
       for (const key of enabledG2FeaturesOf(definition)) record(key, 'g2', count);
+      for (const key of enabledIndustryFeaturesOfDefinition(definition))
+        record(key, 'industry', count);
       record('social-need-v1', 'social-lab', count);
       if (definition.gen2?.governance !== undefined) record('town-voice-v1', 'g2', count);
       continue;

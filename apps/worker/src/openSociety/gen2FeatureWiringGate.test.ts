@@ -76,7 +76,7 @@ describe('county-g2 enabled-feature wiring gate', () => {
     expect(report.enabled.some((e) => e.feature === 'condition-sources-v2')).toBe(false);
   });
 
-  test('Industry S0 switches are registered in the feature registry and stay off in county-g2', () => {
+  test('Industry switches are registered and only wired steps are enabled in county-g2', () => {
     const report = auditGen2FeatureWiring(REPO_ROOT);
     const enabled = new Set(report.enabled.map((entry) => entry.feature));
     expect(INDUSTRY_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...INDUSTRY_FEATURE_KEYS]);
@@ -85,12 +85,15 @@ describe('county-g2 enabled-feature wiring gate', () => {
         (row) => row.enabledByDefault === false && row.wave === 'industry',
       ),
     ).toBe(true);
-    expect(PLANNED_OFF_GEN2_FEATURES.map((row) => row.feature)).toEqual([...INDUSTRY_FEATURE_KEYS]);
-    for (const row of INDUSTRY_FEATURE_REGISTRY) {
+    for (const row of INDUSTRY_FEATURE_REGISTRY)
       expect(FEATURE_REGISTRY.some((entry) => entry.key === row.key)).toBe(true);
-      expect(enabled.has(row.key), `${row.key} must stay off`).toBe(false);
-    }
+    for (const key of ['use-space-v1', 'transformation-laws-v1', 'product-registry-v1'] as const)
+      expect(enabled.has(key), `${key} must be wired on in S2`).toBe(true);
+    for (const key of PLANNED_OFF_GEN2_FEATURES.map((row) => row.feature))
+      expect(enabled.has(key), `${key} must stay off until its wiring step`).toBe(false);
     for (const row of PLANNED_OFF_GEN2_FEATURES) expect(row.wave).toBe('industry');
+    for (const key of ['research-trials-v1', 'invention-registry-v1', 'composite-invention-v1'])
+      expect(enabled.has(key), `${key} was replaced in generation 2`).toBe(false);
   });
 
   test('coarsened-by-ROI switches are on in every county-g2 band', () => {

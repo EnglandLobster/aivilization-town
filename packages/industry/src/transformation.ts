@@ -470,6 +470,14 @@ export type MethodEvaluationToolWear = {
   readonly remainingDurability: number;
 };
 
+export type MethodEvaluationOutcome = 'success' | 'degraded' | 'failed';
+
+export type MethodEvaluationEnvironmentUsed = {
+  readonly areaUnits?: number;
+  readonly seasons?: readonly string[];
+  readonly naturalStock?: number;
+};
+
 export type MethodEvaluationSuccess = {
   readonly ok: true;
   readonly consumed: readonly MethodEvaluationConsumption[];
@@ -478,7 +486,12 @@ export type MethodEvaluationSuccess = {
   readonly workMs: number;
   readonly durationMs: number;
   readonly energyUsed: number;
+  readonly energyLoss?: number;
   readonly toolWear: readonly MethodEvaluationToolWear[];
+  /** The trial's physical outcome: a failed trial still consumes its inputs and time. */
+  readonly outcome?: MethodEvaluationOutcome;
+  readonly failureReason?: string;
+  readonly environmentUsed?: MethodEvaluationEnvironmentUsed;
 };
 
 export type MethodEvaluationRefusal = {

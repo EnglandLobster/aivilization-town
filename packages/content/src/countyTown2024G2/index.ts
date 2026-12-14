@@ -11,3 +11,4 @@ export * from './standingCrops';
 export * from './stateOwned';
 export * from './outwork';
 export * from './growthClock';
+export * from './industry';

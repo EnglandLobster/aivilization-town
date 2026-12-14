@@ -85,6 +85,7 @@ import { foundOpeningTitles } from './housing/openingTenure';
 import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
+import { enabledIndustryFeaturesOfDefinition } from './industryFeatureSelection';
 import { foundW4WorldSlices } from './w4Founding';
 import { foundOpeningPractice } from './workProficiency';
 import { foundOpeningEquipment } from './equipment';
@@ -1515,6 +1516,9 @@ export function createOpenSocietyManifest(input: {
     ...(enabledG2FeaturesOf(definition).length === 0
       ? {}
       : { enabledG2Features: enabledG2FeaturesOf(definition) }),
+    ...(enabledIndustryFeaturesOfDefinition(definition).length === 0
+      ? {}
+      : { enabledIndustryFeatures: enabledIndustryFeaturesOfDefinition(definition) }),
     ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }

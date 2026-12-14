@@ -1,25 +1,23 @@
 /**
- * Generation-2 affordance providers for research trials, inventions, knowledge transfer,
- * cross-family composite inventions, patents & live infringement suits (`infringingRuns`),
- * custom venues (`custom-venue-v1`), and franchise formats/agreements/signs/royalties
- * (`franchise-v1`).
- *
- * Every handle checks objective world preconditions (stock, balance, lease holding, trial caps,
- * charter suspension, seat availability, unpaid royalties) so no dead menu entry is exposed.
+ * Generation-2 affordance providers for product-definition trials, product registry/labels,
+ * knowledge transfer, patents & live infringement suits, custom venues and franchise formats.
+ * The old research/invention/composite menu paths were removed in S2 and replaced by the
+ * "try one of these now" trial suggestions and content-addressed product definitions.
  */
 import {
   charterSuspendsActor,
   commerceFreedomStateOf,
-  compositesOf,
   formatsOf,
   franchiseOutletTakings,
   franchiseSignsOf,
   infringingRuns,
+  industryStateOf,
   patentsOf,
   registryStateOf,
-  researchStateOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
+import { suggestTrials, type TrialSuggestion } from '@aivilization/industry';
+import { industryOwnerContexts } from '../industry/query';
 import { yuanText } from '../units/humanUnits';
 import {
   nameOf,
@@ -36,86 +34,53 @@ const hasW2b = (c: AffordanceContext, key: string): boolean =>
 const hasW3 = (c: AffordanceContext, key: string): boolean =>
   ((c.manifest.enabledW3Features ?? []) as readonly string[]).includes(key);
 
+const hasIndustry = (c: AffordanceContext, key: string): boolean =>
+  ((c.manifest.enabledIndustryFeatures ?? []) as readonly string[]).includes(key);
+
 const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
   name: 'feature.invoke',
   arguments: { operation, payload: JSON.stringify(payload) },
 });
 
-const ROOT_TO_LAW_HINT: Readonly<Record<string, string>> = {
-  'recipe:noodles': 'make-noodles',
-  'recipe:bricks': 'fire-bricks',
-  'recipe:flour': 'mill-flour',
+const DIMENSION_LABEL: Readonly<Record<string, string>> = {
+  mass: '分量',
+  energy: '热能',
+  nutrition: '营养',
+  warmth: '保暖',
+  strength: '结实',
+  durability: '耐用',
+  purity: '纯净',
+  utility: '好用',
 };
 
-function refPoolPrice(
-  pools: Readonly<
-    Record<
-      string,
-      {
-        readonly commodity: string;
-        readonly currencyReserve: number;
-        readonly commodityReserve: number;
-      }
-    >
-  >,
-  commodity: string,
-): number {
-  const pool = Object.values(pools).find((p) => p.commodity === commodity);
-  return pool === undefined || pool.commodityReserve <= 0
-    ? 0
-    : pool.currencyReserve / pool.commodityReserve;
-}
+const FAMILY_LABEL: Readonly<Record<string, string>> = {
+  mix: '混合',
+  heat: '加热',
+  cut: '切割',
+  assemble: '组装',
+  refine: '提炼',
+  grow: '种养',
+  extract: '采集',
+};
 
-function rootFamilyOf(
-  records: Readonly<Record<string, { readonly spec: { readonly parentArtifactId: string } }>>,
-  artifactId: string,
-): string {
-  let cur = artifactId;
-  const seen = new Set<string>();
-  while (!seen.has(cur) && records[cur] !== undefined) {
-    seen.add(cur);
-    cur = records[cur]!.spec.parentArtifactId;
-  }
-  return cur;
-}
-
-function compositeInputsFor(
-  c: AffordanceContext,
-  specificationId: string,
-): Readonly<Record<string, number>> | undefined {
-  const w = c.state.world;
-  const composites = compositesOf(w).records;
-  const record = composites[specificationId];
-  if (record === undefined) return undefined;
-  const laws = c.manifest.townDefinition?.w2?.combinationLaws ?? [];
-  const registry = registryStateOf(w)?.registry.records ?? {};
-  const needed: Record<string, number> = {};
-  for (const parent of record.spec.parents) {
-    const qty = record.quantities[parent.artifactId] ?? 0;
-    if (!(qty > 0)) return undefined;
-    let commodity: string | undefined;
-    const compParent = composites[parent.artifactId];
-    if (compParent !== undefined) {
-      commodity = compParent.spec.outputCommodity;
-    } else {
-      const reg = registry[parent.artifactId];
-      if (reg !== undefined) {
-        commodity = laws.find((l) => l.lawId === reg.spec.lawId)?.outputCommodity;
-      }
-    }
-    if (commodity === undefined) return undefined;
-    needed[commodity] = Math.round(((needed[commodity] ?? 0) + qty) * 1e9) / 1e9;
-  }
-  return needed;
-}
-
-function hasAllInputs(
-  inventory: Readonly<Record<string, number>>,
-  needed: Readonly<Record<string, number>>,
-): boolean {
-  return Object.entries(needed).every(
-    ([commodity, qty]) => (inventory[commodity] ?? 0) + 1e-9 >= qty,
-  );
+function suggestionLabel(suggestion: TrialSuggestion): string {
+  const useText = suggestion.inputs
+    .flatMap((input) => input.batches.map((batch) => `${batch.definitionId}×${batch.quantity}`))
+    .join('+');
+  const profileText = suggestion.predictedProfile
+    .filter((range) => range.max > 1e-6)
+    .sort((left, right) => right.max - left.max)
+    .slice(0, 3)
+    .map(
+      (range) =>
+        `${DIMENSION_LABEL[range.dimensionId] ?? range.dimensionId} ${range.min.toFixed(2)}~${range.max.toFixed(2)}`,
+    )
+    .join('、');
+  const hours = suggestion.estimatedWorkMs / 3_600_000;
+  const workText =
+    hours < 1 ? `约 ${Math.max(1, Math.round(hours * 60))} 分钟` : `约 ${hours.toFixed(1)} 小时`;
+  const demand = suggestion.demandCallBrief === undefined ? '' : `；${suggestion.demandCallBrief}`;
+  return `试做：用 ${useText}（${FAMILY_LABEL[suggestion.family] ?? suggestion.family}）→ 预计 ${profileText || '新品'}，${workText}，料钱约 ${yuanText(suggestion.estimatedMaterialCostCents)}${demand}；text 写个名字就开做`;
 }
 
 export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
@@ -128,6 +93,7 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
       const now = w.clock.now;
       const def = c.manifest.townDefinition;
       const out: Affordance[] = [];
+      const industry = industryStateOf(w);
       const ownedEnterprises = Object.values(w.enterprises)
         .filter(
           (e) =>
@@ -141,133 +107,104 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
         )
         .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
 
-      // --- 1. Research Trials (`research-trials-v1`) ---
-      const researchTerms = def?.w2b?.researchTrials;
-      const infoClauses = def?.w2b?.information as Readonly<Record<string, unknown>> | undefined;
-      const invClause = infoClauses?.['invention-registry-v1'] as
-        | { readonly rootArtifactIds: readonly string[]; readonly registrationFee: number }
-        | undefined;
-      const laws = def?.w2?.combinationLaws ?? [];
-      const trials = researchStateOf(w)?.trials ?? {};
-
-      if (
-        hasW2b(c, 'research-trials-v1') &&
-        researchTerms !== undefined &&
-        invClause !== undefined
-      ) {
-        const ownTrials = Object.values(trials).filter((t) => t.setting.researcherId === c.actorId);
-        if (ownTrials.length < researchTerms.maxTrialsPerResident) {
-          for (const rootId of invClause.rootArtifactIds) {
-            const lawHint = ROOT_TO_LAW_HINT[rootId];
-            const law =
-              laws.find((l) => l.lawId === lawHint) ?? laws.find((l) => rootId.endsWith(l.lawId));
-            if (law === undefined) continue;
-            const weighted = law.primitives.find((p) => p.kind === 'weighted');
-            const rawSubs =
-              weighted !== undefined && weighted.inputIds.length > 0
-                ? weighted.inputIds.map((commodity, idx) => ({
-                    commodity,
-                    quantity: weighted.weights[idx] ?? 1,
-                  }))
-                : [];
-            if (rawSubs.length === 0) continue;
-            const baseCost = rawSubs.reduce(
-              (sum, s) => sum + s.quantity * refPoolPrice(w.marketPools, s.commodity),
-              0,
-            );
-            const outPrice = refPoolPrice(w.marketPools, law.outputCommodity);
-            const scale = baseCost > 0 && outPrice > baseCost ? Math.ceil(outPrice / baseCost) : 1;
-            const subs = rawSubs.map((s) => ({
-              commodity: s.commodity,
-              quantity: Math.round(s.quantity * scale * 1000) / 1000,
-            }));
-            const canAffordStock = subs.every(
-              (s) => (agent.inventory[s.commodity] ?? 0) + 1e-9 >= s.quantity,
-            );
-            if (!canAffordStock) continue;
-            const inputsDesc = subs.map((s) => `${s.commodity}×${s.quantity}`).join('+');
-            out.push({
-              identity: ['w3-research-start', rootId, law.lawId],
-              snapshot: [ownTrials.length],
-              label: `发起工艺研发试验（基于 ${rootId} / ${law.lawId}，投入 ${inputsDesc} → 产出 ${law.outputCommodity}）`,
-              call: () =>
-                feature('research.start', {
-                  parentArtifactId: rootId,
-                  lawId: law.lawId,
-                  substitutions: subs,
-                  technique: {
-                    technique: Math.min(
-                      law.technique.max,
-                      Math.round((law.technique.value + 0.05) * 1000) / 1000,
-                    ),
-                  },
-                }),
-            });
+      // --- 1. "Try one of these now" suggestions (review point 2) ---
+      if (hasIndustry(c, 'transformation-laws-v1') && def?.industry !== undefined) {
+        const suggestions: TrialSuggestion[] = [];
+        const seen = new Set<string>();
+        for (const owner of industryOwnerContexts({
+          state: c.state,
+          manifest: c.manifest,
+          definition: def,
+          actorId: c.actorId,
+        })) {
+          for (const suggestion of suggestTrials(owner.query)) {
+            if (seen.has(suggestion.suggestionId)) continue;
+            seen.add(suggestion.suggestionId);
+            suggestions.push(suggestion);
+            if (suggestions.length >= 4) break;
           }
+          if (suggestions.length >= 4) break;
         }
-
-        for (const trial of ownTrials
-          .filter((t) => t.completed === undefined)
-          .sort((a, b) => a.setting.trialId.localeCompare(b.setting.trialId, 'en'))) {
-          const law = laws.find((l) => l.lawId === trial.setting.lawId);
+        for (const suggestion of suggestions) {
           out.push({
-            identity: ['w3-research-complete', trial.setting.trialId],
-            snapshot: [trial.setting.lawId],
-            label: `完成研发试验 ${trial.setting.trialId}（${trial.setting.lawId} → ${law?.outputCommodity ?? ''}）`,
-            call: () =>
-              feature('research.complete', { trialId: trial.setting.trialId, quantity: 1 }),
-          });
-        }
-      }
-
-      // --- 2. Invention Registry (`invention-registry-v1`) ---
-      const registry = registryStateOf(w)?.registry;
-      if (hasW2b(c, 'invention-registry-v1') && invClause !== undefined) {
-        const registeredTrialIds = new Set(
-          Object.values(registry?.records ?? {}).map((r) => r.trialFactId),
-        );
-        const completedOwn = Object.values(trials)
-          .filter(
-            (t) =>
-              t.setting.researcherId === c.actorId &&
-              t.completed !== undefined &&
-              !registeredTrialIds.has(t.setting.trialId),
-          )
-          .sort((a, b) => a.setting.trialId.localeCompare(b.setting.trialId, 'en'));
-        for (const trial of completedOwn) {
-          if (agent.balance < invClause.registrationFee) continue;
-          out.push({
-            identity: ['w3-invention-register', trial.setting.trialId],
-            snapshot: [invClause.registrationFee],
-            label: `登记发明成果（试验 ${trial.setting.trialId}，${trial.setting.lawId}，登记费 ${yuanText(invClause.registrationFee)}）`,
-            call: () =>
-              feature('invention.register', {
-                trialId: trial.setting.trialId,
-                secrecy: 'public',
+            identity: ['industry-trial', suggestion.suggestionId],
+            snapshot: [
+              suggestion.methodId,
+              suggestion.estimatedWorkMs,
+              suggestion.estimatedMaterialCostCents,
+              suggestion.demandCallId ?? '',
+            ],
+            label: suggestionLabel(suggestion),
+            asks: ['text'],
+            call: ({ text }) =>
+              feature('industry.trial', {
+                suggestionId: suggestion.suggestionId,
+                displayName: text ?? suggestion.title,
               }),
           });
         }
       }
 
-      // --- 3. Knowledge Transfer (`knowledge-transfer-v1`) ---
+      // --- 2. Register a successful trial as a product definition ---
+      if (hasIndustry(c, 'product-registry-v1')) {
+        const registrable = Object.values(industry.trials)
+          .filter(
+            (trial) =>
+              trial.actorId === c.actorId &&
+              trial.registeredDefinitionId === undefined &&
+              (trial.evaluation.outcome ?? 'success') !== 'failed' &&
+              trial.evaluation.output.quantity > 0,
+          )
+          .sort((left, right) => left.trialId.localeCompare(right.trialId, 'en'));
+        for (const trial of registrable.slice(0, 3)) {
+          out.push({
+            identity: ['industry-register', trial.trialId],
+            snapshot: [trial.definitionId],
+            label: `登记试做成果「${trial.displayName}」为产品定义（${trial.methodId}，名字只是标签；内容寻址 ${trial.definitionId.slice(0, 12)}…）：直接做即可`,
+            call: () => feature('industry.register', { trialId: trial.trialId }),
+          });
+        }
+      }
+
+      // --- 3. Knowledge Transfer (`knowledge-transfer-v1`) over inventions and product definitions ---
+      const registry = registryStateOf(w)?.registry;
       if (hasW2b(c, 'knowledge-transfer-v1') && def?.w2b?.knowledgeTransfer !== undefined) {
-        const heldArtifacts = Object.values(registry?.records ?? {})
+        const heldLegacy = Object.values(registry?.records ?? {})
           .filter(
             (r) =>
               r.registrantId === c.actorId ||
               registry?.holdings[`${c.actorId}/${r.artifactId}`] !== undefined,
           )
-          .sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'));
-        for (const record of heldArtifacts.slice(0, 4)) {
-          out.push({
-            identity: ['w3-knowledge-teach', record.artifactId],
-            snapshot: [record.spec.lawId],
+          .sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'))
+          .slice(0, 2)
+          .map((record) => ({
+            artifactId: record.artifactId,
             label: `传授发明工艺 ${record.artifactId}（${record.spec.lawId}）：to=受教者 ID，amount=学费（元）；对方答应即传授`,
+            snapshot: record.spec.lawId,
+          }));
+        const heldProducts = Object.values(industry.products.definitions)
+          .filter(
+            (record) =>
+              record.registrantId === c.actorId ||
+              industry.products.holdings[`${c.actorId}/${record.definitionId}`] !== undefined,
+          )
+          .sort((a, b) => a.definitionId.localeCompare(b.definitionId, 'en'))
+          .slice(0, 3)
+          .map((record) => ({
+            artifactId: record.definitionId,
+            label: `传授产品工艺「${record.displayName}」（${record.definition.method.methodId}，${record.definitionId.slice(0, 12)}…）：to=受教者 ID，amount=学费（元）；对方答应即传授`,
+            snapshot: record.displayName,
+          }));
+        for (const held of [...heldProducts, ...heldLegacy].slice(0, 4)) {
+          out.push({
+            identity: ['w3-knowledge-teach', held.artifactId],
+            snapshot: [held.snapshot],
+            label: held.label,
             needs: 'amount',
             asks: ['to'],
             call: ({ amountCents, to }) =>
               feature('knowledge.teach', {
-                artifactId: record.artifactId,
+                artifactId: held.artifactId,
                 counterpartyId: to ?? '',
                 fee: amountCents / 100,
               }),
@@ -275,107 +212,28 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
         }
       }
 
-      // --- 4. Composite Inventions (`composite-invention-v1`) ---
-      const compTerms = def?.w3?.composite;
-      const composites = compositesOf(w);
-      if (hasW3(c, 'composite-invention-v1') && compTerms !== undefined) {
-        const regRecords = registry?.records ?? {};
-        const myInventions = Object.values(regRecords)
-          .filter(
-            (r) =>
-              r.registrantId === c.actorId ||
-              registry?.holdings[`${c.actorId}/${r.artifactId}`] !== undefined,
-          )
-          .sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'));
-
-        if (agent.balance >= compTerms.registrationFee && myInventions.length >= 2) {
-          const existingPairs = new Set(
-            Object.values(composites.records).map((rec) =>
-              rec.spec.parents
-                .map((p) => p.artifactId)
-                .sort()
-                .join('|'),
-            ),
-          );
-          let shown = 0;
-          for (let i = 0; i < myInventions.length && shown < 3; i += 1) {
-            for (let j = i + 1; j < myInventions.length && shown < 3; j += 1) {
-              const a = myInventions[i]!;
-              const b = myInventions[j]!;
-              if (rootFamilyOf(regRecords, a.artifactId) === rootFamilyOf(regRecords, b.artifactId))
-                continue;
-              const pairKey = [a.artifactId, b.artifactId].sort().join('|');
-              if (existingPairs.has(pairKey)) continue;
-              const lawA = laws.find((l) => l.lawId === a.spec.lawId);
-              const lawB = laws.find((l) => l.lawId === b.spec.lawId);
-              if (lawA === undefined || lawB === undefined) continue;
-              const outCommodity = lawA.outputCommodity;
-              shown += 1;
-              out.push({
-                identity: ['w3-composite-register', a.artifactId, b.artifactId],
-                snapshot: [compTerms.registrationFee],
-                label: `登记复合发明（合并 ${a.spec.lawId}+${b.spec.lawId} → 产出 ${outCommodity}，登记费 ${yuanText(compTerms.registrationFee)}）：text=配方名称（可选）`,
-                call: ({ text }) =>
-                  feature('composite.register', {
-                    parents: [
-                      { artifactId: a.artifactId, quantity: 1 },
-                      { artifactId: b.artifactId, quantity: 1 },
-                    ],
-                    outputCommodity: outCommodity,
-                    ...(text === undefined ? {} : { label: text }),
-                  }),
-              });
-            }
-          }
-        }
-
-        // Produce own / held composites when inputs are on hand.
-        for (const record of Object.values(composites.records)
-          .filter(
-            (r) =>
-              r.registrantId === c.actorId ||
-              composites.holdings[`${c.actorId}/${r.spec.specificationId}`] !== undefined,
-          )
-          .sort((a, b) => a.spec.specificationId.localeCompare(b.spec.specificationId, 'en'))) {
-          const needed = compositeInputsFor(c, record.spec.specificationId);
-          if (needed === undefined || !hasAllInputs(agent.inventory, needed)) continue;
-          const inputsDesc = Object.entries(needed)
-            .map(([k, q]) => `${k}×${q}`)
-            .join('+');
-          out.push({
-            identity: ['w3-composite-produce-own', record.spec.specificationId],
-            snapshot: [record.reading.outputQuantity],
-            label: `按复合发明配方生产 ${record.spec.outputCommodity}（${record.label ?? record.spec.specificationId}，投入 ${inputsDesc}）：quantity=批数`,
-            call: ({ quantity }) =>
-              feature('composite.produce', {
-                specificationId: record.spec.specificationId,
-                batches: Math.max(1, Math.floor(quantity)),
-              }),
-          });
-        }
-      }
-
-      // --- 5. Patents & Live Infringement Suits (`patents-v1` + `infringingRuns`) ---
+      // --- 3b. Patents & Live Infringement Suits (`patents-v1` + `infringingRuns`) ---
       const patentTerms = def?.w3?.patents;
       const patentLedger = patentsOf(w);
       if (hasW3(c, 'patents-v1') && patentTerms !== undefined) {
         const maxDays = Math.max(1, Math.floor(patentTerms.maximumTermMs / DAY_MS));
         const defaultDays = Math.min(60, maxDays);
-        for (const record of Object.values(composites.records)
+        const ownProducts = Object.values(industry.products.definitions)
           .filter(
-            (r) =>
-              r.registrantId === c.actorId &&
-              patentLedger.byArtifact[r.spec.specificationId] === undefined,
+            (record) =>
+              record.registrantId === c.actorId &&
+              patentLedger.byArtifact[record.definitionId] === undefined,
           )
-          .sort((a, b) => a.spec.specificationId.localeCompare(b.spec.specificationId, 'en'))) {
+          .sort((a, b) => a.definitionId.localeCompare(b.definitionId, 'en'));
+        for (const record of ownProducts) {
           if (agent.balance < patentTerms.filingFee) continue;
           out.push({
-            identity: ['w3-patent-file', record.spec.specificationId],
-            snapshot: [patentTerms.filingFee],
-            label: `为复合发明 ${record.label ?? record.spec.specificationId} 申请专利（申请费 ${yuanText(patentTerms.filingFee)}）：quantity=保护天数（默认 ${defaultDays} 天，上限 ${maxDays} 天）`,
+            identity: ['w3-patent-file', record.definitionId],
+            snapshot: [patentTerms.filingFee, record.displayName],
+            label: `为产品定义「${record.displayName}」申请专利（${record.definition.method.methodId}，申请费 ${yuanText(patentTerms.filingFee)}）：quantity=保护天数（默认 ${defaultDays} 天，上限 ${maxDays} 天）`,
             call: ({ quantity }) =>
               feature('patent.file', {
-                artifactId: record.spec.specificationId,
+                artifactId: record.definitionId,
                 termDays: quantity > 1 ? Math.min(maxDays, Math.floor(quantity)) : defaultDays,
               }),
           });
@@ -412,7 +270,6 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
               }),
           });
 
-          // Live infringement detection via `infringingRuns` -> file court case citing committed runs.
           for (const defendantId of runProducers) {
             if (defendantId === c.actorId) continue;
             const infringements = infringingRuns(w, pat.grant.patentId, defendantId);
@@ -444,7 +301,7 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
         }
       }
 
-      // --- 6. Custom Venues (`custom-venue-v1`) ---
+      // --- 4. Custom Venues (`custom-venue-v1`) ---
       const commerce = commerceFreedomStateOf(w);
       const leases = c.state.w1?.leases;
       if (
@@ -495,7 +352,7 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
         }
       }
 
-      // --- 7. Formats & Franchise (`franchise-v1`) ---
+      // --- 5. Formats & Franchise (`franchise-v1`) ---
       const franchiseTerms = def?.w3?.franchise;
       const formats = formatsOf(w);
       const signs = franchiseSignsOf(w);
@@ -605,37 +462,7 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
       const now = w.clock.now;
       const out: Affordance[] = [];
 
-      // --- 1. Public patented composite production (licensed or unlicensed) ---
-      if (hasW3(c, 'composite-invention-v1') && hasW3(c, 'patents-v1')) {
-        const composites = compositesOf(w);
-        const patentLedger = patentsOf(w);
-        for (const record of Object.values(composites.records)
-          .filter(
-            (r) =>
-              r.registrantId !== c.actorId &&
-              composites.holdings[`${c.actorId}/${r.spec.specificationId}`] === undefined &&
-              patentLedger.byArtifact[r.spec.specificationId] !== undefined,
-          )
-          .sort((a, b) => a.spec.specificationId.localeCompare(b.spec.specificationId, 'en'))) {
-          const needed = compositeInputsFor(c, record.spec.specificationId);
-          if (needed === undefined || !hasAllInputs(agent.inventory, needed)) continue;
-          const inputsDesc = Object.entries(needed)
-            .map(([k, q]) => `${k}×${q}`)
-            .join('+');
-          out.push({
-            identity: ['w3-composite-produce-public', record.spec.specificationId],
-            snapshot: [record.reading.outputQuantity],
-            label: `按公开专利配方生产 ${record.spec.outputCommodity}（${record.label ?? record.spec.specificationId}，投入 ${inputsDesc}）：quantity=批数`,
-            call: ({ quantity }) =>
-              feature('composite.produce', {
-                specificationId: record.spec.specificationId,
-                batches: Math.max(1, Math.floor(quantity)),
-              }),
-          });
-        }
-      }
-
-      // --- 2. Custom Venue Booking (`custom-venue-v1`) ---
+      // --- 1. Custom Venue Booking (`custom-venue-v1`) ---
       if (hasW2b(c, 'custom-venue-v1')) {
         const commerce = commerceFreedomStateOf(w);
         const stayMs = 60 * 60_000;

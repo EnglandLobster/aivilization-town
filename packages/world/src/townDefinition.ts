@@ -74,6 +74,7 @@ import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
 import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2Terms';
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
+import { assertIndustryTerms, type IndustryTerms } from './industryTerms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
 import {
@@ -138,6 +139,11 @@ export type TownDefinition = {
    * each sub-clause is optional too, and `w2`/`w2b` are untouched.
    */
   readonly w3?: W3Terms;
+  /**
+   * Industry S2: the frozen seed use-space, transformation methods and policy. Optional and absent
+   * from every earlier definition; a definition carrying it enables the industry keys.
+   */
+  readonly industry?: IndustryTerms;
   /**
    * The W4 clauses (Wave 0): `banking` (the outside regulator, commercial banks, the liquidity
    * window, deposit insurance, resolution, pledge enforcement, insolvency v2), `metro` (tax
@@ -261,6 +267,10 @@ export function assertTownDefinition(definition: TownDefinition): void {
         w3.custody !== undefined)
     )
       fail('w3:higher-law-required');
+  }
+  if (definition.industry !== undefined) {
+    const industry = definition.industry;
+    part('industry', () => assertIndustryTerms(industry));
   }
   if (definition.w4 !== undefined) {
     const w4 = definition.w4;

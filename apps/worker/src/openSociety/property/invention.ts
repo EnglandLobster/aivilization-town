@@ -20,6 +20,7 @@ import {
   handlePatentLicense,
   infringingRuns,
   patentsOf,
+  productRecordOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import {
@@ -230,11 +231,24 @@ export function patentRead(context: FeatureOperationContext): FeatureOperationOu
     }
   }
   return read({
-    patents: Object.values(patents.patents).map((record) => ({
-      ...record.grant,
-      status: record.status,
-      specification: compositesOf(context.state.world).records[record.grant.artifactId]?.spec,
-    })),
+    patents: Object.values(patents.patents).map((record) => {
+      const productDefinition = productRecordOf(context.state.world, record.grant.artifactId);
+      return {
+        ...record.grant,
+        status: record.status,
+        specification:
+          compositesOf(context.state.world).records[record.grant.artifactId]?.spec ??
+          (productDefinition === undefined
+            ? undefined
+            : {
+                route: 'product-definition',
+                definitionId: productDefinition.definitionId,
+                displayName: productDefinition.displayName,
+                methodId: productDefinition.definition.method.methodId,
+                family: productDefinition.definition.family,
+              }),
+      };
+    }),
     licenses: Object.values(patents.licenses).map((license) => ({
       ...license,
       live: at >= license.grantedAt && at < license.grantedAt + license.termMs,

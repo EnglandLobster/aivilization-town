@@ -4,6 +4,7 @@
  * and chosen parameters are the physics. Later steps write the trial/registration decisions; S0
  * freezes the record and its structural validation.
  */
+import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   assertMethodParameters,
   assertMethodSpec,
@@ -45,6 +46,85 @@ export type ProductDefinitionDraft = Omit<
   ProductDefinition,
   'version' | 'definitionId' | 'authorId' | 'createdAt' | 'sourceTrialFactId' | 'policyVersion'
 >;
+
+/** The physics a product definition is identified by. Labels, author and time never enter. */
+export type ProductDefinitionContent = {
+  readonly version: typeof PRODUCT_DEFINITION_VERSION;
+  readonly method: MethodSpec;
+  readonly family: MethodFamily;
+  readonly parameters: Readonly<Record<string, number>>;
+  readonly depth: number;
+  readonly lineage: ProductDefinitionLineage;
+};
+
+export function productDefinitionContentHash(content: ProductDefinitionContent): string {
+  const normalizedParameters = Object.fromEntries(
+    Object.entries(content.parameters).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    ),
+  );
+  const parentDefinitionIds = [...new Set(content.lineage.parentDefinitionIds)].sort();
+  return canonicalJsonDigest({
+    version: content.version,
+    method: content.method,
+    family: content.family,
+    parameters: normalizedParameters,
+    depth: content.depth,
+    lineage: { parentDefinitionIds },
+  });
+}
+
+/** `pd:<contentHash>` — the immutable identity of a physics definition. */
+export function productDefinitionIdFor(content: ProductDefinitionContent): string {
+  return `pd:${productDefinitionContentHash(content)}`;
+}
+
+/** Build a complete ProductDefinition from a draft; the display name stays only a label. */
+export function createProductDefinition(input: {
+  readonly draft: ProductDefinitionDraft;
+  readonly authorId: string;
+  readonly createdAt: number;
+  readonly sourceTrialFactId: string;
+  readonly policyVersion: string;
+}): ProductDefinition {
+  const content: ProductDefinitionContent = {
+    version: PRODUCT_DEFINITION_VERSION,
+    method: input.draft.method,
+    family: input.draft.family,
+    parameters: input.draft.parameters,
+    depth: input.draft.depth,
+    lineage: input.draft.lineage,
+  };
+  const definition: ProductDefinition = {
+    version: PRODUCT_DEFINITION_VERSION,
+    definitionId: productDefinitionIdFor(content),
+    displayName: input.draft.displayName,
+    description: input.draft.description,
+    authorId: input.authorId,
+    createdAt: input.createdAt,
+    sourceTrialFactId: input.sourceTrialFactId,
+    method: input.draft.method,
+    family: input.draft.family,
+    parameters: input.draft.parameters,
+    depth: input.draft.depth,
+    lineage: input.draft.lineage,
+    policyVersion: input.policyVersion,
+  };
+  assertProductDefinition(definition);
+  if (
+    definition.definitionId !==
+    productDefinitionIdFor({
+      version: definition.version,
+      method: definition.method,
+      family: definition.family,
+      parameters: definition.parameters,
+      depth: definition.depth,
+      lineage: definition.lineage,
+    })
+  )
+    throw new Error('invalid-product-definition:id-mismatch');
+  return definition;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

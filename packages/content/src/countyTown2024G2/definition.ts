@@ -54,6 +54,7 @@ import {
   G2_SERVICE_CONSUMPTION,
 } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
+import { G2_INDUSTRY_TERMS } from './industry';
 import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
@@ -511,13 +512,30 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   if (w2b === undefined) return w2b;
   // By ROI (owner decision 2026-12-13): craft mastery is not part of a g2 town; skill is one
   // proficiency scale (gen2.proficiency, work-proficiency-v1).
-  const { craftMastery: _mastery, ...rest } = w2b;
+  // S2 replaces the old research/invention triad with transformation-laws-v1 +
+  // product-registry-v1 in generation 2; generation-1 definitions keep their own clauses.
+  const { craftMastery: _mastery, researchTrials: _researchTrials, ...rest } = w2b;
   void _mastery;
-  if (w2b.information === undefined || !Object.hasOwn(w2b.information, 'condition-sources-v2'))
+  void _researchTrials;
+  if (w2b.information === undefined) return rest;
+  if (
+    !Object.hasOwn(w2b.information, 'condition-sources-v2') &&
+    !Object.hasOwn(w2b.information, 'invention-registry-v1')
+  )
     return rest;
   const information = { ...w2b.information };
   delete information['condition-sources-v2'];
+  delete information['invention-registry-v1'];
   return { ...rest, information };
+}
+
+/** Generation 2 replaces cross-family composite invention with product definitions (S2). */
+function g2W3(w3: TownDefinition['w3']): TownDefinition['w3'] {
+  if (w3 === undefined) return w3;
+  const { composite: _composite, subscriptions: _subscriptions, ...rest } = w3;
+  void _composite;
+  void _subscriptions;
+  return rest;
 }
 
 /**
@@ -637,8 +655,10 @@ export function countyTownG2DefinitionFor(
               withDurablesInUse(
                 withG2Commons({
                   ...g2SectorTax(g2Economy(v3)),
+                  ...(v3.w3 === undefined ? {} : { w3: g2W3(v3.w3)! }),
                   ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
                   spatial: g2Spatial(v3.spatial, n),
+                  industry: G2_INDUSTRY_TERMS,
                   society: g2Society(band.society),
                   institutions: g2Institutions(band.institutions),
                   scale: g2Scale(v3.scale),
@@ -692,8 +712,10 @@ export function countyTownG2DefinitionFor(
           withDurablesInUse(
             withG2Commons({
               ...base,
+              ...(base.w3 === undefined ? {} : { w3: g2W3(base.w3)! }),
               ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
               spatial: g2Spatial(base.spatial, n),
+              industry: G2_INDUSTRY_TERMS,
               society: g2Society(fishbowlSociety(v3)),
               scale: g2Scale(v3.scale),
               institutions: {

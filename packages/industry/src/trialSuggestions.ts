@@ -113,6 +113,8 @@ export type TrialSuggestionSiteFact = {
   readonly slots?: number;
   readonly areaSqm?: number;
   readonly seasons?: readonly string[];
+  /** Remaining natural stock for extract methods at this site, when the caller knows it. */
+  readonly naturalStockAvailable?: number;
 };
 
 /** A nearby open demand summarized for trial suggestions; the complete record is in commerce. */
@@ -153,6 +155,10 @@ export type TrialSuggestionQuery = {
   readonly sites: readonly TrialSuggestionSiteFact[];
   readonly openDemandCalls: readonly TrialSuggestionDemandFact[];
   readonly acquaintanceOffers: readonly TrialSuggestionOfferFact[];
+  /** Committed market/offer prices per definition, cents per unit, for the material estimate. */
+  readonly materialPricesCents?: Readonly<Record<string, number>>;
+  /** Worker proficiency in [0, 1] from committed facts; defaults to the general midpoint. */
+  readonly workerProficiency?: number;
   readonly now: number;
   /** Optional bound on results; defaults to the definition's affordance cap when omitted. */
   readonly maxSuggestions?: number;

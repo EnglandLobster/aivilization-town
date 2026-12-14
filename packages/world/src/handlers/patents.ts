@@ -23,6 +23,7 @@ import type { WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { compositesOf } from './composite';
 import { registryStateOf } from '../w2bProjection';
+import { productRecordOf } from '../industryProjection';
 import {
   balancedTransaction,
   propertyPartyAccount,
@@ -43,6 +44,7 @@ export function artifactRegistrant(
   artifactId: string,
 ): string | undefined {
   return (
+    productRecordOf(projection, artifactId)?.registrantId ??
     compositesOf(projection).records[artifactId]?.registrantId ??
     registryStateOf(projection)?.registry.records[artifactId]?.registrantId
   );

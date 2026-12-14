@@ -53,6 +53,8 @@ import {
   handleTeachKnowledge,
   issueDirectPolicy,
   masteryStateOf,
+  productHoldsBy,
+  productRecordOf,
   readW2bProjection,
   registryStateOf,
   requestInsuranceClaim,
@@ -838,13 +840,20 @@ function knowledgeTransfer(
   const transferTerms = context.definition.w2b?.knowledgeTransfer;
   if (transferTerms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
+  const artifactId = p['artifactId'];
+  if (!isName(artifactId)) return refuse('knowledge:unknown-artifact');
   const registry = registryStateOf(context.state.world)?.registry;
-  const record = registry?.records[p['artifactId'] as string];
-  if (record === undefined) return refuse('knowledge:unknown-artifact');
+  const legacyRecord = registry?.records[artifactId];
+  const productRecord = productRecordOf(context.state.world, artifactId);
+  if (legacyRecord === undefined && productRecord === undefined)
+    return refuse('knowledge:unknown-artifact');
   const fee = p['fee'] ?? 0;
   if (!isAmount(fee)) return refuse('knowledge:fee');
   const holds = (id: string) =>
-    record.registrantId === id || registry?.holdings[`${id}/${record.artifactId}`] !== undefined;
+    legacyRecord !== undefined
+      ? legacyRecord.registrantId === id ||
+        registry?.holdings[`${id}/${legacyRecord.artifactId}`] !== undefined
+      : productHoldsBy(context.state.world, id, artifactId);
   // The caller names the other side; who teaches is who holds the artifact.
   const otherId = p['counterpartyId'];
   if (!isName(otherId) || context.state.world.agents[otherId] === undefined)
@@ -854,12 +863,21 @@ function knowledgeTransfer(
   if (!holds(teacherId)) return refuse('knowledge:teacher-does-not-hold');
   if (holds(learnerId)) return refuse('knowledge:already-held');
   const gate = consentGate(context, `knowledge.${kind}`, otherId, {
-    artifactId: record.artifactId,
+    artifactId,
     teacherId,
     learnerId,
     fee,
   });
   if (!gate.ready) return gate.outcome;
+  const productTechnique =
+    productRecord === undefined
+      ? {}
+      : Object.fromEntries(
+          Object.entries(productRecord.definition.parameters).map(([id, value]) => [
+            id,
+            Math.min(1, Math.max(0, value)),
+          ]),
+        );
   const handled =
     kind === 'teach'
       ? handleTeachKnowledge({
@@ -867,11 +885,13 @@ function knowledgeTransfer(
             context,
             {
               copyId: context.requestId,
-              artifactId: record.artifactId,
-              parentArtifactId: record.spec.parentArtifactId,
+              artifactId,
+              parentArtifactId:
+                legacyRecord !== undefined ? legacyRecord.spec.parentArtifactId : artifactId,
               teacherId,
               learnerId,
-              parentTechnique: record.spec.technique,
+              parentTechnique:
+                legacyRecord !== undefined ? legacyRecord.spec.technique : productTechnique,
               terms: transferTerms,
               seed: context.manifest.seed,
               fee,
@@ -886,7 +906,7 @@ function knowledgeTransfer(
             context,
             {
               licenseId: context.requestId,
-              artifactId: record.artifactId,
+              artifactId,
               holderId: learnerId,
               fee,
             },
@@ -901,7 +921,7 @@ function knowledgeTransfer(
     {
       worldEvents: sequenced(context, handled.events),
     },
-    { artifactId: record.artifactId, holderId: learnerId },
+    { artifactId, holderId: learnerId },
   );
 }
 

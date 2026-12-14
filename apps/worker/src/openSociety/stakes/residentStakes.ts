@@ -10,6 +10,8 @@ import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
+import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
+import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -43,6 +45,8 @@ type Relation =
   | 'governance-vote'
   | 'job-rival'
   | 'court'
+  | 'petition'
+  | 'town-duty'
   | 'household';
 export type StakeLine = {
   readonly relation: Relation;
@@ -432,6 +436,40 @@ export function residentStakes(
       text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${c.id}，关于 ${c.subject.kind === 'wrong' ? c.subject.refs.join('、') : c.subject.id}）`,
     });
   }
+  // appointed-governance-v1: my petitions and their answers (anyone); the town's numbers and the
+  // merged open petitions (an official's own duty, shown to no one else).
+  const duty: StakeLine[] = [];
+  if (manifest.townDefinition?.gen2?.governance !== undefined) {
+    const homeOf = householdResolver(manifest);
+    for (const p of myPetitions(state, actorId, homeOf, now, 3 * calendarDayMs(manifest))) {
+      party(p.officialId);
+      lines.push({
+        relation: 'petition',
+        text: `你向 ${name(p.officialId)} 反映的「${p.topic}」：${
+          p.answer === undefined
+            ? `还没有答复（有 ${p.households} 户反映同一件事）`
+            : `已答复：${p.answer}`
+        }`,
+      });
+    }
+    const holds = Object.values(governance?.offices?.seats ?? {}).some(
+      (seat) => seat.holder?.residentId === actorId,
+    );
+    if (holds) {
+      const n = townNumbers(state, homeOf);
+      const groups = openPetitionGroups(state, actorId, homeOf);
+      duty.push({
+        relation: 'town-duty',
+        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（手段见政务菜单：救济、低保、临时补助、紧急调粮、公共工程、公岗、水电价格与补贴、税）`,
+      });
+      for (const g of groups)
+        duty.push({
+          relation: 'town-duty',
+          at: g.firstAt,
+          text: `待办反映「${g.topic}」：有 ${g.households} 户反映（如「${g.sample}」），在政务菜单答复，办或不办都写明理由`,
+        });
+    }
+  }
   const household = householdContext(state, actorId);
   for (const id of [
     ...(household?.partners.map((p) => p.id) ?? []),
@@ -440,8 +478,8 @@ export function residentStakes(
     if (id !== actorId) parties.add(id);
   return {
     version: STAKES_VERSION,
-    lines: lines.slice(0, policy.maxLines),
-    totalLines: lines.length,
+    lines: [...duty, ...lines].slice(0, policy.maxLines),
+    totalLines: duty.length + lines.length,
     parties: [...parties].sort(),
   };
 }

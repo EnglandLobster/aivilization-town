@@ -58,6 +58,13 @@ import {
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
+import {
+  householdResolver,
+  openPetitionGroups,
+  PETITION_TOPICS,
+  petitionAnswerContent,
+  petitionContent,
+} from '../gen2/petitions';
 import { householdProposeRefusal } from '../household/householdTools';
 import { residenceRightAt } from '../housing/residencePermit';
 import { propertyShareOf } from '@aivilization/premises';
@@ -1143,29 +1150,53 @@ const government: AffordanceProvider = {
         }
       }
       // 信访 (appointed-governance-v1): the town government is reached by a plain message to its
-      // officials, for what a resident cannot settle themselves (hunger at home, a complaint, a
-      // suggestion). It wakes the official; whether to act is the official's own decision.
-      if (c.manifest.townDefinition?.gen2?.governance !== undefined)
+      // officials, for what a resident cannot settle themselves. It wakes the official; whether to
+      // act is the official's own decision. Petitions on one matter are merged for the official,
+      // and the answer comes back into the petitioner's dossier (stakes lines).
+      if (c.manifest.townDefinition?.gen2?.governance !== undefined) {
+        const homeOf = householdResolver(c.manifest);
         for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
           a.officeId.localeCompare(b.officeId, 'en'),
         )) {
           const official = seat.holder?.residentId;
-          if (official === undefined || official === c.actorId) continue;
+          if (official === undefined) continue;
+          if (official === c.actorId) {
+            for (const g of openPetitionGroups(c.state, official, homeOf))
+              out.push({
+                identity: ['petition-answer', g.topic],
+                snapshot: [g.households, g.firstAt],
+                label: `答复信访「${g.topic}」：有 ${g.households} 户反映（如「${g.sample}」）；text=办了还是不办、为什么，会回到每位反映人的简报`,
+                asks: ['text'],
+                call: ({ text }) => {
+                  const body = (text ?? '').trim();
+                  if (body === '') throw new ToolRefusal('petition-answer-required');
+                  return {
+                    name: 'messages.send',
+                    arguments: {
+                      recipientId: g.petitioners[0]!,
+                      content: petitionAnswerContent(g.topic, body),
+                    },
+                  };
+                },
+              });
+            continue;
+          }
           out.push({
             identity: ['petition', seat.officeId],
             snapshot: [official],
-            label: `向镇政府${title(seat.officeId)} ${nameOf(c, official)}（${official}）反映情况、提建议或投诉（text=写清楚是什么事；他会收到，办不办由他定）`,
+            label: `向镇政府${title(seat.officeId)} ${nameOf(c, official)}（${official}）反映情况、提建议或投诉（text=先写类别再写事由，类别：${PETITION_TOPICS.join('/')}，如「吃不上饭：家里米缸见底了」；他会收到，办不办由他定，结果会回到你的简报）`,
             asks: ['text'],
             call: ({ text }) => {
               const body = (text ?? '').trim();
               if (body === '') throw new ToolRefusal('petition-text-required');
               return {
                 name: 'messages.send',
-                arguments: { recipientId: official, content: `【信访】${body}` },
+                arguments: { recipientId: official, content: petitionContent(body) },
               };
             },
           });
         }
+      }
       // What the town owes by rulings (town-debt-v1), for every resident to see: paid from the
       // treasury in installments until met.
       for (const o of Object.values(c.state.agreements?.obligations ?? {})
@@ -1212,6 +1243,58 @@ const government: AffordanceProvider = {
             }),
           });
       }
+      // The mayor's coarse levers that spend the treasury on the town's real economy
+      // (appointed-governance-v1): emergency food bought in from outside by a food seller, and
+      // public works given to a firm that can hire. The money moves at once, whole, from the
+      // treasury to the firm's account; what the firm does with it (import, hire) is its owner's own
+      // decision, seen in the town's books.
+      if (c.manifest.townDefinition?.gen2?.governance !== undefined)
+        for (const seat of Object.values(offices?.seats ?? {})) {
+          if (seat.holder?.residentId !== c.actorId) continue;
+          if (
+            offices!.offices.find((o) => o.id === seat.officeId)?.actions.includes('pay') !== true
+          )
+            continue;
+          for (const lever of [
+            {
+              id: 'emergency-food',
+              label: '紧急调粮',
+              what: '拨款给一家粮食经营企业，请它立刻从外地进粮补缺口',
+            },
+            {
+              id: 'public-works',
+              label: '公共工程拨款',
+              what: '拨款给一家企业承办公共工程（修缮、清运等），它可以雇居民干活',
+            },
+          ] as const)
+            out.push({
+              identity: [`office-${lever.id}`, seat.officeId],
+              snapshot: [],
+              label: `以${title(seat.officeId)}身份${lever.label}：${lever.what}（text=企业 ID，amount=多少元，从镇财政出，当场到账）`,
+              needs: 'amount',
+              asks: ['text'],
+              call: ({ amountCents, text }) => {
+                const id = (text ?? '').trim();
+                const firm = w.enterprises[id];
+                if (firm === undefined || firm.status === 'closed')
+                  throw new ToolRefusal('enterprise-not-found-or-closed');
+                return {
+                  name: 'governance.act',
+                  arguments: {
+                    office: seat.officeId,
+                    text: `${lever.label}：拨 ${amountCents / 100} 元给 ${firm.name}`,
+                    action: {
+                      kind: 'pay',
+                      source: { kind: 'treasury' },
+                      recipient: { kind: 'enterprise', id },
+                      amount: amountCents / 100,
+                      purpose: `${lever.label}（${firm.name}）`,
+                    },
+                  },
+                };
+              },
+            });
+        }
       // The office one holds: its payment act, alone and at once (the judge rules with appeal).
       for (const seat of Object.values(offices?.seats ?? {})) {
         if (seat.holder?.residentId !== c.actorId) continue;

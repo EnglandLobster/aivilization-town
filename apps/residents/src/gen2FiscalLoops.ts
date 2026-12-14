@@ -319,6 +319,187 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
 
+  // ── 信访：多户反映同一件事合并成一条，镇长看到户数、答复，反映人收到答复 ─────────────────────────
+  {
+    id: 'governance.petitions-merge-and-answer',
+    domain: '政务',
+    title:
+      '三户居民就同一件事（吃不上饭）向镇长反映 → 镇长简报里合并成「有 3 户反映」→ 镇长答复（办或不办、理由）→ 答复回到每位反映人的简报，镇长的待办清掉',
+    role: '三户居民 + 县里任命的镇长',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const mayor =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder
+          ?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const homes = new Set<string>();
+      const people: string[] = [];
+      const judge =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      for (const id of h.adultIds()) {
+        const home = h.agent(id).residenceLocationId ?? id;
+        if (id === mayor || id === judge || homes.has(home)) continue;
+        homes.add(home);
+        people.push(id);
+        if (people.length === 3) break;
+      }
+      if (people.length < 3)
+        return { ok: false, step: '找三户居民', reason: 'not-enough-households' };
+      for (const id of people) {
+        const sent = await h.pickAndDo(id, {
+          step: `${id} 向镇长反映吃不上饭`,
+          app: '政务',
+          more: true,
+          match: /^向镇政府镇长/u,
+          text: '吃不上饭：家里米缸见底了',
+        });
+        if (!sent.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
+      }
+      const linesOf = (id: string) =>
+        (h.runtime.context(id) as { stakes?: { lines: readonly { text: string }[] } }).stakes
+          ?.lines ?? [];
+      const merged = linesOf(mayor).find((l) => /待办反映「吃不上饭」：有 3 户反映/u.test(l.text));
+      const numbers = linesOf(mayor).find((l) => /全镇底数：镇财政 .*待办反映 1 条/u.test(l.text));
+      h.record(
+        '镇长简报合并成一条并带全镇底数',
+        merged !== undefined && numbers !== undefined,
+        merged?.text ?? '没有合并行',
+      );
+      if (merged === undefined || numbers === undefined)
+        return { ok: false, step: '镇长简报合并', reason: 'no-merged-line' };
+      const ordinary = linesOf(people[0]!).some((l) => /全镇底数|待办反映/u.test(l.text));
+      h.record('普通居民简报里没有全镇底数', !ordinary, ordinary ? '出现了' : '没有');
+      if (ordinary) return { ok: false, step: '普通居民简报', reason: 'town-duty-leaked' };
+
+      const answered = await h.pickAndDo(mayor, {
+        step: '镇长答复信访',
+        app: '政务',
+        more: true,
+        match: /^答复信访「吃不上饭」：有 3 户反映/u,
+        text: '已开办饥饿救济，明天起发放',
+      });
+      if (!answered.ok) return { ok: false, step: '镇长答复', reason: 'answer-failed' };
+      const back = linesOf(people[0]!).find((l) =>
+        /你向 .*反映的「吃不上饭」：已答复：已开办饥饿救济/u.test(l.text),
+      );
+      const cleared = !linesOf(mayor).some((l) => /待办反映「吃不上饭」/u.test(l.text));
+      h.record(
+        '答复回到反映人简报、镇长待办清掉',
+        back !== undefined && cleared,
+        back?.text ?? '没收到答复',
+      );
+      return back !== undefined && cleared
+        ? { ok: true }
+        : { ok: false, step: '答复回到反映人简报', reason: 'answer-not-delivered' };
+    },
+  },
+
+  // ── 镇上有人挨饿、财政有钱：镇长从简报看到 → 用手段解决 → 次日见效、钱守恒 ─────────────────────
+  {
+    id: 'fiscal.hungry-town-mayor-acts-by-next-day',
+    domain: '财政',
+    title:
+      '几户人吃不上饭而镇财政有钱 → 镇长简报写明「吃不上饭的 N 户」和财政余额 → 镇长开办饥饿救济 → 下一个整天节拍发出，钱从镇财政到居民、货币守恒',
+    role: '镇长 + 吃不上饭的居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const mayor =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder
+          ?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const hungry = h
+        .adultIds()
+        .filter((id) => id !== mayor)
+        .slice(0, 3);
+      const starve = () => {
+        const world = h.runtime.state.world;
+        (h.runtime.state as { world: typeof world }).world = {
+          ...world,
+          agents: {
+            ...world.agents,
+            ...Object.fromEntries(
+              hungry.map((id) => [
+                id,
+                {
+                  ...world.agents[id]!,
+                  physiology: { ...world.agents[id]!.physiology, satiety: 5 },
+                },
+              ]),
+            ),
+          },
+        };
+      };
+      starve();
+      const line = (
+        h.runtime.context(mayor) as { stakes?: { lines: readonly { text: string }[] } }
+      ).stakes?.lines.find((l) =>
+        /全镇底数：镇财政 [\d.]+ 元；吃不上饭的 ([1-9]\d*) 户/u.test(l.text),
+      );
+      h.record('镇长简报写明挨饿户数和财政余额', line !== undefined, line?.text ?? '没有底数行');
+      if (line === undefined) return { ok: false, step: '镇长简报底数', reason: 'no-numbers-line' };
+      const treasury = h.runtime.state.world.treasury ?? 0;
+      if (treasury <= 0) return { ok: false, step: '财政有钱', reason: 'treasury-empty' };
+
+      const act = await h.pickAndDo(mayor, {
+        step: '镇长开办饥饿救济（30 元）',
+        app: '政务',
+        more: true,
+        match: /^以镇长身份开办饥饿救济/u,
+        amount: '30 元',
+      });
+      if (!act.ok) return { ok: false, step: '镇长开办救济', reason: 'set-relief-failed' };
+      const decidedAt = h.runtime.state.world.clock.now;
+      const eventsBefore = h.runtime.state.worldSequence;
+      // After the public notice the relief is on; the town is still hungry at its next boundary.
+      h.advanceTo(decidedAt + 3 * HOUR_MS);
+      const boundary = h.runtime.state.world.publicRelief?.nextAt;
+      if (boundary === undefined) return { ok: false, step: '救济开办', reason: 'relief-not-on' };
+      h.advanceTo(boundary - 60_000);
+      starve();
+      const treasuryBeforeBoundary = h.runtime.state.world.treasury ?? 0;
+      h.advanceTo(boundary + 60_000);
+      const settled = committedWorldEvents(h, eventsBefore).filter(
+        (ev) => ev.type === 'PublicReliefSettled',
+      );
+      const payments = settled.flatMap(
+        (ev) =>
+          (ev.payload as { settlement: { at: number; payments: readonly { paid: number }[] } })
+            .settlement.payments,
+      );
+      const paid = payments.reduce((sum, p) => sum + p.paid, 0);
+      const firstAt = (settled[0]?.payload as { settlement?: { at: number } } | undefined)
+        ?.settlement?.at;
+      const ok =
+        firstAt !== undefined &&
+        firstAt - decidedAt <= DAY_MS &&
+        firstAt === boundary &&
+        paid > 0 &&
+        treasuryBeforeBoundary - (h.runtime.state.world.treasury ?? 0) >= paid &&
+        // The payments are transfers inside the town: each moves money, none makes or unmakes it
+        // (the town's total also moves with its outside trade in the same minutes).
+        settled.every((ev) =>
+          (
+            ev.payload as { transactions: readonly { entries: readonly { amount: number }[] }[] }
+          ).transactions.every(
+            (tx) => tx.entries.length > 0 && tx.entries.reduce((s, e) => s + e.amount, 0) === 0,
+          ),
+        );
+      h.record(
+        '次日节拍发出且钱守恒',
+        ok,
+        `决定 ${decidedAt}，首笔 ${firstAt}，发出 ${paid / 100} 元，货币只在镇内转移`,
+      );
+      return ok
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '救济次日发出且守恒',
+            reason: `paid=${paid},firstAt=${firstAt},boundary=${boundary},decided=${decidedAt},tre=${treasuryBeforeBoundary}->${h.runtime.state.world.treasury}`,
+          };
+    },
+  },
+
   // ── P0-5 + Mood: 水电抄表、收费、欠费记债影响心情、容量限产与菜单 ──────────────────────────
   {
     id: 'fiscal.utility-metering-billing-rationing-and-mood',

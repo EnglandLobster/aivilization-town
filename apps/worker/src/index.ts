@@ -271,6 +271,9 @@ export {
   W5_FEATURE_REGISTRY,
   W5_FEATURE_BLOCKS,
   type W5FeatureKey,
+  INDUSTRY_FEATURE_KEYS,
+  INDUSTRY_FEATURE_REGISTRY,
+  type IndustryFeatureKey,
 } from './openSociety/featureRegistry';
 // W5 Wave 0 (RFC W5 §6 S8, S12, S16): selection, the golden federation and the coordinator.
 export { enabledW5FeaturesOf } from './openSociety/w5FeatureSelection';

@@ -12,8 +12,14 @@ import {
   auditGen2FeatureWiring,
   COARSENED_BY_ROI_GEN2,
   KNOWN_GEN2_WIRING_GAPS,
+  PLANNED_OFF_GEN2_FEATURES,
   WIRED_GEN2_FEATURES,
 } from './gen2FeatureWiringGate';
+import {
+  FEATURE_REGISTRY,
+  INDUSTRY_FEATURE_KEYS,
+  INDUSTRY_FEATURE_REGISTRY,
+} from './featureRegistry';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -56,6 +62,11 @@ describe('county-g2 enabled-feature wiring gate', () => {
       'Deferred by ROI (DEFERRED_BY_ROI_GEN2_FEATURES) must stay off in county-g2',
     ).toEqual([]);
 
+    expect(
+      report.plannedOffButEnabled,
+      'Industry S0 contracts (PLANNED_OFF_GEN2_FEATURES) must stay off in county-g2 until their wiring step removes the row',
+    ).toEqual([]);
+
     // Sanity check: table covers every enabled switch exactly once.
     expect(WIRED_GEN2_FEATURES.length + KNOWN_GEN2_WIRING_GAPS.length).toBe(report.enabled.length);
   });
@@ -63,6 +74,23 @@ describe('county-g2 enabled-feature wiring gate', () => {
   test('condition-sources-v2 is no longer enabled as a dead switch in county-g2', () => {
     const report = auditGen2FeatureWiring(REPO_ROOT);
     expect(report.enabled.some((e) => e.feature === 'condition-sources-v2')).toBe(false);
+  });
+
+  test('Industry S0 switches are registered in the feature registry and stay off in county-g2', () => {
+    const report = auditGen2FeatureWiring(REPO_ROOT);
+    const enabled = new Set(report.enabled.map((entry) => entry.feature));
+    expect(INDUSTRY_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...INDUSTRY_FEATURE_KEYS]);
+    expect(
+      INDUSTRY_FEATURE_REGISTRY.every(
+        (row) => row.enabledByDefault === false && row.wave === 'industry',
+      ),
+    ).toBe(true);
+    expect(PLANNED_OFF_GEN2_FEATURES.map((row) => row.feature)).toEqual([...INDUSTRY_FEATURE_KEYS]);
+    for (const row of INDUSTRY_FEATURE_REGISTRY) {
+      expect(FEATURE_REGISTRY.some((entry) => entry.key === row.key)).toBe(true);
+      expect(enabled.has(row.key), `${row.key} must stay off`).toBe(false);
+    }
+    for (const row of PLANNED_OFF_GEN2_FEATURES) expect(row.wave).toBe('industry');
   });
 
   test('coarsened-by-ROI switches are on in every county-g2 band', () => {

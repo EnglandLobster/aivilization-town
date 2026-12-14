@@ -25,7 +25,12 @@ const WORKSPACE_LAYERS = {
   'packages/credit': ['sim-core', 'authority'],
   'packages/society': ['sim-core', 'economy', 'authority'],
   'packages/enterprise': ['sim-core', 'authority', 'economy'],
-  'packages/commerce': ['authority', 'economy'],
+  // Industry S0 leaves: use/transformation/product contracts and the unified service-order
+  // envelope. Both point downward only; commerce reads the use-requirement value object, and
+  // services reads the same requirement for state-changing work.
+  'packages/industry': [],
+  'packages/services': ['industry'],
+  'packages/commerce': ['authority', 'economy', 'industry'],
   'packages/collaboration': ['authority'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a dependency-free leaf.
   'packages/agreements': [],
@@ -53,9 +58,19 @@ const WORKSPACE_LAYERS = {
     'governance',
     'memory',
     'knowledge',
+    'industry',
+    'services',
   ],
   // Data above the domains: the v0 definition and its tables (type imports from the domains).
-  'packages/content': ['sim-core', 'economy', 'credit', 'enterprise', 'society', 'world'],
+  'packages/content': [
+    'sim-core',
+    'economy',
+    'credit',
+    'enterprise',
+    'society',
+    'world',
+    'industry',
+  ],
   // Cognitive layer.
   'packages/agent-runtime': ['sim-core', 'llm', 'memory', 'society'],
   // Apps: adapters and the composition root.
@@ -81,6 +96,8 @@ const WORKSPACE_LAYERS = {
     'content',
     'agent-runtime',
     'knowledge',
+    'industry',
+    'services',
     'api',
   ],
   'apps/residents': ['sim-core', 'llm', 'memory', 'world', 'agent-runtime', 'worker'],
@@ -172,6 +189,8 @@ const PURE_LAYER = [
   'packages/world',
   'packages/content',
   'packages/knowledge',
+  'packages/industry',
+  'packages/services',
 ];
 /** Adapter files inside a pure package that own its file I/O (named here, nowhere else). */
 const PURE_LAYER_IO_ADAPTERS = ['packages/memory/src/fileRepositories.ts'];

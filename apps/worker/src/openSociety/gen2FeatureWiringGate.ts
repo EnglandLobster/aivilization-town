@@ -26,7 +26,16 @@ import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 
-export type FeatureWave = 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'w5' | 'g2' | 'social-lab';
+export type FeatureWave =
+  | 'w1'
+  | 'w2a'
+  | 'w2b'
+  | 'w3'
+  | 'w4'
+  | 'w5'
+  | 'g2'
+  | 'social-lab'
+  | 'industry';
 export type WiringKind = 'cadence' | 'g2-menu' | 'g2-tool' | 'runtime-hook';
 export type GapOwnerLine = 'public-finance' | 'economy' | 'harness';
 
@@ -1384,6 +1393,48 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
 ];
 
 /**
+ * Industry S0 contracts registered in the central feature registry and kept OFF in every county-g2
+ * band until their wiring step lands with concrete production evidence. Turning one on in a band
+ * fails this gate (and this list must be updated in the same step that wires it).
+ */
+export const PLANNED_OFF_GEN2_FEATURES: readonly {
+  readonly feature: string;
+  readonly wave: FeatureWave;
+  readonly summary: string;
+}[] = [
+  {
+    feature: 'use-space-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：用途坐标与要求匹配；S1 接线前在 county-g2 保持关闭。',
+  },
+  {
+    feature: 'transformation-laws-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：闭集转化规律；S2 接线前在 county-g2 保持关闭。',
+  },
+  {
+    feature: 'product-registry-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：版本化产品定义登记；S2 接线前在 county-g2 保持关闭。',
+  },
+  {
+    feature: 'factory-lines-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：企业产线与工具容量；S3 接线前在 county-g2 保持关闭。',
+  },
+  {
+    feature: 'demand-calls-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：结构化需求单；S4 接线前在 county-g2 保持关闭。',
+  },
+  {
+    feature: 'service-orders-v1',
+    wave: 'industry',
+    summary: 'S0 契约已冻结：四类服务统一订单；S5 接线前在 county-g2 保持关闭。',
+  },
+];
+
+/**
  * Mechanisms that run in a generation-2 town in a coarser form by the owner's ROI rule
  * (2026-12-14): the switch is on in every county-g2 band and the detailed model stays behind it.
  */
@@ -1446,6 +1497,7 @@ export function enabledFeaturesOfCountyG2(): readonly EnabledCountyG2Feature[] {
     for (const key of manifest.enabledW4Features ?? []) record(key, 'w4', count);
     for (const key of manifest.enabledW5Features ?? []) record(key, 'w5', count);
     for (const key of manifest.enabledG2Features ?? []) record(key, 'g2', count);
+    for (const key of manifest.enabledIndustryFeatures ?? []) record(key, 'industry', count);
     if (manifest.townDefinition?.gen2?.governance !== undefined)
       record('town-voice-v1', 'g2', count);
     if (manifest.policy.appointments !== undefined) record('appointments-v1', 'social-lab', count);
@@ -1478,6 +1530,8 @@ export type Gen2FeatureWiringAuditReport = {
   readonly repairedGaps: readonly string[];
   /** Deferred by ROI, yet enabled in a county-g2 band (turn it off, or wire it and move it). */
   readonly deferredButEnabled: readonly string[];
+  /** Registered Industry S0 features that are supposed to stay off in every county-g2 band. */
+  readonly plannedOffButEnabled: readonly string[];
 };
 
 function readCached(
@@ -1568,8 +1622,12 @@ export function auditGen2FeatureWiring(repoRoot: string): Gen2FeatureWiringAudit
   const deferredButEnabled = DEFERRED_BY_ROI_GEN2_FEATURES.map((d) => d.feature).filter(
     (feature) => enabledSet.has(feature) || (feature === 'resident-follow-v1' && followOn),
   );
+  const plannedOffButEnabled = PLANNED_OFF_GEN2_FEATURES.map((entry) => entry.feature).filter(
+    (feature) => enabledSet.has(feature),
+  );
   return {
     deferredButEnabled,
+    plannedOffButEnabled,
     enabled,
     wired: WIRED_GEN2_FEATURES,
     gaps: KNOWN_GEN2_WIRING_GAPS,

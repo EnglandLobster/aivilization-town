@@ -239,6 +239,9 @@ importers:
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
 
   packages/content:
     dependencies:
@@ -303,6 +306,8 @@ importers:
         specifier: workspace:*
         version: link:../society
 
+  packages/industry: {}
+
   packages/information:
     dependencies:
       '@aivilization/authority':
@@ -362,6 +367,12 @@ importers:
       '@aivilization/materials':
         specifier: workspace:*
         version: link:../materials
+
+  packages/services:
+    dependencies:
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
 
   packages/sim-core: {}
 

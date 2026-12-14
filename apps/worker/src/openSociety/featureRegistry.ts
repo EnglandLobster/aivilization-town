@@ -15,7 +15,7 @@ import { W1_FEATURE_REGISTRY, type W1FeatureRegistration } from './w1FeatureRegi
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab' | 'w5' | 'g2';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab' | 'w5' | 'g2' | 'industry';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -551,6 +551,75 @@ export const SOCIAL_LAB_FEATURE_REGISTRY = [
   },
 ] as const satisfies readonly FeatureRegistration[];
 
+/** The Industry S0 keys (design RFC §0/S0): versioned contracts, all off until their wiring step. */
+export const INDUSTRY_FEATURE_KEYS = [
+  'use-space-v1',
+  'transformation-laws-v1',
+  'product-registry-v1',
+  'factory-lines-v1',
+  'demand-calls-v1',
+  'service-orders-v1',
+] as const;
+export type IndustryFeatureKey = (typeof INDUSTRY_FEATURE_KEYS)[number];
+
+const industry = (
+  key: IndustryFeatureKey,
+  manifestParameter: string,
+  options: {
+    readonly catalogFragment?: string;
+    readonly skillPages?: readonly string[];
+    readonly dependsOn?: readonly string[];
+  } = {},
+): FeatureRegistration => ({
+  key,
+  wave: 'industry',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers: [],
+  ...(options.catalogFragment === undefined ? {} : { catalogFragment: options.catalogFragment }),
+  skillPages: options.skillPages ?? [],
+  dependsOn: options.dependsOn ?? [],
+  enabledByDefault: false,
+});
+
+/** Every Industry S0 row, in contract order, all off until a later step wires the mechanism. */
+export const INDUSTRY_FEATURE_REGISTRY = [
+  industry('use-space-v1', 'industry.useSpace', {
+    catalogFragment: 'useSpace',
+    skillPages: ['production'],
+  }),
+  industry('transformation-laws-v1', 'industry.transformationLaws', {
+    catalogFragment: 'transformationLaws',
+    skillPages: ['production'],
+    dependsOn: ['use-space-v1'],
+  }),
+  industry('product-registry-v1', 'industry.productRegistry', {
+    catalogFragment: 'productRegistry',
+    skillPages: ['production'],
+    dependsOn: ['transformation-laws-v1'],
+  }),
+  industry('factory-lines-v1', 'industry.factoryLines', {
+    catalogFragment: 'factoryLines',
+    skillPages: ['production', 'enterprise'],
+    dependsOn: [
+      'transformation-laws-v1',
+      'product-registry-v1',
+      'production-process-v2',
+      'premises-capacity-v2',
+    ],
+  }),
+  industry('demand-calls-v1', 'industry.demandCalls', {
+    catalogFragment: 'demandCalls',
+    skillPages: ['commerce'],
+    dependsOn: ['use-space-v1', 'product-registry-v1', 'agreements-v1'],
+  }),
+  industry('service-orders-v1', 'industry.serviceOrders', {
+    catalogFragment: 'serviceOrders',
+    skillPages: ['commerce', 'premises', 'production'],
+    dependsOn: ['use-space-v1', 'agreements-v1'],
+  }),
+] as const satisfies readonly FeatureRegistration[];
+
 /**
  * The generation-2 keys (owner decision 2026-12-12). A town enables them only at founding, from its
  * definition's `gen2` clauses (`g2FeatureSelection.ts`); the definition is the one switch, so a
@@ -631,6 +700,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...SOCIAL_LAB_FEATURE_REGISTRY,
   ...W5_FEATURE_REGISTRY,
   ...G2_FEATURE_REGISTRY,
+  ...INDUSTRY_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

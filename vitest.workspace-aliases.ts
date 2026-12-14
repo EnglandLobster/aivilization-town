@@ -10,6 +10,12 @@ export const workspaceAliases = {
   '@aivilization/materials': fileURLToPath(
     new URL('./packages/materials/src/index.ts', import.meta.url),
   ),
+  '@aivilization/industry': fileURLToPath(
+    new URL('./packages/industry/src/index.ts', import.meta.url),
+  ),
+  '@aivilization/services': fileURLToPath(
+    new URL('./packages/services/src/index.ts', import.meta.url),
+  ),
   '@aivilization/knowledge': fileURLToPath(
     new URL('./packages/knowledge/src/index.ts', import.meta.url),
   ),

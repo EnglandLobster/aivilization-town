@@ -23,3 +23,6 @@ export * from './franchiseSigns';
 
 // W5 Wave 0 contract (block Ⅰ): inter-town offers and contracts.
 export * from './interTown/contracts';
+
+// Industry S0 contract: structured, non-addressed demand calls and offers (not wired yet).
+export * from './demandCall';

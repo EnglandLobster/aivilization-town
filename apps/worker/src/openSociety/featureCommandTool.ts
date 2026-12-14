@@ -341,6 +341,7 @@ export function manifestEnabledFeatures(manifest: {
   readonly enabledW4Features?: readonly string[];
   readonly enabledW5Features?: readonly string[];
   readonly enabledG2Features?: readonly string[];
+  readonly enabledIndustryFeatures?: readonly string[];
   /** Founding-time policies whose operations ride the same entry (appointments-v1). */
   readonly policy?: { readonly appointments?: unknown };
 }): readonly string[] {
@@ -352,6 +353,7 @@ export function manifestEnabledFeatures(manifest: {
     ...(manifest.enabledW4Features ?? []),
     ...(manifest.enabledW5Features ?? []),
     ...(manifest.enabledG2Features ?? []),
+    ...(manifest.enabledIndustryFeatures ?? []),
     ...(manifest.policy?.appointments === undefined ? [] : ['appointments-v1']),
   ];
 }

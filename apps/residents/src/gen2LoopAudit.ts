@@ -4371,24 +4371,17 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const proposal = Object.values(
         h.runtime.state.world.publicGovernance!.authority.proposals,
       )[0]!;
-      h.advanceTo(proposal.closesAt + 60_000);
-      const close = await h.pickAndDo(author, {
-        step: '截止后结票',
-        app: '政务',
-        more: true,
-        match: /投票已截止：结票/u,
-      });
-      if (!close.ok) return { ok: false, step: '截止后结票', reason: 'close-failed' };
+      h.advanceTo(proposal.closesAt - 1_000);
       const moneyBefore = h.moneySupply();
       const treasuryBefore = h.runtime.state.world.treasury ?? 0;
       const cashBefore = h.agent(recipient).balance;
-      const execute = await h.pickAndDo(author, {
-        step: '执行已通过的提案',
-        app: '政务',
-        more: true,
-        match: /已通过：执行它/u,
-      });
-      if (!execute.ok) return { ok: false, step: '执行已通过的提案', reason: 'execute-failed' };
+      // Counting the ballots and carrying out a passed decision happen on their own at the deadline.
+      h.advanceTo(proposal.closesAt + 60_000);
+      const after =
+        h.runtime.state.world.publicGovernance!.authority.proposals[proposal.id]?.status;
+      h.record('截止时自动结票并执行', after === 'executed', `提案状态 ${after}`);
+      if (after !== 'executed')
+        return { ok: false, step: '截止时自动结票并执行', reason: 'not-auto-executed' };
       const got = h.agent(recipient).balance - cashBefore;
       const paid = treasuryBefore - (h.runtime.state.world.treasury ?? 0);
       const ok = got === 5_000 && paid === 5_000 && h.moneySupply() === moneyBefore;

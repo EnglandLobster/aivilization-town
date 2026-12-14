@@ -78,21 +78,11 @@ async function passAndExecuteProposal(
   );
   const target = proposals.find((p) => p.status === 'voting' && matchTitle.test(p.text));
   if (target === undefined) return false;
+  // The deadline counts the ballots and carries out a passed decision by itself.
   h.advanceTo(target.closesAt + 60_000);
-  const closed = await h.pickAndDo(adults[0]!, {
-    step: `${stepPrefix}: 结票`,
-    app: '政务',
-    more: true,
-    match: new RegExp(`^提案「.*${matchTitle.source}.*」投票已截止：结票`, 'u'),
-  });
-  if (!closed.ok) return false;
-  const executed = await h.pickAndDo(adults[0]!, {
-    step: `${stepPrefix}: 执行`,
-    app: '政务',
-    more: true,
-    match: new RegExp(`^提案「.*${matchTitle.source}.*」已通过：执行它`, 'u'),
-  });
-  return executed.ok;
+  return (
+    h.runtime.state.world.publicGovernance?.authority.proposals[target.id]?.status === 'executed'
+  );
 }
 
 /** Read all committed world events with sequence > `afterSeq` from the runtime journal. */
@@ -932,7 +922,24 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const poorMood = h.runtime.state.world.moodByAgent?.[poorNeedy];
       const moodHasRelief = poorMood !== undefined && reliefRecorded;
 
+      // The first payment falls on the first daily boundary after the vote closed: not days later.
+      const reliefProposal = Object.values(
+        h.runtime.state.world.publicGovernance?.authority.proposals ?? {},
+      ).find((p) => p.action.kind === 'set-relief');
+      const firstRelief = (relEvents[0]?.payload as { settlement?: { at: number } } | undefined)
+        ?.settlement?.at;
+      const reliefPrompt =
+        reliefProposal !== undefined &&
+        firstRelief !== undefined &&
+        firstRelief - reliefProposal.closesAt <= DAY_MS;
+      h.record(
+        '救济在投票截止后的下一个整天节拍发出',
+        reliefPrompt,
+        `截止 ${reliefProposal?.closesAt}，首笔 ${firstRelief}`,
+      );
+
       const reliefOk =
+        reliefPrompt &&
         !richGotSubsidy &&
         poorGotSubsidy &&
         relEvents.length > 0 &&

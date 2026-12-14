@@ -69,6 +69,58 @@ function caseFull(world: WorldProjection, c: CourtCase) {
   };
 }
 
+/**
+ * A generation-2 town has no separate court: its cases are agreements-v1 cases heard by the named
+ * arbitrator or the elected judge, filed and ruled with `appeal`. A resident (often the judge)
+ * who looks for them under `courts` is shown those cases instead of a dead end.
+ */
+function agreementCourtFallback(
+  s: OpenSocietyState,
+  actorId: string,
+  name: string,
+  args: Record<string, unknown>,
+): ToolExecution {
+  const ag = s.agreements;
+  if (!ag) throw new ToolRefusal('courts-not-enabled');
+  const line = (c: (typeof ag.cases)[string]) => ({
+    id: c.id,
+    filerId: c.filerId,
+    respondentId: c.respondentId,
+    status: c.status,
+    filedAt: c.filedAt,
+    answered: c.answer !== undefined,
+    judge: c.judgeKind === 'arbitrator' ? (c.judgeId ?? null) : (c.judgeId ?? 'town judge'),
+  });
+  if (name === 'courts.cases') {
+    const only = stringArg(args, 'residentId') || undefined;
+    const pending = stringArg(args, 'status') === 'pending';
+    const all = Object.values(ag.cases)
+      .filter((c) => (only ? c.filerId === only || c.respondentId === only : true))
+      .filter((c) => (pending ? c.status === 'open' : true))
+      .sort((a, b) => b.filedAt - a.filedAt || b.id.localeCompare(a.id, 'en'));
+    const limit = Math.max(1, Math.min(Math.floor(numberArg(args, 'limit', 10)), 30));
+    return {
+      data: {
+        items: all.slice(0, limit).map(line),
+        total: all.length,
+        note: 'This town hears cases through `appeal` (file, answer, rule, withdraw); these are its cases.',
+        you: actorId,
+      },
+      effects: {},
+    };
+  }
+  if (name === 'courts.read') {
+    const id = stringArg(args, 'id');
+    const c = Object.hasOwn(ag.cases, id) ? ag.cases[id] : undefined;
+    if (!c) throw new ToolRefusal('court-case-not-found');
+    return {
+      data: { ...line(c), claim: c.claim, answer: c.answer ?? null, ruling: c.ruling ?? null },
+      effects: {},
+    };
+  }
+  throw new ToolRefusal('use-appeal-in-this-town');
+}
+
 export function executeCourtsTool(
   s: OpenSocietyState,
   m: OpenSocietyManifest,
@@ -80,7 +132,7 @@ export function executeCourtsTool(
 ): ToolExecution {
   const w = s.world,
     courts = w.publicCourts;
-  if (!courts) throw new ToolRefusal('courts-not-enabled');
+  if (!courts) return agreementCourtFallback(s, actorId, name, args);
   if (name === 'courts.cases') {
     const offset = Math.max(0, Math.floor(numberArg(args, 'offset')));
     const limit = Math.max(1, Math.min(Math.floor(numberArg(args, 'limit', 10)), 30));

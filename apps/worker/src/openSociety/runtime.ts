@@ -2049,6 +2049,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();
+    this.settleDecisions();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -2083,6 +2084,8 @@ export class OpenSocietyRuntime {
             (id) => working.world.agents[id] !== undefined,
           ) ?? requested)
         : requested,
+      // gen2: a vote's deadline is counted and its decision carried out at that instant.
+      this.nextDecisionBoundary(working) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
       // town-transit-v1: departures are decided on the world at the instant they are due.
@@ -2403,6 +2406,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();
+    this.settleDecisions();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -3055,6 +3059,57 @@ export class OpenSocietyRuntime {
         notices: events.length,
       },
     );
+  }
+  /** gen2: the nearest open vote deadline after now. */
+  private nextDecisionBoundary(state: OpenSocietyState): number | undefined {
+    if (state.affordanceMenu === undefined) return undefined;
+    const now = state.world.clock.now;
+    let next: number | undefined;
+    for (const p of Object.values(state.world.publicGovernance?.authority.proposals ?? {}))
+      if (p.status === 'voting' && p.closesAt > now && (next === undefined || p.closesAt < next))
+        next = p.closesAt;
+    return next;
+  }
+  /**
+   * gen2: counting a closed vote and carrying out an approved decision are bookkeeping, not
+   * choices: the residents' ballots decide. Left to a resident to notice, a relief the town voted
+   * for waited a day more for someone to press close and then execute (live run 12: voting ended on
+   * day 5 23:35, the first payment came on day 7). Each is attributed to the proposal's author; a
+   * decision that cannot execute (superseded, author gone) stays open for a resident to act on.
+   */
+  private settleDecisions(): void {
+    if (this.state.affordanceMenu === undefined) return;
+    const now = this.state.world.clock.now;
+    const ids = Object.values(this.state.world.publicGovernance?.authority.proposals ?? {})
+      .filter(
+        (p) =>
+          (p.status === 'voting' && p.closesAt <= now) ||
+          (p.status === 'approved' && p.expiresAt > now),
+      )
+      .map((p) => p.id)
+      .sort();
+    for (const id of ids) {
+      for (const step of ['governance.close', 'governance.execute'] as const) {
+        const p = this.state.world.publicGovernance?.authority.proposals[id];
+        if (p === undefined) break;
+        if (step === 'governance.close' ? p.status !== 'voting' : p.status !== 'approved') continue;
+        const requestId = `decision-${step}-${id}-${p.revision}`;
+        try {
+          const execution = executePublicGovernanceTool(
+            this.state,
+            this.manifest,
+            this.policies(),
+            p.authorId,
+            step,
+            { id, expectedRevision: p.revision },
+            requestId,
+          );
+          this.systemCommit(p.authorId, requestId, step, execution.effects, { id, step });
+        } catch {
+          break;
+        }
+      }
+    }
   }
   /**
    * At a relief boundary (resident-driven-provision-v1), pays the relief residents enacted: one

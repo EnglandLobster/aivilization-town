@@ -437,7 +437,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         );
         priceProposalId = proposalsAfter1.find((p) => p.action.kind === 'set-state-owned')!.id;
 
-        // Majority votes yes, close voting window, and execute.
+        // Majority votes yes; the deadline passes and the measure is executed automatically.
         const voteCloseAndExecute = (proposalId: string) => {
           const liveVoters = adults.filter(
             (id) =>
@@ -460,14 +460,10 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
             });
           }
           t.advanceHours(25);
-          t.turn(proposer, () => {
-            const closeRev =
-              t.runtime.state.world.publicGovernance!.authority.proposals[proposalId]!.revision;
-            t.ok(proposer, 'governance.close', { id: proposalId, expectedRevision: closeRev });
-            const execRev =
-              t.runtime.state.world.publicGovernance!.authority.proposals[proposalId]!.revision;
-            t.ok(proposer, 'governance.execute', { id: proposalId, expectedRevision: execRev });
-          });
+          // The deadline counts the ballots and carries out a passed decision by itself.
+          expect(
+            t.runtime.state.world.publicGovernance!.authority.proposals[proposalId]!.status,
+          ).toBe('executed');
         };
         voteCloseAndExecute(priceProposalId);
 

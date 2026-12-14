@@ -8,6 +8,7 @@ import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant
 import { nextRoutineBoundary } from '../routines/routineBoundary';
 import { residentActivityStage } from '../body/activityStage';
 import { bodyEatThresholdOf } from '../body/bodySurvival';
+import { sleepBelowEnergy } from '../body/bodySleep';
 import { CRITICAL_WARD_SATIETY } from '../household/wardCare';
 
 /** A readable-time day is read from the town calendar; this is only a fallback horizon. */
@@ -84,6 +85,17 @@ function firstBodyCrossing(
         from: now,
         until: earliest ?? horizon,
         thresholds: { satiety: satLine, energy: -1, health: -1 },
+        probe,
+      });
+      if (hit !== undefined && (earliest === undefined || hit < earliest)) earliest = hit;
+    }
+    // The body layer puts a tired body to bed (`bodySleep.ts`): stop where energy falls to its line.
+    const sleepLine = sleepBelowEnergy(state, actorId);
+    if (agent.physiology.energy >= sleepLine) {
+      const hit = firstThresholdInstant({
+        from: now,
+        until: earliest ?? horizon,
+        thresholds: { satiety: -1, energy: sleepLine, health: -1 },
         probe,
       });
       if (hit !== undefined && (earliest === undefined || hit < earliest)) earliest = hit;

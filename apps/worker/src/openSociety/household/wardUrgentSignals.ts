@@ -9,6 +9,8 @@ import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 
 const WARD_CRITICAL_HEALTH = 50;
 const WARD_DYING_HEALTH = 25;
+/** A child whose health falls to this without hunger is ill or worn out: only a decision helps. */
+const WARD_SICK_HEALTH = 70;
 
 /**
  * Resolve living guardian(s) to wake for a ward in distress without requiring the full town
@@ -81,7 +83,8 @@ export const wardCareUrgentSource: InterruptSource = {
       if (ward === undefined) continue;
       const sat = ward.physiology.satiety;
       const hp = ward.physiology.health;
-      if (sat >= care.hungryBelowSatiety) continue;
+      const hungry = sat < care.hungryBelowSatiety;
+      if (!hungry && hp > WARD_SICK_HEALTH) continue;
 
       const stage =
         hp <= WARD_DYING_HEALTH
@@ -101,6 +104,21 @@ export const wardCareUrgentSource: InterruptSource = {
       const satRound = Math.round(sat);
       const hpRound = Math.round(hp);
 
+      if (!hungry) {
+        // Fed, but ill or worn out: the body layer feeds and puts the child to bed; a doctor (the
+        // child must be at the clinic) or a change of care is the guardian's decision.
+        for (const guardianId of guardiansToAlert(current, wardId))
+          out.push({
+            residentId: guardianId,
+            signal: {
+              key: `ward-sick:${wardId}:day-${day}`,
+              detectedAt: at,
+              summary: `你照看的孩子（${wardId}）在 ${placeText} 健康只剩 ${hpRound}（饱腹 ${satRound}，精力 ${Math.round(ward.physiology.energy)}）：不是饿的，是病了或累着了，需要你带到镇卫生院看病或另想办法。`,
+              sourceIds: [wardId],
+            },
+          });
+        continue;
+      }
       for (const guardianId of guardiansToAlert(current, wardId)) {
         const why = whyUnfedText(current, guardianId, wardId);
         const summary =

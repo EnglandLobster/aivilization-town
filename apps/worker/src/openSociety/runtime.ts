@@ -42,6 +42,7 @@ import {
   wardsWithoutMind,
 } from './household/wardCare';
 import { bodyEatForResident } from './body/bodySurvival';
+import { bodySleepForResident } from './body/bodySleep';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
@@ -2426,6 +2427,7 @@ export class OpenSocietyRuntime {
     this.settlePregnancies();
     this.settleWardCare();
     this.settleBodySurvival();
+    this.settleBodySleep();
     this.settleLowCashReminders();
     settleAppointments(this.appointmentPorts());
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
@@ -2644,6 +2646,33 @@ export class OpenSocietyRuntime {
         ...(meal.sellerEnterpriseId === undefined
           ? {}
           : { sellerEnterpriseId: meal.sellerEnterpriseId }),
+      });
+    }
+  }
+  /**
+   * Body-layer sleep (the sleep side of `settleBodySurvival`): a child without a mind sleeps at
+   * night and when tired; a resident with a mind is put to bed at the floor above exhaustion. Only
+   * runs when `childhood` (gen2) is enabled so v0/gen-1 towns stay byte-identical.
+   */
+  private settleBodySleep(): void {
+    if (this.state.childhood === undefined) return;
+    const at = this.state.world.clock.now;
+    const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
+    for (const residentId of ids) {
+      const requestId = `body-sleep:${at}:${residentId}`;
+      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      const slept = bodySleepForResident({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        residentId,
+        requestId,
+      });
+      if (slept === undefined || (slept.effects.worldEvents ?? []).length === 0) continue;
+      this.systemCommit('system', requestId, 'body.sleep', slept.effects, {
+        residentId,
+        outcome: slept.outcome,
+        seconds: slept.seconds,
       });
     }
   }

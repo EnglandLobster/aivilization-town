@@ -3483,6 +3483,94 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'household.ward-stays-alive-five-days',
+    domain: '家庭',
+    title:
+      '没有心智的幼儿，监护人什么都不做，连着五天：吃饭有人喂、夜里自己睡、精力不见底、健康不掉，活得好好的（身体层把每一样会致命的需要都托住）',
+    role: '幼儿 + 不作为的监护人',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const child = wardsWithoutMind(state()).find(
+        (id) => state().lifeCourse!.residents[id]!.stage === 'infant',
+      );
+      if (child === undefined) return { ok: false, step: '找幼儿', reason: 'no-child' };
+      const guardian = guardianOfWard(state(), h.runtime.townDefinition, child)?.guardianId;
+      if (guardian === undefined) return { ok: false, step: '找监护人', reason: 'no-guardian' };
+      const home = h.agent(child).locationId!;
+      if (h.agent(guardian).locationId !== home) await h.goAndArrive(guardian, home);
+      // Five days in three-hour steps; the guardians do nothing.
+      let lowestEnergy = 100;
+      let lowestHealth = 100;
+      let lowestSatiety = 100;
+      for (let step = 0; step < 40; step++) {
+        h.advance(3 * HOUR_MS);
+        const body = h.agent(child)?.physiology;
+        if (body === undefined) break;
+        lowestEnergy = Math.min(lowestEnergy, body.energy);
+        lowestHealth = Math.min(lowestHealth, body.health);
+        lowestSatiety = Math.min(lowestSatiety, body.satiety);
+      }
+      const alive =
+        h.agent(child) !== undefined && state().residents[child]?.deceased === undefined;
+      const care = state().childhood!.care;
+      const slept = h.runtime.journal.commits.filter(
+        (c) =>
+          c.capability === 'body.sleep' &&
+          (c.result as { data?: { residentId?: string } }).data?.residentId === child,
+      ).length;
+      const well =
+        alive &&
+        lowestEnergy >= 20 &&
+        lowestHealth >= 80 &&
+        lowestSatiety >= care.hungryBelowSatiety &&
+        slept >= 4;
+      h.record(
+        '五天：吃、睡、健康都稳',
+        well,
+        `活着=${alive}；最低精力 ${Math.round(lowestEnergy)}、最低健康 ${Math.round(lowestHealth)}、最低饱腹 ${Math.round(lowestSatiety)}（饿的线 ${care.hungryBelowSatiety}）；身体层让孩子睡了 ${slept} 回`,
+      );
+      return well ? { ok: true } : { ok: false, step: '幼儿五天', reason: 'ward-not-held' };
+    },
+  },
+  {
+    id: 'consumer.exhausted-adult-put-to-bed',
+    domain: '消费者日常',
+    title:
+      '成年居民没设睡觉习惯、精力耗到接近见底 → 身体层让他睡下（和日常吃饭一样托底）→ 醒来精力恢复，健康没被耗',
+    role: '没有睡觉习惯的成年居民',
+    count: 150,
+    run: (h) => {
+      const adult = h.adultIds()[0]!;
+      /** The script stands in for a long day awake: this adult's energy is nearly out. */
+      (h.agent(adult).physiology as { energy: number }).energy = 22;
+      const health = h.agent(adult).physiology.health;
+      const trace: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        h.advance(HOUR_MS);
+        trace.push(Math.round(h.agent(adult).physiology.energy));
+      }
+      const slept = h.runtime.journal.commits.some(
+        (c) =>
+          c.capability === 'body.sleep' &&
+          (c.result as { data?: { residentId?: string } }).data?.residentId === adult,
+      );
+      const body = h.agent(adult).physiology;
+      // Sleep recovers less than its nominal rate (sleep quality), and the floor puts the body to
+      // bed only when it is nearly out: rested enough is clear of the exhaustion line (20).
+      const ok =
+        slept && body.energy >= 30 && Math.min(...trace) >= 20 && body.health >= health - 1;
+      h.record(
+        '精力见底的成年人被身体层按去睡',
+        ok,
+        `睡了=${slept}；轨迹=${trace.join(',')}；精力 22 → ${Math.round(body.energy)}；健康 ${Math.round(health)} → ${Math.round(body.health)}`,
+      );
+      return Promise.resolve(
+        ok ? { ok: true } : { ok: false, step: '托底睡觉', reason: 'adult-not-put-to-bed' },
+      );
+    },
+  },
+  {
     id: 'consumer.founding-work-habit',
     domain: '消费者日常',
     title: '开镇前的劳动合同记成上班习惯草稿 → 居民在「职场」菜单确认 → 习惯生效，身体每天照做',

@@ -443,6 +443,8 @@ export type DispatchWorldCommandInput = {
   readonly housingPopulation?: number;
   /** resident-mood-v3: the social situation of each resident for a time advance. */
   readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
+  /** Bodies a time advance leaves alone (a generation-2 town's dependents: no per-item body decay). */
+  readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
   /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
 };
@@ -597,6 +599,9 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         ...(input.moodSocialByAgent === undefined
           ? {}
           : { moodSocialByAgent: input.moodSocialByAgent }),
+        ...(input.bodyDecayExemptAgentIds === undefined
+          ? {}
+          : { bodyDecayExemptAgentIds: input.bodyDecayExemptAgentIds }),
         ...(input.policies.timeSettlementAmortization === undefined
           ? {}
           : { timeSettlementAmortization: input.policies.timeSettlementAmortization }),

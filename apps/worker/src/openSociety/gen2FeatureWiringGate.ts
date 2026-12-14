@@ -1362,6 +1362,25 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
   },
 ];
 
+/**
+ * Mechanisms that run in a generation-2 town in a coarser form by the owner's ROI rule
+ * (2026-12-14): the switch is on in every county-g2 band and the detailed model stays behind it.
+ */
+export const COARSENED_BY_ROI_GEN2: readonly {
+  readonly feature: string;
+  readonly auditRef: string;
+  readonly summary: string;
+  readonly isCoarse: (definition: ReturnType<typeof countyTownG2DefinitionFor>) => boolean;
+}[] = [
+  {
+    feature: 'childhood-v1.dependentBodies',
+    auditRef: 'dependents-coarse',
+    summary:
+      '按 ROI 粗化：无心智的孩子不逐项模拟饱腹、精力、健康，也不因此夭折（gen2.childhood.dependentBodies = not-simulated）；他们照常长大、到脑档年龄醒来。有心智的居民的身体照常。抚养费和夭折概率按 ROI 不做。',
+    isCoarse: (definition) => definition.gen2?.childhood?.dependentBodies === 'not-simulated',
+  },
+];
+
 export type EnabledCountyG2Feature = {
   readonly feature: string;
   readonly wave: FeatureWave;

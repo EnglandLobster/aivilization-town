@@ -33,6 +33,8 @@ export function dispatchOpenWorldCommand(input: {
   payload: unknown;
   /** resident-mood-v3: the residents' social situation, for a time advance. */
   moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
+  /** A time advance leaves these bodies alone (dependents in a generation-2 town). */
+  bodyDecayExemptAgentIds?: ReadonlySet<string>;
 }) {
   const residencePermit =
     input.commandType === 'AgentChooseResidence'
@@ -47,6 +49,9 @@ export function dispatchOpenWorldCommand(input: {
     ...(input.moodSocialByAgent === undefined
       ? {}
       : { moodSocialByAgent: input.moodSocialByAgent }),
+    ...(input.bodyDecayExemptAgentIds === undefined
+      ? {}
+      : { bodyDecayExemptAgentIds: input.bodyDecayExemptAgentIds }),
     projection: input.state.world,
     policies: input.policies,
     nextSequence: input.state.worldSequence + 1,

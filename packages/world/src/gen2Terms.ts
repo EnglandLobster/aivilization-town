@@ -767,7 +767,8 @@ export function assertGen2Terms(terms: Gen2Terms): void {
           Array.isArray(a.occupations) &&
           a.occupations.every(name),
       ) ||
-      new Set(g.appointments.map((a) => a.officeId)).size !== g.appointments.length
+      new Set(terms.governance.appointments.map((a) => a.officeId)).size !==
+        terms.governance.appointments.length
     )
       throw new Error('governance:appointments');
   }

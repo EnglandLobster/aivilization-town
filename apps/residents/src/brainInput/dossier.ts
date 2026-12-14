@@ -610,28 +610,30 @@ function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[
 
 function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
   const stakeNotes = stakeSignpostLines(context);
+  // Put stake alerts (votes, firm stockouts/sold-out counters) before app counts so tight wake
+  // budgets never drop them into `（另有 1 条）` (live-run-12: 70.4% of boss signposts were cut).
   // gen2: how many lines each city app holds for me now, so an empty one is not looked at blind.
   const appMenus = list(context.appMenus);
   if (appMenus.length > 0)
     return [
-      `各 app 此刻的条数（look app=… 查看）：${appMenus.map((row) => `${txt(row.app)} ${txt(row.count ?? 0)}`).join('；')}`,
       ...stakeNotes,
+      `各 app 此刻的条数（look app=… 查看）：${appMenus.map((row) => `${txt(row.app)} ${txt(row.count ?? 0)}`).join('；')}`,
     ];
   const life = isObject(context.lifeInbox) ? context.lifeInbox : {};
   const apps = isObject(life.cityApps) ? list(life.cityApps.signposts) : [];
   if (apps.length > 0)
     return [
-      apps.map((app) => `${txt(app.label ?? app.app)} ${txt(app.count ?? 0)} 条`).join('；'),
       ...stakeNotes,
+      apps.map((app) => `${txt(app.label ?? app.app)} ${txt(app.count ?? 0)} 条`).join('；'),
     ];
   const signposts = isObject(context.signposts) ? list(context.signposts.places) : [];
   return signposts.length === 0
     ? stakeNotes
     : [
+        ...stakeNotes,
         signposts
           .map((place) => `${txt(place.place)} 新 ${txt(place.newSinceYourLastLook ?? 0)}`)
           .join('；'),
-        ...stakeNotes,
       ];
 }
 
@@ -705,7 +707,7 @@ export function renderWake(
         share: 0.25,
         more: isG2(context) ? 'town {"command": "messages list"}' : 'messages_list',
       },
-      { title: '【路牌】', lines: signpostLines(context), share: 0.08 },
+      { title: '【路牌】', lines: signpostLines(context), share: 0.12 },
     ],
     budget,
   );

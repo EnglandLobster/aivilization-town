@@ -277,13 +277,31 @@ export function buildOpenResidentContext(
           stakes: {
             version: ledger?.version ?? stakesView!.version,
             lines: [
-              ...ledgerLines.map((text) =>
-                text.includes('饿得直哭') ? { text, critical: true as const } : { text },
-              ),
-              ...(stakesView?.lines ?? []).map((line) => ({
-                relation: line.relation,
-                text: line.text,
-              })),
+              // Life-or-death care and due debts first, then active firm stockouts/empty shelves
+              // before verbose agreements & rival lists so dossier trimming never hides stockouts
+              // (live-run-12: 96.1% of boss stakes blocks were truncated).
+              ...ledgerLines
+                .filter((text) => text.startsWith('家：') || text.startsWith('账：'))
+                .map((text) =>
+                  text.includes('饿得直哭') ? { text, critical: true as const } : { text },
+                ),
+              ...(stakesView?.lines ?? [])
+                .filter((line) => line.relation === 'firm-stock')
+                .map((line) => ({
+                  relation: line.relation,
+                  text: line.text,
+                })),
+              ...ledgerLines
+                .filter((text) => !text.startsWith('家：') && !text.startsWith('账：'))
+                .map((text) =>
+                  text.includes('饿得直哭') ? { text, critical: true as const } : { text },
+                ),
+              ...(stakesView?.lines ?? [])
+                .filter((line) => line.relation !== 'firm-stock')
+                .map((line) => ({
+                  relation: line.relation,
+                  text: line.text,
+                })),
             ],
             total: ledgerLines.length + (stakesView?.totalLines ?? 0),
           },

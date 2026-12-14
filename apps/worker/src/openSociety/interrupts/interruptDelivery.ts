@@ -1,6 +1,6 @@
 import type { InterruptDueIndexes } from './dueIndexes';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
-import { isResidentPresent } from '@aivilization/world';
+import { isResidentPresent, type FirmRecipe } from '@aivilization/world';
 import type {
   OpenSocietyEffects,
   OpenSocietyState,
@@ -130,6 +130,8 @@ export function withInterruptSignals(
   clock: InterruptClock = {},
   /** scale-engine-v3 E6: the runtime's due indexes (same signals, fewer residents read). */
   indexes?: InterruptDueIndexes,
+  /** Firm recipes so `firm-stockout` detects fractional input exhaustion below 1 batch. */
+  firmRecipes?: readonly FirmRecipe[],
 ): OpenSocietyEffects {
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
   const detected = new Map<string, NewSignal>();
@@ -143,6 +145,7 @@ export function withInterruptSignals(
       policy,
       clock,
       ...(indexes === undefined ? {} : { indexes }),
+      ...(firmRecipes === undefined ? {} : { firmRecipes }),
     })) {
       const resident = state.residents[hit.residentId];
       if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;

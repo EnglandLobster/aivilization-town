@@ -1,4 +1,4 @@
-import { overlayWrittenKeys } from '@aivilization/world';
+import { firmRecipeUnitsInStock, overlayWrittenKeys, type FirmRecipe } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
@@ -403,10 +403,13 @@ const governanceVoteDueSource: InterruptSource = {
 };
 
 /**
- * `firm-stockout`: an active enterprise's inventory item or active counter shelf dropped from > 0
- * to <= 0 during this commit. Wakes the owner at the next checkpoint (at most once per firm and
- * good per day; deciding whether to restock stays with the owner). Gated on `stakesFeed`.
+ * `firm-stockout`: an active enterprise's production input fell below one batch (including
+ * fractional residues like 0.03 diesel or 1e-13 float leftovers — live-run-12), an inventory item
+ * hit ~0, or an active counter shelf sold out during this commit. Wakes the owner at the next
+ * checkpoint (at most once per firm and good per day; deciding whether to restock stays with the
+ * owner). Gated on `stakesFeed`.
  */
+const STOCK_EPSILON = 1e-6;
 const firmStockoutSource: InterruptSource = {
   type: 'firm-stockout',
   urgency: 'next-checkpoint',
@@ -415,6 +418,12 @@ const firmStockoutSource: InterruptSource = {
     const before = input.state.world;
     const after = input.after.world;
     const day = townDayIndex(input.at, input.clock.dayLengthMs) ?? 0;
+    const recipes = input.firmRecipes ?? [];
+    const laborRecipes = new Map<string, FirmRecipe>();
+    for (const ev of input.effects.worldEvents ?? []) {
+      if (ev.type === 'ResidentLaborCommitted' && ev.payload.recipe !== undefined)
+        laborRecipes.set(ev.payload.enterpriseId, ev.payload.recipe);
+    }
     const out = [];
     for (const firm of Object.values(after.enterprises).sort((a, b) =>
       a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
@@ -424,13 +433,29 @@ const firmStockoutSource: InterruptSource = {
       if (prev === undefined || prev.inventory === firm.inventory) continue;
       const ownerId = firm.ownerAgentId;
       if (input.after.residents[ownerId] === undefined) continue;
-      const depleted: string[] = [];
+      const depleted = new Set<string>();
       for (const [good, prevQty] of Object.entries(prev.inventory)) {
-        if (prevQty <= 0) continue;
+        if (prevQty <= STOCK_EPSILON) continue;
         const nextQty = firm.inventory[good] ?? 0;
-        if (nextQty <= 0) depleted.push(good);
+        if (nextQty <= STOCK_EPSILON) depleted.add(good);
       }
-      for (const good of depleted.sort((a, b) => a.localeCompare(b, 'en'))) {
+      const recipe =
+        laborRecipes.get(firm.enterpriseId) ??
+        recipes.find(
+          (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
+        ) ??
+        recipes.find((r) => r.industryTag === firm.industryTag);
+      if (
+        recipe !== undefined &&
+        firmRecipeUnitsInStock(recipe, prev.inventory) >= 1 &&
+        firmRecipeUnitsInStock(recipe, firm.inventory) === 0
+      ) {
+        for (const [good, need] of Object.entries(recipe.inputs)) {
+          if (need > 0 && (prev.inventory[good] ?? 0) >= need && (firm.inventory[good] ?? 0) < need)
+            depleted.add(good);
+        }
+      }
+      for (const good of [...depleted].sort((a, b) => a.localeCompare(b, 'en'))) {
         out.push(
           detected(
             ownerId,
@@ -452,12 +477,18 @@ const firmStockoutSource: InterruptSource = {
         const prev = beforeOffers[offer.id];
         if (prev === undefined || (prev.shelf ?? 0) <= 0 || (offer.shelf ?? 0) > 0) continue;
         if (input.after.residents[offer.sellerId] === undefined) continue;
+        const firmBackroom =
+          offer.sellerAccount?.kind === 'enterprise'
+            ? Math.floor(after.enterprises[offer.sellerAccount.id]?.inventory[offer.commodity] ?? 0)
+            : 0;
         out.push(
           detected(
             offer.sellerId,
             input.at,
             `shelf:${offer.id}:day-${day}`,
-            `Your counter shelf for ${offer.commodity} sold out (restocking is up to you).`,
+            firmBackroom >= 1
+              ? `Your counter shelf for ${offer.commodity} sold out (${firmBackroom} left in backroom; restocking is up to you).`
+              : `Your counter shelf for ${offer.commodity} sold out (restocking is up to you).`,
             [offer.id],
           ),
         );

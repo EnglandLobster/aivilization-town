@@ -1738,6 +1738,7 @@ export class OpenSocietyRuntime {
             afterForInterrupt,
             this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
             this.dueIndexes,
+            this.policies().firmRecipes,
           )
         : withCare;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
@@ -2386,6 +2387,7 @@ export class OpenSocietyRuntime {
         afterForInterrupt,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
         this.dueIndexes,
+        this.policies().firmRecipes,
       ),
       result: {
         ok: true,

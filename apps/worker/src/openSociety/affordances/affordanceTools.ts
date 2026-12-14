@@ -163,10 +163,16 @@ export function statusLines(
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
   const busy = busyUntil(context);
-  if (busy !== undefined)
+  if (busy !== undefined) {
+    const ownsActiveFirm =
+      context.state.world.productiveEmployment &&
+      Object.values(context.state.world.enterprises).some(
+        (e) => e.status === 'active' && e.ownerAgentId === context.actorId,
+      );
     lines.push(
-      `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待可以）。`,
+      `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`,
     );
+  }
   if (app === '职场') {
     lines.push(...workLines(context));
     // work-proficiency-v1: how practised the resident is at the trade they work in.
@@ -254,8 +260,8 @@ export function withAnswerHandles(
  */
 function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: boolean): string[] {
   const recipes = context.policies.firmRecipes ?? [];
-  if (recipes.length === 0) return [];
   const place = context.state.world.agents[context.actorId]?.locationId;
+  const offers = Object.values(context.state.world.residentCommerce?.offers ?? {});
   const lines: string[] = [];
   for (const firm of Object.values(context.state.world.enterprises).sort((a, b) =>
     a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
@@ -265,17 +271,43 @@ function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: 
     const recipe =
       recipes.find((r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag) ??
       recipes.find((r) => r.industryTag === firm.industryTag);
-    if (recipe === undefined) continue;
-    const units = firmRecipeUnitsInStock(recipe, firm.inventory);
-    if (units > 0) continue;
-    const missing = Object.entries(recipe.inputs)
-      .filter(([good, need]) => need > 0 && (firm.inventory[good] ?? 0) < need)
-      .map(([good]) => good);
-    if (missing.length === 0) continue;
-    const outputs = Object.keys(recipe.outputs).join('、');
-    lines.push(
-      `你的 ${firm.name} 眼下缺料停产（做 ${outputs} 缺少：${missing.join('、')}；可在市集或外地以店名义进货，进不进由你定）。`,
-    );
+    if (recipe !== undefined) {
+      const units = firmRecipeUnitsInStock(recipe, firm.inventory);
+      if (units === 0) {
+        const missing = Object.entries(recipe.inputs)
+          .filter(([good, need]) => need > 0 && (firm.inventory[good] ?? 0) < need)
+          .map(([good]) => good);
+        if (missing.length > 0) {
+          const outputs = Object.keys(recipe.outputs).join('、');
+          lines.push(
+            `你的 ${firm.name} 眼下缺料停产（做 ${outputs} 缺少：${missing.join('、')}；可在市集或外地以店名义进货，进不进由你定）。`,
+          );
+        }
+      }
+    }
+    if (hereOnly) {
+      const restockable = [
+        ...new Set(
+          offers
+            .filter(
+              (o) =>
+                o.active &&
+                o.counter === true &&
+                o.sellerAccount?.kind === 'enterprise' &&
+                o.sellerAccount.id === firm.enterpriseId &&
+                (o.shelf ?? 0) <= 0 &&
+                (firm.inventory[o.commodity] ?? 0) >= 1,
+            )
+            .map(
+              (o) => `${o.commodity}（库房 ${Math.floor(firm.inventory[o.commodity] ?? 0)} 份）`,
+            ),
+        ),
+      ].sort((a, b) => a.localeCompare(b, 'zh'));
+      if (restockable.length > 0)
+        lines.push(
+          `你的 ${firm.name} 柜台已卖空 ${restockable.join('、')}，可在「组织」补上柜台（补不补由你定）。`,
+        );
+    }
   }
   return lines;
 }

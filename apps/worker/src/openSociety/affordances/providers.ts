@@ -11,7 +11,13 @@ import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { employAcceptBlockedReason } from '../agreements/agreementViews';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
-import { getSpotPrice, outsideQuote } from '@aivilization/economy';
+import {
+  getSpotPrice,
+  isExternalTradePolicyV2,
+  outsideQuote,
+  quoteExternalTrade,
+  type AmmPool,
+} from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
 import {
   calculateRecruitmentCycleNumber,
@@ -46,6 +52,7 @@ import {
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
   townBankWithdrawRefusal,
+  townExternalTradeAnchors,
   type TownDefinition,
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
@@ -1212,9 +1219,67 @@ const government: AffordanceProvider = {
 };
 
 /**
+ * Effective outside port unit price in cents, reflecting trade-balance price impact when the town
+ * settles `world.import`/`world.export` via `externalTrade` (live-run-12: displaying raw AMM spot
+ * while `quoteExternalTrade` charged a deficit premium caused 8 `insufficient balance` refusals).
+ */
+function portQuote(
+  c: AffordanceContext,
+  pool: AmmPool,
+  direction: 'import' | 'export',
+  quantity: number,
+): { readonly unitPrice: number; readonly total: number } | undefined {
+  const spotPrice = getSpotPrice(pool);
+  if (!(spotPrice > 0)) return undefined;
+  const trader = c.state.world.outsideTrader;
+  const policy = c.state.world.townSafeguards?.policy.externalTrade ?? c.policies.externalTrade;
+  if (policy === undefined) {
+    const q =
+      trader === undefined ? { ask: spotPrice, bid: spotPrice } : outsideQuote(pool, trader.policy);
+    const unit = direction === 'import' ? q.ask : q.bid;
+    return { unitPrice: unit, total: Math.round(unit * quantity) };
+  }
+  const balanceBefore = c.state.world.externalTrade?.balancesByCommodity[pool.commodity] ?? 0;
+  const anchors = isExternalTradePolicyV2(policy)
+    ? townExternalTradeAnchors(c.state.world, pool.commodity, c.state.world.clock.now)
+    : {};
+  try {
+    const quote = quoteExternalTrade({
+      direction,
+      policy,
+      spotPrice,
+      quantity,
+      netExportBalance: balanceBefore,
+      ...(trader === undefined ? {} : { spreadRatio: trader.policy.halfSpread }),
+      ...anchors,
+    });
+    return { unitPrice: quote.unitPrice, total: quote.total };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Max whole units an account with `balanceCents` can import under the live port pricing curve. */
+function maxPortImportQty(c: AffordanceContext, pool: AmmPool, balanceCents: number): number {
+  const one = portQuote(c, pool, 'import', 1);
+  if (one === undefined || !(one.total > 0) || balanceCents < one.total) return 0;
+  let hi = Math.min(100_000, Math.max(1, Math.floor(balanceCents / one.total)));
+  const hiQuote = portQuote(c, pool, 'import', hi);
+  if (hiQuote !== undefined && hiQuote.total <= balanceCents) return hi;
+  let lo = 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const q = portQuote(c, pool, 'import', mid);
+    if (q !== undefined && q.total <= balanceCents) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/**
  * The outside market: buy from or sell to the world beyond the town at its price now. A town with
  * the outside trader (bid/ask spread) trades through it within a price bound; otherwise through the
- * town's external market (`world.import`/`world.export` at the spot price, the handle's snapshot).
+ * town's external market (`world.import`/`world.export` at the live port quote).
  */
 const outside: AffordanceProvider = {
   id: 'outside-market',
@@ -1224,13 +1289,17 @@ const outside: AffordanceProvider = {
       const agent = c.state.world.agents[c.actorId];
       const out: Affordance[] = [];
       const seen = new Set<string>();
+      const pools = Object.values(c.state.world.marketPools);
       // A shop's owner buys for the shop, on its cash into its stock, the goods it deals in (its
-      // stock and its counters): before this the outside menu bought only on the owner's own
-      // account, and a shop that sold out its opening stock could not restock (live run 2).
+      // stock, its recipes, its opening lines, its counters, and for retail shops all tradable
+      // goods): before this, selling an opening retail line down to 0 dropped it from `deals`.
       const offers = Object.values(c.state.world.residentCommerce?.offers ?? {});
       for (const e of ownedFirms(c)) {
+        const opening = openingOf(c, e.enterpriseId);
         const deals = new Set([
           ...Object.keys(e.inventory ?? {}),
+          ...Object.keys(opening?.inventory ?? {}),
+          ...(e.industryTag === 'retail' ? pools.map((p) => p.commodity) : []),
           // What its trade's recipes take: a noodle shop can buy in what a bowl of noodles needs.
           ...(c.policies.firmRecipes ?? [])
             .filter((r) => r.industryTag === e.industryTag)
@@ -1250,13 +1319,14 @@ const outside: AffordanceProvider = {
           x.localeCompare(y, 'zh'),
         )) {
           if (!(held >= 1)) continue;
-          const pool = Object.values(c.state.world.marketPools).find(
-            (p) => p.commodity === commodity && getSpotPrice(p) > 0,
-          );
+          const pool = pools.find((p) => p.commodity === commodity && getSpotPrice(p) > 0);
           if (pool === undefined) continue;
           const bid = Math.round(
-            trader === undefined ? getSpotPrice(pool) : outsideQuote(pool, trader.policy).bid,
+            trader === undefined
+              ? (portQuote(c, pool, 'export', 1)?.unitPrice ?? getSpotPrice(pool))
+              : outsideQuote(pool, trader.policy).bid,
           );
+          if (!(bid > 0)) continue;
           out.push({
             identity: ['outside-sell-for', e.enterpriseId, commodity],
             snapshot: [bid],
@@ -1287,19 +1357,23 @@ const outside: AffordanceProvider = {
           });
         }
         for (const commodity of [...deals].sort((x, y) => x.localeCompare(y, 'zh'))) {
-          const pool = Object.values(c.state.world.marketPools).find(
-            (p) => p.commodity === commodity && getSpotPrice(p) > 0,
-          );
+          const pool = pools.find((p) => p.commodity === commodity && getSpotPrice(p) > 0);
           if (pool === undefined) continue;
           const ask = Math.round(
-            trader === undefined ? getSpotPrice(pool) : outsideQuote(pool, trader.policy).ask,
+            trader === undefined
+              ? (portQuote(c, pool, 'import', 1)?.unitPrice ?? getSpotPrice(pool))
+              : outsideQuote(pool, trader.policy).ask,
           );
-          if (e.balance < ask) continue;
+          const maxQty =
+            trader === undefined
+              ? maxPortImportQty(c, pool, Math.round(e.balance))
+              : Math.floor(e.balance / Math.max(1, ask));
+          if (maxQty < 1) continue;
           out.push({
             identity: ['outside-buy-for', e.enterpriseId, commodity],
             snapshot: [ask],
             unitPriceCents: ask,
-            label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（店里现金 ${yuanText(Math.round(e.balance))}，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
+            label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（店里现金 ${yuanText(Math.round(e.balance))}，最多约可买 ${maxQty} 份，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
             needs: 'quantity',
             call: ({ quantity }) =>
               trader === undefined
@@ -1324,7 +1398,7 @@ const outside: AffordanceProvider = {
           });
         }
       }
-      for (const pool of Object.values(c.state.world.marketPools).sort(
+      for (const pool of pools.sort(
         (a, b) =>
           a.commodity.localeCompare(b.commodity, 'zh') ||
           (a.regionId ?? '').localeCompare(b.regionId ?? '', 'en'),
@@ -1332,10 +1406,16 @@ const outside: AffordanceProvider = {
         if (seen.has(pool.commodity) || !(getSpotPrice(pool) > 0)) continue;
         seen.add(pool.commodity);
         const spot = getSpotPrice(pool);
-        const q =
-          trader === undefined ? { ask: spot, bid: spot } : outsideQuote(pool, trader.policy);
-        const ask = Math.round(q.ask);
-        const bid = Math.round(q.bid);
+        const ask = Math.round(
+          trader === undefined
+            ? (portQuote(c, pool, 'import', 1)?.unitPrice ?? spot)
+            : outsideQuote(pool, trader.policy).ask,
+        );
+        const bid = Math.round(
+          trader === undefined
+            ? (portQuote(c, pool, 'export', 1)?.unitPrice ?? spot)
+            : outsideQuote(pool, trader.policy).bid,
+        );
         out.push({
           identity: ['outside-buy', pool.commodity],
           snapshot: [ask],
@@ -1357,7 +1437,7 @@ const outside: AffordanceProvider = {
         });
         const have = agent?.inventory[pool.commodity] ?? 0;
         const sellable = Math.floor(have);
-        if (sellable >= 1)
+        if (sellable >= 1 && bid > 0)
           out.push({
             identity: ['outside-sell', pool.commodity],
             snapshot: [bid],
@@ -1507,17 +1587,54 @@ export function firmLines(c: AffordanceContext): string[] {
     const soldOut = [
       ...new Set(
         mine
-          .filter((o) => (o.shelf ?? 0) < 1 && !((e.inventory?.[o.commodity] ?? 0) >= 1))
+          .filter(
+            (o) => o.active && (o.shelf ?? 0) < 1 && !((e.inventory?.[o.commodity] ?? 0) >= 1),
+          )
+          .map((o) => o.commodity),
+      ),
+    ];
+    const soldOutWithStock = [
+      ...new Set(
+        mine
+          .filter((o) => o.active && (o.shelf ?? 0) < 1 && (e.inventory?.[o.commodity] ?? 0) >= 1)
           .map((o) => o.commodity),
       ),
     ];
     lines.push(
       `${e.name}${shop === undefined ? '' : `（${w.locations[shop]?.name ?? shop}，${shop}）`}：店里现金 ${yuanText(Math.round(e.balance))}；库存 ${stock.length === 0 ? '没有' : stock.join('、')}；柜台 ${onShelf.length === 0 ? '没有在卖的' : onShelf.join('；')}。`,
     );
-    // The firm's own books, as the world keeps them: what came in, what went out, what is left.
+    // Honest accrual books: buying stock moves cash into inventory, not into a loss. Live-run-12:
+    // showing cash-basis `retainedEarnings = -59,412` as `累计盈亏 亏` led supermarket/farm-coop
+    // owners to panic-liquidate their entire opening inventory to the outside port on Day 1.
+    const poolByGood = new Map<string, number>();
+    for (const pool of Object.values(w.marketPools)) {
+      const spot = getSpotPrice(pool);
+      if (spot > 0 && !poolByGood.has(pool.commodity)) poolByGood.set(pool.commodity, spot);
+    }
+    const counterPriceByGood = new Map<string, number>();
+    for (const o of mine)
+      if (o.active && o.unitPrice > 0 && !counterPriceByGood.has(o.commodity))
+        counterPriceByGood.set(o.commodity, o.unitPrice);
+    const refPriceCents = (good: string): number =>
+      poolByGood.get(good) ?? counterPriceByGood.get(good) ?? 0;
+    let stockValueCents = 0;
+    for (const [good, qty] of Object.entries(e.inventory ?? {}))
+      if (qty > 0) stockValueCents += qty * refPriceCents(good);
+    for (const o of mine)
+      if (o.active && (o.shelf ?? 0) > 0)
+        stockValueCents += (o.shelf ?? 0) * refPriceCents(o.commodity);
+    const roundedStockValue = Math.round(stockValueCents);
+    const cashFlow = Math.round(e.retainedEarnings ?? 0);
+    const estimatedPnl = cashFlow + roundedStockValue;
     lines.push(
-      `${e.name}的账本：开张以来卖货收入 ${yuanText(Math.round(e.cumulativeSales))}，进货 ${yuanText(Math.round(e.cumulativePurchases))}，发工钱 ${yuanText(Math.round(e.cumulativeWages))}，分给老板 ${yuanText(Math.round(e.cumulativeDividends ?? 0))}${equipmentWords(c, e)}；累计盈亏 ${(e.retainedEarnings ?? 0) < 0 ? '亏' : '赚'} ${yuanText(Math.abs(Math.round(e.retainedEarnings ?? 0)))}${(e.wageArrears ?? 0) > 0 ? `；还欠工钱 ${yuanText(Math.round(e.wageArrears ?? 0))}` : ''}。`,
+      `${e.name}的账本：开张以来卖货收入 ${yuanText(Math.round(e.cumulativeSales))}，进货 ${yuanText(Math.round(e.cumulativePurchases))}，发工钱 ${yuanText(Math.round(e.cumulativeWages))}，分给老板 ${yuanText(Math.round(e.cumulativeDividends ?? 0))}${equipmentWords(c, e)}；现存库存与货架按市价约值 ${yuanText(roundedStockValue)}；含存货估算盈亏 ${estimatedPnl < 0 ? '亏' : '赚'} ${yuanText(Math.abs(estimatedPnl))}（单算现金流 ${cashFlow < 0 ? '净支出' : '净流入'} ${yuanText(Math.abs(cashFlow))}）${(e.wageArrears ?? 0) > 0 ? `；还欠工钱 ${yuanText(Math.round(e.wageArrears ?? 0))}` : ''}。`,
     );
+    for (const commodity of soldOutWithStock) {
+      const held = Math.floor(e.inventory?.[commodity] ?? 0);
+      lines.push(
+        `${e.name}的 ${commodity} 柜台已卖空，但库房还有 ${held} 份${shop !== undefined && placeOf(c) === shop ? '（在下面可直接补上柜台）' : `（回店里 ${shop ?? ''} 在「组织」可补上柜台）`}。`,
+      );
+    }
     for (const commodity of soldOut)
       lines.push(
         `${e.name}的 ${commodity} 卖完了，店里也没有库存。去哪进：${whereToGet(c, commodity, c.actorId) || '眼下镇上和外地都没有'}。`,
@@ -1557,11 +1674,24 @@ export function firmLines(c: AffordanceContext): string[] {
       lines.push(
         `${e.name}现在做 收割在田${lineCrop.commodity}：雇工照班来上工就收割入库（待收 ${Math.floor(lineCrop.remainingQuantity)} 公斤，状态：${lineCrop.status === 'ready' ? '成熟待收' : lineCrop.status === 'harvested' ? '已收完' : lineCrop.status === 'spoiled' ? '已烂在地里' : '未成熟'}）。`,
       );
-    else if (line !== undefined)
+    else if (line !== undefined) {
+      let inputCostCents = 0;
+      for (const [good, qty] of Object.entries(line.inputs))
+        if (qty > 0) inputCostCents += qty * (poolByGood.get(good) ?? 0);
+      const outputEntries = Object.entries(line.outputs).filter(([, qty]) => qty > 0);
+      const allOutputsPriced =
+        outputEntries.length > 0 && outputEntries.every(([good]) => poolByGood.has(good));
+      const outputPortCents = allOutputsPriced
+        ? outputEntries.reduce((sum, [good, qty]) => sum + qty * (poolByGood.get(good) ?? 0), 0)
+        : undefined;
+      const costHint =
+        inputCostCents > 0
+          ? `；按外地价算每份料本约 ${yuanText(Math.round(inputCostCents))}${outputPortCents !== undefined ? `，成品外地价约 ${yuanText(Math.round(outputPortCents))}` : ''}`
+          : '';
       lines.push(
-        `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory)} 份）；要改做别的，在这里改。`,
+        `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory)} 份${costHint}）；要改做别的，在这里改。`,
       );
-    else if (makes.length > 0)
+    } else if (makes.length > 0)
       lines.push(`${e.name}还没定做什么：雇工照班来上工不出货，先在这里定下做什么。`);
     // perishable-loss-v1: what of the stock and the counters spoils each day.
     const loss = c.manifest.townDefinition?.gen2?.perishables?.dailyLoss ?? {};

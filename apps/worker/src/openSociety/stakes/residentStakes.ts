@@ -151,15 +151,9 @@ export function residentStakes(
       });
     }
     if (enterprise.ownerAgentId === actorId) {
-      const staff = employees.filter((id) => id !== actorId);
-      staff.forEach(party);
-      if (staff.length > 0)
-        lines.push({
-          relation: 'employee',
-          text: `你的 ${enterprise.name} 雇着：${staff.map(name).join('、')}`,
-        });
-      // Surface objective raw-material stockouts / low stock and sold-out counters to the owner
-      // (live-run-10: 55 items hit zero and owners never saw stockouts in stakes or briefing).
+      // Surface objective raw-material stockouts / low stock and sold-out counters BEFORE the
+      // employee list and same-good rivals so dossier trimming never hides them (live-run-12:
+      // 96.1% of boss stakes blocks were truncated behind agreements & rival lists).
       const recipes = policies?.firmRecipes ?? [];
       const recipe =
         recipes.find(
@@ -175,7 +169,7 @@ export function residentStakes(
           if (missing.length > 0)
             lines.push({
               relation: 'firm-stock',
-              text: `店里缺料：你的 ${enterprise.name} 做 ${outputs} 缺料停产（缺：${missing.join('、')}；店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
+              text: `店里缺料：你的 ${enterprise.name} 做 ${outputs} 缺料停产（缺：${missing.join('、')}；店里现金 ${amount(enterprise.balance)} 元，外地或市集可以店名义进货，进不进由你定）`,
             });
         } else if (units < 5) {
           const low = Object.entries(recipe.inputs)
@@ -188,23 +182,61 @@ export function residentStakes(
         }
       }
       if (commerce !== undefined) {
-        const soldOut = Object.values(commerce.offers)
-          .filter(
-            (offer) =>
-              offer.active &&
-              offer.counter === true &&
-              offer.sellerId === actorId &&
-              offer.placeId === enterprise.placeId &&
-              (offer.shelf ?? 0) <= 0,
-          )
-          .map((offer) => offer.commodity)
-          .sort();
-        if (soldOut.length > 0)
+        const firmCounters = Object.values(commerce.offers).filter(
+          (offer) =>
+            offer.active &&
+            offer.counter === true &&
+            ((offer.sellerAccount?.kind === 'enterprise' &&
+              offer.sellerAccount.id === enterprise.enterpriseId) ||
+              (offer.sellerId === actorId && offer.placeId === enterprise.placeId)),
+        );
+        const soldOutGoods = [
+          ...new Set(
+            firmCounters.filter((offer) => (offer.shelf ?? 0) <= 0).map((offer) => offer.commodity),
+          ),
+        ].sort((a, b) => a.localeCompare(b, 'zh'));
+        const soldOutWithBackroom = soldOutGoods.filter(
+          (good) => (enterprise.inventory[good] ?? 0) >= 1,
+        );
+        const soldOutEmpty = soldOutGoods.filter((good) => (enterprise.inventory[good] ?? 0) < 1);
+        if (soldOutWithBackroom.length > 0) {
+          const detail = soldOutWithBackroom
+            .map((good) => `${good}（库房 ${Math.floor(enterprise.inventory[good] ?? 0)}）`)
+            .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${[...new Set(soldOut)].join('、')}（补不补货由你定）`,
+            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（回店里「组织」可补上柜台，补不补由你定）`,
           });
+        }
+        if (soldOutEmpty.length > 0)
+          lines.push({
+            relation: 'firm-stock',
+            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${soldOutEmpty.join('、')}（库房也没货了，进不进货由你定）`,
+          });
+        // Retail / non-recipe firms: surface when nothing is on sale at all so a sold-out shop
+        // owner knows whether to shelve backroom stock or procure from market/port.
+        if (recipe === undefined && !firmCounters.some((offer) => (offer.shelf ?? 0) > 0)) {
+          const backroom = Object.entries(enterprise.inventory)
+            .filter(([, qty]) => qty >= 1)
+            .sort(([a], [b]) => a.localeCompare(b, 'zh'))
+            .slice(0, 4)
+            .map(([good, qty]) => `${good} ${Math.floor(qty)}`);
+          lines.push({
+            relation: 'firm-stock',
+            text:
+              backroom.length > 0
+                ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，回店里「组织」可上架，上不上由你定）`
+                : `店里无货：你的 ${enterprise.name} 库房和柜台都空了（店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
+          });
+        }
       }
+      const staff = employees.filter((id) => id !== actorId);
+      staff.forEach(party);
+      if (staff.length > 0)
+        lines.push({
+          relation: 'employee',
+          text: `你的 ${enterprise.name} 雇着：${staff.map(name).join('、')}`,
+        });
     }
   }
   if (commerce !== undefined) {

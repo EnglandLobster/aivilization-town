@@ -563,3 +563,52 @@ test('priority-based dossier trimming never cuts life-critical self or ward star
   expect(urgentWake.text).toContain('ctv2-r001');
   expect(urgentWake.text).toContain('county-home-1');
 });
+
+test('boss signpost never drops firm-stockout alert under crowded 7-app wake budget (live-run-12)', () => {
+  const crowdedWake = renderWake(
+    context('ctv2-r069', '黄德福', {
+      toolSet: 'gen2',
+      stakes: {
+        lines: [
+          {
+            relation: 'firm-stock',
+            text: '店里缺料：你的 镇运输队 做 运输服务 缺料停产（缺：柴油；店里现金 53059.76 元，进不进货由你定）',
+          },
+          {
+            relation: 'governance-vote',
+            text: '提案投票：「提议罢免镇长」可在政务菜单投票（投不投由你定）',
+          },
+        ],
+      },
+      appMenus: [
+        { app: '市集', count: 80 },
+        { app: '银行', count: 6 },
+        { app: '职场', count: 10 },
+        { app: '政务', count: 55 },
+        { app: '外地', count: 55 },
+        { app: '组织', count: 18 },
+        { app: '广场', count: 17 },
+      ],
+      placeMenu: {
+        lines: Array.from(
+          { length: 20 },
+          (_, i) => `[h${i}abcd] 把你的联系方式给 居民${i}（ctv2-r${i}）：之后对方能私信你`,
+        ),
+        total: 20,
+      },
+      inbox: {
+        items: Array.from({ length: 10 }, (_, i) => ({
+          id: `m-${i}`,
+          senderId: `r-${i}`,
+          sentAt: 500_000_000 + i * 1_000,
+          preview: `第 ${i} 条新私信内容，讨论镇上的买卖、选举和邻里情况。`,
+          truncated: false,
+        })),
+        total: 10,
+      },
+    }),
+    721,
+  );
+  expect(crowdedWake.text).toContain('利害提醒：');
+  expect(crowdedWake.text).toContain('你名下店铺缺料/售空 1 项');
+});

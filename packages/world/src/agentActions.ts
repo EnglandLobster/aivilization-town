@@ -482,17 +482,32 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
     );
   }
 
-  // Contractual enterprise roster actions (join/leave/posting) are not physical body activities
-  // in productive-employment towns: an employer accepting an applicant's offer while the applicant
-  // is asleep/in-transit or while the employer is mid-shift must not fail with busy rejection.
-  const nonPhysicalEmployment =
+  // Contractual enterprise roster and remote enterprise management/procurement actions are not
+  // physical body activities in productive-employment towns: an employer accepting an applicant's
+  // offer, setting a production line, funding/paying dividends, laying off, or ordering/shipping
+  // firm stock at the port (`asEnterpriseId`) while mid-shift/in-transit/asleep must not fail
+  // with busy rejection (live-run-12: 30/38 import failures & 24/26 export failures were busy).
+  const hasEnterpriseScope = (payload: unknown): boolean =>
+    typeof payload === 'object' &&
+    payload !== null &&
+    'asEnterpriseId' in payload &&
+    typeof payload.asEnterpriseId === 'string' &&
+    payload.asEnterpriseId.trim().length > 0;
+  const nonPhysicalEnterpriseAction =
     input.projection.productiveEmployment &&
     (input.command.type === 'AgentLeaveEnterprise' ||
       input.command.type === 'AgentJoinEnterprise' ||
-      input.command.type === 'AgentSetEnterpriseJobPosting');
+      input.command.type === 'AgentSetEnterpriseJobPosting' ||
+      input.command.type === 'AgentSetProductionLine' ||
+      input.command.type === 'AgentFundEnterprise' ||
+      input.command.type === 'AgentPayDividend' ||
+      input.command.type === 'AgentLayoffEnterpriseEmployee' ||
+      ((input.command.type === 'AgentImportCommodity' ||
+        input.command.type === 'AgentExportCommodity') &&
+        hasEnterpriseScope(input.command.payload)));
   if (
     input.command.type.startsWith('Agent') &&
-    !nonPhysicalEmployment &&
+    !nonPhysicalEnterpriseAction &&
     !['AgentStopRest', 'AgentStopStudy', 'AgentStopWork', 'AgentClaimWage'].includes(
       input.command.type,
     )

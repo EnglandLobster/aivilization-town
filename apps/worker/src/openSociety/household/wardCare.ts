@@ -66,6 +66,7 @@ export function visiblyHungry(state: OpenSocietyState, id: string): boolean {
 }
 
 type OpeningHousehold = {
+  readonly householdId?: string;
   readonly memberIds: readonly string[];
   readonly partnerIds?: readonly string[];
 };
@@ -79,6 +80,30 @@ function openingHouseholds(definition: TownDefinition | undefined): readonly Ope
     HOUSEHOLDS.set(definition, households);
   }
   return households;
+}
+
+/**
+ * The household a ward belongs to: the founding household that lists them, or, for a child born in
+ * town, the household their birth was registered under (a newborn is family like an opening
+ * infant: the same order of adults, the same succession when a guardian dies).
+ */
+function wardHousehold(
+  state: OpenSocietyState,
+  definition: TownDefinition | undefined,
+  wardId: string,
+): OpeningHousehold | undefined {
+  const households = openingHouseholds(definition);
+  const listed = households.find((h) => h.memberIds.includes(wardId));
+  if (listed !== undefined) return listed;
+  const registered = Object.values(state.lifeCourse?.births ?? {}).find(
+    (b) => b.residentId === wardId,
+  );
+  if (registered === undefined) return undefined;
+  const founding = households.find((h) => h.householdId === registered.householdId);
+  return {
+    memberIds: [...new Set([...(founding?.memberIds ?? []), ...registered.partnerIds])],
+    partnerIds: registered.partnerIds,
+  };
 }
 
 const living = (state: OpenSocietyState, id: string) =>
@@ -106,7 +131,7 @@ export function guardianOfWard(
   const adult = (id: string) =>
     id !== wardId && !gone.has(id) && living(state, id) && legalCapacityOf(state, id) === 'full';
   const here = (id: string) => !isAgentOnOutwork(state.world, id);
-  const household = openingHouseholds(definition).find((h) => h.memberIds.includes(wardId));
+  const household = wardHousehold(state, definition, wardId);
   const familyOrder = [
     ...(household === undefined
       ? []
@@ -253,7 +278,7 @@ export function careForWard(input: {
   // If the child is in critical hunger (`<= CRITICAL_WARD_SATIETY`) and the primary guardian is
   // away or busy, another free adult family member standing with the child steps in to feed them.
   if (!together && !town && ward.physiology.satiety <= CRITICAL_WARD_SATIETY) {
-    const household = openingHouseholds(input.definition).find((h) => h.memberIds.includes(wardId));
+    const household = wardHousehold(run.state, input.definition, wardId);
     const kinIds = [
       ...(household === undefined
         ? []

@@ -273,6 +273,7 @@ import type {
   OpenSocietyManifest,
   OpenSocietyState,
   ResidentExperience,
+  ResidentIdentity,
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
@@ -2684,6 +2685,7 @@ export class OpenSocietyRuntime {
     });
     const events: WorldEvent[] = [...checkpoint.events];
     const newResidents: ResidentRuntimeState[] = [];
+    const newIdentities: ResidentIdentity[] = [];
     // Births: a pregnancy whose due instant has passed becomes a body, a registration and a
     // statutory guardianship. The family names the guardian; code decides neither birth nor who.
     for (const due of checkpoint.birthsDue) {
@@ -2721,6 +2723,8 @@ export class OpenSocietyRuntime {
             residentId: newbornId,
             displayName: newbornId,
             householdId: due.householdId,
+            // Born at home: a child with no place cannot be fed, found or cared for.
+            locationId: home,
             residenceLocationId: home,
           },
         },
@@ -2742,6 +2746,13 @@ export class OpenSocietyRuntime {
           },
         }),
       );
+      // The identity an opening infant has: a dependent, whose acquaintances are their family.
+      newIdentities.push({
+        id: newbornId,
+        displayName: newbornId,
+        background: 'dependent',
+        acquaintances: [...due.partnerIds],
+      });
       newResidents.push({
         actorId: newbornId,
         lastTurnOrdinal: 0,
@@ -2796,6 +2807,7 @@ export class OpenSocietyRuntime {
       {
         ...(events.length === 0 ? {} : { worldEvents: events }),
         ...(newResidents.length === 0 ? {} : { residents: newResidents }),
+        ...(newIdentities.length === 0 ? {} : { arrivals: newIdentities }),
       },
       {
         at,

@@ -3380,6 +3380,109 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'household.newborn-fed-three-days',
+    domain: '家庭',
+    title:
+      '伴侣商量要孩子、对方答应、孕满出生 → 父母此后什么都不做 → 新生儿和开局的婴儿一样：登记在家里、有监护记录、没有心智，由家里日常照料连着三天喂饱，监护人的账上写着孩子在家',
+    role: '一对伴侣 + 新生儿',
+    count: 150,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const couple = Object.values(state().households?.partnerships ?? {})
+        .filter((p) => p.status === 'active')
+        .map((p) => p.memberIds)
+        .find(
+          (ids) =>
+            ids.every((id) => legalCapacityOf(state(), id) === 'full') &&
+            !Object.values(state().lifeCourse!.pregnancies).some(
+              (pg) => pg.status === 'expecting' && ids.includes(pg.carryingPartnerId),
+            ),
+        );
+      if (couple === undefined) return { ok: false, step: '找伴侣', reason: 'no-couple' };
+      const [x, y] = couple as [string, string];
+      const asked = await h.pickAndDo(x, {
+        step: '家庭菜单商量要孩子',
+        more: true,
+        match: new RegExp(`^和伴侣 .*（${y}）商量要个孩子`, 'u'),
+      });
+      if (!asked.ok) return { ok: false, step: '商量要孩子', reason: 'no-line' };
+      const answered = await h.pickAndDo(y, {
+        step: '对方答应',
+        more: true,
+        match: /^答应 .*要个孩子/u,
+      });
+      const pregnancy = Object.values(state().lifeCourse!.pregnancies).find(
+        (pg) => pg.status === 'expecting' && couple.includes(pg.carryingPartnerId),
+      );
+      if (!answered.ok || pregnancy === undefined)
+        return { ok: false, step: '怀孕', reason: 'no-pregnancy' };
+      // Both are at home when the child comes (the family's home: where a night is spent).
+      const home = h.agent(pregnancy.carryingPartnerId).residenceLocationId;
+      if (home === null || home === undefined)
+        return { ok: false, step: '回家', reason: 'no-home' };
+      for (const id of couple) await h.goAndArrive(id, home);
+      const before = new Set(Object.keys(state().residents));
+      h.advance(pregnancy.dueAt - h.runtime.state.world.clock.now + HOUR_MS);
+      // (Opening pregnancies come due in these days too: this couple's child is the one.)
+      const newborn = Object.values(state().lifeCourse!.births).find(
+        (b) => !before.has(b.residentId) && b.partnerIds.every((id) => couple.includes(id)),
+      )?.residentId;
+      if (newborn === undefined) return { ok: false, step: '出生', reason: 'no-newborn' };
+      // Indistinguishable from an opening infant: a place, a guardian on record, no mind, and
+      // inside the household feeding's reach.
+      const agent = h.agent(newborn);
+      const found = guardianOfWard(state(), h.runtime.townDefinition, newborn);
+      const asInfant =
+        agent.locationId === home &&
+        agent.residenceLocationId === home &&
+        state().lifeCourse!.residents[newborn]?.brain === 'none' &&
+        found !== undefined &&
+        found.recorded &&
+        couple.includes(found.guardianId) &&
+        wardsWithoutMind(state()).includes(newborn);
+      h.record(
+        '新生儿登记成家里的婴儿（在家、监护记录、没有心智、归日常照料管）',
+        asInfant,
+        `位置=${agent.locationId ?? '无'}；住处=${agent.residenceLocationId ?? '无'}；监护=${found?.guardianId ?? '无'}（已登记=${String(found?.recorded)}，夫妻=${couple.join('+')}，家=${home}）；心智=${state().lifeCourse!.residents[newborn]?.brain}；归照料=${wardsWithoutMind(state()).includes(newborn)}`,
+      );
+      if (!asInfant) return { ok: false, step: '新生儿登记', reason: 'not-like-opening-infant' };
+      // The parents do nothing for three days; the household feeding carries the child.
+      const care = state().childhood!.care;
+      const since = h.runtime.journal.commits.length;
+      let lowest = agent.physiology.satiety;
+      for (let step = 0; step < 12; step++) {
+        h.advance(6 * HOUR_MS);
+        lowest = Math.min(lowest, h.agent(newborn).physiology.satiety);
+      }
+      const cares = h.runtime.journal.commits
+        .slice(since)
+        .filter(
+          (c) =>
+            c.capability === 'household.ward-care' &&
+            (c.result as { data?: { wardId?: string } }).data?.wardId === newborn,
+        );
+      const ledger = (
+        (
+          h.runtime.context(found!.guardianId) as {
+            stakes?: { lines: readonly { text: string }[] };
+          }
+        ).stakes?.lines ?? []
+      )
+        .map((line) => line.text)
+        .join('\n');
+      const fed = lowest >= care.hungryBelowSatiety && cares.length > 0;
+      const told = ledger.includes(newborn);
+      h.record(
+        '父母什么都不做，新生儿连着三天有人喂',
+        fed && told,
+        `最低饱腹 ${Math.round(lowest)}（饿的线 ${care.hungryBelowSatiety}）；日常照料喂了 ${cares.length} 次；监护人账上${told ? '写着' : '没写'}孩子`,
+      );
+      return fed && told
+        ? { ok: true }
+        : { ok: false, step: '新生儿照料', reason: 'newborn-not-fed' };
+    },
+  },
+  {
     id: 'consumer.founding-work-habit',
     domain: '消费者日常',
     title: '开镇前的劳动合同记成上班习惯草稿 → 居民在「职场」菜单确认 → 习惯生效，身体每天照做',

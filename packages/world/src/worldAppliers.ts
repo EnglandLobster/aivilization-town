@@ -48,6 +48,8 @@ import './clinicCareApplier';
 import './gen2DomainApplier';
 // Industry S2: transformation trials and product definitions.
 import './industryApplier';
+// Industry S5: unified service orders, use rights, shipments and class occupancy.
+import './serviceApplier';
 
 export {
   applyRegisteredWorldEvent,

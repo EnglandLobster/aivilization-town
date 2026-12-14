@@ -102,6 +102,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
+  'apps/worker/src/openSociety/affordances/servicesProviders.ts',
 ]);
 
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
@@ -1232,6 +1233,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  {
+    feature: 'service-orders-v1',
+    wave: 'industry',
+    summary:
+      'One ServiceOrder envelope with four effect kinds: repair/build with title to customer, goods relocation with fuel escrow, exclusive time-limited use rights, and knowledge copies/classes with teacher and venue time.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/servicesProviders.ts',
+        pattern: /feature\('service\.(?:offer|order|start|complete|use)'/u,
+        note: 'Generation-2 menus publish offers, propose/accept orders, start/complete effects and use rights',
+      },
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleServices\(\)/u,
+        note: 'Runtime advances to and settles service right/window boundaries',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/serviceApplier.ts',
+        pattern: /applyServiceEvent/u,
+        note: 'World applier records orders/rights/shipments and moves goods/fuel on committed facts',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1462,11 +1489,6 @@ export const PLANNED_OFF_GEN2_FEATURES: readonly {
     feature: 'demand-calls-v1',
     wave: 'industry',
     summary: 'S0 契约已冻结：结构化需求单；S4 接线前在 county-g2 保持关闭。',
-  },
-  {
-    feature: 'service-orders-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：四类服务统一订单；S5 接线前在 county-g2 保持关闭。',
   },
 ];
 

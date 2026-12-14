@@ -268,3 +268,5 @@ export * from './industryEvents';
 export * from './industryProjection';
 export * from './industryInventory';
 export * from './handlers/industry';
+export * from './serviceEvents';
+export * from './serviceProjection';

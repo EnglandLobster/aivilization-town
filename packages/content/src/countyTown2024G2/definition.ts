@@ -47,10 +47,10 @@ import {
   G2_NOT_TRANSPORTABLE,
   G2_PORT_EXPORT_DISCOUNTS,
   G2_RECIPE_INPUTS,
-  G2_SERVICE_CONSUMPTION,
 } from './labour';
 import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
 import { G2_INDUSTRY_TERMS } from './industry';
+import { withoutFakeServiceGoods, withoutFakeServiceOpening } from './fakeServices';
 import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
@@ -363,14 +363,9 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
       ...definition.economy,
       goods: {
         ...definition.economy.goods,
-        goods: definition.economy.goods.goods.map((good) => {
-          const used = G2_SERVICE_CONSUMPTION[good.name];
-          const consumed =
-            used === undefined || good.consumption !== undefined
-              ? good
-              : { ...good, consumption: { kind: 'consumable' as const, utilityPoints: used } };
-          return local.has(good.name) ? { ...consumed, marketed: false } : consumed;
-        }),
+        goods: definition.economy.goods.goods.map((good) =>
+          local.has(good.name) ? { ...good, marketed: false } : good,
+        ),
       },
     },
     founding: {
@@ -410,7 +405,7 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
   // The 150/300 bands open as a working small town: each private firm opens with the few hands its
   // trade needs, working capital for their first weeks, and households with purses that match
   // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
-  if (n === FISHBOWL_SIZE) return countyFishbowlOpening(seed).opening;
+  if (n === FISHBOWL_SIZE) return withoutFakeServiceOpening(countyFishbowlOpening(seed).opening);
   const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
   // Preschool children (under 6, without a simulated mind) start at home with their household
   // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
@@ -424,7 +419,7 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
         : resident,
     ),
   });
-  return withG2OpeningTune(stateOwned, seed);
+  return withoutFakeServiceOpening(withG2OpeningTune(stateOwned, seed));
 }
 
 /**
@@ -641,7 +636,9 @@ export function countyTownG2DefinitionFor(
   if (n !== FISHBOWL_SIZE) {
     const opening = countyG2Opening(n, seed);
     const id = COUNTY_G2_DEFINITION_ID;
-    const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
+    const v3 = withoutFakeServiceGoods(
+      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+    );
     const band = countyBandPublicEmployment(v3, opening);
     const withUseSpace = withG2UseSpace(
       withG2Commons({
@@ -672,12 +669,13 @@ export function countyTownG2DefinitionFor(
         },
       }),
     );
-    assertCountyG2UseSpaceAudit(withUseSpace);
+    const clean = withoutFakeServiceGoods(withUseSpace);
+    assertCountyG2UseSpaceAudit(clean);
     return deepFreeze(
       withG2StateOwned(
         withG2GrowthClock(
           withG2StandingCrops(
-            withOpeningTenure(withDurablesInUse(withUseSpace, opening), opening, []),
+            withOpeningTenure(withDurablesInUse(clean, opening), opening, []),
             opening,
           ),
         ),
@@ -685,9 +683,13 @@ export function countyTownG2DefinitionFor(
       ),
     );
   }
-  const { opening, idOfRole } = countyFishbowlOpening(seed);
+  const rawFishbowl = countyFishbowlOpening(seed);
+  const opening = withoutFakeServiceOpening(rawFishbowl.opening);
+  const idOfRole = rawFishbowl.idOfRole;
   const id = COUNTY_G2_DEFINITION_ID;
-  const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
+  const v3 = withoutFakeServiceGoods(
+    countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+  );
   const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
   const base = g2SectorTax(g2Economy(v3));
   // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
@@ -740,12 +742,13 @@ export function countyTownG2DefinitionFor(
       },
     }),
   );
-  assertCountyG2UseSpaceAudit(withUseSpace);
+  const clean = withoutFakeServiceGoods(withUseSpace);
+  assertCountyG2UseSpaceAudit(clean);
   return deepFreeze(
     withG2GrowthClock(
       withG2StandingCrops(
         withOpeningTenure(
-          withDurablesInUse(withUseSpace, opening),
+          withDurablesInUse(clean, opening),
           opening,
           fishbowlTenancies(opening, idOfRole, circumstances),
           landRents,

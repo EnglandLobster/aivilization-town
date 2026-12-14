@@ -452,10 +452,6 @@ function consumerGoodsSet(manifest: OpenSocietyManifest): ReadonlySet<string> {
         goods.add(good);
   }
   for (const extra of [
-    '理发',
-    '住宿',
-    '修理服务',
-    '球馆时段',
     '茶水',
     '酒水',
     '药品',

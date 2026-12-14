@@ -175,27 +175,8 @@ const PROFILES: Readonly<Record<string, ProfileRow>> = deepFreeze({
     utility: 32 / UTILITY_POINTS_SCALE,
   },
   // Services (legacy S1 values; S5 replaces them with ServiceOrder effects).
-  修理服务: { mass: 0.001, durability: 0, utility: 10 / UTILITY_POINTS_SCALE },
   茶水: { mass: 0.3, nutrition: 4, purity: 0.6 },
   酒水: { mass: 0.3, energy: 0.1, nutrition: 3, purity: 0.5 },
-  住宿: { mass: 0.001, warmth: 0.5, utility: 15 / UTILITY_POINTS_SCALE },
-  理发: {
-    mass: 0.001,
-    warmth: 0.05,
-    strength: 0.05,
-    durability: days(45),
-    purity: 0.3,
-    utility: 8 / UTILITY_POINTS_SCALE,
-  },
-  职教课时: { mass: 0.001, utility: 6 / UTILITY_POINTS_SCALE },
-  球馆时段: {
-    mass: 0.001,
-    warmth: 0.1,
-    strength: 0.1,
-    durability: days(7),
-    purity: 0.3,
-    utility: 8 / UTILITY_POINTS_SCALE,
-  },
   茶叶: { mass: 1, energy: 0.1, purity: 0.55 },
   白酒: { mass: 1, energy: 0.5, purity: 0.55 },
   外部工业品: {
@@ -280,13 +261,6 @@ export const G2_NEED_REQUIREMENTS = deepFreeze({
       { dimensionId: 'purity', min: 0.85 },
       { dimensionId: 'utility', min: 0.1 },
       { dimensionId: 'durability', min: 0.001 },
-    ],
-  } satisfies Requirement,
-  haircut: {
-    quantity: 1,
-    constraints: [
-      { dimensionId: 'utility', min: 0.18 },
-      { dimensionId: 'durability', min: 0.005, max: 0.05 },
     ],
   } satisfies Requirement,
   furniture: {

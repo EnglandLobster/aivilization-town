@@ -332,7 +332,30 @@ export function applyW3PropertyEvent(
     }
     case 'ConstructionStarted': {
       const p = payload as ConstructionStartedPayload;
-      const next = adjustAgentInventory(projection, p.builderId, sumGoods(p.materials, -1), type);
+      const materialsOwnerId = p.materialsOwnerId ?? p.builderId;
+      const next =
+        projection.enterprises[materialsOwnerId] === undefined
+          ? adjustAgentInventory(projection, materialsOwnerId, sumGoods(p.materials, -1), type)
+          : (() => {
+              const enterprise = projection.enterprises[materialsOwnerId];
+              const inventory = { ...enterprise.inventory };
+              for (const [commodity, change] of Object.entries(sumGoods(p.materials, -1))) {
+                const value = (inventory[commodity] ?? 0) + change;
+                if (value < -1e-9)
+                  throw new Error(
+                    `w3-property-inventory-overdrawn:${type}:${materialsOwnerId}:${commodity}`,
+                  );
+                if (Math.abs(value) <= 1e-9) delete inventory[commodity];
+                else inventory[commodity] = value;
+              }
+              return {
+                ...projection,
+                enterprises: {
+                  ...projection.enterprises,
+                  [materialsOwnerId]: { ...enterprise, inventory },
+                },
+              };
+            })();
       return update(next, (state) => {
         const construction = state.construction ?? { open: {}, completed: {}, waste: {} };
         if (construction.open[p.processId] !== undefined || construction.completed[p.processId])

@@ -56,15 +56,10 @@ export const G2_LABOUR_MINUTES: Readonly<Record<string, number>> = {
   'make-detergent': 2.5,
   'forge-hardware': 5,
   'assemble-appliance': 180,
-  'repair-appliance': 60,
   'repair-tool': 60,
   'haul-freight': 0.15,
   'brew-tea': 2,
   'pour-wine': 1.5,
-  'lodge-night': 30,
-  haircut: 25,
-  'class-hour': 3,
-  'court-hour': 10,
 };
 
 /**
@@ -73,31 +68,7 @@ export const G2_LABOUR_MINUTES: Readonly<Record<string, number>> = {
  * 35 km, so the outside market neither buys nor sells them (owner decision 2026-12-13: the g2 port
  * takes only what can be carried; packaged cooked food, 熟食, stays tradable).
  */
-export const G2_NOT_TRANSPORTABLE: readonly string[] = [
-  '一碗面',
-  '一桌菜',
-  '修理服务',
-  '住宿',
-  '理发',
-  '球馆时段',
-  '职教课时',
-  '茶水',
-  '酒水',
-];
-
-/**
- * Services a resident uses up on the spot. In the county table they had no final use at all: a
- * night's lodging, a haircut, a repair, a lesson or a court hour could only be exported, so once the
- * port stops buying them they need one. Utility per unit in the catalog's scale (daily goods 5 a
- * unit at 30 元; these by their price and how much a body gets out of them).
- */
-export const G2_SERVICE_CONSUMPTION: Readonly<Record<string, number>> = {
-  住宿: 15,
-  理发: 8,
-  修理服务: 10,
-  球馆时段: 8,
-  职教课时: 6,
-};
+export const G2_NOT_TRANSPORTABLE: readonly string[] = ['一碗面', '一桌菜', '茶水', '酒水'];
 
 /**
  * Per-good export discounts at the port, where a good's realised margin differs from the

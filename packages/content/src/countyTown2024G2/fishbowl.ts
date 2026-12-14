@@ -16,6 +16,7 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
+import { withoutFakeServiceOpening } from './fakeServices';
 import { g2HomeCapacity } from './opening';
 import {
   COUNTY_V2_ENTERPRISE_TEMPLATES,
@@ -885,7 +886,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
   };
 
   return deepFreeze({
-    opening: {
+    opening: withoutFakeServiceOpening({
       n: FISHBOWL_SIZE,
       seed,
       households,
@@ -903,7 +904,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       wasteStops,
       foundingFacts,
       openingBalanceSheet,
-    },
+    }),
     idOfRole,
   });
 }
@@ -922,10 +923,10 @@ export const FISHBOWL_BANK_RESERVES = 40 * 240_000;
  *   a hamlet live on beyond their own street (a small county noodle shop serves some 40–80 bowls a
  *   day; a hamlet of forty people eats out a handful of times a day).
  * - The season's visitors (every band, `w2.visitors`, visitors-v1's schedule): while one stays they
- *   eat at noon and at dusk and take a bed for the night.
- * They pay at most a quarter over the county's monitored retail price (一碗面 12 元, 熟食 24 元,
- * 住宿 138 元 a night). An eatery or inn that keeps its counter stocked at a fair price gets them;
- * one that does not loses them to the other: nobody is promised a share.
+ *   eat at noon and at dusk.
+ * They pay at most a quarter over the county's monitored retail price (一碗面 12 元, 熟食 24 元).
+ * An eatery that keeps its counter stocked at a fair price gets them; one that does not loses them
+ * to the other: nobody is promised a share.
  */
 export function g2PassersBy(road: { readonly noon: number; readonly dusk: number }) {
   const meal = [
@@ -937,12 +938,6 @@ export function g2PassersBy(road: { readonly noon: number; readonly dusk: number
     meals: [
       { at: '12:00', diners: road.noon, visitors: true as const, menu: meal },
       { at: '18:00', diners: road.dusk, visitors: true as const, menu: meal },
-      {
-        at: '21:00',
-        diners: 0,
-        visitors: true as const,
-        menu: [{ commodity: '住宿', maxUnitPrice: 17_250 }],
-      },
     ],
   });
 }

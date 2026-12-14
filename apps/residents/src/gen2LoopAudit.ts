@@ -40,6 +40,7 @@ import { executeG2Tool } from './residentAgentToolsG2';
 import { GEN2_COMMONS_OUTWORK_LOOPS } from './gen2CommonsOutworkLoops';
 import { GEN2_W3_LOOPS } from './gen2W3Loops';
 import { GEN2_FISCAL_LOOP_DEFINITIONS } from './gen2FiscalLoops';
+import { GEN2_SERVICE_LOOPS } from './gen2ServiceLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -1361,54 +1362,6 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const none = after === left;
       h.record('高过路人愿付的价钱，傍晚一碗也卖不掉', none, `架上 ${left} → ${after}`);
       return none ? { ok: true } : { ok: false, step: '高价没人买', reason: 'overpriced-sold' };
-    },
-  },
-  {
-    id: 'retail.seasonal-visitors-stay-and-eat',
-    domain: '零售店主',
-    title: '150 人镇：旅馆老板把客房摆上柜台 → 季节外来游客按日程到镇，晚上住进旅馆、钱从镇外进店',
-    role: '县城旅馆老板',
-    count: 150,
-    run: async (h) => {
-      const inn = h.enterprise('inn');
-      const owner = inn.ownerAgentId;
-      const visitors = h.runtime.manifest.townDefinition?.w2?.visitors ?? [];
-      const first = [...visitors].sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
-      if (first === undefined) return { ok: false, step: '游客日程', reason: 'no-visitors' };
-      await h.goAndArrive(owner, inn.placeId ?? 'county-inn');
-      const shelve = await h.pickAndDo(owner, {
-        step: '把客房摆上柜台，每晚 138 元',
-        app: '组织',
-        more: true,
-        match: /把.*的 住宿 摆上柜台卖/u,
-        amount: '138 元',
-      });
-      if (!shelve.ok) return { ok: false, step: '摆上客房', reason: 'shelve-failed' };
-      const offer = Object.values(h.runtime.state.world.residentCommerce?.offers ?? {}).find(
-        (o) => o.active && o.commodity === '住宿' && o.sellerAccount?.id === 'inn',
-      )!;
-      const dayMs = 86_400_000;
-      const firstNight = Math.floor(first.arrivesAt / dayMs) * dayMs + 21 * HOUR_MS;
-      const night = firstNight >= first.arrivesAt ? firstNight : firstNight + dayMs;
-      h.advanceTo(night - HOUR_MS);
-      const shelfBefore =
-        h.runtime.state.world.residentCommerce?.offers[offer.id]?.shelf ?? offer.shelf ?? 0;
-      const cash = h.enterprise('inn').balance;
-      const staying = visitors.filter((v) => v.arrivesAt <= night && night < v.leavesAt).length;
-      h.advanceTo(night + 60_000);
-      const sold =
-        shelfBefore - (h.runtime.state.world.residentCommerce?.offers[offer.id]?.shelf ?? 0);
-      const earned = h.enterprise('inn').balance - cash;
-      // The nights were paid from outside: the town's own fact of it says so (the 150 town's money
-      // also moves for other reasons in the same hour, so the check reads the fact, not the total).
-      const served = h.passersByServedAt();
-      const ok = staying >= 1 && sold === staying && earned === sold * 13_800 && served === night;
-      h.record(
-        '游客住进旅馆、钱从镇外进店',
-        ok,
-        `在镇游客 ${staying} 人，卖出 ${sold} 间夜，旅馆 +${earned / 100} 元（镇外进账）`,
-      );
-      return ok ? { ok: true } : { ok: false, step: '游客住店', reason: 'visitors-did-not-stay' };
     },
   },
   {
@@ -5348,6 +5301,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   ...GEN2_W3_LOOPS,
+  ...GEN2_SERVICE_LOOPS,
   ...GEN2_COMMONS_OUTWORK_LOOPS,
   ...GEN2_FISCAL_LOOP_DEFINITIONS,
 ];

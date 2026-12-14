@@ -1,0 +1,1397 @@
+/**
+ * Industry S5 service operations: publish offers, propose/accept one unified `ServiceOrder` through
+ * the `agreements-v1` consent gate (the act leg `service.order`), start and fulfil its closed effect
+ * by producing the owning context's real facts, confirm/dispute, use an active right, and read.
+ *
+ * The operation is one act: consent, payment (immediate or an obligation), breach and disputes stay
+ * in agreements/cases. Effects are executed by their owning context: materials durability, the
+ * construction/built-stock ledger with title to the customer, commerce-style shipment escrow and
+ * fuel, and knowledge holdings/teaching with real teacher and venue time.
+ */
+import {
+  activeUseRightFor,
+  assertServiceEffect,
+  assertServiceOffer,
+  conflictingUseRight,
+  decideServiceOrderTransition,
+  sameServiceAsset,
+  type KnowledgeAccessEffect,
+  type ServiceAssetRef,
+  type ServiceEffect,
+  type ServiceOffer,
+  type ServiceOrder,
+  type ServicePaymentTerms,
+  type ServiceUseRightGrant,
+} from '@aivilization/services';
+import {
+  allocateRequirementsFromInventory,
+  createDistrictMapPort,
+  handleConstructionComplete,
+  handleConstructionStart,
+  handleTeachKnowledge,
+  householdDurablesProjectionOf,
+  industryStateOf,
+  industryUseSpaceConfigOf,
+  permitsOf,
+  propertyRegistryOf,
+  registryStateOf,
+  serviceStateOf,
+  readW3CityProjection,
+  w3PropertyStateOf,
+  type TownDefinition,
+  type WorldProjection,
+} from '@aivilization/world';
+import {
+  parcelRightHolder,
+  permitCovers,
+  type BuiltFloor,
+  type BuiltFloorUse,
+} from '@aivilization/premises';
+import { planTransportTrip } from '@aivilization/materials';
+import {
+  consentGate,
+  envelopes,
+  sequenced,
+  type FeatureOperationContext,
+  type FeatureOperationOutcome,
+} from './featureOperations';
+import {
+  SERVICE_FEATURE_OPERATION_KEYS,
+  type ServiceFeatureOperation,
+} from './serviceOperationCatalog';
+
+const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isTime = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const nowOf = (context: FeatureOperationContext): number => context.state.world.clock.now;
+
+export function isServiceFeatureOperation(name: string): name is ServiceFeatureOperation {
+  return Object.hasOwn(SERVICE_FEATURE_OPERATION_KEYS, name);
+}
+
+function partyExists(world: WorldProjection, id: string): boolean {
+  return world.agents[id] !== undefined || world.enterprises[id] !== undefined;
+}
+
+function actsFor(world: WorldProjection, actorId: string, partyId: string): boolean {
+  return partyId === actorId || world.enterprises[partyId]?.ownerAgentId === actorId;
+}
+
+function controlsHolding(world: WorldProjection, holderId: string, partyId: string): boolean {
+  return (
+    holderId === partyId ||
+    world.enterprises[holderId]?.ownerAgentId === partyId ||
+    world.enterprises[partyId]?.ownerAgentId === holderId
+  );
+}
+
+function providerAgentOf(world: WorldProjection, providerId: string): string | undefined {
+  return world.agents[providerId] !== undefined
+    ? providerId
+    : world.enterprises[providerId]?.ownerAgentId;
+}
+
+function homesOf(definition: TownDefinition): readonly { parcelId: string; locationId: string }[] {
+  return definition.society.housing.assignment.permit?.homes ?? [];
+}
+
+function locationOfProperty(definition: TownDefinition, parcelId: string): string | undefined {
+  return homesOf(definition).find((home) => home.parcelId === parcelId)?.locationId;
+}
+
+function propertyAssetLocation(
+  context: FeatureOperationContext,
+  providerId: string,
+  asset: ServiceAssetRef,
+): { readonly locationId?: string } | undefined {
+  const world = context.state.world;
+  const registry = propertyRegistryOf(world);
+  const homes = homesOf(context.definition);
+  const holder = (recordHolder: string) => controlsHolding(world, recordHolder, providerId);
+  for (const home of homes) {
+    if (asset.id !== home.locationId && asset.id !== home.parcelId) continue;
+    const record = Object.values(registry.records).find(
+      (entry) =>
+        entry.parcelId === home.parcelId &&
+        entry.rightKind === 'building-title' &&
+        holder(entry.holderId),
+    );
+    if (record !== undefined) return { locationId: home.locationId };
+  }
+  const direct = registry.records[asset.id];
+  if (direct !== undefined && holder(direct.holderId)) {
+    const locationId = locationOfProperty(context.definition, direct.parcelId);
+    return locationId === undefined ? {} : { locationId };
+  }
+  const byParcel = Object.values(registry.records).find(
+    (entry) => entry.parcelId === asset.id && holder(entry.holderId),
+  );
+  if (byParcel !== undefined) {
+    const locationId = locationOfProperty(context.definition, byParcel.parcelId);
+    return locationId === undefined ? {} : { locationId };
+  }
+  return undefined;
+}
+
+function authorizeAsset(
+  context: FeatureOperationContext,
+  providerId: string,
+  asset: ServiceAssetRef,
+):
+  | { readonly ok: true; readonly locationId?: string }
+  | { readonly ok: false; readonly reason: string } {
+  const world = context.state.world;
+  const process = world.materials?.processV2;
+  if (asset.kind === 'durable-batch' || asset.kind === 'equipment') {
+    const durable = process?.durableBatches[asset.id];
+    if (durable !== undefined)
+      return controlsHolding(world, durable.ownerId, providerId)
+        ? { ok: true }
+        : { ok: false, reason: 'service:asset-not-providers' };
+    const industryBatch = industryStateOf(world).batches[asset.id];
+    if (industryBatch !== undefined) {
+      if (controlsHolding(world, industryBatch.ownerId, providerId)) return { ok: true };
+      return { ok: false, reason: 'service:asset-not-providers' };
+    }
+    const firm = world.enterprises[asset.id];
+    if (firm !== undefined) {
+      if (controlsHolding(world, firm.enterpriseId, providerId) && (firm.equipmentValue ?? 0) > 0)
+        return { ok: true };
+      return { ok: false, reason: 'service:asset-not-providers' };
+    }
+    if (asset.kind === 'equipment') {
+      // A firm's equipment is addressed by its enterprise id or `<id>:equipment`.
+      const enterpriseId = asset.id.endsWith(':equipment')
+        ? asset.id.slice(0, -':equipment'.length)
+        : undefined;
+      const owner = enterpriseId === undefined ? undefined : world.enterprises[enterpriseId];
+      if (
+        owner !== undefined &&
+        controlsHolding(world, owner.enterpriseId, providerId) &&
+        (owner.equipmentValue ?? 0) > 0
+      )
+        return { ok: true };
+    }
+    return { ok: false, reason: `service:unknown-asset:${asset.id}` };
+  }
+  if (asset.kind === 'space') {
+    const firmByPlace = Object.values(world.enterprises).find(
+      (firm) =>
+        firm.status === 'active' &&
+        firm.placeId === asset.id &&
+        controlsHolding(world, firm.enterpriseId, providerId),
+    );
+    if (firmByPlace !== undefined) return { ok: true, locationId: asset.id };
+    const firmById = world.enterprises[asset.id];
+    if (firmById !== undefined && controlsHolding(world, firmById.enterpriseId, providerId)) {
+      return firmById.placeId === undefined
+        ? { ok: true }
+        : { ok: true, locationId: firmById.placeId };
+    }
+    const building = world.premises?.buildings[asset.id];
+    if (
+      building !== undefined &&
+      building.status === 'operational' &&
+      (controlsHolding(world, building.ownerId, providerId) ||
+        ('controller' in building.control &&
+          isRecord(building.control.controller) &&
+          typeof building.control.controller.id === 'string' &&
+          controlsHolding(world, building.control.controller.id, providerId)))
+    )
+      return { ok: true, locationId: building.locationId };
+    const leaseId = context.state.w1?.leases.currentLeaseByParcel[asset.id];
+    const lease = leaseId === undefined ? undefined : context.state.w1?.leases.leases[leaseId];
+    if (lease !== undefined && controlsHolding(world, lease.lesseeId, providerId))
+      return { ok: true };
+    const property = propertyAssetLocation(context, providerId, asset);
+    if (property !== undefined) return { ok: true, ...property };
+    return { ok: false, reason: 'service:asset-not-providers' };
+  }
+  // room, property, building: an owned home/building right
+  const building = world.premises?.buildings[asset.id];
+  if (
+    building !== undefined &&
+    building.status === 'operational' &&
+    controlsHolding(world, building.ownerId, providerId)
+  )
+    return { ok: true, locationId: building.locationId };
+  const property = propertyAssetLocation(context, providerId, asset);
+  if (property !== undefined) return { ok: true, ...property };
+  return { ok: false, reason: 'service:asset-not-providers' };
+}
+
+function artifactHeld(
+  world: WorldProjection,
+  holderId: string,
+  artifact: KnowledgeAccessEffect['artifact'],
+): boolean {
+  if (artifact.kind === 'product-definition') {
+    const record = industryStateOf(world).products.definitions[artifact.id];
+    if (record === undefined) return false;
+    return (
+      record.registrantId === holderId ||
+      industryStateOf(world).products.holdings[`${holderId}/${artifact.id}`] !== undefined
+    );
+  }
+  const registry = registryStateOf(world)?.registry;
+  const record = registry?.records[artifact.id];
+  return (
+    record !== undefined &&
+    (record.registrantId === holderId ||
+      registry?.holdings[`${holderId}/${artifact.id}`] !== undefined)
+  );
+}
+
+function priceCentsOf(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  return undefined;
+}
+
+function makeGrantId(orderId: string): string {
+  return `${orderId}:use-right`;
+}
+
+function shipmentIdOf(orderId: string): string {
+  return `${orderId}:shipment`;
+}
+
+function buildProcessId(orderId: string): string {
+  return `service-build:${orderId}`;
+}
+
+function buildBuildingId(orderId: string): string {
+  return `service-building:${orderId}`;
+}
+
+function parcelFacts(
+  definition: TownDefinition,
+  parcelId: string,
+):
+  | { readonly parcelId: string; readonly areaSqm: number; readonly districtId?: string }
+  | undefined {
+  const grant = definition.w3?.landGrant?.parcels?.find((entry) => entry.parcelId === parcelId);
+  if (grant !== undefined)
+    return {
+      parcelId,
+      areaSqm: grant.areaSqm,
+      ...(grant.districtId === undefined ? {} : { districtId: grant.districtId }),
+    };
+  const w1 = definition.w1?.land.parcels.find((entry) => entry.parcelId === parcelId);
+  return w1 === undefined ? undefined : { parcelId, areaSqm: w1.areaSqm };
+}
+
+function floorsFor(
+  areaSqm: number,
+  spec: { readonly maxFloorAreaM2: number; readonly maxFloors: number },
+  use: BuiltFloorUse,
+): BuiltFloor[] | undefined {
+  if (!(areaSqm > 0) || areaSqm > spec.maxFloorAreaM2 * spec.maxFloors) return undefined;
+  const floors: BuiltFloor[] = [];
+  let remaining = areaSqm;
+  for (let level = 1; level <= spec.maxFloors && remaining > 1e-6; level += 1) {
+    const areaM2 = Math.min(remaining, spec.maxFloorAreaM2);
+    floors.push({ level, areaM2, use });
+    remaining = Math.round((remaining - areaM2) * 1e6) / 1e6;
+  }
+  return remaining > 1e-6 ? undefined : floors;
+}
+
+type RepairTarget =
+  | {
+      readonly kind: 'process';
+      readonly batchId: string;
+      readonly ownerId: string;
+      readonly durability: number;
+      readonly durabilityMax: number;
+      readonly damage: number;
+      readonly commodity: string;
+    }
+  | {
+      readonly kind: 'household';
+      readonly durableId: string;
+      readonly ownerId: string;
+      readonly initialDurability: number;
+      readonly damage: number;
+    }
+  | {
+      readonly kind: 'industry';
+      readonly batchId: string;
+      readonly ownerId: string;
+      readonly durability: number;
+      readonly durabilityMax: number;
+      readonly damage: number;
+    };
+
+function repairTargetOf(
+  context: FeatureOperationContext,
+  asset: ServiceAssetRef,
+  customerId: string,
+  repairAmount: number,
+):
+  | { readonly ok: true; readonly target: RepairTarget; readonly restore: number }
+  | { readonly ok: false; readonly reason: string } {
+  const world = context.state.world;
+  const process = world.materials?.processV2?.durableBatches[asset.id];
+  if (process !== undefined) {
+    if (!controlsHolding(world, process.ownerId, customerId))
+      return { ok: false, reason: 'service:repair-target-not-customer' };
+    const damage = Math.max(0, process.durabilityMax - process.durability);
+    if (damage <= 1e-9) return { ok: false, reason: 'service:nothing-to-repair' };
+    const restore = Math.min(damage, repairAmount * process.durabilityMax);
+    if (restore <= 0) return { ok: false, reason: 'service:nothing-to-repair' };
+    return {
+      ok: true,
+      target: {
+        kind: 'process',
+        batchId: process.batchId,
+        ownerId: process.ownerId,
+        durability: process.durability,
+        durabilityMax: process.durabilityMax,
+        damage,
+        commodity: process.commodity,
+      },
+      restore,
+    };
+  }
+  const household = householdDurablesProjectionOf(world)?.entries[asset.id];
+  if (household !== undefined) {
+    if (!controlsHolding(world, household.ownerId, customerId))
+      return { ok: false, reason: 'service:repair-target-not-customer' };
+    const damage = Math.max(0, household.wornTotal - household.repairedTotal);
+    if (damage <= 1e-9) return { ok: false, reason: 'service:nothing-to-repair' };
+    const restore = Math.min(damage, repairAmount * household.initialDurability);
+    if (restore <= 0) return { ok: false, reason: 'service:nothing-to-repair' };
+    return {
+      ok: true,
+      target: {
+        kind: 'household',
+        durableId: household.durableId,
+        ownerId: household.ownerId,
+        initialDurability: household.initialDurability,
+        damage,
+      },
+      restore,
+    };
+  }
+  const industry = industryStateOf(world);
+  const current = industry.toolDurability[asset.id];
+  const batch = industry.batches[asset.id];
+  if (current !== undefined) {
+    let ownerId: string | undefined;
+    let durabilityMax = 1;
+    if (batch !== undefined) {
+      ownerId = batch.ownerId;
+      durabilityMax = Math.max(1e-6, batch.coordinates['durability'] ?? 1);
+    } else if (asset.id.startsWith('inv:')) {
+      const rest = asset.id.slice('inv:'.length);
+      const split = rest.lastIndexOf(':');
+      if (split > 0) {
+        ownerId = rest.slice(0, split);
+        const commodity = rest.slice(split + 1);
+        const useSpace = context.definition.industry?.useSpace;
+        const point = useSpace?.points.find((entry) => entry.definitionId === commodity);
+        durabilityMax = Math.max(1e-6, point?.coordinates['durability'] ?? 1);
+      }
+    }
+    if (ownerId === undefined) return { ok: false, reason: 'service:repair-target-unknown' };
+    if (!controlsHolding(world, ownerId, customerId))
+      return { ok: false, reason: 'service:repair-target-not-customer' };
+    const damage = Math.max(0, durabilityMax - current);
+    if (damage <= 1e-9) return { ok: false, reason: 'service:nothing-to-repair' };
+    const restore = Math.min(damage, repairAmount * durabilityMax);
+    if (restore <= 0) return { ok: false, reason: 'service:nothing-to-repair' };
+    return {
+      ok: true,
+      target: {
+        kind: 'industry',
+        batchId: asset.id,
+        ownerId,
+        durability: current,
+        durabilityMax,
+        damage,
+      },
+      restore,
+    };
+  }
+  return { ok: false, reason: `service:repair-target-unknown:${asset.id}` };
+}
+
+function orderChangedFact(
+  context: FeatureOperationContext,
+  order: ServiceOrder,
+  change: string,
+  evidenceFactId?: string,
+): { readonly type: string; readonly payload: unknown } {
+  return {
+    type: 'ServiceOrderChanged',
+    payload: {
+      order,
+      change,
+      ...(context.agreementId === undefined ? {} : { agreementId: context.agreementId }),
+      ...(evidenceFactId === undefined ? {} : { evidenceFactId }),
+    },
+  };
+}
+
+function transitionOrder(
+  order: ServiceOrder,
+  transition: 'fulfill' | 'confirm' | 'dispute' | 'start',
+  actorId: string,
+  at: number,
+  evidenceFactId?: string,
+) {
+  return decideServiceOrderTransition({
+    order,
+    transition,
+    actorId,
+    at,
+    ...(evidenceFactId === undefined ? {} : { evidenceFactId }),
+  });
+}
+
+function serviceOfferOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  const world = context.state.world;
+  const now = nowOf(context);
+  if (!isRecord(p['effect'])) return refuse('service:effect-required');
+  let effect: ServiceEffect;
+  try {
+    effect = p['effect'] as unknown as ServiceEffect;
+    assertServiceEffect(effect);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : 'service:invalid-effect');
+  }
+  const providerId = isName(p['providerId']) ? p['providerId'] : context.actorId;
+  if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
+  if (!actsFor(world, context.actorId, providerId)) return refuse('service:not-provider');
+  const priceCents = priceCentsOf(p['price'] ?? p['priceCents']) ?? 0;
+  if (effect.kind === 'use-right') {
+    if (effect.to <= now) return refuse('service:use-right-window-past');
+    const authorized = authorizeAsset(context, providerId, effect.asset);
+    if (!authorized.ok) return refuse(authorized.reason);
+  }
+  const offerId = isName(p['offerId']) ? p['offerId'] : `offer:${context.requestId}`;
+  if (serviceStateOf(world).offers[offerId] !== undefined) return refuse('service:offer-exists');
+  const offer: ServiceOffer = {
+    version: 'service-orders-v1',
+    offerId,
+    providerId,
+    effect,
+    priceCents,
+    active: true,
+    createdAt: now,
+    ...(typeof p['maxOrders'] === 'number' &&
+    Number.isSafeInteger(p['maxOrders']) &&
+    p['maxOrders'] > 0
+      ? { maxOrders: p['maxOrders'] }
+      : {}),
+    ...(typeof p['notes'] === 'string' ? { notes: p['notes'] } : {}),
+  };
+  try {
+    assertServiceOffer(offer);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : 'service:invalid-offer');
+  }
+  return {
+    kind: 'commit',
+    capability: 'feature.service-offer',
+    effects: {
+      worldEvents: envelopes(context, [{ type: 'ServiceOfferPublished', payload: { offer } }]),
+    },
+    data: { offerId, offer },
+  };
+}
+
+function serviceOrderOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  const world = context.state.world;
+  const now = nowOf(context);
+  const services = serviceStateOf(world);
+  let offer: ServiceOffer | undefined;
+  let providerId: string;
+  let customerId: string;
+  let effect: ServiceEffect;
+  let priceCents = 0;
+  let note: string | undefined;
+  let orderIdGiven: string | undefined;
+
+  if (isName(p['offerId'])) {
+    offer = services.offers[p['offerId']];
+    if (offer === undefined) return refuse(`service:unknown-offer:${p['offerId']}`);
+    if (!offer.active) return refuse('service:offer-inactive');
+    if (offer.providerId === context.actorId) return refuse('service:offer-own');
+    providerId = offer.providerId;
+    customerId = context.actorId;
+    effect = offer.effect;
+    priceCents = offer.priceCents;
+  } else {
+    const counterpartyId = p['counterpartyId'];
+    if (!isName(counterpartyId)) return refuse('service:counterparty');
+    if (!partyExists(world, counterpartyId)) return refuse('service:unknown-counterparty');
+    const asProvider = p['as'] === 'provider';
+    providerId = asProvider ? context.actorId : counterpartyId;
+    customerId = asProvider ? counterpartyId : context.actorId;
+    if (!isRecord(p['effect'])) return refuse('service:effect-required');
+    effect = p['effect'] as unknown as ServiceEffect;
+    priceCents = priceCentsOf(p['price'] ?? p['priceCents']) ?? 0;
+    if (isName(p['orderId'])) orderIdGiven = p['orderId'];
+    if (typeof p['note'] === 'string') note = p['note'];
+  }
+  try {
+    assertServiceEffect(effect);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : 'service:invalid-effect');
+  }
+  if (customerId === providerId) return refuse('service:with-yourself');
+  if (!partyExists(world, customerId)) return refuse('service:unknown-customer');
+  if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
+  const settlementValue = p['settlement'];
+  const settlement: ServicePaymentTerms['settlement'] =
+    settlementValue === 'on-completion' || settlementValue === 'scheduled'
+      ? settlementValue
+      : 'on-acceptance';
+  const deadline = isTime(p['deadline']) ? p['deadline'] : undefined;
+  const dueAtInput = isTime(p['dueAt']) ? p['dueAt'] : undefined;
+  if (settlement !== 'on-acceptance') {
+    if (dueAtInput === undefined && deadline === undefined)
+      return refuse('service:payment-due-required');
+  }
+  const dueAt =
+    settlement === 'on-acceptance' ? undefined : (dueAtInput ?? deadline ?? now + 86_400_000);
+  if (dueAt !== undefined && dueAt <= now) return refuse('service:payment-due-past');
+  const termsPayload: Record<string, unknown> = {
+    customerId,
+    providerId,
+    effect,
+    priceCents,
+    settlement,
+    ...(dueAt === undefined ? {} : { dueAt }),
+    ...(deadline === undefined ? {} : { deadline }),
+    ...(note === undefined ? {} : { note }),
+    ...(orderIdGiven === undefined ? {} : { orderId: orderIdGiven }),
+    ...(offer === undefined ? {} : { offerId: offer.offerId }),
+  };
+  const counterpartyId = context.actorId === customerId ? providerId : customerId;
+  const extraLegs =
+    priceCents > 0
+      ? [
+          {
+            kind: 'pay' as const,
+            from: customerId,
+            to: providerId,
+            amountCents: priceCents,
+            ...(dueAt === undefined ? {} : { due: dueAt }),
+          },
+        ]
+      : [];
+  // The trial (inside consentGate) validates the effect under the exact same terms without moving
+  // state; an effect that cannot be carried out is refused before it is offered.
+  const gate = consentGate(context, 'service.order', counterpartyId, termsPayload, extraLegs);
+  if (!gate.ready) return gate.outcome;
+
+  // The agreement's acceptance is executing this act: create the accepted order and settle any
+  // acceptance-time effect (a use right or a copy grant) as real facts.
+  const agreementId = context.agreementId ?? 'trial';
+  const orderId = orderIdGiven ?? `so:${agreementId === 'trial' ? context.requestId : agreementId}`;
+  if (services.orders[orderId] !== undefined) return refuse('service:order-exists');
+  const priceTerms: ServicePaymentTerms = {
+    priceCents,
+    settlement,
+    ...(dueAt === undefined ? {} : { dueAt }),
+  };
+  const baseOrder: ServiceOrder = {
+    version: 'service-orders-v1',
+    orderId,
+    customerId,
+    providerId,
+    effect,
+    priceTerms,
+    ...(deadline === undefined ? {} : { deadline }),
+    status: 'accepted',
+    agreementId,
+    createdAt: now,
+    acceptedAt: now,
+    revision: 1,
+  };
+  const facts: { readonly type: string; readonly payload: unknown }[] = [];
+  let finalOrder: ServiceOrder = baseOrder;
+  let change = 'accepted';
+  let evidenceFactId: string | undefined;
+
+  if (effect.kind === 'use-right') {
+    if (effect.to <= now) return refuse('service:use-right-window-past');
+    const authorized = authorizeAsset(context, providerId, effect.asset);
+    if (!authorized.ok) return refuse(authorized.reason);
+    const existing = Object.values(services.useRights);
+    const conflict = conflictingUseRight(existing, effect);
+    if (conflict !== undefined) return refuse(`service:use-right-conflict:${conflict.grantId}`);
+    const grantId = makeGrantId(orderId);
+    const grant: ServiceUseRightGrant = {
+      grantId,
+      orderId,
+      asset: effect.asset,
+      customerId,
+      providerId,
+      from: effect.from,
+      to: effect.to,
+      ...(effect.capacityUnits === undefined ? {} : { capacityUnits: effect.capacityUnits }),
+      ...(effect.recurrence === undefined ? {} : { recurrence: effect.recurrence }),
+      ...(effect.restrictions === undefined ? {} : { restrictions: effect.restrictions }),
+      grantedAt: now,
+      status: 'active',
+      ...(authorized.locationId === undefined ? {} : { locationId: authorized.locationId }),
+    };
+    finalOrder = {
+      ...baseOrder,
+      status: 'fulfilled',
+      fulfilledAt: now,
+      acceptanceEvidenceFactId: grantId,
+    };
+    change = 'fulfilled';
+    evidenceFactId = grantId;
+    facts.push(orderChangedFact(context, finalOrder, change, evidenceFactId));
+    facts.push({ type: 'ServiceUseRightGranted', payload: { grant } });
+  } else if (effect.kind === 'knowledge-access' && effect.mode === 'copy') {
+    if (!artifactHeld(world, providerId, effect.artifact))
+      return refuse('service:provider-lacks-artifact');
+    if (artifactHeld(world, customerId, effect.artifact))
+      return refuse('service:customer-already-holds');
+    const licenseId = `${orderId}:license`;
+    finalOrder = {
+      ...baseOrder,
+      status: 'fulfilled',
+      fulfilledAt: now,
+      acceptanceEvidenceFactId: licenseId,
+    };
+    change = 'fulfilled';
+    evidenceFactId = licenseId;
+    facts.push(orderChangedFact(context, finalOrder, change, evidenceFactId));
+    facts.push({
+      type: 'KnowledgeLicenseGranted',
+      payload: {
+        licenseId,
+        artifactId: effect.artifact.id,
+        holderId: customerId,
+        fee: 0,
+        at: now,
+      },
+    });
+  } else if (effect.kind === 'transform-state') {
+    const transformChange = effect.change;
+    if (transformChange.kind === 'restore-durability') {
+      const target = repairTargetOf(context, effect.target, customerId, transformChange.amount);
+      if (!target.ok) return refuse(target.reason);
+    } else if (transformChange.kind === 'build') {
+      if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
+      const law = context.definition.w2?.builtStock;
+      const spec = law?.specs.find((entry) => entry.specId === transformChange.specId);
+      if (spec === undefined) return refuse('construction:unknown-spec');
+      if (
+        parcelRightHolder(propertyRegistryOf(world), effect.target.id, 'use-right') !== customerId
+      )
+        return refuse('construction:parcel-not-held');
+    } else {
+      return refuse('service:transform-change-unsupported');
+    }
+    facts.push(orderChangedFact(context, finalOrder, change));
+  } else if (effect.kind === 'relocate') {
+    if (
+      !isName(effect.item.definitionId) &&
+      effect.item.requirement === undefined &&
+      (effect.item.batchIds?.length ?? 0) === 0
+    )
+      return refuse('service:relocate-item');
+    facts.push(orderChangedFact(context, finalOrder, change));
+  } else if (effect.kind === 'knowledge-access' && effect.mode === 'class') {
+    if (!artifactHeld(world, providerId, effect.artifact))
+      return refuse('service:provider-lacks-artifact');
+    facts.push(orderChangedFact(context, finalOrder, change));
+  }
+  if (facts.length === 0) facts.push(orderChangedFact(context, finalOrder, change));
+  return {
+    kind: 'commit',
+    capability: 'feature.service-order',
+    effects: {
+      worldEvents: sequenced(context, envelopes(context, facts)),
+    },
+    data: {
+      orderId,
+      status: finalOrder.status,
+      agreementId,
+      ...(evidenceFactId === undefined ? {} : { evidenceFactId }),
+    },
+  };
+}
+
+function serviceStartOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  if (!isName(p['orderId'])) return refuse('service:order-id');
+  const world = context.state.world;
+  const order = serviceStateOf(world).orders[p['orderId']];
+  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (!actsFor(world, context.actorId, order.providerId)) return refuse('service:provider-only');
+  if (order.status !== 'accepted') return refuse(`service:cannot-start-${order.status}`);
+  const now = nowOf(context);
+  const providerAgentId = providerAgentOf(world, order.providerId) ?? context.actorId;
+  const effect = order.effect;
+
+  if (effect.kind === 'transform-state') {
+    if (effect.change.kind === 'restore-durability') {
+      const next = transitionOrder(order, 'start', providerAgentId, now);
+      if (!next.ok) return refuse(next.reason);
+      return {
+        kind: 'commit',
+        capability: 'feature.service-start',
+        effects: {
+          worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'started')]),
+        },
+        data: { orderId: order.orderId, status: next.order.status },
+      };
+    }
+    const buildChange = effect.change;
+    if (buildChange.kind !== 'build') return refuse('service:transform-change-unsupported');
+    const law = context.definition.w2?.builtStock;
+    const permitTerms = context.definition.w3?.permits;
+    if (law === undefined || context.definition.w3?.constructionLedger === undefined)
+      return refuse('feature-not-defined');
+    if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
+    const parcel = parcelFacts(context.definition, effect.target.id);
+    if (parcel === undefined) return refuse('construction:unknown-parcel');
+    const spec = law.specs.find((entry) => entry.specId === buildChange.specId);
+    if (spec === undefined) return refuse('construction:unknown-spec');
+    const floors = floorsFor(buildChange.floorAreaSqm, spec, buildChange.use);
+    if (floors === undefined) return refuse('construction:floors-above-spec');
+    const state = w3PropertyStateOf(world);
+    const used = state.construction?.usedPermits ?? {};
+    const permit = Object.values(permitsOf(world))
+      .filter(
+        (entry) =>
+          entry.parcelId === parcel.parcelId &&
+          entry.status === 'granted' &&
+          entry.applicantId === order.customerId &&
+          used[entry.permitId] === undefined &&
+          permitCovers(entry, {
+            parcelId: parcel.parcelId,
+            applicantId: order.customerId,
+            floorAreaSqm: buildChange.floorAreaSqm,
+            at: now,
+            ...(permitTerms?.permitValidityMs === undefined
+              ? {}
+              : { validityMs: permitTerms.permitValidityMs }),
+          }),
+      )
+      .sort((left, right) => left.permitId.localeCompare(right.permitId, 'en'))[0];
+    if (permit === undefined) return refuse('construction:permit-required');
+    const durationMs = Math.max(
+      60_000,
+      effect.estimatedWorkMs !== undefined && effect.estimatedWorkMs > 0
+        ? Math.round(effect.estimatedWorkMs)
+        : Math.round(
+            buildChange.floorAreaSqm *
+              (context.definition.premises.policy.workMsPerArea ?? 120_000),
+          ),
+    );
+    const useSpace = industryUseSpaceConfigOf(context.definition.industry);
+    const handled = handleConstructionStart({
+      projection: world,
+      law,
+      ...(permitTerms === undefined ? {} : { permitTerms }),
+      permitId: permit.permitId,
+      processId: buildProcessId(order.orderId),
+      parcelId: parcel.parcelId,
+      buildingId: buildBuildingId(order.orderId),
+      builderId: providerAgentId,
+      principalId: order.customerId,
+      materialsOwnerId: order.customerId,
+      serviceOrderId: order.orderId,
+      specId: spec.specId,
+      ...(useSpace === undefined ? {} : { useSpace }),
+      floors,
+      laborTier: 'general',
+      laborMs: durationMs,
+      durationMs,
+      at: now,
+    });
+    if (!handled.accepted) return refuse(handled.reason);
+    const next = transitionOrder(order, 'start', providerAgentId, now);
+    if (!next.ok) return refuse(next.reason);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-start',
+      effects: {
+        worldEvents: sequenced(
+          context,
+          envelopes(context, [...handled.facts, orderChangedFact(context, next.order, 'started')]),
+        ),
+      },
+      data: {
+        orderId: order.orderId,
+        processId: buildProcessId(order.orderId),
+        status: next.order.status,
+      },
+    };
+  }
+
+  if (effect.kind === 'relocate') {
+    if (
+      world.agents[effect.recipientId] === undefined &&
+      world.enterprises[effect.recipientId] === undefined
+    )
+      return refuse('service:unknown-recipient');
+    const item = effect.item;
+    const customerInventory =
+      world.agents[order.customerId]?.inventory ??
+      world.enterprises[order.customerId]?.inventory ??
+      {};
+    const goods: { readonly commodity: string; readonly quantity: number }[] = [];
+    if (isName(item.definitionId)) {
+      if ((customerInventory[item.definitionId] ?? 0) + 1e-9 < item.quantity)
+        return refuse(`service:goods-short:${item.definitionId}`);
+      goods.push({ commodity: item.definitionId, quantity: item.quantity });
+    } else if (item.requirement !== undefined) {
+      const useSpace = industryUseSpaceConfigOf(context.definition.industry);
+      if (useSpace === undefined) return refuse('service:requirement-needs-use-space');
+      const allocated = allocateRequirementsFromInventory({
+        demands: [
+          {
+            demandId: order.orderId,
+            requirement: { ...item.requirement, quantity: item.quantity },
+          },
+        ],
+        inventory: customerInventory,
+        terms: useSpace.terms,
+      });
+      if (!allocated.ok) return refuse(`service:goods-short:${allocated.missing[0] ?? 'unknown'}`);
+      for (const [commodity, quantity] of Object.entries(allocated.goods))
+        goods.push({ commodity, quantity });
+    } else {
+      return refuse('service:batch-selection-unsupported');
+    }
+    const carriage = readW3CityProjection(world)?.carriage;
+    const providerAgentForVehicle = providerAgentOf(world, order.providerId);
+    const candidates = Object.values(carriage?.vehicles ?? {}).filter(
+      (vehicle) =>
+        vehicle.ownerId === order.providerId || vehicle.ownerId === providerAgentForVehicle,
+    );
+    const vehicle = candidates.sort((left, right) =>
+      left.vehicleId.localeCompare(right.vehicleId, 'en'),
+    )[0];
+    if (vehicle === undefined) return refuse('service:no-carrier-vehicle');
+    const districts = createDistrictMapPort(world, context.definition.w3?.districts);
+    const rawDistance = districts.distanceM({
+      fromLocationId: effect.fromLocationId,
+      toLocationId: effect.toLocationId,
+    });
+    if (rawDistance === undefined) return refuse('service:no-route');
+    const distanceM = rawDistance > 0 ? rawDistance : 100;
+    const maximumDistanceM = context.definition.w3?.carriage?.maximumTripDistanceM ?? 100_000;
+    const fuelHolders = [
+      order.providerId,
+      ...(providerAgentForVehicle === undefined ? [] : [providerAgentForVehicle]),
+      ...Object.values(world.enterprises)
+        .filter(
+          (entry) => entry.status === 'active' && entry.ownerAgentId === providerAgentForVehicle,
+        )
+        .map((entry) => entry.enterpriseId),
+    ];
+    const fuelHolder = [...new Set(fuelHolders)].find(
+      (holderId) =>
+        (world.agents[holderId]?.inventory[vehicle.fuelCommodity] ?? 0) > 0 ||
+        (world.enterprises[holderId]?.inventory[vehicle.fuelCommodity] ?? 0) > 0,
+    );
+    const fuelStock =
+      (fuelHolder === undefined
+        ? 0
+        : (world.agents[fuelHolder]?.inventory[vehicle.fuelCommodity] ??
+          world.enterprises[fuelHolder]?.inventory[vehicle.fuelCommodity] ??
+          0)) ?? 0;
+    const plan = planTransportTrip({
+      distanceM,
+      maximumDistanceM,
+      speedKmh: vehicle.speedKmh,
+      fuelPerKm: vehicle.fuelPerKm,
+      fuelStock,
+    });
+    if (!plan.accepted) return refuse(plan.reason);
+    if (fuelHolder === undefined) return refuse('transport:fuel-short');
+    const next = transitionOrder(order, 'start', providerAgentId, now);
+    if (!next.ok) return refuse(next.reason);
+    const shipment = {
+      shipmentId: shipmentIdOf(order.orderId),
+      orderId: order.orderId,
+      customerId: order.customerId,
+      carrierId: fuelHolder,
+      recipientId: effect.recipientId,
+      fromLocationId: effect.fromLocationId,
+      toLocationId: effect.toLocationId,
+      goods,
+      vehicleId: vehicle.vehicleId,
+      fuel: { commodity: vehicle.fuelCommodity, quantity: plan.fuelUsed },
+      departAt: now,
+      arrivalAt: now + plan.durationMs,
+      distanceKm: plan.distanceKm,
+      status: 'in-transit' as const,
+    };
+    return {
+      kind: 'commit',
+      capability: 'feature.service-start',
+      effects: {
+        worldEvents: sequenced(
+          context,
+          envelopes(context, [
+            { type: 'ServiceShipmentStarted', payload: { shipment } },
+            orderChangedFact(context, next.order, 'started'),
+          ]),
+        ),
+      },
+      data: {
+        orderId: order.orderId,
+        shipmentId: shipment.shipmentId,
+        arrivalAt: shipment.arrivalAt,
+        fuel: shipment.fuel,
+        goods,
+        status: next.order.status,
+      },
+    };
+  }
+
+  if (effect.kind === 'knowledge-access' && effect.mode === 'class') {
+    if (!artifactHeld(world, order.providerId, effect.artifact))
+      return refuse('service:provider-lacks-artifact');
+    const provider = world.agents[providerAgentId];
+    if (provider === undefined) return refuse('service:unknown-provider-agent');
+    const sessions = effect.sessions ?? 1;
+    const sessionDurationMs = effect.sessionDurationMs ?? 3_600_000;
+    const totalMs = sessions * sessionDurationMs;
+    const venueId = effect.venueId ?? provider.locationId;
+    if (!isName(venueId)) return refuse('service:venue-required');
+    if (provider.locationId !== venueId) return refuse('service:provider-not-at-venue');
+    const active = world.activityTimeByAgent[providerAgentId];
+    if (active !== undefined && active.availableAt > now) return refuse('service:provider-busy');
+    const to = now + totalMs;
+    const existing = Object.values(serviceStateOf(world).occupancies ?? {});
+    const venueBusy = existing.some(
+      (entry) => entry.venueId === venueId && entry.from < to && now < entry.to,
+    );
+    if (venueBusy) return refuse('service:venue-busy');
+    const processSessions = Object.values(world.materials?.processV2?.sessions ?? {}).filter(
+      (session) =>
+        session.status === 'active' &&
+        session.stationId === venueId &&
+        session.startedAt < to &&
+        now < session.endsAt,
+    );
+    if (processSessions.length > 0) return refuse('service:venue-busy');
+    const occupancy = {
+      occupancyId: `${order.orderId}:occupancy`,
+      orderId: order.orderId,
+      providerId: providerAgentId,
+      venueId,
+      from: now,
+      to,
+      occupiedAt: now,
+    };
+    const next = transitionOrder(order, 'start', providerAgentId, now);
+    if (!next.ok) return refuse(next.reason);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-start',
+      effects: {
+        worldEvents: sequenced(
+          context,
+          envelopes(context, [
+            { type: 'ServiceOccupancyRecorded', payload: { occupancy } },
+            {
+              type: 'AgentActivityTimeCommitted',
+              payload: {
+                agentId: providerAgentId,
+                activity: 'education',
+                commandType: 'AgentStudy',
+                policyVersion: 'exclusive-agent-activity-time-v2',
+                settlementTiming: 'effects-at-commit',
+                startedAt: now,
+                durationSeconds: totalMs / 1000,
+                availableAt: to,
+              },
+            },
+            orderChangedFact(context, next.order, 'started'),
+          ]),
+        ),
+      },
+      data: { orderId: order.orderId, occupancy, status: next.order.status },
+    };
+  }
+
+  return refuse('service:start-unsupported-effect');
+}
+
+function serviceCompleteOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  if (!isName(p['orderId'])) return refuse('service:order-id');
+  const world = context.state.world;
+  const order = serviceStateOf(world).orders[p['orderId']];
+  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (!actsFor(world, context.actorId, order.providerId)) return refuse('service:provider-only');
+  if (order.status !== 'accepted' && order.status !== 'in-progress')
+    return refuse(`service:cannot-fulfill-${order.status}`);
+  const now = nowOf(context);
+  const providerAgentId = providerAgentOf(world, order.providerId) ?? context.actorId;
+  const effect = order.effect;
+
+  if (effect.kind === 'transform-state') {
+    if (effect.change.kind === 'restore-durability') {
+      const target = repairTargetOf(context, effect.target, order.customerId, effect.change.amount);
+      if (!target.ok) return refuse(target.reason);
+      const fact =
+        target.target.kind === 'process'
+          ? {
+              type: 'ResidentMaterialsCommitted',
+              payload: {
+                policyVersion: 'resident-materials-v2',
+                events: [
+                  {
+                    type: 'DurableBatchRestored',
+                    batchId: target.target.batchId,
+                    restored: target.restore,
+                    durability: target.target.durability + target.restore,
+                    at: now,
+                  },
+                ],
+              },
+            }
+          : target.target.kind === 'household'
+            ? {
+                type: 'HouseholdDurableRepaired',
+                payload: {
+                  durableId: target.target.durableId,
+                  ownerId: target.target.ownerId,
+                  at: now,
+                  repaired: target.restore,
+                  remainingDurability: Math.min(
+                    target.target.initialDurability,
+                    target.target.initialDurability - target.target.damage + target.restore,
+                  ),
+                },
+              }
+            : {
+                type: 'ServiceEquipmentRestored',
+                payload: {
+                  batchId: target.target.batchId,
+                  restored: target.restore,
+                  durability: target.target.durability + target.restore,
+                  at: now,
+                },
+              };
+      const evidence = `${order.orderId}:repair`;
+      const next = transitionOrder(order, 'fulfill', providerAgentId, now, evidence);
+      if (!next.ok) return refuse(next.reason);
+      return {
+        kind: 'commit',
+        capability: 'feature.service-complete',
+        effects: {
+          worldEvents: sequenced(
+            context,
+            envelopes(context, [
+              fact,
+              orderChangedFact(context, next.order, 'fulfilled', evidence),
+            ]),
+          ),
+        },
+        data: { orderId: order.orderId, restored: target.restore, status: next.order.status },
+      };
+    }
+    const completeChange = effect.change;
+    if (completeChange.kind !== 'build') return refuse('service:transform-change-unsupported');
+    if (order.status !== 'in-progress') return refuse('service:not-started');
+    const law = context.definition.w2?.builtStock;
+    const ledgerTerms = context.definition.w3?.constructionLedger;
+    if (law === undefined || ledgerTerms === undefined) return refuse('feature-not-defined');
+    if (effect.target.kind !== 'parcel') return refuse('service:build-target-parcel');
+    const parcel = parcelFacts(context.definition, effect.target.id);
+    if (parcel === undefined) return refuse('construction:unknown-parcel');
+    const handled = handleConstructionComplete({
+      projection: world,
+      law,
+      wasteBps: ledgerTerms.maximumWasteBps,
+      parcelAreaSqm: parcel.areaSqm,
+      ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
+      processId: buildProcessId(order.orderId),
+      actorId: providerAgentId,
+      at: now,
+    });
+    if (!handled.accepted) return refuse(handled.reason);
+    const propertyId =
+      isRecord(handled.data) && typeof handled.data['propertyId'] === 'string'
+        ? handled.data['propertyId']
+        : `${order.orderId}:property`;
+    const next = transitionOrder(order, 'fulfill', providerAgentId, now, propertyId);
+    if (!next.ok) return refuse(next.reason);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-complete',
+      effects: {
+        worldEvents: sequenced(
+          context,
+          envelopes(context, [
+            ...handled.facts,
+            orderChangedFact(context, next.order, 'fulfilled', propertyId),
+          ]),
+        ),
+      },
+      data: {
+        orderId: order.orderId,
+        propertyId,
+        ledger: handled.data,
+        status: next.order.status,
+      },
+    };
+  }
+
+  if (effect.kind === 'relocate') {
+    if (order.status !== 'in-progress') return refuse('service:not-started');
+    const shipmentId = shipmentIdOf(order.orderId);
+    const shipment = serviceStateOf(world).shipments[shipmentId];
+    if (shipment === undefined) return refuse(`service:unknown-shipment:${shipmentId}`);
+    if (now < shipment.arrivalAt) return refuse('service:shipment-not-arrived');
+    if (shipment.status !== 'in-transit') return refuse('service:shipment-not-in-transit');
+    const evidence = shipmentId;
+    const next = transitionOrder(order, 'fulfill', providerAgentId, now, evidence);
+    if (!next.ok) return refuse(next.reason);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-complete',
+      effects: {
+        worldEvents: sequenced(
+          context,
+          envelopes(context, [
+            { type: 'ServiceShipmentDelivered', payload: { shipmentId, at: now } },
+            orderChangedFact(context, next.order, 'fulfilled', evidence),
+          ]),
+        ),
+      },
+      data: { orderId: order.orderId, shipmentId, status: next.order.status, deliveredAt: now },
+    };
+  }
+
+  if (effect.kind === 'knowledge-access' && effect.mode === 'class') {
+    if (order.status !== 'in-progress') return refuse('service:not-started');
+    const occupancyId = `${order.orderId}:occupancy`;
+    const occupancy = serviceStateOf(world).occupancies[occupancyId];
+    if (occupancy === undefined) return refuse('service:occupancy-missing');
+    if (now < occupancy.to) return refuse('service:class-not-finished');
+    if (!artifactHeld(world, order.providerId, effect.artifact))
+      return refuse('service:provider-lacks-artifact');
+    const terms = context.definition.w2b?.knowledgeTransfer;
+    if (terms === undefined) return refuse('service:knowledge-terms-missing');
+    const record = industryStateOf(world).products.definitions[effect.artifact.id];
+    const parentTechnique =
+      record === undefined
+        ? {}
+        : Object.fromEntries(
+            Object.entries(record.definition.parameters).map(([id, value]) => [
+              id,
+              Math.min(1, Math.max(0, value)),
+            ]),
+          );
+    const handled = handleTeachKnowledge({
+      command: {
+        id: `${context.requestId}:class`,
+        simulationId: context.manifest.simulationId,
+        actorId: providerAgentId,
+        issuedAt: now,
+        payload: {
+          copyId: `${order.orderId}:copy`,
+          artifactId: effect.artifact.id,
+          parentArtifactId: effect.artifact.id,
+          teacherId: providerAgentId,
+          learnerId: order.customerId,
+          parentTechnique,
+          terms,
+          seed: context.manifest.seed,
+          fee: 0,
+        },
+      },
+      projection: world,
+      nextSequence: context.state.worldSequence + 1,
+    });
+    if (handled.status !== 'accepted') return refuse(handled.reason);
+    const copyId = `${order.orderId}:copy`;
+    const next = transitionOrder(order, 'fulfill', providerAgentId, now, copyId);
+    if (!next.ok) return refuse(next.reason);
+    const orderEvent = envelopes(context, [
+      orderChangedFact(context, next.order, 'fulfilled', copyId),
+    ]);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-complete',
+      effects: {
+        worldEvents: sequenced(context, [...handled.events, ...orderEvent]),
+      },
+      data: { orderId: order.orderId, copyId, status: next.order.status },
+    };
+  }
+
+  return refuse('service:complete-unsupported-effect');
+}
+
+function serviceConfirmOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  if (!isName(p['orderId'])) return refuse('service:order-id');
+  const order = serviceStateOf(context.state.world).orders[p['orderId']];
+  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (!actsFor(context.state.world, context.actorId, order.customerId))
+    return refuse('service:customer-only');
+  const next = transitionOrder(order, 'confirm', context.actorId, nowOf(context));
+  if (!next.ok) return refuse(next.reason);
+  return {
+    kind: 'commit',
+    capability: 'feature.service-confirm',
+    effects: {
+      worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'confirmed')]),
+    },
+    data: { orderId: order.orderId, status: next.order.status },
+  };
+}
+
+function serviceDisputeOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  if (!isName(p['orderId'])) return refuse('service:order-id');
+  const order = serviceStateOf(context.state.world).orders[p['orderId']];
+  if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
+  if (
+    !actsFor(context.state.world, context.actorId, order.customerId) &&
+    !actsFor(context.state.world, context.actorId, order.providerId)
+  )
+    return refuse('service:not-a-party');
+  const next = transitionOrder(order, 'dispute', context.actorId, nowOf(context));
+  if (!next.ok) return refuse(next.reason);
+  return {
+    kind: 'commit',
+    capability: 'feature.service-dispute',
+    effects: {
+      worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'disputed')]),
+    },
+    data: {
+      orderId: order.orderId,
+      status: next.order.status,
+      note: 'File a case on the agreement with cases.file; the order itself rules nothing.',
+    },
+  };
+}
+
+function serviceUseOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const p = context.payload;
+  const world = context.state.world;
+  const now = nowOf(context);
+  const grants = Object.values(serviceStateOf(world).useRights ?? {});
+  let asset: ServiceAssetRef | undefined;
+  if (isRecord(p['asset']) && isName(p['asset']['kind']) && isName(p['asset']['id']))
+    asset = { kind: p['asset']['kind'] as ServiceAssetRef['kind'], id: p['asset']['id'] };
+  const grantId = isName(p['grantId']) ? p['grantId'] : undefined;
+  const matching = grants.filter(
+    (grant) =>
+      grant.customerId === context.actorId &&
+      (grantId === undefined || grant.grantId === grantId) &&
+      (asset === undefined || sameServiceAsset(grant.asset, asset)),
+  );
+  const active = activeUseRightFor(grants, {
+    actorId: context.actorId,
+    at: now,
+    ...(asset === undefined ? {} : { asset }),
+  });
+  const grant =
+    active ??
+    (grantId !== undefined
+      ? matching.find((entry) => entry.grantId === grantId)
+      : matching.sort((left, right) => right.grantedAt - left.grantedAt)[0]);
+  if (grant === undefined) return refuse('service:use-right-not-held');
+  if (!activeUseRightFor([grant], { actorId: context.actorId, at: now }))
+    return refuse('service:use-right-expired');
+  const useId = `${context.requestId}:use`;
+  const use = {
+    useId,
+    grantId: grant.grantId,
+    orderId: grant.orderId,
+    actorId: context.actorId,
+    asset: grant.asset,
+    at: now,
+  };
+  return {
+    kind: 'commit',
+    capability: 'feature.service-use',
+    effects: {
+      worldEvents: envelopes(context, [{ type: 'ServiceUseRecorded', payload: { use } }]),
+    },
+    data: { useId, grant },
+  };
+}
+
+function serviceReadOperation(context: FeatureOperationContext): FeatureOperationOutcome {
+  const world = context.state.world;
+  const services = serviceStateOf(world);
+  const actor = context.actorId;
+  const involvedOrder = (order: ServiceOrder) =>
+    actsFor(world, actor, order.customerId) || actsFor(world, actor, order.providerId);
+  const orders = Object.values(services?.orders ?? {})
+    .filter(
+      (order) =>
+        involvedOrder(order) &&
+        (typeof context.payload['orderId'] !== 'string' ||
+          order.orderId === context.payload['orderId']),
+    )
+    .sort((left, right) => left.orderId.localeCompare(right.orderId, 'en'));
+  const orderIds = new Set(orders.map((order) => order.orderId));
+  return read({
+    offers: Object.values(services?.offers ?? {})
+      .filter((offer) => offer.active && offer.providerId !== actor)
+      .sort((left, right) => left.offerId.localeCompare(right.offerId, 'en')),
+    orders,
+    useRights: Object.values(services.useRights)
+      .filter(
+        (grant) =>
+          orderIds.has(grant.orderId) ||
+          grant.customerId === actor ||
+          actsFor(world, actor, grant.providerId),
+      )
+      .sort((left, right) => left.grantId.localeCompare(right.grantId, 'en')),
+    shipments: Object.values(services?.shipments ?? {})
+      .filter((shipment) => orderIds.has(shipment.orderId))
+      .sort((left, right) => left.shipmentId.localeCompare(right.shipmentId, 'en')),
+    occupancies: Object.values(services?.occupancies ?? {})
+      .filter((occupancy) => orderIds.has(occupancy.orderId))
+      .sort((left, right) => left.occupancyId.localeCompare(right.occupancyId, 'en')),
+    uses: Object.values(services?.uses ?? {})
+      .filter((use) => use.actorId === actor)
+      .sort((left, right) => left.useId.localeCompare(right.useId, 'en')),
+  });
+}
+
+const OPERATIONS: Readonly<
+  Record<ServiceFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
+> = {
+  'service.offer': serviceOfferOperation,
+  'service.order': serviceOrderOperation,
+  'service.start': serviceStartOperation,
+  'service.complete': serviceCompleteOperation,
+  'service.confirm': serviceConfirmOperation,
+  'service.dispute': serviceDisputeOperation,
+  'service.use': serviceUseOperation,
+  'service.read': serviceReadOperation,
+};
+
+export function runServiceFeatureOperation(
+  operation: string,
+  context: FeatureOperationContext,
+): FeatureOperationOutcome | undefined {
+  if (!isServiceFeatureOperation(operation)) return undefined;
+  try {
+    return OPERATIONS[operation](context);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : `${operation}:failed`);
+  }
+}

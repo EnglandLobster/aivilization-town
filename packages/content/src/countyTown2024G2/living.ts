@@ -6,11 +6,10 @@
  *
  * - Service lives are read from each good's `durability` use coordinate and the use-space policy
  *   (no per-good lifetime table): clothes 365 days, shoes 548, furniture 3,650, appliances 2,920,
- *   outside industrial goods 1,095; daily sundries and detergent 30 days, a haircut 45 days, an
- *   evening at the court 7 days.
+ *   outside industrial goods 1,095; daily sundries and detergent 30 days.
  * - Opening. Every person three or older wears four pieces of clothing and two pairs of shoes, every
- *   grown resident has a month's sundries and detergent and a haircut, every home four pieces of
- *   furniture and two appliances. Each item is somewhere in its life: its remaining days are drawn
+ *   grown resident has a month's sundries and detergent, every home four pieces of furniture and two
+ *   appliances. Each item is somewhere in its life: its remaining days are drawn
  *   from the person and the item, the same for the same opening, so things wear out one at a time
  *   over the months, not all at once.
  * Data only; what to buy, when and from whom stays the resident's.
@@ -39,7 +38,6 @@ export const G2_LIVING_NEEDS: LivingNeedsTerms = {
       requirement: G2_NEED_REQUIREMENTS.hygiene,
       scope: 'person',
     },
-    { id: 'haircut', label: '理发', requirement: G2_NEED_REQUIREMENTS.haircut, scope: 'person' },
     {
       id: 'furniture',
       label: '家具',
@@ -55,13 +53,10 @@ export const G2_LIVING_NEEDS: LivingNeedsTerms = {
   ],
 };
 
-/**
- * The fishbowl's needs: a hamlet has no barber; its people cut hair at home or when they go to the
- * county seat, so a haircut is not a need its own trade can answer.
- */
+/** The fishbowl shares the generation-2 living needs (the fake service goods are gone in S5). */
 export const FISHBOWL_LIVING_NEEDS: LivingNeedsTerms = {
   ...G2_LIVING_NEEDS,
-  categories: G2_LIVING_NEEDS.categories.filter((category) => category.id !== 'haircut'),
+  categories: G2_LIVING_NEEDS.categories,
 };
 
 /** FNV-1a: a stable fraction in (0, 1] from text (no runtime randomness). */
@@ -83,7 +78,6 @@ const PERSONAL: readonly {
   { good: '鞋', count: 2, fromAgeDays: 3 * 365 },
   { good: '日用品', count: 1, fromAgeDays: 18 * 365 },
   { good: '日化用品', count: 1, fromAgeDays: 18 * 365 },
-  { good: '理发', count: 1, fromAgeDays: 18 * 365 },
 ];
 const HOUSEHOLD: readonly { readonly good: string; readonly count: number }[] = [
   { good: '家具', count: 4 },

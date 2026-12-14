@@ -83,6 +83,8 @@ export type FeatureOperationContext = {
   readonly actorId: string;
   readonly requestId: string;
   readonly payload: Readonly<Record<string, unknown>>;
+  /** Set when an agreement's accepted act is performing this operation (`trial` in its dry run). */
+  readonly agreementId?: string;
 };
 
 export type FeatureOperationOutcome =
@@ -207,6 +209,19 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
     return `要个孩子（${String(payload['carryingPartnerId'])} 怀孕）`;
   if (operation === 'subscription.open')
     return `订专栏 ${String(payload['periods'])} 期，每期 ${String(payload['feePerPeriod'])} 元（${String(payload['subscriberId'])} 订 ${String(payload['publisherId'])} 的）`;
+  if (operation === 'service.order') {
+    const effect = payload['effect'];
+    const kind =
+      effect !== null && typeof effect === 'object' && 'kind' in effect
+        ? String((effect as { kind?: unknown }).kind)
+        : '服务';
+    const note =
+      typeof payload['note'] === 'string' && payload['note'].trim() !== ''
+        ? payload['note']
+        : undefined;
+    const priceCents = typeof payload['priceCents'] === 'number' ? payload['priceCents'] : 0;
+    return note ?? `服务订单（${kind}）：${priceCents} 分`;
+  }
   if (operation === 'land.grant') {
     const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
     const offer = typeof payload['offer'] === 'number' ? payload['offer'] : undefined;

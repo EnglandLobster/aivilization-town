@@ -175,6 +175,12 @@ export function handleConstructionStart(input: {
   readonly parcelId: string;
   readonly buildingId: string;
   readonly builderId: string;
+  /** S5 contract build: the customer who holds the parcel and receives the title. */
+  readonly principalId?: string;
+  /** S5 contract build: whose inventory supplies the materials (default: builderId). */
+  readonly materialsOwnerId?: string;
+  /** S5 contract build: the service order commissioning the work. */
+  readonly serviceOrderId?: string;
   readonly specId: string;
   readonly useSpace?: UseSpaceConfig;
   readonly floors: readonly BuiltFloor[];
@@ -189,9 +195,10 @@ export function handleConstructionStart(input: {
     return w3Refused('construction:duplicate-process');
   if (state.construction?.completed[input.processId] !== undefined)
     return w3Refused('construction:duplicate-process');
+  const principalId = input.principalId ?? input.builderId;
   const holder = parcelRightHolder(propertyRegistryOf(projection), input.parcelId, 'use-right');
   if (holder === undefined) return w3Refused('construction:parcel-not-held');
-  if (holder !== input.builderId) return w3Refused('construction:builder-not-holder');
+  if (holder !== principalId) return w3Refused('construction:builder-not-holder');
   const spec = input.law.specs.find((entry) => entry.specId === input.specId);
   if (spec === undefined) return w3Refused('construction:unknown-spec');
   const rawFloors: unknown = input.floors;
@@ -212,7 +219,7 @@ export function handleConstructionStart(input: {
     const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
     const covered = permitCovers(permit, {
       parcelId: input.parcelId,
-      applicantId: input.builderId,
+      applicantId: principalId,
       floorAreaSqm: area,
       at: input.at,
       ...(input.permitTerms.permitValidityMs === undefined
@@ -225,10 +232,14 @@ export function handleConstructionStart(input: {
       state.construction?.usedPermits?.[input.permitId] !== undefined;
     if (used) return w3Refused('construction:permit-already-used');
   }
+  const materialsOwnerId = input.materialsOwnerId ?? input.builderId;
   const allocated = resolveConstructionMaterials({
     spec,
     floorAreaSqm: area,
-    inventory: projection.agents[input.builderId]?.inventory ?? {},
+    inventory:
+      projection.agents[materialsOwnerId]?.inventory ??
+      projection.enterprises[materialsOwnerId]?.inventory ??
+      {},
     ...(input.useSpace === undefined ? {} : { useSpace: input.useSpace }),
   });
   if (!allocated.ok)
@@ -244,6 +255,11 @@ export function handleConstructionStart(input: {
           parcelId: input.parcelId,
           buildingId: input.buildingId,
           builderId: input.builderId,
+          ...(input.principalId === undefined ? {} : { principalId: input.principalId }),
+          ...(input.materialsOwnerId === undefined
+            ? {}
+            : { materialsOwnerId: input.materialsOwnerId }),
+          ...(input.serviceOrderId === undefined ? {} : { serviceOrderId: input.serviceOrderId }),
           specId: input.specId,
           floors: input.floors.map((floor) => ({ ...floor })),
           materials,
@@ -275,7 +291,8 @@ export function handleConstructionComplete(input: {
   const { projection } = input;
   const open = w3PropertyStateOf(projection).construction?.open[input.processId];
   if (open === undefined) return w3Refused(`built-stock-process-not-committed:${input.processId}`);
-  if (open.builderId !== input.actorId) return w3Refused('construction:not-the-builder');
+  if (open.builderId !== input.actorId && open.principalId !== input.actorId)
+    return w3Refused('construction:not-the-builder');
   if (input.at - open.at < open.durationMs) return w3Refused('construction:work-incomplete');
   if (projection.premises === undefined) return w3Refused('construction:premises-not-founded');
   const existing = builtStockLedgerOf(projection);
@@ -320,7 +337,7 @@ export function handleConstructionComplete(input: {
   const title = newPropertyRecord({
     parcelId: open.parcelId,
     rightKind: 'building-title',
-    holderId: open.builderId,
+    holderId: open.principalId ?? open.builderId,
     at: input.at,
   });
   const registration = decidePropertyRegistration({

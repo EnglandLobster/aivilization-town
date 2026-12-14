@@ -8,10 +8,12 @@
 import {
   homeTitlesOf,
   residencePermitBasis,
+  serviceStateOf,
   type ResidencePermitBasis,
   type ResidencePermitPort,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import { useRightCoversInstant } from '@aivilization/services';
 import type { OpenSocietyState } from '../types';
 
 /** The tenancies in force a tenant holds: accepted rent agreements whose stay is still owed. */
@@ -55,6 +57,21 @@ export function residencePermitPort(
   if (terms === undefined) return undefined;
   return (agentId, locationId): ResidencePermitBasis | undefined => {
     const w = state.world;
+    const now = w.clock.now;
+    const dayLengthMs =
+      (policies as unknown as { readonly calendar?: { readonly dayLengthMs?: number } }).calendar
+        ?.dayLengthMs ?? 86_400_000;
+    for (const grant of Object.values(serviceStateOf(w).useRights)
+      .filter(
+        (entry) =>
+          entry.status === 'active' &&
+          entry.customerId === agentId &&
+          entry.locationId === locationId &&
+          useRightCoversInstant(entry, now, dayLengthMs),
+      )
+      .sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'))) {
+      return { basis: 'tenancy', ref: grant.grantId, through: grant.providerId };
+    }
     for (const tenancy of tenanciesInForce(state, agentId)) {
       const landlordHomes = homeTitlesOf(w, terms, tenancy.landlordId).map((h) => h.locationId);
       if (

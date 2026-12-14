@@ -127,7 +127,14 @@ export type ConstructionStartedPayload = {
   readonly permitId?: string;
   readonly parcelId: string;
   readonly buildingId: string;
+  /** The party who executes the work (same as principalId for a self-build). */
   readonly builderId: string;
+  /** S5: the client whose parcel and materials are used and who receives the title. */
+  readonly principalId?: string;
+  /** S5: whose inventory the materials leave (absent: builderId). */
+  readonly materialsOwnerId?: string;
+  /** S5: the service order that commissioned this work, when it is a contract build. */
+  readonly serviceOrderId?: string;
   readonly specId: string;
   readonly floors: readonly BuiltFloor[];
   readonly materials: Readonly<Record<string, number>>;

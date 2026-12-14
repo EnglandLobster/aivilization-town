@@ -72,12 +72,6 @@ describe('county-g2 use-space seed profiles', () => {
       definitionsMatchingRequirement(COUNTY_G2_USE_SPACE.terms, G2_NEED_REQUIREMENTS.clothing),
     ).not.toContain('鞋');
     expect(
-      definitionsMatchingRequirement(COUNTY_G2_USE_SPACE.terms, G2_NEED_REQUIREMENTS.haircut),
-    ).toContain('理发');
-    expect(
-      definitionsMatchingRequirement(COUNTY_G2_USE_SPACE.terms, G2_NEED_REQUIREMENTS.haircut),
-    ).not.toContain('日用品');
-    expect(
       definitionsMatchingRequirement(COUNTY_G2_USE_SPACE.terms, G2_NEED_REQUIREMENTS.hygiene),
     ).not.toContain('药品');
   });

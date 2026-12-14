@@ -14,6 +14,7 @@ import {
 import { ToolRefusal } from '../arguments';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOperations';
+import { isServiceFeatureOperation, runServiceFeatureOperation } from '../serviceOperations';
 import {
   isPartnershipFeatureOperation,
   runPartnershipDissolve,
@@ -43,6 +44,7 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
     actorId: input.proposerId,
     requestId: input.requestId,
     payload: input.payload,
+    agreementId: input.agreementId,
   };
   return withAgreedAct(
     {
@@ -54,22 +56,27 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
     () =>
       input.operation === 'partnership.dissolve'
         ? runPartnershipDissolve(context)
-        : isBatch4FeatureOperation(input.operation)
-          ? runBatch4FeatureOperation(input.operation, context)
-          : isPartnershipFeatureOperation(input.operation)
-            ? (runPartnershipFeatureOperation(input.operation, context) ?? {
-                kind: 'refused',
-                reason: `act-not-wired:${input.operation}`,
-              })
-            : isW2bFeatureOperation(input.operation)
-              ? (runW2bFeatureOperation(input.operation, context) ?? {
+        : isServiceFeatureOperation(input.operation)
+          ? (runServiceFeatureOperation(input.operation, context) ?? {
+              kind: 'refused',
+              reason: `act-not-wired:${input.operation}`,
+            })
+          : isBatch4FeatureOperation(input.operation)
+            ? runBatch4FeatureOperation(input.operation, context)
+            : isPartnershipFeatureOperation(input.operation)
+              ? (runPartnershipFeatureOperation(input.operation, context) ?? {
                   kind: 'refused',
                   reason: `act-not-wired:${input.operation}`,
                 })
-              : (runW3FeatureOperation(input.operation, context) ?? {
-                  kind: 'refused',
-                  reason: `act-not-wired:${input.operation}`,
-                }),
+              : isW2bFeatureOperation(input.operation)
+                ? (runW2bFeatureOperation(input.operation, context) ?? {
+                    kind: 'refused',
+                    reason: `act-not-wired:${input.operation}`,
+                  })
+                : (runW3FeatureOperation(input.operation, context) ?? {
+                    kind: 'refused',
+                    reason: `act-not-wired:${input.operation}`,
+                  }),
   );
 }
 

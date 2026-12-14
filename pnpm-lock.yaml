@@ -199,6 +199,9 @@ importers:
       '@aivilization/premises':
         specifier: workspace:*
         version: link:../../packages/premises
+      '@aivilization/services':
+        specifier: workspace:*
+        version: link:../../packages/services
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../../packages/sim-core
@@ -439,6 +442,9 @@ importers:
       '@aivilization/premises':
         specifier: workspace:*
         version: link:../premises
+      '@aivilization/services':
+        specifier: workspace:*
+        version: link:../services
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core

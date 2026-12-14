@@ -21,6 +21,7 @@ import {
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
+import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
 import {
   isW3FeatureOperation,
   runW3FeatureOperation,
@@ -52,6 +53,7 @@ import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreeme
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
+import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { migrantRentObligations } from './housing/migrantRent';
 import { performAgreedAct } from './agreements/actPort';
@@ -2067,6 +2069,7 @@ export class OpenSocietyRuntime {
     this.settleDepreciation();
     this.servePassersBy();
     this.settleAgreements();
+    this.settleServices();
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
@@ -2108,6 +2111,8 @@ export class OpenSocietyRuntime {
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
       nextAgreementBoundary(working) ?? requested,
+      // service-orders-v1: a use right reaches its end or an order passes its deadline.
+      nextServiceBoundary(working) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
@@ -2431,6 +2436,7 @@ export class OpenSocietyRuntime {
     this.settleDepreciation();
     this.servePassersBy();
     this.settleAgreements();
+    this.settleServices();
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
@@ -3618,6 +3624,28 @@ export class OpenSocietyRuntime {
       { at: this.state.world.clock.now },
     );
   }
+  /** service-orders-v1: expire ended use rights and overdue service orders as closed facts. */
+  private settleServices(): void {
+    const effects = serviceCadenceEffects({
+      state: this.state,
+      simulationId: this.manifest.simulationId,
+      requestId: `services-${this.state.world.clock.now}-${this.state.revision}`,
+    });
+    if (effects === undefined) return;
+    this.systemCommit(
+      'system',
+      `services-${this.state.world.clock.now}-${this.state.revision}`,
+      'system.services',
+      withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        effects,
+        'system',
+        this.state.world.clock.now,
+      ),
+      { at: this.state.world.clock.now },
+    );
+  }
   private acceptByMatchingCall(
     actorId: string,
     request: OpenToolRequest & { readonly name: string },
@@ -4169,6 +4197,25 @@ export class OpenSocietyRuntime {
             requestId: request.requestId,
             payload,
           }),
+        fingerprint,
+      );
+    }
+    if (isServiceFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runServiceFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
         fingerprint,
       );
     }

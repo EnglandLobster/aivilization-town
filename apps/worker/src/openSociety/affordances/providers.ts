@@ -83,6 +83,7 @@ import {
 } from './affordances';
 import { w3InstitutionProvider } from './w3InstitutionProviders';
 import { w3CommerceProvider } from './w3CommerceProviders';
+import { servicesProvider } from './servicesProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
 import { commonsProvider } from './commonsProviders';
@@ -3567,6 +3568,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   w3LandAndBuildProvider,
   w3InstitutionProvider,
   w3CommerceProvider,
+  servicesProvider,
   w3KnowledgeAndFranchiseProvider,
   answers,
   square,

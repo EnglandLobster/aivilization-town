@@ -74,7 +74,7 @@ import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
 import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2Terms';
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
-import { assertIndustryTerms, type IndustryTerms } from './industryTerms';
+import { assertIndustryTerms, industryNamedGoods, type IndustryTerms } from './industryTerms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
 import {
@@ -140,8 +140,9 @@ export type TownDefinition = {
    */
   readonly w3?: W3Terms;
   /**
-   * Industry S2: the frozen seed use-space, transformation methods and policy. Optional and absent
-   * from every earlier definition; a definition carrying it enables the industry keys.
+   * Industry: the frozen seed use-space, optional S1 conversion policy, seed transformation
+   * methods and transformation policy. Optional and absent from every earlier definition; a
+   * definition carrying it enables the industry keys.
    */
   readonly industry?: IndustryTerms;
   /**
@@ -250,6 +251,10 @@ export function assertTownDefinition(definition: TownDefinition): void {
     const w2 = definition.w2;
     part('w2', () => assertW2Terms(w2));
   }
+  if (definition.industry !== undefined) {
+    const industry = definition.industry;
+    part('industry', () => assertIndustryTerms(industry));
+  }
   if (definition.w2b !== undefined) {
     const w2b = definition.w2b;
     part('w2b', () => assertW2bTerms(w2b));
@@ -267,10 +272,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
         w3.custody !== undefined)
     )
       fail('w3:higher-law-required');
-  }
-  if (definition.industry !== undefined) {
-    const industry = definition.industry;
-    part('industry', () => assertIndustryTerms(industry));
   }
   if (definition.w4 !== undefined) {
     const w4 = definition.w4;
@@ -330,9 +331,53 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['w3', definition.w3 === undefined ? [] : w3NamedGoods(definition.w3)],
     ['w4', definition.w4 === undefined ? [] : w4NamedGoods(definition.w4)],
     ['gen2', passersByGoods(definition.gen2)],
+    ['industry', definition.industry === undefined ? [] : industryNamedGoods(definition.industry)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
+
+  const useSpace = definition.industry?.useSpace;
+  const useSpaceDimensions = new Set(useSpace?.dimensions.map((dim) => dim.id) ?? []);
+  if (useSpace !== undefined) {
+    const points = new Set(useSpace.points.map((point) => point.definitionId));
+    for (const good of goods)
+      if (!points.has(good)) fail(`industry:use-space-missing-good:${good}`);
+    const checkRequirements = (where: string, requirements: readonly unknown[]) => {
+      for (const raw of requirements) {
+        if (typeof raw !== 'object' || raw === null) continue;
+        const requirement = raw as {
+          readonly preferredDefinitionId?: unknown;
+          readonly constraints?: readonly { readonly dimensionId?: unknown }[];
+        };
+        if (
+          typeof requirement.preferredDefinitionId === 'string' &&
+          !goods.has(requirement.preferredDefinitionId)
+        )
+          fail(`unknown-good:${where}:${requirement.preferredDefinitionId}`);
+        for (const constraint of requirement.constraints ?? [])
+          if (
+            typeof constraint.dimensionId !== 'string' ||
+            !useSpaceDimensions.has(constraint.dimensionId)
+          )
+            fail(`industry:use-space-unknown-dimension:${where}:${String(constraint.dimensionId)}`);
+      }
+    };
+    if (definition.gen2?.needs !== undefined) {
+      for (const category of definition.gen2.needs.categories)
+        checkRequirements(`gen2:needs:${category.id}`, [category.requirement]);
+    }
+    if (definition.w1 !== undefined)
+      for (const recipe of definition.w1.production.recipes)
+        checkRequirements(
+          `w1:recipe:${recipe.id}`,
+          (recipe.inputRequirements ?? []).map((entry) => entry.requirement),
+        );
+    if (definition.w2 !== undefined)
+      for (const spec of definition.w2.builtStock.specs)
+        checkRequirements(`w2:built-stock:${spec.specId}`, spec.materialRequirements ?? []);
+  } else if (definition.gen2?.needs !== undefined) {
+    fail('gen2:needs-requires-use-space');
+  }
 
   if (definition.w1 !== undefined) {
     // The port ships only what the outside market trades: a good marked not marketed (a meal made

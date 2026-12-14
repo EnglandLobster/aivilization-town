@@ -2051,11 +2051,20 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         const outputBatchId = trial.outputBatchIds[0];
         const outputBatch =
           outputBatchId === undefined ? undefined : industryStateOf(world).batches[outputBatchId];
+        const dimensions = new Map(
+          (h.runtime.townDefinition.industry?.useSpace.dimensions ?? []).map((dimension) => [
+            dimension.id,
+            dimension,
+          ]),
+        );
         const outputOk =
           outputBatch !== undefined &&
           outputBatch.quantity > 0 &&
           outputBatch.provenanceDepth >= 2 &&
-          Object.values(outputBatch.coordinates).every((value) => value >= 0 && value <= 12);
+          Object.entries(outputBatch.coordinates).every(([dimensionId, value]) => {
+            const dimension = dimensions.get(dimensionId);
+            return dimension !== undefined && value >= dimension.min && value <= dimension.max;
+          });
         h.record(
           '核对试做产出批次带真实画像与深度',
           outputOk,

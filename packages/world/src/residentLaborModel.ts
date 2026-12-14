@@ -1,4 +1,5 @@
 import type { AccountingTransaction } from '@aivilization/economy';
+import type { Requirement } from '@aivilization/industry';
 import type { EarnedWageEstatePayment } from './earnedWageEstate';
 import type { EarnedPayrollEvent } from '@aivilization/enterprise';
 import type {
@@ -29,6 +30,11 @@ export type FirmRecipe = {
   readonly id: string;
   readonly industryTag: string;
   readonly inputs: Readonly<Record<string, number>>;
+  /** S1: input slots recognised by use requirements; absent on legacy recipes. */
+  readonly inputRequirements?: readonly {
+    readonly slotId: string;
+    readonly requirement: Requirement;
+  }[];
   readonly outputs: Readonly<Record<string, number>>;
   readonly workMs: number;
 };

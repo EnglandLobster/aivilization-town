@@ -236,7 +236,8 @@ function workAffordances(c: AffordanceContext): Affordance[] {
       ? []
       : (c.policies.firmRecipes ?? []).filter(
           (r) =>
-            r.industryTag === firm.industryTag && firmRecipeUnitsInStock(r, firm.inventory) >= 1,
+            r.industryTag === firm.industryTag &&
+            firmRecipeUnitsInStock(r, firm.inventory, c.policies.useSpace) >= 1,
         );
   const out: Affordance[] = [];
   const dayMs = c.policies.calendar?.dayLengthMs ?? 86_400_000;
@@ -269,7 +270,7 @@ function workAffordances(c: AffordanceContext): Affordance[] {
     });
   }
   for (const recipe of recipes) {
-    const units = firmRecipeUnitsInStock(recipe, firm.inventory);
+    const units = firmRecipeUnitsInStock(recipe, firm.inventory, c.policies.useSpace);
     const minutes = recipe.workMs / 60_000;
     out.push({
       identity: ['make', firm.enterpriseId, recipe.id],
@@ -503,7 +504,7 @@ const body: AffordanceProvider = {
       });
     }
     // Putting a thing into use: clothes worn, furniture set up, a month's detergent opened. What
-    // is in use lasts its service life (living-needs-v1 reads it); the rest stays in the bag.
+    // is in use lasts its service life (living-needs-v2 reads it); the rest stays in the bag.
     const rules = c.policies.consumption?.rules ?? {};
     for (const [commodity, quantity] of Object.entries(agent.inventory).sort(([a], [b]) =>
       a.localeCompare(b, 'zh'),
@@ -1918,7 +1919,7 @@ export function firmLines(c: AffordanceContext): string[] {
           ? `；按外地价算每份料本约 ${yuanText(Math.round(inputCostCents))}${outputPortCents !== undefined ? `，成品外地价约 ${yuanText(Math.round(outputPortCents))}` : ''}`
           : '';
       lines.push(
-        `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory)} 份${costHint}）；要改做别的，在这里改。`,
+        `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory, c.policies.useSpace)} 份${costHint}）；要改做别的，在这里改。`,
       );
     } else if (makes.length > 0)
       lines.push(`${e.name}还没定做什么：雇工照班来上工不出货，先在这里定下做什么。`);
@@ -1940,7 +1941,9 @@ export function firmLines(c: AffordanceContext): string[] {
     lines.push(...hiringFacts(c, e, line));
     // What a recipe still lacks, so the owner knows what to buy in (外地, or a counter in town).
     for (const recipe of (c.policies.firmRecipes ?? []).filter(
-      (r) => r.industryTag === e.industryTag && firmRecipeUnitsInStock(r, e.inventory) < 1,
+      (r) =>
+        r.industryTag === e.industryTag &&
+        firmRecipeUnitsInStock(r, e.inventory, c.policies.useSpace) < 1,
     )) {
       const lacking = Object.entries(recipe.inputs)
         .filter(([good, per]) => per > 0 && (e.inventory[good] ?? 0) < per)
@@ -2138,7 +2141,7 @@ const organisation: AffordanceProvider = {
           out.push({
             identity: ['line', e.enterpriseId, recipe.id],
             snapshot: [],
-            label: `让${e.name}${e.productionRecipeId === undefined ? '' : '改'}做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；店里的料够做 ${firmRecipeUnitsInStock(recipe, e.inventory)} 份）：雇工照班来上工就做这个`,
+            label: `让${e.name}${e.productionRecipeId === undefined ? '' : '改'}做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；店里的料够做 ${firmRecipeUnitsInStock(recipe, e.inventory, c.policies.useSpace)} 份）：雇工照班来上工就做这个`,
             call: () => ({
               name: 'world.set_production_line',
               arguments: { enterpriseId: e.enterpriseId, recipeId: recipe.id },

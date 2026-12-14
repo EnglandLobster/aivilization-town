@@ -33,6 +33,7 @@ import {
   assertAgentSetEnterpriseJobPostingPayload,
   assertAgentSetProductionLinePayload,
 } from '../commands';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import type { FirmRecipe } from '../residentLaborModel';
 import { firmRecipeUnitsInStock } from '../firmProduction';
 import {
@@ -459,6 +460,7 @@ export function handleAgentSetProductionLineCommand(input: {
   readonly command: CommandEnvelope<'AgentSetProductionLine', unknown>;
   readonly projection: WorldProjection;
   readonly firmRecipes: readonly FirmRecipe[];
+  readonly useSpace?: UseSpaceConfig;
   readonly nextSequence: number;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): WorldEvent[] {
@@ -493,7 +495,7 @@ export function handleAgentSetProductionLineCommand(input: {
     if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
     if (recipe.industryTag !== enterprise.industryTag)
       return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
-    availableUnits = firmRecipeUnitsInStock(recipe, enterprise.inventory);
+    availableUnits = firmRecipeUnitsInStock(recipe, enterprise.inventory, input.useSpace);
   }
   const decision = decideSetProductionLine({
     enterprise,

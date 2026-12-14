@@ -291,7 +291,12 @@ export function executeCommerceTool(
         .filter((charter) => charter.members.includes(residentId))
         .map((charter) => charter.id),
     ...(enterpriseAuthorization ? { enterpriseAuthorization } : {}),
-    ...(policies ? { satietyRecoveryByCommodity: policies.satietyRecoveryByCommodity } : {}),
+    ...(policies
+      ? {
+          satietyRecoveryByCommodity: policies.satietyRecoveryByCommodity,
+          ...(policies.useSpace === undefined ? {} : { useSpace: policies.useSpace }),
+        }
+      : {}),
     ...(state.publicRegistries
       ? {
           registerLine: (lineId: string) => commerceLineById(state.publicRegistries!, lineId),

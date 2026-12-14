@@ -33,6 +33,9 @@ import {
   type RuntimeAgentCreatorIdentityRule,
   type TownDefinition,
   type WorldCommandPolicies,
+  industryUseSpaceConfigOf,
+  useSpaceConsumptionRule,
+  useSpaceSatietyRecovery,
 } from '@aivilization/world';
 import {
   CANONICAL_EDUCATION_ACCUMULATION_POLICY_VERSION,
@@ -227,6 +230,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
 ): WorldCommandPolicies {
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;
+  const useSpace = industryUseSpaceConfigOf(definition.industry);
   const experimentalPolicies = AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS.reduce(
     (policies, spec) =>
       spec.withCommandPolicy !== undefined && experimental?.[spec.key] === true
@@ -245,7 +249,8 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
           },
         }),
     goods: economy.goods,
-    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods),
+    ...(useSpace === undefined ? {} : { useSpace }),
+    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods, useSpace),
     maxSatiety: physiology.maximum.satiety,
     educationInvestment: {
       currencyCostPerHour: society.education.investment.currencyCostPerHour,
@@ -274,6 +279,9 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
                     id: recipe.id,
                     industryTag: recipe.industryTag,
                     inputs: { ...recipe.inputs },
+                    ...(recipe.inputRequirements === undefined
+                      ? {}
+                      : { inputRequirements: structuredClone(recipe.inputRequirements) }),
                     outputs,
                     workMs: Math.max(1, Math.round(workMs)),
                   },
@@ -354,7 +362,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
           }),
       source: society.lifestyle.source,
     },
-    consumption: createConsumptionPolicy(economy.goods),
+    consumption: createConsumptionPolicy(economy.goods, useSpace),
     ...(experimental?.townCarryingCapacity === true
       ? {}
       : { externalMarket: { ...economy.externalMarket } }),
@@ -559,6 +567,7 @@ export function createAivilizationWorldPolicyManifest(
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;
   const educationSystemPolicy = input.educationSystem ?? society.education.system;
+  const useSpace = industryUseSpaceConfigOf(definition.industry);
   const experimentalPolicyVersions: Partial<Record<AivilizationExperimentalFeatureKey, string>> =
     {};
   const experimentalParameters: Partial<Record<AivilizationExperimentalFeatureKey, unknown>> = {};
@@ -595,7 +604,7 @@ export function createAivilizationWorldPolicyManifest(
       wageRegime: society.wage.policyVersion,
       tax: society.tax.policyVersion,
       lifestyle: society.lifestyle.policyVersion,
-      consumption: FINAL_CONSUMPTION_POLICY_VERSION,
+      consumption: useSpace?.policy.version ?? FINAL_CONSUMPTION_POLICY_VERSION,
       ...(input.townCarryingCapacity === true
         ? {}
         : { externalMarket: economy.externalMarket.policyVersion }),
@@ -632,7 +641,7 @@ export function createAivilizationWorldPolicyManifest(
     parameters: {
       townSpatialGraph: createTownSpatialGraphPolicyManifest(),
       maxPhysiology: { ...physiology.maximum },
-      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods),
+      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods, useSpace),
       laborCost: { ...physiology.laborCost },
       criticalThresholds: { ...physiology.criticalThresholds },
       educationInvestment: {
@@ -689,7 +698,7 @@ export function createAivilizationWorldPolicyManifest(
         ...society.lifestyle,
         netWorthBoundaries: [...society.lifestyle.netWorthBoundaries],
       },
-      consumption: createConsumptionPolicy(economy.goods),
+      consumption: createConsumptionPolicy(economy.goods, useSpace),
       ...(input.townCarryingCapacity === true
         ? {
             externalMarket: {
@@ -803,7 +812,7 @@ function createCanonicalPolicyRegistry(
     readonly policyVersions: Readonly<Record<string, string>>;
     readonly parameters: Readonly<Record<string, unknown>>;
   },
-  { economy, enterprise, credit, society }: TownDefinition,
+  { economy, enterprise, credit, society, industry }: TownDefinition,
 ) {
   const entries = [
     registryEntry(
@@ -931,7 +940,7 @@ function createCanonicalPolicyRegistry(
     ),
     registryEntry(
       'consumption',
-      FINAL_CONSUMPTION_POLICY_VERSION,
+      industry?.useSpacePolicy?.version ?? FINAL_CONSUMPTION_POLICY_VERSION,
       ['consumption'],
       'repository-defined',
       'Final consumption, utility, and durable-good lifetimes are repository-defined extensions that close the household demand loop.',
@@ -1083,21 +1092,36 @@ function registryEntry(
   };
 }
 
-/** The eat policy: what a unit of each edible good restores, as the goods catalog states it. */
-function createSatietyRecoveryByCommodity(goods: GoodsCatalog): Record<string, number> {
+/** The eat policy: what a unit of each edible good restores, derived from profiles when present. */
+function createSatietyRecoveryByCommodity(
+  goods: GoodsCatalog,
+  useSpace?: ReturnType<typeof industryUseSpaceConfigOf>,
+): Record<string, number> {
   return Object.fromEntries(
-    goods.goods.flatMap((good) => (good.satiety === undefined ? [] : [[good.name, good.satiety]])),
+    goods.goods.flatMap((good) => {
+      const derived =
+        useSpace === undefined ? undefined : useSpaceSatietyRecovery(useSpace, good.name);
+      const satiety = useSpace === undefined ? good.satiety : derived;
+      return satiety === undefined ? [] : [[good.name, satiety]];
+    }),
   );
 }
 
-/** final-consumption-v1: the rules are the goods' own final-consumption effects. */
-function createConsumptionPolicy(goods: GoodsCatalog): ConsumptionPolicy {
+/** final-consumption-v1: the rules come from the use-space profiles when present, else catalog. */
+function createConsumptionPolicy(
+  goods: GoodsCatalog,
+  useSpace?: ReturnType<typeof industryUseSpaceConfigOf>,
+): ConsumptionPolicy {
   return {
-    policyVersion: FINAL_CONSUMPTION_POLICY_VERSION,
+    policyVersion:
+      useSpace === undefined ? FINAL_CONSUMPTION_POLICY_VERSION : useSpace.policy.version,
     rules: Object.fromEntries(
-      goods.goods.flatMap((good) =>
-        good.consumption === undefined ? [] : [[good.name, { ...good.consumption }]],
-      ),
+      goods.goods.flatMap((good) => {
+        const derived =
+          useSpace === undefined ? undefined : useSpaceConsumptionRule(useSpace, good.name);
+        const rule = useSpace === undefined ? good.consumption : derived;
+        return rule === undefined ? [] : [[good.name, { ...rule }]];
+      }),
     ),
   };
 }

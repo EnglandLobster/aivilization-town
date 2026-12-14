@@ -44,6 +44,7 @@ export * from './w1Events';
 export * from './w1Ports';
 export * from './w1Applier';
 export * from './w1Terms';
+export * from './useSpace';
 export * from './ports';
 export * from './processSessionPort';
 export * from './handlers/productionProcess';

@@ -5,10 +5,13 @@
  */
 import {
   assertMethodSpec,
+  assertUseSpacePolicy,
   assertUseSpaceTerms,
   auditMethodSpec,
   methodFitsUseSpace,
   type MethodSpec,
+  type UseSpaceConfig,
+  type UseSpacePolicy,
   type UseSpaceTerms,
 } from '@aivilization/industry';
 
@@ -24,6 +27,8 @@ export type TransformationPolicyTerms = {
 export type IndustryTerms = {
   readonly version: typeof INDUSTRY_TERMS_VERSION;
   readonly useSpace: UseSpaceTerms;
+  /** S1 conversion policy (`use-space-policy-v1`) turning coordinates into consumer effects. */
+  readonly useSpacePolicy?: UseSpacePolicy;
   readonly methods: readonly MethodSpec[];
   readonly policy: TransformationPolicyTerms;
 };
@@ -42,6 +47,15 @@ export function assertIndustryTerms(terms: IndustryTerms): void {
     throw new Error(
       `invalid-industry-terms:use-space:${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+  if (terms.useSpacePolicy !== undefined) {
+    try {
+      assertUseSpacePolicy(terms.useSpacePolicy);
+    } catch (error) {
+      throw new Error(
+        `invalid-industry-terms:use-space-policy:${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   if (!Array.isArray(terms.methods) || terms.methods.length === 0)
     throw new Error('invalid-industry-terms:methods');
@@ -70,4 +84,17 @@ export function assertIndustryTerms(terms: IndustryTerms): void {
     throw new Error('invalid-industry-terms:policy:version');
   if (!Number.isSafeInteger(policy.maxDepth) || policy.maxDepth < 1)
     throw new Error('invalid-industry-terms:policy:max-depth');
+}
+
+/** The S1 use-space terms + conversion policy when the definition carries both. */
+export function industryUseSpaceConfigOf(
+  terms: IndustryTerms | undefined,
+): UseSpaceConfig | undefined {
+  if (terms?.useSpace === undefined || terms.useSpacePolicy === undefined) return undefined;
+  return { terms: terms.useSpace, policy: terms.useSpacePolicy };
+}
+
+/** Every good name the Industry clauses name (for the definition's cross-part check). */
+export function industryNamedGoods(terms: IndustryTerms): string[] {
+  return terms.useSpace?.points?.map((point) => point.definitionId) ?? [];
 }

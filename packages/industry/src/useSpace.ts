@@ -41,10 +41,11 @@ export type UseSpaceTerms = {
   readonly points: readonly UsePoint[];
 };
 
-/** One minimum on a dimension. All constraints in a requirement must hold at once. */
+/** One bounded range on a dimension. All constraints in a requirement must hold at once. */
 export type RequirementConstraint = {
   readonly dimensionId: string;
   readonly min: number;
+  readonly max?: number;
 };
 
 /**
@@ -164,7 +165,12 @@ export function assertRequirement(requirement: unknown): asserts requirement is 
     if (seen.has(constraint.dimensionId))
       throw new Error(`invalid-requirement:duplicate-dimension:${constraint.dimensionId}`);
     seen.add(constraint.dimensionId);
-    if (!isFinite(constraint.min)) throw new Error('invalid-requirement:min');
+    const min = constraint.min;
+    const max = constraint.max;
+    if (!isFinite(min)) throw new Error('invalid-requirement:min');
+    if (max !== undefined && !isFinite(max)) throw new Error('invalid-requirement:max');
+    if (max !== undefined && max < min)
+      throw new Error(`invalid-requirement:range:${constraint.dimensionId}`);
   }
 }
 
@@ -200,10 +206,31 @@ export function unmetRequirementReasons(
     reasons.push(`definition:${requirement.preferredDefinitionId}`);
   for (const constraint of requirement.constraints) {
     const value = batch.coordinates[constraint.dimensionId];
-    if (value === undefined || value < constraint.min)
-      reasons.push(`dimension:${constraint.dimensionId}`);
+    const below = constraint.min !== undefined && (value === undefined || value < constraint.min);
+    const above = constraint.max !== undefined && (value === undefined || value > constraint.max);
+    if (value === undefined || below || above) reasons.push(`dimension:${constraint.dimensionId}`);
   }
   return reasons;
+}
+
+/** True when a definition id with the given coordinates satisfies every constraint. */
+export function coordinatesMeetRequirement(
+  requirement: Requirement,
+  definitionId: string,
+  coordinates: Readonly<Record<string, number>>,
+): boolean {
+  if (
+    requirement.preferredDefinitionId !== undefined &&
+    definitionId !== requirement.preferredDefinitionId
+  )
+    return false;
+  return requirement.constraints.every((constraint) => {
+    const value = coordinates[constraint.dimensionId];
+    if (value === undefined) return false;
+    if (value < constraint.min) return false;
+    if (constraint.max !== undefined && value > constraint.max) return false;
+    return true;
+  });
 }
 
 /** True when a batch's actual profile satisfies every constraint of the requirement. */

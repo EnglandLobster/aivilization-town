@@ -28,6 +28,7 @@ import { courtRecordKey } from '@aivilization/governance';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import { commoditySatietyRecovery } from './handlers/physiology';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
@@ -77,6 +78,8 @@ export function residentCommerceEvent(input: {
   nextSequence: number;
   /** market-street-v1: which goods are food (the world's eat table). */
   satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
+  /** use-space-v1: the seed profiles that decide food/use when present. */
+  useSpace?: UseSpaceConfig;
   /** market-street-v1: the public commerce register, read by line id. */
   registerLine?: CommercePorts['registerLine'];
   /** enterprise-enterprise-sellers-v1: how the application authorizes an actor for an enterprise. */
@@ -159,8 +162,12 @@ export function residentCommerceEvent(input: {
                   Object.hasOwn(w.locations, placeId)
                 : w.agents[id]?.locationId === placeId) && w.transitByAgent?.[id] === undefined,
             edible: (commodity: string) =>
-              (commoditySatietyRecovery(w, input.satietyRecoveryByCommodity ?? {}, commodity) ??
-                0) > 0,
+              (commoditySatietyRecovery(
+                w,
+                input.satietyRecoveryByCommodity ?? {},
+                commodity,
+                input.useSpace,
+              ) ?? 0) > 0,
             ...(input.registerLine ? { registerLine: input.registerLine } : {}),
           }
         : {}),

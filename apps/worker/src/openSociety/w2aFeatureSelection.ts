@@ -35,7 +35,7 @@ export function enabledW2aFeaturesOfDefinition(
   if (w2.partnership !== undefined) add('partnership-v1');
   if (w2.presenceService !== undefined) add('presence-service-v2');
   // Durables wear only a coordinate the attribute space defines; the two ship together.
-  // living-needs-v1 (g2): durables wear through the final-consumption durable lots each resident
+  // living-needs-v2 (g2): durables wear through the final-consumption durable lots each resident
   // puts into use (one ledger of things in use); the parallel household-durables-v1 ledger is off.
   if (definition?.gen2?.needs === undefined) add('household-durables-v1');
   if (w2.visitors !== undefined && w2.visitors.length > 0) add('visitors-v1');

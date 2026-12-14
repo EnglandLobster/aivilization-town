@@ -15,6 +15,7 @@ import {
 import { createSeededRandom, type CommandEnvelope } from '@aivilization/sim-core';
 import { residentProduct } from '@aivilization/materials';
 import { decidePayWage, isEnterpriseOperational } from '@aivilization/enterprise';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import {
   accumulateEducation,
   applyEnergyRecovery,
@@ -79,7 +80,19 @@ export function commoditySatietyRecovery(
   projection: WorldProjection,
   satietyRecoveryByCommodity: Readonly<Record<string, number>>,
   commodityName: string,
+  useSpace?: UseSpaceConfig,
 ): number | undefined {
+  // use-space-v1: a seed good's nutrition coordinate is the food fact; a good with a profile and
+  // no nutrition is not food, even if an old table names it.
+  if (useSpace !== undefined) {
+    const point = useSpace.terms.points.find((entry) => entry.definitionId === commodityName);
+    if (point !== undefined) {
+      const nutrition = point.coordinates['nutrition'] ?? 0;
+      return nutrition > 0
+        ? Math.round(nutrition * useSpace.policy.nutritionToSatiety * 1e6) / 1e6
+        : undefined;
+    }
+  }
   // A resident-defined product (resident-products-v1) carries the satiety its inputs supplied.
   const productSatiety = residentProduct(projection.materials, commodityName)?.effects.satiety;
   return satietyRecoveryByCommodity[commodityName] ?? (productSatiety ? productSatiety : undefined);
@@ -89,6 +102,7 @@ export function handleAgentEatCommand(input: {
   readonly command: CommandEnvelope<'AgentEat', unknown>;
   readonly projection: WorldProjection;
   readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
+  readonly useSpace?: UseSpaceConfig;
   readonly maxSatiety: number;
   readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
   /** resident-mood-v1: record the actual meal (diet quality) as a private world fact. */
@@ -116,6 +130,7 @@ export function handleAgentEatCommand(input: {
     input.projection,
     input.satietyRecoveryByCommodity,
     payload.commodityName,
+    input.useSpace,
   );
   if (satietyRecovery === undefined) {
     return rejectCommand(

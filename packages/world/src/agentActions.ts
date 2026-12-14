@@ -754,6 +754,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentEat', unknown>,
         projection: input.projection,
         satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
+        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
         maxSatiety: input.policies.maxSatiety,
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
@@ -769,6 +770,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentConsume', unknown>,
         projection: input.projection,
         policy: input.policies.consumption,
+        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
         nextSequence: input.nextSequence,
       });
     case 'AgentMoveTo':
@@ -980,6 +982,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentSetProductionLine', unknown>,
         projection: input.projection,
         firmRecipes: input.policies.firmRecipes ?? [],
+        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
         nextSequence: input.nextSequence,
       });
     case 'AgentOutwork':

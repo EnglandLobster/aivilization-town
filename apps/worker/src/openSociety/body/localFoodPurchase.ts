@@ -106,7 +106,8 @@ export function stockedLocalFoodCounters(input: {
       )
         continue;
     }
-    const recovery = commoditySatietyRecovery(state.world, recoveryTable, offer.commodity) ?? 0;
+    const recovery =
+      commoditySatietyRecovery(state.world, recoveryTable, offer.commodity, policies.useSpace) ?? 0;
     if (!(recovery > 0) || !(offer.unitPrice > 0)) continue;
     candidates.push({
       offer: offer as Offer & { readonly shelf: number; readonly placeId: string },
@@ -223,6 +224,7 @@ export function buyFromLocalFoodCounter(input: {
         simulationId: input.manifest.simulationId,
         nextSequence: workingState.worldSequence + 1,
         satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
+        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
         memberCollectives,
         inTownCounterErrand: true,
       });

@@ -10,7 +10,9 @@ import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   firmRecipeUnitsInStock,
+  industryUseSpaceConfigOf,
   readOutworkByAgent,
+  useSpaceDefinitionsMatching,
   type TownDefinition,
   type WorldCommandPolicies,
 } from '@aivilization/world';
@@ -197,14 +199,26 @@ export function statusLines(
         `公岗申请：本轮已用 ${applications.used}/${applications.allowed}${applications.used >= applications.allowed && applications.nextCycleAt !== undefined ? `，${townTimeText(applications.nextCycleAt)} 起的下一轮才能再申请` : ''}。`,
       );
   }
-  // living-needs-v1: what of everyday life the resident has nothing in use for, here.
+  // living-needs-v2: what of everyday life the resident has nothing in use for, here.
   const needs = context.manifest.townDefinition?.gen2?.needs;
+  const useSpace = industryUseSpaceConfigOf(context.manifest.townDefinition?.industry);
   if (app === undefined && needs !== undefined) {
-    const unmet = unmetNeedsOf(context.state, needs, context.actorId);
-    if (unmet.length > 0)
+    const unmet = unmetNeedsOf(context.state, needs, context.actorId, useSpace);
+    if (unmet.length > 0) {
+      const needWords = (categoryId: string) => {
+        const category = needs.categories.find((candidate) => candidate.id === categoryId);
+        const names =
+          category === undefined || useSpace === undefined
+            ? []
+            : useSpaceDefinitionsMatching(useSpace.terms, category.requirement);
+        return names.length > 0
+          ? `${category!.label}（${names.join('、')}都没有在用的）`
+          : (category?.label ?? categoryId);
+      };
       lines.push(
-        `日子里缺着：${unmet.map((category) => `${category.label}（${category.goods.join('、')}都没有在用的）`).join('；')}。买来以后在「此地」用上。`,
+        `日子里缺着：${unmet.map((category) => needWords(category.id)).join('；')}。买来以后在「此地」用上。`,
       );
+    }
   }
   // perishable-loss-v1: what the resident holds that spoils a little every night.
   const loss = context.manifest.townDefinition?.gen2?.perishables?.dailyLoss;
@@ -282,7 +296,7 @@ function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: 
       recipes.find((r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag) ??
       recipes.find((r) => r.industryTag === firm.industryTag);
     if (recipe !== undefined) {
-      const units = firmRecipeUnitsInStock(recipe, firm.inventory);
+      const units = firmRecipeUnitsInStock(recipe, firm.inventory, context.policies.useSpace);
       if (units === 0) {
         const missing = Object.entries(recipe.inputs)
           .filter(([good, need]) => need > 0 && (firm.inventory[good] ?? 0) < need)

@@ -6,6 +6,7 @@ export * from './fishbowl';
 export * from './labour';
 export { fishbowlFirmMonths, type FirmMonth } from './rentCalibration';
 export * from './living';
+export * from './useSpace';
 export * from './commons';
 export * from './standingCrops';
 export * from './stateOwned';

@@ -10,6 +10,8 @@
  * handlers and the premises projection arrive with Track B.
  */
 
+import { assertRequirement, type Requirement } from '@aivilization/industry';
+
 export const BUILT_STOCK_VERSION = 'built-stock-v1' as const;
 export type BuiltStockVersion = typeof BUILT_STOCK_VERSION;
 
@@ -27,8 +29,15 @@ export type BuiltFloorUse = (typeof BUILT_FLOOR_USES)[number];
 /** A building law: the materials, floor and area limits, cost and design life. */
 export type StructuralSpec = {
   readonly specId: string;
-  /** Goods consumed per square metre; names are definition data. */
+  /** Calibrated goods consumed per square metre; names are definition data. */
   readonly materialCosts: Readonly<Record<string, number>>;
+  /**
+   * S1 additive field: the same construction material demand expressed as use requirements, each
+   * `Requirement.quantity` being units per square metre. When present the builder may satisfy each
+   * slot with any batch/profile that meets it; the calibrated `materialCosts` stays for legacy
+   * definitions and demolition/embodied accounting.
+   */
+  readonly materialRequirements?: readonly Requirement[];
   readonly maxFloors: number;
   readonly maxFloorAreaM2: number;
   /** Design life in simulation milliseconds. */
@@ -106,6 +115,19 @@ export function assertBuiltStockTerms(terms: BuiltStockTerms): void {
     for (const [good, amount] of Object.entries(spec.materialCosts)) {
       if (!isName(good) || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0)
         throw new Error(`invalid-built-stock-terms:spec:material:${spec.specId}:${good}`);
+    }
+    if (spec.materialRequirements !== undefined) {
+      if (!Array.isArray(spec.materialRequirements) || spec.materialRequirements.length === 0)
+        throw new Error(`invalid-built-stock-terms:spec:material-requirements:${spec.specId}`);
+      for (const requirement of spec.materialRequirements) {
+        try {
+          assertRequirement(requirement);
+        } catch (error) {
+          throw new Error(
+            `invalid-built-stock-terms:spec:material-requirement:${spec.specId}:${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
     }
     if (!Number.isSafeInteger(spec.maxFloors) || spec.maxFloors < 1)
       throw new Error(`invalid-built-stock-terms:spec:max-floors:${spec.specId}`);

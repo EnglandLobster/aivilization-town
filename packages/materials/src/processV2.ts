@@ -8,6 +8,7 @@
  * carries when it was produced; a byproduct entry records where a secondary output went. Goods are
  * names in the town's catalog; this file never names a concrete good (RFC §5.5).
  */
+import { assertRequirement, type Requirement } from '@aivilization/industry';
 import type { Inventory } from '@aivilization/economy';
 import type { MaterialRecipe } from './model';
 
@@ -30,11 +31,19 @@ export type ProcessToolRequirement = {
   readonly wearPerSession: number;
 };
 
+/** One input slot by use requirement; an additive S1 field beside the calibrated `inputs` table. */
+export type ProcessRecipeInputRequirement = {
+  readonly slotId: string;
+  readonly requirement: Requirement;
+};
+
 /** One data-driven process recipe (a meal, a mill run, a kiln firing, a repair, a class). */
 export type ProcessRecipeV2 = {
   readonly version: ProcessRecipeVersion;
   readonly id: string;
   readonly inputs: Inventory;
+  /** S1 additive field: each slot may be satisfied by any batch whose profile meets the requirement. */
+  readonly inputRequirements?: readonly ProcessRecipeInputRequirement[];
   readonly outputs: Inventory;
   /** Secondary outputs recorded in the byproduct ledger, never silently discarded. */
   readonly byproducts: Inventory;
@@ -135,6 +144,27 @@ export function assertProcessRecipeV2(recipe: ProcessRecipeV2): void {
     throw new Error(`invalid-process-recipe:version:${String(recipe.version)}`);
   if (!isName(recipe.id)) throw new Error('invalid-process-recipe:id');
   inventory(recipe.inputs, 'invalid-process-recipe:inputs');
+  if (recipe.inputRequirements !== undefined) {
+    if (!Array.isArray(recipe.inputRequirements))
+      throw new Error('invalid-process-recipe:input-requirements');
+    const slots = new Set<string>();
+    for (const entry of recipe.inputRequirements) {
+      if (!isRecord(entry) || !isName(entry.slotId) || !Object.hasOwn(recipe.inputs, entry.slotId))
+        throw new Error('invalid-process-recipe:input-requirement-slot');
+      if (slots.has(entry.slotId))
+        throw new Error(`invalid-process-recipe:duplicate-input-requirement:${entry.slotId}`);
+      slots.add(entry.slotId);
+      try {
+        assertRequirement(entry.requirement);
+      } catch (error) {
+        throw new Error(
+          `invalid-process-recipe:input-requirement:${entry.slotId}:${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (slots.size !== Object.keys(recipe.inputs).length)
+      throw new Error('invalid-process-recipe:input-requirements-incomplete');
+  }
   inventory(recipe.outputs, 'invalid-process-recipe:outputs');
   inventory(recipe.byproducts ?? {}, 'invalid-process-recipe:byproducts');
   if (

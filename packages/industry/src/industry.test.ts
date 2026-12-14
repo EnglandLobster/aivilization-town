@@ -9,14 +9,18 @@ import {
   assertTrialSuggestionQuery,
   assertTrialSuggestionStartRequest,
   assertUseSpaceTerms,
+  consumptionRuleFromProfile,
+  definitionsMatchingRequirement,
   matchesRequirement,
   methodFitsUseSpace,
+  satietyRecoveryFromProfile,
   type BatchProfile,
   type MethodEvaluationInput,
   type MethodSpec,
   type ProductDefinition,
   type Requirement,
   type TrialSuggestion,
+  type UseSpaceConfig,
   type UseSpaceTerms,
 } from './index';
 
@@ -227,5 +231,53 @@ describe('industry S0 contracts', () => {
         predictedProfile: [{ dimensionId: 'nutrition', min: 0.9, max: 0.2 }],
       }),
     ).toThrow(/profile-range/u);
+  });
+
+  test('bounded requirement ranges and use-space policy derive food and use effects', () => {
+    const ranged: Requirement = {
+      quantity: 1,
+      constraints: [{ dimensionId: 'nutrition', min: 0.2, max: 0.5 }],
+    };
+    expect(() => assertRequirement(ranged)).not.toThrow();
+    expect(matchesRequirement(ranged, BATCH)).toBe(false);
+    expect(() =>
+      assertRequirement({
+        quantity: 1,
+        constraints: [{ dimensionId: 'nutrition', min: 0.8, max: 0.2 }],
+      }),
+    ).toThrow(/invalid-requirement:range/u);
+    const config: UseSpaceConfig = {
+      terms: {
+        ...SPACE,
+        dimensions: [
+          ...SPACE.dimensions,
+          { id: 'durability', kind: 'intensive', category: 'use', min: 0, max: 1 },
+          { id: 'utility', kind: 'intensive', category: 'use', min: 0, max: 1 },
+        ],
+        points: [
+          {
+            definitionId: 'food',
+            coordinates: { mass: 1, nutrition: 40, durability: 0, utility: 0 },
+          },
+          {
+            definitionId: 'coat',
+            coordinates: { mass: 1, nutrition: 0, durability: 0.1, utility: 0.45 },
+          },
+        ],
+      },
+      policy: {
+        version: 'use-space-policy-v1',
+        nutritionToSatiety: 1,
+        utilityPointsPerUnit: 40,
+        maxServiceLifeSeconds: 3650 * 86_400,
+      },
+    };
+    expect(satietyRecoveryFromProfile(config, 'food')).toBe(40);
+    expect(satietyRecoveryFromProfile(config, 'coat')).toBeUndefined();
+    expect(consumptionRuleFromProfile(config, 'coat')).toMatchObject({
+      kind: 'durable',
+      utilityPoints: 18,
+    });
+    expect(definitionsMatchingRequirement(config.terms, ranged)).toEqual([]);
   });
 });

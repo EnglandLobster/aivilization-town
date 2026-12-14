@@ -2,7 +2,13 @@ import { RESIDENT_MOOD_V3_POLICY_VERSION } from '@aivilization/agent-runtime';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { asAgentId } from '@aivilization/sim-core';
 import { RESIDENT_MOOD_V3_TERMS, type ResidentMoodSocialInputs } from '@aivilization/society';
-import type { OpeningObligationKind, TownDefinition } from '@aivilization/world';
+import type { UseSpaceConfig } from '@aivilization/industry';
+import {
+  industryUseSpaceConfigOf,
+  useSpaceRequirementMatches,
+  type OpeningObligationKind,
+  type TownDefinition,
+} from '@aivilization/world';
 import { socialNeedView } from '../socialNeed/socialNeed';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { earningsWithin } from './earnings';
@@ -98,7 +104,16 @@ export function moodSocialByAgent(
         defaults.some(
           (o) => o.debtorId === actorId && o.defaultedAt! > now - rules.setback.windowMs,
         ),
-      ...(needs === undefined ? {} : { unmetNeeds: unmetNeedsOf(state, needs, actorId).length }),
+      ...(needs === undefined
+        ? {}
+        : {
+            unmetNeeds: unmetNeedsOf(
+              state,
+              needs,
+              actorId,
+              industryUseSpaceConfigOf(definition.industry),
+            ).length,
+          }),
       ...(recentRelief ? { recentRelief: true } : {}),
     };
   }
@@ -106,7 +121,7 @@ export function moodSocialByAgent(
 }
 
 /**
- * living-needs-v1: the categories a grown resident has nothing in use for now (a person category:
+ * living-needs-v2: the categories a grown resident has nothing in use for now (a person category:
  * their own goods in use; a household category: anyone's who lives in the same home). Only an adult
  * or an elder is asked; a child is provided for by the household.
  */
@@ -114,27 +129,35 @@ export function unmetNeedsOf(
   state: OpenSocietyState,
   needs: NonNullable<NonNullable<TownDefinition['gen2']>['needs']>,
   actorId: string,
-): readonly { readonly id: string; readonly label: string; readonly goods: readonly string[] }[] {
+  useSpace?: UseSpaceConfig,
+): readonly { readonly id: string; readonly label: string }[] {
   const stage = state.lifeCourse?.residents[actorId]?.stage;
   if (stage !== undefined && stage !== 'adult' && stage !== 'elder') return [];
   const agent = state.world.agents[actorId];
   if (agent === undefined) return [];
   const now = state.world.clock.now;
   const inUse = (id: string) =>
-    new Set(
-      (state.world.agents[id]?.durableGoods ?? [])
-        .filter((lot) => lot.expiresAt > now)
-        .map((lot) => lot.commodityName),
-    );
+    (state.world.agents[id]?.durableGoods ?? [])
+      .filter((lot) => lot.expiresAt > now)
+      .map((lot) => lot.commodityName);
   const own = inUse(actorId);
   const home = agent.residenceLocationId;
-  const household = new Set(own);
+  const household = [...own];
   if (home !== null && home !== undefined)
     for (const other of Object.values(state.world.agents))
       if (other.agentId !== actorId && other.residenceLocationId === home)
-        for (const good of inUse(other.agentId)) household.add(good);
-  return needs.categories.filter(
-    (category) =>
-      !category.goods.some((good) => (category.scope === 'person' ? own : household).has(good)),
-  );
+        household.push(...inUse(other.agentId));
+  const matches = (
+    definitionIds: readonly string[],
+    requirement: (typeof needs.categories)[number]['requirement'],
+  ) =>
+    useSpace !== undefined &&
+    definitionIds.some((definitionId) =>
+      useSpaceRequirementMatches(useSpace, requirement, definitionId),
+    );
+  return needs.categories
+    .filter(
+      (category) => !matches(category.scope === 'person' ? own : household, category.requirement),
+    )
+    .map((category) => ({ id: category.id, label: category.label }));
 }

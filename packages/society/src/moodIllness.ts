@@ -141,7 +141,7 @@ export const RESIDENT_MOOD_V3_TERMS = {
     incomeWindowMs: 7 * 86_400_000,
     setback: { mood: -3, stress: 6, windowMs: 86_400_000 },
     /**
-     * living-needs-v1: per everyday-life category with nothing in use (clothes worn out, no haircut
+     * living-needs-v2: per everyday-life category with nothing in use (clothes worn out, no haircut
      * in weeks, no furniture at home). Read only when the town defines the categories.
      */
     needs: { moodPerUnmet: -2, stressPerUnmet: 1.5 },
@@ -173,7 +173,7 @@ export type ResidentMoodSocialInputs = {
   /** (earned over the window, scaled to a month − reference) / reference; absent without one. */
   readonly incomeVsReference?: number;
   readonly recentSetback: boolean;
-  /** living-needs-v1: the everyday-life categories with nothing in use; absent without them. */
+  /** living-needs-v2: the everyday-life categories with nothing in use; absent without them. */
   readonly unmetNeeds?: number;
   /** Whether the resident received public relief/subsidy within the recent window. */
   readonly recentRelief?: boolean;

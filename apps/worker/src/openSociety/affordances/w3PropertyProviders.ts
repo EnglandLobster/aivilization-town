@@ -7,7 +7,6 @@
  * parcels). Every handle maps directly to its real `feature.invoke` operation and only appears when
  * the world's objective rules allow the call now (no dead menu entries).
  */
-import { constructionMaterialNeed } from '@aivilization/materials';
 import {
   LAND_USE_CLASSES,
   landAuctionAsk,
@@ -18,9 +17,12 @@ import {
   type LandUseClass,
 } from '@aivilization/premises';
 import {
+  industryUseSpaceConfigOf,
   landAuctionSettings,
+  nominalConstructionMaterials,
   permitsOf,
   propertyRegistryOf,
+  resolveConstructionMaterials,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
@@ -321,10 +323,18 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
             })
           )
             continue;
-          const materials = constructionMaterialNeed(spec.materialCosts, area);
-          const hasAll = Object.entries(materials).every(
-            ([commodity, qty]) => (agent.inventory[commodity] ?? 0) + 1e-9 >= qty,
-          );
+          const useSpace = industryUseSpaceConfigOf(def?.industry);
+          const materials = nominalConstructionMaterials({
+            spec,
+            floorAreaSqm: area,
+            ...(useSpace === undefined ? {} : { useSpace }),
+          });
+          const hasAll = resolveConstructionMaterials({
+            spec,
+            floorAreaSqm: area,
+            inventory: agent.inventory,
+            ...(useSpace === undefined ? {} : { useSpace }),
+          }).ok;
           if (!hasAll) {
             firstShort ??= { spec, area };
             continue;
@@ -351,7 +361,12 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
         }
         if (!offered && firstShort !== undefined) {
           const { spec, area } = firstShort;
-          const materials = constructionMaterialNeed(spec.materialCosts, area);
+          const useSpace = industryUseSpaceConfigOf(def?.industry);
+          const materials = nominalConstructionMaterials({
+            spec,
+            floorAreaSqm: area,
+            ...(useSpace === undefined ? {} : { useSpace }),
+          });
           const short = Object.entries(materials)
             .map(([k, v]) => [k, Math.ceil((v - (agent.inventory[k] ?? 0)) * 100) / 100] as const)
             .filter(([, lack]) => lack > 1e-9)

@@ -1,3 +1,4 @@
+import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
 import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
@@ -360,14 +361,14 @@ export type PassersByTerms = {
   }[];
 };
 
-export const LIVING_NEEDS_VERSION = 'living-needs-v1';
+export const LIVING_NEEDS_VERSION = 'living-needs-v2';
 
 /**
- * `living-needs-v1`: what an adult's everyday life needs beyond food and a bed, as categories of
- * goods in use. A category is met while the person (or, for a household category, anyone living in
- * the same home) has one of its goods in use: a durable put into use until it wears out, or a
- * consumable whose effect lasts (a haircut, a month's detergent). Each unmet category weighs on
- * mood and stress (resident-mood-v3's `unmetNeeds`). The categories and goods are town data; what
+ * `living-needs-v2`: what an adult's everyday life needs beyond food and a bed, as categories of
+ * use requirements. A category is met while the person (or, for a household category, anyone
+ * living in the same home) has an item in use whose use-space profile satisfies the category's
+ * `Requirement` — not a hard-coded list of good names. Each unmet category weighs on mood and
+ * stress (resident-mood-v3's `unmetNeeds`). The categories and requirements are town data; what
  * to buy, when and from whom is the resident's.
  */
 export type LivingNeedsTerms = {
@@ -376,7 +377,7 @@ export type LivingNeedsTerms = {
     readonly id: string;
     /** What a resident reads (衣着, 鞋, 家具 …). */
     readonly label: string;
-    readonly goods: readonly string[];
+    readonly requirement: Requirement;
     readonly scope: 'person' | 'household';
   }[];
 };
@@ -909,7 +910,11 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
   return [
     ...new Set([
       ...(terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
-      ...(terms?.needs?.categories ?? []).flatMap((category) => category.goods),
+      ...(terms?.needs?.categories ?? []).flatMap((category) =>
+        category.requirement.preferredDefinitionId === undefined
+          ? []
+          : [category.requirement.preferredDefinitionId],
+      ),
       ...(terms?.standingCrops?.crops ?? []).map((crop) => crop.commodity),
       ...Object.keys(terms?.perishables?.dailyLoss ?? {}),
     ]),
@@ -927,12 +932,11 @@ function assertLivingNeeds(terms: LivingNeedsTerms): void {
     if (!name(category.id) || ids.has(category.id)) fail(`id:${String(category.id)}`);
     ids.add(category.id);
     if (!name(category.label)) fail(`label:${category.id}`);
-    if (
-      !Array.isArray(category.goods) ||
-      category.goods.length === 0 ||
-      !category.goods.every(name)
-    )
-      fail(`goods:${category.id}`);
+    try {
+      assertRequirement(category.requirement);
+    } catch (error) {
+      fail(`requirement:${category.id}:${error instanceof Error ? error.message : String(error)}`);
+    }
     if (category.scope !== 'person' && category.scope !== 'household') fail(`scope:${category.id}`);
   }
 }

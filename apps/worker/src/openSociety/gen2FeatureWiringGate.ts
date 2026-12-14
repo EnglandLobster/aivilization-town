@@ -1141,12 +1141,12 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
-  // ---- Industry S2: use-space, transformation laws and product registry ----
+  // ---- Industry S1/S2: use-space, transformation laws and product registry ----
   {
     feature: 'use-space-v1',
     wave: 'industry',
     summary:
-      'Frozen attribute-space-v2 profiles feed gen2 trial suggestions, requirement matching and the trial evaluator.',
+      'Frozen attribute-space-v2 profiles drive eating, final consumption, daily needs, recipe inputs, construction requirements, trial suggestions and the trial evaluator.',
     evidence: [
       {
         kind: 'g2-menu',
@@ -1159,6 +1159,36 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'packages/world/src/handlers/industry.ts',
         pattern: /evaluateTransformation\(/u,
         note: 'Transformation trials match batch profiles against requirements and evaluate the frozen use-space',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/physiology.ts',
+        pattern: /useSpace/u,
+        note: 'handleAgentEatCommand derives satiety from the nutrition coordinate',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/consumption.ts',
+        pattern: /useSpaceConsumptionRule\(/u,
+        note: 'handleAgentConsumeCommand derives final-consumption rule from utility/durability',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/gen2/moodSocial.ts',
+        pattern: /useSpaceRequirementMatches\(/u,
+        note: 'unmetNeedsOf matches in-use goods by use requirements',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/firmProduction.ts',
+        pattern: /allocateRequirementsFromInventory\(/u,
+        note: 'firm recipe inputs are resolved through requirement matching',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/permits.ts',
+        pattern: /resolveConstructionMaterials\(/u,
+        note: 'construction materials are resolved through requirement matching',
       },
     ],
   },

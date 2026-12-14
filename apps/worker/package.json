@@ -41,6 +41,7 @@
     "@aivilization/premises": "workspace:*",
     "@aivilization/governance": "workspace:*",
     "@aivilization/credit": "workspace:*",
-    "@aivilization/knowledge": "workspace:*"
+    "@aivilization/knowledge": "workspace:*",
+    "@aivilization/industry": "workspace:*"
   }
 }

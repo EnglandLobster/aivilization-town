@@ -46,6 +46,7 @@
     "@aivilization/enterprise": "workspace:*",
     "@aivilization/sim-core": "workspace:*",
     "@aivilization/society": "workspace:*",
-    "@aivilization/world": "workspace:*"
+    "@aivilization/world": "workspace:*",
+    "@aivilization/industry": "workspace:*"
   }
 }

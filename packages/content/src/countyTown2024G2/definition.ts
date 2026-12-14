@@ -40,12 +40,8 @@ import {
   FISHBOWL_TREASURY,
   openingPublicPosts,
 } from './fishbowl';
-import {
-  FISHBOWL_LIVING_NEEDS,
-  G2_LIVING_NEEDS,
-  withDurablesInUse,
-  withServiceLives,
-} from './living';
+import { FISHBOWL_LIVING_NEEDS, G2_LIVING_NEEDS, withDurablesInUse } from './living';
+import { assertCountyG2UseSpaceAudit, withG2UseSpace } from './useSpace';
 import {
   G2_LABOUR_MINUTES,
   G2_NOT_TRANSPORTABLE,
@@ -295,7 +291,7 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
   return withoutDeferredByRoi(
-    withServiceLives(withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)))),
+    withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition))),
   );
 }
 
@@ -647,44 +643,41 @@ export function countyTownG2DefinitionFor(
     const id = COUNTY_G2_DEFINITION_ID;
     const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
     const band = countyBandPublicEmployment(v3, opening);
+    const withUseSpace = withG2UseSpace(
+      withG2Commons({
+        ...g2SectorTax(g2Economy(v3)),
+        ...(v3.w3 === undefined ? {} : { w3: g2W3(v3.w3)! }),
+        ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
+        spatial: g2Spatial(v3.spatial, n),
+        industry: G2_INDUSTRY_TERMS,
+        society: g2Society(band.society),
+        institutions: g2Institutions(band.institutions),
+        scale: g2Scale(v3.scale),
+        id: COUNTY_G2_DEFINITION_ID,
+        gen2: {
+          ...GEN2_CLAUSES,
+          scheduling: GEN2_SCALE_SCHEDULING,
+          opening: {
+            version: 'county-opening-v1',
+            generator: 'county-v2',
+            size: n,
+            seed,
+          },
+          // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
+          passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+          needs: G2_LIVING_NEEDS,
+          equipment: g2Equipment(opening),
+          outwork: COUNTY_G2_OUTWORK,
+          ...SUBSTRATE_CLAUSES,
+        },
+      }),
+    );
+    assertCountyG2UseSpaceAudit(withUseSpace);
     return deepFreeze(
       withG2StateOwned(
         withG2GrowthClock(
           withG2StandingCrops(
-            withOpeningTenure(
-              withDurablesInUse(
-                withG2Commons({
-                  ...g2SectorTax(g2Economy(v3)),
-                  ...(v3.w3 === undefined ? {} : { w3: g2W3(v3.w3)! }),
-                  ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
-                  spatial: g2Spatial(v3.spatial, n),
-                  industry: G2_INDUSTRY_TERMS,
-                  society: g2Society(band.society),
-                  institutions: g2Institutions(band.institutions),
-                  scale: g2Scale(v3.scale),
-                  id: COUNTY_G2_DEFINITION_ID,
-                  gen2: {
-                    ...GEN2_CLAUSES,
-                    scheduling: GEN2_SCALE_SCHEDULING,
-                    opening: {
-                      version: 'county-opening-v1',
-                      generator: 'county-v2',
-                      size: n,
-                      seed,
-                    },
-                    // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
-                    passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
-                    needs: G2_LIVING_NEEDS,
-                    equipment: g2Equipment(opening),
-                    outwork: COUNTY_G2_OUTWORK,
-                    ...SUBSTRATE_CLAUSES,
-                  },
-                }),
-                opening,
-              ),
-              opening,
-              [],
-            ),
+            withOpeningTenure(withDurablesInUse(withUseSpace, opening), opening, []),
             opening,
           ),
         ),
@@ -705,53 +698,54 @@ export function countyTownG2DefinitionFor(
       calibratedLandRent(month),
     ]),
   );
+  const withUseSpace = withG2UseSpace(
+    withG2Commons({
+      ...base,
+      ...(base.w3 === undefined ? {} : { w3: g2W3(base.w3)! }),
+      ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
+      spatial: g2Spatial(base.spatial, n),
+      industry: G2_INDUSTRY_TERMS,
+      society: g2Society(fishbowlSociety(v3)),
+      scale: g2Scale(v3.scale),
+      institutions: {
+        ...g2Institutions(v3.institutions),
+        publicEmployment: {
+          recruitmentCapacity:
+            v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+          posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
+        },
+      },
+      founding: {
+        ...base.founding,
+        endowment: {
+          ...base.founding.endowment,
+          treasury: FISHBOWL_TREASURY,
+          bankReserves: FISHBOWL_BANK_RESERVES,
+        },
+      },
+      gen2: {
+        ...GEN2_CLAUSES,
+        opening: {
+          version: 'county-opening-v1',
+          generator: 'county-fishbowl-v1',
+          size: n,
+          seed,
+        },
+        passersBy: FISHBOWL_PASSERS_BY,
+        needs: FISHBOWL_LIVING_NEEDS,
+        equipment: g2Equipment(opening),
+        outwork: COUNTY_G2_OUTWORK,
+        circumstances,
+        ...SUBSTRATE_CLAUSES,
+      },
+    }),
+  );
+  assertCountyG2UseSpaceAudit(withUseSpace);
   return deepFreeze(
     withG2GrowthClock(
       withG2StandingCrops(
         withOpeningTenure(
-          withDurablesInUse(
-            withG2Commons({
-              ...base,
-              ...(base.w3 === undefined ? {} : { w3: g2W3(base.w3)! }),
-              ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
-              spatial: g2Spatial(base.spatial, n),
-              industry: G2_INDUSTRY_TERMS,
-              society: g2Society(fishbowlSociety(v3)),
-              scale: g2Scale(v3.scale),
-              institutions: {
-                ...g2Institutions(v3.institutions),
-                publicEmployment: {
-                  recruitmentCapacity:
-                    v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
-                  posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
-                },
-              },
-              founding: {
-                ...base.founding,
-                endowment: {
-                  ...base.founding.endowment,
-                  treasury: FISHBOWL_TREASURY,
-                  bankReserves: FISHBOWL_BANK_RESERVES,
-                },
-              },
-              gen2: {
-                ...GEN2_CLAUSES,
-                opening: {
-                  version: 'county-opening-v1',
-                  generator: 'county-fishbowl-v1',
-                  size: n,
-                  seed,
-                },
-                passersBy: FISHBOWL_PASSERS_BY,
-                needs: FISHBOWL_LIVING_NEEDS,
-                equipment: g2Equipment(opening),
-                outwork: COUNTY_G2_OUTWORK,
-                circumstances,
-                ...SUBSTRATE_CLAUSES,
-              },
-            }),
-            opening,
-          ),
+          withDurablesInUse(withUseSpace, opening),
           opening,
           fishbowlTenancies(opening, idOfRole, circumstances),
           landRents,

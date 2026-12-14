@@ -1,4 +1,5 @@
 export * from './useSpace';
+export * from './useSpacePolicy';
 export * from './transformation';
 export * from './evaluator';
 export * from './audit';

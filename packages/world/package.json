@@ -25,6 +25,7 @@
     "@aivilization/society": "workspace:*",
     "@aivilization/commerce": "workspace:*",
     "@aivilization/materials": "workspace:*",
+    "@aivilization/industry": "workspace:*",
     "@aivilization/premises": "workspace:*",
     "@aivilization/governance": "workspace:*",
     "@aivilization/authority": "workspace:*",

@@ -178,6 +178,9 @@ importers:
       '@aivilization/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../../packages/industry
       '@aivilization/information':
         specifier: workspace:*
         version: link:../../packages/information
@@ -254,6 +257,9 @@ importers:
       '@aivilization/enterprise':
         specifier: workspace:*
         version: link:../enterprise
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
@@ -344,6 +350,9 @@ importers:
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
 
   packages/memory:
     dependencies:
@@ -368,6 +377,9 @@ importers:
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
       '@aivilization/materials':
         specifier: workspace:*
         version: link:../materials
@@ -412,6 +424,9 @@ importers:
       '@aivilization/governance':
         specifier: workspace:*
         version: link:../governance
+      '@aivilization/industry':
+        specifier: workspace:*
+        version: link:../industry
       '@aivilization/knowledge':
         specifier: workspace:*
         version: link:../knowledge

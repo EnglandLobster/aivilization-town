@@ -9,6 +9,7 @@
  * gate: each side's call records its consent to the exact terms and the second performs the act.
  */
 import {
+  industryUseSpaceConfigOf,
   handleConstructionComplete,
   handleConstructionStart,
   handleLandGrant,
@@ -158,6 +159,7 @@ export function constructionStart(context: FeatureOperationContext): FeatureOper
   const permitTerms = w3KeyEnabled(context, 'development-permit-v1')
     ? context.definition.w3?.permits
     : undefined;
+  const useSpace = industryUseSpaceConfigOf(context.definition.industry);
   const handled = handleConstructionStart({
     projection: context.state.world,
     law,
@@ -168,6 +170,7 @@ export function constructionStart(context: FeatureOperationContext): FeatureOper
     buildingId: idFrom(context, 'buildingId', 'building'),
     builderId: context.actorId,
     specId: p['specId'],
+    ...(useSpace === undefined ? {} : { useSpace }),
     floors: floors as unknown as BuiltFloor[],
     laborTier: isName(p['laborTier']) ? p['laborTier'] : 'general',
     laborMs: Math.round(laborHours * HOUR_MS),

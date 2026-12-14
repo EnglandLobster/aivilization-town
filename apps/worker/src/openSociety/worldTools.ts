@@ -136,6 +136,7 @@ export function executeOpenWorldTool(input: {
           next.world,
           input.policies.satietyRecoveryByCommodity,
           food,
+          input.policies.useSpace,
         );
         const ward = next.world.agents[wardId];
         if (recovery !== undefined && recovery > 0 && ward !== undefined) {

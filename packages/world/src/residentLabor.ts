@@ -13,6 +13,7 @@ import { decideEnableEarnedPayroll, isEnterpriseOperational } from '@aivilizatio
 import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
@@ -57,6 +58,7 @@ type Context = {
   readonly requestId: string;
   readonly nextSequence: number;
   readonly actorId: string;
+  readonly useSpace?: UseSpaceConfig;
 };
 export function assertResidentLaborConfiguration(
   w: WorldProjection,
@@ -162,7 +164,14 @@ export function residentLaborCommit(
             fromMs,
             session.elapsedMs,
           )
-        : firmProductionMade(recipe, enterprise.inventory, fromMs, session.elapsedMs, utilityCap)
+        : firmProductionMade(
+            recipe,
+            enterprise.inventory,
+            fromMs,
+            session.elapsedMs,
+            utilityCap,
+            input.useSpace,
+          )
       : undefined;
   const compensation = decideEarnedCompensation({
     enterprise,
@@ -322,6 +331,7 @@ export function handleResidentLabor(input: {
     simulationId: input.command.simulationId,
     requestId: input.command.id,
     nextSequence: input.nextSequence,
+    ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
   };
   const decision = parsePayload(() => {
     if (input.command.type === 'AgentWork') {
@@ -387,7 +397,7 @@ export function handleResidentLabor(input: {
         if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
         if (recipe.industryTag !== enterprise.industryTag)
           throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
-        if (firmRecipeUnitsInStock(recipe, enterprise.inventory) < 1)
+        if (firmRecipeUnitsInStock(recipe, enterprise.inventory, input.policies.useSpace) < 1)
           throw Error(
             `firm-lacks-inputs:${Object.entries(recipe.inputs)
               .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)

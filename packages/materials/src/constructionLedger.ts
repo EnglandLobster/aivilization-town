@@ -20,6 +20,8 @@ export type ConstructionPlanInput = {
   readonly buildingId: string;
   /** Goods consumed per square metre (the structural spec's `materialCosts`). */
   readonly materialCostsPerSqm: Readonly<Record<string, number>>;
+  /** Actual total materials committed at start (after requirement matching), when different. */
+  readonly materialIn?: Readonly<Record<string, number>>;
   readonly floorAreaSqm: number;
   /** The share of the booked material that ends as waste, in basis points. */
   readonly wasteBps: number;
@@ -62,7 +64,17 @@ export function bookConstructionLedger(input: ConstructionPlanInput): Constructi
     throw new Error('invalid-construction-plan:labor');
   if (!Number.isSafeInteger(input.durationMs) || input.durationMs <= 0)
     throw new Error('invalid-construction-plan:duration');
-  const need = constructionMaterialNeed(input.materialCostsPerSqm, input.floorAreaSqm);
+  const need =
+    input.materialIn === undefined
+      ? constructionMaterialNeed(input.materialCostsPerSqm, input.floorAreaSqm)
+      : Object.fromEntries(
+          sortedEntries(input.materialIn)
+            .filter(([, quantity]) => quantity > 0)
+            .map(([commodity, quantity]) => [commodity, stable(quantity)]),
+        );
+  for (const [commodity, quantity] of Object.entries(input.materialIn ?? {}))
+    if (!Number.isFinite(quantity) || quantity < 0)
+      throw new Error(`invalid-construction-plan:material:${commodity}`);
   const lines: ConstructionLedgerLine[] = [];
   const toBuilt: Record<string, number> = {};
   const waste: Record<string, number> = {};

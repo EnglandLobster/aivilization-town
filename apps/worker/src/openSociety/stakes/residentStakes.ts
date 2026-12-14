@@ -100,7 +100,7 @@ export function residentStakes(
   manifest: OpenSocietyManifest,
   actorId: string,
   policy: OpenAgentStakesFeedPolicy,
-  policies?: Pick<WorldCommandPolicies, 'firmRecipes'>,
+  policies?: Pick<WorldCommandPolicies, 'firmRecipes' | 'useSpace'>,
 ): ResidentStakes {
   const name = (id: string) => {
     const display = residentIdentity(state, manifest, id)?.displayName;
@@ -180,7 +180,7 @@ export function residentStakes(
           (r) => r.id === enterprise.productionRecipeId && r.industryTag === enterprise.industryTag,
         ) ?? recipes.find((r) => r.industryTag === enterprise.industryTag);
       if (recipe !== undefined) {
-        const units = firmRecipeUnitsInStock(recipe, enterprise.inventory);
+        const units = firmRecipeUnitsInStock(recipe, enterprise.inventory, policies?.useSpace);
         const outputs = Object.keys(recipe.outputs).join('、');
         if (units === 0) {
           const missing = Object.entries(recipe.inputs)

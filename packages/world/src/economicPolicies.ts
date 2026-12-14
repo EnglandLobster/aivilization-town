@@ -6,6 +6,7 @@ import type {
   ProductionEfficiencyPolicy,
   ProductionRecipeOverride,
 } from '@aivilization/economy';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import type { EnterprisePolicy } from '@aivilization/enterprise';
 import type {
   ConsumptionPolicy,
@@ -21,6 +22,8 @@ export type WorldEconomicPolicies = {
    * parameter: it is not part of the recorded `worldPolicies`. Omitted makes nothing producible.
    */
   readonly goods?: GoodsCatalog;
+  /** use-space-v1 (g2): the profiles and conversion policy for eating and final consumption. */
+  readonly useSpace?: UseSpaceConfig;
   readonly production?: {
     readonly recipeOverrides?: readonly ProductionRecipeOverride[];
     readonly efficiency?: ProductionEfficiencyPolicy;

@@ -120,7 +120,7 @@ export function bodyEatForResident(input: {
 
   const recoveryTable = input.policies.satietyRecoveryByCommodity;
   const recoveryOf = (commodity: string): number =>
-    commoditySatietyRecovery(state.world, recoveryTable, commodity) ?? 0;
+    commoditySatietyRecovery(state.world, recoveryTable, commodity, input.policies.useSpace) ?? 0;
 
   // All edible goods in the resident's own inventory: active-habit preferences first, then most
   // filling first (ties by name for determinism).

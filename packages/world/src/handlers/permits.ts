@@ -14,7 +14,8 @@
  *   material to built stock or waste), commits the `built-stock-v1` completion fact through the
  *   premises process decision and registers the building title to the builder, in one commit.
  */
-import { bookConstructionLedger, constructionMaterialNeed } from '@aivilization/materials';
+import { bookConstructionLedger } from '@aivilization/materials';
+import type { UseSpaceConfig } from '@aivilization/industry';
 import {
   completeBuiltStockProcess,
   decidePermitApplication,
@@ -36,6 +37,7 @@ import {
 import type { WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { builtStockLedgerOf } from './builtStock';
+import { resolveConstructionMaterials } from '../useSpace';
 import { readW3CityProjection } from './districts';
 import {
   balancedTransaction,
@@ -174,6 +176,7 @@ export function handleConstructionStart(input: {
   readonly buildingId: string;
   readonly builderId: string;
   readonly specId: string;
+  readonly useSpace?: UseSpaceConfig;
   readonly floors: readonly BuiltFloor[];
   readonly laborTier: string;
   readonly laborMs: number;
@@ -222,11 +225,15 @@ export function handleConstructionStart(input: {
       state.construction?.usedPermits?.[input.permitId] !== undefined;
     if (used) return w3Refused('construction:permit-already-used');
   }
-  const materials = constructionMaterialNeed(spec.materialCosts, area);
-  const inventory = projection.agents[input.builderId]?.inventory ?? {};
-  for (const [commodity, quantity] of Object.entries(materials))
-    if ((inventory[commodity] ?? 0) + 1e-9 < quantity)
-      return w3Refused(`construction:materials-missing:${commodity}`);
+  const allocated = resolveConstructionMaterials({
+    spec,
+    floorAreaSqm: area,
+    inventory: projection.agents[input.builderId]?.inventory ?? {},
+    ...(input.useSpace === undefined ? {} : { useSpace: input.useSpace }),
+  });
+  if (!allocated.ok)
+    return w3Refused(`construction:materials-missing:${allocated.missing[0] ?? 'unknown'}`);
+  const materials = allocated.materials;
   return w3Accepted(
     [
       {
@@ -303,6 +310,7 @@ export function handleConstructionComplete(input: {
     parcelId: open.parcelId,
     buildingId: open.buildingId,
     materialCostsPerSqm: spec.materialCosts,
+    materialIn: open.materials,
     floorAreaSqm: totalArea(open.floors),
     wasteBps: input.wasteBps,
     laborTier: open.laborTier,

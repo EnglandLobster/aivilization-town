@@ -14,8 +14,10 @@ import {
   type TownStatsDelta,
 } from '@aivilization/observability';
 import {
+  industryUseSpaceConfigOf,
   readOutworkByAgent,
   readW4BankingState,
+  useSpaceDefinitionsMatching,
   type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
@@ -443,10 +445,11 @@ function consumerGoodsSet(manifest: OpenSocietyManifest): ReadonlySet<string> {
     }
   }
   const needs = manifest.townDefinition?.gen2?.needs;
-  if (needs !== undefined) {
-    for (const cat of needs.categories) {
-      for (const g of cat.goods) goods.add(g);
-    }
+  const useSpace = industryUseSpaceConfigOf(manifest.townDefinition?.industry);
+  if (needs !== undefined && useSpace !== undefined) {
+    for (const cat of needs.categories)
+      for (const good of useSpaceDefinitionsMatching(useSpace.terms, cat.requirement))
+        goods.add(good);
   }
   for (const extra of [
     '理发',

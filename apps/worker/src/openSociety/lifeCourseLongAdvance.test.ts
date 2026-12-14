@@ -19,6 +19,8 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest, forEachCommittedRecord } from './journal';
+import { residentIdentity } from './residentIdentity';
+import type { OpenSocietyState } from './types';
 
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -75,6 +77,27 @@ describe('life course across months', () => {
       expect(runtime.state.lifeCourse?.births).toBeDefined();
       expect(Object.keys(runtime.state.lifeCourse!.births).length).toBe(opening.pregnancies.length);
       expect(runtime.state.lifeCourse?.retirements[elder.id]).toBeDefined();
+      // Journals committed before a birth recorded an arrival identity keep the identity in the
+      // life-course registration alone: the report and every name lookup still find it, and a
+      // body that has left town keeps its registration while its name of record is the resident ID.
+      const withoutArrivals = withoutArrivalIdentities(runtime.state);
+      for (const birth of Object.values(runtime.state.lifeCourse!.births)) {
+        expect(residentIdentity(withoutArrivals, manifest, birth.residentId)).toMatchObject({
+          id: birth.residentId,
+          background: 'dependent',
+          acquaintances: birth.partnerIds,
+        });
+      }
+      const firstBirth = Object.values(runtime.state.lifeCourse!.births)[0]!;
+      const agents = { ...withoutArrivals.world.agents };
+      delete agents[firstBirth.residentId];
+      expect(
+        residentIdentity(
+          { ...withoutArrivals, world: { ...withoutArrivals.world, agents } },
+          manifest,
+          firstBirth.residentId,
+        )?.displayName,
+      ).toBe(firstBirth.residentId);
       // The first child to cross a stage or brain threshold after the window: jump to the day
       // before and advance across it.
       const thresholds = [3 * 365, 6 * 365, 12 * 365, 18 * 365];
@@ -107,6 +130,12 @@ describe('life course across months', () => {
   }, 30_000);
 });
 
+/** The state as an older journal folded it: births recorded, arrival identities not yet. */
+function withoutArrivalIdentities(state: OpenSocietyState): OpenSocietyState {
+  const { arrivedResidents, ...rest } = state;
+  void arrivedResidents;
+  return rest;
+}
 /** One operator fixture fact that moves the clock, as the W1 cadence tests do. */
 function jumpClock(runtime: OpenSocietyRuntime, to: number) {
   const previous = runtime.state.world.clock;

@@ -7,6 +7,7 @@ import type { InterruptDetection, InterruptSignal, InterruptSource } from './int
 import { socialWakePolicyEnabled } from './socialPolicy';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
 import { householdCareInterruptSource } from '../household/householdSignals';
+import { wardCareUrgentSource } from '../household/wardUrgentSignals';
 import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/society';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
@@ -81,6 +82,25 @@ export const bodyThresholdSource: InterruptSource = {
             day === undefined ? axis : `${axis}:day-${day}`,
             `Your ${axis} fell below ${lines[axis]}.`,
             [`body-threshold:${axis}`],
+          ),
+        );
+      }
+      // In gen2 towns (`childhood`), keep waking a genuinely starving resident (who has no food
+      // and could not buy any) once per day while satiety stays critical (`<= 5`), rather than
+      // going silent after the initial day-1 downward crossing.
+      if (
+        after.childhood !== undefined &&
+        after.lifeCourse?.residents[residentId]?.brain !== 'none' &&
+        now.satiety <= 5
+      ) {
+        const day = townDayIndex(input.at, input.clock.dayLengthMs);
+        out.push(
+          detected(
+            residentId,
+            input.at,
+            day === undefined ? 'starving' : `starving:day-${day}`,
+            `危急：你的饱腹只剩 ${Math.round(now.satiety)}（健康 ${Math.round(now.health)}），手上没有能吃的食物或买不起食物，需要立刻想办法。`,
+            ['body-threshold:starving'],
           ),
         );
       }
@@ -518,7 +538,8 @@ const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   illness: [illnessSource],
   // [STAGE2-T5-ANCHOR] Track T5: one next-checkpoint source saying a registered family member is
   // ill or in physical distress and may need care; never a diagnosis, a value or private content.
-  care: [householdCareInterruptSource],
+  // Plus `wardCareUrgentSource`: immediate wake for guardians of wards without a mind in gen2.
+  care: [householdCareInterruptSource, wardCareUrgentSource],
 };
 
 /** What the delivery hook runs: `V1` byte for byte when no stage 2 policy is on. */

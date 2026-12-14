@@ -1,0 +1,212 @@
+/**
+ * Body-layer daily eating for generation-2 residents with a simulated mind (`brain !== 'none'`).
+ *
+ * Product principle: routine daily sustenance is handled by the body according to the resident's
+ * own tolerance (default satiety 40, or their active `eat` habit's higher threshold); the brain
+ * only handles trade-off decisions (out of food and money, asking for help, etc.).
+ *
+ * Every meal uses ordinary world commands (`AgentEat`, and `AgentImportCommodity` when the
+ * resident has cash but no edible stock), so money and goods are conserved by the world's own
+ * rules. Never runs in v0/gen-1 towns (gated by the runtime on `childhood` / `gen2`).
+ */
+import {
+  commoditySatietyRecovery,
+  isAgentOnOutwork,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
+import { applyOpenSocietyEffects } from '../state';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { dispatchOpenWorldCommand } from '../worldTools';
+
+export const DEFAULT_BODY_EAT_SATIETY = 40;
+const MAX_BODY_EAT_SATIETY = 90;
+const TARGET_SATIETY_MARGIN = 30;
+const MAX_PORTIONS_PER_MEAL = 3;
+const MIN_FRACTIONAL_RECOVERY = 5;
+
+export type BodyMealOutcome = 'fed' | 'bought-and-fed' | 'no-food';
+
+/** The satiety threshold below which this resident's body eats automatically. */
+export function bodyEatThresholdOf(state: OpenSocietyState, residentId: string): number {
+  let threshold = DEFAULT_BODY_EAT_SATIETY;
+  for (const routine of state.residents[residentId]?.routines ?? []) {
+    if (routine.status !== 'active' || routine.spec.kind !== 'eat') continue;
+    threshold = Math.max(threshold, routine.spec.whenSatietyBelow);
+  }
+  return Math.min(MAX_BODY_EAT_SATIETY, threshold);
+}
+
+/** Preferred food commodities named in the resident's active `eat` habits, in order. */
+function preferredEatFoods(state: OpenSocietyState, residentId: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const routine of state.residents[residentId]?.routines ?? []) {
+    if (routine.status !== 'active' || routine.spec.kind !== 'eat') continue;
+    for (const food of routine.spec.foods) {
+      if (seen.has(food.commodity)) continue;
+      seen.add(food.commodity);
+      out.push(food.commodity);
+    }
+  }
+  return out;
+}
+
+type Running = { state: OpenSocietyState; effects: OpenSocietyEffects };
+
+function dispatch(
+  run: Running,
+  input: {
+    readonly manifest: OpenSocietyManifest;
+    readonly policies: WorldCommandPolicies;
+    readonly actorId: string;
+    readonly requestId: string;
+    readonly commandType: Parameters<typeof dispatchOpenWorldCommand>[0]['commandType'];
+    readonly payload: unknown;
+  },
+): boolean {
+  const events = dispatchOpenWorldCommand({ ...input, state: run.state });
+  if (events.some((event) => event.type === 'ActionRejected')) return false;
+  const next = { worldEvents: events };
+  run.state = applyOpenSocietyEffects(run.state, next);
+  run.effects = {
+    ...run.effects,
+    worldEvents: [...(run.effects.worldEvents ?? []), ...events],
+  };
+  return true;
+}
+
+function isAgentBlocked(state: OpenSocietyState, actorId: string): boolean {
+  const now = state.world.clock.now;
+  if (state.world.transitByAgent?.[actorId] !== undefined) return true;
+  if (isAgentOnOutwork(state.world, actorId)) return true;
+  const activity = state.world.activityTimeByAgent[actorId];
+  return activity !== undefined && activity.availableAt > now;
+}
+
+/**
+ * Attempt one body-layer daily meal for a hungry resident with a simulated mind.
+ * Returns `undefined` when the resident does not need to eat or cannot act right now (busy/away).
+ */
+export function bodyEatForResident(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly residentId: string;
+  readonly requestId: string;
+}):
+  | {
+      readonly outcome: BodyMealOutcome;
+      readonly effects: OpenSocietyEffects;
+      readonly commodity?: string;
+      readonly portions?: number;
+    }
+  | undefined {
+  const { state, residentId } = input;
+  const resident = state.residents[residentId];
+  const agent = state.world.agents[residentId];
+  if (resident === undefined || resident.deceased !== undefined || agent === undefined) {
+    return undefined;
+  }
+  // Wards without a mind are fed by their guardian (`wardCare.ts`).
+  if (state.lifeCourse?.residents[residentId]?.brain === 'none') return undefined;
+  if (isAgentBlocked(state, residentId)) return undefined;
+
+  const threshold = bodyEatThresholdOf(state, residentId);
+  if (agent.physiology.satiety >= threshold) return undefined;
+
+  const recoveryTable = input.policies.satietyRecoveryByCommodity;
+  const recoveryOf = (commodity: string): number =>
+    commoditySatietyRecovery(state.world, recoveryTable, commodity) ?? 0;
+
+  // All edible goods in the resident's own inventory: active-habit preferences first, then most
+  // filling first (ties by name for determinism).
+  const preferred = preferredEatFoods(state, residentId);
+  const ownedEdibles = Object.entries(agent.inventory)
+    .filter(([commodity, qty]) => {
+      const rec = recoveryOf(commodity);
+      if (!(rec > 0) || !(qty > 0)) return false;
+      return qty >= 1 || qty * rec >= MIN_FRACTIONAL_RECOVERY;
+    })
+    .map(([commodity]) => commodity)
+    .sort((a, b) => {
+      const pa = preferred.indexOf(a);
+      const pb = preferred.indexOf(b);
+      if (pa !== -1 || pb !== -1) {
+        if (pa === -1) return 1;
+        if (pb === -1) return -1;
+        return pa - pb;
+      }
+      return recoveryOf(b) - recoveryOf(a) || a.localeCompare(b, 'zh');
+    });
+
+  const run: Running = { state, effects: {} };
+  const targetSatiety = Math.min(100, threshold + TARGET_SATIETY_MARGIN);
+  const neededFor = (commodity: string) => {
+    const rec = recoveryOf(commodity);
+    if (!(rec > 0)) return 1;
+    return Math.min(
+      MAX_PORTIONS_PER_MEAL,
+      Math.max(1, Math.ceil((targetSatiety - agent.physiology.satiety) / rec)),
+    );
+  };
+
+  let outcome: BodyMealOutcome = 'fed';
+  let chosen = ownedEdibles[0];
+
+  if (chosen === undefined) {
+    // No edible food on hand: buy staple food with own money at the outside market (2 portions so
+    // a spare meal stays in the larder, falling back to 1 when cash is tight).
+    const purchasable = Object.keys(recoveryTable)
+      .filter((food) => (recoveryTable[food] ?? 0) > 0)
+      .sort((a, b) => {
+        const pa = preferred.indexOf(a);
+        const pb = preferred.indexOf(b);
+        if (pa !== -1 || pb !== -1) {
+          if (pa === -1) return 1;
+          if (pb === -1) return -1;
+          return pa - pb;
+        }
+        return recoveryTable[b]! - recoveryTable[a]! || a.localeCompare(b, 'zh');
+      });
+
+    for (const candidate of purchasable) {
+      const want = Math.min(MAX_PORTIONS_PER_MEAL, neededFor(candidate) + 1);
+      const quantities = want > 1 ? [want, 1] : [1];
+      let bought = false;
+      for (const quantity of quantities) {
+        bought = dispatch(run, {
+          manifest: input.manifest,
+          policies: input.policies,
+          actorId: residentId,
+          requestId: `${input.requestId}:buy:${candidate}:${quantity}`,
+          commandType: 'AgentImportCommodity',
+          payload: { commodityName: candidate, quantity },
+        });
+        if (bought) break;
+      }
+      if (bought) {
+        chosen = candidate;
+        outcome = 'bought-and-fed';
+        break;
+      }
+    }
+  }
+
+  if (chosen === undefined) return { outcome: 'no-food', effects: {} };
+
+  const available = run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
+  const portions = available >= 1 ? Math.min(neededFor(chosen), Math.floor(available)) : available;
+  if (!(portions > 0)) return { outcome: 'no-food', effects: run.effects };
+
+  const ate = dispatch(run, {
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId: residentId,
+    requestId: `${input.requestId}:eat`,
+    commandType: 'AgentEat',
+    payload: { commodityName: chosen, quantity: portions },
+  });
+  return ate
+    ? { outcome, effects: run.effects, commodity: chosen, portions }
+    : { outcome: 'no-food', effects: run.effects };
+}

@@ -52,6 +52,8 @@ export type StakesLedger = {
   readonly children: readonly (StakesParty & {
     readonly satiety: number;
     readonly hungry: boolean;
+    readonly locationId?: string;
+    readonly locationName?: string;
   })[];
   readonly competitions: readonly {
     readonly id: string;
@@ -158,11 +160,19 @@ export function stakesFor(
     declined: declined.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref)),
     children: wardsWithoutMind(state)
       .filter((id) => guardianOfWard(state, definition, id)?.guardianId === actorId)
-      .map((id) => ({
-        ...party(id),
-        satiety: Math.round(state.world.agents[id]!.physiology.satiety),
-        hungry: visiblyHungry(state, id),
-      })),
+      .map((id) => {
+        const agent = state.world.agents[id]!;
+        const locId = agent.locationId ?? undefined;
+        const locName =
+          locId === undefined ? undefined : (state.world.locations[locId]?.name ?? locId);
+        return {
+          ...party(id),
+          satiety: Math.round(agent.physiology.satiety),
+          hungry: visiblyHungry(state, id),
+          ...(locId === undefined ? {} : { locationId: locId }),
+          ...(locName === undefined ? {} : { locationName: locName }),
+        };
+      }),
     competitions: (circumstances?.competitions ?? [])
       .filter((entry) => entry.contenderIds.includes(actorId))
       .map((entry) => ({
@@ -273,7 +283,22 @@ export function stakesLines(
       ? `账：你欠${them} ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期镇上自动从你账上付，不用再给）'}`
       : `账：${them}欠你 ${yuan(entry.outstanding)}${what}，${due}${entry.overdue ? '' : '（到期自动付到你账上）'}`;
   };
+  const childLine = (child: StakesLedger['children'][number]) => {
+    const where =
+      child.locationId === undefined
+        ? ''
+        : `，现在在 ${
+            child.locationName !== undefined && child.locationName !== child.locationId
+              ? `${child.locationName}（${child.locationId}）`
+              : child.locationId
+          }`;
+    return `家：你照看的孩子 ${who(child)}${where} 饱腹 ${child.satiety}${child.hungry ? '，饿得直哭' : ''}（孩子饿了，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）`;
+  };
+  const hungryChildren = ledger.children.filter((child) => child.hungry);
+  const fedChildren = ledger.children.filter((child) => !child.hungry);
   const lines = [
+    // Life-critical: hungry wards come first so bounded budgets never hide a starving child.
+    ...hungryChildren.map(childLine),
     ...[
       ...ledger.iOwe.map((entry) => ({ entry, owe: true })),
       ...ledger.owedToMe.map((entry) => ({ entry, owe: false })),
@@ -299,10 +324,7 @@ export function stakesLines(
         (entry) =>
           `约：你向${who(entry.counterparty)}提的 ${entry.ref}「${clip(entry.text, 30)}」对方没答应（${when(entry.at)}）`,
       ),
-    ...ledger.children.map(
-      (child) =>
-        `家：你照看的孩子 ${who(child)} 饱腹 ${child.satiety}${child.hungry ? '，饿得直哭' : ''}（孩子饿了，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）`,
-    ),
+    ...fedChildren.map(childLine),
     ...ledger.competitions.map(
       (entry) =>
         `争：你和${entry.rivals.map((rival) => `${rival.name}（${rival.id}）`).join('、')}${

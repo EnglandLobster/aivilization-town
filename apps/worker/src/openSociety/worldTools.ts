@@ -7,6 +7,7 @@ import { ownRestContext } from './restContext';
 import { createCommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
 import type { ResidentMoodSocialInputs } from '@aivilization/society';
 import {
+  commoditySatietyRecovery,
   dispatchWorldCommand,
   resolveAgentRegion,
   type WorldCommandPolicies,
@@ -94,13 +95,87 @@ export function executeOpenWorldTool(input: {
       ? { educationRatePerSecond: CANONICAL_EDUCATION_RATE_PER_SECOND }
       : {}),
   };
-  const events = dispatchOpenWorldCommand({
+  let events = dispatchOpenWorldCommand({
     ...input,
     commandType: definition.commandType,
     payload,
   });
   const rejected = events.find((event) => event.type === 'ActionRejected');
-  const next = applyOpenSocietyEffects(input.state, { worldEvents: events });
+  let next = applyOpenSocietyEffects(input.state, { worldEvents: events });
+  // childhood-v1: handing edible food to a ward without a simulated mind immediately feeds them
+  // (up to full satiety; any surplus stays in the ward's inventory). If the hand-over failed while
+  // the giver was elsewhere, report the ward's actual location so they know where to go.
+  let fedWard:
+    | {
+        readonly wardId: string;
+        readonly commodity: string;
+        readonly eaten: number;
+        readonly satiety: number;
+      }
+    | undefined;
+  let wardLocationHint:
+    | { readonly wardId: string; readonly wardLocationId: string | null; readonly hint: string }
+    | undefined;
+  if (
+    definition.commandType === 'AgentGiveResource' &&
+    input.state.childhood !== undefined &&
+    typeof input.args.targetAgentId === 'string' &&
+    input.state.lifeCourse?.residents[input.args.targetAgentId]?.brain === 'none'
+  ) {
+    const wardId = input.args.targetAgentId;
+    if (rejected === undefined) {
+      const transferred = events.find((event) => event.type === 'ResourceTransferred');
+      if (transferred?.type === 'ResourceTransferred') {
+        const food = transferred.payload.commodityName;
+        const recovery = commoditySatietyRecovery(
+          next.world,
+          input.policies.satietyRecoveryByCommodity,
+          food,
+        );
+        const ward = next.world.agents[wardId];
+        if (recovery !== undefined && recovery > 0 && ward !== undefined) {
+          const deficit = Math.max(0, 100 - ward.physiology.satiety);
+          const want =
+            deficit > 0
+              ? Math.min(transferred.payload.quantity, Math.max(1, Math.ceil(deficit / recovery)))
+              : Math.min(transferred.payload.quantity, 1);
+          const eatQty = Math.min(want, ward.inventory[food] ?? 0);
+          if (eatQty > 0) {
+            const eatEvents = dispatchOpenWorldCommand({
+              manifest: input.manifest,
+              policies: input.policies,
+              state: next,
+              actorId: wardId,
+              requestId: `${input.requestId}:feed-ward`,
+              commandType: 'AgentEat',
+              payload: { commodityName: food, quantity: eatQty },
+            });
+            if (!eatEvents.some((event) => event.type === 'ActionRejected')) {
+              events = [...events, ...eatEvents];
+              next = applyOpenSocietyEffects(next, { worldEvents: eatEvents });
+              fedWard = {
+                wardId,
+                commodity: food,
+                eaten: eatQty,
+                satiety: Math.round(next.world.agents[wardId]!.physiology.satiety),
+              };
+            }
+          }
+        }
+      }
+    } else {
+      const wardLoc = input.state.world.agents[wardId]?.locationId ?? null;
+      const locName =
+        wardLoc === null ? '未知地点' : (input.state.world.locations[wardLoc]?.name ?? wardLoc);
+      const where =
+        wardLoc === null ? '未知地点' : locName === wardLoc ? wardLoc : `${locName}（${wardLoc}）`;
+      wardLocationHint = {
+        wardId,
+        wardLocationId: wardLoc,
+        hint: `孩子（${wardId}）现在在 ${where}：需先走到孩子身边、空闲时把食物给孩子才能喂上。`,
+      };
+    }
+  }
   // attested-reviews-v1: a completed consultation points its own patient at the fact they may
   // review. A rejected visit has no charge, so this is absent; a town without the policy never
   // gets the key at all.
@@ -130,6 +205,8 @@ export function executeOpenWorldTool(input: {
       ...(next.world.residentStudy ? { study: ownStudyContext(next.world, input.actorId) } : {}),
       ...(next.world.residentLabor ? { labor: ownLaborContext(next.world, input.actorId) } : {}),
       ...(reviewFact === undefined ? {} : { reviewFact }),
+      ...(fedWard === undefined ? {} : { fedWard }),
+      ...(wardLocationHint === undefined ? {} : { wardLocationHint }),
     },
   };
 }

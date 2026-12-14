@@ -41,6 +41,7 @@ import {
   guardianshipEvent,
   wardsWithoutMind,
 } from './household/wardCare';
+import { bodyEatForResident } from './body/bodySurvival';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
@@ -2415,6 +2416,7 @@ export class OpenSocietyRuntime {
     this.settleAging();
     this.settlePregnancies();
     this.settleWardCare();
+    this.settleBodySurvival();
     this.settleLowCashReminders();
     settleAppointments(this.appointmentPorts());
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
@@ -2594,6 +2596,34 @@ export class OpenSocietyRuntime {
         ...(cared.guardianId === undefined ? {} : { guardianId: cared.guardianId }),
         ...(cared.commodity === undefined ? {} : { commodity: cared.commodity }),
         ...(cared.portions === undefined ? {} : { portions: cared.portions }),
+      });
+    }
+  }
+  /**
+   * Body-layer daily eating for generation-2 residents with a simulated mind: eats from own
+   * inventory or buys staple food with own money when satiety falls below the resident's eat
+   * tolerance. Only runs when `childhood` (gen2) is enabled so v0/gen-1 towns stay byte-identical.
+   */
+  private settleBodySurvival(): void {
+    if (this.state.childhood === undefined) return;
+    const at = this.state.world.clock.now;
+    const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
+    for (const residentId of ids) {
+      const requestId = `body-meal:${at}:${residentId}`;
+      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      const meal = bodyEatForResident({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        residentId,
+        requestId,
+      });
+      if (meal === undefined || (meal.effects.worldEvents ?? []).length === 0) continue;
+      this.systemCommit('system', requestId, 'body.daily-meal', meal.effects, {
+        residentId,
+        outcome: meal.outcome,
+        ...(meal.commodity === undefined ? {} : { commodity: meal.commodity }),
+        ...(meal.portions === undefined ? {} : { portions: meal.portions }),
       });
     }
   }

@@ -2413,7 +2413,13 @@ const family: AffordanceProvider = {
         for (const id of k.memberIds) if (id !== me) relatives.add(id);
     if ((w.agents[me]?.balance ?? 0) >= 1)
       for (const id of [...relatives].sort()) {
-        if (w.agents[id] === undefined || c.state.residents[id] === undefined) continue;
+        if (
+          w.agents[id] === undefined ||
+          c.state.residents[id] === undefined ||
+          c.state.residents[id].deceased !== undefined ||
+          (c.state.childhood !== undefined && c.state.lifeCourse?.residents[id]?.brain === 'none')
+        )
+          continue;
         out.push({
           identity: ['family-care', id],
           snapshot: [],

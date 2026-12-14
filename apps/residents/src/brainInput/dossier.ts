@@ -63,14 +63,19 @@ export function partBudgets(
   return { dossier, wake: Math.min(budget.wakeTokens, left - dossier) };
 }
 
+type LineItem = string | { readonly text: string; readonly priority?: 'critical' | 'normal' };
 type Section = {
   readonly title: string;
-  readonly lines: readonly string[];
+  readonly lines: readonly LineItem[];
   /** Share of the part's budget this section may take before its tail is cut. */
   readonly share: number;
   /** Where the lines cut from the tail can be read. */
   readonly more?: string;
 };
+const criticalLine = (text: string): LineItem => ({ text, priority: 'critical' });
+const lineText = (item: LineItem): string => (typeof item === 'string' ? item : item.text);
+const isCritical = (item: LineItem): boolean =>
+  typeof item !== 'string' && item.priority === 'critical';
 export type RenderedPart = {
   readonly text: string;
   readonly tokens: number;
@@ -94,52 +99,91 @@ const oneLine = (text: string) => text.replace(/\s*\n+\s*/gu, ' / ').trim();
 const MAX_LINE_TOKENS = 160;
 
 /**
- * One part from its sections: each section within its share of `budget`, cut from its tail; what
- * the others leave unused then goes to the cut sections in order; if the whole is still over, the
- * last sections are cut further. Empty sections are left out.
+ * One part from its sections: critical (life-or-death) lines are preserved first and protected
+ * from budget trimming while any normal line can be cut; normal lines stay within each section's
+ * share of `budget`, cut from their tail; what the others leave unused then goes to the cut
+ * normal lines in order; if the whole is still over, normal lines in the last sections give way
+ * first, and critical lines are only trimmed if no normal lines remain at all. Empty sections are
+ * left out.
  */
 function renderPart(sections: readonly Section[], budget: number): RenderedPart {
+  type RenderedLine = { readonly text: string; readonly critical: boolean };
   const rendered = sections
     .filter((section) => section.lines.length > 0)
     .map((section) => {
       const cap = Math.max(40, Math.floor(budget * section.share));
-      const body: string[] = [];
-      let used = estimateTokens(section.title) + 1;
-      for (const raw of section.lines) {
-        const line = cutToTokens(raw, MAX_LINE_TOKENS);
-        const cost = estimateTokens(line) + 1;
+      const criticals = section.lines.filter(isCritical).map((item) => ({
+        text: cutToTokens(lineText(item), MAX_LINE_TOKENS),
+        critical: true,
+      }));
+      const normals = section.lines
+        .filter((item) => !isCritical(item))
+        .map((item) => ({
+          text: cutToTokens(lineText(item), MAX_LINE_TOKENS),
+          critical: false,
+        }));
+      const body: RenderedLine[] = [...criticals];
+      let used =
+        estimateTokens(section.title) +
+        1 +
+        criticals.reduce((sum, line) => sum + estimateTokens(line.text) + 1, 0);
+      let keptNormal = 0;
+      for (const line of normals) {
+        const cost = estimateTokens(line.text) + 1;
         if (used + cost > cap) break;
         body.push(line);
         used += cost;
+        keptNormal++;
       }
       return {
         title: section.title,
         more: section.more,
-        lines: section.lines,
+        normals,
+        keptNormal,
         body,
-        cut: section.lines.length - body.length,
+        cut: normals.length - keptNormal,
       };
     });
   const linesOf = (section: (typeof rendered)[number]) => [
     section.title,
-    ...section.body,
+    ...section.body.map((line) => line.text),
     ...(section.cut > 0
       ? [`（另有 ${section.cut} 条${section.more ? `：${section.more}` : ''}）`]
       : []),
   ];
   const textOf = () => rendered.map((section) => linesOf(section).join('\n')).join('\n\n');
-  // What the short sections leave unused goes to the cut ones, in order (round 7: the wake used 200
-  // of its 721 tokens while the place menu showed 2 of 7 lines, and 249 wakes began with a look).
+  // What the short sections leave unused goes to the cut normal lines, in order (round 7: the
+  // wake used 200 of its 721 tokens while the place menu showed 2 of 7 lines, and 249 wakes began
+  // with a look).
   for (const section of rendered)
-    while (section.cut > 0) {
-      section.body.push(cutToTokens(section.lines[section.body.length]!, MAX_LINE_TOKENS));
+    while (section.cut > 0 && section.keptNormal < section.normals.length) {
+      section.body.push(section.normals[section.keptNormal]!);
+      section.keptNormal++;
       section.cut--;
       if (estimateTokens(textOf()) <= budget) continue;
       section.body.pop();
+      section.keptNormal--;
       section.cut++;
       break;
     }
-  // Over the whole budget: the last sections give up lines first, one at a time.
+  // Over the whole budget: cut normal lines from the last sections first, never dropping critical
+  // (life-or-death) lines while any normal line remains.
+  for (let index = rendered.length - 1; index >= 0; index--) {
+    const section = rendered[index]!;
+    while (estimateTokens(textOf()) > budget) {
+      let cutIdx = -1;
+      for (let i = section.body.length - 1; i >= 0; i--) {
+        if (!section.body[i]!.critical) {
+          cutIdx = i;
+          break;
+        }
+      }
+      if (cutIdx === -1) break;
+      section.body.splice(cutIdx, 1);
+      section.cut++;
+    }
+  }
+  // Last resort only if critical lines alone exceed the hard part budget.
   for (let index = rendered.length - 1; index >= 0; index--)
     while (rendered[index]!.body.length > 0 && estimateTokens(textOf()) > budget) {
       rendered[index]!.body.pop();
@@ -196,13 +240,29 @@ function clockLabel(context: Readonly<Record<string, unknown>>): Label {
 }
 
 /** The status header in plain words: the clock label only, never raw milliseconds beside it. */
-function nowLines(context: Readonly<Record<string, unknown>>): string[] {
+function nowLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   const timeLabel = clockLabel(context);
   const header = statusHeader(context);
-  const lines =
+  const rawLines =
     header === undefined
       ? []
       : header.split('\n').map((line) => line.replace(/（simulationTime \d+）/u, ''));
+  const standing = standingOf(context);
+  const self = isObject(context.self) ? context.self : {};
+  const mood = isObject(self.mood) ? self.mood : undefined;
+  const ill = mood !== undefined && mood.illness !== undefined && mood.illness !== null;
+  const selfCritical =
+    standing !== undefined && (standing.body.satiety <= 20 || standing.body.health <= 40 || ill);
+  const lines: LineItem[] = rawLines.map((line) =>
+    line.startsWith('身体：') || line.includes('饿得直哭') ? criticalLine(line) : line,
+  );
+  if (selfCritical && standing !== undefined) {
+    const parts: string[] = [];
+    if (standing.body.satiety <= 20) parts.push(`饱腹仅 ${Math.round(standing.body.satiety)}`);
+    if (standing.body.health <= 40) parts.push(`健康仅 ${Math.round(standing.body.health)}`);
+    if (ill) parts.push('正在生病');
+    lines.unshift(criticalLine(`危急：你自身${parts.join('、')}，请优先吃东西或看病。`));
+  }
   const action = isObject(context.action) ? context.action : {};
   const activity = isObject(action.activity) ? action.activity : undefined;
   const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
@@ -226,7 +286,6 @@ function nowLines(context: Readonly<Record<string, unknown>>): string[] {
     lines.push(
       `身体在照你的意图做：${oneLine(str(intent.note) ?? txt(intent.id ?? ''))}（${txt(intent.status ?? '')}）`,
     );
-  const self = isObject(context.self) ? context.self : {};
   if (isObject(self.inventory)) {
     const goods = Object.entries(self.inventory)
       .filter(([, amount]) => typeof amount === 'number' && amount > 0)
@@ -237,9 +296,13 @@ function nowLines(context: Readonly<Record<string, unknown>>): string[] {
 }
 
 /** `stakes-v1`: my objective relations, one line each, as the town folds them. */
-function stakeLines(context: Readonly<Record<string, unknown>>): string[] {
+function stakeLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   const stakes = isObject(context.stakes) ? context.stakes : undefined;
-  return stakes === undefined ? [] : list(stakes.lines).map((line) => txt(line.text ?? ''));
+  if (stakes === undefined) return [];
+  return list(stakes.lines).map((line) => {
+    const text = txt(line.text ?? '');
+    return line.critical === true || text.includes('饿得直哭') ? criticalLine(text) : text;
+  });
 }
 
 function personLines(context: Readonly<Record<string, unknown>>, budget: number): string[] {
@@ -579,8 +642,25 @@ export function renderWake(
 ): RenderedPart {
   const nameOf = namesIn(context);
   const reply = isObject(context.replyWake) ? context.replyWake : undefined;
-  const why = [
-    wakeReasonText(context.wakeReason, nameOf),
+  const reasonStr = typeof context.wakeReason === 'string' ? context.wakeReason : '';
+  const urgentReason =
+    reasonStr.startsWith('interrupt:household-care:') ||
+    reasonStr.startsWith('interrupt:body-threshold:') ||
+    reasonStr.startsWith('interrupt:food-out:') ||
+    reasonStr.startsWith('interrupt:illness:');
+  const reasonLine = wakeReasonText(context.wakeReason, nameOf);
+  const urgentInterrupts = (isObject(context.interrupts) ? list(context.interrupts.pending) : [])
+    .filter(
+      (item) =>
+        item.type === 'household-care' ||
+        item.type === 'body-threshold' ||
+        item.type === 'food-out' ||
+        item.type === 'illness',
+    )
+    .map((item) => criticalLine(oneLine(txt(item.summary ?? ''))));
+  const why: LineItem[] = [
+    urgentReason ? criticalLine(reasonLine) : reasonLine,
+    ...urgentInterrupts,
     ...(reply === undefined
       ? []
       : [

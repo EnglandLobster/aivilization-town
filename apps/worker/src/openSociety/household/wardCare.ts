@@ -38,6 +38,9 @@ export type WardCareOutcome =
   | 'no-guardian'
   | 'no-food';
 
+/** Below this satiety, any co-located adult household member steps in if the primary guardian is away. */
+export const CRITICAL_WARD_SATIETY = 15;
+
 /** Children without a mind in this town, by id: the ones whose household feeds them. */
 export function wardsWithoutMind(state: OpenSocietyState): string[] {
   const ledger = state.lifeCourse;
@@ -225,26 +228,60 @@ export function careForWard(input: {
   // The town has no body and no larder: a child in its care eats their own food, else food bought
   // in their name with their own money, which the treasury tops up when it is too little.
   const town = guardianId === TOWN_PARTY;
-  const keeper = town ? wardId : guardianId;
-  const guardian = state.world.agents[guardianId];
+  const now = run.state.world.clock.now;
+  const isCoLocatedAndFree = (adultId: string) => {
+    const adult = run.state.world.agents[adultId];
+    const activity = run.state.world.activityTimeByAgent[adultId];
+    return (
+      adult !== undefined &&
+      adult.locationId !== null &&
+      adult.locationId === ward.locationId &&
+      run.state.world.transitByAgent?.[adultId] === undefined &&
+      run.state.world.transitByAgent?.[wardId] === undefined &&
+      !isAgentOnOutwork(run.state.world, adultId) &&
+      !isAgentOnOutwork(run.state.world, wardId) &&
+      (activity === undefined || activity.availableAt <= now)
+    );
+  };
+  let keeper = town ? wardId : guardianId;
   // In person: a guardian away from the child (on the road or away on outwork) cannot feed them.
-  const together =
-    town ||
-    (guardian !== undefined &&
-      guardian.locationId !== null &&
-      guardian.locationId === ward.locationId &&
-      state.world.transitByAgent?.[guardianId] === undefined &&
-      state.world.transitByAgent?.[wardId] === undefined &&
-      !isAgentOnOutwork(state.world, guardianId) &&
-      !isAgentOnOutwork(state.world, wardId));
+  let together = town || isCoLocatedAndFree(guardianId);
+  // If the child is in critical hunger (`<= CRITICAL_WARD_SATIETY`) and the primary guardian is
+  // away or busy, another free adult family member standing with the child steps in to feed them.
+  if (!together && !town && ward.physiology.satiety <= CRITICAL_WARD_SATIETY) {
+    const household = openingHouseholds(input.definition).find((h) => h.memberIds.includes(wardId));
+    const kinIds = [
+      ...(household === undefined
+        ? []
+        : [...(household.partnerIds ?? []), ...[...household.memberIds].sort()]),
+      ...(run.state.households === undefined
+        ? []
+        : [...activeKinIdsOf(run.state.households, wardId)].sort()),
+    ];
+    const fallback = kinIds.find(
+      (id) =>
+        id !== wardId &&
+        id !== guardianId &&
+        living(run.state, id) &&
+        legalCapacityOf(run.state, id) === 'full' &&
+        isCoLocatedAndFree(id),
+    );
+    if (fallback !== undefined) {
+      keeper = fallback;
+      together = true;
+    }
+  }
   if (!together) return { outcome: 'guardian-away', effects: run.effects, guardianId };
   const recovery = input.policies.satietyRecoveryByCommodity;
   // The most filling food first; ties by name, so the same household feeds the same way.
   const foods = Object.keys(recovery)
     .filter((food) => (recovery[food] ?? 0) > 0)
     .sort((a, b) => recovery[b]! - recovery[a]! || a.localeCompare(b, 'zh'));
-  const held = (id: string, food: string) =>
-    Math.floor(run.state.world.agents[id]?.inventory[food] ?? 0);
+  const heldRaw = (id: string, food: string) => run.state.world.agents[id]?.inventory[food] ?? 0;
+  const held = (id: string, food: string) => {
+    const raw = heldRaw(id, food);
+    return raw >= 1 ? Math.floor(raw) : raw > 0 && raw * (recovery[food] ?? 0) >= 5 ? raw : 0;
+  };
   const needed = (food: string) =>
     Math.min(
       care.maxPortions,
@@ -254,20 +291,31 @@ export function careForWard(input: {
       ),
     );
   let outcome: WardCareOutcome = 'fed';
-  const stock = (f: string) => (town ? held(wardId, f) : held(guardianId, f) + held(wardId, f));
+  const stock = (f: string) => (town ? held(wardId, f) : held(keeper, f) + held(wardId, f));
   let food = foods.find((f) => stock(f) > 0);
   if (food === undefined) {
-    // No food at home: the guardian buys some with their own money (the outside market).
+    // No food at home: the keeper buys some with their own money (the outside market). If cash is
+    // too tight for the full batch (`buyPortions`), fall back to what is needed for this meal or 1.
     for (const candidate of foods) {
-      if (town && !topUpFromTreasury(run, input, candidate, care.buyPortions)) continue;
-      const bought = dispatch(run, {
-        manifest: input.manifest,
-        policies: input.policies,
-        actorId: keeper,
-        requestId: `${input.requestId}:buy:${candidate}`,
-        commandType: 'AgentImportCommodity',
-        payload: { commodityName: candidate, quantity: care.buyPortions },
-      });
+      const batchSizes = town
+        ? [care.buyPortions]
+        : [...new Set([care.buyPortions, needed(candidate), 1].filter((q) => q >= 1))];
+      let bought = false;
+      for (const quantity of batchSizes) {
+        if (town && !topUpFromTreasury(run, input, candidate, quantity)) continue;
+        bought = dispatch(run, {
+          manifest: input.manifest,
+          policies: input.policies,
+          actorId: keeper,
+          requestId:
+            quantity === care.buyPortions
+              ? `${input.requestId}:buy:${candidate}`
+              : `${input.requestId}:buy:${candidate}:${quantity}`,
+          commandType: 'AgentImportCommodity',
+          payload: { commodityName: candidate, quantity },
+        });
+        if (bought) break;
+      }
       if (bought) {
         food = candidate;
         outcome = 'bought-and-fed';
@@ -275,15 +323,16 @@ export function careForWard(input: {
       }
     }
   }
-  if (food === undefined) return { outcome: 'no-food', effects: run.effects, guardianId };
+  const carerId = town ? guardianId : keeper;
+  if (food === undefined) return { outcome: 'no-food', effects: run.effects, guardianId: carerId };
   const portions = Math.min(needed(food), stock(food));
-  // The guardian's food is handed to the child in person; what the child holds is theirs already.
+  // The keeper's food is handed to the child in person; what the child holds is theirs already.
   const handed = Math.max(0, portions - held(wardId, food));
   if (handed > 0 && !town)
     dispatch(run, {
       manifest: input.manifest,
       policies: input.policies,
-      actorId: guardianId,
+      actorId: keeper,
       requestId: `${input.requestId}:hand`,
       commandType: 'AgentGiveResource',
       payload: { targetAgentId: wardId, commodityName: food, quantity: handed, note: 'ward care' },
@@ -297,8 +346,8 @@ export function careForWard(input: {
     payload: { commodityName: food, quantity: Math.min(portions, held(wardId, food)) },
   });
   return ate
-    ? { outcome, effects: run.effects, guardianId, commodity: food, portions }
-    : { outcome: 'no-food', effects: run.effects, guardianId };
+    ? { outcome, effects: run.effects, guardianId: carerId, commodity: food, portions }
+    : { outcome: 'no-food', effects: run.effects, guardianId: carerId };
 }
 
 /**

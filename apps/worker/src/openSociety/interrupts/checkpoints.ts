@@ -7,6 +7,8 @@ import type { InterruptClock } from './interruptTypes';
 import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
 import { nextRoutineBoundary } from '../routines/routineBoundary';
 import { residentActivityStage } from '../body/activityStage';
+import { bodyEatThresholdOf } from '../body/bodySurvival';
+import { CRITICAL_WARD_SATIETY } from '../household/wardCare';
 
 /** A readable-time day is read from the town calendar; this is only a fallback horizon. */
 const LOOKAHEAD_PER_DAY = 24 * 60 * 60 * 1000;
@@ -55,12 +57,49 @@ function firstBodyCrossing(
     }).next;
     return { satiety: next.satiety, energy: next.energy, health: next.health };
   };
-  return firstThresholdInstant({
+  const baseThresholds = residentBodyThresholds(state, actorId, thresholds);
+  let earliest = firstThresholdInstant({
     from: now,
     until: horizon,
-    thresholds: residentBodyThresholds(state, actorId, thresholds),
+    thresholds: baseThresholds,
     probe,
   });
+  // In gen2 towns (`childhood`), also stop at body-survival / ward-care satiety boundaries so a
+  // multi-hour advance pauses to feed adults or wards before starvation (and wakes guardians if
+  // feeding fails). Only thresholds strictly below the current level can be crossed, so an
+  // already-unfed resident never creates a 0-ms loop.
+  if (state.childhood !== undefined) {
+    const isWard = state.lifeCourse?.residents[actorId]?.brain === 'none';
+    const extraSatiety = isWard
+      ? [
+          state.childhood.care.feedBelowSatiety,
+          state.childhood.care.hungryBelowSatiety,
+          CRITICAL_WARD_SATIETY,
+        ]
+      : [bodyEatThresholdOf(state, actorId)];
+    const extraHealth = isWard ? [50, 25] : [];
+    for (const satLine of extraSatiety) {
+      if (agent.physiology.satiety < satLine) continue;
+      const hit = firstThresholdInstant({
+        from: now,
+        until: earliest ?? horizon,
+        thresholds: { satiety: satLine, energy: -1, health: -1 },
+        probe,
+      });
+      if (hit !== undefined && (earliest === undefined || hit < earliest)) earliest = hit;
+    }
+    for (const hpLine of extraHealth) {
+      if (agent.physiology.health < hpLine) continue;
+      const hit = firstThresholdInstant({
+        from: now,
+        until: earliest ?? horizon,
+        thresholds: { satiety: -1, energy: -1, health: hpLine },
+        probe,
+      });
+      if (hit !== undefined && (earliest === undefined || hit < earliest)) earliest = hit;
+    }
+  }
+  return earliest;
 }
 
 type CurrentSession = {

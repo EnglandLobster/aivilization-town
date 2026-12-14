@@ -277,7 +277,9 @@ export function buildOpenResidentContext(
           stakes: {
             version: ledger?.version ?? stakesView!.version,
             lines: [
-              ...ledgerLines.map((text) => ({ text })),
+              ...ledgerLines.map((text) =>
+                text.includes('饿得直哭') ? { text, critical: true as const } : { text },
+              ),
               ...(stakesView?.lines ?? []).map((line) => ({
                 relation: line.relation,
                 text: line.text,

@@ -1,0 +1,123 @@
+import { guardianOf } from '@aivilization/society';
+import { isAgentOnOutwork, TOWN_PARTY } from '@aivilization/world';
+import type { InterruptSource } from '../interrupts/interruptTypes';
+import { townDayIndex } from '../interrupts/checkpoints';
+import type { OpenSocietyState } from '../types';
+import { CRITICAL_WARD_SATIETY, wardsWithoutMind } from './wardCare';
+import { activeKinIdsOf } from './householdRegistry';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+
+const WARD_CRITICAL_HEALTH = 50;
+const WARD_DYING_HEALTH = 25;
+
+/**
+ * Resolve living guardian(s) to wake for a ward in distress without requiring the full town
+ * definition: prefer the statutory guardianship record, falling back to living full-capacity adult
+ * household kin when no record has been established yet.
+ */
+function guardiansToAlert(state: OpenSocietyState, wardId: string): string[] {
+  const livingAdult = (id: string) =>
+    id !== wardId &&
+    state.world.agents[id] !== undefined &&
+    state.residents[id] !== undefined &&
+    state.residents[id].deceased === undefined &&
+    legalCapacityOf(state, id) === 'full';
+
+  const ledger = state.lifeCourse;
+  const recorded = ledger === undefined ? undefined : guardianOf(ledger.guardianships, wardId);
+  if (recorded === TOWN_PARTY) return [];
+  if (recorded !== undefined && livingAdult(recorded)) return [recorded];
+
+  if (state.households === undefined) return [];
+  const kin = [...activeKinIdsOf(state.households, wardId)].filter(livingAdult).sort();
+  return kin.length > 0 ? [kin[0]!] : [];
+}
+
+function whyUnfedText(state: OpenSocietyState, guardianId: string, wardId: string): string {
+  const guardian = state.world.agents[guardianId];
+  const ward = state.world.agents[wardId];
+  if (guardian === undefined || ward === undefined) return '喂不上';
+  if (isAgentOnOutwork(state.world, guardianId)) return '你正在外地打工，不在身边喂不上';
+  if (
+    guardian.locationId === null ||
+    ward.locationId === null ||
+    guardian.locationId !== ward.locationId ||
+    state.world.transitByAgent?.[guardianId] !== undefined
+  ) {
+    return '你不在孩子身边，日常照料喂不上';
+  }
+  return '手里和家里既没吃的也没钱买，需要你拿主意（借钱、求助或把孩子托人照看）';
+}
+
+/**
+ * `childhood-v1` urgent ward-starvation wake source.
+ *
+ * Uses `type: 'household-care'` (already mapped to emergency category `ward-in-danger` in
+ * `interrupt-filter-v1`) with `urgency: 'immediate'`, so a sleeping or waiting guardian is woken
+ * immediately before a child starves to death. Escalates across stages (hungry -> starving ->
+ * critical health -> dying) once per day per stage, naming the child, their location, satiety, and
+ * why automatic feeding could not happen. Only emits in towns with `childhood` enabled.
+ */
+export const wardCareUrgentSource: InterruptSource = {
+  type: 'household-care',
+  urgency: 'immediate',
+  detect: ({ state, after, at, clock }) => {
+    const current = after ?? state;
+    const care = current.childhood?.care;
+    if (care === undefined) return [];
+    const day = townDayIndex(at, clock.dayLengthMs) ?? 0;
+    const out: {
+      residentId: string;
+      signal: {
+        key: string;
+        detectedAt: number;
+        summary: string;
+        sourceIds: readonly string[];
+      };
+    }[] = [];
+
+    for (const wardId of wardsWithoutMind(current)) {
+      const ward = current.world.agents[wardId];
+      if (ward === undefined) continue;
+      const sat = ward.physiology.satiety;
+      const hp = ward.physiology.health;
+      if (sat >= care.hungryBelowSatiety) continue;
+
+      const stage =
+        hp <= WARD_DYING_HEALTH
+          ? 'ward-dying'
+          : hp <= WARD_CRITICAL_HEALTH
+            ? 'ward-critical'
+            : sat <= CRITICAL_WARD_SATIETY
+              ? 'ward-starving'
+              : 'ward-hungry';
+
+      const locId = ward.locationId ?? '未知地点';
+      const locName =
+        ward.locationId !== null
+          ? (current.world.locations[ward.locationId]?.name ?? ward.locationId)
+          : '未知地点';
+      const placeText = locName === locId ? locId : `${locName}（${locId}）`;
+      const satRound = Math.round(sat);
+      const hpRound = Math.round(hp);
+
+      for (const guardianId of guardiansToAlert(current, wardId)) {
+        const why = whyUnfedText(current, guardianId, wardId);
+        const summary =
+          stage === 'ward-hungry'
+            ? `你照看的孩子（${wardId}）在 ${placeText} 饱腹降到 ${satRound}，饿得直哭（${why}）。`
+            : `危急：你照看的孩子（${wardId}）在 ${placeText} 饱腹仅 ${satRound}、健康 ${hpRound}，再不喂食会饿死（${why}）。`;
+        out.push({
+          residentId: guardianId,
+          signal: {
+            key: `${stage}:${wardId}:day-${day}`,
+            detectedAt: at,
+            summary,
+            sourceIds: [wardId],
+          },
+        });
+      }
+    }
+    return out;
+  },
+};

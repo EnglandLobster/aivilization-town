@@ -490,3 +490,76 @@ test('in-place soft compaction trims bulky tool outputs without mutating the dos
   // Newest step's tool output stays verbatim.
   expect(messages[5]!.content).toBe(bigMenu);
 });
+
+test('priority-based dossier trimming never cuts life-critical self or ward starvation lines', () => {
+  const crowdedStakes = [
+    ...Array.from({ length: 24 }, (_, i) => ({
+      text: `约：ag-${i}「长期合作供货与店铺分润补充条款第 ${i} 号，按日结算并保留违约追偿权」已成约（王二答应了你，Day 2 · 08:00）`,
+    })),
+    {
+      text: '家：你照看的孩子 刘小军（ctv2-r001），现在在 西街一号院（county-home-1） 饱腹 0，饿得直哭（孩子饿了，你在身边、家里有吃的或你有钱买，就由你喂；你不在身边或家里没吃的也没钱，就喂不上）',
+      critical: true,
+    },
+  ];
+  const bloated = context('ctv2-r045', '林德福', {
+    standing: {
+      ...standing('林德福'),
+      body: { energy: 85, satiety: 0, health: 32 },
+      roles: Array.from({ length: 5 }, (_, i) => ({
+        kind: 'enterprise',
+        title: `杂货铺第 ${i + 1} 号分店店主`,
+        powers: ['定价', '进货', '雇人', '发工资', '记账'],
+        entries: ['business', 'market', 'stocks'],
+      })),
+      rolesTotal: 5,
+    },
+    stakes: { version: 'stakes-v1', lines: crowdedStakes },
+    memories: {
+      items: Array.from({ length: 8 }, (_, i) => ({
+        at: 120_000_000 - i * 60_000,
+        kind: 'action',
+        summary: `在集市盘点库存并和多位邻居寒暄讨论行情第 ${i} 次，记录详尽备忘。`,
+      })),
+      total: 8,
+    },
+  });
+
+  // Tight budget that forces heavy trimming of normal lines (similar to r045 in lr12).
+  const dossier = renderDossier(bloated, 900);
+  expect(dossier.tokens).toBeLessThanOrEqual(900);
+  expect(dossier.sections.some((s) => s.cutLines > 0)).toBe(true);
+  // Both own critical starvation/health alert AND the crying child line MUST survive trimming.
+  expect(dossier.text).toContain('饱腹 0');
+  expect(dossier.text).toContain('危急：你自身');
+  expect(dossier.text).toContain('刘小军（ctv2-r001）');
+  expect(dossier.text).toContain('饿得直哭');
+
+  // Urgent ward-starvation wake reason & pending interrupt summary must also render plainly and survive tight wake budget.
+  const urgentWake = renderWake(
+    context('ctv2-r045', '林德福', {
+      wakeReason: 'interrupt:household-care:ward-starving:ctv2-r001:day-2',
+      interrupts: {
+        pending: [
+          {
+            type: 'household-care',
+            urgency: 'immediate',
+            summary:
+              '危急：你照看的孩子（ctv2-r001）在 西街一号院（county-home-1） 饱腹仅 12、健康 100，再不喂食会饿死（你不在孩子身边，日常照料喂不上）。',
+          },
+        ],
+      },
+      placeMenu: {
+        lines: Array.from(
+          { length: 20 },
+          (_, i) => `[h${i}abcd] 买 商品${i}，每份 10 元（架上 50）`,
+        ),
+        total: 20,
+      },
+    }),
+    320,
+  );
+  expect(urgentWake.tokens).toBeLessThanOrEqual(320);
+  expect(urgentWake.text).toContain('你照看的孩子');
+  expect(urgentWake.text).toContain('ctv2-r001');
+  expect(urgentWake.text).toContain('county-home-1');
+});

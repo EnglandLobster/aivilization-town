@@ -73,8 +73,22 @@ export function wakeReasonText(reason: unknown, nameOf: (id: string) => string):
     if (second === 'in-person' && third === 'speaker' && fourth !== undefined)
       return `${nameOf(fourth)}当面对你说了话`;
     if (second === 'addressed') return ADDRESSED[third ?? ''] ?? '有事点名找你';
-    if (second === 'body-threshold')
+    if (second === 'body-threshold') {
+      if (third === 'starving') return '危急：你快饿死了，手上没有能吃的食物或买不起食物';
       return `身体到了线：${BODY_AXIS[third ?? ''] ?? third ?? ''}过低`;
+    }
+    if (second === 'household-care') {
+      if (
+        (third === 'ward-hungry' ||
+          third === 'ward-starving' ||
+          third === 'ward-critical' ||
+          third === 'ward-dying') &&
+        fourth !== undefined
+      )
+        return `危急：你照看的孩子 ${nameOf(fourth)} 饿得需要你立刻照料`;
+      return '家里有人身体不适或挨饿，需要照料';
+    }
+    if (second === 'food-out') return '你饿了，手上和自己存货里没有吃的';
     if (second === 'daily-reflection') return '每天一次的自省时间';
     if (second === 'illness') return '你生病了';
     if (second === 'wage-unpaid') return '有工资没付给你';

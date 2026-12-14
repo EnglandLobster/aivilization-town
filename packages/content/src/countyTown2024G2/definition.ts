@@ -374,9 +374,20 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
 export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
   // The 150/300 bands place no hand by formula: how many a firm employs is its owner's decision
   // (owner decision 2026-12-13); every adult without an employer starts in the labour market.
-  return n === FISHBOWL_SIZE
-    ? countyFishbowlOpening(seed).opening
-    : countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
+  if (n === FISHBOWL_SIZE) return countyFishbowlOpening(seed).opening;
+  const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
+  // Preschool children (under 6, without a simulated mind) start at home with their household
+  // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
+  // in live-run-12 remained at `county-school` and `guardian-household-routine-v1` saw every
+  // guardian as away until the children starved.
+  return {
+    ...opening,
+    residents: opening.residents.map((resident) =>
+      resident.ageDays < 6 * 365 && resident.locationId === 'county-school'
+        ? { ...resident, locationId: resident.residenceLocationId }
+        : resident,
+    ),
+  };
 }
 
 /**

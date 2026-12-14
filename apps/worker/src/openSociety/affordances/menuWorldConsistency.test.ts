@@ -890,8 +890,17 @@ describe('county-g2 menu-world consistency gate', { timeout: 120_000 }, () => {
         .flatMap((c) => c.worldEvents ?? [])
         .filter((e) => e.type === 'PublicBudgetSpent');
       expect(budgetSpentEvents).toEqual([]);
-      // Treasury never leaks 30 元/h (720 元/day) into dead service accounts!
-      expect(runtime.state.world.treasury ?? 0).toBeGreaterThanOrEqual(treasuryBefore);
+      // Treasury never leaks 30 元/h (720 元/day) into dead service accounts! The one lawful
+      // outflow of an idle day is the appointed mayor's and judge's daily salary at the day
+      // boundary (public-offices-v4, paid to the holders); with it added back nothing is lost.
+      const salariesPaid = runtime.journal
+        .readCommits(1, runtime.journal.commitCount)
+        .flatMap((c) => c.worldEvents ?? [])
+        .flatMap((e) => (e.type === 'PublicOfficesSettled' ? e.payload.settlement.salaries : []))
+        .reduce((sum, salary) => sum + salary.paid, 0);
+      expect((runtime.state.world.treasury ?? 0) + salariesPaid).toBeGreaterThanOrEqual(
+        treasuryBefore,
+      );
       // Money supply equals the sum of all domestic circulating accounts (strict conservation).
       const w = runtime.state.world;
       const domesticSum =

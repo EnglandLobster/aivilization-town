@@ -233,6 +233,8 @@ export function consentGate(
   extraLegs: readonly AgreementLeg[] = [],
   /** Trial refusal codes that defer to the counterparty's own decision instead of blocking the offer. */
   allowTrialRefusals?: readonly string[],
+  /** A longer offer validity than the town's default proposal window (migrant room offers). */
+  expiresAt?: number,
 ):
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
@@ -286,6 +288,7 @@ export function consentGate(
       { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
       ...extraLegs,
     ],
+    ...(expiresAt === undefined ? {} : { expiresAt }),
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {

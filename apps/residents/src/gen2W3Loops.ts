@@ -78,6 +78,174 @@ export async function ensureFundsViaGive(
 
 export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
   {
+    id: 'external.migrant-multiple-room-offers-pick-one',
+    domain: '外部',
+    title:
+      '两个房东先后向外来务工者出月租报价 → 过了一整天（下一次醒来）两条报价仍开着 → 外来者在简报看到所有还开着的租房报价 → 挑其中一家接受并住进去（房租进所选房东账户、货币守恒）',
+    role: '两个房东 + 外来务工者（轻量会话）',
+    run: async (h) => {
+      const cohort = h.runtime.townDefinition.w3?.migrantLabor;
+      if (cohort === undefined) return { ok: false, step: '外来务工条款', reason: 'no-cohort' };
+      const visitor = `${cohort.cohortId}-0001`;
+      const city = () => readW3CityProjection(h.runtime.state.world);
+      const came = h.runtime.migrantInvoke(visitor, {
+        requestId: 'multi-room-come',
+        operation: 'migrant.consider',
+        payload: JSON.stringify({ decision: 'come' }),
+      });
+      h.record('外来务工者到镇', came.ok, came.ok ? visitor : `${came.error}`);
+      if (!came.ok) return { ok: false, step: '外来务工者到镇', reason: `${came.error}` };
+
+      const candidates = h
+        .adultAgents()
+        .filter(
+          (agent) => agent.residenceLocationId !== undefined && agent.residenceLocationId !== null,
+        )
+        .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
+      const landlords: { readonly id: string; readonly home: string }[] = [];
+      const usedHomes = new Set<string>();
+      for (const agent of candidates) {
+        const home = agent.residenceLocationId!;
+        if (usedHomes.has(home)) continue;
+        usedHomes.add(home);
+        landlords.push({ id: agent.agentId, home });
+        if (landlords.length === 2) break;
+      }
+      if (landlords.length < 2) {
+        for (const agent of candidates) {
+          if (landlords.some((entry) => entry.id === agent.agentId)) continue;
+          landlords.push({ id: agent.agentId, home: agent.residenceLocationId! });
+          if (landlords.length === 2) break;
+        }
+      }
+      if (landlords.length < 2)
+        return { ok: false, step: '找两个房东', reason: 'not-enough-landlords' };
+
+      const rents = [20, 30];
+      for (const [index, landlord] of landlords.entries()) {
+        await h.goAndArrive(landlord.id, landlord.home);
+        const offer = await h.pickAndDo(landlord.id, {
+          step: `房东 ${landlord.id} 在家把屋子租给 ${visitor}`,
+          more: true,
+          match: new RegExp(`^把你家（这里）的一间屋租给外来务工的 ${visitor}`, 'u'),
+          amount: `${rents[index]} 元`,
+        });
+        if (!offer.ok)
+          return { ok: false, step: '房东向外来务工者报房租', reason: 'rent-offer-failed' };
+      }
+      const roomAgreements = () =>
+        Object.values(h.runtime.state.agreements?.agreements ?? {})
+          .filter(
+            (agreement) =>
+              agreement.status === 'open' &&
+              agreement.counterpartyId === visitor &&
+              agreement.legs.some((leg) => leg.kind === 'act' && leg.operation === 'migrant.rent'),
+          )
+          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      const offeredAt = h.runtime.state.world.clock.now;
+      const before = roomAgreements();
+      const validLongEnough =
+        before.length === 2 &&
+        before.every((agreement) => agreement.expiresAt > offeredAt + DAY_MS);
+      h.record(
+        '两个房东各出一份租房报价，有效期超过一整天（至少撑到下一次醒来）',
+        validLongEnough,
+        before.map((a) => `${a.id} 到 ${new Date(a.expiresAt).toISOString()} 止`).join('；'),
+      );
+      if (!validLongEnough)
+        return { ok: false, step: '核对租房报价有效期', reason: 'offer-expires-too-soon' };
+
+      advanceUntil(h, offeredAt + DAY_MS + 60_000);
+      const afterDay = roomAgreements();
+      const stillOpen =
+        afterDay.length === before.length &&
+        afterDay.every((agreement) => agreement.expiresAt > h.runtime.state.world.clock.now);
+      h.record(
+        '过了一整天到下一次醒来，两条报价仍开着',
+        stillOpen,
+        `仍开着 ${afterDay.length}/${before.length}`,
+      );
+      if (!stillOpen)
+        return { ok: false, step: '下一次醒来租房报价还在', reason: 'room-offer-expired' };
+
+      const briefRes = h.runtime.migrantInvoke(visitor, {
+        requestId: 'multi-room-brief',
+        operation: 'migrant.brief',
+      });
+      const briefOffers =
+        (
+          briefRes.data as
+            | {
+                offers?: readonly {
+                  agreementId: string;
+                  from: string;
+                  accept: { operation: string; payload: Readonly<Record<string, unknown>> };
+                }[];
+              }
+            | undefined
+        )?.offers ?? [];
+      const roomOffers = briefOffers.filter((offer) => offer.accept.operation === 'migrant.rent');
+      const seesAll =
+        briefRes.ok &&
+        roomOffers.length === afterDay.length &&
+        afterDay.every((agreement) =>
+          roomOffers.some((offer) => offer.agreementId === agreement.id),
+        );
+      h.record(
+        '外来者下一次醒来的简报看得到所有还开着的租房报价',
+        seesAll,
+        `简报里 ${roomOffers.length}/${afterDay.length} 条`,
+      );
+      if (!seesAll)
+        return { ok: false, step: '简报列出所有开着的租房报价', reason: 'offers-not-all-visible' };
+
+      const chosen = roomOffers.find((offer) => offer.from === landlords[1]!.id) ?? roomOffers[0]!;
+      const chosenIndex = landlords.findIndex((entry) => entry.id === chosen.from);
+      const expectedRent = rents[chosenIndex >= 0 ? chosenIndex : 1]! * 100;
+      const walletBefore = city()?.migrants?.[visitor]?.walletBalance ?? 0;
+      const landlordBefore = h.agent(chosen.from).balance;
+      const otherLandlord = landlords.find((entry) => entry.id !== chosen.from);
+      const otherBefore = otherLandlord === undefined ? 0 : h.agent(otherLandlord.id).balance;
+      const accept = h.runtime.migrantInvoke(visitor, {
+        requestId: 'multi-room-accept',
+        operation: chosen.accept.operation,
+        payload: JSON.stringify(chosen.accept.payload),
+      });
+      const walletAfter = city()?.migrants?.[visitor]?.walletBalance ?? 0;
+      const landlordAfter = h.agent(chosen.from).balance;
+      const otherAfter = otherLandlord === undefined ? 0 : h.agent(otherLandlord.id).balance;
+      const housing = city()?.migrants?.[visitor]?.housing;
+      const paid = walletBefore - walletAfter;
+      const got = landlordAfter - landlordBefore;
+      const chosenPlace =
+        typeof chosen.accept.payload['placeId'] === 'string'
+          ? chosen.accept.payload['placeId']
+          : undefined;
+      const accepted = h.runtime.state.agreements?.agreements[chosen.agreementId]?.status;
+      const housed =
+        accept.ok &&
+        paid === expectedRent &&
+        got === expectedRent &&
+        otherAfter === otherBefore &&
+        accepted === 'accepted' &&
+        housing?.landlordId === chosen.from &&
+        chosenPlace !== undefined &&
+        housing?.placeId === chosenPlace;
+      h.record(
+        '外来者从几家里挑一家接受并住进去，房租从钱包进所选房东账户',
+        housed,
+        accept.ok
+          ? `选 ${chosen.from}（${chosen.agreementId}）月租 ${expectedRent / 100} 元；钱包付 ${paid / 100} 元，房东收 ${got / 100} 元，住址 ${housing?.placeId ?? '无'}`
+          : `${accept.error ?? 'accept-failed'}`,
+      );
+      if (!housed)
+        return { ok: false, step: '外来者选一家接受并住进去', reason: 'rent-choice-mismatch' };
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return replay ? { ok: true } : { ok: false, step: '重放一致', reason: 'replay-mismatch' };
+    },
+  },
+  {
     id: 'w3.migrant-naturalization',
     domain: '城市生长',
     title:

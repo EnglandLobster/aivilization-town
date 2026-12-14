@@ -498,15 +498,20 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
       Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
     );
   const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
-  // What residents have offered this person (work, a room), each accepted by calling its operation
-  // with the same payload: the offer's terms govern. For room offers the brief also notes whether
-  // the migrant's current wallet covers the rent, and how to send a counter-offer at their own price.
+  // What residents have offered this person (work, a room), every still-open offer listed (soonest
+  // expiry first), each accepted by calling its operation with the same payload: the offer's terms
+  // govern. For room offers the brief also notes whether the migrant's current wallet covers the
+  // rent, and how to send a counter-offer at their own price.
   const offers = Object.values(context.state.agreements?.agreements ?? {})
     .filter(
       (a) =>
         a.status === 'open' &&
         a.counterpartyId === visitorId &&
         a.expiresAt > context.state.world.clock.now,
+    )
+    .sort(
+      (a, b) =>
+        a.expiresAt - b.expiresAt || a.proposedAt - b.proposedAt || a.id.localeCompare(b.id, 'en'),
     )
     .flatMap((a) =>
       a.legs.flatMap((leg) => {
@@ -698,6 +703,12 @@ function migrantPay(context: FeatureOperationContext): FeatureOperationOutcome {
   );
 }
 
+/**
+ * A migrant gets one light session per simulated day; a room offer has to remain open across the
+ * next wake even when the landlord proposed it right at a day boundary. Keep it for three days.
+ */
+const MIGRANT_RENT_OFFER_TTL_MS = 3 * 86_400_000;
+
 function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
   const visitorId = p['visitorId'];
@@ -725,6 +736,7 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
     { visitorId, landlordId, placeId, monthlyRent, floorAreaM2 },
     [],
     ['migrant:rent-unaffordable'],
+    context.state.world.clock.now + MIGRANT_RENT_OFFER_TTL_MS,
   );
   if (!gate.ready) return gate.outcome;
   const plan = planMigrantHousing({

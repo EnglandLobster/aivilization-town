@@ -500,6 +500,146 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
 
+  // ── 县里挑人和考核：干得差被免、换报名的人；干得好连任 ────────────────────────────────────────
+  {
+    id: 'governance.term-review-dismiss-and-replace-by-applicant',
+    domain: '政务',
+    title:
+      '镇长任期里反映不答复、有人断粮救济不开 → 居民在任满前报名 → 任期到被免，换了一个报名的人，告示写明原因（重放一致）',
+    role: '镇长 + 三户反映的居民 + 报名的居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const seatOf = () =>
+        h.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
+      const mayor = seatOf().holder?.residentId;
+      const judge =
+        h.runtime.state.world.publicGovernance!.authority.offices!.seats['judge']?.holder
+          ?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const homes = new Set<string>();
+      const people: string[] = [];
+      for (const id of h.adultIds()) {
+        const home = h.agent(id).residenceLocationId ?? id;
+        if (id === mayor || id === judge || homes.has(home)) continue;
+        homes.add(home);
+        people.push(id);
+        if (people.length === 6) break;
+      }
+      for (const id of people.slice(0, 3)) {
+        const sent = await h.pickAndDo(id, {
+          step: `${id} 向镇长反映吃不上饭`,
+          app: '政务',
+          more: true,
+          match: /^向镇政府镇长/u,
+          text: '吃不上饭：家里米缸见底了',
+        });
+        if (!sent.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
+      }
+      // The term runs to its last day: now applying is offered, and three residents apply.
+      const until = seatOf().holder!.until;
+      h.advanceTo(until - 12 * HOUR_MS);
+      for (const id of people.slice(3, 6)) {
+        const applied = await h.pickAndDo(id, {
+          step: `${id} 报名当镇长`,
+          app: '政务',
+          more: true,
+          match: /^报名当镇长/u,
+          text: '想为镇上办点实事',
+        });
+        if (!applied.ok) return { ok: false, step: '报名当镇长', reason: 'apply-failed' };
+      }
+      const hungry = people.slice(0, 3);
+      const starve = () => {
+        const world = h.runtime.state.world;
+        (h.runtime.state as { world: typeof world }).world = {
+          ...world,
+          agents: {
+            ...world.agents,
+            ...Object.fromEntries(
+              hungry.map((id) => [
+                id,
+                {
+                  ...world.agents[id]!,
+                  physiology: { ...world.agents[id]!.physiology, satiety: 5 },
+                },
+              ]),
+            ),
+          },
+        };
+      };
+      h.advanceTo(until - 60_000);
+      starve();
+      const before = h.runtime.state.worldSequence;
+      h.advanceTo(until + 60_000);
+      const holder = seatOf().holder?.residentId;
+      const notice = committedWorldEvents(h, before).find(
+        (ev) => ev.type === 'PublicOfficeAppointed',
+      );
+      const note = (notice?.payload as { note?: string } | undefined)?.note ?? '';
+      const ok =
+        holder !== undefined &&
+        holder !== mayor &&
+        people.slice(3, 6).includes(holder) &&
+        /被免/u.test(note);
+      h.record('任满被免、换了报名的人，告示写明', ok, note || `holder=${holder}`);
+      return ok
+        ? { ok: true }
+        : { ok: false, step: '任满考核被免', reason: `holder=${holder},note=${note}` };
+    },
+  },
+  {
+    id: 'governance.term-review-renews-a-diligent-mayor',
+    domain: '政务',
+    title: '镇长答复及时、开了救济 → 任满连任，告示写「连任」',
+    role: '镇长 + 反映的居民',
+    run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const seatOf = () =>
+        h.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
+      const mayor = seatOf().holder?.residentId;
+      if (mayor === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const judge =
+        h.runtime.state.world.publicGovernance!.authority.offices!.seats['judge']?.holder
+          ?.residentId;
+      const petitioner = h.adultIds().find((id) => id !== mayor && id !== judge)!;
+      const sent = await h.pickAndDo(petitioner, {
+        step: '居民反映吃不上饭',
+        app: '政务',
+        more: true,
+        match: /^向镇政府镇长/u,
+        text: '吃不上饭：家里米缸见底了',
+      });
+      if (!sent.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
+      const answered = await h.pickAndDo(mayor, {
+        step: '镇长答复',
+        app: '政务',
+        more: true,
+        match: /^答复信访「吃不上饭」/u,
+        text: '已开办救济',
+      });
+      if (!answered.ok) return { ok: false, step: '镇长答复', reason: 'answer-failed' };
+      const relief = await h.pickAndDo(mayor, {
+        step: '镇长开办救济',
+        app: '政务',
+        more: true,
+        match: /^以镇长身份开办饥饿救济/u,
+        amount: '30 元',
+      });
+      if (!relief.ok) return { ok: false, step: '镇长开办救济', reason: 'relief-failed' };
+      const until = seatOf().holder!.until;
+      const before = h.runtime.state.worldSequence;
+      h.advanceTo(until + 60_000);
+      const note =
+        (
+          committedWorldEvents(h, before).find((ev) => ev.type === 'PublicOfficeAppointed')
+            ?.payload as { note?: string } | undefined
+        )?.note ?? '';
+      const ok = seatOf().holder?.residentId === mayor && /连任/u.test(note);
+      h.record('任满连任，告示写明', ok, note || '没有告示');
+      return ok ? { ok: true } : { ok: false, step: '任满连任', reason: note };
+    },
+  },
+
   // ── P0-5 + Mood: 水电抄表、收费、欠费记债影响心情、容量限产与菜单 ──────────────────────────
   {
     id: 'fiscal.utility-metering-billing-rationing-and-mood',

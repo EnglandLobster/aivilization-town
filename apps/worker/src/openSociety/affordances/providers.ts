@@ -1115,6 +1115,39 @@ const government: AffordanceProvider = {
           });
         if (seat.electionClosesAt <= now) continue;
         const standing = Object.hasOwn(seat.candidates, c.actorId);
+        // appointed-governance-v1: applying is for those who want the seat, and only offered when
+        // the county is about to choose (the seat is empty or its term ends within a day).
+        const appointed = c.manifest.townDefinition?.gen2?.governance !== undefined;
+        if (appointed) {
+          const choosing = holder === undefined || seat.holder!.until - now <= day;
+          if (holder === c.actorId || (!choosing && !standing)) continue;
+          out.push(
+            standing
+              ? {
+                  identity: ['withdraw-candidacy', seat.officeId],
+                  snapshot: [seat.revision],
+                  label: `撤回报名${title(seat.officeId)}`,
+                  call: () => ({
+                    name: 'governance.withdraw-candidacy',
+                    arguments: { office: seat.officeId },
+                  }),
+                }
+              : {
+                  identity: ['stand', seat.officeId],
+                  snapshot: [seat.revision],
+                  label: `报名当${title(seat.officeId)}（县里挑人，看学历、经历、口碑和有无赖账，报名的和县里自己看中的一起比；任期 ${Math.round((office?.termMs ?? 0) / day)} 天，每天薪水 ${yuanText(office?.salaryPerDay ?? 0)}；text=写一句为什么）`,
+                  asks: ['text'],
+                  call: ({ text }) => ({
+                    name: 'governance.stand',
+                    arguments: {
+                      office: seat.officeId,
+                      statement: (text ?? '').trim() || `我想当${title(seat.officeId)}`,
+                    },
+                  }),
+                },
+          );
+          continue;
+        }
         out.push(
           standing
             ? {

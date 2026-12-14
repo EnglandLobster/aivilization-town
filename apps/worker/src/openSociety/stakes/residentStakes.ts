@@ -11,6 +11,7 @@ import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
 import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
+import { reviewOffice } from '../gen2/appointments';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
@@ -452,10 +453,25 @@ export function residentStakes(
         }`,
       });
     }
+    for (const seat of Object.values(governance?.offices?.seats ?? {}))
+      if (Object.hasOwn(seat.candidates, actorId))
+        lines.push({
+          relation: 'petition',
+          text: `你报名了${officeTitle(seat.officeId)}，县里在现任任期结束时和它自己看中的人一起比`,
+        });
     const holds = Object.values(governance?.offices?.seats ?? {}).some(
       (seat) => seat.holder?.residentId === actorId,
     );
     if (holds) {
+      for (const seat of Object.values(governance?.offices?.seats ?? {})) {
+        if (seat.holder?.residentId !== actorId) continue;
+        const r = reviewOffice(state, seat.officeId, seat.holder, homeOf, now);
+        duty.push({
+          relation: 'town-duty',
+          at: seat.holder.until,
+          text: `你的考核（${clockAt(seat.holder.until)} 任满，县里在看）：任内 ${r.petitions} 户反映、${r.unanswered} 户没答复；饿死 ${r.starved} 人；断粮 ${r.hungryHouseholds} 户${r.reliefOn ? '（救济已开）' : '（救济没开）'}；${seat.officeId === 'judge' ? `拖着不判 ${r.staleCases} 件；` : ''}${r.failures.length === 0 ? '目前合格，到期连任' : `目前不合格：${r.failures.join('、')}，到期会被免`}`,
+        });
+      }
       const n = townNumbers(state, homeOf);
       const groups = openPetitionGroups(state, actorId, homeOf);
       duty.push({

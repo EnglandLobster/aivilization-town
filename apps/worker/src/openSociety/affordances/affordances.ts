@@ -121,9 +121,7 @@ const BALLOT_CAPABILITIES: ReadonlySet<string> = new Set([
   'governance.close',
   'governance.execute',
   'governance.object',
-  'governance.stand',
   'governance.elect',
-  'governance.withdraw-candidacy',
   'governance.withdraw',
 ]);
 function isBallotAffordance(context: AffordanceContext, affordance: Affordance): boolean {

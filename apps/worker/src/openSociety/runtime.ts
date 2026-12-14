@@ -2087,6 +2087,8 @@ export class OpenSocietyRuntime {
             (id) => working.world.agents[id] !== undefined,
           ) ?? requested)
         : requested,
+      // appointed-governance-v1: a term's end and each day while an office is held.
+      this.nextAppointmentBoundary(working) ?? requested,
       // gen2: a vote's deadline is counted and its decision carried out at that instant.
       this.nextDecisionBoundary(working) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
@@ -3113,25 +3115,110 @@ export class OpenSocietyRuntime {
     );
   }
   /**
-   * appointed-governance-v1 (gen2): a vacant public office is filled by the county's rule (the
-   * definition's), one system commit per seat. The residents do not vote on it.
+   * appointed-governance-v1 (gen2): the county fills a vacant public office, and at the end of a
+   * term reviews the holder (renew or replace); a plain neglect is acted on early, checked daily.
+   * Who is picked and what is reviewed: `gen2/appointments.ts`. One system commit per seat, with a
+   * notice (告示) the town reads. The residents do not vote on it.
    */
   private settleAppointments(): void {
     const rules = this.townDefinition.gen2?.governance?.appointments;
     if (rules === undefined) return;
-    const world = this.state.world;
-    for (const pick of chooseAppointees(world, rules)) {
-      const requestId = `appoint-${pick.officeId}-${world.clock.now}-${pick.residentId}`;
+    const homeOf = householdResolver(this.manifest);
+    const dayMs = this.dayLengthMs();
+    for (const rule of rules) {
+      const now = this.state.world.clock.now;
+      const offices = this.state.world.publicGovernance?.authority.offices;
+      const seat = offices?.seats[rule.officeId];
+      if (offices === undefined || seat === undefined) continue;
+      const title = offices.offices.find((o) => o.id === rule.officeId)?.title ?? rule.officeId;
+      const nameOf = (id: string) =>
+        residentIdentity(this.state, this.manifest, id)?.displayName ?? id;
+      let change: 'filled' | 'renewed' | 'replaced' = 'filled';
+      let residentId: string | undefined;
+      let previousId: string | undefined;
+      let note = '';
+      const holder = seat.holder;
+      if (holder === undefined) {
+        residentId = pickAppointee(this.state, this.manifest, rule, now, new Set());
+        if (residentId !== undefined) note = `县里任命 ${nameOf(residentId)} 为${title}`;
+      } else {
+        const review = reviewOffice(this.state, rule.officeId, holder, homeOf, now);
+        const ended = now >= holder.until;
+        const early =
+          !ended &&
+          now % dayMs === 0 &&
+          earlyRemoval(this.state, rule.officeId, review, now - holder.since);
+        if (!ended && !early) continue;
+        previousId = holder.residentId;
+        const figures = `任内${review.petitions} 户反映、${review.unanswered} 户没答复`;
+        if (review.failures.length === 0 && ended) {
+          residentId = holder.residentId;
+          change = 'renewed';
+          note = `${nameOf(holder.residentId)}连任${title}（${figures}）`;
+        } else {
+          const next = pickAppointee(
+            this.state,
+            this.manifest,
+            rule,
+            now,
+            new Set([holder.residentId]),
+          );
+          const why = review.failures.length === 0 ? '任期考核不合格' : review.failures.join('、');
+          if (next === undefined) {
+            if (!ended) continue;
+            residentId = holder.residentId;
+            change = 'renewed';
+            note = `${nameOf(holder.residentId)}继续任${title}（无人可换；${why}）`;
+          } else {
+            residentId = next;
+            change = 'replaced';
+            note = `${nameOf(holder.residentId)}因${why}${early ? '被提前撤换' : '被免'}，由 ${nameOf(next)} 接任${title}`;
+          }
+        }
+      }
+      if (residentId === undefined) continue;
+      const requestId = `appoint-${rule.officeId}-${now}-${residentId}`;
       const event = publicOfficeAppointedEvent({
         projection: this.state.world,
         simulationId: this.manifest.simulationId,
         requestId,
         nextSequence: this.state.worldSequence + 1,
-        officeId: pick.officeId,
-        residentId: pick.residentId,
+        officeId: rule.officeId,
+        residentId,
+        change,
+        note,
+        ...(previousId === undefined ? {} : { previousId, replace: true }),
       });
-      this.systemCommit('system', requestId, 'system.appointment', { worldEvents: [event] }, pick);
+      this.systemCommit(
+        'system',
+        requestId,
+        'system.appointment',
+        { worldEvents: [event] },
+        {
+          officeId: rule.officeId,
+          residentId,
+          change,
+          note,
+        },
+      );
     }
+  }
+  /** The next term end (or day, while an office is held) when the county looks at an office. */
+  private nextAppointmentBoundary(state: OpenSocietyState): number | undefined {
+    if (state.world.publicGovernance?.authority.offices === undefined) return undefined;
+    if (this.townDefinition.gen2?.governance === undefined) return undefined;
+    const now = state.world.clock.now;
+    const dayMs = this.dayLengthMs();
+    let next: number | undefined;
+    for (const seat of Object.values(state.world.publicGovernance.authority.offices.seats)) {
+      if (seat.holder === undefined) continue;
+      const stop =
+        seat.holder.until > now
+          ? Math.min(seat.holder.until, (Math.floor(now / dayMs) + 1) * dayMs)
+          : undefined;
+      if (stop !== undefined && (next === undefined || stop < next)) next = stop;
+    }
+    return next;
   }
   /**
    * The county transfers a resident into a public office (appointed-governance-v1), replacing the
@@ -4344,7 +4431,10 @@ import {
   publicTermsCatalogsOf,
 } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
-import { chooseAppointees, publicOfficeAppointedEvent } from '@aivilization/world';
+import { publicOfficeAppointedEvent } from '@aivilization/world';
+import { householdResolver } from './gen2/petitions';
+import { earlyRemoval, pickAppointee, reviewOffice } from './gen2/appointments';
+import { residentIdentity } from './residentIdentity';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';
 import { TRANSIT_CANCEL_TOOLS_BY_NAME } from './transitCatalog';

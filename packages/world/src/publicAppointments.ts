@@ -15,6 +15,11 @@ export type PublicOfficeAppointedPayload = {
   readonly at: number;
   /** A transfer: the county moves the sitting holder out. */
   readonly replace?: true;
+  /** What the county did: filled a vacancy, renewed the holder, or replaced them. */
+  readonly change?: 'filled' | 'renewed' | 'replaced';
+  readonly previousId?: string;
+  /** The notice the town reads (告示), e.g. 「王春霞连任镇长」. */
+  readonly note?: string;
 };
 
 export type AppointmentRule = {
@@ -70,6 +75,9 @@ export function publicOfficeAppointedEvent(input: {
   readonly officeId: string;
   readonly residentId: string;
   readonly replace?: boolean;
+  readonly change?: 'filled' | 'renewed' | 'replaced';
+  readonly previousId?: string;
+  readonly note?: string;
 }): WorldEvent {
   return createEventEnvelope({
     id: input.requestId,
@@ -82,6 +90,9 @@ export function publicOfficeAppointedEvent(input: {
       residentId: input.residentId,
       at: input.projection.clock.now,
       ...(input.replace === true ? { replace: true as const } : {}),
+      ...(input.change === undefined ? {} : { change: input.change }),
+      ...(input.previousId === undefined ? {} : { previousId: input.previousId }),
+      ...(input.note === undefined ? {} : { note: input.note }),
     } satisfies PublicOfficeAppointedPayload,
   });
 }

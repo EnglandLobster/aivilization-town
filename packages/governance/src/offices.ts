@@ -1637,7 +1637,9 @@ export function appointPublicOffice(
         ...seat,
         revision: seat.revision + 1,
         holder: { residentId: input.residentId, since: input.at, until },
-        electionClosesAt: until,
+        // No ballot closes this seat: the county reviews it when the term ends (`until`), and
+        // residents' applications (candidacies) stay on the seat until then.
+        electionClosesAt: until + 3_650 * 86_400_000,
         candidates: {},
         candidateCount: 0,
         ballots: {},

@@ -206,8 +206,9 @@ export function constructionComplete(context: FeatureOperationContext): FeatureO
 // --- public land grants ----------------------------------------------------------------------
 
 /**
- * One grant. Auction and listed parcels need only the grantee's call; a negotiated lease needs the
- * grantee and the holder of a competent office to call with the same price.
+ * One grant. Auction and listed parcels need only the grantee's call; a negotiated lease and a
+ * homestead allocation need the grantee and the holder of a competent office to consent (the
+ * homestead fee is the published small fee, not a negotiated market price).
  */
 export function landGrant(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.w3?.landGrant;
@@ -216,9 +217,15 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   if (!isName(p['parcelId'])) return refuse('land-grant:parcelId');
   const parcel = terms.parcels?.find((entry) => entry.parcelId === p['parcelId']);
   if (parcel === undefined) return refuse('land-grant:unknown-parcel');
-  if (!isPositive(p['offer'])) return refuse('land-grant:offer');
+  const offer =
+    parcel.method === 'homestead-allocation'
+      ? parcel.floorPrice
+      : isPositive(p['offer'])
+        ? p['offer']
+        : undefined;
+  if (offer === undefined) return refuse('land-grant:offer');
   const world = context.state.world;
-  if (parcel.method !== 'negotiated-lease') {
+  if (parcel.method !== 'negotiated-lease' && parcel.method !== 'homestead-allocation') {
     const granteeId = p['granteeId'] ?? context.actorId;
     if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
     if (!actsFor(context, granteeId)) return refuse('land-grant:grantee-must-be-caller');
@@ -228,18 +235,21 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
       grantId: idFrom(context, 'grantId', 'land-grant'),
       parcelId: parcel.parcelId,
       granteeId,
-      offer: p['offer'],
+      offer,
       at: nowOf(context),
     });
     if (!handled.accepted) return refuse(handled.reason);
     return factsCommit(context, 'feature.land-grant', handled.facts, handled.data);
   }
-  // Negotiated lease: the office holder names the grantee, the grantee names the office holder.
+  // Negotiated lease / homestead allocation: the office holder names the grantee, the grantee
+  // names the office holder; acceptance carries the grant.
   const office = officeHolder(world, terms.grantOfficeIds);
   if (office === undefined) return refuse('land-grant:no-competent-office');
   const asOffice = holdsOffice(world, context.actorId, terms.grantOfficeIds);
   const granteeId = asOffice ? p['granteeId'] : context.actorId;
   if (!partyExists(world, granteeId)) return refuse('land-grant:unknown-grantee');
+  if (parcel.method === 'homestead-allocation' && world.agents[granteeId] === undefined)
+    return refuse('land-grant:homestead-local-household-only');
   if (granteeId === office) return refuse('land-grant:office-holder-cannot-grant-to-self');
   const counterpartyId = asOffice ? granteeId : office;
   const grantId = isName(p['grantId']) ? p['grantId'] : `land-grant:${parcel.parcelId}`;
@@ -247,7 +257,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
     grantId,
     parcelId: parcel.parcelId,
     granteeId,
-    offer: p['offer'],
+    offer,
   });
   if (!gate.ready) return gate.outcome;
   const handled = handleLandGrant({
@@ -256,7 +266,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
     grantId,
     parcelId: parcel.parcelId,
     granteeId,
-    offer: p['offer'],
+    offer,
     negotiatedConsent: true,
     at: nowOf(context),
   });

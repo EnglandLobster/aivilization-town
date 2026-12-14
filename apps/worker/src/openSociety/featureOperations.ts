@@ -210,6 +210,8 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
   if (operation === 'land.grant') {
     const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
     const offer = typeof payload['offer'] === 'number' ? payload['offer'] : undefined;
+    if (payload['homestead'] === true)
+      return `申请宅基地 ${parcelId}${offer === undefined ? '' : `，宅基地分配费 ${yuanText(offer)}`}`;
     return `申请批地 ${parcelId}${offer === undefined ? '' : `，报价 ${yuanText(offer)}`}`;
   }
   const args = JSON.stringify(payload);

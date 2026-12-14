@@ -152,22 +152,28 @@ export const COUNTY_V2_BUILT_STOCK: CountyV2BuiltStockTerms = deepFreeze({
   version: 'built-stock-v1',
   specs: [
     {
+      // Rural self-built brick house: about 1,039 元/㎡ at the county reference prices,
+      // inside the 1,000–1,500 元/㎡ rural self-build band (2026-12-14 calibration):
+      // bricks ~350/sqm (no longer 3,200/sqm); the model has no separate rebar, sand, doors,
+      // windows or labour line, so the other materials stand for those missing inputs.
       specId: 'old-brick',
-      materialCosts: { 砖: 3.2, 水泥: 0.18, 板材: 0.25, 修缮耗材: 0.02 },
+      materialCosts: { 砖: 0.35, 水泥: 0.45, 板材: 0.5, 修缮耗材: 0.05 },
       maxFloors: 2,
       maxFloorAreaM2: 260,
       designLifeMs: 40 * YEAR_MS,
     },
     {
+      // Frame house: about 1,216 元/㎡ (steel 25 kg/sqm at the county 5.4 元/kg price).
       specId: 'new-frame',
-      materialCosts: { 砖: 2.4, 水泥: 0.35, 板材: 0.2, 钢材: 0.12, 修缮耗材: 0.02 },
+      materialCosts: { 砖: 0.35, 水泥: 0.55, 板材: 0.5, 钢材: 25, 修缮耗材: 0.05 },
       maxFloors: 4,
       maxFloorAreaM2: 460,
       designLifeMs: 70 * YEAR_MS,
     },
     {
+      // Workshop shed: about 1,087 元/㎡.
       specId: 'workshop-shed',
-      materialCosts: { 砖: 1.8, 板材: 0.5, 钢材: 0.08, 修缮耗材: 0.03 },
+      materialCosts: { 砖: 0.25, 板材: 0.65, 钢材: 18, 修缮耗材: 0.05 },
       maxFloors: 1,
       maxFloorAreaM2: 800,
       designLifeMs: 30 * YEAR_MS,

@@ -6,10 +6,12 @@
  *   office decides applications (the base town's elected seat, or the constitution's seated
  *   `office-mayor` in a town without base offices), and a granted
  *   permit stays good for 180 days.
- * - Land grants: three public parcels on offer, one per closed method, one in each district. The
- *   prices are published parcel data (yuan), calibrated to the county's own ground: the east plot is
- *   an industrial lot sold by a public descending auction, the centre plot a listed shop site and
- *   the west plot a residential lot let by negotiation. Every price goes to the land fund.
+ * - Land grants: market-priced industrial and commercial lots and collectively allocated homestead
+ *   plots for local households. The east plot is an industrial lot sold by a public descending
+ *   auction, the centre plot a listed commercial shop site; both carry the county's market price.
+ *   The west plots are residential homesteads: a local household may apply for one, the town
+ *   reviews it (镇长/office-mayor), and it pays only the published small allocation fee (500元),
+ *   not a market land price. Every price goes to the land fund.
  * - Property: a flat registration fee and a 2% transfer fee to the treasury.
  * - Construction ledger: at most 5% of booked material may end as waste.
  */
@@ -28,11 +30,14 @@ export const COUNTY_V3_PERMITS = deepFreeze({
   changeOfUseFee: 5000,
   authorityOfficeIds: ['mayor', 'office-mayor'],
   permitValidityMs: 180 * DAY,
+  // A common small village/town self-built home (100㎡; 2020 census town housing ~42㎡/person ×
+  // a 2.7-person household ≈114㎡). Residents can still write any area up to the parcel ceiling.
+  defaultFloorAreaSqm: 100,
 } satisfies NonNullable<W3Terms['permits']>);
 
 export const COUNTY_V3_LAND_GRANT = deepFreeze({
   version: 'land-grant-v1',
-  methods: ['judicial-auction', 'listed-floor-price', 'negotiated-lease'],
+  methods: ['judicial-auction', 'listed-floor-price', 'negotiated-lease', 'homestead-allocation'],
   landFundAccountId: 'land-fund',
   parcels: [
     {
@@ -55,15 +60,16 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
       floorPrice: 4_500_000,
       useRightTermMs: 40 * YEAR,
     },
-    {
-      parcelId: 'parcel-grant-west-1',
+    ...['parcel-grant-west-1', 'parcel-grant-west-2', 'parcel-grant-west-3'].map((parcelId) => ({
+      parcelId,
       areaSqm: 200,
       districtId: 'district-west-residential',
-      use: 'residential',
-      method: 'negotiated-lease',
-      floorPrice: 3_000_000,
+      use: 'residential' as const,
+      method: 'homestead-allocation' as const,
+      // 宅基地集体分配只收 500 元工本/测绘费，不是市场地价。
+      floorPrice: 50_000,
       useRightTermMs: 70 * YEAR,
-    },
+    })),
   ],
   grantOfficeIds: ['mayor', 'office-mayor'],
   auctionStepBps: 1_000,

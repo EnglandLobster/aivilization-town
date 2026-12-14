@@ -43,6 +43,7 @@ const METHOD_LABEL: Readonly<Record<string, string>> = {
   'judicial-auction': '司法拍卖',
   'listed-floor-price': '挂牌',
   'negotiated-lease': '协议（需镇长同意）',
+  'homestead-allocation': '宅基地集体分配（缴少量费用，需镇长审核）',
 };
 
 /** The next step of the self-build road for this resident, or none when they do not need it. */
@@ -125,7 +126,7 @@ export function selfBuildPathLines(context: SelfBuildContext): readonly string[]
   );
   if (held !== undefined)
     return [
-      `你持有 ${held.parcelId}（${held.areaSqm}㎡，${USE_LABEL[held.use] ?? held.use}）的使用权：到 政务 App「申请建房开发许可」（写明建筑面积，例如 20㎡）；批下后买齐建材，再到 组织 App「开工盖房」、竣工验收，领到产权后搬进去住。`,
+      `你持有 ${held.parcelId}（${held.areaSqm}㎡，${USE_LABEL[held.use] ?? held.use}）的使用权：到 政务 App「申请建房开发许可」（写明建筑面积，例如 ${permitTerms.defaultFloorAreaSqm ?? 20}㎡）；批下后买齐建材，再到 组织 App「开工盖房」、竣工验收，领到产权后搬进去住。`,
     ];
 
   const pendingLand = Object.values(state.agreements?.agreements ?? {})
@@ -152,8 +153,10 @@ export function selfBuildPathLines(context: SelfBuildContext): readonly string[]
       leg?.kind === 'act' && typeof leg.payload['offer'] === 'number'
         ? leg.payload['offer']
         : undefined;
+    const parcel = (landTerms.parcels ?? []).find((entry) => entry.parcelId === parcelId);
+    const homestead = parcel?.method === 'homestead-allocation';
     return [
-      `你申请的公地 ${parcelId}${offer === undefined ? '' : `（报价 ${yuanText(offer)}）`}在等镇长同意；批下后到 政务 App 申请建房开发许可。`,
+      `你申请的${homestead ? '宅基地' : '公地'} ${parcelId}${offer === undefined ? '' : `（${homestead ? '分配费' : '报价'} ${yuanText(offer)}）`}在等镇长${homestead ? '审核同意' : '同意'}；批下后到 政务 App 申请建房开发许可。`,
     ];
   }
 
@@ -187,7 +190,9 @@ export function selfBuildPathLines(context: SelfBuildContext): readonly string[]
     gap > 1e-9
       ? `你现有现金 ${yuanText(agent.balance)}，还差 ${yuanText(gap)}`
       : `你现有现金 ${yuanText(agent.balance)}`;
+  const homestead = chosen.parcel.method === 'homestead-allocation';
+  const priceLabel = homestead ? '宅基地分配费' : '底价';
   return [
-    `你名下没有自己的房子：想自己盖房，先到 政务 App 申请公地（${chosen.parcel.parcelId}，${USE_LABEL[chosen.parcel.use] ?? chosen.parcel.use}，${METHOD_LABEL[chosen.parcel.method] ?? chosen.parcel.method}，底价 ${yuanText(chosen.price)}；${cash}）；拿到使用权后申请建房开发许可、买齐建材，再到 组织 App「开工盖房」、竣工验收，领到产权后搬进去住。`,
+    `你名下没有自己的房子：想自己盖房，先到 政务 App ${homestead ? '申请宅基地' : '申请公地'}（${chosen.parcel.parcelId}，${USE_LABEL[chosen.parcel.use] ?? chosen.parcel.use}，${METHOD_LABEL[chosen.parcel.method] ?? chosen.parcel.method}，${priceLabel} ${yuanText(chosen.price)}；${cash}）；拿到使用权后申请建房开发许可、买齐建材，再到 组织 App「开工盖房」、竣工验收，领到产权后搬进去住。`,
   ];
 }

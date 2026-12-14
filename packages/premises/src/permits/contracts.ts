@@ -5,7 +5,9 @@
  * constitution may change). New construction, an extension, a change of use or demolition needs a
  * permit first; the holder applies and the competent office grants or refuses inside the published
  * rules, with a reason and a right to sue. Public land is granted only through one of the three
- * closed methods and the price goes to the land fund. A use right and a building title are
+ * closed methods and the price goes to the land fund (homestead allocation is the fourth: a
+ * collective allocation for a local household's own home at a small published fee, not a market
+ * sale). A use right and a building title are
  * registered once per property; a lien (a mortgage or pledge) blocks transfer through the lien slot.
  *
  * Wave 0 freezes the closed sets, the record shapes and structural validators only.
@@ -64,16 +66,19 @@ export type DevelopmentPermitTerms = {
   readonly authorityOfficeIds?: readonly string[];
   /** How long a granted permit may wait for its construction to complete (additive). */
   readonly permitValidityMs?: number;
+  /** The floor area the "apply for a build permit" menu defaults to when no area is written. */
+  readonly defaultFloorAreaSqm?: number;
 };
 
 export const LAND_GRANT_VERSION = 'land-grant-v1' as const;
 export type LandGrantVersion = typeof LAND_GRANT_VERSION;
 
-/** The three closed grant methods; the price always goes to the land fund. */
+/** The four closed grant methods; the price always goes to the land fund. */
 export const LAND_GRANT_METHODS = [
   'judicial-auction',
   'listed-floor-price',
   'negotiated-lease',
+  'homestead-allocation',
 ] as const;
 export type LandGrantMethod = (typeof LAND_GRANT_METHODS)[number];
 

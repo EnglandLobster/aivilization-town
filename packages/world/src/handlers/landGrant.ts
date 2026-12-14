@@ -68,6 +68,8 @@ export function handleLandGrant(input: {
   const parcel = grantableParcel(terms, input.parcelId);
   const balance = propertyPartyBalance(projection, input.granteeId);
   if (balance === undefined) return w3Refused('land-grant:unknown-grantee');
+  if (parcel?.method === 'homestead-allocation' && projection.agents[input.granteeId] === undefined)
+    return w3Refused('land-grant:homestead-local-household-only');
   const decision = decideLandGrant({
     grantId: input.grantId,
     parcel,

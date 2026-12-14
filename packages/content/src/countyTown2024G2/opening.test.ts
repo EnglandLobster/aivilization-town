@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { applyCountyV2Founding, countyTownV2Opening } from '../countyTown2024V2';
+import {
+  applyCountyV2Founding,
+  COUNTY_V2_BUILT_STOCK,
+  COUNTY_V2_GOOD_SPECS,
+  countyTownV2Opening,
+} from '../countyTown2024V2';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 
 const DEFAULT_SEED = 'county-town-2024-v2';
@@ -60,13 +65,17 @@ describe('county-g2 opening tune', () => {
           .reduce((sum, enterprise) => sum + enterprise.employeeIds.length, 0),
       );
 
-      // Household cash has real differences between poor and better-off residents, no extremes.
+      // Household deposits: at the sample county's per-capita level (about 3.5–5 万元), with
+      // real differences between poor and better-off residents and no extreme fortunes.
       const balances = opening.residents.map((resident) => resident.balance).sort((a, b) => a - b);
       const median = balances[Math.floor(balances.length / 2)]!;
       const p90 = balances[Math.floor(balances.length * 0.9)]!;
+      const mean = balances.reduce((sum, balance) => sum + balance, 0) / balances.length;
+      expect(mean).toBeGreaterThan(3_000_000);
+      expect(mean).toBeLessThan(5_500_000);
       expect(median).toBeGreaterThan(0);
       expect(p90).toBeGreaterThan(median * 1.5);
-      expect(balances[balances.length - 1]!).toBeLessThan(10_000_000);
+      expect(balances[balances.length - 1]!).toBeLessThan(20_000_000);
       expect(balances[0]!).toBeLessThan(median / 3);
 
       // Opening balance sheet matches the people and firms it describes.
@@ -129,6 +138,43 @@ describe('county-g2 opening tune', () => {
       }
     });
   }
+
+  test('building material baskets cost like a rural self-built house per square metre', () => {
+    const priceByGood = new Map(
+      COUNTY_V2_GOOD_SPECS.map((good) => [good.name, good.referencePrice] as const),
+    );
+    for (const spec of COUNTY_V2_BUILT_STOCK.specs) {
+      const perSqm = Object.entries(spec.materialCosts).reduce(
+        (sum, [good, quantity]) => sum + quantity * (priceByGood.get(good) ?? 0),
+        0,
+      );
+      expect(perSqm / 100, spec.specId).toBeGreaterThanOrEqual(1_000);
+      expect(perSqm / 100, spec.specId).toBeLessThanOrEqual(1_500);
+    }
+    const oldBrick = COUNTY_V2_BUILT_STOCK.specs.find((spec) => spec.specId === 'old-brick')!;
+    expect(oldBrick.materialCosts['砖']!).toBeLessThan(1);
+  });
+
+  test('a local household gets a home plot at a small allocation fee; commercial and industrial land stay market-priced', () => {
+    const definition = countyTownG2DefinitionFor(150, DEFAULT_SEED);
+    const permits = definition.w3?.permits;
+    const landGrant = definition.w3?.landGrant;
+    expect(permits?.defaultFloorAreaSqm).toBeGreaterThan(40);
+    expect(permits?.defaultFloorAreaSqm).toBeLessThan(200);
+    const homesteads = (landGrant?.parcels ?? []).filter(
+      (parcel) => parcel.method === 'homestead-allocation',
+    );
+    const market = (landGrant?.parcels ?? []).filter(
+      (parcel) => parcel.use === 'commercial' || parcel.use === 'industrial',
+    );
+    expect(homesteads.length).toBeGreaterThan(0);
+    expect(market.length).toBeGreaterThan(0);
+    expect(homesteads.every((parcel) => parcel.use === 'residential')).toBe(true);
+    const homesteadFee = Math.max(...homesteads.map((parcel) => parcel.floorPrice));
+    const cheapestMarket = Math.min(...market.map((parcel) => parcel.floorPrice));
+    expect(homesteadFee * 20).toBeLessThanOrEqual(cheapestMarket);
+    expect(permits?.defaultFloorAreaSqm).toBeLessThanOrEqual(homesteads[0]!.areaSqm);
+  });
 
   test('opening is deterministic per seed and varies with the seed', () => {
     expect(countyG2Opening(150, DEFAULT_SEED)).toEqual(countyG2Opening(150, DEFAULT_SEED));

@@ -95,7 +95,12 @@ export type FranchiseTerms = {
 
 export type LandGrantTerms = {
   readonly version: 'land-grant-v1';
-  readonly methods: readonly ('judicial-auction' | 'listed-floor-price' | 'negotiated-lease')[];
+  readonly methods: readonly (
+    | 'judicial-auction'
+    | 'listed-floor-price'
+    | 'negotiated-lease'
+    | 'homestead-allocation'
+  )[];
   readonly landFundAccountId?: string;
   /** Block Ⅱ (additive): the public parcels on offer, each with its method and published prices. */
   readonly parcels?: readonly GrantableParcel[];
@@ -306,7 +311,14 @@ function assertLandGrantTerms(terms: LandGrantTerms): void {
   if (!isArrayOf<LandGrantTerms['methods'][number]>(terms.methods) || terms.methods.length === 0)
     throw new Error('methods');
   for (const method of terms.methods)
-    if (!['judicial-auction', 'listed-floor-price', 'negotiated-lease'].includes(method))
+    if (
+      ![
+        'judicial-auction',
+        'listed-floor-price',
+        'negotiated-lease',
+        'homestead-allocation',
+      ].includes(method)
+    )
       throw new Error('method');
   if (terms.landFundAccountId !== undefined && typeof terms.landFundAccountId !== 'string')
     throw new Error('fund');
@@ -489,6 +501,9 @@ export function assertW3Terms(terms: W3Terms): void {
     part('permits', () => {
       if (!isRecord(terms.permits) || terms.permits.version !== 'development-permit-v1')
         throw new Error('version');
+      const area = terms.permits.defaultFloorAreaSqm;
+      if (area !== undefined && (typeof area !== 'number' || !Number.isFinite(area) || area <= 0))
+        throw new Error('default-floor-area');
     });
   if (terms.landGrant !== undefined)
     part('landGrant', () => assertLandGrantTerms(terms.landGrant!));

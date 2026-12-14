@@ -421,8 +421,9 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     id: 'housing.self-build-home-for-a-resident-without-a-title',
     domain: '城市生长',
     title:
-      '名下无房的居民在简报看到盖房路 → 政务 App 协议申请住宅公地（镇长在待办里答应、价款进土地基金、货币守恒）→ 政务 App 申请建房开发许可、镇长批准 → 外地买料 → 组织 App 开工 → 竣工验收领产权（建材守恒）→ 搬进新家（重放一致）',
+      '150 人镇：名下无房的居民在简报看到盖房路 → 政务 App 申请宅基地（集体分配、只收少量分配费、镇长在待办里答应、费用进土地基金、货币守恒）→ 政务 App 按默认自建房面积申请建房开发许可、镇长批准 → 外地买料 → 组织 App 开工 → 竣工验收领产权（建材守恒）→ 搬进新家（重放一致）',
     role: '名下无房的居民（建房人）+ 镇长',
+    count: 150,
     run: async (h) => {
       const registryBefore = propertyRegistryOf(h.runtime.state.world);
       const titleHolders = new Set(
@@ -457,9 +458,9 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       if (roadLine === undefined)
         return { ok: false, step: '简报显示盖房路', reason: 'self-build-road-not-in-brief' };
 
-      const funded = await ensureFundsViaGive(h, builder, 10_000_000);
+      const funded = await ensureFundsViaGive(h, builder, 18_000_000);
       h.record(
-        '筹集批地与建房资金（真实转账）',
+        '筹集自家积蓄、借款或几家合起来的建房资金（真实转账）',
         funded,
         `余额=${h.agent(builder).balance / 100}元`,
       );
@@ -477,14 +478,13 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       const builderBeforeGrant = h.agent(builder).balance;
 
       const appliedLand = await h.pickAndDo(builder, {
-        step: '政务 App 协议申请住宅公地 parcel-grant-west-1',
+        step: '政务 App 申请宅基地 parcel-grant-west-1',
         app: '政务',
         more: true,
-        match: /^协议申请公地 parcel-grant-west-1/u,
-        amount: `${expectedLandPrice / 100} 元`,
+        match: /^申请宅基地 parcel-grant-west-1/u,
       });
       if (!appliedLand.ok)
-        return { ok: false, step: '协议申请公地', reason: 'land-grant-proposal-failed' };
+        return { ok: false, step: '申请宅基地', reason: 'land-grant-proposal-failed' };
 
       const landProposal = Object.values(h.runtime.state.agreements?.agreements ?? {}).find(
         (agreement) =>
@@ -500,26 +500,30 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         (line) =>
           landProposal !== undefined &&
           line.includes(landProposal.id) &&
-          /申请批地/u.test(line) &&
+          /申请宅基地/u.test(line) &&
           /答应/u.test(line),
       );
       h.record(
-        '镇长在待办里收到这份批地申请（可答应）',
+        '镇长在待办里收到这份宅基地申请（可答应）',
         mayorSeesLand,
         landProposal === undefined
-          ? '未生成批地约定'
+          ? '未生成宅基地约定'
           : `${landProposal.id}：${(mayorBrief.pendingRequests?.lines ?? []).find((line) => line.includes(landProposal.id))?.slice(0, 120) ?? '无'}`,
       );
       if (!mayorSeesLand || landProposal === undefined)
-        return { ok: false, step: '镇长收到批地申请', reason: 'land-proposal-not-in-mayor-brief' };
+        return {
+          ok: false,
+          step: '镇长收到宅基地申请',
+          reason: 'land-proposal-not-in-mayor-brief',
+        };
 
       const approvedLand = await h.pickAndDo(mayor, {
-        step: '镇长在待办里答应批地',
+        step: '镇长在待办里答应宅基地分配',
         more: true,
         match: new RegExp(`^答应 ${landProposal.id}`, 'u'),
       });
       if (!approvedLand.ok)
-        return { ok: false, step: '镇长答应批地', reason: 'land-grant-accept-failed' };
+        return { ok: false, step: '镇长答应宅基地分配', reason: 'land-grant-accept-failed' };
 
       const registryAfterGrant = propertyRegistryOf(h.runtime.state.world);
       const useRight = Object.values(registryAfterGrant.records).find(
@@ -536,22 +540,32 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         paidForLand === expectedLandPrice &&
         h.moneySupply() === moneyBeforeGrant;
       h.record(
-        '批地款全额进土地基金、拿使用权、流通总量守恒',
+        '宅基地分配费全额进土地基金、拿使用权、流通总量守恒',
         grantOk,
         `支付=${paidForLand / 100}元 土地基金+${landFundGain / 100}元 使用权=${useRight?.propertyId ?? '无'}`,
       );
       if (!grantOk)
         return { ok: false, step: '核对批地结果', reason: 'land-grant-invariant-failed' };
 
-      const buildArea = 20;
+      const permitTerms = h.runtime.townDefinition.w3!.permits!;
+      const buildArea = permitTerms.defaultFloorAreaSqm ?? 100;
       const applyPermit = await h.pickAndDo(builder, {
-        step: `政务 App 申请建房开发许可（住宅 ${buildArea}㎡）`,
+        step: `政务 App 申请建房开发许可（不写面积，按默认 ${buildArea}㎡）`,
         app: '政务',
         more: true,
         match: /^申请建房开发许可（地块 parcel-grant-west-1/u,
-        quantity: String(buildArea),
       });
-      if (!applyPermit.ok)
+      const filedPermit = Object.values(
+        w3PropertyStateOf(h.runtime.state.world).permits ?? {},
+      ).find(
+        (permit) => permit.applicantId === builder && permit.parcelId === 'parcel-grant-west-1',
+      );
+      h.record(
+        '不写面积按默认自建房面积申请许可',
+        applyPermit.ok && filedPermit?.floorAreaSqm === buildArea,
+        `许可面积=${filedPermit?.floorAreaSqm ?? '无'} 默认=${buildArea}`,
+      );
+      if (!applyPermit.ok || filedPermit?.floorAreaSqm !== buildArea)
         return { ok: false, step: '申请建房许可', reason: 'permit-apply-failed' };
 
       const builderAppliedBrief = h.runtime.context(builder) as {

@@ -12,7 +12,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test('a resident without a title sees the self-build road and its cash gap; a title holder does not', () => {
+test('a resident without a title sees the self-build road, its fee and cash; a title holder does not', () => {
   const dir = mkdtempSync(join(tmpdir(), 'g2-self-build-path-'));
   dirs.push(dir);
   const manifest = createTownManifest({
@@ -44,7 +44,8 @@ test('a resident without a title sees the self-build road and its cash gap; a ti
     expect(road).toBeDefined();
     expect(road).toContain('parcel-grant-west-1');
     expect(road).toContain('盖房');
-    expect(road).toContain('还差');
+    expect(road).toContain('宅基地');
+    expect(road).toContain('现有现金');
 
     const ownerLines = contextOf(withTitle!).placeMenu?.lines ?? [];
     expect(ownerLines.some((line) => /名下没有自己的房子/u.test(line))).toBe(false);

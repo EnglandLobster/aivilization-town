@@ -146,6 +146,24 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
               call: ({ amountCents }) =>
                 feature('land.grant', { parcelId: parcel.parcelId, offer: amountCents / 100 }),
             });
+          } else if (
+            parcel.method === 'homestead-allocation' &&
+            office !== undefined &&
+            office !== c.actorId &&
+            agent.balance + 1e-9 >= parcel.floorPrice
+          ) {
+            out.push({
+              identity: ['w3-land-grant', parcel.parcelId],
+              snapshot: [parcel.floorPrice, office],
+              unitPriceCents: parcel.floorPrice,
+              label: `申请宅基地 ${parcel.parcelId}（${parcel.areaSqm}㎡，${USE_LABEL[parcel.use]}，本镇户口集体分配，缴宅基地分配费 ${yuanText(parcel.floorPrice)}；由 ${nameOf(c, office)} 审核同意）`,
+              call: () =>
+                feature('land.grant', {
+                  parcelId: parcel.parcelId,
+                  offer: parcel.floorPrice / 100,
+                  homestead: true,
+                }),
+            });
           }
         }
       }
@@ -180,7 +198,7 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
           if (openParcelIds.has(parcel.parcelId)) continue;
           if (parcelRightHolder(registry, parcel.parcelId, 'use-right') !== c.actorId) continue;
           const maxArea = Math.floor(permitTerms.maximumFloorAreaRatio * parcel.areaSqm);
-          const defaultArea = Math.min(parcel.areaSqm, maxArea);
+          const defaultArea = Math.min(permitTerms.defaultFloorAreaSqm ?? parcel.areaSqm, maxArea);
           out.push({
             identity: ['w3-permit-apply-build', parcel.parcelId],
             snapshot: [parcel.use, maxArea],

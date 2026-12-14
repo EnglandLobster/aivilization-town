@@ -12,8 +12,10 @@
  *   the opening leaves without work; state-owned power and water keep their opening setup;
  * - firm capital: working capital scaled with the band and with each firm's opening payroll
  *   (`HIRING_BUFFER_CENTS_PER_EMPLOYEE`), so a firm can pay its people and its first inputs;
- * - household cash: balances by what a person is in town (proprietor, wage earner, elder, person
- *   without work, student) instead of one flat lottery for every adult, so the town has plain
+ * - household deposits: balances by what a person is in town (proprietor, wage earner, elder,
+ *   person without work, student) instead of one flat lottery for every adult, calibrated to the
+ *   sample county's per-capita household deposits of about 3.5–5 万元 (`TOWN_SNAPSHOT_2024.md`;
+ *   `snapshot-2024-calibration.md`: 新田 ~48,700 元 per resident), so the town has plain
  *   differences between poor and better-off households without extremes;
  * - homes: households are packed within each home's opening capacity (`g2HomeCapacity`): 20 beds
  *   per home in the 150 band and 40 in the 300 band, about 94% taken, so a lodger fits while a
@@ -302,23 +304,25 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
     const owner = ownerByResident.get(resident.id);
     let balance: number;
     if (resident.ageDays < 18 * 365) {
-      // A student's allowance: enough for a week's food, never a purse to live on.
-      balance = within(rng, 200_000, 2_000_000);
+      // A student's allowance: enough for a term's food and pocket money, never a household purse.
+      balance = within(rng, 100_000, 500_000);
     } else if (resident.retired || resident.ageDays >= 60 * 365) {
-      balance = within(rng, 800_000, 3_000_000);
+      balance = within(rng, 4_000_000, 9_000_000);
     } else if (owner !== undefined) {
       balance =
         owner.ownership === 'state-owned'
-          ? within(rng, 1_500_000, 3_000_000)
-          : within(rng, 2_500_000, 7_500_000);
+          ? within(rng, 3_500_000, 7_000_000)
+          : within(rng, 4_000_000, 13_000_000);
     } else if (resident.job !== null) {
       const dailyWage =
         contractByEmployee.get(resident.id)?.dailyWage ??
         countyV2OccupationWage(resident.job) ??
         12_000;
-      balance = wholeYuan(dailyWage * (35 + rng.nextFloat() * 50));
+      // A town wage earner's deposits: five to ten months of pay (county snapshot: per-capita
+      // household deposits about 3.5–5 万元, savings rate 24–32%).
+      balance = wholeYuan(dailyWage * (150 + rng.nextFloat() * 150));
     } else {
-      balance = within(rng, 80_000, 1_200_000);
+      balance = within(rng, 1_000_000, 4_500_000);
     }
     balances.set(resident.id, balance);
   }

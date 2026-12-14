@@ -1,14 +1,16 @@
 /**
  * Public land grants (W2a base debt `lease:grant-policy-required`, RFC W3 §4 D10).
  *
- * The town grants public land through exactly one of three closed methods and the price always goes
+ * The town grants public land through exactly one of four closed methods and the price always goes
  * to the dedicated land fund:
  *
  * - `judicial-auction`: a public descending ladder from the listed starting price, one step per
  *   listing window, never below the floor; the first acceptance takes it at the current ask;
  * - `listed-floor-price`: a published floor; any offer at or above it takes the parcel at the offer;
  * - `negotiated-lease`: a price the grantee and the competent office both consented to, never
- *   below the published floor.
+ *   below the published floor;
+ * - `homestead-allocation`: a local household's collective allocation of a home plot at the
+ *   published small fee (not a market price), still needing the competent office's consent.
  *
  * The method and the prices are published parcel data, never a land-price score the code invents.
  * Pure decisions; no clock, randomness or I/O.
@@ -117,7 +119,7 @@ export function decideLandGrant(input: {
   readonly granteeId: string;
   readonly offer: number;
   readonly auction: LandAuctionSettings;
-  /** Negotiated lease only: both the grantee and a competent office consented to the offer. */
+  /** Negotiated lease / homestead allocation: the grantee and a competent office consented. */
   readonly negotiatedConsent?: boolean;
   readonly at: number;
 }): LandGrantDecision {
@@ -146,6 +148,12 @@ export function decideLandGrant(input: {
       if (input.negotiatedConsent !== true) return refuse('land-grant:negotiation-not-agreed');
       if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
       price = roundCents(input.offer);
+      break;
+    case 'homestead-allocation':
+      if (input.negotiatedConsent !== true) return refuse('land-grant:allocation-not-agreed');
+      if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
+      // Collective allocation charges the published small fee, never a negotiated premium.
+      price = roundCents(parcel.floorPrice);
       break;
   }
   const grant: LandGrant = {

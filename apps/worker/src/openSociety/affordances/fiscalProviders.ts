@@ -105,6 +105,8 @@ function actLabel(action: PublicAction): string {
       return `调整低保标准（兜底线 ${yuanText(action.terms.minimumBalance)}，最高补 ${yuanText(action.terms.maxSubsidy)}）`;
     case 'set-sector-tax':
       return `调整行业税率`;
+    case 'set-state-owned':
+      return `调整国营企业 ${action.terms.enterpriseId}（管事人 ${action.terms.managerAgentId}，${action.terms.commodity}限价 ${yuanText(action.terms.minPrice)}～${yuanText(action.terms.maxPrice)}，日兜底上限 ${yuanText(action.terms.dailySubsidyCap)}）`;
     default:
       return action.kind;
   }
@@ -248,6 +250,116 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
             },
           }),
         });
+      }
+
+      if (authority.grant.actions.includes('set-state-owned') && w.stateOwned !== undefined) {
+        const soRev = publicParameterRevision(
+          authority.proposals,
+          'set-state-owned',
+          offices?.acts,
+        );
+        for (const rec of Object.values(w.stateOwned.enterprises).sort((a, b) =>
+          a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+        )) {
+          const firm = w.enterprises[rec.enterpriseId];
+          if (firm === undefined || firm.status === 'closed') continue;
+          const managerId = firm.ownerAgentId;
+          out.push({
+            identity: ['propose-so-price', rec.enterpriseId],
+            snapshot: [soRev, rec.minPrice, rec.maxPrice],
+            label: `发起提案：调整国营${firm.name}的${rec.commodity}最高限价（现 ${yuanText(rec.minPrice)}～${yuanText(rec.maxPrice)}；amount=新最高价元，全镇投票到 ${timeText(closesAt, day)}，通过后生效）`,
+            needs: 'amount',
+            call: ({ amountCents, newId }) => {
+              const maxPrice = Math.max(1, amountCents);
+              const minPrice = Math.min(rec.minPrice, maxPrice);
+              return {
+                name: 'governance.propose',
+                arguments: {
+                  id: newId,
+                  text: `提议调整国营${firm.name}的${rec.commodity}限价为 ${yuanText(minPrice)}～${yuanText(maxPrice)}`,
+                  action: writtenAction({
+                    kind: 'set-state-owned',
+                    expectedRevision: soRev,
+                    terms: {
+                      version: 'public-state-owned-v1',
+                      enterpriseId: rec.enterpriseId,
+                      managerAgentId: managerId,
+                      dailySubsidyCap: rec.dailySubsidyCap,
+                      cashFloor: rec.cashFloor,
+                      commodity: rec.commodity,
+                      minPrice,
+                      maxPrice,
+                    },
+                  }),
+                  closesAt,
+                  expectedProcedureRevision: authority.procedureRevision,
+                },
+              };
+            },
+          });
+          out.push({
+            identity: ['propose-so-subsidy', rec.enterpriseId],
+            snapshot: [soRev, rec.dailySubsidyCap],
+            label: `发起提案：调整国营${firm.name}每日财政兜底上限（现 ${yuanText(rec.dailySubsidyCap)}/天，底线 ${yuanText(rec.cashFloor)}；amount=新每日上限元，全镇投票到 ${timeText(closesAt, day)}）`,
+            needs: 'amount',
+            call: ({ amountCents, newId }) => ({
+              name: 'governance.propose',
+              arguments: {
+                id: newId,
+                text: `提议调整国营${firm.name}每日财政兜底上限为 ${yuanText(amountCents)}`,
+                action: writtenAction({
+                  kind: 'set-state-owned',
+                  expectedRevision: soRev,
+                  terms: {
+                    version: 'public-state-owned-v1',
+                    enterpriseId: rec.enterpriseId,
+                    managerAgentId: managerId,
+                    dailySubsidyCap: amountCents,
+                    cashFloor: rec.cashFloor,
+                    commodity: rec.commodity,
+                    minPrice: rec.minPrice,
+                    maxPrice: rec.maxPrice,
+                  },
+                }),
+                closesAt,
+                expectedProcedureRevision: authority.procedureRevision,
+              },
+            }),
+          });
+          out.push({
+            identity: ['propose-so-manager', rec.enterpriseId],
+            snapshot: [soRev, managerId],
+            label: `发起提案：更换国营${firm.name}的管事人（现任 ${nameOf(c, managerId)} ${managerId}；to=新管事人居民 ID，全镇投票到 ${timeText(closesAt, day)}）`,
+            asks: ['to'],
+            call: ({ to, newId }) => {
+              const target = (to ?? '').trim();
+              if (target === '') throw new ToolRefusal('manager-resident-id-required');
+              return {
+                name: 'governance.propose',
+                arguments: {
+                  id: newId,
+                  text: `提议任命 ${target} 接任国营${firm.name}管事人`,
+                  action: writtenAction({
+                    kind: 'set-state-owned',
+                    expectedRevision: soRev,
+                    terms: {
+                      version: 'public-state-owned-v1',
+                      enterpriseId: rec.enterpriseId,
+                      managerAgentId: target,
+                      dailySubsidyCap: rec.dailySubsidyCap,
+                      cashFloor: rec.cashFloor,
+                      commodity: rec.commodity,
+                      minPrice: rec.minPrice,
+                      maxPrice: rec.maxPrice,
+                    },
+                  }),
+                  closesAt,
+                  expectedProcedureRevision: authority.procedureRevision,
+                },
+              };
+            },
+          });
+        }
       }
 
       // (d) Elected mayor's executive levers (set-tax, set-budget, set-employment, set-subsidy,
@@ -464,6 +576,86 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
               };
             },
           });
+        }
+
+        // set-state-owned (mayor adjusts state-owned utility price ceiling, subsidy cap, or manager)
+        if (office.actions.includes('set-state-owned') && w.stateOwned !== undefined) {
+          const soRev = publicParameterRevision(
+            authority.proposals,
+            'set-state-owned',
+            offices?.acts,
+          );
+          for (const rec of Object.values(w.stateOwned.enterprises).sort((a, b) =>
+            a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+          )) {
+            const firm = w.enterprises[rec.enterpriseId];
+            if (firm === undefined || firm.status === 'closed') continue;
+            const managerId = firm.ownerAgentId;
+            out.push({
+              identity: ['office-so-subsidy', seat.officeId, rec.enterpriseId],
+              snapshot: [soRev, rec.dailySubsidyCap],
+              label: `以${title}身份调整国营${firm.name}每日财政兜底上限（现 ${yuanText(rec.dailySubsidyCap)}/天；amount=新每日上限元，单日变动不超过 2 倍，公示后生效）`,
+              needs: 'amount',
+              call: ({ amountCents }) => {
+                const action: PublicAction = {
+                  kind: 'set-state-owned',
+                  expectedRevision: soRev,
+                  terms: {
+                    version: 'public-state-owned-v1',
+                    enterpriseId: rec.enterpriseId,
+                    managerAgentId: managerId,
+                    dailySubsidyCap: amountCents,
+                    cashFloor: rec.cashFloor,
+                    commodity: rec.commodity,
+                    minPrice: rec.minPrice,
+                    maxPrice: rec.maxPrice,
+                  },
+                };
+                if (!officeActionAllowed(c, action))
+                  throw new ToolRefusal('public-office-parameter-step-too-large');
+                return {
+                  name: 'governance.act',
+                  arguments: {
+                    office: seat.officeId,
+                    text: `调整国营${firm.name}每日财政兜底上限为 ${yuanText(amountCents)}`,
+                    action: writtenAction(action),
+                  },
+                };
+              },
+            });
+            out.push({
+              identity: ['office-so-manager', seat.officeId, rec.enterpriseId],
+              snapshot: [soRev, managerId],
+              label: `以${title}身份任命国营${firm.name}新管事人（现任 ${nameOf(c, managerId)} ${managerId}；to=新管事人居民 ID，公示后生效）`,
+              asks: ['to'],
+              call: ({ to }) => {
+                const target = (to ?? '').trim();
+                if (target === '') throw new ToolRefusal('manager-resident-id-required');
+                const action: PublicAction = {
+                  kind: 'set-state-owned',
+                  expectedRevision: soRev,
+                  terms: {
+                    version: 'public-state-owned-v1',
+                    enterpriseId: rec.enterpriseId,
+                    managerAgentId: target,
+                    dailySubsidyCap: rec.dailySubsidyCap,
+                    cashFloor: rec.cashFloor,
+                    commodity: rec.commodity,
+                    minPrice: rec.minPrice,
+                    maxPrice: rec.maxPrice,
+                  },
+                };
+                return {
+                  name: 'governance.act',
+                  arguments: {
+                    office: seat.officeId,
+                    text: `任命 ${target} 接任国营${firm.name}管事人`,
+                    action: writtenAction(action),
+                  },
+                };
+              },
+            });
+          }
         }
 
         // District utility network expansion (mayor / official commissions a contractor).
@@ -757,6 +949,24 @@ export function govLines(c: AffordanceContext): string[] {
       ? `低保已开启（流动资产低于 ${yuanText(subsidy.minimumBalance)} 最高补 ${yuanText(subsidy.maxSubsidy)}，核查银行存款）`
       : '低保未开启';
   lines.push(`公共救济：${reliefText}；${subsidyText}。`);
+  if (w.stateOwned !== undefined) {
+    const items = Object.values(w.stateOwned.enterprises)
+      .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
+      .map((rec) => {
+        const firm = w.enterprises[rec.enterpriseId];
+        const title = firm?.name ?? rec.enterpriseId;
+        const mgr =
+          firm === undefined
+            ? '空缺'
+            : w.agents[firm.ownerAgentId] === undefined
+              ? `空缺（原 ${firm.ownerAgentId} 已离镇/去世）`
+              : `${nameOf(c, firm.ownerAgentId)}（${firm.ownerAgentId}）`;
+        const shortfall =
+          rec.unpaidSubsidyCents > 0 ? `，财政欠补 ${yuanText(rec.unpaidSubsidyCents)}` : '';
+        return `${title}：管事人 ${mgr}，现金 ${yuanText(Math.round(firm?.balance ?? 0))}，${rec.commodity}限价 ${yuanText(rec.minPrice)}～${yuanText(rec.maxPrice)}，日兜底上限 ${yuanText(rec.dailySubsidyCap)}（底线 ${yuanText(rec.cashFloor)}，累补 ${yuanText(rec.cumulativeSubsidyCents)}${shortfall}）`;
+      });
+    if (items.length > 0) lines.push(`国营公用事业（归镇所有，不可注销）：${items.join('；')}。`);
+  }
   const offices = authority.offices;
   if (offices !== undefined) {
     const seated = offices.offices.map((o) => {

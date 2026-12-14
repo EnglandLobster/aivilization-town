@@ -123,6 +123,8 @@ export type CountyV2Enterprise = {
   readonly buildings: readonly string[];
   /** firm-production-v1: what its people make when they come to work; absent: it only sells. */
   readonly productionRecipeId?: string;
+  /** Ownership class; absent means `'private'`. */
+  readonly ownership?: 'private' | 'state-owned';
   readonly note: string;
 };
 

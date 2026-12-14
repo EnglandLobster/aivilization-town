@@ -22,7 +22,9 @@ import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 import {
   assertValidEnterpriseState,
   isEnterpriseOperational,
+  isStateOwnedEnterprise,
   normalizeEnterpriseState,
+  type EnterpriseOwnership,
   type EnterpriseState,
 } from './model';
 
@@ -44,6 +46,14 @@ export type EnterpriseDomainEvent =
       readonly industryTag?: string;
       /** The line it opens with (a recipe of its trade); absent: none yet. */
       readonly productionRecipeId?: string;
+      /** Ownership class; absent means `'private'`. */
+      readonly ownership?: EnterpriseOwnership;
+    }
+  /** Town governance appoints or replaces the resident manager of a state-owned enterprise. */
+  | {
+      readonly type: 'EnterpriseManagerChanged';
+      readonly managerAgentId: AgentId;
+      readonly changedAt: number;
     }
   /** firm-production-v1: the owner changes what the firm's work makes. */
   | {
@@ -122,6 +132,7 @@ export function decideFoundEnterprise(input: {
   readonly placeId?: string;
   readonly industryTag?: string;
   readonly productionRecipeId?: string;
+  readonly ownership?: EnterpriseOwnership;
 }): EnterpriseDecision {
   assertValidEnterprisePolicy(input.policy);
   if (input.existing !== undefined) {
@@ -152,6 +163,9 @@ export function decideFoundEnterprise(input: {
     ...(input.productionRecipeId === undefined
       ? {}
       : { productionRecipeId: input.productionRecipeId }),
+    ...(input.ownership === undefined || input.ownership === 'private'
+      ? {}
+      : { ownership: input.ownership }),
   });
 }
 
@@ -364,6 +378,9 @@ export function decideCloseEnterprise(input: {
   if (enterprise.status === 'closed') {
     return rejected('enterprise is already closed');
   }
+  if (isStateOwnedEnterprise(enterprise)) {
+    return rejected('state-owned-enterprise-cannot-close');
+  }
   const authority = enterpriseManagementAuthority(
     enterprise,
     input.actorAgentId,
@@ -403,6 +420,9 @@ export function decideCloseEnterpriseOnOwnerDeparture(input: {
   if (enterprise.status === 'closed') {
     return rejected('enterprise is already closed');
   }
+  if (isStateOwnedEnterprise(enterprise)) {
+    return rejected('state-owned-enterprise-cannot-close');
+  }
   if (enterpriseRequiresManagement(enterprise))
     return rejected('enterprise-controlled-succession-required');
   if (enterprise.ownerAgentId !== input.ownerAgentId) {
@@ -440,6 +460,9 @@ export function applyEnterpriseDomainEvent(
       ...(event.productionRecipeId === undefined
         ? {}
         : { productionRecipeId: event.productionRecipeId }),
+      ...(event.ownership === undefined || event.ownership === 'private'
+        ? {}
+        : { ownership: event.ownership }),
     });
   }
   if (state === undefined) {
@@ -459,6 +482,18 @@ export function applyEnterpriseDomainEvent(
   switch (event.type) {
     case 'EnterpriseControlChanged':
       return applyEnterpriseControlEvent(current, event);
+    case 'EnterpriseManagerChanged':
+      if (!isStateOwnedEnterprise(current)) {
+        throw new Error('state-owned-enterprise-required');
+      }
+      if (current.status === 'closed') {
+        throw new Error('enterprise is closed');
+      }
+      return normalizeEnterpriseState({
+        ...current,
+        ownerAgentId: event.managerAgentId,
+        ownershipShares: { [event.managerAgentId]: 1 },
+      });
     case 'EnterpriseProductionEmploymentAssigned':
       return applyProductionEmploymentEvent(current, event);
     case 'EnterpriseEarnedPayrollEnabled':

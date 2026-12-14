@@ -64,6 +64,9 @@ export function applyEnterpriseProjectionEvent(
               ...(event.payload.productionRecipeId === undefined
                 ? {}
                 : { productionRecipeId: event.payload.productionRecipeId }),
+              ...(event.payload.ownership === undefined || event.payload.ownership === 'private'
+                ? {}
+                : { ownership: event.payload.ownership }),
             }),
           ),
         },

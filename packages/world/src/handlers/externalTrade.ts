@@ -18,6 +18,7 @@ import type { ExternalTradeActor, WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import { outsideMarketRefusal } from '../townFacilities';
+import { stateOwnedExportRefusal } from '../stateOwned';
 import { townExternalTradeAnchors } from '../townSafeguards';
 import {
   makeEvent,
@@ -152,6 +153,17 @@ function settleExternalTrade(
       `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}`,
     );
   const quantity = resolved.quantity;
+  if (direction === 'export' && payload.asEnterpriseId !== undefined) {
+    const reserveRefusal = stateOwnedExportRefusal(
+      input.projection,
+      payload.asEnterpriseId,
+      payload.commodityName,
+      quantity,
+    );
+    if (reserveRefusal !== undefined) {
+      return rejectCommand(input, commandType, reserveRefusal);
+    }
+  }
 
   const balanceBefore =
     input.projection.externalTrade?.balancesByCommodity[payload.commodityName] ?? 0;

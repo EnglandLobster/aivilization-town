@@ -134,6 +134,7 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
       ...(site.productionRecipeId === undefined
         ? {}
         : { productionRecipeId: site.productionRecipeId }),
+      ...(site.ownership === undefined ? {} : { ownership: site.ownership }),
       existing: undefined,
       enterpriseId: firm.enterpriseId,
       name: firm.name,

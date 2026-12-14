@@ -58,6 +58,7 @@ import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
 import { withG2StandingCrops } from './standingCrops';
+import { withG2StateOwned, withG2StateOwnedOpening } from './stateOwned';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
@@ -107,6 +108,7 @@ const G2_OFFICES = [
       'set-subsidy',
       'set-sector-tax',
       'set-commons-rules',
+      'set-state-owned',
     ],
     termMs: 3 * DAY_MS,
     salaryPerDay: 5_000,
@@ -381,14 +383,14 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
   // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
   // in live-run-12 remained at `county-school` and `guardian-household-routine-v1` saw every
   // guardian as away until the children starved.
-  return {
+  return withG2StateOwnedOpening({
     ...opening,
     residents: opening.residents.map((resident) =>
       resident.ageDays < 6 * 365 && resident.locationId === 'county-school'
         ? { ...resident, locationId: resident.residenceLocationId }
         : resident,
     ),
-  };
+  });
 }
 
 /**
@@ -591,35 +593,43 @@ export function countyTownG2DefinitionFor(
     const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
     const band = countyBandPublicEmployment(v3, opening);
     return deepFreeze(
-      withG2GrowthClock(
-        withG2StandingCrops(
-          withOpeningTenure(
-            withDurablesInUse(
-              withG2Commons({
-                ...g2SectorTax(g2Economy(v3)),
-                ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
-                society: g2Society(band.society),
-                institutions: g2Institutions(band.institutions),
-                id: COUNTY_G2_DEFINITION_ID,
-                gen2: {
-                  ...GEN2_CLAUSES,
-                  scheduling: GEN2_SCALE_SCHEDULING,
-                  opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
-                  // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
-                  passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
-                  needs: G2_LIVING_NEEDS,
-                  equipment: g2Equipment(opening),
-                  outwork: COUNTY_G2_OUTWORK,
-                  ...SUBSTRATE_CLAUSES,
-                },
-              }),
+      withG2StateOwned(
+        withG2GrowthClock(
+          withG2StandingCrops(
+            withOpeningTenure(
+              withDurablesInUse(
+                withG2Commons({
+                  ...g2SectorTax(g2Economy(v3)),
+                  ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
+                  society: g2Society(band.society),
+                  institutions: g2Institutions(band.institutions),
+                  id: COUNTY_G2_DEFINITION_ID,
+                  gen2: {
+                    ...GEN2_CLAUSES,
+                    scheduling: GEN2_SCALE_SCHEDULING,
+                    opening: {
+                      version: 'county-opening-v1',
+                      generator: 'county-v2',
+                      size: n,
+                      seed,
+                    },
+                    // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
+                    passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+                    needs: G2_LIVING_NEEDS,
+                    equipment: g2Equipment(opening),
+                    outwork: COUNTY_G2_OUTWORK,
+                    ...SUBSTRATE_CLAUSES,
+                  },
+                }),
+                opening,
+              ),
               opening,
+              [],
             ),
             opening,
-            [],
           ),
-          opening,
         ),
+        opening,
       ),
     );
   }

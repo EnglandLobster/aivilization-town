@@ -1,0 +1,490 @@
+/**
+ * `state-owned-v1`: town-owned public-utility enterprises (power, water, etc.).
+ *
+ * Separation of ownership and management:
+ * - Ownership belongs to the town (`EnterpriseState.ownership === 'state-owned'`), not a private
+ *   individual. The enterprise cannot be closed by its manager, cannot distribute private
+ *   dividends, and is never liquidated or burned when its manager dies or emigrates.
+ * - Daily operations (hiring, procurement, production line, counter pricing within the town's
+ *   regulated band) remain with the town-appointed resident manager (`ownerAgentId`).
+ * - Town governance (`set-state-owned`, via direct referendum or elected mayor) sets the
+ *   appointed manager, the daily fiscal loss-coverage cap & cash floor, and the regulated retail
+ *   price band `[minPrice, maxPrice]` for the enterprise's utility commodity.
+ * - Daily fiscal loss coverage transfers real money (`treasury -> enterprise`) via a balanced
+ *   domestic `AccountingTransaction` (zero change to `moneySupply`). When the treasury is
+ *   insufficient, it pays what is available without overdraft or minting and records the unpaid
+ *   shortfall (`unpaidSubsidyCents`) visibly for residents and town officials.
+ */
+import {
+  assertMoneySupplyDelta,
+  createMoneyTransfer,
+  economicAccount,
+  type AccountingTransaction,
+} from '@aivilization/economy';
+import { applyEnterpriseDomainEvent, isStateOwnedEnterprise } from '@aivilization/enterprise';
+import {
+  assertPublicStateOwnedTerms,
+  PUBLIC_STATE_OWNED_BOUNDS,
+  publicParameterRevision,
+  type PublicParameterDecision,
+  type PublicProposal,
+  type PublicStateOwnedTerms,
+} from '@aivilization/governance';
+import { asAgentId } from '@aivilization/sim-core';
+import type { WorldEvent } from './events';
+import type { WorldProjection } from './projection';
+import { cowSet } from './projectionDraft';
+
+export const STATE_OWNED_VERSION = 'state-owned-v1' as const;
+export type StateOwnedVersion = typeof STATE_OWNED_VERSION;
+
+export type StateOwnedEnterpriseTerms = {
+  readonly enterpriseId: string;
+  readonly commodity: string;
+  /** Regulated retail price range (cents/unit). */
+  readonly minPrice: number;
+  readonly maxPrice: number;
+  /** Initial counter opening price (cents/unit), within `[minPrice, maxPrice]`. */
+  readonly defaultPrice: number;
+  /** Daily fiscal loss-coverage ceiling (cents/day) from town treasury. */
+  readonly dailySubsidyCap: number;
+  /** Operating cash floor (cents) the daily fiscal backstop restores up to. */
+  readonly cashFloor: number;
+  /** Minimum town continuity reserve (units across warehouse + shelf). */
+  readonly minShelfTarget: number;
+  /** Optional initial shelf units moved from opening inventory at founding. */
+  readonly openingShelf?: number;
+};
+
+export type StateOwnedTerms = {
+  readonly version: StateOwnedVersion;
+  readonly enterprises: readonly StateOwnedEnterpriseTerms[];
+};
+
+export type StateOwnedEnterpriseRecord = {
+  readonly enterpriseId: string;
+  readonly commodity: string;
+  readonly minPrice: number;
+  readonly maxPrice: number;
+  readonly defaultPrice: number;
+  readonly dailySubsidyCap: number;
+  readonly cashFloor: number;
+  readonly minShelfTarget: number;
+  readonly cumulativeSubsidyCents: number;
+  readonly unpaidSubsidyCents: number;
+  readonly lastSettledAt?: number;
+  readonly lastChangedAt?: number;
+  readonly lastChangedBy?: string;
+};
+
+export type StateOwnedWorldState = {
+  readonly version: StateOwnedVersion;
+  readonly enterprises: Readonly<Record<string, StateOwnedEnterpriseRecord>>;
+};
+
+export type StateOwnedSubsidySettledPayload = {
+  readonly version: StateOwnedVersion;
+  readonly enterpriseId: string;
+  readonly at: number;
+  readonly cashFloor: number;
+  readonly dailySubsidyCap: number;
+  readonly needed: number;
+  readonly paid: number;
+  readonly shortfall: number;
+  readonly enterprisePreviousBalance: number;
+  readonly enterpriseNextBalance: number;
+  readonly treasuryPreviousBalance: number;
+  readonly treasuryNextBalance: number;
+  readonly transaction?: AccountingTransaction;
+};
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0;
+
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value);
+
+/** Throws `state-owned:<detail>`. */
+export function assertStateOwnedTerms(terms: StateOwnedTerms): void {
+  const fail = (detail: string): never => {
+    throw new Error(`state-owned:${detail}`);
+  };
+  if (terms === null || typeof terms !== 'object' || Array.isArray(terms)) fail('shape');
+  if (terms.version !== STATE_OWNED_VERSION) fail('version');
+  if (!Array.isArray(terms.enterprises) || terms.enterprises.length === 0) fail('enterprises');
+  const seen = new Set<string>();
+  for (const entry of terms.enterprises) {
+    if (!isName(entry.enterpriseId) || seen.has(entry.enterpriseId))
+      fail(`enterprise:${String(entry.enterpriseId)}`);
+    seen.add(entry.enterpriseId);
+    if (!isName(entry.commodity)) fail(`commodity:${entry.enterpriseId}`);
+    if (
+      !isWhole(entry.minPrice) ||
+      entry.minPrice < 1 ||
+      entry.minPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
+    )
+      fail(`min-price:${entry.enterpriseId}`);
+    if (
+      !isWhole(entry.maxPrice) ||
+      entry.maxPrice < entry.minPrice ||
+      entry.maxPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
+    )
+      fail(`max-price:${entry.enterpriseId}`);
+    if (
+      !isWhole(entry.defaultPrice) ||
+      entry.defaultPrice < entry.minPrice ||
+      entry.defaultPrice > entry.maxPrice
+    )
+      fail(`default-price:${entry.enterpriseId}`);
+    if (
+      !isWhole(entry.dailySubsidyCap) ||
+      entry.dailySubsidyCap < 0 ||
+      entry.dailySubsidyCap > PUBLIC_STATE_OWNED_BOUNDS.maximumDailySubsidyCap
+    )
+      fail(`subsidy-cap:${entry.enterpriseId}`);
+    if (
+      !isWhole(entry.cashFloor) ||
+      entry.cashFloor < 0 ||
+      entry.cashFloor > PUBLIC_STATE_OWNED_BOUNDS.maximumCashFloor
+    )
+      fail(`cash-floor:${entry.enterpriseId}`);
+    if (!isWhole(entry.minShelfTarget) || entry.minShelfTarget < 0)
+      fail(`min-shelf:${entry.enterpriseId}`);
+    if (
+      entry.openingShelf !== undefined &&
+      (!isWhole(entry.openingShelf) || entry.openingShelf < 0)
+    )
+      fail(`opening-shelf:${entry.enterpriseId}`);
+  }
+}
+
+export function createInitialStateOwnedState(terms: StateOwnedTerms): StateOwnedWorldState {
+  assertStateOwnedTerms(terms);
+  return {
+    version: STATE_OWNED_VERSION,
+    enterprises: Object.fromEntries(
+      terms.enterprises.map((entry) => [
+        entry.enterpriseId,
+        {
+          enterpriseId: entry.enterpriseId,
+          commodity: entry.commodity,
+          minPrice: entry.minPrice,
+          maxPrice: entry.maxPrice,
+          defaultPrice: entry.defaultPrice,
+          dailySubsidyCap: entry.dailySubsidyCap,
+          cashFloor: entry.cashFloor,
+          minShelfTarget: entry.minShelfTarget,
+          cumulativeSubsidyCents: 0,
+          unpaidSubsidyCents: 0,
+        } satisfies StateOwnedEnterpriseRecord,
+      ]),
+    ),
+  };
+}
+
+export function stateOwnedRecordOf(
+  projection: Pick<WorldProjection, 'stateOwned'>,
+  enterpriseId: string,
+): StateOwnedEnterpriseRecord | undefined {
+  return projection.stateOwned?.enterprises[enterpriseId];
+}
+
+/**
+ * Regulated retail price enforcement for state-owned public utilities.
+ * Returns a refusal reason when `unitPrice` (cents) falls outside `[minPrice, maxPrice]`.
+ */
+export function stateOwnedPriceRefusal(
+  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned'>,
+  enterpriseId: string,
+  commodity: string,
+  unitPrice: number,
+): string | undefined {
+  const enterprise = projection.enterprises[enterpriseId];
+  if (enterprise === undefined || !isStateOwnedEnterprise(enterprise)) return undefined;
+  const record = stateOwnedRecordOf(projection, enterpriseId);
+  if (record === undefined || record.commodity !== commodity) return undefined;
+  if (unitPrice < record.minPrice || unitPrice > record.maxPrice) {
+    return `state-owned-price-out-of-range:${record.minPrice}-${record.maxPrice}`;
+  }
+  return undefined;
+}
+
+/**
+ * Protect a state-owned utility's continuity stock from being drained to the outside market.
+ */
+export function stateOwnedExportRefusal(
+  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned' | 'residentCommerce'>,
+  enterpriseId: string,
+  commodity: string,
+  quantityToExport: number,
+): string | undefined {
+  const enterprise = projection.enterprises[enterpriseId];
+  if (enterprise === undefined || !isStateOwnedEnterprise(enterprise)) return undefined;
+  const record = stateOwnedRecordOf(projection, enterpriseId);
+  if (record === undefined || record.commodity !== commodity) return undefined;
+  const shelf = Object.values(projection.residentCommerce?.offers ?? {})
+    .filter(
+      (offer) =>
+        offer.active &&
+        offer.counter === true &&
+        offer.sellerAccount?.kind === 'enterprise' &&
+        offer.sellerAccount.id === enterpriseId &&
+        offer.commodity === commodity,
+    )
+    .reduce((sum, offer) => sum + (offer.shelf ?? 0), 0);
+  const warehouse = enterprise.inventory[commodity] ?? 0;
+  const remainingTotal = warehouse - quantityToExport + shelf;
+  if (remainingTotal < record.minShelfTarget) {
+    return `state-owned-utility-reserve-protected:${record.minShelfTarget}`;
+  }
+  return undefined;
+}
+
+/**
+ * Validate a `set-state-owned` governance action (referendum or mayor act).
+ */
+export function decideStateOwnedAction(
+  projection: WorldProjection,
+  proposal: PublicProposal,
+): PublicParameterDecision<PublicProposal['action']> {
+  const action = proposal.action;
+  if (action.kind !== 'set-state-owned') return { accepted: false, reason: 'state-owned:kind' };
+  const proposals = projection.publicGovernance?.authority.proposals ?? {};
+  const acts = projection.publicGovernance?.authority.offices?.acts;
+  const expected = publicParameterRevision(proposals, 'set-state-owned', acts);
+  if (action.expectedRevision !== expected)
+    return { accepted: false, reason: 'state-owned:revision-mismatch' };
+  try {
+    assertPublicStateOwnedTerms(action.terms);
+  } catch (error) {
+    return {
+      accepted: false,
+      reason: error instanceof Error ? error.message : 'invalid-public-state-owned',
+    };
+  }
+  const enterprise = projection.enterprises[action.terms.enterpriseId];
+  if (enterprise === undefined || enterprise.status === 'closed')
+    return { accepted: false, reason: 'state-owned:enterprise-missing' };
+  if (!isStateOwnedEnterprise(enterprise))
+    return { accepted: false, reason: 'state-owned:not-state-owned' };
+  const record = stateOwnedRecordOf(projection, action.terms.enterpriseId);
+  if (record === undefined) return { accepted: false, reason: 'state-owned:not-registered' };
+  if (record.commodity !== action.terms.commodity)
+    return { accepted: false, reason: 'state-owned:commodity-mismatch' };
+  if (projection.agents[action.terms.managerAgentId] === undefined)
+    return { accepted: false, reason: 'state-owned:manager-not-living' };
+  return { accepted: true, action };
+}
+
+/**
+ * Apply enacted `set-state-owned` governance terms to world projection:
+ * 1. Updates governed subsidy cap, cash floor, and price band on `world.stateOwned`.
+ * 2. Updates the appointed manager (`EnterpriseManagerChanged`) when changed.
+ * 3. Clamps any active counter of the enterprise for that commodity into `[minPrice, maxPrice]`.
+ * 4. Keeps the utility-network tariff's `meteredUnitPrice` aligned within `[minPrice, maxPrice]`.
+ */
+export function applyStateOwnedGovernanceTerms(
+  world: WorldProjection,
+  terms: PublicStateOwnedTerms,
+  at: number,
+  actorId: string,
+): WorldProjection {
+  const state = world.stateOwned;
+  if (state === undefined) return world;
+  const existing = state.enterprises[terms.enterpriseId];
+  if (existing === undefined) return world;
+  let next: WorldProjection = {
+    ...world,
+    stateOwned: {
+      ...state,
+      enterprises: {
+        ...state.enterprises,
+        [terms.enterpriseId]: {
+          ...existing,
+          dailySubsidyCap: terms.dailySubsidyCap,
+          cashFloor: terms.cashFloor,
+          minPrice: terms.minPrice,
+          maxPrice: terms.maxPrice,
+          defaultPrice: Math.min(terms.maxPrice, Math.max(terms.minPrice, existing.defaultPrice)),
+          lastChangedAt: at,
+          lastChangedBy: actorId,
+        },
+      },
+    },
+  };
+  const enterprise = next.enterprises[terms.enterpriseId];
+  if (
+    enterprise !== undefined &&
+    isStateOwnedEnterprise(enterprise) &&
+    enterprise.ownerAgentId !== terms.managerAgentId
+  ) {
+    next = {
+      ...next,
+      enterprises: cowSet(
+        'enterprises',
+        next.enterprises,
+        terms.enterpriseId,
+        applyEnterpriseDomainEvent(enterprise, {
+          type: 'EnterpriseManagerChanged',
+          managerAgentId: asAgentId(terms.managerAgentId),
+          changedAt: at,
+        }),
+      ),
+    };
+  }
+  // Clamp any active counter price for this regulated commodity into the new governed band.
+  if (next.residentCommerce !== undefined) {
+    let changedOffers: Record<string, (typeof next.residentCommerce.offers)[string]> | undefined;
+    for (const [offerId, offer] of Object.entries(next.residentCommerce.offers)) {
+      if (
+        !offer.active ||
+        offer.sellerAccount?.kind !== 'enterprise' ||
+        offer.sellerAccount.id !== terms.enterpriseId ||
+        offer.commodity !== terms.commodity
+      )
+        continue;
+      const clamped = Math.min(terms.maxPrice, Math.max(terms.minPrice, offer.unitPrice));
+      if (clamped !== offer.unitPrice) {
+        changedOffers ??= { ...next.residentCommerce.offers };
+        changedOffers[offerId] = {
+          ...offer,
+          unitPrice: clamped,
+          revision: offer.revision + 1,
+        };
+      }
+    }
+    if (changedOffers !== undefined) {
+      next = {
+        ...next,
+        residentCommerce: { ...next.residentCommerce, offers: changedOffers },
+      };
+    }
+  }
+  // Align utility-network metered tariff when enabled.
+  const utilityLedger = next.premises?.utilityNetwork;
+  if (utilityLedger !== undefined) {
+    const idx = utilityLedger.law.tariffs.findIndex((t) => t.carrier === terms.commodity);
+    if (idx >= 0) {
+      const current = utilityLedger.law.tariffs[idx]!;
+      const clamped = Math.min(terms.maxPrice, Math.max(terms.minPrice, current.meteredUnitPrice));
+      if (clamped !== current.meteredUnitPrice && clamped < current.outsideUnitPrice) {
+        const tariffs = utilityLedger.law.tariffs.map((t, i) =>
+          i === idx ? { ...t, meteredUnitPrice: clamped } : t,
+        );
+        next = {
+          ...next,
+          premises: {
+            ...next.premises!,
+            utilityNetwork: {
+              ...utilityLedger,
+              law: { ...utilityLedger.law, tariffs },
+            },
+          },
+        };
+      }
+    }
+  }
+  return next;
+}
+
+/**
+ * Pure daily fiscal backstop calculation for one state-owned enterprise.
+ * Returns `undefined` when no subsidy is due and no previous shortfall needs clearing.
+ */
+export function planStateOwnedDailySubsidy(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly at: number;
+  readonly transactionId: string;
+}): StateOwnedSubsidySettledPayload | undefined {
+  const record = stateOwnedRecordOf(input.projection, input.enterpriseId);
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (
+    record === undefined ||
+    enterprise === undefined ||
+    enterprise.status === 'closed' ||
+    !isStateOwnedEnterprise(enterprise)
+  )
+    return undefined;
+  const currentBalance = Math.floor(enterprise.balance);
+  const deficit = Math.max(0, record.cashFloor - currentBalance);
+  const needed = Math.min(deficit, record.dailySubsidyCap);
+  if (needed <= 0 && record.unpaidSubsidyCents <= 0) return undefined;
+  const treasuryBefore = input.projection.treasury ?? 0;
+  const availableTreasury = Math.floor(Math.max(0, treasuryBefore));
+  const paid = Math.min(needed, availableTreasury);
+  const shortfall = needed - paid;
+  const transaction =
+    paid > 0
+      ? createMoneyTransfer({
+          transactionId: input.transactionId,
+          reason: `state-owned-subsidy:${input.enterpriseId}`,
+          from: economicAccount('treasury', 'public-treasury'),
+          to: economicAccount('enterprise', input.enterpriseId),
+          amount: paid,
+        })
+      : undefined;
+  return {
+    version: STATE_OWNED_VERSION,
+    enterpriseId: input.enterpriseId,
+    at: input.at,
+    cashFloor: record.cashFloor,
+    dailySubsidyCap: record.dailySubsidyCap,
+    needed,
+    paid,
+    shortfall,
+    enterprisePreviousBalance: enterprise.balance,
+    enterpriseNextBalance: enterprise.balance + paid,
+    treasuryPreviousBalance: treasuryBefore,
+    treasuryNextBalance: treasuryBefore - paid,
+    ...(transaction === undefined ? {} : { transaction }),
+  };
+}
+
+/** Projection applier for `StateOwnedSubsidySettled` (registered from `gen2DomainApplier.ts`). */
+export function applyStateOwnedProjectionEvent(
+  projection: WorldProjection,
+  event: WorldEvent,
+): WorldProjection | undefined {
+  if (event.type !== 'StateOwnedSubsidySettled') return undefined;
+  const p = event.payload;
+  const state = projection.stateOwned;
+  if (state === undefined) throw new Error('state-owned-not-enabled');
+  const record = state.enterprises[p.enterpriseId];
+  const enterprise = projection.enterprises[p.enterpriseId];
+  if (record === undefined || enterprise === undefined || !isStateOwnedEnterprise(enterprise)) {
+    throw new Error(`state-owned-subsidy-unknown-enterprise:${p.enterpriseId}`);
+  }
+  if (p.paid < 0 || p.shortfall < 0 || p.paid + p.shortfall !== p.needed) {
+    throw new Error('state-owned-subsidy-invalid-amounts');
+  }
+  let nextTreasury = projection.treasury ?? 0;
+  let nextEnterprise = enterprise;
+  if (p.paid > 0) {
+    if (p.transaction === undefined) throw new Error('state-owned-subsidy-missing-transaction');
+    assertMoneySupplyDelta({ transaction: p.transaction, moneySupplyDelta: 0 });
+    if (nextTreasury + 1e-9 < p.paid) throw new Error('state-owned-subsidy-treasury-short');
+    nextTreasury -= p.paid;
+    nextEnterprise = applyEnterpriseDomainEvent(enterprise, {
+      type: 'EnterpriseFunded',
+      amount: p.paid,
+    });
+  }
+  return {
+    ...projection,
+    ...(projection.treasury === undefined ? {} : { treasury: nextTreasury }),
+    enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
+    stateOwned: {
+      ...state,
+      enterprises: {
+        ...state.enterprises,
+        [p.enterpriseId]: {
+          ...record,
+          cumulativeSubsidyCents: record.cumulativeSubsidyCents + p.paid,
+          unpaidSubsidyCents: p.shortfall,
+          lastSettledAt: p.at,
+        },
+      },
+    },
+  };
+}

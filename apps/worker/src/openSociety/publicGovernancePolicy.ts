@@ -77,6 +77,8 @@ export function seedPublicGovernance(
     cases?: boolean;
     /** sector-tax-v1/v2 (gen2): the electorate and mayor may amend the sector-tax schedule. */
     sectorTax?: boolean;
+    /** state-owned-v1 (gen2): the electorate and mayor govern state-owned utility enterprises. */
+    stateOwned?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
   definition: TownDefinition = TOWN_DEFINITION_V0,
@@ -99,6 +101,7 @@ export function seedPublicGovernance(
         'set-procedure',
         'invalidate-decision',
         ...(options.sectorTax === true ? (['set-sector-tax'] as const) : []),
+        ...(options.stateOwned === true ? (['set-state-owned'] as const) : []),
       ],
     },
     {

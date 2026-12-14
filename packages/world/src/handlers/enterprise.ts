@@ -4,6 +4,7 @@ import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import {
   enterpriseRequiresManagement,
   hasProtectedEarnedLabor,
+  isStateOwnedEnterprise,
   normalizeEnterpriseState,
 } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -143,6 +144,7 @@ export function payDividendRefusal(input: {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || !isEnterpriseOperational(enterprise))
     return 'enterprise is missing or closed';
+  if (isStateOwnedEnterprise(enterprise)) return 'state-owned-enterprise-no-private-dividend';
   if (
     charterSuspendsActor({
       projection: input.projection,
@@ -172,6 +174,7 @@ export function closeEnterpriseRefusal(input: {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed')
     return 'enterprise is missing or closed';
+  if (isStateOwnedEnterprise(enterprise)) return 'state-owned-enterprise-cannot-close';
   if (
     charterSuspendsActor({
       projection: input.projection,

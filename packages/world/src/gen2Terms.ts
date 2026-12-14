@@ -1,5 +1,6 @@
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
+import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
 
 /**
  * The generation-2 part of a town definition (`gen2`), owner decision 2026-12-12.
@@ -491,6 +492,7 @@ export type Gen2Terms = {
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
+  readonly stateOwned?: StateOwnedTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -515,6 +517,7 @@ export const GEN2_TERM_CLAUSES = [
   'stakes',
   'mood',
   'childhood',
+  'stateOwned',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -734,6 +737,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
+  if (terms.stateOwned !== undefined) assertStateOwnedTerms(terms.stateOwned);
   if (terms.perishables !== undefined) {
     const p = terms.perishables;
     if (!isRecord(p) || p.version !== PERISHABLE_LOSS_VERSION)

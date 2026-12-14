@@ -54,6 +54,7 @@ export const OFFICE_NOTICE_SETTING_KINDS = [
   'set-sector-tax',
   'set-land-tenure',
   'set-commons-rules',
+  'set-state-owned',
 ] as const;
 /**
  * How long this act must be announced first; undefined means it takes effect at once (rulings,

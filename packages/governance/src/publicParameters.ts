@@ -14,6 +14,7 @@ import type { PublicAction, PublicProposal } from './model';
 export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax-v1' as const;
 export const PUBLIC_LAND_TENURE_PARAMETER_VERSION = 'public-land-tenure-v1' as const;
 export const PUBLIC_COMMONS_RULE_PARAMETER_VERSION = 'public-commons-rule-v1' as const;
+export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
 
 /** The code bounds every sector-tax term is checked against. */
 export const PUBLIC_SECTOR_TAX_BOUNDS = {
@@ -77,7 +78,35 @@ export type PublicCommonsRuleTerms = {
   readonly periodDays: number;
 };
 
-export type PublicParameterKind = 'set-sector-tax' | 'set-land-tenure' | 'set-commons-rules';
+/** The code bounds every state-owned enterprise governance term is checked against. */
+export const PUBLIC_STATE_OWNED_BOUNDS = {
+  version: 'public-state-owned-bounds-v1',
+  maximumDailySubsidyCap: 1_000_000_000,
+  maximumCashFloor: 1_000_000_000,
+  maximumPrice: 1_000_000,
+} as const;
+
+/**
+ * Town governance terms for one state-owned enterprise: who manages it, its daily fiscal loss
+ * backstop ceiling and cash floor (in cents), and the regulated retail price band (in cents) for
+ * its public-utility commodity.
+ */
+export type PublicStateOwnedTerms = {
+  readonly version: typeof PUBLIC_STATE_OWNED_PARAMETER_VERSION;
+  readonly enterpriseId: string;
+  readonly managerAgentId: string;
+  readonly dailySubsidyCap: number;
+  readonly cashFloor: number;
+  readonly commodity: string;
+  readonly minPrice: number;
+  readonly maxPrice: number;
+};
+
+export type PublicParameterKind =
+  | 'set-sector-tax'
+  | 'set-land-tenure'
+  | 'set-commons-rules'
+  | 'set-state-owned';
 
 /** The narrow world facts the public-parameter deciders read: committed proposals and office acts. */
 export type PublicParameterWorld = {
@@ -185,8 +214,47 @@ export function assertPublicCommonsRuleTerms(terms: PublicCommonsRuleTerms): voi
     throw new Error('invalid-public-commons-rule:period');
 }
 
+/** Throws `invalid-public-state-owned:<detail>`. */
+export function assertPublicStateOwnedTerms(terms: PublicStateOwnedTerms): void {
+  if (!isRecord(terms)) throw new Error('invalid-public-state-owned:shape');
+  if (terms.version !== PUBLIC_STATE_OWNED_PARAMETER_VERSION)
+    throw new Error(`invalid-public-state-owned:version:${String(terms.version)}`);
+  if (!isName(terms.enterpriseId)) throw new Error('invalid-public-state-owned:enterprise');
+  if (!isName(terms.managerAgentId)) throw new Error('invalid-public-state-owned:manager');
+  if (!isName(terms.commodity)) throw new Error('invalid-public-state-owned:commodity');
+  if (
+    !isWhole(terms.dailySubsidyCap) ||
+    terms.dailySubsidyCap < 0 ||
+    terms.dailySubsidyCap > PUBLIC_STATE_OWNED_BOUNDS.maximumDailySubsidyCap
+  )
+    throw new Error('invalid-public-state-owned:subsidy-cap');
+  if (
+    !isWhole(terms.cashFloor) ||
+    terms.cashFloor < 0 ||
+    terms.cashFloor > PUBLIC_STATE_OWNED_BOUNDS.maximumCashFloor
+  )
+    throw new Error('invalid-public-state-owned:cash-floor');
+  if (
+    !isWhole(terms.minPrice) ||
+    terms.minPrice < 1 ||
+    terms.minPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
+  )
+    throw new Error('invalid-public-state-owned:min-price');
+  if (
+    !isWhole(terms.maxPrice) ||
+    terms.maxPrice < terms.minPrice ||
+    terms.maxPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
+  )
+    throw new Error('invalid-public-state-owned:max-price');
+}
+
 export function isPublicParameterKind(value: unknown): value is PublicParameterKind {
-  return value === 'set-sector-tax' || value === 'set-land-tenure' || value === 'set-commons-rules';
+  return (
+    value === 'set-sector-tax' ||
+    value === 'set-land-tenure' ||
+    value === 'set-commons-rules' ||
+    value === 'set-state-owned'
+  );
 }
 
 /**

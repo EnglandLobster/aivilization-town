@@ -33,6 +33,7 @@ import {
   applyEnterpriseDomainEvent,
   hasProtectedEarnedLabor,
   isEnterpriseOperational,
+  isStateOwnedEnterprise,
   unpaidEarnedCents,
   type EnterpriseDomainEvent,
   type EnterpriseState,
@@ -468,7 +469,7 @@ function settlementPayload(
   for (const e of Object.values(w.enterprises).sort((a, b) =>
     cmp(a.enterpriseId, b.enterpriseId),
   )) {
-    if (e.status === 'closed' || e.ownerAgentId !== id) continue;
+    if (e.status === 'closed' || e.ownerAgentId !== id || isStateOwnedEnterprise(e)) continue;
     const reason = enterpriseClosureBlocker(w, e);
     if (reason) {
       kept.push({ kind: 'enterprise', id: e.enterpriseId, reason });
@@ -793,6 +794,7 @@ export function applyResidentEstateProjection(
     .filter(
       (enterprise) =>
         enterprise.status !== 'closed' &&
+        !isStateOwnedEnterprise(enterprise) &&
         enterprise.ownerAgentId === id &&
         enterpriseClosureBlocker(w, enterprise) === undefined,
     )

@@ -59,6 +59,7 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   pay: '公共支付',
   'set-employment': '公共岗位',
   'set-commons-rules': '公地采集规则',
+  'set-state-owned': '国营企业规则',
   'control-resource': '公共资源',
   'set-immigration': '移民上限',
   'set-relief': '救济',
@@ -189,11 +190,16 @@ export function residentRoles(
     if (enterprise.ownerAgentId !== actorId || enterprise.status === 'closed') continue;
     if (governed.has(enterprise.enterpriseId)) continue;
     const staff = enterprise.employeeAgentIds.length;
+    const stateOwned = enterprise.ownership === 'state-owned';
     roles.push(
       role(
         staff > 0 ? 'employer' : 'enterprise-owner',
-        `${enterprise.name}的所有人（${enterprise.occupationName}${staff > 0 ? `，雇员 ${staff} 人` : ''}）`,
-        ['招聘与解雇', '定价与交易', '生产', '企业资金'],
+        stateOwned
+          ? `${enterprise.name}的管事人（国营，${enterprise.occupationName}${staff > 0 ? `，雇员 ${staff} 人` : ''}）`
+          : `${enterprise.name}的所有人（${enterprise.occupationName}${staff > 0 ? `，雇员 ${staff} 人` : ''}）`,
+        stateOwned
+          ? ['招聘与解雇', '限价内定价与交易', '生产与外购', '日常经营（不可注销）']
+          : ['招聘与解雇', '定价与交易', '生产', '企业资金'],
         { subjectId: enterprise.enterpriseId, since: enterprise.foundedAt },
       ),
     );

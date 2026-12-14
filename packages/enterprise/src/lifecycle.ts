@@ -5,7 +5,7 @@ import {
 } from './aggregate';
 import type { AgentId } from '@aivilization/sim-core';
 import { earnedPayrollArrears, hasProtectedEarnedLabor } from './earnedPayroll';
-import { normalizeEnterpriseState, type EnterpriseState } from './model';
+import { isStateOwnedEnterprise, normalizeEnterpriseState, type EnterpriseState } from './model';
 import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 
 export type EnterpriseLifecycleDecision = {
@@ -23,6 +23,10 @@ export function evaluateEnterpriseLifecycle(input: {
 }): EnterpriseLifecycleDecision {
   assertValidEnterprisePolicy(input.policy);
   let enterprise = normalizeEnterpriseState(input.enterprise);
+  // State-owned enterprises cannot auto-bankrupt/close or distribute private dividends.
+  if (isStateOwnedEnterprise(enterprise)) {
+    return { events: [], dividendPayments: [] };
+  }
   const events: EnterpriseDomainEvent[] = [];
   const solvency = input.policy.solvency;
   if (

@@ -34,6 +34,7 @@ import {
 import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
 import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
+import { applyStateOwnedGovernanceTerms } from '../stateOwned';
 import { applyTransitAction } from '../publicTransit';
 import { applyServicesAction } from '../publicServices';
 import { applyLogisticsAction } from '../residentLogistics';
@@ -427,6 +428,9 @@ export function applyResidentPublicGovernanceProjection(
           },
         });
       }
+    } else if (p.action.kind === 'set-state-owned') {
+      if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
+      next = applyStateOwnedGovernanceTerms(w, p.action.terms, first.at, actorId);
     } else if (command && 'expectedRevision' in p.action) {
       const common = {
         governancePolicyVersion: current.institutionPolicy.policyVersion,

@@ -7,6 +7,8 @@ import type {
   ResidentOutworkWageSettledPayload,
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
+import type { StateOwnedSubsidySettledPayload } from './stateOwned';
+import type { EnterpriseOwnership } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type {
   PublicOfficesSettledPayload,
@@ -586,6 +588,8 @@ export type EnterpriseFoundedPayload = {
   readonly industryTag?: string;
   /** The line it opens with; absent: none yet. */
   readonly productionRecipeId?: string;
+  /** Ownership class; absent means `'private'`. */
+  readonly ownership?: EnterpriseOwnership;
 };
 
 export type EnterpriseMemberJoinedPayload = {
@@ -2203,6 +2207,7 @@ export type WorldEventPayloadByType = {
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
   readonly EnterpriseWageArrearsUpdated: EnterpriseWageArrearsUpdatedPayload;
+  readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
   readonly IncomeTaxCharged: IncomeTaxChargedPayload;
   readonly TradeTaxCharged: TradeTaxChargedPayload;
   readonly DividendTaxCharged: DividendTaxChargedPayload;

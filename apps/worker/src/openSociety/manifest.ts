@@ -944,6 +944,7 @@ export function createOpenSocietyManifest(input: {
               ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
                 ? { sectorTax: true }
                 : {}),
+              ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
             },
             definition,
           ),
@@ -1024,7 +1025,67 @@ export function createOpenSocietyManifest(input: {
         }
       : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
+    ...(definition.gen2?.stateOwned === undefined
+      ? {}
+      : { stateOwned: createInitialStateOwnedState(definition.gen2.stateOwned) }),
   };
+  // state-owned-v1: open founding utility counters (stock moves enterprise -> counter shelf,
+  // conserving total stock) so town electricity/water are immediately available from Day 0.
+  if (definition.gen2?.stateOwned !== undefined && world.residentCommerce?.counter !== undefined) {
+    let offers = world.residentCommerce.offers;
+    let enterprises = world.enterprises;
+    let updated = false;
+    for (const entry of definition.gen2.stateOwned.enterprises) {
+      const enterprise = enterprises[entry.enterpriseId];
+      const desiredShelf = entry.openingShelf ?? 0;
+      if (enterprise === undefined || enterprise.placeId === undefined || desiredShelf <= 0)
+        continue;
+      const available = Math.floor(enterprise.inventory[entry.commodity] ?? 0);
+      const shelf = Math.min(desiredShelf, available, world.residentCommerce.counter.maxShelf);
+      if (shelf < 1) continue;
+      const offerId = `so-counter:${entry.enterpriseId}`;
+      const remaining = (enterprise.inventory[entry.commodity] ?? 0) - shelf;
+      const nextInventory =
+        remaining <= 0
+          ? Object.fromEntries(
+              Object.entries(enterprise.inventory).filter(([name]) => name !== entry.commodity),
+            )
+          : { ...enterprise.inventory, [entry.commodity]: remaining };
+      enterprises = {
+        ...enterprises,
+        [entry.enterpriseId]: { ...enterprise, inventory: nextInventory },
+      };
+      offers = {
+        ...offers,
+        [offerId]: {
+          id: offerId,
+          sellerId: enterprise.ownerAgentId,
+          sellerAccount: { kind: 'enterprise', id: entry.enterpriseId },
+          kind: 'goods',
+          commodity: entry.commodity,
+          description: `${enterprise.name}现货 ${entry.commodity}`,
+          unitPrice: entry.defaultPrice,
+          maxQuantity: Math.max(shelf, entry.minShelfTarget * 4),
+          placeId: enterprise.placeId,
+          deliveryMode: 'in-person',
+          confirmationTimeoutMs: 86_400_000,
+          counter: true,
+          shelf,
+          revision: 1,
+          active: true,
+          at: world.clock.now,
+        },
+      };
+      updated = true;
+    }
+    if (updated) {
+      world = {
+        ...world,
+        enterprises,
+        residentCommerce: { ...world.residentCommerce, offers },
+      };
+    }
+  }
   // First, so every activity enabled below records the body rules of this town.
   if (input.vitality) {
     if (!rhythm || !input.elapsedRest) throw Error('resident-vitality-requires-continuity');
@@ -1967,7 +2028,7 @@ import {
   foundingPublicBudget,
   RESIDENT_PUBLIC_SPENDING_POLICY,
 } from '@aivilization/society';
-import { publicReliefWorldPolicies } from '@aivilization/world';
+import { createInitialStateOwnedState, publicReliefWorldPolicies } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import {
   deriveValueAddedReferencePrices,

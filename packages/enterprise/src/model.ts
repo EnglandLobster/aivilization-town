@@ -12,6 +12,14 @@ import {
 export type EnterpriseStatus = 'active' | 'insolvent' | 'bankrupt' | 'closed';
 
 /**
+ * Ownership class of an enterprise: private firms belong to their owners and may close or pay
+ * private dividends; state-owned enterprises belong to the town, are operated by a town-appointed
+ * manager, cannot be closed by their manager, pay no private dividends, and receive governed
+ * fiscal loss coverage from the town treasury. Absent on legacy snapshots means `'private'`.
+ */
+export type EnterpriseOwnership = 'private' | 'state-owned';
+
+/**
  * A published hiring offer: the contracted wage each new hire is promised and
  * the headcount the owner is willing to employ. Hiring is only possible while
  * a posting is published and `openSlots` exceeds the current employee count.
@@ -88,7 +96,13 @@ export type EnterpriseState = {
    * founding from the opening, changed by the owner; absent: work makes nothing unless named.
    */
   readonly productionRecipeId?: string;
+  /** Ownership class; absent on legacy snapshots and private firms (defaults to `'private'`). */
+  readonly ownership?: EnterpriseOwnership;
 };
+
+export function isStateOwnedEnterprise(state: Pick<EnterpriseState, 'ownership'>): boolean {
+  return state.ownership === 'state-owned';
+}
 
 export function isEnterpriseOperational(state: EnterpriseState): boolean {
   return state.status === 'active' || state.status === 'insolvent';
@@ -169,6 +183,13 @@ export function assertValidEnterpriseState(state: EnterpriseState): void {
     (!Number.isFinite(state.wageArrears) || state.wageArrears < 0)
   ) {
     throw new Error('enterprise wageArrears must be non-negative finite');
+  }
+  if (
+    state.ownership !== undefined &&
+    state.ownership !== 'private' &&
+    state.ownership !== 'state-owned'
+  ) {
+    throw new Error('enterprise ownership must be private or state-owned');
   }
   normalizeOwnershipShares(state.ownershipShares ?? { [state.ownerAgentId]: 1 });
 }

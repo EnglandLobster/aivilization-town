@@ -48,6 +48,7 @@ import {
   standingCropHarvestRecipe,
   standingCropIdFromRecipe,
   standingCropRecipeId,
+  stateOwnedRecordOf,
   townBankDepositRefusal,
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
@@ -1296,9 +1297,11 @@ const outside: AffordanceProvider = {
       const offers = Object.values(c.state.world.residentCommerce?.offers ?? {});
       for (const e of ownedFirms(c)) {
         const opening = openingOf(c, e.enterpriseId);
+        const stateOwnedRec = stateOwnedRecordOf(c.state.world, e.enterpriseId);
         const deals = new Set([
           ...Object.keys(e.inventory ?? {}),
           ...Object.keys(opening?.inventory ?? {}),
+          ...(stateOwnedRec === undefined ? [] : [stateOwnedRec.commodity]),
           ...(e.industryTag === 'retail' ? pools.map((p) => p.commodity) : []),
           // What its trade's recipes take: a noodle shop can buy in what a bowl of noodles needs.
           ...(c.policies.firmRecipes ?? [])
@@ -1600,9 +1603,22 @@ export function firmLines(c: AffordanceContext): string[] {
           .map((o) => o.commodity),
       ),
     ];
+    const stateOwned = stateOwnedRecordOf(w, e.enterpriseId);
+    const ownershipTag =
+      e.ownership === 'state-owned' ? '【国营公用事业 · 归镇所有，不可注销/私分红】' : '【私营】';
     lines.push(
-      `${e.name}${shop === undefined ? '' : `（${w.locations[shop]?.name ?? shop}，${shop}）`}：店里现金 ${yuanText(Math.round(e.balance))}；库存 ${stock.length === 0 ? '没有' : stock.join('、')}；柜台 ${onShelf.length === 0 ? '没有在卖的' : onShelf.join('；')}。`,
+      `${e.name}${ownershipTag}${shop === undefined ? '' : `（${w.locations[shop]?.name ?? shop}，${shop}）`}：店里现金 ${yuanText(Math.round(e.balance))}；库存 ${stock.length === 0 ? '没有' : stock.join('、')}；柜台 ${onShelf.length === 0 ? '没有在卖的' : onShelf.join('；')}。`,
     );
+    if (stateOwned !== undefined) {
+      lines.push(
+        `${e.name}国营规矩：${stateOwned.commodity}限价 ${yuanText(stateOwned.minPrice)}～${yuanText(stateOwned.maxPrice)}；现金低于 ${yuanText(stateOwned.cashFloor)} 时镇财政每日最多兜底 ${yuanText(stateOwned.dailySubsidyCap)}（累计已补 ${yuanText(stateOwned.cumulativeSubsidyCents)}${stateOwned.unpaidSubsidyCents > 0 ? `；注意：镇财政见底，尚欠补 ${yuanText(stateOwned.unpaidSubsidyCents)}` : ''}）；保底不断供线 ${stateOwned.minShelfTarget} 份（可从「外地」进货转供，改价/补贴/换管事人由「政务」投票或镇长定）。`,
+      );
+      if (e.enterpriseId === 'power-station' && e.productionRecipeId === undefined) {
+        lines.push(
+          `${e.name}当前按变电所配电模式运行（从外地电网购电转供，不烧柴油）；若要启用备用柴油发电可切产线，但柴油料本约 2.06 元/度高于外地电价。`,
+        );
+      }
+    }
     // Honest accrual books: buying stock moves cash into inventory, not into a loss. Live-run-12:
     // showing cash-basis `retainedEarnings = -59,412` as `累计盈亏 亏` led supermarket/farm-coop
     // owners to panic-liquidate their entire opening inventory to the outside port on Day 1.
@@ -1825,10 +1841,10 @@ const organisation: AffordanceProvider = {
           (o) =>
             o.active &&
             o.counter === true &&
-            o.sellerId === c.actorId &&
             o.sellerAccount?.kind === 'enterprise' &&
             o.sellerAccount.id === e.enterpriseId,
         );
+        const stateOwnedRec = stateOwnedRecordOf(w, e.enterpriseId);
         // The firm's own stock: a good not yet on its counter goes on it at a price; a good on
         // it is restocked from the firm's stock. Both only at the shop (the world's rule).
         if (atShop && w.residentCommerce !== undefined)
@@ -1851,10 +1867,14 @@ const organisation: AffordanceProvider = {
               });
               continue;
             }
+            const priceHint =
+              stateOwnedRec !== undefined && stateOwnedRec.commodity === commodity
+                ? `；镇定限价 ${yuanText(stateOwnedRec.minPrice)}～${yuanText(stateOwnedRec.maxPrice)}`
+                : '';
             out.push({
               identity: ['shelve', e.enterpriseId, commodity],
               snapshot: [units],
-              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
+              label: `把${e.name}的 ${commodity} 摆上柜台卖（库存 ${units}${priceHint}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
               needs: 'amount',
               call: ({ amountCents, newId, quantity }) => ({
                 name: 'offers.publish',

@@ -29,7 +29,7 @@ import {
   type ExternalTradePolicy,
 } from '@aivilization/economy';
 import type { AgentId, CommandEnvelope, LoanId } from '@aivilization/sim-core';
-import type { EnterprisePolicy } from '@aivilization/enterprise';
+import { isStateOwnedEnterprise, type EnterprisePolicy } from '@aivilization/enterprise';
 import {
   applyCreditV2DomainEvent,
   assessLiquidAssets,
@@ -2264,7 +2264,10 @@ function appendLifecycleSettlementEvents(input: {
     // ghost owner would break later dividend/close settlements. Employees
     // (minus the departed owner) are released by the closure itself.
     for (const enterprise of Object.values(projection.enterprises)
-      .filter((candidate) => candidate.ownerAgentId === agent.agentId)
+      .filter(
+        (candidate) =>
+          candidate.ownerAgentId === agent.agentId && !isStateOwnedEnterprise(candidate),
+      )
       .sort((left, right) => left.enterpriseId.localeCompare(right.enterpriseId))) {
       const closure = decideCloseEnterpriseOnOwnerDeparture({
         enterprise,

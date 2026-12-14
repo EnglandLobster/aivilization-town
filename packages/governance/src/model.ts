@@ -22,6 +22,7 @@ import type {
   PublicCommonsRuleTerms,
   PublicLandTenureTerms,
   PublicSectorTaxTerms,
+  PublicStateOwnedTerms,
 } from './publicParameters';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -207,6 +208,16 @@ export type PublicAction =
       readonly kind: 'set-commons-rules';
       readonly expectedRevision: number;
       readonly terms: PublicCommonsRuleTerms;
+    }
+  | {
+      /**
+       * `state-owned-v1`: town-enacted governance terms for a state-owned public-utility
+       * enterprise (appointed manager, daily fiscal loss-coverage ceiling, cash floor, and
+       * regulated retail price band).
+       */
+      readonly kind: 'set-state-owned';
+      readonly expectedRevision: number;
+      readonly terms: PublicStateOwnedTerms;
     }
   | {
       readonly kind: 'set-procedure';

@@ -32,6 +32,7 @@ import { commoditySatietyRecovery } from './handlers/physiology';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { isAgentOnOutwork } from './outwork';
+import { stateOwnedPriceRefusal } from './stateOwned';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
   /** The resident whose command produced the events; absent on old records. */
@@ -94,6 +95,26 @@ export function residentCommerceEvent(input: {
   const w = input.projection,
     s = w.residentCommerce;
   if (!s) return { accepted: false, reason: 'commerce-not-enabled' };
+  if (input.command.type === 'offers.publish' && input.command.asEnterpriseId !== undefined) {
+    const priceRefusal = stateOwnedPriceRefusal(
+      w,
+      input.command.asEnterpriseId,
+      input.command.commodity,
+      input.command.unitPrice,
+    );
+    if (priceRefusal !== undefined) return { accepted: false, reason: priceRefusal };
+  } else if (input.command.type === 'offers.reprice') {
+    const offer = s.offers[input.command.id];
+    if (offer?.sellerAccount?.kind === 'enterprise') {
+      const priceRefusal = stateOwnedPriceRefusal(
+        w,
+        offer.sellerAccount.id,
+        offer.commodity,
+        input.command.unitPrice,
+      );
+      if (priceRefusal !== undefined) return { accepted: false, reason: priceRefusal };
+    }
+  }
   const idle = (id: string) =>
     w.agents[id] !== undefined &&
     w.transitByAgent?.[id] === undefined &&

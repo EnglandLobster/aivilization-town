@@ -252,6 +252,7 @@ export const OFFICE_ACTION_KINDS = [
   'set-sector-tax',
   'set-land-tenure',
   'set-commons-rules',
+  'set-state-owned',
   'rule-case',
 ] as const satisfies readonly PublicAction['kind'][];
 export type PublicOffice = {
@@ -584,6 +585,9 @@ export function enablePublicOfficesAuthority(
     ...(held.has('set-commons-rules') && !s.grant.actions.includes('set-commons-rules')
       ? (['set-commons-rules'] as const)
       : []),
+    ...(held.has('set-state-owned') && !s.grant.actions.includes('set-state-owned')
+      ? (['set-state-owned'] as const)
+      : []),
   ];
   const grant = {
     ...s.grant,
@@ -757,6 +761,12 @@ export function officeParameterStepViolation(
   step: number,
 ): string | undefined {
   if (!('terms' in previous) || !('terms' in next)) return undefined;
+  if (
+    previous.kind === 'set-state-owned' &&
+    next.kind === 'set-state-owned' &&
+    previous.terms.enterpriseId !== next.terms.enterpriseId
+  )
+    return undefined;
   const within = (a: number, b: number) =>
     a === b ||
     (a !== 0 && b !== 0 && Math.sign(a) === Math.sign(b) && b / a <= step && a / b <= step);

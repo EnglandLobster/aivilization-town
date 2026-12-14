@@ -25,6 +25,7 @@ import {
   assertPublicCommonsRuleTerms,
   assertPublicLandTenureTerms,
   assertPublicSectorTaxTerms,
+  assertPublicStateOwnedTerms,
 } from './publicParameters';
 import {
   assertValidTaxPolicy,
@@ -262,6 +263,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-sector-tax',
           'set-land-tenure',
           'set-commons-rules',
+          'set-state-owned',
         ].includes(a),
       ),
   );
@@ -532,6 +534,16 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(a.expectedRevision >= 1);
     try {
       assertPublicCommonsRuleTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-state-owned') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      assertPublicStateOwnedTerms(a.terms);
     } catch {
       require(false);
     }

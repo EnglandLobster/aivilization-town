@@ -90,7 +90,6 @@ import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
 import type { CommerceState } from '@aivilization/commerce';
-import type { StateOwnedWorldState } from './stateOwned';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import {
   addInventory,
@@ -619,8 +618,6 @@ export type WorldProjection = {
   readonly clock: SimulationClock;
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;
-  /** `state-owned-v1`: governed terms & fiscal subsidy ledger for town-owned enterprises. */
-  readonly stateOwned?: StateOwnedWorldState;
   readonly locations: Readonly<Record<string, WorldLocationState>>;
   /**
    * Optional spatial hierarchy (one rooted tree of areas, see `./areas`).

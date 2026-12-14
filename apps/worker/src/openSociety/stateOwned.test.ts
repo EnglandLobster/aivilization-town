@@ -15,7 +15,12 @@ import {
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
 import { householdUtilityPeriodUsage } from '@aivilization/premises';
-import { applyWorldEvent, enterprisePartyId, utilityNetworkLedgerOf } from '@aivilization/world';
+import {
+  applyWorldEvent,
+  enterprisePartyId,
+  readStateOwnedState,
+  utilityNetworkLedgerOf,
+} from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import { countyV3FamilyOpeningOfDefinition } from './countyV2Founding';
@@ -381,7 +386,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         }
 
         // Real fiscal subsidies were paid from treasury into power-station across the 3 days.
-        const soPower = t.runtime.state.world.stateOwned!.enterprises['power-station']!;
+        const soPower = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
         expect(soPower.cumulativeSubsidyCents).toBeGreaterThan(0);
         expect(soPower.unpaidSubsidyCents).toBe(0);
         expect(t.runtime.state.world.treasury!).toBeLessThan(startTreasury);
@@ -467,7 +472,9 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         voteCloseAndExecute(priceProposalId);
 
         // Immediately after execution: governed maxPrice is 70 cents (0.70 元), active counter clamped to 70 cents!
-        const soAfterPrice = t.runtime.state.world.stateOwned!.enterprises['power-station']!;
+        const soAfterPrice = readStateOwnedState(t.runtime.state.world)!.enterprises[
+          'power-station'
+        ]!;
         expect(soAfterPrice.maxPrice).toBe(70);
         const powerCounter = Object.values(t.runtime.state.world.residentCommerce!.offers).find(
           (o) => o.active && o.sellerAccount?.id === 'power-station' && o.commodity === '电',
@@ -533,13 +540,14 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         ).find((p) => p.status === 'voting' && p.action.kind === 'set-state-owned')!;
         voteCloseAndExecute(subProposal.id);
         expect(
-          t.runtime.state.world.stateOwned!.enterprises['power-station']!.dailySubsidyCap,
+          readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!.dailySubsidyCap,
         ).toBe(500_000);
 
         // Drain power-station cash well below cashFloor (20,000 元), then advance to next day:
         // subsidy paid next day is capped at the new voted ceiling (5,000 元 = 500,000 cents).
-        const beforeDrainSub =
-          t.runtime.state.world.stateOwned!.enterprises['power-station']!.cumulativeSubsidyCents;
+        const beforeDrainSub = readStateOwnedState(t.runtime.state.world)!.enterprises[
+          'power-station'
+        ]!.cumulativeSubsidyCents;
         t.turn(newMgr, () => {
           const bal = t.runtime.state.world.enterprises['power-station']!.balance;
           const qty = Math.max(10, Math.floor((bal - 200_000) / 900));
@@ -552,8 +560,8 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           }
         });
         t.advanceHours(24);
-        const afterSub =
-          t.runtime.state.world.stateOwned!.enterprises['power-station']!.cumulativeSubsidyCents;
+        const afterSub = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!
+          .cumulativeSubsidyCents;
         expect(afterSub - beforeDrainSub).toBe(500_000);
 
         expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
@@ -602,7 +610,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         t.advanceHours(24);
 
         expect(t.runtime.state.world.treasury).toBe(0);
-        const rec = t.runtime.state.world.stateOwned!.enterprises['power-station']!;
+        const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
         expect(rec.cumulativeSubsidyCents).toBe(50_000);
         expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 

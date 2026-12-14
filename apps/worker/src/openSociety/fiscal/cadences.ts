@@ -46,6 +46,7 @@ import {
   planSectorSubsidy,
   planStateOwnedDailySubsidy,
   planUtilityPeriodInWorld,
+  readStateOwnedState,
   readW3CityProjection,
   resolveMarketPool,
   sectorTaxScheduleOf,
@@ -231,7 +232,7 @@ export function advanceFiscalCadences(input: {
     (w1.has('sector-tax-v1') || w2a.has('sector-tax-v2')) &&
     definition.w1?.sectorTax !== undefined &&
     definition.w2?.sectorTax !== undefined;
-  const stateOwnedOn = input.state.world.stateOwned !== undefined;
+  const stateOwnedOn = readStateOwnedState(input.state.world) !== undefined;
 
   if (!envOn && !utilityOn && !sectorTaxOn && !stateOwnedOn) return undefined;
 
@@ -644,8 +645,9 @@ export function advanceFiscalCadences(input: {
     }
 
     // 2.5 Daily state-owned public-utility fiscal loss backstop & supply continuity.
-    if (stateOwnedOn && world.stateOwned !== undefined) {
-      const enterpriseIds = Object.keys(world.stateOwned.enterprises).sort((a, b) =>
+    const stateOwned = stateOwnedOn ? readStateOwnedState(world) : undefined;
+    if (stateOwned !== undefined) {
+      const enterpriseIds = Object.keys(stateOwned.enterprises).sort((a, b) =>
         a.localeCompare(b, 'en'),
       );
       for (const enterpriseId of enterpriseIds) {
@@ -670,7 +672,7 @@ export function advanceFiscalCadences(input: {
         // (b) Continuity of supply: guarantee the regulated utility commodity never runs dry
         //     on the town counter (buying deficit from external grid/network when affordable,
         //     then restocking/reopening the enterprise's counter within [minPrice, maxPrice]).
-        const record = world.stateOwned?.enterprises[enterpriseId];
+        const record = readStateOwnedState(world)?.enterprises[enterpriseId];
         const enterprise = world.enterprises[enterpriseId];
         if (
           record === undefined ||

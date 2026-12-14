@@ -21,6 +21,7 @@ import {
   environmentFieldLedgerOf,
   parseEnterprisePartyId,
   propertyRegistryOf,
+  readStateOwnedState,
   readW3CityProjection,
   sectorTaxScheduleOf,
   sectorTaxScheduleV2Of,
@@ -254,13 +255,14 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
         });
       }
 
-      if (authority.grant.actions.includes('set-state-owned') && w.stateOwned !== undefined) {
+      const stateOwnedPropose = readStateOwnedState(w);
+      if (authority.grant.actions.includes('set-state-owned') && stateOwnedPropose !== undefined) {
         const soRev = publicParameterRevision(
           authority.proposals,
           'set-state-owned',
           offices?.acts,
         );
-        for (const rec of Object.values(w.stateOwned.enterprises).sort((a, b) =>
+        for (const rec of Object.values(stateOwnedPropose.enterprises).sort((a, b) =>
           a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
         )) {
           const firm = w.enterprises[rec.enterpriseId];
@@ -581,13 +583,14 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
         }
 
         // set-state-owned (mayor adjusts state-owned utility price ceiling, subsidy cap, or manager)
-        if (office.actions.includes('set-state-owned') && w.stateOwned !== undefined) {
+        const stateOwnedOffice = readStateOwnedState(w);
+        if (office.actions.includes('set-state-owned') && stateOwnedOffice !== undefined) {
           const soRev = publicParameterRevision(
             authority.proposals,
             'set-state-owned',
             offices?.acts,
           );
-          for (const rec of Object.values(w.stateOwned.enterprises).sort((a, b) =>
+          for (const rec of Object.values(stateOwnedOffice.enterprises).sort((a, b) =>
             a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
           )) {
             const firm = w.enterprises[rec.enterpriseId];
@@ -951,8 +954,9 @@ export function govLines(c: AffordanceContext): string[] {
       ? `低保已开启（流动资产低于 ${yuanText(subsidy.minimumBalance)} 最高补 ${yuanText(subsidy.maxSubsidy)}，核查银行存款）`
       : '低保未开启';
   lines.push(`公共救济：${reliefText}；${subsidyText}。`);
-  if (w.stateOwned !== undefined) {
-    const items = Object.values(w.stateOwned.enterprises)
+  const stateOwnedLines = readStateOwnedState(w);
+  if (stateOwnedLines !== undefined) {
+    const items = Object.values(stateOwnedLines.enterprises)
       .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
       .map((rec) => {
         const firm = w.enterprises[rec.enterpriseId];

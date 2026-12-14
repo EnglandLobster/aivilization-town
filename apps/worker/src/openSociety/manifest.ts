@@ -1025,10 +1025,10 @@ export function createOpenSocietyManifest(input: {
         }
       : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
-    ...(definition.gen2?.stateOwned === undefined
-      ? {}
-      : { stateOwned: createInitialStateOwnedState(definition.gen2.stateOwned) }),
   };
+  if (definition.gen2?.stateOwned !== undefined) {
+    world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
+  }
   // state-owned-v1: open founding utility counters (stock moves enterprise -> counter shelf,
   // conserving total stock) so town electricity/water are immediately available from Day 0.
   if (definition.gen2?.stateOwned !== undefined && world.residentCommerce?.counter !== undefined) {
@@ -2028,7 +2028,11 @@ import {
   foundingPublicBudget,
   RESIDENT_PUBLIC_SPENDING_POLICY,
 } from '@aivilization/society';
-import { createInitialStateOwnedState, publicReliefWorldPolicies } from '@aivilization/world';
+import {
+  createInitialStateOwnedState,
+  publicReliefWorldPolicies,
+  writeStateOwnedState,
+} from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import {
   deriveValueAddedReferencePrices,

@@ -213,16 +213,33 @@ export function createInitialStateOwnedState(terms: StateOwnedTerms): StateOwned
   };
 }
 
+type WorldProjectionWithStateOwned = WorldProjection & {
+  readonly stateOwned?: StateOwnedWorldState;
+};
+
+/** Sidecar read of `state-owned-v1` state on `WorldProjection` (keeps `projection.ts` frozen). */
+export function readStateOwnedState(projection: WorldProjection): StateOwnedWorldState | undefined {
+  return (projection as WorldProjectionWithStateOwned).stateOwned;
+}
+
+/** Sidecar write of `state-owned-v1` state on `WorldProjection` (keeps `projection.ts` frozen). */
+export function writeStateOwnedState(
+  projection: WorldProjection,
+  stateOwned: StateOwnedWorldState,
+): WorldProjection {
+  return { ...projection, stateOwned } as WorldProjectionWithStateOwned;
+}
+
 export function stateOwnedRecordOf(
-  projection: Pick<WorldProjection, 'stateOwned'>,
+  projection: WorldProjection,
   enterpriseId: string,
 ): StateOwnedEnterpriseRecord | undefined {
-  return projection.stateOwned?.enterprises[enterpriseId];
+  return readStateOwnedState(projection)?.enterprises[enterpriseId];
 }
 
 /** Active state-owned utility enterprise supplying `carrier` (e.g. `power-station` for `电`), if any. */
 export function stateOwnedSupplierForCarrier(
-  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned'>,
+  projection: WorldProjection,
   carrier: string,
 ):
   | {
@@ -231,7 +248,7 @@ export function stateOwnedSupplierForCarrier(
       readonly enterprise: WorldProjection['enterprises'][string];
     }
   | undefined {
-  const entries = Object.values(projection.stateOwned?.enterprises ?? {}).sort((a, b) =>
+  const entries = Object.values(readStateOwnedState(projection)?.enterprises ?? {}).sort((a, b) =>
     a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
   );
   for (const record of entries) {
@@ -253,7 +270,7 @@ export function stateOwnedSupplierForCarrier(
  * Returns a refusal reason when `unitPrice` (cents) falls outside `[minPrice, maxPrice]`.
  */
 export function stateOwnedPriceRefusal(
-  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned'>,
+  projection: WorldProjection,
   enterpriseId: string,
   commodity: string,
   unitPrice: number,
@@ -272,7 +289,7 @@ export function stateOwnedPriceRefusal(
  * Protect a state-owned utility's continuity stock from being drained to the outside market.
  */
 export function stateOwnedExportRefusal(
-  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned' | 'residentCommerce'>,
+  projection: WorldProjection,
   enterpriseId: string,
   commodity: string,
   quantityToExport: number,
@@ -348,29 +365,26 @@ export function applyStateOwnedGovernanceTerms(
   at: number,
   actorId: string,
 ): WorldProjection {
-  const state = world.stateOwned;
+  const state = readStateOwnedState(world);
   if (state === undefined) return world;
   const existing = state.enterprises[terms.enterpriseId];
   if (existing === undefined) return world;
-  let next: WorldProjection = {
-    ...world,
-    stateOwned: {
-      ...state,
-      enterprises: {
-        ...state.enterprises,
-        [terms.enterpriseId]: {
-          ...existing,
-          dailySubsidyCap: terms.dailySubsidyCap,
-          cashFloor: terms.cashFloor,
-          minPrice: terms.minPrice,
-          maxPrice: terms.maxPrice,
-          defaultPrice: Math.min(terms.maxPrice, Math.max(terms.minPrice, existing.defaultPrice)),
-          lastChangedAt: at,
-          lastChangedBy: actorId,
-        },
+  let next: WorldProjection = writeStateOwnedState(world, {
+    ...state,
+    enterprises: {
+      ...state.enterprises,
+      [terms.enterpriseId]: {
+        ...existing,
+        dailySubsidyCap: terms.dailySubsidyCap,
+        cashFloor: terms.cashFloor,
+        minPrice: terms.minPrice,
+        maxPrice: terms.maxPrice,
+        defaultPrice: Math.min(terms.maxPrice, Math.max(terms.minPrice, existing.defaultPrice)),
+        lastChangedAt: at,
+        lastChangedBy: actorId,
       },
     },
-  };
+  });
   const enterprise = next.enterprises[terms.enterpriseId];
   if (
     enterprise !== undefined &&
@@ -507,7 +521,7 @@ export function applyStateOwnedProjectionEvent(
 ): WorldProjection | undefined {
   if (event.type !== 'StateOwnedSubsidySettled') return undefined;
   const p = event.payload;
-  const state = projection.stateOwned;
+  const state = readStateOwnedState(projection);
   if (state === undefined) throw new Error('state-owned-not-enabled');
   const record = state.enterprises[p.enterpriseId];
   const enterprise = projection.enterprises[p.enterpriseId];
@@ -529,11 +543,13 @@ export function applyStateOwnedProjectionEvent(
       amount: p.paid,
     });
   }
-  return {
-    ...projection,
-    ...(projection.treasury === undefined ? {} : { treasury: nextTreasury }),
-    enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
-    stateOwned: {
+  return writeStateOwnedState(
+    {
+      ...projection,
+      ...(projection.treasury === undefined ? {} : { treasury: nextTreasury }),
+      enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
+    },
+    {
       ...state,
       enterprises: {
         ...state.enterprises,
@@ -545,5 +561,5 @@ export function applyStateOwnedProjectionEvent(
         },
       },
     },
-  };
+  );
 }

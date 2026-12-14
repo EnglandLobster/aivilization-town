@@ -19,70 +19,9 @@ import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-/** Elect a resident as mayor through the `政务` App and wait out the seating notice window. */
-async function electMayor(h: Gen2Harness, candidate: string): Promise<boolean> {
-  const stand = await h.pickAndDo(candidate, {
-    step: '参选镇长',
-    app: '政务',
-    more: true,
-    match: /^参选镇长/u,
-  });
-  if (!stand.ok) return false;
-  const voters = h
-    .adultIds()
-    .filter((id) => id !== candidate)
-    .slice(0, 6);
-  for (const voter of voters) {
-    const v = await h.pickAndDo(voter, {
-      step: `${voter} 投票选镇长`,
-      app: '政务',
-      more: true,
-      match: new RegExp(`投票选 .*（${candidate}）当镇长`, 'u'),
-    });
-    if (!v.ok) return false;
-  }
-  const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor'];
-  if (seat === undefined) return false;
-  h.advanceTo(seat.electionClosesAt + 60_000);
-  const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor'];
-  if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
-  return (
-    h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder
-      ?.residentId === candidate
-  );
-}
-
-/** Have a majority of living adults vote YES on a proposal, close it, and execute it. */
-async function passAndExecuteProposal(
-  h: Gen2Harness,
-  matchTitle: RegExp,
-  stepPrefix: string,
-): Promise<boolean> {
-  const adults = h.adultIds();
-  const living = Object.keys(h.runtime.state.world.agents).length;
-  const needed = Math.min(adults.length, Math.floor(living / 2) + 2);
-  let votes = 0;
-  for (const voter of adults) {
-    if (votes >= needed) break;
-    const voted = await h.pickAndDo(voter, {
-      step: `${stepPrefix}: 投票`,
-      app: '政务',
-      more: true,
-      match: new RegExp(`^对提案「.*${matchTitle.source}.*」投赞成票`, 'u'),
-    });
-    if (voted.ok) votes += 1;
-  }
-  if (votes < Math.floor(living / 2) + 1) return false;
-  const proposals = Object.values(
-    h.runtime.state.world.publicGovernance?.authority.proposals ?? {},
-  );
-  const target = proposals.find((p) => p.status === 'voting' && matchTitle.test(p.text));
-  if (target === undefined) return false;
-  // The deadline counts the ballots and carries out a passed decision by itself.
-  h.advanceTo(target.closesAt + 60_000);
-  return (
-    h.runtime.state.world.publicGovernance?.authority.proposals[target.id]?.status === 'executed'
-  );
+/** The county puts a resident in as mayor (appointed-governance-v1: no election in the town). */
+function electMayor(h: Gen2Harness, candidate: string): Promise<boolean> {
+  return Promise.resolve(h.runtime.appointByCounty('mayor', candidate).ok);
 }
 
 /** Read all committed world events with sequence > `afterSeq` from the runtime journal. */
@@ -267,24 +206,16 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'governance.office-checks-notice-object-and-overturn',
     domain: '政务',
     title:
-      '选出镇长 → 禁自肥与日限额拦截 → 调税/定公岗经公示生效 → 大额拨款进公示被居民异议并投票推翻 → 罢免镇长',
+      '县里任命镇长 → 禁自肥与日限额拦截 → 调税/定公岗经公示生效 → 大额拨款进公示、期满生效到账（不选举、不公投、不罢免）',
     role: '镇长 + 全体成年居民',
     run: async (h) => {
       const adults = h.adultIds();
       const mayor = adults[0]!;
       const other = adults[1]!;
-      const objector = adults[2]!;
 
       const seated = await electMayor(h, mayor);
-      h.record('选出镇长', seated, seated ? `镇长=${mayor}` : '未就任');
-      if (!seated) return { ok: false, step: '选出镇长', reason: 'mayor-not-seated' };
-
-      // Verify liveElectorate is active.
-      const hasLiveElectorate =
-        h.runtime.state.world.publicGovernance?.authority.procedure.electorateRule !== undefined;
-      h.record('在世选民规则已启用', hasLiveElectorate, hasLiveElectorate ? '已启用' : '缺失');
-      if (!hasLiveElectorate)
-        return { ok: false, step: '在世选民规则已启用', reason: 'live-electorate-missing' };
+      h.record('县里任命镇长', seated, seated ? `镇长=${mayor}` : '未就任');
+      if (!seated) return { ok: false, step: '县里任命镇长', reason: 'mayor-not-seated' };
 
       // 1. officeChecks: self-payment is refused; oversized (>10% treasury) payment is refused.
       const selfPay = await h.pickAndDo(mayor, {
@@ -369,61 +300,22 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (pendingPay === undefined)
         return { ok: false, step: '大额拨款处于公示期', reason: 'not-pending-notice' };
 
-      // Resident proposes invalidating that pending office act.
-      const proposeOverturn = await h.pickAndDo(other, {
-        step: '居民发起提案推翻公示中拨款',
-        app: '政务',
-        more: true,
-        match: /发起提案：推翻镇长的决定「拨款/u,
-      });
-      if (!proposeOverturn.ok)
-        return { ok: false, step: '居民发起提案推翻', reason: 'overturn-propose-failed' };
-
-      // Another resident records a public objection (`governance.object`) on the proposal.
-      const obj = await h.pickAndDo(objector, {
-        step: '居民公开提出异议（governance.object）',
-        app: '政务',
-        more: true,
-        match: /对提案「.*推翻镇长的决定.*」公开提出异议/u,
-        text: '请公开这笔拨款的明细用途',
-      });
-      if (!obj.ok) return { ok: false, step: '居民公开提出异议', reason: 'object-failed' };
-
-      // Vote & execute invalidation before/after notice; check the payment act becomes invalidated.
-      // Note: notice is 6h while voting closes in 1d, so the proposal invalidates the office act.
-      const overturned = await passAndExecuteProposal(h, /推翻镇长的决定/u, '推翻镇长决定');
-      h.record('居民公投推翻镇长决定', overturned, overturned ? '已推翻' : '推翻失败');
-      if (!overturned)
-        return { ok: false, step: '居民公投推翻镇长决定', reason: 'overturn-failed' };
-
+      // The notice runs out: the appointed mayor's decision takes effect and the money moves. Nobody
+      // votes on it (appointed-governance-v1); a resident's way to object is to petition (信访).
+      const cashBefore = h.agent(other).balance;
+      h.advance(7 * HOUR_MS);
       const actAfter =
         h.runtime.state.world.publicGovernance?.authority.offices?.acts[pendingPay.id];
-      const isInvalidated = actAfter?.status === 'invalidated';
-      h.record('核对公职决定已被撤销', isInvalidated, `status=${actAfter?.status}`);
-      if (!isInvalidated)
-        return { ok: false, step: '核对公职决定已被撤销', reason: `status=${actAfter?.status}` };
-
-      // 4. Recall the mayor via `remove-officer` proposal.
-      const proposeRecall = await h.pickAndDo(other, {
-        step: '发起提案罢免镇长',
-        app: '政务',
-        more: true,
-        match: new RegExp(`发起提案：罢免镇长 .*（${mayor}）`, 'u'),
-      });
-      if (!proposeRecall.ok)
-        return { ok: false, step: '发起提案罢免镇长', reason: 'recall-propose-failed' };
-      const recalled = await passAndExecuteProposal(h, /提议罢免镇长/u, '罢免镇长');
-      const holderAfter =
-        h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder;
-      const recallOk = recalled && holderAfter === undefined;
+      const paidOut = h.agent(other).balance - cashBefore;
+      const inForce = actAfter?.status === 'in-force' && paidOut > 0;
       h.record(
-        '罢免镇长成功',
-        recallOk,
-        recallOk ? '镇长席位已空出' : `holder=${holderAfter?.residentId}`,
+        '公示期满拨款生效到账',
+        inForce,
+        `status=${actAfter?.status}，到账 ${paidOut / 100}元`,
       );
-      return recallOk
+      return inForce
         ? { ok: true }
-        : { ok: false, step: '罢免镇长成功', reason: 'mayor-still-seated' };
+        : { ok: false, step: '公示期满拨款生效到账', reason: `status=${actAfter?.status}` };
     },
   },
 
@@ -757,7 +649,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'fiscal.closure-tax-and-liquid-assets-relief',
     domain: '财政',
     title:
-      '关店剩余现金缴分红税入国库（守恒）→ 公投开饥饿救济与低保 → 银行有存款不能领低保，真困难户领到救济且影响心情',
+      '关店剩余现金缴分红税入国库（守恒）→ 困难户信访、镇长决定开救济与低保 → 次日发放；银行有存款不能领低保，真困难户领到救济且影响心情',
     role: '店主 + 有存款居民 + 困难居民 + 镇民',
     run: async (h) => {
       // 1. Enterprise closure tax (`enterpriseClosureTax`): pick the firm with highest opening
@@ -849,7 +741,6 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
       // 2. Public relief (`set-relief`) & low-income subsidy (`set-subsidy`) enacted via town vote!
       const adults = h.adultIds();
-      const proposer = adults[0]!;
       const richInBank = adults.find((id) => id !== ownerId && h.agent(id).balance >= 80_000)!;
       const poorNeedy = adults.find((id) => id !== ownerId && id !== richInBank)!;
 
@@ -876,34 +767,47 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       }
 
       // Snapshot world sequence before enacting subsidy/relief so we capture every SubsidyPaid
-      // emitted both during the second proposal's voting window and during the 2-day advance.
+      // emitted during the 2-day advance.
       const eventsBefore = h.runtime.state.worldSequence;
 
-      // Enact low-income subsidy (minimumBalance = 100 元) & hunger relief (satiety < 35 -> 30 元).
-      const propSub = await h.pickAndDo(proposer, {
-        step: '发起全镇低保提案',
+      // 信访: the hungry resident tells the town government; the mayor (county-appointed) is woken
+      // and decides for himself: low-income subsidy (minimumBalance = 100 元) and hunger relief.
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const mayorId =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['mayor']?.holder
+          ?.residentId;
+      if (mayorId === undefined) return { ok: false, step: '镇长就位', reason: 'no-mayor' };
+      const unreadBefore = h.runtime.state.residents[mayorId]?.unreadMessageIds.length ?? 0;
+      const petition = await h.pickAndDo(poorNeedy, {
+        step: '困难户向镇政府反映家里快没饭吃了',
         app: '政务',
         more: true,
-        match: /发起提案：设立或调整全镇低保/u,
+        match: /^向镇政府镇长/u,
+        text: '家里快没饭吃了，请镇上想想办法',
+      });
+      if (!petition.ok) return { ok: false, step: '信访', reason: 'petition-failed' };
+      const woken =
+        (h.runtime.state.residents[mayorId]?.unreadMessageIds.length ?? 0) > unreadBefore;
+      h.record('镇长收到信访', woken, woken ? '未读消息+1' : '没收到');
+      if (!woken) return { ok: false, step: '镇长收到信访', reason: 'mayor-not-notified' };
+
+      const subAct = await h.pickAndDo(mayorId, {
+        step: '镇长决定设低保',
+        app: '政务',
+        more: true,
+        match: /^以镇长身份设定全镇低保/u,
         amount: '100 元',
       });
-      if (!propSub.ok)
-        return { ok: false, step: '发起全镇低保提案', reason: 'propose-subsidy-failed' };
-      const subPassed = await passAndExecuteProposal(h, /提议设立低保/u, '低保公投');
-      if (!subPassed) return { ok: false, step: '低保公投通过执行', reason: 'subsidy-vote-failed' };
-
-      const propRel = await h.pickAndDo(proposer, {
-        step: '发起全镇饥饿救济提案',
+      if (!subAct.ok) return { ok: false, step: '镇长设低保', reason: 'set-subsidy-failed' };
+      const relAct = await h.pickAndDo(mayorId, {
+        step: '镇长决定开办饥饿救济（30 元）',
         app: '政务',
         more: true,
-        match: /发起提案：设立或调整全镇饥饿救济/u,
+        match: /^以镇长身份开办饥饿救济/u,
         amount: '30 元',
       });
-      if (!propRel.ok)
-        return { ok: false, step: '发起饥饿救济提案', reason: 'propose-relief-failed' };
-      const relPassed = await passAndExecuteProposal(h, /提议设立饥饿救济/u, '饥饿救济公投');
-      if (!relPassed)
-        return { ok: false, step: '饥饿救济公投通过执行', reason: 'relief-vote-failed' };
+      if (!relAct.ok) return { ok: false, step: '镇长开办救济', reason: 'set-relief-failed' };
+      const decidedAt = h.runtime.state.world.clock.now;
 
       // Advance 2 days so both low-income subsidy & daily hunger relief boundaries settle!
       h.advanceTo(h.runtime.state.world.clock.now + 2 * DAY_MS);
@@ -922,20 +826,14 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const poorMood = h.runtime.state.world.moodByAgent?.[poorNeedy];
       const moodHasRelief = poorMood !== undefined && reliefRecorded;
 
-      // The first payment falls on the first daily boundary after the vote closed: not days later.
-      const reliefProposal = Object.values(
-        h.runtime.state.world.publicGovernance?.authority.proposals ?? {},
-      ).find((p) => p.action.kind === 'set-relief');
+      // The first payment falls on the first daily boundary after the mayor decided: not days later.
       const firstRelief = (relEvents[0]?.payload as { settlement?: { at: number } } | undefined)
         ?.settlement?.at;
-      const reliefPrompt =
-        reliefProposal !== undefined &&
-        firstRelief !== undefined &&
-        firstRelief - reliefProposal.closesAt <= DAY_MS;
+      const reliefPrompt = firstRelief !== undefined && firstRelief - decidedAt <= DAY_MS;
       h.record(
-        '救济在投票截止后的下一个整天节拍发出',
+        '救济在镇长决定后的下一个整天节拍发出',
         reliefPrompt,
-        `截止 ${reliefProposal?.closesAt}，首笔 ${firstRelief}`,
+        `决定 ${decidedAt}，首笔 ${firstRelief}`,
       );
 
       const reliefOk =

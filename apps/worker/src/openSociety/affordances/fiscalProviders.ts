@@ -508,17 +508,16 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
           });
         }
 
-        // set-relief (only offered to mayor when relief is already on, so 0->positive never trips 2x step!)
-        if (
-          office.actions.includes('set-relief') &&
-          w.publicRelief !== undefined &&
-          publicReliefOn(w.publicRelief.current.terms)
-        ) {
+        // set-relief: the mayor starts, changes or stops hunger relief; off, it starts at satiety < 35.
+        if (office.actions.includes('set-relief') && w.publicRelief !== undefined) {
           const cur = w.publicRelief.current;
+          const on = publicReliefOn(cur.terms);
           out.push({
             identity: ['office-set-relief', seat.officeId],
             snapshot: [cur.revision, cur.terms.amount],
-            label: `以${title}身份调整饥饿救济金额（当前 ${cur.terms.axis}<${cur.terms.below} 发 ${yuanText(cur.terms.amount)}；amount=新每日金额，单日不超过 2 倍，公示后生效）`,
+            label: on
+              ? `以${title}身份调整饥饿救济金额（当前 ${cur.terms.axis}<${cur.terms.below} 发 ${yuanText(cur.terms.amount)}；amount=新每日金额，0 即停发，公示后生效）`
+              : `以${title}身份开办饥饿救济（尚未开启；amount=每人每天发多少元，饱腹低于 35 的居民可领，从镇财政出，公示后生效）`,
             needs: 'amount',
             call: ({ amountCents }) => {
               const clamped = Math.min(w.publicRelief!.policy.maxAmount, amountCents);
@@ -526,11 +525,13 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
                 name: 'governance.act',
                 arguments: {
                   office: seat.officeId,
-                  text: `调整饥饿救济为每天 ${yuanText(clamped)}`,
+                  text: `设定饥饿救济为每天 ${yuanText(clamped)}`,
                   action: writtenAction({
                     kind: 'set-relief',
                     expectedRevision: cur.revision,
-                    terms: { ...cur.terms, amount: clamped },
+                    terms: on
+                      ? { ...cur.terms, amount: clamped }
+                      : { axis: 'satiety', below: 35, amount: clamped },
                   }),
                 },
               };
@@ -596,6 +597,40 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
             const firm = w.enterprises[rec.enterpriseId];
             if (firm === undefined || firm.status === 'closed') continue;
             const managerId = firm.ownerAgentId;
+            out.push({
+              identity: ['office-so-price', seat.officeId, rec.enterpriseId],
+              snapshot: [soRev, rec.minPrice, rec.maxPrice],
+              label: `以${title}身份调整国营${firm.name}的${rec.commodity}最高限价（现 ${yuanText(rec.minPrice)}～${yuanText(rec.maxPrice)}；amount=新最高价元，公示后生效）`,
+              needs: 'amount',
+              call: ({ amountCents }) => {
+                const maxPrice = Math.max(1, amountCents);
+                const minPrice = Math.min(rec.minPrice, maxPrice);
+                const action: PublicAction = {
+                  kind: 'set-state-owned',
+                  expectedRevision: soRev,
+                  terms: {
+                    version: 'public-state-owned-v1',
+                    enterpriseId: rec.enterpriseId,
+                    managerAgentId: managerId,
+                    dailySubsidyCap: rec.dailySubsidyCap,
+                    cashFloor: rec.cashFloor,
+                    commodity: rec.commodity,
+                    minPrice,
+                    maxPrice,
+                  },
+                };
+                if (!officeActionAllowed(c, action))
+                  throw new ToolRefusal('public-office-parameter-step-too-large');
+                return {
+                  name: 'governance.act',
+                  arguments: {
+                    office: seat.officeId,
+                    text: `调整国营${firm.name}的${rec.commodity}限价为 ${yuanText(minPrice)}～${yuanText(maxPrice)}`,
+                    action: writtenAction(action),
+                  },
+                };
+              },
+            });
             out.push({
               identity: ['office-so-subsidy', seat.officeId, rec.enterpriseId],
               snapshot: [soRev, rec.dailySubsidyCap],
@@ -666,7 +701,7 @@ export const fiscalGovernmentProvider: AffordanceProvider = {
         // District utility network expansion (mayor / official commissions a contractor).
         const utilityLaw = c.manifest.townDefinition?.w3?.districts?.utilityLaw;
         const cityNetworks = readW3CityProjection(w)?.networks;
-        if (utilityLaw !== undefined && cityNetworks !== undefined) {
+        if (seat.officeId === 'mayor' && utilityLaw !== undefined && cityNetworks !== undefined) {
           for (const net of utilityLaw.networks) {
             const key = `${net.districtId}/${net.carrier}`;
             const cap = cityNetworks[key]?.capacityPerDay;

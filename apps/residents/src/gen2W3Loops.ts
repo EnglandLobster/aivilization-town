@@ -37,46 +37,18 @@ export function advanceUntil(h: Gen2Harness, targetMs: number): void {
   }
 }
 
-/** Elect a resident to an office (`镇长` or `法官`) strictly through the `政务` app. */
-export async function electOffice(
+/** The county puts a resident into an office (`镇长` or `法官`): the town has no election. */
+export function electOffice(
   h: Gen2Harness,
   officeTitle: '镇长' | '法官',
   candidate: string,
 ): Promise<{ readonly ok: boolean; readonly reason?: string }> {
   const officeId = officeTitle === '镇长' ? 'mayor' : 'judge';
-  const current =
-    h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId]?.holder;
-  if (current !== undefined && current.until > h.runtime.state.world.clock.now) {
-    return { ok: true };
-  }
-  const stand = await h.pickAndDo(candidate, {
-    step: `政务 App 参选${officeTitle}`,
-    app: '政务',
-    more: true,
-    match: new RegExp(`^参选${officeTitle}`, 'u'),
-  });
-  if (!stand.ok) return { ok: false, reason: `stand-${officeId}-failed` };
-  const voters = h
-    .adultIds()
-    .filter((id) => id !== candidate)
-    .slice(0, 6);
-  for (const voter of voters) {
-    const voted = await h.pickAndDo(voter, {
-      step: `${voter} 投${officeTitle}票`,
-      app: '政务',
-      more: true,
-      match: new RegExp(`投票选 .*（${candidate}）当${officeTitle}`, 'u'),
-    });
-    if (!voted.ok) return { ok: false, reason: `vote-${officeId}-failed` };
-  }
-  const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId];
-  if (seat === undefined) return { ok: false, reason: `no-seat:${officeId}` };
-  h.advanceTo(seat.electionClosesAt + 60_000);
-  const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId];
-  if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
-  const holder =
-    h.runtime.state.world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
-  return holder === candidate ? { ok: true } : { ok: false, reason: `holder-mismatch:${holder}` };
+  // appointed-governance-v1: the county moves the resident into the office; no election.
+  const moved = h.runtime.appointByCounty(officeId, candidate);
+  return Promise.resolve(
+    moved.ok ? { ok: true } : { ok: false, reason: moved.error ?? `appoint-${officeId}-failed` },
+  );
 }
 
 /** Pool cash into `target` from other adults via Gen2 `give` (zero minting) until `minCents`. */

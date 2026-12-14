@@ -1338,6 +1338,24 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
       '按 ROI 暂不做：技能等级、学徒、考证。二代镇的技能只有熟练度一档（gen2.proficiency，work-proficiency-v1：干活记练习时数，熟练度影响产量和没谈过的工钱）。',
   },
   {
+    feature: 'public-elections',
+    auditRef: 'governance-simplify',
+    summary:
+      '按国情与 ROI 暂不做：官员选举（参选、投票）。二代镇的镇长和法官由县里按规则任命（gen2.governance，appointed-governance-v1），空缺由县里补任；以后要加，只加居委会选举这一种。',
+  },
+  {
+    feature: 'public-referendum',
+    auditRef: 'governance-simplify',
+    summary:
+      '按国情与 ROI 暂不做：全镇公投（居民提案、投票、结票、执行）。公共事务由镇长在政务菜单里直接决定，居民靠信访（向镇政府反映、建议、投诉）和当面谈影响决定；到期自动结票只在有公投的镇里起作用。',
+  },
+  {
+    feature: 'public-recall',
+    auditRef: 'governance-simplify',
+    summary:
+      '按国情与 ROI 暂不做：罢免官员和居民推翻公示中的决定。对官员的不满改走信访；官员去世或任满由县里补任。',
+  },
+  {
     feature: 'craft-mastery-v1',
     auditRef: 'P1-2',
     summary: '按 ROI 暂不做：手艺精通等级；熟练度只保留一种（work-proficiency-v1）。',

@@ -104,6 +104,8 @@ describe('generation-2 seam', () => {
         survival: v3.society.survival,
       },
       institutions: v3.institutions,
+      // The county-appointed mayor is not held to a step of the old setting (appointed-governance-v1).
+      scale: v3.scale,
       economy: v3.economy,
       w1: v3.w1,
       w2: v3.w2,

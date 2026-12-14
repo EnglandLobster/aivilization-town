@@ -597,44 +597,30 @@ function coHeirs(h: Gen2Harness):
 }
 
 /**
- * Waits until the offices' elections have closed and their winners have taken the seat: a winner
- * is elected when the ballot closes and seated only after the public-notice period (`elect`,
- * `seatsAt`), so a ruling or an act of office before then is not theirs yet.
+ * Offices are filled by the county (appointed-governance-v1), at once: nothing to wait for. Kept so
+ * a loop reads the same where it used to wait out an election and a seating notice.
  */
-function awaitSeats(h: Gen2Harness, offices: readonly string[]): void {
-  const seat = (office: string) =>
-    h.runtime.state.world.publicGovernance?.authority.offices?.seats[office];
-  h.advanceTo(Math.max(...offices.map((office) => (seat(office)?.electionClosesAt ?? 0) + 60_000)));
-  const seatsAt = Math.max(0, ...offices.map((office) => seat(office)?.elect?.seatsAt ?? 0));
-  if (seatsAt > 0) h.advanceTo(seatsAt + 60_000);
+function awaitSeats(_h: Gen2Harness, _offices: readonly string[]): void {
+  void _h;
+  void _offices;
 }
 
-/** A resident stands for an office in the 政务 app and five others vote for them. */
-async function elect(
+/** The county transfers a resident into an office: the town has no candidacy or ballot. */
+function elect(
   h: Gen2Harness,
   office: string,
   title: string,
   candidate: string,
-  voters: readonly string[],
+  _voters: readonly string[],
 ): Promise<LoopCheckResult> {
-  const stand = await h.pickAndDo(candidate, {
-    step: `政务 App 参选${title}`,
-    app: '政务',
-    more: true,
-    match: new RegExp(`^参选${title}`, 'u'),
-  });
-  if (!stand.ok) return { ok: false, step: `政务 App 参选${title}`, reason: 'stand-failed' };
-  for (const voter of voters) {
-    const vote = await h.pickAndDo(voter, {
-      step: `${voter} 投票选${title}`,
-      app: '政务',
-      more: true,
-      match: new RegExp(`投票选 .*（${candidate}）当${title}`, 'u'),
-    });
-    if (!vote.ok) return { ok: false, step: `${voter} 投票选${title}`, reason: 'vote-failed' };
-  }
-  void office;
-  return { ok: true };
+  void _voters;
+  const moved = h.runtime.appointByCounty(office, candidate);
+  h.record(`县里任命${title}`, moved.ok, moved.ok ? candidate : `${moved.error}`);
+  return Promise.resolve(
+    moved.ok
+      ? { ok: true as const }
+      : { ok: false as const, step: `县里任命${title}`, reason: `${moved.error}` },
+  );
 }
 
 export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
@@ -4329,66 +4315,63 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
 
   // ── 7. 政务 ─────────────────────────────────────────────────────────────────────────────────
   {
-    id: 'governance.propose-vote-execute-and-elect',
+    id: 'governance.appointed-mayor-pays-no-ballots',
     domain: '政务',
-    title: '「政务」App 发起提案（财政拨款）→ 过半数投票 → 截止后结票 → 执行入账；公职席位可参选',
-    role: '镇民',
+    title:
+      '县里按规则任命镇长和法官（不选举）→ 政务菜单里没有参选、投票、提案、罢免 → 镇长直接从镇财政付一笔钱，当场入账、货币守恒',
+    role: '镇民 + 县里任命的镇长',
     run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const seatsOf = () => h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {};
+      const mayor = seatsOf()['mayor']?.holder?.residentId;
+      const judge = seatsOf()['judge']?.holder?.residentId;
+      h.record(
+        '镇长和法官由县里任命就位',
+        mayor !== undefined && judge !== undefined,
+        `${mayor} / ${judge}`,
+      );
+      if (mayor === undefined || judge === undefined)
+        return { ok: false, step: '县里任命就位', reason: 'not-appointed' };
+
       const ids = h.adultIds();
-      const author = ids[0]!;
+      const citizen = ids.find((id) => id !== mayor && id !== judge)!;
+      const govMenu = await h.look(citizen, { app: '政务', more: true });
+      const ballot = govMenu.items.filter((i) =>
+        /^(参选|投票选|发起提案|对提案|退出.*竞选)|罢免/u.test(i.label),
+      );
+      h.record(
+        '政务菜单没有选举、公投、罢免',
+        ballot.length === 0,
+        ballot.map((i) => i.label).join('；') || '无',
+      );
+      if (ballot.length > 0)
+        return { ok: false, step: '政务菜单没有选举、公投、罢免', reason: 'ballot-lines-offered' };
+      const petition = govMenu.items.some((i) => /^向镇政府镇长/u.test(i.label));
+      h.record('居民有信访入口', petition, petition ? '有' : '没有');
+      if (!petition) return { ok: false, step: '信访入口', reason: 'no-petition-line' };
+
       const recipient = h.findUnemployed(0);
-      const seats = Object.keys(
-        h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {},
-      ).length;
-      const govMenu = await h.look(author, { app: '政务', more: true });
-      const hasStand = govMenu.items.some((i) => /^参选/u.test(i.label));
-      h.record('公职席位与参选入口', seats > 0 && hasStand, `席位=${seats} 参选=${hasStand}`);
-      if (!(seats > 0 && hasStand))
-        return { ok: false, step: '公职席位与参选入口', reason: 'no-offices-or-stand' };
-      const item = govMenu.items.find((i) => /^发起提案：从镇财政付一笔钱/u.test(i.label));
-      if (item === undefined)
-        return { ok: false, step: '政务 App 发起拨款提案', reason: 'no-propose-item' };
-      const proposed = await h.g2(author, 'do', {
+      const mayorMenu = await h.look(mayor, { app: '政务', more: true });
+      const item = mayorMenu.items.find((i) => /^以镇长的身份从镇财政付一笔钱/u.test(i.label));
+      if (item === undefined) return { ok: false, step: '镇长付款入口', reason: 'no-pay-item' };
+      const moneyBefore = h.moneySupply();
+      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
+      const cashBefore = h.agent(recipient).balance;
+      const paid = await h.g2(mayor, 'do', {
         handle: item.handle,
         app: '政务',
         amount: '50 元',
         to: recipient,
       });
-      h.record('政务 App 发起拨款提案', proposed.ok, proposed.ok ? '已提案' : `${proposed.error}`);
-      if (!proposed.ok)
-        return { ok: false, step: '政务 App 发起拨款提案', reason: `${proposed.error}` };
-      const procedure = h.runtime.state.world.publicGovernance!.authority.procedure;
-      const voters = ids.slice(0, procedure.minimumYes);
-      for (const voter of voters) {
-        const vote = await h.pickAndDo(voter, {
-          step: `${voter} 投赞成票`,
-          app: '政务',
-          more: true,
-          match: /^对提案「提议从镇财政付 50 元.*」投赞成票/u,
-        });
-        if (!vote.ok) return { ok: false, step: `${voter} 投赞成票`, reason: 'vote-failed' };
-      }
-      const proposal = Object.values(
-        h.runtime.state.world.publicGovernance!.authority.proposals,
-      )[0]!;
-      h.advanceTo(proposal.closesAt - 1_000);
-      const moneyBefore = h.moneySupply();
-      const treasuryBefore = h.runtime.state.world.treasury ?? 0;
-      const cashBefore = h.agent(recipient).balance;
-      // Counting the ballots and carrying out a passed decision happen on their own at the deadline.
-      h.advanceTo(proposal.closesAt + 60_000);
-      const after =
-        h.runtime.state.world.publicGovernance!.authority.proposals[proposal.id]?.status;
-      h.record('截止时自动结票并执行', after === 'executed', `提案状态 ${after}`);
-      if (after !== 'executed')
-        return { ok: false, step: '截止时自动结票并执行', reason: 'not-auto-executed' };
+      h.record('镇长直接拨款', paid.ok, paid.ok ? '已付' : `${paid.error}`);
+      if (!paid.ok) return { ok: false, step: '镇长直接拨款', reason: `${paid.error}` };
       const got = h.agent(recipient).balance - cashBefore;
-      const paid = treasuryBefore - (h.runtime.state.world.treasury ?? 0);
-      const ok = got === 5_000 && paid === 5_000 && h.moneySupply() === moneyBefore;
-      h.record('核对财政拨款入账与守恒', ok, `财政付 ${paid / 100}元 / 收款人得 ${got / 100}元`);
+      const out = treasuryBefore - (h.runtime.state.world.treasury ?? 0);
+      const ok = got === 5_000 && out === 5_000 && h.moneySupply() === moneyBefore;
+      h.record('核对镇长拨款入账与守恒', ok, `财政付 ${out / 100}元 / 收款人得 ${got / 100}元`);
       return ok
         ? { ok: true }
-        : { ok: false, step: '核对财政拨款入账与守恒', reason: 'pay-mismatch' };
+        : { ok: false, step: '核对镇长拨款入账与守恒', reason: 'pay-mismatch' };
     },
   },
 
@@ -4468,8 +4451,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'disputes.opening-debt-court-appeal',
     domain: '纠纷',
     title:
-      '开局欠款起诉（法官位子空着时立案等待）→ 居民参选法官 → 选举 → 当选法官裁决划款；开局旧账（方桌尾款）按 against/cite 起诉',
-    role: '开局欠款债权人 + 债务人 + 参选法官的居民 + 旧账双方',
+      '开局欠款起诉（法官位子空着时立案等待）→ 县里任命法官 → 法官裁决划款；开局旧账（方桌尾款）按 against/cite 起诉',
+    role: '开局欠款债权人 + 债务人 + 县里任命的法官 + 旧账双方',
     run: async (h) => {
       const openingObs = Object.values(h.runtime.state.agreements?.obligations ?? {}).sort(
         (a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'),
@@ -4508,36 +4491,24 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (!wrong.ok)
         return { ok: false, step: '旧账按 against/cite 起诉', reason: `${wrong.error}` };
 
+      // The county appoints the judge (no candidacy, no ballot); a party cannot hear their own case.
       const parties = new Set([target.creditorId, target.debtorId, sideA!, sideB!]);
-      const ids = h.adultIds();
-      const judge = ids.find((id) => !parties.has(id) && h.agent(id).lifeStage !== 'child');
-      if (judge === undefined) return { ok: false, step: '找参选人', reason: 'no-candidate' };
-      const stand = await h.pickAndDo(judge, {
-        step: '政务 App 参选法官',
-        app: '政务',
-        more: true,
-        match: /^参选法官/u,
-      });
-      if (!stand.ok) return { ok: false, step: '政务 App 参选法官', reason: 'stand-failed' };
-      for (const voter of ids.filter((id) => id !== judge).slice(0, 5)) {
-        const vote = await h.pickAndDo(voter, {
-          step: `${voter} 投票选法官`,
-          app: '政务',
-          more: true,
-          match: new RegExp(`投票选 .*（${judge}）当法官`, 'u'),
-        });
-        if (!vote.ok) return { ok: false, step: `${voter} 投票选法官`, reason: 'vote-failed' };
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000);
+      const appointed =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      let judge = appointed;
+      if (judge === undefined || parties.has(judge)) {
+        judge = h.adultIds().find((id) => !parties.has(id) && h.agent(id).lifeStage !== 'child');
+        if (judge === undefined) return { ok: false, step: '找法官人选', reason: 'no-candidate' };
+        const moved = h.runtime.appointByCounty('judge', judge);
+        if (!moved.ok) return { ok: false, step: '县里任命法官', reason: `${moved.error}` };
       }
-      const seat = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
-      if (seat === undefined) return { ok: false, step: '法官席位', reason: 'no-judge-seat' };
-      h.advanceTo(seat.electionClosesAt + 60_000);
-      const afterClose = h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge'];
-      if (afterClose?.elect !== undefined) h.advanceTo(afterClose.elect.seatsAt + 60_000);
       const seated =
         h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
           ?.residentId;
-      h.record('选举结束法官就任', seated === judge, `法官=${seated ?? '空'}`);
-      if (seated !== judge) return { ok: false, step: '选举结束法官就任', reason: 'not-seated' };
+      h.record('县里任命法官就任', seated === judge, `法官=${seated ?? '空'}`);
+      if (seated !== judge) return { ok: false, step: '县里任命法官就任', reason: 'not-seated' };
 
       const moneyBefore = h.moneySupply();
       const creditorBefore = h.agent(target.creditorId).balance;
@@ -4847,8 +4818,15 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       '只有一方留了联系方式：收到私信的人能直接回（回复权）；他的档案写明谁能私信；没来往的陌生人仍私信不到',
     role: '两位陌生居民 + 第三人',
     run: async (h) => {
+      h.advanceTo(h.runtime.state.world.clock.now + 60_000); // the county fills the offices
       const entries = h.contactEntries();
-      const ids = h.adultIds();
+      // Officials of the town government are publicly reachable (信访); strangers are the others.
+      const officials = new Set(
+        Object.values(
+          h.runtime.state.world.publicGovernance?.authority.offices?.seats ?? {},
+        ).flatMap((seat) => (seat.holder === undefined ? [] : [seat.holder.residentId])),
+      );
+      const ids = h.adultIds().filter((id) => !officials.has(id));
       const knows = (x: string, y: string) =>
         entries.some((e) => e.ownerId === x && e.contactId === y);
       let a: string | undefined;

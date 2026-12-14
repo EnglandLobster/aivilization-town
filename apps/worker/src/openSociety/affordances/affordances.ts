@@ -103,9 +103,44 @@ export function menuOf(
   // A line the world would refuse this resident for want of capacity (a minor's contracts, posts,
   // counters) is not offered: a menu lists what one can do (round 2: listed posts that were full
   // were asked after again and again).
+  const appointed = context.manifest.townDefinition?.gen2?.governance !== undefined;
   return all
+    .filter((affordance) => !(appointed && isBallotAffordance(context, affordance)))
     .filter((affordance) => offeredTo(context, affordance))
     .map((affordance) => ({ ...affordance, handle: handleOf(affordance) }));
+}
+
+/**
+ * appointed-governance-v1: in a town whose offices the county fills, the menus have no candidacy,
+ * ballot, referendum, recall or objection-to-overturn lines (按国情与 ROI 暂不做，见接线门禁登记).
+ * The mayor's own acts (`governance.act`) and the courts stay.
+ */
+const BALLOT_CAPABILITIES: ReadonlySet<string> = new Set([
+  'governance.propose',
+  'governance.vote',
+  'governance.close',
+  'governance.execute',
+  'governance.object',
+  'governance.stand',
+  'governance.elect',
+  'governance.withdraw-candidacy',
+  'governance.withdraw',
+]);
+function isBallotAffordance(context: AffordanceContext, affordance: Affordance): boolean {
+  try {
+    return BALLOT_CAPABILITIES.has(
+      affordance.call({
+        quantity: 1,
+        amountCents: 100,
+        newId: 'ballot-probe',
+        to: context.actorId,
+        when: '第 2 天 12:00',
+        text: 'probe',
+      }).name,
+    );
+  } catch {
+    return false;
+  }
 }
 
 function offeredTo(context: AffordanceContext, affordance: Affordance): boolean {

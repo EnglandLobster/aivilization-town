@@ -8,6 +8,7 @@ import type {
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { StateOwnedSubsidySettledPayload } from './stateOwned';
+import type { PublicOfficeAppointedPayload } from './publicAppointments';
 import type { EnterpriseOwnership } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type {
@@ -2091,6 +2092,7 @@ export type WorldEventPayloadByType = {
     readonly courtRuling?: CourtRulingCommit;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
+  readonly PublicOfficeAppointed: PublicOfficeAppointedPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
   readonly PublicTransitRideBooked: PublicTransitRideBookedPayload;
   readonly PublicTransitRideCancelled: PublicTransitRideCancelledPayload;

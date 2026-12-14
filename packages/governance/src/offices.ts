@@ -761,6 +761,8 @@ export function officeParameterStepViolation(
   step: number,
 ): string | undefined {
   if (!('terms' in previous) || !('terms' in next)) return undefined;
+  // A step this wide is no step at all: an appointed office decides its settings itself.
+  if (step >= 1_000) return undefined;
   if (
     previous.kind === 'set-state-owned' &&
     next.kind === 'set-state-owned' &&
@@ -1591,4 +1593,56 @@ function seatUpdate(
   seat: PublicOfficeSeat,
 ): PublicGovernanceState {
   return { ...s, offices: { ...o, seats: { ...o.seats, [seat.officeId]: seat } } };
+}
+
+/**
+ * appointed-governance-v1 (gen2): a seat with no holder is filled by the town's superior (the
+ * county, outside the town's own choices), not by ballots. The holder serves a term from `at`; a
+ * standing election for the seat is replaced by the term's end, when the superior appoints again.
+ * Throws when the seat is held or waits for a winner, or the resident is not eligible.
+ */
+export function appointPublicOffice(
+  s: PublicOfficesState,
+  input: {
+    readonly officeId: string;
+    readonly residentId: string;
+    readonly at: number;
+    /** The county moves the sitting holder out (a transfer), not only fills a vacancy. */
+    readonly replace?: boolean;
+  },
+): PublicOfficesState {
+  const office = publicOffice(s, input.officeId);
+  const found = s.seats[input.officeId];
+  if (!office || !found) return fail('public-office-not-vacant');
+  const { holder: _held, elect: _elect, ...vacated } = found;
+  void _held;
+  void _elect;
+  if (input.replace !== true && (found.holder !== undefined || found.elect !== undefined))
+    return fail('public-office-not-vacant');
+  const seat: PublicOfficeSeat = input.replace === true ? vacated : found;
+  if (!publicId(input.residentId) || !publicTime(input.at))
+    return fail('invalid-public-appointment');
+  if (
+    Object.values(s.seats).some(
+      (x) => x.officeId !== input.officeId && x.holder?.residentId === input.residentId,
+    )
+  )
+    return fail('public-office-holder-already-serving');
+  const until = input.at + office.termMs;
+  return {
+    ...s,
+    seats: {
+      ...s.seats,
+      [input.officeId]: {
+        ...seat,
+        revision: seat.revision + 1,
+        holder: { residentId: input.residentId, since: input.at, until },
+        electionClosesAt: until,
+        candidates: {},
+        candidateCount: 0,
+        ballots: {},
+        salaryAccruedThrough: input.at,
+      },
+    },
+  };
 }

@@ -166,6 +166,19 @@ export type AgreementTerms = {
   };
 };
 
+/**
+ * `appointed-governance-v1`: the town's public offices are filled by its superior (the county),
+ * not elected: a vacant seat goes to the first living adult of the listed occupations (lowest ID),
+ * else any living adult. In such a town the menus offer no candidacy, ballot, referendum or recall.
+ */
+export type AppointedGovernanceTerms = {
+  readonly version: 'appointed-governance-v1';
+  readonly appointments: readonly {
+    readonly officeId: string;
+    readonly occupations: readonly string[];
+  }[];
+};
+
 export type AffordanceTerms = {
   readonly version: 'affordance-menu-v1';
   /** Most handles one menu shows before folding the rest into "more". */
@@ -493,6 +506,7 @@ export type Gen2Terms = {
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
   readonly stateOwned?: StateOwnedTerms;
+  readonly governance?: AppointedGovernanceTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -518,6 +532,7 @@ export const GEN2_TERM_CLAUSES = [
   'mood',
   'childhood',
   'stateOwned',
+  'governance',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -738,6 +753,24 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
   if (terms.stateOwned !== undefined) assertStateOwnedTerms(terms.stateOwned);
+  if (terms.governance !== undefined) {
+    const g = terms.governance;
+    if (!isRecord(g) || g.version !== 'appointed-governance-v1')
+      throw new Error('governance:version');
+    if (
+      !Array.isArray(g.appointments) ||
+      g.appointments.length === 0 ||
+      !g.appointments.every(
+        (a) =>
+          isRecord(a) &&
+          name(a.officeId) &&
+          Array.isArray(a.occupations) &&
+          a.occupations.every(name),
+      ) ||
+      new Set(g.appointments.map((a) => a.officeId)).size !== g.appointments.length
+    )
+      throw new Error('governance:appointments');
+  }
   if (terms.perishables !== undefined) {
     const p = terms.perishables;
     if (!isRecord(p) || p.version !== PERISHABLE_LOSS_VERSION)

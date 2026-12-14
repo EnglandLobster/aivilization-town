@@ -10,8 +10,10 @@ import { applyHProjectionEvent } from './hApplier';
 import { applyStandingCropEvent } from './standingCrops';
 import { applyOutworkEvent } from './outwork';
 import { applyStateOwnedProjectionEvent } from './stateOwned';
+import { applyPublicOfficeAppointedProjection } from './publicAppointments';
 
 registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
 registerWorldEventApplier(applyOutworkEvent);
 registerWorldEventApplier(applyStateOwnedProjectionEvent);
+registerWorldEventApplier(applyPublicOfficeAppointedProjection);

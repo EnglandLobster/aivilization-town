@@ -2048,6 +2048,7 @@ export class OpenSocietyRuntime {
     this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
+    this.settleAppointments();
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
@@ -2405,6 +2406,7 @@ export class OpenSocietyRuntime {
     this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
+    this.settleAppointments();
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
@@ -3059,6 +3061,71 @@ export class OpenSocietyRuntime {
         notices: events.length,
       },
     );
+  }
+  /**
+   * appointed-governance-v1 (gen2): a vacant public office is filled by the county's rule (the
+   * definition's), one system commit per seat. The residents do not vote on it.
+   */
+  private settleAppointments(): void {
+    const rules = this.townDefinition.gen2?.governance?.appointments;
+    if (rules === undefined) return;
+    const world = this.state.world;
+    for (const pick of chooseAppointees(world, rules)) {
+      const requestId = `appoint-${pick.officeId}-${world.clock.now}-${pick.residentId}`;
+      const event = publicOfficeAppointedEvent({
+        projection: this.state.world,
+        simulationId: this.manifest.simulationId,
+        requestId,
+        nextSequence: this.state.worldSequence + 1,
+        officeId: pick.officeId,
+        residentId: pick.residentId,
+      });
+      this.systemCommit('system', requestId, 'system.appointment', { worldEvents: [event] }, pick);
+    }
+  }
+  /**
+   * The county transfers a resident into a public office (appointed-governance-v1), replacing the
+   * sitting holder. Not a resident capability: the superior's own act, for the harness and the
+   * operator; the rule-based fill of a vacancy is `settleAppointments`.
+   */
+  appointByCounty(officeId: string, residentId: string): { ok: boolean; error?: string } {
+    if (this.townDefinition.gen2?.governance === undefined)
+      return { ok: false, error: 'town-has-no-appointed-governance' };
+    try {
+      const offices = this.state.world.publicGovernance?.authority.offices;
+      if (offices === undefined || !Object.hasOwn(this.state.world.agents, residentId))
+        return { ok: false, error: 'invalid-public-appointment' };
+      // The same pure check the applier runs: refused here, nothing is committed.
+      appointPublicOffice(offices, {
+        officeId,
+        residentId,
+        at: this.state.world.clock.now,
+        replace: true,
+      });
+      const requestId = `appoint-${officeId}-${this.state.world.clock.now}-${residentId}-t`;
+      const event = publicOfficeAppointedEvent({
+        projection: this.state.world,
+        simulationId: this.manifest.simulationId,
+        requestId,
+        nextSequence: this.state.worldSequence + 1,
+        officeId,
+        residentId,
+        replace: true,
+      });
+      this.systemCommit(
+        'system',
+        requestId,
+        'system.appointment',
+        { worldEvents: [event] },
+        {
+          officeId,
+          residentId,
+        },
+      );
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
   }
   /** gen2: the nearest open vote deadline after now. */
   private nextDecisionBoundary(state: OpenSocietyState): number | undefined {
@@ -4220,13 +4287,14 @@ export class OpenSocietyRuntime {
   }
 }
 import { executePublicGovernanceTool } from './publicGovernanceTools';
-import { nextPublicOfficesBoundary } from '@aivilization/governance';
+import { appointPublicOffice, nextPublicOfficesBoundary } from '@aivilization/governance';
 import {
   publicOfficesSettledEvent,
   publicOfficeNoticesDueEvents,
   publicTermsCatalogsOf,
 } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
+import { chooseAppointees, publicOfficeAppointedEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';
 import { TRANSIT_CANCEL_TOOLS_BY_NAME } from './transitCatalog';

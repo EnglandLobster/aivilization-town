@@ -82,6 +82,9 @@ describe('advanceFiscalCadences (county-g2)', () => {
         },
       };
       const runtime = new OpenSocietyRuntime(root, manifest);
+      // The county puts others in the two offices, so the poor payer draws no office salary.
+      expect(runtime.appointByCounty('mayor', 'g2-r02').ok).toBe(true);
+      expect(runtime.appointByCounty('judge', 'g2-r03').ok).toBe(true);
       let n = 0;
       while (runtime.state.world.clock.now < DAY_MS + 3_600_000) {
         const target = Math.min(3_600_000, DAY_MS + 3_600_000 - runtime.state.world.clock.now);

@@ -260,3 +260,4 @@ export * from './firmProduction';
 export * from './standingCrops';
 export * from './outwork';
 export * from './stateOwned';
+export * from './publicAppointments';

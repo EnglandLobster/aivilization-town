@@ -1142,6 +1142,30 @@ const government: AffordanceProvider = {
           });
         }
       }
+      // 信访 (appointed-governance-v1): the town government is reached by a plain message to its
+      // officials, for what a resident cannot settle themselves (hunger at home, a complaint, a
+      // suggestion). It wakes the official; whether to act is the official's own decision.
+      if (c.manifest.townDefinition?.gen2?.governance !== undefined)
+        for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
+          a.officeId.localeCompare(b.officeId, 'en'),
+        )) {
+          const official = seat.holder?.residentId;
+          if (official === undefined || official === c.actorId) continue;
+          out.push({
+            identity: ['petition', seat.officeId],
+            snapshot: [official],
+            label: `向镇政府${title(seat.officeId)} ${nameOf(c, official)}（${official}）反映情况、提建议或投诉（text=写清楚是什么事；他会收到，办不办由他定）`,
+            asks: ['text'],
+            call: ({ text }) => {
+              const body = (text ?? '').trim();
+              if (body === '') throw new ToolRefusal('petition-text-required');
+              return {
+                name: 'messages.send',
+                arguments: { recipientId: official, content: `【信访】${body}` },
+              };
+            },
+          });
+        }
       // What the town owes by rulings (town-debt-v1), for every resident to see: paid from the
       // treasury in installments until met.
       for (const o of Object.values(c.state.agreements?.obligations ?? {})

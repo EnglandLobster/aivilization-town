@@ -79,6 +79,17 @@ const defaultSeed = (n: CountyG2Size) =>
 const SUBSTRATE_CLAUSES = {
   stakes: { version: 'stakes-v1' },
   mood: { version: 'resident-mood-v3' },
+  /**
+   * 镇政府办公共事务（2026-12-13 主人）：镇长和法官由县里按规则任命，不选举、不公投、不罢免。
+   * 镇长从公务员里补任，法官同；官员去世或任满，县里再补。
+   */
+  governance: {
+    version: 'appointed-governance-v1',
+    appointments: [
+      { officeId: 'mayor', occupations: ['公务员'] },
+      { officeId: 'judge', occupations: ['公务员'] },
+    ],
+  },
 } as const satisfies Partial<Gen2Terms>;
 
 /**
@@ -122,7 +133,16 @@ const G2_OFFICES = [
   },
 ] as const;
 
-/** The g2 institutions on top of a base: the elected offices. */
+/**
+ * The county-appointed mayor decides public matters directly (appointed-governance-v1): a setting
+ * he changes is not held to a step of the old one (a zero relief can be switched on); the pay share
+ * a day stays a tenth of the treasury.
+ */
+function g2Scale(base: TownDefinition['scale']): NonNullable<TownDefinition['scale']> {
+  return { ...base, officeChecks: { maxDailyPayShare: 0.1, maxParameterStep: 1_000 } };
+}
+
+/** The g2 institutions on top of a base: the appointed offices. */
 function g2Institutions(base: TownDefinition['institutions']): TownDefinition['institutions'] {
   return { ...base, offices: G2_OFFICES };
 }
@@ -603,6 +623,7 @@ export function countyTownG2DefinitionFor(
                   ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
                   society: g2Society(band.society),
                   institutions: g2Institutions(band.institutions),
+                  scale: g2Scale(v3.scale),
                   id: COUNTY_G2_DEFINITION_ID,
                   gen2: {
                     ...GEN2_CLAUSES,
@@ -655,6 +676,7 @@ export function countyTownG2DefinitionFor(
               ...base,
               ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
               society: g2Society(fishbowlSociety(v3)),
+              scale: g2Scale(v3.scale),
               institutions: {
                 ...g2Institutions(v3.institutions),
                 publicEmployment: {

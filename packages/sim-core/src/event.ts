@@ -126,6 +126,7 @@ export type CoreEventType =
   | 'EnterpriseEmployeeLaidOff'
   | 'EnterpriseWageArrearsUpdated'
   | 'StateOwnedSubsidySettled'
+  | 'PublicOfficeAppointed'
   | 'IncomeTaxCharged'
   | 'TradeTaxCharged'
   | 'DividendTaxCharged'

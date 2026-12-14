@@ -404,7 +404,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
   );
 
   test(
-    '3. town vote via gen2 政务 menu adjusts electricity price cap, daily subsidy cap, and manager, taking effect by next day',
+    '3. appointed mayor via gen2 政务 menu adjusts electricity price cap, daily subsidy cap, and manager, taking effect by next day',
     { timeout: 90_000 },
     () => {
       const t = g2CountyTown('gov-vote');
@@ -418,56 +418,28 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           const res = t.runtime.state.lifeCourse?.residents[id];
           return res === undefined || res.stage === 'adult' || res.stage === 'elder';
         });
-        const proposer = adults.find((id) => id !== oldMgr)!;
-        const newMgr = adults.find((id) => id !== oldMgr && id !== proposer)!;
-
-        // Step A: Proposer opens 政务 menu and proposes lowering power-station max electricity price to 0.70 元.
-        let priceProposalId = '';
-        t.turn(proposer, () => {
-          const look = t.ok(proposer, 'affordances.look', { app: '政务', more: true });
-          const data = look.data as { now: readonly string[]; menu: readonly string[] };
-          expect(data.now.some((l) => l.includes('国营公用事业'))).toBe(true);
-          const hPrice = t.handleMatching(data.menu, (l) =>
-            l.includes('调整国营镇变电所的电最高限价'),
-          );
-          t.ok(proposer, 'affordances.do', { handle: hPrice, amount: '0.70 元' });
-        });
-        const proposalsAfter1 = Object.values(
-          t.runtime.state.world.publicGovernance!.authority.proposals,
-        );
-        priceProposalId = proposalsAfter1.find((p) => p.action.kind === 'set-state-owned')!.id;
-
-        // Majority votes yes; the deadline passes and the measure is executed automatically.
-        const voteCloseAndExecute = (proposalId: string) => {
-          const liveVoters = adults.filter(
-            (id) =>
-              Object.hasOwn(t.runtime.state.world.agents, id) &&
-              t.runtime.state.residents[id]?.deceased === undefined,
-          );
-          const liveNeeded = Math.min(
-            liveVoters.length,
-            Math.floor(Object.keys(t.runtime.state.world.agents).length / 2) + 5,
-          );
-          for (const voter of liveVoters.slice(0, liveNeeded)) {
-            const rev =
-              t.runtime.state.world.publicGovernance!.authority.proposals[proposalId]!.revision;
-            t.turn(voter, () => {
-              t.ok(voter, 'governance.vote', {
-                id: proposalId,
-                choice: 'yes',
-                expectedRevision: rev,
-              });
-            });
-          }
-          t.advanceHours(25);
-          // The deadline counts the ballots and carries out a passed decision by itself.
-          expect(
-            t.runtime.state.world.publicGovernance!.authority.proposals[proposalId]!.status,
-          ).toBe('executed');
+        // The county appoints the mayor (no election); the mayor decides state-owned matters
+        // directly through the 政务 menu, and each decision takes effect after its short notice.
+        t.advanceHours(1);
+        const mayor =
+          t.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!.holder!
+            .residentId;
+        const newMgr = adults.find((id) => id !== oldMgr && id !== mayor)!;
+        const mayorAct = (match: (line: string) => boolean, args: Record<string, unknown>) => {
+          t.turn(mayor, () => {
+            const look = t.ok(mayor, 'affordances.look', { app: '政务', more: true });
+            const data = look.data as { now: readonly string[]; menu: readonly string[] };
+            // Residents' menus carry no ballots: no proposal or vote line for state-owned matters.
+            expect(data.menu.some((l) => l.includes('发起提案') || l.includes('投票'))).toBe(false);
+            t.ok(mayor, 'affordances.do', { handle: t.handleMatching(data.menu, match), ...args });
+          });
+          t.advanceHours(3);
         };
-        voteCloseAndExecute(priceProposalId);
 
-        // Immediately after execution: governed maxPrice is 70 cents (0.70 元), active counter clamped to 70 cents!
+        // Step A: the mayor lowers power-station max electricity price to 0.70 元.
+        mayorAct((l) => l.includes('调整国营镇变电所的电最高限价'), { amount: '0.70 元' });
+
+        // After the notice: governed maxPrice is 70 cents (0.70 元), active counter clamped to 70 cents!
         const soAfterPrice = readStateOwnedState(t.runtime.state.world)!.enterprises[
           'power-station'
         ]!;
@@ -490,18 +462,8 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           );
         });
 
-        // Step B: Vote via 政务 menu to replace manager with `newMgr` and lower daily subsidy cap to 5,000 元.
-        t.turn(proposer, () => {
-          const look = t.ok(proposer, 'affordances.look', { app: '政务', more: true });
-          const data = look.data as { menu: readonly string[] };
-          const hMgr = t.handleMatching(data.menu, (l) => l.includes('更换国营镇变电所的管事人'));
-          t.ok(proposer, 'affordances.do', { handle: hMgr, to: newMgr });
-        });
-        const mgrProposal = Object.values(
-          t.runtime.state.world.publicGovernance!.authority.proposals,
-        ).find((p) => p.status === 'voting' && p.action.kind === 'set-state-owned')!;
-        voteCloseAndExecute(mgrProposal.id);
-
+        // Step B: the mayor replaces the manager with `newMgr`.
+        mayorAct((l) => l.includes('任命国营镇变电所新管事人'), { to: newMgr });
         expect(t.runtime.state.world.enterprises['power-station']!.ownerAgentId).toBe(newMgr);
 
         // New manager immediately inherits counter control and can reprice within [0.60, 0.70]; old manager cannot!
@@ -522,19 +484,8 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           expect(okReprice.ok).toBe(true);
         });
 
-        // Step C: Vote via 政务 menu to lower daily subsidy cap to 5,000 元 (500,000 cents), then check next-day settlement.
-        t.turn(proposer, () => {
-          const look = t.ok(proposer, 'affordances.look', { app: '政务', more: true });
-          const data = look.data as { menu: readonly string[] };
-          const hSub = t.handleMatching(data.menu, (l) =>
-            l.includes('调整国营镇变电所每日财政兜底上限'),
-          );
-          t.ok(proposer, 'affordances.do', { handle: hSub, amount: '5000 元' });
-        });
-        const subProposal = Object.values(
-          t.runtime.state.world.publicGovernance!.authority.proposals,
-        ).find((p) => p.status === 'voting' && p.action.kind === 'set-state-owned')!;
-        voteCloseAndExecute(subProposal.id);
+        // Step C: the mayor lowers the daily subsidy cap to 5,000 元 (500,000 cents), then check next-day settlement.
+        mayorAct((l) => l.includes('调整国营镇变电所每日财政兜底上限'), { amount: '5000 元' });
         expect(
           readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!.dailySubsidyCap,
         ).toBe(500_000);

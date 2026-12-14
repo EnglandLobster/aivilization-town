@@ -8,6 +8,8 @@
  * exposure fact applies the society-computed health delta to the body. Every other event is left to
  * the next registered family, so a town with the features off is byte-for-byte unchanged.
  */
+import { assertMoneySupplyDelta } from '@aivilization/economy';
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   applyEnvironmentFieldFact,
   applyUtilityNetworkFact,
@@ -37,62 +39,88 @@ const U_EVENT_TYPES = new Set<string>([
   'EnvironmentExposureRecorded',
 ]);
 
-/** Pay an amount from a domestic account to the treasury; supply never moves. */
+/**
+ * Pay an amount from a domestic account to either the town treasury (default) or a supplying
+ * state-owned utility enterprise (`payeeEnterpriseId`); circulating money supply never moves.
+ */
 function payDomestic(
   projection: WorldProjection,
   accountId: string,
   amount: number,
   reason: string,
+  payeeEnterpriseId?: string,
 ): WorldProjection {
   if (amount < 0) throw new Error(`utility-event-negative-amount:${reason}`);
   if (amount === 0) return projection;
-  const treasury = (projection.treasury ?? 0) + amount;
-  const agent = projection.agents[accountId];
+  if (payeeEnterpriseId !== undefined && accountId === payeeEnterpriseId) return projection;
+
+  let next = projection;
+  const agent = next.agents[accountId];
   if (agent !== undefined) {
     if (agent.balance + 1e-9 < amount) throw new Error(`utility-agent-overdrawn:${accountId}`);
-    return {
-      ...projection,
-      treasury,
-      agents: cowSet('agents', projection.agents, accountId, {
+    next = {
+      ...next,
+      agents: cowSet('agents', next.agents, accountId, {
         ...agent,
         balance: agent.balance - amount,
       }),
     };
-  }
-  const enterprise = projection.enterprises[accountId];
-  if (enterprise !== undefined) {
-    if (enterprise.balance + 1e-9 < amount)
-      throw new Error(`utility-enterprise-overdrawn:${accountId}`);
-    return {
-      ...projection,
-      treasury,
-      enterprises: cowSet('enterprises', projection.enterprises, accountId, {
-        ...enterprise,
-        balance: enterprise.balance - amount,
-      }),
-    };
-  }
-  const collective = projection.commonAccounts?.accounts[accountId];
-  if (collective !== undefined && projection.commonAccounts !== undefined) {
-    if (collective.balance + 1e-9 < amount)
-      throw new Error(`utility-collective-overdrawn:${accountId}`);
-    return {
-      ...projection,
-      treasury,
-      commonAccounts: {
-        ...projection.commonAccounts,
-        accounts: {
-          ...projection.commonAccounts.accounts,
-          [accountId]: {
-            ...collective,
-            balance: collective.balance - amount,
-            revision: collective.revision + 1,
+  } else {
+    const enterprise = next.enterprises[accountId];
+    if (enterprise !== undefined) {
+      if (enterprise.balance + 1e-9 < amount)
+        throw new Error(`utility-enterprise-overdrawn:${accountId}`);
+      next = {
+        ...next,
+        enterprises: cowSet('enterprises', next.enterprises, accountId, {
+          ...enterprise,
+          balance: enterprise.balance - amount,
+        }),
+      };
+    } else {
+      const collective = next.commonAccounts?.accounts[accountId];
+      if (collective !== undefined && next.commonAccounts !== undefined) {
+        if (collective.balance + 1e-9 < amount)
+          throw new Error(`utility-collective-overdrawn:${accountId}`);
+        next = {
+          ...next,
+          commonAccounts: {
+            ...next.commonAccounts,
+            accounts: {
+              ...next.commonAccounts.accounts,
+              [accountId]: {
+                ...collective,
+                balance: collective.balance - amount,
+                revision: collective.revision + 1,
+              },
+            },
           },
-        },
-      },
+        };
+      } else {
+        throw new Error(`utility-unknown-payer:${accountId}`);
+      }
+    }
+  }
+
+  if (payeeEnterpriseId !== undefined) {
+    const payee = next.enterprises[payeeEnterpriseId];
+    if (payee === undefined || payee.status === 'closed') {
+      throw new Error(`utility-unknown-payee:${payeeEnterpriseId}`);
+    }
+    return {
+      ...next,
+      enterprises: cowSet(
+        'enterprises',
+        next.enterprises,
+        payeeEnterpriseId,
+        applyEnterpriseCommerceCash(payee, amount, 'sale'),
+      ),
     };
   }
-  throw new Error(`utility-unknown-payer:${accountId}`);
+  return {
+    ...next,
+    treasury: (next.treasury ?? 0) + amount,
+  };
 }
 
 /** `undefined` means "not a Track U fact"; a Track U fact without its slice throws. */
@@ -119,6 +147,27 @@ export function applyUtilityProjectionEvent(
         ...projection,
         premises: { ...premises, utilityNetwork: ledger },
       };
+      if (event.type === 'NetworkPeriodSettled') {
+        const supplierId = event.payload.supplierEnterpriseId;
+        const drawn = event.payload.suppliedFromStock ?? 0;
+        if (supplierId !== undefined && drawn > 0) {
+          const supplier = next.enterprises[supplierId];
+          if (supplier === undefined) throw new Error(`utility-unknown-supplier:${supplierId}`);
+          const held = supplier.inventory[event.payload.carrier] ?? 0;
+          if (held + 1e-9 < drawn) throw new Error(`utility-supplier-stock-short:${supplierId}`);
+          const remaining = held - drawn;
+          const nextInventory = { ...supplier.inventory };
+          if (remaining <= 1e-9) delete nextInventory[event.payload.carrier];
+          else nextInventory[event.payload.carrier] = remaining;
+          next = {
+            ...next,
+            enterprises: cowSet('enterprises', next.enterprises, supplierId, {
+              ...supplier,
+              inventory: nextInventory,
+            }),
+          };
+        }
+      }
       if (event.type === 'NetworkOutsidePurchased') {
         const amount = event.payload.amount;
         if ((next.treasury ?? 0) + 1e-9 < amount)
@@ -143,11 +192,15 @@ export function applyUtilityProjectionEvent(
         premises: { ...premises, utilityNetwork: ledger },
       };
       if (event.payload.unpaid === true) return withLedger;
+      if (event.payload.transaction !== undefined) {
+        assertMoneySupplyDelta({ transaction: event.payload.transaction, moneySupplyDelta: 0 });
+      }
       return payDomestic(
         withLedger,
         event.payload.payerAccountId ?? connection.accountId,
         amount,
         'utility-bill',
+        event.payload.payeeEnterpriseId,
       );
     }
     case 'WasteGenerated':
@@ -221,7 +274,18 @@ function utilityFactOf(event: WorldEvent): UtilityNetworkFact {
         ...(event.payload.quantity === undefined ? {} : { quantity: event.payload.quantity }),
       };
     case 'NetworkPeriodSettled':
-      return { type: 'NetworkPeriodSettled', ...event.payload };
+      return {
+        type: 'NetworkPeriodSettled',
+        carrier: event.payload.carrier,
+        periodStart: event.payload.periodStart,
+        periodEnd: event.payload.periodEnd,
+        produced: event.payload.produced,
+        purchased: event.payload.purchased,
+        used: event.payload.used,
+        loss: event.payload.loss,
+        outsideCost: event.payload.outsideCost,
+        ...(event.payload.ruleId === undefined ? {} : { ruleId: event.payload.ruleId }),
+      };
     case 'NetworkOutsidePurchased':
       return { type: 'NetworkOutsidePurchased', ...event.payload };
     case 'NetworkAssetChanged':

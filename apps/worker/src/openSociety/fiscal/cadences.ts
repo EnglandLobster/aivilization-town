@@ -27,17 +27,22 @@ import {
   quoteExternalTrade,
 } from '@aivilization/economy';
 import {
+  householdUtilityPeriodUsage,
   networkCapacityAt,
   networkTariffOf,
   type EnvironmentFieldKind,
 } from '@aivilization/premises';
 import { createEventEnvelope } from '@aivilization/sim-core';
+import { guardianOf } from '@aivilization/society';
 import {
   applyWorldEvent,
   chargeSectorTax,
+  DEFAULT_HOUSEHOLD_UTILITY_USAGE,
+  enterprisePartyId,
   environmentExposureFact,
   environmentFieldLedgerOf,
   environmentFieldSettlementFact,
+  isAgentOnOutwork,
   planSectorSubsidy,
   planStateOwnedDailySubsidy,
   planUtilityPeriodInWorld,
@@ -45,6 +50,7 @@ import {
   resolveMarketPool,
   sectorTaxScheduleOf,
   sectorTaxScheduleV2Of,
+  stateOwnedSupplierForCarrier,
   townExternalTradeAnchors,
   utilityNetworkLedgerOf,
   wastePileSources,
@@ -61,9 +67,8 @@ const DAY_MS = 86_400_000;
 const MONTH_DAYS = 30;
 const MONTH_MS = MONTH_DAYS * DAY_MS;
 const EXPOSURE_DWELL_MS = 8 * 3_600_000;
-const UTILITY_BILL_GRACE_MS = 3 * DAY_MS;
 
-/** First living adult in a household (deterministic order) to pay household-level utility bills. */
+/** First living adult currently in town (not away on outwork) in a household to pay home bills. */
 function householdPayerOf(
   world: WorldProjection,
   state: OpenSocietyState,
@@ -73,22 +78,69 @@ function householdPayerOf(
   const opening = countyV3FamilyOpeningOfDefinition(definition);
   const household = opening?.households.find((entry) => entry.householdId === householdId);
   if (household === undefined) return undefined;
-  const candidates = [...household.memberIds].sort();
+  const candidates = [...household.memberIds]
+    .sort()
+    .filter(
+      (memberId) =>
+        world.agents[memberId] !== undefined &&
+        state.residents[memberId]?.deceased === undefined &&
+        !isAgentOnOutwork(world, memberId),
+    );
   for (const memberId of candidates) {
-    if (world.agents[memberId] !== undefined && state.residents[memberId]?.deceased === undefined) {
-      const resident = opening?.residents.find((r) => r.id === memberId);
-      if (
-        resident === undefined ||
-        resident.lifeStage === 'adult' ||
-        resident.lifeStage === 'elder'
-      )
-        return memberId;
+    const resident = opening?.residents.find((r) => r.id === memberId);
+    if (resident === undefined || resident.lifeStage === 'adult' || resident.lifeStage === 'elder')
+      return memberId;
+  }
+  return candidates[0];
+}
+
+/**
+ * Living occupants currently in town (excluding members away on outwork) & coarse home size
+ * (`residentialTier`) of a household for utility consumption. Counts living opening members plus
+ * any living newborn/ward whose guardian is in the household and shares the same residence;
+ * returns 0 occupants if nobody is home.
+ */
+function householdUtilityProfileOf(
+  world: WorldProjection,
+  state: OpenSocietyState,
+  definition: TownDefinition,
+  householdId: string,
+): { readonly livingOccupants: number; readonly homeSizeTier: number } | undefined {
+  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const household = opening?.households.find((entry) => entry.householdId === householdId);
+  if (household === undefined) return undefined;
+  const members = new Set<string>();
+  for (const memberId of household.memberIds) {
+    if (
+      world.agents[memberId] !== undefined &&
+      state.residents[memberId]?.deceased === undefined &&
+      !isAgentOnOutwork(world, memberId)
+    ) {
+      members.add(memberId);
     }
   }
-  return candidates.find(
-    (memberId) =>
-      world.agents[memberId] !== undefined && state.residents[memberId]?.deceased === undefined,
-  );
+  // Include living newborns/wards residing with a guardian who belongs to this household.
+  const guardianships = state.lifeCourse?.guardianships;
+  if (guardianships !== undefined) {
+    for (const residentId of Object.keys(state.lifeCourse?.residents ?? {})) {
+      const guardianId = guardianOf(guardianships, residentId);
+      if (
+        guardianId !== undefined &&
+        members.has(guardianId) &&
+        world.agents[residentId] !== undefined &&
+        state.residents[residentId]?.deceased === undefined &&
+        world.agents[residentId].residenceLocationId === household.residenceLocationId
+      ) {
+        members.add(residentId);
+      }
+    }
+  }
+  let homeSizeTier = 1;
+  for (const memberId of members) {
+    const tier = world.agents[memberId]?.residentialTier ?? 1;
+    if (tier > homeSizeTier) homeSizeTier = tier;
+  }
+  return { livingOccupants: members.size, homeSizeTier };
 }
 
 /** Resolve payer account (cash source) and debtor resident (for unpaid obligation) of a utility connection. */
@@ -100,6 +152,7 @@ function utilityPayerOf(
 ):
   | {
       readonly payerAccountId: string;
+      readonly accountKind: 'agent' | 'enterprise';
       readonly debtorId?: string;
       readonly balance: number;
     }
@@ -108,6 +161,7 @@ function utilityPayerOf(
   if (enterprise !== undefined) {
     return {
       payerAccountId: enterprise.enterpriseId,
+      accountKind: 'enterprise',
       ...(enterprise.ownerAgentId !== undefined &&
       world.agents[enterprise.ownerAgentId] !== undefined
         ? { debtorId: enterprise.ownerAgentId }
@@ -117,13 +171,23 @@ function utilityPayerOf(
   }
   const agent = world.agents[accountId];
   if (agent !== undefined) {
-    return { payerAccountId: agent.agentId, debtorId: agent.agentId, balance: agent.balance };
+    return {
+      payerAccountId: agent.agentId,
+      accountKind: 'agent',
+      debtorId: agent.agentId,
+      balance: agent.balance,
+    };
   }
   const head = householdPayerOf(world, state, definition, accountId);
   if (head !== undefined) {
     const headAgent = world.agents[head];
     if (headAgent !== undefined) {
-      return { payerAccountId: head, debtorId: head, balance: headAgent.balance };
+      return {
+        payerAccountId: head,
+        accountKind: 'agent',
+        debtorId: head,
+        balance: headAgent.balance,
+      };
     }
   }
   return undefined;
@@ -135,11 +199,13 @@ function meteredPeriodUsage(
   enterpriseId: string,
   periodSalesCents: number,
   carrier: string,
+  periodDays: number,
 ): number {
   const firm = world.enterprises[enterpriseId];
   const staff = firm === undefined ? 0 : Math.max(1, firm.employeeAgentIds.length + 1);
-  // Base monthly consumption for an open shop + activity proportional to sales volume.
-  const base = carrier === '水' ? 6 * staff : 24 * staff;
+  // Base monthly consumption for an open shop scaled to periodDays + activity proportional to sales volume.
+  const monthlyBase = carrier === '水' ? 6 * staff : 24 * staff;
+  const base = Math.max(1, Math.round((monthlyBase * periodDays) / MONTH_DAYS));
   const activity = Math.floor(Math.max(0, periodSalesCents) / (carrier === '水' ? 40_000 : 12_000));
   return Math.max(1, base + activity);
 }
@@ -268,7 +334,316 @@ export function advanceFiscalCadences(input: {
       }
     }
 
-    // 1.5 Daily state-owned public-utility fiscal loss backstop & supply continuity.
+    const importStateOwnedDeficit = (
+      enterpriseId: string,
+      commodity: string,
+      deficit: number,
+      key: string,
+    ): void => {
+      if (deficit <= 0) return;
+      const enterprise = world.enterprises[enterpriseId];
+      if (enterprise === undefined || enterprise.status === 'closed') return;
+      const extPolicy =
+        world.townSafeguards?.policy.externalTrade ?? definition.economy.externalTrade;
+      const pool = resolveMarketPool(world, {
+        regionId: undefined,
+        commodity,
+      });
+      if (extPolicy === undefined || pool === undefined) return;
+      const spotPrice = getSpotPrice(pool);
+      const balanceBefore = world.externalTrade?.balancesByCommodity[commodity] ?? 0;
+      const outside = world.outsideTrader?.policy;
+      const anchors = isExternalTradePolicyV2(extPolicy)
+        ? townExternalTradeAnchors(world, commodity, boundary)
+        : {};
+      const quoteFor = (qty: number) =>
+        quoteExternalTrade({
+          direction: 'import',
+          policy: extPolicy,
+          spotPrice,
+          quantity: qty,
+          netExportBalance: balanceBefore,
+          ...(outside ? { spreadRatio: outside.halfSpread } : {}),
+          ...anchors,
+        });
+      const availableCash = Math.floor(Math.max(0, enterprise.balance));
+      let lo = 0;
+      let hi = deficit;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        const q = quoteFor(mid);
+        if (q.total <= availableCash) lo = mid;
+        else hi = mid - 1;
+      }
+      if (lo > 0) {
+        const quote = quoteFor(lo);
+        emit(
+          'ExternalTradeExecuted',
+          {
+            trader: { enterpriseId },
+            direction: 'import' as const,
+            commodityName: commodity,
+            quantity: lo,
+            unitPrice: quote.unitPrice,
+            totalCurrency: quote.total,
+            balanceBefore,
+            balanceAfter: balanceBefore - lo,
+            spotPrice,
+            policyVersion: extPolicy.policyVersion,
+            ...(isExternalTradePolicyV2(extPolicy)
+              ? {
+                  referencePrice: quote.referencePrice,
+                  referenceAnchor: extPolicy.referenceAnchor,
+                }
+              : {}),
+          },
+          boundary,
+          key,
+        );
+      }
+    };
+
+    // 2. Utility metering, state-owned supply, period settlement, rationing and billing.
+    //    Runs before daily fiscal loss-coverage on billing days so real utility revenue enters
+    //    `power-station` / `water-works` before subsidy/restock runs.
+    if (utilityOn && boundary % utilityPeriodMs === 0) {
+      const periodIndex = boundary / utilityPeriodMs;
+      const periodStart = boundary - utilityPeriodMs;
+      const startDay = Math.floor(periodStart / DAY_MS);
+      const endDay = Math.floor(boundary / DAY_MS);
+      const salesInPeriod = periodEnterpriseSales(cityLedger, startDay, endDay);
+      const ledger = utilityNetworkLedgerOf(world);
+      if (ledger !== undefined) {
+        const cityNetworks = readW3CityProjection(world)?.networks;
+        const demandPerConn = definition.w3?.districts?.utilityLaw?.demandPerConnectionPerDay ?? 12;
+        const graceMs = Math.min(3, Math.max(1, utilityPeriodDays)) * DAY_MS;
+        const carriers = ledger.law.terms.carriers
+          .map((c) => c.commodity)
+          .sort((a, b) => a.localeCompare(b, 'zh'));
+
+        for (const carrier of carriers) {
+          const currentLedger = utilityNetworkLedgerOf(world)!;
+          const supplier = stateOwnedSupplierForCarrier(world, carrier);
+          const usageRates =
+            supplier?.record.householdUsage ?? DEFAULT_HOUSEHOLD_UTILITY_USAGE[carrier];
+          const activeConnections = Object.values(currentLedger.connections)
+            .filter((conn) => conn.carrier === carrier && conn.activeAt !== undefined)
+            .sort((a, b) => a.connectionId.localeCompare(b.connectionId, 'en'));
+          if (activeConnections.length === 0) continue;
+
+          const demands: { connectionId: string; requested: number; priorityKey: string }[] = [];
+          for (const conn of activeConnections) {
+            // A state-owned station does not bill itself for its own distributed carrier.
+            if (supplier !== undefined && conn.accountId === supplier.enterpriseId) continue;
+            if (conn.mode === 'metered' && conn.meterId !== undefined) {
+              const meter = currentLedger.meters[conn.meterId];
+              if (meter !== undefined) {
+                let usage: number;
+                if (conn.customerKind === 'household') {
+                  const profile = householdUtilityProfileOf(
+                    world,
+                    input.state,
+                    definition,
+                    conn.accountId,
+                  );
+                  if (profile === undefined || profile.livingOccupants <= 0) continue;
+                  usage = householdUtilityPeriodUsage({
+                    baseDailyPerSize: usageRates?.baseDailyPerSize ?? 1,
+                    perOccupantDaily: usageRates?.perOccupantDaily ?? 1,
+                    homeSizeTier: profile.homeSizeTier,
+                    livingOccupants: profile.livingOccupants,
+                    periodDays: utilityPeriodDays,
+                  });
+                } else {
+                  usage = meteredPeriodUsage(
+                    world,
+                    conn.accountId,
+                    salesInPeriod[conn.accountId] ?? 0,
+                    carrier,
+                    utilityPeriodDays,
+                  );
+                }
+                if (usage <= 0) continue;
+                const nextReading = meter.lastReading + usage;
+                emit(
+                  'MeterReadingRecorded',
+                  {
+                    meterId: meter.meterId,
+                    connectionId: conn.connectionId,
+                    at: boundary,
+                    reading: nextReading,
+                    readById: supplier?.enterprise.ownerAgentId ?? 'system',
+                    laborMs: 60_000,
+                  },
+                  boundary,
+                  `utility-meter:${periodIndex}:${conn.connectionId}`,
+                );
+                demands.push({
+                  connectionId: conn.connectionId,
+                  requested: usage,
+                  priorityKey: conn.customerKind,
+                });
+              }
+            } else {
+              demands.push({
+                connectionId: conn.connectionId,
+                requested: Math.max(1, demandPerConn * utilityPeriodDays),
+                priorityKey: conn.customerKind,
+              });
+            }
+          }
+
+          if (demands.length === 0) continue;
+
+          const latestLedger = utilityNetworkLedgerOf(world)!;
+          const tariff = networkTariffOf(latestLedger.law, carrier);
+          const assetCap = networkCapacityAt(latestLedger, carrier, boundary);
+          const districtCap =
+            cityNetworks === undefined
+              ? 0
+              : Object.entries(cityNetworks)
+                  .filter(([key]) => key.endsWith(`/${carrier}`))
+                  .reduce((sum, [, entry]) => sum + entry.capacityPerDay, 0) * utilityPeriodDays;
+          const localProduction = Math.min(assetCap, districtCap > 0 ? districtCap : assetCap);
+          const outsideLimit =
+            tariff === undefined || tariff.outsideUnitPrice <= 0
+              ? 0
+              : Math.floor(Math.max(0, world.treasury ?? 0) / tariff.outsideUnitPrice);
+
+          const outcome = planUtilityPeriodInWorld(world, {
+            carrier,
+            periodStart,
+            periodEnd: boundary,
+            localProduction,
+            outsideLimit,
+            demands,
+          });
+
+          // State-owned utility physically supplies delivered + loss units from its warehouse
+          // (procuring wholesale deficit from the external grid/network when warehouse is short).
+          let supplierEnterpriseId: string | undefined;
+          let suppliedFromStock: number | undefined;
+          if (supplier !== undefined) {
+            const supplyNeeded = outcome.plan.used + outcome.plan.loss;
+            if (supplyNeeded > 0) {
+              const warehouseBefore = Math.floor(
+                world.enterprises[supplier.enterpriseId]?.inventory[carrier] ?? 0,
+              );
+              const shortfall = supplyNeeded - warehouseBefore;
+              if (shortfall > 0) {
+                importStateOwnedDeficit(
+                  supplier.enterpriseId,
+                  carrier,
+                  shortfall,
+                  `so-supply-import:${periodIndex}:${supplier.enterpriseId}`,
+                );
+              }
+              const warehouseNow = Math.floor(
+                world.enterprises[supplier.enterpriseId]?.inventory[carrier] ?? 0,
+              );
+              const drawn = Math.min(warehouseNow, supplyNeeded);
+              if (drawn > 0) {
+                supplierEnterpriseId = supplier.enterpriseId;
+                suppliedFromStock = drawn;
+              }
+            }
+          }
+
+          emit(
+            'NetworkPeriodSettled',
+            {
+              ...outcome.periodFact,
+              ...(supplierEnterpriseId === undefined ? {} : { supplierEnterpriseId }),
+              ...(suppliedFromStock === undefined ? {} : { suppliedFromStock }),
+            },
+            boundary,
+            `utility-period:${periodIndex}:${carrier}`,
+          );
+          for (const ration of outcome.rationFacts) {
+            emit(
+              'NetworkRationed',
+              ration,
+              boundary,
+              `utility-ration:${periodIndex}:${ration.connectionId}`,
+            );
+          }
+          if (
+            outcome.outsideFact !== undefined &&
+            (world.treasury ?? 0) + 1e-9 >= outcome.outsideFact.amount
+          ) {
+            emit(
+              'NetworkOutsidePurchased',
+              outcome.outsideFact,
+              boundary,
+              `utility-outside:${periodIndex}:${carrier}`,
+            );
+          }
+          for (const bill of outcome.bills) {
+            if (bill.amount <= 0) continue;
+            const conn = utilityNetworkLedgerOf(world)?.connections[bill.connectionId];
+            if (conn === undefined) continue;
+            if (supplier !== undefined && conn.accountId === supplier.enterpriseId) continue;
+            const payer = utilityPayerOf(world, input.state, definition, conn.accountId);
+            if (payer === undefined) continue;
+            const amount = Math.round(bill.amount);
+            const canPay = payer.balance + 1e-9 >= amount;
+            const payeeEnterpriseId = supplier?.enterpriseId;
+            const transaction =
+              canPay &&
+              payeeEnterpriseId !== undefined &&
+              payer.payerAccountId !== payeeEnterpriseId
+                ? createMoneyTransfer({
+                    transactionId: `cadence:utility-bill:${periodIndex}:${bill.connectionId}`,
+                    reason: `utility-bill:${carrier}`,
+                    from: economicAccount(payer.accountKind, payer.payerAccountId),
+                    to: economicAccount('enterprise', payeeEnterpriseId),
+                    amount,
+                  })
+                : undefined;
+            emit(
+              'NetworkUsageBilled',
+              {
+                connectionId: bill.connectionId,
+                at: boundary,
+                change: 'billed',
+                carrier: bill.carrier,
+                mode: bill.mode,
+                quantity: bill.quantity,
+                amount,
+                payerAccountId: payer.payerAccountId,
+                ...(payeeEnterpriseId === undefined ? {} : { payeeEnterpriseId }),
+                ...(transaction === undefined ? {} : { transaction }),
+                ...(canPay ? {} : { unpaid: true }),
+              },
+              boundary,
+              `utility-bill:${periodIndex}:${bill.connectionId}`,
+            );
+            // Unpaid utility bills record open arrears (shown in stakes & dossier); the engine
+            // never cuts off supply automatically — any disconnection is an institutional decision.
+            if (!canPay && payer.debtorId !== undefined && input.state.agreements !== undefined) {
+              // Keep obligation ID well within `agreementCatalog`'s 40-char `ref` limit across long runs.
+              const obligation: Obligation = {
+                id: `u:${periodIndex}:${bill.connectionId}`,
+                source: { kind: 'utility', id: bill.connectionId },
+                debtorId: payer.debtorId,
+                creditorId:
+                  payeeEnterpriseId !== undefined
+                    ? enterprisePartyId(payeeEnterpriseId)
+                    : PUBLIC_CREDITOR,
+                content: { kind: 'money', amountCents: amount },
+                dueAt: boundary,
+                graceUntil: boundary + graceMs,
+                status: 'open',
+                createdAt: boundary,
+              };
+              agreementEvents.push({ type: 'ObligationChanged', change: 'created', obligation });
+            }
+          }
+        }
+      }
+    }
+
+    // 2.5 Daily state-owned public-utility fiscal loss backstop & supply continuity.
     if (stateOwnedOn && world.stateOwned !== undefined) {
       const enterpriseIds = Object.keys(world.stateOwned.enterprises).sort((a, b) =>
         a.localeCompare(b, 'en'),
@@ -323,65 +698,12 @@ export function advanceFiscalCadences(input: {
         const deficit = record.minShelfTarget - (warehouseBefore + shelfBefore);
 
         if (deficit > 0) {
-          const extPolicy =
-            world.townSafeguards?.policy.externalTrade ?? definition.economy.externalTrade;
-          const pool = resolveMarketPool(world, {
-            regionId: undefined,
-            commodity: record.commodity,
-          });
-          if (extPolicy !== undefined && pool !== undefined) {
-            const spotPrice = getSpotPrice(pool);
-            const balanceBefore = world.externalTrade?.balancesByCommodity[record.commodity] ?? 0;
-            const outside = world.outsideTrader?.policy;
-            const anchors = isExternalTradePolicyV2(extPolicy)
-              ? townExternalTradeAnchors(world, record.commodity, boundary)
-              : {};
-            const quoteFor = (qty: number) =>
-              quoteExternalTrade({
-                direction: 'import',
-                policy: extPolicy,
-                spotPrice,
-                quantity: qty,
-                netExportBalance: balanceBefore,
-                ...(outside ? { spreadRatio: outside.halfSpread } : {}),
-                ...anchors,
-              });
-            const availableCash = Math.floor(Math.max(0, enterprise.balance));
-            let lo = 0;
-            let hi = deficit;
-            while (lo < hi) {
-              const mid = Math.ceil((lo + hi) / 2);
-              const q = quoteFor(mid);
-              if (q.total <= availableCash) lo = mid;
-              else hi = mid - 1;
-            }
-            if (lo > 0) {
-              const quote = quoteFor(lo);
-              emit(
-                'ExternalTradeExecuted',
-                {
-                  trader: { enterpriseId },
-                  direction: 'import' as const,
-                  commodityName: record.commodity,
-                  quantity: lo,
-                  unitPrice: quote.unitPrice,
-                  totalCurrency: quote.total,
-                  balanceBefore,
-                  balanceAfter: balanceBefore - lo,
-                  spotPrice,
-                  policyVersion: extPolicy.policyVersion,
-                  ...(isExternalTradePolicyV2(extPolicy)
-                    ? {
-                        referencePrice: quote.referencePrice,
-                        referenceAnchor: extPolicy.referenceAnchor,
-                      }
-                    : {}),
-                },
-                boundary,
-                `so-import:${dayIndex}:${enterpriseId}`,
-              );
-            }
-          }
+          importStateOwnedDeficit(
+            enterpriseId,
+            record.commodity,
+            deficit,
+            `so-import:${dayIndex}:${enterpriseId}`,
+          );
         }
 
         // Restock or reopen counter from enterprise warehouse, keeping price inside [minPrice, maxPrice].
@@ -497,159 +819,6 @@ export function advanceFiscalCadences(input: {
                 boundary,
                 `so-open:${dayIndex}:${enterpriseId}`,
               );
-            }
-          }
-        }
-      }
-    }
-
-    // 2. Monthly utility metering, period settlement, rationing and billing.
-    if (utilityOn && boundary % utilityPeriodMs === 0) {
-      const periodIndex = boundary / utilityPeriodMs;
-      const periodStart = boundary - utilityPeriodMs;
-      const startDay = Math.floor(periodStart / DAY_MS);
-      const endDay = Math.floor(boundary / DAY_MS);
-      const salesInPeriod = periodEnterpriseSales(cityLedger, startDay, endDay);
-      const ledger = utilityNetworkLedgerOf(world);
-      if (ledger !== undefined) {
-        const cityNetworks = readW3CityProjection(world)?.networks;
-        const demandPerConn = definition.w3?.districts?.utilityLaw?.demandPerConnectionPerDay ?? 12;
-        const carriers = ledger.law.terms.carriers
-          .map((c) => c.commodity)
-          .sort((a, b) => a.localeCompare(b, 'zh'));
-
-        for (const carrier of carriers) {
-          const currentLedger = utilityNetworkLedgerOf(world)!;
-          const activeConnections = Object.values(currentLedger.connections)
-            .filter((conn) => conn.carrier === carrier && conn.activeAt !== undefined)
-            .sort((a, b) => a.connectionId.localeCompare(b.connectionId, 'en'));
-          if (activeConnections.length === 0) continue;
-
-          const demands: { connectionId: string; requested: number; priorityKey: string }[] = [];
-          for (const conn of activeConnections) {
-            if (conn.mode === 'metered' && conn.meterId !== undefined) {
-              const meter = currentLedger.meters[conn.meterId];
-              if (meter !== undefined) {
-                const usage = meteredPeriodUsage(
-                  world,
-                  conn.accountId,
-                  salesInPeriod[conn.accountId] ?? 0,
-                  carrier,
-                );
-                const nextReading = meter.lastReading + usage;
-                emit(
-                  'MeterReadingRecorded',
-                  {
-                    meterId: meter.meterId,
-                    connectionId: conn.connectionId,
-                    at: boundary,
-                    reading: nextReading,
-                    readById: 'system',
-                    laborMs: 60_000,
-                  },
-                  boundary,
-                  `utility-meter:${periodIndex}:${conn.connectionId}`,
-                );
-                demands.push({
-                  connectionId: conn.connectionId,
-                  requested: usage,
-                  priorityKey: conn.customerKind,
-                });
-              }
-            } else {
-              demands.push({
-                connectionId: conn.connectionId,
-                requested: Math.max(1, demandPerConn * utilityPeriodDays),
-                priorityKey: conn.customerKind,
-              });
-            }
-          }
-
-          const latestLedger = utilityNetworkLedgerOf(world)!;
-          const tariff = networkTariffOf(latestLedger.law, carrier);
-          const assetCap = networkCapacityAt(latestLedger, carrier, boundary);
-          const districtCap =
-            cityNetworks === undefined
-              ? 0
-              : Object.entries(cityNetworks)
-                  .filter(([key]) => key.endsWith(`/${carrier}`))
-                  .reduce((sum, [, entry]) => sum + entry.capacityPerDay, 0) * utilityPeriodDays;
-          const localProduction = Math.min(assetCap, districtCap > 0 ? districtCap : assetCap);
-          const outsideLimit =
-            tariff === undefined || tariff.outsideUnitPrice <= 0
-              ? 0
-              : Math.floor(Math.max(0, world.treasury ?? 0) / tariff.outsideUnitPrice);
-
-          const outcome = planUtilityPeriodInWorld(world, {
-            carrier,
-            periodStart,
-            periodEnd: boundary,
-            localProduction,
-            outsideLimit,
-            demands,
-          });
-          emit(
-            'NetworkPeriodSettled',
-            outcome.periodFact,
-            boundary,
-            `utility-period:${periodIndex}:${carrier}`,
-          );
-          for (const ration of outcome.rationFacts) {
-            emit(
-              'NetworkRationed',
-              ration,
-              boundary,
-              `utility-ration:${periodIndex}:${ration.connectionId}`,
-            );
-          }
-          if (
-            outcome.outsideFact !== undefined &&
-            (world.treasury ?? 0) + 1e-9 >= outcome.outsideFact.amount
-          ) {
-            emit(
-              'NetworkOutsidePurchased',
-              outcome.outsideFact,
-              boundary,
-              `utility-outside:${periodIndex}:${carrier}`,
-            );
-          }
-          for (const bill of outcome.bills) {
-            if (bill.amount <= 0) continue;
-            const conn = utilityNetworkLedgerOf(world)?.connections[bill.connectionId];
-            if (conn === undefined) continue;
-            const payer = utilityPayerOf(world, input.state, definition, conn.accountId);
-            if (payer === undefined) continue;
-            const canPay = payer.balance + 1e-9 >= bill.amount;
-            emit(
-              'NetworkUsageBilled',
-              {
-                connectionId: bill.connectionId,
-                at: boundary,
-                change: 'billed',
-                carrier: bill.carrier,
-                mode: bill.mode,
-                quantity: bill.quantity,
-                amount: bill.amount,
-                payerAccountId: payer.payerAccountId,
-                ...(canPay ? {} : { unpaid: true }),
-              },
-              boundary,
-              `utility-bill:${periodIndex}:${bill.connectionId}`,
-            );
-            if (!canPay && payer.debtorId !== undefined && input.state.agreements !== undefined) {
-              // Keep obligation ID well within `agreementCatalog`'s 40-char `ref` limit across long runs.
-              const obligation: Obligation = {
-                id: `u:${periodIndex}:${bill.connectionId}`,
-                source: { kind: 'utility', id: bill.connectionId },
-                debtorId: payer.debtorId,
-                creditorId: PUBLIC_CREDITOR,
-                content: { kind: 'money', amountCents: Math.round(bill.amount) },
-                dueAt: boundary,
-                graceUntil: boundary + UTILITY_BILL_GRACE_MS,
-                status: 'open',
-                createdAt: boundary,
-              };
-              agreementEvents.push({ type: 'ObligationChanged', change: 'created', obligation });
             }
           }
         }

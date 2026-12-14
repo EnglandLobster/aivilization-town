@@ -1,9 +1,16 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
-import { firmRecipeUnitsInStock, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  firmRecipeUnitsInStock,
+  parseEnterprisePartyId,
+  utilityNetworkLedgerOf,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
+import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -366,24 +373,51 @@ export function residentStakes(
   }
   // agreements-v1 (gen2): obligations still owed (defaults included) and open cases, by record.
   const agreements = state.agreements;
+  const utilityLedger = utilityNetworkLedgerOf(state.world);
+  const opening =
+    manifest.townDefinition === undefined
+      ? undefined
+      : countyV3FamilyOpeningOfDefinition(manifest.townDefinition);
+  const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
+  const partyLabel = (id: string) => {
+    const entId = parseEnterprisePartyId(id);
+    if (entId !== undefined) return state.world.enterprises[entId]?.name ?? entId;
+    if (id === PUBLIC_CREDITOR) return '镇公共账户';
+    return name(id);
+  };
   for (const id of agreements?.openObligations ?? []) {
     const o = agreements!.obligations[id]!;
-    if (o.debtorId !== actorId && o.creditorId !== actorId) continue;
-    const owe = o.debtorId === actorId;
+    const utilityConn =
+      o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;
+    const householdUtilityArrears =
+      o.debtorId !== actorId &&
+      o.source.kind === 'utility' &&
+      myHousehold !== undefined &&
+      utilityConn?.accountId === myHousehold.householdId;
+    if (o.debtorId !== actorId && !householdUtilityArrears && o.creditorId !== actorId) continue;
+    const owe = o.debtorId === actorId || householdUtilityArrears;
     const other = owe ? o.creditorId : o.debtorId;
-    party(other);
+    if (other !== PUBLIC_CREDITOR && parseEnterprisePartyId(other) === undefined) party(other);
     const what =
       o.content.kind === 'money'
-        ? `${amount(o.content.amountCents)} 元`
+        ? o.source.kind === 'utility'
+          ? `${utilityConn?.carrier ?? '水电'}费 ${amount(o.content.amountCents)} 元`
+          : `${amount(o.content.amountCents)} 元`
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
           : o.content.kind === 'wages'
             ? `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}欠下的工钱`
             : `「${o.content.text}」`;
+    const utilityNote =
+      o.source.kind === 'utility'
+        ? householdUtilityArrears
+          ? `；家庭欠费挂在 ${name(o.debtorId)} 名下，断不断供由镇上公职/规则定`
+          : '；断不断供由镇上公职/规则定'
+        : '';
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? `你欠 ${name(other)}` : `${name(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${owe && o.content.kind === 'money' ? '，还用 respond pay' : ''}）`,
+      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? '，还用 respond pay' : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {

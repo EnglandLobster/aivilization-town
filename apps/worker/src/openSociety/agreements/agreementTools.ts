@@ -25,7 +25,8 @@ import {
   type CaseSubject,
   type Decision,
 } from '@aivilization/agreements';
-import type { TownDefinition } from '@aivilization/world';
+import { isStateOwnedEnterprise } from '@aivilization/enterprise';
+import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
@@ -626,11 +627,19 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // by the mayor in office, for the town: the case is the town's, the fee is the treasury's
       // own (it moves nothing), what the ruling orders paid goes into the treasury.
       const cited = subject.kind === 'obligation' ? agreements.obligations[subject.id] : undefined;
+      const citedEntId = parseEnterprisePartyId(cited?.creditorId);
+      const citedStateOwned =
+        citedEntId !== undefined ? state.world.enterprises[citedEntId] : undefined;
+      const forStateOwned =
+        cited !== undefined &&
+        citedStateOwned !== undefined &&
+        isStateOwnedEnterprise(citedStateOwned) &&
+        (citedStateOwned.ownerAgentId === actorId || townRepresentativeOf(state.world) === actorId);
       const forTown =
         cited !== undefined &&
         (cited.creditorId === PUBLIC_CREDITOR || cited.debtorId === PUBLIC_CREDITOR) &&
         townRepresentativeOf(state.world) === actorId;
-      const filerId = forTown ? PUBLIC_CREDITOR : actorId;
+      const filerId = forTown ? PUBLIC_CREDITOR : forStateOwned ? cited.creditorId : actorId;
       const judgeNow = courtJudgeOf(state.world, [filerId, actorId]);
       const d = decided(
         fileCase({
@@ -646,7 +655,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       );
       const fee = terms.filingFee;
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
-      if (forTown)
+      if (forTown || forStateOwned)
         return {
           data: { case: d.case.id, ...judgeData(d.case), forTown: true, feeFrom: 'treasury' },
           effects,

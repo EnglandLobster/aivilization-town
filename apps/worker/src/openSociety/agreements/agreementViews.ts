@@ -13,8 +13,9 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
-import { permitsOf } from '@aivilization/world';
+import { parseEnterprisePartyId, permitsOf } from '@aivilization/world';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { holdsOffice } from '../property/context';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
@@ -30,6 +31,12 @@ const clip = (text: string, max: number) =>
 function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest): Names {
   // Name and ID, as the dossier writes people: a name alone was taken for another resident's.
   return (id) => {
+    const entId = parseEnterprisePartyId(id);
+    if (entId !== undefined) {
+      const ent = state.world.enterprises[entId];
+      return ent !== undefined ? `${ent.name}（${id}）` : id;
+    }
+    if (id === PUBLIC_CREDITOR) return '镇公共账户（public）';
     const firm = state.world.enterprises[id];
     if (firm !== undefined) return `${firm.name}（${id}）`;
     const display = residentIdentity(state, manifest, id)?.displayName;

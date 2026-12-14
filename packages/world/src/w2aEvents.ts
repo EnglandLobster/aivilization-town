@@ -334,6 +334,10 @@ export type NetworkEventPayload = {
   readonly ruleId?: string;
   /** Optional domestic payer override (e.g. household head's agent id); absent uses `connection.accountId`. */
   readonly payerAccountId?: string;
+  /** Optional state-owned utility enterprise receiving paid bill revenue; absent credits town treasury. */
+  readonly payeeEnterpriseId?: string;
+  /** Optional balanced double-entry accounting transaction for paid bills (domestic, zero supply delta). */
+  readonly transaction?: AccountingTransaction;
   /** True when the payer lacked cash at billing time (bill recorded without debit; owed as an obligation). */
   readonly unpaid?: boolean;
 };
@@ -358,6 +362,10 @@ export type NetworkPeriodSettledPayload = {
   readonly loss: number;
   readonly outsideCost: number;
   readonly ruleId?: string;
+  /** Optional state-owned utility enterprise whose stock supplied this period. */
+  readonly supplierEnterpriseId?: string;
+  /** Whole units deducted from `supplierEnterpriseId`'s warehouse stock for this period. */
+  readonly suppliedFromStock?: number;
 };
 
 /** Track U: the town bought a network good from the outside as a boundary outflow. */

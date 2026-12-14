@@ -14,9 +14,12 @@ import {
   evaluateEnterpriseLifecycle,
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
-import { applyWorldEvent } from '@aivilization/world';
+import { householdUtilityPeriodUsage } from '@aivilization/premises';
+import { applyWorldEvent, enterprisePartyId, utilityNetworkLedgerOf } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
+import { countyV3FamilyOpeningOfDefinition } from './countyV2Founding';
+import { stakesFor, stakesLines } from './gen2/stakes';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
@@ -689,4 +692,262 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       t.runtime.close();
     }
   });
+
+  test(
+    '6. Household utility consumption & compressed 2-day billing: usage scales to home size and occupants, families pay from cash, station revenue rises, and money is conserved',
+    { timeout: 90_000 },
+    () => {
+      // Pure coarse scaling check (no appliances, no hourly load): scales strictly with size & occupants.
+      const smallSingle = householdUtilityPeriodUsage({
+        baseDailyPerSize: 4,
+        perOccupantDaily: 3,
+        homeSizeTier: 1,
+        livingOccupants: 1,
+        periodDays: 2,
+      });
+      const largerHome = householdUtilityPeriodUsage({
+        baseDailyPerSize: 4,
+        perOccupantDaily: 3,
+        homeSizeTier: 3,
+        livingOccupants: 1,
+        periodDays: 2,
+      });
+      const largerFamily = householdUtilityPeriodUsage({
+        baseDailyPerSize: 4,
+        perOccupantDaily: 3,
+        homeSizeTier: 1,
+        livingOccupants: 4,
+        periodDays: 2,
+      });
+      const vacant = householdUtilityPeriodUsage({
+        baseDailyPerSize: 4,
+        perOccupantDaily: 3,
+        homeSizeTier: 3,
+        livingOccupants: 0,
+        periodDays: 2,
+      });
+      expect(smallSingle).toBe(14);
+      expect(largerHome).toBeGreaterThan(smallSingle);
+      expect(largerFamily).toBeGreaterThan(smallSingle);
+      expect(vacant).toBe(0);
+
+      const t = g2CountyTown('hh-utility-billing');
+      try {
+        const opening = countyV3FamilyOpeningOfDefinition(t.manifest.townDefinition!)!;
+        const ledger0 = utilityNetworkLedgerOf(t.runtime.state.world)!;
+        expect(ledger0.law.periodDays).toBe(2);
+
+        // Every household has active metered power & water connections.
+        for (const hh of opening.households) {
+          const elec = ledger0.connections[`conn-g2-electric-${hh.householdId}`];
+          const water = ledger0.connections[`conn-g2-water-${hh.householdId}`];
+          expect(elec?.mode).toBe('metered');
+          expect(elec?.activeAt).toBeDefined();
+          expect(water?.mode).toBe('metered');
+          expect(water?.activeAt).toBeDefined();
+        }
+
+        // Find a paying multi-member household and record pre-billing cash & station revenue.
+        const payingHh = opening.households.find((hh) => hh.memberIds.length >= 3)!;
+        const payerId = [...payingHh.memberIds].sort().find((id) => {
+          const r = opening.residents.find((entry) => entry.id === id);
+          return (
+            t.runtime.state.world.agents[id] !== undefined &&
+            (r?.lifeStage === 'adult' || r?.lifeStage === 'elder')
+          );
+        })!;
+        const payerCashBefore = t.runtime.state.world.agents[payerId]!.balance;
+        const powerSalesBefore =
+          t.runtime.state.world.enterprises['power-station']!.cumulativeSales;
+        const waterSalesBefore = t.runtime.state.world.enterprises['water-works']!.cumulativeSales;
+
+        // Advance across one compressed 2-day billing cycle (48h).
+        t.advanceHours(48);
+
+        const ledgerAfter = utilityNetworkLedgerOf(t.runtime.state.world)!;
+        const elecBill = ledgerAfter.bills.find(
+          (b) => b.connectionId === `conn-g2-electric-${payingHh.householdId}`,
+        );
+        const waterBill = ledgerAfter.bills.find(
+          (b) => b.connectionId === `conn-g2-water-${payingHh.householdId}`,
+        );
+        expect(elecBill).toBeDefined();
+        expect(waterBill).toBeDefined();
+        expect(elecBill!.quantity).toBeGreaterThan(0);
+        expect(waterBill!.quantity).toBeGreaterThan(0);
+        expect(elecBill!.amount).toBeGreaterThan(0);
+        expect(waterBill!.amount).toBeGreaterThan(0);
+
+        // Compare a larger/more-occupied household's billed electricity usage vs a 1-person tier-1 home.
+        const singleHh = opening.households.find(
+          (hh) =>
+            hh.memberIds.length === 1 &&
+            (t.runtime.state.world.agents[hh.memberIds[0]!]?.residentialTier ?? 1) === 1,
+        );
+        if (singleHh !== undefined) {
+          const singleElec = ledgerAfter.bills.find(
+            (b) => b.connectionId === `conn-g2-electric-${singleHh.householdId}`,
+          );
+          expect(singleElec).toBeDefined();
+          expect(elecBill!.quantity).toBeGreaterThan(singleElec!.quantity);
+        }
+
+        // Paying family paid from cash; power-station & water-works sales revenue rose.
+        const payerCashAfter = t.runtime.state.world.agents[payerId]!.balance;
+        expect(payerCashAfter).toBeLessThan(payerCashBefore);
+        const powerSalesAfter = t.runtime.state.world.enterprises['power-station']!.cumulativeSales;
+        const waterSalesAfter = t.runtime.state.world.enterprises['water-works']!.cumulativeSales;
+        expect(powerSalesAfter - powerSalesBefore).toBeGreaterThanOrEqual(elecBill!.amount);
+        expect(waterSalesAfter - waterSalesBefore).toBeGreaterThanOrEqual(waterBill!.amount);
+
+        // Exact zero-cent money & BoP conservation.
+        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+        const bop = balanceOfPaymentsOfTown(t.root);
+        expect(bop.reconciliation.reconciled).toBe(true);
+        expect(bop.reconciliation.residual).toBe(0);
+        expect(bop.unclassified.count).toBe(0);
+      } finally {
+        t.runtime.close();
+      }
+    },
+  );
+
+  test(
+    '7. Household utility arrears surface in stakes & context/dossier, engine never cuts supply, and paying arrears raises station revenue',
+    { timeout: 90_000 },
+    () => {
+      const t = g2CountyTown('hh-utility-arrears');
+      try {
+        const opening = countyV3FamilyOpeningOfDefinition(t.manifest.townDefinition!)!;
+        // Pick a household with at least 2 living adults so we verify both debtor and co-resident visibility.
+        const targetHh = opening.households.find((hh) => {
+          const adults = hh.memberIds.filter((id) => {
+            const r = opening.residents.find((entry) => entry.id === id);
+            return (
+              t.runtime.state.world.agents[id] !== undefined &&
+              (r?.lifeStage === 'adult' || r?.lifeStage === 'elder')
+            );
+          });
+          return adults.length >= 2;
+        })!;
+        const hhAdults = [...targetHh.memberIds].sort().filter((id) => {
+          const r = opening.residents.find((entry) => entry.id === id);
+          return (
+            t.runtime.state.world.agents[id] !== undefined &&
+            (r?.lifeStage === 'adult' || r?.lifeStage === 'elder')
+          );
+        });
+        const payerId = hhAdults[0]!;
+        const coResidentId = hhAdults[1]!;
+        const bankerId = opening.residents.find(
+          (r) =>
+            r.lifeStage === 'adult' &&
+            r.householdId !== targetHh.householdId &&
+            t.runtime.state.world.agents[r.id] !== undefined,
+        )!.id;
+
+        // Drain payer's cash to ~1 yuan via real transfer before Day 2 billing so utility bills go unpaid.
+        const drainCents = Math.max(
+          0,
+          Math.floor(t.runtime.state.world.agents[payerId]!.balance) - 100,
+        );
+        if (drainCents >= 100) {
+          t.turn(payerId, () => {
+            t.ok(payerId, 'payments.transfer', {
+              targetId: bankerId,
+              amount: drainCents / 100,
+              note: '暂存现金',
+            });
+          });
+        }
+        expect(t.runtime.state.world.agents[payerId]!.balance).toBeLessThan(500);
+
+        // Advance past Day 2 billing cycle.
+        t.advanceHours(48);
+
+        // Unpaid utility obligations created, payable to state-owned enterprises (not overdrafted!).
+        expect(t.runtime.state.world.agents[payerId]!.balance).toBeGreaterThanOrEqual(0);
+        const unpaidObs = Object.values(t.runtime.state.agreements?.obligations ?? {}).filter(
+          (o) => o.source.kind === 'utility' && o.debtorId === payerId && o.status === 'open',
+        );
+        expect(unpaidObs.length).toBe(2);
+        const creditorIds = new Set(unpaidObs.map((o) => o.creditorId));
+        expect(creditorIds.has(enterprisePartyId('power-station'))).toBe(true);
+        expect(creditorIds.has(enterprisePartyId('water-works'))).toBe(true);
+
+        // Arrears show in stakes (`stakesFor` + `stakesLines`) AND wake context (`buildResidentContext`)
+        // for BOTH the billed debtor and co-resident household adult!
+        for (const memberId of [payerId, coResidentId]) {
+          const ledger = stakesFor(t.runtime.state, t.manifest, memberId)!;
+          expect(
+            ledger.iOwe.some((d) => d.counterparty.id === enterprisePartyId('power-station')),
+          ).toBe(true);
+          expect(
+            ledger.iOwe.some((d) => d.counterparty.id === enterprisePartyId('water-works')),
+          ).toBe(true);
+          const lines = stakesLines(ledger);
+          expect(lines.some((l) => l.includes('镇变电所') && l.includes('电费欠缴'))).toBe(true);
+          expect(lines.some((l) => l.includes('镇供水站') && l.includes('水费欠缴'))).toBe(true);
+
+          const ctx = t.runtime.context(memberId) as {
+            stakes?: { lines?: readonly { text: string }[] };
+          };
+          const ctxTexts = (ctx.stakes?.lines ?? []).map((item) => item.text);
+          expect(ctxTexts.some((txt) => txt.includes('镇变电所'))).toBe(true);
+          expect(ctxTexts.some((txt) => txt.includes('镇供水站'))).toBe(true);
+        }
+
+        // Engine NEVER cuts supply on arrears: advance to Day 4 (2nd billing cycle) while still in arrears,
+        // and verify both power & water connections stay active and keep supplying without rationing!
+        t.advanceHours(48);
+        const ledgerDay4 = utilityNetworkLedgerOf(t.runtime.state.world)!;
+        const elecConn = ledgerDay4.connections[`conn-g2-electric-${targetHh.householdId}`]!;
+        const waterConn = ledgerDay4.connections[`conn-g2-water-${targetHh.householdId}`]!;
+        expect(elecConn.activeAt).toBeDefined();
+        expect(waterConn.activeAt).toBeDefined();
+        expect(
+          ledgerDay4.bills.filter((b) => b.connectionId === elecConn.connectionId).length,
+        ).toBe(2);
+        expect(
+          ledgerDay4.bills.filter((b) => b.connectionId === waterConn.connectionId).length,
+        ).toBe(2);
+        expect(
+          ledgerDay4.rations.some(
+            (r) =>
+              r.connectionId === elecConn.connectionId || r.connectionId === waterConn.connectionId,
+          ),
+        ).toBe(false);
+
+        // Return cash to payer and settle the overdue power-station obligation -> station revenue rises!
+        const elecOb = unpaidObs.find((o) => o.creditorId === enterprisePartyId('power-station'))!;
+        const oweCents = elecOb.content.kind === 'money' ? elecOb.content.amountCents : 0;
+        expect(oweCents).toBeGreaterThan(0);
+        t.turn(bankerId, () => {
+          t.ok(bankerId, 'payments.transfer', {
+            targetId: payerId,
+            amount: Math.ceil((oweCents + 1_000) / 100),
+            note: '归还暂存',
+          });
+        });
+        const powerBalBefore = t.runtime.state.world.enterprises['power-station']!.balance;
+        const powerSalesBefore =
+          t.runtime.state.world.enterprises['power-station']!.cumulativeSales;
+        const supplyBefore = t.runtime.state.world.moneySupply;
+        t.turn(payerId, () => {
+          const settled = t.ok(payerId, 'obligations.settle', { ref: elecOb.id });
+          expect(settled.ok).toBe(true);
+        });
+        expect(t.runtime.state.world.enterprises['power-station']!.balance - powerBalBefore).toBe(
+          oweCents,
+        );
+        expect(
+          t.runtime.state.world.enterprises['power-station']!.cumulativeSales - powerSalesBefore,
+        ).toBe(oweCents);
+        expect(t.runtime.state.world.moneySupply).toBe(supplyBefore);
+        expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
+      } finally {
+        t.runtime.close();
+      }
+    },
+  );
 });

@@ -183,3 +183,33 @@ export function networkBillsFor(
   }
   return drafts;
 }
+
+/**
+ * Coarse daily household utility usage over one billing period (whole units).
+ *
+ * Scales strictly with home size (`homeSizeTier >= 1`) and living occupant count without modeling
+ * individual appliances or hourly load curves. A vacant home (`livingOccupants <= 0`) uses 0.
+ */
+export function householdUtilityPeriodUsage(input: {
+  readonly baseDailyPerSize: number;
+  readonly perOccupantDaily: number;
+  readonly homeSizeTier: number;
+  readonly livingOccupants: number;
+  readonly periodDays: number;
+}): number {
+  if (
+    !Number.isFinite(input.baseDailyPerSize) ||
+    input.baseDailyPerSize < 0 ||
+    !Number.isFinite(input.perOccupantDaily) ||
+    input.perOccupantDaily < 0
+  ) {
+    throw new Error('invalid-household-utility-usage:rate');
+  }
+  if (!Number.isFinite(input.livingOccupants) || input.livingOccupants <= 0) return 0;
+  if (!Number.isFinite(input.periodDays) || input.periodDays <= 0) return 0;
+  const size = Math.max(1, Math.floor(input.homeSizeTier));
+  const occupants = Math.floor(input.livingOccupants);
+  const daily = input.baseDailyPerSize * size + input.perOccupantDaily * occupants;
+  if (daily <= 0) return 0;
+  return Math.max(1, Math.round(daily * input.periodDays));
+}

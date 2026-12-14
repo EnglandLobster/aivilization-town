@@ -16,6 +16,7 @@ import {
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -24,6 +25,17 @@ export const AGREEMENT_SETTLEMENT_VERSION = 'agreements-v1';
 
 /** The town as a party (a debt owed to or by it, a ruling for or against it): its treasury. */
 export const TOWN_PARTY = 'public';
+
+/** Prefix identifying an enterprise payee in agreement/obligation settlements (e.g. utility arrears). */
+export const ENTERPRISE_PARTY_PREFIX = 'enterprise:';
+
+export const enterprisePartyId = (enterpriseId: string): string =>
+  `${ENTERPRISE_PARTY_PREFIX}${enterpriseId}`;
+
+export const parseEnterprisePartyId = (partyId: string | undefined): string | undefined =>
+  partyId !== undefined && partyId.startsWith(ENTERPRISE_PARTY_PREFIX)
+    ? partyId.slice(ENTERPRISE_PARTY_PREFIX.length)
+    : undefined;
 
 export type AgreementSettlementTransfer = {
   /** A resident, or `public`: the town pays from its treasury (a ruling against the town). */
@@ -66,8 +78,15 @@ function settle(
   w: WorldProjection,
   transfers: readonly { readonly from: string; readonly to?: string; readonly amount: number }[],
   goods: readonly AgreementSettlementGoods[] = [],
-): { readonly agents: WorldProjection['agents']; readonly treasury?: number } | string {
+):
+  | {
+      readonly agents: WorldProjection['agents'];
+      readonly enterprises?: WorldProjection['enterprises'];
+      readonly treasury?: number;
+    }
+  | string {
   const agents = { ...w.agents };
+  let enterprises: Record<string, WorldProjection['enterprises'][string]> | undefined;
   let treasury = w.treasury;
   for (const g of goods) {
     const from = agents[g.from];
@@ -105,16 +124,26 @@ function settle(
       if (from.balance < t.amount) return 'insufficient-balance';
       agents[t.from] = { ...from, balance: from.balance - t.amount };
     }
+    const enterpriseId = parseEnterprisePartyId(t.to);
     if (t.to === undefined) {
       if (treasury === undefined) return 'settlement-no-treasury';
       treasury += t.amount;
+    } else if (enterpriseId !== undefined) {
+      const current = (enterprises ?? w.enterprises)[enterpriseId];
+      if (current === undefined || current.status === 'closed') return 'settlement-unknown-payee';
+      enterprises ??= { ...w.enterprises };
+      enterprises[enterpriseId] = applyEnterpriseCommerceCash(current, t.amount, 'sale');
     } else {
       const to = agents[t.to];
       if (to === undefined || t.to === t.from) return 'settlement-unknown-payee';
       agents[t.to] = { ...to, balance: to.balance + t.amount };
     }
   }
-  return { agents, ...(treasury === undefined ? {} : { treasury }) };
+  return {
+    agents,
+    ...(enterprises === undefined ? {} : { enterprises }),
+    ...(treasury === undefined ? {} : { treasury }),
+  };
 }
 
 /** One settlement event, decided on the current projection: every transfer is paid, or none. */
@@ -150,10 +179,13 @@ export function agreementSettlementEvent(input: {
         t.from === TOWN_PARTY
           ? economicAccount('treasury', 'public-treasury')
           : economicAccount('agent', t.from),
-      to:
-        t.to === undefined
-          ? economicAccount('treasury', 'public-treasury')
-          : economicAccount('agent', t.to),
+      to: (() => {
+        if (t.to === undefined) return economicAccount('treasury', 'public-treasury');
+        const entId = parseEnterprisePartyId(t.to);
+        return entId !== undefined
+          ? economicAccount('enterprise', entId)
+          : economicAccount('agent', t.to);
+      })(),
       amount: t.amount,
     }),
   }));
@@ -189,11 +221,15 @@ export function applyAgreementSettlementProjection(
   for (const t of p.transfers) {
     assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: 0 });
     const [debit, credit] = t.transaction.entries;
+    const expectedCredit = (() => {
+      if (t.to === undefined) return 'treasury:public-treasury';
+      const entId = parseEnterprisePartyId(t.to);
+      return entId !== undefined ? `enterprise:${entId}` : `agent:${t.to}`;
+    })();
     if (
       debit?.account.accountId !==
         (t.from === TOWN_PARTY ? 'treasury:public-treasury' : `agent:${t.from}`) ||
-      credit?.account.accountId !==
-        (t.to === undefined ? 'treasury:public-treasury' : `agent:${t.to}`) ||
+      credit?.account.accountId !== expectedCredit ||
       credit.amount !== t.amount
     )
       throw Error('agreement-settlement-proof-mismatch');
@@ -203,6 +239,7 @@ export function applyAgreementSettlementProjection(
   return {
     ...w,
     agents: outcome.agents,
+    ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),
   };
 }

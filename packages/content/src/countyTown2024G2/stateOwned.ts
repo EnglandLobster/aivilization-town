@@ -25,6 +25,7 @@ import {
   countyV2OccupationWage,
   type CountyV2Enterprise,
   type CountyV2Opening,
+  type CountyV2UtilityConnection,
 } from '../countyTown2024V2';
 import { deepFreeze } from '../deepFreeze';
 
@@ -49,6 +50,7 @@ export const COUNTY_G2_STATE_OWNED_TERMS: StateOwnedTerms = deepFreeze({
       cashFloor: 2_000_000, // 20,000 元现金底线
       minShelfTarget: 1_000, // 保底 1,000 度电在架/在库不断供
       openingShelf: 2_000,
+      householdUsage: { baseDailyPerSize: 4, perOccupantDaily: 3 },
     },
     {
       enterpriseId: COUNTY_G2_WATER_ENTERPRISE_ID,
@@ -60,6 +62,7 @@ export const COUNTY_G2_STATE_OWNED_TERMS: StateOwnedTerms = deepFreeze({
       cashFloor: 1_500_000, // 15,000 元现金底线
       minShelfTarget: 500, // 保底 500 吨水在架/在库不断供
       openingShelf: 1_000,
+      householdUsage: { baseDailyPerSize: 0.5, perOccupantDaily: 0.5 },
     },
   ],
 });
@@ -92,8 +95,31 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
       resident.employerId === null &&
       resident.job === null,
   );
+  const householdIds = new Set(opening.households.map((h) => h.householdId));
+  // Every household in county-g2 receives metered power and water supplied by the state-owned
+  // stations (replacing v2's partial 18% flat-rate electric connections).
+  const utilityConnections: CountyV2UtilityConnection[] = [
+    ...opening.utilityConnections.filter((conn) => !householdIds.has(conn.accountId)),
+    ...opening.households.flatMap((household) => [
+      {
+        connectionId: `conn-g2-electric-${household.householdId}`,
+        accountId: household.householdId,
+        carrier: '电',
+        mode: 'metered' as const,
+        meterId: `meter-g2-electric-${household.householdId}`,
+      },
+      {
+        connectionId: `conn-g2-water-${household.householdId}`,
+        accountId: household.householdId,
+        carrier: '水',
+        mode: 'metered' as const,
+        meterId: `meter-g2-water-${household.householdId}`,
+      },
+    ]),
+  ];
+
   if (waterManager === undefined) {
-    return deepFreeze({ ...opening, enterprises: updatedEnterprises });
+    return deepFreeze({ ...opening, enterprises: updatedEnterprises, utilityConnections });
   }
 
   const waterCash = 4_000_000;
@@ -187,6 +213,7 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
     residents,
     enterprises,
     employmentContracts,
+    utilityConnections,
     foundingFacts,
     openingBalanceSheet,
   });
@@ -234,30 +261,48 @@ export function withG2StateOwned(
               ],
         };
 
+  const activeEntries = COUNTY_G2_STATE_OWNED_TERMS.enterprises.filter((entry) =>
+    opening.enterprises.some((firm) => firm.id === entry.enterpriseId),
+  );
+  const priceByCarrier = new Map(
+    activeEntries.map((entry) => [entry.commodity, entry.defaultPrice]),
+  );
+
   const w3 = definition.w3;
   const nextW3 =
-    !hasWater || w3?.districts === undefined
+    w3?.districts === undefined
       ? w3
       : {
           ...w3,
           districts: {
             ...w3.districts,
-            districts: w3.districts.districts.map((district) =>
-              district.districtId === EAST_DISTRICT
-                ? {
-                    ...district,
-                    placeIds: district.placeIds.includes(COUNTY_G2_WATER_LOCATION)
-                      ? district.placeIds
-                      : [...district.placeIds, COUNTY_G2_WATER_LOCATION],
-                  }
-                : district,
-            ),
+            districts: hasWater
+              ? w3.districts.districts.map((district) =>
+                  district.districtId === EAST_DISTRICT
+                    ? {
+                        ...district,
+                        placeIds: district.placeIds.includes(COUNTY_G2_WATER_LOCATION)
+                          ? district.placeIds
+                          : [...district.placeIds, COUNTY_G2_WATER_LOCATION],
+                      }
+                    : district,
+                )
+              : w3.districts.districts,
+            ...(w3.districts.utilityLaw === undefined
+              ? {}
+              : {
+                  utilityLaw: {
+                    ...w3.districts.utilityLaw,
+                    tariffs: w3.districts.utilityLaw.tariffs.map((tariff) => {
+                      const defaultPrice = priceByCarrier.get(tariff.carrier);
+                      return defaultPrice === undefined
+                        ? tariff
+                        : { ...tariff, meteredUnitPrice: defaultPrice };
+                    }),
+                  },
+                }),
           },
         };
-
-  const activeEntries = COUNTY_G2_STATE_OWNED_TERMS.enterprises.filter((entry) =>
-    opening.enterprises.some((firm) => firm.id === entry.enterpriseId),
-  );
 
   return {
     ...definition,

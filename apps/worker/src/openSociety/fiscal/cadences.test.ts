@@ -12,7 +12,7 @@ import { advanceFiscalCadences } from './cadences';
 const DAY_MS = 86_400_000;
 
 describe('advanceFiscalCadences (county-g2)', () => {
-  it('bills active metered enterprises and flat-rate households at day 30, creating utility obligation when unpaid', () => {
+  it('bills active metered enterprises and households on the compressed 2-day cadence, creating utility obligation when unpaid', () => {
     const manifest = createTownManifest({
       profile: 'county-g2',
       count: 40,
@@ -26,16 +26,16 @@ describe('advanceFiscalCadences (county-g2)', () => {
         ...base.world,
         agents: {
           ...base.world.agents,
-          'g2-r01': { ...base.world.agents['g2-r01']!, balance: 1_000 },
+          'g2-r01': { ...base.world.agents['g2-r01']!, balance: 100 },
         },
       },
     };
     const eff = advanceFiscalCadences({
       state,
       manifest,
-      requestId: 'test-day30',
-      from: 29 * DAY_MS,
-      now: 30 * DAY_MS,
+      requestId: 'test-day2',
+      from: DAY_MS,
+      now: 2 * DAY_MS,
     });
     expect(eff).toBeDefined();
     const bills = (eff?.worldEvents ?? []).filter((e) => e.type === 'NetworkUsageBilled');
@@ -70,7 +70,7 @@ describe('advanceFiscalCadences (county-g2)', () => {
           ...base.initialWorld,
           agents: {
             ...base.initialWorld.agents,
-            'g2-r01': { ...base.initialWorld.agents['g2-r01']!, balance: 1_000 },
+            'g2-r01': { ...base.initialWorld.agents['g2-r01']!, balance: 100 },
           },
           premises: {
             ...base.initialWorld.premises!,

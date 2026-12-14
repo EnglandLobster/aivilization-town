@@ -8,10 +8,12 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  enterprisePartyId,
   environmentFieldLedgerOf,
   utilityNetworkLedgerOf,
   wasteStockLedgerOf,
 } from '@aivilization/world';
+import { DEFAULT_DOSSIER_BUDGET, renderDossier } from './brainInput/dossier';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
 
 const HOUR_MS = 3_600_000;
@@ -1251,6 +1253,191 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return privOk
         ? { ok: true }
         : { ok: false, step: '商业有偿清运', reason: `remaining=${shopAfter}` };
+    },
+  },
+  {
+    id: 'fiscal.state-owned-household-utility-billing',
+    domain: '财政',
+    title:
+      '压缩周期家庭用电用水计量出账 → 住户现金缴费推高镇变电所/镇供水站营收（守恒）→ 缺钱户欠费进利害账与档案且不断供 → 补缴欠费入站营收',
+    role: '正常缴费家庭 + 缺钱家庭',
+    count: 150,
+    run: async (h) => {
+      const ledger0 = utilityNetworkLedgerOf(h.runtime.state.world);
+      if (ledger0 === undefined)
+        return { ok: false, step: '检查水电网账本', reason: 'utility-ledger-missing' };
+      const power0 = h.runtime.state.world.enterprises['power-station'];
+      const water0 = h.runtime.state.world.enterprises['water-works'];
+      if (power0 === undefined || water0 === undefined)
+        return { ok: false, step: '检查国营水电站', reason: 'state-owned-utilities-missing' };
+      const periodOk = ledger0.law.periodDays > 0 && ledger0.law.periodDays <= 7;
+      h.record('水电结算周期已对齐压缩生长时钟', periodOk, `periodDays=${ledger0.law.periodDays}`);
+      if (!periodOk)
+        return {
+          ok: false,
+          step: '检查压缩结算周期',
+          reason: `periodDays=${ledger0.law.periodDays}`,
+        };
+
+      // Identify two distinct households: one paying family and one cash-poor family.
+      const hhConns = Object.values(ledger0.connections)
+        .filter(
+          (c) => c.customerKind === 'household' && c.carrier === '电' && c.activeAt !== undefined,
+        )
+        .sort((a, b) => a.connectionId.localeCompare(b.connectionId, 'en'));
+      if (hhConns.length < 2)
+        return { ok: false, step: '检查住户水电接通', reason: `hhConns=${hhConns.length}` };
+
+      // Pick poorId (lowest sorted adult of a household) and drain cash before Day 2 billing.
+      const adults = h.adultIds().sort();
+      const bankerId = adults[0]!;
+      const bankerHome = h.agent(bankerId).residenceLocationId;
+      const poorId = adults.find(
+        (id) => id !== bankerId && h.agent(id).residenceLocationId !== bankerHome,
+      )!;
+      // Ensure poorId is actually the lexicographically smallest living adult in their household.
+      const drainCents = Math.max(0, Math.floor(h.agent(poorId).balance) - 100);
+      if (drainCents >= 100) {
+        const drained = await h.g2(poorId, 'give', {
+          to: bankerId,
+          amount: `${drainCents / 100} 元`,
+          note: '暂存现金',
+        });
+        if (!drained.ok) return { ok: false, step: '构造缺钱住户', reason: `${drained.error}` };
+      }
+
+      const powerSalesBefore = power0.cumulativeSales;
+      const waterSalesBefore = water0.cumulativeSales;
+      const bankerCashBefore = h.agent(bankerId).balance;
+      const eventsBefore = h.runtime.state.worldSequence;
+
+      // Advance across the compressed billing cadence (periodDays = 2 days).
+      h.advanceTo(ledger0.law.periodDays * DAY_MS + HOUR_MS);
+
+      const recentEvents = committedWorldEvents(h, eventsBefore);
+      const billedEvents = recentEvents.filter((ev) => ev.type === 'NetworkUsageBilled');
+      const paidPowerBills = billedEvents.filter((ev) => {
+        const p = ev.payload as { unpaid?: boolean; payeeEnterpriseId?: string };
+        return p.unpaid !== true && p.payeeEnterpriseId === 'power-station';
+      });
+      const paidWaterBills = billedEvents.filter((ev) => {
+        const p = ev.payload as { unpaid?: boolean; payeeEnterpriseId?: string };
+        return p.unpaid !== true && p.payeeEnterpriseId === 'water-works';
+      });
+
+      const powerAfter = h.runtime.state.world.enterprises['power-station']!;
+      const waterAfter = h.runtime.state.world.enterprises['water-works']!;
+      const powerRevenueRise = powerAfter.cumulativeSales - powerSalesBefore;
+      const waterRevenueRise = waterAfter.cumulativeSales - waterSalesBefore;
+      const payingCashDrop = bankerCashBefore - h.agent(bankerId).balance;
+      const billingOk =
+        paidPowerBills.length > 0 &&
+        paidWaterBills.length > 0 &&
+        powerRevenueRise > 0 &&
+        waterRevenueRise > 0 &&
+        payingCashDrop > 0;
+      h.record(
+        '家庭现金缴水电费且变电所/供水站营收上升',
+        billingOk,
+        `实缴电费 ${paidPowerBills.length} 户(+${(powerRevenueRise / 100).toFixed(2)}元)，水费 ${paidWaterBills.length} 户(+${(waterRevenueRise / 100).toFixed(2)}元)`,
+      );
+      if (!billingOk) {
+        return {
+          ok: false,
+          step: '家庭缴费入国营水电站营收',
+          reason: `paidPower=${paidPowerBills.length},paidWater=${paidWaterBills.length},powerRev=${powerRevenueRise},waterRev=${waterRevenueRise},cashDrop=${payingCashDrop}`,
+        };
+      }
+
+      // Check unpaid utility arrears appear in both stakes and rendered wake dossier (`【我的利害账】`).
+      const unpaidObs = Object.values(h.runtime.state.agreements?.obligations ?? {}).filter(
+        (o) =>
+          o.source.kind === 'utility' &&
+          o.status === 'open' &&
+          (o.creditorId === enterprisePartyId('power-station') ||
+            o.creditorId === enterprisePartyId('water-works')),
+      );
+      const targetOb = unpaidObs.find((o) => o.debtorId === poorId) ?? unpaidObs[0];
+      if (targetOb === undefined || targetOb.content.kind !== 'money') {
+        return {
+          ok: false,
+          step: '检查欠费住户账单转债',
+          reason: `unpaidObs=${unpaidObs.length}`,
+        };
+      }
+      const debtorId = targetOb.debtorId;
+      const ctx = h.runtime.context(debtorId) as Readonly<Record<string, unknown>>;
+      const dossier = renderDossier(ctx, DEFAULT_DOSSIER_BUDGET.dossierTokens);
+      const dossierShowsArrears =
+        dossier.text.includes('【我的利害账】') &&
+        (dossier.text.includes('镇变电所') || dossier.text.includes('镇供水站')) &&
+        (dossier.text.includes('电费欠缴') || dossier.text.includes('水费欠缴'));
+      h.record(
+        '欠费住户在利害账与唤醒档案中看到水电欠费',
+        dossierShowsArrears,
+        dossierShowsArrears ? '利害账与档案均可见' : '未展示',
+      );
+      if (!dossierShowsArrears) {
+        return { ok: false, step: '档案展示水电欠费', reason: 'arrears-missing-from-dossier' };
+      }
+
+      // Verify engine does NOT auto-cut supply after arrears on the next billing cycle.
+      const ledgerBeforeCycle2 = utilityNetworkLedgerOf(h.runtime.state.world)!;
+      const connId = targetOb.source.id;
+      const billsBeforeCycle2 = ledgerBeforeCycle2.bills.filter(
+        (b) => b.connectionId === connId,
+      ).length;
+      h.advanceTo(2 * ledger0.law.periodDays * DAY_MS + HOUR_MS);
+      const ledgerAfterCycle2 = utilityNetworkLedgerOf(h.runtime.state.world)!;
+      const billsAfterCycle2 = ledgerAfterCycle2.bills.filter(
+        (b) => b.connectionId === connId,
+      ).length;
+      const notCutOff =
+        ledgerAfterCycle2.connections[connId]?.activeAt !== undefined &&
+        billsAfterCycle2 > billsBeforeCycle2 &&
+        !ledgerAfterCycle2.rations.some((r) => r.connectionId === connId);
+      h.record(
+        '欠费后引擎不自动断供（下周期继续供水供电）',
+        notCutOff,
+        `bills=${billsBeforeCycle2}->${billsAfterCycle2}`,
+      );
+      if (!notCutOff) {
+        return { ok: false, step: '欠费不断供校验', reason: 'unexpected-engine-shutoff' };
+      }
+
+      // Return cash to debtor and settle arrears via `respond(pay)` -> station balance & sales rise, money conserved.
+      const payAmt = targetOb.content.amountCents;
+      const creditorEntId = targetOb.creditorId.slice('enterprise:'.length);
+      const fund = await h.g2(bankerId, 'give', {
+        to: debtorId,
+        amount: `${Math.ceil((payAmt + 500) / 100)} 元`,
+        note: '归还暂存',
+      });
+      if (!fund.ok) return { ok: false, step: '给欠费户补钱', reason: `${fund.error}` };
+      const entBalBefore = h.runtime.state.world.enterprises[creditorEntId]!.balance;
+      const entSalesBefore = h.runtime.state.world.enterprises[creditorEntId]!.cumulativeSales;
+      const supplyBefore = h.moneySupply();
+      const paid = await h.g2(debtorId, 'respond', { ref: targetOb.id, answer: 'pay' });
+      const entBalDelta = h.runtime.state.world.enterprises[creditorEntId]!.balance - entBalBefore;
+      const entSalesDelta =
+        h.runtime.state.world.enterprises[creditorEntId]!.cumulativeSales - entSalesBefore;
+      const settleOk =
+        paid.ok &&
+        entBalDelta === payAmt &&
+        entSalesDelta === payAmt &&
+        h.moneySupply() === supplyBefore;
+      h.record(
+        '补缴水电欠费直入国营站点营收且货币守恒',
+        settleOk,
+        `ok=${paid.ok} 站点现金+${entBalDelta / 100}元 营收+${entSalesDelta / 100}元`,
+      );
+      return settleOk
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '补缴水电欠费入国营站点',
+            reason: `ok=${paid.ok},err=${paid.error},balDelta=${entBalDelta},salesDelta=${entSalesDelta},payAmt=${payAmt}`,
+          };
     },
   },
 ];

@@ -19,11 +19,13 @@ import {
   charterSuspendsActor,
   enterpriseUtilityLimit,
   environmentFieldLedgerOf,
+  parseEnterprisePartyId,
   propertyRegistryOf,
   readW3CityProjection,
   sectorTaxScheduleOf,
   sectorTaxScheduleV2Of,
   standingSetting,
+  stateOwnedSupplierForCarrier,
   utilityNetworkLedgerOf,
   wasteStockLedgerOf,
   type WorldProjection,
@@ -1037,20 +1039,35 @@ export function utilityLines(c: AffordanceContext, scope: 'here' | 'firm'): stri
         : limit.blocked
           ? `；【停${limit.carrier}限产中】`
           : `；【限产上限 ${limit.maxUnits} 份】`;
+    const supplier = stateOwnedSupplierForCarrier(w, conn.carrier);
+    const supplierText =
+      supplier === undefined ? '' : `，由 ${supplier.enterprise.name} 供${conn.carrier}`;
     lines.push(
-      `水电表 ${conn.connectionId}（${conn.carrier}，${status}，${meterText}）：${billText}${rationText}。`,
+      `水电表 ${conn.connectionId}（${conn.carrier}，${status}，${meterText}${supplierText}）：${billText}${rationText}。`,
     );
   }
-  // Unpaid utility obligations for this resident.
+  // Unpaid utility obligations for this resident or their household.
+  const ownConnIds = new Set(connections.map((conn) => conn.connectionId));
   const unpaidUtility = (c.state.agreements?.openObligations ?? [])
     .map((id) => c.state.agreements!.obligations[id]!)
     .filter(
-      (o) => o.debtorId === c.actorId && o.source.kind === 'utility' && o.content.kind === 'money',
+      (o) =>
+        o.source.kind === 'utility' &&
+        o.content.kind === 'money' &&
+        (o.debtorId === c.actorId || ownConnIds.has(o.source.id)),
     );
   for (const ob of unpaidUtility) {
     if (ob.content.kind !== 'money') continue;
+    const entId = parseEnterprisePartyId(ob.creditorId);
+    const creditor = entId !== undefined ? (w.enterprises[entId]?.name ?? entId) : '镇公共账户';
+    const payHint =
+      ob.debtorId === c.actorId
+        ? ob.status === 'defaulted'
+          ? '已逾期，影响心情，可用 respond pay 结清'
+          : '待缴，可用 respond pay 结清'
+        : `挂在 ${nameOf(c, ob.debtorId)} 名下`;
     lines.push(
-      `欠交水电费（${ob.id}）：${yuanText(ob.content.amountCents)}（${ob.status === 'defaulted' ? '已逾期，影响心情' : '待缴，可用 respond pay 结清'}）。`,
+      `欠交${creditor}水电费（${ob.id}）：${yuanText(ob.content.amountCents)}（${payHint}；不会自动断供，处置由镇上公职/规则定）。`,
     );
   }
   return lines;

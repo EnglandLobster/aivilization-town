@@ -1,14 +1,17 @@
 /**
  * Generation-2 growth clock (owner 2026-12-13: the town must be able to grow inside a 2–7 day run).
  *
- * Three of the town's growth laws were measured in real life and could never finish in a run:
- * a pregnancy lasts 280 days, naturalization wants a year of residence and half a year of work, and
+ * Four of the town's slow laws were measured in real life and could never finish in a run:
+ * a pregnancy lasts 280 days, naturalization wants a year of residence and half a year of work,
+ * utility billing settled every 30 days so no resident ever received a bill in a 7-day run, and
  * so no child was born (live run 12: seven pregnancies started, none due before day 283) and no
  * migrant became a townsman (they arrived on days 2–7). The laws stay the same laws; only their
  * clock is compressed, and it is said here once so a report can say it:
  *
  * - gestation 280 → 2 town days (about 140×);
- * - naturalization: 365 → 3 days of residence, 180 → 2 days of work, 30 → 2 days of arrears.
+ * - naturalization: 365 → 3 days of residence, 180 → 2 days of work, 30 → 2 days of arrears;
+ * - utility billing: 30 → 2 town days (so state-owned power & water stations bill households
+ *   multiple times within a 2–7 day run).
  *
  * Whether a couple has a child, whether a migrant claims residence, and who agrees, stay the
  * residents' decisions; this only makes the road short enough to walk.
@@ -16,16 +19,36 @@
 import type { TownDefinition } from '@aivilization/world';
 
 export const G2_GESTATION_DAYS = 2;
+export const G2_UTILITY_BILLING_DAYS = 2;
 export const G2_NATURALIZATION = {
   minimumResidentDays: 3,
   minimumEmployedDays: 2,
   maximumArrearsDays: 2,
 } as const;
 
-/** The definition with its growth laws on the g2 clock. */
+/** The definition with its growth laws and utility billing cadence on the g2 clock. */
 export function withG2GrowthClock(definition: TownDefinition): TownDefinition {
   const lifeCourse = definition.w2?.lifeCourse;
   const naturalization = definition.w3?.naturalization;
+  const districts = definition.w3?.districts;
+  const utilityLaw = districts?.utilityLaw;
+  const nextW3 =
+    definition.w3 === undefined
+      ? undefined
+      : {
+          ...definition.w3,
+          ...(naturalization === undefined
+            ? {}
+            : { naturalization: { ...naturalization, ...G2_NATURALIZATION } }),
+          ...(districts === undefined || utilityLaw === undefined
+            ? {}
+            : {
+                districts: {
+                  ...districts,
+                  utilityLaw: { ...utilityLaw, periodDays: G2_UTILITY_BILLING_DAYS },
+                },
+              }),
+        };
   return {
     ...definition,
     ...(definition.w2 === undefined || lifeCourse === undefined
@@ -39,13 +62,6 @@ export function withG2GrowthClock(definition: TownDefinition): TownDefinition {
             },
           },
         }),
-    ...(definition.w3 === undefined || naturalization === undefined
-      ? {}
-      : {
-          w3: {
-            ...definition.w3,
-            naturalization: { ...naturalization, ...G2_NATURALIZATION },
-          },
-        }),
+    ...(nextW3 === undefined ? {} : { w3: nextW3 }),
   };
 }

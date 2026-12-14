@@ -1,6 +1,12 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
-import { STAKES_VERSION } from '@aivilization/world';
+import {
+  parseEnterprisePartyId,
+  STAKES_VERSION,
+  utilityNetworkLedgerOf,
+} from '@aivilization/world';
+import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { earningsWithin } from './earnings';
@@ -88,10 +94,20 @@ export function stakesFor(
   const definition = manifest.townDefinition;
   if (definition?.gen2?.stakes === undefined) return undefined;
   const now = state.world.clock.now;
-  const party = (id: string): StakesParty => ({
-    id,
-    name: residentIdentity(state, manifest, id)?.displayName ?? id,
-  });
+  const party = (id: string): StakesParty => {
+    const entId = parseEnterprisePartyId(id);
+    if (entId !== undefined) {
+      return { id, name: state.world.enterprises[entId]?.name ?? entId };
+    }
+    if (id === PUBLIC_CREDITOR) return { id, name: '镇公共账户' };
+    return {
+      id,
+      name: residentIdentity(state, manifest, id)?.displayName ?? id,
+    };
+  };
+  const opening = countyV3FamilyOpeningOfDefinition(definition);
+  const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
+  const utilityLedger = utilityNetworkLedgerOf(state.world);
   const circumstances = definition.gen2.circumstances;
   const labels = new Map((circumstances?.obligations ?? []).map((o) => [o.contractId, o.label]));
   const iOwe: StakesDebt[] = [];
@@ -101,21 +117,40 @@ export function stakesFor(
     const o = agreements!.obligations[id]!;
     if (o.content.kind !== 'money') continue;
     const mine = o.debtorId === actorId;
-    if (!mine && o.creditorId !== actorId) continue;
+    const utilityConn =
+      o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;
+    const householdUtilityArrears =
+      !mine &&
+      o.source.kind === 'utility' &&
+      myHousehold !== undefined &&
+      utilityConn?.accountId === myHousehold.householdId;
+    if (!mine && !householdUtilityArrears && o.creditorId !== actorId) continue;
     // An agreement's debt names the agreement it came from: a wage owed is the hire it pays.
     const source = o.source.kind === 'agreement' ? agreements!.agreements[o.source.id] : undefined;
+    const utilityLabel =
+      o.source.kind === 'utility'
+        ? (() => {
+            const carrier = utilityConn?.carrier ?? '水电';
+            const prefix = utilityConn?.customerKind === 'enterprise' ? '店铺' : '家庭';
+            const payerNote = householdUtilityArrears
+              ? `，账单挂在 ${party(o.debtorId).name} 名下`
+              : '';
+            return `${prefix}${carrier}费欠缴（不断供由镇上公职/规则定${payerNote}）`;
+          })()
+        : undefined;
     const label =
       labels.get(o.id) ??
+      utilityLabel ??
       (source === undefined ? undefined : `约定 ${source.id}「${clip(source.text, 24)}」`);
     const entry: StakesDebt = {
       contractId: o.id,
-      counterparty: party(mine ? o.creditorId : o.debtorId),
+      counterparty: party(mine || householdUtilityArrears ? o.creditorId : o.debtorId),
       outstanding: o.content.amountCents,
       dueAt: o.dueAt,
       overdue: o.status === 'defaulted' || o.dueAt < now,
       ...(label === undefined ? {} : { label }),
     };
-    (mine ? iOwe : owedToMe).push(entry);
+    (mine || householdUtilityArrears ? iOwe : owedToMe).push(entry);
   }
   const waiting: StakesAgreement[] = [];
   const agreed: StakesAgreement[] = [];
@@ -220,6 +255,12 @@ export function settledMoneyLines(
   if (obligations === undefined) return [];
   const now = state.world.clock.now;
   const name = (id: string) => {
+    const entId = parseEnterprisePartyId(id);
+    if (entId !== undefined) {
+      const firm = state.world.enterprises[entId];
+      return firm === undefined ? id : `${firm.name}（${id}）`;
+    }
+    if (id === PUBLIC_CREDITOR) return '镇公共账户';
     const display = residentIdentity(state, manifest, id)?.displayName;
     return display === undefined || display === id ? id : `${display}（${id}）`;
   };
@@ -246,14 +287,16 @@ export function settledMoneyLines(
 
 /** Everyone the ledger names: the stakes feed follows their public facts. */
 export function stakesParties(ledger: StakesLedger): readonly string[] {
+  const isResidentParty = (id: string) =>
+    id !== PUBLIC_CREDITOR && parseEnterprisePartyId(id) === undefined;
   return [
-    ...ledger.iOwe.map((debt) => debt.counterparty.id),
-    ...ledger.owedToMe.map((debt) => debt.counterparty.id),
+    ...ledger.iOwe.map((debt) => debt.counterparty.id).filter(isResidentParty),
+    ...ledger.owedToMe.map((debt) => debt.counterparty.id).filter(isResidentParty),
     ...ledger.competitions.flatMap((entry) => entry.rivals.map((rival) => rival.id)),
     ...ledger.disputes.flatMap((entry) => entry.others.map((other) => other.id)),
-    ...ledger.waiting.map((entry) => entry.counterparty.id),
-    ...ledger.agreed.map((entry) => entry.counterparty.id),
-    ...ledger.declined.map((entry) => entry.counterparty.id),
+    ...ledger.waiting.map((entry) => entry.counterparty.id).filter(isResidentParty),
+    ...ledger.agreed.map((entry) => entry.counterparty.id).filter(isResidentParty),
+    ...ledger.declined.map((entry) => entry.counterparty.id).filter(isResidentParty),
     ...ledger.children.map((child) => child.id),
   ];
 }

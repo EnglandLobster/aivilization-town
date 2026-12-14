@@ -38,6 +38,20 @@ import { cowSet } from './projectionDraft';
 export const STATE_OWNED_VERSION = 'state-owned-v1' as const;
 export type StateOwnedVersion = typeof STATE_OWNED_VERSION;
 
+export type HouseholdUtilityUsageTerms = {
+  /** Daily units per home-size tier (`residentialTier >= 1`, coarse home baseline). */
+  readonly baseDailyPerSize: number;
+  /** Daily units per living occupant in the household. */
+  readonly perOccupantDaily: number;
+};
+
+/** Default coarse daily household consumption rates when a town uses metered home utilities. */
+export const DEFAULT_HOUSEHOLD_UTILITY_USAGE: Readonly<Record<string, HouseholdUtilityUsageTerms>> =
+  {
+    电: { baseDailyPerSize: 4, perOccupantDaily: 3 },
+    水: { baseDailyPerSize: 0.5, perOccupantDaily: 0.5 },
+  };
+
 export type StateOwnedEnterpriseTerms = {
   readonly enterpriseId: string;
   readonly commodity: string;
@@ -54,6 +68,8 @@ export type StateOwnedEnterpriseTerms = {
   readonly minShelfTarget: number;
   /** Optional initial shelf units moved from opening inventory at founding. */
   readonly openingShelf?: number;
+  /** Coarse daily household usage rates scaled to home size & living occupants. */
+  readonly householdUsage?: HouseholdUtilityUsageTerms;
 };
 
 export type StateOwnedTerms = {
@@ -70,6 +86,7 @@ export type StateOwnedEnterpriseRecord = {
   readonly dailySubsidyCap: number;
   readonly cashFloor: number;
   readonly minShelfTarget: number;
+  readonly householdUsage?: HouseholdUtilityUsageTerms;
   readonly cumulativeSubsidyCents: number;
   readonly unpaidSubsidyCents: number;
   readonly lastSettledAt?: number;
@@ -155,6 +172,19 @@ export function assertStateOwnedTerms(terms: StateOwnedTerms): void {
       (!isWhole(entry.openingShelf) || entry.openingShelf < 0)
     )
       fail(`opening-shelf:${entry.enterpriseId}`);
+    if (entry.householdUsage !== undefined) {
+      const { baseDailyPerSize, perOccupantDaily } = entry.householdUsage;
+      if (
+        typeof baseDailyPerSize !== 'number' ||
+        !Number.isFinite(baseDailyPerSize) ||
+        baseDailyPerSize < 0 ||
+        typeof perOccupantDaily !== 'number' ||
+        !Number.isFinite(perOccupantDaily) ||
+        perOccupantDaily < 0
+      ) {
+        fail(`household-usage:${entry.enterpriseId}`);
+      }
+    }
   }
 }
 
@@ -174,6 +204,7 @@ export function createInitialStateOwnedState(terms: StateOwnedTerms): StateOwned
           dailySubsidyCap: entry.dailySubsidyCap,
           cashFloor: entry.cashFloor,
           minShelfTarget: entry.minShelfTarget,
+          ...(entry.householdUsage === undefined ? {} : { householdUsage: entry.householdUsage }),
           cumulativeSubsidyCents: 0,
           unpaidSubsidyCents: 0,
         } satisfies StateOwnedEnterpriseRecord,
@@ -187,6 +218,34 @@ export function stateOwnedRecordOf(
   enterpriseId: string,
 ): StateOwnedEnterpriseRecord | undefined {
   return projection.stateOwned?.enterprises[enterpriseId];
+}
+
+/** Active state-owned utility enterprise supplying `carrier` (e.g. `power-station` for `电`), if any. */
+export function stateOwnedSupplierForCarrier(
+  projection: Pick<WorldProjection, 'enterprises' | 'stateOwned'>,
+  carrier: string,
+):
+  | {
+      readonly enterpriseId: string;
+      readonly record: StateOwnedEnterpriseRecord;
+      readonly enterprise: WorldProjection['enterprises'][string];
+    }
+  | undefined {
+  const entries = Object.values(projection.stateOwned?.enterprises ?? {}).sort((a, b) =>
+    a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+  );
+  for (const record of entries) {
+    if (record.commodity !== carrier) continue;
+    const enterprise = projection.enterprises[record.enterpriseId];
+    if (
+      enterprise !== undefined &&
+      enterprise.status !== 'closed' &&
+      isStateOwnedEnterprise(enterprise)
+    ) {
+      return { enterpriseId: record.enterpriseId, record, enterprise };
+    }
+  }
+  return undefined;
 }
 
 /**

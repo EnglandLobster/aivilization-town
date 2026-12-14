@@ -7,6 +7,7 @@ import type {
   ProductionRecipeOverride,
 } from '@aivilization/economy';
 import type { UseSpaceConfig } from '@aivilization/industry';
+import type { IndustryFactoryPolicy } from './industryFactoryModel';
 import type { EnterprisePolicy } from '@aivilization/enterprise';
 import type {
   ConsumptionPolicy,
@@ -24,6 +25,8 @@ export type WorldEconomicPolicies = {
   readonly goods?: GoodsCatalog;
   /** use-space-v1 (g2): the profiles and conversion policy for eating and final consumption. */
   readonly useSpace?: UseSpaceConfig;
+  /** factory-lines-v1 (g2): the town's industry methods, depth policy and capacity facilities. */
+  readonly industryFactory?: IndustryFactoryPolicy;
   readonly production?: {
     readonly recipeOverrides?: readonly ProductionRecipeOverride[];
     readonly efficiency?: ProductionEfficiencyPolicy;

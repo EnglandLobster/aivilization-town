@@ -86,6 +86,11 @@ import { w3CommerceProvider } from './w3CommerceProviders';
 import { servicesProvider } from './servicesProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { demandCallProvider } from './demandCallProviders';
+import {
+  factoryDefinitionWorkAffordances,
+  factoryLineSummaries,
+  industryFactoryProvider,
+} from './industryFactoryProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
 import { commonsProvider } from './commonsProviders';
 import { outworkProvider } from './outworkProviders';
@@ -293,6 +298,15 @@ function workAffordances(c: AffordanceContext): Affordance[] {
       }),
     });
   }
+  out.push(
+    ...factoryDefinitionWorkAffordances({
+      c,
+      firm,
+      owner,
+      occupation,
+      hours,
+    }),
+  );
   const line = (c.policies.firmRecipes ?? []).find(
     (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
   );
@@ -3572,6 +3586,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   servicesProvider,
   w3KnowledgeAndFranchiseProvider,
   demandCallProvider,
+  industryFactoryProvider,
   answers,
   square,
 ];
@@ -3591,7 +3606,8 @@ export function workLines(c: AffordanceContext): string[] {
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
     .map((e) => {
       const makes = recipeLines(c, e.industryTag ?? openingOf(c, e.enterpriseId)?.industryTag);
+      const factoryLines = factoryLineSummaries(c, e);
       const place = enterprisePlace(c, e.enterpriseId);
-      return `你受雇于${e.name}${place === undefined ? '' : `（${place}）`}做${e.occupationName}${makes.length === 0 ? '' : `；这家能做：${makes.join('；')}`}。`;
+      return `你受雇于${e.name}${place === undefined ? '' : `（${place}）`}做${e.occupationName}${makes.length === 0 ? '' : `；这家能做：${makes.join('；')}`}${factoryLines.length === 0 ? '' : `；产线：${factoryLines.join('；')}`}。`;
     });
 }

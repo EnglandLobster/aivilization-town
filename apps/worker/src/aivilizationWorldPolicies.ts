@@ -231,6 +231,17 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
   const { economy, enterprise, credit, society } = definition;
   const { physiology, survival } = society;
   const useSpace = industryUseSpaceConfigOf(definition.industry);
+  const industryFactory =
+    useSpace !== undefined &&
+    definition.industry !== undefined &&
+    definition.w1?.capacity !== undefined
+      ? {
+          version: 'factory-lines-v1' as const,
+          methods: definition.industry.methods,
+          maxDepth: definition.industry.policy.maxDepth,
+          capacity: definition.w1.capacity,
+        }
+      : undefined;
   const experimentalPolicies = AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS.reduce(
     (policies, spec) =>
       spec.withCommandPolicy !== undefined && experimental?.[spec.key] === true
@@ -250,6 +261,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
         }),
     goods: economy.goods,
     ...(useSpace === undefined ? {} : { useSpace }),
+    ...(industryFactory === undefined ? {} : { industryFactory }),
     satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods, useSpace),
     maxSatiety: physiology.maximum.satiety,
     educationInvestment: {

@@ -93,6 +93,7 @@ describe('county-g2 enabled-feature wiring gate', () => {
       'product-registry-v1',
       'service-orders-v1',
       'demand-calls-v1',
+      'factory-lines-v1',
     ] as const)
       expect(enabled.has(key), `${key} must be wired on`).toBe(true);
     for (const key of PLANNED_OFF_GEN2_FEATURES.map((row) => row.feature))

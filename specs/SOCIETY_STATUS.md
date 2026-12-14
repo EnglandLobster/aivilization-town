@@ -1010,3 +1010,24 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 - 企业/镇公共机构发布需求单的授权与协议生成已接线；企业账户作为买方/供方的货物交付与付款仍走现有 agreements-v1 的居民/公共账户路径，企业账户货物交割未在 S4 单独扩展（居民之间与公共付款路径可用）。
 - 服务类报价在 S4 明确拒绝（服务统一订单属 S5）；需求单暂无改预算/追加数量操作，发布后的修订提示留给后续步骤。
 - 观测 ACL 尚未翻译 `DemandCall*` 事件，读取含这些事件的日志时按约定计入 untranslated。
+
+## 36. 产业 S3 工厂产线、工具与容量（2026-12-14）
+
+设计见 `/tmp/opencode/industry-rfc.md` 与审定意见；`county-g2` 就地启用 `factory-lines-v1`，并让 `production-process-v2` 与 `premises-capacity-v2` 真正进入二代企业上班菜单与回放。证据只有脚本（确定性闭环、定向测试与 150 人 7 天改前改后对照），没有真模型运行；第二十四轮真跑未触碰。
+
+| 代码让什么成立                                    | 状态 | 开关                                         | 证据 | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------- | ---- | -------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 企业多条产线采用持有或被许可的产品定义 / 种子配方 | ●    | `factory-lines-v1`                           | 脚本 | `EnterpriseState.productionLines` 与 `EnterpriseProductionLineAdded/ActiveSet/Removed` 领域事件，受企业 `produce` 管理授权约束；定义线要求企业或老板持有该产品定义，或持有有效专利许可；旧种子配方也可登记为显式产线；`industry.line`（add/set-active/remove/list）只在 `factory-lines-v1` 开启时可用                                                                                                                                                 |
+| 二代企业生产统一走工序引擎                        | ●    | `factory-lines-v1` + `production-process-v2` | 脚本 | `world.work` 在定义线用 S2 `evaluateTransformation` 按整数批求值，在种子配方线读工序 v2 目录 `ProcessRecipeV2`（含 `inputRequirements`）并按熟练度算批次；`FactoryBatchStarted` 开工即扣企业可用投入、按工具能力扣磨损并占工人/工位时段；`FactoryBatchCompleted` 把主产出与副产品写进企业普通库存和产业批次台账；`FactoryBatchInterrupted` 释放占用但不退料、不退还磨损；applier 回放重算方法/配方向量、定义/产线参数快照、产物与副产品并校验日历冲突 |
+| 跨上下文容量日历与工具排他                        | ●    | `premises-capacity-v2`                       | 脚本 | 工厂批次通过 `bookCapacity` 在 g2 新增的 `workplace`（8 lanes, 1 小时）time-slot 设施上排他，同时检查 `processV2` 活跃会话与堂食预订的工人、站点槽位与工具批次冲突，返回 `process-actor-busy`/`process-station-slot-taken`/`process-tool-busy`；`processSessionPortForWorld` 也把活跃工厂批次放入共享日历供工序会话排他检查；`timeAdvance` 在工厂批次 `endsAt` 边界切段并在到点时结算完成                                                             |
+| 雇佣、工资与中断联动                              | ●    | `factory-lines-v1`                           | 脚本 | 仍走原有 `world.work`、`AgentWork` 与 `residentLabor` 工时/身体/雇佣约定；二代镇不再向 `ResidentLaborCommitted` 传旧 `recipe`/`made`，也不调用简化 `firmProductionMade`（仅保留给无 `industryFactory` 策略的旧定义及在田作物收割）；`AgentStopWork` 与雇佣结束触发的 `stopUnavailableResidentLabor` 生成 `FactoryBatchInterrupted`；工资照现有工资账在班次结算时支付，货币守恒                                                                        |
+| 二代菜单与门禁毕业                                | ●    | `factory-lines-v1`                           | 脚本 | 组织 App 列出把持有定义开成产线、启停与拆线句柄；工作地点菜单除兼容旧 `做 <配方>` 标签外，新增「做「<定义名>」」上班句柄；`production-process-v2`/`premises-capacity-v2` 从 `KNOWN_GEN2_WIRING_GAPS` 移入 `WIRED_GEN2_FEATURES`，`factory-lines-v1` 从 `PLANNED_OFF_GEN2_FEATURES` 移入 `WIRED_GEN2_FEATURES`；无新增居民工具或工具 schema                                                                                                            |
+| 工厂雇工批次闭环与对照                            | ●    | 无                                           | 脚本 | 新增闭环 `industry.factory-line-employ-batch`（买试做料/工具 → 组织 App 提炼试做带副产物与工具磨损 → 登记定义 → 开产线 → 招工 → 雇工上班出 7 批与副产品 → 同工具并发开工被拒 → 工资转账与货币守恒）；150 人 7 天改前/改后对照：饿死增加 0（0→0）、主产出 1224.3→2136、钱守恒 324/324 步均成立                                                                                                                                                         |
+
+未做、已知限制：
+
+- 工厂产线当前接受 `mix/heat/cut/assemble/refine` 方法；`grow`/`extract` 仍需地块/天然存量事实（S4/后续）才能排产，不在工厂线菜单内。
+- 定义产线的企业产出以内容寻址定义 id 写入企业普通库存与产业批次台账，可经既有产品库存/柜台路径出售；尚未把产出的新定义自动进入旧商品价格指数或外贸参考价。
+- 组织菜单开线/启停/拆线对国企管理者需要 `ControlAuthorizationPort` 授权，目前 `industry.line` 操作未注入该端口，实际只对私企老板开放。
+- 观察事实 ACL 尚未翻译 `FactoryBatchStarted/Completed/Interrupted` 与 `EnterpriseProductionLine*` 事件，出现时按约定计入 untranslated，不静默丢弃。
+- 证据仅为脚本确定性运行与测试；没有真模型运行，也没有把工厂产线的提示式/自由运行表现当作已达成。

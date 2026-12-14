@@ -52,6 +52,8 @@ import './industryApplier';
 import './serviceApplier';
 // Industry S4: demand calls and offers.
 import './demandCallApplier';
+// Industry S3: factory batches on adopted production lines.
+import './industryFactoryApplier';
 
 export {
   applyRegisteredWorldEvent,

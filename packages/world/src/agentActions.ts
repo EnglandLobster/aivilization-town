@@ -596,6 +596,10 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
           ? {}
           : { physiologicalSafetyNet: input.policies.physiologicalSafetyNet }),
         ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
+        ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
+        ...(input.policies.industryFactory === undefined
+          ? {}
+          : { industryFactory: input.policies.industryFactory }),
         ...(input.moodSocialByAgent === undefined
           ? {}
           : { moodSocialByAgent: input.moodSocialByAgent }),

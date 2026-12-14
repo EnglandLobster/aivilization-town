@@ -35,6 +35,13 @@ import type {
 } from './residentLaborModel';
 import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
+import type { IndustryFactoryPolicy } from './industryFactoryModel';
+import {
+  factoryEventsForStoppedLabor,
+  factoryStartEvent,
+  planFactoryStart,
+  resolveFactoryLine,
+} from './industryFactory';
 import {
   readStandingCrops,
   standingCropHarvestMade,
@@ -59,6 +66,7 @@ type Context = {
   readonly nextSequence: number;
   readonly actorId: string;
   readonly useSpace?: UseSpaceConfig;
+  readonly industryFactory?: IndustryFactoryPolicy;
 };
 export function assertResidentLaborConfiguration(
   w: WorldProjection,
@@ -332,6 +340,9 @@ export function handleResidentLabor(input: {
     requestId: input.command.id,
     nextSequence: input.nextSequence,
     ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
+    ...(input.policies.industryFactory === undefined
+      ? {}
+      : { industryFactory: input.policies.industryFactory }),
   };
   const decision = parsePayload(() => {
     if (input.command.type === 'AgentWork') {
@@ -393,7 +404,21 @@ export function handleResidentLabor(input: {
           ? line
           : (explicitStandingCrop ??
             input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
-      if (p.recipeId !== undefined && explicitStandingCrop === undefined) {
+      const factoryLine =
+        input.policies.industryFactory !== undefined &&
+        input.policies.useSpace !== undefined &&
+        explicitStandingCrop === undefined
+          ? resolveFactoryLine({
+              projection: w,
+              enterprise,
+              ...(p.recipeId === undefined ? {} : { recipeId: p.recipeId }),
+            })
+          : undefined;
+      if (
+        p.recipeId !== undefined &&
+        explicitStandingCrop === undefined &&
+        factoryLine === undefined
+      ) {
         if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
         if (recipe.industryTag !== enterprise.industryTag)
           throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
@@ -405,9 +430,10 @@ export function handleResidentLabor(input: {
               .join(',')}`,
           );
       }
-      if (owner && recipe === undefined) throw Error('owner-work-makes-a-recipe');
+      if (owner && recipe === undefined && factoryLine === undefined)
+        throw Error('owner-work-makes-a-recipe');
       // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
-      if (recipe !== undefined) {
+      if (recipe !== undefined || factoryLine !== undefined) {
         const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
         if (limit?.blocked === true) throw Error(`utility-capacity-exhausted:${limit.carrier}`);
       }
@@ -486,13 +512,56 @@ export function handleResidentLabor(input: {
       });
       if (!started.accepted) throw Error(started.reason);
       const labor = started.events[0]!;
-      return residentLaborCommit({
+      let factoryStart: WorldEvent | undefined;
+      if (
+        factoryLine !== undefined &&
+        input.policies.industryFactory !== undefined &&
+        input.policies.useSpace !== undefined
+      ) {
+        const plan = planFactoryStart({
+          projection: w,
+          enterpriseId: enterprise.enterpriseId,
+          workerId: actor.agentId,
+          line: factoryLine,
+          sessionId: `${input.command.id}:factory`,
+          laborSessionId: labor.session.id,
+          shiftMs: p.laborSeconds * 1000,
+          proficiencyOutput: step?.output ?? 1,
+          workerProficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
+          at: w.clock.now,
+          space: input.policies.useSpace,
+          factory: input.policies.industryFactory,
+        });
+        if (plan.status === 'planned') {
+          factoryStart = factoryStartEvent({
+            session: plan.session,
+            requestId: input.command.id,
+            simulationId: input.command.simulationId,
+            occurredAt: w.clock.now,
+            nextSequence: input.nextSequence + 1,
+          });
+        } else if (plan.status === 'rejected') {
+          throw Error(plan.reason);
+        } else if (
+          factoryLine.kind === 'definition' ||
+          (p.recipeId !== undefined && factoryLine.kind === 'recipe')
+        ) {
+          throw Error(
+            factoryLine.kind === 'recipe' && p.recipeId !== undefined
+              ? `firm-lacks-inputs:${plan.reason.replace(/^factory-inputs-missing:?/u, '')}`
+              : plan.reason,
+          );
+        }
+      }
+      const legacyMade =
+        input.policies.industryFactory === undefined || explicitStandingCrop !== undefined;
+      const laborEvent = residentLaborCommit({
         ...context,
         sessionId: labor.session.id,
         labor,
         terms,
         pay: false,
-        ...(recipe
+        ...(legacyMade && recipe
           ? {
               recipe:
                 step === undefined || step.output === 1
@@ -501,6 +570,7 @@ export function handleResidentLabor(input: {
             }
           : {}),
       });
+      return factoryStart === undefined ? [laborEvent] : [laborEvent, factoryStart];
     }
     const p = input.command.payload;
     if (
@@ -515,18 +585,20 @@ export function handleResidentLabor(input: {
     )
       throw Error('invalid-labor-operation-payload');
     if (input.command.type === 'AgentClaimWage' && w.productiveEmployment?.claims[p.id])
-      return claimProductiveWageEvent({
-        ...context,
-        id: p.id,
-        expectedRevision: p.expectedRevision,
-      });
+      return [
+        claimProductiveWageEvent({
+          ...context,
+          id: p.id,
+          expectedRevision: p.expectedRevision,
+        }),
+      ];
     const session = state.process.sessions[p.id];
     if (!session || session.actorId !== actor.agentId) throw Error('own-labor-required');
     if (input.command.type === 'AgentClaimWage') {
       const claim = w.enterprises[session.enterpriseId]?.earnedPayroll?.claims[session.id];
       if (!claim || claim.revision !== p.expectedRevision)
         throw Error('earned-wage-revision-conflict');
-      return residentLaborCommit({ ...context, sessionId: p.id, pay: true });
+      return [residentLaborCommit({ ...context, sessionId: p.id, pay: true })];
     }
     const stopped = stopResidentLabor({
       state: state.process,
@@ -536,17 +608,27 @@ export function handleResidentLabor(input: {
       at: w.clock.now,
     });
     if (!stopped.accepted) throw Error(stopped.reason);
-    return residentLaborCommit({
+    const laborEvent = residentLaborCommit({
       ...context,
       sessionId: p.id,
       labor: stopped.events[0]!,
       pay: true,
     });
+    const factoryEvents = factoryEventsForStoppedLabor({
+      projection: w,
+      laborSessionId: p.id,
+      at: w.clock.now,
+      reason: 'labor-stopped',
+      simulationId: input.command.simulationId,
+      requestId: input.command.id,
+      nextSequence: input.nextSequence + 1,
+    });
+    return [laborEvent, ...factoryEvents];
   });
   if (decision.status === 'invalid') return reject(decision.reason);
   return [
-    decision.payload,
-    makeMemoryEvent(input, 1, {
+    ...decision.payload,
+    makeMemoryEvent(input, decision.payload.length, {
       summary:
         input.command.type === 'AgentWork'
           ? 'Started actual enterprise labor. No future wage or output was granted; earned wages, payment and unpaid claims can be queried.'
@@ -594,11 +676,12 @@ export function stopUnavailableResidentLabor(
       reason,
     });
     if (!stopped.accepted) throw Error(stopped.reason);
+    const stopRequestId = `${input.requestId}:stop:${actorId}`;
     const event = residentLaborCommit({
       ...input,
       projection: w,
       actorId: 'system',
-      requestId: `${input.requestId}:stop:${actorId}`,
+      requestId: stopRequestId,
       nextSequence: input.nextSequence + events.length,
       sessionId: s.id,
       labor: stopped.events[0]!,
@@ -606,6 +689,19 @@ export function stopUnavailableResidentLabor(
     });
     events.push(event);
     w = applyWorldEvent(w, event);
+    const factoryEvents = factoryEventsForStoppedLabor({
+      projection: w,
+      laborSessionId: s.id,
+      at: s.settledAt,
+      reason: reason ?? 'employment-ended',
+      simulationId: input.simulationId,
+      requestId: `${stopRequestId}:factory`,
+      nextSequence: input.nextSequence + events.length,
+    });
+    for (const factoryEvent of factoryEvents) {
+      events.push(factoryEvent);
+      w = applyWorldEvent(w, factoryEvent);
+    }
   }
   return events;
 }

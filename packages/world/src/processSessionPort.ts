@@ -12,6 +12,7 @@
  */
 import type { ProcessV2State } from '@aivilization/materials';
 import type { WorldProjection } from './projection';
+import { activeFactorySessions, factoryStateOf } from './industryFactoryModel';
 import type { ProcessSessionPort, ProcessSessionRequest } from './ports';
 
 const overlaps = (a: { from: number; to: number }, b: { from: number; to: number }): boolean =>
@@ -48,6 +49,28 @@ export function diningReservationRequests(
     from: reservation.from,
     to: reservation.to,
   }));
+}
+
+/** Active factory batch sessions, one request per occupied lane on the shared calendar. */
+export function factorySessionRequests(
+  projection: WorldProjection,
+): readonly ProcessSessionRequest[] {
+  return activeFactorySessions(factoryStateOf(projection)).flatMap((session) => {
+    const toolBatchIds =
+      session.evaluation.kind === 'recipe'
+        ? session.evaluation.toolWear.map((wear) => wear.batchId)
+        : session.evaluation.evaluation.toolWear.map((wear) => wear.batchId);
+    return Array.from({ length: session.slots }, (_, lane) => ({
+      sessionId: `factory:${session.sessionId}#${session.siteSlot + lane}`,
+      processId: session.lineId,
+      stationId: session.stationId,
+      actorId: session.workerId,
+      slot: session.siteSlot + lane,
+      from: session.startedAt,
+      to: session.endsAt,
+      ...(toolBatchIds.length === 0 ? {} : { toolBatchIds }),
+    }));
+  });
 }
 
 /** A deterministic calendar pre-loaded with committed sessions and dining reservations. */
@@ -105,6 +128,7 @@ export function processSessionPortForWorld(world: WorldProjection): ProcessSessi
     ...(world.materials?.processV2 === undefined
       ? []
       : processSessionRequests(world.materials.processV2)),
+    ...factorySessionRequests(world),
     ...diningReservationRequests(world),
   ]);
 }

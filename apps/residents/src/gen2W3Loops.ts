@@ -9,6 +9,7 @@ import {
   commerceFreedomStateOf,
   formatsOf,
   franchiseSignsOf,
+  factoryStateOf,
   industryStateOf,
   landFundBalance,
   partnershipProjectionOf,
@@ -2573,6 +2574,290 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       return withdrawnOk
         ? { ok: true }
         : { ok: false, step: '核对加盟期满撤牌', reason: 'sign-not-withdrawn' };
+    },
+  },
+  {
+    id: 'industry.factory-line-employ-batch',
+    domain: '工厂产线',
+    title:
+      '老板买试做料和工具 → 组织 App 试做带副产物和工具磨损的「提炼」工序 → 登记产品定义 → 把定义开成豆腐坊产线 → 招工 → 雇工到产线上班出一批定义产品 → 核对批次、副产品、工具磨损、容量/工具排他、工资与货币守恒',
+    role: '豆香豆腐坊老板 + 新雇工人',
+    run: async (h) => {
+      const HOUR_MS = 3_600_000;
+      const firm = h.enterprise('tofu');
+      const owner = firm.ownerAgentId;
+      await ensureFundsViaGive(h, owner, 100_000);
+      const arrivedOwner = await h.goAndArrive(owner, 'county-tofu');
+      if (!arrivedOwner.ok)
+        return { ok: false, step: '老板到豆腐坊', reason: `${arrivedOwner.reason}` };
+
+      // 1. Buy trial material and a tool in the owner's own name.
+      for (const [good, quantity] of [
+        ['稻谷', '12'],
+        ['工具', '1'],
+      ] as const) {
+        const bought = await h.pickAndDo(owner, {
+          step: `外地买试做材料 ${good}×${quantity}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          quantity,
+        });
+        if (!bought.ok) return { ok: false, step: `采购 ${good}`, reason: 'buy-input-failed' };
+      }
+
+      // 2. Run a refine trial with a byproduct and real tool wear until one succeeds.
+      let trialId: string | undefined;
+      for (let attempt = 0; attempt < 6 && trialId === undefined; attempt += 1) {
+        const menu = await h.look(owner, { app: '组织', more: true });
+        const suggestion = menu.items.find((item) => /^试做：.*提炼/u.test(item.label));
+        h.record(
+          '组织 App 直接列出带副产物与工具磨损的「提炼」试做建议',
+          suggestion !== undefined &&
+            suggestion.label.includes('用 ') &&
+            suggestion.label.includes('预计') &&
+            (suggestion.label.includes('小时') || suggestion.label.includes('分钟')),
+          suggestion?.label ?? '未找到提炼试做建议',
+        );
+        if (suggestion === undefined)
+          return { ok: false, step: '查看提炼试做菜单', reason: 'refine-suggestion-missing' };
+        const did = await h.pickAndDo(owner, {
+          step: `组织 App 试做提炼（第 ${attempt + 1} 次）`,
+          app: '组织',
+          more: true,
+          match: /^试做：.*提炼/u,
+          text: '我的试作品',
+        });
+        if (!did.ok) return { ok: false, step: '试做提炼', reason: 'trial-command-failed' };
+        const world = h.runtime.state.world;
+        const trial = Object.values(industryStateOf(world).trials)
+          .filter((entry) => entry.actorId === owner && entry.family === 'refine')
+          .sort(
+            (left, right) => left.at - right.at || left.trialId.localeCompare(right.trialId, 'en'),
+          )
+          .at(-1);
+        if (trial === undefined)
+          return { ok: false, step: '查验提炼试做事实', reason: 'trial-fact-missing' };
+        const hasByproduct = trial.evaluation.byproducts.some(
+          (entry) => entry.byproductId === 'residue' && entry.quantity > 0,
+        );
+        const hasToolWear = trial.evaluation.toolWear.some((entry) => entry.wear > 0);
+        h.record(
+          '提炼试做带副产物（渣）并真实磨损工具',
+          hasByproduct && hasToolWear,
+          `副产物=${trial.evaluation.byproducts.map((b) => `${b.byproductId}×${b.quantity}`).join(',')} 工具磨损=${trial.evaluation.toolWear.map((w) => `${w.batchId}:${w.wear}`).join(',')}`,
+        );
+        if (!(hasByproduct && hasToolWear))
+          return { ok: false, step: '核对提炼副产物与工具磨损', reason: 'refine-shape-mismatch' };
+        if (trial.evaluation.outcome === 'failed') {
+          h.advanceTo(world.clock.now + 2 * HOUR_MS + 60_000);
+          continue;
+        }
+        trialId = trial.trialId;
+        h.advanceTo(world.clock.now + 2 * HOUR_MS + 60_000);
+      }
+      if (trialId === undefined)
+        return { ok: false, step: '多次试做提炼均失败', reason: 'refine-always-failed' };
+      const trial = industryStateOf(h.runtime.state.world).trials[trialId]!;
+
+      // 3. Register the successful trial as a product definition.
+      const registered = await h.pickAndDo(owner, {
+        step: '组织 App 把成功试做登记为产品定义',
+        app: '组织',
+        more: true,
+        match: /^登记试做成果「我的试作品」为产品定义/u,
+      });
+      if (!registered.ok)
+        return { ok: false, step: '登记产品定义', reason: 'product-register-failed' };
+      const definitionId = trial.definitionId;
+      const definition = industryStateOf(h.runtime.state.world).products.definitions[definitionId];
+      if (definition === undefined)
+        return { ok: false, step: '核对产品定义', reason: 'product-definition-missing' };
+
+      // 4. Adopt the held definition as a production line on the tofu firm.
+      const added = await h.pickAndDo(owner, {
+        step: '组织 App 把「我的试作品」开成豆香豆腐坊的产线',
+        app: '组织',
+        more: true,
+        match: /把「我的试作品」开成豆香豆腐坊的产线/u,
+      });
+      if (!added.ok) return { ok: false, step: '开产品定义产线', reason: 'line-add-failed' };
+      const line = (h.enterprise('tofu').productionLines ?? []).find(
+        (entry) => entry.source === 'definition' && entry.definitionId === definitionId,
+      );
+      const lineOk =
+        line !== undefined &&
+        line.active &&
+        line.sitePlaceId === 'county-tofu' &&
+        line.facilityKind === 'workplace';
+      h.record(
+        '企业新增一条采用持有产品定义的活跃产线',
+        lineOk,
+        line === undefined
+          ? '未找到定义产线'
+          : `lineId=${line.lineId} site=${line.sitePlaceId} facility=${line.facilityKind} active=${line.active}`,
+      );
+      if (!lineOk || line === undefined)
+        return { ok: false, step: '核对产品定义产线', reason: 'definition-line-missing' };
+
+      // 5. Hire a worker and have them work the new line for four hours.
+      const worker = h.findUnemployed(10_000);
+      const post = await h.pickAndDo(owner, {
+        step: '豆腐坊贴招工启事（日薪 120 元）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`${firm.name} 贴招工启事`, 'u'),
+        amount: '120 元',
+      });
+      if (!post.ok) return { ok: false, step: '贴招工启事', reason: 'post-job-failed' };
+      const hired = await h.applyAndAnswer(
+        worker,
+        new RegExp(`应聘 ${firm.name}`, 'u'),
+        owner,
+        'accept',
+      );
+      const onRoster =
+        hired && (h.enterprise('tofu').employeeAgentIds as readonly string[]).includes(worker);
+      h.record('新工人被豆腐坊雇上', onRoster, `${worker}`);
+      if (!onRoster) return { ok: false, step: '应聘豆腐坊', reason: 'join-failed' };
+
+      const arrivedWorker = await h.goAndArrive(worker, 'county-tofu');
+      if (!arrivedWorker.ok)
+        return { ok: false, step: '工人到豆腐坊', reason: `${arrivedWorker.reason}` };
+      const before = h.enterprise('tofu');
+      const soyBefore = before.inventory['大豆'] ?? 0;
+      const outputBefore = before.inventory[definitionId] ?? 0;
+      const byproductKey = `${definitionId}:byproduct:residue`;
+      const byproductBefore = before.inventory[byproductKey] ?? 0;
+      const toolBatchId = `inv:tofu:工具`;
+      const toolDurability = () =>
+        industryStateOf(h.runtime.state.world).toolDurability[toolBatchId] ?? 0.8;
+      const toolBefore = toolDurability();
+      const workerCashBefore = h.agent(worker).balance;
+      const firmCashBefore = h.enterprise('tofu').balance;
+      const moneyBefore = h.moneySupply();
+
+      const work = await h.pickAndDo(worker, {
+        step: '雇工在产线上班 4 小时做「我的试作品」',
+        more: true,
+        match: /做「我的试作品」/u,
+        quantity: '4',
+      });
+      if (!work.ok) return { ok: false, step: '雇工在产线上班', reason: 'work-failed' };
+
+      const worldAfterStart = h.runtime.state.world;
+      const active = Object.values(factoryStateOf(worldAfterStart).sessions)
+        .filter(
+          (session) =>
+            session.enterpriseId === firm.enterpriseId &&
+            session.workerId === worker &&
+            session.status === 'active',
+        )
+        .sort(
+          (left, right) =>
+            left.startedAt - right.startedAt || left.sessionId.localeCompare(right.sessionId, 'en'),
+        )
+        .at(-1);
+      const soyAfterStart = h.enterprise('tofu').inventory['大豆'] ?? 0;
+      const toolAfterStart = toolDurability();
+      const bookedOk =
+        active !== undefined &&
+        active.lineId === line.lineId &&
+        active.source.kind === 'definition' &&
+        active.stationId === 'county-tofu' &&
+        active.siteSlot >= 0 &&
+        active.slots >= 1 &&
+        active.siteSlot + active.slots <= active.facilitySlots &&
+        active.startedAt === worldAfterStart.clock.now &&
+        active.endsAt > active.startedAt;
+      h.record(
+        '开工即占工人/工位时段并扣企业原料和工具磨损',
+        bookedOk && soyAfterStart < soyBefore && toolAfterStart < toolBefore,
+        active === undefined
+          ? '无活跃批次'
+          : `批次=${active.sessionId.slice(0, 18)}… 工位=${active.stationId} 时段=${active.siteSlot}+${active.slots}/${active.facilitySlots} 大豆 ${soyBefore}->${soyAfterStart} 工具耐久 ${toolBefore}->${toolAfterStart}`,
+      );
+      if (!bookedOk || active === undefined)
+        return { ok: false, step: '核对开工占用与扣料', reason: 'factory-start-mismatch' };
+
+      // A second concurrent worker using the same enterprise tool must be refused.
+      const overlapping = h.invokeResult(owner, 'world.work', {
+        occupationName: h.agent(owner).job ?? firm.occupationName,
+        laborSeconds: 3600,
+        enterpriseId: firm.enterpriseId,
+        recipeId: line.lineId,
+      });
+      const excluded =
+        overlapping.ok === false &&
+        /process-(tool-busy|actor-busy|station-slot-taken)/u.test(overlapping.error ?? '');
+      h.record(
+        '同一时段共用工具/工位的开工被容量与工具排他拒绝',
+        excluded,
+        overlapping.ok === false ? (overlapping.error ?? '') : '意外被接受',
+      );
+      if (!excluded)
+        return { ok: false, step: '核对工具与工位排他', reason: 'overlap-not-excluded' };
+
+      h.advanceTo(active.startedAt + 4 * HOUR_MS + 60_000);
+      const after = h.enterprise('tofu');
+      const outputMade = (after.inventory[definitionId] ?? 0) - outputBefore;
+      const byproductMade = (after.inventory[byproductKey] ?? 0) - byproductBefore;
+      const toolAfter = toolDurability();
+      const worldAfter = h.runtime.state.world;
+      const completed = factoryStateOf(worldAfter).sessions[active.sessionId];
+      const outputBatches = Object.values(industryStateOf(worldAfter).batches).filter(
+        (batch) =>
+          batch.ownerKind === 'enterprise' &&
+          batch.ownerId === firm.enterpriseId &&
+          batch.definitionId === definitionId &&
+          batch.producedAt >= active.startedAt,
+      );
+      const byproductBatch = Object.values(industryStateOf(worldAfter).batches).find(
+        (batch) =>
+          batch.ownerKind === 'enterprise' &&
+          batch.ownerId === firm.enterpriseId &&
+          batch.byproductId === 'residue' &&
+          batch.producedAt >= active.startedAt,
+      );
+      const batchOk =
+        completed?.status === 'completed' &&
+        completed.completedAt === active.endsAt &&
+        outputMade > 0 &&
+        byproductMade > 0 &&
+        outputBatches.some((batch) => batch.quantity > 0) &&
+        byproductBatch !== undefined &&
+        byproductBatch.quantity > 0 &&
+        (completed.outputBatchIds?.length ?? 0) > 0 &&
+        (completed.byproductBatchIds?.length ?? 0) > 0;
+      h.record(
+        '到点完成批次：定义产物与副产品入企业库存/产业批次台账',
+        batchOk,
+        `完成=${completed?.status} 产物 +${outputMade} 副产品 +${byproductMade} 批次=${outputBatches.length}/${byproductBatch?.quantity ?? 0}`,
+      );
+      if (!batchOk)
+        return { ok: false, step: '核对批次产物与副产品', reason: 'batch-output-mismatch' };
+      const wearOk = toolAfter < toolBefore && Math.abs(toolAfter - toolAfterStart) < 1e-9;
+      h.record(
+        '工具磨损按批次真实记录且开工后不再重复扣',
+        wearOk,
+        `工具耐久 ${toolBefore} -> 开工 ${toolAfterStart} -> 完成 ${toolAfter}`,
+      );
+      if (!wearOk) return { ok: false, step: '核对工具磨损', reason: 'tool-wear-mismatch' };
+
+      const workerCashAfter = h.agent(worker).balance;
+      const firmCashAfter = h.enterprise('tofu').balance;
+      const moneyAfter = h.moneySupply();
+      const wage = workerCashAfter - workerCashBefore;
+      const firmPaid = firmCashBefore - firmCashAfter;
+      const payrollOk = wage > 0 && firmPaid >= wage && moneyAfter === moneyBefore;
+      h.record(
+        '雇工拿到工钱、企业付薪且全镇货币守恒',
+        payrollOk,
+        `雇工 +${wage / 100} 元 企业 -${firmPaid / 100} 元 货币总量 ${moneyBefore / 100} -> ${moneyAfter / 100} 元`,
+      );
+      return payrollOk
+        ? { ok: true }
+        : { ok: false, step: '核对工资与货币守恒', reason: 'payroll-not-conserved' };
     },
   },
 ];

@@ -274,3 +274,7 @@ export * from './serviceProjection';
 export * from './demandCallEvents';
 export * from './demandCallProjection';
 export * from './handlers/demandCalls';
+
+export * from './industryFactoryModel';
+export * from './industryFactoryEvents';
+export * from './industryFactory';

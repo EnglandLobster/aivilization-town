@@ -44,6 +44,13 @@ export const COUNTY_G2_USE_SPACE_DIMENSIONS: readonly UseDimension[] = deepFreez
   { id: 'cap.extract', kind: 'intensive', category: 'capability', min: 0, max: 1 },
 ]);
 
+/** The factory-line capacity facility (`premises-capacity-v2`): each firm workplace has 8 lanes. */
+export const COUNTY_G2_FACTORY_WORKPLACE = deepFreeze({
+  kind: 'workplace',
+  role: 'production',
+  capacity: { semantics: 'time-slot' as const, slots: 8, slotMs: 3_600_000 },
+});
+
 export const COUNTY_G2_USE_SPACE_POLICY: UseSpacePolicy = deepFreeze({
   version: 'use-space-policy-v1',
   nutritionToSatiety: 1,
@@ -364,6 +371,21 @@ export function withG2UseSpace(definition: TownDefinition): TownDefinition {
         };
   const industry = definition.industry;
   if (industry === undefined) throw new Error('g2-use-space:industry-terms-missing');
+  const w1 =
+    definition.w1 === undefined || recipes === undefined
+      ? undefined
+      : {
+          ...definition.w1,
+          production: { ...definition.w1.production, recipes },
+          capacity: {
+            ...definition.w1.capacity,
+            facilities: definition.w1.capacity.facilities.some(
+              (facility) => facility.kind === COUNTY_G2_FACTORY_WORKPLACE.kind,
+            )
+              ? definition.w1.capacity.facilities
+              : [...definition.w1.capacity.facilities, COUNTY_G2_FACTORY_WORKPLACE],
+          },
+        };
   return {
     ...definition,
     industry: {
@@ -372,9 +394,7 @@ export function withG2UseSpace(definition: TownDefinition): TownDefinition {
       useSpacePolicy: useSpace.policy,
     },
     economy: { ...definition.economy, goods: { ...definition.economy.goods, goods } },
-    ...(definition.w1 === undefined || recipes === undefined
-      ? {}
-      : { w1: { ...definition.w1, production: { ...definition.w1.production, recipes } } }),
+    ...(w1 === undefined ? {} : { w1 }),
     ...(definition.w2 === undefined || builtStock === undefined
       ? {}
       : { w2: { ...definition.w2, builtStock } }),

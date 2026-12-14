@@ -11,6 +11,7 @@ import {
 import { advanceClock, createSeededRandom, rollProbabilityPercent } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
 import { progressResidentLaborEvents, stopUnavailableResidentLabor } from '../residentLabor';
+import { factoryCompletionEvents } from '../industryFactory';
 import { settleProductiveMaterialInterval } from '../productiveMaterialTime';
 import { stopUnavailableProductiveWork } from '../productiveEmploymentLifecycle';
 import {
@@ -41,6 +42,12 @@ import {
   type BankState,
 } from '@aivilization/credit';
 import type { CreditPolicy } from '@aivilization/credit';
+import type { UseSpaceConfig } from '@aivilization/industry';
+import {
+  activeFactorySessions,
+  factoryStateOf,
+  type IndustryFactoryPolicy,
+} from '../industryFactoryModel';
 import {
   decideCloseEnterpriseOnOwnerDeparture,
   decideLeaveEnterprise,
@@ -254,6 +261,9 @@ export type AdvanceSimulationTimeInput = {
   /** Bodies this advance leaves alone: no hunger, tiredness, illness or mood settlement. */
   readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
   readonly timeSettlementAmortization?: { readonly buckets: number };
+  /** Industry S3: the use-space config and factory policy that advance line batch sessions. */
+  readonly useSpace?: UseSpaceConfig;
+  readonly industryFactory?: IndustryFactoryPolicy;
   readonly nextSequence: number;
 };
 export function handleAdvanceSimulationTimeCommand(
@@ -525,6 +535,13 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   if (input.projection.residentRest || input.mood !== undefined) {
     // Every resident's intervals are also cut at every job's boundaries. Only a boundary inside the
     // advance can cut one, and cutting twice at the same moment changes nothing.
+    const factoryEndsByWorker = new Map<string, number[]>();
+    for (const session of activeFactorySessions(factoryStateOf(input.projection)))
+      if (session.endsAt > previous.now && session.endsAt < next.now) {
+        const list = factoryEndsByWorker.get(session.workerId) ?? [];
+        list.push(session.endsAt);
+        factoryEndsByWorker.set(session.workerId, list);
+      }
     const productionBoundaries = input.projection.productiveEmployment
       ? [
           ...new Set(
@@ -561,6 +578,11 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         actorId,
         splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, publicWork?.until),
       );
+      for (const boundary of factoryEndsByWorker.get(actorId) ?? [])
+        settlementIntervalsByAgent.set(
+          actorId,
+          splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
+        );
       for (const boundary of productionBoundaries)
         settlementIntervalsByAgent.set(
           actorId,
@@ -1257,6 +1279,17 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         });
         events.push(...laborEvents);
         fold(laborEvents);
+      }
+      if (input.industryFactory !== undefined) {
+        const factoryEvents = factoryCompletionEvents({
+          projection: settlementProjection,
+          at: currentSettlementTime,
+          simulationId: input.command.simulationId,
+          requestId: `${input.command.id}:factory:${currentSettlementTime}`,
+          nextSequence: input.nextSequence + events.length,
+        });
+        events.push(...factoryEvents);
+        fold(factoryEvents);
       }
       // Debt and real wages precede this boundary's solvency/dividend decision. No future-span distributions.
       const lifecycleStart = events.length;

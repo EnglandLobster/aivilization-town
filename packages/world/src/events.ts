@@ -9,7 +9,7 @@ import type {
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { StateOwnedSubsidySettledPayload } from './stateOwned';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
-import type { EnterpriseOwnership } from '@aivilization/enterprise';
+import type { EnterpriseOwnership, EnterpriseProductionLine } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type {
   PublicOfficesSettledPayload,
@@ -132,6 +132,7 @@ import type { W3EventPayloadByType } from './w3Events';
 import type { IndustryEventPayloadByType } from './industryEvents';
 import type { ServiceEventPayloadByType } from './serviceEvents';
 import type { DemandCallEventPayloadByType } from './demandCallEvents';
+import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { W4EventPayloadByType } from './w4Events';
 import type { InterTownEventPayloadByType } from './interTownEvents';
 
@@ -667,6 +668,27 @@ export type EnterpriseProductionLineSetPayload = {
   readonly enterpriseId: string;
   readonly actorId: AgentId;
   readonly recipeId: string;
+};
+
+/** factory-lines-v1: a firm adopts, switches or removes a production line. */
+export type EnterpriseProductionLineAddedPayload = {
+  readonly managementAuthority?: EnterpriseManagementAuthority;
+  readonly enterpriseId: string;
+  readonly actorId: AgentId;
+  readonly line: EnterpriseProductionLine;
+};
+export type EnterpriseProductionLineActiveSetPayload = {
+  readonly managementAuthority?: EnterpriseManagementAuthority;
+  readonly enterpriseId: string;
+  readonly actorId: AgentId;
+  readonly lineId: string;
+  readonly active: boolean;
+};
+export type EnterpriseProductionLineRemovedPayload = {
+  readonly managementAuthority?: EnterpriseManagementAuthority;
+  readonly enterpriseId: string;
+  readonly actorId: AgentId;
+  readonly lineId: string;
 };
 
 export type EnterpriseEmployeeLeftPayload = {
@@ -2197,6 +2219,9 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseClosed: EnterpriseClosedPayload;
   readonly EnterpriseJobPostingUpdated: EnterpriseJobPostingUpdatedPayload;
   readonly EnterpriseProductionLineSet: EnterpriseProductionLineSetPayload;
+  readonly EnterpriseProductionLineAdded: EnterpriseProductionLineAddedPayload;
+  readonly EnterpriseProductionLineActiveSet: EnterpriseProductionLineActiveSetPayload;
+  readonly EnterpriseProductionLineRemoved: EnterpriseProductionLineRemovedPayload;
   readonly PassersByServed: PassersByServedPayload;
   readonly StandingCropMatured: StandingCropMaturedPayload;
   readonly StandingCropSpoiled: StandingCropSpoiledPayload;
@@ -2273,7 +2298,8 @@ export type WorldEventPayloadByType = {
   InterTownEventPayloadByType &
   IndustryEventPayloadByType &
   ServiceEventPayloadByType &
-  DemandCallEventPayloadByType;
+  DemandCallEventPayloadByType &
+  FactoryEventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

@@ -27,6 +27,10 @@ import {
   runDemandCallFeatureOperation,
 } from './demandCallOperations';
 import {
+  isIndustryFactoryFeatureOperation,
+  runIndustryFactoryFeatureOperation,
+} from './industryFactoryOperations';
+import {
   isW3FeatureOperation,
   runW3FeatureOperation,
   W3_MIGRANT_SESSION_OPERATIONS,
@@ -4261,6 +4265,25 @@ export class OpenSocietyRuntime {
         request.requestId,
         () =>
           runDemandCallFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
+        fingerprint,
+      );
+    }
+    if (isIndustryFactoryFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runIndustryFactoryFeatureOperation(operation, {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,

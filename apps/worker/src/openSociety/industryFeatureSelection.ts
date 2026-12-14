@@ -16,6 +16,7 @@ export function enabledIndustryFeaturesOfDefinition(
     'product-registry-v1',
     'service-orders-v1',
     'demand-calls-v1',
+    'factory-lines-v1',
   ]);
   return INDUSTRY_FEATURE_KEYS.filter((key) => on.has(key));
 }

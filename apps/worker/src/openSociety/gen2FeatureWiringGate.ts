@@ -93,6 +93,7 @@ const ALLOWED_CADENCE_FILES = new Set([
 
 const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
+  'apps/worker/src/openSociety/affordances/industryFactoryProviders.ts',
   'apps/worker/src/openSociety/affordances/commonsProviders.ts',
   'apps/worker/src/openSociety/affordances/outworkProviders.ts',
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
@@ -1261,6 +1262,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'factory-lines-v1',
+    wave: 'industry',
+    summary:
+      'Gen2 firms adopt held product definitions or seed recipes on multiple production lines; work runs unified batch sessions with tools, capacity lanes and enterprise stock.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/industryFactoryProviders.ts',
+        pattern: /industry\.line/u,
+        note: '组织 App adopts/switches firm production lines and the workplace menu lists adopted definition lines',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/residentLabor.ts',
+        pattern: /planFactoryStart\(/u,
+        note: 'AgentWork starts a factory batch session through the unified process evaluator',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/industryFactory.ts',
+        pattern: /handleFactoryLineOperation\(/u,
+        note: 'Production-line add/switch/remove decisions are checked in the world handler',
+      },
+    ],
+  },
+  {
     feature: 'demand-calls-v1',
     wave: 'industry',
     summary:
@@ -1286,6 +1313,46 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  {
+    feature: 'production-process-v2',
+    wave: 'w1',
+    summary:
+      'Gen2 firm work uses the process-v2 recipe catalog, batch inputs/outputs, byproducts and perishable shelf-life instead of the simplified firm-production formula.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/industryFactory.ts',
+        pattern: /projection\.materials\?\.processV2/u,
+        note: 'factory planning reads the town process-v2 recipe catalog and active sessions',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/providers.ts',
+        pattern: /factoryDefinitionWorkAffordances\(/u,
+        note: 'workplace menu exposes real firm batch production handles',
+      },
+    ],
+  },
+  {
+    feature: 'premises-capacity-v2',
+    wave: 'w1',
+    summary:
+      'Factory batch sessions reserve a time-slot lane through the premises-capacity-v2 ledger and reject overlapping worker, station or tool occupancy.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/industryFactory.ts',
+        pattern: /bookCapacity\(/u,
+        note: 'factory batch planning books a capacity lane on the committed occupancy calendar',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/industryFactoryApplier.ts',
+        pattern: /validateCalendar\(/u,
+        note: 'replay validates worker, station and tool exclusivity on the shared calendar',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1296,41 +1363,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
  */
 export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
   // ---- Economy line ----
-  {
-    feature: 'production-process-v2',
-    wave: 'w1',
-    ownerLine: 'economy',
-    auditRef: 'P0-6',
-    summary:
-      'Gen2 firm work runs `firm-production-v1` and never creates `processV2` sessions or perishable batches.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /production\.start/u,
-        description: 'providers.ts exposes production.start',
-      },
-      {
-        file: 'packages/world/src/handlers/physiology.ts',
-        pattern: /perishableBatches/u,
-        description: 'firm work creates perishableBatches',
-      },
-    ],
-  },
-  {
-    feature: 'premises-capacity-v2',
-    wave: 'w1',
-    ownerLine: 'economy',
-    auditRef: 'W1',
-    summary:
-      'W1 premises station capacity (`w1.capacity`) is not wired into gen2 menus or firm work.',
-    repairedChecks: [
-      {
-        file: PROVIDERS_FILE,
-        pattern: /premises\.capacity|station\.reserve/u,
-        description: 'providers.ts exposes premises capacity controls',
-      },
-    ],
-  },
   {
     feature: 'skill-tiers-v1',
     wave: 'w1',
@@ -1506,13 +1538,7 @@ export const PLANNED_OFF_GEN2_FEATURES: readonly {
   readonly feature: string;
   readonly wave: FeatureWave;
   readonly summary: string;
-}[] = [
-  {
-    feature: 'factory-lines-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：企业产线与工具容量；S3 接线前在 county-g2 保持关闭。',
-  },
-];
+}[] = [];
 
 /**
  * Mechanisms that run in a generation-2 town in a coarser form by the owner's ROI rule

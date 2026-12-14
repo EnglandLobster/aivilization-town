@@ -10,9 +10,11 @@ import type {
   MethodFamily,
   MethodSpec,
   ProductRegistryState,
+  UseDimension,
 } from '@aivilization/industry';
 import { emptyProductRegistry, holdsProductDefinition } from '@aivilization/industry';
 import type { WorldProjection } from './projection';
+import type { FactoryProjectionState } from './industryFactoryModel';
 
 export type IndustryTrialRecord = {
   readonly trialId: string;
@@ -30,6 +32,7 @@ export type IndustryTrialRecord = {
   readonly lineage: { readonly parentDefinitionIds: readonly string[] };
   readonly inputBatches: readonly MethodEvaluationBatch[];
   readonly tools: readonly MethodEvaluationTool[];
+  readonly dimensions?: readonly UseDimension[];
   readonly evaluation: MethodEvaluationSuccess;
   readonly outputBatchIds: readonly string[];
   readonly byproductBatchIds: readonly string[];
@@ -58,6 +61,8 @@ export type IndustryProjectionState = {
   readonly batches: Readonly<Record<string, IndustryBatchRecord>>;
   readonly products: ProductRegistryState;
   readonly toolDurability: Readonly<Record<string, number>>;
+  /** `factory-lines-v1` batch sessions; absent until the first firm line session is committed. */
+  readonly factory?: FactoryProjectionState;
 };
 
 type WorldProjectionWithIndustry = WorldProjection & {

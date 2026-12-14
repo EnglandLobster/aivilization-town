@@ -259,6 +259,7 @@ function applyTrialCommitted(
     lineage: payload.lineage,
     inputBatches: payload.inputBatches,
     tools: payload.tools,
+    dimensions: payload.dimensions,
     evaluation,
     outputBatchIds,
     byproductBatchIds,

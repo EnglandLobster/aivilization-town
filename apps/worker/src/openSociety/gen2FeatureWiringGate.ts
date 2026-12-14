@@ -100,6 +100,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/w3CommerceProviders.ts',
   'apps/worker/src/openSociety/affordances/w3KnowledgeAndFranchiseProviders.ts',
   'apps/worker/src/openSociety/affordances/fiscalProviders.ts',
+  'apps/worker/src/openSociety/affordances/demandCallProviders.ts',
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
   'apps/worker/src/openSociety/affordances/servicesProviders.ts',
@@ -1259,6 +1260,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  {
+    feature: 'demand-calls-v1',
+    wave: 'industry',
+    summary:
+      'Non-addressed structured demand calls and offers: objectively routed stakes notices, 市集 publish/quote/accept menu, and acceptance generating an ordinary agreements-v1 agreement with batch-profile checking.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/demandCallProviders.ts',
+        pattern: /feature\('demand\.(?:publish|offer|accept)'/u,
+        note: '市集 App publishes demand calls, quotes matching stock and accepts offers',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/demandCalls.ts',
+        pattern: /handleDemandOfferAccept\(/u,
+        note: 'World handler applies the pure commerce decisions to committed demand call facts',
+      },
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleDemandCalls\(\)/u,
+        note: 'Runtime expires open demand calls at their deadline boundary',
+      },
+    ],
+  },
 ];
 
 /**
@@ -1484,11 +1511,6 @@ export const PLANNED_OFF_GEN2_FEATURES: readonly {
     feature: 'factory-lines-v1',
     wave: 'industry',
     summary: 'S0 契约已冻结：企业产线与工具容量；S3 接线前在 county-g2 保持关闭。',
-  },
-  {
-    feature: 'demand-calls-v1',
-    wave: 'industry',
-    summary: 'S0 契约已冻结：结构化需求单；S4 接线前在 county-g2 保持关闭。',
   },
 ];
 

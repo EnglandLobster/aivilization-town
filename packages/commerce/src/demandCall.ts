@@ -4,7 +4,8 @@
  * A call asks for a use requirement, quantity, place, deadline and budget; it names no supplier.
  * Offers are separate records; accepting one creates an ordinary `agreements-v1` agreement (the
  * commerce step wires that). S0 freezes the record shapes, validators, the brief-line formatter
- * port and the contract for the trial-suggestion menu's demand hints. No reducer or menu is wired.
+ * port and the contract for the trial-suggestion menu's demand hints; S4 adds the pure decisions
+ * and wires the world adapter, menus and stakes routing.
  */
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 
@@ -29,10 +30,15 @@ export const DEMAND_OFFER_STATUSES = [
 ] as const;
 export type DemandOfferStatus = (typeof DEMAND_OFFER_STATUSES)[number];
 
-export type DemandAccount = {
-  readonly kind: 'enterprise';
-  readonly id: string;
-};
+export type DemandAccount =
+  | {
+      readonly kind: 'enterprise';
+      readonly id: string;
+    }
+  | {
+      readonly kind: 'public';
+      readonly id: 'public';
+    };
 
 export type DemandBudget = {
   readonly maxTotalCents?: number;
@@ -90,6 +96,8 @@ export type DemandOffer = {
   readonly commitment: DemandOfferCommitment;
   readonly createdAt: number;
   readonly status: DemandOfferStatus;
+  /** Partial fill accepted (absent on an offer before acceptance: the offered quantity). */
+  readonly acceptedQuantity?: number;
   /** Filled by the commerce step when an offer is accepted and becomes an agreement. */
   readonly agreementId?: string;
   readonly obligationIds?: readonly string[];
@@ -224,6 +232,11 @@ export function assertDemandOffer(offer: DemandOffer): void {
   if (!isCents(offer.totalCents)) throw new Error('invalid-demand-offer:total');
   if (offer.totalCents !== Math.round(offer.unitPriceCents * offer.quantity))
     throw new Error('invalid-demand-offer:total-mismatch');
+  if (
+    offer.acceptedQuantity !== undefined &&
+    (!isPositive(offer.acceptedQuantity) || offer.acceptedQuantity > offer.quantity)
+  )
+    throw new Error('invalid-demand-offer:accepted-quantity');
   if (!isTime(offer.createdAt) || !isTime(offer.deliverBy) || offer.deliverBy <= offer.createdAt)
     throw new Error('invalid-demand-offer:times');
   assertOfferCommitment(offer.commitment, 'invalid-demand-offer:commitment');

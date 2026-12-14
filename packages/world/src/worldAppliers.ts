@@ -50,6 +50,8 @@ import './gen2DomainApplier';
 import './industryApplier';
 // Industry S5: unified service orders, use rights, shipments and class occupancy.
 import './serviceApplier';
+// Industry S4: demand calls and offers.
+import './demandCallApplier';
 
 export {
   applyRegisteredWorldEvent,

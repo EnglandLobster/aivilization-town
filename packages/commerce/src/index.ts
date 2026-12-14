@@ -26,3 +26,4 @@ export * from './interTown/contracts';
 
 // Industry S0 contract: structured, non-addressed demand calls and offers (not wired yet).
 export * from './demandCall';
+export * from './demandCallDecision';

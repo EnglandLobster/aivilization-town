@@ -3,9 +3,12 @@ import { formatTownClock } from '@aivilization/society';
 import {
   firmRecipeUnitsInStock,
   parseEnterprisePartyId,
+  readDemandCallProjection,
   utilityNetworkLedgerOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import { effectiveDemandCallStatus } from '@aivilization/commerce';
+import { demandCallBriefLine } from '../demandCalls/brief';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { allFollowableSpeech } from '../follow/followIndex';
@@ -72,7 +75,7 @@ export type ResidentStakes = {
 };
 export type StakesFeedItem = {
   readonly at: number;
-  readonly kind: 'speech' | 'archive' | 'offer' | 'court-case';
+  readonly kind: 'speech' | 'archive' | 'offer' | 'court-case' | 'demand-call';
   readonly partyId: string;
   readonly text: string;
   readonly id: string;
@@ -657,6 +660,25 @@ export function stakesFeed(
           id: courtCase.id,
           text: `${name(courtCase.filerId)} 起诉了 ${name(courtCase.respondentId)}（案件 ${courtCase.id}）`,
         });
+  }
+  const demandCalls = readDemandCallProjection(state.world);
+  if (demandCalls !== undefined) {
+    const now = state.world.clock.now;
+    for (const [callId, notice] of Object.entries(demandCalls.notices)) {
+      if (!notice.recipientIds.includes(actorId)) continue;
+      if (notice.at < since) continue;
+      const call = demandCalls.calls[callId];
+      if (call === undefined) continue;
+      const status = effectiveDemandCallStatus(call, now);
+      if (status !== 'open' && status !== 'partially-filled') continue;
+      items.push({
+        at: notice.at,
+        kind: 'demand-call',
+        partyId: call.publisherId,
+        id: `${callId}:${notice.at}`,
+        text: `与你相关的新需求：${demandCallBriefLine(state, manifest, call, now)}（需求单 ${callId}，可在 市集 报价）`,
+      });
+    }
   }
   items.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
   return {

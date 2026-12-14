@@ -5,11 +5,14 @@
  */
 import type { BatchProfile } from '@aivilization/industry';
 import {
+  demandCallStateOf,
   industryStateOf,
   masteryStateOf,
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
+import { effectiveDemandCallStatus } from '@aivilization/commerce';
+import { demandCallBriefLine, demandCallPublisherName } from '../demandCalls/brief';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import type {
   TrialSuggestionQuery,
@@ -94,38 +97,29 @@ export function industryOwnerContexts(input: {
     if (existing === undefined || offer.unitPriceCents < existing)
       prices[offer.definitionId] = Math.round(offer.unitPriceCents);
   }
-  const state = input.state as OpenSocietyState & {
-    readonly demandCalls?: {
-      readonly calls?: Readonly<
-        Record<
-          string,
-          {
-            readonly demandId: string;
-            readonly publisherId: string;
-            readonly requirement: TrialSuggestionQuery['openDemandCalls'][number]['requirement'];
-            readonly quantity: number;
-            readonly locationId: string;
-            readonly deadline: number;
-            readonly budget?: { readonly maxTotalCents?: number };
-            readonly status: string;
-          }
-        >
-      >;
-    };
-  };
-  const openDemandCalls = Object.values(state.demandCalls?.calls ?? {})
-    .filter((call) => call.status === 'open' || call.status === 'partially-filled')
-    .filter((call) => call.deadline > now)
+  const demandState = demandCallStateOf(world);
+  const openDemandCalls = Object.values(demandState.calls)
+    .filter((call) => {
+      const status = effectiveDemandCallStatus(call, now);
+      return (status === 'open' || status === 'partially-filled') && call.deadline > now;
+    })
+    .sort(
+      (left, right) =>
+        left.publishedAt - right.publishedAt ||
+        left.demandCallId.localeCompare(right.demandCallId, 'en'),
+    )
     .map((call) => ({
-      demandCallId: call.demandId,
+      demandCallId: call.demandCallId,
       publisherId: call.publisherId,
+      publisherName: demandCallPublisherName(input.state, input.manifest, call),
       locationId: call.locationId,
       deadline: call.deadline,
       requirement: call.requirement,
-      quantity: call.quantity,
-      ...(call.budget?.maxTotalCents === undefined
+      quantity: Math.max(0, call.quantity - call.filledQuantity),
+      ...(call.budget.maxTotalCents === undefined
         ? {}
         : { maxBudgetCents: call.budget.maxTotalCents }),
+      briefLine: demandCallBriefLine(input.state, input.manifest, call, now),
     }));
   const mastery =
     actor.job === null

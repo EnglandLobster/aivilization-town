@@ -10,6 +10,7 @@ import { tool, text } from './capabilitySchema';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
 import { SERVICE_FEATURE_OPERATIONS } from './serviceOperationCatalog';
+import { DEMAND_CALL_FEATURE_OPERATIONS } from './demandCallOperationCatalog';
 import { W4_FEATURE_OPERATIONS } from './w4OperationCatalog';
 import { INTER_TOWN_FEATURE_OPERATIONS } from './featureOperations/catalog';
 
@@ -318,6 +319,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ...W3_FEATURE_OPERATIONS,
   ...INDUSTRY_FEATURE_OPERATIONS,
   ...SERVICE_FEATURE_OPERATIONS,
+  ...DEMAND_CALL_FEATURE_OPERATIONS,
   // W4 (Wave 0 seam): the two block catalogs, listed only where the manifest enabled their keys.
   ...W4_FEATURE_OPERATIONS,
   // W5 (Wave 0 seam): the 13 domain-registry names, listed only where the manifest enabled their keys.

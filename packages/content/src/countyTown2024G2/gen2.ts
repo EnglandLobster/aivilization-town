@@ -98,6 +98,29 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     ],
   },
   {
+    id: 'supply-demand',
+    label: '供货（需求单成交）',
+    description:
+      '按一份公开需求单成交：供应商按约定的品类、数量和期限交货，需求方到期付款；验收按批次实际画像核对。',
+    example: '供 砖 2 件给李四，第 5 天 18:00 前交货，共 600 元',
+    parameters: [
+      { name: 'commodity', label: '货品', unit: 'commodity' },
+      { name: 'quantity', label: '数量', unit: 'quantity' },
+      { name: 'price', label: '总价（元）', unit: 'yuan' },
+      { name: 'due', label: '交货和付款期限', unit: 'time' },
+    ],
+    legs: [
+      {
+        kind: 'deliver',
+        from: 'proposer',
+        commodity: '$commodity',
+        quantity: '$quantity',
+        due: '$due',
+      },
+      { kind: 'pay', from: 'counterparty', amount: '$price', due: '$due' },
+    ],
+  },
+  {
     id: 'hire',
     label: '雇人干活',
     description: '对方到期前替你做一件事，你到期付工钱。',

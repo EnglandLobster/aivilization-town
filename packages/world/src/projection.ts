@@ -89,7 +89,8 @@ import { applyResidentParticipationEnded } from './projectionReducers/residentPa
 import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
-import type { CommerceState } from '@aivilization/commerce';
+import type { CommerceState, DemandCallState } from '@aivilization/commerce';
+import type { DemandCallNotice } from './demandCallEvents';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import { consumeIndustryInventoryBatches, moveIndustryInventoryBatches } from './industryInventory';
 import {
@@ -616,6 +617,10 @@ export type WorldProjection = {
   readonly premises?: PremisesState;
   readonly commonAccounts?: CommonAccountsState;
   readonly residentCommerce?: CommerceState;
+  /** demand-calls-v1 (Industry S4): structured demand calls, offers and publication notices. */
+  readonly demandCalls?: DemandCallState & {
+    readonly notices: Readonly<Record<string, DemandCallNotice>>;
+  };
   readonly clock: SimulationClock;
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;

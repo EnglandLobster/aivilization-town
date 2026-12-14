@@ -131,6 +131,7 @@ import type { W2BCommerceEventPayloadByType } from './w2bCommerceEvents';
 import type { W3EventPayloadByType } from './w3Events';
 import type { IndustryEventPayloadByType } from './industryEvents';
 import type { ServiceEventPayloadByType } from './serviceEvents';
+import type { DemandCallEventPayloadByType } from './demandCallEvents';
 import type { W4EventPayloadByType } from './w4Events';
 import type { InterTownEventPayloadByType } from './interTownEvents';
 
@@ -2271,7 +2272,8 @@ export type WorldEventPayloadByType = {
   W4EventPayloadByType &
   InterTownEventPayloadByType &
   IndustryEventPayloadByType &
-  ServiceEventPayloadByType;
+  ServiceEventPayloadByType &
+  DemandCallEventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

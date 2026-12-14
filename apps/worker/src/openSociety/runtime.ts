@@ -23,6 +23,10 @@ import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOpera
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
 import {
+  isDemandCallFeatureOperation,
+  runDemandCallFeatureOperation,
+} from './demandCallOperations';
+import {
   isW3FeatureOperation,
   runW3FeatureOperation,
   W3_MIGRANT_SESSION_OPERATIONS,
@@ -50,6 +54,7 @@ import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreement
 import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
+import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
@@ -2070,6 +2075,7 @@ export class OpenSocietyRuntime {
     this.servePassersBy();
     this.settleAgreements();
     this.settleServices();
+    this.settleDemandCalls();
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
@@ -2113,6 +2119,8 @@ export class OpenSocietyRuntime {
       nextAgreementBoundary(working) ?? requested,
       // service-orders-v1: a use right reaches its end or an order passes its deadline.
       nextServiceBoundary(working) ?? requested,
+      // demand-calls-v1: open calls expire at their own deadline.
+      nextDemandCallBoundary(working.world) ?? requested,
       // opening-tenure-v1: a rent of the town's land falls due.
       nextPublicRentBoundary(working, this.townDefinition) ?? requested,
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
@@ -3600,6 +3608,31 @@ export class OpenSocietyRuntime {
       | undefined;
     return calendar?.dayLengthMs ?? 86_400_000;
   }
+  /** demand-calls-v1: open demand calls past their deadline expire once, as a system commit. */
+  private settleDemandCalls(): void {
+    const now = this.state.world.clock.now;
+    const boundary = nextDemandCallBoundary(this.state.world);
+    if (boundary === undefined || now < boundary) return;
+    const requestId = `demand-calls-${now}-${this.state.revision}`;
+    const events = demandCallExpiryEvents({
+      projection: this.state.world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      at: now,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (events.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.demand-calls',
+      { worldEvents: events },
+      {
+        at: now,
+        expired: events.length,
+      },
+    );
+  }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;
     const requestId = `agreements-${this.state.world.clock.now}-${this.state.revision}`;
@@ -4216,6 +4249,25 @@ export class OpenSocietyRuntime {
             requestId: request.requestId,
             payload,
           }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
+        fingerprint,
+      );
+    }
+    if (isDemandCallFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runDemandCallFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
         fingerprint,
       );
     }

@@ -40,6 +40,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   premises: 'agreement',
   commonAccounts: 'agreement',
   residentCommerce: 'agreement',
+  demandCalls: 'agreement',
   clock: 'agreement',
   agents: 'authority',
   enterprises: 'agreement',

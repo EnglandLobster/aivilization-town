@@ -41,6 +41,7 @@ import { GEN2_COMMONS_OUTWORK_LOOPS } from './gen2CommonsOutworkLoops';
 import { GEN2_W3_LOOPS } from './gen2W3Loops';
 import { GEN2_FISCAL_LOOP_DEFINITIONS } from './gen2FiscalLoops';
 import { GEN2_SERVICE_LOOPS } from './gen2ServiceLoops';
+import { GEN2_DEMAND_LOOPS } from './gen2DemandLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -5304,6 +5305,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_SERVICE_LOOPS,
   ...GEN2_COMMONS_OUTWORK_LOOPS,
   ...GEN2_FISCAL_LOOP_DEFINITIONS,
+  ...GEN2_DEMAND_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

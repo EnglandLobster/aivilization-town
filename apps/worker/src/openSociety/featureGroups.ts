@@ -97,7 +97,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'commerce',
-    plain: '商贸：常设订单、套餐与储值卡、自定场馆、订阅、港口贸易、私营货运、镇外保险',
+    plain: '商贸：需求单、常设订单、套餐与储值卡、自定场馆、订阅、港口贸易、私营货运、镇外保险',
     members: [
       'standing-order.*',
       'bundle.*',
@@ -107,6 +107,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       'port.*',
       'carriage.*',
       'insurance.*',
+      'demand.*',
     ],
   },
   {

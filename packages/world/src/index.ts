@@ -270,3 +270,7 @@ export * from './industryInventory';
 export * from './handlers/industry';
 export * from './serviceEvents';
 export * from './serviceProjection';
+
+export * from './demandCallEvents';
+export * from './demandCallProjection';
+export * from './handlers/demandCalls';

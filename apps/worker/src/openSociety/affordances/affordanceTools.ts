@@ -37,6 +37,7 @@ import { environmentLines, govLines, insuranceLines, utilityLines } from './fisc
 import { outworkStatusLines } from './outworkProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
+import { openDemandLines } from './demandCallProviders';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -239,6 +240,9 @@ export function statusLines(
     lines.push(...firmLines(context));
     lines.push(...ownerStockoutLines(context, false));
     lines.push(...utilityLines(context, 'firm'));
+  }
+  if (app === '市集') {
+    lines.push(...openDemandLines(context));
   }
   if (app === '银行') {
     lines.push(...bankLines(context));

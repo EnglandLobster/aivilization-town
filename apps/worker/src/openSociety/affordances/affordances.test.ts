@@ -40,7 +40,7 @@ const refusal = (run: () => unknown) => {
 };
 
 describe('affordance handles', () => {
-  test('same terms run; a changed price runs only within maxPrice', () => {
+  test('a handle names the action, not its price or shelf; maxPrice is still a ceiling', () => {
     const seen = handleOf(counter(1, 12));
     const same = resolveHandle({
       items: menu(counter(1, 12)),
@@ -53,24 +53,28 @@ describe('affordance handles', () => {
       name: 'orders.buy-now',
       arguments: { offerRevision: 1, quantity: 2 },
     });
-    // The seller raised the price: refused with the new line unless the resident accepts up to it.
+    // The seller raised the price: the handle is the same action and still works at today's
+    // price; a maxPrice below it is refused with the new line.
     const raised = menu(counter(2, 14));
+    expect(raised[0]!.handle).toBe(seen);
+    const accepted = resolveHandle({
+      items: raised,
+      handle: seen,
+      requestId: 'r2',
+      actorId: 'a',
+    });
+    expect(accepted.call.arguments).toMatchObject({ offerRevision: 2 });
     const refused = refusal(() =>
-      resolveHandle({ items: raised, handle: seen, requestId: 'r2', actorId: 'a' }),
+      resolveHandle({
+        items: raised,
+        handle: seen,
+        maxPrice: '13 元',
+        requestId: 'r3',
+        actorId: 'a',
+      }),
     );
-    expect(refused.reason).toBe('terms-changed');
+    expect(refused.reason).toBe('price-above-your-limit');
     expect(refused.data?.now).toBe(`[${raised[0]!.handle}] 买 面条，每份 14 元`);
-    expect(
-      refusal(() =>
-        resolveHandle({
-          items: raised,
-          handle: seen,
-          maxPrice: '13 元',
-          requestId: 'r3',
-          actorId: 'a',
-        }),
-      ).reason,
-    ).toBe('terms-changed');
     const tolerated = resolveHandle({
       items: raised,
       handle: seen,
@@ -79,7 +83,6 @@ describe('affordance handles', () => {
       actorId: 'a',
     });
     expect(tolerated.call.arguments).toMatchObject({ offerRevision: 2 });
-    expect(tolerated.priceChanged).toEqual({ toCents: 1400 });
     // Gone from the menu (sold out, moved away): refused, never substituted by the engine here.
     expect(
       refusal(() => resolveHandle({ items: [], handle: seen, requestId: 'r5', actorId: 'a' }))
@@ -117,15 +120,15 @@ describe('affordance handles', () => {
       });
       expect(done.ok, done.error).toBe(true);
       expect(runtime.state.world.agents[actor]!.balance).toBe(before - 10_000);
-      // The done handle answers with the menu here as it now stands: no look needed next.
-      const here = runtime.invoke(actor, {
+      // The done handle answers with the menu of the app it ran in as it now stands: no look needed next.
+      const bank = runtime.invoke(actor, {
         name: 'affordances.look',
-        arguments: {},
+        arguments: { app: '银行' },
         requestId: 'look-2',
       }).data as { now?: string[]; menu: string[] };
       expect((done.data as { menuNow?: unknown }).menuNow).toEqual([
-        ...(here.now ?? []),
-        ...here.menu,
+        ...(bank.now ?? []),
+        ...bank.menu,
       ]);
       // The journal holds the bank's own command, not the facade.
       expect(runtime.journal.lookup(actor, 'do-1')?.result.ok).toBe(true);

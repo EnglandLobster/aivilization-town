@@ -20,6 +20,7 @@ import {
   operationAtPath,
   operationNamed,
   parseTownCommand,
+  prepareTownCommand,
   townHelp,
   TOWN_TREE,
   type TreeNode,
@@ -353,9 +354,14 @@ export async function executeResidentAgentTool(
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
   if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree);
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
+  // The app name 组织 in `org` naturally means the 组织 menu (look app=组织), not a tree path.
   if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name))
     return call.name === 'org'
-      ? runTown({ command: args.command, args: args.args }, connection, invoke, tree)
+      ? typeof args.command === 'string' &&
+        /^\s*组织(?:\s+.*)?$/u.test(args.command) &&
+        args.args === undefined
+        ? executeG2Tool('look', { app: '组织' }, connection, invoke)
+        : runTown({ command: args.command, args: args.args }, connection, invoke, tree)
       : executeG2Tool(call.name, args, connection, invoke);
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
@@ -423,10 +429,16 @@ async function runTown(
   const raw = input.args ?? input.arguments;
   if (raw !== undefined && !isObject(raw))
     return text(false, 'town: "args" must be an object of argument names and values.');
-  const given: Record<string, unknown> | undefined = raw;
-  const command = commandOf(input.command);
-  if (command === undefined)
+  const rawCommand = commandOf(input.command);
+  if (rawCommand === undefined)
     return text(false, 'town: "command" must be a string, e.g. "orders review".');
+  const prepared = prepareTownCommand(rawCommand);
+  const mergedArgs: Record<string, unknown> | undefined =
+    Object.keys(prepared.inlineArgs).length === 0 && raw === undefined
+      ? undefined
+      : { ...prepared.inlineArgs, ...(raw ?? {}) };
+  const given: Record<string, unknown> | undefined = mergedArgs;
+  const command = prepared.command;
   const feature = featurePath(command);
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
@@ -509,13 +521,45 @@ async function runTown(
     );
   const refused = (error: string) =>
     text(false, `error: ${error}\n\n${townTreeHelp.usage(operation)}`);
+  const positional: string[] = [];
+  const flagStart = parsed.rest.findIndex((word) => word.startsWith('-'));
+  const beforeFlags = flagStart < 0 ? parsed.rest : parsed.rest.slice(0, flagStart);
+  const flagRest = flagStart < 0 ? [] : parsed.rest.slice(flagStart);
   let flags: Record<string, unknown>;
   try {
-    flags = flagArguments(operation, parsed.rest);
+    flags = flagArguments(operation, flagRest);
   } catch (error) {
     return refused(error instanceof Error ? error.message : String(error));
   }
-  const stated = given ?? {};
+  // Positional words a model writes after the operation: an enum value for section, a known
+  // office, or the operation's own ID (e.g. `governance offices candidates`, `governance vote p-1`).
+  const properties = operation.definition.inputSchema.properties;
+  for (const word of beforeFlags) {
+    const section = properties.section?.enum as readonly unknown[] | undefined;
+    if (properties.section !== undefined && section?.includes(word) === true) {
+      positional.push(`section:${word}`);
+      continue;
+    }
+    if (properties.id !== undefined && !Object.hasOwn(flags, 'id')) {
+      positional.push(`id:${word}`);
+      continue;
+    }
+    positional.push(`unrecognized:${word}`);
+  }
+  const positionalArgs: Record<string, unknown> = {};
+  for (const entry of positional) {
+    const colon = entry.indexOf(':');
+    const name = entry.slice(0, colon);
+    const value = entry.slice(colon + 1);
+    if (name === 'unrecognized')
+      return refused(
+        `expected-flag:${value} (write arguments after the path, e.g. ${operation.path} --section acts)`,
+      );
+    positionalArgs[name] = value;
+  }
+  const stated: Record<string, unknown> = { ...given };
+  for (const [name, value] of Object.entries(positionalArgs))
+    if (stated[name] === undefined) stated[name] = value;
   for (const [name, value] of Object.entries(flags))
     if (Object.hasOwn(stated, name) && JSON.stringify(stated[name]) !== JSON.stringify(value))
       return refused(`conflicting-argument:${name} (given in the command and in args)`);

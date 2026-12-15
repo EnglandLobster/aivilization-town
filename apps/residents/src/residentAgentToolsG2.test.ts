@@ -6,6 +6,7 @@ import {
   RESIDENT_AGENT_TOOLS,
 } from './residentAgentTools';
 import { g2Call } from './residentAgentToolsG2';
+import { prepareTownCommand } from './townCommandTree';
 
 describe('generation-2 resident tools', () => {
   test('about ten static tools plus the tree; a gen-1 town keeps its own array', () => {
@@ -59,6 +60,45 @@ describe('generation-2 resident tools', () => {
     });
     expect(g2Call('give', { to: 'r2' })).toEqual({
       error: 'give: amount, or commodity and quantity',
+    });
+  });
+
+  test('note accepts common page names, list spellings and empty read', () => {
+    expect(g2Call('note', { key: '自述页', text: '我是谁' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { key: 'self', statement: '我是谁' },
+    });
+    expect(g2Call('note', { key: 'self', text: '又一篇' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { key: 'self' },
+    });
+    expect(g2Call('note', { key: '自述页' })).toEqual({
+      name: 'cognition.list',
+      arguments: { key: 'self' },
+    });
+    expect(g2Call('note', {})).toEqual({ name: 'cognition.list', arguments: {} });
+    expect(g2Call('note', { action: 'list' })).toEqual({ name: 'cognition.list', arguments: {} });
+    expect(g2Call('note', { list: 'np' })).toEqual({ name: 'cognition.list', arguments: {} });
+    expect(g2Call('note', { remind: '今晚 20:00', text: '投票' })).toEqual({
+      name: 'schedule.remind',
+      arguments: { atTime: '今晚 20:00', text: '投票' },
+    });
+  });
+
+  test('town command paths accept separators, inline key=value and a trailing JSON object', () => {
+    expect(prepareTownCommand('governance_propose')).toMatchObject({
+      command: 'governance propose',
+    });
+    expect(prepareTownCommand('governance proposals')).toMatchObject({
+      command: 'governance list',
+    });
+    expect(prepareTownCommand('governance offices section=candidates office=judge')).toMatchObject({
+      command: 'governance offices',
+      inlineArgs: { section: 'candidates', office: 'judge' },
+    });
+    expect(prepareTownCommand('governance vote p-1 {"id":"p-1","choice":"no"}')).toMatchObject({
+      command: 'governance vote p-1',
+      inlineArgs: { id: 'p-1', choice: 'no' },
     });
   });
 });

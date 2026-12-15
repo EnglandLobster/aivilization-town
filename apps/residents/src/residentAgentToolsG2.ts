@@ -38,7 +38,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'do',
     description:
-      'Do one action from your menu by its handle. quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit if the price changed since you looked.',
+      'Do one action from your menu by its handle (the handle stays the same when price or shelf changes). quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit. A success answers with the present menu (menuNow).',
     parameters: obj(
       {
         handle: s('e.g. hk3x97q', 16),
@@ -56,10 +56,10 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'go',
     description:
-      'Go somewhere: your body walks, waits and rides there. how: walk, transit or auto (walk up to 30 minutes, else ride). maxFare in 元 for a ride.',
+      'Go somewhere: your body walks, waits and rides there. to is a place ID or name (or a resident name to go where they are); if several places match, the refusal lists them. how: walk, transit or auto (walk up to 30 minutes, else ride). maxFare in 元 for a ride.',
     parameters: obj(
       {
-        to: s('A place ID', 96),
+        to: s('Place ID or place/resident name', 96),
         how: { type: 'string', enum: ['walk', 'transit', 'auto'] },
         maxFare: s('e.g. 3 元', 20),
       },
@@ -181,7 +181,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'note',
     description:
-      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), key alone reads that page, list=true shows every page in full, set a reminder (remind: when, with text), or search your memory (search words).',
+      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), key alone reads that page, list=true shows every page in full, set a reminder (remind: when, with text), or search your memory (search words). Your handoff is kept automatically for the next wake, so do not write a note for it; keep notes for lasting facts not in the town records. Common keys: self/自述页 (your self page), goal (goals).',
     parameters: obj({
       list: { type: 'boolean', description: 'true: every page of your notebook, in full' },
       key: s('A short name for the page; left out, a new page', 96),
@@ -444,24 +444,45 @@ export function g2Call(
       };
     }
     case 'note': {
-      if (args.list === true) return { name: 'cognition.list', arguments: {} };
-      const search = str(args.search);
+      const truthy = (value: unknown) =>
+        value === true ||
+        (typeof value === 'string' && !/^(?:false|no|0|off|不是|不)$/iu.test(value.trim()));
+      const action = str(args.action)?.toLowerCase();
+      const wantsList =
+        truthy(args.list) ||
+        action === 'list' ||
+        action === 'read' ||
+        (args.list === undefined &&
+          str(args.key) === undefined &&
+          str(args.text) === undefined &&
+          str(args.remind) === undefined &&
+          str(args.search) === undefined &&
+          str(args.query) === undefined &&
+          action === undefined);
+      if (wantsList) return { name: 'cognition.list', arguments: {} };
+      const search = str(args.search) ?? str(args.query);
       if (search !== undefined) return { name: 'memory.search', arguments: { query: search } };
       const remind = str(args.remind);
       if (remind !== undefined)
         return {
           name: 'schedule.remind',
-          arguments: { atTime: remind, text: str(args.text) ?? '' },
+          arguments: {
+            atTime: remind,
+            text: str(args.text) ?? str(args.content) ?? str(args.statement) ?? '',
+          },
         };
-      const text = str(args.text);
+      const text = str(args.text) ?? str(args.content) ?? str(args.statement);
+      const rawKey = str(args.key) ?? str(args.page) ?? str(args.title);
       // A key alone reads that page (round 3: 23 calls wrote only the key of a page to read it).
-      if (text === undefined && str(args.key) !== undefined)
-        return { name: 'cognition.list', arguments: { key: noteKey(str(args.key)!) } };
+      if (text === undefined && rawKey !== undefined)
+        return { name: 'cognition.list', arguments: { key: noteKey(noteAlias(rawKey)) } };
       if (text === undefined)
         return { error: 'note: text (with key to name the page), list=true, remind, or search' };
       // Without a key the note is a page of its own, named by its words.
       const key =
-        str(args.key) ?? `note-${createHash('sha256').update(text).digest('hex').slice(0, 12)}`;
+        rawKey === undefined
+          ? `note-${createHash('sha256').update(text).digest('hex').slice(0, 12)}`
+          : noteAlias(rawKey);
       // The notebook's schema asks for the evidence a note rests on; a note of one's own cites none.
       // Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own and
       // stays readable at the head of the note.
@@ -479,6 +500,17 @@ export function g2Call(
     default:
       return { error: `unknown-tool:${name}` };
   }
+}
+
+/** The common notebook pages have one key however a resident names them. */
+function noteAlias(key: string): string {
+  const trimmed = key.trim();
+  const lower = trimmed.toLowerCase();
+  if (['self', 'self-intro', '自述', '自述页', '自我介绍', '我的自述'].includes(lower))
+    return 'self';
+  if (['goal', 'goals', '目标'].includes(lower)) return 'goal';
+  if (['handoff', '交接', '交接笔记'].includes(lower)) return 'handoff';
+  return trimmed;
 }
 
 /** Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own. */
@@ -541,6 +573,7 @@ const idsIn = (value: unknown): string[] =>
 function refusalNext(result: unknown): Record<string, unknown> {
   const raw = (result as { error?: unknown } | null)?.error;
   const error = typeof raw === 'string' ? raw : '';
+  const data = (result as { data?: unknown } | null)?.data;
   if (error.startsWith('direct-message-no-contact'))
     return {
       next: '对方不在你身边，对方没给过你联系方式，也没给你发过消息，私信发不出去。去对方在的地方当面说（对方在身边时 say 就是当面说），见面时在此地菜单把你的联系方式给对方（对方来消息后你就能回），或请认识对方的人引荐。',
@@ -557,5 +590,75 @@ function refusalNext(result: unknown): Record<string, unknown> {
     return {
       next: '这里眼下没有醒着、能听见你的人。想找谁就去对方在的地方，或给有联系方式的人发私信（say to）。',
     };
+  const busy = /^agent is busy with (\w+) until simulation time (\d+) \(now (\d+)\)$/u.exec(error);
+  if (busy !== null) {
+    const words: Readonly<Record<string, string>> = {
+      travel: '赶路',
+      labor: '上班',
+      sleep: '睡觉',
+      education: '学习',
+      healthcare: '看病',
+      production: '生产',
+    };
+    const minutes = Math.max(1, Math.ceil((Number(busy[2]) - Number(busy[3])) / 60_000));
+    return {
+      next: `你现在正忙（${words[busy[1]!] ?? busy[1]}），大约还要 ${minutes} 分钟才空；在那之前身体做不了别的动作，可以说话、记笔记、等待，或换 menuNow 里不受身体限制的事（如自家店进货卖货）。`,
+    };
+  }
+  const balance = /^insufficient balance: required ([\d.]+), available ([\d.]+)/u.exec(error);
+  if (balance !== null)
+    return {
+      next: `你账上此刻只有 ${balance[2]} 元，不够 ${balance[1]} 元。减少 quantity 或 amount，或先赚钱/取钱/卖东西；也可以换下面能买得起的项。`,
+    };
+  const goods = /^insufficient ([^:]+): required ([\d.]+), available ([\d.]+)/u.exec(error);
+  if (goods !== null)
+    return {
+      next: `你手上的「${goods[1]}」只有 ${goods[3]}，不够 ${goods[2]}。quantity 改小或先去买/生产；菜单里会写你手上有多少。`,
+    };
+  if (/insufficient-labor-effort-budget/u.test(error))
+    return { next: '你今天的体力活余量不够；少做几个小时（quantity 改小），或休息后再来。' };
+  if (/employment-required|current-(?:operational|public)-employment-required/u.test(error))
+    return {
+      next: '你眼下没有这份工作（或不在上班的地方）。先到受雇单位/公岗地点，或看 此地 菜单里能应聘/能上的班；不要重复这个动作。',
+    };
+  if (error.startsWith('not-a-workplace:'))
+    return { next: '那里不是工作场所。去你受雇的单位（或公岗地点）上班，而不是随便一个地点。' };
+  if (error.startsWith('counter-buyer-must-be-at:'))
+    return {
+      next: '买柜台上的货要人已经在那家店。先 go 到那家店（或 市集 里点选走过去），到了此地菜单再买。',
+    };
+  if (error === 'wait-must-be-in-future') {
+    const now =
+      data !== null &&
+      typeof data === 'object' &&
+      typeof (data as { now?: unknown }).now === 'string'
+        ? `现在是 ${(data as { now: string }).now}，`
+        : '';
+    return {
+      next: `${now}wait 只能等将来：写一个还没到的镇内时间（如 明天 7:00、1 小时后），或只写 HH:MM 会取下一次到点；想现在就结束醒来可以直接写交接文字，不调用工具。`,
+    };
+  }
+  if (error === 'reminder-must-be-in-future')
+    return { next: '提醒时间要在将来；写 明天 8:00 或 1 小时后 这样的时间。' };
+  if (error === 'outwork-away')
+    return {
+      next: '你正在外地打工，不在镇上，不能 go 到镇里的地点；用「外地」菜单汇钱或提前回镇，或等合同到期回镇。',
+    };
+  if (error === 'amount-in-yuan-required')
+    return {
+      next: '这一行需要 amount（元数，如 "500 元"）；quantity 是数量。按 menuNow 的金额行再写一次。',
+    };
+  if (error === 'quantity-unreadable')
+    return { next: 'quantity 写正数（如 2 或 1.5），不是文字/时间；不写就是 1。' };
+  if (error === 'terms-changed')
+    return {
+      next: '价格或条件变了，句柄没变：接受现价就再 do 同一句柄并带 maxPrice（如 "15 元"）；不接受就换菜单里别的。',
+    };
+  if (error === 'unknown-guide-page')
+    return {
+      next: '先 read_guide 不带 page 看页目录，再用目录里的页名（如 society/finances.md）读。',
+    };
+  if (error.startsWith('enterprise-insider-cannot-buy'))
+    return { next: '你是这家店的内部人，不能在自己店里买；去别的店买，或用 组织/菜单处理自家货。' };
   return {};
 }

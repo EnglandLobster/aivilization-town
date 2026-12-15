@@ -13,6 +13,7 @@ import {
   industryUseSpaceConfigOf,
   readOutworkByAgent,
   useSpaceDefinitionsMatching,
+  wasteStockLedgerOf,
   type TownDefinition,
   type WorldCommandPolicies,
 } from '@aivilization/world';
@@ -21,7 +22,7 @@ import { choice, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText } from '../units/humanUnits';
-import { handleOf, menuLines, menuOf, resolveHandle, type Menu } from './affordances';
+import { handleOf, menuLines, menuOf, nameOf, resolveHandle, type Menu } from './affordances';
 import {
   answerAffordances,
   applicationLines,
@@ -49,7 +50,7 @@ export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'affordances.do',
-    'Do one action from your menu by its handle (h…). quantity for goods or hours; amount in 元 where the line asks for one; maxPrice accepts a changed price up to it (otherwise a changed price is refused and the new line shown).',
+    'Do one action from your menu by its handle (h…); the handle stays the same when price or shelf changes. quantity for goods or hours; amount in 元 where the line asks for one; maxPrice is a price ceiling. A success answers with menuNow (the current menu of the place/app the action came from); a gone handle says why and shows the current menu and alternatives.',
     true,
     {
       handle: text('The handle, e.g. hk3x97q', 16),
@@ -68,14 +69,14 @@ export const AFFORDANCE_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> =
   AFFORDANCE_TOOLS.map((t) => [t.name, t]),
 );
 
-const maxItemsOf = (definition: Pick<TownDefinition, 'gen2'>) =>
-  definition.gen2?.affordances?.maxItems ?? 7;
+const maxItemsOf = (definition: Pick<TownDefinition, 'gen2'> | undefined) =>
+  definition?.gen2?.affordances?.maxItems ?? 7;
 
 /** The brief's `placeMenu` block (`{lines, total}`), or undefined when the menu here is empty. */
 export function placeMenuFor(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
-  definition: Pick<TownDefinition, 'gen2'>,
+  definition: Pick<TownDefinition, 'gen2'> | undefined,
   policies: WorldCommandPolicies,
   actorId: string,
   /** Every line, for the brief, which cuts to its own budget (round 7: 130 looks asked for more). */
@@ -84,6 +85,23 @@ export function placeMenuFor(
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId });
   const notes = statusLines({ state, manifest, policies, actorId }, undefined);
   if (items.length === 0 && notes.length === 0) return undefined;
+  const menu = menuLines(items, all ? items.length : maxItemsOf(definition));
+  return { lines: [...notes, ...menu.lines], total: menu.total };
+}
+
+/** One city app's menu and its status lines, as the wake and a successful `do` show it. */
+export function appMenuFor(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  definition: Pick<TownDefinition, 'gen2'> | undefined,
+  policies: WorldCommandPolicies,
+  actorId: string,
+  app: string,
+  all = false,
+): Menu {
+  const context = { state, manifest, policies, actorId };
+  const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, context, app);
+  const notes = statusLines(context, app);
   const menu = menuLines(items, all ? items.length : maxItemsOf(definition));
   return { lines: [...notes, ...menu.lines], total: menu.total };
 }
@@ -174,8 +192,16 @@ export function statusLines(
       Object.values(context.state.world.enterprises).some(
         (e) => e.status === 'active' && e.ownerAgentId === context.actorId,
       );
+    const travel = context.state.world.transitByAgent?.[context.actorId];
+    const destination = travel?.toLocationId;
+    const placeName =
+      destination === undefined
+        ? undefined
+        : (context.state.world.locations[destination]?.name ?? destination);
     lines.push(
-      `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`,
+      placeName === undefined
+        ? `你正在${busy.activity}，到 ${townTimeText(busy.until)} 才空；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`
+        : `你正在去 ${placeName} 的路上，到 ${townTimeText(busy.until)} 才到；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`,
     );
   }
   if (app === undefined || app === '政务' || app === '组织')
@@ -340,14 +366,73 @@ function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: 
   return lines;
 }
 
+/**
+ * Why a handle is no longer on the menu, in plain words from committed state where the town can
+ * tell (busy or on the road; a counter sold out; a pile already cleared); undefined otherwise.
+ */
+function whyHandleGone(
+  context: Parameters<typeof statusLines>[0],
+  handle: string,
+  app: string | undefined,
+): string | undefined {
+  const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
+  const busy = busyUntil(context);
+  if (busy !== undefined) {
+    const travel = context.state.world.transitByAgent?.[context.actorId];
+    const destination = travel?.toLocationId;
+    if (busy.activity === '赶路' && destination !== undefined)
+      return `你正在去 ${context.state.world.locations[destination]?.name ?? destination} 的路上，到 ${timeText(busy.until, day)} 才到；路上做不了别的动作。`;
+    return `你正在${busy.activity}，到 ${timeText(busy.until, day)} 才空；在那之前做不了别的身体动作。`;
+  }
+  const part = handle.slice(1, 5);
+  const sameIdentity = (identity: unknown) =>
+    handleOf({ identity, snapshot: [] }).slice(1, 5) === part;
+  const place = context.state.world.agents[context.actorId]?.locationId ?? undefined;
+  // A counter at its last shelf: it left the menu when it sold out, with the good and seller named.
+  const offers = Object.values(context.state.world.residentCommerce?.offers ?? {});
+  for (const offer of offers.sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
+    if (sameIdentity(['counter', offer.id]) || sameIdentity(['counter-elsewhere', offer.id])) {
+      const placeName =
+        offer.placeId === undefined
+          ? ''
+          : `${context.state.world.locations[offer.placeId]?.name ?? offer.placeId}的`;
+      if ((offer.shelf ?? 0) <= 0)
+        return `${placeName}${nameOf(context, offer.sellerId)}的「${offer.commodity}」已经卖空了，等店里补货；现在可以买别家或做下面列出的事。`;
+      if (offer.active === false)
+        return `${placeName}「${offer.commodity}」的柜台已经撤下了；看下面此刻能做的事。`;
+      if (offer.placeId !== undefined && offer.placeId !== place && app === undefined)
+        return `「${offer.commodity}」在 ${context.state.world.locations[offer.placeId]?.name ?? offer.placeId} 的柜台，你此刻不站在那里；先去那里或看市集里别的店。`;
+    }
+  }
+  // A waste pile that is already cleared (or gone) at this place.
+  const piles =
+    place === undefined ? undefined : wasteStockLedgerOf(context.state.world)?.stocks[place];
+  if (piles !== undefined)
+    for (const commodity of Object.keys(piles))
+      if (sameIdentity(['waste-collect', place, commodity]))
+        return `这里的${commodity}已经清运完了（或现在没有可清运的${commodity}）。`;
+  if (place !== undefined && sameIdentity(['waste-collect', place, '垃圾']))
+    return '这里现在没有可清运的垃圾。';
+  // Work / sleep / study that left the menu because the body or workplace no longer offers it.
+  for (const id of Object.keys(context.state.world.locations))
+    if (sameIdentity(['go-to-work', id])) {
+      const name = context.state.world.locations[id]?.name ?? id;
+      return place === id
+        ? `你已经在这里（${name}）了。`
+        : `此刻不能去 ${name} 上班（可能已不在那里工作，或正忙）。`;
+    }
+  return undefined;
+}
+
 /** `affordances.do` rewritten into the call its handle names, decided on the current state. */
 export function routeAffordanceDo(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
+  readonly definition?: Pick<TownDefinition, 'gen2'>;
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
   readonly request: OpenToolRequest;
-}): { readonly request: OpenToolRequest; readonly label: string } {
+}): { readonly request: OpenToolRequest; readonly label: string; readonly menuApp?: string } {
   const args = input.request.arguments;
   if (typeof args.handle !== 'string') throw new ToolRefusal('handle-required');
   const app = typeof args.app === 'string' ? args.app : undefined;
@@ -359,21 +444,56 @@ export function routeAffordanceDo(input: {
   };
   // A handle names an action, not the menu it was read from: the named menu first, then the place
   // and every app (live-run-1: 55 handles read in an app were refused because do left out app).
-  const items = [app, ...[undefined, ...GEN2_APPS].filter((other) => other !== app)].flatMap(
-    (menu) => menuOf(GEN2_AFFORDANCE_PROVIDERS, context, menu),
-  );
-  const resolved = resolveHandle({
-    items,
-    handle: args.handle,
-    quantity: args.quantity,
-    amount: args.amount,
-    maxPrice: args.maxPrice,
-    to: args.to,
-    when: args.when,
-    text: args.text,
-    requestId: input.request.requestId,
-    actorId: input.actorId,
+  const menuOrder = [app, ...[undefined, ...GEN2_APPS].filter((other) => other !== app)];
+  const byHandle = new Map<
+    string,
+    { readonly menu: string | undefined; readonly item: ReturnType<typeof menuOf>[number] }
+  >();
+  const items = menuOrder.flatMap((menu) => {
+    const menuItems = menuOf(GEN2_AFFORDANCE_PROVIDERS, context, menu);
+    for (const item of menuItems)
+      if (!byHandle.has(item.handle)) byHandle.set(item.handle, { menu, item });
+    return menuItems;
   });
+  let resolved: ReturnType<typeof resolveHandle>;
+  try {
+    resolved = resolveHandle({
+      items,
+      handle: args.handle,
+      quantity: args.quantity,
+      amount: args.amount,
+      maxPrice: args.maxPrice,
+      to: args.to,
+      when: args.when,
+      text: args.text,
+      requestId: input.request.requestId,
+      actorId: input.actorId,
+    });
+  } catch (error) {
+    if (error instanceof ToolRefusal && error.reason === 'handle-not-here') {
+      const handle = args.handle.trim().replace(/^\[|\]$/gu, '');
+      const definition = input.definition;
+      const here = placeMenuFor(
+        input.state,
+        input.manifest,
+        definition,
+        input.policies,
+        input.actorId,
+      );
+      const shown =
+        app === undefined
+          ? here
+          : appMenuFor(input.state, input.manifest, definition, input.policies, input.actorId, app);
+      const reason = whyHandleGone(context, handle, app);
+      throw new ToolRefusal('handle-not-here', {
+        ...(error.data ?? {}),
+        ...(reason === undefined ? {} : { reason }),
+        ...(shown === undefined ? {} : { menuNow: shown.lines }),
+      });
+    }
+    throw error;
+  }
+  const sourceMenu = byHandle.get(resolved.handle)?.menu;
   return {
     request: {
       requestId: input.request.requestId,
@@ -381,5 +501,6 @@ export function routeAffordanceDo(input: {
       arguments: resolved.call.arguments,
     },
     label: resolved.label,
+    ...(sourceMenu === undefined ? {} : { menuApp: sourceMenu }),
   };
 }

@@ -72,6 +72,7 @@ import { dayLengthOf } from './agreements/agreementPolicy';
 import {
   AFFORDANCE_TOOLS,
   AFFORDANCE_TOOLS_BY_NAME,
+  appMenuFor,
   lookAround,
   placeMenuFor,
   routeAffordanceDo,
@@ -1166,16 +1167,22 @@ export class OpenSocietyRuntime {
     // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
     // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
     const viaDo = request.name === 'affordances.do';
+    const doAppArg =
+      viaDo && typeof request.arguments.app === 'string' ? request.arguments.app : undefined;
+    let doApp = doAppArg;
     if (viaDo) {
       if (this.state.affordanceMenu === undefined) return this.failure('affordances-not-enabled');
       try {
-        request = routeAffordanceDo({
+        const routedDo = routeAffordanceDo({
           state: this.state,
           manifest: this.manifest,
+          definition: this.townDefinition,
           policies: this.policies(),
           actorId,
           request,
-        }).request;
+        });
+        request = routedDo.request;
+        doApp = routedDo.menuApp ?? doAppArg;
       } catch (error) {
         if (!(error instanceof ToolRefusal)) throw error;
         return {
@@ -1804,13 +1811,17 @@ export class OpenSocietyRuntime {
     // gen2: a done handle answers with the menu here as it now stands, so the next step needs no
     // look (round 7: 62 looks came straight after a do). A reading, not journalled.
     if (viaDo && committed.ok && this.state.affordanceMenu !== undefined) {
-      const menu = placeMenuFor(
-        this.state,
-        this.manifest,
-        this.townDefinition,
-        this.policies(),
-        actorId,
-      );
+      const menu =
+        doApp === undefined
+          ? placeMenuFor(this.state, this.manifest, this.townDefinition, this.policies(), actorId)
+          : appMenuFor(
+              this.state,
+              this.manifest,
+              this.townDefinition,
+              this.policies(),
+              actorId,
+              doApp,
+            );
       return {
         ...committed,
         data: {

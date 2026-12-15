@@ -3,6 +3,7 @@ import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
+import { isAgentOnOutwork } from '@aivilization/world';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
 import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
@@ -262,6 +263,246 @@ export function placesMeant(
   return ids.slice(0, 5).map((id) => `${locations[id]!.name ?? id}（${id}）`);
 }
 
+/**
+ * What a resident wrote as a place: its ID, its ID with a kind beside it ("county-grocery market"
+ * or "county-grocery（market）"), its name or a clear part of it ("惠民超市", "面馆"), a home number
+ * ("6号院", "home-6", "6"), or another resident's name (where they are; adding 家/住处 for their
+ * home). One match is bound as written; several are returned as candidates, never guessed.
+ */
+export type WrittenPlaceMatch =
+  | { readonly kind: 'match'; readonly id: string }
+  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly note: string }
+  | { readonly kind: 'unknown'; readonly note: string; readonly ids?: readonly string[] };
+
+export type PlaceResident = {
+  readonly id: string;
+  readonly displayName: string;
+  readonly locationId?: string | null;
+  readonly residenceLocationId?: string | null;
+};
+
+const PLACE_CN_DIGITS: Readonly<Record<string, number>> = {
+  零: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+function placeChineseNumber(text: string): number | undefined {
+  if (/^\d+$/u.test(text)) return Number(text);
+  if (!/^[零一二两三四五六七八九十]+$/u.test(text)) return undefined;
+  if (text === '十') return 10;
+  if (text.startsWith('十')) return 10 + (PLACE_CN_DIGITS[text.slice(1)] ?? 0);
+  if (text.includes('十')) {
+    const [tens, ones] = text.split('十');
+    return (PLACE_CN_DIGITS[tens ?? '一'] ?? 1) * 10 + (ones ? (PLACE_CN_DIGITS[ones] ?? 0) : 0);
+  }
+  return PLACE_CN_DIGITS[text];
+}
+
+export function resolvePlaceWritten(
+  locations: Readonly<Record<string, { readonly name?: string }>>,
+  written: string,
+  residents: readonly PlaceResident[] = [],
+): WrittenPlaceMatch | undefined {
+  const raw = written
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/gu, '')
+    .trim();
+  if (raw === '') return undefined;
+  const ids = Object.keys(locations).sort((a, b) => a.localeCompare(b, 'en'));
+  const label = (id: string) => `${locations[id]?.name ?? id}（${id}）`;
+  if (Object.hasOwn(locations, raw)) return { kind: 'match', id: raw };
+  const kindSuffix =
+    /^([A-Za-z0-9][A-Za-z0-9:_-]*)\s*(?:[（(][^）)]*[）)]|\s+(?:market|production|social|food|residence|healthcare|education)\b)/u.exec(
+      raw,
+    );
+  if (kindSuffix !== null && Object.hasOwn(locations, kindSuffix[1]!))
+    return { kind: 'match', id: kindSuffix[1]! };
+  const first = raw.split(/\s+/u)[0]?.replace(/[（(].*$/u, '') ?? '';
+  if (first !== '' && Object.hasOwn(locations, first)) return { kind: 'match', id: first };
+  const norm = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[\s\u3000（）()【】[\]·,，。:：;；'"“”‘’]/gu, '')
+      .replace(/^去|^到|^往/u, '');
+  const key = norm(raw);
+  if (key === '') return undefined;
+  const exactNames = ids.filter((id) => norm(locations[id]?.name ?? '') === key);
+  if (exactNames.length === 1) return { kind: 'match', id: exactNames[0]! };
+  if (exactNames.length > 1)
+    return {
+      kind: 'ambiguous',
+      ids: exactNames,
+      note: `有 ${exactNames.length} 个地方都叫这个，写其中一个 ID：${exactNames.map(label).join('、')}`,
+    };
+  // A person's present place (or home with 家/住处/…), when the name/id is unambiguous.
+  const homeMatch = /^(.*?)(?:家|家里|住处|住的地方|的房子|的店|店里)$/u.exec(key);
+  const personKey = homeMatch?.[1] ?? key;
+  const matchedPeople = residents.filter(
+    (person) => person.id.toLowerCase() === personKey || norm(person.displayName) === personKey,
+  );
+  // A spoken or slightly decorated place ID/name: `county-school-1`, `county-market-001`,
+  // `town-school`, `town-market`, `county-townhall`, `county-grocery market` already handled.
+  const idStripped = key
+    .replace(/^town-/u, 'county-')
+    .replace(/(?:-\d+-|-\d+|[a-z]+\d+|(?:primary|main))$/u, '')
+    .replace(/-$/u, '');
+  if (idStripped !== key && Object.hasOwn(locations, idStripped))
+    return { kind: 'match', id: idStripped };
+  const shortKey = key.replace(/^(?:county|town|g2)[-_]?/u, '').replace(/[-_]?\d+$/u, '');
+  const quickAlias: Readonly<Record<string, string>> = {
+    square: 'county-gate',
+    plaza: 'county-gate',
+    townsquare: 'county-gate',
+    citysquare: 'county-gate',
+    towncenter: 'county-gate',
+    center: 'county-gate',
+    广场: 'county-gate',
+    镇广场: 'county-gate',
+    镇中心: 'county-gate',
+    townhall: 'county-office',
+    towncenterhall: 'county-office',
+    canteen: 'county-restaurant',
+    bank: '',
+    outside: '',
+    outsidemarket: '',
+    countysquare: 'county-gate',
+  };
+  if (quickAlias[shortKey] !== undefined) {
+    const target = quickAlias[shortKey];
+    if (target !== '' && Object.hasOwn(locations, target)) return { kind: 'match', id: target };
+  }
+  if (matchedPeople.length > 0) {
+    const wanted = homeMatch === null ? 'locationId' : 'residenceLocationId';
+    const places = [
+      ...new Set(
+        matchedPeople
+          .map((person) => person[wanted] ?? null)
+          .filter(
+            (place): place is string =>
+              typeof place === 'string' && place !== '' && Object.hasOwn(locations, place),
+          ),
+      ),
+    ];
+    if (places.length === 1) return { kind: 'match', id: places[0]! };
+    if (places.length > 1)
+      return {
+        kind: 'ambiguous',
+        ids: places,
+        note: `这些人不在同一个地方，写地点 ID：${places.map(label).join('、')}`,
+      };
+    return {
+      kind: 'unknown',
+      note: `没找到 ${raw} 此刻所在的地方（可能不在镇上或正在路上）；写地点 ID 或地点名称。`,
+    };
+  }
+  // Home numbers: "6号院", "home-6", "county-home-6", or a bare number matching one home.
+  const homeNumber =
+    /^(?:county-)?home[-\s]?(\d+)$/u.exec(key)?.[1] ??
+    /^第?([0-9]+|[零一二两三四五六七八九十]+)号(?:院|楼|家)?$/u.exec(key)?.[1] ??
+    /^(?:住|去)?([0-9]+|[零一二两三四五六七八九十]+)$/u.exec(key)?.[1];
+  if (homeNumber !== undefined) {
+    const number = placeChineseNumber(homeNumber);
+    if (number !== undefined) {
+      const home = `county-home-${number}`;
+      if (Object.hasOwn(locations, home)) return { kind: 'match', id: home };
+    }
+  }
+  const aliases: Readonly<Record<string, string>> = {
+    市集: 'county-market',
+    菜市: 'county-market',
+    菜市场: 'county-market',
+    农贸市场: 'county-market',
+    market: 'county-market',
+    县城市场: 'county-market',
+    医院: 'county-clinic',
+    诊所: 'county-clinic',
+    卫生所: 'county-clinic',
+    政府: 'county-office',
+    镇府: 'county-office',
+    政务大厅: 'county-office',
+    townhall: 'county-office',
+    超市: 'county-supermarket',
+    学校: 'county-school',
+    中学: 'county-middle',
+    小学: 'county-school',
+  };
+  const alias = aliases[key];
+  if (alias !== undefined && Object.hasOwn(locations, alias)) return { kind: 'match', id: alias };
+  // An exact word of a location's ID ("school", "clinic") or part of its name ("超市", "面馆").
+  const tokenMatches = ids.filter((id) =>
+    id
+      .toLowerCase()
+      .split(/[-_:]/u)
+      .some((part) => part !== '' && part === key),
+  );
+  if (tokenMatches.length === 1) return { kind: 'match', id: tokenMatches[0]! };
+  if (tokenMatches.length > 1)
+    return {
+      kind: 'ambiguous',
+      ids: tokenMatches.slice(0, 6),
+      note: `有多个地方匹配「${raw}」，写其中一个 ID 或更全的名字：${tokenMatches.slice(0, 6).map(label).join('、')}`,
+    };
+  const nameMatches = ids.filter((id) => {
+    const name = norm(locations[id]?.name ?? '');
+    return name !== '' && (name.includes(key) || (key.length >= 3 && key.includes(name)));
+  });
+  const idMatches = key.length >= 3 ? ids.filter((id) => id.toLowerCase().includes(key)) : [];
+  const matches = [...new Set([...nameMatches, ...idMatches])];
+  if (matches.length === 1) return { kind: 'match', id: matches[0]! };
+  if (matches.length > 1)
+    return {
+      kind: 'ambiguous',
+      ids: matches.slice(0, 6),
+      note: `「${raw}」可能是这几个地方，写清其中一个地点 ID 或全名：${matches.slice(0, 6).map(label).join('、')}`,
+    };
+  const appHint: Readonly<Record<string, string>> = {
+    外地: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
+    银行: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
+    bank: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
+    countybank: '「银行」是城市 app，不是地点：look app=银行；不用走过去。',
+    outside: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
+    outsidemarket: '「外地」是做镇外买卖的 app，不是地点：look app=外地；出门不能去镇外。',
+    职场: '「职场」是城市 app，不是地点：look app=职场（找工作/应聘）。',
+    政务: '「政务」是城市 app，不是地点：look app=政务；镇人民政府（county-office）在政务大厅。',
+    组织: '「组织」是城市 app，不是地点：look app=组织 看你的店和它此刻能做的事。',
+  };
+  const hint = appHint[key] ?? appHint[shortKey];
+  if (hint !== undefined) return { kind: 'unknown', note: hint };
+  return {
+    kind: 'unknown',
+    note: `没有找到地点「${raw}」。可以写地点 ID、地点名字、常用名或编号（如 惠民超市、county-offices、6号院），也可以写居民名字去 TA 所在的地方。`,
+    ids: [],
+  };
+}
+
+function residentsOf(
+  state: OpenSocietyState,
+  town?: { readonly residents?: readonly { readonly id: string; readonly displayName: string }[] },
+): PlaceResident[] {
+  const names = new Map(town?.residents?.map((r) => [r.id, r.displayName]) ?? []);
+  return Object.keys(state.world.agents).map((id) => {
+    const agent = state.world.agents[id]!;
+    return {
+      id,
+      displayName:
+        names.get(id) ??
+        state.arrivedResidents?.[id]?.displayName ??
+        agent.registration?.displayName ??
+        id,
+      locationId: agent.locationId,
+      residenceLocationId: agent.residenceLocationId ?? null,
+    };
+  });
+}
+
 export function validateBodyIntent(
   state: OpenSocietyState,
   actorId: string,
@@ -270,7 +511,10 @@ export function validateBodyIntent(
   dayLengthMs: number | undefined,
   requestId?: string,
   /** The manifest's authoritative founding layout, for the friendly input tier. */
-  town?: { readonly soleSettlement: boolean },
+  town?: {
+    readonly soleSettlement: boolean;
+    readonly residents?: readonly { readonly id: string; readonly displayName: string }[];
+  },
 ): ValidatedBodyIntent {
   const now = state.world.clock.now;
   const example = bodyIntentExample(now, dayLengthMs);
@@ -337,7 +581,44 @@ export function validateBodyIntent(
             }),
       },
     };
-  const legs = legsInput as unknown as readonly BodyLeg[];
+  const people = residentsOf(state, town);
+  // outwork-v1: while away from town the body is not here to walk to a town place. Refusing the
+  // in-town move is the isolation rule itself, not a side effect of a place name being unknown.
+  if (
+    isAgentOnOutwork(state.world, actorId) &&
+    (legsInput as readonly BodyLeg[]).some((leg) => leg.kind === 'go')
+  )
+    return {
+      ok: false,
+      reason: 'outwork-away',
+      facts: { missing: [] },
+      data: {
+        note: '你正在外地打工，不在镇上，不能在镇里走动。用「外地」菜单往家汇钱或提前回镇；合同到期也会回镇。',
+      },
+    };
+  const resolvedLegs: BodyLeg[] = [];
+  for (const leg of legsInput as readonly BodyLeg[]) {
+    if (state.gen2 !== undefined && leg.kind === 'go') {
+      const found = resolvePlaceWritten(state.world.locations, leg.to, people);
+      if (found?.kind === 'ambiguous' || found?.kind === 'unknown') {
+        const ids = found.ids ?? [];
+        const meant = ids.map((id) => `${state.world.locations[id]?.name ?? id}（${id}）`);
+        return {
+          ok: false,
+          reason: 'unknown-place',
+          facts: { leg: leg.to, to: leg.to },
+          data: {
+            to: leg.to,
+            note: found.note,
+            meant,
+            ...(ids.length === 0 ? {} : { candidates: ids }),
+          },
+        };
+      }
+      resolvedLegs.push(found?.kind === 'match' ? { ...leg, to: found.id } : leg);
+    } else resolvedLegs.push(leg);
+  }
+  const legs = resolvedLegs as readonly BodyLeg[];
   const validUntil = resolveTownTime(input.validUntil, now, dayLengthMs);
   if (
     validUntil === undefined ||

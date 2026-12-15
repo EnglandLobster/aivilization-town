@@ -195,6 +195,76 @@ export function parseTownCommand(command: string): ParsedCommand {
     : { ...resolved, help };
 }
 
+/**
+ * Common ways a small model writes a path or argument that mean one thing:
+ * `governance_propose`/`governance/propose` → `governance propose`, `key=value` words in the
+ * command become args, a trailing JSON object becomes args, and a few near-names map to the
+ * operation that does what was meant.
+ */
+const TOWN_COMMAND_ALIASES: Readonly<Record<string, string>> = {
+  'governance proposals': 'governance list',
+  'governance proposals list': 'governance list',
+  'governance proposal list': 'governance list',
+  'governance elections': 'governance offices',
+  'governance election': 'governance offices',
+  'governance vote list': 'governance list',
+  'governance vote cast': 'governance vote',
+  'governance run for office': 'governance stand',
+  'work production create': 'production create',
+  'messages unread': 'messages list',
+  'agreements list': 'household agreements',
+};
+export function prepareTownCommand(command: string): {
+  readonly command: string;
+  readonly inlineArgs: Readonly<Record<string, unknown>>;
+} {
+  let text = command.trim();
+  const inlineArgs: Record<string, unknown> = {};
+  const brace = text.indexOf('{');
+  if (brace > 0) {
+    try {
+      const parsed: unknown = JSON.parse(text.slice(brace));
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.assign(inlineArgs, parsed as Record<string, unknown>);
+        text = text.slice(0, brace).trim();
+      }
+    } catch {
+      // Not JSON: leave the words for the normal path.
+    }
+  }
+  const kept: string[] = [];
+  for (const token of text.split(/\s+/u).filter(Boolean)) {
+    // Flags keep their CLI spelling (--key value); only bare `key=value` words are args.
+    const pair = /^([a-zA-Z][a-zA-Z0-9_-]*)=(.*)$/u.exec(token);
+    if (pair !== null) {
+      const key = pair[1]!.replace(/-([a-zA-Z0-9])/gu, (_, ch: string) => ch.toUpperCase());
+      const raw = pair[2]!;
+      inlineArgs[key] = /^-?\d+(?:\.\d+)?$/u.test(raw)
+        ? Number(raw)
+        : raw === 'true'
+          ? true
+          : raw === 'false'
+            ? false
+            : raw;
+    } else kept.push(token);
+  }
+  let base = kept.join(' ').replace(/\s+/gu, ' ').trim();
+  const aliasKey = base
+    .toLowerCase()
+    .replace(/^town\s+/u, '')
+    .replace(/[_/]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (TOWN_COMMAND_ALIASES[aliasKey] !== undefined) base = TOWN_COMMAND_ALIASES[aliasKey]!;
+  else
+    base = kept
+      .map((token) => (token.startsWith('-') ? token : token.replace(/[_/]+/gu, ' ')))
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
+  return { command: base, inlineArgs };
+}
+
 /** Arguments written as flags after the operation, by the CLI grammar; throws what it refuses. */
 export function flagArguments(
   operation: TreeOperation,

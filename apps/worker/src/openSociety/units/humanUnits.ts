@@ -8,8 +8,42 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock, parseTownClock } from '@aivilization/society';
 
-const YUAN = /^\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块|yuan|CNY)?\s*$/iu;
+const YUAN =
+  /^\s*[¥￥]?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:元|块|元钱|人民币|yuan|CNY)?\s*(?:整)?\s*$/iu;
 
+/** A simple Chinese numeral (一 … 九千九百九十九), e.g. 三, 十五, 一百二十, 两千五. */
+const CN_DIGITS: Readonly<Record<string, number>> = {
+  零: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+function chineseNumber(text: string): number | undefined {
+  if (!/^[零一二两三四五六七八九十百千]+$/u.test(text)) return undefined;
+  let total = 0;
+  let section = 0;
+  let digit = 0;
+  for (const ch of text) {
+    const d = CN_DIGITS[ch];
+    if (d !== undefined) {
+      digit = d;
+      continue;
+    }
+    const unit = ch === '十' ? 10 : ch === '百' ? 100 : 1000;
+    if (unit === 10 && section === 0 && digit === 0) digit = 1;
+    section += (digit === 0 ? 1 : digit) * unit;
+    digit = 0;
+  }
+  total += section + digit;
+  return total > 0 ? total : undefined;
+}
 /**
  * A rate times a count, as people write a wage or a bill: "18 元/小时 × 8 小时", "每小时 18 元 ×
  * 8", "18*8 元", "15 元 x 3 份". Exactly two numbers around one ×, x, * or 乘; NaN otherwise.
@@ -22,15 +56,22 @@ function productYuan(value: string): number {
   return Math.round(Number(m[1]) * Number(m[2]) * 100) / 100;
 }
 
-/** Integer cents from 500, "500", "500元", "¥12.5"; undefined for anything else or ≤ 0. */
+/** Integer cents from 500, "500", "500元", "¥12.5", "1,200 元", "五百元"; ≤ 0 or unreadable: undefined. */
 export function readCents(value: unknown): number | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const chinese =
+    /^(?:[¥￥]\s*)?([零一二两三四五六七八九十百千]+)\s*(?:元|块|元钱|人民币)?\s*(?:整)?$/u.exec(
+      text,
+    );
   const yuan =
     typeof value === 'number'
       ? value
-      : typeof value === 'string'
-        ? Number(YUAN.exec(value)?.[1]) || productYuan(value)
-        : NaN;
-  if (!Number.isFinite(yuan) || yuan <= 0) return undefined;
+      : chinese !== null
+        ? chineseNumber(chinese[1]!)
+        : typeof value === 'string'
+          ? Number(YUAN.exec(value)?.[1]?.replace(/,/gu, '')) || productYuan(value)
+          : NaN;
+  if (!Number.isFinite(yuan) || yuan === undefined || yuan <= 0) return undefined;
   const cents = Math.round(yuan * 100);
   return Number.isSafeInteger(cents) && Math.abs(cents - yuan * 100) < 1e-6 ? cents : undefined;
 }
@@ -62,13 +103,61 @@ export function durationText(ms: number, dayLengthMs: number): string {
 }
 
 const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
-const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2}):(\d{2})\s*$/u;
+const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2})[:：](\d{2})\s*$/u;
 const DAY_ONLY = /^\s*(?:第\s*(\d+)\s*天|day\s*(\d+))\s*$/iu;
-const NAMED_DAY = /^\s*(今天|明天|后天|today|tomorrow)\s*(\d{1,2}):(\d{2})\s*$/iu;
+const DAY_PERIOD =
+  /^\s*(第\s*\d+\s*天|day\s*\d+|今天|今晚|今早|明天|明早|明晚|后天|today|tomorrow|tonight)(?:\s*(上午|早上|清晨|中午|下午|傍晚|晚上))?\s*(\d{1,2})[:：点](\d{2})?\s*(?:分)?/iu;
+
+/** Read a clock written with a Chinese day and period word (明天 8:00, 今晚 20:00, 下午 13:30). */
+function namedTime(text: string, nowMs: number, dayLengthMs: number): number | undefined {
+  const m = DAY_PERIOD.exec(text);
+  if (m === null) return undefined;
+  const dayWord = m[1]!.replace(/\s+/gu, '').toLowerCase();
+  const period = m[2] ?? '';
+  let hour = Number(m[3]);
+  const minute = Number(m[4] ?? '0');
+  if (period === '下午' || period === '傍晚' || period === '晚上' || dayWord.endsWith('晚')) {
+    if (hour < 12) hour += 12;
+  } else if (period === '中午' && hour < 11) hour += 12;
+  if (!Number.isFinite(hour) || hour > 23 || minute > 59) return undefined;
+  const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const todayDay = Math.floor(nowMs / dayLengthMs) + 1;
+  let day: number;
+  if (dayWord.startsWith('day')) day = Number(dayWord.slice(3));
+  else if (dayWord.startsWith('第')) day = Number(/\d+/u.exec(dayWord)?.[0] ?? '1');
+  else if (
+    dayWord === '今天' ||
+    dayWord === '今晚' ||
+    dayWord === '今早' ||
+    dayWord === 'today' ||
+    dayWord === 'tonight'
+  )
+    day = todayDay;
+  else if (dayWord === '明天' || dayWord === '明早' || dayWord === '明晚' || dayWord === 'tomorrow')
+    day = todayDay + 1;
+  else if (dayWord === '后天') day = todayDay + 2;
+  else return undefined;
+  const at = parseTownClock(`Day ${day} ${hhmm}`, dayLengthMs, nowMs);
+  if (at !== undefined && at.atMs >= nowMs) return at.atMs;
+  // A bare "今晚/今天 HH:MM" earlier than now means the next occurrence of that clock time.
+  if (
+    dayWord === '今天' ||
+    dayWord === '今晚' ||
+    dayWord === '今早' ||
+    dayWord === 'today' ||
+    dayWord === 'tonight'
+  ) {
+    const next = parseTownClock(hhmm, dayLengthMs, nowMs);
+    return next?.atMs;
+  }
+  return at?.atMs;
+}
 
 /**
  * A time a resident wrote: "第 3 天 18:00", "第 90 天", "Day 3 18:00", "18:00" (the next time it
- * comes round), "明天 18:00", "3 天后", "2 小时后", or simulated milliseconds. Undefined otherwise.
+ * comes round), "明天 18:00", "明天下午 3:00", "今晚 20:00", "下午 1:30", "3 天后", "2 小时后",
+ * trailing words after the clock are ignored ("明天 8:00 处理…"), or simulated milliseconds.
+ * Undefined otherwise.
  */
 export function readTime(value: unknown, nowMs: number, dayLengthMs: number): number | undefined {
   if (typeof value === 'number')
@@ -96,24 +185,47 @@ export function readTime(value: unknown, nowMs: number, dayLengthMs: number): nu
     const dayNumber = dayOnly[1] ?? dayOnly[2];
     return parseTownClock(`Day ${dayNumber} 18:00`, dayLengthMs, nowMs)?.atMs;
   }
-  const named = NAMED_DAY.exec(text);
-  if (named) {
-    const word = named[1]!.toLowerCase();
-    const offset = word === '今天' || word === 'today' ? 0 : word === '后天' ? 2 : 1;
-    const day = Math.floor(nowMs / dayLengthMs) + 1 + offset;
-    return parseTownClock(`Day ${day} ${named[2]}:${named[3]}`, dayLengthMs, nowMs)?.atMs;
+  const named = namedTime(text, nowMs, dayLengthMs);
+  if (named !== undefined) return named;
+  // A bare Chinese afternoon/evening clock: "下午 1:30" or "晚上 8:00".
+  const periodOnly =
+    /^\s*(上午|早上|清晨|中午|下午|傍晚|晚上)\s*(\d{1,2})[:：点](\d{2})?\s*(?:分)?/u.exec(text);
+  if (periodOnly !== null) {
+    let hour = Number(periodOnly[2]);
+    if (['下午', '傍晚', '晚上'].includes(periodOnly[1]!) && hour < 12) hour += 12;
+    if (periodOnly[1] === '中午' && hour < 11) hour += 12;
+    const minute = Number(periodOnly[3] ?? '0');
+    if (hour <= 23 && minute <= 59)
+      return parseTownClock(
+        `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+        dayLengthMs,
+        nowMs,
+      )?.atMs;
+  }
+  // Leading clock with a trailing reminder ("明天 8:00 处理…"), then exact parse.
+  const leading = /^\s*(\d{1,2}[:：]\d{2})\b/u.exec(text)?.[1];
+  if (leading !== undefined) {
+    const at = parseTownClock(leading.replace('：', ':'), dayLengthMs, nowMs)?.atMs;
+    if (at !== undefined) return at;
   }
   return parseTownClock(text, dayLengthMs, nowMs)?.atMs;
 }
 
-/** A positive quantity from 2, "2", "2 碗", "1.5斤". */
+/** A positive quantity from 2, "2", "2 碗", "1.5斤", "三份"; undefined when not positive. */
 export function readQuantity(value: unknown): number | undefined {
-  const n =
-    typeof value === 'number'
-      ? value
-      : typeof value === 'string'
-        ? Number(/^\s*(\d+(?:\.\d+)?)/u.exec(value)?.[1])
-        : NaN;
+  let n: number;
+  if (typeof value === 'number') n = value;
+  else if (typeof value === 'string') {
+    const text = value.trim();
+    const numeric = /^\s*(\d+(?:\.\d+)?)/u.exec(text)?.[1];
+    const chinese = /^\s*([零一二两三四五六七八九十百千]+)/u.exec(text)?.[1];
+    n =
+      numeric !== undefined
+        ? Number(numeric)
+        : chinese !== undefined
+          ? (chineseNumber(chinese) ?? NaN)
+          : NaN;
+  } else n = NaN;
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 

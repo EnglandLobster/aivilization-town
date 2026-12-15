@@ -414,6 +414,13 @@ export async function runResidentAgentWake(
           answerUnrun(calls.slice(index));
           break;
         }
+        if (input.maxCalls !== undefined && commands >= input.maxCalls) {
+          // The town will charge no call past the budget: do not send more of this reply's
+          // calls to be refused as turn-budget-exhausted; end the step and ask for the handoff.
+          answerUnrun(calls.slice(index));
+          stop = 'budget-exhausted';
+          break;
+        }
         const from = input.now();
         answered = undefined;
         const outcome = await executeResidentAgentTool(call, input.connection, noting, {
@@ -449,7 +456,9 @@ export async function runResidentAgentWake(
         } else if (errorOf(outcome.content) === 'turn-budget-exhausted') stop = 'budget-exhausted';
       }
       // gen2: the step's last result says how many steps this wake has left (live run 2: 15
-      // calls after the budget was spent, by residents who could not see it running out).
+      // calls after the budget was spent, by residents who could not see it running out). Count
+      // the town's calls, not only assistant messages: one reply can carry several calls (a
+      // child's 4-call budget was spent after 3 replies of two/one/one calls).
       if (input.toolSet === 'gen2' && stop === undefined && calls.length > 0 && !cut) {
         const left = Math.max(
           0,
@@ -461,7 +470,10 @@ export async function runResidentAgentWake(
         const last = messages[messages.length - 1];
         if (last?.role === 'tool')
           messages[messages.length - 1] = { ...last, content: withStepsLeft(last.content, left) };
+        if (left === 0) stop = 'budget-exhausted';
       }
+      if (stop === undefined && input.maxCalls !== undefined && commands >= input.maxCalls)
+        stop = 'budget-exhausted';
       // Every call of this step has its answer: a cut-off from here on keeps it.
       completeAt = messages.length;
       sizeAtComplete = sizeTokens;

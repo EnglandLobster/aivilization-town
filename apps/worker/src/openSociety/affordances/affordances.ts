@@ -1,15 +1,15 @@
 /**
  * `affordance-menu-v1` (gen2): places, a resident's own situation and the city apps announce a few
- * action handles, each with its current price in 元; `do(handle)` carries one out.
+ * action handles, each with its current price in 元; `do(handle)` carries out one.
  *
- * A handle is a content-addressed snapshot: four characters for what the action is (the seller's
- * counter for this good, eating this food here) and two for its terms now (price, revision). The
- * engine recomputes the menu when the handle is used: the same snapshot runs; changed terms run only
- * within the tolerance the resident gave (`maxPrice`), otherwise the call is refused with the new
- * line. Mechanical revisions never reach the model. Menus are read models: they write no fact, are
- * listed in physical order (newest counter first, the same rule as what is seen nearby) and never
- * ranked or recommended. Providers are one per domain; a new kind of place or app adds a provider,
- * not a tool.
+ * A handle names the action itself (the seller's counter for this good, eating this food here)
+ * and does not change when its price, shelf or revision changes: what it does is the same. The
+ * engine recomputes the menu when the handle is used: changed terms run only within the tolerance
+ * the resident gave (`maxPrice`), otherwise the call is refused with the current line and its
+ * handle (the same handle). Mechanical revisions never reach the model. Menus are read models:
+ * they write no fact, are listed in physical order (newest counter first, the same rule as what is
+ * seen nearby) and never ranked or recommended. Providers are one per domain; a new kind of place
+ * or app adds a provider, not a tool.
  */
 import { createHash } from 'node:crypto';
 import { isAgentOnOutwork, type WorldCommandPolicies } from '@aivilization/world';
@@ -70,9 +70,13 @@ const short = (value: unknown, length: number) =>
     .padStart(length, '0')
     .slice(-length);
 
-/** `h` + 4 characters of identity + 2 of terms, e.g. `hk3x97q`. */
+/**
+ * `h` + 4 characters of identity + 2 more of the same identity, e.g. `hk3x97q`. The last two keep
+ * the familiar seven-character shape and are derived from the action, never from price, shelf or
+ * revision, so a handle stays put while only its terms change.
+ */
 export function handleOf(affordance: Pick<Affordance, 'identity' | 'snapshot'>): string {
-  return `h${short(affordance.identity, 4)}${short(affordance.snapshot, 2)}`;
+  return `h${short(affordance.identity, 4)}${short(affordance.identity, 2)}`;
 }
 const identityPart = (handle: string) => handle.slice(1, 5);
 
@@ -193,6 +197,7 @@ export function resolveHandle(input: {
 }): {
   readonly call: { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };
   readonly label: string;
+  readonly handle: string;
   readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
 } {
   const handle = input.handle.trim().replace(/^\[|\]$/gu, '');
@@ -204,20 +209,22 @@ export function resolveHandle(input: {
     );
     if (same === undefined)
       throw new ToolRefusal('handle-not-here', {
-        note: 'That action is on none of your menus now (here or in an app): it sold out, closed, was done already, or you moved away. look shows what you can do now.',
+        note: '这件事现在不在你的菜单里了：可能卖空了、关门了、已经做完了、你换了地方，或你此刻正忙。请看下面此刻能做的事，直接换一个句柄，不必先 look。',
       });
     const maxCents = input.maxPrice === undefined ? undefined : readCents(input.maxPrice);
     if (input.maxPrice !== undefined && maxCents === undefined)
       throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });
-    // An action without a price (eating, working, applying for a post) is the same action when
-    // only its bookkeeping changed: it runs. A priced one runs only within the given tolerance.
+    // A handle names the action, not the warehouse row behind it: a restock, a changed shelf or
+    // a new revision keeps the same action and runs at today's price. A resident who gave a
+    // maxPrice still gets the refusal when today's price is above it.
     if (
       same.unitPriceCents !== undefined &&
-      (maxCents === undefined || same.unitPriceCents > maxCents)
+      maxCents !== undefined &&
+      same.unitPriceCents > maxCents
     )
       throw new ToolRefusal('terms-changed', {
         now: `[${same.handle}] ${same.label}`,
-        note: 'The terms changed since you looked. Use the new handle, or give maxPrice to accept a price up to it.',
+        next: '条件变了，句柄没变：接受现价就把 maxPrice 放宽（如 "15 元"）；不接受就换别的。',
       });
     item = same;
     if (same.unitPriceCents !== undefined) priceChanged = { toCents: same.unitPriceCents };
@@ -227,13 +234,37 @@ export function resolveHandle(input: {
     if (item.unitPriceCents !== undefined && item.unitPriceCents > maxCents)
       throw new ToolRefusal('price-above-your-limit', { now: `[${item.handle}] ${item.label}` });
   }
-  const quantity = input.quantity === undefined ? 1 : readQuantity(input.quantity);
-  if (quantity === undefined) throw new ToolRefusal('quantity-unreadable');
-  const amountCents = item.needs === 'amount' ? readCents(input.amount) : 0;
-  if (amountCents === undefined)
+  const quantityInput =
+    input.quantity === undefined && item.needs !== 'amount' ? input.amount : input.quantity;
+  const quantity = quantityInput === undefined ? 1 : readQuantity(quantityInput);
+  if (quantity === undefined)
+    throw new ToolRefusal('quantity-unreadable', {
+      got: input.quantity,
+      line: `[${item.handle}] ${item.label}`,
+      next: 'quantity 写正数（如 2 或 1.5），不是文字或时间；不写数量就是 1。',
+    });
+  // 金额写到别的字段是常见写法：带“元/块/¥”的数量或一段纯数字的文字，在本行要 amount 时也认；
+  // 本行同时用 quantity 且它没有货币单位时不猜（那真是歧义），只把该填 amount 说清楚。
+  const usesQuantity = /quantity\s*[=：]/u.test(item.label);
+  const currencyIn = (value: unknown) =>
+    typeof value === 'string' && /[¥￥]|元|块|yuan|CNY/iu.test(value)
+      ? readCents(value)
+      : undefined;
+  const fallbackAmount =
+    item.needs === 'amount'
+      ? (currencyIn(input.quantity) ??
+        currencyIn(input.text) ??
+        (!usesQuantity ? readCents(input.quantity) : undefined) ??
+        (item.asks?.includes('text') === true ? undefined : readCents(input.text)))
+      : undefined;
+  const amountCents =
+    item.needs === 'amount' ? (readCents(input.amount) ?? fallbackAmount ?? 0) : 0;
+  if (item.needs === 'amount' && amountCents === 0)
     throw new ToolRefusal('amount-in-yuan-required', {
       example: '500 元',
       line: `[${item.handle}] ${item.label}`,
+      got: { amount: input.amount, quantity: input.quantity, text: input.text },
+      next: '这一行要 amount（金额，写成 "500 元" 这样的元数）；quantity 是数量，不是钱。',
     });
   const to = typeof input.to === 'string' && input.to.trim() !== '' ? input.to.trim() : undefined;
   const when =
@@ -258,6 +289,7 @@ export function resolveHandle(input: {
       newId: `do-${digest([input.actorId, input.requestId]).slice(0, 16)}`,
     }),
     label: item.label,
+    handle: item.handle,
     ...(priceChanged === undefined ? {} : { priceChanged }),
   };
 }

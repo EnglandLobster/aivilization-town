@@ -120,7 +120,9 @@ export function executeBodyTool(
   const policy = bodyPolicyOf(manifest)!;
   const now = state.world.clock.now;
   if (name === 'body.plan') {
-    const submitted = submitBodyIntent(state, actorId, bodyInput(args), policy, requestId);
+    const submitted = submitBodyIntent(state, actorId, bodyInput(args), policy, requestId, {
+      residents: manifest.residents,
+    });
     if (!submitted.ok) throw new ToolRefusal(submitted.reason, submitted.data ?? submitted.facts);
     return {
       data: {
@@ -142,7 +144,7 @@ export function executeBodyTool(
       policy.body,
       policy.dayLengthMs,
       requestId,
-      { soleSettlement: policy.soleSettlement === true },
+      { soleSettlement: policy.soleSettlement === true, residents: manifest.residents },
     );
     if (!submitted.ok)
       return {

@@ -297,6 +297,21 @@ test('budget exhaustion stops acting and asks once, without tools, for the hando
   expect(t.trace()).toMatchObject({ end: 'budget-exhausted' });
 });
 
+test('a reply with several calls spends the call budget, then asks for the handoff at once', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' }), call('city_observe', { view: 'self' })]),
+      say('预算用完了，先交接。'),
+    ],
+    () => okResult({ done: true }),
+  );
+  const result = await t.run(undefined, 2);
+  expect(result).toMatchObject({ status: 'completed', summary: '预算用完了，先交接。' });
+  expect(t.calls.runs).toHaveLength(2);
+  expect(t.provider.requests.map((request) => request.toolChoice)).toEqual([undefined, 'none']);
+  expect(t.trace()).toMatchObject({ end: 'budget-exhausted' });
+});
+
 test('steps are capped at the policy maxCallsPerTurn, then one closing completion', async () => {
   const t = driverWith([
     say(null, [call('read_guide')]),

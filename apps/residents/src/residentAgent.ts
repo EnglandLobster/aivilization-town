@@ -519,6 +519,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             ...(input.budget === undefined ? {} : { admission: input.budget }),
             now,
             maxSteps,
+            ...(typeof budget?.maxCallsPerTurn === 'number'
+              ? { maxCalls: budget.maxCallsPerTurn }
+              : {}),
             compactTokens,
             hardLimitTokens,
             balanceOfPayments: balanceOfPaymentsFromContext(context),

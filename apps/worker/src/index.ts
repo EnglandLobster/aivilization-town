@@ -60,6 +60,10 @@ export type {
   OutsidePortV3Policy,
 } from './openSociety/boundary/outsidePortV3';
 export * from './openSociety/runtime';
+export { resolvePlaceWritten, placesMeant } from './openSociety/body/bodyIntent';
+export type { WrittenPlaceMatch, PlaceResident } from './openSociety/body/bodyIntent';
+export { readCents, readQuantity, readTime, yuanText } from './openSociety/units/humanUnits';
+export { handleOf, resolveHandle } from './openSociety/affordances/affordances';
 export * from './openSociety/counterfactual/intervention';
 export {
   enabledFeatureOperations,

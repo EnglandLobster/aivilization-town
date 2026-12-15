@@ -115,6 +115,7 @@ const ACTIVITY_WORDS: Readonly<Record<string, string>> = {
   education: '学习',
   healthcare: '看病',
   production: '生产',
+  travel: '赶路',
 };
 /** The resident's own exclusive activity now and until when, or undefined when free. */
 export function busyUntil(
@@ -122,8 +123,7 @@ export function busyUntil(
 ): { readonly activity: string; readonly until: number } | undefined {
   const w = c.state.world;
   const a = w.activityTimeByAgent?.[c.actorId];
-  if (a === undefined || !(a.availableAt > w.clock.now) || a.activity === 'travel')
-    return undefined;
+  if (a === undefined || !(a.availableAt > w.clock.now)) return undefined;
   return { activity: ACTIVITY_WORDS[a.activity] ?? a.activity, until: a.availableAt };
 }
 
@@ -839,7 +839,7 @@ const workplace: AffordanceProvider = {
   id: 'workplace',
   here: (c) => {
     const agent = c.state.world.agents[c.actorId];
-    if (agent === undefined || agent.job === null) return [];
+    if (agent === undefined || agent.job === null || busyUntil(c) !== undefined) return [];
     const employer = Object.values(c.state.world.enterprises)
       .filter(
         (e) =>

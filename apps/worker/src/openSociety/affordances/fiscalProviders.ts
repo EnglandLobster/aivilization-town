@@ -1163,8 +1163,17 @@ export function utilityLines(c: AffordanceContext, scope: 'here' | 'firm'): stri
     const supplier = stateOwnedSupplierForCarrier(w, conn.carrier);
     const supplierText =
       supplier === undefined ? '' : `，由 ${supplier.enterprise.name} 供${conn.carrier}`;
+    // Quiet active meters with no reading and no bill take only one short line; the wake's menu
+    // otherwise spent a large share of its small budget on "尚无账单" lines and cut the actions.
+    const quiet =
+      conn.activeAt !== undefined &&
+      lastBill === undefined &&
+      limit === undefined &&
+      (meter === undefined || (meter.lastReading === 0 && (meter.lastBilledReading ?? 0) === 0));
     lines.push(
-      `水电表 ${conn.connectionId}（${conn.carrier}，${status}，${meterText}${supplierText}）：${billText}${rationText}。`,
+      quiet
+        ? `水电表 ${conn.connectionId}（${conn.carrier}，已接通）：尚无账单。`
+        : `水电表 ${conn.connectionId}（${conn.carrier}，${status}，${meterText}${supplierText}）：${billText}${rationText}。`,
     );
   }
   // Unpaid utility obligations for this resident or their household.

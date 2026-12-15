@@ -51,6 +51,7 @@ export function submitBodyIntent(
   input: BodyIntentInput,
   policy: BodyExecutionPolicy,
   requestId?: string,
+  town?: { readonly residents?: readonly { readonly id: string; readonly displayName: string }[] },
 ): ValidatedBodyIntent {
   const resident = state.residents[actorId];
   if (resident === undefined) return refused('unknown-resident', { actorId });
@@ -63,6 +64,7 @@ export function submitBodyIntent(
     });
   return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId, {
     soleSettlement: policy.soleSettlement === true,
+    ...(town?.residents === undefined ? {} : { residents: town.residents }),
   });
 }
 

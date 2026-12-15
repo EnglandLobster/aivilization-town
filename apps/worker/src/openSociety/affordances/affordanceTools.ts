@@ -22,7 +22,16 @@ import { choice, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText } from '../units/humanUnits';
-import { handleOf, menuLines, menuOf, nameOf, resolveHandle, type Menu } from './affordances';
+import {
+  handleOf,
+  menuLines,
+  menuOf,
+  nameOf,
+  resolveHandle,
+  type Affordance,
+  type Menu,
+  type SeenTerms,
+} from './affordances';
 import {
   answerAffordances,
   applicationLines,
@@ -50,7 +59,7 @@ export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'affordances.do',
-    'Do one action from your menu by its handle (h…); the handle stays the same when price or shelf changes. quantity for goods or hours; amount in 元 where the line asks for one; maxPrice is a price ceiling. A success answers with menuNow (the current menu of the place/app the action came from); a gone handle says why and shows the current menu and alternatives.',
+    'Do one action from your menu by its handle (h…); the handle stays the same when price or shelf changes. A price worse than the one seen on the menu (higher for a buyer, lower for a seller) is refused with the new price and current menu line; a short stock says how many are available. quantity for goods or hours; amount in 元 where the line asks for one; maxPrice is a buyer price ceiling. A success answers with menuNow (the current menu of the place/app the action came from); a gone handle says why and shows the current menu and alternatives.',
     true,
     {
       handle: text('The handle, e.g. hk3x97q', 16),
@@ -72,6 +81,9 @@ export const AFFORDANCE_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> =
 const maxItemsOf = (definition: Pick<TownDefinition, 'gen2'> | undefined) =>
   definition?.gen2?.affordances?.maxItems ?? 7;
 
+/** A menu view the runtime was given: the terms shown become the resident's baseline for `do`. */
+export type MenuObserver = (items: readonly (Affordance & { readonly handle: string })[]) => void;
+
 /** The brief's `placeMenu` block (`{lines, total}`), or undefined when the menu here is empty. */
 export function placeMenuFor(
   state: OpenSocietyState,
@@ -81,11 +93,14 @@ export function placeMenuFor(
   actorId: string,
   /** Every line, for the brief, which cuts to its own budget (round 7: 130 looks asked for more). */
   all = false,
+  observe?: MenuObserver,
 ): Menu | undefined {
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId });
   const notes = statusLines({ state, manifest, policies, actorId }, undefined);
   if (items.length === 0 && notes.length === 0) return undefined;
-  const menu = menuLines(items, all ? items.length : maxItemsOf(definition));
+  const limit = all ? items.length : maxItemsOf(definition);
+  const menu = menuLines(items, limit);
+  observe?.(items.slice(0, limit));
   return { lines: [...notes, ...menu.lines], total: menu.total };
 }
 
@@ -98,11 +113,14 @@ export function appMenuFor(
   actorId: string,
   app: string,
   all = false,
+  observe?: MenuObserver,
 ): Menu {
   const context = { state, manifest, policies, actorId };
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, context, app);
   const notes = statusLines(context, app);
-  const menu = menuLines(items, all ? items.length : maxItemsOf(definition));
+  const limit = all ? items.length : maxItemsOf(definition);
+  const menu = menuLines(items, limit);
+  observe?.(items.slice(0, limit));
   return { lines: [...notes, ...menu.lines], total: menu.total };
 }
 
@@ -130,12 +148,15 @@ export function lookAround(input: {
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
   readonly args: Readonly<Record<string, unknown>>;
+  readonly observeMenu?: MenuObserver;
 }) {
   const { state, manifest, definition, policies, actorId, args } = input;
   const app = typeof args.app === 'string' ? args.app : undefined;
   const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId }, app);
   const place = state.world.agents[actorId]?.locationId;
-  const menu = menuLines(items, args.more === true ? items.length : maxItemsOf(definition));
+  const limit = args.more === true ? items.length : maxItemsOf(definition);
+  const menu = menuLines(items, limit);
+  input.observeMenu?.(items.slice(0, limit));
   const pending = pendingRequestsFor(state, manifest, policies, actorId);
   const context = { state, manifest, policies, actorId };
   const notes = statusLines(context, app);
@@ -432,6 +453,8 @@ export function routeAffordanceDo(input: {
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
   readonly request: OpenToolRequest;
+  readonly seenTerms?: ReadonlyMap<string, SeenTerms>;
+  readonly observeMenu?: MenuObserver;
 }): { readonly request: OpenToolRequest; readonly label: string; readonly menuApp?: string } {
   const args = input.request.arguments;
   if (typeof args.handle !== 'string') throw new ToolRefusal('handle-required');
@@ -468,28 +491,85 @@ export function routeAffordanceDo(input: {
       text: args.text,
       requestId: input.request.requestId,
       actorId: input.actorId,
+      ...(input.seenTerms === undefined ? {} : { seenTerms: input.seenTerms }),
     });
   } catch (error) {
-    if (error instanceof ToolRefusal && error.reason === 'handle-not-here') {
+    if (error instanceof ToolRefusal) {
       const handle = args.handle.trim().replace(/^\[|\]$/gu, '');
-      const definition = input.definition;
-      const here = placeMenuFor(
-        input.state,
-        input.manifest,
-        definition,
-        input.policies,
-        input.actorId,
-      );
-      const shown =
-        app === undefined
-          ? here
-          : appMenuFor(input.state, input.manifest, definition, input.policies, input.actorId, app);
-      const reason = whyHandleGone(context, handle, app);
-      throw new ToolRefusal('handle-not-here', {
-        ...(error.data ?? {}),
-        ...(reason === undefined ? {} : { reason }),
-        ...(shown === undefined ? {} : { menuNow: shown.lines }),
-      });
+      if (error.reason === 'handle-not-here') {
+        const definition = input.definition;
+        const here = placeMenuFor(
+          input.state,
+          input.manifest,
+          definition,
+          input.policies,
+          input.actorId,
+          false,
+          input.observeMenu,
+        );
+        const shown =
+          app === undefined
+            ? here
+            : appMenuFor(
+                input.state,
+                input.manifest,
+                definition,
+                input.policies,
+                input.actorId,
+                app,
+                false,
+                input.observeMenu,
+              );
+        const reason = whyHandleGone(context, handle, app);
+        throw new ToolRefusal('handle-not-here', {
+          ...(error.data ?? {}),
+          ...(reason === undefined ? {} : { reason }),
+          ...(shown === undefined ? {} : { menuNow: shown.lines }),
+        });
+      }
+      if (
+        [
+          'terms-changed',
+          'price-above-your-limit',
+          'quantity-not-enough',
+          'terms-not-seen',
+        ].includes(error.reason)
+      ) {
+        // The refusal prints the current item (new price/available amount): that is the new menu
+        // line the resident now sees, so record it as the baseline for their next choice.
+        const current =
+          typeof error.data?.handle === 'string'
+            ? byHandle.get(error.data.handle)?.item
+            : undefined;
+        if (current !== undefined) input.observeMenu?.([current]);
+        const definition = input.definition;
+        const here = placeMenuFor(
+          input.state,
+          input.manifest,
+          definition,
+          input.policies,
+          input.actorId,
+          false,
+          input.observeMenu,
+        );
+        const shown =
+          app === undefined
+            ? here
+            : appMenuFor(
+                input.state,
+                input.manifest,
+                definition,
+                input.policies,
+                input.actorId,
+                app,
+                false,
+                input.observeMenu,
+              );
+        throw new ToolRefusal(error.reason, {
+          ...(error.data ?? {}),
+          ...(shown === undefined ? {} : { menuNow: shown.lines }),
+        });
+      }
     }
     throw error;
   }

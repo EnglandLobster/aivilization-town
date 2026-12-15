@@ -238,6 +238,9 @@ export const demandCallProvider: AffordanceProvider = {
             out.push({
               identity: ['demand-accept', offer.offerId],
               snapshot: [offer.totalCents, offer.status],
+              unitPriceCents: offer.totalCents,
+              priceSide: 'pay',
+              availableQuantity: offer.quantity,
               label: `接受 ${supplier} 对需求单 ${call.demandCallId} 的报价：${offer.quantity} 件 ${offer.commitment.kind === 'goods' ? (offer.commitment.definitionId ?? '货') : '服务'}，总价 ${yuanText(offer.totalCents)}，需求「${brief}」；直接做即${offer.commitment.kind === 'service' ? '生成统一服务订单' : '按批次画像验收并生成协议'}`,
               call: () => feature('demand.accept', { offerId: offer.offerId }),
             });
@@ -308,6 +311,7 @@ export const demandCallProvider: AffordanceProvider = {
               supply.definitionId,
             ],
             snapshot: [Math.floor(supply.quantity), call.revision],
+            availableQuantity: Math.floor(supply.quantity),
             label: `向 ${demandCallPublisherName(c.state, c.manifest, call)} 的需求 ${call.demandCallId}（${brief}）报价${ownerLabel}：卖 ${supply.definitionId}（可立即供 ${Math.floor(supply.quantity)} 件），quantity=数量（默认 1，剩余 ${remaining}），amount=总价（元），when=交货期限（默认需求截止）；直接做即报价`,
             needs: 'amount',
             call: ({ quantity, amountCents, when }) =>

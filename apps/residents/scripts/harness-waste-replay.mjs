@@ -300,8 +300,17 @@ for (const wake of loaded.wakes) {
         .replace(/^\[|\]$/gu, '');
       const label = menuLineFor(wake, index, handle) ?? '';
       if (code === 'terms-changed') {
-        outcome = 'fixed';
-        why = 'handle: 同句柄现价可做';
+        // A changed price is no longer silently accepted: a worse price is refused with the new
+        // price/current menu line (unless the resident gave a covering maxPrice on a buy).
+        const newPrice = String(data?.currentPrice ?? '');
+        const maxPrice = typeof args.maxPrice === 'string' ? args.maxPrice : undefined;
+        if (newPrice !== '' && maxPrice !== undefined) {
+          outcome = 'fixed';
+          why = 'handle: 给了 maxPrice 覆盖现价';
+        } else {
+          help = true;
+          why = 'handle: 价格变化已拒并给新价/当前菜单';
+        }
       } else if (m.tool === 'do' && index > 0) {
         // A retried handle right after a success in the same wake that started travel/busy: the
         // success's menuNow/status used to leave the handle in view without saying it was busy.

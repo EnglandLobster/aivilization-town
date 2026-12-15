@@ -11,6 +11,7 @@ import { ToolRefusal } from '../arguments';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { yuanText } from '../units/humanUnits';
 import { handleOf, resolveHandle, type Affordance } from './affordances';
 
 const roots: string[] = [];
@@ -40,7 +41,18 @@ const refusal = (run: () => unknown) => {
 };
 
 describe('affordance handles', () => {
-  test('a handle names the action, not its price or shelf; maxPrice is still a ceiling', () => {
+  const seenAt = (priceCents: number, availableQuantity?: number) =>
+    new Map([
+      [
+        handleOf(counter(1, priceCents / 100)),
+        {
+          unitPriceCents: priceCents,
+          ...(availableQuantity === undefined ? {} : { availableQuantity }),
+        },
+      ],
+    ]);
+
+  test('a handle is the same action across terms; a buyer is refused a price rise it did not see', () => {
     const seen = handleOf(counter(1, 12));
     const same = resolveHandle({
       items: menu(counter(1, 12)),
@@ -48,47 +60,271 @@ describe('affordance handles', () => {
       quantity: '2 碗',
       requestId: 'r1',
       actorId: 'a',
+      seenTerms: seenAt(1200),
     });
     expect(same.call).toMatchObject({
       name: 'orders.buy-now',
       arguments: { offerRevision: 1, quantity: 2 },
     });
-    // The seller raised the price: the handle is the same action and still works at today's
-    // price; a maxPrice below it is refused with the new line.
+    // Price falls or stays: runs as usual.
+    expect(
+      resolveHandle({
+        items: menu(counter(2, 10)),
+        handle: seen,
+        requestId: 'r1b',
+        actorId: 'a',
+        seenTerms: seenAt(1200),
+      }).call.arguments,
+    ).toMatchObject({ offerRevision: 2 });
+    // The seller raised the price: the same handle is refused with the new price and current line.
     const raised = menu(counter(2, 14));
     expect(raised[0]!.handle).toBe(seen);
-    const accepted = resolveHandle({
-      items: raised,
-      handle: seen,
-      requestId: 'r2',
-      actorId: 'a',
-    });
-    expect(accepted.call.arguments).toMatchObject({ offerRevision: 2 });
-    const refused = refusal(() =>
+    const raisedRefusal = refusal(() =>
       resolveHandle({
         items: raised,
         handle: seen,
-        maxPrice: '13 元',
-        requestId: 'r3',
+        requestId: 'r2',
         actorId: 'a',
+        seenTerms: seenAt(1200),
       }),
     );
-    expect(refused.reason).toBe('price-above-your-limit');
-    expect(refused.data?.now).toBe(`[${raised[0]!.handle}] 买 面条，每份 14 元`);
-    const tolerated = resolveHandle({
-      items: raised,
-      handle: seen,
-      maxPrice: '15 元',
-      requestId: 'r4',
-      actorId: 'a',
-    });
-    expect(tolerated.call.arguments).toMatchObject({ offerRevision: 2 });
+    expect(raisedRefusal.reason).toBe('terms-changed');
+    expect(raisedRefusal.data?.now).toBe(`[${raised[0]!.handle}] 买 面条，每份 14 元`);
+    expect(raisedRefusal.data?.previousPrice).toBe('12 元');
+    expect(raisedRefusal.data?.currentPrice).toBe('14 元');
+    // An explicit maxPrice ceiling is the buyer's consent to the higher price.
+    expect(
+      resolveHandle({
+        items: raised,
+        handle: seen,
+        maxPrice: '15 元',
+        requestId: 'r4',
+        actorId: 'a',
+        seenTerms: seenAt(1200),
+      }).call.arguments,
+    ).toMatchObject({ offerRevision: 2 });
+    expect(
+      refusal(() =>
+        resolveHandle({
+          items: raised,
+          handle: seen,
+          maxPrice: '13 元',
+          requestId: 'r3',
+          actorId: 'a',
+          seenTerms: seenAt(1200),
+        }),
+      ).reason,
+    ).toBe('price-above-your-limit');
+    // No menu view ever recorded for this priced handle: refused with the current line.
+    expect(
+      refusal(() =>
+        resolveHandle({
+          items: raised,
+          handle: seen,
+          requestId: 'r5',
+          actorId: 'a',
+          seenTerms: new Map(),
+        }),
+      ).reason,
+    ).toBe('terms-not-seen');
     // Gone from the menu (sold out, moved away): refused, never substituted by the engine here.
     expect(
-      refusal(() => resolveHandle({ items: [], handle: seen, requestId: 'r5', actorId: 'a' }))
-        .reason,
+      refusal(() =>
+        resolveHandle({
+          items: [],
+          handle: seen,
+          requestId: 'r6',
+          actorId: 'a',
+          seenTerms: seenAt(1200),
+        }),
+      ).reason,
     ).toBe('handle-not-here');
   });
+
+  test('a seller is refused a lower price symmetrically; a short stock says how many are available', () => {
+    const sellerItem = (price: number): Affordance => ({
+      identity: ['outside-sell', '大米'],
+      snapshot: [price],
+      unitPriceCents: price,
+      priceSide: 'receive',
+      availableQuantity: 5,
+      label: `卖给外地 大米（你有 5），每份约 ${price / 100} 元`,
+      needs: 'quantity',
+      call: ({ quantity }) => ({
+        name: 'world.export',
+        arguments: { commodityName: '大米', quantity },
+      }),
+    });
+    const handle = handleOf(sellerItem(1000));
+    const seen = new Map([[handle, { unitPriceCents: 1000, availableQuantity: 5 }]]);
+    // Rises for the seller or stays: runs; a lower price than seen is refused.
+    expect(
+      resolveHandle({
+        items: [{ ...sellerItem(1200), handle }],
+        handle,
+        quantity: '2',
+        requestId: 's1',
+        actorId: 'a',
+        seenTerms: seen,
+      }).call.arguments,
+    ).toMatchObject({ quantity: 2 });
+    const lowered = refusal(() =>
+      resolveHandle({
+        items: [{ ...sellerItem(800), handle }],
+        handle,
+        requestId: 's2',
+        actorId: 'a',
+        seenTerms: seen,
+      }),
+    );
+    expect(lowered.reason).toBe('terms-changed');
+    expect(lowered.data?.currentPrice).toBe('8 元');
+    // Quantity fell below what the resident asks: refused saying how many are left.
+    const short = refusal(() =>
+      resolveHandle({
+        items: [{ ...sellerItem(1000), availableQuantity: 2, handle }],
+        handle,
+        quantity: '3',
+        requestId: 's3',
+        actorId: 'a',
+        seenTerms: seen,
+      }),
+    );
+    expect(short.reason).toBe('quantity-not-enough');
+    expect(short.data?.available).toBe(2);
+    expect(short.data?.now).toContain('[h');
+    // Enough still runs.
+    expect(
+      resolveHandle({
+        items: [{ ...sellerItem(1000), availableQuantity: 2, handle }],
+        handle,
+        quantity: '2',
+        requestId: 's4',
+        actorId: 'a',
+        seenTerms: seen,
+      }).call.arguments,
+    ).toMatchObject({ quantity: 2 });
+  });
+
+  test('a buyer who saw a menu is refused a later price rise or short stock, with the new line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gen2-consent-'));
+    roots.push(dir);
+    const runtime = new OpenSocietyRuntime(
+      dir,
+      createTownManifest({ profile: 'county-g2', count: 150 }),
+    );
+    try {
+      const mechanics = runtime.state.world.residentCommerce!;
+      const all = Object.values(mechanics.offers);
+      const offer = all.find(
+        (o) => o.active && o.counter === true && (o.shelf ?? 0) >= 2 && o.placeId !== undefined,
+      );
+      expect(offer).toBeDefined();
+      const offerId = offer!.id;
+      const placeId = offer!.placeId!;
+      const seller = offer!.sellerId;
+      const buyer = Object.keys(runtime.state.world.agents)
+        .sort()
+        .find((id) => {
+          if (id === seller) return false;
+          if (legalCapacityOf(runtime.state, id) !== 'full') return false;
+          const agent = runtime.state.world.agents[id]!;
+          if (agent.balance < 10_000) return false;
+          if (offer!.sellerAccount?.kind === 'enterprise') {
+            const firm = runtime.state.world.enterprises[offer!.sellerAccount.id];
+            if (firm?.ownerAgentId === id) return false;
+            if ((firm?.employeeAgentIds as readonly string[] | undefined)?.includes(id) === true)
+              return false;
+          }
+          return true;
+        });
+      expect(buyer).toBeDefined();
+      // Put the buyer at the counter for the test (only where the counter menu is read).
+      const agents = runtime.state.world.agents as unknown as Record<
+        string,
+        { locationId: string | null }
+      >;
+      agents[buyer!]!.locationId = placeId;
+      runtime.beginTurn(buyer!);
+      const look = runtime.invoke(buyer!, {
+        name: 'affordances.look',
+        arguments: { more: true },
+        requestId: 'consent-look',
+      });
+      expect(look.ok, look.error).toBe(true);
+      const line = (look.data as { menu: string[] }).menu.find((entry) =>
+        entry.includes(`买 ${offer!.commodity}，每份 ${yuanText(Math.round(offer!.unitPrice))}`),
+      );
+      expect(line).toBeDefined();
+      const handle = /^\[([^\]]+)\]/u.exec(line!)![1]!;
+      const mutableOffers = mechanics.offers as unknown as Record<
+        string,
+        { unitPrice: number; shelf?: number }
+      >;
+      const mutable = mutableOffers[offerId]!;
+      const oldPrice = mutable.unitPrice;
+      mutable.unitPrice = oldPrice + 100;
+      const raised = runtime.invoke(buyer!, {
+        name: 'affordances.do',
+        arguments: { handle, quantity: '1' },
+        requestId: 'consent-do-1',
+      });
+      expect(raised.ok).toBe(false);
+      expect(raised.error).toBe('terms-changed');
+      const raisedData = raised.data as {
+        now?: string;
+        previousPrice?: string;
+        currentPrice?: string;
+      };
+      expect(raisedData.now).toContain(`[${handle}]`);
+      expect(raisedData.currentPrice).toContain(
+        String((oldPrice + 100) / 100).replace(/\.0$/u, ''),
+      );
+      // An explicit maxPrice is consent: the same handle runs at the new price.
+      const accepted = runtime.invoke(buyer!, {
+        name: 'affordances.do',
+        arguments: {
+          handle,
+          quantity: '1',
+          maxPrice: `${Math.ceil((oldPrice + 100) / 100)} 元`,
+        },
+        requestId: 'consent-do-2',
+      });
+      expect(accepted.ok, accepted.error).toBe(true);
+      // The shelf falls short of the asked quantity: refused telling how many are left.
+      const currentOffer = (
+        runtime.state.world.residentCommerce!.offers as unknown as Record<
+          string,
+          { shelf?: number; unitPrice: number }
+        >
+      )[offerId]!;
+      currentOffer.shelf = 1;
+      currentOffer.unitPrice = oldPrice + 100;
+      const beforeTurn = runtime.invoke(buyer!, {
+        name: 'affordances.look',
+        arguments: { more: true },
+        requestId: 'consent-look-2',
+      });
+      expect(beforeTurn.ok).toBe(true);
+      const short = runtime.invoke(buyer!, {
+        name: 'affordances.do',
+        arguments: { handle, quantity: '3' },
+        requestId: 'consent-do-3',
+      });
+      expect(short.ok).toBe(false);
+      expect(short.error).toBe('quantity-not-enough');
+      expect((short.data as { available?: number }).available).toBe(1);
+      const enough = runtime.invoke(buyer!, {
+        name: 'affordances.do',
+        arguments: { handle, quantity: '1' },
+        requestId: 'consent-do-4',
+      });
+      expect(enough.ok, enough.error).toBe(true);
+      runtime.finishTurn(buyer!, { summary: 'consent' });
+    } finally {
+      runtime.close();
+    }
+  }, 60_000);
 
   test('a bank-app handle deposits through the town bank in a county-g2 town', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gen2-menu-'));

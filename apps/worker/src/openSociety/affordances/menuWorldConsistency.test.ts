@@ -224,6 +224,13 @@ function scanActorMenus(input: {
       const forked = forkRuntime(sourceDir);
       try {
         forked.beginTurn(actorId);
+        // A resident sees the menu before using its handle: the look records the terms now on
+        // the line as the baseline `do` compares against.
+        forked.invoke(actorId, {
+          name: 'affordances.look',
+          arguments: { ...(app === undefined ? {} : { app }), more: true },
+          requestId: `scan-look-${scenario}-${actorId}-${item.handle}`,
+        });
         const res = forked.invoke(actorId, {
           name: 'affordances.do',
           arguments: {

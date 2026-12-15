@@ -461,6 +461,8 @@ const counters: AffordanceProvider = {
             identity: ['counter', o.id],
             snapshot: [o.revision, o.unitPrice],
             unitPriceCents: Math.round(o.unitPrice),
+            priceSide: 'pay',
+            ...(o.shelf === undefined ? {} : { availableQuantity: o.shelf }),
             label: `买 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
             needs: 'quantity',
             call: ({ quantity, newId }) => ({
@@ -477,6 +479,8 @@ const counters: AffordanceProvider = {
                 identity: ['counter-for', o.id, e.enterpriseId],
                 snapshot: [o.revision, o.unitPrice],
                 unitPriceCents: Math.round(o.unitPrice),
+                priceSide: 'pay',
+                ...(o.shelf === undefined ? {} : { availableQuantity: o.shelf }),
                 label: `以${e.name}的名义进 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}，架上 ${o.shelf ?? 0}；店里现金 ${yuanText(Math.round(e.balance))}，货进店里库存）`,
                 needs: 'quantity',
                 call: ({ quantity, newId }) => ({
@@ -597,6 +601,7 @@ function clinicAffordances(c: AffordanceContext): Affordance[] {
         identity: ['see-doctor', place],
         snapshot: [feePerHour],
         unitPriceCents: feePerHour,
+        priceSide: 'pay',
         label: `在这里看病，${staff.map((id) => `${nameOf(c, id)}（${w.agents[id]?.job ?? ''}）`).join('、')}在班，诊费每小时 ${yuanText(feePerHour)}，交给镇财政；默认 1 小时（数量写小时数）`,
         needs: 'quantity',
         call: ({ quantity }) => ({
@@ -803,6 +808,7 @@ const market: AffordanceProvider = {
           identity: ['counter-elsewhere', o.id],
           snapshot: [o.revision, o.unitPrice],
           unitPriceCents: Math.round(o.unitPrice),
+          priceSide: 'none',
           label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${goodLabelOf(c, o.commodity)} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买`,
           call: () => ({ name: 'world.move', arguments: { targetLocationId: place } }),
         });
@@ -825,6 +831,9 @@ const market: AffordanceProvider = {
           identity: ['order', o.id, step[0]],
           snapshot: [o.revision],
           unitPriceCents: Math.round(o.total),
+          priceSide:
+            step[0] === 'orders.accept' ? 'receive' : step[0] === 'orders.pay' ? 'pay' : 'none',
+          availableQuantity: o.quantity,
           label: `订单 ${goodLabelOf(c, o.commodity)} ${o.quantity}（${nameOf(c, o.buyerId === c.actorId ? o.sellerId : o.buyerId)}）：${step[1]}`,
           call: () => ({ name: step[0], arguments: { id: o.id, expectedRevision: o.revision } }),
         });
@@ -915,6 +924,7 @@ const jobs: AffordanceProvider = {
           identity: ['join', e.enterpriseId],
           snapshot: [posting.wageOffer, posting.openSlots],
           unitPriceCents: Math.round(posting.wageOffer),
+          priceSide: 'receive',
           label: `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
           call: () =>
             c.state.agreements === undefined || shop === undefined
@@ -1569,6 +1579,8 @@ const outside: AffordanceProvider = {
             identity: ['outside-sell-for', e.enterpriseId, commodity],
             snapshot: [bid],
             unitPriceCents: bid,
+            priceSide: 'receive',
+            availableQuantity: Math.floor(held),
             label: `以${e.name}的名义把 ${commodity} 卖给外地（店里库存 ${Math.floor(held)}），每份约 ${yuanText(bid)}，钱进店里`,
             needs: 'quantity',
             call: ({ quantity }) =>
@@ -1611,6 +1623,8 @@ const outside: AffordanceProvider = {
             identity: ['outside-buy-for', e.enterpriseId, commodity],
             snapshot: [ask],
             unitPriceCents: ask,
+            priceSide: 'pay',
+            availableQuantity: maxQty,
             label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（店里现金 ${yuanText(Math.round(e.balance))}，最多约可买 ${maxQty} 份，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
             needs: 'quantity',
             call: ({ quantity }) =>
@@ -1658,6 +1672,7 @@ const outside: AffordanceProvider = {
           identity: ['outside-buy', pool.commodity],
           snapshot: [ask],
           unitPriceCents: ask,
+          priceSide: 'pay',
           label: `从外地买 ${pool.commodity}，每份约 ${yuanText(ask)}`,
           needs: 'quantity',
           call: ({ quantity }) =>
@@ -1680,6 +1695,8 @@ const outside: AffordanceProvider = {
             identity: ['outside-sell', pool.commodity],
             snapshot: [bid],
             unitPriceCents: bid,
+            priceSide: 'receive',
+            availableQuantity: sellable,
             label: `卖给外地 ${pool.commodity}（你有 ${sellable}），每份约 ${yuanText(bid)}`,
             needs: 'quantity',
             call: ({ quantity }) => {
@@ -2095,6 +2112,7 @@ const organisation: AffordanceProvider = {
               out.push({
                 identity: ['restock', counter.id],
                 snapshot: [units, counter.shelf ?? 0],
+                availableQuantity: units,
                 label: `把${e.name}的 ${goodLabelOf(c, commodity)} 补上柜台（店里有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
@@ -2111,6 +2129,7 @@ const organisation: AffordanceProvider = {
             out.push({
               identity: ['shelve', e.enterpriseId, commodity],
               snapshot: [units],
+              availableQuantity: units,
               label: `把${e.name}的 ${goodLabelOf(c, commodity)} 摆上柜台卖（库存 ${units}${priceHint}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
               needs: 'amount',
               call: ({ amountCents, newId, quantity }) => ({
@@ -2510,6 +2529,7 @@ const ownGoods: AffordanceProvider = {
             ? {
                 identity: ['restock-own', counter.id],
                 snapshot: [units, counter.shelf ?? 0],
+                availableQuantity: units,
                 label: `把你自己的 ${goodLabelOf(c, commodity)} 补上这里的柜台（你有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
@@ -2520,6 +2540,7 @@ const ownGoods: AffordanceProvider = {
             : {
                 identity: ['shelve-own', here, commodity],
                 snapshot: [units],
+                availableQuantity: units,
                 label: `在这里摆柜台卖你自己的 ${goodLabelOf(c, commodity)}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
                 needs: 'amount',
                 call: ({ amountCents, newId, quantity }) => ({
@@ -3108,6 +3129,7 @@ const migrantWork: AffordanceProvider = {
             identity: ['migrant-pay', m.visitorId, mine.contractId],
             snapshot: [mine.wagePerDay],
             unitPriceCents: mine.wagePerDay,
+            priceSide: 'pay',
             label: `给外来务工的 ${m.visitorId}（${m.occupation}）发工钱，每天 ${yuanText(mine.wagePerDay)}，从你账上付（数量写天数）`,
             needs: 'quantity',
             call: ({ quantity }) =>

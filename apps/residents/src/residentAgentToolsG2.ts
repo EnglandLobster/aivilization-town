@@ -38,7 +38,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'do',
     description:
-      'Do one action from your menu by its handle (the handle stays the same when price or shelf changes). quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit. A success answers with the present menu (menuNow).',
+      'Do one action from your menu by its handle (the handle stays the same when price or shelf changes). A price worse than what you saw on the menu (higher when you buy, lower when you sell) is refused with the new price and current menu line, so decide with maxPrice or another do; a short stock says how many are available. quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit. A success answers with the present menu (menuNow).',
     parameters: obj(
       {
         handle: s('e.g. hk3x97q', 16),
@@ -650,9 +650,22 @@ function refusalNext(result: unknown): Record<string, unknown> {
     };
   if (error === 'quantity-unreadable')
     return { next: 'quantity 写正数（如 2 或 1.5），不是文字/时间；不写就是 1。' };
-  if (error === 'terms-changed')
+  const detailNext =
+    data !== null &&
+    typeof data === 'object' &&
+    typeof (data as { next?: unknown }).next === 'string'
+      ? (data as { next: string }).next
+      : undefined;
+  if (
+    error === 'terms-changed' ||
+    error === 'price-above-your-limit' ||
+    error === 'quantity-not-enough' ||
+    error === 'terms-not-seen'
+  )
     return {
-      next: '价格或条件变了，句柄没变：接受现价就再 do 同一句柄并带 maxPrice（如 "15 元"）；不接受就换菜单里别的。',
+      next:
+        detailNext ??
+        '价格/库存变了，句柄没变：看清返回的现价和当前菜单项再决定；接受现价就按提示再 do，不接受就换别的。',
     };
   if (error === 'unknown-guide-page')
     return {

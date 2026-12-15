@@ -329,6 +329,7 @@ export const w3CommerceProvider: AffordanceProvider = {
             out.push({
               identity: ['w3-card-redeem', card.cardId],
               snapshot: [card.remainingUses],
+              availableQuantity: card.remainingUses,
               label: `核销预付卡 ${card.cardId}（${b?.serviceText ?? '套餐'}，剩 ${card.remainingUses}/${card.totalUses} 次）：quantity=核销次数`,
               call: ({ quantity }) =>
                 feature('card.redeem', {

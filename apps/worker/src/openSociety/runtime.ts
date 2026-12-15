@@ -77,6 +77,7 @@ import {
   placeMenuFor,
   routeAffordanceDo,
 } from './affordances/affordanceTools';
+import type { SeenTerms } from './affordances/affordances';
 import { g2Enabled } from './g2FeatureSelection';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs } from './units/humanUnits';
@@ -341,6 +342,39 @@ export class OpenSocietyRuntime {
   /** The latest day the children's keep was settled (the journal guards a restart). */
   private wardSupportDay = -1;
   private recoveringBody = false;
+  /**
+   * Terms last shown to each resident, by handle: what a buyer/seller saw on a menu line. A later
+   * `do` compares the live price and stock against this baseline; it is a read-model memory, not
+   * a world fact and is never journalled.
+   */
+  private readonly seenTermsByActor = new Map<string, Map<string, SeenTerms>>();
+  private seenTermsFor(actorId: string): Map<string, SeenTerms> {
+    let map = this.seenTermsByActor.get(actorId);
+    if (map === undefined) {
+      map = new Map<string, SeenTerms>();
+      this.seenTermsByActor.set(actorId, map);
+    }
+    return map;
+  }
+  private rememberMenuTerms(
+    actorId: string,
+    items: readonly {
+      readonly handle: string;
+      readonly unitPriceCents?: number;
+      readonly availableQuantity?: number;
+    }[],
+  ): void {
+    const map = this.seenTermsFor(actorId);
+    for (const item of items) {
+      if (item.unitPriceCents === undefined && item.availableQuantity === undefined) continue;
+      map.set(item.handle, {
+        ...(item.unitPriceCents === undefined ? {} : { unitPriceCents: item.unitPriceCents }),
+        ...(item.availableQuantity === undefined
+          ? {}
+          : { availableQuantity: item.availableQuantity }),
+      });
+    }
+  }
   /**
    * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
    * carries `brainTiers`; undefined for every other town, whose commits are then exactly as before.
@@ -755,7 +789,13 @@ export class OpenSocietyRuntime {
     });
   }
   context(actorId: string) {
-    const context = buildOpenResidentContext(this.state, this.manifest, actorId, this.policies());
+    const context = buildOpenResidentContext(
+      this.state,
+      this.manifest,
+      actorId,
+      this.policies(),
+      (items) => this.rememberMenuTerms(actorId, items),
+    );
     // money-cents-v1: the resident reads world amounts in 元.
     return residentMoneyView(
       context,
@@ -1180,6 +1220,8 @@ export class OpenSocietyRuntime {
           policies: this.policies(),
           actorId,
           request,
+          seenTerms: this.seenTermsFor(actorId),
+          observeMenu: (items) => this.rememberMenuTerms(actorId, items),
         });
         request = routedDo.request;
         doApp = routedDo.menuApp ?? doAppArg;
@@ -1332,6 +1374,7 @@ export class OpenSocietyRuntime {
             policies: this.policies(),
             actorId,
             args,
+            observeMenu: (items) => this.rememberMenuTerms(actorId, items),
           }),
           effects: {},
         };
@@ -1811,9 +1854,19 @@ export class OpenSocietyRuntime {
     // gen2: a done handle answers with the menu here as it now stands, so the next step needs no
     // look (round 7: 62 looks came straight after a do). A reading, not journalled.
     if (viaDo && committed.ok && this.state.affordanceMenu !== undefined) {
+      const observe = (items: Parameters<typeof this.rememberMenuTerms>[1]) =>
+        this.rememberMenuTerms(actorId, items);
       const menu =
         doApp === undefined
-          ? placeMenuFor(this.state, this.manifest, this.townDefinition, this.policies(), actorId)
+          ? placeMenuFor(
+              this.state,
+              this.manifest,
+              this.townDefinition,
+              this.policies(),
+              actorId,
+              false,
+              observe,
+            )
           : appMenuFor(
               this.state,
               this.manifest,
@@ -1821,6 +1874,8 @@ export class OpenSocietyRuntime {
               this.policies(),
               actorId,
               doApp,
+              false,
+              observe,
             );
       return {
         ...committed,

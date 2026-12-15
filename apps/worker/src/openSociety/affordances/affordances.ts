@@ -4,12 +4,14 @@
  *
  * A handle names the action itself (the seller's counter for this good, eating this food here)
  * and does not change when its price, shelf or revision changes: what it does is the same. The
- * engine recomputes the menu when the handle is used: changed terms run only within the tolerance
- * the resident gave (`maxPrice`), otherwise the call is refused with the current line and its
- * handle (the same handle). Mechanical revisions never reach the model. Menus are read models:
- * they write no fact, are listed in physical order (newest counter first, the same rule as what is
- * seen nearby) and never ranked or recommended. Providers are one per domain; a new kind of place
- * or app adds a provider, not a tool.
+ * engine remembers the terms the resident last saw for a handle: a price no worse than those
+ * terms runs; a higher price for a buyer, or a lower price for a seller, is refused with the new
+ * price and current line (the same handle), and an explicit `maxPrice` is a ceiling for a buyer.
+ * A quantity the current stock cannot cover is refused saying how much is available. Mechanical
+ * revisions never reach the model. Menus are read models: they write no fact, are listed in
+ * physical order (newest counter first, the same rule as what is seen nearby) and never ranked or
+ * recommended. Providers are one per domain; a new kind of place or app adds a provider, not a
+ * tool.
  */
 import { createHash } from 'node:crypto';
 import { isAgentOnOutwork, type WorldCommandPolicies } from '@aivilization/world';
@@ -19,7 +21,19 @@ import { OPEN_SOCIETY_TOOLS_BY_NAME } from '../catalog';
 import { capacityRefusal, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { readCents, readQuantity } from '../units/humanUnits';
+import { readCents, readQuantity, yuanText } from '../units/humanUnits';
+
+/** Terms the resident last saw on a menu line for one handle (kept by the runtime's menu view). */
+export type SeenTerms = {
+  readonly unitPriceCents?: number;
+  readonly availableQuantity?: number;
+};
+
+/**
+ * Who a price is good for: a buyer pays (a higher price is worse), a seller receives (a lower
+ * price is worse), `none` is informational (moving to a counter, confirming a fixed order).
+ */
+export type PriceSide = 'pay' | 'receive' | 'none';
 
 export type Affordance = {
   /** What the action is, stable across price changes. */
@@ -27,8 +41,12 @@ export type Affordance = {
   /** The terms now; a change of these is a change of handle. */
   readonly snapshot: unknown;
   readonly label: string;
-  /** The unit price now, cents, for a priced action (the tolerance compares it). */
+  /** The unit price now, cents, for a priced action. */
   readonly unitPriceCents?: number;
+  /** Whether the resident pays (buyer) or receives (seller) the price; default `pay`. */
+  readonly priceSide?: PriceSide;
+  /** How many units the current stock/limit can actually supply for `quantity` now. */
+  readonly availableQuantity?: number;
   /** What `do` also needs: a quantity (default 1) or an amount in 元. */
   readonly needs?: 'quantity' | 'amount';
   /**
@@ -180,8 +198,10 @@ export function menuLines(
 }
 
 /**
- * The call `do(handle)` makes, decided on the current state: the same snapshot, or the same action
- * at a changed price within `maxPrice`. Otherwise a refusal naming what changed, with the new line.
+ * The call `do(handle)` makes, decided on the current state and the terms the resident last saw.
+ * A buyer's price no higher than seen (or an explicit maxPrice covering it) and a seller's price
+ * no lower than seen run; the opposite is refused with the new price and current line. A quantity
+ * above what the stock covers is refused with the available amount. Mechanical revisions run.
  */
 export function resolveHandle(input: {
   readonly items: readonly (Affordance & { readonly handle: string })[];
@@ -194,6 +214,11 @@ export function resolveHandle(input: {
   readonly text?: unknown;
   readonly requestId: string;
   readonly actorId: string;
+  /**
+   * Terms last shown to this resident, by handle. Supplied by the live runtime (which records
+   * every menu view); undefined when a caller has no menu view to compare against.
+   */
+  readonly seenTerms?: ReadonlyMap<string, SeenTerms>;
 }): {
   readonly call: { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };
   readonly label: string;
@@ -201,6 +226,9 @@ export function resolveHandle(input: {
   readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
 } {
   const handle = input.handle.trim().replace(/^\[|\]$/gu, '');
+  const maxCents = input.maxPrice === undefined ? undefined : readCents(input.maxPrice);
+  if (input.maxPrice !== undefined && maxCents === undefined)
+    throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });
   let item = input.items.find((candidate) => candidate.handle === handle);
   let priceChanged: { fromCents?: number; toCents: number } | undefined;
   if (item === undefined) {
@@ -211,28 +239,53 @@ export function resolveHandle(input: {
       throw new ToolRefusal('handle-not-here', {
         note: '这件事现在不在你的菜单里了：可能卖空了、关门了、已经做完了、你换了地方，或你此刻正忙。请看下面此刻能做的事，直接换一个句柄，不必先 look。',
       });
-    const maxCents = input.maxPrice === undefined ? undefined : readCents(input.maxPrice);
-    if (input.maxPrice !== undefined && maxCents === undefined)
-      throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });
-    // A handle names the action, not the warehouse row behind it: a restock, a changed shelf or
-    // a new revision keeps the same action and runs at today's price. A resident who gave a
-    // maxPrice still gets the refusal when today's price is above it.
-    if (
-      same.unitPriceCents !== undefined &&
-      maxCents !== undefined &&
-      same.unitPriceCents > maxCents
-    )
-      throw new ToolRefusal('terms-changed', {
-        now: `[${same.handle}] ${same.label}`,
-        next: '条件变了，句柄没变：接受现价就把 maxPrice 放宽（如 "15 元"）；不接受就换别的。',
-      });
     item = same;
-    if (same.unitPriceCents !== undefined) priceChanged = { toCents: same.unitPriceCents };
-  } else if (input.maxPrice !== undefined) {
-    const maxCents = readCents(input.maxPrice);
-    if (maxCents === undefined) throw new ToolRefusal('max-price-in-yuan', { example: '15 元' });
-    if (item.unitPriceCents !== undefined && item.unitPriceCents > maxCents)
-      throw new ToolRefusal('price-above-your-limit', { now: `[${item.handle}] ${item.label}` });
+  }
+  if (item.unitPriceCents !== undefined) {
+    const side = item.priceSide ?? 'pay';
+    const line = `[${item.handle}] ${item.label}`;
+    if (side !== 'none') {
+      const seenPrice =
+        input.seenTerms?.get(item.handle)?.unitPriceCents ??
+        input.seenTerms?.get(handle)?.unitPriceCents;
+      if (side === 'pay' && maxCents !== undefined && item.unitPriceCents > maxCents)
+        throw new ToolRefusal('price-above-your-limit', {
+          handle: item.handle,
+          now: line,
+          maxPrice: yuanText(maxCents),
+          currentPrice: yuanText(item.unitPriceCents),
+          next: `现价 ${yuanText(item.unitPriceCents)} 高于你给的 maxPrice ${yuanText(maxCents)}；不接受就换别的，接受就把 maxPrice 提到不低于现价。`,
+        });
+      const ceilingCovers =
+        side === 'pay' && maxCents !== undefined && item.unitPriceCents <= maxCents;
+      if (input.seenTerms !== undefined && seenPrice === undefined && !ceilingCovers)
+        throw new ToolRefusal('terms-not-seen', {
+          handle: item.handle,
+          now: line,
+          currentPrice: yuanText(item.unitPriceCents),
+          next: '你还没看过这一项现在的价格：先 look 看当前菜单（或看醒来菜单），再决定 do 不 do。',
+        });
+      if (seenPrice !== undefined) {
+        if (side === 'pay' && item.unitPriceCents > seenPrice && !ceilingCovers)
+          throw new ToolRefusal('terms-changed', {
+            handle: item.handle,
+            now: line,
+            previousPrice: yuanText(seenPrice),
+            currentPrice: yuanText(item.unitPriceCents),
+            next: `价格涨了：你看菜单时每份 ${yuanText(seenPrice)}，现在每份 ${yuanText(item.unitPriceCents)}。按现价成交就给 maxPrice（如 "${yuanText(item.unitPriceCents)}"）再 do，或再 do 同一句柄看新价；不接受就换别的。`,
+          });
+        if (side === 'receive' && item.unitPriceCents < seenPrice)
+          throw new ToolRefusal('terms-changed', {
+            handle: item.handle,
+            now: line,
+            previousPrice: yuanText(seenPrice),
+            currentPrice: yuanText(item.unitPriceCents),
+            next: `收购/成交价降了：你看菜单时 ${yuanText(seenPrice)}，现在 ${yuanText(item.unitPriceCents)}。按现价成交就再 do 同一句柄（看到这句新价后）；不接受就换别的。`,
+          });
+      }
+      if (seenPrice !== undefined && item.unitPriceCents !== seenPrice)
+        priceChanged = { fromCents: seenPrice, toCents: item.unitPriceCents };
+    }
   }
   const quantityInput =
     input.quantity === undefined && item.needs !== 'amount' ? input.amount : input.quantity;
@@ -265,6 +318,14 @@ export function resolveHandle(input: {
       line: `[${item.handle}] ${item.label}`,
       got: { amount: input.amount, quantity: input.quantity, text: input.text },
       next: '这一行要 amount（金额，写成 "500 元" 这样的元数）；quantity 是数量，不是钱。',
+    });
+  if (item.availableQuantity !== undefined && quantity > item.availableQuantity + 1e-9)
+    throw new ToolRefusal('quantity-not-enough', {
+      handle: item.handle,
+      now: `[${item.handle}] ${item.label}`,
+      requested: quantity,
+      available: item.availableQuantity,
+      next: `你要 ${quantity} 份，现在只够 ${item.availableQuantity} 份；把 quantity 改成 ${item.availableQuantity} 或更少，或换别的。`,
     });
   const to = typeof input.to === 'string' && input.to.trim() !== '' ? input.to.trim() : undefined;
   const when =

@@ -1,7 +1,12 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourseV2/legalCapacity';
-import { appMenuCounts, placeMenuFor, withAnswerHandles } from './affordances/affordanceTools';
+import {
+  appMenuCounts,
+  placeMenuFor,
+  withAnswerHandles,
+  type MenuObserver,
+} from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
@@ -123,6 +128,7 @@ export function buildOpenResidentContext(
   manifest: OpenSocietyManifest,
   actorId: string,
   policies: WorldCommandPolicies,
+  observeMenu?: MenuObserver,
 ) {
   const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
@@ -247,7 +253,15 @@ export function buildOpenResidentContext(
   const placeMenu =
     state.affordanceMenu === undefined
       ? undefined
-      : placeMenuFor(state, manifest, townDefinitionOf(manifest), policies, actorId, true);
+      : placeMenuFor(
+          state,
+          manifest,
+          townDefinitionOf(manifest),
+          policies,
+          actorId,
+          true,
+          observeMenu,
+        );
   const appMenus =
     state.affordanceMenu === undefined
       ? undefined

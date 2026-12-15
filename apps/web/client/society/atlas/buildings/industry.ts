@@ -307,3 +307,48 @@ export function waterWorks(m: Miniatures, site: AtlasSite) {
   m.bulb(1.87, 6.79, -1.5, 0.22, '#ff605c', '#ff2028');
   return 7;
 }
+
+// Track-side freight yard with overhead gantry and ribbed containers.
+export function freightStation(m: Miniatures, site: AtlasSite) {
+  for (const s of sides) {
+    m.box(slate, 3 * s, 2, 0, 0.3, 4, 0.35);
+    m.box(gold, 3 * s, 2, -1.5, 0.28, 4, 0.29);
+    m.box(gold, s * 3, 4, -0.75, 0.46, 0.32, 2.1);
+    m.box(slate, 0, 0.15, s * 1.3, 7.3, 0.15, 0.14);
+    m.box(wood, 0, 0.14, s * 1.6, 7.3, 0.15, 0.12);
+    m.box(s > 0 ? brick : fir, 1.65 * s, 1, -2, 2.95, 1.85, 1.45);
+    for (let i = -5; i <= 5; i++)
+      m.box(s > 0 ? red : blue, 1.65 * s + i * 0.24, 1, -1.25, 0.07, 1.71, 0.07);
+    m.box(snow, 1.65 * s, 2, -2, 3.1, 0.2, 1.55);
+  }
+  m.box(gold, 0, 4, 0, 7, 0.55, 0.44);
+  m.box(snow, 0, 4.34, 0, 7.1, 0.15, 0.48);
+  m.sign(site.name, 0, 4.1, 0.26, 2.87, 0.9, slate);
+  m.box(slate, -1, 3, 0, 0.07, 1.5, 0.08);
+  m.part('ring', gold, -1, 2.13, 0, 0.46, 0.46, 0.53);
+  crates(m, 1.9, 2.1);
+  truck(m, -1.65, 1.03, red);
+  return 4.65;
+}
+
+export function passengerStation(m: Miniatures, site: AtlasSite) {
+  walls(m, '#ad553b', 0, -0.28, 6.55, 3.64, 2.8);
+  roof(m, 0, 3.65, -1.68, 6.55, 2.8, 1.34, fir, true);
+  door(m, 0, -0.28, fir, 1.35);
+  for (const s of sides) {
+    windowPane(m, s * 1.99, 1.39, -0.28, 1.88, 1.51);
+    m.box(fir, s * 3.15, 1.35, 1, 0.14, 2.7, 0.15);
+  }
+  m.box(fir, 0, 2.7, 0.49, 6.94, 0.16, 1.89);
+  m.box(snow, 0, 2.84, 0.49, 7, 0.14, 1.98);
+  m.sign(site.name, 0, 3.47, -0.17, 3.81, 0.98, fir);
+  m.box(cream, 0, 1.09, 2.2, 5.49, 1.61, 1.57);
+  m.box(fir, 0, 0.66, 2.2, 5.54, 0.48, 1.61);
+  for (let i = -3; i <= 3; i++) m.box(blue, i * 0.74, 1.43, 3, 0.66, 0.67, 0.04);
+  for (const s of sides) {
+    m.box(blue, s * 2.76, 1.45, 2.2, 0.05, 0.69, 1.41);
+    m.bulb(2.8, 0.76, 2.2 + s * 0.52, 0.16);
+    m.part('post', '#24314a', s * 1.76, 0.49, 2.98, 0.79, 0.23, 0.79, 0, 0, Math.PI / 2);
+  }
+  return 5.1;
+}

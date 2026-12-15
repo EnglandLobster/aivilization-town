@@ -9,11 +9,18 @@ import { createSocietyClient } from './store';
 import { CivApp, isCivSocietyView } from './civ';
 import './society.css';
 
+const CountyApp = lazy(() => import('./atlas/county/CountyApp'));
 const AtlasApp = lazy(() => import('./atlas/AtlasApp'));
 
 export function SocietyApp() {
   // W5: `?civ=1` is the multi-town comparison, a separate read-only document.
   if (isCivSocietyView(window.location.search)) return <CivApp />;
+  if (new URLSearchParams(window.location.search).get('view') === 'county')
+    return (
+      <Suspense fallback={<p>正在载入县域总图…</p>}>
+        <CountyApp />
+      </Suspense>
+    );
   if (new URLSearchParams(window.location.search).get('view') === 'town')
     return (
       <Suspense fallback={<p>正在载入冬日小镇…</p>}>

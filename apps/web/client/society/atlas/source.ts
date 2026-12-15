@@ -6,16 +6,21 @@ export async function readAtlas(
   commit: number | null,
   resident: string | undefined,
   signal: AbortSignal,
+  town?: string,
 ): Promise<TownAtlas> {
   const params = new URLSearchParams();
   if (commit !== null) params.set('commit', String(commit));
   if (resident) params.set('resident', resident);
-  const response = await fetch('/observer/v1/atlas?' + params.toString(), {
-    method: 'GET',
-    headers: { authorization: 'Bearer ' + token },
-    cache: 'no-store',
-    signal,
-  });
+  if (town) params.set('town', town);
+  const response = await fetch(
+    (town ? '/api/civ/atlas?' : '/observer/v1/atlas?') + params.toString(),
+    {
+      method: 'GET',
+      headers: { authorization: 'Bearer ' + token },
+      cache: 'no-store',
+      signal,
+    },
+  );
   if (!response.ok)
     throw new Error(
       [401, 403].includes(response.status)

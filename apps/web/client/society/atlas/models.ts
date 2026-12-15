@@ -28,6 +28,8 @@ import {
 import { homes, inn } from './buildings/homes';
 import {
   brickworks,
+  passengerStation,
+  freightStation,
   carpentry,
   cement,
   forge,
@@ -199,6 +201,8 @@ export function buildingModel(
 ): BuildingModel {
   const exact = overrides.get(site.id) ?? models.get(site.id);
   if (exact) return exact;
+  if (site.locationId?.endsWith(':passenger-station')) return passengerStation;
+  if (site.locationId?.endsWith(':freight-station')) return freightStation;
   if (site.building?.status === 'under-construction') return worksite;
   if (site.building?.uses?.length) return newBuilding;
   const firm = site.firms[0];

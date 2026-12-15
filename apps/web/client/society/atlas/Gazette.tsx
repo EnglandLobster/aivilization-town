@@ -1,3 +1,4 @@
+import { CountyNotes } from './county/context';
 import { ChevronLeft, ChevronRight, Newspaper, X } from 'lucide-react';
 import type { TownAtlas } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
@@ -71,6 +72,7 @@ export function Gazette({
           回到本日快报
         </button>
       )}
+      {daily && <CountyNotes data={data} />}
       {mode === '新房' && <p>含已竣工的住宅、商用楼等新建筑。</p>}
       {mode === '新来' && <p>统计新加入的居民。出生另计，入籍前的经历见「务工」。</p>}
       {mode === '镇务' &&
@@ -86,7 +88,7 @@ export function Gazette({
               <ChevronRight />
             </button>
           ))}
-      {rows.length ? list(rows) : <p>截至这一刻，暂无{daily ? '可刊登的消息' : mode + '记录'}。</p>}
+      {rows.length ? list(rows) : <p>截至这一刻，暂无{daily ? '其他镇内消息' : mode + '记录'}。</p>}
       {rest.length > 0 && (
         <details>
           <summary>其余 {rest.length} 条消息</summary>

@@ -10,7 +10,28 @@
  * answers every path with a named 404.
  */
 import { observeCivilization } from '@aivilization/worker';
-import type { ObserverResponse } from './routes';
+import { join } from 'node:path';
+import {
+  countyMembers,
+  createTownObserver,
+  readCountyAtlas,
+  type TownObserver,
+} from '@aivilization/worker/observation';
+import { serveObserverRequest, type ObserverResponse } from './routes';
+
+// Keep at most one additional town in memory per server, even for a large replay.
+export function memberAtlasReader(main: TownObserver) {
+  let cached: TownObserver | undefined;
+  return (path: string) => {
+    if (main.history.root === path) return main;
+    if (cached?.history.root !== path)
+      cached = createTownObserver({
+        root: path,
+        keyframeEveryCommits: main.history.keyframeEveryCommits,
+      });
+    return cached;
+  };
+}
 
 export const CIV_OBSERVER_PREFIX = '/api/civ/';
 
@@ -24,6 +45,7 @@ export function serveCivObserverRequest(input: {
   readonly respond: ObserverResponse;
   /** The civilization directory; absent when the observed town belongs to none. */
   readonly root?: string;
+  readonly member?: ReturnType<typeof memberAtlasReader>;
 }): void {
   if (input.method !== 'GET') {
     input.respond(405, { error: 'observer-read-only', allowed: ['GET'] });
@@ -31,6 +53,21 @@ export function serveCivObserverRequest(input: {
   }
   if (input.root === undefined) {
     input.respond(404, { error: 'civ-observer-root-not-wired' });
+    return;
+  }
+  if (input.url.pathname === '/api/civ/county') {
+    input.respond(200, readCountyAtlas(input.root));
+    return;
+  }
+  if (input.url.pathname === '/api/civ/atlas' && input.member) {
+    const id = countyMembers.find((t) => t === input.url.searchParams.get('town'));
+    if (!id) {
+      input.respond(404, { error: 'county-member-unknown' });
+      return;
+    }
+    const url = new URL(input.url);
+    url.pathname = '/observer/v1/atlas';
+    serveObserverRequest({ ...input, url, observer: input.member(join(input.root, 'towns', id)) });
     return;
   }
   if (input.url.pathname === `${CIV_OBSERVER_PREFIX}observe`) {

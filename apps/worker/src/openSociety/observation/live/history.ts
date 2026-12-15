@@ -1,3 +1,4 @@
+import { isResidentPresent } from '@aivilization/world';
 import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
 import type {
   AtlasMap,
@@ -17,6 +18,7 @@ import { observerCurrency, observerDayLengthMs } from './source';
 import { committedTradeRecords } from './trades';
 
 type StageRecord = {
+  readonly absent?: true;
   readonly stage: string;
   readonly since: number;
   readonly detail?: string;
@@ -72,6 +74,7 @@ function locationOf(state: OpenSocietyState, residentId: string): string {
 function stageOf(state: OpenSocietyState, residentId: string): StageRecord {
   const view = residentActivityStage(state, residentId);
   return {
+    ...(!isResidentPresent(state.world, residentId) ? { absent: true as const } : {}),
     stage: view.stage,
     since: view.since,
     ...(view.detail === undefined ? {} : { detail: view.detail }),
@@ -360,8 +363,12 @@ export class ObservationHistory {
     for (const residentId of residents) {
       const next = stageOf(state, residentId);
       const previous = this.stages.get(residentId);
+      // A legal record can remain at home for the whole stay abroad. End its last activity
+      // at departure and reopen the timeline only when this town records the return.
+      if (next.absent && previous?.absent) continue;
       if (
         previous !== undefined &&
+        previous.absent === next.absent &&
         previous.stage === next.stage &&
         previous.since === next.since &&
         previous.locationId === next.locationId &&

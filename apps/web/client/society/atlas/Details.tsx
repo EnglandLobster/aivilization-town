@@ -1,3 +1,4 @@
+import { Passport } from './county/context';
 import type { AtlasSite, TownAtlas } from '@aivilization/observability';
 import { Crosshair, MapPin, Store, X, Users, ChevronRight, Search } from 'lucide-react';
 import { useState } from 'react';
@@ -469,6 +470,7 @@ function Diary({
           {follow ? '跟随中' : '跟随'}
         </button>
       </header>
+      <Passport id={id} data={data} />
       <div className="at-tags">
         {news.roles.get(id)?.map((role) => (
           <span key={role}>{role}</span>

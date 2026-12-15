@@ -11,7 +11,7 @@ import {
 import { resolveResidentListener } from '../residentListener';
 import { observerProviders } from './providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './routes';
-import { isCivObserverPath, serveCivObserverRequest } from './civRoutes';
+import { isCivObserverPath, memberAtlasReader, serveCivObserverRequest } from './civRoutes';
 
 export type ObserverAsset = {
   readonly path: string;
@@ -103,6 +103,7 @@ export async function startObserverServer(options: ObserverServerOptions) {
       ? {}
       : { brainCostProvider: provided.brainCostProvider }),
   });
+  const member = memberAtlasReader(observer);
   const civRoot = options.civRoot ?? civilizationRootOf(options.root);
   const assets = new Map<string, ObserverAsset>();
   for (const asset of options.assets ?? []) assets.set(asset.path, asset);
@@ -127,6 +128,7 @@ export async function startObserverServer(options: ObserverServerOptions) {
           return;
         }
         serveCivObserverRequest({
+          member,
           method: request.method ?? 'GET',
           url,
           respond: (status, value) => respondJson(response, status, value),

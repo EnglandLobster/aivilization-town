@@ -1,3 +1,4 @@
+import { isResidentPresent } from '@aivilization/world';
 import type {
   TownAtlas,
   SocietyBrainLayer,
@@ -230,6 +231,7 @@ function activityTimeline(
   const transitions = history.transitionsFor(residentId, from, to, commit);
   const entries: SocietyTimelineEntry[] = [];
   for (const [index, transition] of transitions.entries()) {
+    if (transition.absent) continue;
     const at = Math.max(transition.at, from);
     const next = transitions[index + 1];
     const until = Math.min(next?.at ?? to, to);
@@ -616,7 +618,7 @@ export function observationAtlas(
   const keyframes = history.atlasThrough(commit);
   const offices = officeHolders(state);
   const people = residentIdsOf(state)
-    .filter((id) => Object.hasOwn(state.world.agents, id))
+    .filter((id) => Object.hasOwn(state.world.agents, id) && isResidentPresent(state.world, id))
     .map((id) => {
       const journey = journeyOf(state, id);
       const office = offices.get(id),
@@ -638,7 +640,9 @@ export function observationAtlas(
       ...overviewOf(state, history, commit),
       population: {
         residents: people.length,
-        visitors: Object.keys(state.world.agents).length - people.length,
+        visitors:
+          Object.keys(state.world.agents).filter((id) => isResidentPresent(state.world, id))
+            .length - people.length,
       },
     },
     keyframes,

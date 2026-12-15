@@ -335,6 +335,12 @@ export function atlasMoment(
       const agent = world.agents[id];
       if (
         !previous.arrivedResidents?.[id] &&
+        !events.some(
+          (e) =>
+            e.type === 'ResidentArrivedFromTown' &&
+            e.payload.journey.actorId === id &&
+            (e.payload.journey.mode === 'sojourn' || e.payload.journey.returning),
+        ) &&
         agent &&
         !facts.some((f) => f.kind === 'birth' && f.id === id)
       )
@@ -367,7 +373,14 @@ export function atlasMoment(
     }
   }
   const boundary =
-    events.some((e) => e.type === 'AgentEmigrated' || e.type === 'BuiltStockDemolished') ||
+    events.some(
+      (e) =>
+        e.type === 'ResidentArrivedFromTown' ||
+        e.type === 'ResidentDepartedForTown' ||
+        e.type === 'InterTownShipmentArrived' ||
+        e.type === 'AgentEmigrated' ||
+        e.type === 'BuiltStockDemolished',
+    ) ||
     (previous.world.publicGovernance?.authority.offices &&
       Object.values(previous.world.publicGovernance.authority.offices.seats).some(
         (s) => s.holder && !world.publicGovernance?.authority.offices?.seats[s.officeId]?.holder,

@@ -293,3 +293,35 @@ test('a winner is reported from the actual tally before taking office', () => {
     { kind: 'election', id, title: '镇长', valid: 7, votes: 3 },
   ]);
 });
+
+test('a temporary arrival is a replay boundary without a new-resident announcement', () => {
+  const { state, id } = town();
+  const after = {
+    ...state,
+    arrivedResidents: { [id]: { id, displayName: id, background: 'dependent' } },
+  };
+  const arrival = createEventEnvelope({
+    ...base,
+    type: 'ResidentArrivedFromTown',
+    payload: {
+      envelopeId: 'in',
+      at: 0,
+      journey: {
+        journeyId: 'j',
+        actorId: id,
+        fromTown: 'lingkou',
+        toTown: 'hewan',
+        mode: 'sojourn',
+        returning: false,
+        cashCents: 0,
+        fareCents: 0,
+        departsAt: 0,
+        arrivesAt: 0,
+        portable: { licenses: [], skillTiers: {} },
+        portableDigest: 'd',
+        memorySummary: '',
+      },
+    } as const,
+  });
+  expect(atlasMoment(state, after, 3, [], [arrival])).toEqual({ at: 0, commit: 3 });
+});

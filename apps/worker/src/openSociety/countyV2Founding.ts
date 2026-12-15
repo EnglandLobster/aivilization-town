@@ -20,6 +20,7 @@ import {
 } from '@aivilization/content/countyTown2024V2';
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import { civV5OpeningOfDefinition } from '@aivilization/content/civilization2024V5';
+import { civG2OpeningOfDefinition } from '@aivilization/content/civilization2024G2';
 import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 
 /**
@@ -32,6 +33,7 @@ export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2O
     countyV2OpeningOfDefinition(definition) ??
     countyV3OpeningOfDefinition(definition) ??
     civV5OpeningOfDefinition(definition) ??
+    civG2OpeningOfDefinition(definition) ??
     countyG2OpeningOfDefinition(definition)
   );
 }
@@ -44,7 +46,11 @@ export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2O
 export function countyV3FamilyOpeningOfDefinition(
   definition: TownDefinition,
 ): CountyV2Opening | undefined {
-  return countyV3OpeningOfDefinition(definition) ?? countyG2OpeningOfDefinition(definition);
+  return (
+    countyV3OpeningOfDefinition(definition) ??
+    countyG2OpeningOfDefinition(definition) ??
+    civG2OpeningOfDefinition(definition)
+  );
 }
 
 type CountyV2FoundingSeed = {

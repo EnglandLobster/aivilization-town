@@ -13,9 +13,11 @@ import {
 import {
   readInterTownTradeState,
   receiveInterTownTradeEnvelope,
+  receiveInterTownV2Envelope,
   type EnvelopeHandlerPort,
   type EnvelopeHandlerResult,
 } from '@aivilization/world';
+import type { TownDefinition } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenSocietyEffects> = {
@@ -24,18 +26,31 @@ export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenS
     kind: CivEnvelopeKind,
     envelope: CivEnvelope,
     state: OpenSocietyState,
+    definition?: unknown,
   ): EnvelopeHandlerResult<OpenSocietyEffects> {
     const sidecar = state === undefined ? undefined : readInterTownTradeState(state.world);
     if (sidecar === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
+    const command = {
+      id: `civ-envelope:${envelope.envelopeId}`,
+      // The receipt has no resident and no manifest in reach; its facts name the civilization town.
+      simulationId: `${sidecar.civilizationId}/${sidecar.townId}`,
+      issuedAt: state.world.clock.now,
+      actorId: 'system',
+      nextSequence: state.worldSequence + 1,
+    };
+    if (sidecar.version === 'inter-town-trade-state-v2') {
+      if (definition === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
+      const result = receiveInterTownV2Envelope({
+        command,
+        projection: state.world,
+        envelope,
+        definition: definition as TownDefinition,
+      });
+      if (result.status === 'rejected') return { refused: result.reason };
+      return { worldEvents: [...result.events] };
+    }
     const result = receiveInterTownTradeEnvelope({
-      command: {
-        id: `civ-envelope:${envelope.envelopeId}`,
-        // The receipt has no resident and no manifest in reach; its facts name the civilization town.
-        simulationId: `${sidecar.civilizationId}/${sidecar.townId}`,
-        issuedAt: state.world.clock.now,
-        actorId: 'system',
-        nextSequence: state.worldSequence + 1,
-      },
+      command,
       projection: state.world,
       envelope,
     });

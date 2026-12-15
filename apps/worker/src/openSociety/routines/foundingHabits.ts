@@ -8,7 +8,7 @@
  * A day shift starts at 08:00 for its week's hours over five days; split, evening and night shifts
  * are left for the resident to write themselves.
  */
-import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { countyOpeningOfDefinition } from '../countyV2Founding';
 import type { TownDefinition } from '@aivilization/world';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { foundingRoutineDrafts } from './routineSpec';
@@ -27,7 +27,7 @@ const CONTRACTS = new WeakMap<TownDefinition, ReadonlyMap<string, Contract>>();
 function contractsOf(definition: TownDefinition): ReadonlyMap<string, Contract> {
   let contracts = CONTRACTS.get(definition);
   if (contracts === undefined) {
-    const opening = countyG2OpeningOfDefinition(definition);
+    const opening = countyOpeningOfDefinition(definition);
     contracts = new Map(
       (opening?.employmentContracts ?? []).map((contract) => [contract.employeeId, contract]),
     );

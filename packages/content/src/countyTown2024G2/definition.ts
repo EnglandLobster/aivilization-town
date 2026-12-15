@@ -15,7 +15,12 @@
  *   (`circumstances.ts`), public posts paid below the private trades of the same tier, one public
  *   opening, and a public purse that can run out.
  */
-import type { EquipmentTerms, Gen2Terms, TownDefinition } from '@aivilization/world';
+import type {
+  EquipmentTerms,
+  Gen2Terms,
+  OpeningTenancy,
+  TownDefinition,
+} from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_V2_DEFAULT_SEED,
@@ -163,7 +168,7 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
  */
 function g2Spatial(
   base: TownDefinition['spatial'],
-  n: CountyG2Size,
+  n: number,
   opening: CountyV2Opening,
 ): TownDefinition['spatial'] {
   if (base.layout !== 'explicit-areas') return base;
@@ -813,6 +818,120 @@ export function countyTownG2DefinitionFor(
         ),
         opening,
       ),
+    ),
+  );
+}
+
+/**
+ * A generation-2 definition built on an arbitrary opening transcript (a free-standing member
+ * town, not one of the single-town bands). It runs the same g2 wiring as the 150/300 branch,
+ * with the public establishment read from the opening's own contracts, without adding opening
+ * circumstances or calibrated fishbowl rents. Existing single-town definitions are untouched.
+ */
+export function countyTownG2DefinitionForOpening(
+  opening: CountyV2Opening,
+  options: {
+    readonly id: string;
+    readonly seed: string;
+    readonly generator: NonNullable<Gen2Terms['opening']>['generator'];
+    readonly publicOpenings?: Readonly<Record<string, number>>;
+    readonly passersBy?: ReturnType<typeof g2PassersBy>;
+    readonly treasury?: number;
+    readonly bankReserves?: number;
+    readonly tenancies?: readonly OpeningTenancy[];
+    readonly landRents?: ReadonlyMap<string, number>;
+  },
+): TownDefinition {
+  const n = opening.n;
+  const seed = options.seed;
+  const id = options.id;
+  const v3 = withoutFakeServiceGoods(
+    countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+  );
+  const posts = openingPublicPosts(opening, options.publicOpenings ?? {});
+  const publicOccupations = new Set(posts.map((post) => post.occupation));
+  const recruitment = v3.society.jobApplication.recruitmentCycle;
+  const occupationCapacityOverrides = Object.fromEntries(
+    v3.society.occupations.occupations
+      .filter((occupation) => !publicOccupations.has(occupation.name))
+      .map((occupation) => [occupation.name, 0] as const),
+  );
+  const social = {
+    ...v3.society,
+    jobApplication: {
+      ...v3.society.jobApplication,
+      recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
+    },
+  };
+  const institutions = {
+    ...g2Institutions(v3.institutions),
+    publicEmployment: {
+      recruitmentCapacity:
+        v3.institutions.publicEmployment?.recruitmentCapacity ?? 'per-settlement',
+      posts,
+    },
+  };
+  const base = g2SectorTax(g2Economy(v3));
+  const spatial = g2Spatial(base.spatial, n, opening);
+  const w3 = base.w3 === undefined ? undefined : g2W3(base.w3)!;
+  const withUseSpace = withG2UseSpace(
+    withG2Commons({
+      ...base,
+      ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
+      ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
+      spatial,
+      industry: G2_INDUSTRY_TERMS,
+      society: g2Society(social),
+      institutions,
+      scale: g2Scale(base.scale),
+      ...(options.treasury === undefined && options.bankReserves === undefined
+        ? {}
+        : {
+            founding: {
+              ...base.founding,
+              endowment: {
+                ...base.founding.endowment,
+                ...(options.treasury === undefined ? {} : { treasury: options.treasury }),
+                ...(options.bankReserves === undefined
+                  ? {}
+                  : { bankReserves: options.bankReserves }),
+              },
+            },
+          }),
+      gen2: {
+        ...GEN2_CLAUSES,
+        ebikes: COUNTY_G2_EBIKE_TERMS,
+        scheduling: GEN2_SCALE_SCHEDULING,
+        opening: {
+          version: 'county-opening-v1',
+          generator: options.generator,
+          size: n,
+          seed,
+        },
+        passersBy: options.passersBy ?? g2PassersBy({ noon: 0, dusk: 0 }),
+        needs: G2_LIVING_NEEDS,
+        equipment: g2Equipment(opening),
+        outwork: COUNTY_G2_OUTWORK,
+        ...SUBSTRATE_CLAUSES,
+      },
+    }),
+  );
+  const clean = withoutFakeServiceGoods(withUseSpace);
+  assertCountyG2UseSpaceAudit(clean);
+  return deepFreeze(
+    withG2StateOwned(
+      withG2GrowthClock(
+        withG2StandingCrops(
+          withOpeningTenure(
+            withDurablesInUse(clean, opening),
+            opening,
+            options.tenancies ?? [],
+            options.landRents ?? new Map(),
+          ),
+          opening,
+        ),
+      ),
+      opening,
     ),
   );
 }

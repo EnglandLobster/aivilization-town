@@ -44,7 +44,7 @@ export function receiveFederationEnvelope(input: {
   const handler = HANDLERS[civEnvelopeFamily(envelope.kind)];
   if (!handler.kinds.includes(envelope.kind))
     return { kind: 'refused', reason: `envelope-kind-not-wired:${envelope.kind}` };
-  const result = handler.receive(envelope.kind, envelope, input.state);
+  const result = handler.receive(envelope.kind, envelope, input.state, input.definition);
   return 'refused' in result
     ? { kind: 'refused', reason: result.refused }
     : { kind: 'effects', effects: result };

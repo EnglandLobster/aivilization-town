@@ -11,6 +11,7 @@
  */
 import {
   assertCivilizationRootFree,
+  COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
   civilizationPreset,
@@ -33,6 +34,7 @@ export function civMemberManifest(
 ): OpenSocietyManifest {
   const { count: _count, ...rest } = values;
   void _count;
+  const g2 = definition.gen2 !== undefined;
   return foundingManifest(
     {
       ...rest,
@@ -41,9 +43,9 @@ export function civMemberManifest(
       life: true,
       vitality: true,
       'reply-wake': true,
-      appointments: true,
+      ...(g2 ? { 'resident-memory': true } : { appointments: true }),
       'social-need': true,
-      'bank-distribution-guard': true,
+      ...(g2 ? COUNTY_G2_PUBLIC_OFFICES : { 'bank-distribution-guard': true }),
       'body-input-v2': true,
       engine: 'scale-engine-v3',
     },

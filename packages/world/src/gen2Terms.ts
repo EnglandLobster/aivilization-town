@@ -475,7 +475,11 @@ export type EbikeTerms = {
 };
 
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
-export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
+export const COUNTY_OPENING_GENERATORS = [
+  'county-v2',
+  'county-fishbowl-v1',
+  'civ-g2-towns-v1',
+] as const;
 export type CountyOpeningTerms = {
   readonly version: typeof COUNTY_OPENING_VERSION;
   readonly generator: (typeof COUNTY_OPENING_GENERATORS)[number];

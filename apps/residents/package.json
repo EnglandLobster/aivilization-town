@@ -49,7 +49,8 @@
     "verify:metro": "node scripts/verify-metro.mjs",
     "verify:model-replay": "node scripts/verify-model-replay.mjs",
     "verify:civ": "node scripts/verify-civ.mjs",
-    "verify:civ-society": "node scripts/verify-civ-society.mjs"
+    "verify:civ-society": "node scripts/verify-civ-society.mjs",
+    "verify:multi-town": "node scripts/verify-multi-town-g2.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

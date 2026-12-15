@@ -50,11 +50,15 @@ export function openSocietyTownHandle(input: {
     scanned = revision;
   };
   const advanceTo = (at: number) => {
-    const delta = at - runtime.state.world.clock.now;
-    if (delta < 0) throw new Error(`civ:clock-past:${townId}`);
-    if (delta === 0) return;
-    const result = runtime.advanceTime(delta, `civ-advance-${townId}-${at}-${++advances}`);
-    if (!result.ok) throw new Error(`civ:advance-failed:${townId}:${result.error ?? 'unknown'}`);
+    if (at < runtime.state.world.clock.now) throw new Error(`civ:clock-past:${townId}`);
+    while (runtime.state.world.clock.now < at) {
+      const before = runtime.state.world.clock.now;
+      const delta = at - before;
+      const result = runtime.advanceTime(delta, `civ-advance-${townId}-${at}-${++advances}`);
+      if (!result.ok) throw new Error(`civ:advance-failed:${townId}:${result.error ?? 'unknown'}`);
+      if (runtime.state.world.clock.now <= before)
+        throw new Error(`civ:advance-stalled:${townId}:${before}:${at}`);
+    }
   };
   const opening = runtime.manifest.initialWorld;
   return {

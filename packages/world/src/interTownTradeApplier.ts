@@ -72,6 +72,83 @@ function moveGoods(
   };
 }
 
+/** Move cash or goods of either a resident or an enterprise account (trade v2). */
+function moveAccountCash(
+  projection: WorldProjection,
+  account: { readonly agentId: string; readonly enterpriseId?: string },
+  deltaCents: number,
+): WorldProjection {
+  if (account.enterpriseId !== undefined) {
+    const enterprise =
+      projection.enterprises[account.enterpriseId] ??
+      fail(`unknown-enterprise:${account.enterpriseId}`);
+    const balance = enterprise.balance + deltaCents;
+    if (balance < -1e-9) fail(`negative-enterprise-balance:${account.enterpriseId}`);
+    return {
+      ...projection,
+      moneySupply: projection.moneySupply + deltaCents,
+      enterprises: cowSet('enterprises', projection.enterprises, account.enterpriseId, {
+        ...enterprise,
+        balance,
+      }),
+    };
+  }
+  return moveCash(projection, account.agentId, deltaCents);
+}
+
+function moveAccountGoods(
+  projection: WorldProjection,
+  account: { readonly agentId: string; readonly enterpriseId?: string },
+  commodity: string,
+  delta: number,
+): WorldProjection {
+  if (account.enterpriseId !== undefined) {
+    const enterprise =
+      projection.enterprises[account.enterpriseId] ??
+      fail(`unknown-enterprise:${account.enterpriseId}`);
+    const quantity = (enterprise.inventory[commodity] ?? 0) + delta;
+    if (quantity < -1e-9) fail(`negative-enterprise-stock:${account.enterpriseId}:${commodity}`);
+    const inventory = { ...enterprise.inventory };
+    if (Math.abs(quantity) <= 1e-9) delete inventory[commodity];
+    else inventory[commodity] = quantity;
+    return {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, account.enterpriseId, {
+        ...enterprise,
+        inventory,
+      }),
+    };
+  }
+  return moveGoods(projection, account.agentId, commodity, delta);
+}
+
+function accountOfContract(
+  contract: {
+    readonly buyerId?: string;
+    readonly sellerId?: string;
+    readonly buyerEnterpriseId?: string;
+    readonly sellerEnterpriseId?: string;
+  },
+  side: 'buyer' | 'seller',
+): { readonly agentId: string; readonly enterpriseId?: string } {
+  if (side === 'buyer') {
+    const agentId = contract.buyerId ?? fail('missing-buyer');
+    return {
+      agentId,
+      ...(contract.buyerEnterpriseId === undefined
+        ? {}
+        : { enterpriseId: contract.buyerEnterpriseId }),
+    };
+  }
+  const agentId = contract.sellerId ?? fail('missing-seller');
+  return {
+    agentId,
+    ...(contract.sellerEnterpriseId === undefined
+      ? {}
+      : { enterpriseId: contract.sellerEnterpriseId }),
+  };
+}
+
 const addQty = (record: Readonly<Record<string, number>>, key: string, delta: number) => ({
   ...record,
   [key]: (record[key] ?? 0) + delta,
@@ -189,6 +266,18 @@ export function applyInterTownTradeEvent(
           contract.sellerTown,
           (flows) => ({ ...flows, escrowPaidCents: flows.escrowPaidCents + contract.escrowCents }),
         );
+        if (state.version === 'inter-town-trade-state-v2') {
+          const totalCents = contract.totalCents ?? contract.escrowCents;
+          const moved = moveAccountCash(
+            projection,
+            accountOfContract(contract, 'buyer'),
+            -totalCents,
+          );
+          return writeInterTownTradeState(moved, {
+            ...next,
+            freightPaidCents: next.freightPaidCents + (contract.freightCents ?? 0),
+          });
+        }
         return writeInterTownTradeState(
           moveCash(projection, contract.buyerId, -contract.escrowCents),
           next,
@@ -231,8 +320,19 @@ export function applyInterTownTradeEvent(
           p.capacityKey ?? fail('shipment-capacity-key'),
           p.weightKg,
         ),
-        freightPaidCents: next.freightPaidCents + p.freightCents,
+        ...(state.version === 'inter-town-trade-state-v2'
+          ? {}
+          : { freightPaidCents: next.freightPaidCents + p.freightCents }),
       };
+      if (state.version === 'inter-town-trade-state-v2') {
+        const moved = moveAccountGoods(
+          projection,
+          accountOfContract(contract, 'seller'),
+          p.commodity,
+          -p.quantity,
+        );
+        return writeInterTownTradeState(moved, next);
+      }
       const moved = moveCash(
         moveGoods(projection, p.sellerId, p.commodity, -p.quantity),
         p.sellerId,
@@ -249,6 +349,17 @@ export function applyInterTownTradeEvent(
         ...flows,
         arrived: addQty(flows.arrived, p.commodity, p.quantity),
       }));
+      if (state.version === 'inter-town-trade-state-v2') {
+        return writeInterTownTradeState(
+          moveAccountGoods(
+            projection,
+            accountOfContract(contract, 'buyer'),
+            p.commodity,
+            p.quantity,
+          ),
+          next,
+        );
+      }
       return writeInterTownTradeState(
         moveGoods(projection, p.buyerId, p.commodity, p.quantity),
         next,
@@ -264,6 +375,12 @@ export function applyInterTownTradeEvent(
         ...flows,
         settlementsCents: flows.settlementsCents + p.amountCents,
       }));
+      if (state.version === 'inter-town-trade-state-v2') {
+        return writeInterTownTradeState(
+          moveAccountCash(projection, accountOfContract(contract, 'seller'), p.amountCents),
+          next,
+        );
+      }
       return writeInterTownTradeState(moveCash(projection, p.sellerId, p.amountCents), next);
     }
     case 'InterTownContractDefaulted': {
@@ -283,6 +400,13 @@ export function applyInterTownTradeEvent(
         ...flows,
         refundsCents: flows.refundsCents + p.amountCents,
       }));
+      if (state.version === 'inter-town-trade-state-v2') {
+        const refund = contract.totalCents ?? p.amountCents;
+        return writeInterTownTradeState(
+          moveAccountCash(projection, accountOfContract(contract, 'buyer'), refund),
+          next,
+        );
+      }
       return writeInterTownTradeState(moveCash(projection, p.buyerId, p.amountCents), next);
     }
     default:

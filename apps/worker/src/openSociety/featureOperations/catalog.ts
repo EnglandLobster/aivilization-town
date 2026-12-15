@@ -22,6 +22,17 @@ export const TRADE_OPERATION_KEYS = {
 } as const satisfies Readonly<Record<string, W5FeatureKey>>;
 export type TradeOperationName = keyof typeof TRADE_OPERATION_KEYS;
 
+/** Landed-price inter-town trade for the generation-2 multi-town preset. */
+export const TRADE_V2_OPERATION_KEYS = {
+  'trade.v2.routes': 'inter-town-trade-v2',
+  'trade.v2.board': 'inter-town-trade-v2',
+  'trade.v2.offer': 'inter-town-trade-v2',
+  'trade.v2.withdraw': 'inter-town-trade-v2',
+  'trade.v2.buy': 'inter-town-trade-v2',
+  'trade.v2.orders': 'inter-town-trade-v2',
+} as const satisfies Readonly<Record<string, W5FeatureKey>>;
+export type TradeV2OperationName = keyof typeof TRADE_V2_OPERATION_KEYS;
+
 /** Block Ⅱ's six names. */
 export const MIGRATION_OPERATION_KEYS = {
   'civ.towns': 'inter-town-migration-v1',
@@ -33,7 +44,10 @@ export const MIGRATION_OPERATION_KEYS = {
 } as const satisfies Readonly<Record<string, W5FeatureKey>>;
 export type MigrationOperationName = keyof typeof MIGRATION_OPERATION_KEYS;
 
-export type InterTownOperationName = TradeOperationName | MigrationOperationName;
+export type InterTownOperationName =
+  | TradeOperationName
+  | TradeV2OperationName
+  | MigrationOperationName;
 
 /** One line per operation: what it does, then its payload as a resident writes it. */
 const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> = {
@@ -62,6 +76,27 @@ const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> 
     'Read your inter-town contracts with their status, escrow and deadlines.',
     '{"status"?: text}',
   ],
+  'trade.v2.routes': [
+    'Read the inter-town lines: distance, daily capacity, freight per kg·km and message latency.',
+    '{}',
+  ],
+  'trade.v2.board': [
+    'Read neighbouring towns’ offers with their landed prices (goods + freight) and daily route capacity, newest first.',
+    '{"limit"?: integer}',
+  ],
+  'trade.v2.offer': [
+    'Offer goods to neighbouring towns: commodity, quantity and unit price in yuan (the seller’s own or an enterprise they control).',
+    '{"commodity": text, "quantity": number, "unitPrice": number, "asEnterpriseId"?: text, "expiresInHours"?: number, "toTowns"?: [text]}',
+  ],
+  'trade.v2.withdraw': ['Withdraw one of your inter-town offers.', '{"offerId": text}'],
+  'trade.v2.buy': [
+    'Take a whole neighbour offer at its landed price (goods to escrow, freight to the carrier); personal or enterprise.',
+    '{"offerId": text, "asEnterpriseId"?: text}',
+  ],
+  'trade.v2.orders': [
+    'Read your inter-town orders and their status, escrow and deadlines.',
+    '{"status"?: text}',
+  ],
   'civ.towns': [
     'Read the member towns, the passenger lines and fares from here, and the latest gazette received from each.',
     '{}',
@@ -83,12 +118,16 @@ const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> 
 };
 
 export const TRADE_OPERATION_NAMES = Object.keys(TRADE_OPERATION_KEYS) as TradeOperationName[];
+export const TRADE_V2_OPERATION_NAMES = Object.keys(
+  TRADE_V2_OPERATION_KEYS,
+) as TradeV2OperationName[];
 export const MIGRATION_OPERATION_NAMES = Object.keys(
   MIGRATION_OPERATION_KEYS,
 ) as MigrationOperationName[];
-/** Block Ⅰ's names, then block Ⅱ's (7 + 6 = 13). */
+/** Block Ⅰ's names, the v2 landed-price trade names, then block Ⅱ's names. */
 export const INTER_TOWN_OPERATION_NAMES: readonly InterTownOperationName[] = [
   ...TRADE_OPERATION_NAMES,
+  ...TRADE_V2_OPERATION_NAMES,
   ...MIGRATION_OPERATION_NAMES,
 ];
 
@@ -96,6 +135,7 @@ export const INTER_TOWN_OPERATION_NAMES: readonly InterTownOperationName[] = [
 export function interTownOperationFeature(name: string): W5FeatureKey | undefined {
   return (
     (TRADE_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name] ??
+    (TRADE_V2_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name] ??
     (MIGRATION_OPERATION_KEYS as Readonly<Record<string, W5FeatureKey>>)[name]
   );
 }

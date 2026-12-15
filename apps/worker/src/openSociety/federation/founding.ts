@@ -18,6 +18,12 @@ export function foundFederationWorldSlice(
   enabled: readonly W5FeatureKey[],
 ): WorldProjection {
   const federation = definition.civ?.trade?.federation;
-  if (federation === undefined || !enabled.includes('inter-town-trade-v1')) return world;
+  if (federation === undefined) return world;
+  if (enabled.includes('inter-town-trade-v2'))
+    return writeInterTownTradeState(
+      world,
+      foundInterTownTradeState(federation, 'inter-town-trade-state-v2'),
+    );
+  if (!enabled.includes('inter-town-trade-v1')) return world;
   return writeInterTownTradeState(world, foundInterTownTradeState(federation));
 }

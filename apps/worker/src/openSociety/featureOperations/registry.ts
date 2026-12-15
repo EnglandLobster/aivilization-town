@@ -11,10 +11,12 @@ import type { FeatureOperationContext, FeatureOperationOutcome } from '../featur
 import { manifestEnabledFeatures } from '../featureCommandTool';
 import type { RegisteredFeatureOperation } from './catalog';
 import { TRADE_FEATURE_OPERATIONS } from '../trade/operations';
+import { TRADE_V2_FEATURE_OPERATIONS } from '../trade/v2Operations';
 import { MIGRATION_FEATURE_OPERATIONS } from '../migration/operations';
 
 export const FEATURE_OPERATION_REGISTRY: Readonly<Record<string, RegisteredFeatureOperation>> = {
   ...TRADE_FEATURE_OPERATIONS,
+  ...TRADE_V2_FEATURE_OPERATIONS,
   ...MIGRATION_FEATURE_OPERATIONS,
 };
 

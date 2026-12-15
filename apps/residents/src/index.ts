@@ -23,3 +23,4 @@ export { prepareTownCommand, parseTownCommand } from './townCommandTree';
 export * from './contextDiff';
 export * from './residentDriver';
 export * from './gen2LoopAudit';
+export * from './multiTownAcceptance';

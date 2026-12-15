@@ -6,7 +6,6 @@
 import { proficiencyWords } from '../workProficiency';
 import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
-import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { employAcceptBlockedReason } from '../agreements/agreementViews';
 import { reviewableFacts } from '../reviews/reviewAdapters';
@@ -117,6 +116,7 @@ import {
   insuranceProvider,
   utilityAndEnvironmentProvider,
 } from './fiscalProviders';
+import { interTownProvider } from './interTownProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 const goodLabelOf = (c: AffordanceContext, commodity: string): string =>
@@ -3669,7 +3669,7 @@ function openingGender(definition: TownDefinition | undefined, id: string): stri
   if (definition === undefined) return undefined;
   let genders = GENDERS.get(definition);
   if (genders === undefined) {
-    const opening = countyG2OpeningOfDefinition(definition);
+    const opening = countyOpeningOfDefinition(definition);
     genders = new Map((opening?.residents ?? []).map((r) => [r.id, r.gender]));
     GENDERS.set(definition, genders);
   }
@@ -3764,6 +3764,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   government,
   fiscalGovernmentProvider,
   outworkProvider,
+  interTownProvider,
   outside,
   organisation,
   utilityAndEnvironmentProvider,

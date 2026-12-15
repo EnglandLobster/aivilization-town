@@ -9,6 +9,7 @@
 
 export const CIVILIZATION_FEDERATION_VERSION = 'civilization-federation-v1' as const;
 export const INTER_TOWN_TRADE_TERMS_VERSION = 'inter-town-trade-v1' as const;
+export const INTER_TOWN_TRADE_TERMS_VERSION_V2 = 'inter-town-trade-v2' as const;
 
 /** One symmetric trunk line between two member towns (an outside carrier runs it). */
 export type InterTownRouteTerms = {
@@ -52,7 +53,9 @@ export type CivFederationTerms = {
 
 /** `civ.trade.trade`: inter-town trade is open in this town. */
 export type InterTownTradeClause = {
-  readonly version: typeof INTER_TOWN_TRADE_TERMS_VERSION;
+  readonly version:
+    | typeof INTER_TOWN_TRADE_TERMS_VERSION
+    | typeof INTER_TOWN_TRADE_TERMS_VERSION_V2;
   /**
    * Block Ⅰ (optional): unit weights for goods the town's port table does not list, so they can be
    * freighted. A good the port lists always weighs what the port says (CF4).
@@ -145,7 +148,11 @@ export function assertInterTownTradeTerms(terms: InterTownTradeTerms): void {
     }
   }
   if (terms.trade !== undefined) {
-    if (!isRecord(terms.trade) || terms.trade.version !== INTER_TOWN_TRADE_TERMS_VERSION)
+    if (
+      !isRecord(terms.trade) ||
+      (terms.trade.version !== INTER_TOWN_TRADE_TERMS_VERSION &&
+        terms.trade.version !== INTER_TOWN_TRADE_TERMS_VERSION_V2)
+    )
       throw new Error('invalid-inter-town-trade-terms:trade:version');
     const weights: unknown = terms.trade.unitWeightsKg;
     if (

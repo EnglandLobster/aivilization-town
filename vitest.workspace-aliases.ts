@@ -49,6 +49,9 @@ export const workspaceAliases = {
   '@aivilization/content/civilization2024V5': fileURLToPath(
     new URL('packages/content/src/civilization2024V5/index.ts', workspaceRoot),
   ),
+  '@aivilization/content/civilization2024G2': fileURLToPath(
+    new URL('packages/content/src/civilization2024G2/index.ts', workspaceRoot),
+  ),
   '@aivilization/content/countyTown2024V2': fileURLToPath(
     new URL('packages/content/src/countyTown2024V2/index.ts', workspaceRoot),
   ),

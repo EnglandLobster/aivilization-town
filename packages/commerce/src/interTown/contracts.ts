@@ -42,6 +42,10 @@ export const INTER_TOWN_TRADE_REFUSAL_REASONS = [
   'trade:commodity-unweighable',
   'trade:freight-unaffordable',
   'trade:payload',
+  // Trade v2 (append-only): the seller or buyer account is not an operating enterprise / resident.
+  'trade:not-authorized',
+  'trade:insufficient-stock',
+  'trade:partial-offer-unsupported',
 ] as const;
 export type InterTownTradeRefusalReason = (typeof INTER_TOWN_TRADE_REFUSAL_REASONS)[number];
 
@@ -58,6 +62,8 @@ export type InterTownOffer = {
   readonly shipWithinMs: number;
   readonly postedAt: number;
   readonly expiresAt?: number;
+  /** Trade v2: the enterprise whose stock/money this offer represents; absent: the seller's own. */
+  readonly sellerEnterpriseId?: string;
 };
 
 export type InterTownContract = {
@@ -76,6 +82,11 @@ export type InterTownContract = {
   readonly shipBy: number;
   readonly status: InterTownContractStatus;
   readonly shipmentId?: string;
+  /** Trade v2: landed price (goods + freight) paid by the buyer, and the enterprise sides. */
+  readonly freightCents?: number;
+  readonly totalCents?: number;
+  readonly buyerEnterpriseId?: string;
+  readonly sellerEnterpriseId?: string;
 };
 
 // Block Ⅰ: the state machine and its pure decisions live beside this contract.

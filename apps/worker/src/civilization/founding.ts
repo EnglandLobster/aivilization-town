@@ -13,6 +13,12 @@ import {
   CIVILIZATION_2024_V5_ID,
   CIV_V5_DEFAULT_TOWN_SIZE,
 } from '@aivilization/content/civilization2024V5';
+import {
+  civilization2024G2,
+  CIV_G2_DEFAULT_SEED,
+  CIV_G2_TOWN_SIZE,
+  CIVILIZATION_2024_G2_ID,
+} from '@aivilization/content/civilization2024G2';
 import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '@aivilization/content/countyTown2024V2';
 import {
   civilizationDefinitionDigest,
@@ -27,7 +33,7 @@ import {
   type CivilizationManifest,
 } from './civManifest';
 
-export const CIV_PRESETS = [CIVILIZATION_2024_V5_ID] as const;
+export const CIV_PRESETS = [CIVILIZATION_2024_V5_ID, CIVILIZATION_2024_G2_ID] as const;
 /** Member sizes the civ-v5 preset supports (its members derive from the county opening). */
 export const CIV_V5_MEMBER_SIZES: readonly number[] = [150, 300];
 
@@ -42,6 +48,14 @@ export function civilizationPreset(
   name: string,
   options: { readonly count?: number; readonly seed?: string } = {},
 ): CivilizationPreset {
+  if (name === CIVILIZATION_2024_G2_ID) {
+    const count = options.count ?? CIV_G2_TOWN_SIZE;
+    if (count !== CIV_G2_TOWN_SIZE) throw new Error(`civ-g2-unsupported-size:${count}`);
+    const { definition, towns } = civilization2024G2(options.seed ?? CIV_G2_DEFAULT_SEED);
+    const failures = civilizationFoundingFailures(definition, Object.values(towns));
+    if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
+    return { definition, digest: civilizationDefinitionDigest(definition), towns };
+  }
   if (name !== CIVILIZATION_2024_V5_ID) throw new Error(`unknown-civ-preset:${name}`);
   const count = options.count ?? CIV_V5_DEFAULT_TOWN_SIZE;
   if (!CIV_V5_MEMBER_SIZES.includes(count)) throw new Error(`civ-v5-unsupported-size:${count}`);

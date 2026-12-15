@@ -475,14 +475,14 @@ export function createTownManifest(
     throw Error('invalid-wake-step-guardrail');
   // The owner's ROI rule (2026-12-13): a generation-2 town founds without appointments and
   // following (deferred, registered in the wiring gate), whoever asks for them.
-  const seed =
-    profile === COUNTY_G2_PROFILE
-      ? (({ appointments: _appointments, follow: _follow, ...rest }) => {
-          void _appointments;
-          void _follow;
-          return rest;
-        })(given)
-      : given;
+  const gen2Town = profile === COUNTY_G2_PROFILE || input.definition?.gen2 !== undefined;
+  const seed = gen2Town
+    ? (({ appointments: _appointments, follow: _follow, ...rest }) => {
+        void _appointments;
+        void _follow;
+        return rest;
+      })(given)
+    : given;
   if (g2Variant !== undefined && profile !== COUNTY_G2_PROFILE)
     throw Error('g2-variant-requires-county-g2');
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');

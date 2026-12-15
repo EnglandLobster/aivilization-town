@@ -8,7 +8,7 @@
  *   plus a general acquaintance remittance handle, and an early-return handle.
  */
 import { readOutworkByAgent } from '@aivilization/world';
-import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { activeKinIdsOf } from '../household/householdRegistry';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { timeText, yuanText } from '../units/humanUnits';
@@ -25,7 +25,7 @@ function householdMembersOf(c: AffordanceContext): string[] {
   const me = c.actorId;
   const members = new Set<string>();
   const def = c.manifest.townDefinition;
-  const opening = def === undefined ? undefined : countyG2OpeningOfDefinition(def);
+  const opening = def === undefined ? undefined : countyOpeningOfDefinition(def);
   if (opening !== undefined) {
     const hh = opening.households.find((h) => h.memberIds.includes(me));
     if (hh !== undefined) {

@@ -13,7 +13,7 @@
  */
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type { TownDefinition, WorldProjection } from '@aivilization/world';
-import { W5_FEATURE_KEYS, type W5FeatureKey } from './featureRegistry';
+import { ALL_W5_FEATURE_KEYS, type W5FeatureKey } from './featureRegistry';
 import { foundFederationWorldSlice } from './federation/founding';
 import { foundMigrationWorldSlice } from './migration/founding';
 
@@ -25,14 +25,19 @@ export function enabledW5FeaturesOf(input: {
   const on = new Set<W5FeatureKey>();
   const civ = input.definition?.civ;
   if (civ?.trade?.federation !== undefined) on.add('civilization-federation-v1');
-  if (civ?.trade?.trade !== undefined) on.add('inter-town-trade-v1');
+  if (civ?.trade?.trade !== undefined)
+    on.add(
+      civ.trade.trade.version === 'inter-town-trade-v2'
+        ? 'inter-town-trade-v2'
+        : 'inter-town-trade-v1',
+    );
   if (civ?.migration?.migration !== undefined) on.add('inter-town-migration-v1');
   if (civ?.migration?.gazette !== undefined) on.add('town-gazette-v1');
   const policy = input.policy;
   if (policy?.bankDistribution !== undefined) on.add('bank-capital-distribution-v1');
   if (policy?.scaleEngine !== undefined) on.add('scale-engine-v3');
   if (policy?.body?.inputTolerance !== undefined) on.add('body-input-v2');
-  return W5_FEATURE_KEYS.filter((key) => on.has(key));
+  return ALL_W5_FEATURE_KEYS.filter((key) => on.has(key));
 }
 
 /** The one founding call point; the same world object when no civilization key is on. */

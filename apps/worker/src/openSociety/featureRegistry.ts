@@ -472,12 +472,16 @@ export const W5_FEATURE_KEYS = [
   'scale-engine-v3',
   'body-input-v2',
 ] as const;
-export type W5FeatureKey = (typeof W5_FEATURE_KEYS)[number];
+/** Additional W5-era key for the landed-price inter-town trade of the generation-2 preset. */
+export const TRADE_V2_FEATURE_KEY = 'inter-town-trade-v2' as const;
+export const ALL_W5_FEATURE_KEYS = [...W5_FEATURE_KEYS, TRADE_V2_FEATURE_KEY] as const;
+export type W5FeatureKey = (typeof W5_FEATURE_KEYS)[number] | typeof TRADE_V2_FEATURE_KEY;
 
 /** Which W5 block owns each key (RFC W5 §8): Ⅰ `trade`, Ⅱ `migration`, Ⅲ `engine`. */
 export const W5_FEATURE_BLOCKS: Readonly<Record<W5FeatureKey, 'trade' | 'migration' | 'engine'>> = {
   'civilization-federation-v1': 'trade',
   'inter-town-trade-v1': 'trade',
+  'inter-town-trade-v2': 'trade',
   'bank-capital-distribution-v1': 'trade',
   'inter-town-migration-v1': 'migration',
   'town-gazette-v1': 'migration',
@@ -505,6 +509,7 @@ const w5 = (
 export const W5_FEATURE_REGISTRY = [
   w5('civilization-federation-v1', 'civ.federation', ['live-cadences-v1']),
   w5('inter-town-trade-v1', 'civ.trade', ['civilization-federation-v1']),
+  w5('inter-town-trade-v2', 'civ.trade', ['civilization-federation-v1']),
   w5('bank-capital-distribution-v1', 'policy.bankDistribution', ['local-commercial-bank-v1']),
   w5('inter-town-migration-v1', 'civ.migration', ['civilization-federation-v1']),
   w5('town-gazette-v1', 'civ.gazette', ['civilization-federation-v1', 'public-statistics-v1']),

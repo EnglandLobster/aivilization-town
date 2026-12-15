@@ -1,0 +1,246 @@
+/**
+ * `civilization-2024-g2`: three 100-person generation-2 member towns linked by the same
+ * federation and epoch machinery as W5, with trade v2 (landed price, freight and daily capacity
+ * only) and the shared migration/gazette clauses. The preset is separate from the frozen
+ * `civilization-2024-v5`; old towns and archives are untouched.
+ */
+import {
+  CIVILIZATION_DEFINITION_VERSION,
+  CIVILIZATION_FEDERATION_VERSION,
+  compileRoadNetworkLinks,
+  TOWN_ROAD_NETWORK_VERSION,
+  townDefinitionDigest,
+  type CivilizationDefinition,
+  type CivFederationTerms,
+  type InterTownRouteTerms,
+  type TownDefinition,
+} from '@aivilization/world';
+import { deepFreeze } from '../deepFreeze';
+import { countyTownG2DefinitionForOpening } from '../countyTown2024G2/definition';
+import {
+  CIV_G2_DAY_MS,
+  CIV_G2_EPOCH_MS,
+  CIV_G2_STARTS_AT,
+  CIV_G2_TOWN_IDS,
+  CIV_G2_TOWN_SIZE,
+  CIV_G2_TOWNS,
+  CIVILIZATION_2024_G2_ID,
+  civG2Prefix,
+  namespacedId,
+  type CivG2TownId,
+} from './namespace';
+import { civG2TownOpening } from './opening';
+
+export const CIV_G2_DEFAULT_SEED = 'civ-g2-default';
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+const route = (
+  routeId: string,
+  towns: readonly [string, string],
+  distanceKm: number,
+): InterTownRouteTerms => ({
+  routeId,
+  towns,
+  distanceKm,
+  freight: {
+    // The v2 trade settles by landed price/freight/daily capacity without vehicle schedules;
+    // the data keeps the schema's departure list for compatibility with the federation terms.
+    departures: [0, 8 * 60, 14 * 60],
+    speedKmPerHour: 40,
+    dailyCapacityKg: 20_000,
+    feePerKgKm: 0.12,
+  },
+  passenger: {
+    departures: [7 * 60 + 30, 12 * 60 + 30, 17 * 60 + 30],
+    speedKmPerHour: 40,
+    farePerKm: 40,
+  },
+  messageLatencyMs: HOUR_MS,
+  gazetteLatencyMs: DAY_MS,
+});
+
+/** Town ids ascending inside each route pair: chengguan < hewan < lingkou. */
+export const CIV_G2_ROUTES: readonly InterTownRouteTerms[] = [
+  route('lingkou-hewan', ['hewan', 'lingkou'], 45),
+  route('hewan-chengguan', ['chengguan', 'hewan'], 50),
+  route('lingkou-chengguan', ['chengguan', 'lingkou'], 90),
+];
+
+export function civG2RoutesOf(townId: string): readonly InterTownRouteTerms[] {
+  return CIV_G2_ROUTES.filter((entry) => entry.towns.includes(townId));
+}
+
+export function civG2FederationTerms(townId: CivG2TownId): CivFederationTerms {
+  const prefix = civG2Prefix(townId);
+  return {
+    version: CIVILIZATION_FEDERATION_VERSION,
+    civilizationId: CIVILIZATION_2024_G2_ID,
+    townId,
+    namespacePrefix: prefix,
+    epochMs: CIV_G2_EPOCH_MS,
+    dayLengthMs: CIV_G2_DAY_MS,
+    startsAt: CIV_G2_STARTS_AT,
+    passengerStationId: namespacedId(prefix, 'passenger-station'),
+    freightStationId: namespacedId(prefix, 'freight-station'),
+    routes: civG2RoutesOf(townId),
+  };
+}
+
+export function civG2TownDefinitionId(townId: CivG2TownId, seed: string): string {
+  const base = `${CIVILIZATION_2024_G2_ID}/${townId}`;
+  return seed === CIV_G2_DEFAULT_SEED ? base : `${base}:n${CIV_G2_TOWN_SIZE}:${seed}`;
+}
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/**
+ * Attach the two inter-town stations at the seat's gateway. The station IDs and coordinates come
+ * from the town's own federation terms and its spatial map (the seat area's gateway, its road
+ * access and walking speed), so a later per-town map can replace the map data without touching
+ * the world rules or hard-coding another town's place IDs here.
+ */
+function withStations(definition: TownDefinition, townId: CivG2TownId): TownDefinition {
+  const federation = civG2FederationTerms(townId);
+  const spatial = definition.spatial;
+  if (spatial.layout !== 'explicit-areas') throw new Error('civ-g2-county-layout');
+  const settlement = spatial.areas.find(
+    (area) => area.kind === 'settlement' && area.gatewayLocationId !== undefined,
+  );
+  const gatewayId = settlement?.gatewayLocationId ?? spatial.places[0]!.locationId;
+  const stationSpecs = [
+    { locationId: federation.passengerStationId, name: '客运站' },
+    { locationId: federation.freightStationId, name: '货运站' },
+  ];
+  if (spatial.version === TOWN_ROAD_NETWORK_VERSION) {
+    const gateway =
+      spatial.places.find((place) => place.locationId === gatewayId) ?? spatial.places[0]!;
+    const access =
+      spatial.placeAccess.find((entry) => entry.locationId === gateway.locationId) ??
+      spatial.placeAccess[0];
+    if (access === undefined) throw new Error('civ-g2-map-no-place-access');
+    const basePosition = gateway.mapPosition ?? { x: 0.5, y: 0.5, width: 0.02, height: 0.02 };
+    const stationPlaces = stationSpecs.map((spec, index) => ({
+      ...spec,
+      type: '镇口',
+      areaId: gateway.areaId,
+      capacity: 200,
+      x: (gateway.x ?? 0) + 60 * (index + 1),
+      y: (gateway.y ?? 0) + 40 * (index + 1),
+      ...(gateway.block === undefined ? {} : { block: gateway.block }),
+      widthM: 36,
+      heightM: 28,
+      mapPosition: {
+        x: clamp01(basePosition.x + 0.01 * (index + 1)),
+        y: clamp01(basePosition.y + 0.01 * (index + 1)),
+        width: basePosition.width,
+        height: basePosition.height,
+      },
+    }));
+    const stationAccess = stationSpecs.map((spec, index) => ({
+      locationId: spec.locationId,
+      roadNodeId: access.roadNodeId,
+      accessM: access.accessM + 30 * (index + 1),
+    }));
+    const next = {
+      ...spatial,
+      places: [...spatial.places, ...stationPlaces],
+      placeAccess: [...spatial.placeAccess, ...stationAccess],
+    };
+    return deepFreeze({
+      ...definition,
+      spatial: { ...next, links: compileRoadNetworkLinks(next) },
+    });
+  }
+  const gateway =
+    spatial.places.find((place) => place.locationId === gatewayId) ?? spatial.places[0]!;
+  const stationPlaces = stationSpecs.map((spec) => ({
+    ...spec,
+    type: '镇口',
+    areaId: gateway.areaId,
+    capacity: 200,
+  }));
+  return deepFreeze({
+    ...definition,
+    spatial: {
+      ...spatial,
+      places: [...spatial.places, ...stationPlaces],
+      links: [
+        ...spatial.links,
+        ...stationSpecs.map((spec) => ({
+          from: gateway.locationId,
+          to: spec.locationId,
+          travelDurationSeconds: 240,
+        })),
+      ],
+    },
+  });
+}
+
+export function civG2TownDefinitionFor(
+  townId: CivG2TownId,
+  seed: string = CIV_G2_DEFAULT_SEED,
+): TownDefinition {
+  const opening = civG2TownOpening(townId, seed);
+  const base = countyTownG2DefinitionForOpening(opening, {
+    id: civG2TownDefinitionId(townId, seed),
+    seed,
+    generator: 'civ-g2-towns-v1',
+  });
+  const federation = civG2FederationTerms(townId);
+  const stationDefinition = withStations(base, townId);
+  return deepFreeze({
+    ...stationDefinition,
+    id: civG2TownDefinitionId(townId, seed),
+    civ: {
+      trade: {
+        federation,
+        trade: { version: 'inter-town-trade-v2' },
+      },
+      migration: {
+        migration: { version: 'inter-town-migration-v1' },
+        gazette: { version: 'town-gazette-v1', publishMinute: 0 },
+      },
+    },
+  });
+}
+
+export function civG2MemberDefinitions(
+  seed: string = CIV_G2_DEFAULT_SEED,
+): Readonly<Record<CivG2TownId, TownDefinition>> {
+  return {
+    lingkou: civG2TownDefinitionFor('lingkou', seed),
+    hewan: civG2TownDefinitionFor('hewan', seed),
+    chengguan: civG2TownDefinitionFor('chengguan', seed),
+  };
+}
+
+export function civilization2024G2Definition(
+  members: Readonly<Record<CivG2TownId, TownDefinition>>,
+): CivilizationDefinition {
+  return {
+    version: CIVILIZATION_DEFINITION_VERSION,
+    id: CIVILIZATION_2024_G2_ID,
+    epochMs: CIV_G2_EPOCH_MS,
+    dayLengthMs: CIV_G2_DAY_MS,
+    startsAt: CIV_G2_STARTS_AT,
+    towns: CIV_G2_TOWNS.map((town) => ({
+      townId: town.townId,
+      namespacePrefix: town.namespacePrefix,
+      definitionId: members[town.townId].id,
+      definitionDigest: townDefinitionDigest(members[town.townId]),
+    })),
+    routes: CIV_G2_ROUTES,
+  };
+}
+
+export function civilization2024G2(seed: string = CIV_G2_DEFAULT_SEED): {
+  readonly definition: CivilizationDefinition;
+  readonly towns: Readonly<Record<CivG2TownId, TownDefinition>>;
+} {
+  const towns = civG2MemberDefinitions(seed);
+  return { definition: civilization2024G2Definition(towns), towns };
+}
+
+export { CIV_G2_TOWN_IDS };

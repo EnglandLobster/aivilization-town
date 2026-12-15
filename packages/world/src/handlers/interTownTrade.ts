@@ -45,6 +45,7 @@ import {
 } from './federation';
 
 export const INTER_TOWN_TRADE_STATE_VERSION = 'inter-town-trade-state-v1' as const;
+export const INTER_TOWN_TRADE_STATE_VERSION_V2 = 'inter-town-trade-state-v2' as const;
 
 export type InterTownOfferRecord = {
   readonly offer: InterTownOffer;
@@ -82,7 +83,9 @@ export const EMPTY_INTER_TOWN_FLOWS: InterTownFlows = {
 
 /** The `interTownTrade` sidecar a federated trading town carries from genesis. */
 export type InterTownTradeState = {
-  readonly version: typeof INTER_TOWN_TRADE_STATE_VERSION;
+  readonly version:
+    | typeof INTER_TOWN_TRADE_STATE_VERSION
+    | typeof INTER_TOWN_TRADE_STATE_VERSION_V2;
   readonly civilizationId: string;
   readonly townId: string;
   /** The town's own federation clause, copied at founding (receipts and cadences read only this). */
@@ -122,9 +125,14 @@ export function writeInterTownTradeState(
 }
 
 /** The genesis sidecar of a trading member town. */
-export function foundInterTownTradeState(federation: CivFederationTerms): InterTownTradeState {
+export function foundInterTownTradeState(
+  federation: CivFederationTerms,
+  version:
+    | typeof INTER_TOWN_TRADE_STATE_VERSION
+    | typeof INTER_TOWN_TRADE_STATE_VERSION_V2 = INTER_TOWN_TRADE_STATE_VERSION,
+): InterTownTradeState {
   return {
-    version: INTER_TOWN_TRADE_STATE_VERSION,
+    version,
     civilizationId: federation.civilizationId,
     townId: federation.townId,
     federation,

@@ -245,6 +245,7 @@ export * from './civilizationDefinition';
 export * from './civPresence';
 export * from './w5Ports';
 export * from './interTownTrade';
+export * from './handlers/interTownTradeV2';
 export * from './interTownMigration';
 export {
   closeEnterpriseRefusal,

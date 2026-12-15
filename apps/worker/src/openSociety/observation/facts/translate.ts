@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/economy';
 import {
   applyWorldEvent,
+  factoryStateOf,
   W2B_COMMERCE_EVENT_TYPES,
   type WorldEvent,
   type WorldProjection,
@@ -206,6 +207,9 @@ const IGNORED_WORLD_EVENTS = new Set([
   'EducationExamResolved',
   'EducationInvestmentPaid',
   'EducationLevelChanged',
+  // Book value and straight-line wear are bookkeeping facts; no money moves and there is no
+  // neutral equipment-value fact family yet.
+  'EnterpriseEquipmentValued',
   'ExternalMarketRebalanced',
   'ExternalTradeBalancesDecayed',
   'HousingCapacityExpanded',
@@ -349,9 +353,61 @@ function add(bag: Bag, key: string): void {
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-type FactInput = DistributiveOmit<ObservationFact, 'factId' | 'simulationTime' | 'origin'> & {
+type FactInput = DistributiveOmit<
+  ObservationFact | ObservationFactV2,
+  'factId' | 'simulationTime' | 'origin'
+> & {
   readonly origin?: { readonly eventIndex?: number; readonly eventType?: string };
 };
+
+function positiveQuantities(value: unknown): Record<string, number> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0,
+    ),
+  );
+}
+
+/** `factory-lines-v1` (generation-2 production lines): completed batches become process output. */
+function factoryCompletedFacts(
+  context: TranslateContext,
+  payload: Record<string, unknown>,
+  origin: { readonly eventIndex: number; readonly eventType: string },
+): readonly FactInput[] {
+  const sessionId = str(payload.sessionId);
+  if (sessionId === undefined) return [];
+  const session = factoryStateOf(context.after.world).sessions[sessionId];
+  if (session === undefined) return [];
+  let outputs: Record<string, number> = {};
+  let byproducts: Record<string, number> = {};
+  if (session.evaluation.kind === 'recipe') {
+    outputs = positiveQuantities(session.evaluation.produced);
+    byproducts = positiveQuantities(session.evaluation.byproducts);
+  } else if (session.source.kind === 'definition') {
+    const evaluation = session.evaluation.evaluation;
+    if ((evaluation.outcome ?? 'success') === 'failed') return [];
+    if (evaluation.output.quantity > 0)
+      outputs[session.source.definitionId] = evaluation.output.quantity;
+    for (const byproduct of evaluation.byproducts)
+      if (byproduct.quantity > 0)
+        byproducts[`${session.source.definitionId}:byproduct:${byproduct.byproductId}`] =
+          byproduct.quantity;
+  }
+  if (Object.keys(outputs).length === 0 && Object.keys(byproducts).length === 0) return [];
+  return [
+    {
+      kind: 'process-output',
+      processId: session.sessionId,
+      actorId: session.workerId,
+      locationId: session.stationId,
+      outputs,
+      ...(Object.keys(byproducts).length === 0 ? {} : { byproducts }),
+      origin,
+    },
+  ];
+}
 
 function travelModeOf(reason: string | undefined): 'walk' | 'public-transit' | 'other' {
   if (reason === 'public-transit') return 'public-transit';
@@ -1168,6 +1224,10 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
     case 'ResidentCommerceCommitted':
     case 'MarketReviewPosted':
     case 'MarketReviewReplied':
+    case 'FactoryBatchStarted':
+    case 'FactoryBatchCompleted':
+    case 'FactoryBatchInterrupted':
+    case 'GoodsSpoiled':
       return true;
     default:
       return false;
@@ -1283,6 +1343,38 @@ function translateWorldEvent(
     return undefined;
   }
   switch (type) {
+    case 'FactoryBatchStarted':
+    case 'FactoryBatchInterrupted':
+      if (context.format === 'observation-facts-v1') return { untranslated: true };
+      // `FactoryBatchCompleted` carries the actual output; work-in-progress is already an activity
+      // stage, and an interrupted batch produced nothing.
+      break;
+    case 'FactoryBatchCompleted': {
+      if (context.format === 'observation-facts-v1') return { untranslated: true };
+      const facts = factoryCompletedFacts(context, payload, origin);
+      for (const fact of facts) {
+        writer.emit(fact);
+        if (fact.kind === 'process-output')
+          for (const [commodity, quantity] of Object.entries(fact.outputs))
+            context.localProduction.set(
+              commodity,
+              (context.localProduction.get(commodity) ?? 0) + quantity,
+            );
+      }
+      break;
+    }
+    case 'GoodsSpoiled': {
+      if (context.format === 'observation-facts-v1') return { untranslated: true };
+      for (const raw of list(payload.items)) {
+        const item = record(raw);
+        if (item === undefined) continue;
+        const commodity = str(item.commodity);
+        const quantity = num(item.quantity);
+        if (commodity === undefined || !(quantity > 0)) continue;
+        writer.emit({ kind: 'spoilage', commodity, quantity, origin });
+      }
+      break;
+    }
     case 'EnterpriseFounded':
       writer.emit({
         kind: 'enterprise-lifecycle',

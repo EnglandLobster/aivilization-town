@@ -24,6 +24,7 @@ export type EnvelopeHandlerPort<TState, TEffects> = {
     kind: CivEnvelopeKind,
     envelope: CivEnvelope,
     state: TState,
+    definition?: unknown,
   ): EnvelopeHandlerResult<TEffects>;
 };
 

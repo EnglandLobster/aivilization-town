@@ -15,7 +15,7 @@
  * The record is written at the first care it is needed for.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { guardianOf } from '@aivilization/society';
 import {
   agreementSettlementEvent,
@@ -76,7 +76,7 @@ function openingHouseholds(definition: TownDefinition | undefined): readonly Ope
   if (definition === undefined) return [];
   let households = HOUSEHOLDS.get(definition);
   if (households === undefined) {
-    households = countyG2OpeningOfDefinition(definition)?.households ?? [];
+    households = countyOpeningOfDefinition(definition)?.households ?? [];
     HOUSEHOLDS.set(definition, households);
   }
   return households;

@@ -1323,7 +1323,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         step: '老板在自家面馆下面 1 小时',
         more: true,
         match: /在自家陈记面馆干活（不领工钱），做 一碗面/u,
-        quantity: '1',
+        quantity: '0.25',
       });
       if (!cook.ok) return { ok: false, step: '老板下面', reason: 'cannot-cook' };
       h.advanceTo(h.runtime.state.world.clock.now + HOUR_MS + 60_000);

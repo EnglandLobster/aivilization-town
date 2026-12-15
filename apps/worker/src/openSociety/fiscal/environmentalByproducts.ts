@@ -1,13 +1,15 @@
 /**
  * `waste-stock-v1` + `environment-field-v1` byproduct emission for generation-2 towns.
  *
- * Real consumption (`AgentEat`) and firm production (`ResidentLaborCommitted` with `made`) generate
- * committed waste and place-level pollution sources. Only runs when the town's `wasteStock` ledger
- * is enabled (and `gen2` is present), keeping legacy towns byte-identical.
+ * Real consumption (`AgentEat`) and firm production (the unified generation-2 factory batch engine,
+ * with legacy `ResidentLaborCommitted.made` still serving standing-crop harvests and old towns)
+ * generate committed waste and place-level pollution sources. Only runs when the town's
+ * `wasteStock` ledger is enabled (and `gen2` is present), keeping legacy towns byte-identical.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   environmentFieldLedgerOf,
+  factoryStateOf,
   wasteStockLedgerOf,
   type WorldEvent,
   type WorldProjection,
@@ -93,6 +95,47 @@ export function appendEnvironmentalByproducts(input: {
           quantity: units,
           source: 'process',
           processId: event.payload.made.recipeId,
+        },
+        event.occurredAt,
+      );
+      if (hasFields) {
+        const magnitude = Math.min(25, Math.max(1, units * 2));
+        push(
+          'EnvironmentFieldSourceRecorded',
+          {
+            locationId,
+            at: event.occurredAt,
+            kind: 'pollution',
+            magnitude,
+            source: 'byproduct',
+          },
+          event.occurredAt,
+        );
+      }
+      continue;
+    }
+
+    if (event.type === 'FactoryBatchCompleted') {
+      const session = factoryStateOf(input.world).sessions[event.payload.sessionId];
+      if (session === undefined || session.enterpriseId === undefined) continue;
+      const units = session.evaluation.batches;
+      if (!(units > 0)) continue;
+      const enterprise = input.world.enterprises[session.enterpriseId];
+      const actor = input.world.agents[session.workerId];
+      const locationId = enterprise?.placeId ?? session.stationId ?? actor?.locationId ?? null;
+      if (locationId === null) continue;
+      const processId =
+        session.source.kind === 'recipe' ? session.source.recipeId : session.source.definitionId;
+      push(
+        'WasteGenerated',
+        {
+          locationId,
+          at: event.occurredAt,
+          change: 'generated',
+          commodity: WASTE_COMMODITY,
+          quantity: units,
+          source: 'process',
+          processId,
         },
         event.occurredAt,
       );

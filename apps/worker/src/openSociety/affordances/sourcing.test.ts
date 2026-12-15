@@ -233,6 +233,59 @@ describe('sourcing facts and menu relevance', () => {
     }
   }, 60_000);
 
+  test('a restocked counter shelf can be bought whole even when maxQuantity stays at opening stock', () => {
+    const runtime = makeRuntime();
+    try {
+      const buyer = adultNonOwner(runtime);
+      const seller =
+        Object.values(runtime.state.world.enterprises)
+          .map((e) => String(e.ownerAgentId))
+          .find((id) => id !== buyer) ?? buyer;
+      injectCounter(runtime, {
+        id: 'test-restocked-counter',
+        commodity: '五金件',
+        placeId: 'county-hardware',
+        unitPrice: 100,
+        at: 20_000,
+        sellerId: seller,
+      });
+      const offer = runtime.state.world.residentCommerce!.offers['test-restocked-counter'] as
+        | { shelf: number; maxQuantity: number; placeId: string; sellerAccount?: unknown }
+        | undefined;
+      expect(offer).toBeDefined();
+      delete offer!.sellerAccount;
+      offer!.shelf = 250;
+      offer!.maxQuantity = 120;
+      offer!.placeId = 'county-hardware';
+      (runtime.state.world.agents as unknown as Record<string, { locationId: string | null }>)[
+        buyer
+      ]!.locationId = 'county-hardware';
+      const before = runtime.state.world.agents[buyer]!.inventory['五金件'] ?? 0;
+      runtime.beginTurn(buyer);
+      const look = runtime.invoke(buyer, {
+        name: 'affordances.look',
+        arguments: {},
+        requestId: 'restocked-counter-look',
+      });
+      expect(look.ok, look.error).toBe(true);
+      const menu = (look.data as { menu: string[] }).menu;
+      const line = menu.find((entry) => entry.includes('买 五金件') && entry.includes('架上 250'));
+      expect(line).toBeDefined();
+      const handle = /^\[(h[0-9a-z]{6})\]/u.exec(line!)?.[1];
+      expect(handle).toBeDefined();
+      const bought = runtime.invoke(buyer, {
+        name: 'affordances.do',
+        arguments: { handle: handle!, quantity: '250' },
+        requestId: 'restocked-counter-buy',
+      });
+      expect(bought.ok, bought.error).toBe(true);
+      expect(runtime.state.world.agents[buyer]!.inventory['五金件']).toBe(before + 250);
+      runtime.finishTurn(buyer, { summary: 'restocked-counter' });
+    } finally {
+      runtime.close();
+    }
+  }, 60_000);
+
   test('product registration hides duplicate and parent-missing trials, and shows the duplicate fact', () => {
     const runtime = makeRuntime();
     try {

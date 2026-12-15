@@ -11,12 +11,15 @@
 export type TownTimeInput = number | string;
 
 /**
- * How a `go` leg travels. `auto` walks when the estimated walk is at most `walkUpToMinutes` and
- * takes transit otherwise, falling back according to `ifUnavailable`. The stop pair is fixed by
- * policy (shortest estimated total travel, ties by stop ID), never chosen by the body at will.
+ * How a `go` leg travels. `auto` rides an owned electric bike when the town has bikes, else walks
+ * when the estimated walk is at most `walkUpToMinutes` and takes transit otherwise, falling back
+ * according to `ifUnavailable`. The stop pair is fixed by policy (shortest estimated total travel,
+ * ties by stop ID), never chosen by the body at will.
  */
 export type TravelRule =
   | { readonly mode: 'walk' }
+  /** ebike-mobility-v1: ride an owned electric bike over the same walking road network. */
+  | { readonly mode: 'ebike' }
   | {
       readonly mode: 'transit';
       readonly maxFare: number;
@@ -144,6 +147,7 @@ export type BodyStopReason =
   | 'insufficient-funds'
   | 'state-drifted'
   | 'route-unavailable'
+  | 'ebike-unavailable'
   | 'interrupted'
   | `refused:${string}`;
 

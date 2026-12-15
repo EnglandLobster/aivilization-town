@@ -10,6 +10,8 @@ import {
   listAgentsAtLocation,
 } from '../locationOccupancy';
 import { resolveSpatialRoute, TOWN_SPATIAL_GRAPH_POLICY_VERSION } from '../spatial';
+import { TOWN_WALKING_SPEED_M_PER_SECOND } from '../townRoadNetwork';
+import type { EbikeTerms } from '../gen2Terms';
 import type { handleAdvanceSimulationTimeCommand } from './timeAdvance';
 import {
   makeAgentActivityTimeCommittedEvent,
@@ -24,6 +26,8 @@ import {
 export function handleAgentMoveToCommand(input: {
   readonly command: CommandEnvelope<'AgentMoveTo', unknown>;
   readonly projection: WorldProjection;
+  /** ebike-mobility-v1: the town's bicycle terms when the command asks to ride (`reason: 'ebike'`). */
+  readonly ebike?: EbikeTerms;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -77,28 +81,70 @@ export function handleAgentMoveToCommand(input: {
       `no route from ${agent.locationId ?? 'unplaced'} to ${payload.targetLocationId}`,
     );
   }
+  // ebike-mobility-v1: a ride uses the same road route at the bicycle speed, and only a resident
+  // with an active durable lot of the town's electric bike may take it. The walking duration is
+  // scaled by the speed ratio; the route's congestion ratios still apply.
+  const ride = payload.reason === 'ebike';
+  let travelDurationSeconds = route.travelDurationSeconds;
+  let baseTravelDurationSeconds = route.baseTravelDurationSeconds;
+  let effectiveRoute = route;
+  if (ride) {
+    if (input.ebike === undefined)
+      return rejectCommand(input, 'AgentMoveTo', 'ebike-movement-not-enabled');
+    const hasBike =
+      agent.durableGoods?.some(
+        (lot) =>
+          lot.commodityName === input.ebike!.commodity &&
+          lot.quantity > 0 &&
+          lot.expiresAt > input.projection.clock.now,
+      ) === true;
+    if (!hasBike)
+      return rejectCommand(input, 'AgentMoveTo', `ebike-not-owned:${input.ebike.commodity}`);
+    const ratio = TOWN_WALKING_SPEED_M_PER_SECOND / input.ebike.speedMPerSecond;
+    baseTravelDurationSeconds =
+      route.baseTravelDurationSeconds === 0
+        ? 0
+        : Math.max(1, Math.ceil(route.baseTravelDurationSeconds * ratio));
+    travelDurationSeconds =
+      route.travelDurationSeconds === 0
+        ? 0
+        : Math.max(
+            1,
+            Math.ceil(
+              route.baseTravelDurationSeconds *
+                ratio *
+                route.edgeCongestionMultiplier *
+                route.destinationCongestionMultiplier,
+            ),
+          );
+    effectiveRoute = {
+      ...route,
+      baseTravelDurationSeconds,
+      travelDurationSeconds,
+    };
+  }
   const usesSpatialGraph =
     targetLocation.connections !== undefined ||
     (agent.locationId !== null &&
       input.projection.locations[agent.locationId]?.connections !== undefined);
 
   const events: WorldEvent[] = [];
-  if (usesSpatialGraph && route.travelDurationSeconds > 0 && agent.locationId !== null) {
+  if (usesSpatialGraph && travelDurationSeconds > 0 && agent.locationId !== null) {
     events.push(
       makeEvent(input, events.length, 'AgentTravelStarted', {
         agentId: agent.agentId,
         fromLocationId: agent.locationId,
         toLocationId: payload.targetLocationId,
-        routeLocationIds: route.locationIds,
+        routeLocationIds: effectiveRoute.locationIds,
         spatialPolicyVersion: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-        baseTravelDurationSeconds: route.baseTravelDurationSeconds,
-        congestionMultiplier: route.congestionMultiplier,
-        edgeCongestionMultiplier: route.edgeCongestionMultiplier,
-        destinationCongestionMultiplier: route.destinationCongestionMultiplier,
-        routeEdgeFlows: route.edgeFlows,
-        travelDurationSeconds: route.travelDurationSeconds,
+        baseTravelDurationSeconds,
+        congestionMultiplier: effectiveRoute.congestionMultiplier,
+        edgeCongestionMultiplier: effectiveRoute.edgeCongestionMultiplier,
+        destinationCongestionMultiplier: effectiveRoute.destinationCongestionMultiplier,
+        routeEdgeFlows: effectiveRoute.edgeFlows,
+        travelDurationSeconds,
         departedAt: input.projection.clock.now,
-        arrivesAt: input.projection.clock.now + route.travelDurationSeconds * 1000,
+        arrivesAt: input.projection.clock.now + travelDurationSeconds * 1000,
         reason: payload.reason ?? 'move',
       }),
     );
@@ -112,25 +158,25 @@ export function handleAgentMoveToCommand(input: {
         ...(usesSpatialGraph
           ? {
               spatialPolicyVersion: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-              routeLocationIds: route.locationIds,
-              baseTravelDurationSeconds: route.baseTravelDurationSeconds,
-              congestionMultiplier: route.congestionMultiplier,
-              edgeCongestionMultiplier: route.edgeCongestionMultiplier,
-              destinationCongestionMultiplier: route.destinationCongestionMultiplier,
-              routeEdgeFlows: route.edgeFlows,
-              travelDurationSeconds: route.travelDurationSeconds,
+              routeLocationIds: effectiveRoute.locationIds,
+              baseTravelDurationSeconds,
+              congestionMultiplier: effectiveRoute.congestionMultiplier,
+              edgeCongestionMultiplier: effectiveRoute.edgeCongestionMultiplier,
+              destinationCongestionMultiplier: effectiveRoute.destinationCongestionMultiplier,
+              routeEdgeFlows: effectiveRoute.edgeFlows,
+              travelDurationSeconds,
             }
           : {}),
       }),
     );
   }
-  if (route.travelDurationSeconds > 0) {
+  if (travelDurationSeconds > 0) {
     events.push(
       makeAgentActivityTimeCommittedEvent(input, events.length, {
         agentId: agent.agentId,
         activity: 'travel',
         commandType: 'AgentMoveTo',
-        durationSeconds: route.travelDurationSeconds,
+        durationSeconds: travelDurationSeconds,
         settlementTiming: 'effects-at-completion',
       }),
     );
@@ -138,21 +184,22 @@ export function handleAgentMoveToCommand(input: {
   events.push(
     makeMemoryEvent(input, events.length, {
       summary:
-        route.travelDurationSeconds === 0
+        travelDurationSeconds === 0
           ? `Moved to ${targetLocation.name}.`
-          : `Started traveling to ${targetLocation.name}; arrival is due in ${route.travelDurationSeconds} seconds via ${route.locationIds.join(' -> ')}.`,
+          : `${ride ? 'Started riding' : 'Started traveling'} to ${targetLocation.name}; arrival is due in ${travelDurationSeconds} seconds via ${effectiveRoute.locationIds.join(' -> ')}.`,
       status: 'succeeded',
       tags: [
         'move',
         payload.targetLocationId,
         targetLocation.kind,
+        ...(ride ? ['ebike'] : []),
         ...(usesSpatialGraph ? [TOWN_SPATIAL_GRAPH_POLICY_VERSION] : []),
       ],
       consolidationHint: {
         kind: 'habit',
         patternKey: `move:${payload.targetLocationId}`,
         statement: usesSpatialGraph
-          ? `Travels to ${targetLocation.name} when the current plan requires ${targetLocation.kind} activities; the route costs ${route.travelDurationSeconds} seconds under current congestion.`
+          ? `Travels to ${targetLocation.name} when the current plan requires ${targetLocation.kind} activities; the route costs ${travelDurationSeconds} seconds under current congestion.`
           : `Moves to ${targetLocation.name} when the current plan requires ${targetLocation.kind} activities.`,
       },
     }),

@@ -67,7 +67,7 @@ export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2Fo
     );
     const occupationName = contract?.occupationName ?? '私营业主';
     const inventoryCost = Object.entries(enterprise.inventory).reduce((sum, [good, quantity]) => {
-      const price = COUNTY_V2_WHOLESALE_PRICES[good];
+      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
       if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
       return sum + price * quantity;
     }, 0);
@@ -156,7 +156,11 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
     }
     for (const [commodityName, quantity] of Object.entries(firm.inventory)) {
       if (quantity <= 0) continue;
-      const amount = quantity * COUNTY_V2_WHOLESALE_PRICES[commodityName]!;
+      const unitPrice =
+        opening.referencePriceOverrides?.[commodityName] ??
+        COUNTY_V2_WHOLESALE_PRICES[commodityName];
+      if (unitPrice === undefined) throw new Error(`unknown-county-v2-good:${commodityName}`);
+      const amount = quantity * unitPrice;
       const event = {
         type: 'EnterprisePurchaseRecorded' as const,
         amount,
@@ -196,7 +200,7 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
   const totalInventoryValue = [...enterprises.values()].reduce((sum, enterprise) => {
     let value = 0;
     for (const [good, quantity] of Object.entries(enterprise.inventory)) {
-      const price = COUNTY_V2_WHOLESALE_PRICES[good];
+      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
       if (price !== undefined) value += quantity * price;
     }
     return sum + value;

@@ -14,7 +14,7 @@ import {
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
 import { bodyInputV2 } from './bodyInputV2';
 import { residentActivityStage } from './activityStage';
-import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from './bodyRoute';
 import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
 import { withTimeLabels } from '../readableTime';
@@ -221,6 +221,18 @@ function preview(
         bound,
         steps: [{ command: leg.kind }],
       };
+    if (bound?.exact.mode === 'ebike') {
+      const speed = state.ebikes?.speedMPerSecond ?? 4.5;
+      const ms = ebikeMsBetween(state.world, here, leg.to, speed) ?? null;
+      return {
+        leg: index,
+        kind: leg.kind,
+        mode: 'ebike',
+        to: leg.to,
+        ebikeMs: ms,
+        steps: [{ command: 'world.move', targetLocationId: leg.to, reason: 'ebike' }],
+      };
+    }
     if (bound === null || (walkShownAsWalk && bound?.exact.mode === 'walk')) {
       const ms = walkMsBetween(state.world, here, leg.to) ?? null;
       return {

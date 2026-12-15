@@ -5,6 +5,7 @@ import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
 import type {
   AffordanceTerms,
   ChildhoodTerms,
+  EbikeTerms,
   HabitTerms,
   IndustryCatalogFreeze,
 } from '@aivilization/world';
@@ -362,6 +363,8 @@ export type OpenSocietyState = {
   readonly habitTerms?: HabitTerms;
   /** childhood-v1 (gen2): how children are cared for, think and may work. */
   readonly childhood?: ChildhoodTerms;
+  /** ebike-mobility-v1 (gen2): household electric bikes, shop counter and charging terms. */
+  readonly ebikes?: EbikeTerms;
   /** affordance-menu-v1 (gen2): the menu terms; present exactly when the town founded with it. */
   readonly affordanceMenu?: AffordanceTerms;
   /**

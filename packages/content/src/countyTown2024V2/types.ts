@@ -198,4 +198,9 @@ export type CountyV2Opening = {
   readonly wasteStops: readonly string[];
   readonly foundingFacts: readonly CountyV2FoundingFact[];
   readonly openingBalanceSheet: CountyV2OpeningBalanceSheet;
+  /**
+   * Generation-2-only wholesale prices for goods added beyond the v2 catalog (for example 电动车).
+   * Old v2/v2b/v3 openings omit it; absent keeps every lookup on the base catalog.
+   */
+  readonly referencePriceOverrides?: Readonly<Record<string, number>>;
 };

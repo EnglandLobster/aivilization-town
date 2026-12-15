@@ -5,7 +5,7 @@
  */
 import { upcomingPublicTransitDepartures, nextDepartureAt } from '@aivilization/society';
 import { cityLineFor, hasCityLines } from '../body/cityLines';
-import { chooseTransitPair, walkMsBetween } from '../body/bodyRoute';
+import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
 import type { AffordanceContext } from './affordances';
 
 function transitMs(c: AffordanceContext, here: string, destination: string): number | undefined {
@@ -33,6 +33,7 @@ export function travelMinutesFrom(
   destination: string,
 ): {
   readonly walkMinutes?: number;
+  readonly ebikeMinutes?: number;
   readonly transitMinutes?: number;
 } {
   const w = c.state.world;
@@ -41,18 +42,25 @@ export function travelMinutesFrom(
   if (here === undefined || here === destination || w.locations[destination] === undefined)
     return {};
   const walkMs = walkMsBetween(w, here, destination);
+  const ebikeTerms = c.state.ebikes;
+  const ebikeMs =
+    walkMs === undefined || ebikeTerms === undefined
+      ? undefined
+      : ebikeMsBetween(w, here, destination, ebikeTerms.speedMPerSecond);
   const rideMs = transitMs(c, here, destination);
   return {
     ...(walkMs === undefined ? {} : { walkMinutes: Math.max(1, Math.round(walkMs / 60_000)) }),
+    ...(ebikeMs === undefined ? {} : { ebikeMinutes: Math.max(1, Math.round(ebikeMs / 60_000)) }),
     ...(rideMs === undefined ? {} : { transitMinutes: Math.max(1, Math.round(rideMs / 60_000)) }),
   };
 }
 
-/** "从你现在的位置：走路约 12 分钟，坐车约 6 分钟" (only the facts available). */
+/** "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟" (only facts available). */
 export function travelFactsFrom(c: AffordanceContext, destination: string): string | undefined {
   const facts = travelMinutesFrom(c, destination);
   const parts: string[] = [];
   if (facts.walkMinutes !== undefined) parts.push(`走路约 ${facts.walkMinutes} 分钟`);
+  if (facts.ebikeMinutes !== undefined) parts.push(`骑车约 ${facts.ebikeMinutes} 分钟`);
   if (facts.transitMinutes !== undefined) parts.push(`坐车约 ${facts.transitMinutes} 分钟`);
   return parts.length === 0 ? undefined : `从你现在的位置：${parts.join('，')}`;
 }

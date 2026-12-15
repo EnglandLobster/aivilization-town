@@ -47,6 +47,7 @@ import { GEN2_SERVICE_LOOPS } from './gen2ServiceLoops';
 import { GEN2_DEMAND_LOOPS } from './gen2DemandLoops';
 import { GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS } from './gen2DemandAccountsServiceLoops';
 import { GEN2_INDUSTRY_LOOPS } from './gen2IndustryLoops';
+import { GEN2_EBIKE_LOOPS } from './gen2EbikeLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -375,7 +376,7 @@ export class Gen2Harness {
   async goAndArrive(
     actorId: string,
     to: string,
-    how: 'walk' | 'transit' | 'auto' = 'walk',
+    how: 'walk' | 'ebike' | 'transit' | 'auto' = 'walk',
   ): Promise<{ readonly ok: boolean; readonly reason?: string }> {
     const planned = await this.g2(actorId, 'go', { to, how });
     if (!planned.ok) return { ok: false, reason: planned.error ?? planned.raw };
@@ -5554,6 +5555,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_DEMAND_LOOPS,
   ...GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS,
   ...GEN2_INDUSTRY_LOOPS,
+  ...GEN2_EBIKE_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

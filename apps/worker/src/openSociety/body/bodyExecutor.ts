@@ -339,6 +339,8 @@ function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boole
 }
 
 function stopReason(error: string): BodyStopReason {
+  if (error.includes('ebike-unavailable') || error.includes('ebike-not-owned'))
+    return 'ebike-unavailable';
   if (error.includes('transit-departures-full') || error.includes('transit:departure-full'))
     return 'seats-full';
   if (error.includes('transit:rider-not-at-stop') || error.includes('transit:ride-already-booked'))

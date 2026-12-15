@@ -64,6 +64,7 @@ import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } fr
 import { g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
+import { withG2EbikeGoods, withG2EbikeOpening, COUNTY_G2_EBIKE_TERMS } from './ebike';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
 export const COUNTY_G2_CANONICAL_SIZE = 150;
@@ -335,7 +336,9 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
   return withoutDeferredByRoi(
-    withG2ValueLevel(withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)))),
+    withG2ValueLevel(
+      withTransportableTrade(withLabourTimes(withoutRentInRecipes(withG2EbikeGoods(definition)))),
+    ),
   );
 }
 
@@ -465,7 +468,9 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
     ),
   });
   return withG2ValueLevelOpening(
-    withoutFakeServiceOpening(withStreetRentDefaults(withG2OpeningTune(stateOwned, seed))),
+    withoutFakeServiceOpening(
+      withStreetRentDefaults(withG2EbikeOpening(withG2OpeningTune(stateOwned, seed), seed)),
+    ),
   );
 }
 
@@ -702,6 +707,7 @@ export function countyTownG2DefinitionFor(
         id: COUNTY_G2_DEFINITION_ID,
         gen2: {
           ...GEN2_CLAUSES,
+          ebikes: COUNTY_G2_EBIKE_TERMS,
           scheduling: GEN2_SCALE_SCHEDULING,
           opening: {
             version: 'county-opening-v1',
@@ -778,6 +784,7 @@ export function countyTownG2DefinitionFor(
       },
       gen2: {
         ...GEN2_CLAUSES,
+        ebikes: COUNTY_G2_EBIKE_TERMS,
         opening: {
           version: 'county-opening-v1',
           generator: 'county-fishbowl-v1',

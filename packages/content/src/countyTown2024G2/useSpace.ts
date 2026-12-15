@@ -21,6 +21,7 @@ import type {
 import { assertUseSpaceTerms } from '@aivilization/industry';
 import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
+import { COUNTY_G2_EBIKE_LIFETIME_DAYS, COUNTY_G2_EBIKE_UTILITY_POINTS } from './ebike';
 
 const DAYS_PER_LIFETIME = 3_650;
 const UTILITY_POINTS_SCALE = 40;
@@ -179,6 +180,14 @@ const PROFILES: Readonly<Record<string, ProfileRow>> = deepFreeze({
     durability: days(2_920),
     purity: 0.5,
     utility: 32 / UTILITY_POINTS_SCALE,
+  },
+  电动车: {
+    mass: 60,
+    energy: 0.3,
+    strength: 0.5,
+    durability: days(COUNTY_G2_EBIKE_LIFETIME_DAYS),
+    purity: 0.5,
+    utility: COUNTY_G2_EBIKE_UTILITY_POINTS / UTILITY_POINTS_SCALE,
   },
   // Services (legacy S1 values; S5 replaces them with ServiceOrder effects).
   茶水: { mass: 0.3, nutrition: 4, purity: 0.6 },

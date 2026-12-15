@@ -9,7 +9,13 @@ import type {
   TravelRule,
 } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
-import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
+import {
+  chooseTransitPair,
+  ebikeMsBetween,
+  hasActiveEbike,
+  travelModeAt,
+  walkMsBetween,
+} from './bodyRoute';
 import { cityLineBetween, hasCityLines } from './cityLines';
 import { parseTownClock } from '@aivilization/society';
 
@@ -68,7 +74,7 @@ export function resolveTownTime(
   return parseTownClock(text, dayLengthMs, now)?.atMs;
 }
 
-const transitUsesFare = (travel: TravelRule) => travel.mode !== 'walk';
+const transitUsesFare = (travel: TravelRule) => travel.mode === 'transit' || travel.mode === 'auto';
 
 const stockOf = (state: OpenSocietyState, id: string) => state.world.materials?.stocks[id];
 const offerOf = (state: OpenSocietyState, id: string) => state.world.residentCommerce?.offers[id];
@@ -160,6 +166,8 @@ export function bindLegTerms(
       const origin = plannedLocationId ?? world.agents[actorId]?.locationId ?? null;
       if (mode === 'walk')
         return { ok: true, terms: { exact: { mode: 'walk', origin }, bounds: {} } };
+      if (mode === 'ebike')
+        return { ok: true, terms: { exact: { mode: 'ebike', origin }, bounds: {} } };
       const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
       if ('ok' in pair) return pair;
       return {
@@ -593,6 +601,28 @@ export function checkLegTerms(
           });
         return { ok: true, fill: {} };
       }
+      if (mode === 'ebike' || (bound === null && leg.travel.mode === 'ebike')) {
+        if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
+          return fail('ebike-unavailable', {
+            ...(state.ebikes === undefined
+              ? { ebikes: 'not-in-this-town' }
+              : { owned: false, commodity: state.ebikes.commodity }),
+          });
+        const ms = ebikeMsBetween(
+          world,
+          actor?.locationId ?? undefined,
+          leg.to,
+          state.ebikes.speedMPerSecond,
+        );
+        if (ms === undefined) return fail('route-unavailable', { to: leg.to });
+        if (ms > policy.maxWalkLegMs)
+          return fail('route-unavailable', {
+            ebikeLegMs: ms,
+            maxWalkLegMs: policy.maxWalkLegMs,
+            to: leg.to,
+          });
+        return { ok: true, fill: {} };
+      }
       const transit = world.publicTransit;
       const fromStopId = typeof exact?.fromStopId === 'string' ? exact.fromStopId : undefined;
       const toStopId = typeof exact?.toStopId === 'string' ? exact.toStopId : undefined;
@@ -606,9 +636,9 @@ export function checkLegTerms(
         const maxFare =
           typeof bound?.bounds.maxFare === 'number'
             ? bound.bounds.maxFare
-            : leg.travel.mode === 'walk'
-              ? undefined
-              : leg.travel.maxFare;
+            : leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
+              ? leg.travel.maxFare
+              : undefined;
         if (maxFare !== undefined && line.farePerSegment > maxFare)
           return fail('price-out-of-bounds', { fare: line.farePerSegment, maxFare });
         return { ok: true, fill: {} };
@@ -625,9 +655,9 @@ export function checkLegTerms(
       const maxFare =
         typeof bound?.bounds.maxFare === 'number'
           ? bound.bounds.maxFare
-          : leg.travel.mode === 'walk'
-            ? undefined
-            : leg.travel.maxFare;
+          : leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
+            ? leg.travel.maxFare
+            : undefined;
       if (maxFare !== undefined && transit.current.terms.fare > maxFare)
         return fail('price-out-of-bounds', {
           fare: transit.current.terms.fare,

@@ -272,6 +272,9 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     manifest.townDefinition?.gen2?.childhood !== undefined
       ? { childhood: manifest.townDefinition.gen2.childhood }
       : {}),
+    ...(manifest.townDefinition?.gen2?.ebikes === undefined
+      ? {}
+      : { ebikes: manifest.townDefinition.gen2.ebikes }),
     ...(g2Enabled(manifest, 'affordance-menu-v1') &&
     manifest.townDefinition?.gen2?.affordances !== undefined
       ? { affordanceMenu: manifest.townDefinition.gen2.affordances }

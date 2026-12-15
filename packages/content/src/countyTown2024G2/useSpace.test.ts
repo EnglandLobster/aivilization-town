@@ -6,6 +6,7 @@ import {
 } from '@aivilization/industry';
 import { COUNTY_V2_GOOD_SPECS } from '../countyTown2024V2/catalog';
 import { COUNTY_G2_FISH_GOOD } from './commons';
+import { COUNTY_G2_EBIKE_GOOD } from './ebike';
 import { COUNTY_V2B_SCRAP_GOOD } from '../countyTown2024V2b/definition';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from './definition';
 import {
@@ -31,6 +32,15 @@ const LEGACY_SPECS = new Map<string, { satiety?: number; consumption?: unknown; 
   [
     COUNTY_G2_FISH_GOOD.name,
     { satiety: COUNTY_G2_FISH_GOOD.satiety ?? 0, role: COUNTY_G2_FISH_GOOD.role },
+  ],
+  [
+    COUNTY_G2_EBIKE_GOOD.name,
+    {
+      ...(COUNTY_G2_EBIKE_GOOD.consumption === undefined
+        ? {}
+        : { consumption: COUNTY_G2_EBIKE_GOOD.consumption }),
+      role: COUNTY_G2_EBIKE_GOOD.role,
+    },
   ],
   [COUNTY_V2B_SCRAP_GOOD.name, { role: COUNTY_V2B_SCRAP_GOOD.role }],
 ]);

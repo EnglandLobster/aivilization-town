@@ -61,11 +61,11 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'go',
     description:
-      'Go somewhere: your body walks, waits and rides there. to is a place ID or name (or a resident name to go where they are); if several places match, the refusal lists them. how: walk, transit or auto (walk up to 30 minutes, else ride). maxFare in 元 for a ride.',
+      'Go somewhere: your body walks, rides an electric bike, waits for the bus or takes it. to is a place ID or name (or a resident name to go where they are); if several places match, the refusal lists them. how: walk, ebike (骑车; needs a 电动车 in use), transit or auto (auto rides your 电动车 first when you have one, else walks up to 30 minutes, else takes the bus). maxFare in 元 for a bus ride.',
     parameters: obj(
       {
         to: s('Place ID or place/resident name', 96),
-        how: { type: 'string', enum: ['walk', 'transit', 'auto'] },
+        how: { type: 'string', enum: ['walk', 'ebike', 'transit', 'auto'] },
         maxFare: s('e.g. 3 元', 20),
       },
       ['to'],
@@ -345,14 +345,24 @@ export function g2Call(
     case 'go': {
       const to = str(args.to);
       if (to === undefined) return { error: 'go: to is a place ID' };
-      const how = args.how === 'walk' || args.how === 'transit' ? args.how : 'auto';
+      const rawHow = typeof args.how === 'string' ? args.how.trim().toLowerCase() : undefined;
+      const how =
+        rawHow === 'walk'
+          ? 'walk'
+          : rawHow === 'transit'
+            ? 'transit'
+            : rawHow === 'ebike' || rawHow === 'ride' || rawHow === 'bike' || rawHow === '骑'
+              ? 'ebike'
+              : 'auto';
       const maxFare = yuanNumber(args.maxFare) ?? 5;
       const travel =
         how === 'walk'
           ? { mode: 'walk' }
-          : how === 'transit'
-            ? { mode: 'transit', maxFare, ifUnavailable: 'stop' }
-            : { mode: 'auto', walkUpToMinutes: 30, maxFare, ifUnavailable: 'walk' };
+          : how === 'ebike'
+            ? { mode: 'ebike' }
+            : how === 'transit'
+              ? { mode: 'transit', maxFare, ifUnavailable: 'stop' }
+              : { mode: 'auto', walkUpToMinutes: 30, maxFare, ifUnavailable: 'walk' };
       return {
         name: 'body.plan',
         arguments: {

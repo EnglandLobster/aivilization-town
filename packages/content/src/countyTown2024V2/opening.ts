@@ -723,10 +723,13 @@ export function countyV2OccupationWage(name: string | null): number {
   return occupation.baseWage;
 }
 
-export function countyV2InventoryValue(inventory: Readonly<Record<string, number>>): number {
+export function countyV2InventoryValue(
+  inventory: Readonly<Record<string, number>>,
+  referencePriceOverrides?: Readonly<Record<string, number>>,
+): number {
   let total = 0;
   for (const [good, quantity] of Object.entries(inventory)) {
-    const price = COUNTY_V2_WHOLESALE_PRICES[good];
+    const price = referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
     if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
     total += quantity * price;
   }

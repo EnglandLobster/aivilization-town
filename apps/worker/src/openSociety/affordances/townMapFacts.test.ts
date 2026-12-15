@@ -151,6 +151,7 @@ describe('menu travel facts', () => {
     expect(line, 'the other-place shop line').toBeDefined();
     expect(line).toContain('从你现在的位置');
     expect(line).toContain('走路约');
+    expect(line).toContain('骑车约');
     expect(line).toMatch(/坐车约|走路约 \d+ 分钟/u);
   }, 60_000);
 });

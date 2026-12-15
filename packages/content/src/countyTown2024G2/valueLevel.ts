@@ -22,6 +22,7 @@
 import type { TownDefinition } from '@aivilization/world';
 import { COUNTY_V2_WHOLESALE_PRICES, type CountyV2Opening } from '../countyTown2024V2';
 import { deepFreeze } from '../deepFreeze';
+import { COUNTY_G2_EBIKE_GOOD_NAME, COUNTY_G2_EBIKE_WHOLESALE_PRICE } from './ebike';
 
 /**
  * Reference price overrides in cents per display unit (2024 central-China county wholesale prices).
@@ -44,6 +45,7 @@ export const G2_VALUE_LEVEL_PRICE_OVERRIDES: Readonly<Record<string, number>> = 
   黏土: 5000,
   化肥: 13000,
   钢材: 460,
+  [COUNTY_G2_EBIKE_GOOD_NAME]: COUNTY_G2_EBIKE_WHOLESALE_PRICE,
 });
 
 /** Reference price (cents per display unit) of one generation-2 good. */

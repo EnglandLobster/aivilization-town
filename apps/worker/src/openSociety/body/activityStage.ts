@@ -25,7 +25,11 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
   const legIndex = intent?.status === 'active' ? intent.leg : undefined;
   const journey = world.transitByAgent?.[actorId];
   if (journey !== undefined) {
-    if (journey.reason === 'public-transit' || journey.reason === CITY_RIDE_REASON)
+    if (
+      journey.reason === 'public-transit' ||
+      journey.reason === CITY_RIDE_REASON ||
+      journey.reason === 'ebike'
+    )
       return {
         stage: 'riding',
         since: journey.departedAt,

@@ -119,6 +119,47 @@ export function withDurablesInUse(
       ),
     };
   };
+  // ebike-mobility-v1: most households start with one bike in use. The definition clause sets the
+  // share; each chosen household's rider is a working-age adult (preferring someone who commutes),
+  // and the bike starts somewhere in the last three quarters of its six-year life.
+  const ebikeTerms = definition.gen2?.ebikes;
+  const ebikeHolders = new Map<string, number>();
+  if (ebikeTerms !== undefined) {
+    const residentsById = new Map(opening.residents.map((resident) => [resident.id, resident]));
+    const households = [...opening.households].sort(
+      (left, right) =>
+        fraction(`${left.householdId}:ebike`) - fraction(`${right.householdId}:ebike`) ||
+        left.householdId.localeCompare(right.householdId, 'en'),
+    );
+    const selected = households.slice(
+      0,
+      Math.min(
+        households.length,
+        Math.max(0, Math.round(ebikeTerms.openingHouseholdShare * households.length)),
+      ),
+    );
+    for (const household of selected) {
+      const adults = household.memberIds
+        .filter((id) => {
+          const info = residentsById.get(id);
+          return info !== undefined && info.ageDays >= 18 * 365;
+        })
+        .sort((left, right) => {
+          const leftInfo = residentsById.get(left)!;
+          const rightInfo = residentsById.get(right)!;
+          const leftCommuter = !leftInfo.retired && leftInfo.job !== null ? 0 : 1;
+          const rightCommuter = !rightInfo.retired && rightInfo.job !== null ? 0 : 1;
+          return (
+            leftCommuter - rightCommuter ||
+            fraction(`${household.householdId}:ebike:${left}`) -
+              fraction(`${household.householdId}:ebike:${right}`) ||
+            left.localeCompare(right, 'en')
+          );
+        });
+      const rider = adults[0];
+      if (rider !== undefined) ebikeHolders.set(rider, 1);
+    }
+  }
   const residents = population.residents.map((resident) => {
     const age = ageOf.get(resident.id) ?? 0;
     const lots: DurableInUse[] = [];
@@ -130,6 +171,22 @@ export function withDurablesInUse(
       for (const item of HOUSEHOLD)
         for (let index = 0; index < item.count; index += 1)
           lots.push(lot(resident.id, item.good, index));
+    if (ebikeTerms !== undefined && ebikeHolders.has(resident.id)) {
+      const ebikeRule = ruleOf(ebikeTerms.commodity);
+      lots.push({
+        commodity: ebikeTerms.commodity,
+        quantity: 1,
+        utilityPoints: ebikeRule.utilityPoints,
+        expiresAt: Math.max(
+          DAY_MS,
+          Math.round(
+            ebikeRule.lifetimeSeconds *
+              1_000 *
+              (0.25 + 0.7 * fraction(`${resident.id}:${ebikeTerms.commodity}:0`)),
+          ),
+        ),
+      });
+    }
     return lots.length === 0 ? resident : { ...resident, durablesInUse: lots };
   });
   return {

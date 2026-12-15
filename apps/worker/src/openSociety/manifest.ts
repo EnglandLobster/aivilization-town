@@ -347,6 +347,7 @@ export function serializableWorldPolicy(
     occupations: undefined,
     firmRecipes: undefined,
     proficiency: undefined,
+    ebike: undefined,
     outwork: undefined,
     currencyUnit: undefined,
   };
@@ -1117,6 +1118,67 @@ export function createOpenSocietyManifest(input: {
         enterprises,
         residentCommerce: { ...world.residentCommerce, offers },
       };
+    }
+  }
+  // ebike-mobility-v1: open the appliance shop's founding counter from its opening stock
+  // (stock moves enterprise -> counter shelf, conserving total stock), so electric bikes are on
+  // sale from Day 0 at the shop's place without waiting for its owner to shelve them.
+  if (definition.gen2?.ebikes !== undefined && world.residentCommerce?.counter !== undefined) {
+    const terms = definition.gen2.ebikes;
+    const enterprise = world.enterprises[terms.shopEnterpriseId];
+    const offerId = `ebike-counter:${terms.shopEnterpriseId}`;
+    if (
+      enterprise !== undefined &&
+      enterprise.placeId !== undefined &&
+      enterprise.placeId === terms.shopPlaceId &&
+      world.residentCommerce.offers[offerId] === undefined
+    ) {
+      const available = Math.floor(enterprise.inventory[terms.commodity] ?? 0);
+      const shelf = Math.min(
+        terms.openingCounterShelf,
+        available,
+        world.residentCommerce.counter.maxShelf,
+      );
+      if (shelf >= 1) {
+        const remaining = available - shelf;
+        const nextInventory =
+          remaining <= 0
+            ? Object.fromEntries(
+                Object.entries(enterprise.inventory).filter(([name]) => name !== terms.commodity),
+              )
+            : { ...enterprise.inventory, [terms.commodity]: remaining };
+        world = {
+          ...world,
+          enterprises: {
+            ...world.enterprises,
+            [terms.shopEnterpriseId]: { ...enterprise, inventory: nextInventory },
+          },
+          residentCommerce: {
+            ...world.residentCommerce,
+            offers: {
+              ...world.residentCommerce.offers,
+              [offerId]: {
+                id: offerId,
+                sellerId: enterprise.ownerAgentId,
+                sellerAccount: { kind: 'enterprise', id: terms.shopEnterpriseId },
+                kind: 'goods',
+                commodity: terms.commodity,
+                description: `${enterprise.name}现货 ${terms.commodity}`,
+                unitPrice: terms.retailPriceCents,
+                maxQuantity: Math.max(shelf, terms.openingShopStock * 4),
+                placeId: terms.shopPlaceId,
+                deliveryMode: 'in-person',
+                confirmationTimeoutMs: 86_400_000,
+                counter: true,
+                shelf,
+                revision: 1,
+                active: true,
+                at: world.clock.now,
+              },
+            },
+          },
+        };
+      }
     }
   }
   // First, so every activity enabled below records the body rules of this town.

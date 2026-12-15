@@ -1,5 +1,9 @@
 import { asLocationId } from '@aivilization/sim-core';
-import { travelSecondsFrom, type WorldProjection } from '@aivilization/world';
+import {
+  travelSecondsFrom,
+  TOWN_WALKING_SPEED_M_PER_SECOND,
+  type WorldProjection,
+} from '@aivilization/world';
 import { upcomingPublicTransitDepartures } from '@aivilization/society';
 import type {
   ActivityStage,
@@ -36,6 +40,7 @@ type RouteFailure = {
     | 'service-suspended'
     | 'departure-cancelled'
     | 'state-drifted'
+    | 'ebike-unavailable'
   >;
   readonly facts: Readonly<Record<string, unknown>>;
 };
@@ -53,6 +58,34 @@ export function walkMsBetween(
   if (!world.locations[from] || !world.locations[to]) return undefined;
   const seconds = travelSecondsFrom(world.locations, locationId(from)).get(locationId(to));
   return seconds === undefined ? undefined : seconds * 1000;
+}
+
+/** Whether the resident has an active electric bike in use now (ebike-mobility-v1). */
+export function hasActiveEbike(state: OpenSocietyState, actorId: string): boolean {
+  const terms = state.ebikes;
+  if (terms === undefined) return false;
+  const agent = state.world.agents[actorId];
+  return (
+    agent?.durableGoods?.some(
+      (lot) =>
+        lot.commodityName === terms.commodity &&
+        lot.quantity > 0 &&
+        lot.expiresAt > state.world.clock.now,
+    ) === true
+  );
+}
+
+/** Uncongested electric-bike milliseconds over the same road network (same route, faster speed). */
+export function ebikeMsBetween(
+  world: WorldProjection,
+  from: string | null | undefined,
+  to: string,
+  speedMPerSecond: number,
+): number | undefined {
+  const walkMs = walkMsBetween(world, from, to);
+  if (walkMs === undefined) return undefined;
+  if (walkMs === 0) return 0;
+  return Math.max(1, Math.ceil((walkMs * TOWN_WALKING_SPEED_M_PER_SECOND) / speedMPerSecond));
 }
 
 type TransitChoice = {
@@ -160,13 +193,31 @@ export function travelModeAt(
   to: string,
   travel: TravelRule,
   fromLocationId?: string,
-): 'walk' | 'transit' | RouteFailure {
+): 'walk' | 'ebike' | 'transit' | RouteFailure {
   if (travel.mode === 'walk') return 'walk';
+  if (travel.mode === 'ebike') {
+    if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
+      return {
+        ok: false,
+        reason: 'ebike-unavailable',
+        facts: {
+          to,
+          ...(state.ebikes === undefined ? { ebikes: 'not-in-this-town' } : { owned: false }),
+        },
+      };
+    const world = state.world;
+    const here = fromLocationId ?? world.agents[actorId]?.locationId;
+    if (ebikeMsBetween(world, here, to, state.ebikes.speedMPerSecond) === undefined)
+      return { ok: false, reason: 'route-unavailable', facts: { to } };
+    return 'ebike';
+  }
   if (travel.mode === 'transit') return 'transit';
   const world = state.world;
   const here = fromLocationId ?? world.agents[actorId]?.locationId;
   const walkMs = walkMsBetween(world, here, to);
   if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
+  // ebike-mobility-v1: auto rides an owned bike before choosing between walking and transit.
+  if (hasActiveEbike(state, actorId)) return 'ebike';
   if (walkMs <= travel.walkUpToMinutes * 60_000) return 'walk';
   // Auto only rides when a bus route actually exists; with the resident's own walk fallback a
   // place outside the bus network (for example a farm in the same district) is walked instead of
@@ -209,10 +260,42 @@ export function compileGo(
     };
   const boundMode = typeof bound?.exact.mode === 'string' ? bound.exact.mode : undefined;
   const mode =
-    boundMode === 'walk' || boundMode === 'transit'
+    boundMode === 'walk' || boundMode === 'transit' || boundMode === 'ebike'
       ? boundMode
       : travelModeAt(state, actorId, leg.to, leg.travel);
   if (typeof mode === 'object') return mode;
+  if (mode === 'ebike') {
+    if (step > 0 && here === leg.to) return { ok: true, done: true };
+    if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
+      return {
+        ok: false,
+        reason: 'ebike-unavailable',
+        facts: {
+          to: leg.to,
+          ...(state.ebikes === undefined ? { ebikes: 'not-in-this-town' } : { owned: false }),
+        },
+      };
+    const ms = ebikeMsBetween(world, here, leg.to, state.ebikes.speedMPerSecond);
+    if (ms === undefined) return { ok: false, reason: 'route-unavailable', facts: { to: leg.to } };
+    if (ms > policy.maxWalkLegMs)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { ebikeLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
+      };
+    if (here === leg.to) return { ok: true, done: true };
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step,
+        name: 'world.move',
+        arguments: { targetLocationId: leg.to, reason: 'ebike' },
+        completesLeg: false,
+        stage: 'riding',
+      },
+    };
+  }
   if (mode === 'walk') {
     if (step > 0 && here === leg.to) return { ok: true, done: true };
     const ms = walkMsBetween(world, here, leg.to);
@@ -298,7 +381,10 @@ export function compileGo(
   }
   const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg, toStopId) : undefined;
   if (unavailable) {
-    const ifUnavailable = leg.travel.mode === 'walk' ? undefined : leg.travel.ifUnavailable;
+    const ifUnavailable =
+      leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
+        ? leg.travel.ifUnavailable
+        : undefined;
     if (ifUnavailable === 'walk') {
       // The authorized fallback is still a walk: it must obey the same route-duration bound.
       const ms = walkMsBetween(world, here, leg.to);

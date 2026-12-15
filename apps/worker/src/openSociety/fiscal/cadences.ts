@@ -115,7 +115,13 @@ function householdUtilityProfileOf(
   state: OpenSocietyState,
   definition: TownDefinition,
   householdId: string,
-): { readonly livingOccupants: number; readonly homeSizeTier: number } | undefined {
+):
+  | {
+      readonly livingOccupants: number;
+      readonly homeSizeTier: number;
+      readonly activeEbikes: number;
+    }
+  | undefined {
   const opening = countyV3FamilyOpeningOfDefinition(definition);
   const household = opening?.households.find((entry) => entry.householdId === householdId);
   if (household === undefined) return undefined;
@@ -150,7 +156,21 @@ function householdUtilityProfileOf(
     const tier = world.agents[memberId]?.residentialTier ?? 1;
     if (tier > homeSizeTier) homeSizeTier = tier;
   }
-  return { livingOccupants: members.size, homeSizeTier };
+  let activeEbikes = 0;
+  const ebikeTerms = definition.gen2?.ebikes;
+  if (ebikeTerms !== undefined) {
+    for (const memberId of members) {
+      for (const lot of world.agents[memberId]?.durableGoods ?? []) {
+        if (
+          lot.commodityName === ebikeTerms.commodity &&
+          lot.quantity > 0 &&
+          lot.expiresAt > world.clock.now
+        )
+          activeEbikes += lot.quantity;
+      }
+    }
+  }
+  return { livingOccupants: members.size, homeSizeTier, activeEbikes };
 }
 
 /** Resolve payer account (cash source) and debtor resident (for unpaid obligation) of a utility connection. */
@@ -528,6 +548,21 @@ export function advanceFiscalCadences(input: {
                     livingOccupants: profile.livingOccupants,
                     periodDays: utilityPeriodDays,
                   });
+                  // ebike-mobility-v1: charging an active electric bike adds a coarse daily load
+                  // to the household's metered electricity (billed as part of the same meter).
+                  const ebikeTerms = definition.gen2?.ebikes;
+                  if (
+                    carrier === '电' &&
+                    ebikeTerms !== undefined &&
+                    profile.activeEbikes > 0 &&
+                    ebikeTerms.chargeKwhPerDay > 0
+                  )
+                    usage += Math.max(
+                      1,
+                      Math.round(
+                        profile.activeEbikes * ebikeTerms.chargeKwhPerDay * utilityPeriodDays,
+                      ),
+                    );
                 } else {
                   usage = meteredPeriodUsage(
                     world,

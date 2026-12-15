@@ -445,6 +445,35 @@ export function equipmentCapitalPerHour(
   return (value * (terms.annualDepreciation + terms.annualReturn)) / terms.operatingHoursPerYear;
 }
 
+export const EBIKE_TERMS_VERSION = 'ebike-mobility-v1';
+
+/**
+ * `ebike-mobility-v1`: household electric bikes on the town's road network.
+ *
+ * - Every household in `openingHouseholdShare` opens with one `commodity` in use (the opening
+ *   default; a household without one may buy one at the shop counter, use it, and ride it).
+ * - Riding uses the same road network as walking at `speedMPerSecond` (about 4.5 m/s versus the
+ *   town map's walking 1.2 m/s); a resident with an active durable lot of `commodity` may
+ *   `go(how="ebike")`, and `auto` rides it before walking or transit.
+ * - The shop `shopEnterpriseId` at `shopPlaceId` opens with `openingShopStock` units and a
+ *   counter shelf of `openingCounterShelf` at `retailPriceCents` cents each.
+ * - Every active electric bike adds `chargeKwhPerDay` to its household's metered electricity
+ *   usage each day (a coarse charging load, not a per-vehicle battery model).
+ * The clause is optional; a definition without it has none of these goods, rules or counters.
+ */
+export type EbikeTerms = {
+  readonly version: typeof EBIKE_TERMS_VERSION;
+  readonly commodity: string;
+  readonly speedMPerSecond: number;
+  readonly chargeKwhPerDay: number;
+  readonly openingHouseholdShare: number;
+  readonly shopEnterpriseId: string;
+  readonly shopPlaceId: string;
+  readonly openingShopStock: number;
+  readonly openingCounterShelf: number;
+  readonly retailPriceCents: number;
+};
+
 export const COUNTY_OPENING_VERSION = 'county-opening-v1';
 export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
 export type CountyOpeningTerms = {
@@ -528,6 +557,7 @@ export type Gen2Terms = {
   readonly perishables?: PerishableLossTerms;
   readonly proficiency?: WorkProficiencyTerms;
   readonly equipment?: EquipmentTerms;
+  readonly ebikes?: EbikeTerms;
   readonly outwork?: OutworkTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
@@ -554,6 +584,7 @@ export const GEN2_TERM_CLAUSES = [
   'perishables',
   'proficiency',
   'equipment',
+  'ebikes',
   'outwork',
   'stakes',
   'mood',
@@ -872,6 +903,31 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     )
       throw new Error('equipment:terms');
   }
+  if (terms.ebikes !== undefined) {
+    const e = terms.ebikes;
+    if (!isRecord(e) || e.version !== EBIKE_TERMS_VERSION) throw new Error('ebikes:version');
+    if (!name(e.commodity)) throw new Error('ebikes:commodity');
+    if (!(typeof e.speedMPerSecond === 'number' && e.speedMPerSecond > 0))
+      throw new Error('ebikes:speed');
+    if (!(typeof e.chargeKwhPerDay === 'number' && e.chargeKwhPerDay >= 0))
+      throw new Error('ebikes:charge');
+    if (
+      !(
+        typeof e.openingHouseholdShare === 'number' &&
+        e.openingHouseholdShare >= 0 &&
+        e.openingHouseholdShare <= 1
+      )
+    )
+      throw new Error('ebikes:opening-share');
+    if (!name(e.shopEnterpriseId) || !name(e.shopPlaceId)) throw new Error('ebikes:shop');
+    if (
+      !positiveInteger(e.openingShopStock) ||
+      !Number.isSafeInteger(e.openingCounterShelf) ||
+      e.openingCounterShelf < 0
+    )
+      throw new Error('ebikes:opening-stock');
+    if (!positiveInteger(e.retailPriceCents)) throw new Error('ebikes:retail-price');
+  }
   if (terms.outwork !== undefined) assertOutworkTerms(terms.outwork);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
@@ -917,6 +973,7 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
       ),
       ...(terms?.standingCrops?.crops ?? []).map((crop) => crop.commodity),
       ...Object.keys(terms?.perishables?.dailyLoss ?? {}),
+      ...(terms?.ebikes === undefined ? [] : [terms.ebikes.commodity]),
     ]),
   ];
 }

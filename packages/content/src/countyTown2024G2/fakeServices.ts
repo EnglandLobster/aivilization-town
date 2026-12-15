@@ -49,7 +49,9 @@ export function withoutFakeServiceOpening(opening: CountyV2Opening): CountyV2Ope
               ? {
                   ...account,
                   inventoryValue: enterprises.reduce(
-                    (sum, enterprise) => sum + countyV2InventoryValue(enterprise.inventory),
+                    (sum, enterprise) =>
+                      sum +
+                      countyV2InventoryValue(enterprise.inventory, opening.referencePriceOverrides),
                     0,
                   ),
                 }
@@ -63,7 +65,13 @@ export function withoutFakeServiceOpening(opening: CountyV2Opening): CountyV2Ope
       ? fact
       : {
           ...fact,
-          detail: { ...fact.detail, inventoryValue: countyV2InventoryValue(enterprise.inventory) },
+          detail: {
+            ...fact.detail,
+            inventoryValue: countyV2InventoryValue(
+              enterprise.inventory,
+              opening.referencePriceOverrides,
+            ),
+          },
         };
   });
   return { ...opening, enterprises, residents, openingBalanceSheet, foundingFacts };

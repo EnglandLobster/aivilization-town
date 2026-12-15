@@ -1,4 +1,4 @@
-import type { WorkProficiencyTerms } from './gen2Terms';
+import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
 import { publicEmploymentWorldPolicies } from './publicEmployment';
@@ -215,6 +215,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly firmRecipes?: readonly FirmRecipe[];
   /** work-proficiency-v1 (g2): practice in a trade scales output and an unagreed wage. */
   readonly proficiency?: WorkProficiencyTerms;
+  /** ebike-mobility-v1 (g2): household electric bikes on the walking road network. */
+  readonly ebike?: EbikeTerms;
   /** outwork-v1: out-of-town migrant work destinations, fares and daily wages (town data). */
   readonly outwork?: OutworkTerms;
   /**
@@ -784,6 +786,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
       return handleAgentMoveToCommand({
         command: input.command as CommandEnvelope<'AgentMoveTo', unknown>,
         projection: input.projection,
+        ...(input.policies.ebike === undefined ? {} : { ebike: input.policies.ebike }),
         nextSequence: input.nextSequence,
       });
     case 'AgentObserveLocation':

@@ -6,7 +6,13 @@ import type { OpenSocietyState } from '../types';
 import { isAgentOnOutwork } from '@aivilization/world';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
-import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
+import {
+  chooseTransitPair,
+  ebikeMsBetween,
+  hasActiveEbike,
+  travelModeAt,
+  walkMsBetween,
+} from './bodyRoute';
 import { hasCityLines } from './cityLines';
 import { personallyControls } from '@aivilization/authority';
 import {
@@ -163,7 +169,12 @@ function inspect(
         break;
       }
       const travel = leg.travel;
-      if (travel.mode !== 'walk' && travel.mode !== 'transit' && travel.mode !== 'auto')
+      if (
+        travel.mode !== 'walk' &&
+        travel.mode !== 'ebike' &&
+        travel.mode !== 'transit' &&
+        travel.mode !== 'auto'
+      )
         invalid('travel.mode');
       if (travel.mode === 'transit' || travel.mode === 'auto') {
         if (!('maxFare' in travel)) missing('travel.maxFare');
@@ -673,7 +684,8 @@ export function validateBodyIntent(
           },
         };
       const transit = state.world.publicTransit ?? (hasCityLines(state.world) || undefined);
-      if (leg.travel.mode !== 'walk' && !transit) {
+      const ridesEbike = leg.travel.mode === 'auto' && hasActiveEbike(state, actorId);
+      if (leg.travel.mode !== 'walk' && leg.travel.mode !== 'ebike' && !transit && !ridesEbike) {
         const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
         if (
           leg.travel.mode === 'transit' ||
@@ -702,6 +714,46 @@ export function validateBodyIntent(
             reason: 'walk-leg-exceeds-checkpoint-bound',
             facts: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
             data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
+          };
+      } else if (leg.travel.mode === 'ebike') {
+        if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
+          return {
+            ok: false,
+            reason: 'ebike-unavailable',
+            facts: {
+              leg: index,
+              to: leg.to,
+              ...(state.ebikes === undefined
+                ? { ebikes: 'not-in-this-town' }
+                : { owned: false, commodity: state.ebikes.commodity }),
+            },
+            data: {
+              leg: index,
+              to: leg.to,
+              ...(state.ebikes === undefined
+                ? { ebikes: 'not-in-this-town' }
+                : { owned: false, commodity: state.ebikes.commodity }),
+            },
+          };
+        const ebikeMs = ebikeMsBetween(
+          state.world,
+          plannedLocationId,
+          leg.to,
+          state.ebikes.speedMPerSecond,
+        );
+        if (ebikeMs === undefined)
+          return {
+            ok: false,
+            reason: 'route-unavailable',
+            facts: { leg: index, to: leg.to },
+            data: { leg: index, to: leg.to },
+          };
+        if (ebikeMs > policy.maxWalkLegMs)
+          return {
+            ok: false,
+            reason: 'route-unavailable',
+            facts: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
+            data: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
           };
       } else if (
         transit &&

@@ -187,6 +187,7 @@ function normalizeTravel(leg: Leg, index: number, maxWalkLegMs: number, notes: s
   const travel = leg.travel;
   let next: Leg | undefined;
   if (travel === 'walk') next = { mode: 'walk' };
+  else if (travel === 'ebike' || travel === 'ride' || travel === '骑') next = { mode: 'ebike' };
   else if (travel === 'transit') next = { mode: 'transit', ifUnavailable: 'stop' };
   else if (
     travel === 'auto' ||

@@ -72,6 +72,61 @@ const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
     'Your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run. Send the calls again, shorter: fewer calls or shorter text in one reply.',
 });
 
+/** A complete menu line delivered to the model: its stable handle and the line that named it. */
+const MENU_LINE = /^\[h[0-9a-z]{6,}\]\s/u;
+
+const addMenuLine = (into: Set<string>, value: string) => {
+  const line = value.trim();
+  if (MENU_LINE.test(line)) into.add(line);
+};
+const addJsonMenuLines = (into: Set<string>, value: unknown, depth = 0) => {
+  if (depth > 12) return;
+  if (typeof value === 'string') {
+    addMenuLine(into, value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) addJsonMenuLines(into, item, depth + 1);
+    return;
+  }
+  if (value !== null && typeof value === 'object')
+    for (const item of Object.values(value as Record<string, unknown>))
+      addJsonMenuLines(into, item, depth + 1);
+};
+const addToolMenuLines = (into: Set<string>, content: string) => {
+  try {
+    addJsonMenuLines(into, JSON.parse(content) as unknown);
+    return;
+  } catch {
+    // A cut tool result is not JSON; complete quoted strings before the cut are what was sent.
+  }
+  for (const match of content.matchAll(/"(?:[^"\\]|\\.)*"/gu)) {
+    try {
+      const value: unknown = JSON.parse(match[0]);
+      if (typeof value === 'string') addMenuLine(into, value);
+    } catch {
+      // ignore an incomplete string literal at the cut
+    }
+  }
+};
+
+/**
+ * Complete menu lines actually present in the messages sent to the model on this request.
+ * Plain user/brief lines count when complete; tool results count only their complete strings (a
+ * truncated result never vouches for a cut line). Assistant messages are the model's own words.
+ * Exported for tests.
+ */
+export function deliveredMenuLines(messages: readonly ChatMessage[]): Set<string> {
+  const lines = new Set<string>();
+  for (const message of messages) {
+    if (message.role === 'user' && typeof message.content === 'string')
+      for (const line of message.content.split('\n')) addMenuLine(lines, line);
+    else if (message.role === 'tool' && typeof message.content === 'string')
+      addToolMenuLines(lines, message.content);
+  }
+  return lines;
+}
+
 const isJsonObject = (raw: string) => {
   if (raw.trim() === '') return true;
   try {
@@ -321,8 +376,10 @@ export async function runResidentAgentWake(
     // Every call needs an answer before the conversation can go on.
     for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
+  const delivered = new Set<string>();
   const complete = async (toolChoice: 'none' | undefined) => {
     const sent = input.fit?.(messages) ?? messages;
+    for (const line of deliveredMenuLines(sent)) delivered.add(line);
     const from = input.now();
     let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
     try {
@@ -371,6 +428,7 @@ export async function runResidentAgentWake(
         const outcome = await executeResidentAgentTool(call, input.connection, invoke, {
           balanceOfPayments: input.balanceOfPayments === true,
           ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
+          ...(input.toolSet === 'gen2' ? { seenLines: [...delivered] } : {}),
         });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {
@@ -395,6 +453,9 @@ export async function runResidentAgentWake(
     for (let step = 1; ; step++) {
       const before = lastText;
       const { message, text, cut } = await complete(closing ? 'none' : undefined);
+      // The model's calls in this reply saw exactly what this request carried: a sibling call's
+      // result is not in this snapshot, and neither is a line cut before reaching the model.
+      const seenNow = [...delivered];
       const calls = message.toolCalls ?? [];
       if (closing || calls.length === 0) {
         answerUnrun(calls);
@@ -426,6 +487,7 @@ export async function runResidentAgentWake(
         const outcome = await executeResidentAgentTool(call, input.connection, noting, {
           balanceOfPayments: input.balanceOfPayments === true,
           ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
+          ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
         });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {

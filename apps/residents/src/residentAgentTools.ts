@@ -346,7 +346,12 @@ export async function executeResidentAgentTool(
   call: { readonly name: string; readonly arguments: string },
   connection: TownConnection,
   invoke: ResidentAgentInvoke = invokeTown,
-  options: { readonly balanceOfPayments?: boolean; readonly toolSet?: 'gen2' } = {},
+  options: {
+    readonly balanceOfPayments?: boolean;
+    readonly toolSet?: 'gen2';
+    /** Complete menu lines the model was actually sent before this call (gen2 do consent). */
+    readonly seenLines?: readonly string[];
+  } = {},
 ): Promise<ResidentAgentToolOutcome> {
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
@@ -362,7 +367,7 @@ export async function executeResidentAgentTool(
         args.args === undefined
         ? executeG2Tool('look', { app: '组织' }, connection, invoke)
         : runTown({ command: args.command, args: args.args }, connection, invoke, tree)
-      : executeG2Tool(call.name, args, connection, invoke);
+      : executeG2Tool(call.name, args, connection, invoke, options.seenLines);
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
     const operation = args.operation;

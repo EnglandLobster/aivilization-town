@@ -612,3 +612,27 @@ test('boss signpost never drops firm-stockout alert under crowded 7-app wake bud
   expect(crowdedWake.text).toContain('利害提醒：');
   expect(crowdedWake.text).toContain('你名下店铺缺料/售空 1 项');
 });
+
+test('the previous handoff keeps its bounded slot with memory and points to the full text', () => {
+  const ctx = context('r1', '李四', {
+    toolSet: 'gen2',
+    previousHandoff: '去茶馆找王二说清楚茶钱。'.repeat(80),
+  });
+  const rendered = renderDossier(ctx, 900, ['【最近几次醒来】E1：我要去茶馆。']);
+  expect(rendered.text).toContain('【上次醒来时你留给自己的交接】');
+  expect(rendered.text).toContain('去茶馆找王二说清楚茶钱。');
+  expect(rendered.text).toContain('交接已保存，展示到这里为止');
+  expect(rendered.text).toContain('note {"key":"交接"}');
+  // The memory still has its own section; it no longer replaces the handoff slot.
+  expect(rendered.text).toContain('我的记忆');
+});
+
+test('a legacy ordinary note under the exact self key still shows as the self page', () => {
+  const ctx = context('r1', '李四', {
+    cognition: { items: [{ key: 'self', kind: 'note', statement: '李四，种地的。' }] },
+  });
+  delete (ctx as Record<string, unknown>).notebook;
+  const rendered = renderDossier(ctx, 2_000);
+  expect(rendered.text).toContain('自述页（self）：李四，种地的。');
+  expect(rendered.text).not.toContain('自述页：还没写');
+});

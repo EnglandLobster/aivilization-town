@@ -8,6 +8,7 @@ import type { OpenAgentMemoryPolicy } from '@aivilization/agent-runtime';
 import type { OpenSocietyState, ResidentExperience } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
+import { lastFinishedTurn } from './residentTurns';
 export function executeCognitionTool(
   state: OpenSocietyState,
   history: HistoryReader,
@@ -81,10 +82,29 @@ export function executeCognitionTool(
     const kind = stringArg(args, 'kind');
     const key = stringArg(args, 'key');
     const words = stringArg(args, 'query').toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    // One page by key is an indexed read; otherwise every page as it is now.
-    const pages = key
-      ? [history.latest('cognition', actorId, key)].filter((entry) => entry !== undefined)
-      : latestVersions(history, 'cognition', actorId);
+    // One page by key is an indexed read; otherwise every page as it is now. The saved handoff of
+    // the last finished wake is readable by its reserved key (`交接` maps to `handoff`): the
+    // dossier shows a bounded excerpt of it and says where the full text is.
+    const handoffTurn = key === 'handoff' ? lastFinishedTurn(state, actorId) : undefined;
+    const handoffText = handoffTurn?.summary.trim() ? handoffTurn.summary : undefined;
+    const pages: readonly CognitiveEntry[] =
+      key === 'handoff' && handoffText !== undefined
+        ? [
+            {
+              ownerId: actorId,
+              key: 'handoff',
+              kind: 'note',
+              statement: handoffText,
+              confidence: 1,
+              evidenceIds: [],
+              revision: 1,
+              updatedAt: handoffTurn?.startedAt ?? state.world.clock.now,
+              active: true,
+            },
+          ]
+        : key
+          ? [history.latest('cognition', actorId, key)].filter((entry) => entry !== undefined)
+          : latestVersions(history, 'cognition', actorId);
     return {
       data: pageItems(
         pages.filter(

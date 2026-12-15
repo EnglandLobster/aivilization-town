@@ -70,8 +70,14 @@ export function residentNotebook(
         b.updatedAt - a.updatedAt ||
         a.key.localeCompare(b.key, 'en'),
     );
-  const self = pages.find((entry) => entry.kind === 'self');
-  const goals = pages.filter((entry) => entry.kind === 'goal');
+  // Read and write share the page kind. Pages written before kinds were set are ordinary note
+  // pages under the exact alias key (`self`, `goal`); keep showing them as those fixed pages.
+  const self = pages.find(
+    (entry) => entry.kind === 'self' || (entry.kind === 'note' && entry.key === 'self'),
+  );
+  const goals = pages.filter(
+    (entry) => entry.kind === 'goal' || (entry.kind === 'note' && entry.key === 'goal'),
+  );
   const shownGoals = goals.slice(0, policy.goals);
   const shown = new Set([...(self ? [self.key] : []), ...shownGoals.map((goal) => goal.key)]);
   const rest = pages.filter((entry) => !shown.has(entry.key));

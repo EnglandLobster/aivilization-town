@@ -181,7 +181,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'note',
     description:
-      'Your own notebook and reminders: write a note (text; key names the page, and the same key later rewrites it), key alone reads that page, list=true shows every page in full, set a reminder (remind: when, with text), or search your memory (search words). Your handoff is kept automatically for the next wake, so do not write a note for it; keep notes for lasting facts not in the town records. Common keys: self/自述页 (your self page), goal (goals).',
+      'Your own notebook and reminders (one use per call): write or overwrite a page with text (key names the page); read one page by giving key alone; list=true lists every page (long pages may be cut; read one page by key for all of it); set a reminder with remind and text (or action="remind"); or search your memory with search words. Common fixed keys: self (your self page; 自述页 also maps to it, never write "self/自述页") and goal (目标). Your handoff is saved automatically for the next wake: do not write a note for it; give key "交接" alone to read the saved handoff in full. Keep notes for lasting facts not in the town records.',
     parameters: obj({
       list: { type: 'boolean', description: 'true: every page of your notebook, in full' },
       key: s('A short name for the page; left out, a new page', 96),
@@ -483,15 +483,17 @@ export function g2Call(
         rawKey === undefined
           ? `note-${createHash('sha256').update(text).digest('hex').slice(0, 12)}`
           : noteAlias(rawKey);
-      // The notebook's schema asks for the evidence a note rests on; a note of one's own cites none.
-      // Notebook keys are ASCII; a name in other words (计划) keeps one stable key of its own and
-      // stays readable at the head of the note.
+      // Write and read use the same page kind: the two fixed pages are self and goal, every
+      // other key is an ordinary note. The notebook's schema asks for the evidence a note rests
+      // on; a note of one's own cites none. Notebook keys are ASCII; a name in other words (计划)
+      // keeps one stable key of its own and stays readable at the head of the note.
       const ascii = /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/u.test(key);
+      const kind = key === 'self' ? 'self' : key === 'goal' ? 'goal' : 'note';
       return {
         name: 'cognition.update',
         arguments: {
           key: noteKey(key),
-          kind: 'note',
+          kind,
           statement: ascii ? text : `${key}：${text}`,
           evidenceIds: [],
         },
@@ -506,9 +508,23 @@ export function g2Call(
 function noteAlias(key: string): string {
   const trimmed = key.trim();
   const lower = trimmed.toLowerCase();
-  if (['self', 'self-intro', '自述', '自述页', '自我介绍', '我的自述'].includes(lower))
+  const compact = trimmed.replace(/\s+/gu, '');
+  if (
+    [
+      'self',
+      'self-intro',
+      'self/自述页',
+      'self/自述',
+      '自述',
+      '自述页',
+      '自我介绍',
+      '我的自述',
+    ].includes(lower) ||
+    ['self/自述页', 'self/自述', '自述页', '我的自述页'].includes(compact)
+  )
     return 'self';
-  if (['goal', 'goals', '目标'].includes(lower)) return 'goal';
+  if (['goal', 'goals', 'goal/目标', '目标'].includes(lower) || compact === 'goal/目标')
+    return 'goal';
   if (['handoff', '交接', '交接笔记'].includes(lower)) return 'handoff';
   return trimmed;
 }
@@ -525,12 +541,21 @@ export async function executeG2Tool(
   args: Readonly<Record<string, unknown>>,
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
+  seenLines?: readonly string[],
 ): Promise<ResidentAgentToolOutcome> {
   const call = g2Call(name, args);
   if ('error' in call)
     return { ok: false, content: JSON.stringify({ ok: false, error: call.error }) };
   try {
-    const result = await invoke({ ...call, requestId: randomUUID() }, connection);
+    const result = await invoke(
+      {
+        ...call,
+        requestId: randomUUID(),
+        // The model's do consents to prices only on complete menu lines it was actually sent.
+        ...(call.name === 'affordances.do' && seenLines !== undefined ? { seenLines } : {}),
+      },
+      connection,
+    );
     const ok =
       result !== null && typeof result === 'object' && (result as { ok?: unknown }).ok === true;
     return {

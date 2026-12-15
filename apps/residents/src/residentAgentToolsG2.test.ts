@@ -63,14 +63,31 @@ describe('generation-2 resident tools', () => {
     });
   });
 
-  test('note accepts common page names, list spellings and empty read', () => {
+  test('note writes self/goal with the kind it reads them by, and accepts common aliases', () => {
     expect(g2Call('note', { key: '自述页', text: '我是谁' })).toMatchObject({
       name: 'cognition.update',
-      arguments: { key: 'self', statement: '我是谁' },
+      arguments: { key: 'self', kind: 'self', statement: '我是谁' },
     });
     expect(g2Call('note', { key: 'self', text: '又一篇' })).toMatchObject({
       name: 'cognition.update',
-      arguments: { key: 'self' },
+      arguments: { key: 'self', kind: 'self' },
+    });
+    // The old copyable literal from the description is normalized too, never hashed as a page.
+    expect(g2Call('note', { key: 'self/自述页', text: '我是谁' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { key: 'self', kind: 'self' },
+    });
+    expect(g2Call('note', { key: '目标', text: '先攒钱' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { key: 'goal', kind: 'goal' },
+    });
+    expect(g2Call('note', { key: 'goal', text: '开一家店' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { key: 'goal', kind: 'goal' },
+    });
+    expect(g2Call('note', { key: '计划', text: '本周' })).toMatchObject({
+      name: 'cognition.update',
+      arguments: { kind: 'note' },
     });
     expect(g2Call('note', { key: '自述页' })).toEqual({
       name: 'cognition.list',

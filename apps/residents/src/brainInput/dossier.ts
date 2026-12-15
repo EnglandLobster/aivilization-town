@@ -384,12 +384,16 @@ function notebookLines(context: Readonly<Record<string, unknown>>): string[] {
     ];
   }
   const cognition = isObject(context.cognition) ? list(context.cognition.items) : [];
-  const pinned = cognition.filter((entry) => entry.kind === 'self' || entry.kind === 'goal');
-  const rest = cognition.filter((entry) => entry.kind !== 'self' && entry.kind !== 'goal');
+  const isSelf = (entry: Record<string, unknown>) =>
+    entry.kind === 'self' || (entry.kind === 'note' && entry.key === 'self');
+  const isGoal = (entry: Record<string, unknown>) =>
+    entry.kind === 'goal' || (entry.kind === 'note' && entry.key === 'goal');
+  const pinned = cognition.filter((entry) => isSelf(entry) || isGoal(entry));
+  const rest = cognition.filter((entry) => !isSelf(entry) && !isGoal(entry));
   return [
     ...pinned.map(
       (entry) =>
-        `${entry.kind === 'self' ? '自述页' : '目标'}（${txt(entry.key)}）：${oneLine(txt(entry.statement ?? ''))}`,
+        `${isSelf(entry) ? '自述页' : '目标'}（${txt(entry.key)}）：${oneLine(txt(entry.statement ?? ''))}`,
     ),
     ...(rest.length === 0
       ? []
@@ -417,11 +421,25 @@ function historyLines(context: Readonly<Record<string, unknown>>): string[] {
   return lines;
 }
 
+/** Bounded fixed slot for the handoff shown verbatim each wake. */
+const HANDOFF_SLOT_TOKENS = 140;
+const HANDOFF_FULL_NOTE = '（交接已保存，展示到这里为止；按 note {"key":"交接"} 查全文）';
+
+/** The previous handoff in its own bounded slot: always shown, and where the full text is. */
+function handoffLines(context: Readonly<Record<string, unknown>>): readonly LineItem[] {
+  const full = str(context.previousHandoff);
+  if (full === undefined) return [];
+  const shown = cutToTokens(full, HANDOFF_SLOT_TOKENS);
+  const cut = shown !== full || context.previousHandoffTruncated === true;
+  // Protected like a critical fact: the slot always appears, even in a tightly cut dossier.
+  return [criticalLine(shown), ...(cut ? [criticalLine(HANDOFF_FULL_NOTE)] : [])];
+}
+
 /**
- * The dossier part (who I am … my last handoff) within `budget` tokens. With `memory`
- * (memory-continuity-v1: the lines of `memoryText`) the last handoff gives way to the memory,
- * which holds it as its newest entry. The memory comes last, so when the whole is over budget it
- * gives up lines first: the town's facts and the notebook keep their room.
+ * The dossier part (who I am … my last handoff) within `budget` tokens. The previous handoff
+ * keeps its own bounded slot even with memory (memory-continuity-v1: the lines of `memoryText`)
+ * and says how to read the saved full text. The memory comes last, so when the whole is over
+ * budget it gives up lines first: the town's facts, notebook and handoff keep their room.
  */
 export function renderDossier(
   context: Readonly<Record<string, unknown>>,
@@ -429,7 +447,6 @@ export function renderDossier(
   memory?: readonly string[],
 ): RenderedPart {
   const identity = identityBrief(context);
-  const handoff = str(context.previousHandoff);
   return renderPart(
     [
       {
@@ -445,6 +462,11 @@ export function renderDossier(
         title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
         lines: stakeLines(context),
         share: 0.14,
+      },
+      {
+        title: '【上次醒来时你留给自己的交接】（原文；只展示到这里时按所见键查全文）',
+        lines: handoffLines(context),
+        share: 0.22,
       },
       {
         title: '【这次牵涉的人】（你自己写的页，和镇上记下的来往）',
@@ -464,19 +486,17 @@ export function renderDossier(
         share: memory === undefined ? 0.1 : 0.06,
         more: isG2(context) ? 'note 带 search 查' : 'memory_search / memory_read',
       },
-      memory === undefined
-        ? {
-            title: '【上次醒来时你留给自己的交接】',
-            lines: handoff === undefined ? [] : [cutToTokens(handoff, Math.floor(budget * 0.12))],
-            share: 0.12,
-          }
-        : {
-            title:
-              '【我的记忆】（我自己写的，不是镇上的记录。每次醒来记成一条 E编号：我写的交接、镇上接受的事、牵涉的人；睡前或攒多了会请我把新的几条并进整理过的记忆）',
-            lines: memory,
-            share: 0.3,
-            more: isG2(context) ? 'note 带 search 查原始经历' : 'memory_search 按时间查原始经历',
-          },
+      ...(memory === undefined
+        ? []
+        : [
+            {
+              title:
+                '【我的记忆】（我自己写的，不是镇上的记录。每次醒来记成一条 E编号：我写的交接、镇上接受的事、牵涉的人；睡前或攒多了会请我把新的几条并进整理过的记忆）',
+              lines: memory,
+              share: 0.18,
+              more: isG2(context) ? 'note 带 search 查原始经历' : 'memory_search 按时间查原始经历',
+            },
+          ]),
     ],
     budget,
   );

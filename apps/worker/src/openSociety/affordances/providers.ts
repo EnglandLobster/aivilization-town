@@ -2149,7 +2149,19 @@ function hiringFacts(
             .join('、')
     }（镇上的人和路过的人一起算）。`,
   );
-  const wage = e.jobPosting?.wageOffer ?? c.policies.wageCalculator?.(e.occupationName);
+  // A firm founded by a resident may carry a broad trade label (e.g. 商贸) that is not in the
+  // town's occupation catalog; only ask the public wage table when it actually knows the name.
+  const knownOccupation =
+    e.occupationName !== undefined &&
+    (c.policies.occupations?.occupations.some((o) => o.name === e.occupationName) ?? true);
+  let wage: number | undefined = e.jobPosting?.wageOffer;
+  if (wage === undefined && knownOccupation && e.occupationName !== undefined) {
+    try {
+      wage = c.policies.wageCalculator?.(e.occupationName);
+    } catch {
+      wage = undefined;
+    }
+  }
   if (wage !== undefined && wage > 0)
     out.push(
       `${e.name}雇一个人干一天（8 小时）要付 ${yuanText(Math.round(wage))}${e.jobPosting === undefined ? `（${e.occupationName}的一般日薪）` : '（你贴出的工钱）'}；现有雇工 ${e.employeeAgentIds.length} 人，店里现金 ${yuanText(Math.round(e.balance))}。`,

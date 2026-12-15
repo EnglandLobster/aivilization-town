@@ -98,12 +98,17 @@ export function softCompactToolResult(content: string): string {
           ? (obj.data as Record<string, unknown>)
           : undefined;
       if (data !== undefined) {
+        const outcome =
+          data.result !== null && typeof data.result === 'object' && !Array.isArray(data.result)
+            ? (data.result as Record<string, unknown>)
+            : data;
         for (const key of ['here', 'app', 'status', 'agreement', 'id', 'proposed', 'reason']) {
-          const val = data[key];
+          const val = outcome[key] ?? data[key];
           if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
         }
+        if (typeof data.at === 'string') parts.push(`at:${data.at.slice(0, 30)}`);
         if (Array.isArray(data.menu)) parts.push(`menu:${data.menu.length}项`);
-        if (Array.isArray(data.items)) parts.push(`items:${data.items.length}项`);
+        if (Array.isArray(outcome.items)) parts.push(`items:${outcome.items.length}项`);
         if (Array.isArray(data.menuNow)) parts.push(`menuNow:${data.menuNow.length}项`);
       }
       if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;

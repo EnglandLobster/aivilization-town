@@ -502,7 +502,12 @@ export function routeAffordanceDo(input: {
   readonly request: OpenToolRequest;
   readonly seenTerms?: ReadonlyMap<string, SeenTerms>;
   readonly observeMenu?: MenuObserver;
-}): { readonly request: OpenToolRequest; readonly label: string; readonly menuApp?: string } {
+}): {
+  readonly request: OpenToolRequest;
+  readonly label: string;
+  readonly menuApp?: string;
+  readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
+} {
   const args = input.request.arguments;
   if (typeof args.handle !== 'string') throw new ToolRefusal('handle-required');
   const app = typeof args.app === 'string' ? args.app : undefined;
@@ -629,5 +634,6 @@ export function routeAffordanceDo(input: {
     },
     label: resolved.label,
     ...(sourceMenu === undefined ? {} : { menuApp: sourceMenu }),
+    ...(resolved.priceChanged === undefined ? {} : { priceChanged: resolved.priceChanged }),
   };
 }

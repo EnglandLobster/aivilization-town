@@ -148,6 +148,10 @@ function brief(args: unknown): string {
 function returnedId(data: unknown): string | undefined {
   if (!isObject(data)) return undefined;
   if (typeof data.id === 'string') return data.id;
+  if (isObject(data.result)) {
+    const nested = returnedId(data.result);
+    if (nested !== undefined) return nested;
+  }
   for (const value of Object.values(data))
     if (isObject(value) && typeof value.id === 'string') return value.id;
   return undefined;

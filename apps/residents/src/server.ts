@@ -326,8 +326,21 @@ export async function startResidentServer(
         }
         if (request.method === 'POST' && url.pathname === '/invoke') {
           const value = await body(request);
-          if (Object.keys(value).some((key) => !['name', 'arguments', 'requestId'].includes(key)))
+          if (
+            Object.keys(value).some(
+              (key) => !['name', 'arguments', 'requestId', 'seenLines'].includes(key),
+            )
+          )
             throw new Error('unknown-request-field');
+          const seenLines =
+            value.seenLines === undefined
+              ? undefined
+              : Array.isArray(value.seenLines) &&
+                  value.seenLines.every((line) => typeof line === 'string' && line.length <= 1_000)
+                ? (value.seenLines as string[]).slice(0, 1_000)
+                : undefined;
+          if (value.seenLines !== undefined && seenLines === undefined)
+            throw new Error('invalid-seen-lines');
           respond(
             response,
             200,
@@ -335,6 +348,7 @@ export async function startResidentServer(
               name: string(value.name),
               arguments: record(value.arguments),
               requestId: string(value.requestId),
+              ...(seenLines === undefined ? {} : { seenLines }),
             }),
           );
           return;

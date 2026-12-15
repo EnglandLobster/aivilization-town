@@ -917,6 +917,12 @@ export type OpenToolRequest = {
   readonly name: string;
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly requestId: string;
+  /**
+   * The complete menu lines the resident model was actually sent before this call (idempotent
+   * harness delivery proof, not model-written arguments). Used for price/term consent; absent for
+   * direct town callers.
+   */
+  readonly seenLines?: readonly string[];
 };
 /**
  * A required array without `minItems` may be left out by a caller: it means `[]`. Every adapter

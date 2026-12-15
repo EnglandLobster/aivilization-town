@@ -78,9 +78,10 @@ import {
   routeAffordanceDo,
 } from './affordances/affordanceTools';
 import type { SeenTerms } from './affordances/affordances';
+import { doReceiptData } from './affordances/doReceipt';
 import { g2Enabled } from './g2FeatureSelection';
 import { routeGen2Request } from './gen2/gen2Routing';
-import { humanize, readableInputs } from './units/humanUnits';
+import { humanize, readableInputs, timeText, yuanText } from './units/humanUnits';
 import {
   residentFeaturePayload,
   residentMoneyArguments,
@@ -348,6 +349,9 @@ export class OpenSocietyRuntime {
    * a world fact and is never journalled.
    */
   private readonly seenTermsByActor = new Map<string, Map<string, SeenTerms>>();
+  /** The exact menu line text each generated line carried, keyed to its terms: a later do is
+   *  consented only for lines the resident model was actually delivered, not merely generated. */
+  private readonly menuTermsByActor = new Map<string, Map<string, SeenTerms>>();
   private seenTermsFor(actorId: string): Map<string, SeenTerms> {
     let map = this.seenTermsByActor.get(actorId);
     if (map === undefined) {
@@ -360,20 +364,49 @@ export class OpenSocietyRuntime {
     actorId: string,
     items: readonly {
       readonly handle: string;
+      readonly label?: string;
       readonly unitPriceCents?: number;
       readonly availableQuantity?: number;
     }[],
   ): void {
     const map = this.seenTermsFor(actorId);
+    let byLine = this.menuTermsByActor.get(actorId);
+    if (byLine === undefined) {
+      byLine = new Map<string, SeenTerms>();
+      this.menuTermsByActor.set(actorId, byLine);
+    }
     for (const item of items) {
       if (item.unitPriceCents === undefined && item.availableQuantity === undefined) continue;
-      map.set(item.handle, {
+      const terms: SeenTerms = {
         ...(item.unitPriceCents === undefined ? {} : { unitPriceCents: item.unitPriceCents }),
         ...(item.availableQuantity === undefined
           ? {}
           : { availableQuantity: item.availableQuantity }),
-      });
+      };
+      map.set(item.handle, terms);
+      if (item.label === undefined) continue;
+      const line = `[${item.handle}] ${item.label}`;
+      byLine.delete(line);
+      byLine.set(line, terms);
+      while (byLine.size > 2_000) {
+        const oldest = byLine.keys().next().value;
+        if (oldest === undefined) break;
+        byLine.delete(oldest);
+      }
     }
+  }
+  /** Terms for the complete lines the model was actually sent; an empty list proves none seen. */
+  private seenTermsFromLines(actorId: string, lines: readonly string[]): Map<string, SeenTerms> {
+    const map = new Map<string, SeenTerms>();
+    const byLine = this.menuTermsByActor.get(actorId);
+    if (byLine === undefined) return map;
+    for (const line of lines) {
+      const terms = byLine.get(line);
+      if (terms === undefined) continue;
+      const handle = /^\[([^\]]+)\]\s/u.exec(line)?.[1];
+      if (handle !== undefined) map.set(handle, terms);
+    }
+    return map;
   }
   /**
    * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
@@ -1207,9 +1240,17 @@ export class OpenSocietyRuntime {
     // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
     // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
     const viaDo = request.name === 'affordances.do';
+    const deliveredLines = viaDo ? request.seenLines : undefined;
     const doAppArg =
       viaDo && typeof request.arguments.app === 'string' ? request.arguments.app : undefined;
     let doApp = doAppArg;
+    let doRouting:
+      | {
+          readonly label: string;
+          readonly source: string;
+          readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
+        }
+      | undefined;
     if (viaDo) {
       if (this.state.affordanceMenu === undefined) return this.failure('affordances-not-enabled');
       try {
@@ -1220,11 +1261,23 @@ export class OpenSocietyRuntime {
           policies: this.policies(),
           actorId,
           request,
-          seenTerms: this.seenTermsFor(actorId),
+          seenTerms:
+            deliveredLines === undefined
+              ? this.seenTermsFor(actorId)
+              : this.seenTermsFromLines(actorId, deliveredLines),
           observeMenu: (items) => this.rememberMenuTerms(actorId, items),
         });
         request = routedDo.request;
         doApp = routedDo.menuApp ?? doAppArg;
+        doRouting = {
+          label: routedDo.label,
+          source:
+            routedDo.request.name === 'feature.invoke' &&
+            typeof routedDo.request.arguments.operation === 'string'
+              ? `feature:${routedDo.request.arguments.operation}`
+              : routedDo.request.name,
+          ...(routedDo.priceChanged === undefined ? {} : { priceChanged: routedDo.priceChanged }),
+        };
       } catch (error) {
         if (!(error instanceof ToolRefusal)) throw error;
         return {
@@ -1247,18 +1300,23 @@ export class OpenSocietyRuntime {
       };
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
-    if (cached !== undefined)
-      return cached.fingerprint !== fingerprint
-        ? this.failure('request-id-conflict')
-        : request.name === 'feature.invoke'
-          ? this.featureMoneyView(cached.result)
-          : cached.result;
+    if (cached !== undefined) {
+      if (cached.fingerprint !== fingerprint) return this.failure('request-id-conflict');
+      const result =
+        request.name === 'feature.invoke' ? this.featureMoneyView(cached.result) : cached.result;
+      return viaDo && doRouting !== undefined
+        ? this.withDoReceipt(actorId, result, doRouting, doApp)
+        : result;
+    }
     if (request.name === 'feature.invoke') {
       // The institutional operations (land, credit, firms, family law, …) are an adult's.
       const refused = capacityRefusal(this.state, actorId, request.name, true);
       if (refused !== undefined)
         return { ...this.failure(refused.reason), data: this.humanized(refused.data) };
-      return this.featureInvoke(actorId, request);
+      const result = this.featureInvoke(actorId, request);
+      return viaDo && doRouting !== undefined
+        ? this.withDoReceipt(actorId, result, doRouting, doApp)
+        : result;
     }
     const resident = this.state.residents[actorId]!;
     const activeTurn =
@@ -1851,45 +1909,77 @@ export class OpenSocietyRuntime {
       effects,
     });
     this.afterLifeCommit();
-    // gen2: a done handle answers with the menu here as it now stands, so the next step needs no
-    // look (round 7: 62 looks came straight after a do). A reading, not journalled.
-    if (viaDo && committed.ok && this.state.affordanceMenu !== undefined) {
-      const observe = (items: Parameters<typeof this.rememberMenuTerms>[1]) =>
-        this.rememberMenuTerms(actorId, items);
-      const menu =
-        doApp === undefined
-          ? placeMenuFor(
-              this.state,
-              this.manifest,
-              this.townDefinition,
-              this.policies(),
-              actorId,
-              false,
-              observe,
-            )
-          : appMenuFor(
-              this.state,
-              this.manifest,
-              this.townDefinition,
-              this.policies(),
-              actorId,
-              doApp,
-              false,
-              observe,
-            );
-      return {
-        ...committed,
-        data: {
-          ...(committed.data !== null &&
-          typeof committed.data === 'object' &&
-          !Array.isArray(committed.data)
-            ? committed.data
-            : { result: committed.data }),
-          menuNow: menu?.lines ?? [],
-        },
-      };
-    }
-    return committed;
+    // gen2: every do exit (including feature.invoke) uses one concise receipt: result, time,
+    // differences and source first, then the current menu here/app as it now stands.
+    return viaDo && doRouting !== undefined
+      ? this.withDoReceipt(actorId, committed, doRouting, doApp)
+      : committed;
+  }
+  /**
+   * One concise receipt for every successful `do`: result, time, differences, source, then the
+   * current menu (`menuNow`). A reading only, never journalled.
+   */
+  private withDoReceipt(
+    actorId: string,
+    result: OpenToolResult,
+    routing: {
+      readonly label: string;
+      readonly source: string;
+      readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
+    },
+    doApp: string | undefined,
+  ): OpenToolResult {
+    if (!result.ok) return result;
+    const observe = (items: Parameters<typeof this.rememberMenuTerms>[1]) =>
+      this.rememberMenuTerms(actorId, items);
+    const menu =
+      doApp === undefined
+        ? placeMenuFor(
+            this.state,
+            this.manifest,
+            this.townDefinition,
+            this.policies(),
+            actorId,
+            false,
+            observe,
+          )
+        : appMenuFor(
+            this.state,
+            this.manifest,
+            this.townDefinition,
+            this.policies(),
+            actorId,
+            doApp,
+            false,
+            observe,
+          );
+    const dayLength = this.policies().calendar?.dayLengthMs;
+    const currency = this.townDefinition.currencyUnit ?? '元';
+    const differences =
+      routing.priceChanged === undefined
+        ? []
+        : [
+            {
+              field: 'unitPrice' as const,
+              ...(routing.priceChanged.fromCents === undefined
+                ? {}
+                : { from: yuanText(routing.priceChanged.fromCents, currency) }),
+              to: yuanText(routing.priceChanged.toCents, currency),
+            },
+          ];
+    return {
+      ...result,
+      data: doReceiptData({
+        result: result.data ?? null,
+        at:
+          dayLength === undefined
+            ? result.simulationTime
+            : timeText(result.simulationTime, dayLength),
+        differences,
+        source: routing.source,
+        menuNow: menu?.lines ?? [],
+      }),
+    };
   }
   /**
    * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. T1

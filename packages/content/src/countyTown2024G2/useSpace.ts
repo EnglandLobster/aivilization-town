@@ -137,7 +137,6 @@ const PROFILES: Readonly<Record<string, ProfileRow>> = deepFreeze({
   电: { mass: 0, energy: 1, purity: 1 },
   包装耗材: { mass: 0.05, strength: 0.2, durability: 0.2, purity: 0.35 },
   运输服务: { mass: 0.001, energy: 0.05 },
-  店铺租金: { mass: 0.001, energy: 0.01, utility: 0 },
   // Light industry, textiles and machinery.
   棉花: { mass: 1, warmth: 0.4, strength: 0.4, durability: 0.55, purity: 0.7 },
   棉布: { mass: 0.25, warmth: 0.5, strength: 0.5, durability: 0.6, purity: 0.6 },

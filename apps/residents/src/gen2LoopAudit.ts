@@ -1096,19 +1096,19 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         amount: '1000 元',
       });
       if (!fund.ok) return { ok: false, step: '注资 1000 元', reason: 'fund-failed' };
-      for (const [good, n] of [
-        ['大豆', '60'],
-        ['电', '20'],
-        ['包装耗材', '4'],
-        ['运输服务', '4'],
-        ['工具', '1'],
-      ] as const) {
+      const oilRecipe = h.runtime.manifest.townDefinition?.w1?.production.recipes.find(
+        (recipe) => recipe.id === 'press-oil',
+      );
+      if (oilRecipe === undefined)
+        return { ok: false, step: '找榨油配方', reason: 'press-oil-recipe-missing' };
+      for (const [good, perSession] of Object.entries(oilRecipe.inputs)) {
+        const n = Math.max(1, Math.ceil(perSession * 5));
         const buy = await h.pickAndDo(founder, {
           step: `外地以店名义进 ${good}`,
           app: '外地',
           more: true,
           match: new RegExp(`以${firm.name}的名义从外地进 ${good}，`, 'u'),
-          quantity: n,
+          quantity: String(n),
         });
         if (!buy.ok) return { ok: false, step: `外地以店名义进 ${good}`, reason: 'import-failed' };
       }

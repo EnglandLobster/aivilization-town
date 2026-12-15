@@ -253,11 +253,10 @@ export const GEN2_SERVICE_LOOPS: readonly Gen2LoopDefinition[] = [
                 quantity,
             ) < 1e-6,
         ) &&
-        Object.entries(inventoryAfterStart).every(([commodity, quantity]) => {
-          const used = ledger?.materialInByCommodity[commodity] ?? 0;
-          if (used <= 0) return true;
-          return Math.abs((h.agent(customer).inventory[commodity] ?? 0) - (quantity - used)) < 1e-6;
-        });
+        Object.entries(inventoryAfterStart).every(
+          ([commodity, quantity]) =>
+            Math.abs((h.agent(customer).inventory[commodity] ?? 0) - quantity) < 1e-6,
+        );
       const fulfilled = activeServiceOrder(h, order.orderId)?.status === 'fulfilled';
       h.record(
         '竣工后产权登记给客户、承包方不拿产权、建材守恒、服务订单已履行',

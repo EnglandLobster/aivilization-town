@@ -18,12 +18,11 @@
 import {
   buildCountyV2Plan,
   COUNTY_V2_RETAIL_GOODS,
-  COUNTY_V2_RETAIL_PRICES,
-  COUNTY_V2_WHOLESALE_PRICES,
   type CountyV2Opening,
 } from '../countyTown2024V2';
 import { portUnitPrice } from '@aivilization/economy';
 import type { PassersByTerms, TownDefinition } from '@aivilization/world';
+import { g2ValueLevelPrice } from './valueLevel';
 
 export type FirmMonth = {
   readonly firmId: string;
@@ -56,7 +55,9 @@ export function calibratedLandRent(month: Pick<FirmMonth, 'grossMargin' | 'rent'
     Math.floor((Math.max(0, month.grossMargin) * FISHBOWL_RENT_SHARE) / 1_000) * 1_000;
   return Math.min(month.rent, Math.max(FISHBOWL_RENT_FLOOR, ceiling));
 }
-const price = (good: string) => COUNTY_V2_WHOLESALE_PRICES[good] ?? 0;
+const price = (good: string) => g2ValueLevelPrice(good);
+const retailOf = (good: string) =>
+  COUNTY_V2_RETAIL_GOODS.has(good) ? Math.round(price(good) * 1.2) : price(good);
 
 export function fishbowlFirmMonths(
   definition: TownDefinition,
@@ -89,7 +90,7 @@ export function fishbowlFirmMonths(
     else
       for (const [good, quantity] of Object.entries(plan.householdDemand)) {
         if (!COUNTY_V2_RETAIL_GOODS.has(good)) continue;
-        sales += quantity * share * (COUNTY_V2_RETAIL_PRICES[good] ?? 0);
+        sales += quantity * share * retailOf(good);
         purchases += quantity * share * price(good);
       }
     // Passers-by: a month of the road's diners, split among the firms whose trade makes a dish on
@@ -113,7 +114,7 @@ export function fishbowlFirmMonths(
         Math.max(1, servers);
       const [good, perSession] = Object.entries(dish.outputs).find(([g]) => dishes.has(g))!;
       const sessions = diners / perSession;
-      sales += diners * (COUNTY_V2_RETAIL_PRICES[good] ?? price(good));
+      sales += diners * retailOf(good);
       for (const [input, quantity] of Object.entries(dish.inputs))
         purchases += sessions * quantity * price(input);
     }

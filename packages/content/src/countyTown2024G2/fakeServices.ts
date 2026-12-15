@@ -8,7 +8,14 @@ import type { TownDefinition } from '@aivilization/world';
 import type { CountyV2Opening } from '../countyTown2024V2';
 import { countyV2InventoryValue } from '../countyTown2024V2';
 
-export const G2_FAKE_SERVICE_GOODS = ['修理服务', '住宿', '理发', '职教课时', '球馆时段'] as const;
+export const G2_FAKE_SERVICE_GOODS = [
+  '修理服务',
+  '住宿',
+  '理发',
+  '职教课时',
+  '球馆时段',
+  '店铺租金',
+] as const;
 const REMOVED = new Set<string>(G2_FAKE_SERVICE_GOODS);
 
 export const isG2FakeServiceGood = (name: string): boolean => REMOVED.has(name);
@@ -184,6 +191,18 @@ export function withoutFakeServiceGoods(definition: TownDefinition): TownDefinit
   return {
     ...definition,
     economy: { ...economy, goods: { ...economy.goods, goods, recipes } },
+    materials: {
+      ...definition.materials,
+      ...(definition.materials.goodIds === undefined
+        ? {}
+        : {
+            goodIds: Object.fromEntries(
+              Object.entries(definition.materials.goodIds).filter(
+                ([good]) => !isG2FakeServiceGood(good),
+              ),
+            ),
+          }),
+    },
     ...(w1 === undefined ? {} : { w1 }),
     ...(w2 === undefined ? {} : { w2 }),
     ...(w2b === undefined ? {} : { w2b }),

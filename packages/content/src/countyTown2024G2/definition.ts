@@ -58,6 +58,7 @@ import { withG2StandingCrops } from './standingCrops';
 import { withG2StateOwned, withG2StateOwnedOpening } from './stateOwned';
 import { g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
+import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
 export const COUNTY_G2_CANONICAL_SIZE = 150;
@@ -291,7 +292,7 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
   return withoutDeferredByRoi(
-    withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition))),
+    withG2ValueLevel(withTransportableTrade(withLabourTimes(withoutRentInRecipes(definition)))),
   );
 }
 
@@ -405,7 +406,8 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
   // The 150/300 bands open as a working small town: each private firm opens with the few hands its
   // trade needs, working capital for their first weeks, and households with purses that match
   // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
-  if (n === FISHBOWL_SIZE) return withoutFakeServiceOpening(countyFishbowlOpening(seed).opening);
+  if (n === FISHBOWL_SIZE)
+    return withG2ValueLevelOpening(withoutFakeServiceOpening(countyFishbowlOpening(seed).opening));
   const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
   // Preschool children (under 6, without a simulated mind) start at home with their household
   // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
@@ -419,7 +421,7 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
         : resident,
     ),
   });
-  return withoutFakeServiceOpening(withG2OpeningTune(stateOwned, seed));
+  return withG2ValueLevelOpening(withoutFakeServiceOpening(withG2OpeningTune(stateOwned, seed)));
 }
 
 /**
@@ -684,7 +686,7 @@ export function countyTownG2DefinitionFor(
     );
   }
   const rawFishbowl = countyFishbowlOpening(seed);
-  const opening = withoutFakeServiceOpening(rawFishbowl.opening);
+  const opening = withG2ValueLevelOpening(withoutFakeServiceOpening(rawFishbowl.opening));
   const idOfRole = rawFishbowl.idOfRole;
   const id = COUNTY_G2_DEFINITION_ID;
   const v3 = withoutFakeServiceGoods(

@@ -17,6 +17,7 @@ import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { withoutFakeServiceOpening } from './fakeServices';
+import { withG2ValueLevelOpening } from './valueLevel';
 import { g2HomeCapacity } from './opening';
 import {
   COUNTY_V2_ENTERPRISE_TEMPLATES,
@@ -886,25 +887,27 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
   };
 
   return deepFreeze({
-    opening: withoutFakeServiceOpening({
-      n: FISHBOWL_SIZE,
-      seed,
-      households,
-      residents,
-      enterprises,
-      publicEmployers,
-      employmentContracts: contracts,
-      parcels,
-      leases,
-      standingCrops,
-      pregnancies: [],
-      relationships,
-      visitors,
-      utilityConnections,
-      wasteStops,
-      foundingFacts,
-      openingBalanceSheet,
-    }),
+    opening: withG2ValueLevelOpening(
+      withoutFakeServiceOpening({
+        n: FISHBOWL_SIZE,
+        seed,
+        households,
+        residents,
+        enterprises,
+        publicEmployers,
+        employmentContracts: contracts,
+        parcels,
+        leases,
+        standingCrops,
+        pregnancies: [],
+        relationships,
+        visitors,
+        utilityConnections,
+        wasteStops,
+        foundingFacts,
+        openingBalanceSheet,
+      }),
+    ),
     idOfRole,
   });
 }

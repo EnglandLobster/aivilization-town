@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import {
-  applyCountyV2Founding,
-  COUNTY_V2_BUILT_STOCK,
-  COUNTY_V2_GOOD_SPECS,
-  countyTownV2Opening,
-} from '../countyTown2024V2';
+import { applyCountyV2Founding, countyTownV2Opening } from '../countyTown2024V2';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
+import { G2_BUILD_LABOR_PER_SQM_CENTS } from './valueLevel';
 
 const DEFAULT_SEED = 'county-town-2024-v2';
 
@@ -139,19 +135,23 @@ describe('county-g2 opening tune', () => {
     });
   }
 
-  test('building material baskets cost like a rural self-built house per square metre', () => {
+  test('building material baskets match a rural self-built house value mix and total cost', () => {
+    const definition = countyTownG2DefinitionFor(150, DEFAULT_SEED);
     const priceByGood = new Map(
-      COUNTY_V2_GOOD_SPECS.map((good) => [good.name, good.referencePrice] as const),
+      definition.w1!.port.goods.map((good) => [good.commodity, good.path.referencePrice] as const),
     );
-    for (const spec of COUNTY_V2_BUILT_STOCK.specs) {
-      const perSqm = Object.entries(spec.materialCosts).reduce(
-        (sum, [good, quantity]) => sum + quantity * (priceByGood.get(good) ?? 0),
-        0,
-      );
+    for (const spec of definition.w2!.builtStock.specs) {
+      const perSqm =
+        Object.entries(spec.materialCosts).reduce(
+          (sum, [good, quantity]) => sum + quantity * (priceByGood.get(good) ?? 0),
+          0,
+        ) + G2_BUILD_LABOR_PER_SQM_CENTS;
+      expect(spec.materialCosts['钢材'], spec.specId).toBeGreaterThan(0);
+      expect(Object.keys(spec.materialCosts).length, spec.specId).toBeGreaterThanOrEqual(5);
       expect(perSqm / 100, spec.specId).toBeGreaterThanOrEqual(1_000);
-      expect(perSqm / 100, spec.specId).toBeLessThanOrEqual(1_500);
+      expect(perSqm / 100, spec.specId).toBeLessThanOrEqual(1_250);
     }
-    const oldBrick = COUNTY_V2_BUILT_STOCK.specs.find((spec) => spec.specId === 'old-brick')!;
+    const oldBrick = definition.w2!.builtStock.specs.find((spec) => spec.specId === 'old-brick')!;
     expect(oldBrick.materialCosts['砖']!).toBeLessThan(1);
   });
 

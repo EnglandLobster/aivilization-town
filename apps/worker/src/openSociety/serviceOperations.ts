@@ -9,12 +9,12 @@
  * fuel, and knowledge holdings/teaching with real teacher and venue time.
  */
 import {
-  activeUseRightFor,
   assertServiceEffect,
   assertServiceOffer,
   conflictingUseRight,
   decideServiceOrderTransition,
   sameServiceAsset,
+  useRightIsLive,
   type KnowledgeAccessEffect,
   type ServiceAssetRef,
   type ServiceEffect,
@@ -23,6 +23,7 @@ import {
   type ServicePaymentTerms,
   type ServiceUseRightGrant,
 } from '@aivilization/services';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   allocateRequirementsFromInventory,
   createDistrictMapPort,
@@ -36,6 +37,8 @@ import {
   propertyRegistryOf,
   registryStateOf,
   serviceStateOf,
+  parseEnterprisePartyId,
+  partyInventoryOf,
   readW3CityProjection,
   w3PropertyStateOf,
   type TownDefinition,
@@ -48,6 +51,7 @@ import {
   type BuiltFloorUse,
 } from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
+import { townRepresentativeOf } from './agreements/agreementPolicy';
 import {
   consentGate,
   envelopes,
@@ -74,26 +78,61 @@ export function isServiceFeatureOperation(name: string): name is ServiceFeatureO
   return Object.hasOwn(SERVICE_FEATURE_OPERATION_KEYS, name);
 }
 
+function enterpriseIdOfParty(world: WorldProjection, id: string): string | undefined {
+  const prefixed = parseEnterprisePartyId(id);
+  if (prefixed !== undefined)
+    return world.enterprises[prefixed] !== undefined ? prefixed : undefined;
+  return world.agents[id] === undefined && world.enterprises[id] !== undefined ? id : undefined;
+}
+
 function partyExists(world: WorldProjection, id: string): boolean {
-  return world.agents[id] !== undefined || world.enterprises[id] !== undefined;
+  return (
+    world.agents[id] !== undefined ||
+    id === 'public' ||
+    enterpriseIdOfParty(world, id) !== undefined
+  );
 }
 
 function actsFor(world: WorldProjection, actorId: string, partyId: string): boolean {
-  return partyId === actorId || world.enterprises[partyId]?.ownerAgentId === actorId;
+  if (partyId === actorId) return true;
+  if (partyId === 'public') return townRepresentativeOf(world) === actorId;
+  const enterpriseId = enterpriseIdOfParty(world, partyId);
+  if (enterpriseId === undefined) return false;
+  const enterprise = world.enterprises[enterpriseId];
+  return (
+    enterprise !== undefined &&
+    enterprise.status === 'active' &&
+    enterpriseMayOperate(enterprise, actorId, 'trade')
+  );
 }
 
 function controlsHolding(world: WorldProjection, holderId: string, partyId: string): boolean {
+  if (holderId === partyId) return true;
+  if (holderId === 'public') return partyId === 'public' || actsFor(world, partyId, 'public');
+  const holderEnterprise = enterpriseIdOfParty(world, holderId);
+  if (holderEnterprise !== undefined) {
+    const enterprise = world.enterprises[holderEnterprise];
+    if (enterprise === undefined) return false;
+    if (partyId === enterprise.ownerAgentId) return true;
+    const partyEnterprise = enterpriseIdOfParty(world, partyId);
+    if (partyEnterprise === holderEnterprise) return true;
+    if (partyEnterprise !== undefined)
+      return world.enterprises[partyEnterprise]?.ownerAgentId === enterprise.ownerAgentId;
+    return (
+      world.agents[partyId] !== undefined && enterpriseMayOperate(enterprise, partyId, 'trade')
+    );
+  }
+  const partyEnterprise = enterpriseIdOfParty(world, partyId);
   return (
-    holderId === partyId ||
-    world.enterprises[holderId]?.ownerAgentId === partyId ||
-    world.enterprises[partyId]?.ownerAgentId === holderId
+    partyEnterprise !== undefined && world.enterprises[partyEnterprise]?.ownerAgentId === holderId
   );
 }
 
 function providerAgentOf(world: WorldProjection, providerId: string): string | undefined {
-  return world.agents[providerId] !== undefined
-    ? providerId
-    : world.enterprises[providerId]?.ownerAgentId;
+  if (world.agents[providerId] !== undefined) return providerId;
+  if (providerId === 'public') return townRepresentativeOf(world);
+  const enterpriseId = enterpriseIdOfParty(world, providerId);
+  return enterpriseId === undefined ? undefined : world.enterprises[enterpriseId]?.ownerAgentId;
 }
 
 function homesOf(definition: TownDefinition): readonly { parcelId: string; locationId: string }[] {
@@ -230,21 +269,34 @@ function artifactHeld(
   holderId: string,
   artifact: KnowledgeAccessEffect['artifact'],
 ): boolean {
-  if (artifact.kind === 'product-definition') {
-    const record = industryStateOf(world).products.definitions[artifact.id];
-    if (record === undefined) return false;
-    return (
-      record.registrantId === holderId ||
-      industryStateOf(world).products.holdings[`${holderId}/${artifact.id}`] !== undefined
-    );
+  const candidates = new Set<string>([holderId]);
+  const enterpriseId = enterpriseIdOfParty(world, holderId);
+  if (enterpriseId !== undefined) {
+    candidates.add(enterpriseId);
+    const owner = world.enterprises[enterpriseId]?.ownerAgentId;
+    if (owner !== undefined) candidates.add(owner);
   }
-  const registry = registryStateOf(world)?.registry;
-  const record = registry?.records[artifact.id];
-  return (
-    record !== undefined &&
-    (record.registrantId === holderId ||
-      registry?.holdings[`${holderId}/${artifact.id}`] !== undefined)
-  );
+  for (const candidate of candidates) {
+    if (artifact.kind === 'product-definition') {
+      const record = industryStateOf(world).products.definitions[artifact.id];
+      if (
+        record !== undefined &&
+        (record.registrantId === candidate ||
+          industryStateOf(world).products.holdings[`${candidate}/${artifact.id}`] !== undefined)
+      )
+        return true;
+    } else {
+      const registry = registryStateOf(world)?.registry;
+      const record = registry?.records[artifact.id];
+      if (
+        record !== undefined &&
+        (record.registrantId === candidate ||
+          registry?.holdings[`${candidate}/${artifact.id}`] !== undefined)
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 function priceCentsOf(value: unknown): number | undefined {
@@ -595,7 +647,16 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   if (!gate.ready) return gate.outcome;
 
   // The agreement's acceptance is executing this act: create the accepted order and settle any
-  // acceptance-time effect (a use right or a copy grant) as real facts.
+  // acceptance-time effect (a use right or a copy grant) as real facts. ServiceOrder names the
+  // account id itself (plain enterprise id / public), while agreement settlements keep the party id.
+  const providerEnterpriseId = parseEnterprisePartyId(providerId);
+  const providerAccount =
+    providerEnterpriseId === undefined
+      ? undefined
+      : { kind: 'enterprise' as const, id: providerEnterpriseId };
+  providerId = providerEnterpriseId ?? providerId;
+  customerId = parseEnterprisePartyId(customerId) ?? customerId;
+  if (customerId === providerId) return refuse('service:with-yourself');
   const agreementId = context.agreementId ?? 'trial';
   const orderId = orderIdGiven ?? `so:${agreementId === 'trial' ? context.requestId : agreementId}`;
   if (services.orders[orderId] !== undefined) return refuse('service:order-exists');
@@ -609,6 +670,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     orderId,
     customerId,
     providerId,
+    ...(providerAccount === undefined ? {} : { providerAccount }),
     effect,
     priceTerms,
     ...(deadline === undefined ? {} : { deadline }),
@@ -844,10 +906,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
     )
       return refuse('service:unknown-recipient');
     const item = effect.item;
-    const customerInventory =
-      world.agents[order.customerId]?.inventory ??
-      world.enterprises[order.customerId]?.inventory ??
-      {};
+    const customerInventory = partyInventoryOf(world, order.customerId) ?? {};
     const goods: { readonly commodity: string; readonly quantity: number }[] = [];
     if (isName(item.definitionId)) {
       if ((customerInventory[item.definitionId] ?? 0) + 1e-9 < item.quantity)
@@ -874,10 +933,14 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
     }
     const carriage = readW3CityProjection(world)?.carriage;
     const providerAgentForVehicle = providerAgentOf(world, order.providerId);
-    const candidates = Object.values(carriage?.vehicles ?? {}).filter(
-      (vehicle) =>
-        vehicle.ownerId === order.providerId || vehicle.ownerId === providerAgentForVehicle,
-    );
+    const providerEnterprise = enterpriseIdOfParty(world, order.providerId);
+    const candidates = Object.values(carriage?.vehicles ?? {}).filter((vehicle) => {
+      if (vehicle.ownerId === order.providerId || vehicle.ownerId === providerAgentForVehicle)
+        return true;
+      const vehicleEnterprise = enterpriseIdOfParty(world, vehicle.ownerId);
+      if (providerEnterprise !== undefined && vehicleEnterprise === providerEnterprise) return true;
+      return world.enterprises[vehicle.ownerId]?.ownerAgentId === providerAgentForVehicle;
+    });
     const vehicle = candidates.sort((left, right) =>
       left.vehicleId.localeCompare(right.vehicleId, 'en'),
     )[0];
@@ -900,16 +963,12 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
         .map((entry) => entry.enterpriseId),
     ];
     const fuelHolder = [...new Set(fuelHolders)].find(
-      (holderId) =>
-        (world.agents[holderId]?.inventory[vehicle.fuelCommodity] ?? 0) > 0 ||
-        (world.enterprises[holderId]?.inventory[vehicle.fuelCommodity] ?? 0) > 0,
+      (holderId) => (partyInventoryOf(world, holderId)?.[vehicle.fuelCommodity] ?? 0) > 0,
     );
     const fuelStock =
-      (fuelHolder === undefined
+      fuelHolder === undefined
         ? 0
-        : (world.agents[fuelHolder]?.inventory[vehicle.fuelCommodity] ??
-          world.enterprises[fuelHolder]?.inventory[vehicle.fuelCommodity] ??
-          0)) ?? 0;
+        : (partyInventoryOf(world, fuelHolder)?.[vehicle.fuelCommodity] ?? 0);
     const plan = planTransportTrip({
       distanceM,
       maximumDistanceM,
@@ -1209,7 +1268,7 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
           artifactId: effect.artifact.id,
           parentArtifactId: effect.artifact.id,
           teacherId: providerAgentId,
-          learnerId: order.customerId,
+          learnerId: providerAgentOf(world, order.customerId) ?? order.customerId,
           parentTechnique,
           terms,
           seed: context.manifest.seed,
@@ -1293,25 +1352,23 @@ function serviceUseOperation(context: FeatureOperationContext): FeatureOperation
   if (isRecord(p['asset']) && isName(p['asset']['kind']) && isName(p['asset']['id']))
     asset = { kind: p['asset']['kind'] as ServiceAssetRef['kind'], id: p['asset']['id'] };
   const grantId = isName(p['grantId']) ? p['grantId'] : undefined;
-  const matching = grants.filter(
+  const mine = grants.filter((grant) => actsFor(world, context.actorId, grant.customerId));
+  const matching = mine.filter(
     (grant) =>
-      grant.customerId === context.actorId &&
       (grantId === undefined || grant.grantId === grantId) &&
       (asset === undefined || sameServiceAsset(grant.asset, asset)),
   );
-  const active = activeUseRightFor(grants, {
-    actorId: context.actorId,
-    at: now,
-    ...(asset === undefined ? {} : { asset }),
-  });
+  const active = mine.find(
+    (grant) =>
+      useRightIsLive(grant, now) && (asset === undefined || sameServiceAsset(grant.asset, asset)),
+  );
   const grant =
     active ??
     (grantId !== undefined
       ? matching.find((entry) => entry.grantId === grantId)
       : matching.sort((left, right) => right.grantedAt - left.grantedAt)[0]);
   if (grant === undefined) return refuse('service:use-right-not-held');
-  if (!activeUseRightFor([grant], { actorId: context.actorId, at: now }))
-    return refuse('service:use-right-expired');
+  if (!useRightIsLive(grant, now)) return refuse('service:use-right-expired');
   const useId = `${context.requestId}:use`;
   const use = {
     useId,

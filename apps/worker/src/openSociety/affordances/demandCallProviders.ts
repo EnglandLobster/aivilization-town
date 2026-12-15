@@ -6,10 +6,14 @@
  */
 import { effectiveDemandCallStatus } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { demandCallStateOf } from '@aivilization/world';
+import { demandCallStateOf, readW3CityProjection } from '@aivilization/world';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
-import { demandCallBriefLine, demandCallPublisherName } from '../demandCalls/brief';
-import { matchingSuppliesForActor } from '../demandCalls/matching';
+import {
+  demandCallBriefLine,
+  demandCallPublisherName,
+  serviceEffectWords,
+} from '../demandCalls/brief';
+import { canSupplyServiceDemand, matchingSuppliesForActor } from '../demandCalls/matching';
 import { yuanText } from '../units/humanUnits';
 import {
   nameOf,
@@ -63,7 +67,13 @@ export function openDemandLines(c: AffordanceContext): string[] {
     .map((call) => {
       const brief = demandCallBriefLine(c.state, c.manifest, call, now);
       const status = effectiveDemandCallStatus(call, now);
-      return `需求 ${call.demandCallId}（${status === 'partially-filled' ? '部分成交，' : ''}${call.requirement.constraints.map((constraint) => `${constraint.dimensionId}≥${constraint.min}`).join('，')}）：${brief}（在 市集 报价）`;
+      const detail =
+        call.serviceEffect === undefined
+          ? call.requirement.constraints
+              .map((constraint) => `${constraint.dimensionId}≥${constraint.min}`)
+              .join('，')
+          : serviceEffectWords(call.serviceEffect);
+      return `需求 ${call.demandCallId}（${status === 'partially-filled' ? '部分成交，' : ''}${detail}）：${brief}（在 市集 报价）`;
     });
 }
 
@@ -145,6 +155,59 @@ export const demandCallProvider: AffordanceProvider = {
       const state = demandCallStateOf(c.state.world);
       const now = c.state.world.clock.now;
       const out: Affordance[] = [...publishAffordances(c)];
+      const agent = c.state.world.agents[c.actorId];
+      if (agent !== undefined) {
+        const commodity = Object.entries(agent.inventory)
+          .filter(([, quantity]) => quantity >= 1)
+          .sort(([left], [right]) => left.localeCompare(right, 'en'))[0]?.[0];
+        const vehicle = Object.values(readW3CityProjection(c.state.world)?.carriage?.vehicles ?? {})
+          .filter((entry) => entry.ownerId !== c.actorId)
+          .sort(
+            (left, right) =>
+              left.ownerId.localeCompare(right.ownerId, 'en') ||
+              left.vehicleId.localeCompare(right.vehicleId, 'en'),
+          )[0];
+        if (commodity !== undefined && vehicle !== undefined) {
+          const fromLocationId = agent.locationId ?? 'county-market';
+          out.push({
+            identity: ['demand-publish-relocate', commodity, fromLocationId],
+            snapshot: [Math.floor(agent.inventory[commodity] ?? 0)],
+            label: `发布运货需求单：托运 ${commodity}（to=收货人 ID，text=目的地地点 ID 或名称，不写就到收货人所在地），amount=最高运费（元），quantity=件数，when=期限（默认 1 天后）；直接做即发布需求单`,
+            needs: 'amount',
+            asks: ['to'],
+            call: ({ amountCents, to, text, quantity, when }) => {
+              const recipientId = to ?? c.actorId;
+              const destination =
+                (typeof text === 'string' && c.state.world.locations[text.trim()] !== undefined
+                  ? text.trim()
+                  : typeof text === 'string' && text.trim() !== ''
+                    ? Object.values(c.state.world.locations).find(
+                        (entry) => entry.name === text.trim(),
+                      )?.locationId
+                    : undefined) ??
+                c.state.world.agents[recipientId]?.locationId ??
+                fromLocationId;
+              const deadline = when === undefined ? c.state.world.clock.now + 86_400_000 : when;
+              const itemQuantity = Math.max(1, Math.floor(quantity > 0 ? quantity : 1));
+              return feature('demand.publish', {
+                serviceEffect: {
+                  kind: 'relocate',
+                  item: { definitionId: commodity, quantity: itemQuantity },
+                  fromLocationId,
+                  toLocationId: destination,
+                  recipientId,
+                },
+                quantity: 1,
+                locationId: fromLocationId,
+                deadline,
+                budget: { maxTotalCents: amountCents },
+                acceptance: { kind: 'service-effect-check' },
+                note: `运货需求：${commodity} 给 ${recipientId}`,
+              });
+            },
+          });
+        }
+      }
       const openCalls = Object.values(state.calls)
         .filter((call) => {
           const status = effectiveDemandCallStatus(call, now);
@@ -175,7 +238,7 @@ export const demandCallProvider: AffordanceProvider = {
             out.push({
               identity: ['demand-accept', offer.offerId],
               snapshot: [offer.totalCents, offer.status],
-              label: `接受 ${supplier} 对需求单 ${call.demandCallId} 的报价：${offer.quantity} 件 ${offer.commitment.kind === 'goods' ? (offer.commitment.definitionId ?? '货') : '服务'}，总价 ${yuanText(offer.totalCents)}，需求「${brief}」；直接做即按批次画像验收并生成协议`,
+              label: `接受 ${supplier} 对需求单 ${call.demandCallId} 的报价：${offer.quantity} 件 ${offer.commitment.kind === 'goods' ? (offer.commitment.definitionId ?? '货') : '服务'}，总价 ${yuanText(offer.totalCents)}，需求「${brief}」；直接做即${offer.commitment.kind === 'service' ? '生成统一服务订单' : '按批次画像验收并生成协议'}`,
               call: () => feature('demand.accept', { offerId: offer.offerId }),
             });
             out.push({
@@ -185,6 +248,31 @@ export const demandCallProvider: AffordanceProvider = {
               call: () => feature('demand.decline', { offerId: offer.offerId }),
             });
           }
+        }
+        if (
+          call.serviceEffect !== undefined &&
+          c.actorId !== call.publisherId &&
+          canSupplyServiceDemand({ state: c.state, actorId: c.actorId, call })
+        ) {
+          const effect = call.serviceEffect;
+          out.push({
+            identity: ['demand-offer-service', call.demandCallId, c.actorId],
+            snapshot: [call.revision],
+            label: `向 ${demandCallPublisherName(c.state, c.manifest, call)} 的服务需求 ${call.demandCallId}（${brief}）报价：${serviceEffectWords(effect)}，amount=总价（元），when=完成期限（默认需求截止）；直接做即报价并生成统一服务订单`,
+            needs: 'amount',
+            call: ({ amountCents, when }) =>
+              feature('demand.offer', {
+                demandCallId: call.demandCallId,
+                quantity: 1,
+                unitPriceCents: Math.max(1, Math.floor(amountCents)),
+                deliverBy: when ?? call.deadline,
+                commitment: {
+                  kind: 'service',
+                  effectKind: effect.kind,
+                  effect,
+                },
+              }),
+          });
         }
         // Matching stock the resident (or a firm they may act for) can quote now.
         const supplies = [
@@ -208,7 +296,9 @@ export const demandCallProvider: AffordanceProvider = {
           const ownerLabel =
             supply.ownerKind === 'enterprise'
               ? `以 ${c.state.world.enterprises[supply.ownerId]?.name ?? supply.ownerId} 名义`
-              : '';
+              : supply.ownerKind === 'public'
+                ? '以镇公共账户名义'
+                : '';
           out.push({
             identity: [
               'demand-offer',
@@ -231,7 +321,11 @@ export const demandCallProvider: AffordanceProvider = {
                   definitionId: supply.definitionId,
                   coordinates: supply.coordinates,
                 },
-                ...(supply.ownerKind === 'enterprise' ? { asEnterpriseId: supply.ownerId } : {}),
+                ...(supply.ownerKind === 'enterprise'
+                  ? { asEnterpriseId: supply.ownerId }
+                  : supply.ownerKind === 'public'
+                    ? { asPublic: true }
+                    : {}),
               }),
           });
         }

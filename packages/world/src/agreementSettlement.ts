@@ -20,22 +20,16 @@ import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
+import { TOWN_PARTY, parseEnterprisePartyId } from './goodsAccounts';
+
+export {
+  ENTERPRISE_PARTY_PREFIX,
+  TOWN_PARTY,
+  enterprisePartyId,
+  parseEnterprisePartyId,
+} from './goodsAccounts';
 
 export const AGREEMENT_SETTLEMENT_VERSION = 'agreements-v1';
-
-/** The town as a party (a debt owed to or by it, a ruling for or against it): its treasury. */
-export const TOWN_PARTY = 'public';
-
-/** Prefix identifying an enterprise payee in agreement/obligation settlements (e.g. utility arrears). */
-export const ENTERPRISE_PARTY_PREFIX = 'enterprise:';
-
-export const enterprisePartyId = (enterpriseId: string): string =>
-  `${ENTERPRISE_PARTY_PREFIX}${enterpriseId}`;
-
-export const parseEnterprisePartyId = (partyId: string | undefined): string | undefined =>
-  partyId !== undefined && partyId.startsWith(ENTERPRISE_PARTY_PREFIX)
-    ? partyId.slice(ENTERPRISE_PARTY_PREFIX.length)
-    : undefined;
 
 export type AgreementSettlementTransfer = {
   /** A resident, or `public`: the town pays from its treasury (a ruling against the town). */
@@ -83,32 +77,61 @@ function settle(
       readonly agents: WorldProjection['agents'];
       readonly enterprises?: WorldProjection['enterprises'];
       readonly treasury?: number;
+      readonly publicInventory?: Readonly<Record<string, number>>;
     }
   | string {
   const agents = { ...w.agents };
   let enterprises: Record<string, WorldProjection['enterprises'][string]> | undefined;
   let treasury = w.treasury;
+  let publicInventory: Record<string, number> | undefined;
+  const enterpriseIdFor = (partyId: string): string | undefined => {
+    const prefixed = parseEnterprisePartyId(partyId);
+    if (prefixed !== undefined) return prefixed;
+    return agents[partyId] === undefined && w.enterprises[partyId] !== undefined
+      ? partyId
+      : undefined;
+  };
+  const adjustGoods = (partyId: string, commodity: string, delta: number): string | undefined => {
+    if (agents[partyId] !== undefined) {
+      const from = agents[partyId];
+      const next = (from.inventory[commodity] ?? 0) + delta;
+      if (next < -1e-9) return 'settlement-goods-not-held';
+      const inventory = { ...from.inventory };
+      if (Math.abs(next) <= 1e-9) delete inventory[commodity];
+      else inventory[commodity] = next;
+      agents[partyId] = { ...from, inventory };
+      return undefined;
+    }
+    const enterpriseId = enterpriseIdFor(partyId);
+    if (enterpriseId !== undefined) {
+      const current = (enterprises ?? w.enterprises)[enterpriseId];
+      if (current === undefined || current.status === 'closed') return 'settlement-goods-parties';
+      const next = (current.inventory[commodity] ?? 0) + delta;
+      if (next < -1e-9) return 'settlement-goods-not-held';
+      const inventory = { ...current.inventory };
+      if (Math.abs(next) <= 1e-9) delete inventory[commodity];
+      else inventory[commodity] = next;
+      enterprises ??= { ...w.enterprises };
+      enterprises[enterpriseId] = { ...current, inventory };
+      return undefined;
+    }
+    if (partyId === TOWN_PARTY) {
+      publicInventory ??= { ...(w.publicInventory ?? {}) };
+      const next = (publicInventory[commodity] ?? 0) + delta;
+      if (next < -1e-9) return 'settlement-goods-not-held';
+      if (Math.abs(next) <= 1e-9) delete publicInventory[commodity];
+      else publicInventory[commodity] = next;
+      return undefined;
+    }
+    return 'settlement-goods-parties';
+  };
   for (const g of goods) {
-    const from = agents[g.from];
-    const to = agents[g.to];
-    if (from === undefined || to === undefined || g.from === g.to)
-      return 'settlement-goods-parties';
-    if (!(Number.isFinite(g.quantity) && g.quantity > 0)) return 'settlement-goods-quantity';
-    const held = from.inventory[g.commodity] ?? 0;
-    if (held + 1e-9 < g.quantity) return 'settlement-goods-not-held';
-    const left = held - g.quantity;
-    const fromInventory = { ...from.inventory };
-    if (left <= 1e-9) delete fromInventory[g.commodity];
-    else fromInventory[g.commodity] = left;
-    agents[g.from] = { ...from, inventory: fromInventory };
-    const receiver = agents[g.to]!;
-    agents[g.to] = {
-      ...receiver,
-      inventory: {
-        ...receiver.inventory,
-        [g.commodity]: (receiver.inventory[g.commodity] ?? 0) + g.quantity,
-      },
-    };
+    if (g.from === g.to || !Number.isFinite(g.quantity) || g.quantity <= 0)
+      return g.from === g.to ? 'settlement-goods-parties' : 'settlement-goods-quantity';
+    const outgoing = adjustGoods(g.from, g.commodity, -g.quantity);
+    if (outgoing !== undefined) return outgoing;
+    const incoming = adjustGoods(g.to, g.commodity, g.quantity);
+    if (incoming !== undefined) return incoming;
   }
   for (const t of transfers) {
     if (!(Number.isFinite(t.amount) && t.amount > 0)) return 'settlement-amount';
@@ -119,13 +142,22 @@ function settle(
       if (t.to === undefined) return 'settlement-unknown-payee';
       treasury -= t.amount;
     } else {
-      const from = agents[t.from];
-      if (from === undefined) return 'settlement-unknown-payer';
-      if (from.balance < t.amount) return 'insufficient-balance';
-      agents[t.from] = { ...from, balance: from.balance - t.amount };
+      const fromEnterprise = enterpriseIdFor(t.from);
+      if (fromEnterprise !== undefined) {
+        const current = (enterprises ?? w.enterprises)[fromEnterprise];
+        if (current === undefined || current.status === 'closed') return 'settlement-unknown-payer';
+        if (current.balance < t.amount) return 'insufficient-balance';
+        enterprises ??= { ...w.enterprises };
+        enterprises[fromEnterprise] = applyEnterpriseCommerceCash(current, -t.amount, 'purchase');
+      } else {
+        const from = agents[t.from];
+        if (from === undefined) return 'settlement-unknown-payer';
+        if (from.balance < t.amount) return 'insufficient-balance';
+        agents[t.from] = { ...from, balance: from.balance - t.amount };
+      }
     }
-    const enterpriseId = parseEnterprisePartyId(t.to);
-    if (t.to === undefined) {
+    const enterpriseId = enterpriseIdFor(t.to ?? '');
+    if (t.to === undefined || t.to === TOWN_PARTY) {
       if (treasury === undefined) return 'settlement-no-treasury';
       treasury += t.amount;
     } else if (enterpriseId !== undefined) {
@@ -143,6 +175,7 @@ function settle(
     agents,
     ...(enterprises === undefined ? {} : { enterprises }),
     ...(treasury === undefined ? {} : { treasury }),
+    ...(publicInventory === undefined ? {} : { publicInventory }),
   };
 }
 
@@ -175,12 +208,16 @@ export function agreementSettlementEvent(input: {
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${index}`,
       reason: `agreement-${input.reason}`,
-      from:
-        t.from === TOWN_PARTY
-          ? economicAccount('treasury', 'public-treasury')
-          : economicAccount('agent', t.from),
+      from: (() => {
+        if (t.from === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
+        const entId = parseEnterprisePartyId(t.from);
+        return entId !== undefined
+          ? economicAccount('enterprise', entId)
+          : economicAccount('agent', t.from);
+      })(),
       to: (() => {
-        if (t.to === undefined) return economicAccount('treasury', 'public-treasury');
+        if (t.to === undefined || t.to === TOWN_PARTY)
+          return economicAccount('treasury', 'public-treasury');
         const entId = parseEnterprisePartyId(t.to);
         return entId !== undefined
           ? economicAccount('enterprise', entId)
@@ -221,14 +258,18 @@ export function applyAgreementSettlementProjection(
   for (const t of p.transfers) {
     assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: 0 });
     const [debit, credit] = t.transaction.entries;
+    const expectedDebit = (() => {
+      if (t.from === TOWN_PARTY) return 'treasury:public-treasury';
+      const entId = parseEnterprisePartyId(t.from);
+      return entId !== undefined ? `enterprise:${entId}` : `agent:${t.from}`;
+    })();
     const expectedCredit = (() => {
-      if (t.to === undefined) return 'treasury:public-treasury';
+      if (t.to === undefined || t.to === TOWN_PARTY) return 'treasury:public-treasury';
       const entId = parseEnterprisePartyId(t.to);
       return entId !== undefined ? `enterprise:${entId}` : `agent:${t.to}`;
     })();
     if (
-      debit?.account.accountId !==
-        (t.from === TOWN_PARTY ? 'treasury:public-treasury' : `agent:${t.from}`) ||
+      debit?.account.accountId !== expectedDebit ||
       credit?.account.accountId !== expectedCredit ||
       credit.amount !== t.amount
     )
@@ -241,6 +282,7 @@ export function applyAgreementSettlementProjection(
     agents: outcome.agents,
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),
+    ...(outcome.publicInventory === undefined ? {} : { publicInventory: outcome.publicInventory }),
   };
 }
 

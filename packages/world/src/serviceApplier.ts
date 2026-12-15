@@ -13,6 +13,7 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { industryStateOf, writeIndustryProjection } from './industryProjection';
+import { partyInventoryOf, withPartyInventory } from './goodsAccounts';
 import {
   serviceStateOf,
   writeServiceProjection,
@@ -27,37 +28,19 @@ function adjustHolderInventory(
   eventType: string,
 ): WorldProjection {
   if (goods.length === 0) return projection;
-  const agent = projection.agents[holderId];
-  if (agent !== undefined) {
-    const inventory = { ...agent.inventory };
-    for (const line of goods) {
-      const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
-      if (next < -1e-9)
-        throw new Error(`service-stock-short:${eventType}:${holderId}:${line.commodity}`);
-      if (Math.abs(next) <= 1e-9) delete inventory[line.commodity];
-      else inventory[line.commodity] = next;
-    }
-    return {
-      ...projection,
-      agents: { ...projection.agents, [holderId]: { ...agent, inventory } },
-    };
+  const current = partyInventoryOf(projection, holderId);
+  if (current === undefined) throw new Error(`service-unknown-holder:${eventType}:${holderId}`);
+  const inventory = { ...current };
+  for (const line of goods) {
+    const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
+    if (next < -1e-9)
+      throw new Error(`service-stock-short:${eventType}:${holderId}:${line.commodity}`);
+    if (Math.abs(next) <= 1e-9) delete inventory[line.commodity];
+    else inventory[line.commodity] = next;
   }
-  const enterprise = projection.enterprises[holderId];
-  if (enterprise !== undefined) {
-    const inventory = { ...enterprise.inventory };
-    for (const line of goods) {
-      const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
-      if (next < -1e-9)
-        throw new Error(`service-stock-short:${eventType}:${holderId}:${line.commodity}`);
-      if (Math.abs(next) <= 1e-9) delete inventory[line.commodity];
-      else inventory[line.commodity] = next;
-    }
-    return {
-      ...projection,
-      enterprises: { ...projection.enterprises, [holderId]: { ...enterprise, inventory } },
-    };
-  }
-  throw new Error(`service-unknown-holder:${eventType}:${holderId}`);
+  const next = withPartyInventory(projection, holderId, inventory);
+  if (next === undefined) throw new Error(`service-unknown-holder:${eventType}:${holderId}`);
+  return next;
 }
 
 function update(

@@ -621,6 +621,8 @@ export type WorldProjection = {
   readonly demandCalls?: DemandCallState & {
     readonly notices: Readonly<Record<string, DemandCallNotice>>;
   };
+  /** Goods held by the town public account (`public`), beside the treasury; absent until used. */
+  readonly publicInventory?: Readonly<Record<string, number>>;
   readonly clock: SimulationClock;
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;

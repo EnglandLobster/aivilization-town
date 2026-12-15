@@ -107,9 +107,20 @@ export function decideSubmitDemandOffer(input: {
     return refuse('demand-offer:unit-price-above-budget');
   if (call.budget.maxTotalCents !== undefined && offer.totalCents > call.budget.maxTotalCents)
     return refuse('demand-offer:total-above-budget');
-  if (offer.commitment.kind === 'service') return refuse('demand-offer:service-orders-not-wired');
-  if (offer.commitment.definitionId === undefined)
-    return refuse('demand-offer:goods-definition-required');
+  if (offer.commitment.kind === 'service') {
+    if (call.serviceEffect === undefined) return refuse('demand-offer:call-is-not-service');
+    if (offer.commitment.effectKind !== call.serviceEffect.kind)
+      return refuse('demand-offer:effect-kind-mismatch');
+    if (
+      offer.commitment.effect !== undefined &&
+      offer.commitment.effect.kind !== offer.commitment.effectKind
+    )
+      return refuse('demand-offer:effect-kind-mismatch');
+  } else {
+    if (call.serviceEffect !== undefined) return refuse('demand-offer:call-is-service');
+    if (offer.commitment.definitionId === undefined)
+      return refuse('demand-offer:goods-definition-required');
+  }
   return { ok: true, offer };
 }
 

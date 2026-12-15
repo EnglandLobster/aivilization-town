@@ -1007,8 +1007,7 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 
 未做、已知限制：
 
-- 企业/镇公共机构发布需求单的授权与协议生成已接线；企业账户作为买方/供方的货物交付与付款仍走现有 agreements-v1 的居民/公共账户路径，企业账户货物交割未在 S4 单独扩展（居民之间与公共付款路径可用）。
-- 服务类报价在 S4 明确拒绝（服务统一订单属 S5）；需求单暂无改预算/追加数量操作，发布后的修订提示留给后续步骤。
+- 企业和镇公共账户作为需求单买方/供方的交货与付款、以及服务类需求报价接受后生成统一服务订单，已由 §37 的 S6 补全接入（`industry.demand-enterprise-public-accounts`、`industry.service-demand-call-and-order`）；需求单暂无改预算/追加数量操作，发布后的修订提示留给后续步骤。
 - 观测 ACL 尚未翻译 `DemandCall*` 事件，读取含这些事件的日志时按约定计入 untranslated。
 
 ## 36. 产业 S3 工厂产线、工具与容量（2026-12-14）
@@ -1050,3 +1049,23 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 - 旧 `knowledge.teach/license` 与 `carriage.*` 操作代码仍服务于未启用 `service-orders-v1` 的一代定义；二代镇按开关拒绝并在工具列表隐藏。
 - 工厂产线目前只校验租来设备/场地的使用权有效期与整段覆盖；租用设备能力计入工序工时/收率并替代磨损批次的公式未在 S6 扩展。
 - 证据仅为脚本确定性运行、重放/观察翻译测试与 `verify:loops`；没有真模型运行，不将脚本闭环当作自由运行表现。
+
+## 38. 产业 S4 补全：企业/公共账户与服务类需求（2026-12-14）
+
+承接 §35，补上 S4 留下的两项：企业和镇公共账户作为需求单买方/供方的交货与付款走各自账户，以及服务类需求报价被接受后生成 S5 统一 `ServiceOrder`（不另造约定）。证据只有脚本闭环、定向测试与重放检查，没有真模型运行，第二十四轮真跑未触碰。
+
+| 代码让什么成立                    | 状态 | 开关                                    | 证据 | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ---- | --------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 企业对公/公共账户货物与资金账户   | ●    | `demand-calls-v1`                       | 脚本 | `packages/world/src/goodsAccounts.ts` 统一居民/企业/公共三方货物账户（新增可选 `publicInventory` 存放在镇公共账户，旧镇无字段字节不变）；`agreementSettlement` 支持企业或公共作为付款方/收款方（企业余额走 `applyEnterpriseCommerceCash`，公共走财政/公共库存），applier 逐笔核验复式分录账户；`settleLegs` 对非居民账户走 `ResidentAgreementSettled.goods` 账户交割，居民之间仍当面交付；企业授权用 `enterpriseMayOperate(...,'trade')`，公共账户授权用镇长/公共代表；`obligations.settle/release` 和 `agreements.respond/withdraw` 支持代企业/公共账户行使已授权操作 |
+| 企业/公共账户路由与菜单           | ●    | `demand-calls-v1`                       | 脚本 | 需求匹配与市集菜单纳入企业库存和镇长可支配的公共库存；`demand.offer` 支持 `asPublic` 与 `asEnterpriseId`；供给侧报价/交付/收款分别记到所选企业或公共账户                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 服务类需求结构化与客观路由        | ●    | `demand-calls-v1`                       | 脚本 | `DemandCall.serviceEffect` 与 `DemandOfferCommitment.effect` 携带 S5 冻结服务效果（受控于 `@aivilization/services` 校验）；发布/报价/接受覆盖 `transform-state`（盖房/修理）、`use-right`（出租）、`relocate`（运货）、`knowledge-access`（授课）；路由按资产持有者、车主、教具/定义持有人和可劳动的成年人等客观事实选人；brief 使用人话服务词                                                                                                                                                                                                                         |
+| 服务报价接受生成统一 ServiceOrder | ●    | `demand-calls-v1` + `service-orders-v1` | 脚本 | 接受服务报价时不另造协议：生成普通 `agreements-v1` 协议（`act` 腿 `service.order` + `pay` 腿；即时或到期义务）并在同一提交执行 S5 `service.order` 生成 `ServiceOrder`（`agreementId`、`priceTerms`、`customerId`/`providerId` 指向居民/企业/公共账户，企业供方带 `providerAccount`）；后续 start/complete/confirm/dispute 与验收仍走 S5 服务订单与所属上下文事实；`serviceOperations`/`serviceApplier` 支持企业前缀与公共账户账户 ID                                                                                                                                   |
+| 新增闭环                          | ●    | 无                                      | 脚本 | `industry.demand-enterprise-public-accounts`：企业买方/卖方成交（企业库存/余额）→ 镇公共账户向企业买砖（货进公共库存、财政付款）→ 镇公共账户卖公产砖给居民（货出公共库存、款进财政），越权企业交货被拒、钱物守恒；`industry.service-demand-call-and-order`：居民发运货服务需求单 → 有车承运人报价 → 接受生成 S5 ServiceOrder 与 `agreements-v1` → 开工锁货扣油 → 到点交付 → 确认，重放一致                                                                                                                                                                             |
+
+未做、已知限制：
+
+- 服务类需求默认按 `on-acceptance` 即时付款（`budget.paymentTerms` 可写 `on-completion`/`scheduled` 生成到期义务）；服务订单的 `obligationIds` 字段仍沿用 S5 现状未回填（义务由协议与 `obligations` 账本记录）。
+- 企业/公共账户作为服务供方/买方受限于所属上下文资产归属（例如公共账户无车辆/教具时不能凭空提供对应效果）；`publicInventory` 只保存公共账户持有的普通商品/定义库存，产品定义批次台账的企业/公共批次细分仍按 S5/S3 现状。
+- 观察 ACL 尚未翻译 `DemandCall*` 事件，按约定计入 untranslated。
+- 全量脚本闭环运行中 `agriculture.standing-crops-harvest-and-spoil` 与 `fiscal.waste-pollution-exposure-and-collection` 在干净 `f01f215f` 上已复现失败（与本补丁无关）；其他 101 条（含本补丁两条新闭环）通过。
+

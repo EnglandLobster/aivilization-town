@@ -25,7 +25,7 @@ import {
   type CaseSubject,
   type Decision,
 } from '@aivilization/agreements';
-import { isStateOwnedEnterprise } from '@aivilization/enterprise';
+import { enterpriseMayOperate, isStateOwnedEnterprise } from '@aivilization/enterprise';
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
@@ -75,6 +75,29 @@ import {
 import { applyOpenSocietyEffects } from '../state';
 import { courtShareTransferFact } from '@aivilization/world';
 import { townSpendable } from './townDebt';
+
+/** The party id `actorId` may act for: themselves, an enterprise they manage, or the town public account as its representative. */
+function partyActorFor(
+  state: OpenSocietyState,
+  actorId: string,
+  partyId: string,
+): string | undefined {
+  if (partyId === actorId) return partyId;
+  if (partyId === PUBLIC_CREDITOR)
+    return townRepresentativeOf(state.world) === actorId ? partyId : undefined;
+  const enterpriseId =
+    parseEnterprisePartyId(partyId) ??
+    (state.world.agents[partyId] === undefined && state.world.enterprises[partyId] !== undefined
+      ? partyId
+      : undefined);
+  if (enterpriseId === undefined) return undefined;
+  const enterprise = state.world.enterprises[enterpriseId];
+  return enterprise !== undefined &&
+    enterprise.status === 'active' &&
+    enterpriseMayOperate(enterprise, actorId, 'trade')
+    ? partyId
+    : undefined;
+}
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -468,12 +491,18 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
     }
     case 'agreements.respond': {
       const accept = args.answer === 'accept';
+      const respondRef = str(args, 'ref');
+      const pending = agreements.agreements[respondRef];
+      const respondingParty =
+        pending === undefined
+          ? actorId
+          : (partyActorFor(state, actorId, pending.counterpartyId) ?? actorId);
       const d = decided(
         respondToAgreement({
           state: agreements,
           rules,
-          agreementId: str(args, 'ref'),
-          actorId,
+          agreementId: respondRef,
+          actorId: respondingParty,
           accept,
           at,
         }),
@@ -514,8 +543,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       };
     }
     case 'agreements.withdraw': {
+      const withdrawRef = str(args, 'ref');
+      const own = agreements.agreements[withdrawRef];
+      const withdrawActor =
+        own === undefined ? actorId : (partyActorFor(state, actorId, own.proposerId) ?? actorId);
       const d = decided(
-        withdrawAgreement({ state: agreements, agreementId: str(args, 'ref'), actorId, at }),
+        withdrawAgreement({
+          state: agreements,
+          agreementId: withdrawRef,
+          actorId: withdrawActor,
+          at,
+        }),
       );
       return {
         data: { ref: str(args, 'ref'), status: 'withdrawn' },
@@ -523,8 +561,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       };
     }
     case 'obligations.settle': {
+      const settleRef = str(args, 'ref');
+      const debtorObligation = agreements.obligations[settleRef];
+      const settlingActor =
+        debtorObligation === undefined
+          ? actorId
+          : (partyActorFor(state, actorId, debtorObligation.debtorId) ?? actorId);
       const d = decided(
-        debtorSettles({ state: agreements, obligationId: str(args, 'ref'), actorId, at }),
+        debtorSettles({ state: agreements, obligationId: settleRef, actorId: settlingActor, at }),
       );
       const o = d.obligation;
       if (o.content.kind === 'wages')
@@ -560,7 +604,16 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const ref = str(args, 'ref');
       if (act === 'enforce') {
         // The holder of a security right, after a default: the asset satisfies what it secured.
-        const e = decided(enforceSecurity({ state: agreements, obligationId: ref, actorId, at }));
+        const security = Object.values(agreements.securities ?? {}).find(
+          (entry) => entry.secures.includes(ref) && entry.status === 'active',
+        );
+        const holderActor =
+          security === undefined
+            ? actorId
+            : (partyActorFor(state, actorId, security.holderId) ?? actorId);
+        const e = decided(
+          enforceSecurity({ state: agreements, obligationId: ref, actorId: holderActor, at }),
+        );
         const enforced = enforcementEffects({
           state,
           manifest,
@@ -573,12 +626,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           effects: enforced.effects,
         };
       }
+      const claimObligation = agreements.obligations[ref];
+      const creditorActor =
+        claimObligation === undefined
+          ? actorId
+          : (partyActorFor(state, actorId, claimObligation.creditorId) ?? actorId);
       const d = decided(
         creditorActs({
           state: agreements,
           rules,
           obligationId: ref,
-          actorId,
+          actorId: creditorActor,
           at,
           act:
             act === 'extend'

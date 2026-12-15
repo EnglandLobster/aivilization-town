@@ -14,13 +14,16 @@ import {
   readW3CityProjection,
   industryUseSpaceConfigOf,
   charterSuspendsActor,
+  parseEnterprisePartyId,
 } from '@aivilization/world';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   parcelRightHolder,
   permitCovers,
   type BuiltFloorUse,
   type LandUseClass,
 } from '@aivilization/premises';
+import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { readTime, timeText, yuanText } from '../units/humanUnits';
 import {
   nameOf,
@@ -40,16 +43,43 @@ const feature = (operation: string, payload: Readonly<Record<string, unknown>>) 
   arguments: { operation, payload: JSON.stringify(payload) },
 });
 
-const actsFor = (c: AffordanceContext, partyId: string): boolean =>
-  partyId === c.actorId || c.state.world.enterprises[partyId]?.ownerAgentId === c.actorId;
+const enterpriseIdOf = (
+  world: AffordanceContext['state']['world'],
+  partyId: string,
+): string | undefined => {
+  const prefixed = parseEnterprisePartyId(partyId);
+  if (prefixed !== undefined)
+    return world.enterprises[prefixed] !== undefined ? prefixed : undefined;
+  return world.agents[partyId] === undefined && world.enterprises[partyId] !== undefined
+    ? partyId
+    : undefined;
+};
+
+const actsFor = (c: AffordanceContext, partyId: string): boolean => {
+  if (partyId === c.actorId) return true;
+  if (partyId === 'public') return townRepresentativeOf(c.state.world) === c.actorId;
+  const enterpriseId = enterpriseIdOf(c.state.world, partyId);
+  if (enterpriseId === undefined) return false;
+  const enterprise = c.state.world.enterprises[enterpriseId];
+  return (
+    enterprise !== undefined &&
+    enterprise.status === 'active' &&
+    enterpriseMayOperate(enterprise, c.actorId, 'trade')
+  );
+};
 
 const controlsHolding = (c: AffordanceContext, holderId: string): boolean => {
   const world = c.state.world;
-  return (
-    holderId === c.actorId ||
-    world.enterprises[holderId]?.ownerAgentId === c.actorId ||
-    world.enterprises[c.actorId]?.ownerAgentId === holderId
-  );
+  if (holderId === c.actorId) return true;
+  if (holderId === 'public') return townRepresentativeOf(world) === c.actorId;
+  const holderEnterprise = enterpriseIdOf(world, holderId);
+  if (holderEnterprise !== undefined) {
+    const enterprise = world.enterprises[holderEnterprise];
+    if (enterprise === undefined) return false;
+    if (enterprise.ownerAgentId === c.actorId) return true;
+    return enterpriseMayOperate(enterprise, c.actorId, 'trade');
+  }
+  return world.enterprises[c.actorId]?.ownerAgentId === holderId;
 };
 
 const dayLengthOf = (c: AffordanceContext): number => c.policies.calendar?.dayLengthMs ?? DAY_MS;

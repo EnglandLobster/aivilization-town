@@ -30,7 +30,7 @@ const WORKSPACE_LAYERS = {
   // services reads the same requirement for state-changing work.
   'packages/industry': ['sim-core'],
   'packages/services': ['industry'],
-  'packages/commerce': ['authority', 'economy', 'industry'],
+  'packages/commerce': ['authority', 'economy', 'industry', 'services'],
   'packages/collaboration': ['authority'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a dependency-free leaf.
   'packages/agreements': [],

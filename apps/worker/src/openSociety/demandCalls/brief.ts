@@ -60,6 +60,18 @@ export function definitionWordsOf(
   return parts.length > 0 ? parts.join('') : '用得上的';
 }
 
+export function serviceEffectWords(effect: {
+  readonly kind: string;
+  readonly change?: { readonly kind?: string };
+}): string {
+  if (effect.kind === 'transform-state')
+    return effect.change?.kind === 'build' ? '请人盖房' : '请人修理';
+  if (effect.kind === 'use-right') return '租用';
+  if (effect.kind === 'relocate') return '找人运货';
+  if (effect.kind === 'knowledge-access') return '请人授课';
+  return '请人服务';
+}
+
 export function deadlineWords(deadlineMs: number, now: number, dayMs: number): string {
   const remaining = deadlineMs - now;
   if (remaining <= 0) return '已到期';
@@ -73,13 +85,15 @@ export function deadlineWords(deadlineMs: number, now: number, dayMs: number): s
 function formatBrief(input: DemandCallBriefInput, dayMs: number): string {
   const { call } = input;
   const when = deadlineWords(call.deadline, input.now, dayMs);
-  const unit = input.quantityUnit ?? '件';
   const budget =
     call.budget.maxTotalCents !== undefined
       ? `，最高出 ${yuanText(call.budget.maxTotalCents)}`
       : call.budget.maxUnitCents !== undefined
         ? `，每件最高出 ${yuanText(call.budget.maxUnitCents)}`
         : '';
+  if (call.serviceEffect !== undefined)
+    return `${input.publisherName}要在${when}${serviceEffectWords(call.serviceEffect)}${budget}`;
+  const unit = input.quantityUnit ?? '件';
   const remaining = Math.max(0, call.quantity - call.filledQuantity);
   return `${input.publisherName}要在${when}买 ${remaining} ${unit}${input.requirementWords}${budget}`;
 }

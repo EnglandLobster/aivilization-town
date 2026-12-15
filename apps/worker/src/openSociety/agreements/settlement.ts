@@ -215,27 +215,58 @@ export function settleLegs(input: {
     );
   input.legs.forEach((leg, index) => {
     if (leg.kind === 'deliver') {
-      const events = dispatchOpenWorldCommand({
-        state: running,
-        manifest: input.manifest,
-        policies: input.ports.policies,
-        actorId: leg.from,
-        requestId: `${input.requestId}:deliver-${index}`,
-        commandType: 'AgentGiveResource',
-        payload: {
-          targetAgentId: leg.to,
-          commodityName: leg.commodity,
-          quantity: leg.quantity,
-          note: `agreement ${input.agreementId}`,
-        },
-      });
-      const refused = events.find((e) => e.type === 'ActionRejected');
-      if (refused)
-        throw new ToolRefusal('goods-not-handed-over', {
-          reason: (refused.payload as { reason?: string }).reason,
-          note: 'Goods change hands in person: both at one place, and the giver holds them.',
+      const bothAgents =
+        running.world.agents[leg.from] !== undefined && running.world.agents[leg.to] !== undefined;
+      if (!bothAgents) {
+        // Enterprise and town public accounts deliver and receive through their own goods account.
+        try {
+          add(
+            settlementEffects(running, input.manifest, {
+              ref: input.agreementId,
+              reason: input.reason ?? 'agreement-leg',
+              transfers: [],
+              goods: [
+                {
+                  from: leg.from,
+                  to: leg.to,
+                  commodity: leg.commodity,
+                  quantity: leg.quantity,
+                },
+              ],
+              requestId: `${input.requestId}:deliver-${index}`,
+            }),
+          );
+        } catch (error) {
+          if (error instanceof ToolRefusal)
+            throw new ToolRefusal('goods-not-handed-over', {
+              reason: error.reason,
+              note: 'The goods account named by the agreement does not hold the goods or cannot receive them.',
+            });
+          throw error;
+        }
+      } else {
+        const events = dispatchOpenWorldCommand({
+          state: running,
+          manifest: input.manifest,
+          policies: input.ports.policies,
+          actorId: leg.from,
+          requestId: `${input.requestId}:deliver-${index}`,
+          commandType: 'AgentGiveResource',
+          payload: {
+            targetAgentId: leg.to,
+            commodityName: leg.commodity,
+            quantity: leg.quantity,
+            note: `agreement ${input.agreementId}`,
+          },
         });
-      add({ worldEvents: events });
+        const refused = events.find((e) => e.type === 'ActionRejected');
+        if (refused)
+          throw new ToolRefusal('goods-not-handed-over', {
+            reason: (refused.payload as { reason?: string }).reason,
+            note: 'Goods change hands in person: both at one place, and the giver holds them.',
+          });
+        add({ worldEvents: events });
+      }
     } else if (leg.kind === 'employ') {
       add({ worldEvents: employEvents(running, input, leg, index) });
     } else if (leg.kind === 'habit') {

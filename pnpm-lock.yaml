@@ -248,6 +248,9 @@ importers:
       '@aivilization/industry':
         specifier: workspace:*
         version: link:../industry
+      '@aivilization/services':
+        specifier: workspace:*
+        version: link:../services
 
   packages/content:
     dependencies:

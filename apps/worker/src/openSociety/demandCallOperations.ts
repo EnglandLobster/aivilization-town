@@ -11,6 +11,7 @@ import {
   respondToAgreement,
   type AgreementLeg,
 } from '@aivilization/agreements';
+import { assertServiceEffect, type ServiceEffect } from '@aivilization/services';
 import {
   DEMAND_CALL_VERSION,
   effectiveDemandCallStatus,
@@ -37,6 +38,8 @@ import {
 } from '@aivilization/world';
 import { agreementRulesOf, townRepresentativeOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
+import { performAgreedAct } from './agreements/actPort';
+import { mergeStepEffects, settleLegs } from './agreements/settlement';
 import {
   DEMAND_CALL_FEATURE_OPERATION_KEYS,
   type DemandCallFeatureOperation,
@@ -231,6 +234,11 @@ function resolveOfferAccount(
   context: FeatureOperationContext,
   p: Readonly<Record<string, unknown>>,
 ): { readonly supplierId: string; readonly supplierAccount?: DemandAccount } | string {
+  if (p['asPublic'] === true) {
+    if (townRepresentativeOf(context.state.world) !== context.actorId)
+      return 'demand:not-public-representative';
+    return { supplierId: context.actorId, supplierAccount: { kind: 'public', id: 'public' } };
+  }
   if (p['asEnterpriseId'] !== undefined) {
     if (!isName(p['asEnterpriseId'])) return 'demand:enterprise-id';
     const enterprise = context.state.world.enterprises[p['asEnterpriseId']];
@@ -248,17 +256,39 @@ function resolveOfferAccount(
 
 function commitmentOf(
   raw: unknown,
-  requirement: Requirement,
+  call: DemandCall,
   context: FeatureOperationContext,
 ):
   | {
       readonly commitment: DemandOfferCommitment;
-      readonly coordinates: Readonly<Record<string, number>>;
+      readonly coordinates?: Readonly<Record<string, number>>;
     }
   | string {
   if (!isRecord(raw)) return 'demand:commitment';
-  if (raw['kind'] === 'service') return 'demand:service-orders-not-wired';
+  if (raw['kind'] === 'service') {
+    if (call.serviceEffect === undefined) return 'demand:call-is-not-service';
+    const effectRaw = raw['effect'] ?? call.serviceEffect;
+    if (!isRecord(effectRaw)) return 'demand:service-effect';
+    let effect: ServiceEffect;
+    try {
+      effect = effectRaw as unknown as ServiceEffect;
+      assertServiceEffect(effect);
+    } catch (error) {
+      return `demand:service-effect:${error instanceof Error ? error.message : 'invalid'}`;
+    }
+    const effectKind = isName(raw['effectKind']) ? raw['effectKind'] : effect.kind;
+    if (effectKind !== call.serviceEffect.kind || effect.kind !== call.serviceEffect.kind)
+      return 'demand:effect-kind-mismatch';
+    return {
+      commitment: {
+        kind: 'service',
+        effectKind: effect.kind,
+        effect: structuredClone(effect),
+      },
+    };
+  }
   if (raw['kind'] !== 'goods') return 'demand:commitment-kind';
+  if (call.serviceEffect !== undefined) return 'demand:service-call-needs-service-offer';
   const definitionId = raw['definitionId'];
   if (!isName(definitionId)) return 'demand:goods-definition-required';
   const point = context.definition?.industry?.useSpace.points.find(
@@ -287,7 +317,7 @@ function commitmentOf(
     coordinates = point.coordinates;
   }
   if (coordinates === undefined) return 'demand:goods-profile-unknown';
-  if (!profileMeetsRequirement(requirement, definitionId, coordinates))
+  if (!profileMeetsRequirement(call.requirement, definitionId, coordinates))
     return 'demand:commitment-not-matching';
   return {
     commitment: {
@@ -313,9 +343,27 @@ function ensureDemandAgreements(
 
 function demandPublish(context: FeatureOperationContext): FeatureOperationOutcome {
   const p = context.payload;
-  const quantity = readQuantity(p['quantity']);
+  let serviceEffect: ServiceEffect | undefined;
+  if (p['serviceEffect'] !== undefined) {
+    if (!isRecord(p['serviceEffect'])) return refuse('demand:service-effect');
+    const candidate = p['serviceEffect'] as unknown as ServiceEffect;
+    try {
+      assertServiceEffect(candidate);
+    } catch (error) {
+      return refuse(`demand:service-effect:${error instanceof Error ? error.message : 'invalid'}`);
+    }
+    serviceEffect = structuredClone(candidate);
+  }
+  const quantity = readQuantity(p['quantity']) ?? (serviceEffect === undefined ? undefined : 1);
   if (quantity === undefined) return refuse('demand:quantity');
-  const requirement = requirementFromPayload(context, p, quantity);
+  const requirement =
+    requirementFromPayload(context, p, quantity) ??
+    (serviceEffect === undefined
+      ? undefined
+      : {
+          quantity,
+          constraints: [{ dimensionId: 'utility', min: 0 }],
+        });
   if (requirement === undefined) return refuse('demand:requirement');
   const budget = budgetOf(p['budget']);
   if (budget === undefined) return refuse('demand:budget');
@@ -334,7 +382,12 @@ function demandPublish(context: FeatureOperationContext): FeatureOperationOutcom
   const acceptanceRaw = p['acceptance'];
   const acceptance: DemandAcceptance | undefined =
     acceptanceRaw === undefined
-      ? { kind: 'attribute-check' as const }
+      ? {
+          kind:
+            serviceEffect === undefined
+              ? ('attribute-check' as const)
+              : ('service-effect-check' as const),
+        }
       : isRecord(acceptanceRaw) &&
           (acceptanceRaw['kind'] === 'attribute-check' ||
             acceptanceRaw['kind'] === 'service-effect-check') &&
@@ -370,6 +423,7 @@ function demandPublish(context: FeatureOperationContext): FeatureOperationOutcom
     acceptance,
     status: 'open',
     revision: 1,
+    ...(serviceEffect === undefined ? {} : { serviceEffect }),
     ...(note === undefined ? {} : { note }),
   };
   const recipients = matchDemandCallRecipients({
@@ -427,7 +481,7 @@ function demandOffer(context: FeatureOperationContext): FeatureOperationOutcome 
     account.supplierAccount.id === call.publisherAccount.id
   )
     return refuse('demand-offer:own-demand');
-  const commitment = commitmentOf(p['commitment'], call.requirement, context);
+  const commitment = commitmentOf(p['commitment'], call, context);
   if (typeof commitment === 'string') return refuse(commitment);
   const now = context.state.world.clock.now;
   const totalCents = Math.round(unitPriceRaw * quantity);
@@ -490,10 +544,166 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
   if (!agreementGate.enabled) return agreementGate.outcome;
   const agreements = context.state.agreements!;
   const now = context.state.world.clock.now;
-  // Acceptance checks the actual batch profile against the requirement, not the offer's words.
+  const rules = agreementRulesOf(context.definition, {
+    calendar: { dayLengthMs: dayLengthOfManifest(context) },
+  } as never);
   const commitment = offer.commitment;
+
+  if (commitment.kind === 'service') {
+    if (call.serviceEffect === undefined) return refuse('demand:call-is-not-service');
+    if (!(context.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1'))
+      return refuse('service-orders-not-enabled');
+    const effect = commitment.effect ?? call.serviceEffect;
+    try {
+      assertServiceEffect(effect);
+    } catch (error) {
+      return refuse(error instanceof Error ? error.message : 'demand:service-effect');
+    }
+    if (effect.kind !== call.serviceEffect.kind || commitment.effectKind !== effect.kind)
+      return refuse('demand:effect-kind-mismatch');
+    const agreementId = nextAgreementId(agreements);
+    const paymentTerms = call.budget.paymentTerms;
+    const settlement =
+      paymentTerms === 'on-completion' || paymentTerms === 'scheduled'
+        ? paymentTerms
+        : 'on-acceptance';
+    const dueAt = settlement === 'on-acceptance' ? undefined : offer.deliverBy;
+    const obligationIds = dueAt === undefined ? [] : [`${agreementId}.2`];
+    const handled = handleDemandOfferAccept({
+      command: {
+        id: context.requestId,
+        simulationId: context.manifest.simulationId,
+        actorId: context.actorId,
+        issuedAt: now,
+        payload: { offerId: offer.offerId, agreementId, obligationIds },
+      },
+      projection: context.state.world,
+      publicState,
+      nextSequence: context.state.worldSequence + 1,
+    });
+    if (handled.status !== 'accepted') return refuse(handled.reason);
+    const data = handled.data as {
+      readonly acceptedQuantity: number;
+      readonly acceptedTotalCents: number;
+      readonly offerId: string;
+      readonly callStatus: string;
+    };
+    const supplierParty = demandOfferSupplierParty(offer);
+    const publisherParty = demandCallPublisherParty(call);
+    if (supplierParty === publisherParty) return refuse('demand-offer:own-demand');
+    const supplierName = supplierParty.startsWith('enterprise:')
+      ? (context.state.world.enterprises[supplierParty.slice('enterprise:'.length)]?.name ??
+        supplierParty)
+      : supplierParty === 'public'
+        ? '镇公共机构'
+        : (residentIdentity(context.state, context.manifest, offer.supplierId)?.displayName ??
+          offer.supplierId);
+    const buyerName = demandCallPublisherName(context.state, context.manifest, call);
+    const brief = demandCallBriefLine(context.state, context.manifest, call, now);
+    const text = `需求单 ${call.demandCallId}「${brief}」成交：${supplierName} 为 ${buyerName} 提供统一服务订单（${effect.kind}），总价 ${yuanText(data.acceptedTotalCents)}，${timeText(offer.deliverBy, dayLengthOfManifest(context))} 前完成；验收按服务效果事实核对。`;
+    const servicePayload: Record<string, unknown> = {
+      counterpartyId: publisherParty,
+      as: 'provider',
+      effect,
+      priceCents: data.acceptedTotalCents,
+      settlement,
+      deadline: offer.deliverBy,
+      ...(dueAt === undefined ? {} : { dueAt }),
+      note: text,
+    };
+    const legs: readonly AgreementLeg[] = [
+      {
+        kind: 'act',
+        by: supplierParty,
+        operation: 'service.order',
+        payload: servicePayload,
+        summary: `服务订单：${effect.kind}`,
+      },
+      {
+        kind: 'pay',
+        from: publisherParty,
+        to: supplierParty,
+        amountCents: data.acceptedTotalCents,
+        ...(dueAt === undefined ? {} : { due: dueAt }),
+      },
+    ];
+    const proposed = proposeAgreement({
+      state: agreements,
+      rules,
+      id: agreementId,
+      at: now,
+      proposerId: supplierParty,
+      counterpartyId: publisherParty,
+      text,
+      legs,
+    });
+    if (!proposed.ok) return refuse(proposed.reason);
+    const afterPropose = applyAgreementEvents(agreements, proposed.events);
+    const accepted = respondToAgreement({
+      state: afterPropose,
+      rules,
+      agreementId,
+      actorId: publisherParty,
+      accept: true,
+      at: now,
+    });
+    if (!accepted.ok) return refuse(accepted.reason);
+    const settled = settleLegs({
+      state: context.state,
+      manifest: context.manifest,
+      legs: accepted.immediate,
+      agreementId,
+      proposerId: supplierParty,
+      counterpartyId: publisherParty,
+      requestId: context.requestId,
+      ports: {
+        policies: {} as never,
+        performAct: (input) =>
+          performAgreedAct({
+            ...input,
+            manifest: context.manifest,
+            definition: context.definition,
+          }),
+      },
+      before: { agreementEvents: [...proposed.events, ...accepted.events] },
+      agreementLegs: proposed.agreement.legs,
+      reason: 'agreement-leg',
+    });
+    const merged = mergeStepEffects({ worldEvents: handled.events }, settled.effects);
+    const effects: OpenSocietyEffects = {
+      ...merged,
+      worldEvents: sequenced(context, merged.worldEvents ?? []),
+    };
+    const serviceOrderData = settled.acts[0] as
+      | { readonly orderId?: string; readonly status?: string }
+      | undefined;
+    return {
+      kind: 'commit',
+      capability: 'feature.demand-accept',
+      effects,
+      data: {
+        offerId: data.offerId,
+        demandCallId: call.demandCallId,
+        agreementId,
+        obligationIds,
+        acceptedQuantity: data.acceptedQuantity,
+        acceptedTotalCents: data.acceptedTotalCents,
+        callStatus: data.callStatus,
+        ...(serviceOrderData?.orderId === undefined
+          ? {}
+          : { serviceOrderId: serviceOrderData.orderId }),
+        ...(serviceOrderData?.status === undefined
+          ? {}
+          : { serviceOrderStatus: serviceOrderData.status }),
+        verifiedEffect: effect,
+      },
+    };
+  }
+
+  // Goods demand: acceptance checks the actual batch profile against the requirement, not words.
   if (commitment.kind !== 'goods' || commitment.definitionId === undefined)
     return refuse('demand:commitment');
+  if (call.serviceEffect !== undefined) return refuse('demand:call-is-service');
   const point = context.definition?.industry?.useSpace.points.find(
     (candidate) => candidate.definitionId === commitment.definitionId,
   );
@@ -522,9 +732,6 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
     readonly offerId: string;
     readonly callStatus: string;
   };
-  const rules = agreementRulesOf(context.definition, {
-    calendar: { dayLengthMs: dayLengthOfManifest(context) },
-  } as never);
   const supplierParty = demandOfferSupplierParty(offer);
   const publisherParty = demandCallPublisherParty(call);
   if (supplierParty === publisherParty) return refuse('demand-offer:own-demand');
@@ -548,8 +755,10 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
   const supplierName = supplierParty.startsWith('enterprise:')
     ? (context.state.world.enterprises[supplierParty.slice('enterprise:'.length)]?.name ??
       supplierParty)
-    : (residentIdentity(context.state, context.manifest, offer.supplierId)?.displayName ??
-      offer.supplierId);
+    : supplierParty === 'public'
+      ? '镇公共机构'
+      : (residentIdentity(context.state, context.manifest, offer.supplierId)?.displayName ??
+        offer.supplierId);
   const buyerName = demandCallPublisherName(context.state, context.manifest, call);
   const brief = demandCallBriefLine(context.state, context.manifest, call, now);
   const text = `需求单 ${call.demandCallId}「${brief}」成交：${supplierName} 按约供 ${data.acceptedQuantity} 件 ${commitment.definitionId} 给 ${buyerName}，总价 ${yuanText(data.acceptedTotalCents)}，${timeText(offer.deliverBy, dayLengthOfManifest(context))} 前交货付款；验收按批次画像核对。`;
@@ -634,19 +843,20 @@ function demandWithdraw(context: FeatureOperationContext): FeatureOperationOutco
   const publicState = demandCallStateOf(context.state.world);
   const offer = publicState.offers[p['offerId']];
   if (offer === undefined) return refuse('demand:unknown-offer');
-  if (
-    offer.supplierAccount?.kind === 'enterprise'
-      ? !(
-          context.state.world.enterprises[offer.supplierAccount.id] !== undefined &&
-          enterpriseMayOperate(
-            context.state.world.enterprises[offer.supplierAccount.id]!,
-            context.actorId,
-            'trade',
-          )
-        )
-      : offer.supplierId !== context.actorId
-  )
-    return refuse('demand:not-the-supplier');
+  const mayWithdraw =
+    offer.supplierAccount?.kind === 'public'
+      ? townRepresentativeOf(context.state.world) === context.actorId
+      : offer.supplierAccount?.kind === 'enterprise'
+        ? (() => {
+            const enterprise = context.state.world.enterprises[offer.supplierAccount.id];
+            return (
+              enterprise !== undefined &&
+              enterprise.status === 'active' &&
+              enterpriseMayOperate(enterprise, context.actorId, 'trade')
+            );
+          })()
+        : offer.supplierId === context.actorId;
+  if (!mayWithdraw) return refuse('demand:not-the-supplier');
   const handled = handleDemandOfferWithdraw({
     command: {
       id: context.requestId,
@@ -748,6 +958,7 @@ function demandList(context: FeatureOperationContext): FeatureOperationOutcome {
         deadline: call.deadline,
         budget: call.budget,
         acceptance: call.acceptance,
+        ...(call.serviceEffect === undefined ? {} : { serviceEffect: call.serviceEffect }),
         status,
         revision: call.revision,
         briefLine: demandCallBriefLine(context.state, context.manifest, call, now),

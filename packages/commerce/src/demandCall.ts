@@ -8,6 +8,7 @@
  * and wires the world adapter, menus and stakes routing.
  */
 import { assertRequirement, type Requirement } from '@aivilization/industry';
+import { assertServiceEffect, type ServiceEffect } from '@aivilization/services';
 
 export const DEMAND_CALL_VERSION = 'demand-calls-v1' as const;
 export type DemandCallVersion = typeof DEMAND_CALL_VERSION;
@@ -65,6 +66,8 @@ export type DemandCall = {
   readonly deadline: number;
   readonly budget: DemandBudget;
   readonly acceptance: DemandAcceptance;
+  /** S5 service effect a service demand asks for (absent on goods calls). */
+  readonly serviceEffect?: ServiceEffect;
   readonly status: DemandCallStatus;
   readonly revision: number;
   /** Free-text notes are labels only and never create facts or alter matching. */
@@ -81,6 +84,8 @@ export type DemandOfferCommitment =
   | {
       readonly kind: 'service';
       readonly effectKind: 'transform-state' | 'relocate' | 'use-right' | 'knowledge-access';
+      /** Frozen S5 service-effect terms the supplier commits to; validated by the services adapter. */
+      readonly effect?: ServiceEffect;
     };
 
 export type DemandOffer = {
@@ -146,8 +151,16 @@ const isCents = (value: unknown): value is number =>
 
 function assertDemandAccount(account: DemandAccount | undefined, path: string): void {
   if (account === undefined) return;
-  if (!isRecord(account) || account.kind !== 'enterprise' || !isName(account.id))
-    throw new Error(`${path}:account`);
+  if (!isRecord(account)) throw new Error(`${path}:account`);
+  if (account.kind === 'enterprise') {
+    if (!isName(account.id)) throw new Error(`${path}:account`);
+    return;
+  }
+  if (account.kind === 'public') {
+    if (account.id !== 'public') throw new Error(`${path}:account`);
+    return;
+  }
+  throw new Error(`${path}:account`);
 }
 
 /** Throws `invalid-demand-call:<detail>`. */
@@ -186,6 +199,15 @@ export function assertDemandCall(call: DemandCall): void {
     throw new Error(`invalid-demand-call:acceptance-kind:${String(call.acceptance.kind)}`);
   if (call.acceptance.note !== undefined && !isName(call.acceptance.note))
     throw new Error('invalid-demand-call:acceptance-note');
+  if (call.serviceEffect !== undefined) {
+    try {
+      assertServiceEffect(call.serviceEffect);
+    } catch (error) {
+      throw new Error(
+        `invalid-demand-call:service-effect:${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   if (!(DEMAND_CALL_STATUSES as readonly unknown[]).includes(call.status))
     throw new Error(`invalid-demand-call:status:${String(call.status)}`);
   if (!Number.isSafeInteger(call.revision) || call.revision < 1)
@@ -214,6 +236,15 @@ function assertOfferCommitment(commitment: DemandOfferCommitment, path: string):
       )
     )
       throw new Error(`${path}:effect-kind`);
+    if (commitment.effect !== undefined) {
+      try {
+        assertServiceEffect(commitment.effect);
+      } catch (error) {
+        throw new Error(`${path}:effect:${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (commitment.effect.kind !== commitment.effectKind)
+        throw new Error(`${path}:effect-kind-mismatch`);
+    }
     return;
   }
   throw new Error(`${path}:kind`);

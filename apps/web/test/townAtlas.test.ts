@@ -390,3 +390,25 @@ test('refuses mismatched commits and resident words without attribution', () => 
     ),
   ).toThrow('resident-card:quote');
 });
+
+test('scaffolding, a home and a commercial frontage have distinct silhouettes within one lot', () => {
+  const bounds = (status: string, use: string) => {
+    const parts = new Miniatures();
+    try {
+      const height = buildSite(parts, {
+        ...site(65),
+        building: { id: 'recent', status, uses: [use], area: 80, floors: 1 },
+      });
+      const { min, max } = new Box3().setFromObject(parts.build());
+      expect(Math.max(max.x, max.z, -min.x, -min.z)).toBeLessThan(4.5);
+      expect(max.y).toBeLessThanOrEqual(height + 0.1);
+      return max.y;
+    } finally {
+      parts.dispose();
+    }
+  };
+  const home = bounds('completed', 'residential');
+  const shop = bounds('completed', 'commercial');
+  const frame = bounds('under-construction', 'commercial');
+  expect(new Set([home, shop, frame]).size).toBe(3);
+});

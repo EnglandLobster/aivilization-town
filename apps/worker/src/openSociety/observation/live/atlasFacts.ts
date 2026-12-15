@@ -6,7 +6,13 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import type { AtlasFact } from '@aivilization/observability';
-import type { OpenSocietyEffects, OpenSocietyState } from '../../types';
+import { proposalProgress } from '../../gen2/townVoice';
+import type {
+  OpenSocietyCommit,
+  OpenSocietyEffects,
+  OpenSocietyState,
+  OpenSocietyManifest,
+} from '../../types';
 
 // W3's property port also journals local envelopes outside the core WorldEvent union.
 export type StreetEvent =
@@ -35,6 +41,13 @@ function policyOf(
 ): Extract<AtlasFact, { kind: 'policy' }>['setting'] | undefined {
   const action = act.action;
   switch (action.kind) {
+    case 'set-bank':
+      return {
+        kind: 'bank',
+        depositBps: Math.round(action.terms.depositDailyInterestRate * 365 * 10000),
+        loanBps: Math.round(action.terms.loanDailyInterestRate * 365 * 10000),
+        reserve: action.terms.reserveRatio,
+      };
     case 'set-relief':
       return { kind: 'aid', amount: action.terms.amount };
     case 'set-employment': {
@@ -70,11 +83,12 @@ function policyOf(
 export function atlasFacts(
   before: OpenSocietyState,
   after: OpenSocietyState,
-  effects: {
+  effects: Partial<Pick<OpenSocietyCommit, 'capability' | 'result' | 'townStatsBulletin'>> & {
     readonly informationEvents?: NonNullable<OpenSocietyEffects['informationEvents']>;
     readonly worldEvents?: readonly StreetEvent[];
   },
   names: ReadonlyMap<string, string>,
+  manifest?: OpenSocietyManifest,
 ): AtlasFact[] {
   const facts: AtlasFact[] = [];
   const bills = new Map<
@@ -83,6 +97,59 @@ export function atlasFacts(
   >();
   const prior = before.world.publicGovernance?.authority.offices;
   const offices = after.world.publicGovernance?.authority.offices;
+  if (effects.townStatsBulletin)
+    facts.push({ kind: 'bulletin', period: effects.townStatsBulletin.period });
+  if (effects.capability === 'household.ward-support' && effects.result?.ok) {
+    const d = effects.result.data as Record<string, unknown>;
+    if (
+      d &&
+      typeof d.guardianId === 'string' &&
+      typeof d.wardId === 'string' &&
+      typeof d.cents === 'number' &&
+      (d.outcome === 'paid' || d.outcome === 'owed')
+    )
+      facts.push({
+        kind: 'support',
+        id: d.guardianId,
+        ward: d.wardId,
+        amount: d.cents,
+        paid: d.outcome === 'paid',
+      });
+  }
+  const oldProposals = before.world.publicGovernance?.authority.proposals;
+  const proposals = after.world.publicGovernance?.authority.proposals;
+  if (
+    manifest?.townDefinition?.gen2?.governance &&
+    offices &&
+    proposals &&
+    (proposals !== oldProposals ||
+      effects.worldEvents?.some((e) => e.type === 'AgentDied' || e.type === 'AgentEmigrated'))
+  ) {
+    for (const p of Object.values(proposals)) {
+      const a = p.action;
+      if (a.kind !== 'remove-officer' && a.kind !== 'invalidate-decision') continue;
+      const old = oldProposals?.[p.id];
+      if (old === p && p.status !== 'voting') continue;
+      const { signed, needed, ballotOpen } = proposalProgress(after, manifest, p);
+      if (
+        old?.status === p.status &&
+        proposalProgress(before, manifest, old).ballotOpen === ballotOpen
+      )
+        continue;
+      facts.push({
+        kind: 'proposal',
+        id: p.authorId,
+        proposalId: p.id,
+        signed,
+        needed,
+        ballotOpen,
+        status: p.status,
+        ...(a.kind === 'remove-officer'
+          ? { subject: '罢免' + titleOf(offices, a.officeId), holder: a.holderId }
+          : { subject: '撤回决定' }),
+      });
+    }
+  }
   if (offices && prior !== offices) {
     for (const [key, seat] of Object.entries(offices.seats)) {
       const h = seat.holder,
@@ -136,6 +203,63 @@ export function atlasFacts(
   }
   for (const event of effects.worldEvents ?? []) {
     switch (event.type) {
+      case 'ResidentPublicGovernanceCommitted':
+        if (offices)
+          for (const e of event.payload.events)
+            if (e.type === 'PublicOfficeCandidacyChanged')
+              facts.push({
+                kind: 'candidate',
+                id: e.actorId,
+                title: titleOf(offices, e.officeId),
+                withdrawn: e.candidacy === null,
+              });
+        break;
+      case 'PublicOfficesSettled':
+        if (offices)
+          for (const e of event.payload.settlement.elections)
+            facts.push({
+              kind: 'election',
+              id: e.winnerId,
+              title: titleOf(offices, e.officeId),
+              valid: e.validBallots,
+              votes: e.tally.find((t) => t.candidateId === e.winnerId)?.votes ?? 0,
+            });
+        break;
+      case 'ResidentOrdersAutoConfirmed':
+      case 'ResidentCommerceCommitted':
+        for (const e of (event.type === 'ResidentOrdersAutoConfirmed'
+          ? event.payload.commerce
+          : event.payload
+        ).events) {
+          if (
+            e.type !== 'OrderChanged' ||
+            e.order.status !== 'completed' ||
+            !e.order.commodity.startsWith('pd:')
+          )
+            continue;
+          const o = e.order;
+          facts.push({
+            kind: 'sale',
+            id: o.buyerId,
+            definitionId: o.commodity,
+            quantity: o.quantity,
+            ...(o.buyerAccount?.kind === 'enterprise' ? { firm: o.buyerAccount.id } : {}),
+          });
+        }
+        break;
+      case 'DemandCallPublished': {
+        const c = event.payload.call;
+        const item = c.requirement.preferredDefinitionId;
+        facts.push({
+          kind: 'demand',
+          id: c.publisherId,
+          quantity: c.quantity,
+          ...(item ? { item } : {}),
+          ...(c.budget.maxTotalCents !== undefined ? { total: c.budget.maxTotalCents } : {}),
+          ...(c.budget.maxUnitCents !== undefined ? { unit: c.budget.maxUnitCents } : {}),
+        });
+        break;
+      }
       case 'PregnancyStarted': {
         const { carryingPartnerId, pregnancyId, dueAt } = event.payload;
         facts.push({ kind: 'pregnancy', id: carryingPartnerId, pregnancyId, dueAt });
@@ -205,6 +329,7 @@ export function atlasFacts(
           kind: 'grant',
           id: event.payload.grant.granteeId,
           parcel: event.payload.grant.parcelId,
+          price: event.payload.grant.price,
         });
         break;
       case 'DevelopmentPermitDecided': {
@@ -216,6 +341,8 @@ export function atlasFacts(
       case 'ConstructionStarted':
         facts.push({
           kind: 'construction',
+          buildingId: event.payload.buildingId,
+          ...(event.payload.principalId ? { principal: event.payload.principalId } : {}),
           id: event.payload.builderId,
           parcel: event.payload.parcelId,
         });
@@ -241,6 +368,9 @@ export function atlasFacts(
           | undefined;
         facts.push({
           kind: 'trial',
+          trialId: event.payload.trialId,
+          displayName: event.payload.displayName,
+          inputs: event.payload.lineage.parentDefinitionIds,
           id: event.payload.actorId,
           definitionId: event.payload.definitionId,
           methodId: event.payload.methodId,
@@ -256,6 +386,9 @@ export function atlasFacts(
           definitionId: event.payload.record.definitionId,
           displayName: event.payload.record.displayName,
           change: 'registered',
+          ...(event.payload.record.definition.sourceTrialFactId
+            ? { trialId: event.payload.record.definition.sourceTrialFactId }
+            : {}),
         });
         break;
       case 'ProductDefinitionRegistrationRefused':
@@ -292,6 +425,7 @@ export function atlasFacts(
           change: 'offer-published',
           providerId: offer.providerId,
           status: effect.kind,
+          ...(effect.kind === 'transform-state' ? { effect: effect.change.kind } : {}),
           amountCents: offer.priceCents,
           ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
           ...(effect.kind === 'use-right' &&
@@ -321,6 +455,7 @@ export function atlasFacts(
           providerId: order.providerId,
           status: order.status,
           orderChange: change,
+          effect: effect.kind === 'transform-state' ? effect.change.kind : effect.kind,
           amountCents: order.priceTerms.priceCents,
           ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
           ...(effect.kind === 'relocate'

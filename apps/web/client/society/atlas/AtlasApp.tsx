@@ -23,6 +23,7 @@ import {
 import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../source';
 import { simClock } from '../logic/format';
 import { Details, DirectoryList, type Directory } from './Details';
+import { Bulletin } from './Bulletin';
 import { Gazette, type Edition } from './Gazette';
 import { chronicle, growth } from './chronicle';
 import { winterScene } from './scene';
@@ -39,7 +40,7 @@ export default function AtlasApp() {
   const [error, fail] = useState('');
   const [data, setData] = useState<TownAtlas>();
   const news = useMemo(() => (data ? chronicle(data) : undefined), [data]);
-  const [edition, publish] = useState<Edition | null>(() =>
+  const [edition, publish] = useState<Edition | '统计' | null>(() =>
     window.innerWidth > 1000 ? '日报' : null,
   );
   const [frames, setFrames] = useState<TownAtlas['keyframes']>([]);
@@ -56,7 +57,9 @@ export default function AtlasApp() {
     airCanvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof winterScene> | null>(null);
+  const focusBuilding = useRef<string | undefined>(undefined);
   const select = useCallback((s: Selection | null) => {
+    focusBuilding.current = undefined;
     setTarget(s);
     publish(null);
     open(null);
@@ -67,6 +70,16 @@ export default function AtlasApp() {
   const subframe = cursor === null ? 0 : cursor - current;
   const commit = cursor === null ? null : (frames[current]?.commit ?? null);
   const ready = !!data;
+  // A completed project gains a street address. Keep the camera on its building across that boundary.
+  useEffect(() => {
+    if (target?.kind !== 'site' || !data) return;
+    const project = data.sites.find((s) => s.id === target.id)?.building;
+    if (project) focusBuilding.current = project.id;
+    else if (focusBuilding.current) {
+      const replacement = data.sites.find((s) => s.building?.id === focusBuilding.current);
+      if (replacement) setTarget({ kind: 'site', id: replacement.id });
+    }
+  }, [data, target]);
   const at = data
     ? cursor === null
       ? Math.max(data.at, liveAt)
@@ -233,7 +246,7 @@ export default function AtlasApp() {
     select(null);
     open(directory === mode ? null : mode);
   };
-  const paper = (mode: Edition) => {
+  const paper = (mode: Edition | '统计') => {
     select(null);
     publish(edition === mode ? null : mode);
   };
@@ -299,7 +312,7 @@ export default function AtlasApp() {
             className="at-read"
             aria-label="日报"
             title="日报"
-            aria-pressed={!!edition}
+            aria-pressed={!!edition && edition !== '统计'}
             onClick={() => paper('日报')}
           >
             <Newspaper />
@@ -318,7 +331,12 @@ export default function AtlasApp() {
       {fallback ? (
         <p className="at-fallback">此浏览器无法使用 WebGL 2，请用名录查阅记录。</p>
       ) : null}
-      {edition && (
+      <Bulletin
+        issues={data.townStats?.bulletins ?? []}
+        open={edition === '统计'}
+        toggle={() => paper('统计')}
+      />
+      {edition && edition !== '统计' && (
         <Gazette
           key={edition + news.today}
           data={data}
@@ -332,6 +350,10 @@ export default function AtlasApp() {
             const index = frames.findIndex((f) => f.commit === story.commit);
             if (index >= 0) jump(index);
             select(story.target);
+            if (story.topic === '公报' && story.target.kind === 'site') {
+              select(null);
+              publish('统计');
+            }
           }}
         />
       )}

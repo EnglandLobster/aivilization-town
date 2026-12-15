@@ -5,6 +5,11 @@ import type { Selection } from './layout';
 export const growth = ['出生', '去世', '新来', '新房', '新店'] as const;
 export type Topic =
   | (typeof growth)[number]
+  | '民意'
+  | '参选'
+  | '公报'
+  | '抚养'
+  | '求购'
   | '镇务'
   | '工艺'
   | '水电'
@@ -22,6 +27,37 @@ export type Story = {
   related: string[];
 };
 export type Chronicle = ReturnType<typeof chronicle>;
+const useNames: Record<string, string> = {
+  commercial: '商用楼',
+  residential: '住宅',
+  public: '公共建筑',
+  industrial: '厂房',
+  storage: '仓库',
+  mixed: '商住楼',
+};
+export const buildingUse = (uses?: readonly string[]) =>
+  uses?.length ? [...new Set(uses.map((u) => useNames[u] ?? u))].join(' / ') : '';
+const serviceSteps: Record<string, string> = {
+  open: '已开单',
+  accepted: '已接单',
+  'in-progress': '正在履行',
+  fulfilled: '已履约',
+  confirmed: '已确认',
+  cancelled: '已取消',
+  disputed: '有争议',
+  expired: '已过期',
+};
+const services: Record<string, string> = {
+  build: '盖房',
+  'restore-durability': '修理',
+  renovate: '翻修',
+  'add-floor': '加层',
+  'change-use': '改建',
+  demolish: '拆除',
+  relocate: '货运',
+  'knowledge-access': '授课',
+  'use-right': '出租',
+};
 const causes = { 'old-age': '年老', illness: '疾病', starvation: '饥饿', exhaustion: '体力耗尽' };
 const person = (id: string): Selection => ({ kind: 'person', id });
 const site = (id: string): Selection => ({ kind: 'site', id });
@@ -49,6 +85,18 @@ export function chronicle(data: TownAtlas) {
     string,
     (Extract<AtlasFact, { kind: 'bills' }> & { at: number; commit: number })[]
   >();
+  const products = new Map<
+    string,
+    { label: string; author: string; story: Story; sales: number }
+  >();
+  const trials = new Map<string, Extract<AtlasFact, { kind: 'trial' }>>();
+  const item = (key: string) =>
+    products.get(key)?.label ?? (key.startsWith('pd:') ? '试制品' : key);
+  const prototypes = new Map<string, string>();
+  const inventoryLabel = (key: string) => products.get(key)?.label ?? prototypes.get(key) ?? key;
+  const featured = new Set<Story>();
+  let bulletin: Story | undefined;
+  let intervened = false;
   const today = simClock(data.at).day;
   const counts = { 出生: 0, 去世: 0, 新来: 0, 新房: 0, 新店: 0 };
   const journeys = new Map<string, { at: number; commit: number; count: number }>();
@@ -80,6 +128,22 @@ export function chronicle(data: TownAtlas) {
               : `${f.firm.name}有 ${money(fact.unpaid)} ${fact.commodity}费未收。`,
             site(f.site.id),
           );
+        continue;
+      }
+      if (fact.kind === 'bulletin') {
+        add('公报', `第 ${fact.period} 期统计公报发布。`, site('institution:bank'));
+        bulletin = stories.at(-1);
+        intervened = false;
+        continue;
+      }
+      if (fact.kind === 'election') {
+        add(
+          '民意',
+          fact.id
+            ? `${name(fact.id)}以 ${fact.votes} 票当选${fact.title}，共 ${fact.valid} 张有效票。`
+            : `${fact.title}选举结束，本轮无人当选。`,
+          fact.id ? person(fact.id) : site('place:county-office'),
+        );
         continue;
       }
       const id = fact.id;
@@ -142,6 +206,34 @@ export function chronicle(data: TownAtlas) {
             who,
           );
           break;
+        case 'support':
+          add(
+            '抚养',
+            `${name(id)}为${name(fact.ward)}${fact.paid ? '支付' : '欠下'}抚养费 ${money(fact.amount)}。`,
+            who,
+            fact.ward,
+          );
+          break;
+        case 'candidate':
+          add('参选', `${name(id)}${fact.withdrawn ? '退出' : '报名参加'}${fact.title}竞选。`, who);
+          break;
+        case 'proposal': {
+          const result = {
+            voting: fact.ballotOpen ? '联名达标，进入全户表决' : '联名征集中',
+            approved: '表决通过，等待执行',
+            executed: '表决通过，已经执行',
+            withdrawn: '提案已撤回',
+            rejected: fact.ballotOpen ? '表决未通过' : '联名未达标，提案未通过',
+            invalidated: '决定已撤销',
+          }[fact.status];
+          add(
+            '民意',
+            `${name(id)}提议${fact.subject}${fact.holder ? name(fact.holder) : ''}，${result}（支持 ${fact.signed} 户，联名门槛 ${fact.needed} 户）。`,
+            who,
+            ...(fact.holder ? [fact.holder] : []),
+          );
+          break;
+        }
         case 'office':
           add(
             '镇务',
@@ -182,6 +274,17 @@ export function chronicle(data: TownAtlas) {
         case 'grant':
         case 'permit':
         case 'construction': {
+          if (fact.kind === 'construction' && fact.buildingId) {
+            add(
+              '建设',
+              `${name(id)}${fact.principal && fact.principal !== id ? '替' + name(fact.principal) : ''}开工盖房。`,
+              site('stock:' + fact.buildingId),
+              fact.parcel,
+              id,
+              ...(fact.principal ? [fact.principal] : []),
+            );
+            break;
+          }
           const action = {
             grant: '拿到了地块',
             permit: '拿到了开发许可，地块为',
@@ -189,37 +292,102 @@ export function chronicle(data: TownAtlas) {
           }[fact.kind];
           add(
             '建设',
-            name(id) + action + ' ' + fact.parcel + '。',
+            name(id) +
+              action +
+              ' ' +
+              fact.parcel +
+              (fact.price !== undefined ? '，地价 ' + money(fact.price) : '') +
+              '。',
             firms.has(id) ? site(firms.get(id)!.site.id) : who,
             fact.parcel,
           );
           break;
         }
-        case 'trial':
+        case 'demand':
           add(
-            '工艺',
-            `${name(id)}试做了 ${fact.methodId}，${
-              fact.outcome === 'failed'
-                ? '这回没做成'
-                : fact.outcome === 'degraded'
-                  ? '做出来不太理想'
-                  : '做成了'
-            }${fact.quantity > 0 ? `，得了 ${fact.quantity} 件` : ''}。`,
+            '求购',
+            `${name(id)}公开求购${fact.item ? item(fact.item) : '符合用途的货品或服务'} × ${fact.quantity}${fact.total !== undefined ? '，总预算 ' + money(fact.total) : ''}${fact.unit !== undefined ? '，单价上限 ' + money(fact.unit) : ''}。`,
             who,
           );
           break;
-        case 'product':
+        case 'trial': {
+          if (fact.trialId) trials.set(fact.trialId, fact);
+          if (fact.displayName && fact.outcome !== 'failed') {
+            const old = prototypes.get(fact.definitionId);
+            prototypes.set(
+              fact.definitionId,
+              old && old !== fact.displayName ? '未登记试制品' : fact.displayName,
+            );
+          }
+          const inputs = fact.inputs?.map(item).join('、');
+          const outcome =
+            fact.outcome === 'failed'
+              ? '没做成'
+              : fact.outcome === 'degraded'
+                ? '成品有瑕疵'
+                : '做成了';
           add(
             '工艺',
-            fact.change === 'registered'
-              ? `${name(id)}登记了新产品「${fact.displayName}」。`
-              : fact.change === 'refused'
-                ? `${name(id)}登记产品「${fact.displayName}」被拒（${fact.reason ?? '不符合规律'}）。`
-                : `${name(id)}把产品改名为「${fact.displayName}」。`,
+            `${name(id)}${inputs ? '用' + inputs : ''}试做「${fact.displayName || fact.methodId}」，${outcome}。`,
             who,
           );
           break;
+        }
+        case 'product': {
+          const trial = fact.trialId ? trials.get(fact.trialId) : undefined;
+          const existing = products.get(fact.definitionId);
+          if (fact.change === 'registered') {
+            const origin =
+              trial?.id === id &&
+              trial.displayName === fact.displayName &&
+              trial.outcome === 'success'
+                ? name(id) + '试做成功，登记了新产品'
+                : trial
+                  ? `${name(trial.id)}试做的「${trial.displayName || trial.methodId}」由${name(id)}登记，取名`
+                  : `${name(id)}登记了新产品`;
+            add(
+              '工艺',
+              origin + '「' + fact.displayName + '」。',
+              who,
+              ...(trial ? [trial.id] : []),
+            );
+            featured.add(stories.at(-1)!);
+            products.set(fact.definitionId, {
+              author: id,
+              label: fact.displayName,
+              story: stories.at(-1)!,
+              sales: 0,
+            });
+          } else if (fact.change === 'relabeled') {
+            add(
+              '工艺',
+              `${name(id)}把「${item(fact.definitionId)}」改名为「${fact.displayName}」。`,
+              who,
+            );
+            if (existing) existing.label = fact.displayName;
+          } else
+            add(
+              '工艺',
+              `${name(id)}登记「${item(fact.definitionId)}」未通过${fact.reason === 'product:duplicate' ? '，已有同类登记' : ''}。`,
+              who,
+            );
+          break;
+        }
+        case 'sale': {
+          const product = products.get(fact.definitionId);
+          if (!product) break;
+          const buyer = fact.firm ? firms.get(fact.firm) : undefined;
+          product.sales++;
+          add(
+            '工艺',
+            `${buyer?.firm.name ?? fact.firm ?? name(id)}买了${name(product.author)}登记的「${product.label}」 × ${fact.quantity}。`,
+            buyer ? site(buyer.site.id) : who,
+            product.author,
+          );
+          break;
+        }
         case 'service': {
+          const service = services[fact.effect ?? fact.status ?? ''];
           const customer = fact.customerId ?? fact.actorId;
           const provider = fact.providerId;
           const subject = customer ?? provider ?? id;
@@ -238,7 +406,7 @@ export function chronicle(data: TownAtlas) {
             case 'offer-published':
               add(
                 '服务',
-                `${name(subject)}发布了${assetName}的使用权出租${fact.amountCents === undefined ? '' : `，要价 ${money(fact.amountCents)}`}。`,
+                `${name(subject)}发布了${fact.status === 'use-right' ? assetName + '的使用权出租' : (service ?? '服务') + '报价'}${fact.amountCents === undefined ? '' : `，要价 ${money(fact.amountCents)}`}。`,
                 subjectTarget,
                 ...relatedPeople,
                 ...placeLink,
@@ -256,10 +424,10 @@ export function chronicle(data: TownAtlas) {
                         ? '取消了'
                         : fact.orderChange === 'disputed'
                           ? '有争议了'
-                          : `状态变为 ${fact.status ?? '新状态'}`;
+                          : (serviceSteps[fact.status ?? ''] ?? '有了新进展');
               add(
                 '服务',
-                `${name(customer ?? id)}与${name(provider ?? fact.orderId ?? id)}的一笔服务订单${action}${fact.amountCents === undefined ? '' : `，金额 ${money(fact.amountCents)}`}。`,
+                `${name(customer ?? id)}与${name(provider ?? fact.orderId ?? id)}的一笔${service ?? ''}服务订单${action}${fact.amountCents === undefined ? '' : `，金额 ${money(fact.amountCents)}`}。`,
                 person(customer ?? id),
                 ...relatedPeople,
               );
@@ -343,21 +511,29 @@ export function chronicle(data: TownAtlas) {
           const s = fact.setting;
           const actor = fact.title + name(id);
           const action =
-            s.kind === 'aid'
-              ? s.amount
-                ? '救济标准为每人 ' + money(s.amount)
-                : '暂停救济'
-              : s.kind === 'payment'
-                ? '向' + name(s.recipient) + '拨付 ' + money(s.amount)
-                : s.kind === 'jobs'
-                  ? '调整公益岗招聘名额' +
-                    Object.entries(s.quotas)
-                      .map(([job, n]) => `，${job}每轮 ${n} 人`)
-                      .join('')
-                  : `${firms.get(s.firm)?.firm.name ?? s.firm}的${s.commodity}价范围为每单位 ${money(s.min)} 至 ${money(s.max)}`;
+            s.kind === 'bank'
+              ? `存款年利率 ${(s.depositBps / 100).toFixed(2)}%，贷款年利率 ${(s.loanBps / 100).toFixed(2)}%，准备金率 ${Number((s.reserve * 100).toFixed(2))}%`
+              : s.kind === 'aid'
+                ? s.amount
+                  ? '救济标准为每人 ' + money(s.amount)
+                  : '暂停救济'
+                : s.kind === 'payment'
+                  ? '向' + name(s.recipient) + '拨付 ' + money(s.amount)
+                  : s.kind === 'jobs'
+                    ? '调整公益岗招聘名额' +
+                      Object.entries(s.quotas)
+                        .map(([job, n]) => `，${job}每轮 ${n} 人`)
+                        .join('')
+                    : `${firms.get(s.firm)?.firm.name ?? s.firm}的${s.commodity}价范围为每单位 ${money(s.min)} 至 ${money(s.max)}`;
+          const afterReport = bulletin && fact.title === '镇长';
+          if (afterReport && s.kind === 'bank') intervened = true;
           add(
-            '镇务',
-            actor + (fact.pending ? '发布公示，' : '的决定已生效，') + action + '。',
+            afterReport ? '公报' : '镇务',
+            (afterReport ? '公报发布后，' : '') +
+              actor +
+              (fact.pending ? '发布公示，' : '的决定已生效，') +
+              action +
+              '。',
             who,
             ...(s.kind === 'utility'
               ? [firms.get(s.firm)?.site.id ?? s.firm]
@@ -391,14 +567,27 @@ export function chronicle(data: TownAtlas) {
           );
         else
           add(
-            c.residential ? '新房' : '建设',
-            (owner ? owner + '建的' : '') + c.name + (c.buildingId ? '落成了。' : '出现在地图上。'),
+            c.residential || c.buildingId ? '新房' : '建设',
+            (owner
+              ? owner +
+                (c.principal && c.principal !== c.owner ? '替' + name(c.principal) : '') +
+                '建的'
+              : '') +
+              (buildingUse(c.uses) || c.name) +
+              (c.buildingId ? '落成了。' : '出现在地图上。'),
             site(c.id),
+            ...(c.parcel ? [c.parcel] : []),
+            ...(c.principal ? [c.principal] : []),
             ...(c.owner ? [c.owner] : []),
           );
       }
     }
   }
+  for (const product of products.values())
+    product.story.text += product.sales
+      ? `截至当前，已有 ${product.sales} 笔完成订单。`
+      : '截至当前，未见完成订单。';
+  if (bulletin && !intervened) bulletin.text += '截至当前，未见镇长公示或实施银行调息。';
   for (const id of pregnancies.values()) badge(id, '怀孕记录');
   const daily = stories.filter((s) => simClock(s.at).day === today);
   const traveller = [...journeys].sort((a, b) => b[1].count - a[1].count)[0];
@@ -414,22 +603,45 @@ export function chronicle(data: TownAtlas) {
     });
   }
   const order: Topic[] = [
+    '新房',
+    '民意',
+    '工艺',
+    '公报',
     '出生',
     '新店',
-    '新房',
     '新来',
     '镇务',
-    '工艺',
+    '参选',
+    '求购',
     '服务',
     '水电',
     '孕讯',
     '去世',
     '建设',
     '务工',
+    '抚养',
     '出行',
   ];
   // Give each beat one headline before filling empty columns from the remaining stories.
-  const leads = order.flatMap((topic) => daily.filter((s) => s.topic === topic).slice(-1));
+  const leads = order.flatMap((topic) => {
+    const rows = daily.filter((s) => s.topic === topic);
+    if (topic === '工艺') {
+      const registrations = rows.filter((s) => featured.has(s));
+      if (registrations.length) return registrations.slice(-1);
+    }
+    return rows.slice(-1);
+  });
   const highlights = [...leads, ...daily.filter((s) => !leads.includes(s)).reverse()].slice(0, 5);
-  return { roles, name, counts, bills, stories, daily, highlights, today, additions };
+  return {
+    roles,
+    name,
+    inventoryLabel,
+    counts,
+    bills,
+    stories,
+    daily,
+    highlights,
+    today,
+    additions,
+  };
 }

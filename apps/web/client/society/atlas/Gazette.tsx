@@ -71,6 +71,7 @@ export function Gazette({
           回到本日快报
         </button>
       )}
+      {mode === '新房' && <p>含已竣工的住宅、商用楼等新建筑。</p>}
       {mode === '新来' && <p>统计新加入的居民。出生另计，入籍前的经历见「务工」。</p>}
       {mode === '镇务' &&
         data.people
@@ -93,7 +94,21 @@ export function Gazette({
         </details>
       )}
       <nav aria-label="专题">
-        {(['镇务', '工艺', '服务', '务工', '建设', '水电'] as const).map((t) => (
+        {(
+          [
+            '民意',
+            '参选',
+            '公报',
+            '镇务',
+            '工艺',
+            '求购',
+            '服务',
+            '务工',
+            '建设',
+            '水电',
+            '抚养',
+          ] as const
+        ).map((t) => (
           <button key={t} aria-pressed={mode === t} onClick={() => open(t)}>
             {t}
           </button>

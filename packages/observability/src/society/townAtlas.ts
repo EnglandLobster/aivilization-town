@@ -14,6 +14,13 @@ export type AtlasFirm = {
   readonly utility?: { readonly commodity: string; readonly min: number; readonly max: number };
   readonly industryTag?: string;
   readonly productionRecipeId?: string;
+  readonly lines?: readonly {
+    readonly id: string;
+    readonly product: string;
+    readonly active: boolean;
+    readonly workers: readonly string[];
+    readonly completed: number;
+  }[];
   readonly status: 'active' | 'closed' | 'bankrupt' | 'insolvent';
   readonly employees: readonly string[];
   readonly inventory: Readonly<Record<string, number>>;
@@ -38,6 +45,10 @@ export type AtlasSite = {
     readonly area: number;
     readonly parcel?: string;
     readonly builder?: string;
+    readonly landHolder?: string;
+    readonly principal?: string;
+    readonly completedAt?: number;
+    readonly uses?: readonly string[];
     readonly floors?: number;
     readonly status: string;
   };
@@ -60,6 +71,9 @@ export type AtlasChange = {
   readonly locationId?: string;
   readonly residential?: boolean;
   readonly buildingId?: string;
+  readonly parcel?: string;
+  readonly principal?: string;
+  readonly uses?: readonly string[];
   readonly owner?: string;
 };
 
@@ -112,6 +126,9 @@ export type AtlasFact =
     }
   | {
       readonly kind: 'grant' | 'permit' | 'construction';
+      readonly principal?: string;
+      readonly price?: number;
+      readonly buildingId?: string;
       readonly id: string;
       readonly parcel: string;
     }
@@ -127,6 +144,12 @@ export type AtlasFact =
       readonly title: string;
       readonly pending: boolean;
       readonly setting:
+        | {
+            readonly kind: 'bank';
+            readonly depositBps: number;
+            readonly loanBps: number;
+            readonly reserve: number;
+          }
         | { readonly kind: 'aid'; readonly amount: number }
         | { readonly kind: 'jobs'; readonly quotas: Readonly<Record<string, number>> }
         | {
@@ -147,7 +170,63 @@ export type AtlasFact =
       readonly unpaid: number;
     }
   | {
+      readonly kind: 'candidate';
+      readonly id: string;
+      readonly title: string;
+      readonly withdrawn: boolean;
+    }
+  | {
+      readonly kind: 'election';
+      readonly id: string | null;
+      readonly title: string;
+      readonly votes: number;
+      readonly valid: number;
+    }
+  | {
+      readonly kind: 'proposal';
+      readonly id: string;
+      readonly proposalId: string;
+      readonly subject: string;
+      readonly holder?: string;
+      readonly status:
+        | 'voting'
+        | 'approved'
+        | 'rejected'
+        | 'withdrawn'
+        | 'executed'
+        | 'invalidated';
+      readonly signed: number;
+      readonly needed: number;
+      readonly ballotOpen: boolean;
+    }
+  | { readonly kind: 'bulletin'; readonly period: number }
+  | {
+      readonly kind: 'support';
+      readonly id: string;
+      readonly ward: string;
+      readonly paid: boolean;
+      readonly amount: number;
+    }
+  | {
+      readonly kind: 'demand';
+      readonly id: string;
+      readonly item?: string;
+      readonly quantity: number;
+      readonly total?: number;
+      readonly unit?: number;
+    }
+  | {
+      readonly kind: 'sale';
+      readonly id: string;
+      readonly firm?: string;
+      readonly definitionId: string;
+      readonly quantity: number;
+    }
+  | {
       readonly kind: 'trial';
+      readonly displayName?: string;
+      readonly trialId?: string;
+      readonly inputs?: readonly string[];
       readonly id: string;
       readonly definitionId: string;
       readonly methodId: string;
@@ -156,6 +235,7 @@ export type AtlasFact =
     }
   | {
       readonly kind: 'product';
+      readonly trialId?: string;
       readonly id: string;
       readonly definitionId: string;
       readonly displayName: string;
@@ -186,6 +266,7 @@ export type AtlasFact =
       readonly locationId?: string;
       readonly status?: string;
       readonly orderChange?: string;
+      readonly effect?: string;
       readonly amountCents?: number;
       readonly quantity?: number;
       readonly from?: number;

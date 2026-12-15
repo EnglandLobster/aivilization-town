@@ -1,3 +1,4 @@
+import { worksite, newBuilding } from './buildings/projects';
 import type { AtlasSite } from '@aivilization/observability';
 import type { Miniatures } from './geometry';
 import { seed } from './layout';
@@ -198,6 +199,8 @@ export function buildingModel(
 ): BuildingModel {
   const exact = overrides.get(site.id) ?? models.get(site.id);
   if (exact) return exact;
+  if (site.building?.status === 'under-construction') return worksite;
+  if (site.building?.uses?.length) return newBuilding;
   const firm = site.firms[0];
   const production = recipes.get(firm?.productionRecipeId ?? '');
   if (production) return production;

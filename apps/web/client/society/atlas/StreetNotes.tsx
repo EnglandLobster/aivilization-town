@@ -1,3 +1,4 @@
+import { buildingUse } from './chronicle';
 import type { TownAtlas } from '@aivilization/observability';
 import { Bus, Footprints, HousePlus, Store, UserPlus, History } from 'lucide-react';
 import type { Selection } from './layout';
@@ -53,7 +54,9 @@ export function StreetNotes({
                   : note.buildingId
                     ? '新建筑落成'
                     : '新增地点'}
-              <b>{note.kind === 'resident' ? name(note.id) : note.name}</b>
+              <b>
+                {note.kind === 'resident' ? name(note.id) : buildingUse(note.uses) || note.name}
+              </b>
             </span>
           </button>
         );

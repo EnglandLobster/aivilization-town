@@ -178,15 +178,39 @@ test('a completed stock and its street address share one plot and one growth eve
       premises: { ...state.world.premises!, builtStock },
     },
   };
-  const frame = atlasMoment(state, next, 8, [], [completion, built])!;
+  const project = {
+    ...plan,
+    floors,
+    specId: 'home',
+    builderId: id,
+    principalId: 'client',
+    materials: { wood: 80 },
+    at: 0,
+  };
+  const started = {
+    ...state,
+    world: {
+      ...state.world,
+      w3Property: { construction: { open: { work: project }, completed: {}, waste: {} } },
+    },
+  };
+  const frame = atlasMoment(started, next, 8, [], [completion, built])!;
+  expect(frame.changes?.[0]).toMatchObject({ principal: 'client', owner: id });
   expect(frame.changes).toHaveLength(1);
   expect(frame.changes![0]).toMatchObject({ id: 'place:new-home', owner: id, residential: true });
   const addresses = new AtlasAddresses();
   addresses.record(state);
-  addresses.record(next, state);
+  addresses.record(started, state);
+  const site = addresses.sites(started).find((s) => s.building?.id === 'house')!;
+  expect(site).toMatchObject({
+    kind: 'construction',
+    building: { principal: 'client', builder: id },
+  });
+  expect(site).not.toHaveProperty('locationId');
+  addresses.record(next, started);
   const sites = addresses.sites(next, [frame]);
   expect(sites.filter((s) => s.building?.id === 'house')).toMatchObject([
-    { id: 'place:new-home', building: { area: 80, parcel: 'lot', builder: id } },
+    { id: 'place:new-home', slot: site.slot, building: { area: 80, parcel: 'lot', builder: id } },
   ]);
   expect(addresses.sites(state).some((s) => s.locationId === locationId)).toBe(false);
   const noStreet = atlasMoment(state, state, 9, [], [built])!;
@@ -233,4 +257,39 @@ test('service order events become one service fact on the map timeline', () => {
     from: 0,
     to: 100,
   });
+});
+
+test('a winner is reported from the actual tally before taking office', () => {
+  const { state, id } = town();
+  const election = createEventEnvelope({
+    ...base,
+    type: 'PublicOfficesSettled',
+    payload: {
+      transactions: [],
+      settlement: {
+        policyVersion: 'public-offices-v4',
+        at: 0,
+        salaries: [],
+        vacated: [],
+        nextSalaryAt: 1,
+        elections: [
+          {
+            officeId: 'mayor',
+            at: 0,
+            validBallots: 7,
+            tally: [
+              { candidateId: 'passed', votes: 4 },
+              { candidateId: id, votes: 3 },
+            ],
+            winnerId: id,
+            passedOver: ['passed'],
+            electionClosesAt: 1,
+          },
+        ],
+      },
+    } as const,
+  });
+  expect(atlasFacts(state, state, { worldEvents: [election] }, new Map())).toEqual([
+    { kind: 'election', id, title: '镇长', valid: 7, votes: 3 },
+  ]);
 });

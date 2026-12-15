@@ -173,3 +173,107 @@ test('service order facts appear in the 服务 daily story', () => {
   expect(news.daily[0]).toMatchObject({ topic: '服务', target: { kind: 'person', id: 'a' } });
   expect(news.daily[0]?.text).toContain('服务订单成交了');
 });
+
+test('registration links the source trial, then follows a renamed product only through completed purchases in the visible prefix', () => {
+  const first = {
+    commit: 1,
+    at: midnight,
+    facts: [
+      {
+        kind: 'trial',
+        id: 'a',
+        trialId: 'original',
+        definitionId: 'pd:1',
+        displayName: '样砖',
+        methodId: 'mix',
+        quantity: 1,
+        outcome: 'success',
+      },
+      {
+        kind: 'product',
+        id: 'b',
+        trialId: 'original',
+        definitionId: 'pd:1',
+        displayName: '新砖',
+        change: 'registered',
+      },
+      { kind: 'product', id: 'b', definitionId: 'pd:1', displayName: '青砖', change: 'relabeled' },
+    ],
+  } as const;
+  const report = chronicle({ ...town, commit: 1, keyframes: [first] });
+  expect(report.stories[1]?.text).toContain('小王试做的「样砖」');
+  expect(report.stories[1]?.text).toContain('未见完成订单');
+  const later = chronicle({
+    ...town,
+    keyframes: [
+      first,
+      {
+        commit: 4,
+        at: midnight,
+        facts: [{ kind: 'sale', id: 'a', definitionId: 'pd:1', quantity: 2 }],
+      },
+    ],
+  });
+  expect(later.stories[1]?.text).toContain('已有');
+  expect(later.stories.at(-1)?.text).toContain('青砖');
+  expect(later.stories.at(-1)?.related).toContain('b');
+});
+
+test('an election result, signature threshold, approval and execution stay separate from office holding', () => {
+  const proposal = {
+    kind: 'proposal',
+    id: 'a',
+    proposalId: 'p',
+    subject: '罢免法官',
+    holder: 'b',
+    signed: 4,
+    needed: 3,
+    ballotOpen: true,
+  } as const;
+  const news = chronicle({
+    ...town,
+    keyframes: [
+      {
+        commit: 4,
+        at: midnight,
+        facts: [
+          { kind: 'candidate', id: 'b', title: '镇长', withdrawn: false },
+          { kind: 'election', id: 'b', title: '镇长', votes: 6, valid: 7 },
+          { ...proposal, status: 'voting' },
+          { ...proposal, status: 'approved' },
+          { ...proposal, status: 'executed' },
+        ],
+      },
+    ],
+  });
+  expect(news.stories[0]?.text).toContain('报名');
+  expect(news.stories[1]?.text).toContain('当选');
+  expect(news.roles.get('b')).toBeUndefined();
+  expect(news.stories[2]?.text).toContain('联名达标');
+  expect(news.stories[3]?.text).toContain('等待执行');
+  expect(news.stories[4]?.text).toContain('已经执行');
+});
+
+test('a bank notice is attributed after publication in commit order, without claiming that the mayor read it', () => {
+  const bank = {
+    kind: 'policy',
+    id: 'a',
+    title: '镇长',
+    setting: { kind: 'bank', depositBps: 50, loanBps: 400, reserve: 0.2 },
+  } as const;
+  const news = chronicle({
+    ...town,
+    keyframes: [
+      { commit: 1, at: midnight, facts: [{ ...bank, pending: true }] },
+      { commit: 2, at: midnight, facts: [{ kind: 'bulletin', period: 1 }] },
+      { commit: 3, at: midnight, facts: [{ ...bank, pending: true }] },
+      { commit: 4, at: midnight, facts: [{ ...bank, pending: false }] },
+    ],
+  });
+  expect(news.stories[0]?.topic).toBe('镇务');
+  expect(news.stories[2]?.text).toContain('公报发布后');
+  expect(news.stories[2]?.text).toContain('公示');
+  expect(news.stories[2]?.text).not.toContain('生效');
+  expect(news.stories[3]?.text).toContain('生效');
+  expect(news.stories[3]?.text).toContain('0.50%');
+});

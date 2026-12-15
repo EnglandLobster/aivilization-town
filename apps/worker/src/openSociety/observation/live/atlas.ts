@@ -7,7 +7,12 @@ import type {
   AtlasJourney,
 } from '@aivilization/observability';
 import { CITY_RIDE_REASON } from '../../body/cityLines';
-import { stateOwnedRecordOf } from '@aivilization/world';
+import {
+  factorySessionsOf,
+  resolveFactoryLine,
+  stateOwnedRecordOf,
+  w3PropertyStateOf,
+} from '@aivilization/world';
 import type { StreetEvent } from './atlasFacts';
 import type { OpenSocietyState } from '../../types';
 
@@ -18,6 +23,12 @@ export class AtlasAddresses {
 
   record(state: OpenSocietyState, previous?: OpenSocietyState) {
     const world = state.world;
+    const projects = w3PropertyStateOf(world).construction?.open;
+    if (
+      projects &&
+      (!previous || w3PropertyStateOf(previous.world).construction?.open !== projects)
+    )
+      for (const project of Object.values(projects)) this.reserve('stock:' + project.buildingId);
     if (previous?.world.locations !== world.locations) {
       for (const id of Object.keys(world.locations).sort()) this.reserve('place:' + id);
     }
@@ -43,10 +54,43 @@ export class AtlasAddresses {
 
   sites(state: OpenSocietyState, frames: readonly AtlasMoment[] = []): AtlasSite[] {
     const sites: AtlasSite[] = [];
+    const sessions = new Map<string, { workers: string[]; completed: number }>();
+    const lineKey = (firm: string, line: string) => JSON.stringify([firm, line]);
+    for (const session of factorySessionsOf(state.world)) {
+      const key = lineKey(session.enterpriseId, session.lineId);
+      const run = sessions.get(key) ?? { workers: [], completed: 0 };
+      if (session.status === 'active') run.workers.push(session.workerId);
+      if (session.status === 'completed') run.completed++;
+      sessions.set(key, run);
+    }
     const tenants = new Map<string, AtlasFirm[]>();
     for (const firm of Object.values(state.world.enterprises)) {
       const utility = stateOwnedRecordOf(state.world, firm.enterpriseId);
+      const ids = new Set(firm.productionLines?.map((line) => line.lineId));
+      if (firm.productionRecipeId) ids.add(firm.productionRecipeId);
+      const lines = new Map<string, NonNullable<AtlasFirm['lines']>[number]>();
+      for (const id of ids) {
+        const line = resolveFactoryLine({
+          projection: state.world,
+          enterprise: firm,
+          recipeId: id,
+        });
+        if (!line && !firm.productionLines?.some((l) => l.lineId === id)) continue;
+        const key = line?.lineId ?? id;
+        lines.set(key, {
+          id: key,
+          product: !line
+            ? id
+            : line.kind === 'recipe'
+              ? Object.keys(line.recipe.outputs).join('、')
+              : line.displayName,
+          active:
+            line?.active ?? firm.productionLines?.find((l) => l.lineId === id)?.active ?? true,
+          ...(sessions.get(lineKey(firm.enterpriseId, key)) ?? { workers: [], completed: 0 }),
+        });
+      }
       const info: AtlasFirm = {
+        ...(lines.size ? { lines: [...lines.values()] } : {}),
         id: firm.enterpriseId,
         name: firm.name,
         owner: firm.ownerAgentId,
@@ -98,6 +142,37 @@ export class AtlasAddresses {
         bankBalance: state.world.bank.balance,
       });
     }
+    const property = w3PropertyStateOf(state.world);
+    const holders = new Map(
+      Object.values(property.property?.records ?? {})
+        .filter((r) => r.rightKind === 'use-right')
+        .map((r) => [r.parcelId, r.holderId]),
+    );
+    function land(parcel: string) {
+      const landHolder = holders.get(parcel);
+      return landHolder ? { landHolder } : {};
+    }
+    for (const project of Object.values(property.construction?.open ?? {})) {
+      const id = 'stock:' + project.buildingId;
+      sites.push({
+        id,
+        slot: this.slots.get(id)!,
+        name: '在建工地（' + project.parcelId + '）',
+        kind: 'construction',
+        firms: [],
+        building: {
+          id: project.buildingId,
+          parcel: project.parcelId,
+          status: 'under-construction',
+          builder: project.builderId,
+          ...(project.principalId ? { principal: project.principalId } : {}),
+          ...land(project.parcelId),
+          area: project.floors.reduce((sum, f) => sum + f.areaM2, 0),
+          floors: project.floors.length,
+          uses: project.floors.map((f) => f.use),
+        },
+      });
+    }
     const buildings = new Map(
       Object.values(state.world.premises?.buildings ?? {}).map((b) => [b.locationId, b]),
     );
@@ -117,6 +192,10 @@ export class AtlasAddresses {
         id: b.buildingId,
         parcel: b.parcelId,
         status: 'completed',
+        uses: b.floors.map((f) => f.use),
+        completedAt: b.state.builtAt,
+        ...land(b.parcelId),
+        ...(change?.principal ? { principal: change.principal } : {}),
         floors: b.floors.length,
         area: b.floors.reduce((sum, f) => sum + f.areaM2, 0),
         ...(change?.owner ? { builder: change.owner } : {}),
@@ -142,7 +221,9 @@ export class AtlasAddresses {
       if (building?.status === 'demolished') continue;
       sites.push({
         id,
-        slot: this.slots.get(id)!,
+        slot: this.slots.get(
+          mapped.get(location.locationId) ? 'stock:' + mapped.get(location.locationId)!.id : id,
+        )!,
         locationId: location.locationId,
         name: location.name,
         kind: location.kind,
@@ -195,17 +276,21 @@ export function atlasMoment(
       (e) => e.type === 'ConstructionCompleted' && e.payload.ledger.buildingId === buildingId,
     );
     const project = completion?.type === 'ConstructionCompleted' ? completion.payload : undefined;
+    const open = project && w3PropertyStateOf(before).construction?.open[project.ledger.processId];
     const location = project?.createdLocation;
     const residential =
       location?.kind === 'residence' || !!floors?.some((f) => f.use === 'residential');
     changes.push({
       kind: 'building',
       buildingId,
+      parcel: parcelId,
+      ...(floors ? { uses: floors.map((f) => f.use) } : {}),
+      ...(open?.principalId ? { principal: open.principalId } : {}),
       residential,
       id: location ? 'place:' + location.locationId : 'stock:' + buildingId,
       name: location?.name ?? (residential ? '新住宅' : '新建筑') + '（' + parcelId + '）',
       ...(location ? { locationId: location.locationId } : {}),
-      ...(project ? { owner: project.builderId } : {}),
+      ...(project ? { owner: open?.builderId ?? project.builderId } : {}),
     });
   }
   if (before.locations !== world.locations) {

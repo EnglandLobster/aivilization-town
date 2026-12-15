@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { channelLabel, relationshipLabel } from '../logic/card';
 import { simClock, formatAmount } from '../logic/format';
 import { stageLabel, factLabel } from '../logic/stage';
-import type { Chronicle } from './chronicle';
+import { buildingUse, type Chronicle } from './chronicle';
 import type { Selection } from './layout';
 
 export type Directory = '居民' | '商户' | '地点';
@@ -13,6 +13,7 @@ const reading = (n: number) => String(Number(n.toFixed(1)));
 const quantity = (n: number) => (n > 0 && n < 0.001 ? '<0.001' : String(Number(n.toFixed(3))));
 const status = { active: '营业', insolvent: '资不抵债', bankrupt: '破产', closed: '停业' };
 const kinds: Record<string, string> = {
+  construction: '工地',
   bank: '机构示意',
   market: '商铺',
   residence: '住宅',
@@ -26,9 +27,43 @@ const address = (data: TownAtlas, id: string) =>
   id === 'unknown' ? '地点未记录' : (data.sites.find((s) => s.id === 'place:' + id)?.name ?? id);
 const ownership = (firm: AtlasSite['firms'][number]) =>
   firm.ownership === 'state-owned' ? '国营' : firm.ownership === 'private' ? '私营' : '';
+function Portfolio({ news, id }: { news: Chronicle; id: string }) {
+  const records = new Set(['参选', '工艺', '民意']);
+  const rows = news.stories
+    .filter((s) => records.has(s.topic) && (s.target.id === id || s.related.includes(id)))
+    .reverse();
+  const elections = rows.filter((s) => s.topic === '参选');
+  const work = rows.filter((s) => s.topic === '工艺');
+  return (
+    <section>
+      <h3>参选与工艺</h3>
+      <p>
+        {elections.length ? '有参选记录' : '暂无参选记录'} ·{' '}
+        {work.length ? work.length + ' 条工艺记录' : '暂无试做或登记记录'}
+      </p>
+      {rows.length > 0 && (
+        <div className="at-history">
+          {rows.map((s, i) => (
+            <p key={i}>
+              <time>
+                {simClock(s.at).label} · #{s.commit}
+              </time>
+              {s.text}
+            </p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 function Milestones({ news, id }: { news: Chronicle; id: string }) {
   const rows = news.stories
-    .filter((s) => s.topic !== '水电' && (s.target.id === id || s.related.includes(id)))
+    .filter(
+      (s) =>
+        s.topic !== '水电' &&
+        !['参选', '工艺', '民意'].includes(s.topic) &&
+        (s.target.id === id || s.related.includes(id)),
+    )
     .reverse();
   if (!rows.length) return null;
   return (
@@ -93,7 +128,14 @@ export function DirectoryList({
   const sites = data.sites.filter(
     (s) =>
       (mode !== '商户' || s.firms.length > 0) &&
-      match([s.name, s.id, ...s.firms.map((f) => ownership(f) + f.name)].join(' ')),
+      match(
+        [
+          s.name,
+          s.id,
+          buildingUse(s.building?.uses),
+          ...s.firms.map((f) => ownership(f) + f.name),
+        ].join(' '),
+      ),
   );
   return (
     <aside className="at-panel at-directory">
@@ -179,12 +221,14 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
     <>
       <small className="at-kicker">
         <MapPin />
-        {kinds[site.kind] ?? site.kind}{' '}
+        {site.building?.uses?.length && site.kind !== 'construction'
+          ? '竣工建筑'
+          : (kinds[site.kind] ?? site.kind)}{' '}
         {site.locationId && site.id.startsWith('firm:')
           ? ' · ' + address(data, site.locationId)
           : ''}
       </small>
-      <h2>{site.name}</h2>
+      <h2>{buildingUse(site.building?.uses) || site.name}</h2>
       {site.id === 'place:county-office' &&
         data.people
           .filter((p) => p.office)
@@ -198,16 +242,43 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
               <ChevronRight />
             </button>
           ))}
+
       {site.building ? (
         <p>
           {site.building.area} m² ·{' '}
-          {site.building.status === 'completed' ? '已落成' : site.building.status}
+          {site.building.status === 'completed'
+            ? '已落成'
+            : site.building.status === 'under-construction'
+              ? '施工中'
+              : site.building.status}
           {site.building.floors && ' · ' + site.building.floors + ' 层'}
           {site.building.parcel && ' · 地块 ' + site.building.parcel}
-          {site.building.builder && ' · 建造人 ' + news.name(site.building.builder)}
         </p>
       ) : null}
-      {site.building?.parcel && <Milestones news={news} id={site.building.parcel} />}
+      {site.building?.parcel && (
+        <>
+          <div className="at-values">
+            <span>
+              土地使用人
+              <b>{site.building.landHolder ? news.name(site.building.landHolder) : '未记录'}</b>
+            </span>
+            <span>
+              建造人<b>{site.building.builder ? news.name(site.building.builder) : '未记录'}</b>
+            </span>
+            {site.building.principal && site.building.principal !== site.building.builder && (
+              <span>
+                委托人<b>{news.name(site.building.principal)}</b>
+              </span>
+            )}
+            {site.building.completedAt !== undefined && (
+              <span>
+                竣工<b>{simClock(site.building.completedAt).label}</b>
+              </span>
+            )}
+          </div>
+          <Milestones news={news} id={site.building.parcel} />
+        </>
+      )}
       {site.firms.map((f) => (
         <section key={f.id}>
           <h3>
@@ -219,6 +290,24 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
             {f.ownership === 'state-owned' ? '负责人' : '经营者'} · {news.name(f.owner)}{' '}
             {f.occupation}
           </p>
+          {f.lines && (
+            <div className="at-history at-lines">
+              <b>产线 · {f.lines.length} 条</b>
+              {f.lines.map((l) => (
+                <p key={l.id}>
+                  <strong>{l.product}</strong> ·{' '}
+                  {l.workers.length
+                    ? '生产中 · ' + l.workers.map(news.name).join('、')
+                    : l.active
+                      ? '已开设 · 暂无在制批次'
+                      : '停用'}
+                  <time>
+                    {l.id} · 已完成 {l.completed} 批
+                  </time>
+                </p>
+              ))}
+            </div>
+          )}
           {f.utility && (
             <p>
               {f.utility.commodity}价范围 · 每单位 {money(f.utility.min)} 至 {money(f.utility.max)}
@@ -271,7 +360,7 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
           ) : null}
         </section>
       ))}
-      <Milestones news={news} id={site.id} />
+      {!site.building?.parcel && <Milestones news={news} id={site.id} />}
       <section>
         <h3>
           <Users />
@@ -315,6 +404,7 @@ function Diary({
         </small>
         <h2>{name}</h2>
         <p>{id}</p>
+        <Portfolio news={news} id={id} />
         <Milestones news={news} id={id} />
       </>
     );
@@ -338,6 +428,7 @@ function Diary({
         ))}
         {p.lifeStage === 'child' && <span>儿童</span>}
       </div>
+      <Portfolio news={news} id={id} />
       <Milestones news={news} id={id} />
       <p>
         <MapPin />

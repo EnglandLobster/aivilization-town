@@ -325,7 +325,7 @@ export class ObservationHistory {
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
-    const facts = atlasFacts(this.state, next, commit, this.foundingNames);
+    const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
     const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
 
     const changedDay =

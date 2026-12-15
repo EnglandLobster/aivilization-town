@@ -1,4 +1,4 @@
-import type { Chronicle } from './chronicle';
+import { buildingUse, type Chronicle } from './chronicle';
 import {
   Color,
   DirectionalLight,
@@ -140,11 +140,13 @@ export function winterScene(
         : (site && opening
             ? site.firms.length
               ? '新店 · '
-              : site.kind === 'residence'
+              : site.building?.uses?.length
                 ? '新房 · '
-                : '新址 · '
+                : site.kind === 'residence'
+                  ? '新房 · '
+                  : '新址 · '
             : '') +
-          (site?.name ?? '') +
+          (buildingUse(site?.building?.uses) || site?.name || '') +
           (count ? '  ' + count : '');
       const inside = person && traffic.indoors.get(person.residentId);
       if (highlight && person && !inside && person.journey?.mode !== 'ride') {
@@ -444,6 +446,8 @@ export function winterScene(
             site.slot,
             site.name,
             site.kind,
+            site.building?.uses,
+            site.building?.status,
             site.firms.map((f) => [f.name, f.occupation, f.industryTag, f.productionRecipeId]),
           ]),
         );

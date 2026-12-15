@@ -1,8 +1,9 @@
+import type { Roads } from './roads';
 import type { AtlasJourney, TownAtlas } from '@aivilization/observability';
 import { riverX, seed, type Plot, type Point } from './layout';
 
 export type Traveller = Point & { y: number; angle: number; step: number; bus?: string };
-type Path = { points: Point[]; length: number };
+type Path = { points: Point[]; length: number; mapped?: boolean };
 type Trip = { journey: AtlasJourney; path: Path; lane: number };
 
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.z - a.z);
@@ -75,7 +76,9 @@ export function sampleTrip({ journey, path, lane }: Trip, at: number): Traveller
     const offset = lane * Math.min(1, left, d - left);
     const x = a.x + left * dx + offset * dz,
       z = a.z + left * dz - offset * dx;
-    const y = 0.12 + 0.3 * Math.max(0, Math.min(1, 5.9 - Math.abs(x - riverX)));
+    const y = path.mapped
+      ? 0.12
+      : 0.12 + 0.3 * Math.max(0, Math.min(1, 5.9 - Math.abs(x - riverX)));
     const pose = { x, z, y, angle: Math.atan2(dx, dz), step: Math.sin(travelled * 4.9) };
     return journey.mode === 'ride'
       ? {
@@ -87,13 +90,13 @@ export function sampleTrip({ journey, path, lane }: Trip, at: number): Traveller
   throw Error('empty street path');
 }
 
-export function trafficPlan(plots: readonly Plot[], people: TownAtlas['people']) {
+export function trafficPlan(plots: readonly Plot[], people: TownAtlas['people'], roads?: Roads) {
   const addresses = new Map(
     plots.filter((p) => p.site.id.startsWith('place:')).map((p) => [p.site.locationId, p]),
   );
-  const bridges = [
-    ...new Set(plots.flatMap((p) => [p.z - 5, p.z + 5]).filter((z) => (z + 5) % 20 === 0)),
-  ];
+  const bridges = roads
+    ? []
+    : [...new Set(plots.flatMap((p) => [p.z - 5, p.z + 5]).filter((z) => (z + 5) % 20 === 0))];
   const indoors = new Map<string, Plot>();
   const waiting = new Map<string, Traveller>();
   const trips = new Map<string, Trip>();
@@ -106,16 +109,22 @@ export function trafficPlan(plots: readonly Plot[], people: TownAtlas['people'])
       const ids = [journey.from, ...journey.via, journey.to].filter(
         (key, i, a) => key !== a[i - 1],
       );
-      const stops = ids.map((key) => addresses.get(key)).filter((v): v is Plot => !!v);
-      if (stops.length !== ids.length) continue;
-      const path = streetPath(stops, bridges, journey.mode === 'ride');
+      const path = roads
+        ? roads.route(ids, journey.mode === 'ride')
+        : ids.every((key) => addresses.has(key))
+          ? streetPath(
+              ids.map((key) => addresses.get(key)!),
+              bridges,
+              journey.mode === 'ride',
+            )
+          : undefined;
       if (path)
         trips.set(id, { journey, path, lane: journey.mode === 'ride' ? 0 : ((n % 9) - 4) * 0.075 });
     } else if (place) {
       if (p.activity.stage === 'waiting-transit' || p.activity.stage === 'leaving') {
         waiting.set(id, {
           x: place.x + ((n % 17) - 8) * 0.29,
-          z: place.z + 3.36 + (n % 5) * 0.18,
+          z: place.z + (place.depth ?? 6.72) / 2 + (n % 5) * 0.18,
           y: 0.12,
           angle: ((n % 9) - 4) / 5,
           step: 0,

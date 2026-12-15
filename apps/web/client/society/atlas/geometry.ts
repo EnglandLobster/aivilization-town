@@ -82,9 +82,12 @@ export class Miniatures {
   private origin = new Matrix4();
   private owner = '';
 
-  at(x: number, z: number, owner = '', angle = 0) {
+  at(x: number, z: number, owner = '', angle = 0, scale = 1, base = 0) {
     this.owner = owner;
-    this.origin.makeRotationY(angle).setPosition(x, 0, z);
+    this.origin
+      .makeRotationY(angle)
+      .scale(new Vector3(scale, scale, scale))
+      .setPosition(x, base, z);
   }
   readonly flues: Vector3[] = [];
   readonly glints: Vector3[] = [];
@@ -222,7 +225,7 @@ export class Miniatures {
     });
     const signs = [...this.signs]
       .filter(([, id]) => ids.has(id))
-      .map(([face]) => ({ face, y: face.position.y }));
+      .map(([face]) => ({ face, y: face.position.y, scaleY: face.scale.y }));
     const scale = new Matrix4(),
       pose = new Matrix4();
     return (t: number) => {
@@ -231,9 +234,9 @@ export class Miniatures {
         mesh.setMatrixAt(index, pose.multiplyMatrices(scale, rest));
         mesh.instanceMatrix.needsUpdate = true;
       }
-      for (const { face, y } of signs) {
+      for (const { face, y, scaleY } of signs) {
         face.position.y = y * t;
-        face.scale.y = t;
+        face.scale.y = t * scaleY;
       }
     };
   }

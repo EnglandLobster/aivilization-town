@@ -30,7 +30,63 @@ export type AtlasFirm = {
   readonly foundedAt: number;
 };
 
+type AtlasRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly widthM: number;
+  readonly heightM: number;
+};
+type DailyFootfall = { readonly passers: number; readonly visitors: number };
+
+/** Browser view of the founding road map. Places are centred, land and parcels start at the NW corner. */
+export type AtlasMap = {
+  readonly version: 'town-road-network-v1';
+  readonly mapId: string;
+  readonly bounds: { readonly widthM: number; readonly heightM: number };
+  readonly blocks: readonly {
+    readonly blockId: string;
+    readonly name: string;
+    readonly kind: string;
+  }[];
+  readonly places: readonly (Partial<AtlasRect> & {
+    readonly locationId: string;
+    readonly block?: string;
+  })[];
+  readonly roadNodes: readonly {
+    readonly nodeId: string;
+    readonly x: number;
+    readonly y: number;
+  }[];
+  readonly roadSegments: readonly {
+    readonly fromNodeId: string;
+    readonly toNodeId: string;
+    readonly lengthM: number;
+    readonly kind: string;
+    readonly name?: string;
+  }[];
+  readonly placeAccess: readonly {
+    readonly locationId: string;
+    readonly roadNodeId: string;
+    readonly accessM: number;
+  }[];
+  readonly parcels: readonly (AtlasRect & {
+    readonly parcelId: string;
+    readonly use: string;
+    readonly block?: string;
+    readonly areaSqm: number;
+  })[];
+  readonly landUses: readonly (AtlasRect & { readonly kind: string; readonly name: string })[];
+  readonly transitLines: readonly {
+    readonly name: string;
+    readonly stops: readonly string[];
+    readonly headwayMs: number;
+    readonly rideSeconds: number;
+  }[];
+};
+
 export type AtlasSite = {
+  /** Unique residents at the location, shared by all tenants at this address. */
+  readonly footfall?: { readonly today: DailyFootfall; readonly yesterday: DailyFootfall };
   /** A visual slot persists across closure and demolition. Only locationId establishes presence. */
   readonly slot: number;
   readonly id: string;
@@ -284,6 +340,7 @@ export type AtlasMoment = {
 
 export type TownAtlas = {
   readonly schema: 'town-atlas-v1';
+  readonly map?: AtlasMap;
   readonly commit: number;
   readonly at: number;
   readonly overview: SocietyOverview;

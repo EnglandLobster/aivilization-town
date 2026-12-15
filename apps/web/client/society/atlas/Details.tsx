@@ -202,6 +202,12 @@ export function DirectoryList({
 function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
   const people = data.people.filter((p) => !p.journey && p.locationId === site.locationId);
   const money = (n: number) => formatAmount(n, data.overview.currency);
+  const parcel = data.map?.parcels.find((p) => p.parcelId === site.building?.parcel);
+  const place = data.map?.places.find((p) => p.locationId === site.locationId);
+  const tenants =
+    data.map && site.id.startsWith('place:')
+      ? data.sites.filter((p) => p.id.startsWith('firm:') && p.locationId === site.locationId)
+      : [];
   if (site.bankBalance !== undefined)
     return (
       <>
@@ -213,7 +219,7 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
         <section>
           <h3>银行账户余额</h3>
           <h2>{money(site.bankBalance)}</h2>
-          <p>镇上有银行账目，未记录营业地址。地图只标示机构，不统计在场人数。</p>
+          <p>镇上有银行账目，未记录营业地址。不统计在场人数。</p>
         </section>
       </>
     );
@@ -229,6 +235,47 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
           : ''}
       </small>
       <h2>{buildingUse(site.building?.uses) || site.name}</h2>
+      {parcel ? (
+        <p>
+          {parcel.block} · 地块 {parcel.areaSqm} m² · 西北角 ({parcel.x}, {parcel.y}) 米
+        </p>
+      ) : (
+        place?.block && (
+          <p>
+            {place.block} · ({place.x}, {place.y}) 米
+          </p>
+        )
+      )}
+      {site.footfall && site.kind !== 'residence' && (
+        <section className="at-footfall">
+          <h3>门前客流</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>经过</th>
+                <th>进店</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(['today', 'yesterday'] as const).map((day) => (
+                <tr key={day}>
+                  <th>{day === 'today' ? '今日' : '昨日'}</th>
+                  <td>{site.footfall![day].passers} 人</td>
+                  <td>{site.footfall![day].visitors} 人</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <small>同址共计，每日分别去重。经过在出发时计，进店在到达时计。</small>
+        </section>
+      )}
+      {tenants.map((t) => (
+        <button key={t.id} className="at-row" onClick={() => select({ kind: 'site', id: t.id })}>
+          {t.name}
+          <ChevronRight />
+        </button>
+      ))}
       {site.id === 'place:county-office' &&
         data.people
           .filter((p) => p.office)
@@ -372,7 +419,7 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
             {!people.length ? <p>此刻没有居民在场</p> : null}
           </>
         ) : (
-          <p>未记录实际地址，地图为示意。</p>
+          <p>未记录可到达的街道地址。</p>
         )}
       </section>
     </>

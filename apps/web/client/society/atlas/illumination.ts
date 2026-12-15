@@ -44,7 +44,7 @@ export class Illumination {
           tint=instanceColor;
           offset=uv*2.0-1.0;
           vec4 view;
-          ground=1.0-instanceMatrix[1][1];
+          ground=1.0-step(0.001,instanceMatrix[1][1]);
           if(ground > 0.5){
             view=modelViewMatrix*instanceMatrix*vec4(position.x,0.0,-position.y,1.0);
           }else{

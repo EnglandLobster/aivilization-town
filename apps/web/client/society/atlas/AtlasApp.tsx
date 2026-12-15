@@ -1,7 +1,11 @@
+import type { Layer } from './cartography';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { TownAtlas } from '@aivilization/observability';
 import {
   Snowflake,
+  Bus,
+  Flame,
+  Building2,
   Newspaper,
   Users,
   Store,
@@ -51,6 +55,7 @@ export default function AtlasApp() {
   const [target, setTarget] = useState<Selection | null>(null);
   const [follow, setFollow] = useState(false);
   const [directory, open] = useState<Directory | null>(null);
+  const [layer, setLayer] = useState<Layer>('streets');
   const [labels, showLabels] = useState(false);
   const [fallback, flat] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -200,8 +205,8 @@ export default function AtlasApp() {
   }, [ready, select]);
   useEffect(() => {
     if (data && news && (commit === null || data.commit === commit))
-      scene.current?.update(data, target, follow, news, !!edition);
-  }, [data, target, follow, commit, news, edition]);
+      scene.current?.update(data, target, follow, news, !!edition, layer);
+  }, [data, target, follow, commit, news, edition, layer]);
 
   useEffect(() => {
     if (data) scene.current?.sample(at);
@@ -419,7 +424,50 @@ export default function AtlasApp() {
         >
           <Tags />
         </button>
+        {data.map && (
+          <>
+            <button
+              aria-label="镇中心"
+              title="镇中心"
+              onClick={() => {
+                select(null);
+                scene.current?.command('core');
+              }}
+            >
+              <Building2 />
+            </button>
+            <button
+              aria-label="公交线路"
+              title="公交线路"
+              aria-pressed={layer === 'bus'}
+              onClick={() => setLayer(layer === 'bus' ? 'streets' : 'bus')}
+            >
+              <Bus />
+            </button>
+            {data.sites.some((s) => s.footfall) && (
+              <button
+                aria-label="今日客流"
+                title="今日客流"
+                aria-pressed={layer === 'heat'}
+                onClick={() => setLayer(layer === 'heat' ? 'streets' : 'heat')}
+              >
+                <Flame />
+              </button>
+            )}
+          </>
+        )}
       </nav>
+      {data.map && layer !== 'streets' && (
+        <div className="at-map-key at-glass">
+          {layer === 'heat'
+            ? '今日经过人数 · 按地点去重'
+            : data.map.transitLines.map((l) => (
+                <div key={l.name}>
+                  {l.name} · 每 {l.headwayMs / 60000} 分钟
+                </div>
+              ))}
+        </div>
+      )}
       <section className="at-timeline at-glass" aria-label="回放控制">
         <div className="at-clock">
           {light.label === '夜晚' ? (
@@ -482,7 +530,7 @@ export default function AtlasApp() {
           实时
         </button>
       </section>
-      <footer>街景与路线插值为示意 · 只读</footer>
+      <footer>{data.map ? '镇内路网 · 行程插值' : '街景与路线插值为示意'} · 只读</footer>
     </main>
   );
 }

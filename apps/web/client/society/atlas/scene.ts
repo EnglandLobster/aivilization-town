@@ -1,3 +1,6 @@
+import { mapInk, type Layer } from './cartography';
+import { landscape } from './landscape';
+import { mappedPlots, roadNetwork, type Roads } from './roads';
 import { buildingUse, type Chronicle } from './chronicle';
 import {
   Color,
@@ -19,7 +22,7 @@ import { townscape, villagers } from './scenery';
 import { winterAir } from './atmosphere';
 import { stageLabel } from '../logic/stage';
 
-export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels';
+export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels' | 'core';
 
 export function winterScene(
   canvas: HTMLCanvasElement,
@@ -35,7 +38,7 @@ export function winterScene(
   const air = winterAir(airCanvas);
   const ctx = overlay.getContext('2d')!;
   const scene = new Scene(),
-    camera = new OrthographicCamera(-50, 50, 40, -40, 0.1, 1200);
+    camera = new OrthographicCamera(-50, 50, 40, -40, 0.1, 3000);
   const moon = new DirectionalLight('#8ebfff', 1.18);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -69,6 +72,8 @@ export function winterScene(
   let town: ReturnType<typeof townscape> | undefined,
     crowd: ReturnType<typeof villagers> | undefined;
   let plots: ReturnType<typeof layout> = [];
+  let roads: Roads | undefined;
+  let layer: Layer = 'streets';
   let traffic = trafficPlan([], []);
   let markers = traffic.at(0);
   let simulated = 0,
@@ -94,8 +99,10 @@ export function winterScene(
     animation = 0;
   let hover: Selection | null = null;
   // Look down the gap between the two lots in front of a selected facade.
-  const azimuth = () => rotation + (selected?.kind === 'site' ? 0.54 : selected ? 0.3 : 0.41);
-  const elevation = () => (selected?.kind === 'site' ? 0.73 : selected ? 1.06 : 0.71);
+  const azimuth = () =>
+    rotation + (selected?.kind === 'site' ? 0.54 : selected ? 0.3 : roads ? 0.155 : 0.41);
+  const elevation = () =>
+    selected?.kind === 'site' ? 0.73 : selected ? 1.06 : roads ? 0.89 : 0.71;
   // Leave the bottom sheet clear on a phone, even when following across frames.
   const focusY = () =>
     height * (width <= 840 && (selected || paperOpen) ? 0.28 : 0.5) +
@@ -111,9 +118,36 @@ export function winterScene(
     zoom = 1;
     rotation = 0;
   }
+  function downtown() {
+    const map = frame?.map;
+    reset();
+    if (!map || !town) return;
+    const outer = new Set(map.blocks.filter((b) => b.kind === 'outer').map((b) => b.blockId));
+    const core = map.places.filter((p) => !outer.has(p.block ?? ''));
+    const ids = new Set(core.map((p) => p.locationId));
+    const district = plots.filter((p) => ids.has(p.site.locationId ?? ''));
+    if (!district.length) return;
+    const xs = district.map((p) => p.x),
+      zs = district.map((p) => p.z);
+    const x0 = Math.min(...xs),
+      x1 = Math.max(...xs),
+      z0 = Math.min(...zs),
+      z1 = Math.max(...zs);
+    center = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+    zoom = (town.size / Math.max(1, x1 - x0, z1 - z0)) * (width > height ? 1.49 : 0.91);
+  }
+  function sitePlot(id: string) {
+    const site = frame?.sites.find((p) => p.id === id);
+    return (
+      plots.find((p) => p.site.id === id) ??
+      (roads && site?.locationId
+        ? plots.find((p) => p.site.locationId === site.locationId)
+        : undefined)
+    );
+  }
   function anchor(item: Selection) {
     return item.kind === 'site'
-      ? plots.find((p) => p.site.id === item.id)
+      ? sitePlot(item.id)
       : (markers.get(item.id) ?? traffic.indoors.get(item.id));
   }
   function project(p: Point, y: number) {
@@ -124,6 +158,18 @@ export function winterScene(
     pins = [];
     ctx.clearRect(0, 0, width, height);
     if (!frame || !town) return;
+    if (frame.map && roads)
+      mapInk(
+        ctx,
+        project,
+        frame.map,
+        roads,
+        plots,
+        markers,
+        scale,
+        layer,
+        !selected && !labels && scale < 9,
+      );
     const occupied = new Map<string, number>();
     for (const p of frame.people)
       if (!p.journey) occupied.set(p.locationId, (occupied.get(p.locationId) ?? 0) + 1);
@@ -131,7 +177,7 @@ export function winterScene(
       if (!frame || !town) return;
       const point = anchor(s);
       if (!point) return;
-      const site = s.kind === 'site' ? plots.find((p) => p.site.id === s.id)?.site : undefined;
+      const site = s.kind === 'site' ? frame.sites.find((p) => p.id === s.id) : undefined;
       const person =
         s.kind === 'person' ? frame.people.find((p) => p.residentId === s.id) : undefined;
       const count = site?.locationId && !opening ? occupied.get(site.locationId) : undefined;
@@ -237,7 +283,7 @@ export function winterScene(
         const p =
           note.kind === 'resident'
             ? (traffic.indoors.get(note.id) ?? markers.get(note.id))
-            : plots.find((p) => p.site.id === note.id);
+            : sitePlot(note.id);
         if (!p) continue;
         const v = project(p, 0.16);
         ctx.save();
@@ -252,6 +298,7 @@ export function winterScene(
     }
     if (selected && (labels || selected.kind === 'person')) pin(selected, true);
     for (const change of frame.keyframes.at(-1)?.changes ?? []) {
+      if (roads && selected?.id === change.id) continue;
       pin({ kind: change.kind === 'resident' ? 'person' : 'site', id: change.id }, true, true);
     }
     if (hover) pin(hover, true);
@@ -267,6 +314,13 @@ export function winterScene(
         continue;
       pin({ kind: 'site', id: site.id });
     }
+  }
+  function shadowWindow(x: number, z: number, r: number) {
+    moon.target.position.set(x, 0, z);
+    moon.position.copy(moon.target.position).add(new Vector3(-r, r * 1.3, -r * 0.66));
+    Object.assign(moon.shadow.camera, { top: r, bottom: -r, left: -r, right: r, far: r * 5 });
+    moon.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
   }
   function draw() {
     animation = 0;
@@ -288,13 +342,13 @@ export function winterScene(
     const cos = Math.cos(angle),
       sin = Math.sin(angle);
     const tilt = elevation();
-    scale =
-      zoom *
-      Math.min(
-        (width * 0.94) / (dx * Math.abs(cos) + dz * Math.abs(sin)),
-        (height * 0.8) / ((dz * Math.abs(cos) + dx * Math.abs(sin)) * Math.sin(tilt) + 7),
-      );
-    camera.position.set(center.x + sin * 300, Math.tan(tilt) * 300, center.z + cos * 300);
+    scale = zoom * fitScale(dx, dz, cos, sin, tilt);
+    const distance = roads ? 800 : 300;
+    camera.position.set(
+      center.x + sin * distance,
+      Math.tan(tilt) * distance,
+      center.z + cos * distance,
+    );
     camera.lookAt(center.x, 0, center.z);
     const w = width / scale / 2,
       h = height / scale / 2;
@@ -303,9 +357,30 @@ export function winterScene(
     camera.top = focusY() / scale;
     camera.bottom = camera.top - 2 * h;
     camera.updateProjectionMatrix();
+    // Keep fine shadows on the inspected plot without re-baking the map as people move.
+    if (roads) {
+      const r = Math.min(town.size * 0.82, Math.max(10, Math.hypot(width, height) / scale));
+      if (
+        Math.abs(r - moon.shadow.camera.right) > 0.01 ||
+        Math.hypot(center.x - moon.target.position.x, center.z - moon.target.position.z) > r * 0.25
+      ) {
+        shadowWindow(center.x, center.z, r);
+      }
+    }
     renderer.render(scene, camera);
-    air.project(town.m.flues, lamps > 0.4 ? town.m.glints : [], project, scale);
+    air.project(
+      town.m.flues,
+      lamps > 0.4 ? town.m.glints : [],
+      project,
+      roads ? Math.min(scale, 46) : scale,
+    );
     annotate();
+  }
+  function fitScale(dx: number, dz: number, cos: number, sin: number, tilt: number) {
+    return Math.min(
+      (width * 0.94) / (dx * Math.abs(cos) + dz * Math.abs(sin)),
+      (height * 0.8) / ((dz * Math.abs(cos) + dx * Math.abs(sin)) * Math.sin(tilt) + 7),
+    );
   }
   function redraw() {
     if (!animation) animation = requestAnimationFrame(draw);
@@ -337,6 +412,20 @@ export function winterScene(
         person = id;
         best = distance;
       }
+    }
+    if (roads && layer === 'heat') {
+      let nearest = 12;
+      let target: Selection | null = null;
+      for (const p of plots) {
+        if (!p.site.footfall?.today.passers) continue;
+        const spot = project(p, 0.15);
+        const d = Math.hypot(x - spot.x, y - spot.y);
+        if (d < nearest) {
+          nearest = d;
+          target = { kind: 'site', id: p.site.id };
+        }
+      }
+      if (target) return target;
     }
     if (person) return { kind: 'person', id: person };
     if (!town) return null;
@@ -408,7 +497,7 @@ export function winterScene(
     options,
   );
   function magnify(factor: number) {
-    zoom = Math.min(7, Math.max(0.66, zoom * factor));
+    zoom = Math.min(roads ? 400 : 7, Math.max(0.66, zoom * factor));
     redraw();
   }
   canvas.addEventListener(
@@ -431,8 +520,10 @@ export function winterScene(
       follow: boolean,
       chronicle: Chronicle,
       reading: boolean,
+      mapLayer: Layer,
     ) {
       news = chronicle;
+      layer = mapLayer;
       paperOpen = reading;
       const changed = selected?.id !== s?.id || selected?.kind !== s?.kind;
       if (frame !== data) {
@@ -440,30 +531,38 @@ export function winterScene(
         const arriving = frame && data.commit > frame.commit && notices?.length && !reduce.matches;
         frame = data;
         simulated = data.at;
-        const key = JSON.stringify(
+        if (data.map) plots = mappedPlots(data.map, data.sites);
+        const key = JSON.stringify([
+          data.map?.mapId,
           data.sites.map((site) => [
             site.id,
             site.slot,
+            site.locationId,
+            site.building?.parcel,
+            site.building?.floors,
             site.name,
             site.kind,
             site.building?.uses,
             site.building?.status,
             site.firms.map((f) => [f.name, f.occupation, f.industryTag, f.productionRecipeId]),
           ]),
-        );
+        ]);
         if (key !== signature) {
+          growth = undefined;
           signature = key;
-          plots = layout(data.sites, data.foundingLocations);
+          if (!data.map) plots = layout(data.sites, data.foundingLocations);
+          roads = data.map ? roadNetwork(data.map, plots) : undefined;
           const initial = !town;
           town?.m.dispose();
-          town = townscape(plots);
+          town = data.map && roads ? landscape(data.map, plots, roads) : townscape(plots);
           scene.add(town.m.group);
-          if (initial || zoom === 1) reset();
-          const r = town.size * 0.82;
-          moon.target.position.set((town.left + town.right) / 2, 0, (town.front + town.back) / 2);
-          moon.position.copy(moon.target.position).add(new Vector3(-r, r * 1.3, -r * 0.66));
-          Object.assign(moon.shadow.camera, { top: r, bottom: -r, left: -r, right: r, far: r * 5 });
-          moon.shadow.camera.updateProjectionMatrix();
+          if (initial) downtown();
+          else if (!roads && zoom === 1) reset();
+          shadowWindow(
+            (town.left + town.right) / 2,
+            (town.front + town.back) / 2,
+            town.size * 0.82,
+          );
         }
         if (arriving && town && notices) {
           const ids = new Set(notices.map((n) => n.id));
@@ -472,13 +571,13 @@ export function winterScene(
         } else if (growth && !notices?.length) {
           growth.pose(1);
           growth = undefined;
+          renderer.shadowMap.needsUpdate = true;
         }
-        traffic = trafficPlan(plots, data.people);
+        traffic = trafficPlan(plots, data.people, roads);
         markers = traffic.at(simulated);
         crowd?.dispose();
         crowd = villagers(markers);
         scene.add(crowd.group);
-        renderer.shadowMap.needsUpdate = true;
       }
       if (changed) hover = null;
       selected = s;
@@ -487,7 +586,26 @@ export function winterScene(
         const point = anchor(s);
         if (point) {
           center = { x: point.x, z: point.z };
-          if (changed)
+          if (changed && roads && town) {
+            const plot = s.kind === 'site' ? sitePlot(s.id) : traffic.indoors.get(s.id);
+            const span = plot
+              ? Math.max(plot.width!, plot.depth! * 0.7, town.heights.get(plot.site.id) ?? 0)
+              : 14;
+            const unit =
+              Math.min(
+                (width > 840 ? width - 365 : width) * 0.54,
+                height * (width > 840 ? 0.42 : 0.24),
+              ) / span;
+            zoom =
+              unit /
+              fitScale(
+                town.right - town.left,
+                town.front - town.back,
+                Math.cos(azimuth()),
+                Math.sin(azimuth()),
+                elevation(),
+              );
+          } else if (changed)
             zoom = s.kind === 'site' ? Math.min(6.2, 58 / (town?.heights.get(s.id) ?? 9)) : 5.5;
         }
       }
@@ -509,6 +627,10 @@ export function winterScene(
     command(action: CameraAction) {
       if (action === 'reset') {
         reset();
+        detach();
+      }
+      if (action === 'core') {
+        downtown();
         detach();
       }
       if (action === 'rotate') rotation += Math.PI / 2;

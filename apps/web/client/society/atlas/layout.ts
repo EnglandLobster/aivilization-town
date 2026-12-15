@@ -1,7 +1,7 @@
 import type { AtlasSite } from '@aivilization/observability';
 
 export type Point = { x: number; z: number };
-export type Plot = Point & { site: AtlasSite };
+export type Plot = Point & { site: AtlasSite; width?: number; depth?: number };
 export type Selection = { kind: 'person' | 'site'; id: string };
 
 export function seed(id: string): number {

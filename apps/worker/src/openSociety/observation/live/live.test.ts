@@ -339,3 +339,59 @@ test('atlas pins the actual trip boundaries and new addresses even between state
   expect(changes).toContainEqual(expect.objectContaining({ kind: 'building', id: 'place:market' }));
   expect(changes).toContainEqual(expect.objectContaining({ kind: 'resident', id }));
 });
+
+test('the observer exports this town’s road map and reads the day pair at the selected commit', () => {
+  const root = mkdtempSync(join(tmpdir(), 'observer-street-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = createTownManifest({
+    profile: 'county-g2',
+    count: 40,
+    ...townV2LifeFeatures(1),
+  });
+  const runtime = new OpenSocietyRuntime(root, manifest);
+  clean.push(() => runtime.close());
+  const observer = createTownObserver({ root });
+  observer.refresh();
+  const opening = observer.atlas({ commit: 0 });
+  const spatial = manifest.townDefinition!.spatial;
+  if (spatial.layout !== 'explicit-areas' || spatial.version !== 'town-road-network-v1')
+    throw Error('expected road town');
+  expect(opening.map?.roadSegments).toEqual(spatial.roadSegments);
+  expect(opening.map?.places).toEqual(spatial.places);
+  expect(opening.map?.parcels).toEqual(spatial.parcels);
+  expect(opening.map?.transitLines.map((l) => l.stops)).toEqual(
+    spatial.transitLines.map((l) => l.stops),
+  );
+  const state = initialOpenSocietyState(manifest);
+  const addresses = new AtlasAddresses();
+  addresses.record(state);
+  const place = 'county-market';
+  const id = 'place:' + place;
+  const days = {
+    '0': { passersByLocation: { [place]: ['a', 'b'] }, visitorsByLocation: { [place]: ['a'] } },
+    '1': { passersByLocation: { [place]: ['c'] }, visitorsByLocation: {} },
+  };
+  const at = (now: number) =>
+    addresses
+      .sites({
+        ...state,
+        world: {
+          ...state.world,
+          clock: { ...state.world.clock, now },
+          streetFootfall: { policyVersion: 'street-footfall-v1', days },
+        },
+      })
+      .find((s) => s.id === id)?.footfall;
+  const zero = { passers: 0, visitors: 0 };
+  const first = { passers: 2, visitors: 1 };
+  expect(at(24 * HOUR)).toEqual({ today: { passers: 1, visitors: 0 }, yesterday: first });
+  expect(at(24 * HOUR - 1)).toEqual({ today: first, yesterday: zero });
+  expect(opening.sites.find((s) => s.id === id)?.footfall).toEqual({
+    today: zero,
+    yesterday: zero,
+  });
+  expect(opening.sites.find((s) => s.id === 'institution:bank')).not.toHaveProperty('footfall');
+  const legacy = createTownObserver({ root: foundedTown().root }).atlas();
+  expect(legacy).not.toHaveProperty('map');
+  expect(legacy.sites.every((s) => !s.footfall)).toBe(true);
+});

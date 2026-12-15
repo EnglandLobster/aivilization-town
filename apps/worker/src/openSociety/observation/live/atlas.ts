@@ -10,6 +10,7 @@ import { CITY_RIDE_REASON } from '../../body/cityLines';
 import {
   factorySessionsOf,
   resolveFactoryLine,
+  streetFootfallAt,
   stateOwnedRecordOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
@@ -177,7 +178,7 @@ export class AtlasAddresses {
       Object.values(state.world.premises?.buildings ?? {}).map((b) => [b.locationId, b]),
     );
     // A construction completion may open a reachable location. Link only by that
-    // recorded fact. A building without a street address gets its own illustrative lot.
+    // recorded fact. A building without a street address still has its parcel.
     const completed = new Map<string, AtlasChange>();
     for (const frame of frames)
       for (const change of frame.changes ?? []) {
@@ -239,6 +240,15 @@ export class AtlasAddresses {
             }
           : {}),
       });
+    }
+    if (state.world.streetFootfall) {
+      for (const [i, site] of sites.entries()) {
+        if (site.locationId)
+          sites[i] = {
+            ...site,
+            footfall: streetFootfallAt(state.world, site.locationId, state.world.clock.now),
+          };
+      }
     }
     return sites.sort((a, b) => a.slot - b.slot);
   }

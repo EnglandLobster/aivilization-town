@@ -631,6 +631,7 @@ export function observationAtlas(
     });
   return {
     schema: 'town-atlas-v1',
+    ...(history.map ? { map: history.map } : {}),
     commit,
     at,
     overview: {

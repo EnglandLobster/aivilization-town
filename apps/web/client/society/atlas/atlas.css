@@ -1001,3 +1001,64 @@
 .at-details .at-lines b {
   color: var(--mint);
 }
+.at-map-key {
+  position: absolute;
+  bottom: 112px;
+  left: 22px;
+  font-size: 12px;
+  padding: 8px 14px;
+  line-height: 1.8;
+  border-radius: 12px;
+  pointer-events: none;
+}
+.at-map-key div:first-child {
+  color: #9adcff;
+}
+.at-map-key div + div {
+  color: #ffb1b6;
+}
+.at-footfall table {
+  font-size: 14px;
+  width: 100%;
+  text-align: right;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+.at-footfall th:first-child {
+  text-align: left;
+}
+.at-footfall td,
+.at-footfall th {
+  padding: 5px 8px;
+  color: inherit;
+  background: transparent;
+  font-size: inherit;
+  border-color: #ffffff1a;
+}
+.at-footfall tbody tr:first-child {
+  color: var(--mint);
+  background: #88ffd812;
+  font-weight: 700;
+}
+.at-footfall small {
+  color: var(--quiet);
+}
+@media (max-width: 840px) {
+  .at-map-key {
+    left: 54px;
+    bottom: 89px;
+  }
+  .at-panel ~ .at-map-key {
+    display: none;
+  }
+  .atlas .at-tools {
+    top: 48%;
+    transform: translateY(-50%);
+  }
+  .at-panel ~ .at-tools {
+    top: 126px;
+    transform: none;
+    max-height: max(60px, calc(58dvh - 220px));
+    overflow: auto;
+  }
+}

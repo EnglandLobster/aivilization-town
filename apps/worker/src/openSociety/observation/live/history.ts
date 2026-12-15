@@ -1,4 +1,6 @@
+import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
 import type {
+  AtlasMap,
   AtlasMoment,
   SocietyLedgerLine,
   SocietyQuote,
@@ -121,6 +123,7 @@ export class ObservationHistory {
   readonly manifest: OpenSocietyManifest;
   readonly keyframeEveryCommits: number;
   readonly currency: string;
+  readonly map?: AtlasMap;
   readonly addresses = new AtlasAddresses();
   private state: OpenSocietyState;
   private readonly commits: OpenSocietyCommit[] = [];
@@ -154,6 +157,9 @@ export class ObservationHistory {
       throw new Error('invalid-observer-keyframe-interval');
     this.root = root;
     this.manifest = manifest;
+    const spatial = manifest.townDefinition?.spatial;
+    if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1')
+      this.map = exportCountyG2Map(spatial);
     this.foundingNames = new Map(manifest.residents.map((r) => [r.id, r.displayName]));
     this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);

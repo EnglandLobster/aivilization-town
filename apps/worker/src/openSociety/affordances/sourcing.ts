@@ -24,6 +24,12 @@ import {
   w3PropertyStateOf,
 } from '@aivilization/world';
 import { yuanText } from '../units/humanUnits';
+import {
+  outsidePortV3DisplayQuote,
+  outsidePortV3MaxBuyQty,
+  outsidePortV3SeedOf,
+  outsidePortV3TermsOf,
+} from '../outsidePortV3Commands';
 import { handleOf, type AffordanceContext } from './affordances';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
@@ -232,6 +238,19 @@ export function maxPortImportQty(
 
 /** Effective outside ask (cents per unit) for a commodity, or undefined when untraded. */
 export function outsideAskCents(c: AffordanceContext, commodity: string): number | undefined {
+  const portTerms = outsidePortV3TermsOf(c.manifest);
+  if (portTerms !== undefined) {
+    const quote = outsidePortV3DisplayQuote({
+      terms: portTerms,
+      seed: outsidePortV3SeedOf(c.manifest),
+      state: c.state,
+      commodity,
+      direction: 'import',
+    });
+    if (quote === undefined) return undefined;
+    const ask = Math.round(quote.unitPrice);
+    return ask > 0 ? ask : undefined;
+  }
   const pool = outsidePoolForCommodity(c, commodity);
   if (pool === undefined) return undefined;
   const trader = c.state.world.outsideTrader;
@@ -250,8 +269,21 @@ export function enterpriseOutsideMaxBuyQty(
   askCents: number,
 ): number {
   const firm = c.state.world.enterprises[enterpriseId];
+  if (firm === undefined) return 0;
+  const portTerms = outsidePortV3TermsOf(c.manifest);
+  if (portTerms !== undefined) {
+    const quote = outsidePortV3DisplayQuote({
+      terms: portTerms,
+      seed: outsidePortV3SeedOf(c.manifest),
+      state: c.state,
+      commodity,
+      direction: 'import',
+    });
+    if (quote === undefined) return 0;
+    return outsidePortV3MaxBuyQty(quote.unitPrice, Math.round(firm.balance), quote.remaining);
+  }
   const pool = outsidePoolForCommodity(c, commodity);
-  if (firm === undefined || pool === undefined || askCents <= 0) return 0;
+  if (pool === undefined || askCents <= 0) return 0;
   const trader = c.state.world.outsideTrader;
   return trader === undefined
     ? maxPortImportQty(c, pool, Math.round(firm.balance))
@@ -308,9 +340,21 @@ export function outsideSourcingFact(
 ): string {
   const ask = outsideAskCents(c, commodity);
   if (ask === undefined) return '外地无报价';
+  const portTerms = outsidePortV3TermsOf(c.manifest);
+  if (portTerms !== undefined) {
+    const quote = outsidePortV3DisplayQuote({
+      terms: portTerms,
+      seed: outsidePortV3SeedOf(c.manifest),
+      state: c.state,
+      commodity,
+      direction: 'import',
+    });
+    if (quote === undefined) return '外地无报价';
+    if (quote.remaining < 1) return `外地 今日进口额度已用完（每份约 ${yuanText(ask)}）`;
+  }
   if (options.asEnterpriseId !== undefined) {
     const maxQty = enterpriseOutsideMaxBuyQty(c, options.asEnterpriseId, commodity, ask);
-    if (maxQty < 1) return `外地每份约 ${yuanText(ask)}（店里现金不足 1 份）`;
+    if (maxQty < 1) return `外地每份约 ${yuanText(ask)}（今日额度或店里现金不足 1 份）`;
     const handle = handleOf({
       identity: ['outside-buy-for', options.asEnterpriseId, commodity],
       snapshot: [],

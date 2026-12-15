@@ -185,7 +185,9 @@ export function committedWorldEventFlows(input: {
   const commodity =
     event.type === 'TradeExecuted' || event.type === 'ExternalTradeExecuted'
       ? stringOf(payload, 'commodityName')
-      : undefined;
+      : event.type === 'PortTradeSettledV3'
+        ? stringOf(payload, 'commodity')
+        : undefined;
   const flows = accountingTransactions(event.payload).flatMap((transaction) =>
     boundaryFlowsOfTransaction(transaction, {
       at: event.occurredAt,

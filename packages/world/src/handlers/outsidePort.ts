@@ -37,6 +37,9 @@ import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
+/** Manifest provenance value: this town's `world.import`/`world.export` use this port handler. */
+export const OUTSIDE_PORT_V3_COMMANDS_PROVENANCE = 'outside-port-v3-commands-v1' as const;
+
 export type PortTradeCommandPayload = {
   readonly commodity: string;
   readonly direction: 'import' | 'export';

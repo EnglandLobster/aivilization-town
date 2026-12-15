@@ -319,6 +319,12 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         else money(outflow, trader, 'imports', num(p.totalCurrency));
         return;
       }
+      case 'PortTradeSettledV3': {
+        const trader = str(p.asEnterpriseId) ?? str(p.actorId);
+        if (p.direction === 'export') money(inflow, trader, 'exports', num(p.total));
+        else money(outflow, trader, 'imports', num(p.total));
+        return;
+      }
       case 'ResidentialUpkeepCharged':
         money(outflow, str(p.agentId), 'upkeep', num(p.amount));
         return;

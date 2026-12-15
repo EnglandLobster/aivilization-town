@@ -10,6 +10,8 @@ import {
   resolveInventoryRequest,
   type ExternalTradePolicy,
   type ExternalTradePolicyV2,
+  type OutsidePortV3Terms,
+  type PortDepthUsage,
 } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -20,6 +22,7 @@ import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import { outsideMarketRefusal } from '../townFacilities';
 import { stateOwnedExportRefusal } from '../stateOwned';
 import { townExternalTradeAnchors } from '../townSafeguards';
+import { handleAgentTradePortCommand } from './outsidePort';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -38,12 +41,24 @@ import {
  * imports burn into it (moneySupply falls); no export tax is charged because
  * an export is an external injection, not domestic sale revenue.
  */
+/**
+ * `outside-port-v3` execution context for a town whose manifest opted into the port handler:
+ * the definition's port terms, the definition id as the reference-path seed, and the day's
+ * committed depth usage. Absent on old towns: they keep the AMM external trade byte-for-byte.
+ */
+export type OutsidePortV3Execution = {
+  readonly terms: OutsidePortV3Terms;
+  readonly seed: string;
+  readonly usage: PortDepthUsage;
+};
+
 export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
   readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
+  readonly outsidePort?: OutsidePortV3Execution;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -61,6 +76,7 @@ export function handleAgentImportCommodityCommand(input: {
   readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
+  readonly outsidePort?: OutsidePortV3Execution;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const payloadResult = parsePayload(() =>
@@ -72,11 +88,99 @@ export function handleAgentImportCommodityCommand(input: {
   return settleExternalTrade(input, 'import', payloadResult.payload);
 }
 
+function settleOutsidePortTrade(
+  input: WorldCommandHandlerInput & {
+    readonly enterpriseAuthorization?: ControlAuthorizationPort;
+  },
+  direction: 'export' | 'import',
+  payload: {
+    readonly commodityName: string;
+    readonly quantity: number;
+    readonly asEnterpriseId?: string;
+  },
+  outsidePort: OutsidePortV3Execution,
+): WorldEvent[] {
+  const commandType = direction === 'export' ? 'AgentExportCommodity' : 'AgentImportCommodity';
+  const command = input.command;
+  const enterprise =
+    payload.asEnterpriseId === undefined
+      ? undefined
+      : input.projection.enterprises[payload.asEnterpriseId];
+  if (payload.asEnterpriseId !== undefined) {
+    if (enterprise === undefined || !isEnterpriseOperational(enterprise))
+      return rejectCommand(input, commandType, 'enterprise is missing or closed');
+  }
+  if (direction === 'export' && payload.asEnterpriseId !== undefined) {
+    const reserveRefusal = stateOwnedExportRefusal(
+      input.projection,
+      payload.asEnterpriseId,
+      payload.commodityName,
+      payload.quantity,
+    );
+    if (reserveRefusal !== undefined) return rejectCommand(input, commandType, reserveRefusal);
+  }
+  let handled: ReturnType<typeof handleAgentTradePortCommand>;
+  try {
+    handled = handleAgentTradePortCommand({
+      command: {
+        id: command.id,
+        simulationId: command.simulationId,
+        issuedAt: command.issuedAt,
+        actorId: command.actorId ?? '',
+        payload: {
+          commodity: payload.commodityName,
+          direction,
+          quantity: payload.quantity,
+          ...(payload.asEnterpriseId === undefined
+            ? {}
+            : { asEnterpriseId: payload.asEnterpriseId }),
+        },
+      },
+      projection: input.projection,
+      nextSequence: input.nextSequence,
+      terms: outsidePort.terms,
+      seed: outsidePort.seed,
+      usage: outsidePort.usage,
+      ...(input.enterpriseAuthorization === undefined
+        ? {}
+        : { authorize: input.enterpriseAuthorization }),
+    });
+  } catch (error) {
+    return rejectCommand(
+      input,
+      commandType,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  if (handled.status !== 'accepted') return rejectCommand(input, commandType, handled.reason);
+  const committed = handled.event;
+  const payment = committed.payload.total;
+  const quantity = committed.payload.quantity;
+  return [
+    committed,
+    makeMemoryEvent(input, 1, {
+      summary:
+        direction === 'export'
+          ? `Exported ${quantity} ${payload.commodityName} to the external market for ${formatYuan(payment)}.`
+          : `Imported ${quantity} ${payload.commodityName} from the external market for ${formatYuan(payment)}.`,
+      status: 'succeeded',
+      sourceEventOffsets: [0],
+      tags: [
+        'external-trade',
+        direction,
+        payload.commodityName,
+        ...(payload.asEnterpriseId === undefined ? [] : [payload.asEnterpriseId]),
+      ],
+    }),
+  ];
+}
+
 function settleExternalTrade(
   input: WorldCommandHandlerInput & {
     readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
     readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
+    readonly outsidePort?: OutsidePortV3Execution;
   },
   direction: 'export' | 'import',
   payload: {
@@ -104,6 +208,8 @@ function settleExternalTrade(
       return rejectCommand(input, commandType, 'agent is not authorized for enterprise');
     }
   }
+  if (input.outsidePort !== undefined)
+    return settleOutsidePortTrade(input, direction, payload, input.outsidePort);
 
   // The external sector quotes off the domestic spot price of the market the
   // trader actually stands in — the same regional resolution as AgentTrade.

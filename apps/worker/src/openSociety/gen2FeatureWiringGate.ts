@@ -170,6 +170,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  {
+    feature: 'outside-port-v3',
+    wave: 'w1',
+    summary:
+      'world.import/world.export and the 外地 menu settle through the port handler with landed prices, markup/discount, freight and daily depth.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/handlers/externalTrade.ts',
+        pattern: /handleAgentTradePortCommand\(/u,
+        note: 'externalTrade.ts routes gen2 world.import/world.export through outside-port-v3',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /outsidePortV3Affordances\(/u,
+        note: 'providers.ts 外地 menu quotes port-v3 landed prices and remaining daily depth',
+      },
+    ],
+  },
 
   // ---- W2a ----
   {
@@ -1375,26 +1395,6 @@ export const KNOWN_GEN2_WIRING_GAPS: readonly KnownGen2WiringGap[] = [
         file: RUNTIME_FILE,
         pattern: /handleProcessPracticeCommand\(/u,
         description: 'runtime.ts invokes handleProcessPracticeCommand',
-      },
-    ],
-  },
-  {
-    feature: 'outside-port-v3',
-    wave: 'w1',
-    ownerLine: 'economy',
-    auditRef: 'In-progress',
-    summary:
-      'Port-v3 handler (`outsidePort.ts`) is not wired into gen2 `world.import`/`world.export` (still uses AMM pools).',
-    repairedChecks: [
-      {
-        file: 'packages/world/src/handlers/externalTrade.ts',
-        pattern: /outsidePort|quotePort/u,
-        description: 'externalTrade.ts routes through outside-port-v3',
-      },
-      {
-        file: PROVIDERS_FILE,
-        pattern: /port\.(?:buy|sell|quote)/u,
-        description: 'providers.ts exposes outside-port-v3 handles',
       },
     ],
   },

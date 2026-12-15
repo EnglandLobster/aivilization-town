@@ -108,6 +108,7 @@ import {
 import {
   handleAgentExportCommodityCommand,
   handleAgentImportCommodityCommand,
+  type OutsidePortV3Execution,
 } from './handlers/externalTrade';
 import { handleRegisterAgentCommand } from './handlers/registration';
 import { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
@@ -447,6 +448,8 @@ export type DispatchWorldCommandInput = {
   readonly bodyDecayExemptAgentIds?: ReadonlySet<string>;
   /** residence-permit-v1: tenancies and registered family, which the world does not keep. */
   readonly residencePermit?: ResidencePermitPort;
+  /** outside-port-v3: when present, world.import/world.export settle through the port handler. */
+  readonly outsidePort?: OutsidePortV3Execution;
 };
 
 /** Every world command's events; work-proficiency-v1 appends the practice the labor in them did. */
@@ -1108,6 +1111,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         ...(input.policies.regionalMarkets === undefined
           ? {}
           : { regionalMarketsEnabled: input.policies.regionalMarkets.enabled }),
+        ...(input.outsidePort === undefined ? {} : { outsidePort: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
     case 'AgentImportCommodity':
@@ -1124,6 +1128,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         ...(input.policies.regionalMarkets === undefined
           ? {}
           : { regionalMarketsEnabled: input.policies.regionalMarkets.enabled }),
+        ...(input.outsidePort === undefined ? {} : { outsidePort: input.outsidePort }),
         nextSequence: input.nextSequence,
       });
     case 'AgentProduce':

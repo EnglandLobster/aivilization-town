@@ -59,7 +59,7 @@ export function committedTradeRecords(
       trades.push({ kind: 'amm', insideTown: false });
       continue;
     }
-    if (event.type === 'ExternalTradeExecuted') {
+    if (event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettledV3') {
       trades.push({ kind: 'external', insideTown: false });
       continue;
     }

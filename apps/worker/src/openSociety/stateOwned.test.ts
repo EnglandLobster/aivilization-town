@@ -229,6 +229,15 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           // Warehouse has 1,000 + shelf 2,000 = 3,000 >= 1,000 so exporting 1,000 leaves 2,000 >= 1,000;
           // exporting after shelf drops below reserve is blocked (verified below with a larger check).
           expect(dump.ok).toBe(true);
+          const blocked = t.invoke(mgr, 'world.export', {
+            commodityName: '电',
+            quantity: 1_500,
+            asEnterpriseId: 'power-station',
+          });
+          expect(blocked.ok).toBe(false);
+          expect(String(blocked.error ?? JSON.stringify(blocked.data))).toContain(
+            'state-owned-utility-reserve-protected',
+          );
           const orgLook = t.ok(mgr, 'affordances.look', { app: '组织' });
           const orgData = orgLook.data as { now: readonly string[]; menu: readonly string[] };
           expect(orgData.now.some((l) => l.includes('国营公用事业'))).toBe(true);
@@ -264,7 +273,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
 
         const powerMgr = t.runtime.state.world.enterprises['power-station']!.ownerAgentId;
         // Pick a wealthy firm buyer to drain electricity off the substation counter each day
-        // while the manager imports expensive diesel (simulating sustained operating losses).
+        // while the manager imports outside industrial goods (simulating sustained operating losses).
         const buyer = t.runtime.state.world.enterprises['farm-coop']!.ownerAgentId;
 
         const startTreasury = t.runtime.state.world.treasury ?? 0;
@@ -280,14 +289,14 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
               'state-owned-enterprise-cannot-close',
             );
 
-            // Drain cash below cashFloor (20,000元 = 2,000,000 cents) via real outside diesel imports
+            // Drain cash below cashFloor (20,000元 = 2,000,000 cents) via real outside industrial-goods imports
             // so the substation runs an actual operating cash shortfall every single day.
             const balance = t.runtime.state.world.enterprises['power-station']!.balance;
             if (balance > 500_000) {
               const spendTarget = balance - 400_000;
-              const qty = Math.max(10, Math.floor(spendTarget / 900));
+              const qty = Math.max(10, Math.floor(spendTarget / 25000));
               const imp = t.invoke(powerMgr, 'world.import', {
-                commodityName: '柴油',
+                commodityName: '外部工业品',
                 quantity: qty,
                 asEnterpriseId: 'power-station',
               });
@@ -489,10 +498,10 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         ]!.cumulativeSubsidyCents;
         t.turn(newMgr, () => {
           const bal = t.runtime.state.world.enterprises['power-station']!.balance;
-          const qty = Math.max(10, Math.floor((bal - 200_000) / 900));
+          const qty = Math.max(10, Math.floor((bal - 200_000) / 25000));
           if (qty > 0) {
             t.ok(newMgr, 'world.import', {
-              commodityName: '柴油',
+              commodityName: '外部工业品',
               quantity: qty,
               asEnterpriseId: 'power-station',
             });
@@ -516,14 +525,14 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
     () => {
       const t = g2CountyTown('empty-treasury');
       try {
-        // Drain power-station cash below cashFloor using real diesel imports,
+        // Drain power-station cash below cashFloor using real outside industrial-goods imports,
         // and reduce treasury to 50,000 cents (500 元) via a balanced treasury-to-agent test scenario.
         const powerMgr = t.runtime.state.world.enterprises['power-station']!.ownerAgentId;
         t.turn(powerMgr, () => {
           const bal = t.runtime.state.world.enterprises['power-station']!.balance;
-          const qty = Math.floor((bal - 500_000) / 900);
+          const qty = Math.floor((bal - 500_000) / 25000);
           t.ok(powerMgr, 'world.import', {
-            commodityName: '柴油',
+            commodityName: '外部工业品',
             quantity: qty,
             asEnterpriseId: 'power-station',
           });

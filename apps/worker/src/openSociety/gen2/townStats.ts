@@ -351,6 +351,21 @@ export function applyTownStatsWorldEvent(
       }
       break;
     }
+    case 'PortTradeSettledV3': {
+      const total = Math.round(event.payload.total);
+      const qty = event.payload.quantity;
+      if (event.payload.direction === 'export') {
+        exportsCents += total;
+        changed = true;
+      } else {
+        importsCents += total;
+        if (event.payload.asEnterpriseId !== undefined && qty > 0) {
+          producerByGood = addBucket(producerByGood, event.payload.commodity, qty, total);
+        }
+        changed = true;
+      }
+      break;
+    }
     case 'ResidentLaborCommitted': {
       const made = event.payload.made;
       if (made !== undefined) {

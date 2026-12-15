@@ -21,6 +21,11 @@ import { digest } from './journal';
 import { ToolRefusal } from './arguments';
 import { medicalReviewFact } from './facts/factIndex';
 import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
+import {
+  currentPortDepthUsage,
+  outsidePortV3SeedOf,
+  outsidePortV3TermsOf,
+} from './outsidePortV3Commands';
 
 export function dispatchOpenWorldCommand(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;
@@ -41,8 +46,18 @@ export function dispatchOpenWorldCommand(input: {
       ? residencePermitPort(input.state, input.policies)
       : undefined;
   const commandId = `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`;
+  const portTerms = outsidePortV3TermsOf(input.manifest);
+  const outsidePort =
+    portTerms === undefined
+      ? undefined
+      : {
+          terms: portTerms,
+          seed: outsidePortV3SeedOf(input.manifest),
+          usage: currentPortDepthUsage(input.state),
+        };
   const events = dispatchWorldCommand({
     ...(residencePermit === undefined ? {} : { residencePermit }),
+    ...(outsidePort === undefined ? {} : { outsidePort }),
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }
       : {}),

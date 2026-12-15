@@ -11,7 +11,7 @@ import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { employAcceptBlockedReason } from '../agreements/agreementViews';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
-import { getSpotPrice, outsideQuote } from '@aivilization/economy';
+import { getSpotPrice, outsideQuote, type OutsidePortV3Terms } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
 import {
   calculateRecruitmentCycleNumber,
@@ -92,6 +92,12 @@ import {
   industryFactoryProvider,
 } from './industryFactoryProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
+import {
+  outsidePortV3DisplayQuote,
+  outsidePortV3MaxBuyQty,
+  outsidePortV3SeedOf,
+  outsidePortV3TermsOf,
+} from '../outsidePortV3Commands';
 import { commonsProvider } from './commonsProviders';
 import { outworkProvider } from './outworkProviders';
 import {
@@ -1474,6 +1480,173 @@ const government: AffordanceProvider = {
 };
 
 /**
+ * outside-port-v3: the outside's own landed prices (reference path + markup/discount + freight) and
+ * today's remaining import/export depth. Only money and quantity settle here; no transit delay.
+ */
+function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Terms): Affordance[] {
+  const w = c.state.world;
+  const agent = w.agents[c.actorId];
+  const seed = outsidePortV3SeedOf(c.manifest);
+  const out: Affordance[] = [];
+  const offers = Object.values(w.residentCommerce?.offers ?? {});
+  for (const e of ownedFirms(c)) {
+    const opening = openingOf(c, e.enterpriseId);
+    const stateOwnedRec = stateOwnedRecordOf(w, e.enterpriseId);
+    const deals = new Set([
+      ...Object.keys(e.inventory ?? {}),
+      ...Object.keys(opening?.inventory ?? {}),
+      ...(stateOwnedRec === undefined ? [] : [stateOwnedRec.commodity]),
+      ...(e.industryTag === 'retail' ? terms.goods.map((good) => good.commodity) : []),
+      ...(c.policies.firmRecipes ?? [])
+        .filter((r) => r.industryTag === e.industryTag)
+        .flatMap((r) => Object.keys(r.inputs)),
+      ...offers
+        .filter(
+          (o) =>
+            o.counter === true &&
+            o.sellerAccount?.kind === 'enterprise' &&
+            o.sellerAccount.id === e.enterpriseId,
+        )
+        .map((o) => o.commodity),
+    ]);
+    for (const [commodity, held] of Object.entries(e.inventory ?? {}).sort(([x], [y]) =>
+      x.localeCompare(y, 'zh'),
+    )) {
+      if (!(held >= 1)) continue;
+      const quote = outsidePortV3DisplayQuote({
+        terms,
+        seed,
+        state: c.state,
+        commodity,
+        direction: 'export',
+      });
+      if (quote === undefined) continue;
+      const bid = Math.round(quote.unitPrice);
+      if (!(bid > 0)) continue;
+      const remaining = Math.floor(quote.remaining);
+      const available = Math.min(Math.floor(held), remaining);
+      if (available < 1) continue;
+      out.push({
+        identity: ['outside-sell-for', e.enterpriseId, commodity],
+        snapshot: [bid],
+        unitPriceCents: bid,
+        priceSide: 'receive',
+        availableQuantity: available,
+        label: `以${e.name}的名义把 ${commodity} 卖给外地（店里库存 ${Math.floor(held)}），每份约 ${yuanText(bid)}，今日还可卖 ${remaining} 份，钱进店里`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.export',
+          arguments: {
+            commodityName: commodity,
+            quantity: Math.min(quantity, available),
+            asEnterpriseId: e.enterpriseId,
+          },
+        }),
+      });
+    }
+    for (const commodity of [...deals].sort((x, y) => x.localeCompare(y, 'zh'))) {
+      const quote = outsidePortV3DisplayQuote({
+        terms,
+        seed,
+        state: c.state,
+        commodity,
+        direction: 'import',
+      });
+      if (quote === undefined) continue;
+      const ask = Math.round(quote.unitPrice);
+      if (!(ask > 0)) continue;
+      const remaining = Math.floor(quote.remaining);
+      const maxQty = outsidePortV3MaxBuyQty(
+        quote.unitPrice,
+        Math.round(e.balance),
+        quote.remaining,
+      );
+      if (maxQty < 1) continue;
+      out.push({
+        identity: ['outside-buy-for', e.enterpriseId, commodity],
+        snapshot: [ask],
+        unitPriceCents: ask,
+        priceSide: 'pay',
+        availableQuantity: maxQty,
+        label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份，店里现金 ${yuanText(Math.round(e.balance))}，最多约可买 ${maxQty} 份，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.import',
+          arguments: {
+            commodityName: commodity,
+            quantity,
+            asEnterpriseId: e.enterpriseId,
+          },
+        }),
+      });
+    }
+  }
+  for (const good of [...terms.goods].sort((a, b) =>
+    a.commodity.localeCompare(b.commodity, 'zh'),
+  )) {
+    const commodity = good.commodity;
+    const buyQuote = outsidePortV3DisplayQuote({
+      terms,
+      seed,
+      state: c.state,
+      commodity,
+      direction: 'import',
+    });
+    if (buyQuote !== undefined) {
+      const ask = Math.round(buyQuote.unitPrice);
+      const remaining = Math.floor(buyQuote.remaining);
+      if (ask > 0 && remaining >= 1) {
+        const cashMax = Math.max(
+          0,
+          Math.floor((agent?.balance ?? 0) / Math.max(0.000001, buyQuote.unitPrice)),
+        );
+        out.push({
+          identity: ['outside-buy', commodity],
+          snapshot: [ask],
+          unitPriceCents: ask,
+          priceSide: 'pay',
+          availableQuantity: remaining,
+          label: `从外地买 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份，现金最多买 ${cashMax} 份）`,
+          needs: 'quantity',
+          call: ({ quantity }) => ({
+            name: 'world.import',
+            arguments: { commodityName: commodity, quantity },
+          }),
+        });
+      }
+    }
+    const sellQuote = outsidePortV3DisplayQuote({
+      terms,
+      seed,
+      state: c.state,
+      commodity,
+      direction: 'export',
+    });
+    if (sellQuote === undefined) continue;
+    const bid = Math.round(sellQuote.unitPrice);
+    const remaining = Math.floor(sellQuote.remaining);
+    if (!(bid > 0) || remaining < 1) continue;
+    const have = Math.floor(agent?.inventory[commodity] ?? 0);
+    const available = Math.min(have, remaining);
+    if (available >= 1)
+      out.push({
+        identity: ['outside-sell', commodity],
+        snapshot: [bid],
+        unitPriceCents: bid,
+        priceSide: 'receive',
+        availableQuantity: available,
+        label: `卖给外地 ${commodity}（你有 ${have}），每份约 ${yuanText(bid)}（今日还可卖 ${remaining} 份）`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.export',
+          arguments: { commodityName: commodity, quantity: Math.min(quantity, available) },
+        }),
+      });
+  }
+  return out;
+}
+
+/**
  * The outside market: buy from or sell to the world beyond the town at its price now. A town with
  * the outside trader (bid/ask spread) trades through it within a price bound; otherwise through the
  * town's external market (`world.import`/`world.export` at the live port quote).
@@ -1482,6 +1655,8 @@ const outside: AffordanceProvider = {
   id: 'outside-market',
   apps: {
     外地: (c) => {
+      const portTerms = outsidePortV3TermsOf(c.manifest);
+      if (portTerms !== undefined) return outsidePortV3Affordances(c, portTerms);
       const trader = c.state.world.outsideTrader;
       const agent = c.state.world.agents[c.actorId];
       const out: Affordance[] = [];

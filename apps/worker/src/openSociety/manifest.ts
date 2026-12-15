@@ -551,6 +551,11 @@ export function createOpenSocietyManifest(input: {
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
   /**
+   * outside-port-v3 command path: default on for new generation-2 towns carrying port terms;
+   * absent on every pre-existing manifest, which keeps the AMM external trade it was founded on.
+   */
+  outsidePortV3Commands?: boolean;
+  /**
    * The outside is a costly trader that moves on its own (outside-market-trader-v1): it buys below
    * and sells above spot, its pools revert daily toward reference reserves that price processed
    * goods above their inputs, seeded shocks shift one good's price for a few days, and completed
@@ -754,6 +759,9 @@ export function createOpenSocietyManifest(input: {
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
   const definition = input.definition ?? TOWN_DEFINITION_V0;
+  const outsidePortV3Commands =
+    input.outsidePortV3Commands ??
+    (definition.gen2 !== undefined && definition.w1?.port !== undefined);
   const phaseBProvision = input.publicServiceProvision
     ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
     : undefined;
@@ -1603,6 +1611,7 @@ export function createOpenSocietyManifest(input: {
     ...(recordsDefinition ? { townDefinition: definition } : {}),
     provenance: {
       ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
+      ...(outsidePortV3Commands ? { outsidePortV3: OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } : {}),
       // money-cents-v1: every amount this town records is whole cents.
       money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
@@ -2061,6 +2070,7 @@ import {
   writeStateOwnedState,
 } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
+import { OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } from '@aivilization/world';
 import {
   deriveValueAddedReferencePrices,
   OUTSIDE_MARKET_TRADER_VERSION,

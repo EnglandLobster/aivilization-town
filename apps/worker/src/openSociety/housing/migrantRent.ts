@@ -13,9 +13,11 @@ import {
   planMigrantHousing,
   readW3CityProjection,
   type TownDefinition,
+  type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import { migrantRoomServiceFacts } from './migrantRentOrder';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const ROOM = 'migrant-room:';
 const HOUR_MS = 3_600_000;
@@ -83,6 +85,7 @@ export function migrantRentObligations(
  */
 export function migrantRentPayment(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   simulationId: string,
   o: Obligation,
   requestId: string,
@@ -101,16 +104,44 @@ export function migrantRentPayment(
     paymentId: `${requestId}:${o.id}`,
   });
   if (!plan.accepted) return undefined;
+  const now = state.world.clock.now;
+  const housedId = `${requestId}:${o.id}:housed`;
+  const facts: { readonly id: string; readonly type: string; readonly payload: unknown }[] = [
+    { id: housedId, type: 'MigrantHoused', payload: plan.payload },
+  ];
+  if ((manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1')) {
+    const paidFrom = room.paidThrough > now ? room.paidThrough : now;
+    const orderId = `so:migrant-room:${visitorId}:${o.id}`;
+    const serviceFacts = migrantRoomServiceFacts({
+      visitorId,
+      landlordId: room.landlordId,
+      placeId: room.placeId,
+      monthlyRent: o.content.amountCents,
+      from: paidFrom,
+      to: plan.payload.paidThrough,
+      at: now,
+      orderId,
+      evidenceFactId: housedId,
+    });
+    serviceFacts.forEach((fact, index) => {
+      facts.push({
+        id: `${requestId}:${o.id}:service:${index}`,
+        type: fact.type,
+        payload: fact.payload,
+      });
+    });
+  }
   return {
-    worldEvents: [
-      createEventEnvelope({
-        id: `${requestId}:${o.id}:housed`,
-        simulationId,
-        type: 'MigrantHoused',
-        sequence: state.worldSequence + 1,
-        occurredAt: state.world.clock.now,
-        payload: plan.payload,
-      }),
-    ],
+    worldEvents: facts.map(
+      (fact, index) =>
+        createEventEnvelope({
+          id: fact.id,
+          simulationId,
+          type: fact.type,
+          sequence: state.worldSequence + 1 + index,
+          occurredAt: now,
+          payload: fact.payload,
+        }) as unknown as WorldEvent,
+    ),
   };
 }

@@ -18,6 +18,7 @@ import {
   propertyRegistryOf,
   readW3CityProjection,
   readW3InstitutionState,
+  serviceStateOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
@@ -1819,7 +1820,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     id: 'w3.private-carriage',
     domain: '商业制度',
     title:
-      '货运车队业主在「组织」发车报价 → 托运人在「市集」下单托运 → 承运人答应锁货收运费 → 时间推进至到站 → 承运人交付货物并实耗柴油且钱物守恒',
+      '货运司机买柴油、托运人备货 → 托运人在市集 App 用服务订单托运（relocate）→ 承运人答应并入账收运费 → 承运人开始服务订单锁货耗油 → 时间推进至到站 → 承运人交付、收货人实收且钱物守恒',
     role: '货运承运人 + 托运人 + 收货人',
     count: 150,
     run: async (h) => {
@@ -1835,7 +1836,6 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       const shipper = others[0]!;
       const consignee = others[1]!;
 
-      // Carrier buys fuel (`柴油`) and shipper buys a weighted good (`粮食` or first port good) from outside market.
       await ensureFundsViaGive(h, carrier, 20_000);
       await ensureFundsViaGive(h, shipper, 20_000);
 
@@ -1848,123 +1848,142 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       });
       if (!buyFuel.ok) return { ok: false, step: '采购货运燃料', reason: 'fuel-buy-failed' };
 
+      const portGoods = (h.runtime.townDefinition.w1?.port.goods ?? [])
+        .filter((g) => g.unitWeightKg > 0 && g.commodity !== vehicle.fuelCommodity)
+        .map((g) => g.commodity)
+        .sort((a, b) => a.localeCompare(b, 'en'));
+      // The service relocate menu names the lexicographically first held port good; choose that
+      // one as the cargo so the menu handle names the goods we bought.
+      const held = Object.fromEntries(
+        Object.entries(h.agent(shipper).inventory).filter(([, qty]) => qty >= 1),
+      );
       const cargoCommodity =
-        h.runtime.townDefinition.w1?.port.goods.find(
-          (g) => g.unitWeightKg > 0 && g.commodity !== vehicle.fuelCommodity,
-        )?.commodity ?? '粮食';
-      const buyCargo = await h.pickAndDo(shipper, {
-        step: `托运人在外地 App 备货 ${cargoCommodity}×2`,
-        app: '外地',
-        more: true,
-        match: new RegExp(`^从外地买 ${cargoCommodity}，`, 'u'),
-        quantity: '2',
-      });
-      if (!buyCargo.ok) return { ok: false, step: '托运人备货', reason: 'cargo-buy-failed' };
+        [...new Set([...Object.keys(held), ...portGoods])].sort((a, b) =>
+          a.localeCompare(b, 'en'),
+        )[0] ??
+        portGoods[0] ??
+        '粮食';
+      const haveCargo = Math.floor(held[cargoCommodity] ?? 0);
+      if (haveCargo < 2) {
+        const buyCargo = await h.pickAndDo(shipper, {
+          step: `托运人在外地 App 备货 ${cargoCommodity}×${2 - haveCargo}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${cargoCommodity}，`, 'u'),
+          quantity: String(2 - haveCargo),
+        });
+        if (!buyCargo.ok) return { ok: false, step: '托运人备货', reason: 'cargo-buy-failed' };
+      }
 
-      // 1. Carrier posts freight quote in `组织` App.
-      const quoted = await h.pickAndDo(carrier, {
-        step: `组织 App 发布货运发车报价（车辆 ${vehicle.vehicleId}，运费 30 元）`,
-        app: '组织',
-        more: true,
-        match: new RegExp(`^发车报价（车辆 ${vehicle.vehicleId}`, 'u'),
-        amount: '30 元',
-      });
-      if (!quoted.ok) return { ok: false, step: '发布货运报价', reason: 'carriage-quote-failed' };
-
-      const quoteEntry = Object.values(
-        readW3CityProjection(h.runtime.state.world)?.carriage?.quotes ?? {},
-      ).find((q) => q.vehicleId === vehicle.vehicleId && q.deliveredAt === undefined);
-      if (quoteEntry === undefined)
-        return { ok: false, step: '查验货运报价单', reason: 'quote-missing' };
-
-      // 2. Shipper books consignment in `市集` App -> Carrier accepts via `respond`.
       const shipperBalBefore = h.agent(shipper).balance;
       const carrierBalBefore = h.agent(carrier).balance;
       const shipperCargoBefore = h.agent(shipper).inventory[cargoCommodity] ?? 0;
       const consigneeCargoBefore = h.agent(consignee).inventory[cargoCommodity] ?? 0;
-      const supplyBeforeAgree = h.moneySupply();
+      const supplyBefore = h.moneySupply();
 
+      const consigneeLocation = h.agent(consignee).locationId ?? 'county-market';
       const booked = await h.pickAndDo(shipper, {
-        step: `市集 App 托运 ${cargoCommodity}×2 给收货人`,
+        step: `市集 App 用服务订单托运 ${cargoCommodity}×2 给收货人`,
         app: '市集',
         more: true,
-        match: new RegExp(`^托运 ${cargoCommodity} 搭车（运单 ${quoteEntry.quote.quoteId}`, 'u'),
+        match: /^托运 /u,
         quantity: '2',
         to: consignee,
+        text: consigneeLocation,
+        amount: '30 元',
       });
       const bookRef = (booked.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
         ?.agreement;
       if (!booked.ok || bookRef === undefined)
-        return { ok: false, step: '发起托运协议', reason: 'carriage-agree-propose-failed' };
+        return { ok: false, step: '发起托运服务订单', reason: 'relocate-propose-failed' };
 
       const carrierLook = await h.look(carrier);
       const bookAccept = await h.g2(carrier, 'respond', { ref: bookRef, answer: 'accept' });
       h.record(
-        '承运人答应托运单并锁定货物、收取运费',
+        '承运人答应托运服务订单并收取运费',
         carrierLook.raw.includes(bookRef) && bookAccept.ok,
         bookAccept.ok ? bookRef : (bookAccept.error ?? bookAccept.raw),
       );
       if (!(carrierLook.raw.includes(bookRef) && bookAccept.ok))
-        return { ok: false, step: '承运人答应托运', reason: 'carriage-agree-accept-failed' };
+        return { ok: false, step: '承运人答应托运', reason: 'relocate-accept-failed' };
 
-      const consignment = Object.values(
-        readW3CityProjection(h.runtime.state.world)?.carriage?.consignments ?? {},
-      ).find((con) => con.agreement.quoteId === quoteEntry.quote.quoteId);
-      const freight = consignment?.agreement.price ?? -1;
+      const order = Object.values(serviceStateOf(h.runtime.state.world).orders).find(
+        (entry) =>
+          entry.agreementId === bookRef &&
+          entry.effect.kind === 'relocate' &&
+          entry.customerId === shipper &&
+          entry.providerId === carrier,
+      );
+      const freight = order?.priceTerms.priceCents ?? -1;
       const agreeOk =
-        consignment !== undefined &&
-        freight > 0 &&
+        order !== undefined &&
+        freight === 3_000 &&
         shipperBalBefore - h.agent(shipper).balance === freight &&
         h.agent(carrier).balance - carrierBalBefore === freight &&
-        shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0) === 2 &&
-        h.moneySupply() === supplyBeforeAgree;
+        shipperCargoBefore === (h.agent(shipper).inventory[cargoCommodity] ?? 0) &&
+        h.moneySupply() === supplyBefore;
       h.record(
-        '核对按重分摊运费结转与托运人货物扣减守恒',
+        '核对服务订单运费从托运人进承运人、货物尚未离手且货币守恒',
         agreeOk,
-        `运费=${freight / 100}元（重 ${consignment?.agreement.weightKg ?? 0}kg） 发货扣减=${shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0)}`,
+        `订单=${order?.orderId ?? '无'} 运费=${freight / 100}元`,
       );
-      if (!agreeOk) return { ok: false, step: '核对托运锁货', reason: 'carriage-agree-mismatch' };
+      if (!agreeOk || order === undefined)
+        return { ok: false, step: '核对托运服务订单', reason: 'relocate-order-mismatch' };
 
-      // 3. Advance past departAt + trip duration -> Carrier delivers via `组织` App.
-      const durationMs = Math.ceil((quoteEntry.distanceM * 3_600) / vehicle.speedKmh);
-      advanceUntil(h, quoteEntry.departAt + durationMs + 60_000);
-
-      const fuelBeforeDeliver = h.agent(carrier).inventory[vehicle.fuelCommodity] ?? 0;
-      const delivered = await h.pickAndDo(carrier, {
-        step: `组织 App 完成货运交付（运单 ${quoteEntry.quote.quoteId}）`,
+      const started = await h.pickAndDo(carrier, {
+        step: `承运人在组织 App 开始托运服务订单 ${order.orderId}（锁货、耗油）`,
         app: '组织',
         more: true,
-        match: new RegExp(`^完成货运交付并核销燃油（运单 ${quoteEntry.quote.quoteId}`, 'u'),
+        match: new RegExp(`^开始服务订单 ${order.orderId}`, 'u'),
+      });
+      if (!started.ok)
+        return { ok: false, step: '承运人开始托运', reason: 'relocate-start-failed' };
+      const shipment = serviceStateOf(h.runtime.state.world).shipments[`${order.orderId}:shipment`];
+      if (shipment === undefined)
+        return { ok: false, step: '核对托运单', reason: 'shipment-missing' };
+      const lockedOk =
+        shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0) === 2 &&
+        shipment.status === 'in-transit';
+      h.record(
+        '开工锁定托运货物、在途不可重卖并扣承运人燃油',
+        lockedOk && shipment.fuel.quantity > 0,
+        `货物扣减=${shipperCargoBefore - (h.agent(shipper).inventory[cargoCommodity] ?? 0)} 耗油=${shipment.fuel.quantity} 到站=${shipment.arrivalAt}`,
+      );
+      if (!lockedOk) return { ok: false, step: '核对托运锁货', reason: 'relocate-escrow-mismatch' };
+
+      advanceUntil(h, shipment.arrivalAt + 60_000);
+      const supplyBeforeDeliver = h.moneySupply();
+      const delivered = await h.pickAndDo(carrier, {
+        step: `承运人在组织 App 完成托运服务订单 ${order.orderId}（到站交付）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^完成服务订单 ${order.orderId}`, 'u'),
       });
       if (!delivered.ok)
-        return { ok: false, step: '完成货运交付', reason: 'carriage-deliver-failed' };
-
-      const expectedFuel =
-        Math.round((quoteEntry.distanceM / 1000) * vehicle.fuelPerKm * 1000) / 1000;
-      const actualFuelUsed =
-        fuelBeforeDeliver - (h.agent(carrier).inventory[vehicle.fuelCommodity] ?? 0);
+        return { ok: false, step: '完成托运交付', reason: 'relocate-complete-failed' };
       const consigneeGain =
         (h.agent(consignee).inventory[cargoCommodity] ?? 0) - consigneeCargoBefore;
+      const finalOrder = serviceStateOf(h.runtime.state.world).orders[order.orderId];
       const deliverOk =
         consigneeGain === 2 &&
-        Math.abs(actualFuelUsed - expectedFuel) < 1e-6 &&
-        readW3CityProjection(h.runtime.state.world)?.carriage?.quotes[quoteEntry.quote.quoteId]
-          ?.deliveredAt !== undefined;
+        finalOrder?.status === 'fulfilled' &&
+        shipment.fuel.quantity > 0 &&
+        h.moneySupply() === supplyBeforeDeliver;
       h.record(
-        '核对收货人实收货物 2 件与承运人实耗柴油守恒',
+        '核对收货人实收货物 2 件、服务订单已履行、运费未增发货币',
         deliverOk,
-        `收货+${consigneeGain} 耗油=${actualFuelUsed}（理论 ${expectedFuel}）`,
+        `收货+${consigneeGain} 订单=${finalOrder?.status ?? '无'} 运费=${freight / 100}元`,
       );
       return deliverOk
         ? { ok: true }
-        : { ok: false, step: '核对货运交付结果', reason: 'carriage-deliver-mismatch' };
+        : { ok: false, step: '核对货运交付结果', reason: 'relocate-delivery-mismatch' };
     },
   },
   {
     id: 'industry.trial-register-patent-and-transfer',
     domain: '创新与专利',
     title:
-      '买原料和工具 → 组织 App 直接列出「你现在就能试的做法」→ 起名字试做（真扣料、占工时、可失败，失败也扣料）→ 登记内容寻址产品定义（名字只是标签）→ 用产品定义申请专利 → 传授产品工艺 → 钱货守恒',
+      '买原料和工具 → 组织 App 直接列出「你现在就能试的做法」→ 起名字试做（真扣料、占工时、可失败，失败也扣料）→ 登记内容寻址产品定义（名字只是标签）→ 用产品定义申请专利 → 用服务订单开课讲授产品工艺 → 钱货守恒',
     role: '试做居民 + 受教者',
     run: async (h) => {
       const adults = h.adultIds();
@@ -2130,32 +2149,78 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       const lrnBeforeTeach = h.agent(learner).balance;
       const supplyBeforeTeach = h.moneySupply();
       const teach = await h.pickAndDo(inventor, {
-        step: '组织 App 传授产品工艺给受教者（学费 20 元）',
+        step: '组织 App 发布服务订单讲授产品工艺给受教者（学费 20 元）',
         app: '组织',
         more: true,
-        match: /^传授产品工艺「我的试作品」/u,
+        match: /^讲授产品工艺「我的试作品」/u,
         to: learner,
         amount: '20 元',
       });
       const teachRef = (teach.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
         ?.agreement;
       if (!teach.ok || teachRef === undefined)
-        return { ok: false, step: '发起产品工艺传授', reason: 'knowledge-teach-propose-failed' };
+        return {
+          ok: false,
+          step: '发起产品工艺讲授订单',
+          reason: 'knowledge-class-propose-failed',
+        };
       const accepted = await h.g2(learner, 'respond', { ref: teachRef, answer: 'accept' });
+      if (!accepted.ok)
+        return { ok: false, step: '学员答应授课订单', reason: accepted.error ?? 'accept-failed' };
+      const order = Object.values(serviceStateOf(h.runtime.state.world).orders).find(
+        (entry) =>
+          entry.agreementId === teachRef &&
+          entry.effect.kind === 'knowledge-access' &&
+          entry.effect.mode === 'class' &&
+          entry.providerId === inventor &&
+          entry.customerId === learner,
+      );
+      if (order === undefined)
+        return { ok: false, step: '核对授课服务订单', reason: 'knowledge-class-order-missing' };
+      const started = await h.pickAndDo(inventor, {
+        step: '老师开始授课（占老师与场地时间）',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^开始服务订单 ${order.orderId}`, 'u'),
+      });
+      if (!started.ok)
+        return { ok: false, step: '老师开始授课', reason: 'knowledge-class-start-failed' };
+      const occupancy = serviceStateOf(h.runtime.state.world).occupancies[
+        `${order.orderId}:occupancy`
+      ];
+      if (occupancy === undefined)
+        return { ok: false, step: '核对课堂占用', reason: 'knowledge-class-occupancy-missing' };
+      advanceUntil(h, occupancy.to + 60_000);
+      const completed = await h.pickAndDo(inventor, {
+        step: '老师到点完成授课并交付学习成果',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^完成服务订单 ${order.orderId}`, 'u'),
+      });
+      if (!completed.ok)
+        return { ok: false, step: '老师完成授课', reason: 'knowledge-class-complete-failed' };
+      const confirmed = await h.pickAndDo(learner, {
+        step: '学员确认授课服务完成',
+        app: '市集',
+        more: true,
+        match: new RegExp(`^确认服务订单 ${order.orderId}`, 'u'),
+      });
       const held =
         industryStateOf(h.runtime.state.world).products.holdings[
           `${learner}/${trial.definitionId}`
         ] !== undefined;
+      const finalOrder = serviceStateOf(h.runtime.state.world).orders[order.orderId];
       const teachOk =
-        accepted.ok &&
+        confirmed.ok &&
         held &&
+        finalOrder?.status === 'confirmed' &&
         h.agent(inventor).balance - invBeforeTeach === 2_000 &&
         lrnBeforeTeach - h.agent(learner).balance === 2_000 &&
         h.moneySupply() === supplyBeforeTeach;
       h.record(
-        '核对产品工艺传授持有权与 20 元学费守恒',
+        '核对授课服务订单持有权、课堂占用与 20 元学费守恒',
         teachOk,
-        `受教持有=${String(held)} 学费=${(h.agent(inventor).balance - invBeforeTeach) / 100}元`,
+        `受教持有=${String(held)} 订单=${finalOrder?.status ?? '无'} 学费=${(h.agent(inventor).balance - invBeforeTeach) / 100}元`,
       );
       return teachOk
         ? { ok: true }

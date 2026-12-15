@@ -1,4 +1,5 @@
 import {
+  serviceStateOf,
   stateOwnedRecordOf,
   type ConstructionStartedPayload,
   type ConstructionCompletedPayload,
@@ -274,6 +275,173 @@ export function atlasFacts(
           definitionId: event.payload.definitionId,
           displayName: event.payload.displayName,
           change: 'relabeled',
+        });
+        break;
+      case 'ServiceOfferPublished': {
+        const offer = event.payload.offer;
+        const effect = offer.effect;
+        const asset =
+          effect.kind === 'use-right'
+            ? effect.asset
+            : effect.kind === 'transform-state'
+              ? effect.target
+              : undefined;
+        facts.push({
+          kind: 'service',
+          id: offer.offerId,
+          change: 'offer-published',
+          providerId: offer.providerId,
+          status: effect.kind,
+          amountCents: offer.priceCents,
+          ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
+          ...(effect.kind === 'use-right' &&
+          (effect.asset.kind === 'room' ||
+            effect.asset.kind === 'space' ||
+            effect.asset.kind === 'building')
+            ? { locationId: effect.asset.id, from: effect.from, to: effect.to }
+            : {}),
+        });
+        break;
+      }
+      case 'ServiceOrderChanged': {
+        const { order, change } = event.payload;
+        const effect = order.effect;
+        const asset =
+          effect.kind === 'use-right'
+            ? effect.asset
+            : effect.kind === 'transform-state'
+              ? effect.target
+              : undefined;
+        facts.push({
+          kind: 'service',
+          id: order.orderId,
+          change: 'order-changed',
+          orderId: order.orderId,
+          customerId: order.customerId,
+          providerId: order.providerId,
+          status: order.status,
+          orderChange: change,
+          amountCents: order.priceTerms.priceCents,
+          ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
+          ...(effect.kind === 'relocate'
+            ? { locationId: effect.toLocationId }
+            : asset !== undefined &&
+                (asset.kind === 'room' || asset.kind === 'space' || asset.kind === 'building')
+              ? { locationId: asset.id }
+              : {}),
+        });
+        break;
+      }
+      case 'ServiceUseRightGranted': {
+        const grant = event.payload.grant;
+        facts.push({
+          kind: 'service',
+          id: grant.grantId,
+          change: 'use-right-granted',
+          orderId: grant.orderId,
+          customerId: grant.customerId,
+          providerId: grant.providerId,
+          assetKind: grant.asset.kind,
+          assetId: grant.asset.id,
+          status: grant.status,
+          from: grant.from,
+          to: grant.to,
+          ...(grant.locationId === undefined ? {} : { locationId: grant.locationId }),
+        });
+        break;
+      }
+      case 'ServiceUseRightExpired': {
+        const grant = serviceStateOf(after.world).useRights[event.payload.grantId];
+        facts.push({
+          kind: 'service',
+          id: event.payload.grantId,
+          change: 'use-right-expired',
+          status: 'expired',
+          ...(grant === undefined
+            ? {}
+            : {
+                orderId: grant.orderId,
+                customerId: grant.customerId,
+                providerId: grant.providerId,
+                assetKind: grant.asset.kind,
+                assetId: grant.asset.id,
+                ...(grant.locationId === undefined ? {} : { locationId: grant.locationId }),
+              }),
+        });
+        break;
+      }
+      case 'ServiceUseRecorded': {
+        const use = event.payload.use;
+        facts.push({
+          kind: 'service',
+          id: use.useId,
+          change: 'used',
+          orderId: use.orderId,
+          actorId: use.actorId,
+          assetKind: use.asset.kind,
+          assetId: use.asset.id,
+          status: 'used',
+        });
+        break;
+      }
+      case 'ServiceOccupancyRecorded': {
+        const occupancy = event.payload.occupancy;
+        facts.push({
+          kind: 'service',
+          id: occupancy.occupancyId,
+          change: 'occupied',
+          orderId: occupancy.orderId,
+          actorId: occupancy.providerId,
+          providerId: occupancy.providerId,
+          locationId: occupancy.venueId,
+          status: 'occupied',
+          from: occupancy.from,
+          to: occupancy.to,
+        });
+        break;
+      }
+      case 'ServiceShipmentStarted': {
+        const shipment = event.payload.shipment;
+        facts.push({
+          kind: 'service',
+          id: shipment.shipmentId,
+          change: 'shipment-started',
+          orderId: shipment.orderId,
+          customerId: shipment.customerId,
+          providerId: shipment.carrierId,
+          locationId: shipment.fromLocationId,
+          status: shipment.status,
+          quantity: shipment.goods.reduce((sum, entry) => sum + entry.quantity, 0),
+          from: shipment.departAt,
+          to: shipment.arrivalAt,
+        });
+        break;
+      }
+      case 'ServiceShipmentDelivered': {
+        const shipment = serviceStateOf(after.world).shipments[event.payload.shipmentId];
+        facts.push({
+          kind: 'service',
+          id: event.payload.shipmentId,
+          change: 'shipment-delivered',
+          status: 'delivered',
+          ...(shipment === undefined
+            ? {}
+            : {
+                orderId: shipment.orderId,
+                customerId: shipment.customerId,
+                providerId: shipment.carrierId,
+                locationId: shipment.toLocationId,
+              }),
+        });
+        break;
+      }
+      case 'ServiceEquipmentRestored':
+        facts.push({
+          kind: 'service',
+          id: event.payload.batchId,
+          change: 'equipment-restored',
+          status: 'restored',
+          quantity: event.payload.restored,
         });
         break;
       case 'NetworkUsageBilled': {

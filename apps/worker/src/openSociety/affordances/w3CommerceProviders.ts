@@ -33,6 +33,9 @@ const hasW2b = (c: AffordanceContext, key: string): boolean =>
 const hasW3 = (c: AffordanceContext, key: string): boolean =>
   ((c.manifest.enabledW3Features ?? []) as readonly string[]).includes(key);
 
+const hasServiceOrders = (c: AffordanceContext): boolean =>
+  ((c.manifest.enabledIndustryFeatures ?? []) as readonly string[]).includes('service-orders-v1');
+
 const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
   name: 'feature.invoke',
   arguments: { operation, payload: JSON.stringify(payload) },
@@ -201,7 +204,10 @@ export const w3CommerceProvider: AffordanceProvider = {
       }
 
       // --- 3. Private Carriage (`private-carriage-v1`: quote & deliver) ---
+      // Generation-2 towns with unified service orders book relocations as service orders; the
+      // independent carriage quote/deliver menus stay for generation 1 towns.
       if (
+        !hasServiceOrders(c) &&
         hasW3(c, 'private-carriage-v1') &&
         c.manifest.townDefinition?.w3?.carriage !== undefined
       ) {
@@ -335,7 +341,7 @@ export const w3CommerceProvider: AffordanceProvider = {
       }
 
       // --- 2. Private Carriage (`private-carriage-v1`: shipper consigns cargo) ---
-      if (hasW3(c, 'private-carriage-v1')) {
+      if (!hasServiceOrders(c) && hasW3(c, 'private-carriage-v1')) {
         const carriage = readW3CityProjection(w)?.carriage;
         const portGoods = new Map(
           (c.manifest.townDefinition?.w1?.port.goods ?? []).map((g) => [

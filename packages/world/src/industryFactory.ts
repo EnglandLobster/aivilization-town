@@ -9,6 +9,7 @@
  * dining reservations). The applier in `industryFactoryApplier.ts` re-checks and applies the facts.
  */
 import { addInventory, type Inventory } from '@aivilization/economy';
+import { useRightCoversInstant, type ServiceUseRightGrant } from '@aivilization/services';
 import {
   assertMethodParameters,
   evaluateTransformation,
@@ -34,6 +35,7 @@ import {
 } from '@aivilization/enterprise';
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { industryStateOf, productHoldsBy } from './industryProjection';
+import { serviceStateOf } from './serviceProjection';
 import { activeLicenseFor } from './handlers/composite';
 import { patentsOf } from './handlers/patents';
 import { allocateRequirementsFromInventory } from './useSpace';
@@ -1066,9 +1068,72 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
   return { status: 'planned', session };
 }
 
+/**
+ * S6: a line whose equipment or site is rented under a `service-orders-v1` use right may start
+ * only while that right is active and covers the booked interval. Own assets need no grant; once a
+ * grant for the line's equipment or site exists, an expired or not-yet-live grant refuses the start
+ * (`factory:use-right-expired`) rather than silently treating the asset as owned.
+ */
+export function factoryUseRightRefusal(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly ownerAgentId: string;
+  readonly workerId: string;
+  readonly sitePlaceId: string;
+  readonly at: number;
+  readonly through: number;
+}): string | undefined {
+  const parties = new Set([input.enterpriseId, input.ownerAgentId, input.workerId]);
+  const grants = Object.values(serviceStateOf(input.projection).useRights).filter(
+    (grant) => parties.has(grant.customerId) && !parties.has(grant.providerId),
+  );
+  if (grants.length === 0) return undefined;
+  const live = (grant: ServiceUseRightGrant) =>
+    grant.status === 'active' &&
+    useRightCoversInstant(grant, input.at) &&
+    useRightCoversInstant(grant, input.through);
+  const spaceGrants = grants.filter(
+    (grant) =>
+      ['space', 'building', 'property', 'parcel'].includes(grant.asset.kind) &&
+      (grant.asset.id === input.sitePlaceId || grant.locationId === input.sitePlaceId),
+  );
+  if (spaceGrants.length > 0 && !spaceGrants.some(live)) return 'factory:use-right-expired';
+  const equipmentGrants = grants.filter((grant) => grant.asset.kind === 'equipment');
+  if (equipmentGrants.length > 0 && !equipmentGrants.some(live)) return 'factory:use-right-expired';
+  return undefined;
+}
+
 /** Plan one batch session for a worker's shift on a resolved line. */
 export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlanResult {
-  return input.line.kind === 'recipe' ? planRecipeSession(input) : planDefinitionSession(input);
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  const sitePlaceId = input.line.sitePlaceId || enterprise?.placeId || '';
+  if (enterprise !== undefined && sitePlaceId !== '') {
+    const refusal = factoryUseRightRefusal({
+      projection: input.projection,
+      enterpriseId: enterprise.enterpriseId,
+      ownerAgentId: enterprise.ownerAgentId,
+      workerId: input.workerId,
+      sitePlaceId,
+      at: input.at,
+      through: input.at,
+    });
+    if (refusal !== undefined) return { status: 'rejected', reason: refusal };
+  }
+  const result =
+    input.line.kind === 'recipe' ? planRecipeSession(input) : planDefinitionSession(input);
+  if (result.status === 'planned' && enterprise !== undefined && result.session.stationId !== '') {
+    const refusal = factoryUseRightRefusal({
+      projection: input.projection,
+      enterpriseId: enterprise.enterpriseId,
+      ownerAgentId: enterprise.ownerAgentId,
+      workerId: input.workerId,
+      sitePlaceId: result.session.stationId,
+      at: input.at,
+      through: result.session.endsAt,
+    });
+    if (refusal !== undefined) return { status: 'rejected', reason: refusal };
+  }
+  return result;
 }
 
 export function factoryStartEvent(input: {

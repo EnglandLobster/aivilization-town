@@ -32,6 +32,7 @@ import {
   propertyRegistryOf,
   readAgentLaborCapacity,
   readW3CityProjection,
+  serviceStateOf,
   TOWN_PARTY,
   townDefinitionReference,
   type TownDefinition,
@@ -2595,12 +2596,23 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'housing.rent-and-lease',
     domain: '房东与租客',
     title:
-      '房东在家「此地」把屋子租给别人（租房约定）→ 租客答应付清房租 → 租客到房东那里「搬到这里住」',
+      '房东在家「此地」发布房间使用权出租（服务订单报价）→ 租客到这里看报价下单 → 房东答应生成服务订单与使用权并收房租 → 租客「搬到这里住」',
     role: '房东 + 租客',
     run: async (h) => {
       const agents = h.adultAgents();
       const tenant = h.findUnemployed(50_000);
       const tenantHome = h.agent(tenant).residenceLocationId;
+      const permit = h.runtime.manifest.townDefinition?.society.housing.assignment.permit;
+      const registry = propertyRegistryOf(h.runtime.state.world);
+      const titledHomes = new Set(
+        Object.values(registry.records)
+          .filter((record) => record.rightKind === 'building-title')
+          .map((record) => {
+            const home = permit?.homes.find((entry) => entry.parcelId === record.parcelId);
+            return home === undefined ? undefined : `${home.locationId}|${record.holderId}`;
+          })
+          .filter((entry): entry is string => entry !== undefined),
+      );
       const landlord = agents
         .filter(
           (a) =>
@@ -2609,41 +2621,84 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
             a.residenceLocationId !== undefined &&
             a.residenceLocationId !== null &&
             a.residenceLocationId !== tenantHome &&
-            h.runtime.state.residents[a.agentId] !== undefined,
+            h.runtime.state.residents[a.agentId] !== undefined &&
+            titledHomes.has(`${a.residenceLocationId}|${a.agentId}`),
         )
         .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0];
       if (landlord === undefined) return { ok: false, step: '找房东', reason: 'no-landlord' };
       const home = landlord.residenceLocationId!;
       await h.goAndArrive(landlord.agentId, home);
       const menu = await h.look(landlord.agentId, { more: true });
-      const item = menu.items.find((i) => /^把你住处.*的一间屋租给一个人/u.test(i.label));
+      const item = menu.items.find((i) => /^出租你在这里的房子\/房间/u.test(i.label));
       if (item === undefined)
-        return { ok: false, step: '房东挂出租房', reason: 'no-let-room-item' };
+        return { ok: false, step: '房东挂出租房', reason: 'no-room-offer-item' };
       const offer = await h.g2(landlord.agentId, 'do', {
         handle: item.handle,
-        to: tenant,
         amount: '300 元',
         when: '7 天后',
       });
-      h.record('房东提出租房约定', offer.ok, offer.ok ? '已提出' : `${offer.error}`);
-      if (!offer.ok) return { ok: false, step: '房东提出租房约定', reason: `${offer.error}` };
+      const offerRecorded = Object.values(serviceStateOf(h.runtime.state.world).offers).some(
+        (entry) =>
+          entry.providerId === landlord.agentId &&
+          entry.effect.kind === 'use-right' &&
+          entry.effect.asset.kind === 'room' &&
+          entry.effect.asset.id === home,
+      );
+      h.record(
+        '房东在服务订单里发布房间使用权报价',
+        offer.ok && offerRecorded,
+        offer.ok ? `房间=${home}` : `${offer.error}`,
+      );
+      if (!offer.ok || !offerRecorded)
+        return { ok: false, step: '房东发布房间使用权报价', reason: `${offer.error}` };
+      await h.goAndArrive(tenant, home);
       const moneyBefore = h.moneySupply();
       const tenantBefore = h.agent(tenant).balance;
       const landlordBefore = h.agent(landlord.agentId).balance;
-      const accept = await h.pickAndDo(tenant, {
-        step: '租客答应并付房租',
+      const ordered = await h.pickAndDo(tenant, {
+        step: '租客在房东这里选服务订单报价下单',
         more: true,
-        match: /^答应 /u,
+        match: /^租下这里的房子\/房间/u,
       });
-      if (!accept.ok) return { ok: false, step: '租客答应并付房租', reason: 'accept-failed' };
+      const ref = (ordered.outcome?.parsed?.data as { readonly agreement?: string } | undefined)
+        ?.agreement;
+      if (!ordered.ok || ref === undefined)
+        return { ok: false, step: '租客下单', reason: 'room-service-order-propose-failed' };
+      const accept = await h.g2(landlord.agentId, 'respond', { ref, answer: 'accept' });
+      if (!accept.ok)
+        return { ok: false, step: '房东答应租房服务订单', reason: accept.error ?? 'accept-failed' };
+      const order = Object.values(serviceStateOf(h.runtime.state.world).orders).find(
+        (entry) =>
+          entry.agreementId === ref &&
+          entry.effect.kind === 'use-right' &&
+          entry.effect.asset.kind === 'room' &&
+          entry.effect.asset.id === home &&
+          entry.customerId === tenant &&
+          entry.providerId === landlord.agentId,
+      );
+      const grant = Object.values(serviceStateOf(h.runtime.state.world).useRights).find(
+        (entry) =>
+          entry.orderId === order?.orderId &&
+          entry.customerId === tenant &&
+          entry.locationId === home &&
+          entry.status === 'active',
+      );
       const paid = tenantBefore - h.agent(tenant).balance;
       const got = h.agent(landlord.agentId).balance - landlordBefore;
-      const conserved = paid === 30_000 && got === 30_000 && h.moneySupply() === moneyBefore;
-      h.record('核对房租从租客进房东', conserved, `租客付 ${paid / 100}元 / 房东收 ${got / 100}元`);
+      const conserved =
+        order?.status === 'fulfilled' &&
+        grant !== undefined &&
+        paid === 30_000 &&
+        got === 30_000 &&
+        h.moneySupply() === moneyBefore;
+      h.record(
+        '核对服务订单与房间使用权、房租从租客进房东',
+        conserved,
+        `订单=${order?.orderId ?? '无'} 使用权=${grant?.grantId ?? '无'} 租客付 ${paid / 100}元 / 房东收 ${got / 100}元`,
+      );
       if (!conserved) return { ok: false, step: '核对房租从租客进房东', reason: 'rent-mismatch' };
-      await h.goAndArrive(tenant, home);
       const move = await h.pickAndDo(tenant, {
-        step: '租客搬进来',
+        step: '租客凭房间使用权搬进来',
         more: true,
         match: /^搬到这里住/u,
       });
@@ -4894,17 +4949,30 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (cohort === undefined) return { ok: false, step: '外来务工条款', reason: 'no-cohort' };
       const visitors = [`${cohort.cohortId}-0001`, `${cohort.cohortId}-0002`];
       const city = () => readW3CityProjection(h.runtime.state.world);
-      const landlord = h.findUnemployed(50_000);
-      const home = h.agent(landlord).residenceLocationId!;
-      await h.goAndArrive(landlord, home);
-      for (const visitor of visitors) {
+      // A room use right is exclusive per room: the two visitors rent two different homes.
+      const landlords: { readonly id: string; readonly home: string }[] = [];
+      for (const agent of h
+        .adultAgents()
+        .filter((entry) => h.runtime.state.residents[entry.agentId] !== undefined)
+        .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))) {
+        const home = agent.residenceLocationId;
+        if (home === undefined || home === null) continue;
+        if (landlords.some((entry) => entry.home === home)) continue;
+        landlords.push({ id: agent.agentId, home });
+        if (landlords.length === 2) break;
+      }
+      if (landlords.length < 2)
+        return { ok: false, step: '找两个房东', reason: 'not-enough-landlords' };
+      for (const [index, visitor] of visitors.entries()) {
+        const landlord = landlords[index]!;
+        await h.goAndArrive(landlord.id, landlord.home);
         const came = h.runtime.migrantInvoke(visitor, {
           requestId: `loop-room-come-${visitor}`,
           operation: 'migrant.consider',
           payload: JSON.stringify({ decision: 'come' }),
         });
         if (!came.ok) return { ok: false, step: '外来务工者来镇上', reason: `${came.error}` };
-        const offer = await h.pickAndDo(landlord, {
+        const offer = await h.pickAndDo(landlord.id, {
           step: `把屋子租给 ${visitor}`,
           more: true,
           match: new RegExp(`^把你家（这里）的一间屋租给外来务工的 ${visitor}`, 'u'),
@@ -4916,8 +4984,8 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
           operation: 'migrant.rent',
           payload: JSON.stringify({
             visitorId: visitor,
-            landlordId: landlord,
-            placeId: home,
+            landlordId: landlord.id,
+            placeId: landlord.home,
             monthlyRent: 50,
             floorAreaM2: 12,
           }),
@@ -4943,7 +5011,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const next = [owed(keeper), owed(spender)];
       h.record(
         '下个月房租成了欠房东的义务',
-        next.every((o) => o !== undefined && o.creditorId === landlord),
+        next.every((o, index) => o !== undefined && o.creditorId === landlords[index]!.id),
         next
           .map(
             (o) =>
@@ -4954,14 +5022,15 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       if (next.some((o) => o === undefined))
         return { ok: false, step: '下个月房租成了欠房东的义务', reason: 'no-obligation' };
       const paidThrough = city()?.migrants?.[keeper]?.housing?.paidThrough ?? 0;
-      const landlordBefore = h.agent(landlord).balance;
+      const keeperLandlord = landlords[0]!.id;
+      const landlordBefore = h.agent(keeperLandlord).balance;
       const walletBefore = city()?.migrants?.[keeper]?.walletBalance ?? 0;
       h.advanceTo(next[1]!.graceUntil + 60_000);
       const walletPaid = walletBefore - (city()?.migrants?.[keeper]?.walletBalance ?? 0);
       const kept = h.runtime.state.agreements?.obligations[next[0]!.id]?.status;
       const lapsed = h.runtime.state.agreements?.obligations[next[1]!.id]?.status;
       const extended = city()?.migrants?.[keeper]?.housing?.paidThrough ?? 0;
-      const got = h.agent(landlord).balance - landlordBefore;
+      const got = h.agent(keeperLandlord).balance - landlordBefore;
       const ok = kept === 'fulfilled' && extended > paidThrough && lapsed === 'defaulted';
       h.record(
         '到期续交与违约',

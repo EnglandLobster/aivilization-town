@@ -987,10 +987,10 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 
 未做、已知限制：
 
-- 旧 W3 菜单与 agreements-v1 旧 `rent` 模板、旧 `knowledge.teach`、旧 `carriage.*` 操作仍在仓库中供既有闭环/旧镇标签使用，新服务订单菜单已提供统一入口；它们不经新 `service.order` 信封，后续 S6 收口时再按旧档清理清单处理。
+- S6 起二代镇删除了 agreements-v1 `rent` 模板、旧 `let-room` 菜单、旧 `knowledge.teach/license` 菜单与操作、旧 `carriage.quote/agree/deliver` 菜单与操作；对应闭环改走 `service.order`。这些旧入口只在未启用 `service-orders-v1` 的一代定义保留。
 - 出租的“设备能力计入生产工时/收率并磨损批次”需接 S3 企业工序/工具栏；S5 已提供 `use-right` 授予、排他、到期拒绝与 `service.use` 使用事实，S3 的生产端口可直接读取该有效期。
 - `transform-state` 的 `renovate/add-floor/change-use/demolish` 在 S5 仅保留契约与结构校验，当前指令拒绝为 `service:transform-change-unsupported`；修理与替人建房已接通。
-- 观察 ACL 尚未翻译 `Service*` 事件，出现时按约定计入 untranslated。
+- S6 起观察 ACL 把全部 `Service*` 事件翻译为中性 `service-order` 事实（append-only 加入 `observation-facts-v4` 及其后续读取器）；日报与前端时间线也读服务订单事实。
 
 ## 35. 产业 S4 需求征集与路由（2026-12-14）
 
@@ -1031,3 +1031,22 @@ L = 30 分钟（150/300 档 60 分钟，2026-12-13）、`holdAtPlace`、开局�
 - 组织菜单开线/启停/拆线对国企管理者需要 `ControlAuthorizationPort` 授权，目前 `industry.line` 操作未注入该端口，实际只对私企老板开放。
 - 观察事实 ACL 尚未翻译 `FactoryBatchStarted/Completed/Interrupted` 与 `EnterpriseProductionLine*` 事件，出现时按约定计入 untranslated，不静默丢弃。
 - 证据仅为脚本确定性运行与测试；没有真模型运行，也没有把工厂产线的提示式/自由运行表现当作已达成。
+
+## 37. 产业 S6 服务订单收口、观察与产线使用权（2026-12-14）
+
+按 `/tmp/opencode/industry-rfc.md` 与审定意见收口 S5 遗留并接通服务观察与 S3 产线使用权。证据只有确定性脚本闭环、定向单元/翻译测试；没有真模型运行，第二十四轮真跑未触碰；一代定义与旧镇路径不变。
+
+| 代码让什么成立                         | 状态 | 开关                                     | 证据      | 说明                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------- | ---- | ---------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 二代镇删除被统一服务替换的旧入口       | ●    | `service-orders-v1`                      | 脚本/测试 | `county-g2` 的 `GEN2_AGREEMENT_TEMPLATES` 去掉 `rent`；启用服务订单时此地菜单不再列旧 `let-room`，组织/市集菜单不再列旧 `knowledge.teach` 与 `carriage.*`，对应旧操作按名拒绝（`knowledge:replaced-by-service-order`、`carriage:replaced-by-service-order`）且不出现在 `feature.invoke list`；未启用开关的一代定义保留旧入口                           |
+| 旧闭环改走统一服务订单                 | ●    | `service-orders-v1`                      | 脚本      | `housing.rent-and-lease` 改走房间使用权报价→`service.order`→房东答应生成订单/使用权→凭使用权搬入；`industry.trial-register-patent-and-transfer` 改走 `knowledge-access class`（老师开课占时、到点完成、学员确认）；`w3.private-carriage` 改走 `relocate`（托运锁定货物/燃油、到站交付、订单履行）；三条闭环全部通过                                    |
+| 外来者租房接入使用权订单且保留报价行为 | ●    | `service-orders-v1` + `migrant-labor-v1` | 脚本      | `migrant.brief` 仍列出全部仍开着的租房报价、保留 3 天有效与还价/挑一家；接受时在 `MigrantHoused` 钱包月租与月租义务之外，生成同协议的 `ServiceOrder`（`use-right`、房间）与 `ServiceUseRightGranted`，续租按月生成下一段不重叠的权利；月租义务续交/违约与入籍闭环保持通过；同屋双租按享权月历排他，月租闭环用两处住房                                  |
+| `Service*` 事件进入观察层与前端日报    | ●    | `service-orders-v1`                      | 脚本/测试 | 观察事实契约追加 `service-order` 类型（含 `assetKind/assetId/orderId` 可选字段，不改变旧事实形状）；`w2b.ts` 翻译全部 9 个 `Service*` 事件到中性事实；`AtlasFact` 新增 `service` 事实、`atlasFacts` 记录报价/订单/使用权/使用/占用/托运/修理，`chronicle` 新增「服务」专题、`Gazette` 增加专题入口，月度报告 `organization` 增加 `service-events` 计数 |
+| S3 工厂产线识别租来设备/场地使用权     | ●    | `factory-lines-v1` + `service-orders-v1` | 脚本/测试 | `planFactoryStart` 在排产前后检查企业/老板/工人持有的设备与场地（匹配车间地点）使用权：存在租约时必须 active 且覆盖整个班次，到期/未生效拒绝 `factory:use-right-expired`；自有资产无租约时照常开工；新增 `industryFactoryUseRight.test.ts`                                                                                                             |
+
+未做、已知限制：
+
+- 开局租约（h12 与 h14 的历史租住）与一代镇仍以 `templateId: 'rent'` 记录由 `tenanciesInForce` 识别；这是历史事实兼容分支，二代新租房路径不再提供 `rent` 模板或菜单。
+- 旧 `knowledge.teach/license` 与 `carriage.*` 操作代码仍服务于未启用 `service-orders-v1` 的一代定义；二代镇按开关拒绝并在工具列表隐藏。
+- 工厂产线目前只校验租来设备/场地的使用权有效期与整段覆盖；租用设备能力计入工序工时/收率并替代磨损批次的公式未在 S6 扩展。
+- 证据仅为脚本确定性运行、重放/观察翻译测试与 `verify:loops`；没有真模型运行，不将脚本闭环当作自由运行表现。

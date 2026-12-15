@@ -93,7 +93,13 @@ export function settleAgreementsNow(input: {
     }
     // A migrant's month of rent is paid from their wallet, extending the paid month.
     if (isMigrantRoomRent(o)) {
-      const paid = migrantRentPayment(running, input.manifest.simulationId, o, input.requestId);
+      const paid = migrantRentPayment(
+        running,
+        input.manifest,
+        input.manifest.simulationId,
+        o,
+        input.requestId,
+      );
       const step =
         paid !== undefined
           ? mergeStepEffects({ agreementEvents: [obligationFulfilled(o, at, 'auto')] }, paid)

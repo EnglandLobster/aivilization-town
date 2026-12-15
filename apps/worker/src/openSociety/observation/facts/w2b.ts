@@ -9,7 +9,7 @@
  * fact reports `untranslated` and the caller counts it under the write-side type.
  */
 import type { ObservationW2bFact } from '@aivilization/observability';
-import { INDUSTRY_EVENT_TYPES, W2B_EVENT_TYPES } from '@aivilization/world';
+import { INDUSTRY_EVENT_TYPES, SERVICE_EVENT_TYPES, W2B_EVENT_TYPES } from '@aivilization/world';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -37,6 +37,7 @@ export type W2bTranslateResult = {
 export const W2B_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   ...W2B_EVENT_TYPES,
   ...INDUSTRY_EVENT_TYPES,
+  ...SERVICE_EVENT_TYPES,
 ]);
 
 /**
@@ -90,6 +91,29 @@ const missing = (recognized: boolean): W2bTranslateResult => ({
 const empty = (recognized: boolean): W2bTranslateResult => ({ recognized, facts: [] });
 
 const one = (fact: W2bFactInput): W2bTranslateResult => ({ recognized: true, facts: [fact] });
+
+function serviceAssetFields(effect: Record<string, unknown> | undefined): {
+  readonly assetKind?: string;
+  readonly assetId?: string;
+  readonly placeId?: string;
+} {
+  if (effect === undefined) return {};
+  if (effect['kind'] === 'relocate') {
+    const to = str(effect['toLocationId']);
+    return to === undefined ? {} : { placeId: to };
+  }
+  const asset = record(effect['asset']) ?? record(effect['target']);
+  const assetKind = str(asset?.['kind']);
+  const assetId = str(asset?.['id']);
+  if (assetKind === undefined || assetId === undefined) return {};
+  return {
+    assetKind,
+    assetId,
+    ...(assetKind === 'room' || assetKind === 'space' || assetKind === 'building'
+      ? { placeId: assetId }
+      : {}),
+  };
+}
 
 export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult {
   const { payload, type } = input;
@@ -440,6 +464,163 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           ...optionalField('residentId', payload.by),
           change: 'relabeled',
           ...optionalField('status', payload.displayName),
+        }),
+      );
+    }
+    // S6: unified service-order events (`service-orders-v1`) become one neutral fact family.
+    case 'ServiceOfferPublished': {
+      const offer = record(payload.offer);
+      const offerId = str(offer?.offerId);
+      if (offer === undefined || offerId === undefined) return missing(true);
+      const effect = record(offer.effect);
+      const assetFields = serviceAssetFields(effect);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: offerId,
+          change: 'offer-published',
+          ...optionalField('entityId', offer.providerId),
+          ...optionalField('status', effect?.kind),
+          ...optionalNumber('amount', offer.priceCents),
+          ...(assetFields.assetKind === undefined ? {} : { assetKind: assetFields.assetKind }),
+          ...(assetFields.assetId === undefined ? {} : { assetId: assetFields.assetId }),
+          ...(assetFields.placeId === undefined ? {} : { placeId: assetFields.placeId }),
+        }),
+      );
+    }
+    case 'ServiceOrderChanged': {
+      const order = record(payload.order);
+      const orderId = str(order?.orderId);
+      if (order === undefined || orderId === undefined) return missing(true);
+      const effect = record(order.effect);
+      const assetFields = serviceAssetFields(effect);
+      const priceTerms = record(order.priceTerms);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: orderId,
+          orderId,
+          change: str(payload.change) ?? 'changed',
+          ...optionalField('residentId', order.customerId),
+          ...optionalField('entityId', order.providerId),
+          ...optionalField('status', order.status ?? effect?.kind),
+          ...optionalNumber('amount', priceTerms?.priceCents),
+          ...(assetFields.assetKind === undefined ? {} : { assetKind: assetFields.assetKind }),
+          ...(assetFields.assetId === undefined ? {} : { assetId: assetFields.assetId }),
+          ...(assetFields.placeId === undefined ? {} : { placeId: assetFields.placeId }),
+        }),
+      );
+    }
+    case 'ServiceUseRightGranted': {
+      const grant = record(payload.grant);
+      const grantId = str(grant?.grantId);
+      if (grant === undefined || grantId === undefined) return missing(true);
+      const asset = record(grant.asset);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: grantId,
+          ...optionalField('orderId', grant.orderId),
+          change: 'use-right-granted',
+          ...optionalField('residentId', grant.customerId),
+          ...optionalField('entityId', grant.providerId),
+          ...optionalField('assetKind', asset?.kind),
+          ...optionalField('assetId', asset?.id),
+          ...optionalField('placeId', grant.locationId),
+          ...optionalField('status', grant.status),
+        }),
+      );
+    }
+    case 'ServiceUseRightExpired': {
+      const grantId = str(payload.grantId);
+      if (grantId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: grantId,
+          change: 'use-right-expired',
+          status: 'expired',
+        }),
+      );
+    }
+    case 'ServiceUseRecorded': {
+      const use = record(payload.use);
+      const useId = str(use?.useId);
+      if (use === undefined || useId === undefined) return missing(true);
+      const asset = record(use.asset);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: useId,
+          ...optionalField('orderId', use.orderId),
+          change: 'used',
+          ...optionalField('residentId', use.actorId),
+          ...optionalField('assetKind', asset?.kind),
+          ...optionalField('assetId', asset?.id),
+          status: 'used',
+        }),
+      );
+    }
+    case 'ServiceOccupancyRecorded': {
+      const occupancy = record(payload.occupancy);
+      const occupancyId = str(occupancy?.occupancyId);
+      if (occupancy === undefined || occupancyId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: occupancyId,
+          ...optionalField('orderId', occupancy.orderId),
+          change: 'occupied',
+          ...optionalField('residentId', occupancy.providerId),
+          ...optionalField('placeId', occupancy.venueId),
+          status: 'occupied',
+        }),
+      );
+    }
+    case 'ServiceShipmentStarted': {
+      const shipment = record(payload.shipment);
+      const shipmentId = str(shipment?.shipmentId);
+      if (shipment === undefined || shipmentId === undefined) return missing(true);
+      const quantity = array(shipment.goods).reduce<number>(
+        (sum, entry) => sum + (num(record(entry)?.quantity) ?? 0),
+        0,
+      );
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: shipmentId,
+          ...optionalField('orderId', shipment.orderId),
+          change: 'shipment-started',
+          ...optionalField('residentId', shipment.customerId),
+          ...optionalField('entityId', shipment.carrierId),
+          ...optionalField('placeId', shipment.fromLocationId),
+          ...optionalField('status', shipment.status),
+          quantity,
+        }),
+      );
+    }
+    case 'ServiceShipmentDelivered': {
+      const shipmentId = str(payload.shipmentId);
+      if (shipmentId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: shipmentId,
+          change: 'shipment-delivered',
+          status: 'delivered',
+        }),
+      );
+    }
+    case 'ServiceEquipmentRestored': {
+      const batchId = str(payload.batchId);
+      if (batchId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: batchId,
+          change: 'equipment-restored',
+          ...optionalNumber('amount', payload.restored),
+          status: 'restored',
         }),
       );
     }

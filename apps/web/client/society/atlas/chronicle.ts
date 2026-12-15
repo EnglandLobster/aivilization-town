@@ -10,6 +10,7 @@ export type Topic =
   | '水电'
   | '孕讯'
   | '务工'
+  | '服务'
   | '建设'
   | '出行';
 export type Story = {
@@ -218,6 +219,115 @@ export function chronicle(data: TownAtlas) {
             who,
           );
           break;
+        case 'service': {
+          const customer = fact.customerId ?? fact.actorId;
+          const provider = fact.providerId;
+          const subject = customer ?? provider ?? id;
+          const subjectTarget = person(subject);
+          const relatedPeople = [customer, provider, fact.actorId].filter(
+            (value): value is string => value !== undefined && value !== subject,
+          );
+          const assetName =
+            fact.locationId !== undefined
+              ? address(fact.locationId)
+              : fact.assetId !== undefined
+                ? fact.assetId
+                : '场地';
+          const placeLink = fact.locationId === undefined ? [] : ['place:' + fact.locationId];
+          switch (fact.change) {
+            case 'offer-published':
+              add(
+                '服务',
+                `${name(subject)}发布了${assetName}的使用权出租${fact.amountCents === undefined ? '' : `，要价 ${money(fact.amountCents)}`}。`,
+                subjectTarget,
+                ...relatedPeople,
+                ...placeLink,
+              );
+              break;
+            case 'order-changed': {
+              const action =
+                fact.orderChange === 'fulfilled'
+                  ? '成交了'
+                  : fact.orderChange === 'confirmed'
+                    ? '确认完成了'
+                    : fact.orderChange === 'expired'
+                      ? '过期了'
+                      : fact.orderChange === 'cancelled'
+                        ? '取消了'
+                        : fact.orderChange === 'disputed'
+                          ? '有争议了'
+                          : `状态变为 ${fact.status ?? '新状态'}`;
+              add(
+                '服务',
+                `${name(customer ?? id)}与${name(provider ?? fact.orderId ?? id)}的一笔服务订单${action}${fact.amountCents === undefined ? '' : `，金额 ${money(fact.amountCents)}`}。`,
+                person(customer ?? id),
+                ...relatedPeople,
+              );
+              break;
+            }
+            case 'use-right-granted':
+              add(
+                '服务',
+                `${name(customer ?? id)}从${name(provider ?? fact.orderId ?? id)}租到了${assetName}的使用权${fact.to === undefined ? '' : `，租到第 ${simClock(fact.to).day + 1} 天`}。`,
+                person(customer ?? id),
+                ...relatedPeople,
+                ...placeLink,
+              );
+              break;
+            case 'use-right-expired':
+              add(
+                '服务',
+                `${name(customer ?? id)}租的${assetName}到期了。`,
+                person(customer ?? id),
+                ...relatedPeople,
+              );
+              break;
+            case 'used':
+              add(
+                '服务',
+                `${name(fact.actorId ?? id)}使用了租来的${assetName}。`,
+                person(fact.actorId ?? id),
+                ...relatedPeople,
+              );
+              break;
+            case 'occupied':
+              add(
+                '服务',
+                `${name(provider ?? id)}在${assetName}开始授课并占用了场地。`,
+                person(provider ?? id),
+                ...relatedPeople,
+                ...placeLink,
+              );
+              break;
+            case 'shipment-started':
+              add(
+                '服务',
+                `${name(provider ?? id)}承接了${name(customer ?? id)}的货运，从${assetName}出发。`,
+                person(provider ?? id),
+                ...relatedPeople,
+                ...placeLink,
+              );
+              break;
+            case 'shipment-delivered':
+              add(
+                '服务',
+                `一批托运货物送达${assetName}。`,
+                person(provider ?? customer ?? id),
+                ...relatedPeople,
+                ...placeLink,
+              );
+              break;
+            case 'equipment-restored':
+              add(
+                '服务',
+                `设备 ${fact.assetId ?? id} 被修好了${fact.quantity === undefined ? '' : `，恢复 ${fact.quantity} 耐久`}。`,
+                who,
+                ...relatedPeople,
+              );
+              break;
+          }
+          break;
+        }
         case 'relief':
           add('镇务', `镇上向 ${fact.count} 人发放了 ${money(fact.amount)} 救济金。`, who);
           break;
@@ -302,6 +412,7 @@ export function chronicle(data: TownAtlas) {
     '新来',
     '镇务',
     '工艺',
+    '服务',
     '水电',
     '孕讯',
     '去世',

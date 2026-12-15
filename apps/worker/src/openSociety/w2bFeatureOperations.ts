@@ -837,6 +837,10 @@ function knowledgeTransfer(
   context: FeatureOperationContext,
   kind: 'teach' | 'license',
 ): FeatureOperationOutcome {
+  // S6: generation-2 towns teach through `service-orders-v1` (knowledge-access class or copy);
+  // the old direct teach/licence operations remain for generation-1 towns.
+  if ((context.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1'))
+    return refuse('knowledge:replaced-by-service-order');
   const transferTerms = context.definition.w2b?.knowledgeTransfer;
   if (transferTerms === undefined) return refuse('feature-not-defined');
   const p = context.payload;

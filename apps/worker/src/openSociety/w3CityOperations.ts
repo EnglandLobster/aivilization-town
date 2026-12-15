@@ -40,10 +40,12 @@ import {
   planMigrantWage,
   planNaturalization,
   readW3CityProjection,
+  serviceStateOf,
   utilityNetworkLedgerOf,
   type W3CityProjectionState,
 } from '@aivilization/world';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { conflictingUseRight } from '@aivilization/services';
 import {
   consentGate,
   envelopes,
@@ -51,6 +53,7 @@ import {
   type FeatureOperationOutcome,
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
+import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
 import type { OpenSocietyEffects } from './types';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
@@ -749,12 +752,53 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
     paymentId: context.requestId,
   });
   if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.migrant-rent',
-    [{ type: 'MigrantHoused', payload: plan.payload }],
-    { paidThrough: plan.payload.paidThrough },
+  const now = context.state.world.clock.now;
+  const previousPaidThrough = readW3CityProjection(context.state.world)?.migrants?.[visitorId]
+    ?.housing?.paidThrough;
+  const paidFrom =
+    previousPaidThrough !== undefined && previousPaidThrough > now ? previousPaidThrough : now;
+  const facts: { readonly type: string; readonly payload: unknown }[] = [
+    { type: 'MigrantHoused', payload: plan.payload },
+  ];
+  const serviceOrders = (context.manifest.enabledIndustryFeatures ?? []).includes(
+    'service-orders-v1',
   );
+  if (serviceOrders && context.agreementId !== undefined) {
+    const trial = context.agreementId === 'trial';
+    if (!trial) {
+      const conflict = conflictingUseRight(
+        Object.values(serviceStateOf(context.state.world).useRights),
+        {
+          asset: { kind: 'room', id: placeId },
+          from: paidFrom,
+          to: plan.payload.paidThrough,
+        },
+      );
+      if (conflict !== undefined) return refuse(`service:use-right-conflict:${conflict.grantId}`);
+    }
+    facts.push(
+      ...migrantRoomServiceFacts({
+        visitorId,
+        landlordId,
+        placeId,
+        monthlyRent,
+        from: paidFrom,
+        to: plan.payload.paidThrough,
+        at: now,
+        orderId: `so:${trial ? context.requestId : context.agreementId}`,
+        ...(trial ? {} : { agreementId: context.agreementId }),
+        evidenceFactId: `${context.requestId}:MigrantHoused:0`,
+      }),
+    );
+  }
+  return worldCommit(context, 'feature.migrant-rent', facts, {
+    paidThrough: plan.payload.paidThrough,
+    ...(serviceOrders && context.agreementId !== undefined
+      ? {
+          orderId: `so:${context.agreementId === 'trial' ? context.requestId : context.agreementId}`,
+        }
+      : {}),
+  });
 }
 
 function migrantRemit(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -1026,5 +1070,12 @@ export function runW3CityFeatureOperation(
   const feature = W3_CITY_FEATURE_OPERATION_KEYS[operation];
   if (!(context.manifest.enabledW3Features ?? []).includes(feature))
     return refuse('feature-not-enabled');
+  // S6: generation-2 towns with unified service orders use `service.order` (relocate) instead of
+  // the independent carriage quote/consign/deliver operations; generation-1 towns keep them.
+  if (
+    operation.startsWith('carriage.') &&
+    (context.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1')
+  )
+    return refuse('carriage:replaced-by-service-order');
   return HANDLERS[operation](context);
 }

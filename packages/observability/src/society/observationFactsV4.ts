@@ -53,6 +53,9 @@ export const OBSERVATION_FACT_KINDS_V4 = [
   'introduction',
   'place-notice',
   'encounter',
+  // S6: unified service-order facts (offers, orders, use rights, uses, occupancy, shipments,
+  // repairs) appended without changing any existing kind's shape.
+  'service-order',
 ] as const;
 export type ObservationFactKindV4 = (typeof OBSERVATION_FACT_KINDS_V4)[number];
 
@@ -65,6 +68,9 @@ export type ObservationW2bFact = ObservationFactBase & {
   readonly parcelId?: string;
   readonly placeId?: string;
   readonly artifactId?: string;
+  readonly assetKind?: string;
+  readonly assetId?: string;
+  readonly orderId?: string;
   readonly change?: string;
   readonly amount?: number;
   readonly quantity?: number;
@@ -149,6 +155,9 @@ function parseW2bFact(value: unknown, path: string): ObservationW2bFact {
     'parcelId',
     'placeId',
     'artifactId',
+    'assetKind',
+    'assetId',
+    'orderId',
     'change',
     'period',
     'status',

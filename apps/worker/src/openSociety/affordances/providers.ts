@@ -3203,10 +3203,16 @@ const housing: AffordanceProvider = {
       return [];
     const out: Affordance[] = [];
     const s = c.state.agreements;
+    const serviceOrders = (c.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1');
     const template = c.manifest.townDefinition?.gen2?.agreements?.templates.find(
       (t) => t.id === 'rent',
     );
-    if (place === agent.residenceLocationId && s !== undefined && template !== undefined)
+    if (
+      !serviceOrders &&
+      place === agent.residenceLocationId &&
+      s !== undefined &&
+      template !== undefined
+    )
       out.push({
         identity: ['let-room', place],
         snapshot: [],

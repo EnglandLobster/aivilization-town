@@ -201,6 +201,7 @@ function sectionFor(
           partnerships: count(facts, 'partnership'),
           charters: count(facts, 'charter'),
           guarantees: count(facts, 'guarantee'),
+          'service-events': count(facts, 'service-order'),
         },
       };
     case 'niches': {

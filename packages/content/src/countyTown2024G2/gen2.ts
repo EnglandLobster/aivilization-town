@@ -245,22 +245,9 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
       },
     ],
   },
-  {
-    id: 'rent',
-    label: '租房',
-    description:
-      '你把自己住处的一间屋子租给对方住到某天：对方现在付清这段的房租，你答应让对方住到期满（对方答应后可在你住的地方搬进来）。到期前赶人或收了钱不让住，都可起诉。',
-    example: '把我家西屋租给李四住到第 30 天，房租 400 元',
-    parameters: [
-      { name: 'rent', label: '房租（元，现在付清）', unit: 'yuan' },
-      { name: 'room', label: '租哪间屋', unit: 'text' },
-      { name: 'until', label: '住到', unit: 'time' },
-    ],
-    legs: [
-      { kind: 'pay', from: 'counterparty', amount: '$rent' },
-      { kind: 'deed', from: 'proposer', text: '$room', due: '$until' },
-    ],
-  },
+  // The old `rent` template is gone from generation 2: renting a room is a `service-orders-v1`
+  // use-right order (S5/S6), not an agreements-v1 template. Opening tenancies and generation-1
+  // towns keep their historical records/replay paths untouched.
   {
     id: 'meet',
     label: '约见',

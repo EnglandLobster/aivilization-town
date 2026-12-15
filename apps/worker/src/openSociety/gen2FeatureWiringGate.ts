@@ -862,13 +862,13 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     feature: 'private-carriage-v1',
     wave: 'w3',
     summary:
-      'Private freight carriage quotes, consignment agreements and fuel-burning delivery in 组织/市集 Apps.',
+      'Generation-2 freight relocation goes through the unified service-order relocate effect using the private-carriage vehicles, routes and fuel; generation-1 towns keep the independent carriage quote/deliver menus.',
     evidence: [
       {
         kind: 'g2-menu',
-        file: W3_COMMERCE_PROVIDERS_FILE,
-        pattern: /feature\('carriage\.(?:quote|agree|deliver)'/u,
-        note: '组织 and 市集 Apps expose carriage.quote, carriage.agree and carriage.deliver handles',
+        file: 'apps/worker/src/openSociety/affordances/servicesProviders.ts',
+        pattern: /托运 \$\{commodity\}/u,
+        note: '市集 App books a service-order relocate with the carrier vehicle and fuel',
       },
     ],
   },
@@ -877,13 +877,13 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     feature: 'knowledge-transfer-v1',
     wave: 'w2b',
     summary:
-      'Registered inventions can be taught with bilateral consent and tuition settlement via 组织 App.',
+      'Generation-2 knowledge transfer runs as service-orders-v1 knowledge-access (copy or class); generation-1 towns keep the direct knowledge.teach/license path.',
     evidence: [
       {
         kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('knowledge\.teach'/u,
-        note: '组织 App exposes knowledge.teach handles',
+        file: 'apps/worker/src/openSociety/affordances/servicesProviders.ts',
+        pattern: /讲授产品工艺/u,
+        note: '组织 App exposes the teacher service-order class handle over held product definitions',
       },
     ],
   },

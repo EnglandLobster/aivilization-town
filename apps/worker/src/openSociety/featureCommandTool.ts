@@ -328,10 +328,27 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ...INTER_TOWN_FEATURE_OPERATIONS,
 ];
 
+/**
+ * S6: operations the generation-2 unified service order replaced. They remain callable in
+ * generation-1 towns (where `service-orders-v1` is off) and are refused by name when it is on.
+ */
+const SERVICE_ORDER_REPLACED_OPERATIONS: ReadonlySet<string> = new Set([
+  'carriage.fleet',
+  'carriage.quote',
+  'carriage.agree',
+  'carriage.deliver',
+  'knowledge.teach',
+  'knowledge.license',
+]);
+
 /** The operations a manifest's enabled W1/W2a keys expose, in registry order. */
 export function enabledFeatureOperations(enabled: readonly string[]): readonly FeatureOperation[] {
   const set = new Set(enabled);
-  return FEATURE_OPERATIONS.filter((operation) => set.has(operation.feature));
+  return FEATURE_OPERATIONS.filter(
+    (operation) =>
+      set.has(operation.feature) &&
+      !(set.has('service-orders-v1') && SERVICE_ORDER_REPLACED_OPERATIONS.has(operation.name)),
+  );
 }
 
 /** The operation names for the tool description, or the baseline four when nothing is enabled. */

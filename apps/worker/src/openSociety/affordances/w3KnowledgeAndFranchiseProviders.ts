@@ -167,8 +167,14 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
       }
 
       // --- 3. Knowledge Transfer (`knowledge-transfer-v1`) over inventions and product definitions ---
+      // Generation-2 towns with unified service orders teach/list product definitions through
+      // `service-orders-v1` (class or copy); the old teach/licence menu stays for generation 1.
       const registry = registryStateOf(w)?.registry;
-      if (hasW2b(c, 'knowledge-transfer-v1') && def?.w2b?.knowledgeTransfer !== undefined) {
+      if (
+        !hasIndustry(c, 'service-orders-v1') &&
+        hasW2b(c, 'knowledge-transfer-v1') &&
+        def?.w2b?.knowledgeTransfer !== undefined
+      ) {
         const heldLegacy = Object.values(registry?.records ?? {})
           .filter(
             (r) =>

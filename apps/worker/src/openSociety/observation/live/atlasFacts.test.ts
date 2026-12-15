@@ -197,3 +197,40 @@ test('a completed stock and its street address share one plot and one growth eve
       .find((s) => s.id === 'stock:house'),
   ).not.toHaveProperty('locationId');
 });
+
+test('service order events become one service fact on the map timeline', () => {
+  const { state } = town();
+  const event = createEventEnvelope({
+    ...base,
+    type: 'ServiceOfferPublished',
+    payload: {
+      offer: {
+        version: 'service-orders-v1',
+        offerId: 'offer-1',
+        providerId: 'r-1',
+        effect: {
+          kind: 'use-right',
+          asset: { kind: 'room', id: 'home-1' },
+          from: 0,
+          to: 100,
+        },
+        priceCents: 500,
+        active: true,
+        createdAt: 0,
+      },
+    } as const,
+  });
+  expect(atlasFacts(state, state, { worldEvents: [event] }, new Map())).toContainEqual({
+    kind: 'service',
+    id: 'offer-1',
+    change: 'offer-published',
+    providerId: 'r-1',
+    status: 'use-right',
+    amountCents: 500,
+    assetKind: 'room',
+    assetId: 'home-1',
+    locationId: 'home-1',
+    from: 0,
+    to: 100,
+  });
+});

@@ -369,6 +369,8 @@ export function createOpenSocietyManifest(input: {
   count?: number;
   seed?: string;
   policy?: OpenAgentPolicy;
+  /** The wake step guardrail for every wake class (default 40; see OpenAgentPolicy.maxCallsPerTurn). */
+  wakeStepGuardrail?: number;
   cityChannels?: boolean;
   life?: boolean;
   /**
@@ -1547,6 +1549,9 @@ export function createOpenSocietyManifest(input: {
               opportunityCadenceMs: rhythm.opportunityCadenceMs,
             }
           : DEFAULT_OPEN_AGENT_POLICY)),
+      ...(input.wakeStepGuardrail === undefined
+        ? {}
+        : { maxCallsPerTurn: input.wakeStepGuardrail }),
       ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
       ...(input.addressedWake ? { addressedWake: RESIDENT_ADDRESSED_WAKE_POLICY } : {}),
       ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),

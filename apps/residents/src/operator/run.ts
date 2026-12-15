@@ -136,8 +136,12 @@ export const runCommand: OperatorCommand = {
     '          gives every wake a bounded dossier instead of a conversation: one shared prefix for every resident, then',
     '          the dossier and the wake as plain text; the cold first request within AIVILIZATION_RESIDENT_COLD_TOKENS',
     '          (default 8000), later requests only append, up to ..._REQUEST_TOKENS (default 16000); also',
-    '          ..._DOSSIER_TOKENS 2600, ..._WAKE_TOKENS 1500, ..._TOOL_RESULT_CHARS 3000, ..._WAKE_STEPS 12,',
-    '          ..._REFERENCE index|full (default index: the town reference as a topic index)',
+    '          ..._DOSSIER_TOKENS 2600, ..._WAKE_TOKENS 1500, ..._TOOL_RESULT_CHARS 3000,',
+    '          ..._REFERENCE index|full (default index: the town reference as a topic index);',
+    '          AIVILIZATION_RESIDENT_WAKE_STEPS=N (default 40, or the town policy maxCallsPerTurn): one wake step',
+    '          guardrail for adult, child and reply wakes; also records at founding with init --wake-steps N',
+    '          [--wake-steps N] (default manifest policy maxCallsPerTurn = 40; or AIVILIZATION_RESIDENT_WAKE_STEPS=N):',
+    '          one wake step guardrail shared by adult, child and reply wakes; init --wake-steps records it',
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
     "          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's",
     '          stable facts (town-reference-v1); off only to compare runs without it',
@@ -184,7 +188,13 @@ export const runCommand: OperatorCommand = {
       ...(resolved.kind === 'opencode' ? { opencode: preflightOpenCode(resolved.executable) } : {}),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
     });
-    const { runtime, credentials } = openOperatorRuntime(root);
+    const wakeStepGuardrail =
+      values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
+    const { runtime, credentials } = openOperatorRuntime(
+      root,
+      undefined,
+      wakeStepGuardrail === undefined ? undefined : { wakeStepGuardrail },
+    );
     // A generation-2 town runs with memory-continuity-v1 unless the run says otherwise.
     const config = withTownMemoryDefault(resolved, runtime.manifest);
     if (routing !== undefined) {

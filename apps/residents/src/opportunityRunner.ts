@@ -102,13 +102,14 @@ export async function runResidentWake(input: {
 export function finishResidentWake(
   runtime: OpenSocietyRuntime,
   actorId: string,
-  result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId'>,
+  result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId' | 'loopStopped'>,
   handBack: boolean,
 ): ResidentTurn {
   return runtime.finishTurn(actorId, {
     status: result.status,
     summary: result.summary,
     ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
+    ...(result.loopStopped === undefined ? {} : { loopStopped: result.loopStopped }),
     ...(handBack && result.status === 'provider-error' ? { requeue: true as const } : {}),
   });
 }

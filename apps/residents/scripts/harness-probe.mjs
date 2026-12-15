@@ -564,7 +564,7 @@ function stepUse(wakes) {
   let limitedWakes = 0;
   for (const w of wakes) {
     const seenCalls = new Set();
-    const isLimited = w.end === 'step-limit';
+    const isLimited = w.end === 'step-limit' || w.end === 'budget-exhausted';
     if (isLimited) limitedWakes += 1;
     for (const m of w.tools) {
       const sig = `${m.tool}|${m.arguments}`;
@@ -1412,9 +1412,27 @@ function markdown(results) {
         ),
       );
   out.push(
+    row('碰到步数护栏的醒来', (r) => {
+      const n = (r.ends['step-limit'] ?? 0) + (r.ends['budget-exhausted'] ?? 0);
+      return `${n}（${pct(n, r.wakes)}）`;
+    }),
+  );
+  out.push(
     row(
-      '步数用完的醒来',
-      (r) => `${r.ends['step-limit'] ?? 0}（${pct(r.ends['step-limit'] ?? 0, r.wakes)}）`,
+      '打转被停的醒来',
+      (r) => `${r.ends['loop-stopped'] ?? 0}（${pct(r.ends['loop-stopped'] ?? 0, r.wakes)}）`,
+    ),
+  );
+  out.push(
+    row(
+      '自己用 wait 结束的醒来',
+      (r) => `${r.ends.waiting ?? 0}（${pct(r.ends.waiting ?? 0, r.wakes)}）`,
+    ),
+  );
+  out.push(
+    row(
+      '超时的醒来',
+      (r) => `${r.ends['time-limit'] ?? 0}（${pct(r.ends['time-limit'] ?? 0, r.wakes)}）`,
     ),
   );
   out.push(row('平均步数/醒来', (r) => r.meanSteps.toFixed(2)));

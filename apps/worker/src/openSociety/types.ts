@@ -245,8 +245,14 @@ export type ResidentTurn = {
   readonly sessionId?: string;
   /** The provider failed before any call and the opportunity was handed back for a retry. */
   readonly requeued?: true;
-  /** reply-wake-v1: a short wake to answer face-to-face speech, at most `maxSteps` calls. */
+  /** reply-wake-v1: a reply opportunity to answer face-to-face speech (policy maxSteps is its daily reservation). */
   readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
+  /** Repeated identical failing calls stopped this wake (`loop-stopped`); shown next wake. */
+  readonly loopStopped?: {
+    readonly tool: string;
+    readonly attempts: number;
+    readonly error?: string;
+  };
 };
 export type ResidentRuntimeState = {
   readonly actorId: string;

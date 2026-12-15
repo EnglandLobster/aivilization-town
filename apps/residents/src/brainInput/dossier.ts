@@ -34,8 +34,6 @@ export type DossierBudget = {
   readonly wakeTokens: number;
   /** One tool result kept in the wake's own messages, in characters. */
   readonly toolResultChars: number;
-  /** Most model steps in one wake (the town's own per-wake limit applies too). */
-  readonly maxSteps: number;
   /** The town reference in the prefix: its topic index (`index`) or its full text (`full`). */
   readonly reference: 'index' | 'full';
 };
@@ -49,7 +47,6 @@ export const DEFAULT_DOSSIER_BUDGET: DossierBudget = {
   dossierTokens: 2_600,
   wakeTokens: 1_500,
   toolResultChars: 3_000,
-  maxSteps: 12,
   reference: 'index',
 };
 
@@ -714,13 +711,18 @@ export function renderWake(
         item.type === 'illness',
     )
     .map((item) => criticalLine(oneLine(txt(item.summary ?? ''))));
+  const previousWakeNote =
+    typeof context.previousWakeNote === 'string' && context.previousWakeNote !== ''
+      ? context.previousWakeNote
+      : undefined;
   const why: LineItem[] = [
     urgentReason ? criticalLine(reasonLine) : reasonLine,
+    ...(previousWakeNote === undefined ? [] : [criticalLine(previousWakeNote)]),
     ...urgentInterrupts,
     ...(reply === undefined
       ? []
       : [
-          `这是一次简短的回话醒来，最多 ${txt(reply.maxSteps)} 步：可以当面回话（${isG2(context) ? 'say' : 'nearby_speak'}），可以记一笔笔记，也可以不回；不回时对方只看到你没说话。`,
+          `这是一次回话醒来：可以当面回话（${isG2(context) ? 'say' : 'nearby_speak'}），可以记一笔笔记，也可以不回；不回时对方只看到你没说话。`,
         ]),
   ];
   const menu = slotLines(context.placeMenu);

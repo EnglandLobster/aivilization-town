@@ -463,9 +463,16 @@ export function createTownManifest(
     readonly contactBook?: boolean;
     /** county-g2 at 40 only: experiment variants of the fishbowl (`CountyG2Variant`), applied in order. */
     readonly g2Variant?: readonly CountyG2Variant[];
+    /** The one wake step guardrail for every wake class (default 40). */
+    readonly wakeStepGuardrail?: number;
   } = {},
 ) {
-  const { profile = TOWN_PROFILE, contactBook, g2Variant, ...given } = input;
+  const { profile = TOWN_PROFILE, contactBook, g2Variant, wakeStepGuardrail, ...given } = input;
+  if (
+    wakeStepGuardrail !== undefined &&
+    (!Number.isSafeInteger(wakeStepGuardrail) || wakeStepGuardrail < 1)
+  )
+    throw Error('invalid-wake-step-guardrail');
   // The owner's ROI rule (2026-12-13): a generation-2 town founds without appointments and
   // following (deferred, registered in the wiring gate), whoever asks for them.
   const seed =
@@ -508,6 +515,7 @@ export function createTownManifest(
     profile === METRO_V4_PROFILE;
   const manifest = createOpenSocietyManifest({
     ...seed,
+    ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
     ...(county ? COUNTY_V2_COMMERCE : {}),

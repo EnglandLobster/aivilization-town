@@ -128,6 +128,8 @@ export const initCommand: OperatorCommand = {
     '          [--g2-variant no-circumstances|traits|no-contact-book|public-premium-0.5|1|2|5 (county-g2 --count 40 only: an',
     '          experiment arm of the fishbowl: without its opening circumstances; with personality adjectives; without the',
     '          contact book; public posts paid K times the private tier)]',
+    '          [--wake-steps N (the one wake step guardrail for every wake class, default 40; also overridable per run',
+    '          with AIVILIZATION_RESIDENT_WAKE_STEPS=N; a guardrail only, not a per-turn budget)]',
   ],
   run({ root, values }) {
     const { runtime } = openOperatorRuntime(root, foundingManifest(values));

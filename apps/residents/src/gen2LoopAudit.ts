@@ -14,6 +14,7 @@ import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
+import type { ChatCompletionClient } from '@aivilization/llm';
 import {
   ageDaysOf,
   createTownManifest,
@@ -38,6 +39,7 @@ import {
   type TownDefinition,
 } from '@aivilization/world';
 import { executeG2Tool } from './residentAgentToolsG2';
+import { runResidentAgentWake } from './residentAgentWake';
 import { GEN2_COMMONS_OUTWORK_LOOPS } from './gen2CommonsOutworkLoops';
 import { GEN2_W3_LOOPS } from './gen2W3Loops';
 import { GEN2_FISCAL_LOOP_DEFINITIONS } from './gen2FiscalLoops';
@@ -3912,7 +3914,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'lifecourse.working-age-and-child-mind',
     domain: '家庭',
     title:
-      '打工年龄按定义条款：不满 16 岁不能入职，16–18 岁只做轻活（不超过 4 小时、不做重活）；有心智的孩子醒来档案小、步数少',
+      '打工年龄按定义条款：不满 16 岁不能入职，16–18 岁只做轻活（不超过 4 小时、不做重活）；有心智的孩子醒来档案小、与其他醒来共用步数护栏',
     role: '少年 + 小学生',
     count: 150,
     run: async (h) => {
@@ -4011,17 +4013,20 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       const child = minors[0]!;
       const mind = lightMindOf(state(), child);
       const context = h.runtime.context(child) as {
-        mind?: { maxSteps: number; dossierTokens: number };
+        mind?: { dossierTokens: number; wakeTokens: number };
         budget?: { maxCallsPerTurn: number };
       };
+      const guardrail = h.runtime.manifest.policy.maxCallsPerTurn;
       const small =
         mind !== undefined &&
-        context.mind?.maxSteps === mind.maxSteps &&
-        context.budget?.maxCallsPerTurn === mind.maxSteps;
+        context.mind?.dossierTokens === mind.dossierTokens &&
+        context.mind?.wakeTokens === mind.wakeTokens &&
+        guardrail === 40 &&
+        context.budget?.maxCallsPerTurn === guardrail;
       h.record(
-        '孩子的心智小',
+        '孩子的心智小且共用同一个步数护栏',
         small,
-        `档案 ${context.mind?.dossierTokens ?? '—'} token、${context.budget?.maxCallsPerTurn ?? '—'} 步`,
+        `档案 ${context.mind?.dossierTokens ?? '—'}/${context.mind?.wakeTokens ?? '—'} token、护栏 ${context.budget?.maxCallsPerTurn ?? '—'} 步（默认 40，与成人/回话同源）`,
       );
       return !youngJoined &&
         !heavyJoined &&
@@ -5399,6 +5404,147 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       return withdraw.ok
         ? { ok: true }
         : { ok: false, step: '撤下告示', reason: 'withdraw-failed' };
+    },
+  },
+  {
+    id: 'harness.wake-guardrail-and-loop-stop',
+    domain: 'Harness',
+    title:
+      '步数护栏默认 40 且可按轮次设定；同一工具相同参数连续失败 3 次触发打转护栏并写进下次简报',
+    role: '脚本居民（假模型）',
+    withoutLife: true,
+    run: async (h) => {
+      // Default guardrail from the manifest policy, shared by every wake class via context.
+      const adult = h.adultIds()[0]!;
+      const defaultTurn = h.runtime.beginTurn(adult);
+      const defaultBudget = (h.runtime.context(adult) as { budget?: { maxCallsPerTurn?: number } })
+        .budget;
+      h.runtime.finishTurn(adult, { summary: '' });
+      const defaultOk =
+        defaultTurn.calls === 0 &&
+        h.runtime.manifest.policy.maxCallsPerTurn === 40 &&
+        defaultBudget?.maxCallsPerTurn === 40;
+      h.record(
+        '默认步数护栏 40',
+        defaultOk,
+        `manifest=${h.runtime.manifest.policy.maxCallsPerTurn}、context=${defaultBudget?.maxCallsPerTurn ?? '—'}`,
+      );
+
+      // Per-run/founding override: a town founded with wakeStepGuardrail=7 carries 7 to context.
+      const life = townV2LifeFeatures(1);
+      const overrideManifest = createTownManifest({
+        profile: 'county-g2',
+        count: 40,
+        seed: 'loop-wake-guardrail-override',
+        wakeStepGuardrail: 7,
+        body: life.body,
+        routines: life.routines,
+        interrupts: life.interrupts,
+        readableTime: life.readableTime,
+      });
+      const overrideDir = mkdtempSync(join(tmpdir(), 'g2-loop-guardrail-'));
+      let overrideOk = false;
+      let overrideSeen: string | number | undefined;
+      try {
+        const override = new OpenSocietyRuntime(overrideDir, overrideManifest);
+        try {
+          const actor = override.manifest.residents[0]!.id;
+          override.beginTurn(actor);
+          overrideSeen = (override.context(actor) as { budget?: { maxCallsPerTurn?: number } })
+            .budget?.maxCallsPerTurn;
+          override.finishTurn(actor, { summary: '' });
+          overrideOk = override.manifest.policy.maxCallsPerTurn === 7 && overrideSeen === 7;
+        } finally {
+          override.close();
+        }
+      } finally {
+        rmSync(overrideDir, { recursive: true, force: true });
+      }
+      h.record('可按轮次覆盖步数护栏', overrideOk, `manifest=7、context=${overrideSeen ?? '—'}`);
+
+      // Scripted resident: the same tool + identical arguments fail 3 times in a row; the loop
+      // guardrail stops it, asks once for the handoff, and the next brief truthfully says so.
+      let completions = 0;
+      const client: ChatCompletionClient = {
+        url: 'https://scripted.invalid/v1/chat/completions',
+        complete: () => {
+          completions++;
+          const tool = completions <= 3;
+          return Promise.resolve({
+            model: 'scripted',
+            finishReason: tool ? 'tool_calls' : 'stop',
+            attempts: 1,
+            usage: { promptTokens: 10, cachedPromptTokens: 0, completionTokens: 2 },
+            message: tool
+              ? {
+                  role: 'assistant' as const,
+                  content: null,
+                  toolCalls: [
+                    { id: `call-${completions}`, name: 'look', arguments: '{"app":"银行"}' },
+                  ],
+                }
+              : { role: 'assistant' as const, content: '交接：这个调用一直失败，先停下。' },
+          });
+        },
+      };
+      let invoked = 0;
+      const wake = await runResidentAgentWake(
+        {
+          client,
+          model: 'scripted',
+          connection: { endpoint: 'http://invalid', token: 't' },
+          invoke: () => {
+            invoked++;
+            return Promise.resolve({
+              ok: false,
+              error: 'town-http-400',
+              revision: 1,
+              simulationTime: 1,
+            });
+          },
+          actorId: adult,
+          signal: new AbortController().signal,
+          softDeadlinePassed: undefined,
+          now: () => 0,
+          maxSteps: 40,
+          maxCalls: 40,
+          compactTokens: 1_000_000,
+          hardLimitTokens: 1_000_000,
+          toolSet: 'gen2',
+        },
+        [{ role: 'user', content: '【此处可做】' }],
+      );
+      const loopOk =
+        wake.end === 'loop-stopped' &&
+        wake.loopStop?.tool === 'look' &&
+        wake.loopStop.attempts === 3 &&
+        invoked === 3 &&
+        completions === 4 &&
+        wake.summary === '交接：这个调用一直失败，先停下。';
+      h.record(
+        '同工具同参数连续失败 3 次触发打转护栏',
+        loopOk,
+        `end=${wake.end}、attempts=${wake.loopStop?.attempts ?? '—'}、调用=${invoked}、模型回复=${completions}`,
+      );
+
+      const turn = h.runtime.beginTurn(adult);
+      h.runtime.finishTurn(adult, {
+        summary: wake.summary,
+        ...(wake.loopStop === undefined ? {} : { loopStopped: wake.loopStop }),
+      });
+      h.runtime.beginTurn(adult);
+      const note = (h.runtime.context(adult) as { previousWakeNote?: string }).previousWakeNote;
+      h.runtime.finishTurn(adult, { summary: '' });
+      const noteOk =
+        note !== undefined &&
+        note.includes('连续 3 次') &&
+        note.includes('look') &&
+        note.includes('loop-stopped');
+      h.record('下次简报如实写明打转护栏', noteOk, note ?? '（没有）');
+
+      return defaultOk && overrideOk && loopOk && noteOk && turn.id.length > 0
+        ? { ok: true }
+        : { ok: false, step: '步数护栏与打转护栏', reason: 'wake-guardrail-not-held' };
     },
   },
   ...GEN2_W3_LOOPS,

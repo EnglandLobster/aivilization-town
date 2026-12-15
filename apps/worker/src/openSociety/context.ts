@@ -129,6 +129,7 @@ export function buildOpenResidentContext(
   actorId: string,
   policies: WorldCommandPolicies,
   observeMenu?: MenuObserver,
+  wakeStepGuardrail?: number,
 ) {
   const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
@@ -489,7 +490,18 @@ export function buildOpenResidentContext(
     reminderIndex: { total: reminders.length, expandedBy: 'town schedule list' },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
     // childhood-v1: a child's mind wakes small (the dossier size and steps).
-    ...(lightMindOf(state, actorId) === undefined ? {} : { mind: lightMindOf(state, actorId) }),
+    ...(() => {
+      const mind = lightMindOf(state, actorId);
+      return mind === undefined
+        ? {}
+        : {
+            mind: {
+              profile: mind.profile,
+              dossierTokens: mind.dossierTokens,
+              wakeTokens: mind.wakeTokens,
+            },
+          };
+    })(),
     ...(state.body === undefined || body === undefined ? {} : { body }),
     ...(routines === undefined ? {} : { routines }),
     ...(interrupts === undefined ? {} : { interrupts }),
@@ -529,6 +541,11 @@ export function buildOpenResidentContext(
       : {}),
     previousHandoff: lastTurn?.summary.slice(0, delivery.handoffChars) ?? null,
     previousHandoffTruncated: (lastTurn?.summary.length ?? 0) > delivery.handoffChars,
+    ...(lastTurn?.loopStopped === undefined
+      ? {}
+      : {
+          previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下（loop-stopped）；${lastTurn.loopStopped.error === undefined ? '' : `最后一次错误：${lastTurn.loopStopped.error.slice(0, 120)}。`}那不是正常收工。`,
+        }),
     // public-registries-v1: the signposts replace the static directory of city apps.
     ...(state.publicRegistries ? { signposts: publicSignposts(state, actorId) } : {}),
     // W4 city-app read views (RFC W4 §6 S11): present only when the town enabled W4 keys.
@@ -587,10 +604,9 @@ export function buildOpenResidentContext(
     // reply-wake-v1: this opportunity is a short wake to answer someone who spoke to me.
     ...(activeTurn?.replyWake === undefined ? {} : { replyWake: activeTurn.replyWake }),
     budget: {
-      maxCallsPerTurn:
-        activeTurn?.replyWake?.maxSteps ??
-        lightMindOf(state, actorId)?.maxSteps ??
-        policy.maxCallsPerTurn,
+      // One guardrail for every wake class, from the run/founding setting (manifest policy,
+      // overridden by the run's AIVILIZATION_RESIDENT_WAKE_STEPS); not a per-class budget.
+      maxCallsPerTurn: wakeStepGuardrail ?? policy.maxCallsPerTurn,
       usedCalls:
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
     },

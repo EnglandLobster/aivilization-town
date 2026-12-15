@@ -26,7 +26,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function town(count = 3, replyWake = true) {
+function town(count = 3, replyWake = true, wakeStepGuardrail?: number) {
   const root = mkdtempSync(join(tmpdir(), 'harness-social-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
@@ -44,6 +44,7 @@ function town(count = 3, replyWake = true) {
     marketStreet: true,
     nearby: true,
     residentMemory: true,
+    ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
   });
   const world = {
     ...base.initialWorld,
@@ -141,12 +142,42 @@ describe('reply wake', () => {
     expect(turn.replyWake).toEqual({ speakerId: a, maxSteps: 3 });
     const context = t.runtime.context(b);
     expect(context.replyWake).toEqual({ speakerId: a, maxSteps: 3 });
-    expect(context.budget.maxCallsPerTurn).toBe(3);
-    for (let i = 0; i < 3; i++) expect(t.call(b, 'nearby.look').ok).toBe(true);
+    // Every wake class uses the one guardrail (default 40), not the reply policy's old 3-step
+    // reservation.
+    expect(context.budget.maxCallsPerTurn).toBe(40);
+    for (let i = 0; i < 40; i++) expect(t.call(b, 'nearby.look').ok).toBe(true);
     expect(t.call(b, 'nearby.look').error).toBe('turn-budget-exhausted');
-    // Ending without a word is legal; the steps come out of the day's allowance.
+    // Ending without a word is legal; the calls come out of the day's allowance.
     t.runtime.finishTurn(b, { summary: '' });
-    expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(3);
+    expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(40);
+  });
+
+  test('the wake guardrail comes from the town policy and can be set at founding or run', () => {
+    const t = town(2, false, 7);
+    const [a] = t.ids as [string, string];
+    const turn = t.runtime.beginTurn(a);
+    expect(t.runtime.context(a).budget.maxCallsPerTurn).toBe(7);
+    for (let i = 0; i < 7; i++) expect(t.call(a, 'nearby.look').ok).toBe(true);
+    expect(t.call(a, 'nearby.look').error).toBe('turn-budget-exhausted');
+    t.runtime.finishTurn(a, { summary: '' });
+    expect(t.runtime.state.turns[turn.id]?.status).toBe('budget-exhausted');
+  });
+
+  test('a loop-stopped wake leaves a truthful line in the next wake brief', () => {
+    const t = town(2, false);
+    const [a] = t.ids as [string, string];
+    t.runtime.beginTurn(a);
+    t.runtime.finishTurn(a, {
+      summary: '停了。',
+      loopStopped: { tool: 'nearby.look', attempts: 3, error: 'unknown-place' },
+    });
+    t.runtime.beginTurn(a);
+    const context = t.runtime.context(a) as { previousWakeNote?: string };
+    expect(context.previousWakeNote).toContain('连续 3 次');
+    expect(context.previousWakeNote).toContain('nearby.look');
+    expect(context.previousWakeNote).toContain('loop-stopped');
+    expect(context.previousWakeNote).toContain('unknown-place');
+    t.runtime.finishTurn(a, { summary: '' });
   });
 
   test('a long back-and-forth, a crowd and a spent allowance wait for the next ordinary wake', () => {

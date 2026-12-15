@@ -54,7 +54,11 @@ import {
 } from './residentAgentBrief';
 import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
-import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
+import {
+  DEFAULT_WAKE_STEP_GUARDRAIL,
+  runResidentAgentWake,
+  type WakeOutcome,
+} from './residentAgentWake';
 import {
   completedPrefix,
   CONTEXT_OVERFLOW_REOPENED_NOTE,
@@ -117,7 +121,6 @@ export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 export const DEFAULT_COMPACT_TOKENS = 160_000;
 /** Prompt tokens at which a single wake is closed at once, leaving room to reply. */
 export const DEFAULT_HARD_LIMIT_TOKENS = 220_000;
-const DEFAULT_MAX_STEPS = 40;
 /** Top-level context fields a wake message states itself or the conversation already holds. */
 const NOT_DIFFED = new Set([
   'simulationTime',
@@ -125,6 +128,7 @@ const NOT_DIFFED = new Set([
   'wakeReason',
   'previousHandoff',
   'previousHandoffTruncated',
+  'previousWakeNote',
   // Stated in words: the full status header, the role changes and the person cards
   // (residentAgentBrief.ts).
   'standing',
@@ -267,6 +271,9 @@ function wakeStart(input: {
     standingChanges: changes,
     ...(people === undefined ? {} : { people }),
     ...(reply === undefined ? {} : { reply }),
+    ...(typeof context.previousWakeNote === 'string' && context.previousWakeNote !== ''
+      ? { previousWakeNote: context.previousWakeNote }
+      : {}),
     ...(context.clock === undefined ? {} : { clock: context.clock }),
     // Records of calls whose results the conversation holds are left out of both sides, so the
     // diff (still checked exact on what it covers) neither adds nor removes them.
@@ -382,7 +389,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       );
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
-        typeof budget?.maxCallsPerTurn === 'number' ? budget.maxCallsPerTurn : DEFAULT_MAX_STEPS;
+        typeof budget?.maxCallsPerTurn === 'number'
+          ? budget.maxCallsPerTurn
+          : DEFAULT_WAKE_STEP_GUARDRAIL;
       // The reference leads a conversation's first user message so the cached prefix (system
       // prompt, tools, then reference) is the same for every resident; a failed read omits it.
       let reference: TownReferenceText | undefined;
@@ -519,9 +528,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             ...(input.budget === undefined ? {} : { admission: input.budget }),
             now,
             maxSteps,
-            ...(typeof budget?.maxCallsPerTurn === 'number'
-              ? { maxCalls: budget.maxCallsPerTurn }
-              : {}),
+            maxCalls: maxSteps,
             compactTokens,
             hardLimitTokens,
             balanceOfPayments: balanceOfPaymentsFromContext(context),
@@ -745,6 +752,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         },
         usage: { ...usage, townCommands: commands },
         ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
+        wakeGuardrail: maxSteps,
         steps: wake.steps,
         messages: traceMessages({
           messages,
@@ -762,6 +770,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
         ...(requestRejected === undefined ? {} : { requestRejected }),
+        ...(wake.loopStop === undefined ? {} : { loopStopped: wake.loopStop }),
       };
     },
   };

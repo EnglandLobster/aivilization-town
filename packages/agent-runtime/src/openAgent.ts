@@ -356,12 +356,14 @@ export type OpenAgentInterruptsPolicy = {
 };
 /**
  * `reply-wake-v1` (resident-harness-v2): someone awake and present who is spoken to face to face
- * gets a short wake to answer, appended to their own conversation, under real costs:
+ * gets a reply opportunity, appended to their own conversation, under real costs:
  * - speech takes time: the listener can answer only after `speechMsPerChar` per character (at
  *   least `minSpeechMs`), aligned to the wake grid, so two people talking never freeze the clock;
- * - a reply wake runs at most `maxSteps` tool calls, charged to the listener's daily attention
- *   allowance (`dailySteps`, larger for a role holder whose office or business means being sought
- *   out); a speaker on the listener's interrupt-filter exception list is not refused by it;
+ * - a reply wake's calls are charged to the listener's daily attention allowance (`dailySteps`,
+ *   larger for a role holder whose office or business means being sought out; `maxSteps` is its
+ *   admission reservation), and its tool guardrail is the town's `maxCallsPerTurn` like every
+ *   other wake (default 40); a speaker on the listener's interrupt-filter exception list is not
+ *   refused by it;
  * - beyond `pairLines` lines from one speaker within `pairWindowMs`, speech to more than
  *   `maxAddressees` listeners, or `maxPerHour` reply wakes in a simulated hour (the runner's fuse),
  *   the words wait for the listener's next ordinary wake; nothing is lost and the speaker is told.

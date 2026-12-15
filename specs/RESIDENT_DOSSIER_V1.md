@@ -15,8 +15,13 @@
 - 预算（`DossierBudget`，全部可配置，环境变量前缀 `AIVILIZATION_RESIDENT_`）：一次醒来的第一个请求是冷读，按
   `COLD_TOKENS`（默认 8000）装；之后的请求只追加，最多到 `REQUEST_TOKENS`（默认 16000），超过时一次性把较早的
   结果让掉、回到冷预算，再继续只追加。档案和醒来段分前缀剩下的部分（最多 `DOSSIER_TOKENS` 2600、
-  `WAKE_TOKENS` 1500）；一条工具结果 `TOOL_RESULT_CHARS` 3000 字符；一次醒来最多 `WAKE_STEPS` 12 步；
-  镇参考 `REFERENCE` 默认只放索引（`index`），可改全文（`full`）。
+  `WAKE_TOKENS` 1500）；一条工具结果 `TOOL_RESULT_CHARS` 3000 字符；镇参考 `REFERENCE` 默认只放索引（`index`），
+  可改全文（`full`）。
+- 步数护栏不是预算：`OpenAgentPolicy.maxCallsPerTurn`（默认 40）对成人、孩子、回话醒来统一生效，镇侧
+  `runtime` 检查与居民驱动经 `context.budget.maxCallsPerTurn` 共用这一个来源。可在开局用 `init --wake-steps N`
+  写入 manifest，或在运行轮次用 `AIVILIZATION_RESIDENT_WAKE_STEPS=N` 覆盖；提示词和简报不再写“最多几步”或
+  剩余步数，只说事办完用 `wait`/回复交接。防打转护栏：同一次醒来里同工具同参数连续失败 3 次即结束醒来
+  （`loop-stopped`），并在下次简报如实写一句发生了什么。
 - 为什么按冷读定预算（2026-12-12 小模型服务实测，Qwen4-35B-A3B on Strata）：前缀缓存只在单个槽位内有效、没有
   跨请求的全局前缀池，16k 冷输入约 5 s prefill；所以冷读的大小决定吞吐，而同一次醒来里只追加不改写的请求能吃到
   槽位内缓存。共享静态前缀照做，为将来换成有全局前缀缓存的服务（vLLM、SGLang）准备，但不假设现网能命中。

@@ -45,7 +45,7 @@ import {
   residentDeathCause,
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
-import { capacityRefusal, hasMindToWake, lightMindOf } from './lifeCourseV2/legalCapacity';
+import { capacityRefusal, hasMindToWake } from './lifeCourseV2/legalCapacity';
 import {
   careForWard,
   guardianOfWard,
@@ -340,6 +340,8 @@ export class OpenSocietyRuntime {
   readonly townDefinition: TownDefinition;
   /** A reopened town drains prepared body work once, before it admits time or a new command. */
   private bodyRecoveryPending = true;
+  /** The wake guardrail (default 40) shared by every wake class, resident and town side. */
+  private readonly wakeStepGuardrail: number;
   /** The latest day the children's keep was settled (the journal guards a restart). */
   private wardSupportDay = -1;
   private recoveringBody = false;
@@ -454,6 +456,7 @@ export class OpenSocietyRuntime {
     rootDir: string,
     manifest?: OpenSocietyManifest,
     storage?: OpenSocietyJournalStorage,
+    options: { readonly wakeStepGuardrail?: number } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
@@ -461,6 +464,21 @@ export class OpenSocietyRuntime {
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     try {
       this.townDefinition = verifiedTownDefinition(this.manifest);
+      const envGuardrail = process.env.AIVILIZATION_RESIDENT_WAKE_STEPS;
+      const fromEnv =
+        envGuardrail === undefined || envGuardrail === ''
+          ? undefined
+          : (() => {
+              const parsed = Number(envGuardrail);
+              if (!Number.isSafeInteger(parsed) || parsed < 1)
+                throw new Error('AIVILIZATION_RESIDENT_WAKE_STEPS must be a positive integer');
+              return parsed;
+            })();
+      const guardrail =
+        options.wakeStepGuardrail ?? fromEnv ?? this.manifest.policy.maxCallsPerTurn;
+      if (!Number.isSafeInteger(guardrail) || guardrail < 1)
+        throw new Error('invalid-wake-step-guardrail');
+      this.wakeStepGuardrail = guardrail;
       if (
         this.manifest.canonicalPolicyContinuation &&
         this.manifest.provenance.worldPolicyAdapter !== 'canonical-policy-continuation-v1'
@@ -848,6 +866,7 @@ export class OpenSocietyRuntime {
       actorId,
       this.policies(),
       (items, lines) => this.rememberMenuTerms(actorId, items, lines),
+      this.wakeStepGuardrail,
     );
     // money-cents-v1: the resident reads world amounts in 元.
     return residentMoneyView(
@@ -989,6 +1008,8 @@ export class OpenSocietyRuntime {
       summary: string;
       status?: 'completed' | 'provider-error';
       sessionId?: string;
+      /** Repeated identical failing calls stopped this wake; kept for the next brief. */
+      loopStopped?: ResidentTurn['loopStopped'];
       /**
        * The provider failed before the resident made any call: keep their wake time and reason so
        * the same opportunity is retried, instead of pushing them a whole interval later. Callers
@@ -1005,6 +1026,7 @@ export class OpenSocietyRuntime {
       summary: string;
       status?: 'completed' | 'provider-error';
       sessionId?: string;
+      loopStopped?: ResidentTurn['loopStopped'];
       requeue?: true;
     },
   ): ResidentTurn {
@@ -1102,6 +1124,7 @@ export class OpenSocietyRuntime {
         : {}),
       nextWakeAt,
       ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      ...(input.loopStopped === undefined ? {} : { loopStopped: input.loopStopped }),
     };
     // reply-wake-v1: a reply wake's calls (at least one step) come out of the day's allowance.
     const attention =
@@ -1346,13 +1369,7 @@ export class OpenSocietyRuntime {
     const turn = unattended ? undefined : activeTurn;
     if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
-    if (
-      turn !== undefined &&
-      turn.calls >=
-        (turn.replyWake?.maxSteps ??
-          lightMindOf(this.state, actorId)?.maxSteps ??
-          this.manifest.policy.maxCallsPerTurn)
-    ) {
+    if (turn !== undefined && turn.calls >= this.wakeStepGuardrail) {
       this.systemCommit(
         actorId,
         `${turn.id}-budget`,

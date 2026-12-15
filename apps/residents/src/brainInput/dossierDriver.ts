@@ -9,7 +9,7 @@ import {
 import { fetchTownReference, RESIDENT_AGENT_DRIVER_VERSION } from '../residentAgent';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from '../residentAgentTrace';
-import { runResidentAgentWake } from '../residentAgentWake';
+import { DEFAULT_WAKE_STEP_GUARDRAIL, runResidentAgentWake } from '../residentAgentWake';
 import type { TownReferenceText } from '../residentConversation';
 import type { RequestRejection, ResidentDriver } from '../residentWakeResult';
 import type { TownConnection } from '../townConnection';
@@ -253,12 +253,12 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const prefix = dossierPrefix(toolSet, child === undefined ? undefined : 'light');
       const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
-      const maxSteps = Math.min(
-        budget.maxSteps,
+      // One guardrail for every wake class, set by the town/run context (same source as the
+      // town-side cap); the driver's own budget has no separate step cap.
+      const maxSteps =
         typeof contextBudget?.maxCallsPerTurn === 'number'
           ? contextBudget.maxCallsPerTurn
-          : budget.maxSteps,
-      );
+          : DEFAULT_WAKE_STEP_GUARDRAIL;
       let reference: TownReferenceText | undefined;
       let referenceError: string | undefined;
       try {
@@ -330,9 +330,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ...(input.budget === undefined ? {} : { admission: input.budget }),
           now,
           maxSteps,
-          ...(typeof contextBudget?.maxCallsPerTurn === 'number'
-            ? { maxCalls: contextBudget.maxCallsPerTurn }
-            : {}),
+          maxCalls: maxSteps,
           // The budget is held by `fit`; no conversation is compacted or closed for its size.
           compactTokens: Number.MAX_SAFE_INTEGER,
           hardLimitTokens: Number.MAX_SAFE_INTEGER,
@@ -484,6 +482,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           promptSha256: prefix.sha256,
           dossierVersion: RESIDENT_DOSSIER_VERSION,
           budget,
+          wakeGuardrail: maxSteps,
           transport: RESIDENT_CLI_VERSION,
           skillVersion: residentSkillVersionForContext(context),
           townReference:
@@ -552,6 +551,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
         ...(requestRejected === undefined ? {} : { requestRejected }),
+        ...(wake.loopStop === undefined ? {} : { loopStopped: wake.loopStop }),
       };
     },
   };

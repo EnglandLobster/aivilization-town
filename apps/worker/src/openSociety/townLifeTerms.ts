@@ -107,11 +107,12 @@ export const TOWN_LIFE_ROUTINES: OpenAgentRoutinesPolicy = {
 };
 
 /**
- * `reply-wake-v1` terms a `--reply-wake` town is founded with (resident-harness-v2): a reply wake of
- * at most 3 calls; speech takes 0.6 s a character (at least a minute) before the listener can
- * answer; 12 reply-wake steps a day, 36 for a role holder; at most 4 lines from one speaker in an
- * hour, speech to at most 2 listeners and 4 reply wakes an hour wake anyone, the rest waits for the next ordinary
- * wake. Evidence level: `脚本`.
+ * `reply-wake-v1` terms a `--reply-wake` town is founded with (resident-harness-v2): speech takes
+ * 0.6 s a character (at least a minute) before the listener can answer; 12 reply-wake steps a day,
+ * 36 for a role holder (maxSteps is the ledger admission reservation; the wake's own step guardrail
+ * is the town policy maxCallsPerTurn, default 40, shared with adult and child wakes); at most 4
+ * lines from one speaker in an hour, speech to at most 2 listeners and 4 reply wakes an hour wake
+ * anyone, the rest waits for the next ordinary wake. Evidence level: `脚本`.
  */
 export const TOWN_REPLY_WAKE: OpenAgentReplyWakePolicy = {
   version: REPLY_WAKE_POLICY_VERSION,

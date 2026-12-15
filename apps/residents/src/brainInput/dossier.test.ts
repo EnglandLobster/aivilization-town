@@ -156,7 +156,6 @@ test('a long wake: the cold request fits its budget, later ones append, and a re
     ...DEFAULT_DOSSIER_BUDGET,
     coldTokens: 6_000,
     requestTokens: 12_000,
-    maxSteps: 30,
   };
   const p = provider(25);
   const result = await wake(driver(p.client, budget), context('r1', '李四'), 'turn-1');
@@ -275,8 +274,8 @@ test('the dossier prompt and tools are pinned to their version and snapshotted',
     version: RESIDENT_DOSSIER_PROMPT_VERSION,
     sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
   }).toEqual({
-    version: 'resident-dossier-prompt-v2',
-    sha256: '441cea5d06cf22972032c1f02c82379c5ce4c43e2f6c61d3eed3fa397fb84d56',
+    version: 'resident-dossier-prompt-v3',
+    sha256: '2f4c70392b1bc3b59a1a0b4c40854d5c488aedf5fc1edf454b09a9d805da5e4b',
   });
   await expect(RESIDENT_DOSSIER_SYSTEM_PROMPT).toMatchFileSnapshot(
     `./__snapshots__/${RESIDENT_DOSSIER_PROMPT_VERSION}.txt`,
@@ -342,8 +341,24 @@ test('a gen2 town: the dossier offers the generation-2 tools and runs look as af
     expect(requests[0]!.tools).toContain(name);
   expect(requests[0]!.tools).not.toContain('city_observe');
   expect(invoked).toEqual([{ name: 'affordances.look', arguments: { app: '银行' } }]);
-  // Live run 2: residents kept calling after their budget was spent; each step says what is left.
-  expect(requests[1]!.last).toContain('本次醒来还剩');
+  // The guardrail is silent: tool results no longer count down steps or advertise a budget.
+  expect(requests[1]!.last).not.toContain('本次醒来还剩');
+  expect(requests[0]!.system).not.toMatch(/step limit/iu);
+});
+
+test('the next brief truthfully says a wake was stopped by the repeat guardrail', () => {
+  const wake = renderWake(
+    {
+      ...context('r1', '李四'),
+      toolSet: 'gen2',
+      previousWakeNote:
+        '上次醒来因为连续 3 次用完全相同的参数调用「look」都失败，被护栏停下（loop-stopped）；最后一次错误：unknown-place。那不是正常收工。',
+    },
+    1000,
+  );
+  expect(wake.text).toContain('连续 3 次');
+  expect(wake.text).toContain('look');
+  expect(wake.text).toContain('loop-stopped');
 });
 
 test('a gen2 wake shows the whole place menu when the part has room, and each app count', () => {

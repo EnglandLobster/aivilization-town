@@ -24,6 +24,12 @@ export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
    * closed the conversation; the next wake opens a new one.
    */
   readonly requestRejected?: RequestRejection;
+  /** The repeat guardrail stopped this wake (`end: 'loop-stopped'`); carried to the next brief. */
+  readonly loopStopped?: {
+    readonly tool: string;
+    readonly attempts: number;
+    readonly error?: string;
+  };
 };
 /**
  * An open-agent driver whose result may carry `requestRejected`. `budget` is the wake's time

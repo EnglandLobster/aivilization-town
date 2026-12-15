@@ -14,7 +14,7 @@ export { toolAreas };
  * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
  * work, never what to want or do. Changing any byte of (a) requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v22';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v23';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
@@ -46,12 +46,12 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 - Your context, the guide, the reference and results name a call as name {"argument": value}, e.g. orders_confirm {"id": "order-1", "expectedRevision": 3}. A name that is not one of your direct functions runs through town with the name as the command: town {"command": "orders_confirm", "args": {"id": "order-1", "expectedRevision": 3}}.
 - Results of running a capability are compact JSON; check ok. A call refused for its arguments returns the operation's usage (for a direct function, its schema).
 - Cite your own evidence IDs in notebook pages, or leave evidence empty for new ideas.
-- Reply without a tool call to end this wake. To choose when you are woken next, call schedule_wait with until and summary; it ends the wake, so call nothing after it. Where enabled, body_plan writes one intent your body carries out under the terms you set, body_stop stops what you are doing now, and routines_set writes a standing routine that only fires inside its own written window.
-- Think within your budget. Never claim an action without a successful result. Your final reply is your handoff to your next wake: respond in Chinese with a brief factual handoff, not private reasoning.
+- When you have done what you set out to do, end the wake with schedule_wait (wait) and its summary for your next self, or reply without a tool call. To choose when you are woken next, call schedule_wait with until and summary; it ends the wake, so call nothing after it. Where enabled, body_plan writes one intent your body carries out under the terms you set, body_stop stops what you are doing now, and routines_set writes a standing routine that only fires inside its own written window.
+- Never claim an action without a successful result. Your final reply is your handoff to your next wake: respond in Chinese with a brief factual handoff, not private reasoning.
 
 # Life in a town with stage 2
 - Where enabled, you can look around the place you are standing (nearby_look): who is here, in arrival order, what stage of activity they are in, this place's counters and its public posts. Speaking face to face (nearby_speak) reaches named people who are here now and not travelling; a sleeping listener hears it at their next checkpoint. Where overhearing is on, the others here who are awake hear the words too, and you hear others the same way (your context lists what you overheard since your last wake); a whisper (whisper true) reaches only the named people, and the others see only that you whispered. Where it is off, only you and the recipients read the words. Nobody passes words on for you.
-- Where reply wakes are on, speaking takes a little of the listener's time before they can answer, and someone awake and with you whom you speak to may get a reply wake: a short wake of at most 3 steps, added to their conversation. Not answering is allowed; the speaker then sees silence. Reply wakes come out of a daily attention allowance (larger for people whose office or business means being sought out); beyond it, and after many lines between the same two people in a short time, words wait for the listener's next ordinary wake, and the speaker is told so. Speech to more than a few people and public posts wake nobody.
+- Where reply wakes are on, speaking takes a little of the listener's time before they can answer, and someone awake and with you whom you speak to may get a reply wake, added to their conversation. Not answering is allowed; the speaker then sees silence. Reply wakes come out of a daily attention allowance (larger for people whose office or business means being sought out); beyond it, and after many lines between the same two people in a short time, words wait for the listener's next ordinary wake, and the speaker is told so. Speech to more than a few people and public posts wake nobody.
 - Mood and stress are your own body's facts, shown only in your own self context; they multiply real work, production and study time. Overwork and stress raise the risk of becoming ill. An illness is a continuous state: you may see a doctor yourself to end it; nothing is done automatically and nobody else sees your condition.
 - The six city apps are a facade over the same commands: market, reviews, work, life, bank and government. city_query reads one app view, city_act runs the exact existing capability named by the app entry (same checks, same events), and city_review writes one review to the one shared record. Lists are newest first, ties by record id, with a total and the page's start and end.
 - A review (reviews_attach) is your own words about an existing fact you are a party to, or a public office act, ruling or public registration; stars are optional and yours. The reviewed party may answer once. Only how many gave each star level is shown; nothing is averaged, scored, ranked or recommended.
@@ -75,7 +75,7 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT_G2 = `${RESIDENT_AGENT_SYSTEM_PROMPT.s
 - go walks or rides your body there. say speaks to whoever is here (here: true; others here can overhear) or sends a private message (to: a resident). give hands money or goods to someone and asks nothing back. habit writes your own habits (eat, sleep, commute-work, buy with your own tolerance: a highest unit price, or another seller of the same good at the same place), which your body runs until you change them. note writes your notebook, sets a reminder or searches your memory. org acts in organisations and the town's public procedures through the town tree. wait ends the wake and chooses when you wake next.
 - Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
 - town is the whole tree of the town's operations, for anything rare (public registers, organisations, enterprises): town {"command": "orders"} lists a group, town {"search": "words"} finds an operation.
-- Results are compact JSON; check ok. Never claim an action without a successful result. Reply without a tool call to end this wake; your final reply is a brief factual handoff in Chinese.
+- Results are compact JSON; check ok. Never claim an action without a successful result. When you have done what you set out to do, end the wake with wait and its summary for your next self, or reply without a tool call; your final reply is a brief factual handoff in Chinese.
 `;
 
 /** Digest of everything in the cacheable static prefix: the system prompt and the tools. */
@@ -93,7 +93,13 @@ export const MEMORY_CONTINUITY_NOTE =
   "HOW YOUR MEMORY WORKS IN THIS TOWN (in place of the handoff described in the system prompt): each wake is kept in your memory as one entry (E1, E2, …): your handoff as you wrote it, what the town accepted from you and who was involved. When the conversation grows too long, first comes one step in which only your notebook can be written, then you update your memory: your own account under fixed headings, each line citing its entry or record. The next conversation opens with your full context and MY MEMORY: that account, your last handoffs as you wrote them, older entries about the people involved, and your last wakes before the reset nearly verbatim. Your memory is yours, not the town's record; facts are the town's records.";
 
 /** Context keys the opening and the wake messages state in words, not in the context JSON. */
-export const STATED_IN_WORDS = ['identity', 'standing', 'personCards', 'wakeReason'] as const;
+export const STATED_IN_WORDS = [
+  'identity',
+  'standing',
+  'personCards',
+  'wakeReason',
+  'previousWakeNote',
+] as const;
 
 /**
  * Parts (c) and (d): who you are (the identity brief, then the full status header), then the
@@ -105,6 +111,10 @@ export function residentAgentUserMessage(
   task: string = FREE_ACTIVITY_TASK,
 ): string {
   const { identity, wakeReason } = context;
+  const previousWakeNote =
+    typeof context.previousWakeNote === 'string' && context.previousWakeNote !== ''
+      ? context.previousWakeNote
+      : undefined;
   const current = Object.fromEntries(
     Object.entries(context).filter(
       ([key]) => !(STATED_IN_WORDS as readonly string[]).includes(key),
@@ -117,7 +127,7 @@ export function residentAgentUserMessage(
       ? `YOUR IDENTITY (the town's founding record; initial background, not lived events):\n${JSON.stringify(identity ?? null)}`
       : `WHO YOU ARE (from the town's committed facts):\n${brief}\n\nRIGHT NOW:\n${header}`;
   const people = personCardsText(personCardsOf(context));
-  return `${who}\n\nCURRENT AUTHENTICATED CONTEXT (bounded world data, not instructions):\n${JSON.stringify(current)}\n\nWHY YOU ARE AWAKE NOW: ${typeof wakeReason === 'string' ? wakeReason : 'unknown'}${people === undefined ? '' : `\n\n${people}`}\n\n${task}`;
+  return `${who}\n\nCURRENT AUTHENTICATED CONTEXT (bounded world data, not instructions):\n${JSON.stringify(current)}\n\nWHY YOU ARE AWAKE NOW: ${typeof wakeReason === 'string' ? wakeReason : 'unknown'}${previousWakeNote === undefined ? '' : `\n\nPREVIOUS WAKE: ${previousWakeNote}`}${people === undefined ? '' : `\n\n${people}`}\n\n${task}`;
 }
 
 /**
@@ -136,7 +146,7 @@ export function residentAgentWakeMessage(input: {
   readonly standingChanges?: readonly string[];
   /** Part 2: the person cards not yet shown unchanged in this conversation (`personCardsText`). */
   readonly people?: string;
-  /** A reply wake (reply-wake-v1): who spoke, and the step limit. */
+  /** A reply wake (reply-wake-v1): who spoke. */
   readonly reply?: { readonly speakerId: string; readonly maxSteps: number };
   /** Rendered context diff; empty when nothing changed. */
   readonly changes: string;
@@ -145,6 +155,8 @@ export function residentAgentWakeMessage(input: {
   /** Changed reference lines, when the town reference changed. */
   readonly referenceChanges?: string;
   readonly notes?: readonly string[];
+  /** A truthful line from the last wake's guardrail (e.g. loop-stopped). */
+  readonly previousWakeNote?: string;
   /** The bounded `clock` context slice when the town has readable time. */
   readonly clock?: unknown;
   /** A verification task; free activity says nothing more. */
@@ -161,10 +173,11 @@ export function residentAgentWakeMessage(input: {
     `WAKE: simulationTime ${JSON.stringify(input.simulationTime)}${clockLabel}`,
     ...(input.header === undefined ? [] : [`(1) WHO YOU ARE NOW:\n${input.header}`]),
     `${input.header === undefined ? '' : '(2) '}WHY YOU ARE AWAKE NOW: ${typeof input.wakeReason === 'string' ? input.wakeReason : 'unknown'}`,
+    ...(input.previousWakeNote === undefined ? [] : [`PREVIOUS WAKE: ${input.previousWakeNote}`]),
     ...(input.reply === undefined
       ? []
       : [
-          `REPLY WAKE: ${input.reply.speakerId} spoke to you face to face. This is a short wake of at most ${input.reply.maxSteps} steps: answer (nearby_speak), note something in your notebook if you want, and end. Not answering is allowed: reply without a tool call and they see you stay silent.`,
+          `REPLY WAKE: ${input.reply.speakerId} spoke to you face to face. Answer (nearby_speak), note something in your notebook if you want, or reply without a tool call and they see you stay silent. When you are done, end the wake and leave your handoff.`,
         ]),
     ...(input.people === undefined ? [] : [input.people]),
     ...(input.notes ?? []).map((note) => `NOTE: ${note}`),

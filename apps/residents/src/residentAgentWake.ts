@@ -21,10 +21,11 @@ import type { TownConnection } from './townConnection';
 
 /**
  * One wake of the native resident: completions and tool execution over a message list that
- * already ends with the wake's user message, until the resident replies, waits, or a limit (the
- * budget, the step limit, the hard size limit, or the soft deadline passed at the end of a step)
- * closes the wake with one completion without tools that asks for the handoff; then, past the
- * compaction threshold, the handoff the next conversation opens with. A provider answer that the
+ * already ends with the wake's user message, until the resident replies, waits, or a guardrail
+ * (the one step guardrail, the repeated-failure guardrail, the hard size limit, or the soft
+ * deadline passed at the end of a step) closes the wake with one completion without tools that
+ * asks for the handoff; then, past the compaction threshold, the handoff the next conversation
+ * opens with. A provider answer that the
  * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
  * the caller's decision. A refusal of what was sent (`rejection: 'request'`, a 4xx other than one
  * about access or timing) also sets `compactNext`. The caller owns the conversation and the trace; this only grows
@@ -47,6 +48,10 @@ class ProviderFailure extends Error {
 const CHARS_PER_TOKEN = 3;
 /** Cap on one tool result kept in the conversation; the runtime bounds results at 24,000 data characters. */
 export const MAX_TOOL_OUTPUT_CHARS = 24_000;
+/** Default wake step guardrail (the one limit for adult, child and reply wakes). */
+export const DEFAULT_WAKE_STEP_GUARDRAIL = 40;
+/** Identical failing tool calls in a row within one wake before the loop guardrail stops it. */
+export const REPEATED_FAILURE_GUARDRAIL = 3;
 const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 
@@ -167,18 +172,26 @@ const NOT_A_REFUSAL = [408, 429];
  */
 export type WakeRejection = 'access' | 'request';
 
+export type LoopStop = {
+  readonly tool: string;
+  readonly attempts: number;
+  readonly error?: string;
+};
+
 /** The message that closes a wake at a limit before its handoff. */
-function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
-  return limit === 'time-limit'
-    ? 'WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. Reply with your brief handoff.'
-    : `WAKE ENDED (${limit}): no more tools can run now. Reply with your brief handoff.`;
+function wakeEnded(limit: 'step-limit' | 'loop-stopped' | 'time-limit', loop?: LoopStop): string {
+  if (limit === 'time-limit')
+    return 'WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. Reply with your brief handoff.';
+  if (limit === 'loop-stopped')
+    return `WAKE ENDED (loop-stopped): the same tool (${loop?.tool ?? 'tool'}) failed ${loop?.attempts ?? REPEATED_FAILURE_GUARDRAIL} times in a row with identical arguments, so the loop guardrail stopped this wake. No more tools can run now. Reply with your brief handoff.`;
+  return 'WAKE ENDED (step-limit): the wake step guardrail was reached, so no more tools can run now. Reply with your brief handoff.';
 }
 
 export type WakeEnd =
   | 'reply'
   | 'waiting'
-  | 'budget-exhausted'
   | 'step-limit'
+  | 'loop-stopped'
   | 'time-limit'
   | 'conversation-full'
   /** The provider answered that the conversation is larger than the model's context. */
@@ -216,12 +229,13 @@ type WakeInput = {
   readonly signal: AbortSignal;
   /**
    * True once the wake's soft deadline has passed: a step that completes after it closes the wake
-   * as the step limit does. A step in progress runs on. Undefined: no soft deadline.
+   * as the step guardrail does. A step in progress runs on. Undefined: no soft deadline.
    */
   readonly softDeadlinePassed: (() => boolean) | undefined;
   /** The wake's class and admission clock at the model gateway (`model-gateway-v1`). */
   readonly admission?: ModelAdmission;
   readonly now: () => number;
+  /** The one wake guardrail (default 40), not a per-turn budget. */
   readonly maxSteps: number;
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
@@ -241,10 +255,7 @@ type WakeInput = {
   readonly fit?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
   /** gen2: the town's tool set (its context's `toolSet`). */
   readonly toolSet?: 'gen2';
-  /**
-   * gen2: the town's call budget for this wake (the turn's `maxCallsPerTurn`, or a reply wake's
-   * steps): each step's last result says how many steps are left, the lesser of the two.
-   */
+  /** Optional call-count copy of the same guardrail (kept for the town's refusal path). */
   readonly maxCalls?: number;
   /**
    * memory-continuity-v1: what the resident is asked for when the conversation closes, in place
@@ -284,6 +295,8 @@ export type WakeOutcome = {
   readonly closingText?: string;
   /** Length of `messages` before the closing began (the notebook step), when it did. */
   readonly closingAt?: number;
+  /** Set when identical failing calls in a row stopped the wake (`end: 'loop-stopped'`). */
+  readonly loopStop?: LoopStop;
 };
 type WakeStep = {
   readonly completeAt: number;
@@ -307,6 +320,23 @@ const errorOf = (content: string): unknown => {
     return (JSON.parse(content) as { error?: unknown } | null)?.error;
   } catch {
     return undefined;
+  }
+};
+const sortKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, entry]) => [key, sortKeys(entry)]),
+  );
+};
+/** Exact arguments for the repeat guardrail: equal JSON objects are equal regardless of key order. */
+const canonicalArguments = (raw: string): string => {
+  try {
+    return JSON.stringify(sortKeys(JSON.parse(raw)));
+  } catch {
+    return raw.trim();
   }
 };
 function addUsage(total: WakeUsage, usage: ChatCompletionUsage | undefined) {
@@ -364,9 +394,18 @@ export async function runResidentAgentWake(
     answered = request.requestId;
     return result;
   };
-  // After the budget, step limit, soft deadline or hard size limit, one completion without tools
-  // asks for the handoff.
-  let closing: 'budget-exhausted' | 'step-limit' | 'time-limit' | 'conversation-full' | undefined;
+  // After the step guardrail, loop guardrail, soft deadline or hard size limit, one completion
+  // without tools asks for the handoff.
+  let closing: 'step-limit' | 'loop-stopped' | 'time-limit' | 'conversation-full' | undefined;
+  let lastLoopFailure:
+    | {
+        readonly signature: string;
+        readonly attempts: number;
+        readonly tool: string;
+        readonly error?: string;
+      }
+    | undefined;
+  let loopStop: LoopStop | undefined;
   // A message appended after the last completion counts toward the conversation's size at
   // once (estimated), so a step whose results are large reaches the hard limit at that step,
   // not one completion later; the next completion's usage replaces the estimate.
@@ -468,9 +507,9 @@ export async function runResidentAgentWake(
         end = closing ?? 'reply';
         break;
       }
-      let stop: 'waiting' | 'budget-exhausted' | undefined;
+      let stop: 'waiting' | 'step-limit' | 'loop-stopped' | undefined;
       // A reply cut at the output limit may hold truncated arguments or lack its last calls:
-      // none of its calls runs, and the step counts against the step limit like any other.
+      // none of its calls runs, and the step counts against the guardrail like any other.
       if (cut) answerUnrun(calls, NOT_RUN_OUTPUT_LIMIT);
       for (const [index, call] of (cut ? [] : calls).entries()) {
         if (stop !== undefined || input.signal.aborted) {
@@ -478,10 +517,10 @@ export async function runResidentAgentWake(
           break;
         }
         if (input.maxCalls !== undefined && commands >= input.maxCalls) {
-          // The town will charge no call past the budget: do not send more of this reply's
-          // calls to be refused as turn-budget-exhausted; end the step and ask for the handoff.
+          // One shared guardrail: do not send more of this reply's calls past it; end the step
+          // and ask for the handoff.
           answerUnrun(calls.slice(index));
-          stop = 'budget-exhausted';
+          stop = 'step-limit';
           break;
         }
         const from = input.now();
@@ -511,33 +550,39 @@ export async function runResidentAgentWake(
             source: toolCallRecordSource(input.actorId, answered),
           });
         append({ role: 'tool', toolCallId: call.id, content });
+        const budgetRefusal = errorOf(outcome.content) === 'turn-budget-exhausted';
+        if (outcome.ok) lastLoopFailure = undefined;
+        else if (!budgetRefusal) {
+          const signature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
+          const attempts =
+            lastLoopFailure?.signature === signature ? lastLoopFailure.attempts + 1 : 1;
+          const errorValue = errorOf(outcome.content);
+          const errorText = typeof errorValue === 'string' ? errorValue : undefined;
+          lastLoopFailure = {
+            signature,
+            attempts,
+            tool: call.name,
+            ...(errorText === undefined ? {} : { error: errorText }),
+          };
+          if (attempts >= REPEATED_FAILURE_GUARDRAIL) {
+            loopStop = {
+              tool: call.name,
+              attempts,
+              ...(errorText === undefined ? {} : { error: errorText }),
+            };
+            stop = 'loop-stopped';
+          }
+        }
         if (outcome.capability === 'schedule.wait' && outcome.ok) {
           stop = 'waiting';
           // The handoff the resident wrote for the wait wins over text in the same reply, which
           // is usually narration ("I'll wait now").
           const written = outcome.arguments?.summary;
           summary = (typeof written === 'string' && written) || text;
-        } else if (errorOf(outcome.content) === 'turn-budget-exhausted') stop = 'budget-exhausted';
-      }
-      // gen2: the step's last result says how many steps this wake has left (live run 2: 15
-      // calls after the budget was spent, by residents who could not see it running out). Count
-      // the town's calls, not only assistant messages: one reply can carry several calls (a
-      // child's 4-call budget was spent after 3 replies of two/one/one calls).
-      if (input.toolSet === 'gen2' && stop === undefined && calls.length > 0 && !cut) {
-        const left = Math.max(
-          0,
-          Math.min(
-            input.maxSteps - step,
-            input.maxCalls === undefined ? Number.MAX_SAFE_INTEGER : input.maxCalls - commands,
-          ),
-        );
-        const last = messages[messages.length - 1];
-        if (last?.role === 'tool')
-          messages[messages.length - 1] = { ...last, content: withStepsLeft(last.content, left) };
-        if (left === 0) stop = 'budget-exhausted';
+        } else if (budgetRefusal) stop = 'step-limit';
       }
       if (stop === undefined && input.maxCalls !== undefined && commands >= input.maxCalls)
-        stop = 'budget-exhausted';
+        stop = 'step-limit';
       // Every call of this step has its answer: a cut-off from here on keeps it.
       completeAt = messages.length;
       sizeAtComplete = sizeTokens;
@@ -554,9 +599,9 @@ export async function runResidentAgentWake(
         closingAt = messages.length;
         await notebookStep();
         messages.push({ role: 'user', content: closingPrompt });
-      } else if (stop === 'budget-exhausted' || step >= input.maxSteps) {
+      } else if (stop === 'loop-stopped' || stop === 'step-limit' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
-        messages.push({ role: 'user', content: wakeEnded(closing) });
+        messages.push({ role: 'user', content: wakeEnded(closing, loopStop) });
       } else if (input.softDeadlinePassed?.() === true) {
         closing = 'time-limit';
         messages.push({ role: 'user', content: wakeEnded(closing) });
@@ -637,18 +682,6 @@ export async function runResidentAgentWake(
     heldCalls,
     ...(closingText === undefined ? {} : { closingText }),
     ...(closingAt === undefined ? {} : { closingAt }),
+    ...(loopStop === undefined ? {} : { loopStop }),
   };
-}
-
-/** A tool result with the wake's steps left: a field of a JSON object, else a line after it. */
-function withStepsLeft(content: string, left: number): string {
-  const note = left === 0 ? '本次醒来的步数用完了，下一步只能写交接' : `本次醒来还剩 ${left} 步`;
-  try {
-    const parsed: unknown = JSON.parse(content);
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
-      return JSON.stringify({ ...(parsed as Record<string, unknown>), 醒来: note });
-  } catch {
-    // Not JSON: the note follows as a line.
-  }
-  return `${content}\n（${note}）`;
 }

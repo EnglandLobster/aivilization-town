@@ -160,6 +160,9 @@ export function foundingManifest(
     ...engineOption(values.engine),
     ...scheduleOrderOption(values['schedule-order']),
     ...g2VariantOption(values['g2-variant']),
+    ...(values['wake-steps'] === undefined
+      ? {}
+      : { wakeStepGuardrail: integer(values['wake-steps'], 1, 10_000) }),
     // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(

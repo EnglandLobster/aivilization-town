@@ -51,6 +51,8 @@ export const OPERATOR_OPTIONS = {
   'schedule-order': { type: 'string' },
   // county-g2 --count 40: an experiment variant of the fishbowl (E2, E3, E6 arms).
   'g2-variant': { type: 'string' },
+  // Wake step guardrail (default 40) recorded in the manifest policy at init.
+  'wake-steps': { type: 'string' },
   // brain-providers-v1 (run): a non-model brain behind the agent driver.
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },

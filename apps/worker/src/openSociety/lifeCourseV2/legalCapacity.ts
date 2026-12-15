@@ -292,8 +292,8 @@ export function acceptRefusal(
 }
 
 /**
- * childhood-v1: a child's mind (`brain: 'light'`) wakes on a small dossier and few steps; the world
- * holds the step count, the driver the dossier size. Undefined for everyone else.
+ * childhood-v1: a child's mind (`brain: 'light'`) wakes on a small dossier; the wake step guardrail
+ * is the town policy maxCallsPerTurn shared with adults and reply wakes. Undefined for everyone else.
  */
 export function lightMindOf(
   state: OpenSocietyState,

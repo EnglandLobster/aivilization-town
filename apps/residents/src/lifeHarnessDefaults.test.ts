@@ -30,6 +30,16 @@ test('a county-g2 town founds with notebook memory, without appointments or foll
   expect(withTownMemoryDefault(config, {}, {}).memory).toBeUndefined();
 });
 
+test('the wake step guardrail defaults to 40 and can be recorded at founding', () => {
+  const found = foundingManifest(values({ profile: 'county-g2', count: '40' }));
+  expect(found.policy.maxCallsPerTurn).toBe(40);
+  const custom = foundingManifest(values({ profile: 'county-g2', count: '40', 'wake-steps': '7' }));
+  expect(custom.policy.maxCallsPerTurn).toBe(7);
+  expect(() =>
+    foundingManifest(values({ profile: 'county-g2', count: '40', 'wake-steps': '0' })),
+  ).toThrow(/integer/u);
+});
+
 test('the dossier says who can be messaged and whom one met lately', () => {
   const context = {
     toolSet: 'gen2',

@@ -275,7 +275,7 @@ test('a successful schedule_wait ends the wake; its summary is the handoff, befo
   expect(refusedWait.provider.requests).toHaveLength(2);
 });
 
-test('budget exhaustion stops acting and asks once, without tools, for the handoff', async () => {
+test('a town call-cap refusal stops acting and asks once, without tools, for the handoff', async () => {
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' }), call('memory_search')]),
@@ -293,11 +293,11 @@ test('budget exhaustion stops acting and asks once, without tools, for the hando
     'not-run-wake-ended',
   ]);
   expect(closing.messages.at(-1)).toMatchObject({ role: 'user' });
-  expect(last(closing)).toContain('budget-exhausted');
-  expect(t.trace()).toMatchObject({ end: 'budget-exhausted' });
+  expect(last(closing)).toContain('WAKE ENDED (step-limit)');
+  expect(t.trace()).toMatchObject({ end: 'step-limit' });
 });
 
-test('a reply with several calls spends the call budget, then asks for the handoff at once', async () => {
+test('a reply with several calls hits the shared guardrail, then asks for the handoff at once', async () => {
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' }), call('city_observe', { view: 'self' })]),
@@ -309,7 +309,7 @@ test('a reply with several calls spends the call budget, then asks for the hando
   expect(result).toMatchObject({ status: 'completed', summary: '预算用完了，先交接。' });
   expect(t.calls.runs).toHaveLength(2);
   expect(t.provider.requests.map((request) => request.toolChoice)).toEqual([undefined, 'none']);
-  expect(t.trace()).toMatchObject({ end: 'budget-exhausted' });
+  expect(t.trace()).toMatchObject({ end: 'step-limit' });
 });
 
 test('steps are capped at the policy maxCallsPerTurn, then one closing completion', async () => {
@@ -325,6 +325,73 @@ test('steps are capped at the policy maxCallsPerTurn, then one closing completio
   expect(toolErrors(loadResidentConversation(t.directory)!.messages).at(-1)![1]).toBe(
     'not-run-wake-ended',
   );
+});
+
+test('identical failing calls in a row stop the wake by the loop guardrail and ask for the handoff', async () => {
+  const same = call('city_observe', { view: 'self' });
+  const t = driverWith(
+    [
+      say(null, [same]),
+      say(null, [same]),
+      say(null, [same]),
+      say('交接：这个调用连着失败，先停下。'),
+    ],
+    () => ({ ok: false, error: 'not-here' }),
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({
+    status: 'completed',
+    summary: '交接：这个调用连着失败，先停下。',
+    loopStopped: { tool: 'city_observe', attempts: 3, error: 'not-here' },
+  });
+  expect(t.calls.runs).toHaveLength(3);
+  expect(t.provider.requests).toHaveLength(4);
+  expect(t.provider.requests.map((request) => request.toolChoice)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    'none',
+  ]);
+  expect(last(t.provider.requests[3]!)).toContain('WAKE ENDED (loop-stopped)');
+  expect(t.trace()).toMatchObject({ end: 'loop-stopped' });
+});
+
+test('the loop guardrail requires identical failing calls in a row, not just three failures', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'market' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('三次都失败，但不是同一个调用。'),
+    ],
+    () => ({ ok: false, error: 'not-here' }),
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({ status: 'completed', summary: '三次都失败，但不是同一个调用。' });
+  expect(result).not.toHaveProperty('loopStopped');
+  expect(t.calls.runs).toHaveLength(3);
+  expect(t.trace()).toMatchObject({ end: 'reply' });
+});
+
+test('a successful call or changed arguments resets the repeated-failure streak', async () => {
+  const same = call('city_observe', { view: 'self' });
+  const t = driverWith(
+    [
+      say(null, [same]),
+      say(null, [same]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('停一下。'),
+    ],
+    (request) =>
+      request.requestId === t.calls.runs.at(-1)?.request.requestId && t.calls.runs.length === 3
+        ? okResult({ done: true })
+        : { ok: false, error: 'not-here' },
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({ status: 'completed', summary: '停一下。' });
+  expect(result).not.toHaveProperty('loopStopped');
+  expect(t.calls.runs).toHaveLength(3);
+  expect(t.trace()).toMatchObject({ end: 'reply' });
 });
 
 test('parallel tool calls run sequentially in order and each gets its own result', async () => {

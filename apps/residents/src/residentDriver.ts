@@ -377,8 +377,9 @@ export function endpointsFromEnvironment(
  * The dossier tier's budget from the environment, when any of it is set: the cold first request
  * (AIVILIZATION_RESIDENT_COLD_TOKENS), any request (..._REQUEST_TOKENS), the most the dossier and
  * the wake may take (..._DOSSIER_TOKENS, ..._WAKE_TOKENS), one tool result's characters
- * (..._TOOL_RESULT_CHARS), the steps of a wake (..._WAKE_STEPS) and the reference's form
- * (..._REFERENCE index|full). Unset parts keep their defaults.
+ * (..._TOOL_RESULT_CHARS) and the reference's form (..._REFERENCE index|full). Unset parts keep
+ * their defaults. The wake step guardrail is not a dossier budget: AIVILIZATION_RESIDENT_WAKE_STEPS
+ * (default 40) is read by the town runtime and carried to the driver in `context.budget`.
  */
 function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
   const read = (name: string) =>
@@ -389,7 +390,6 @@ function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
     dossierTokens: read('DOSSIER_TOKENS'),
     wakeTokens: read('WAKE_TOKENS'),
     toolResultChars: read('TOOL_RESULT_CHARS'),
-    maxSteps: read('WAKE_STEPS'),
   };
   const reference = env.AIVILIZATION_RESIDENT_REFERENCE || undefined;
   if (reference !== undefined && reference !== 'index' && reference !== 'full')
@@ -402,7 +402,6 @@ function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
     dossierTokens: parts.dossierTokens ?? DEFAULT_DOSSIER_BUDGET.dossierTokens,
     wakeTokens: parts.wakeTokens ?? DEFAULT_DOSSIER_BUDGET.wakeTokens,
     toolResultChars: parts.toolResultChars ?? DEFAULT_DOSSIER_BUDGET.toolResultChars,
-    maxSteps: parts.maxSteps ?? DEFAULT_DOSSIER_BUDGET.maxSteps,
     reference: reference ?? DEFAULT_DOSSIER_BUDGET.reference,
   };
   if (budget.coldTokens > budget.requestTokens)

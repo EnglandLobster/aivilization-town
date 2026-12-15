@@ -329,7 +329,19 @@ export function localCounterFacts(
         : ['counter-elsewhere', o.id];
       const handle = handleOf({ identity, snapshot: [] });
       const travel = atHere ? undefined : travelFactsFrom(c, placeId);
-      return `[${handle}] ${placeName} 每份 ${yuanText(Math.round(o.unitPrice))}（架上 ${Math.floor(o.shelf ?? 0)}，${atHere ? '在此处柜台买' : '去该柜台买'}${travel === undefined ? '' : `；${travel}`}）`;
+      const firm =
+        options.asEnterpriseId === undefined
+          ? undefined
+          : c.state.world.enterprises[options.asEnterpriseId];
+      const account =
+        options.asEnterpriseId === undefined
+          ? `你个人现金（余额 ${yuanText(Math.round(c.state.world.agents[c.actorId]?.balance ?? 0))}）`
+          : `${firm?.name ?? options.asEnterpriseId}企业账户（余额 ${yuanText(Math.round(firm?.balance ?? 0))}）`;
+      const warehouse =
+        options.asEnterpriseId === undefined
+          ? '你的个人库存'
+          : `${firm?.name ?? options.asEnterpriseId}库存`;
+      return `[${handle}] ${placeName} 每份 ${yuanText(Math.round(o.unitPrice))}（架上 ${Math.floor(o.shelf ?? 0)}；扣${account}，货进${warehouse}，${atHere ? '在此处柜台买' : '去该柜台买'}${travel === undefined ? '' : `；${travel}`}）`;
     })
     .join('；')}`;
 }
@@ -361,10 +373,11 @@ export function outsideSourcingFact(
       identity: ['outside-buy-for', options.asEnterpriseId, commodity],
       snapshot: [],
     });
-    return `外地 [${handle}] 每份约 ${yuanText(ask)}`;
+    const firm = c.state.world.enterprises[options.asEnterpriseId];
+    return `外地 [${handle}] 每份约 ${yuanText(ask)}（扣${firm?.name ?? options.asEnterpriseId}企业账户（余额 ${yuanText(Math.round(firm?.balance ?? 0))}），货进${firm?.name ?? options.asEnterpriseId}库存）`;
   }
   const handle = handleOf({ identity: ['outside-buy', commodity], snapshot: [] });
-  return `外地 [${handle}] 每份约 ${yuanText(ask)}`;
+  return `外地 [${handle}] 每份约 ${yuanText(ask)}（扣你个人现金余额 ${yuanText(Math.round(c.state.world.agents[c.actorId]?.balance ?? 0))}，货进你的个人库存）`;
 }
 
 /** One good's local-counter and outside facts for a shortage line. */

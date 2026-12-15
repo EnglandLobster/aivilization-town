@@ -16,6 +16,7 @@ import {
   residentAgentToolsFor,
   toolCallCapability,
   type ResidentAgentInvoke,
+  type ResidentAgentToolOutcome,
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 
@@ -339,6 +340,85 @@ const canonicalArguments = (raw: string): string => {
     return raw.trim();
   }
 };
+const parsedObject = (raw: string): Record<string, unknown> | undefined => {
+  try {
+    const value: unknown = raw.trim() === '' ? {} : JSON.parse(raw);
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const numericText = (value: unknown): string | undefined => {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value !== 'string') return undefined;
+  const compact = value.trim().replace(/\s+/gu, '');
+  if (compact === '') return undefined;
+  const m = /^[¥￥]?(-?\d+(?:\.\d+)?)/u.exec(compact);
+  return m === null ? compact : String(Number(m[1]));
+};
+const scalarText = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value.trim().replace(/\s+/gu, ' ');
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+};
+/**
+ * The same success key within one wake for money/goods calls: same recipient, same amount or
+ * good+quantity (a changed note is not a new payment/order), for `give` and `do`. Other tools and
+ * malformed calls return undefined and keep their own semantics; different recipients differ.
+ */
+export function successfulCallKey(name: string, rawArguments: string): string | undefined {
+  const args = parsedObject(rawArguments);
+  if (args === undefined) return undefined;
+  if (name === 'give') {
+    const to = scalarText(args.to);
+    if (to === undefined) return undefined;
+    const amount = numericText(args.amount);
+    if (amount !== undefined) return `give|${to}|money|${amount}`;
+    const commodity = scalarText(args.commodity);
+    const quantity = numericText(args.quantity);
+    if (commodity !== undefined && quantity !== undefined)
+      return `give|${to}|goods|${commodity}|${quantity}`;
+    return undefined;
+  }
+  if (name === 'do') {
+    const handle =
+      typeof args.handle === 'string' ? args.handle.trim().replace(/^\[|\]$/gu, '') : undefined;
+    if (handle === undefined || handle === '') return undefined;
+    const fields: Record<string, string> = {};
+    for (const field of ['quantity', 'amount', 'to', 'when', 'text', 'commodity']) {
+      const value = args[field];
+      if (value === undefined || value === null) continue;
+      const normalized =
+        field === 'quantity' || field === 'amount' ? numericText(value) : scalarText(value);
+      if (normalized !== undefined) fields[field] = normalized;
+    }
+    return `do|${handle}|${JSON.stringify(sortKeys(fields))}`;
+  }
+  return undefined;
+}
+const DUPLICATE_CALL_NOTE =
+  '刚才已经办过（同一次醒来内重复调用，未再执行、未再扣钱）；这是刚才的回执。';
+function duplicateCallOutcome(prior: ResidentAgentToolOutcome): ResidentAgentToolOutcome {
+  try {
+    const parsed: unknown = JSON.parse(prior.content);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return {
+        ...prior,
+        content: JSON.stringify({
+          ...(parsed as Record<string, unknown>),
+          duplicate: true,
+          duplicateOfSameWake: true,
+          note: DUPLICATE_CALL_NOTE,
+        }),
+      };
+    }
+  } catch {
+    // non-JSON tool output: fall back to a prefixed answer
+  }
+  return { ...prior, content: `${DUPLICATE_CALL_NOTE}\n${prior.content}` };
+}
 function addUsage(total: WakeUsage, usage: ChatCompletionUsage | undefined) {
   total.completions++;
   total.promptTokens += usage?.promptTokens ?? 0;
@@ -382,6 +462,8 @@ export async function runResidentAgentWake(
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
   const heldCalls: HeldCall[] = [];
+  /** Successful money/goods calls already run in this wake, keyed by recipient/amount or handle. */
+  const successfulCalls = new Map<string, ResidentAgentToolOutcome>();
   const closingPrompt = input.closingPrompt ?? CONVERSATION_FULL;
   let closingText: string | undefined;
   let closingAt: number | undefined;
@@ -524,13 +606,23 @@ export async function runResidentAgentWake(
           break;
         }
         const from = input.now();
-        answered = undefined;
-        const outcome = await executeResidentAgentTool(call, input.connection, noting, {
-          balanceOfPayments: input.balanceOfPayments === true,
-          ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
-          ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
-        });
-        if (outcome.capability !== undefined) commands++;
+        const successKey = successfulCallKey(call.name, call.arguments);
+        const cached = successKey === undefined ? undefined : successfulCalls.get(successKey);
+        let outcome: ResidentAgentToolOutcome;
+        let duplicate = false;
+        if (cached !== undefined) {
+          outcome = duplicateCallOutcome(cached);
+          duplicate = true;
+        } else {
+          answered = undefined;
+          outcome = await executeResidentAgentTool(call, input.connection, noting, {
+            balanceOfPayments: input.balanceOfPayments === true,
+            ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
+            ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
+          });
+          if (successKey !== undefined && outcome.ok) successfulCalls.set(successKey, outcome);
+        }
+        if (outcome.capability !== undefined && !duplicate) commands++;
         tools.set(messages.length, {
           callId: call.id,
           tool: call.name,
@@ -539,11 +631,11 @@ export async function runResidentAgentWake(
           ...(outcome.operation === undefined ? {} : { operation: outcome.operation }),
           ...(outcome.legacy === undefined ? {} : { legacy: outcome.legacy }),
           ok: outcome.ok,
-          elapsedMs: input.now() - from,
+          elapsedMs: duplicate ? 0 : input.now() - from,
           output: outcome.content,
         });
         const content = capped(outcome.content);
-        if (answered !== undefined && holdsAnswer(content))
+        if (!duplicate && answered !== undefined && holdsAnswer(content))
           heldCalls.push({
             message: messages.length,
             toolCallId: call.id,

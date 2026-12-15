@@ -10,6 +10,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { yuanText } from '../units/humanUnits';
 import { compactDoResult, DO_RECEIPT_RESULT_CHARS } from './doReceipt';
 
 const roots: string[] = [];
@@ -146,7 +147,7 @@ describe('do receipt', () => {
     });
     expect(look.ok, look.error).toBe(true);
     const line = (look.data as { menu: string[] }).menu.find((entry) =>
-      entry.includes(`买 ${offer!.commodity}`),
+      entry.includes(`买 ${offer!.commodity}，每份 ${yuanText(Math.round(offer!.unitPrice))}`),
     );
     expect(line).toBeDefined();
     const handle = /^\[([^\]]+)\]/u.exec(line!)![1]!;
@@ -189,9 +190,10 @@ describe('do receipt', () => {
     });
     expect(stale.ok).toBe(false);
     expect(['terms-changed', 'terms-not-seen']).toContain(stale.error);
+    const ceilingYuan = Math.ceil(raised.unitPrice / 100) + 1;
     const ceiling = runtime.invoke(buyer!, {
       name: 'affordances.do',
-      arguments: { handle, quantity: '1', maxPrice: '999 元' },
+      arguments: { handle, quantity: '1', maxPrice: `${ceilingYuan} 元` },
       requestId: reqId('do-ceiling'),
       seenLines: [],
     });

@@ -79,6 +79,7 @@ import {
 } from './affordances/affordanceTools';
 import { menuArgumentHint, type SeenTerms } from './affordances/affordances';
 import { doReceiptData } from './affordances/doReceipt';
+import { tradeAccountOf, tradeReceipt } from './affordances/tradeReceipt';
 import { g2Enabled } from './g2FeatureSelection';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs, timeText, yuanText } from './units/humanUnits';
@@ -1953,6 +1954,48 @@ export class OpenSocietyRuntime {
       : committed;
   }
   /**
+   * A structured trade receipt for a successful local counter purchase (`orders.buy-now`), the
+   * same shape `world.import`/`world.export` already places in `data.receipt`; non-trade do calls
+   * get undefined and keep their existing receipt shape.
+   */
+  private tradeReceiptForDo(
+    actorId: string,
+    source: string,
+    data: unknown,
+  ): Readonly<Record<string, unknown>> | undefined {
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (!isRecord(data)) return undefined;
+    if (isRecord(data.receipt)) return data.receipt;
+    if (source !== 'orders.buy-now') return undefined;
+    const order = isRecord(data.order) ? data.order : data;
+    if (
+      typeof order.commodity !== 'string' ||
+      typeof order.quantity !== 'number' ||
+      !(order.quantity > 0) ||
+      typeof order.total !== 'number' ||
+      !(order.total > 0)
+    )
+      return undefined;
+    const buyerAccount =
+      isRecord(order.buyerAccount) &&
+      order.buyerAccount.kind === 'enterprise' &&
+      typeof order.buyerAccount.id === 'string'
+        ? order.buyerAccount.id
+        : undefined;
+    return tradeReceipt({
+      market: 'local-counter',
+      direction: 'buy',
+      commodity: order.commodity,
+      quantity: order.quantity,
+      unitPriceCents: order.total / order.quantity,
+      totalCents: order.total,
+      account: tradeAccountOf(this.state, this.manifest, actorId, buyerAccount),
+      reason: 'orders.buy-now',
+      currency: this.townDefinition.currencyUnit ?? '元',
+    });
+  }
+  /**
    * One concise receipt for every successful `do`: result, time, differences, source, then the
    * current menu (`menuNow`). A reading only, never journalled.
    */
@@ -1967,6 +2010,7 @@ export class OpenSocietyRuntime {
     doApp: string | undefined,
   ): OpenToolResult {
     if (!result.ok) return result;
+    const receipt = this.tradeReceiptForDo(actorId, routing.source, result.data);
     const observe = (
       items: Parameters<typeof this.rememberMenuTerms>[1],
       lines?: readonly string[],
@@ -2010,6 +2054,7 @@ export class OpenSocietyRuntime {
       ...result,
       data: doReceiptData({
         result: result.data ?? null,
+        ...(receipt === undefined ? {} : { receipt }),
         at:
           dayLength === undefined
             ? result.simulationTime

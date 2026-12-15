@@ -493,24 +493,27 @@ const counters: AffordanceProvider = {
             canBuyCounter(c, o),
         )
         .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))
-        .flatMap((o): Affordance[] => [
-          {
-            identity: ['counter', o.id],
-            snapshot: [o.revision, o.unitPrice],
-            unitPriceCents: Math.round(o.unitPrice),
-            priceSide: 'pay',
-            ...(o.shelf === undefined ? {} : { availableQuantity: o.shelf }),
-            label: `买 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
-            needs: 'quantity',
-            call: ({ quantity, newId }) => ({
-              name: 'orders.buy-now',
-              arguments: { id: newId, offerId: o.id, offerRevision: o.revision, quantity },
-            }),
-          },
-          // A shop's owner buys wholesale for the shop: its cash, into its stock (live run 2: a
-          // grocer buying a farm's vegetables could only take them into her own pocket).
-          ...ownedFirms(c)
+        .flatMap((o): Affordance[] => {
+          const good = goodLabelOf(c, o.commodity);
+          const price = yuanText(Math.round(o.unitPrice));
+          const shelf = o.shelf === undefined ? '' : `，架上 ${o.shelf}`;
+          const personalCash = yuanText(Math.round(c.state.world.agents[c.actorId]?.balance ?? 0));
+          // A shop's owner buys for the shop first: its cash, into its stock (live run 2: a grocer
+          // buying a farm's vegetables could only take them into her own pocket). The personal
+          // purchase stays right below, labelled with its own account and warehouse.
+          const enterpriseOptions = ownedFirms(c)
             .filter((e) => o.sellerAccount?.id !== e.enterpriseId)
+            .sort((a, b) => {
+              const needs = (e: EnterpriseState) =>
+                (c.policies.firmRecipes ?? []).some(
+                  (recipe) =>
+                    recipe.industryTag === e.industryTag &&
+                    Object.hasOwn(recipe.inputs, o.commodity),
+                )
+                  ? 0
+                  : 1;
+              return needs(a) - needs(b) || a.enterpriseId.localeCompare(b.enterpriseId, 'en');
+            })
             .map(
               (e): Affordance => ({
                 identity: ['counter-for', o.id, e.enterpriseId],
@@ -518,7 +521,7 @@ const counters: AffordanceProvider = {
                 unitPriceCents: Math.round(o.unitPrice),
                 priceSide: 'pay',
                 ...(o.shelf === undefined ? {} : { availableQuantity: o.shelf }),
-                label: `以${e.name}的名义进 ${goodLabelOf(c, o.commodity)}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}，架上 ${o.shelf ?? 0}；店里现金 ${yuanText(Math.round(e.balance))}，货进店里库存）`,
+                label: `【企业账户】以${e.name}的名义进 ${good}，每份 ${price}（${nameOf(c, o.sellerId)}${shelf}；扣${e.name}企业账户（余额 ${yuanText(Math.round(e.balance))}），货进${e.name}库存）`,
                 needs: 'quantity',
                 call: ({ quantity, newId }) => ({
                   name: 'orders.buy-now',
@@ -531,8 +534,22 @@ const counters: AffordanceProvider = {
                   },
                 }),
               }),
-            ),
-        ])
+            );
+          const personal: Affordance = {
+            identity: ['counter', o.id],
+            snapshot: [o.revision, o.unitPrice],
+            unitPriceCents: Math.round(o.unitPrice),
+            priceSide: 'pay',
+            ...(o.shelf === undefined ? {} : { availableQuantity: o.shelf }),
+            label: `【个人账户】买 ${good}，每份 ${price}（${nameOf(c, o.sellerId)}${shelf}；扣你个人现金余额 ${personalCash}，货进你的个人库存）`,
+            needs: 'quantity',
+            call: ({ quantity, newId }) => ({
+              name: 'orders.buy-now',
+              arguments: { id: newId, offerId: o.id, offerRevision: o.revision, quantity },
+            }),
+          };
+          return [...enterpriseOptions, personal];
+        })
     );
   },
 };
@@ -1528,6 +1545,45 @@ const government: AffordanceProvider = {
 };
 
 /**
+ * Put enterprise input lines ahead of personal ones for the same good, and the goods an owned firm
+ * can take in first; every line still carries its own account and warehouse. Facts and ordering
+ * only: the personal purchase stays on the menu.
+ */
+function orderTradeMenus(items: Affordance[]): Affordance[] {
+  const ids = (item: Affordance): readonly unknown[] => {
+    const raw: unknown = item.identity;
+    return Array.isArray(raw) ? (raw as readonly unknown[]) : [];
+  };
+  const scalar = (value: unknown) => (typeof value === 'string' ? value : '');
+  const kind = (item: Affordance) => scalar(ids(item)[0]);
+  const commodity = (item: Affordance) => {
+    const last = ids(item).at(-1);
+    return typeof last === 'string' ? last : '';
+  };
+  const ranks: Readonly<Record<string, number>> = {
+    'outside-buy-for': 0,
+    'outside-buy': 1,
+    'outside-sell-for': 2,
+    'outside-sell': 3,
+  };
+  const enterpriseInputs = new Set(
+    items.filter((item) => kind(item) === 'outside-buy-for').map(commodity),
+  );
+  return [...items].sort((a, b) => {
+    const ga = enterpriseInputs.has(commodity(a)) ? 0 : 1;
+    const gb = enterpriseInputs.has(commodity(b)) ? 0 : 1;
+    if (ga !== gb) return ga - gb;
+    const ca = commodity(a);
+    const cb = commodity(b);
+    if (ca !== cb) return ca.localeCompare(cb, 'zh');
+    const ra = ranks[kind(a)] ?? 9;
+    const rb = ranks[kind(b)] ?? 9;
+    if (ra !== rb) return ra - rb;
+    return scalar(ids(a)[1]).localeCompare(scalar(ids(b)[1]), 'en');
+  });
+}
+
+/**
  * outside-port-v3: the outside's own landed prices (reference path + markup/discount + freight) and
  * today's remaining import/export depth. Only money and quantity settle here; no transit delay.
  */
@@ -1580,7 +1636,7 @@ function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Term
         unitPriceCents: bid,
         priceSide: 'receive',
         availableQuantity: available,
-        label: `以${e.name}的名义把 ${commodity} 卖给外地（店里库存 ${Math.floor(held)}），每份约 ${yuanText(bid)}，今日还可卖 ${remaining} 份，钱进店里`,
+        label: `【企业账户】以${e.name}的名义把 ${commodity} 卖给外地（${e.name}库存 ${Math.floor(held)}；钱进${e.name}企业账户（余额 ${yuanText(Math.round(e.balance))}）），每份约 ${yuanText(bid)}，今日还可卖 ${remaining} 份`,
         needs: 'quantity',
         call: ({ quantity }) => ({
           name: 'world.export',
@@ -1616,7 +1672,7 @@ function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Term
         unitPriceCents: ask,
         priceSide: 'pay',
         availableQuantity: maxQty,
-        label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份，店里现金 ${yuanText(Math.round(e.balance))}，最多约可买 ${maxQty} 份，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
+        label: `【企业账户】以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份；扣${e.name}企业账户（余额 ${yuanText(Math.round(e.balance))}），最多约可买 ${maxQty} 份，货进${e.name}库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
         needs: 'quantity',
         call: ({ quantity }) => ({
           name: 'world.import',
@@ -1654,7 +1710,7 @@ function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Term
           unitPriceCents: ask,
           priceSide: 'pay',
           availableQuantity: remaining,
-          label: `从外地买 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份，现金最多买 ${cashMax} 份）`,
+          label: `【个人账户】从外地买 ${commodity}，每份约 ${yuanText(ask)}（今日还可进 ${remaining} 份；扣你个人现金余额 ${yuanText(Math.round(agent?.balance ?? 0))}，现金最多买 ${cashMax} 份，货进你的个人库存）`,
           needs: 'quantity',
           call: ({ quantity }) => ({
             name: 'world.import',
@@ -1683,7 +1739,7 @@ function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Term
         unitPriceCents: bid,
         priceSide: 'receive',
         availableQuantity: available,
-        label: `卖给外地 ${commodity}（你有 ${have}），每份约 ${yuanText(bid)}（今日还可卖 ${remaining} 份）`,
+        label: `【个人账户】卖给外地 ${commodity}（你个人库存 ${have}；钱进你个人现金余额 ${yuanText(Math.round(agent?.balance ?? 0))}），每份约 ${yuanText(bid)}（今日还可卖 ${remaining} 份）`,
         needs: 'quantity',
         call: ({ quantity }) => ({
           name: 'world.export',
@@ -1691,7 +1747,7 @@ function outsidePortV3Affordances(c: AffordanceContext, terms: OutsidePortV3Term
         }),
       });
   }
-  return out;
+  return orderTradeMenus(out);
 }
 
 /**
@@ -1755,7 +1811,7 @@ const outside: AffordanceProvider = {
             unitPriceCents: bid,
             priceSide: 'receive',
             availableQuantity: Math.floor(held),
-            label: `以${e.name}的名义把 ${commodity} 卖给外地（店里库存 ${Math.floor(held)}），每份约 ${yuanText(bid)}，钱进店里`,
+            label: `【企业账户】以${e.name}的名义把 ${commodity} 卖给外地（${e.name}库存 ${Math.floor(held)}；钱进${e.name}企业账户（余额 ${yuanText(Math.round(e.balance))}）），每份约 ${yuanText(bid)}`,
             needs: 'quantity',
             call: ({ quantity }) =>
               trader === undefined
@@ -1799,7 +1855,7 @@ const outside: AffordanceProvider = {
             unitPriceCents: ask,
             priceSide: 'pay',
             availableQuantity: maxQty,
-            label: `以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（店里现金 ${yuanText(Math.round(e.balance))}，最多约可买 ${maxQty} 份，库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
+            label: `【企业账户】以${e.name}的名义从外地进 ${commodity}，每份约 ${yuanText(ask)}（扣${e.name}企业账户（余额 ${yuanText(Math.round(e.balance))}），最多约可买 ${maxQty} 份，货进${e.name}库存 ${Math.floor(e.inventory?.[commodity] ?? 0)}）`,
             needs: 'quantity',
             call: ({ quantity }) =>
               trader === undefined
@@ -1847,7 +1903,7 @@ const outside: AffordanceProvider = {
           snapshot: [ask],
           unitPriceCents: ask,
           priceSide: 'pay',
-          label: `从外地买 ${pool.commodity}，每份约 ${yuanText(ask)}`,
+          label: `【个人账户】从外地买 ${pool.commodity}，每份约 ${yuanText(ask)}（扣你个人现金余额 ${yuanText(Math.round(agent?.balance ?? 0))}，货进你的个人库存）`,
           needs: 'quantity',
           call: ({ quantity }) =>
             trader === undefined
@@ -1871,7 +1927,7 @@ const outside: AffordanceProvider = {
             unitPriceCents: bid,
             priceSide: 'receive',
             availableQuantity: sellable,
-            label: `卖给外地 ${pool.commodity}（你有 ${sellable}），每份约 ${yuanText(bid)}`,
+            label: `【个人账户】卖给外地 ${pool.commodity}（你个人库存 ${sellable}；钱进你个人现金余额 ${yuanText(Math.round(agent?.balance ?? 0))}），每份约 ${yuanText(bid)}`,
             needs: 'quantity',
             call: ({ quantity }) => {
               const qty = Math.min(quantity, sellable);
@@ -1892,7 +1948,7 @@ const outside: AffordanceProvider = {
             },
           });
       }
-      return out;
+      return orderTradeMenus(out);
     },
   },
 };

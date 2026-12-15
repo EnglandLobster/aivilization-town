@@ -19,6 +19,7 @@ import type { OpenSocietyManifest, OpenSocietyState, ResidentExperience } from '
 import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
 import { ToolRefusal } from './arguments';
+import { tradeReceiptFromWorldEvents } from './affordances/tradeReceipt';
 import { medicalReviewFact } from './facts/factIndex';
 import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
 import {
@@ -204,6 +205,18 @@ export function executeOpenWorldTool(input: {
     input.state.attestedReviews === undefined || definition.commandType !== 'AgentSeeDoctor'
       ? undefined
       : medicalReviewFact(events, input.actorId);
+  const tradeReceipt =
+    rejected === undefined
+      ? tradeReceiptFromWorldEvents({
+          events,
+          state: next,
+          manifest: input.manifest,
+          actorId: input.actorId,
+          ...(input.manifest.townDefinition?.currencyUnit === undefined
+            ? {}
+            : { currency: input.manifest.townDefinition.currencyUnit }),
+        })
+      : undefined;
   return {
     effects: {
       worldEvents: events,
@@ -211,6 +224,7 @@ export function executeOpenWorldTool(input: {
     },
     error: rejected?.payload.reason,
     data: {
+      ...(tradeReceipt === undefined ? {} : { receipt: tradeReceipt }),
       status:
         rejected !== undefined
           ? 'rejected'

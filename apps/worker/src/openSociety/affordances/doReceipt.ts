@@ -75,6 +75,8 @@ export type DoReceiptInput = {
   readonly differences: readonly DoReceiptDifference[];
   readonly source: string;
   readonly menuNow: readonly string[];
+  /** A trade receipt always sits at the head of `data`, ahead of the action's other fields. */
+  readonly receipt?: Readonly<Record<string, unknown>>;
 };
 
 /**
@@ -88,8 +90,16 @@ export function doReceiptData(input: DoReceiptInput): Record<string, unknown> {
     compact !== null && typeof compact === 'object' && !Array.isArray(compact)
       ? (compact as Record<string, unknown>)
       : { result: compact };
+  const existing =
+    base.receipt !== null && typeof base.receipt === 'object' && !Array.isArray(base.receipt)
+      ? (base.receipt as Readonly<Record<string, unknown>>)
+      : undefined;
+  const receipt = input.receipt ?? existing;
+  const rest = { ...base };
+  delete rest.receipt;
   return {
-    ...base,
+    ...(receipt === undefined ? {} : { receipt }),
+    ...rest,
     at: input.at,
     differences: input.differences,
     source: input.source,

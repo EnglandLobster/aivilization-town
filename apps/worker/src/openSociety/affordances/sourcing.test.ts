@@ -209,6 +209,7 @@ describe('sourcing facts and menu relevance', () => {
       expect(line).toBeDefined();
       expect(line).toContain('本地');
       expect(line).toContain('外地');
+      expect(line).toContain('从你现在的位置');
       const outsideHandle = /外地 \[(h[0-9a-z]{6})\]/u.exec(line!)?.[1];
       expect(outsideHandle).toBeDefined();
       const localHandle = /本地 \[(h[0-9a-z]{6})\]/u.exec(line!)?.[1];

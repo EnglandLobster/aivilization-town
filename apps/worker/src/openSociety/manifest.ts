@@ -5,7 +5,9 @@ import {
 import type { HouseholdRegistryState } from './household/householdTypes';
 import { openingHouseholdRegistry } from './household/openingHouseholds';
 import {
+  createStreetFootfallState,
   enablePhysicalHousingRestEvent,
+  TOWN_ROAD_NETWORK_VERSION,
   WORLD_REJECTED_ACTION_RING_VERSION,
 } from '@aivilization/world';
 import {
@@ -1486,6 +1488,12 @@ export function createOpenSocietyManifest(input: {
     BALANCE_OF_PAYMENTS_POLICY,
   );
   if (balanceOfPaymentsPolicy) assertBalanceOfPaymentsPolicy(balanceOfPaymentsPolicy);
+  if (
+    definition.spatial.layout === 'explicit-areas' &&
+    definition.spatial.version === TOWN_ROAD_NETWORK_VERSION &&
+    world.streetFootfall === undefined
+  )
+    world = { ...world, streetFootfall: createStreetFootfallState() };
   return {
     ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
     ...(input.societyKernel === false

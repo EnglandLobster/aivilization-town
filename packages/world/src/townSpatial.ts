@@ -23,9 +23,15 @@
 import { asLocationId, type LocationId } from '@aivilization/sim-core';
 import { asAreaId, assertWorldAreas, type AreaId, type WorldAreaState } from './areas';
 import type { WorldLocationKind, WorldLocationState } from './projection';
+import {
+  TOWN_ROAD_NETWORK_VERSION,
+  type RoadNetworkMap,
+  type RoadNetworkPlace,
+} from './townRoadNetwork';
 
 export const TOWN_DISTRICTS_VERSION = 'town-districts-v1';
 export const TOWN_EXPLICIT_AREAS_VERSION = 'town-explicit-areas-v1';
+export { TOWN_ROAD_NETWORK_VERSION };
 
 const LOCATION_KINDS: readonly WorldLocationKind[] = [
   'residence',
@@ -69,6 +75,37 @@ export type ReplicatedDistrictsSpatial = {
   readonly template: readonly TownPlace[];
 };
 
+export type SpatialAreasDefinition = readonly {
+  readonly areaId: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly parentAreaId: string | null;
+  readonly gatewayLocationId?: string;
+}[];
+
+export type SpatialPlaceTypes = Readonly<
+  Record<
+    string,
+    { readonly role: WorldLocationKind; readonly activityAffinities: readonly string[] }
+  >
+>;
+
+export type ExplicitSpatialPlace = {
+  readonly locationId: string;
+  readonly name: string;
+  readonly type: string;
+  readonly areaId: string;
+  readonly capacity: number | null;
+  readonly mapPosition?: WorldLocationState['mapPosition'];
+  readonly regionId?: string;
+};
+
+export type ExplicitSpatialLink = {
+  readonly from: string;
+  readonly to: string;
+  readonly travelDurationSeconds: number;
+};
+
 export type ExplicitAreasSpatial = {
   readonly layout: 'explicit-areas';
   readonly version: typeof TOWN_EXPLICIT_AREAS_VERSION;
@@ -77,38 +114,27 @@ export type ExplicitAreasSpatial = {
    * gateway (one of its own places: where newcomers arrive, and its transit stop); an area that
    * holds no places names none.
    */
-  readonly areas: readonly {
-    readonly areaId: string;
-    readonly name: string;
-    readonly kind: string;
-    readonly parentAreaId: string | null;
-    readonly gatewayLocationId?: string;
-  }[];
+  readonly areas: SpatialAreasDefinition;
   /** Place types (面馆, 小卖部, farmland…) and the mechanism role each plays. */
-  readonly placeTypes: Readonly<
-    Record<
-      string,
-      { readonly role: WorldLocationKind; readonly activityAffinities: readonly string[] }
-    >
-  >;
-  readonly places: readonly {
-    readonly locationId: string;
-    readonly name: string;
-    readonly type: string;
-    readonly areaId: string;
-    readonly capacity: number | null;
-    readonly mapPosition?: WorldLocationState['mapPosition'];
-    readonly regionId?: string;
-  }[];
+  readonly placeTypes: SpatialPlaceTypes;
+  readonly places: readonly ExplicitSpatialPlace[];
   /** Walkable links, each applied in both directions. */
-  readonly links: readonly {
-    readonly from: string;
-    readonly to: string;
-    readonly travelDurationSeconds: number;
-  }[];
+  readonly links: readonly ExplicitSpatialLink[];
 };
 
-export type SpatialTerms = ReplicatedDistrictsSpatial | ExplicitAreasSpatial;
+/**
+ * `town-road-network-v1`: the explicit-areas layout's settlement tree with map coordinates, a
+ * connected road network, parcels and bus lines. `links` are the compiled walking connections
+ * (`compileRoadNetworkLinks`), so the world integration stays the same place graph; the full map
+ * data is kept here for export and for reads (rent bands, street frontage, parcels).
+ */
+export type RoadNetworkSpatial = Omit<ExplicitAreasSpatial, 'version' | 'places'> &
+  RoadNetworkMap & {
+    readonly version: typeof TOWN_ROAD_NETWORK_VERSION;
+    readonly places: readonly RoadNetworkPlace[];
+  };
+
+export type SpatialTerms = ReplicatedDistrictsSpatial | ExplicitAreasSpatial | RoadNetworkSpatial;
 
 /** A founding unit: a district, or an area holding places. */
 export type TownSettlement = {
@@ -168,7 +194,11 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
   }
   if (spatial.layout !== 'explicit-areas')
     fail(`layout:${String((spatial as SpatialTerms).layout)}`);
-  if (spatial.version !== TOWN_EXPLICIT_AREAS_VERSION) fail('explicit-areas-version');
+  if (
+    spatial.version !== TOWN_EXPLICIT_AREAS_VERSION &&
+    spatial.version !== TOWN_ROAD_NETWORK_VERSION
+  )
+    fail('explicit-areas-version');
   if (!Array.isArray(spatial.areas) || !Array.isArray(spatial.places)) fail('shape');
   const areas: Record<string, WorldAreaState> = {};
   for (const area of spatial.areas) {
@@ -204,6 +234,169 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
     if (!places.has(link.from) || !places.has(link.to) || link.from === link.to)
       fail(`link:${link.from}->${link.to}`);
     if (!positive(link.travelDurationSeconds)) fail(`link-duration:${link.from}->${link.to}`);
+  }
+  if (spatial.version === TOWN_ROAD_NETWORK_VERSION) {
+    const road = spatial;
+    const finiteNonNegative = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0;
+    if (typeof road.mapId !== 'string' || road.mapId.trim() === '') fail('map-id');
+    if (
+      road.mapBounds === undefined ||
+      !Number.isFinite(road.mapBounds.widthM) ||
+      !(road.mapBounds.widthM > 0) ||
+      !Number.isFinite(road.mapBounds.heightM) ||
+      !(road.mapBounds.heightM > 0)
+    )
+      fail('map-bounds');
+    if (!(Number.isFinite(road.walkSpeedMPerSecond) && road.walkSpeedMPerSecond > 0))
+      fail('walk-speed');
+    if (!Array.isArray(road.blocks) || !Array.isArray(road.transitLines)) fail('road-shape');
+    const blockIds = new Set<string>();
+    for (const block of road.blocks) {
+      if (typeof block.blockId !== 'string' || block.blockId.trim() === '') fail('block-id');
+      if (blockIds.has(block.blockId)) fail(`duplicate-block:${block.blockId}`);
+      blockIds.add(block.blockId);
+      if (!['street', 'square', 'lane', 'riverside', 'outer'].includes(block.kind))
+        fail(`block-kind:${block.blockId}`);
+    }
+    const nodeIds = new Set<string>();
+    const nodes = new Map<string, RoadNetworkMap['roadNodes'][number]>();
+    if (!Array.isArray(road.roadNodes) || !Array.isArray(road.roadSegments))
+      fail('road-network-shape');
+    for (const node of road.roadNodes) {
+      if (typeof node.nodeId !== 'string' || node.nodeId.trim() === '') fail('road-node-id');
+      if (nodeIds.has(node.nodeId)) fail(`duplicate-road-node:${node.nodeId}`);
+      if (!finiteNonNegative(node.x) || !finiteNonNegative(node.y))
+        fail(`road-node-coordinate:${node.nodeId}`);
+      if (!['intersection', 'frontage', 'end', 'stop'].includes(node.kind))
+        fail(`road-node-kind:${node.nodeId}`);
+      nodeIds.add(node.nodeId);
+      nodes.set(node.nodeId, node);
+    }
+    const segmentIds = new Set<string>();
+    for (const segment of road.roadSegments) {
+      if (typeof segment.segmentId !== 'string' || segment.segmentId.trim() === '')
+        fail('road-segment-id');
+      if (segmentIds.has(segment.segmentId)) fail(`duplicate-road-segment:${segment.segmentId}`);
+      segmentIds.add(segment.segmentId);
+      if (
+        !nodeIds.has(segment.fromNodeId) ||
+        !nodeIds.has(segment.toNodeId) ||
+        segment.fromNodeId === segment.toNodeId
+      )
+        fail(`road-segment-endpoints:${segment.segmentId}`);
+      if (
+        typeof segment.lengthM !== 'number' ||
+        !Number.isFinite(segment.lengthM) ||
+        !(segment.lengthM > 0)
+      )
+        fail(`road-segment-length:${segment.segmentId}`);
+      if (!['street', 'lane', 'rural', 'path'].includes(segment.kind))
+        fail(`road-segment-kind:${segment.segmentId}`);
+      const from = nodes.get(segment.fromNodeId)!;
+      const to = nodes.get(segment.toNodeId)!;
+      const actual = Math.hypot(to.x - from.x, to.y - from.y);
+      if (Math.abs(actual - segment.lengthM) > 1)
+        fail(`road-segment-distance:${segment.segmentId}`);
+    }
+    for (const place of road.places) {
+      if (!finiteNonNegative(place.x) || !finiteNonNegative(place.y))
+        fail(`place-coordinate:${place.locationId}`);
+      else if (typeof place.block === 'string' && !blockIds.has(place.block))
+        fail(`place-block:${place.locationId}`);
+      if (
+        !finiteNonNegative(place.mapPosition?.x) ||
+        !finiteNonNegative(place.mapPosition?.y) ||
+        !(place.mapPosition !== undefined && place.mapPosition.width > 0) ||
+        !(place.mapPosition !== undefined && place.mapPosition.height > 0)
+      )
+        fail(`place-map-position:${place.locationId}`);
+      if (place.mapPosition!.x > 1 || place.mapPosition!.y > 1)
+        fail(`place-map-position:${place.locationId}`);
+      if (!(place.block === undefined || blockIds.has(place.block)))
+        fail(`place-block:${place.locationId}`);
+    }
+    const accessByPlace = new Map<string, { roadNodeId: string; accessM: number }>();
+    if (!Array.isArray(road.placeAccess)) fail('place-access-shape');
+    for (const access of road.placeAccess) {
+      if (!places.has(access.locationId)) fail(`place-access-place:${access.locationId}`);
+      if (accessByPlace.has(access.locationId)) fail(`duplicate-place-access:${access.locationId}`);
+      if (!nodeIds.has(access.roadNodeId)) fail(`place-access-node:${access.locationId}`);
+      if (!finiteNonNegative(access.accessM)) fail(`place-access-distance:${access.locationId}`);
+      accessByPlace.set(access.locationId, access);
+    }
+    for (const placeId of places.keys())
+      if (!accessByPlace.has(placeId)) fail(`missing-place-access:${placeId}`);
+    // The road graph must connect every node to every other node (no stranded street).
+    const adjacency = new Map<string, string[]>();
+    for (const nodeId of nodeIds) adjacency.set(nodeId, []);
+    for (const segment of road.roadSegments) {
+      adjacency.get(segment.fromNodeId)!.push(segment.toNodeId);
+      adjacency.get(segment.toNodeId)!.push(segment.fromNodeId);
+    }
+    if (nodeIds.size > 0) {
+      const first = [...nodeIds].sort((a, b) => a.localeCompare(b, 'en'))[0]!;
+      const seen = new Set<string>([first]);
+      const queue = [first];
+      while (queue.length > 0) {
+        const current = queue.pop()!;
+        for (const next of adjacency.get(current) ?? [])
+          if (!seen.has(next)) {
+            seen.add(next);
+            queue.push(next);
+          }
+      }
+      if (seen.size !== nodeIds.size) fail('road-network-not-connected');
+    }
+    if (!Array.isArray(road.parcels)) fail('parcels-shape');
+    const parcelIds = new Set<string>();
+    for (const parcel of road.parcels) {
+      if (typeof parcel.parcelId !== 'string' || parcel.parcelId.trim() === '') fail('parcel-id');
+      if (parcelIds.has(parcel.parcelId)) fail(`duplicate-parcel:${parcel.parcelId}`);
+      parcelIds.add(parcel.parcelId);
+      if (
+        !finiteNonNegative(parcel.x) ||
+        !finiteNonNegative(parcel.y) ||
+        !(parcel.widthM > 0) ||
+        !(parcel.heightM > 0) ||
+        !(parcel.areaSqm > 0)
+      )
+        fail(`parcel-geometry:${parcel.parcelId}`);
+      if (typeof parcel.use !== 'string' || parcel.use.trim() === '')
+        fail(`parcel-use:${parcel.parcelId}`);
+      if (parcel.block !== undefined && !blockIds.has(parcel.block))
+        fail(`parcel-block:${parcel.parcelId}`);
+      if (parcel.locationId !== undefined && !places.has(parcel.locationId))
+        fail(`parcel-place:${parcel.parcelId}`);
+    }
+    const lineIds = new Set<string>();
+    for (const line of road.transitLines) {
+      if (typeof line.lineId !== 'string' || line.lineId.trim() === '') fail('transit-line-id');
+      if (lineIds.has(line.lineId)) fail(`duplicate-transit-line:${line.lineId}`);
+      lineIds.add(line.lineId);
+      if (
+        !Array.isArray(line.stops) ||
+        line.stops.length < 2 ||
+        line.stops.some((stop: string) => !places.has(stop)) ||
+        new Set(line.stops).size !== line.stops.length
+      )
+        fail(`transit-line-stops:${line.lineId}`);
+      if (!positive(line.headwayMs) || !positive(line.seatCapacity))
+        fail(`transit-line-terms:${line.lineId}`);
+      if (!finiteNonNegative(line.farePerSegment)) fail(`transit-line-fare:${line.lineId}`);
+    }
+    if (!Array.isArray(road.landUses)) fail('land-uses-shape');
+    for (const use of road.landUses) {
+      if (typeof use.useId !== 'string' || use.useId.trim() === '') fail('land-use-id');
+      if (
+        !finiteNonNegative(use.x) ||
+        !finiteNonNegative(use.y) ||
+        !(use.widthM > 0) ||
+        !(use.heightM > 0) ||
+        !(use.areaSqm > 0)
+      )
+        fail(`land-use-geometry:${use.useId}`);
+    }
   }
 }
 
@@ -516,7 +709,7 @@ function linkReplicatedDistricts(
   );
 }
 
-function explicitSettlementAreas(spatial: ExplicitAreasSpatial) {
+function explicitSettlementAreas(spatial: Pick<ExplicitAreasSpatial, 'areas'>) {
   return spatial.areas.filter((area) => area.gatewayLocationId !== undefined);
 }
 

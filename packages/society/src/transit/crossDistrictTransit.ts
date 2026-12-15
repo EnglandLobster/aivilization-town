@@ -22,6 +22,11 @@ export type CrossDistrictLine = {
   readonly farePerSegment: number;
   /** In-vehicle time between the two gateways (definition data; absent: not yet timetabled). */
   readonly rideSeconds?: number;
+  /**
+   * `town-bus-queue-v1` capability on this line: a rider whose nearest departure is full waits
+   * for the next departure with a free seat instead of being refused. Absent: old behaviour.
+   */
+  readonly waitForNextSeat?: boolean;
 };
 
 export type CrossDistrictTransitTerms = {
@@ -75,6 +80,8 @@ export function assertCrossDistrictTransitTerms(terms: CrossDistrictTransitTerms
       (!Number.isSafeInteger(line.rideSeconds) || line.rideSeconds <= 0)
     )
       throw new Error('invalid-cross-district-transit:ride-seconds');
+    if (line.waitForNextSeat !== undefined && typeof line.waitForNextSeat !== 'boolean')
+      throw new Error('invalid-cross-district-transit:wait-for-next-seat');
   }
 }
 
@@ -136,7 +143,16 @@ export function decideCrossDistrictRide(input: {
     input.riderAreaId === line.fromAreaId
       ? { fromAreaId: line.fromAreaId, toAreaId: line.toAreaId }
       : { fromAreaId: line.toAreaId, toAreaId: line.fromAreaId };
-  const departureAt = nextDepartureAt(line, input.at);
+  let departureAt = nextDepartureAt(line, input.at);
+  if (line.waitForNextSeat === true) {
+    // First come, first served: a full departure leaves without this rider, who takes the next
+    // departure that still has a seat (bounded look-ahead keeps a never-emptying line finite).
+    let attempts = 0;
+    while (input.seatsTaken(departureAt) >= line.seatCapacity && attempts < 16) {
+      departureAt += line.headwayMs;
+      attempts += 1;
+    }
+  }
   if (input.seatsTaken(departureAt) >= line.seatCapacity)
     return { accepted: false, reason: 'transit:departure-full' };
   if (input.riderBalance + 1e-9 < line.farePerSegment)

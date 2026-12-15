@@ -164,9 +164,18 @@ export function travelModeAt(
   if (travel.mode === 'walk') return 'walk';
   if (travel.mode === 'transit') return 'transit';
   const world = state.world;
-  const walkMs = walkMsBetween(world, fromLocationId ?? world.agents[actorId]?.locationId, to);
+  const here = fromLocationId ?? world.agents[actorId]?.locationId;
+  const walkMs = walkMsBetween(world, here, to);
   if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
-  return walkMs <= travel.walkUpToMinutes * 60_000 ? 'walk' : 'transit';
+  if (walkMs <= travel.walkUpToMinutes * 60_000) return 'walk';
+  // Auto only rides when a bus route actually exists; with the resident's own walk fallback a
+  // place outside the bus network (for example a farm in the same district) is walked instead of
+  // failing the whole plan for want of a bus stop.
+  if (travel.ifUnavailable === 'walk') {
+    const pair = chooseTransitPair(state, actorId, to, world.clock.now, here ?? undefined);
+    if ('ok' in pair) return 'walk';
+  }
+  return 'transit';
 }
 
 const boundStop = (bound: BoundLegTerms | null, key: string): string | undefined => {

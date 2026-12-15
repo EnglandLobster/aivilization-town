@@ -19,7 +19,11 @@
  *
  * Data only; historical v0/v2/v2b/v3 definitions are untouched.
  */
-import type { StateOwnedTerms, TownDefinition } from '@aivilization/world';
+import {
+  TOWN_ROAD_NETWORK_VERSION,
+  type StateOwnedTerms,
+  type TownDefinition,
+} from '@aivilization/world';
 import {
   countyV2InventoryValue,
   countyV2OccupationWage,
@@ -229,6 +233,11 @@ export function withG2StateOwned(
   if (!hasPower && !hasWater) return definition;
 
   const spatial = definition.spatial;
+  const roadNetwork =
+    spatial.layout === 'explicit-areas' && spatial.version === TOWN_ROAD_NETWORK_VERSION;
+  const hasWaterPlace =
+    spatial.layout === 'explicit-areas' &&
+    spatial.places.some((p) => p.locationId === COUNTY_G2_WATER_LOCATION);
   const nextSpatial =
     !hasWater || spatial.layout !== 'explicit-areas'
       ? spatial
@@ -241,24 +250,28 @@ export function withG2StateOwned(
               activityAffinities: ['work', 'produce', 'trade'] as const,
             },
           },
-          places: spatial.places.some((p) => p.locationId === COUNTY_G2_WATER_LOCATION)
-            ? spatial.places
-            : [
-                ...spatial.places,
-                {
-                  locationId: COUNTY_G2_WATER_LOCATION,
-                  name: '镇供水站',
-                  type: '供水站',
-                  capacity: 16,
-                  areaId: 'county-seat',
-                },
-              ],
-          links: spatial.links.some((l) => l.to === COUNTY_G2_WATER_LOCATION)
-            ? spatial.links
-            : [
-                ...spatial.links,
-                { from: 'county-gate', to: COUNTY_G2_WATER_LOCATION, travelDurationSeconds: 300 },
-              ],
+          ...(hasWaterPlace
+            ? {}
+            : {
+                places: [
+                  ...spatial.places,
+                  {
+                    locationId: COUNTY_G2_WATER_LOCATION,
+                    name: '镇供水站',
+                    type: '供水站',
+                    capacity: 16,
+                    areaId: 'county-seat',
+                  },
+                ],
+              }),
+          ...(roadNetwork || hasWaterPlace
+            ? {}
+            : {
+                links: [
+                  ...spatial.links,
+                  { from: 'county-gate', to: COUNTY_G2_WATER_LOCATION, travelDurationSeconds: 300 },
+                ],
+              }),
         };
 
   const activeEntries = COUNTY_G2_STATE_OWNED_TERMS.enterprises.filter((entry) =>

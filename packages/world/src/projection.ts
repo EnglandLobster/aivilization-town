@@ -144,6 +144,7 @@ import type {
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
+import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
 import {
   applyTownSafeguardsProjection,
   observeTownSafeguardsTwap,
@@ -584,6 +585,8 @@ export type WorldProjection = {
    * terms residents set with `set-logistics`); absent: no shipping.
    */
   readonly residentLogistics?: TownLogisticsState;
+  /** street-footfall-v1: daily passers-by and visitors per place; absent: no map footfall sidecar. */
+  readonly streetFootfall?: StreetFootfallState;
   /** town-courts-v1: cases, rulings and the court's terms; absent: no court. */
   readonly publicCourts?: PublicCourtsState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
@@ -1252,11 +1255,12 @@ export function applyWorldEventWithPrincipalAuthority(
   const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);
   if (autoConfirmed) return autoConfirmed;
   // amm-twap-v1: every pool an event moved is observed after it (no events of its own).
-  return observeTownSafeguardsTwap(
+  const observed = observeTownSafeguardsTwap(
     sourceProjection,
     applyWorldEventUnobserved(sourceProjection, event, collective),
     event,
   );
+  return recordStreetFootfall(observed, event);
 }
 function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,

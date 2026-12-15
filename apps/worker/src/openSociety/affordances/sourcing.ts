@@ -31,6 +31,7 @@ import {
   outsidePortV3TermsOf,
 } from '../outsidePortV3Commands';
 import { handleOf, type AffordanceContext } from './affordances';
+import { travelFactsFrom } from './travelFacts';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 
@@ -327,7 +328,8 @@ export function localCounterFacts(
           : ['counter-for', o.id, options.asEnterpriseId]
         : ['counter-elsewhere', o.id];
       const handle = handleOf({ identity, snapshot: [] });
-      return `[${handle}] ${placeName} 每份 ${yuanText(Math.round(o.unitPrice))}（架上 ${Math.floor(o.shelf ?? 0)}，${atHere ? '在此处柜台买' : '去该柜台买'}）`;
+      const travel = atHere ? undefined : travelFactsFrom(c, placeId);
+      return `[${handle}] ${placeName} 每份 ${yuanText(Math.round(o.unitPrice))}（架上 ${Math.floor(o.shelf ?? 0)}，${atHere ? '在此处柜台买' : '去该柜台买'}${travel === undefined ? '' : `；${travel}`}）`;
     })
     .join('；')}`;
 }

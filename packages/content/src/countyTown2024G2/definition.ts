@@ -55,7 +55,12 @@ import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
 import { withG2StandingCrops } from './standingCrops';
-import { withG2StateOwned, withG2StateOwnedOpening } from './stateOwned';
+import {
+  COUNTY_G2_WATER_ENTERPRISE_ID,
+  withG2StateOwned,
+  withG2StateOwnedOpening,
+} from './stateOwned';
+import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } from './map';
 import { g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
@@ -150,13 +155,51 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
   return { ...base, offices: G2_OFFICES };
 }
 
-/** The g2 homes' beds per house: near full at opening (`opening.ts`, housing check 2026-12-14). */
-function g2Spatial(base: TownDefinition['spatial'], n: CountyG2Size): TownDefinition['spatial'] {
+/**
+ * The g2 homes' beds per house: near full at opening (`opening.ts`, housing check 2026-12-14).
+ * The g2 town uses the road-network county map (`map.ts`); generation-1 explicit layouts keep
+ * their old places untouched.
+ */
+function g2Spatial(
+  base: TownDefinition['spatial'],
+  n: CountyG2Size,
+  opening: CountyV2Opening,
+): TownDefinition['spatial'] {
   if (base.layout !== 'explicit-areas') return base;
-  const capacity = g2HomeCapacity(n);
+  const includeWater = opening.enterprises.some(
+    (enterprise) => enterprise.id === COUNTY_G2_WATER_ENTERPRISE_ID,
+  );
+  return countyG2RoadNetworkSpatial({
+    opening,
+    homeCapacity: g2HomeCapacity(n),
+    includeWater,
+  });
+}
+
+/** The two bus lines' in-vehicle time comes from the map's road distance. */
+function g2Transit(
+  w3: NonNullable<TownDefinition['w3']>,
+  spatial: TownDefinition['spatial'],
+): NonNullable<TownDefinition['w3']> {
+  if (w3.transit === undefined) return w3;
+  if (spatial.layout !== 'explicit-areas' || spatial.version === 'town-explicit-areas-v1')
+    return w3;
   return {
-    ...base,
-    places: base.places.map((place) => (place.type === '住宅' ? { ...place, capacity } : place)),
+    ...w3,
+    transit: {
+      ...w3.transit,
+      lines: spatial.transitLines.map((line) => ({
+        version: 'cross-district-transit-v1' as const,
+        lineId: line.lineId,
+        fromAreaId: line.fromAreaId,
+        toAreaId: line.toAreaId,
+        headwayMs: line.headwayMs,
+        seatCapacity: line.seatCapacity,
+        farePerSegment: line.farePerSegment,
+        rideSeconds: busRideSeconds(spatial, line.stops),
+        ...(line.waitForNextSeat === true ? { waitForNextSeat: true as const } : {}),
+      })),
+    },
   };
 }
 
@@ -421,7 +464,9 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
         : resident,
     ),
   });
-  return withG2ValueLevelOpening(withoutFakeServiceOpening(withG2OpeningTune(stateOwned, seed)));
+  return withG2ValueLevelOpening(
+    withoutFakeServiceOpening(withStreetRentDefaults(withG2OpeningTune(stateOwned, seed))),
+  );
 }
 
 /**
@@ -642,12 +687,14 @@ export function countyTownG2DefinitionFor(
       countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
     );
     const band = countyBandPublicEmployment(v3, opening);
+    const spatial = g2Spatial(v3.spatial, n, opening);
+    const w3 = v3.w3 === undefined ? undefined : g2W3(v3.w3)!;
     const withUseSpace = withG2UseSpace(
       withG2Commons({
         ...g2SectorTax(g2Economy(v3)),
-        ...(v3.w3 === undefined ? {} : { w3: g2W3(v3.w3)! }),
+        ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
         ...(g2W2b(v3.w2b) === undefined ? {} : { w2b: g2W2b(v3.w2b)! }),
-        spatial: g2Spatial(v3.spatial, n),
+        spatial,
         industry: G2_INDUSTRY_TERMS,
         society: g2Society(band.society),
         institutions: g2Institutions(band.institutions),
@@ -702,12 +749,14 @@ export function countyTownG2DefinitionFor(
       calibratedLandRent(month),
     ]),
   );
+  const spatial = g2Spatial(base.spatial, n, opening);
+  const w3 = base.w3 === undefined ? undefined : g2W3(base.w3)!;
   const withUseSpace = withG2UseSpace(
     withG2Commons({
       ...base,
-      ...(base.w3 === undefined ? {} : { w3: g2W3(base.w3)! }),
+      ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
       ...(g2W2b(base.w2b) === undefined ? {} : { w2b: g2W2b(base.w2b)! }),
-      spatial: g2Spatial(base.spatial, n),
+      spatial,
       industry: G2_INDUSTRY_TERMS,
       society: g2Society(fishbowlSociety(v3)),
       scale: g2Scale(v3.scale),

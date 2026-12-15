@@ -21,6 +21,14 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       const adults = h.adultIds();
       const harvester = adults[0]!;
       const mayor = adults[1]!;
+      // A scripted resident who is asleep when the next trip is requested is only free when the
+      // sleep ends; wait that out first so the trip's own clock window is not eaten by sleep.
+      const waitUntilFree = (actorId: string) => {
+        const availableAt =
+          h.runtime.state.world.activityTimeByAgent?.[actorId]?.availableAt ??
+          h.runtime.state.world.clock.now;
+        if (availableAt > h.runtime.state.world.clock.now) advanceUntil(h, availableAt + 60_000);
+      };
 
       // 1. Walk to 北坡林地 (county-woodlot), survey and harvest in open mode.
       const toWood = await h.goAndArrive(harvester, 'county-woodlot');
@@ -93,8 +101,10 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         `余量 ${stockAfterChop.toFixed(1)} -> ${stockAfterRegen.toFixed(1)}`,
       );
 
-      // 3. Walk to 河沿鱼塘 (county-fishpond), over-harvest below criticalStock (40), verify collapse.
-      const toPond = await h.goAndArrive(harvester, 'county-fishpond');
+      // 3. Travel to 河沿鱼塘 (county-fishpond) across town: over an hour on foot, so auto rides the
+      // bus from the west district stop to the old town centre and walks the rest.
+      waitUntilFree(harvester);
+      const toPond = await h.goAndArrive(harvester, 'county-fishpond', 'auto');
       if (!toPond.ok)
         return { ok: false, step: '前往河沿鱼塘', reason: toPond.reason ?? 'go-failed' };
 
@@ -165,8 +175,10 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       if (pendingRuleAct?.effectiveAt !== undefined)
         advanceUntil(h, pendingRuleAct.effectiveAt + 60_000);
 
-      // 5. Harvester walks back to woodlot: cannot harvest without licence, buys licence (fee -> treasury, deposit -> custody), then harvests.
-      const backToWood = await h.goAndArrive(harvester, 'county-woodlot');
+      // 5. Harvester travels back to woodlot (auto rides back across town): cannot harvest without
+      // licence, buys licence (fee -> treasury, deposit -> custody), then harvests.
+      waitUntilFree(harvester);
+      const backToWood = await h.goAndArrive(harvester, 'county-woodlot', 'auto');
       if (!backToWood.ok)
         return { ok: false, step: '返回北坡林地', reason: backToWood.reason ?? 'go-failed' };
 

@@ -26,6 +26,8 @@ export * from './regionalMarkets';
 export * from './renewableResources';
 export * from './serviceQuality';
 export * from './spatial';
+export * from './townRoadNetwork';
+export * from './streetFootfall';
 export * from './townPulse';
 export * from './weather';
 

@@ -13,7 +13,7 @@
  * Data only; historical v2/v2b/v3 definitions are untouched.
  */
 import type { CommodityConfig } from '@aivilization/economy';
-import type { TownDefinition } from '@aivilization/world';
+import { TOWN_ROAD_NETWORK_VERSION, type TownDefinition } from '@aivilization/world';
 import { COUNTY_V2B_WOODLOT_PARCEL } from '../countyTown2024V2b';
 import { deepFreeze } from '../deepFreeze';
 
@@ -65,6 +65,14 @@ const CENTRE_DISTRICT = 'district-old-town-center';
 /** Attach map locations, fishery stock and open-by-default commons rules to a g2 definition. */
 export function withG2Commons(definition: TownDefinition): TownDefinition {
   const spatial = definition.spatial;
+  const roadNetwork =
+    spatial.layout === 'explicit-areas' && spatial.version === TOWN_ROAD_NETWORK_VERSION;
+  const hasWoodlot =
+    spatial.layout === 'explicit-areas' &&
+    spatial.places.some((place) => place.locationId === COUNTY_G2_WOODLOT_LOCATION);
+  const hasFishpond =
+    spatial.layout === 'explicit-areas' &&
+    spatial.places.some((place) => place.locationId === COUNTY_G2_FISHPOND_LOCATION);
   const nextSpatial =
     spatial.layout !== 'explicit-areas'
       ? spatial
@@ -75,35 +83,75 @@ export function withG2Commons(definition: TownDefinition): TownDefinition {
             林地: { role: 'production' as const, activityAffinities: ['work', 'produce'] as const },
             渔场: { role: 'production' as const, activityAffinities: ['work', 'produce'] as const },
           },
-          places: [
-            ...spatial.places,
-            {
-              locationId: COUNTY_G2_WOODLOT_LOCATION,
-              name: '北坡林地',
-              type: '林地',
-              capacity: 40,
-              areaId: 'county-seat',
-            },
-            {
-              locationId: COUNTY_G2_FISHPOND_LOCATION,
-              name: '河沿鱼塘',
-              type: '渔场',
-              capacity: 30,
-              areaId: 'county-seat',
-            },
-          ],
-          links: [
-            ...spatial.links,
-            { from: 'farm-fields', to: COUNTY_G2_WOODLOT_LOCATION, travelDurationSeconds: 180 },
-            { from: 'county-gate', to: COUNTY_G2_WOODLOT_LOCATION, travelDurationSeconds: 360 },
-            {
-              from: 'county-teahouse',
-              to: COUNTY_G2_FISHPOND_LOCATION,
-              travelDurationSeconds: 180,
-            },
-            { from: 'county-home-8', to: COUNTY_G2_FISHPOND_LOCATION, travelDurationSeconds: 180 },
-            { from: 'county-gate', to: COUNTY_G2_FISHPOND_LOCATION, travelDurationSeconds: 300 },
-          ],
+          ...(hasWoodlot && hasFishpond
+            ? {}
+            : {
+                places: [
+                  ...spatial.places,
+                  ...(hasWoodlot
+                    ? []
+                    : [
+                        {
+                          locationId: COUNTY_G2_WOODLOT_LOCATION,
+                          name: '北坡林地',
+                          type: '林地',
+                          capacity: 40,
+                          areaId: 'county-seat',
+                        },
+                      ]),
+                  ...(hasFishpond
+                    ? []
+                    : [
+                        {
+                          locationId: COUNTY_G2_FISHPOND_LOCATION,
+                          name: '河沿鱼塘',
+                          type: '渔场',
+                          capacity: 30,
+                          areaId: 'county-seat',
+                        },
+                      ]),
+                ],
+              }),
+          ...(roadNetwork
+            ? {}
+            : {
+                links: [
+                  ...spatial.links,
+                  ...(hasWoodlot
+                    ? []
+                    : [
+                        {
+                          from: 'farm-fields',
+                          to: COUNTY_G2_WOODLOT_LOCATION,
+                          travelDurationSeconds: 180,
+                        },
+                        {
+                          from: 'county-gate',
+                          to: COUNTY_G2_WOODLOT_LOCATION,
+                          travelDurationSeconds: 360,
+                        },
+                      ]),
+                  ...(hasFishpond
+                    ? []
+                    : [
+                        {
+                          from: 'county-teahouse',
+                          to: COUNTY_G2_FISHPOND_LOCATION,
+                          travelDurationSeconds: 180,
+                        },
+                        {
+                          from: 'county-home-8',
+                          to: COUNTY_G2_FISHPOND_LOCATION,
+                          travelDurationSeconds: 180,
+                        },
+                        {
+                          from: 'county-gate',
+                          to: COUNTY_G2_FISHPOND_LOCATION,
+                          travelDurationSeconds: 300,
+                        },
+                      ]),
+                ],
+              }),
         };
 
   const hasFish = definition.economy.goods.goods.some((g) => g.name === COUNTY_G2_FISH_GOOD.name);

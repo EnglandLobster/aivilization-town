@@ -44,6 +44,7 @@ import {
   standingCropIdFromRecipe,
   standingCropRecipeId,
   stateOwnedRecordOf,
+  streetFootfallAt,
   townBankDepositRefusal,
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
@@ -85,6 +86,12 @@ import {
   portQuote,
   sourcingFactsText,
 } from './sourcing';
+import {
+  publicPostPlacesOf,
+  travelFactsFrom,
+  travelFactsToPlaces,
+  withTravelFacts,
+} from './travelFacts';
 import { w3InstitutionProvider } from './w3InstitutionProviders';
 import { w3CommerceProvider } from './w3CommerceProviders';
 import { servicesProvider } from './servicesProviders';
@@ -651,7 +658,11 @@ function clinicAffordances(c: AffordanceContext): Affordance[] {
       return {
         identity: ['go-to-clinic', l.locationId],
         snapshot: [staff.length > 0],
-        label: `你病了：去 ${l.name}（${l.locationId}）看病，诊费每小时 ${yuanText(feePerHour)}（${staff.length > 0 ? `眼下 ${staff.map((id) => nameOf(c, id)).join('、')} 在班` : '眼下没有医生护士在班'}）`,
+        label: withTravelFacts(
+          `你病了：去 ${l.name}（${l.locationId}）看病，诊费每小时 ${yuanText(feePerHour)}（${staff.length > 0 ? `眼下 ${staff.map((id) => nameOf(c, id)).join('、')} 在班` : '眼下没有医生护士在班'}）`,
+          c,
+          String(l.locationId),
+        ),
         call: () => ({ name: 'world.move', arguments: { targetLocationId: String(l.locationId) } }),
       };
     });
@@ -849,7 +860,7 @@ const market: AffordanceProvider = {
           snapshot: [o.revision, o.unitPrice],
           unitPriceCents: Math.round(o.unitPrice),
           priceSide: 'none',
-          label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${goodLabelOf(c, o.commodity)} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买`,
+          label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${goodLabelOf(c, o.commodity)} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买${travelFactsFrom(c, place) === undefined ? '' : `；${travelFactsFrom(c, place)}`}`,
           call: () => ({ name: 'world.move', arguments: { targetLocationId: place } }),
         });
       }
@@ -910,7 +921,11 @@ const workplace: AffordanceProvider = {
       {
         identity: ['go-to-work', placeId],
         snapshot: [],
-        label: `去 ${c.state.world.locations[placeId]?.name ?? placeId} 上班（${employer?.name ?? `公岗：${agent.job}`}）`,
+        label: withTravelFacts(
+          `去 ${c.state.world.locations[placeId]?.name ?? placeId} 上班（${employer?.name ?? `公岗：${agent.job}`}）`,
+          c,
+          placeId,
+        ),
         call: () => ({ name: 'world.move', arguments: { targetLocationId: placeId } }),
       },
     ];
@@ -965,7 +980,11 @@ const jobs: AffordanceProvider = {
           snapshot: [posting.wageOffer, posting.openSlots],
           unitPriceCents: Math.round(posting.wageOffer),
           priceSide: 'receive',
-          label: `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
+          label: withTravelFacts(
+            `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
+            c,
+            shop,
+          ),
           call: () =>
             c.state.agreements === undefined || shop === undefined
               ? { name: 'world.join_enterprise', arguments: { enterpriseId: e.enterpriseId } }
@@ -1011,7 +1030,11 @@ const jobs: AffordanceProvider = {
           out.push({
             identity: ['public-post', occupation],
             snapshot: [latest!.revision],
-            label: `申请公岗：${occupation}（本轮收 ${room} 人，已有 ${applications.applicants(occupation)} 人申请；本轮结束放榜，按学历录取）`,
+            label: `申请公岗：${occupation}（本轮收 ${room} 人，已有 ${applications.applicants(occupation)} 人申请；本轮结束放榜，按学历录取）${
+              travelFactsToPlaces(c, publicPostPlacesOf(c, occupation)) === undefined
+                ? ''
+                : `；${travelFactsToPlaces(c, publicPostPlacesOf(c, occupation))}`
+            }`,
             call: () => ({
               name: 'world.apply_job',
               arguments: { occupationName: occupation },
@@ -1977,6 +2000,12 @@ export function firmLines(c: AffordanceContext): string[] {
     lines.push(
       `${e.name}${ownershipTag}${shop === undefined ? '' : `（${w.locations[shop]?.name ?? shop}，${shop}）`}：店里现金 ${yuanText(Math.round(e.balance))}；库存 ${stock.length === 0 ? '没有' : stock.join('、')}；柜台 ${onShelf.length === 0 ? '没有在卖的' : onShelf.join('；')}。`,
     );
+    if (shop !== undefined && w.streetFootfall !== undefined) {
+      const flow = streetFootfallAt(w, shop, w.clock.now);
+      lines.push(
+        `${e.name}门口的客流（按居民实际走的路记）：昨日经过 ${flow.yesterday.passers} 人、进店 ${flow.yesterday.visitors} 人；今日截至现在经过 ${flow.today.passers} 人、进店 ${flow.today.visitors} 人。`,
+      );
+    }
     if (stateOwned !== undefined) {
       lines.push(
         `${e.name}国营规矩：${stateOwned.commodity}限价 ${yuanText(stateOwned.minPrice)}～${yuanText(stateOwned.maxPrice)}；现金低于 ${yuanText(stateOwned.cashFloor)} 时镇财政每日最多兜底 ${yuanText(stateOwned.dailySubsidyCap)}（累计已补 ${yuanText(stateOwned.cumulativeSubsidyCents)}${stateOwned.unpaidSubsidyCents > 0 ? `；注意：镇财政见底，尚欠补 ${yuanText(stateOwned.unpaidSubsidyCents)}` : ''}）；保底不断供线 ${stateOwned.minShelfTarget} 份（可从「外地」进货转供，改价/补贴/换管事人由「政务」投票或镇长定）。`,

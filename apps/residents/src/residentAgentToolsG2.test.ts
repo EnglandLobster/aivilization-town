@@ -5,7 +5,7 @@ import {
   residentAgentToolsFor,
   RESIDENT_AGENT_TOOLS,
 } from './residentAgentTools';
-import { g2Call } from './residentAgentToolsG2';
+import { G2_RESIDENT_TOOLS, g2Call } from './residentAgentToolsG2';
 import { prepareTownCommand } from './townCommandTree';
 
 describe('generation-2 resident tools', () => {
@@ -118,4 +118,42 @@ describe('generation-2 resident tools', () => {
       inlineArgs: { id: 'p-1', choice: 'no' },
     });
   });
+});
+
+test('look filtering aliases, propose template details and no copyable fake handle', () => {
+  expect(
+    g2Call('look', {
+      app: '市集',
+      对象: '大米',
+      类别: '买',
+      地点: '镇供水站',
+      游标: 12,
+      每页: 5,
+    }),
+  ).toEqual({
+    name: 'affordances.look',
+    arguments: {
+      app: '市集',
+      object: '大米',
+      category: '买',
+      place: '镇供水站',
+      cursor: '12',
+      limit: 5,
+    },
+  });
+  const text = JSON.stringify(G2_RESIDENT_TOOLS);
+  expect(text).not.toContain('hk3x97q');
+  const propose = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'propose')!;
+  expect(propose.description).toContain('template+values OR legs');
+  expect(propose.description).toContain('TOTAL 元');
+  expect(propose.description).toContain('日薪');
+  expect(propose.description).toContain('repay');
+  expect(propose.description).toContain('price 总价元');
+  expect((propose.parameters as { properties: Record<string, unknown> }).properties).toHaveProperty(
+    'values',
+  );
+  const look = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'look')!;
+  const lookProps = (look.parameters as { properties?: Record<string, unknown> }).properties ?? {};
+  for (const field of ['object', 'category', 'place', 'cursor', 'limit'])
+    expect(lookProps).toHaveProperty(field);
 });

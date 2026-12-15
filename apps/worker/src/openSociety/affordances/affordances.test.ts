@@ -12,7 +12,7 @@ import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { yuanText } from '../units/humanUnits';
-import { handleOf, resolveHandle, type Affordance } from './affordances';
+import { handleOf, menuLineText, resolveHandle, type Affordance } from './affordances';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -89,7 +89,8 @@ describe('affordance handles', () => {
       }),
     );
     expect(raisedRefusal.reason).toBe('terms-changed');
-    expect(raisedRefusal.data?.now).toBe(`[${raised[0]!.handle}] 买 面条，每份 14 元`);
+    expect(raisedRefusal.data?.now).toContain(`[${raised[0]!.handle}] 买 面条，每份 14 元`);
+    expect(raisedRefusal.data?.now).toContain('quantity=1');
     expect(raisedRefusal.data?.previousPrice).toBe('12 元');
     expect(raisedRefusal.data?.currentPrice).toBe('14 元');
     // An explicit maxPrice ceiling is the buyer's consent to the higher price.
@@ -363,8 +364,8 @@ describe('affordance handles', () => {
         requestId: 'look-2',
       }).data as { now?: string[]; menu: string[] };
       expect((done.data as { menuNow?: unknown }).menuNow).toEqual([
-        ...(bank.now ?? []),
         ...bank.menu,
+        ...(bank.now ?? []),
       ]);
       // The journal holds the bank's own command, not the facade.
       expect(runtime.journal.lookup(actor, 'do-1')?.result.ok).toBe(true);
@@ -379,4 +380,31 @@ describe('affordance handles', () => {
       runtime.close();
     }
   }, 60_000);
+});
+
+test('menu lines carry their shortest argument example and unit; all missing args are reported at once', () => {
+  const item = {
+    identity: ['test'],
+    snapshot: [],
+    label: '请对方在店里干活并说明要求',
+    needs: 'amount' as const,
+    asks: ['to', 'when', 'text'] as const,
+    call: () => ({ name: 'test.call', arguments: {} }),
+  };
+  const handle = handleOf(item);
+  const line = menuLineText({ ...item, handle });
+  expect(line).toContain('amount=10 元');
+  expect(line).toContain('to=对方ID');
+  expect(line).toContain('when=');
+  expect(line).toContain('text=一句话');
+  const refused = refusal(() =>
+    resolveHandle({
+      items: [{ ...item, handle }],
+      handle,
+      requestId: 'missing-all',
+      actorId: 'a',
+    }),
+  );
+  expect(refused.reason).toBe('missing-arguments');
+  expect(refused.data?.missing).toEqual(['amount', 'to', 'when', 'text']);
 });

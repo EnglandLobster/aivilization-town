@@ -138,6 +138,7 @@ export class Gen2Harness {
   readonly dir: string;
   private readonly steps: LoopStepRecord[] = [];
   private seq = 0;
+  private pageSeq = 0;
 
   constructor(
     seed: string,
@@ -203,6 +204,7 @@ export class Gen2Harness {
     actorId: string,
     toolName: string,
     args: Readonly<Record<string, unknown>>,
+    requestId?: string,
   ): Promise<G2CallOutcome> {
     if (toolName === 'town' || toolName === 'org')
       throw new Error(`forbidden-tree-tool:${toolName}`);
@@ -213,7 +215,7 @@ export class Gen2Harness {
     const invoke = (request: OpenToolRequest) => {
       const result = this.runtime.invoke(actorId, {
         ...request,
-        requestId: `loop-${++this.seq}`,
+        requestId: requestId ?? `loop-${++this.seq}`,
       });
       return Promise.resolve(result);
     };
@@ -247,12 +249,31 @@ export class Gen2Harness {
     const args: Record<string, unknown> = {};
     if (options.app !== undefined) args.app = options.app;
     if (options.more !== undefined) args.more = options.more;
-    const res = await this.g2(actorId, 'look', args);
-    const data = res.parsed?.data as { menu?: readonly string[] } | undefined;
-    const lines = Array.isArray(data?.menu)
-      ? data.menu.filter((entry): entry is string => typeof entry === 'string')
-      : [];
-    return { ok: res.ok, items: parseMenuLines(lines), lines, raw: res.raw };
+    const lines: string[] = [];
+    let raw = '';
+    let cursor: string | undefined;
+    let pages = 0;
+    let ok = true;
+    do {
+      const res = await this.g2(
+        actorId,
+        'look',
+        cursor === undefined ? args : { ...args, cursor },
+        `look-page-${++this.pageSeq}`,
+      );
+      if (!res.ok && pages === 0) return { ok: false, items: [], lines: [], raw: res.raw };
+      ok = res.ok;
+      raw = raw === '' ? res.raw : `${raw}\n${res.raw}`;
+      const data = res.parsed?.data as
+        | { readonly menu?: readonly string[]; readonly nextCursor?: unknown }
+        | undefined;
+      if (Array.isArray(data?.menu))
+        lines.push(...data.menu.filter((entry): entry is string => typeof entry === 'string'));
+      cursor =
+        options.more === true && typeof data?.nextCursor === 'string' ? data.nextCursor : undefined;
+      pages++;
+    } while (cursor !== undefined && pages < 60);
+    return { ok, items: parseMenuLines(lines), lines, raw };
   }
 
   /** Collect every menu item visible to `actorId` across `此地` and all 6 apps. */

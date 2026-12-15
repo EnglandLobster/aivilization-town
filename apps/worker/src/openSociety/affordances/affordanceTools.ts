@@ -17,13 +17,19 @@ import {
   type TownDefinition,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import {
+  canReadSpace,
+  DOCUMENT_INDEX_VERSION,
+  indexInformationDocuments,
+} from '@aivilization/information';
 import { ToolRefusal } from '../arguments';
-import { choice, text, tool } from '../capabilitySchema';
+import { choice, number, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText } from '../units/humanUnits';
 import {
   handleOf,
+  menuLineText,
   menuLines,
   menuOf,
   nameOf,
@@ -54,9 +60,23 @@ import { registeredProductTrialLines } from './w3KnowledgeAndFranchiseProviders'
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
     'affordances.look',
-    'Look around: where you are, the actions on offer here with their prices and handles, and what waits for your answer. With app: one city app instead of this place (市集, 银行, 职场, 政务, 外地, 组织). more lists every action.',
+    'Look around: where you are, the complete action lines on offer here with their handles, prices and shortest argument examples, and what waits for your answer. app: one city app instead (市集, 银行, 职场, 政务, 外地, 组织, 广场). Filters narrow the menu by object, category or place; the result gives shown/total and a nextCursor for the next page. In 广场, object naming one public board plus category 最新帖子 reads its latest posts directly with the same visibility and order.',
     false,
-    { app: choice([...GEN2_APPS]), more: { type: 'boolean' } },
+    {
+      app: choice([...GEN2_APPS]),
+      more: { type: 'boolean' },
+      object: text('What to filter by: a good, board/post, job, firm, person or other object', 96),
+      category: text(
+        'Kind of action or content, e.g. 买, 卖, 工作, 应聘, 看帖, 发帖, 服务, 租, 建房, 最新帖子',
+        64,
+      ),
+      place: text('Place ID or name to narrow by, e.g. county-water or 镇供水站', 96),
+      cursor: text(
+        'The nextCursor from the previous look result, passed back for the next page',
+        120,
+      ),
+      limit: number('Lines per page (default 7, max 30)'),
+    },
     [],
   ),
   tool(
@@ -64,7 +84,7 @@ export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
     'Do one action from your menu by its handle (h…); the handle stays the same when price or shelf changes. A price worse than the one seen on the menu (higher for a buyer, lower for a seller) is refused with the new price and current menu line; a short stock says how many are available. quantity for goods or hours; amount in 元 where the line asks for one; maxPrice is a buyer price ceiling. A success answers with menuNow (the current menu of the place/app the action came from); a gone handle says why and shows the current menu and alternatives.',
     true,
     {
-      handle: text('The handle, e.g. hk3x97q', 16),
+      handle: text('The handle inside [ ] at the start of a menu line', 16),
       quantity: text('How many (default 1)', 20),
       amount: text('An amount in 元, where the line asks for one', 20),
       maxPrice: text('The most you accept per unit, in 元, if the price changed', 20),
@@ -84,7 +104,10 @@ const maxItemsOf = (definition: Pick<TownDefinition, 'gen2'> | undefined) =>
   definition?.gen2?.affordances?.maxItems ?? 7;
 
 /** A menu view the runtime was given: the terms shown become the resident's baseline for `do`. */
-export type MenuObserver = (items: readonly (Affordance & { readonly handle: string })[]) => void;
+export type MenuObserver = (
+  items: readonly (Affordance & { readonly handle: string })[],
+  lines?: readonly string[],
+) => void;
 
 /**
  * Inline `[handle]` mentions in a shown line are facts the resident has seen too: when a shortage
@@ -116,7 +139,7 @@ function observeInlineHandles(
       if (handles.has(item.handle) && !found.has(item.handle)) found.set(item.handle, item);
     if (found.size === handles.size) break;
   }
-  if (found.size > 0) observe([...found.values()]);
+  if (found.size > 0) observe([...found.values()], lines);
 }
 
 /** The brief's `placeMenu` block (`{lines, total}`), or undefined when the menu here is empty. */
@@ -136,8 +159,9 @@ export function placeMenuFor(
   if (items.length === 0 && notes.length === 0) return undefined;
   const limit = all ? items.length : maxItemsOf(definition);
   const menu = menuLines(items, limit);
-  observe?.(items.slice(0, limit));
-  const lines = [...notes, ...menu.lines];
+  // Action lines lead; long explanations follow and cannot bury the handles in a brief or receipt.
+  const lines = [...menu.lines, ...notes];
+  observe?.(items.slice(0, limit), lines);
   observeInlineHandles(context, lines, observe);
   return { lines, total: menu.total };
 }
@@ -158,8 +182,9 @@ export function appMenuFor(
   const notes = statusLines(context, app);
   const limit = all ? items.length : maxItemsOf(definition);
   const menu = menuLines(items, limit);
-  observe?.(items.slice(0, limit));
-  const lines = [...notes, ...menu.lines];
+  // Action lines lead; long explanations follow and cannot bury the handles in a brief or receipt.
+  const lines = [...menu.lines, ...notes];
+  observe?.(items.slice(0, limit), lines);
   observeInlineHandles(context, lines, observe);
   return { lines, total: menu.total };
 }
@@ -181,6 +206,168 @@ export function appMenuCounts(
   }));
 }
 
+const LOOK_RESULT_CHARS = 2_850;
+const LOOK_MORE_LINES = 20;
+
+const argText = (args: Readonly<Record<string, unknown>>, keys: readonly string[]) => {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  }
+  return undefined;
+};
+const normalize = (value: string) => value.toLocaleLowerCase();
+const itemSearchText = (item: Affordance & { readonly handle: string }) =>
+  normalize(`${item.label}\n${JSON.stringify(item.identity ?? [])}`);
+const matchesQuery = (text: string, query: string) => {
+  const q = normalize(query);
+  if (text.includes(q)) return true;
+  const words = q.split(/\s+/u).filter(Boolean);
+  return words.length > 1 && words.every((word) => text.includes(word));
+};
+
+const CATEGORY_PATTERNS: {
+  readonly keys: readonly string[];
+  readonly re: RegExp;
+}[] = [
+  { keys: ['买', '购买', 'buy', '进货'], re: /买|进 |采购|认购/ },
+  {
+    keys: ['卖', '出售', '卖出', 'sell', '上架', '补货'],
+    re: /卖|出售|摆上柜台|补上柜台|撤下|补货|调价/,
+  },
+  { keys: ['工作', '打工', '上班', 'work', '干活'], re: /上班|干活|做工|做 |收割/ },
+  {
+    keys: ['应聘', '求职', '招聘', '岗位', 'job', 'hire'],
+    re: /应聘|招工|招一个|招聘|申请公岗|受雇/,
+  },
+  { keys: ['看帖', '读帖', '帖子', '看', 'read'], re: /看「|最新的帖子|帖子/ },
+  { keys: ['发帖', 'post'], re: /发帖|贴一张告示|评价你和/ },
+  { keys: ['服务', 'service'], re: /服务|订单|托运|承运|授课|上课|预约/ },
+  {
+    keys: ['建房', '盖房', '施工', 'construction'],
+    re: /盖房|建房|开工|竣工|施工|开发许可|申请宅基地/,
+  },
+  { keys: ['租', 'rent'], re: /出租|租下|租房|使用权|续租/ },
+  { keys: ['吃', 'eat'], re: /吃自己|吃 |做饭/ },
+  { keys: ['睡', 'sleep'], re: /睡觉/ },
+  { keys: ['学', 'study'], re: /学习/ },
+  { keys: ['出行', 'go', '走', 'travel'], re: /去 |走过去|走到|搬到这里|坐车|回镇/ },
+  { keys: ['钱', '银行', 'bank', 'finance'], re: /存钱|取钱|借钱|还钱|贷款|还款|银行|保险/ },
+  { keys: ['协议', 'agreement', '合同'], re: /提议|协议|约定|答应|拒绝|还价/ },
+];
+
+function matchesCategory(text: string, category: string): boolean {
+  const q = normalize(category);
+  const matched = CATEGORY_PATTERNS.filter((group) =>
+    group.keys.some((key) => key === q || q.includes(key) || key.includes(q)),
+  );
+  if (matched.length > 0) return matched.some((group) => group.re.test(text));
+  return text.includes(q);
+}
+
+function parseLookCursor(value: unknown, fallback = 0): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === 'string') {
+    const match = /^(?:offset:)?(\d+)$/u.exec(value.trim());
+    if (match !== null) return Number(match[1]);
+  }
+  throw new ToolRefusal('invalid-look-cursor', {
+    example: '把上一页返回的 nextCursor 原样传回 cursor（不知道就从 0 开始，不传 cursor）',
+  });
+}
+
+function directBoardLook(input: {
+  readonly state: OpenSocietyState;
+  readonly actorId: string;
+  readonly app: string | undefined;
+  readonly object: string | undefined;
+  readonly category: string | undefined;
+  readonly offset: number;
+  readonly limit: number;
+}): Record<string, unknown> | undefined {
+  const { state, actorId, app, object, category, offset, limit } = input;
+  if (app !== '广场' || object === undefined) return undefined;
+  const info = state.information;
+  if (info === undefined)
+    return { app, object, notFound: true, spaces: [], note: '镇上没有可读的栏目。' };
+  const spaces = Object.values(info.spaces)
+    .filter((space) => canReadSpace(space, actorId))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const q = normalize(object);
+  const match = (space: (typeof spaces)[number]) => {
+    const id = normalize(space.id);
+    const title = normalize(space.title);
+    return (
+      id === q ||
+      title === q ||
+      id.includes(q) ||
+      title.includes(q) ||
+      (title.length >= 2 && q.includes(title))
+    );
+  };
+  let matches = spaces.filter(match);
+  if (matches.length === 0) {
+    const stripped = q.replace(/(?:的)?(?:最新)?(?:帖子|索引|列表)?$/u, '').trim();
+    if (stripped !== '' && stripped !== q)
+      matches = spaces.filter((space) => {
+        const id = normalize(space.id);
+        const title = normalize(space.title);
+        return (
+          id === stripped || title === stripped || id.includes(stripped) || title.includes(stripped)
+        );
+      });
+  }
+  const readLike =
+    category === undefined || /看|读|最新|帖|索引|列表|read|index|latest/iu.test(category);
+  if (matches.length === 0) {
+    if (!readLike) return undefined;
+    return {
+      app,
+      object,
+      notFound: true,
+      spaces: spaces.map((space) => ({ spaceId: space.id, title: space.title })),
+      note: '没有找到同名栏目；只列当前能读的栏目事实，不替你选。',
+    };
+  }
+  if (matches.length > 1)
+    return {
+      app,
+      object,
+      ambiguous: true,
+      spaces: matches.map((space) => ({ spaceId: space.id, title: space.title })),
+      note: '匹配到不止一个栏目，不替你选；把 object 写成完整 spaceId 或标题再查。',
+    };
+  if (!readLike) return undefined;
+  const space = matches[0]!;
+  const all = indexInformationDocuments(info, actorId, { spaceId: space.id }) as readonly Record<
+    string,
+    unknown
+  >[];
+  let chosen = all.slice(offset, offset + limit);
+  const result = (items: readonly Record<string, unknown>[]) => {
+    const nextOffset = offset + items.length;
+    const nextCursor = nextOffset < all.length ? String(nextOffset) : null;
+    return {
+      app,
+      space: { spaceId: space.id, title: space.title },
+      indexVersion: DOCUMENT_INDEX_VERSION,
+      items,
+      shown: items.length,
+      total: all.length,
+      nextCursor,
+      ...(nextCursor === null ? {} : { next: `同一 look 再加 cursor="${nextCursor}" 看下一页` }),
+      note: '该栏目当前可见的帖子索引（沿用原可见性与顺序）；读全文用条目里的 read 或 town files read。',
+    };
+  };
+  let output: Record<string, unknown> = result(chosen);
+  while (JSON.stringify(output).length > LOOK_RESULT_CHARS && chosen.length > 1) {
+    chosen = chosen.slice(0, -1);
+    output = result(chosen);
+  }
+  return output;
+}
+
 export function lookAround(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -192,35 +379,126 @@ export function lookAround(input: {
 }) {
   const { state, manifest, definition, policies, actorId, args } = input;
   const app = typeof args.app === 'string' ? args.app : undefined;
-  const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId }, app);
-  const place = state.world.agents[actorId]?.locationId;
-  const limit = args.more === true ? items.length : maxItemsOf(definition);
-  const menu = menuLines(items, limit);
-  input.observeMenu?.(items.slice(0, limit));
-  const pending = pendingRequestsFor(state, manifest, policies, actorId);
+  const object = argText(args, ['object', '对象']);
+  const category = argText(args, ['category', '类别', '内容']);
+  const placeFilter = argText(args, ['place', '地点']);
+  const offset = parseLookCursor(args.cursor ?? args.游标 ?? args.offset);
+  const limitArg = args.limit ?? args.每页;
+  const limit =
+    typeof limitArg === 'number' && Number.isFinite(limitArg)
+      ? Math.max(1, Math.min(30, Math.floor(limitArg)))
+      : args.more === true
+        ? LOOK_MORE_LINES
+        : maxItemsOf(definition);
+  const direct = directBoardLook({ state, actorId, app, object, category, offset, limit });
+  if (direct !== undefined) return direct;
   const context = { state, manifest, policies, actorId };
+  let items = menuOf(GEN2_AFFORDANCE_PROVIDERS, context, app);
+  const place = state.world.agents[actorId]?.locationId;
+  if (placeFilter !== undefined) {
+    const q = normalize(placeFilter);
+    const locations = Object.entries(state.world.locations)
+      .filter(([id, location]) => normalize(id).includes(q) || normalize(location.name).includes(q))
+      .map(([id, location]) => ({ id, name: location.name }));
+    const terms = new Set([
+      q,
+      ...locations.flatMap((location) => [normalize(location.id), normalize(location.name)]),
+    ]);
+    if (app === undefined) {
+      const here = place === null || place === undefined ? undefined : state.world.locations[place];
+      if (
+        (place !== null && place !== undefined && terms.has(normalize(place))) ||
+        (here !== undefined && terms.has(normalize(here.name)))
+      ) {
+        // Every place action is already here.
+      } else {
+        items = items.filter((item) => {
+          const text = itemSearchText(item);
+          return [...terms].some((term) => term !== '' && text.includes(term));
+        });
+      }
+    } else {
+      items = items.filter((item) => {
+        const text = itemSearchText(item);
+        return [...terms].some((term) => term !== '' && text.includes(term));
+      });
+    }
+  }
+  if (object !== undefined)
+    items = items.filter((item) => matchesQuery(itemSearchText(item), object));
+  if (category !== undefined)
+    items = items.filter((item) => matchesCategory(itemSearchText(item), category));
+  const filtered = object !== undefined || category !== undefined || placeFilter !== undefined;
+  const total = items.length;
+  const pageItems = items.slice(offset, offset + limit);
+  const pending = pendingRequestsFor(state, manifest, policies, actorId);
   const notes = statusLines(context, app);
-  observeInlineHandles(context, [...notes, ...menu.lines], input.observeMenu);
+  const waitingFull = pending === undefined ? undefined : withAnswerHandles(context, pending.lines);
   const outwork = readOutworkByAgent(state.world)?.[actorId];
-  return {
-    ...(app === undefined
-      ? {
-          here:
-            outwork !== undefined
-              ? `外地·${outwork.destinationName}`
-              : place === null || place === undefined
-                ? null
-                : (state.world.locations[place]?.name ?? place),
-        }
-      : { app }),
-    ...(notes.length === 0 ? {} : { now: notes }),
-    menu: menu.lines,
-    ...(menu.total > menu.lines.length ? { total: menu.total } : {}),
-    ...(menu.lines.length === 0 ? { empty: EMPTY_MENU[app ?? '此地'] } : {}),
-    ...(pending === undefined ? {} : { waitingForYou: withAnswerHandles(context, pending.lines) }),
-    apps: [...GEN2_APPS],
-    otherwise: '跟人商量用 propose，答复用 respond，说话用 say，给钱给物用 give，起诉用 appeal',
+  const here =
+    outwork !== undefined
+      ? `外地·${outwork.destinationName}`
+      : place === null || place === undefined
+        ? null
+        : (state.world.locations[place]?.name ?? place);
+  let shownItems = pageItems;
+  let nowLines = [...notes];
+  let waitingLines = waitingFull === undefined ? undefined : [...waitingFull];
+  const buildData = () => {
+    const shown = shownItems.length;
+    const nextOffset = offset + shown;
+    const nextCursor = nextOffset < total ? String(nextOffset) : null;
+    return {
+      ...(app === undefined ? { here } : { app }),
+      menu: shownItems.map((item) => menuLineText(item)),
+      shown,
+      total,
+      nextCursor,
+      ...(nextCursor === null
+        ? {}
+        : { next: `同一 look 参数再加 cursor="${nextCursor}" 看下一页` }),
+      ...(nowLines.length === 0 ? {} : { now: nowLines }),
+      ...(waitingLines === undefined || waitingLines.length === 0
+        ? {}
+        : { waitingForYou: waitingLines }),
+      ...(shown === 0
+        ? {
+            empty: filtered
+              ? total === 0
+                ? '没有符合筛选的菜单项；去掉筛选或换关键词再看。'
+                : '这一页没有更多了；从头看请不传 cursor。'
+              : EMPTY_MENU[app ?? '此地'],
+          }
+        : {}),
+      apps: [...GEN2_APPS],
+      otherwise: '跟人商量用 propose，答复用 respond，说话用 say，给钱给物用 give，起诉用 appeal',
+    };
   };
+  let data = buildData();
+  while (JSON.stringify(data).length > LOOK_RESULT_CHARS && shownItems.length > 1) {
+    shownItems = shownItems.slice(0, -1);
+    data = buildData();
+  }
+  while (JSON.stringify(data).length > LOOK_RESULT_CHARS && nowLines.length > 0) {
+    nowLines = nowLines.slice(0, -1);
+    data = buildData();
+  }
+  while (
+    JSON.stringify(data).length > LOOK_RESULT_CHARS &&
+    waitingLines !== undefined &&
+    waitingLines.length > 0
+  ) {
+    waitingLines = waitingLines.slice(0, -1);
+    data = buildData();
+  }
+  const shownLines = shownItems.map((item) => menuLineText(item));
+  input.observeMenu?.(shownItems, shownLines);
+  observeInlineHandles(
+    context,
+    [...shownLines, ...nowLines, ...(waitingLines ?? [])],
+    input.observeMenu,
+  );
+  return data;
 }
 
 /** Why a menu is empty, so an empty look is not read as "nothing exists". */

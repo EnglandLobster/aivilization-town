@@ -46,14 +46,21 @@ function feature(
 function buyBrick(runtime: OpenSocietyRuntime, actorId: string, quantity: number): void {
   runtime.beginTurn(actorId);
   try {
-    const look = runtime.invoke(actorId, {
-      name: 'affordances.look',
-      arguments: { app: '外地', more: true },
-      requestId: `look-${actorId}`,
-    });
-    expect(look.ok).toBe(true);
-    const lines = (look.data as { menu: string[] }).menu;
-    const line = lines.find((entry) => entry.includes('从外地买 砖，'))!;
+    const all: string[] = [];
+    let cursor: string | null = null;
+    let page = 0;
+    do {
+      const look = runtime.invoke(actorId, {
+        name: 'affordances.look',
+        arguments: { app: '外地', more: true, ...(cursor === null ? {} : { cursor }) },
+        requestId: `look-${actorId}-${page++}`,
+      });
+      expect(look.ok).toBe(true);
+      const data = look.data as { menu: string[]; nextCursor?: string | null };
+      all.push(...data.menu);
+      cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
+    } while (cursor !== null && page < 30);
+    const line = all.find((entry) => entry.includes('从外地买 砖，'))!;
     const handle = /^\[(h[0-9a-z]+)\]/u.exec(line)![1]!;
     const bought = runtime.invoke(actorId, {
       name: 'affordances.do',

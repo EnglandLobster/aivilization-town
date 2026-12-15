@@ -72,12 +72,14 @@ const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
     'Your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run. Send the calls again, shorter: fewer calls or shorter text in one reply.',
 });
 
-/** A complete menu line delivered to the model: its stable handle and the line that named it. */
-const MENU_LINE = /^\[h[0-9a-z]{6,}\]\s/u;
+/** A complete line naming a stable handle (menu line or inline shortage/status mention). */
+const MENU_LINE = /\[h[0-9a-z]{6,}\]/u;
 
 const addMenuLine = (into: Set<string>, value: string) => {
-  const line = value.trim();
-  if (MENU_LINE.test(line)) into.add(line);
+  for (const raw of value.split('\n')) {
+    const line = raw.trim();
+    if (line !== '' && line.length <= 1_000 && MENU_LINE.test(line)) into.add(line);
+  }
 };
 const addJsonMenuLines = (into: Set<string>, value: unknown, depth = 0) => {
   if (depth > 12) return;

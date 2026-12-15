@@ -77,7 +77,7 @@ import {
   placeMenuFor,
   routeAffordanceDo,
 } from './affordances/affordanceTools';
-import type { SeenTerms } from './affordances/affordances';
+import { menuArgumentHint, type SeenTerms } from './affordances/affordances';
 import { doReceiptData } from './affordances/doReceipt';
 import { g2Enabled } from './g2FeatureSelection';
 import { routeGen2Request } from './gen2/gen2Routing';
@@ -351,7 +351,7 @@ export class OpenSocietyRuntime {
   private readonly seenTermsByActor = new Map<string, Map<string, SeenTerms>>();
   /** The exact menu line text each generated line carried, keyed to its terms: a later do is
    *  consented only for lines the resident model was actually delivered, not merely generated. */
-  private readonly menuTermsByActor = new Map<string, Map<string, SeenTerms>>();
+  private readonly menuTermsByActor = new Map<string, Map<string, Map<string, SeenTerms>>>();
   private seenTermsFor(actorId: string): Map<string, SeenTerms> {
     let map = this.seenTermsByActor.get(actorId);
     if (map === undefined) {
@@ -365,16 +365,28 @@ export class OpenSocietyRuntime {
     items: readonly {
       readonly handle: string;
       readonly label?: string;
+      readonly needs?: 'quantity' | 'amount';
+      readonly asks?: readonly ('to' | 'when' | 'text')[];
       readonly unitPriceCents?: number;
       readonly availableQuantity?: number;
     }[],
+    lines?: readonly string[],
   ): void {
     const map = this.seenTermsFor(actorId);
     let byLine = this.menuTermsByActor.get(actorId);
     if (byLine === undefined) {
-      byLine = new Map<string, SeenTerms>();
+      byLine = new Map<string, Map<string, SeenTerms>>();
       this.menuTermsByActor.set(actorId, byLine);
     }
+    const keepLine = (line: string, terms: ReadonlyMap<string, SeenTerms>) => {
+      byLine.delete(line);
+      byLine.set(line, new Map(terms));
+      while (byLine.size > 2_000) {
+        const oldest = byLine.keys().next().value;
+        if (oldest === undefined) break;
+        byLine.delete(oldest);
+      }
+    };
     for (const item of items) {
       if (item.unitPriceCents === undefined && item.availableQuantity === undefined) continue;
       const terms: SeenTerms = {
@@ -385,14 +397,23 @@ export class OpenSocietyRuntime {
       };
       map.set(item.handle, terms);
       if (item.label === undefined) continue;
-      const line = `[${item.handle}] ${item.label}`;
-      byLine.delete(line);
-      byLine.set(line, terms);
-      while (byLine.size > 2_000) {
-        const oldest = byLine.keys().next().value;
-        if (oldest === undefined) break;
-        byLine.delete(oldest);
+      const line = `[${item.handle}] ${item.label}${menuArgumentHint({
+        label: item.label,
+        ...(item.needs === undefined ? {} : { needs: item.needs }),
+        ...(item.asks === undefined ? {} : { asks: item.asks }),
+      })}`;
+      keepLine(line, new Map([[item.handle, terms]]));
+    }
+    // Inline [handle] mentions in a shown status line: remember the whole line text so only a
+    // complete delivered line consents, exactly like a menu line.
+    for (const line of lines ?? []) {
+      const handles = [...line.matchAll(/\[(h[0-9a-z]{6,})\]/gu)].map((match) => match[1]!);
+      const terms = new Map<string, SeenTerms>();
+      for (const handle of new Set(handles)) {
+        const found = map.get(handle);
+        if (found !== undefined) terms.set(handle, found);
       }
+      if (terms.size > 0) keepLine(line, terms);
     }
   }
   /** Terms for the complete lines the model was actually sent; an empty list proves none seen. */
@@ -403,8 +424,7 @@ export class OpenSocietyRuntime {
     for (const line of lines) {
       const terms = byLine.get(line);
       if (terms === undefined) continue;
-      const handle = /^\[([^\]]+)\]\s/u.exec(line)?.[1];
-      if (handle !== undefined) map.set(handle, terms);
+      for (const [handle, seen] of terms) map.set(handle, seen);
     }
     return map;
   }
@@ -827,7 +847,7 @@ export class OpenSocietyRuntime {
       this.manifest,
       actorId,
       this.policies(),
-      (items) => this.rememberMenuTerms(actorId, items),
+      (items, lines) => this.rememberMenuTerms(actorId, items, lines),
     );
     // money-cents-v1: the resident reads world amounts in 元.
     return residentMoneyView(
@@ -1265,7 +1285,7 @@ export class OpenSocietyRuntime {
             deliveredLines === undefined
               ? this.seenTermsFor(actorId)
               : this.seenTermsFromLines(actorId, deliveredLines),
-          observeMenu: (items) => this.rememberMenuTerms(actorId, items),
+          observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines),
         });
         request = routedDo.request;
         doApp = routedDo.menuApp ?? doAppArg;
@@ -1432,7 +1452,7 @@ export class OpenSocietyRuntime {
             policies: this.policies(),
             actorId,
             args,
-            observeMenu: (items) => this.rememberMenuTerms(actorId, items),
+            observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines),
           }),
           effects: {},
         };
@@ -1930,8 +1950,10 @@ export class OpenSocietyRuntime {
     doApp: string | undefined,
   ): OpenToolResult {
     if (!result.ok) return result;
-    const observe = (items: Parameters<typeof this.rememberMenuTerms>[1]) =>
-      this.rememberMenuTerms(actorId, items);
+    const observe = (
+      items: Parameters<typeof this.rememberMenuTerms>[1],
+      lines?: readonly string[],
+    ) => this.rememberMenuTerms(actorId, items, lines);
     const menu =
       doApp === undefined
         ? placeMenuFor(

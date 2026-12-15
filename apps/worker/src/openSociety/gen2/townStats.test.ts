@@ -173,20 +173,32 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
 
           // 3. Mayor lowers deposit annual interest rate to 0.50% in 政务 menu.
           runtime.beginTurn(mayorId!);
-          const govLook = runtime.invoke(mayorId!, {
-            name: 'affordances.look',
-            arguments: { app: '政务', more: true },
-            requestId: 'look-gov-1',
-          });
-          expect(govLook.ok, govLook.error).toBe(true);
-          const govData = govLook.data as {
-            menu: readonly string[];
-            now?: readonly string[];
-          };
-          expect((govData.now ?? []).some((s) => s.includes('镇银行利率：存款年息 1.50%'))).toBe(
-            true,
-          );
-          const depRateLine = govData.menu.find((l) => l.includes('调整镇银行存款年利率'));
+          const govMenu: string[] = [];
+          let govCursor: string | null = null;
+          let govPage = 0;
+          let govNow: readonly string[] = [];
+          do {
+            const govLook = runtime.invoke(mayorId!, {
+              name: 'affordances.look',
+              arguments: {
+                app: '政务',
+                more: true,
+                ...(govCursor === null ? {} : { cursor: govCursor }),
+              },
+              requestId: `look-gov-${govPage++}`,
+            });
+            expect(govLook.ok, govLook.error).toBe(true);
+            const govData = govLook.data as {
+              menu: readonly string[];
+              now?: readonly string[];
+              nextCursor?: string | null;
+            };
+            govMenu.push(...govData.menu);
+            if (govNow.length === 0) govNow = govData.now ?? [];
+            govCursor = typeof govData.nextCursor === 'string' ? govData.nextCursor : null;
+          } while (govCursor !== null && govPage < 30);
+          expect(govNow.some((s) => s.includes('镇银行利率：存款年息 1.50%'))).toBe(true);
+          const depRateLine = govMenu.find((l) => l.includes('调整镇银行存款年利率'));
           expect(depRateLine).toBeDefined();
           const depRateHandle = /^\[([^\]]+)\]/u.exec(depRateLine!)![1]!;
           const supplyBeforeAct = runtime.state.world.moneySupply;

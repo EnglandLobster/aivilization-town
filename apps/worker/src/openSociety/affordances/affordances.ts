@@ -89,9 +89,9 @@ const short = (value: unknown, length: number) =>
     .slice(-length);
 
 /**
- * `h` + 4 characters of identity + 2 more of the same identity, e.g. `hk3x97q`. The last two keep
- * the familiar seven-character shape and are derived from the action, never from price, shelf or
- * revision, so a handle stays put while only its terms change.
+ * `h` + 4 characters of identity + 2 more of the same identity (a stable seven-character handle),
+ * derived from the action, never from price, shelf or revision, so a handle stays put while only
+ * its terms change.
  */
 export function handleOf(affordance: Pick<Affordance, 'identity' | 'snapshot'>): string {
   return `h${short(affordance.identity, 4)}${short(affordance.identity, 2)}`;
@@ -186,14 +186,57 @@ function offeredTo(context: AffordanceContext, affordance: Affordance): boolean 
   );
 }
 
+/**
+ * The shortest argument sample and unit a menu line asks for, derived from the same `needs`/
+ * `asks` metadata the executor checks: quantity in 份/小时/天/公斤, amounts in 元, people, times
+ * and words. One line therefore shows how to call it without guessing field names or units.
+ */
+export function menuArgumentHint(item: Pick<Affordance, 'label' | 'needs' | 'asks'>): string {
+  const parts: string[] = [];
+  if (item.needs === 'quantity') {
+    if (/百分数|百分比|税率|利率|%/u.test(item.label)) parts.push('quantity=8（百分数）');
+    else {
+      const unit = /小时|钟头/u.test(item.label)
+        ? '小时'
+        : /公斤/u.test(item.label)
+          ? '公斤'
+          : /斤/u.test(item.label)
+            ? '斤'
+            : /天数|按天|几天/u.test(item.label)
+              ? '天'
+              : /平方米|㎡/u.test(item.label)
+                ? '㎡'
+                : '份';
+      parts.push(`quantity=1 ${unit}`);
+    }
+  }
+  if (item.needs === 'amount') parts.push('amount=10 元');
+  for (const ask of item.asks ?? []) {
+    if (ask === 'to') parts.push('to=对方ID');
+    else if (ask === 'when')
+      parts.push(
+        /排班|上班钟点|到点|干到|值班/u.test(item.label) ? 'when=08:00-16:00' : 'when=3 天后',
+      );
+    else if (ask === 'text') parts.push('text=一句话');
+  }
+  return parts.length === 0 ? '' : `（例 ${parts.join('；')}）`;
+}
+
+/** One complete menu line: its handle, label and automatic shortest argument example/unit. */
+export function menuLineText(item: Affordance & { readonly handle: string }): string {
+  return `[${item.handle}] ${item.label}${menuArgumentHint(item)}`;
+}
+
 export function menuLines(
   items: readonly (Affordance & { readonly handle: string })[],
   maxItems: number,
 ): Menu {
   const shown = items.slice(0, maxItems);
-  const lines = shown.map((item) => `[${item.handle}] ${item.label}`);
+  const lines = shown.map((item) => menuLineText(item));
   if (items.length > maxItems)
-    lines.push(`另有 ${items.length - maxItems} 项：look 并带 more=true 查看`);
+    lines.push(
+      `另有 ${items.length - maxItems} 项：look 带 more=true 看第一页，再按 nextCursor 翻页`,
+    );
   return { lines, total: items.length };
 }
 
@@ -243,7 +286,7 @@ export function resolveHandle(input: {
   }
   if (item.unitPriceCents !== undefined) {
     const side = item.priceSide ?? 'pay';
-    const line = `[${item.handle}] ${item.label}`;
+    const line = menuLineText(item);
     if (side !== 'none') {
       const seenPrice =
         input.seenTerms?.get(item.handle)?.unitPriceCents ??
@@ -312,33 +355,66 @@ export function resolveHandle(input: {
       : undefined;
   const amountCents =
     item.needs === 'amount' ? (readCents(input.amount) ?? fallbackAmount ?? 0) : 0;
-  if (item.needs === 'amount' && amountCents === 0)
-    throw new ToolRefusal('amount-in-yuan-required', {
-      example: '500 元',
-      line: `[${item.handle}] ${item.label}`,
-      got: { amount: input.amount, quantity: input.quantity, text: input.text },
-      next: '这一行要 amount（金额，写成 "500 元" 这样的元数）；quantity 是数量，不是钱。',
-    });
-  if (item.availableQuantity !== undefined && quantity > item.availableQuantity + 1e-9)
-    throw new ToolRefusal('quantity-not-enough', {
-      handle: item.handle,
-      now: `[${item.handle}] ${item.label}`,
-      requested: quantity,
-      available: item.availableQuantity,
-      next: `你要 ${quantity} 份，现在只够 ${item.availableQuantity} 份；把 quantity 改成 ${item.availableQuantity} 或更少，或换别的。`,
-    });
   const to = typeof input.to === 'string' && input.to.trim() !== '' ? input.to.trim() : undefined;
   const when =
     typeof input.when === 'string' && input.when.trim() !== '' ? input.when.trim() : undefined;
   const text =
     typeof input.text === 'string' && input.text.trim() !== '' ? input.text.trim() : undefined;
-  for (const [field, value] of [
-    ['to', to],
-    ['when', when],
-    ['text', text],
-  ] as const)
-    if (item.asks?.includes(field) && value === undefined)
-      throw new ToolRefusal(`${field}-required`, { line: `[${item.handle}] ${item.label}` });
+  // All missing arguments at once, each with the same shortest sample and unit the menu line
+  // carries; a single missing amount keeps its stable `amount-in-yuan-required` refusal.
+  const missing: string[] = [];
+  const examples: Record<string, string> = {};
+  if (item.needs === 'amount' && amountCents === 0) {
+    missing.push('amount');
+    examples.amount = '500 元';
+  }
+  const asks: readonly ('to' | 'when' | 'text')[] = item.asks ?? [];
+  for (const field of asks) {
+    const value = field === 'to' ? to : field === 'when' ? when : text;
+    if (value !== undefined) continue;
+    missing.push(field);
+    examples[field] =
+      field === 'to'
+        ? '对方ID'
+        : field === 'when'
+          ? /排班|上班钟点|到点|干到|值班/u.test(item.label)
+            ? '08:00-16:00'
+            : '3 天后'
+          : '一句话';
+  }
+  if (missing.length > 0) {
+    const line = menuLineText(item);
+    const next = `这一行还缺：${missing.join('、')}；按示例一次补齐再 do：${missing
+      .map((field) => `${field}="${examples[field]}"`)
+      .join('，')}`;
+    if (missing.length === 1 && missing[0] === 'amount')
+      throw new ToolRefusal('amount-in-yuan-required', {
+        example: examples.amount,
+        line,
+        got: { amount: input.amount, quantity: input.quantity, text: input.text },
+        missing,
+        examples,
+        next: `${next}（quantity 是数量，不是钱）。`,
+      });
+    if (missing.length === 1) {
+      const field = missing[0]!;
+      throw new ToolRefusal(`${field}-required`, {
+        line,
+        missing,
+        examples,
+        next,
+      });
+    }
+    throw new ToolRefusal('missing-arguments', { line, missing, examples, next });
+  }
+  if (item.availableQuantity !== undefined && quantity > item.availableQuantity + 1e-9)
+    throw new ToolRefusal('quantity-not-enough', {
+      handle: item.handle,
+      now: menuLineText(item),
+      requested: quantity,
+      available: item.availableQuantity,
+      next: `你要 ${quantity} 份，现在只够 ${item.availableQuantity} 份；把 quantity 改成 ${item.availableQuantity} 或更少，或换别的。`,
+    });
   return {
     call: item.call({
       quantity,

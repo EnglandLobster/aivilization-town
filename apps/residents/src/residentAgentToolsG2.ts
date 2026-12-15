@@ -29,19 +29,27 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'look',
     description:
-      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms, 广场 boards and reviews).',
+      'Look: place/app menu (complete lines with [handle], price, shortest arg example) and pending answers. app: one city app (市集, 银行, 职场, 政务, 外地, 组织, 广场). object/category/place filter; result gives shown,total,nextCursor pages. 广场: object=one board with category 最新帖子 reads its posts directly (same visibility/order); ambiguous or missing names list facts only.',
     parameters: obj({
       app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
-      more: { type: 'boolean' },
+      more: {
+        type: 'boolean',
+        description: 'First page of the full menu (~20 lines); cursor for the rest',
+      },
+      object: s('Filter by target: good, board, post, job, firm, person', 96),
+      category: s('Filter by kind, e.g. 买, 卖, 工作, 看帖, 最新帖子', 64),
+      place: s('Filter by place ID or name', 96),
+      cursor: s('nextCursor from the previous look result', 120),
+      limit: { type: 'number', description: 'Lines per page (default 7, max 30)' },
     }),
   },
   {
     name: 'do',
     description:
-      'Do one action from your menu by its handle (the handle stays the same when price or shelf changes). A price worse than what you saw on the menu (higher when you buy, lower when you sell) is refused with the new price and current menu line, so decide with maxPrice or another do; a short stock says how many are available. quantity for goods or hours; amount in 元, to (a person), when (a time) and text (words) when the line asks; maxPrice: the most you accept per unit. A success answers with the present menu (menuNow).',
+      'Do one action from your menu by its handle (stable when price or shelf changes). Lines show the shortest argument example/unit; missing arguments are reported all at once. A worse price than you saw (higher for buyer, lower for seller) is refused with the new price/current line, so decide with maxPrice or another do; short stock says how many are available. quantity for goods or hours; amount in 元, to (person), when (time), text (words) when the line asks; maxPrice: highest unit price accepted. Success returns one receipt: result, time, differences, source, menuNow.',
     parameters: obj(
       {
-        handle: s('e.g. hk3x97q', 16),
+        handle: s('The handle inside [ ] at the start of a menu line', 16),
         quantity: s('e.g. 2', 20),
         amount: s('e.g. 500 元', 20),
         maxPrice: s('e.g. 15 元', 20),
@@ -82,22 +90,23 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'propose',
     description:
-      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template by its id or Chinese name (loan 借钱, secured-loan 押货借钱, mortgage 房产抵押借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, shift 排班, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元; a rate times a count is fine ("每小时 18 元 × 8 小时" = 144 元). Times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
+      'Propose an agreement to one resident (accept/decline/counter). Use EITHER template+values OR legs; values are strings with units; yuan fields are TOTAL 元 unless 日薪/每份; times like "第 3 天 18:00"/"3 天后". Templates (fields; direction): loan 借钱 {amount 借出总额元,repay 归还总额元,due 期限} you pay now, they repay; secured-loan 押货借钱 +collateral 货名,collateralQuantity; mortgage 房产抵押借钱 +property 房产ID; sale 买卖 {commodity,quantity,price 总价元} you deliver, they pay now; credit-sale 赊账 +due; hire 雇人干活 {task,wage 总额元,due} they act, you pay; shift 排班 {occupation,place,leaveAt,workUntil}; employ 长期雇工 +wage 日薪元,payEvery 天,until; apply-job 应聘 same; meet 约见 {plan,at}; promise 承诺 {what,due}; iou 欠条 {amount,due}. Or legs [{kind:pay|deliver|deed|pledge|habit|employ,from:me|them,...}]. Never guess terms from chat. Due later = obligation; default recorded; appeal judge.',
     parameters: obj(
       {
         to: s('The resident ID', 96),
         text: s('The offer in your own words', 2000),
-        template: s('A template id', 48),
+        template: s('Template id or Chinese name (with values, not legs)', 48),
         values: {
           type: 'object',
-          description: 'e.g. {"amount": "500 元", "repay": "520 元", "due": "第 33 天 18:00"}',
+          description:
+            'Chosen template fields, e.g. {"amount":"500 元","repay":"520 元","due":"第 33 天 18:00"}',
         },
         legs: {
           type: 'array',
           items: { type: 'object' },
           maxItems: 8,
           description:
-            'Without a template: {kind: pay|deliver|deed, from: me|them, amount, commodity, quantity, text, due}',
+            'Without template: {kind: pay|deliver|deed|pledge|habit|employ, from: me|them, amount, commodity, quantity, text, due,...}',
         },
         expires: s('When the offer lapses; default one day', 40),
         arbitrator: s('A resident both accept as judge of disputes', 96),
@@ -314,8 +323,26 @@ export function g2Call(
   args: Readonly<Record<string, unknown>>,
 ): Call | { readonly error: string } {
   switch (name) {
-    case 'look':
-      return { name: 'affordances.look', arguments: args };
+    case 'look': {
+      const mapped: Record<string, unknown> = { ...args };
+      const take = (canonical: string, aliases: readonly string[]) => {
+        if (mapped[canonical] === undefined)
+          for (const alias of aliases)
+            if (mapped[alias] !== undefined) {
+              mapped[canonical] = mapped[alias];
+              break;
+            }
+        for (const alias of aliases) delete mapped[alias];
+      };
+      take('object', ['对象']);
+      take('category', ['类别', '内容']);
+      take('place', ['地点']);
+      take('cursor', ['游标']);
+      take('limit', ['每页']);
+      if (typeof mapped.cursor === 'number' || typeof mapped.cursor === 'string')
+        mapped.cursor = String(mapped.cursor).trim();
+      return { name: 'affordances.look', arguments: mapped };
+    }
     case 'do':
       return { name: 'affordances.do', arguments: args };
     case 'go': {
@@ -675,6 +702,14 @@ function refusalNext(result: unknown): Record<string, unknown> {
     };
   if (error === 'quantity-unreadable')
     return { next: 'quantity 写正数（如 2 或 1.5），不是文字/时间；不写就是 1。' };
+  if (error === 'invalid-look-cursor')
+    return {
+      next: 'cursor 用上一页返回的 nextCursor 原样传回（纯数字那串）；第一页不传 cursor。',
+    };
+  if (error === 'missing-arguments')
+    return {
+      next: '这一行缺的参数见 data.missing；按 data.examples 一次补齐再 do，不必分几次试。',
+    };
   const detailNext =
     data !== null &&
     typeof data === 'object' &&

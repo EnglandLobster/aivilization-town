@@ -636,3 +636,17 @@ test('a legacy ordinary note under the exact self key still shows as the self pa
   expect(rendered.text).toContain('自述页（self）：李四，种地的。');
   expect(rendered.text).not.toContain('自述页：还没写');
 });
+
+test('actionable menu lines keep their own budget and duplicate explanations collapse', () => {
+  const duplicateNote = '（说明）这里卖水，今天有货。';
+  const ctx = context('r1', '李四', {
+    toolSet: 'gen2',
+    placeMenu: {
+      lines: ['[h123abc] 买 水，每份 3 元（例 quantity=1 份）', duplicateNote, duplicateNote],
+      total: 2,
+    },
+  });
+  const rendered = renderWake(ctx, 260);
+  expect(rendered.text).toContain('[h123abc] 买 水');
+  expect(rendered.text.split(duplicateNote).length - 1).toBeLessThanOrEqual(1);
+});

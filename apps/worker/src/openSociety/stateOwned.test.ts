@@ -428,11 +428,27 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         const newMgr = adults.find((id) => id !== oldMgr && id !== mayor)!;
         const mayorAct = (match: (line: string) => boolean, args: Record<string, unknown>) => {
           t.turn(mayor, () => {
-            const look = t.ok(mayor, 'affordances.look', { app: '政务', more: true });
-            const data = look.data as { now: readonly string[]; menu: readonly string[] };
+            const menu: string[] = [];
+            let cursor: string | null = null;
+            let page = 0;
+            do {
+              const look = t.ok(mayor, 'affordances.look', {
+                app: '政务',
+                more: true,
+                ...(cursor === null ? {} : { cursor }),
+              });
+              const data = look.data as {
+                now?: readonly string[];
+                menu: readonly string[];
+                nextCursor?: string | null;
+              };
+              menu.push(...data.menu);
+              cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
+              page++;
+            } while (cursor !== null && page < 30);
             // Residents' menus carry no ballots: no proposal or vote line for state-owned matters.
-            expect(data.menu.some((l) => l.includes('发起提案') || l.includes('投票'))).toBe(false);
-            t.ok(mayor, 'affordances.do', { handle: t.handleMatching(data.menu, match), ...args });
+            expect(menu.some((l) => l.includes('发起提案') || l.includes('投票'))).toBe(false);
+            t.ok(mayor, 'affordances.do', { handle: t.handleMatching(menu, match), ...args });
           });
           t.advanceHours(3);
         };

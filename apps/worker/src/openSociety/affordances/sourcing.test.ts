@@ -90,12 +90,20 @@ describe('sourcing facts and menu relevance', () => {
         buyer
       ]!.locationId = 'county-home-1';
       runtime.beginTurn(buyer);
-      const full = runtime.invoke(buyer, {
-        name: 'affordances.look',
-        arguments: { app: '市集', more: true },
-        requestId: 'relevance-full',
-      });
-      expect(full.ok, full.error).toBe(true);
+      const fullLines: string[] = [];
+      let cursor: string | null = null;
+      let page = 0;
+      do {
+        const full = runtime.invoke(buyer, {
+          name: 'affordances.look',
+          arguments: { app: '市集', more: true, ...(cursor === null ? {} : { cursor }) },
+          requestId: `relevance-full-${page++}`,
+        });
+        expect(full.ok, full.error).toBe(true);
+        const data = full.data as { menu: string[]; nextCursor?: string | null };
+        fullLines.push(...data.menu);
+        cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
+      } while (cursor !== null && page < 40);
       const defaultValue = runtime.invoke(buyer, {
         name: 'affordances.look',
         arguments: { app: '市集' },
@@ -103,7 +111,6 @@ describe('sourcing facts and menu relevance', () => {
       });
       expect(defaultValue.ok, defaultValue.error).toBe(true);
       const defaultLines = (defaultValue.data as { menu: string[] }).menu;
-      const fullLines = (full.data as { menu: string[] }).menu;
       const counterGood = (line: string) => /有 (.+?) 卖，每份/u.exec(line)?.[1];
       const defaultGoods = new Set(
         defaultLines.map(counterGood).filter((good): good is string => good !== undefined),

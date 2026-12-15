@@ -50,7 +50,11 @@ import {
   townBankWithdrawRefusal,
   type TownDefinition,
 } from '@aivilization/world';
-import type { EnterpriseState } from '@aivilization/enterprise';
+import {
+  enterpriseInsider,
+  isEnterpriseOperational,
+  type EnterpriseState,
+} from '@aivilization/enterprise';
 import { ToolRefusal } from '../arguments';
 import { householdVoting, officeRefusal, proposalProgress, voiceTerms } from '../gen2/townVoice';
 import {
@@ -444,6 +448,25 @@ export function applicationLines(c: AffordanceContext, when: (at: number) => str
 }
 
 /** Shelves of goods sold at this place, one step to buy (commerce-counter). */
+/** Collectives whose charter lists this resident, for the same insider rule commerce execution uses. */
+function memberCollectivesOf(c: AffordanceContext, actorId: string): readonly string[] {
+  return Object.values(c.state.collectives?.charters ?? {})
+    .filter((charter) => charter.members.includes(actorId))
+    .map((charter) => charter.id);
+}
+
+/** The same eligibility the counter purchase executor checks: seller exists/operates and buyer is not an insider. */
+function canBuyCounter(
+  c: AffordanceContext,
+  offer: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+): boolean {
+  if (offer.sellerId === c.actorId) return false;
+  if (offer.sellerAccount?.kind !== 'enterprise') return true;
+  const firm = c.state.world.enterprises[offer.sellerAccount.id];
+  if (firm === undefined || !isEnterpriseOperational(firm)) return false;
+  return !enterpriseInsider(firm, c.actorId, memberCollectivesOf(c, c.actorId));
+}
+
 const counters: AffordanceProvider = {
   id: 'commerce-counters',
   here: (c) => {
@@ -459,7 +482,8 @@ const counters: AffordanceProvider = {
             o.counter === true &&
             (o.shelf ?? 0) > 0 &&
             o.placeId === place &&
-            o.sellerId !== c.actorId,
+            o.sellerId !== c.actorId &&
+            canBuyCounter(c, o),
         )
         .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))
         .flatMap((o): Affordance[] => [
@@ -809,7 +833,8 @@ const market: AffordanceProvider = {
             (o.shelf ?? 0) > 0 &&
             o.sellerId !== c.actorId &&
             o.placeId !== here &&
-            o.placeId !== undefined,
+            o.placeId !== undefined &&
+            canBuyCounter(c, o),
         )
         .sort(
           (a, b) =>

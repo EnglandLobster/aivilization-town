@@ -46,6 +46,29 @@ function adultWithInventory(
   throw new Error('no adult with cash and any port good inventory');
 }
 
+function allMenuLines(
+  runtime: OpenSocietyRuntime,
+  actorId: string,
+  app: string,
+  requestId: string,
+): string[] {
+  const lines: string[] = [];
+  let cursor: string | null = null;
+  let page = 0;
+  do {
+    const look = runtime.invoke(actorId, {
+      name: 'affordances.look',
+      arguments: { app, more: true, ...(cursor === null ? {} : { cursor }) },
+      requestId: `${requestId}-${page++}`,
+    });
+    expect(look.ok, look.error).toBe(true);
+    const data = look.data as { menu: string[]; nextCursor?: string | null };
+    lines.push(...data.menu);
+    cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
+  } while (cursor !== null && page < 40);
+  return lines;
+}
+
 function lastEvents(runtime: OpenSocietyRuntime) {
   return runtime.journal.commitAt(runtime.journal.commitCount).worldEvents ?? [];
 }
@@ -71,13 +94,7 @@ describe('outside-port-v3 command wiring', () => {
     try {
       const actorId = chosen.actorId;
       runtime.beginTurn(actorId);
-      const look = runtime.invoke(actorId, {
-        name: 'affordances.look',
-        arguments: { app: '外地', more: true },
-        requestId: 'port-look-import',
-      });
-      expect(look.ok, look.error).toBe(true);
-      const lines = (look.data as { menu: string[] }).menu;
+      const lines = allMenuLines(runtime, actorId, '外地', 'port-look-import');
       const buy = lines.find((line) => line.includes(`从外地买 ${commodity}，`));
       expect(buy).toBeDefined();
       expect(buy).toContain(`每份约 ${yuanText(Math.round(importUnit))}`);
@@ -102,13 +119,7 @@ describe('outside-port-v3 command wiring', () => {
       expect(runtime.state.world.agents[actorId]!.inventory[commodity]).toBe(beforeInventory + 1);
       expect(runtime.state.w1?.portDay.usage[commodity]?.import).toBe(1);
 
-      const lookSell = runtime.invoke(actorId, {
-        name: 'affordances.look',
-        arguments: { app: '外地', more: true },
-        requestId: 'port-look-export',
-      });
-      expect(lookSell.ok, lookSell.error).toBe(true);
-      const sellLine = (lookSell.data as { menu: string[] }).menu.find((line) =>
+      const sellLine = allMenuLines(runtime, actorId, '外地', 'port-look-export').find((line) =>
         line.includes(`卖给外地 ${commodity}`),
       );
       expect(sellLine).toBeDefined();
@@ -138,14 +149,8 @@ describe('outside-port-v3 command wiring', () => {
         import: good!.dailyImportDepth,
         export: good!.dailyExportDepth,
       };
-      const empty = runtime.invoke(actorId, {
-        name: 'affordances.look',
-        arguments: { app: '外地', more: true },
-        requestId: 'port-look-exhausted',
-      });
-      expect(empty.ok, empty.error).toBe(true);
       expect(
-        (empty.data as { menu: string[] }).menu.some((line) =>
+        allMenuLines(runtime, actorId, '外地', 'port-look-exhausted').some((line) =>
           line.includes(`从外地买 ${commodity}，`),
         ),
       ).toBe(false);
@@ -165,13 +170,7 @@ describe('outside-port-v3 command wiring', () => {
       const oldCommodity = oldGood.commodity;
       const actorId = chosenOld.actorId;
       oldRuntime.beginTurn(actorId);
-      const look = oldRuntime.invoke(actorId, {
-        name: 'affordances.look',
-        arguments: { app: '外地', more: true },
-        requestId: 'old-look',
-      });
-      expect(look.ok, look.error).toBe(true);
-      const line = (look.data as { menu: string[] }).menu.find((entry) =>
+      const line = allMenuLines(oldRuntime, actorId, '外地', 'old-look').find((entry) =>
         entry.includes(`从外地买 ${oldCommodity}，`),
       );
       expect(line).toBeDefined();

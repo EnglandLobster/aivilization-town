@@ -6,6 +6,7 @@
  * `migrantInvoke` for a migrant's own light session — and asserts money and material conservation.
  */
 import {
+  builtStockLedgerOf,
   commerceFreedomStateOf,
   formatsOf,
   franchiseSignsOf,
@@ -21,6 +22,7 @@ import {
   serviceStateOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
+import { balanceOfPaymentsOfTown, createEconomicCompositionPayload } from '@aivilization/worker';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
 
 const DAY_MS = 86_400_000;
@@ -978,6 +980,235 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       return livesThere
         ? { ok: true }
         : { ok: false, step: '确认居民住址', reason: 'residence-not-updated' };
+    },
+  },
+  {
+    id: 'w3.market-commercial-build-survives-day-end-depreciation',
+    domain: '城市生长',
+    title:
+      '老城中心挂牌买商业地（100㎡，市集旁）→ 申请建房许可并获批 → 外地买料 → 组织 App 开工 → 竣工领产权（商用楼层、挂在镇菜市 county-market 下、建材守恒）→ 再往后过两天多跨几次午夜全镇结算与按日折旧读账，不崩、建筑还在、钱守恒、重放一致',
+    role: '居民（批地建房人）+ 民选镇长',
+    count: 150,
+    run: async (h) => {
+      const adults = h.adultIds();
+      const builder = adults[0]!;
+      const mayor = adults[1]!;
+
+      const elected = await electOffice(h, '镇长', mayor);
+      h.record('选出镇长负责规划和审批', elected.ok, elected.ok ? mayor : `${elected.reason}`);
+      if (!elected.ok) return { ok: false, step: '选出镇长', reason: `${elected.reason}` };
+
+      const funded = await ensureFundsViaGive(h, builder, 22_000_000);
+      h.record(
+        '筹集买地与建房材料资金（真实转账）',
+        funded,
+        `余额=${h.agent(builder).balance / 100}元`,
+      );
+      if (!funded) return { ok: false, step: '筹集资金', reason: 'insufficient-town-cash' };
+
+      const landTerms = h.runtime.townDefinition.w3!.landGrant!;
+      const landFundBefore = landFundBalance(h.runtime.state.world, landTerms);
+      const moneyBeforeGrant = h.moneySupply();
+      const builderBeforeGrant = h.agent(builder).balance;
+      const grant = await h.pickAndDo(builder, {
+        step: '政务 App 挂牌申购公地 parcel-grant-centre-1（老城中心商业地）',
+        app: '政务',
+        more: true,
+        match: /^挂牌申购公地 parcel-grant-centre-1/u,
+      });
+      if (!grant.ok) return { ok: false, step: '挂牌申购公地', reason: 'land-grant-failed' };
+      const parcel = landTerms.parcels!.find(
+        (entry) => entry.parcelId === 'parcel-grant-centre-1',
+      )!;
+      const landFundGain = landFundBalance(h.runtime.state.world, landTerms) - landFundBefore;
+      const paidForLand = builderBeforeGrant - h.agent(builder).balance;
+      const grantOk =
+        landFundGain === parcel.floorPrice &&
+        paidForLand === parcel.floorPrice &&
+        h.moneySupply() === moneyBeforeGrant;
+      h.record(
+        '核对商业地价款全额进土地基金且流通总量守恒',
+        grantOk,
+        `支付=${paidForLand / 100}元 土地基金+${landFundGain / 100}元`,
+      );
+      if (!grantOk) return { ok: false, step: '核对批地款', reason: 'land-fund-mismatch' };
+
+      const permitTerms = h.runtime.townDefinition.w3!.permits!;
+      const buildArea = permitTerms.defaultFloorAreaSqm ?? 100;
+      const applyPermit = await h.pickAndDo(builder, {
+        step: `政务 App 申请建房开发许可（老城中心默认 ${buildArea}㎡ 商业）`,
+        app: '政务',
+        more: true,
+        match: /^申请建房开发许可（地块 parcel-grant-centre-1/u,
+      });
+      const filedPermit = Object.values(
+        w3PropertyStateOf(h.runtime.state.world).permits ?? {},
+      ).find(
+        (permit) => permit.applicantId === builder && permit.parcelId === 'parcel-grant-centre-1',
+      );
+      h.record(
+        '按默认面积申请商业建房许可',
+        applyPermit.ok &&
+          filedPermit?.floorAreaSqm === buildArea &&
+          filedPermit?.use === 'commercial',
+        `许可面积=${filedPermit?.floorAreaSqm ?? '无'} 用途=${filedPermit?.use ?? '无'}`,
+      );
+      if (!applyPermit.ok || filedPermit?.use !== 'commercial')
+        return { ok: false, step: '申请建房许可', reason: 'permit-apply-failed' };
+
+      const decidePermit = await h.pickAndDo(mayor, {
+        step: '镇长批准商业建房开发许可',
+        app: '政务',
+        more: true,
+        match: /^批准开发许可 .*地块 parcel-grant-centre-1/u,
+      });
+      if (!decidePermit.ok)
+        return { ok: false, step: '镇长批准许可', reason: 'permit-decide-failed' };
+
+      const spec = h.runtime.townDefinition.w2!.builtStock.specs.find(
+        (entry) => entry.specId === 'old-brick',
+      )!;
+      for (const [commodity, perSqm] of Object.entries(spec.materialCosts)) {
+        const need = Math.ceil(perSqm * buildArea);
+        const have = h.agent(builder).inventory[commodity] ?? 0;
+        if (have >= need) continue;
+        const buy = await h.pickAndDo(builder, {
+          step: `外地买建材 ${commodity}×${need - have}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          quantity: String(need - have),
+        });
+        if (!buy.ok)
+          return { ok: false, step: `外地买建材 ${commodity}`, reason: 'buy-material-failed' };
+      }
+
+      const invBeforeBuild = { ...h.agent(builder).inventory };
+      const started = await h.pickAndDo(builder, {
+        step: `组织 App 开工盖房（parcel-grant-centre-1 商业 ${buildArea}㎡，工期 1 天）`,
+        app: '组织',
+        more: true,
+        match: /^开工盖房（地块 parcel-grant-centre-1.*规格 old-brick/u,
+        quantity: '1',
+      });
+      if (!started.ok) return { ok: false, step: '开工盖房', reason: 'build-start-failed' };
+
+      const proc = Object.values(
+        w3PropertyStateOf(h.runtime.state.world).construction?.open ?? {},
+      ).find((entry) => entry.parcelId === 'parcel-grant-centre-1');
+      if (proc === undefined)
+        return { ok: false, step: '核对在建工程', reason: 'missing-open-process' };
+      const matDeductedOk = Object.entries(proc.materials).every(
+        ([commodity, qty]) =>
+          Math.abs(
+            (invBeforeBuild[commodity] ?? 0) - (h.agent(builder).inventory[commodity] ?? 0) - qty,
+          ) < 1e-6,
+      );
+      h.record('核对建材从建房人库存扣减', matDeductedOk, `工程=${proc.processId}`);
+      if (!matDeductedOk)
+        return { ok: false, step: '核对建材扣减', reason: 'material-not-deducted' };
+
+      advanceUntil(h, proc.at + proc.durationMs + 60_000);
+      const completed = await h.pickAndDo(builder, {
+        step: '组织 App 竣工验收并领取产权',
+        app: '组织',
+        more: true,
+        match: /^竣工验收并领取产权（地块 parcel-grant-centre-1/u,
+      });
+      if (!completed.ok) return { ok: false, step: '竣工验收', reason: 'build-complete-failed' };
+
+      const ledger = w3PropertyStateOf(h.runtime.state.world).construction?.completed[
+        proc.processId
+      ];
+      const title = Object.values(propertyRegistryOf(h.runtime.state.world).records).find(
+        (record) =>
+          record.parcelId === 'parcel-grant-centre-1' &&
+          record.rightKind === 'building-title' &&
+          record.holderId === builder,
+      );
+      const builtLocation = Object.values(h.runtime.state.world.locations).find(
+        (location) =>
+          location.kind === 'production' &&
+          location.source?.startsWith('built-stock:parcel-grant-centre-1:'),
+      );
+      const building = builtStockLedgerOf(h.runtime.state.world)?.buildings[proc.buildingId];
+      const conserved =
+        ledger !== undefined &&
+        Object.entries(ledger.materialInByCommodity).every(
+          ([commodity, qty]) =>
+            Math.abs(
+              (ledger.materialToBuiltByCommodity[commodity] ?? 0) +
+                (ledger.wasteByCommodity[commodity] ?? 0) -
+                qty,
+            ) < 1e-6,
+        );
+      const linkedToMarket = (locationId: string) =>
+        h.runtime.state.world.locations[locationId]?.connections?.some(
+          (connection) => connection.targetLocationId === 'county-market',
+        ) === true;
+      const commercialUnderMarket =
+        building !== undefined &&
+        building.floors.length > 0 &&
+        building.floors.every((floor) => floor.use === 'commercial') &&
+        builtLocation !== undefined &&
+        linkedToMarket(builtLocation.locationId);
+      h.record(
+        '核对建材守恒、商用楼层、房产证、新建筑挂在镇菜市下',
+        conserved && title !== undefined && commercialUnderMarket,
+        `产权=${title?.propertyId ?? '无'} 地点=${builtLocation?.locationId ?? '无'} 连市集=${builtLocation === undefined ? false : linkedToMarket(builtLocation.locationId)} 楼层用途=${building?.floors.map((floor) => floor.use).join(',') ?? '无'}`,
+      );
+      if (!(conserved && title !== undefined && commercialUnderMarket))
+        return { ok: false, step: '核对竣工结果', reason: 'completion-invariant-failed' };
+
+      const completedAt = h.runtime.state.world.clock.now;
+      const moneyBeforeWait = h.moneySupply();
+      advanceUntil(h, completedAt + 2 * DAY_MS + 3_600_000);
+      const afterWait = builtStockLedgerOf(h.runtime.state.world);
+      const buildingAfter = afterWait?.buildings[proc.buildingId];
+      const sameLocation = linkedToMarket(builtLocation.locationId);
+      const alive =
+        buildingAfter !== undefined &&
+        buildingAfter.state.conditionUnits > 0 &&
+        buildingAfter.state.conditionUnits <= 1_000_000 &&
+        sameLocation;
+      h.record(
+        '过两个午夜（多次全镇结算与按日折旧读账）后建筑仍在、地点仍在市集下、不崩',
+        alive,
+        `条件=${buildingAfter?.state.conditionUnits ?? '无'} 已结算到=${buildingAfter?.state.settledAt ?? '无'}`,
+      );
+      const composition = createEconomicCompositionPayload({
+        projection: h.runtime.state.world,
+        recordedAt: h.runtime.state.world.clock.now,
+      }).composition;
+      const domesticMoney =
+        composition.agents +
+        composition.enterprises +
+        composition.treasury +
+        composition.bank +
+        (composition.collectives ?? 0) +
+        (composition.estates ?? 0) +
+        (composition.publicServices ?? 0);
+      const bop = balanceOfPaymentsOfTown(h.dir);
+      const moneyConserved =
+        domesticMoney === h.moneySupply() &&
+        bop.reconciliation.reconciled &&
+        bop.reconciliation.residual === 0 &&
+        bop.unclassified.count === 0;
+      h.record(
+        '等待两天多期间钱账守恒（国内账户合计等于货币总量、国际收支无残差、无未分类流水）',
+        moneyConserved,
+        `等待前=${moneyBeforeWait / 100}元 等待后=${h.moneySupply() / 100}元 账面=${domesticMoney / 100}元 残差=${bop.reconciliation.residual} 未分类=${bop.unclassified.count}`,
+      );
+      if (!alive || !moneyConserved)
+        return {
+          ok: false,
+          step: '核对跨午夜后的建筑与货币',
+          reason: 'post-depreciation-mismatch',
+        };
+
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return replay ? { ok: true } : { ok: false, step: '重放一致', reason: 'replay-mismatch' };
     },
   },
   {

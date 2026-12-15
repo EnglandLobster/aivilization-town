@@ -103,8 +103,13 @@ function dayRange(from: number, to: number): number[] {
 
 function buildingCondition(building: BuiltBuilding, ledgerLaw: BuiltStockLaw, at: number): number {
   const spec = builtStockSpecOf(building, ledgerLaw);
+  // Lazy depreciation only moves a building's condition forward. A building that was completed,
+  // renovated or damaged after the day start already has a later `settledAt`; the pre-day state is
+  // no longer in the ledger, so read the committed condition at its anchor rather than asking the
+  // ledger to run backwards.
+  const readableAt = Math.max(at, building.state.settledAt);
   return conditionUnitsToNumber(
-    settleConditionTime(building.state, spec.designLifeMs, at).conditionUnits,
+    settleConditionTime(building.state, spec.designLifeMs, readableAt).conditionUnits,
   );
 }
 
@@ -152,11 +157,16 @@ export function settleBuildingHazardWindow(input: {
   const hits: HazardHit[] = [];
   for (const dayIndex of dayRange(input.from, input.to)) {
     const at = dayStart(dayIndex);
-    const entities = buildings.map((building) => ({
-      entityId: building.buildingId,
-      kind: 'fire' as const,
-      input: fireInput(building, ledger.law, at, input.fields ?? {}),
-    }));
+    // Only buildings standing at the day start face that day's full-day hazard; a building
+    // completed during the day was not there at the start and enters from the next day boundary.
+    const entities = buildings
+      .filter((building) => building.state.builtAt <= at)
+      .map((building) => ({
+        entityId: building.buildingId,
+        kind: 'fire' as const,
+        input: fireInput(building, ledger.law, at, input.fields ?? {}),
+      }));
+    if (entities.length === 0) continue;
     const settlement = settleHazard({
       terms: input.terms,
       settlementId: input.settlementIdFor(dayIndex),

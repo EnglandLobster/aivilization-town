@@ -200,6 +200,75 @@ describe('hazard settlement over a window', () => {
         expect(observation.ratePpm).toBeLessThanOrEqual(1_000);
   });
 
+  test('a building completed mid-day enters hazard from the next day without a backwards read', () => {
+    const base = projectionWith();
+    const builtAt = DAY + 12 * 3_600_000;
+    const projection = {
+      ...base,
+      premises: {
+        ...base.premises!,
+        builtStock: {
+          ...base.premises!.builtStock!,
+          buildings: {
+            'b-1': {
+              ...building(),
+              state: { ...building().state, builtAt, settledAt: builtAt, lastChangedAt: builtAt },
+            },
+          },
+        },
+      },
+    };
+    const firstDay = settleBuildingHazardWindow({
+      projection,
+      terms: hazardTerms,
+      from: DAY,
+      to: 2 * DAY,
+      draws,
+      settlementIdFor: (day) => `fire/${day}`,
+    });
+    expect(firstDay.settlements).toHaveLength(0);
+    const nextDay = settleBuildingHazardWindow({
+      projection,
+      terms: hazardTerms,
+      from: 2 * DAY,
+      to: 3 * DAY,
+      draws,
+      settlementIdFor: (day) => `fire/${day}`,
+    });
+    expect(nextDay.settlements).toHaveLength(1);
+    expect(nextDay.settlements[0]!.observations.map((o) => o.entityId)).toEqual(['b-1']);
+  });
+
+  test('a building renovated after the day start still settles that day without a backwards read', () => {
+    const base = projectionWith();
+    const renovatedAt = DAY + 6 * 3_600_000;
+    const projection = {
+      ...base,
+      premises: {
+        ...base.premises!,
+        builtStock: {
+          ...base.premises!.builtStock!,
+          buildings: {
+            'b-1': {
+              ...building(),
+              state: { ...building().state, settledAt: renovatedAt, lastChangedAt: renovatedAt },
+            },
+          },
+        },
+      },
+    };
+    const settled = settleBuildingHazardWindow({
+      projection,
+      terms: hazardTerms,
+      from: DAY,
+      to: 2 * DAY,
+      draws,
+      settlementIdFor: (day) => `fire/${day}`,
+    });
+    expect(settled.settlements).toHaveLength(1);
+    expect(settled.settlements[0]!.observations.map((o) => o.entityId)).toEqual(['b-1']);
+  });
+
   test('a work session with bad equipment and full overtime is a monotone worst state', () => {
     const base = settleWorkInjuryWindow({
       terms: hazardTerms,

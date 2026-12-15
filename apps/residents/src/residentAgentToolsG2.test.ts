@@ -100,6 +100,16 @@ describe('generation-2 resident tools', () => {
       name: 'schedule.remind',
       arguments: { atTime: '今晚 20:00', text: '投票' },
     });
+    // The handoff is read-only by its reserved key; a write under it would be invisible.
+    expect(g2Call('note', { key: '交接' })).toEqual({
+      name: 'cognition.list',
+      arguments: { key: 'handoff' },
+    });
+    for (const key of ['交接', 'handoff']) {
+      const result = g2Call('note', { key, text: '别写这里' });
+      expect(result).toHaveProperty('error');
+      expect((result as { error?: string }).error).toContain('handoff is saved automatically');
+    }
   });
 
   test('town command paths accept separators, inline key=value and a trailing JSON object', () => {
@@ -143,12 +153,18 @@ test('look filtering aliases, propose template details and no copyable fake hand
   });
   const text = JSON.stringify(G2_RESIDENT_TOOLS);
   expect(text).not.toContain('hk3x97q');
+  // No stale town-prefix example that residents copy into give/say/give IDs.
+  expect(text).not.toContain('g2-r07');
+  const note = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'note')!;
+  expect(note.description).not.toContain('交接');
+  expect(note.description).not.toContain('查全文');
   const propose = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'propose')!;
   expect(propose.description).toContain('template+values OR legs');
   expect(propose.description).toContain('TOTAL 元');
   expect(propose.description).toContain('日薪');
   expect(propose.description).toContain('repay');
   expect(propose.description).toContain('price 总价元');
+  expect(propose.description).toContain('apply-job 应聘');
   expect((propose.parameters as { properties: Record<string, unknown> }).properties).toHaveProperty(
     'values',
   );

@@ -15,7 +15,7 @@ import type {
   ChatTool,
 } from '@aivilization/llm';
 import { resolveResidentDriver, createResidentDriver } from '../residentDriver';
-import { DEFAULT_DOSSIER_BUDGET, renderDossier, renderWake } from './dossier';
+import { DEFAULT_DOSSIER_BUDGET, partBudgets, renderDossier, renderWake } from './dossier';
 import { estimateTokens } from './tokens';
 import {
   createDossierResidentDriver,
@@ -30,6 +30,7 @@ import {
   RESIDENT_DOSSIER_SYSTEM_PROMPT,
   RESIDENT_DOSSIER_TOOLS,
   RESIDENT_DOSSIER_SYSTEM_PROMPT_G2,
+  dossierPrefix,
 } from './dossierPrompt';
 import { plainReference, wakeReasonText } from './plainText';
 
@@ -628,7 +629,7 @@ test('boss signpost never drops firm-stockout alert under crowded 7-app wake bud
   expect(crowdedWake.text).toContain('你名下店铺缺料/售空 1 项');
 });
 
-test('the previous handoff keeps its bounded slot with memory and points to the full text', () => {
+test('the previous handoff is shown bounded with memory and never sends the model to a note key', () => {
   const ctx = context('r1', '李四', {
     toolSet: 'gen2',
     previousHandoff: '去茶馆找王二说清楚茶钱。'.repeat(80),
@@ -636,10 +637,35 @@ test('the previous handoff keeps its bounded slot with memory and points to the 
   const rendered = renderDossier(ctx, 900, ['【最近几次醒来】E1：我要去茶馆。']);
   expect(rendered.text).toContain('【上次醒来时你留给自己的交接】');
   expect(rendered.text).toContain('去茶馆找王二说清楚茶钱。');
-  expect(rendered.text).toContain('交接已保存，展示到这里为止');
-  expect(rendered.text).toContain('note {"key":"交接"}');
+  // A bounded preview; reading the handoff back must not cost a note call every wake.
+  expect(rendered.text).not.toContain('交接已保存，展示到这里为止');
+  expect(rendered.text).not.toContain('note {"key":"交接"}');
+  expect(rendered.text).not.toContain('查全文');
   // The memory still has its own section; it no longer replaces the handoff slot.
   expect(rendered.text).toContain('我的记忆');
+});
+
+test('the gen2 shared prefix stays small enough that the cold budget leaves a real dossier and wake', () => {
+  const prefix = dossierPrefix('gen2');
+  // The provider prompt (system message + gen2 tools) is what every wake pays before facts.
+  const systemTokens = requestTokens([{ role: 'system', content: prefix.system }]);
+  // lr30's gen2 town reference measured 707 estimated tokens; keep room for at least that.
+  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, systemTokens + 707 + 1);
+  expect(parts.dossier).toBeGreaterThanOrEqual(700);
+  expect(parts.wake).toBeGreaterThanOrEqual(400);
+});
+
+test('a section never collapses to only “另有 N 条” because its first line is longer than its share', () => {
+  const longIdentity = '你叫李四。'.repeat(120);
+  const rendered = renderDossier(
+    context('r1', '李四', {
+      standing: { ...standing('李四'), name: longIdentity },
+    }),
+    700,
+  );
+  expect(rendered.text).toContain('【我是谁】');
+  expect(rendered.text).toMatch(/【我是谁】\n你叫/u);
+  expect(rendered.text).not.toContain('【我是谁】\n（另有');
 });
 
 test('a legacy ordinary note under the exact self key still shows as the self page', () => {

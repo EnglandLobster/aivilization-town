@@ -56,7 +56,7 @@ export function partBudgets(
   prefixTokens: number,
 ): { readonly dossier: number; readonly wake: number } {
   const left = Math.max(700, Math.floor(budget.coldTokens * 0.95) - prefixTokens);
-  const dossier = Math.min(budget.dossierTokens, Math.floor(left * 0.55));
+  const dossier = Math.min(budget.dossierTokens, Math.floor(left * 0.63));
   return { dossier, wake: Math.min(budget.wakeTokens, left - dossier) };
 }
 
@@ -147,6 +147,19 @@ function renderPart(sections: readonly Section[], budget: number): RenderedPart 
         body.push(line);
         used += cost;
         keptNormal++;
+      }
+      // A long first line (an identity or a self-page paragraph) must not empty a section just
+      // because it is longer than the section's share: keep a cut front of it instead.
+      if (keptNormal === 0 && normals.length > 0) {
+        const room = cap - used - 2;
+        if (room >= 8) {
+          const shortened = cutToTokens(normals[0]!.text, room);
+          const cut = shortened === '' ? '' : shortened.endsWith('…') ? shortened : `${shortened}…`;
+          if (cut !== '' && used + estimateTokens(cut) + 1 <= cap) {
+            body.push({ text: cut, critical: false });
+            keptNormal = 1;
+          }
+        }
       }
       return {
         title: section.title,
@@ -434,25 +447,22 @@ function historyLines(context: Readonly<Record<string, unknown>>): string[] {
   return lines;
 }
 
-/** Bounded fixed slot for the handoff shown verbatim each wake. */
-const HANDOFF_SLOT_TOKENS = 140;
-const HANDOFF_FULL_NOTE = '（交接已保存，展示到这里为止；按 note {"key":"交接"} 查全文）';
+/** How much of the previous handoff the dossier shows; it must not cost a tool call to read. */
+const HANDOFF_PREVIEW_TOKENS = 140;
 
-/** The previous handoff in its own bounded slot: always shown, and where the full text is. */
+/** The previous handoff as one bounded line, without sending the model to read a hidden key. */
 function handoffLines(context: Readonly<Record<string, unknown>>): readonly LineItem[] {
   const full = str(context.previousHandoff);
   if (full === undefined) return [];
-  const shown = cutToTokens(full, HANDOFF_SLOT_TOKENS);
-  const cut = shown !== full || context.previousHandoffTruncated === true;
-  // Protected like a critical fact: the slot always appears, even in a tightly cut dossier.
-  return [criticalLine(shown), ...(cut ? [criticalLine(HANDOFF_FULL_NOTE)] : [])];
+  return [cutToTokens(full, HANDOFF_PREVIEW_TOKENS)];
 }
 
 /**
- * The dossier part (who I am … my last handoff) within `budget` tokens. The previous handoff
- * keeps its own bounded slot even with memory (memory-continuity-v1: the lines of `memoryText`)
- * and says how to read the saved full text. The memory comes last, so when the whole is over
- * budget it gives up lines first: the town's facts, notebook and handoff keep their room.
+ * The dossier part (who I am … my last handoff) within `budget` tokens. The previous handoff is
+ * shown even with memory (memory-continuity-v1: the lines of `memoryText`) as its own bounded
+ * line; it is never turned into a note key the resident must read back. The memory comes last,
+ * so when the whole is over budget it gives up lines first: the town's facts, notebook and
+ * handoff keep their room.
  */
 export function renderDossier(
   context: Readonly<Record<string, unknown>>,
@@ -480,9 +490,9 @@ export function renderDossier(
           share: 0.14,
         },
         {
-          title: '【上次醒来时你留给自己的交接】（原文；只展示到这里时按所见键查全文）',
+          title: '【上次醒来时你留给自己的交接】',
           lines: handoffLines(context),
-          share: 0.22,
+          share: 0.16,
         },
         {
           title: '【这次牵涉的人】（你自己写的页，和镇上记下的来往）',
@@ -776,7 +786,7 @@ export function renderWake(
       title: '【此处可做】（此刻的菜单，句柄直接 do，不必先 look）',
       lines: menuActionLines,
       share: 0.7,
-      more: 'look 同一 app 看下一页（带 cursor 翻页）',
+      more: 'look 带 more=true 看全',
     },
     {
       title: '【待你回应】',

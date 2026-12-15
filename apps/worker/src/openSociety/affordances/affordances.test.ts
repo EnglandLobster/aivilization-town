@@ -397,6 +397,13 @@ test('menu lines carry their shortest argument example and unit; all missing arg
   expect(line).toContain('to=对方ID');
   expect(line).toContain('when=');
   expect(line).toContain('text=一句话');
+  const introLine = menuLineText({
+    ...item,
+    handle: handleOf(item),
+    label: '介绍你认识的两个人互相认识：to=两人的 ID，用逗号隔开',
+  });
+  expect(introLine).toContain('to=ID1,ID2');
+  expect(introLine).not.toContain('to=对方ID');
   const refused = refusal(() =>
     resolveHandle({
       items: [{ ...item, handle }],

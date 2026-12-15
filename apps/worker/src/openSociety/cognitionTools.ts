@@ -83,8 +83,8 @@ export function executeCognitionTool(
     const key = stringArg(args, 'key');
     const words = stringArg(args, 'query').toLocaleLowerCase().split(/\s+/).filter(Boolean);
     // One page by key is an indexed read; otherwise every page as it is now. The saved handoff of
-    // the last finished wake is readable by its reserved key (`交接` maps to `handoff`): the
-    // dossier shows a bounded excerpt of it and says where the full text is.
+    // the last finished wake stays readable by its reserved key (`交接` maps to `handoff`) for
+    // compatibility; the dossier shows a bounded line of it without demanding a read-back.
     const handoffTurn = key === 'handoff' ? lastFinishedTurn(state, actorId) : undefined;
     const handoffText = handoffTurn?.summary.trim() ? handoffTurn.summary : undefined;
     const pages: readonly CognitiveEntry[] =

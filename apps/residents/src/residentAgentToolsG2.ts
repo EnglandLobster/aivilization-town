@@ -29,33 +29,30 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'look',
     description:
-      'Look: place/app menu (complete lines with [handle], price, shortest arg example) and pending answers. app: one city app (市集, 银行, 职场, 政务, 外地, 组织, 广场). object/category/place filter; result gives shown,total,nextCursor pages. 广场: object=one board with category 最新帖子 reads its posts directly (same visibility/order); ambiguous or missing names list facts only.',
+      'Look: menu here (or one app with app) — full lines with [handle], price, shortest example — plus pending answers. object/category/place filter; shown/total/nextCursor page. 广场: object=<board> category=最新帖子 reads its posts.',
     parameters: obj({
       app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
-      more: {
-        type: 'boolean',
-        description: 'First page of the full menu (~20 lines); cursor for the rest',
-      },
-      object: s('Filter by target: good, board, post, job, firm, person', 96),
-      category: s('Filter by kind, e.g. 买, 卖, 工作, 看帖, 最新帖子', 64),
-      place: s('Filter by place ID or name', 96),
-      cursor: s('nextCursor from the previous look result', 120),
-      limit: { type: 'number', description: 'Lines per page (default 7, max 30)' },
+      more: { type: 'boolean', description: 'Full first page (~20 lines)' },
+      object: s('Kind: good, board, post, job, firm, person', 96),
+      category: s('Kind: 买, 卖, 工作, 看帖, 最新帖子', 64),
+      place: s('Place ID or name', 96),
+      cursor: s('Previous nextCursor (plain digits)', 120),
+      limit: { type: 'number', description: 'Per page (default 7, max 30)' },
     }),
   },
   {
     name: 'do',
     description:
-      'Do one action from your menu by its handle (stable when price or shelf changes). Lines show the shortest argument example/unit; missing arguments are reported all at once. A worse price than you saw (higher for buyer, lower for seller) is refused with the new price/current line, so decide with maxPrice or another do; short stock says how many are available. quantity for goods or hours; amount in 元, to (person), when (time), text (words) when the line asks; maxPrice: highest unit price accepted. Success returns one receipt: result, time, differences, source, menuNow.',
+      'Do one menu action by its [handle]; stable when price or shelf changes. A worse price than seen or short stock is refused with the current line and menuNow; use maxPrice to accept a rise. quantity=goods/hours, amount=元, to=resident ID, when=time, text=words, maxPrice=limit. Returns one receipt.',
     parameters: obj(
       {
-        handle: s('The handle inside [ ] at the start of a menu line', 16),
+        handle: s('Handle inside [ ] at the start of a menu line', 16),
         quantity: s('e.g. 2', 20),
         amount: s('e.g. 500 元', 20),
         maxPrice: s('e.g. 15 元', 20),
-        to: s('Who, when the line asks: a resident ID', 96),
-        when: s('When, when the line asks: 第 3 天 18:00, 3 天后, or hours 08:00-16:00', 40),
-        text: s('Words, when the line asks (a notice)', 500),
+        to: s('Resident ID, when the line asks', 96),
+        when: s('第 3 天 18:00, 3 天后, 08:00-16:00', 40),
+        text: s('Words, when the line asks', 500),
         app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
       },
       ['handle'],
@@ -77,12 +74,12 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'say',
     description:
-      'Say something to someone. to: who (a resident ID, or several separated by commas; past 3, the rest overhear). If they are here with you, you say it to their face (others here who are awake may overhear); if not, it goes as a private message, which needs their contact (exchanged before). Without to: to the people here (the first 3 to arrive, awake ones first; the others here who are awake overhear).',
+      'Say words to someone. to: resident ID(s), comma-separated (past 3, the rest overhear). Here: face to face, awake people here may overhear; not here: a private message needs their contact. Without to: the people here (first 3 awake).',
     parameters: obj(
       {
         text: s('What you say', 2000),
-        to: s('Resident ID(s), e.g. g2-r07 or g2-r07,g2-r12', 200),
-        here: { type: 'boolean', description: 'Only face to face: never a private message' },
+        to: s('Resident ID(s) from your dossier, comma-separated', 200),
+        here: { type: 'boolean', description: 'Face to face only, never a private message' },
       },
       ['text'],
     ),
@@ -90,7 +87,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'propose',
     description:
-      'Propose an agreement to one resident (accept/decline/counter). Use EITHER template+values OR legs; values are strings with units; yuan fields are TOTAL 元 unless 日薪/每份; times like "第 3 天 18:00"/"3 天后". Templates (fields; direction): loan 借钱 {amount 借出总额元,repay 归还总额元,due 期限} you pay now, they repay; secured-loan 押货借钱 +collateral 货名,collateralQuantity; mortgage 房产抵押借钱 +property 房产ID; sale 买卖 {commodity,quantity,price 总价元} you deliver, they pay now; credit-sale 赊账 +due; hire 雇人干活 {task,wage 总额元,due} they act, you pay; shift 排班 {occupation,place,leaveAt,workUntil}; employ 长期雇工 +wage 日薪元,payEvery 天,until; apply-job 应聘 same; meet 约见 {plan,at}; promise 承诺 {what,due}; iou 欠条 {amount,due}. Or legs [{kind:pay|deliver|deed|pledge|habit|employ,from:me|them,...}]. Never guess terms from chat. Due later = obligation; default recorded; appeal judge.',
+      'Propose an agreement to one resident (accept/decline/counter). Use EITHER template+values OR legs; values are strings with units; yuan is TOTAL 元 unless 日薪/每份; times "第 3 天 18:00"/"3 天后". Templates: loan 借钱 {amount 借出总额元,repay 归还总额元,due} (you lend, they repay); secured-loan 押货借钱 +collateral 货名,collateralQuantity; mortgage 房产抵押借钱 +property 房产ID; sale 买卖 {commodity,quantity,price 总价元} (you deliver, they pay now); credit-sale 赊账 +due; hire 雇人干活 {task,wage 总额元,due} (they act, you pay); shift 排班 {occupation,place,leaveAt,workUntil}; employ 长期雇工 (you boss; place=your firm ID) +wage 日薪元,payEvery 天,until; apply-job 应聘 (ask their boss; place=their firm ID) same; meet 约见 {plan,at}; promise 承诺 {what,due}; iou 欠条 {amount,due}. Legs: [{kind:pay|deliver|deed|pledge|habit|employ,from:me|them,...}]. Never guess terms. Due later=obligation; default on record; appeal judge.',
     parameters: obj(
       {
         to: s('The resident ID', 96),
@@ -135,10 +132,10 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'give',
     description:
-      'Give money (amount in 元) or goods (commodity and quantity, in person) to a resident. Money to someone you owe exactly that amount pays that debt (it is then settled); any other money is a gift that asks nothing back and settles nothing. A debt in your 利害账 is paid from your account at its due time by itself.',
+      'Give money (amount in 元) or goods (commodity+quantity, in person) to another resident. Exactly the amount you owe them pays that debt; other money is a gift. Due debts in 利害账 are paid automatically at due time.',
     parameters: obj(
       {
-        to: s('The resident ID', 96),
+        to: s('The other resident’s exact ID from your dossier (never a name or yourself)', 96),
         amount: s('e.g. 50 元', 20),
         commodity: s('A good', 96),
         quantity: s('e.g. 2', 20),
@@ -190,13 +187,13 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'note',
     description:
-      'Your own notebook and reminders (one use per call): write or overwrite a page with text (key names the page); read one page by giving key alone; list=true lists every page (long pages may be cut; read one page by key for all of it); set a reminder with remind and text (or action="remind"); or search your memory with search words. Common fixed keys: self (your self page; 自述页 also maps to it, never write "self/自述页") and goal (目标). Your handoff is saved automatically for the next wake: do not write a note for it; give key "交接" alone to read the saved handoff in full. Keep notes for lasting facts not in the town records.',
+      'Your notebook (one use): write/overwrite a page with text (key names it); key alone reads it; list=true lists pages; remind+text sets a reminder; search finds in memory. Fixed keys: self (自述页 maps here; never write "self/自述页") and goal (目标). Handoff is saved automatically; never write a note for it.',
     parameters: obj({
-      list: { type: 'boolean', description: 'true: every page of your notebook, in full' },
-      key: s('A short name for the page; left out, a new page', 96),
-      text: s('The note', 4000),
-      remind: s('When, e.g. 明天 9:00', 40),
-      search: s('Words to find', 200),
+      list: { type: 'boolean', description: 'List every page' },
+      key: s('Page name; without text, reads it', 96),
+      text: s('Note text', 4000),
+      remind: s('Reminder time, e.g. 明天 9:00', 40),
+      search: s('Words to search in memory', 200),
     }),
   },
   {
@@ -510,6 +507,12 @@ export function g2Call(
         rawKey === undefined
           ? `note-${createHash('sha256').update(text).digest('hex').slice(0, 12)}`
           : noteAlias(rawKey);
+      // The handoff has its own reserved read key; a note under that key would be invisible.
+      if (key === 'handoff')
+        return {
+          error:
+            'handoff is saved automatically by wait or your final reply; write a different key (or no key) for a note',
+        };
       // Write and read use the same page kind: the two fixed pages are self and goal, every
       // other key is an ordinary note. The notebook's schema asks for the evidence a note rests
       // on; a note of one's own cites none. Notebook keys are ASCII; a name in other words (计划)
@@ -733,5 +736,25 @@ function refusalNext(result: unknown): Record<string, unknown> {
     };
   if (error.startsWith('enterprise-insider-cannot-buy'))
     return { next: '你是这家店的内部人，不能在自己店里买；去别的店买，或用 组织/菜单处理自家货。' };
+  if (error === 'invalid-transfer')
+    return {
+      next: 'give 只能给另一位居民：to 写档案里“姓名（ID）”括号中的完整 ID（不是姓名，不是 g2-r…，也不能写自己）；给自家店铺周转用 组织，不写 note 也可以。',
+    };
+  if (error === 'agreement:employ-at-a-firm-you-run')
+    return {
+      next: 'employ 是你当老板雇对方；你想去对方店里工作/应聘，请改用 apply-job，且 place 写对方店铺的地点 ID。',
+    };
+  if (error === 'agreement:apply-at-a-firm-they-run')
+    return {
+      next: 'apply-job 是请对方老板雇你；对方要雇你时由对方用 employ；请确认 place 是对方店铺的地点 ID。',
+    };
+  if (error.startsWith('agreement:counterparty-cannot-sign'))
+    return {
+      next: '对方现在不能签这类约定（见 data.note/why，例如未成年人只能做日常事项）；换日常来往或找能签的成年人，不要重复同一份。',
+    };
+  if (error === 'case:not-the-respondent' || error === 'case:not-a-party')
+    return {
+      next: '你不是这个案子的被告/当事人，不能 answer；法官用 action=rule，原告用 file/withdraw，先看案件引用再行动。',
+    };
   return {};
 }

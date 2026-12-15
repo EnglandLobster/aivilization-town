@@ -212,7 +212,8 @@ export function menuArgumentHint(item: Pick<Affordance, 'label' | 'needs' | 'ask
   }
   if (item.needs === 'amount') parts.push('amount=10 元');
   for (const ask of item.asks ?? []) {
-    if (ask === 'to') parts.push('to=对方ID');
+    if (ask === 'to')
+      parts.push(/两人的 ID|用逗号隔开/u.test(item.label) ? 'to=ID1,ID2' : 'to=对方ID');
     else if (ask === 'when')
       parts.push(
         /排班|上班钟点|到点|干到|值班/u.test(item.label) ? 'when=08:00-16:00' : 'when=3 天后',

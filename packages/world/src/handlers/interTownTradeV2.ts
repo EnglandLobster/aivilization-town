@@ -187,9 +187,7 @@ type TradeContext = {
   readonly definition: TownDefinition;
 };
 
-function tradeOf(input: {
-  readonly projection: WorldProjection;
-}):
+function tradeOf(input: { readonly projection: WorldProjection }):
   | {
       readonly ok: true;
       readonly federation: CivFederationTerms;

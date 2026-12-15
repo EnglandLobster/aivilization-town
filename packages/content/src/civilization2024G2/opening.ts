@@ -873,7 +873,9 @@ export function civG2TownOpening(
   return deepFreeze(
     withG2ValueLevelOpening(
       withoutFakeServiceOpening(
-        withStreetRentDefaults(withG2EbikeOpening(stateOwned, `${CIVILIZATION_2024_G2_ID}:${townId}:${seed}`)),
+        withStreetRentDefaults(
+          withG2EbikeOpening(stateOwned, `${CIVILIZATION_2024_G2_ID}:${townId}:${seed}`),
+        ),
       ),
     ),
   );

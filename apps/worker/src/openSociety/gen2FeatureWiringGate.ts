@@ -1328,7 +1328,7 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       {
         kind: 'g2-menu',
         file: 'apps/worker/src/openSociety/affordances/providers.ts',
-        pattern: /factoryDefinitionWorkAffordances\(/u,
+        pattern: /factoryLineWorkAffordances\(/u,
         note: 'workplace menu exposes real firm batch production handles',
       },
     ],

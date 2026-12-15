@@ -624,6 +624,21 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
+    case 'ServiceEquipmentWorn': {
+      const batchId = str(payload.batchId);
+      if (batchId === undefined) return missing(true);
+      return one(
+        emit({
+          kind: 'service-order',
+          subjectId: batchId,
+          ...optionalField('orderId', payload.orderId),
+          change: 'equipment-worn',
+          ...optionalNumber('amount', payload.wear),
+          ...optionalNumber('quantity', payload.wear),
+          status: 'worn',
+        }),
+      );
+    }
     case 'NaturalStockSettled': {
       const parcelId = str(payload.parcelId);
       if (parcelId === undefined) return missing(true);

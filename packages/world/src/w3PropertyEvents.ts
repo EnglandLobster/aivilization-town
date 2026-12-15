@@ -138,6 +138,8 @@ export type ConstructionStartedPayload = {
   readonly specId: string;
   readonly floors: readonly BuiltFloor[];
   readonly materials: Readonly<Record<string, number>>;
+  /** Tools/equipment batches used by this construction (e.g. a contract builder's tool). */
+  readonly equipmentIds?: readonly string[];
   readonly laborTier: string;
   readonly laborMs: number;
   readonly durationMs: number;

@@ -388,50 +388,63 @@ export function handleResidentLabor(input: {
         }
         return standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
       };
-      const line =
+      const usingFactory =
+        input.policies.industryFactory !== undefined && input.policies.useSpace !== undefined;
+      const defaultStandingCrop =
         p.recipeId === undefined && enterprise.productionRecipeId !== undefined
-          ? (resolveStandingCropRecipe(enterprise.productionRecipeId, false) ??
-            input.policies.firmRecipes?.find(
-              (candidate) =>
-                candidate.id === enterprise.productionRecipeId &&
-                candidate.industryTag === enterprise.industryTag,
-            ))
+          ? resolveStandingCropRecipe(enterprise.productionRecipeId, false)
           : undefined;
       const explicitStandingCrop =
         p.recipeId === undefined ? undefined : resolveStandingCropRecipe(p.recipeId, true);
-      const recipe =
-        p.recipeId === undefined
-          ? line
-          : (explicitStandingCrop ??
-            input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
-      const factoryLine =
-        input.policies.industryFactory !== undefined &&
-        input.policies.useSpace !== undefined &&
-        explicitStandingCrop === undefined
-          ? resolveFactoryLine({
-              projection: w,
-              enterprise,
-              ...(p.recipeId === undefined ? {} : { recipeId: p.recipeId }),
-            })
-          : undefined;
-      if (
-        p.recipeId !== undefined &&
-        explicitStandingCrop === undefined &&
-        factoryLine === undefined
-      ) {
-        if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
-        if (recipe.industryTag !== enterprise.industryTag)
-          throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
-        if (firmRecipeUnitsInStock(recipe, enterprise.inventory, input.policies.useSpace) < 1)
-          throw Error(
-            `firm-lacks-inputs:${Object.entries(recipe.inputs)
-              .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
-              .map(([good]) => good)
-              .join(',')}`,
-          );
+      const standingCropRecipe = explicitStandingCrop ?? defaultStandingCrop;
+      let recipe: FirmRecipe | undefined;
+      let factoryLine: ReturnType<typeof resolveFactoryLine>;
+      if (usingFactory) {
+        // Generation-2 firm work is production lines only; the simplified firm recipe path is gone.
+        if (standingCropRecipe === undefined)
+          factoryLine = resolveFactoryLine({
+            projection: w,
+            enterprise,
+            ...(p.recipeId === undefined ? {} : { recipeId: p.recipeId }),
+          });
+        recipe = standingCropRecipe;
+        if (
+          p.recipeId !== undefined &&
+          standingCropRecipe === undefined &&
+          factoryLine === undefined
+        )
+          throw Error(`unknown-recipe:${p.recipeId}`);
+        if (owner && standingCropRecipe === undefined && factoryLine === undefined)
+          throw Error('owner-work-makes-a-recipe');
+      } else {
+        const line =
+          p.recipeId === undefined && enterprise.productionRecipeId !== undefined
+            ? (resolveStandingCropRecipe(enterprise.productionRecipeId, false) ??
+              input.policies.firmRecipes?.find(
+                (candidate) =>
+                  candidate.id === enterprise.productionRecipeId &&
+                  candidate.industryTag === enterprise.industryTag,
+              ))
+            : undefined;
+        recipe =
+          p.recipeId === undefined
+            ? line
+            : (explicitStandingCrop ??
+              input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
+        if (p.recipeId !== undefined && explicitStandingCrop === undefined) {
+          if (recipe === undefined) throw Error(`unknown-recipe:${p.recipeId}`);
+          if (recipe.industryTag !== enterprise.industryTag)
+            throw Error(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
+          if (firmRecipeUnitsInStock(recipe, enterprise.inventory, input.policies.useSpace) < 1)
+            throw Error(
+              `firm-lacks-inputs:${Object.entries(recipe.inputs)
+                .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
+                .map(([good]) => good)
+                .join(',')}`,
+            );
+        }
+        if (owner && recipe === undefined) throw Error('owner-work-makes-a-recipe');
       }
-      if (owner && recipe === undefined && factoryLine === undefined)
-        throw Error('owner-work-makes-a-recipe');
       // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
       if (recipe !== undefined || factoryLine !== undefined) {
         const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
@@ -553,15 +566,13 @@ export function handleResidentLabor(input: {
           );
         }
       }
-      const legacyMade =
-        input.policies.industryFactory === undefined || explicitStandingCrop !== undefined;
       const laborEvent = residentLaborCommit({
         ...context,
         sessionId: labor.session.id,
         labor,
         terms,
         pay: false,
-        ...(legacyMade && recipe
+        ...(recipe
           ? {
               recipe:
                 step === undefined || step.output === 1

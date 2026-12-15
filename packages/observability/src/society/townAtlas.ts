@@ -175,7 +175,8 @@ export type AtlasFact =
         | 'occupied'
         | 'shipment-started'
         | 'shipment-delivered'
-        | 'equipment-restored';
+        | 'equipment-restored'
+        | 'equipment-worn';
       readonly orderId?: string;
       readonly customerId?: string;
       readonly providerId?: string;

@@ -86,6 +86,7 @@ import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
 import { enabledIndustryFeaturesOfDefinition } from './industryFeatureSelection';
+import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundW4WorldSlices } from './w4Founding';
 import { foundOpeningPractice } from './workProficiency';
 import { foundOpeningEquipment } from './equipment';
@@ -1519,6 +1520,9 @@ export function createOpenSocietyManifest(input: {
     ...(enabledIndustryFeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledIndustryFeatures: enabledIndustryFeaturesOfDefinition(definition) }),
+    ...(definition.industry === undefined
+      ? {}
+      : { industryCatalog: industryCatalogFreezeOf(definition)! }),
     ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }

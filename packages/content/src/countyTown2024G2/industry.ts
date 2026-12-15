@@ -198,7 +198,14 @@ const SEED_METHODS: readonly MethodSpec[] = deepFreeze([
     ],
     parameters: [{ id: 'fit', min: 0, max: 1, defaultValue: 0.5 }],
     outputQuantity: { unitsPerBatch: 1, maxPerInputUnit: 1 },
-    profileRules: weightedRules(['frame', 'part'], [0.6, 0.4]),
+    profileRules: [
+      ...weightedRules(['frame', 'part'], [0.6, 0.4]),
+      ...weightedRules(
+        ['frame', 'part'],
+        [0.6, 0.4],
+        ['cap.mix', 'cap.heat', 'cap.cut', 'cap.assemble', 'cap.refine', 'cap.grow', 'cap.extract'],
+      ),
+    ],
     parameterEffects: [
       { parameterId: 'fit', dimensionId: 'strength', minMultiplier: 0.95, maxMultiplier: 1.05 },
     ],

@@ -2,6 +2,7 @@ import { MONEY_UNIT } from '@aivilization/economy';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertTownDefinition,
+  industryCatalogFreezeMatches,
   townDefinitionReference,
   type TownDefinition,
 } from '@aivilization/world';
@@ -27,7 +28,7 @@ export function townDefinitionOf(
 export function verifiedTownDefinition(
   manifest: Pick<
     OpenSocietyManifest,
-    'townDefinition' | 'provenance' | 'canonicalPolicyContinuation'
+    'townDefinition' | 'provenance' | 'canonicalPolicyContinuation' | 'industryCatalog'
   >,
 ): TownDefinition {
   // money-cents-v1: a town founded before every amount was whole cents replays at the
@@ -49,5 +50,10 @@ export function verifiedTownDefinition(
   }
   if (reference !== actual) throw new Error('town-definition-digest-mismatch');
   assertTownDefinition(recorded);
+  if (recorded.industry !== undefined) {
+    if (manifest.industryCatalog === undefined) throw new Error('industry-catalog-freeze-missing');
+    if (!industryCatalogFreezeMatches(recorded, manifest.industryCatalog))
+      throw new Error('industry-catalog-freeze-mismatch');
+  }
   return recorded;
 }

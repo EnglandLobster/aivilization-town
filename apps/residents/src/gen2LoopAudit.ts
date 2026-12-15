@@ -44,6 +44,7 @@ import { GEN2_FISCAL_LOOP_DEFINITIONS } from './gen2FiscalLoops';
 import { GEN2_SERVICE_LOOPS } from './gen2ServiceLoops';
 import { GEN2_DEMAND_LOOPS } from './gen2DemandLoops';
 import { GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS } from './gen2DemandAccountsServiceLoops';
+import { GEN2_INDUSTRY_LOOPS } from './gen2IndustryLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -1111,6 +1112,14 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         });
         if (!buy.ok) return { ok: false, step: `外地以店名义进 ${good}`, reason: 'import-failed' };
       }
+      const openedLine = await h.pickAndDo(founder, {
+        step: '组织 App 把种子配方 press-oil 开成新店的产线',
+        app: '组织',
+        more: true,
+        match: new RegExp(`把 .*食用油.*开成${firm.name}的产线`, 'u'),
+      });
+      if (!openedLine.ok)
+        return { ok: false, step: '给新店开榨油产线', reason: 'new-firm-no-line' };
       const make = await h.pickAndDo(founder, {
         step: '在自家新店榨油 4 小时',
         more: true,
@@ -5377,6 +5386,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_FISCAL_LOOP_DEFINITIONS,
   ...GEN2_DEMAND_LOOPS,
   ...GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS,
+  ...GEN2_INDUSTRY_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

@@ -87,8 +87,8 @@ import { servicesProvider } from './servicesProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { demandCallProvider } from './demandCallProviders';
 import {
-  factoryDefinitionWorkAffordances,
   factoryLineSummaries,
+  factoryLineWorkAffordances,
   industryFactoryProvider,
 } from './industryFactoryProviders';
 import { w3LandAndBuildProvider } from './w3PropertyProviders';
@@ -241,8 +241,10 @@ function workAffordances(c: AffordanceContext): Affordance[] {
   const { firm, owner } = here;
   const occupation = owner ? (agent.job ?? firm.occupationName) : agent.job!;
   const outageCarrier = firmUtilityOutage(c.state.world, firm.enterpriseId);
+  const usingFactoryLines =
+    c.policies.industryFactory !== undefined && c.policies.useSpace !== undefined;
   const recipes =
-    outageCarrier !== undefined
+    outageCarrier !== undefined || usingFactoryLines
       ? []
       : (c.policies.firmRecipes ?? []).filter(
           (r) =>
@@ -298,23 +300,23 @@ function workAffordances(c: AffordanceContext): Affordance[] {
       }),
     });
   }
-  out.push(
-    ...factoryDefinitionWorkAffordances({
-      c,
-      firm,
-      owner,
-      occupation,
-      hours,
-    }),
-  );
+  const lineHandles = factoryLineWorkAffordances({
+    c,
+    firm,
+    owner,
+    occupation,
+    hours,
+    outage: outageCarrier !== undefined,
+  });
+  out.push(...lineHandles);
   const line = (c.policies.firmRecipes ?? []).find(
     (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
   );
-  if (!owner && recipes.length === 0 && ripeCrops.length === 0)
+  if (!owner && recipes.length === 0 && ripeCrops.length === 0 && lineHandles.length === 0)
     out.push({
       identity: ['work', occupation, firm.enterpriseId],
       snapshot: [],
-      label: `上班做${occupation}${line === undefined ? '' : `（店里在做 ${goodsText(line.outputs)}，眼下料不够，做不出货）`}，4 小时（数量写小时数）`,
+      label: `上班做${occupation}${line === undefined ? '' : `（产线在做 ${goodsText(line.outputs)}，眼下料不够，做不出货）`}，4 小时（数量写小时数）`,
       needs: 'quantity',
       call: ({ quantity }) => ({
         name: 'world.work',

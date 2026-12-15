@@ -2,7 +2,12 @@ import type { OpenSocietyGen2State } from './gen2/earnings';
 import type { TownStatsState } from './gen2/townStats';
 import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
-import type { AffordanceTerms, ChildhoodTerms, HabitTerms } from '@aivilization/world';
+import type {
+  AffordanceTerms,
+  ChildhoodTerms,
+  HabitTerms,
+  IndustryCatalogFreeze,
+} from '@aivilization/world';
 import type { TieredHistoryState } from './tieredHistory/tieredHistory';
 import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
@@ -171,6 +176,8 @@ export type OpenSocietyManifest = {
    * absent keeps every existing manifest byte identical. S0 writes no town with this field.
    */
   readonly enabledIndustryFeatures?: readonly IndustryFeatureKey[];
+  /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
+  readonly industryCatalog?: IndustryCatalogFreeze;
   /**
    * `scale-engine-v2` (W4 block Ⅲ): the engine optimisations this town runs. Absent (every town,
    * Wave 0 included) runs the W2a S2 engine; present or absent, logs and snapshots are identical.

@@ -325,6 +325,14 @@ export function chronicle(data: TownAtlas) {
                 ...relatedPeople,
               );
               break;
+            case 'equipment-worn':
+              add(
+                '服务',
+                `设备 ${fact.assetId ?? id} 在施工/服务中磨损了${fact.quantity === undefined ? '' : ` ${fact.quantity} 耐久`}。`,
+                who,
+                ...relatedPeople,
+              );
+              break;
           }
           break;
         }

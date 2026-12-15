@@ -116,6 +116,22 @@ export type MethodToolRule = {
   readonly maxTimeSavingBps: number;
   readonly wearPerBatch: number;
 };
+/** The law's bounded tool time saving: capability times the rule's ceiling, in basis points. */
+export function toolTimeSavingBps(rule: MethodToolRule, capability: number): number {
+  const bounded = Math.min(1, Math.max(0, Number.isFinite(capability) ? capability : 0));
+  return Math.round(rule.maxTimeSavingBps * bounded);
+}
+
+/** Combined work-time factor for the selected tools on the method's tool rules. */
+export function toolTimeSavingFactor(
+  rules: readonly MethodToolRule[],
+  capabilities: readonly number[],
+): number {
+  let factor = 1;
+  for (let index = 0; index < rules.length; index += 1)
+    factor *= 1 - toolTimeSavingBps(rules[index]!, capabilities[index] ?? 0) / 10_000;
+  return factor;
+}
 
 export const METHOD_CAPACITY_SEMANTICS = ['time-slot', 'area-season', 'storage'] as const;
 export type MethodCapacitySemantics = (typeof METHOD_CAPACITY_SEMANTICS)[number];

@@ -91,11 +91,18 @@ const payloads: Record<string, Record<string, unknown>> = {
   },
   ServiceShipmentDelivered: { shipmentId: 's-1', at: 100 },
   ServiceEquipmentRestored: { batchId: 'b-1', restored: 0.1, durability: 0.9, at: 100 },
+  ServiceEquipmentWorn: {
+    batchId: 'b-1',
+    wear: 0.02,
+    durability: 0.88,
+    orderId: 'o-1',
+    at: 100,
+  },
 };
 
 describe('service order observation translations (S6)', () => {
   test('every Service* event translates into a neutral service-order fact', () => {
-    expect(SERVICE_EVENT_TYPES).toHaveLength(9);
+    expect(SERVICE_EVENT_TYPES).toHaveLength(10);
     for (const type of SERVICE_EVENT_TYPES) {
       expect(isW2bObservedType(type), type).toBe(true);
       const result = translateW2bEvent({

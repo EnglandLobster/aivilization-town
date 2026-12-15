@@ -444,6 +444,16 @@ export function atlasFacts(
           quantity: event.payload.restored,
         });
         break;
+      case 'ServiceEquipmentWorn':
+        facts.push({
+          kind: 'service',
+          id: event.payload.batchId,
+          change: 'equipment-worn',
+          status: 'worn',
+          quantity: event.payload.wear,
+          ...(event.payload.orderId === undefined ? {} : { orderId: event.payload.orderId }),
+        });
+        break;
       case 'NetworkUsageBilled': {
         const { payeeEnterpriseId: firm, carrier, amount, unpaid } = event.payload;
         if (!firm || !amount) break; // No named payee means the treasury receives it.

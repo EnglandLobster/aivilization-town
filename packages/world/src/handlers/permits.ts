@@ -183,6 +183,8 @@ export function handleConstructionStart(input: {
   readonly serviceOrderId?: string;
   readonly specId: string;
   readonly useSpace?: UseSpaceConfig;
+  /** Tools/equipment batches used by the builder, recorded on the construction and its ledger. */
+  readonly equipmentIds?: readonly string[];
   readonly floors: readonly BuiltFloor[];
   readonly laborTier: string;
   readonly laborMs: number;
@@ -263,6 +265,9 @@ export function handleConstructionStart(input: {
           specId: input.specId,
           floors: input.floors.map((floor) => ({ ...floor })),
           materials,
+          ...(input.equipmentIds === undefined || input.equipmentIds.length === 0
+            ? {}
+            : { equipmentIds: [...new Set(input.equipmentIds)].sort() }),
           laborTier: input.laborTier,
           laborMs: input.laborMs,
           durationMs: input.durationMs,
@@ -330,6 +335,9 @@ export function handleConstructionComplete(input: {
     materialIn: open.materials,
     floorAreaSqm: totalArea(open.floors),
     wasteBps: input.wasteBps,
+    ...(open.equipmentIds === undefined || open.equipmentIds.length === 0
+      ? {}
+      : { equipmentIds: open.equipmentIds }),
     laborTier: open.laborTier,
     laborMs: open.laborMs,
     durationMs: open.durationMs,

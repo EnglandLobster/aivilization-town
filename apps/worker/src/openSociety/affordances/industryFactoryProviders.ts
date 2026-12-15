@@ -7,6 +7,7 @@ import {
   industryStateOf,
   mayUseProductDefinition,
   planFactoryStart,
+  proficiencyOf,
   resolveFactoryLine,
   type WorldEnterpriseState,
 } from '@aivilization/world';
@@ -29,72 +30,145 @@ const short = (value: number): string => {
     : rounded.toFixed(2).replace(/0+$/u, '').replace(/\.$/u, '');
 };
 
-/** The workplace handles for a firm's adopted product-definition lines. */
-export function factoryDefinitionWorkAffordances(input: {
-  readonly c: AffordanceContext;
-  readonly firm: WorldEnterpriseState;
-  readonly owner: boolean;
-  readonly occupation: string;
-  readonly hours: (quantity: number) => number;
-}): readonly Affordance[] {
-  const { c, firm, owner, occupation } = input;
-  if (
-    !hasIndustry(c, 'factory-lines-v1') ||
-    c.policies.useSpace === undefined ||
-    c.policies.industryFactory === undefined
-  )
-    return [];
-  const out: Affordance[] = [];
-  const lines = [...(firm.productionLines ?? [])]
-    .filter((line) => line.source === 'definition' && line.definitionId !== undefined)
-    .sort((a, b) => a.lineId.localeCompare(b.lineId, 'en'));
-  for (const line of lines) {
+const goodsText = (table: Readonly<Record<string, number>>): string =>
+  Object.entries(table)
+    .filter(([, n]) => n > 0)
+    .map(([good, n]) => (n === 1 ? good : `${good} ${short(n)}`))
+    .join('、');
+
+type WorkLine = {
+  readonly lineId: string;
+  readonly workRecipeId: string;
+};
+
+/** Every active line a firm can run: explicit adopted lines plus its default seed line. */
+function workLinesOf(c: AffordanceContext, firm: WorldEnterpriseState): readonly WorkLine[] {
+  const out: WorkLine[] = [];
+  const seen = new Set<string>();
+  const add = (lineId: string, workRecipeId: string) => {
+    if (seen.has(lineId)) return;
+    seen.add(lineId);
+    out.push({ lineId, workRecipeId });
+  };
+  for (const line of [...(firm.productionLines ?? [])].sort((a, b) =>
+    a.lineId.localeCompare(b.lineId, 'en'),
+  )) {
+    if (!line.active) continue;
     const resolved = resolveFactoryLine({
       projection: c.state.world,
       enterprise: firm,
       recipeId: line.lineId,
     });
-    if (resolved === undefined || resolved.kind !== 'definition' || !resolved.active) continue;
+    if (resolved === undefined || !resolved.active) continue;
+    add(line.lineId, line.lineId);
+  }
+  if (firm.productionRecipeId !== undefined) {
+    const duplicate = (firm.productionLines ?? []).some(
+      (line) =>
+        line.active && line.source === 'recipe' && line.recipeId === firm.productionRecipeId,
+    );
+    if (!duplicate) {
+      const resolved = resolveFactoryLine({
+        projection: c.state.world,
+        enterprise: firm,
+        recipeId: firm.productionRecipeId,
+      });
+      if (resolved !== undefined && resolved.active) add(resolved.lineId, firm.productionRecipeId);
+    }
+  }
+  return out;
+}
+
+/** The workplace handles for a firm's production lines (seed recipes and adopted definitions). */
+export function factoryLineWorkAffordances(input: {
+  readonly c: AffordanceContext;
+  readonly firm: WorldEnterpriseState;
+  readonly owner: boolean;
+  readonly occupation: string;
+  readonly hours: (quantity: number) => number;
+  readonly outage?: boolean;
+}): readonly Affordance[] {
+  const { c, firm, owner, occupation } = input;
+  if (
+    !hasIndustry(c, 'factory-lines-v1') ||
+    c.policies.useSpace === undefined ||
+    c.policies.industryFactory === undefined ||
+    input.outage === true
+  )
+    return [];
+  const step = proficiencyOf(c.state.world, c.policies, c.actorId, firm.industryTag);
+  const proficiencyOutput = step?.output ?? 1;
+  const workerProficiency = Math.min(1, Math.max(0, step?.output ?? 0.5));
+  const out: Affordance[] = [];
+  for (const handle of workLinesOf(c, firm)) {
+    const resolved = resolveFactoryLine({
+      projection: c.state.world,
+      enterprise: firm,
+      recipeId: handle.workRecipeId,
+    });
+    if (resolved === undefined || !resolved.active) continue;
     const preview = planFactoryStart({
       projection: c.state.world,
       enterpriseId: firm.enterpriseId,
       workerId: c.actorId,
       line: resolved,
-      sessionId: `preview:${line.lineId}`,
+      sessionId: `preview:${handle.lineId}`,
       laborSessionId: 'preview',
       shiftMs: 4 * HOUR_MS,
-      proficiencyOutput: 1,
-      workerProficiency: 0.5,
+      proficiencyOutput,
+      workerProficiency,
       at: c.state.world.clock.now,
       space: c.policies.useSpace,
       factory: c.policies.industryFactory,
     });
     if (preview.status !== 'planned') continue;
-    const batches =
-      preview.session.evaluation.kind === 'definition' ? preview.session.evaluation.batches : 1;
+    const batches = preview.session.evaluation.batches;
     const perBatchMs =
       preview.session.evaluation.kind === 'definition'
         ? preview.session.evaluation.evaluation.workMs / batches
-        : preview.session.workMs;
+        : preview.session.workMs / batches;
     const minutes = perBatchMs / 60_000;
-    out.push({
-      identity: ['make-line', firm.enterpriseId, line.lineId],
-      snapshot: [line.lineId, Math.min(batches, 9999), Math.max(1, Math.round(perBatchMs))],
-      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做「${resolved.displayName}」（产线 ${line.lineId}；${minutes < 1 ? '不到 1' : short(minutes)} 分钟一批；现有料够做 ${batches} 批，约 ${Math.round(HOUR_MS / 60_000)} 分钟起按班出货）：4 小时（数量写小时数）`,
-      needs: 'quantity',
-      call: ({ quantity }) => ({
-        name: 'world.work',
-        arguments: {
-          occupationName: occupation,
-          laborSeconds: input.hours(quantity),
-          enterpriseId: firm.enterpriseId,
-          recipeId: line.lineId,
-        },
-      }),
-    });
+    if (resolved.kind === 'definition') {
+      out.push({
+        identity: ['make-line', firm.enterpriseId, handle.lineId],
+        snapshot: [handle.lineId, Math.min(batches, 9999), Math.max(1, Math.round(perBatchMs))],
+        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做「${resolved.displayName}」（产线 ${handle.lineId}；${minutes < 1 ? '不到 1' : short(minutes)} 分钟一批；现有料够做 ${batches} 批，约 ${Math.round(HOUR_MS / 60_000)} 分钟起按班出货）：4 小时（数量写小时数）`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.work',
+          arguments: {
+            occupationName: occupation,
+            laborSeconds: input.hours(quantity),
+            enterpriseId: firm.enterpriseId,
+            recipeId: handle.workRecipeId,
+          },
+        }),
+      });
+    } else {
+      const recipe = resolved.recipe;
+      const outputs = { ...recipe.outputs, ...(recipe.byproducts ?? {}) };
+      out.push({
+        identity: ['make-line', firm.enterpriseId, handle.lineId],
+        snapshot: [handle.lineId, Math.min(batches, 9999), Math.max(1, Math.round(perBatchMs))],
+        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(outputs)}（产线 ${handle.lineId}；每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${batches} 份）：4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
+        needs: 'quantity',
+        call: ({ quantity }) => ({
+          name: 'world.work',
+          arguments: {
+            occupationName: occupation,
+            laborSeconds: input.hours(quantity),
+            enterpriseId: firm.enterpriseId,
+            recipeId: handle.workRecipeId,
+          },
+        }),
+      });
+    }
   }
   return out;
 }
+
+/** Backwards-compatible name: today this lists every production-line handle, not only definitions. */
+export const factoryDefinitionWorkAffordances = factoryLineWorkAffordances;
 
 /** Lines currently originating at a firm, as short read-only lines for 职场/组织 views. */
 export function factoryLineSummaries(
@@ -191,6 +265,30 @@ export const industryFactoryProvider: AffordanceProvider = {
                 action: 'add',
                 enterpriseId: e.enterpriseId,
                 definitionId: record.definitionId,
+              }),
+          });
+        }
+        for (const recipe of (c.policies.firmRecipes ?? [])
+          .filter((entry) => entry.industryTag === e.industryTag)
+          .sort((left, right) => left.id.localeCompare(right.id, 'en'))) {
+          if (
+            lines.some(
+              (line) =>
+                (line.source === 'recipe' && line.recipeId === recipe.id) ||
+                line.lineId === `recipe:${recipe.id}`,
+            ) ||
+            e.productionRecipeId === recipe.id
+          )
+            continue;
+          out.push({
+            identity: ['industry-line-add-recipe', e.enterpriseId, recipe.id],
+            snapshot: [recipe.id, e.placeId ?? ''],
+            label: `把 ${goodsText(recipe.outputs)} 开成${e.name}的产线（种子配方 ${recipe.id}，每份要 ${goodsText(recipe.inputs)}）：老板定做这个，雇工照班来上工就出批货`,
+            call: () =>
+              feature('industry.line', {
+                action: 'add',
+                enterpriseId: e.enterpriseId,
+                recipeId: recipe.id,
               }),
           });
         }

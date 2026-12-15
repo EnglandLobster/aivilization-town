@@ -52,6 +52,7 @@ import {
 } from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
 import { townRepresentativeOf } from './agreements/agreementPolicy';
+import { toolTimeSavingBps, toolTimeSavingFactor, type MethodSpec } from '@aivilization/industry';
 import {
   consentGate,
   envelopes,
@@ -318,6 +319,87 @@ function buildProcessId(orderId: string): string {
 
 function buildBuildingId(orderId: string): string {
   return `service-building:${orderId}`;
+}
+type SelectedBuildTool = {
+  readonly batches: readonly { readonly batchId: string; readonly wear: number }[];
+  readonly factor: number;
+  readonly summaries: readonly string[];
+};
+
+function selectBuildTools(input: {
+  readonly context: FeatureOperationContext;
+  readonly providerAgentId: string;
+  readonly method: MethodSpec | undefined;
+}):
+  | { readonly ok: true; readonly tools: SelectedBuildTool }
+  | { readonly ok: false; readonly reason: string } {
+  if (input.method === undefined || input.method.toolRules.length === 0)
+    return { ok: true, tools: { batches: [], factor: 1, summaries: [] } };
+  const world = input.context.state.world;
+  const industry = industryStateOf(world);
+  const owned = (ownerKind: 'agent' | 'enterprise', ownerId: string): boolean =>
+    ownerKind === 'agent'
+      ? ownerId === input.providerAgentId
+      : controlsHolding(world, ownerId, input.providerAgentId);
+  const candidates = Object.values(industry.batches)
+    .filter(
+      (batch) =>
+        batch.quantity > 0 && batch.ownerKind !== 'escrow' && owned(batch.ownerKind, batch.ownerId),
+    )
+    .map((batch) => {
+      const capabilities = Object.fromEntries(
+        Object.entries(batch.coordinates).filter(
+          ([dimensionId, value]) => dimensionId.startsWith('cap.') && value > 0,
+        ),
+      );
+      return {
+        batch,
+        capabilities,
+        durability: industry.toolDurability[batch.batchId] ?? batch.coordinates['durability'] ?? 1,
+      };
+    });
+  const wearByBatch = new Map<string, number>();
+  const capabilities: number[] = [];
+  const summaries: string[] = [];
+  for (const rule of input.method.toolRules) {
+    const eligible = candidates
+      .filter((candidate) => (candidate.capabilities[rule.dimensionId] ?? 0) >= rule.minCapability)
+      .sort((left, right) => {
+        const leftCap = left.capabilities[rule.dimensionId] ?? 0;
+        const rightCap = right.capabilities[rule.dimensionId] ?? 0;
+        return rightCap !== leftCap
+          ? rightCap - leftCap
+          : right.durability !== left.durability
+            ? right.durability - left.durability
+            : left.batch.batchId.localeCompare(right.batch.batchId, 'en');
+      });
+    if (eligible.length === 0) {
+      capabilities.push(0);
+      continue;
+    }
+    const capable = eligible.find((candidate) => candidate.durability >= rule.wearPerBatch - 1e-9);
+    if (capable === undefined)
+      return { ok: false, reason: `service:tool-exhausted:${rule.dimensionId}` };
+    const capability = Math.min(1, Math.max(0, capable.capabilities[rule.dimensionId] ?? 0));
+    capabilities.push(capability);
+    wearByBatch.set(
+      capable.batch.batchId,
+      (wearByBatch.get(capable.batch.batchId) ?? 0) + rule.wearPerBatch,
+    );
+    summaries.push(
+      `${capable.batch.batchId}（${rule.dimensionId} ${capability}，省工 ${toolTimeSavingBps(rule, capability)} bps）`,
+    );
+  }
+  return {
+    ok: true,
+    tools: {
+      batches: [...wearByBatch.entries()]
+        .sort(([left], [right]) => left.localeCompare(right, 'en'))
+        .map(([batchId, wear]) => ({ batchId, wear: Math.round(wear * 1e9) / 1e9 })),
+      factor: toolTimeSavingFactor(input.method.toolRules, capabilities),
+      summaries,
+    },
+  };
 }
 
 function parcelFacts(
@@ -849,7 +931,7 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
       )
       .sort((left, right) => left.permitId.localeCompare(right.permitId, 'en'))[0];
     if (permit === undefined) return refuse('construction:permit-required');
-    const durationMs = Math.max(
+    const baseDurationMs = Math.max(
       60_000,
       effect.estimatedWorkMs !== undefined && effect.estimatedWorkMs > 0
         ? Math.round(effect.estimatedWorkMs)
@@ -858,6 +940,16 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
               (context.definition.premises.policy.workMsPerArea ?? 120_000),
           ),
     );
+    const assembleMethod = context.definition.industry?.methods.find(
+      (method) => method.family === 'assemble',
+    );
+    const selectedTools = selectBuildTools({
+      context,
+      providerAgentId,
+      method: assembleMethod,
+    });
+    if (!selectedTools.ok) return refuse(selectedTools.reason);
+    const durationMs = Math.max(60_000, Math.round(baseDurationMs * selectedTools.tools.factor));
     const useSpace = industryUseSpaceConfigOf(context.definition.industry);
     const handled = handleConstructionStart({
       projection: world,
@@ -873,6 +965,9 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
       serviceOrderId: order.orderId,
       specId: spec.specId,
       ...(useSpace === undefined ? {} : { useSpace }),
+      ...(selectedTools.tools.batches.length === 0
+        ? {}
+        : { equipmentIds: selectedTools.tools.batches.map((tool) => tool.batchId) }),
       floors,
       laborTier: 'general',
       laborMs: durationMs,
@@ -882,19 +977,42 @@ function serviceStartOperation(context: FeatureOperationContext): FeatureOperati
     if (!handled.accepted) return refuse(handled.reason);
     const next = transitionOrder(order, 'start', providerAgentId, now);
     if (!next.ok) return refuse(next.reason);
+    const industry = industryStateOf(world);
+    const equipmentWearFacts = selectedTools.tools.batches.map((tool) => {
+      const batch = industry.batches[tool.batchId];
+      if (batch === undefined) throw new Error(`service-tool-unknown:${tool.batchId}`);
+      const before = industry.toolDurability[tool.batchId] ?? batch.coordinates['durability'] ?? 1;
+      return {
+        type: 'ServiceEquipmentWorn' as const,
+        payload: {
+          batchId: tool.batchId,
+          wear: tool.wear,
+          durability: Math.round((before - tool.wear) * 1e9) / 1e9,
+          orderId: order.orderId,
+          at: now,
+        },
+      };
+    });
     return {
       kind: 'commit',
       capability: 'feature.service-start',
       effects: {
         worldEvents: sequenced(
           context,
-          envelopes(context, [...handled.facts, orderChangedFact(context, next.order, 'started')]),
+          envelopes(context, [
+            ...handled.facts,
+            ...equipmentWearFacts,
+            orderChangedFact(context, next.order, 'started'),
+          ]),
         ),
       },
       data: {
         orderId: order.orderId,
         processId: buildProcessId(order.orderId),
         status: next.order.status,
+        durationMs,
+        baseDurationMs,
+        tools: selectedTools.tools.summaries,
       },
     };
   }

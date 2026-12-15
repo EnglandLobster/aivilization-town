@@ -105,6 +105,13 @@ function applyConstructionCompleted(
   for (const [commodity, quantity] of Object.entries(open.materials))
     if (Math.abs((payload.ledger.materialInByCommodity[commodity] ?? 0) - quantity) > 1e-9)
       throw new Error(`construction-ledger-mismatch:${commodity}`);
+  for (const equipmentId of open.equipmentIds ?? [])
+    if (
+      !payload.ledger.lines.some(
+        (line) => line.kind === 'equipment' && line.equipmentId === equipmentId,
+      )
+    )
+      throw new Error(`construction-equipment-mismatch:${equipmentId}`);
   const waste = { ...construction.waste };
   for (const [commodity, quantity] of Object.entries(payload.ledger.wasteByCommodity))
     waste[commodity] = Math.round(((waste[commodity] ?? 0) + quantity) * 1e9) / 1e9;

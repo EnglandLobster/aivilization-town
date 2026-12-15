@@ -14,6 +14,7 @@
 import { matchesRequirement, type BatchProfile, type UseSpaceTerms } from './useSpace';
 import {
   assertMethodEvaluationInputShape,
+  toolTimeSavingBps,
   type MethodEvaluation,
   type MethodEvaluationBatch,
   type MethodEvaluationByproduct,
@@ -404,7 +405,7 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
       .filter((tool) => (tool.capabilities[rule.dimensionId] ?? 0) + EPSILON >= rule.minCapability)
       .map((tool) => {
         const capability = clamp01(tool.capabilities[rule.dimensionId] ?? 0);
-        const savingBps = Math.round(rule.maxTimeSavingBps * capability);
+        const savingBps = toolTimeSavingBps(rule, capability);
         const wear = rule.wearPerBatch * batchesToMake;
         const remainingDurability = tool.durability - wear;
         return { tool, capability, savingBps, wear, remainingDurability };

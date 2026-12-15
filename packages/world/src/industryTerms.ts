@@ -3,6 +3,7 @@
  * methods and the transformation policy. Definition data only; the evaluator and registry are
  * code plus policy version.
  */
+import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   assertMethodSpec,
   assertUseSpacePolicy,
@@ -98,3 +99,45 @@ export function industryUseSpaceConfigOf(
 export function industryNamedGoods(terms: IndustryTerms): string[] {
   return terms.useSpace?.points?.map((point) => point.definitionId) ?? [];
 }
+
+export const INDUSTRY_CATALOG_FREEZE_VERSION = 'seed-catalog-v1' as const;
+
+/** Content-addressed seed catalog recorded in the manifest; a changed catalog no longer matches. */
+export type IndustryCatalogFreeze = {
+  readonly version: typeof INDUSTRY_CATALOG_FREEZE_VERSION;
+  readonly goodsDigest: string;
+  readonly useSpaceDigest: string;
+  readonly methodsDigest: string;
+};
+
+export function industryCatalogFreezeOf(definition: {
+  readonly economy: { readonly goods: { readonly goods: readonly unknown[] } };
+  readonly industry?: IndustryTerms;
+}): IndustryCatalogFreeze | undefined {
+  if (definition.industry === undefined) return undefined;
+  return {
+    version: INDUSTRY_CATALOG_FREEZE_VERSION,
+    goodsDigest: canonicalJsonDigest(definition.economy.goods.goods),
+    useSpaceDigest: canonicalJsonDigest(definition.industry.useSpace),
+    methodsDigest: canonicalJsonDigest(definition.industry.methods),
+  };
+}
+
+export function industryCatalogFreezeMatches(
+  definition: {
+    readonly economy: { readonly goods: { readonly goods: readonly unknown[] } };
+    readonly industry?: IndustryTerms;
+  },
+  freeze: IndustryCatalogFreeze,
+): boolean {
+  const expected = industryCatalogFreezeOf(definition);
+  return (
+    expected !== undefined &&
+    freeze.version === expected.version &&
+    freeze.goodsDigest === expected.goodsDigest &&
+    freeze.useSpaceDigest === expected.useSpaceDigest &&
+    freeze.methodsDigest === expected.methodsDigest
+  );
+}
+
+export { toolTimeSavingBps, toolTimeSavingFactor } from '@aivilization/industry';

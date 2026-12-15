@@ -83,6 +83,30 @@ function suggestionLabel(suggestion: TrialSuggestion): string {
   return `试做：用 ${useText}（${FAMILY_LABEL[suggestion.family] ?? suggestion.family}）→ 预计 ${profileText || '新品'}，${workText}，料钱约 ${yuanText(suggestion.estimatedMaterialCostCents)}${demand}；text 写个名字就开做`;
 }
 
+/**
+ * Product-registry facts for trials whose physics is already registered by someone else: the menu
+ * no longer offers a doomed duplicate action, but the resident still sees who registered it and
+ * under what label.
+ */
+export function registeredProductTrialLines(c: AffordanceContext): string[] {
+  if (!hasIndustry(c, 'product-registry-v1')) return [];
+  const industry = industryStateOf(c.state.world);
+  return Object.values(industry.trials)
+    .filter(
+      (trial) =>
+        trial.actorId === c.actorId &&
+        trial.registeredDefinitionId === undefined &&
+        (trial.evaluation.outcome ?? 'success') !== 'failed' &&
+        trial.evaluation.output.quantity > 0 &&
+        industry.products.definitions[trial.definitionId] !== undefined,
+    )
+    .sort((left, right) => left.trialId.localeCompare(right.trialId, 'en'))
+    .map((trial) => {
+      const record = industry.products.definitions[trial.definitionId]!;
+      return `你的试做「${trial.displayName}」配方已由 ${nameOf(c, record.registrantId)} 登记为产品定义「${record.displayName}」（同一配方不能重复登记）。`;
+    });
+}
+
 export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
   id: 'w3-knowledge-franchise',
   apps: {
@@ -147,13 +171,25 @@ export const w3KnowledgeAndFranchiseProvider: AffordanceProvider = {
 
       // --- 2. Register a successful trial as a product definition ---
       if (hasIndustry(c, 'product-registry-v1')) {
+        const seedIds = new Set(
+          c.policies.useSpace?.terms.points.map((point) => point.definitionId) ??
+            c.manifest.townDefinition?.industry?.useSpace?.points.map(
+              (point) => point.definitionId,
+            ) ??
+            [],
+        );
+        const definitions = industry.products.definitions;
         const registrable = Object.values(industry.trials)
           .filter(
             (trial) =>
               trial.actorId === c.actorId &&
               trial.registeredDefinitionId === undefined &&
               (trial.evaluation.outcome ?? 'success') !== 'failed' &&
-              trial.evaluation.output.quantity > 0,
+              trial.evaluation.output.quantity > 0 &&
+              definitions[trial.definitionId] === undefined &&
+              trial.lineage.parentDefinitionIds.every(
+                (parentId) => seedIds.has(parentId) || definitions[parentId] !== undefined,
+              ),
           )
           .sort((left, right) => left.trialId.localeCompare(right.trialId, 'en'));
         for (const trial of registrable.slice(0, 3)) {

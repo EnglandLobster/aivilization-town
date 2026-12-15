@@ -11,13 +11,7 @@ import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { employAcceptBlockedReason } from '../agreements/agreementViews';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
-import {
-  getSpotPrice,
-  isExternalTradePolicyV2,
-  outsideQuote,
-  quoteExternalTrade,
-  type AmmPool,
-} from '@aivilization/economy';
+import { getSpotPrice, outsideQuote } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
 import {
   calculateRecruitmentCycleNumber,
@@ -54,7 +48,6 @@ import {
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
   townBankWithdrawRefusal,
-  townExternalTradeAnchors,
   type TownDefinition,
 } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
@@ -81,6 +74,13 @@ import {
   type AffordanceContext,
   type AffordanceProvider,
 } from './affordances';
+import {
+  marketRelevance,
+  marketRelevanceScore,
+  maxPortImportQty,
+  portQuote,
+  sourcingFactsText,
+} from './sourcing';
 import { w3InstitutionProvider } from './w3InstitutionProviders';
 import { w3CommerceProvider } from './w3CommerceProviders';
 import { servicesProvider } from './servicesProviders';
@@ -789,9 +789,12 @@ const market: AffordanceProvider = {
     市集: (c) => {
       const orders = c.state.world.residentCommerce?.orders ?? {};
       const out: Affordance[] = [];
-      // What is on sale on the town's counters elsewhere (newest first): one step takes the
-      // resident there, where the place menu buys it. Counters here are on the place menu.
+      // What is on sale on the town's counters elsewhere: goods the resident is short of, plans to
+      // use or habitually buys come first, then the rest; within each band newest counter first
+      // (never ordered by price). One step takes the resident there, where the place menu buys it.
+      // Counters here are on the place menu.
       const here = placeOf(c);
+      const relevance = marketRelevance(c);
       for (const o of Object.values(c.state.world.residentCommerce?.offers ?? {})
         .filter(
           (o) =>
@@ -802,7 +805,13 @@ const market: AffordanceProvider = {
             o.placeId !== here &&
             o.placeId !== undefined,
         )
-        .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))) {
+        .sort(
+          (a, b) =>
+            marketRelevanceScore(relevance, a.commodity) -
+              marketRelevanceScore(relevance, b.commodity) ||
+            b.at - a.at ||
+            a.id.localeCompare(b.id, 'en'),
+        )) {
         const place = o.placeId!;
         out.push({
           identity: ['counter-elsewhere', o.id],
@@ -1465,64 +1474,6 @@ const government: AffordanceProvider = {
 };
 
 /**
- * Effective outside port unit price in cents, reflecting trade-balance price impact when the town
- * settles `world.import`/`world.export` via `externalTrade` (live-run-12: displaying raw AMM spot
- * while `quoteExternalTrade` charged a deficit premium caused 8 `insufficient balance` refusals).
- */
-function portQuote(
-  c: AffordanceContext,
-  pool: AmmPool,
-  direction: 'import' | 'export',
-  quantity: number,
-): { readonly unitPrice: number; readonly total: number } | undefined {
-  const spotPrice = getSpotPrice(pool);
-  if (!(spotPrice > 0)) return undefined;
-  const trader = c.state.world.outsideTrader;
-  const policy = c.state.world.townSafeguards?.policy.externalTrade ?? c.policies.externalTrade;
-  if (policy === undefined) {
-    const q =
-      trader === undefined ? { ask: spotPrice, bid: spotPrice } : outsideQuote(pool, trader.policy);
-    const unit = direction === 'import' ? q.ask : q.bid;
-    return { unitPrice: unit, total: Math.round(unit * quantity) };
-  }
-  const balanceBefore = c.state.world.externalTrade?.balancesByCommodity[pool.commodity] ?? 0;
-  const anchors = isExternalTradePolicyV2(policy)
-    ? townExternalTradeAnchors(c.state.world, pool.commodity, c.state.world.clock.now)
-    : {};
-  try {
-    const quote = quoteExternalTrade({
-      direction,
-      policy,
-      spotPrice,
-      quantity,
-      netExportBalance: balanceBefore,
-      ...(trader === undefined ? {} : { spreadRatio: trader.policy.halfSpread }),
-      ...anchors,
-    });
-    return { unitPrice: quote.unitPrice, total: quote.total };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Max whole units an account with `balanceCents` can import under the live port pricing curve. */
-function maxPortImportQty(c: AffordanceContext, pool: AmmPool, balanceCents: number): number {
-  const one = portQuote(c, pool, 'import', 1);
-  if (one === undefined || !(one.total > 0) || balanceCents < one.total) return 0;
-  let hi = Math.min(100_000, Math.max(1, Math.floor(balanceCents / one.total)));
-  const hiQuote = portQuote(c, pool, 'import', hi);
-  if (hiQuote !== undefined && hiQuote.total <= balanceCents) return hi;
-  let lo = 1;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    const q = portQuote(c, pool, 'import', mid);
-    if (q !== undefined && q.total <= balanceCents) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
-/**
  * The outside market: buy from or sell to the world beyond the town at its price now. A town with
  * the outside trader (bid/ask spread) trades through it within a price bound; otherwise through the
  * town's external market (`world.import`/`world.export` at the live port quote).
@@ -1767,41 +1718,6 @@ export function recipeLines(c: AffordanceContext, industryTag: string | undefine
     );
 }
 
-/** Where else a good is to be had now: other counters in town with stock, and the outside price. */
-function whereToGet(c: AffordanceContext, commodity: string, sellerId: string): string {
-  const w = c.state.world;
-  const counters = Object.values(w.residentCommerce?.offers ?? {})
-    .filter(
-      (o) =>
-        o.active &&
-        o.counter === true &&
-        o.commodity === commodity &&
-        o.sellerId !== sellerId &&
-        (o.shelf ?? 0) > 0 &&
-        o.placeId !== undefined,
-    )
-    .slice(0, 2)
-    .map(
-      (o) =>
-        `${w.locations[o.placeId!]?.name ?? o.placeId}（${o.placeId}）的柜台每份 ${yuanText(Math.round(o.unitPrice))}`,
-    );
-  const pool = Object.values(w.marketPools).find(
-    (p) => p.commodity === commodity && getSpotPrice(p) > 0,
-  );
-  const ask =
-    pool === undefined
-      ? undefined
-      : Math.round(
-          w.outsideTrader === undefined
-            ? getSpotPrice(pool)
-            : outsideQuote(pool, w.outsideTrader.policy).ask,
-        );
-  return [
-    ...(ask === undefined ? [] : [`外地每份约 ${yuanText(ask)}（外地 里以店的名义进货）`]),
-    ...counters,
-  ].join('；');
-}
-
 /** The firms this resident runs, oldest first (excluding firms where their charter grant is suspended). */
 const ownedFirms = (c: AffordanceContext) =>
   Object.values(c.state.world.enterprises)
@@ -1905,7 +1821,7 @@ export function firmLines(c: AffordanceContext): string[] {
     }
     for (const commodity of soldOut)
       lines.push(
-        `${e.name}的 ${commodity} 卖完了，店里也没有库存。去哪进：${whereToGet(c, commodity, c.actorId) || '眼下镇上和外地都没有'}。`,
+        `${e.name}的 ${commodity} 卖完了，店里也没有库存。去哪进：${sourcingFactsText(c, commodity, { asEnterpriseId: e.enterpriseId })}。`,
       );
     const makes = recipeLines(c, e.industryTag ?? openingOf(c, e.enterpriseId)?.industryTag);
     if (makes.length > 0)
@@ -1986,9 +1902,15 @@ export function firmLines(c: AffordanceContext): string[] {
       const lacking = Object.entries(recipe.inputs)
         .filter(([good, per]) => per > 0 && (e.inventory[good] ?? 0) < per)
         .map(([good]) => good);
-      lines.push(
-        `${e.name}做 ${goodsText(recipe.outputs)} 还缺：${lacking.join('、')}（外地 里以店的名义进，或在镇上柜台以店的名义进）。`,
-      );
+      if (lacking.length > 0)
+        lines.push(
+          `${e.name}做 ${goodsText(recipe.outputs)} 还缺：${lacking
+            .map(
+              (good) =>
+                `${good}（${sourcingFactsText(c, good, { asEnterpriseId: e.enterpriseId })}）`,
+            )
+            .join('；')}。`,
+        );
     }
     if (shop !== undefined && placeOf(c) !== shop)
       lines.push(`上架和补货要人在店里（${shop}）；进货、招人、排班在这里就能办。`);

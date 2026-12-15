@@ -34,6 +34,7 @@ import {
   type AffordanceContext,
   type AffordanceProvider,
 } from './affordances';
+import { sourcingFactsText } from './sourcing';
 
 const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
   name: 'feature.invoke',
@@ -367,15 +368,17 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
             floorAreaSqm: area,
             ...(useSpace === undefined ? {} : { useSpace }),
           });
-          const short = Object.entries(materials)
+          const shortEntries = Object.entries(materials)
             .map(([k, v]) => [k, Math.ceil((v - (agent.inventory[k] ?? 0)) * 100) / 100] as const)
-            .filter(([, lack]) => lack > 1e-9)
-            .map(([k, lack]) => `${k}×${lack}`)
-            .join('、');
+            .filter(([, lack]) => lack > 1e-9);
+          const short = shortEntries.map(([k, lack]) => `${k}×${lack}`).join('、');
+          const facts = shortEntries
+            .map(([good, lack]) => `${good}×${lack}（${sourcingFactsText(c, good)}）`)
+            .join('；');
           out.push({
             identity: ['w3-build-start-short', permit.permitId, spec.specId],
             snapshot: [area, short],
-            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${short}（到 市集 或 外地 买齐再开工）`,
+            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${facts}`,
             call: () => {
               throw new ToolRefusal('construction-materials-short', {
                 short,

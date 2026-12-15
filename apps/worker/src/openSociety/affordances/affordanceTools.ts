@@ -48,6 +48,8 @@ import { outworkStatusLines } from './outworkProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
 import { openDemandLines } from './demandCallProviders';
+import { sourcingFactsText } from './sourcing';
+import { registeredProductTrialLines } from './w3KnowledgeAndFranchiseProviders';
 
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
@@ -84,6 +86,39 @@ const maxItemsOf = (definition: Pick<TownDefinition, 'gen2'> | undefined) =>
 /** A menu view the runtime was given: the terms shown become the resident's baseline for `do`. */
 export type MenuObserver = (items: readonly (Affordance & { readonly handle: string })[]) => void;
 
+/**
+ * Inline `[handle]` mentions in a shown line are facts the resident has seen too: when a shortage
+ * or status line names a counter or outside quote with its handle, remember that action's terms
+ * so a direct `do` of that handle is not refused as unseen.
+ */
+function observeInlineHandles(
+  context: {
+    readonly state: OpenSocietyState;
+    readonly manifest: OpenSocietyManifest;
+    readonly policies: WorldCommandPolicies;
+    readonly actorId: string;
+  },
+  lines: readonly string[],
+  observe: MenuObserver | undefined,
+): void {
+  if (observe === undefined) return;
+  const handles = new Set<string>();
+  for (const line of lines) {
+    for (const match of line.matchAll(/\[(h[0-9a-z]{6})\]/gu)) {
+      if (match.index === 0) continue;
+      handles.add(match[1]!);
+    }
+  }
+  if (handles.size === 0) return;
+  const found = new Map<string, Affordance & { readonly handle: string }>();
+  for (const menu of [undefined, ...GEN2_APPS] as const) {
+    for (const item of menuOf(GEN2_AFFORDANCE_PROVIDERS, context, menu))
+      if (handles.has(item.handle) && !found.has(item.handle)) found.set(item.handle, item);
+    if (found.size === handles.size) break;
+  }
+  if (found.size > 0) observe([...found.values()]);
+}
+
 /** The brief's `placeMenu` block (`{lines, total}`), or undefined when the menu here is empty. */
 export function placeMenuFor(
   state: OpenSocietyState,
@@ -95,13 +130,16 @@ export function placeMenuFor(
   all = false,
   observe?: MenuObserver,
 ): Menu | undefined {
-  const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, { state, manifest, policies, actorId });
-  const notes = statusLines({ state, manifest, policies, actorId }, undefined);
+  const context = { state, manifest, policies, actorId };
+  const items = menuOf(GEN2_AFFORDANCE_PROVIDERS, context);
+  const notes = statusLines(context, undefined);
   if (items.length === 0 && notes.length === 0) return undefined;
   const limit = all ? items.length : maxItemsOf(definition);
   const menu = menuLines(items, limit);
   observe?.(items.slice(0, limit));
-  return { lines: [...notes, ...menu.lines], total: menu.total };
+  const lines = [...notes, ...menu.lines];
+  observeInlineHandles(context, lines, observe);
+  return { lines, total: menu.total };
 }
 
 /** One city app's menu and its status lines, as the wake and a successful `do` show it. */
@@ -121,7 +159,9 @@ export function appMenuFor(
   const limit = all ? items.length : maxItemsOf(definition);
   const menu = menuLines(items, limit);
   observe?.(items.slice(0, limit));
-  return { lines: [...notes, ...menu.lines], total: menu.total };
+  const lines = [...notes, ...menu.lines];
+  observeInlineHandles(context, lines, observe);
+  return { lines, total: menu.total };
 }
 
 /**
@@ -160,6 +200,7 @@ export function lookAround(input: {
   const pending = pendingRequestsFor(state, manifest, policies, actorId);
   const context = { state, manifest, policies, actorId };
   const notes = statusLines(context, app);
+  observeInlineHandles(context, [...notes, ...menu.lines], input.observeMenu);
   const outwork = readOutworkByAgent(state.world)?.[actorId];
   return {
     ...(app === undefined
@@ -284,6 +325,7 @@ export function statusLines(
     lines.push(...ownerStockoutLines(context, true));
   }
   if (app === '组织') {
+    lines.push(...registeredProductTrialLines(context));
     lines.push(...firmLines(context));
     lines.push(...ownerStockoutLines(context, false));
     lines.push(...utilityLines(context, 'firm'));
@@ -355,7 +397,12 @@ function ownerStockoutLines(context: Parameters<typeof busyUntil>[0], hereOnly: 
         if (missing.length > 0) {
           const outputs = Object.keys(recipe.outputs).join('、');
           lines.push(
-            `你的 ${firm.name} 眼下缺料停产（做 ${outputs} 缺少：${missing.join('、')}；可在市集或外地以店名义进货，进不进由你定）。`,
+            `你的 ${firm.name} 眼下缺料停产（做 ${outputs} 缺少：${missing
+              .map(
+                (good) =>
+                  `${good}（${sourcingFactsText(context, good, { asEnterpriseId: firm.enterpriseId })}）`,
+              )
+              .join('；')}；进不进由你定）。`,
           );
         }
       }

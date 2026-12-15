@@ -42,6 +42,7 @@ import {
   mortalityDrawKills,
   mortalityHazardPerDay,
   residentAgeDays,
+  residentDeathCause,
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake, lightMindOf } from './lifeCourseV2/legalCapacity';
@@ -2970,8 +2971,16 @@ export class OpenSocietyRuntime {
     // One eligibility snapshot for the whole simultaneous batch: a beneficiary who is also due to
     // die in this same instant does not receive assets before their own turn.
     const at = this.state.world.clock.now;
-    const requestId = `death-${at}`;
     const threshold = this.policies().sleepDeprivation?.energyThreshold ?? 0;
+    // A town can settle two death waves at the same instant (an illness death at the boundary,
+    // then an aging death right after); each batch is keyed by its dead residents and their causes
+    // so the second commit does not collide with the first one's request id. The digest keeps the
+    // id short and inside the population-event id alphabet while still distinguishing batches.
+    const deathKeys = due.map(
+      (actorId) =>
+        `${actorId}:${residentDeathCause(this.state.world.agents[actorId]!.physiology, threshold)}`,
+    );
+    const requestId = `death-${at}:${digest(deathKeys).slice(0, 24)}`;
     let world = this.state.world;
     const events: WorldEvent[] = [];
     const estateEvents: WorldEvent[] = [];

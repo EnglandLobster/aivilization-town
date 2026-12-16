@@ -6,7 +6,7 @@ import {
   type OpenToolRequest,
 } from '@aivilization/agent-runtime';
 import type { ChatTool } from '@aivilization/llm';
-import { capabilityFunctionName, FEATURE_GROUPS } from '@aivilization/worker';
+import { APPEAL_USAGE_TEXT, capabilityFunctionName, FEATURE_GROUPS } from '@aivilization/worker';
 import { RESIDENT_COMMANDS } from './cliCatalog';
 import { CLI_GUIDE_AREAS } from './cliGuide';
 import { residentCliResult } from './cliResult';
@@ -358,7 +358,8 @@ export async function executeResidentAgentTool(
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
-  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree, options.seenLines);
+  if (call.name === TOWN_TOOL)
+    return runTown(args, connection, invoke, tree, options.seenLines, options.toolSet === 'gen2');
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
   // The app names 组织/政务 in `org` naturally mean the city app menus (look app=…), not tree paths.
   if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name)) {
@@ -380,6 +381,7 @@ export async function executeResidentAgentTool(
         invoke,
         tree,
         options.seenLines,
+        options.toolSet === 'gen2',
       );
     }
     return executeG2Tool(call.name, args, connection, invoke, options.seenLines);
@@ -418,11 +420,18 @@ export async function executeResidentAgentTool(
     return refusal(`unknown-tool:${call.name}`, {
       help: 'town {} lists the areas; town {"search": "words"} finds an operation',
     });
-  return runCapability(definition, args, connection, invoke, (error) =>
-    refusal(error, {
-      tool: capabilityFunctionName(definition.name),
-      parameters: parameters(definition),
-    }),
+  return runCapability(
+    definition,
+    args,
+    connection,
+    invoke,
+    (error) =>
+      refusal(error, {
+        tool: capabilityFunctionName(definition.name),
+        parameters: parameters(definition),
+      }),
+    options.seenLines,
+    options.toolSet === 'gen2',
   );
 }
 
@@ -445,6 +454,7 @@ async function runTown(
   invoke: ResidentAgentInvoke,
   townTreeHelp: ReturnType<typeof townHelp> = TOWN_TREE_HELP,
   seenLines: readonly string[] = [],
+  gen2 = false,
 ): Promise<ResidentAgentToolOutcome> {
   const shapeRefusal = (message: string, capability = 'town.', args?: Record<string, unknown>) => {
     const addendum = menuHandleAddendum(seenLines, capability, args);
@@ -612,7 +622,7 @@ async function runTown(
       `${townTreeHelp.usage(operation)}\n\nEvery argument is optional. To run it with none: ${TOWN_TOOL} ${JSON.stringify({ command: operation.path, args: {} })}`,
     );
   const refused = (error: string) => {
-    const hint = townRefusalHint(error);
+    const hint = townRefusalHint(error, operation.definition.name);
     const addendum = menuHandleAddendum(
       seenLines,
       operation.definition.name,
@@ -677,7 +687,15 @@ async function runTown(
   for (const [name, value] of Object.entries(flags))
     if (Object.hasOwn(stated, name) && JSON.stringify(stated[name]) !== JSON.stringify(value))
       return refused(`conflicting-argument:${name} (given in the command and in args)`);
-  return runCapability(operation.definition, { ...flags, ...stated }, connection, invoke, refused);
+  return runCapability(
+    operation.definition,
+    { ...flags, ...stated },
+    connection,
+    invoke,
+    refused,
+    seenLines,
+    gen2,
+  );
 }
 
 const groupOf = (operation: TreeOperation) =>
@@ -689,6 +707,8 @@ async function runCapability(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
   refused: (error: string) => ResidentAgentToolOutcome,
+  seenLines?: readonly string[],
+  gen2 = false,
 ): Promise<ResidentAgentToolOutcome> {
   // As the `town` CLI does: a required list that may be empty can be left out.
   const args = withOmittedArrays(definition, given);
@@ -700,10 +720,23 @@ async function runCapability(
   try {
     const result = await invoke({ name: definition.name, arguments: args, requestId }, connection);
     if (!isObject(result)) throw new Error('invalid-town-response');
+    const shown = residentCliResult(definition.name, result, 'function');
+    if (result.ok !== true && gen2) {
+      const content = { ...shown };
+      const error = typeof content.error === 'string' ? content.error : '';
+      const data = isObject(content.data) ? content.data : undefined;
+      const dataNext = data !== undefined && typeof data.next === 'string' ? data.next : undefined;
+      const next = dataNext ?? townRefusalHint(error, definition.name);
+      if (next !== undefined && content.next === undefined) content.next = next;
+      const addendum = menuHandleAddendum(seenLines, definition.name, args);
+      if (Array.isArray(addendum.handles) && content.handles === undefined)
+        content.handles = addendum.handles;
+      return { ...reached, ok: false, content: JSON.stringify(content) };
+    }
     return {
       ...reached,
       ok: result.ok === true,
-      content: JSON.stringify(residentCliResult(definition.name, result, 'function')),
+      content: JSON.stringify(shown),
     };
   } catch (error) {
     // The town may or may not have committed it: say so, as the CLI does.
@@ -835,7 +868,9 @@ type MechanismCommand =
   | { readonly kind: 'disabled-group'; readonly group: string; readonly listing: FeatureListing };
 
 /** A hint after a refused operation argument, saying what the value is rather than retrying. */
-function townRefusalHint(error: string): string | undefined {
+function townRefusalHint(error: string, capability?: string): string | undefined {
+  if (capability?.startsWith('courts.'))
+    return `这个二代镇打官司用 appeal 工具（不是 courts.*）：${APPEAL_USAGE_TEXT}`;
   if (/^missing-argument:expectedRevision\b/u.test(error))
     return 'expectedRevision 是被操作对象自己的 revision（不是 town 返回的全局 revision）：先用 town governance read 或 look app=政务 看当前提案的 revision，再原样填入；能点政务菜单里的句柄则直接 do 该句柄。';
   if (/^missing-argument:recipientId\b/u.test(error))

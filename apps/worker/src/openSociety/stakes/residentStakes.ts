@@ -483,7 +483,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? '，还用 respond pay' : ''}${utilityNote}）`,
+      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' ? '，还用 respond pay' : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：appeal file ref=${o.id} text=发生了什么事、要法官怎么判` : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {

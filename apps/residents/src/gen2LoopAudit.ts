@@ -4830,6 +4830,236 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
 
+  {
+    id: 'disputes.owed-money-file-rule-collect',
+    domain: '纠纷',
+    title:
+      '被欠钱：欠条到期扣不到、过宽限期记违约 → 债权人简报和政务 App 都看到可起诉 → 从政务菜单起诉立案 → 法官简报和政务 App 看到可以判了 → 法官用 appeal 判还款并解除原义务 → 执行到账、钱守恒',
+    role: '债权人 + 债务人 + 帮债务人周转的朋友 + 法官',
+    run: async (h) => {
+      const incumbent =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      const adults = h
+        .adultAgents()
+        .filter((a) => a.agentId !== incumbent)
+        .sort((a, b) => b.balance - a.balance || a.agentId.localeCompare(b.agentId, 'en'));
+      if (adults.length < 4)
+        return { ok: false, step: '找债权人和债务人', reason: 'not-enough-adults' };
+      const creditor: string = adults[0]!.agentId;
+      const benefactor: string = adults[1]!.agentId;
+      const debtor: string =
+        adults.slice(2).find((a) => a.job === null)?.agentId ?? adults[2]!.agentId;
+      const judge: string =
+        incumbent === undefined
+          ? adults.find((a) => ![creditor, benefactor, debtor].includes(a.agentId))!.agentId
+          : String(incumbent);
+      if ([creditor, benefactor, debtor].includes(judge))
+        return { ok: false, step: '找法官人选', reason: 'no-judge-candidate' };
+      if (incumbent === undefined) {
+        const appointed = h.runtime.appointByCounty('judge', judge);
+        h.record('县里任命法官就任', appointed.ok, appointed.ok ? judge : `${appointed.error}`);
+        if (!appointed.ok)
+          return { ok: false, step: '县里任命法官就任', reason: `${appointed.error}` };
+      }
+
+      // The debtor acknowledges a 5000 元 debt, due in two hours.
+      const prop = await h.g2(debtor, 'propose', {
+        to: creditor,
+        text: '我欠你 5000 元，两小时后还清',
+        template: 'iou',
+        values: { amount: '5000 元', due: '2 小时后' },
+      });
+      const ref = (prop.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      h.record('提出欠条约定', prop.ok && ref !== undefined, ref ?? `${prop.error}`);
+      if (!prop.ok || ref === undefined)
+        return { ok: false, step: '提出欠条约定', reason: `${prop.error}` };
+      const acc = await h.g2(creditor, 'respond', { ref, answer: 'accept' });
+      const obligationId = `${ref}.1`;
+      const owed =
+        h.runtime.state.agreements?.obligations[obligationId] ??
+        Object.values(h.runtime.state.agreements?.obligations ?? {}).find(
+          (o) => o.source.kind === 'agreement' && o.source.id === ref,
+        );
+      h.record(
+        '对方答应，欠款义务成立',
+        acc.ok && owed !== undefined && owed.content.kind === 'money',
+        owed?.id ?? `${acc.error}`,
+      );
+      if (!acc.ok || owed === undefined || owed.content.kind !== 'money')
+        return {
+          ok: false,
+          step: '对方答应，欠款义务成立',
+          reason: `${acc.error ?? 'no-obligation'}`,
+        };
+      // The debtor sends every yuan away, so the due settlement cannot collect and it defaults.
+      const all = h.agent(debtor).balance;
+      if (all > 0) {
+        const gave = await h.g2(debtor, 'give', {
+          to: benefactor,
+          amount: `${all / 100} 元`,
+          note: '先把现金放你这里',
+        });
+        h.record('债务人把钱转给朋友', gave.ok, gave.ok ? `转走 ${all / 100} 元` : `${gave.error}`);
+        if (!gave.ok) return { ok: false, step: '债务人把钱转给朋友', reason: `${gave.error}` };
+      }
+      // In the last minute before the grace ends, send any money that arrived meanwhile away too,
+      // so the grace boundary cannot collect and the obligation defaults.
+      h.advanceTo(owed.graceUntil - 60_000);
+      const left = h.agent(debtor).balance;
+      if (left > 0) {
+        const again = await h.g2(debtor, 'give', {
+          to: benefactor,
+          amount: `${left / 100} 元`,
+          note: '宽限期内攒到的也先放你这里',
+        });
+        if (!again.ok) return { ok: false, step: '债务人把钱转给朋友', reason: `${again.error}` };
+      }
+      h.advanceTo(owed.graceUntil + 60_000);
+      const defaulted =
+        h.runtime.state.agreements?.obligations[obligationId]?.status === 'defaulted';
+      h.record(
+        '到期扣不到、过宽限期记违约',
+        defaulted,
+        `义务 ${obligationId} 状态 ${h.runtime.state.agreements?.obligations[obligationId]?.status}`,
+      );
+      if (!defaulted)
+        return { ok: false, step: '到期扣不到、过宽限期记违约', reason: 'not-defaulted' };
+
+      // The creditor's brief and the 政务 menu both state they can sue.
+      const creditorBrief = h.runtime.context(creditor) as {
+        readonly pendingRequests?: { readonly lines?: readonly string[] };
+      };
+      const briefLine =
+        creditorBrief.pendingRequests?.lines?.find(
+          (line) => line.includes(obligationId) && line.includes('可起诉'),
+        ) ?? '';
+      const sawSue = briefLine.includes('appeal') && briefLine.includes('"action":"file"');
+      h.record(
+        '债权人简报看到可起诉和 appeal 写法',
+        sawSue,
+        briefLine === '' ? '无这一行' : briefLine,
+      );
+      if (!sawSue)
+        return { ok: false, step: '债权人简报看到可起诉和 appeal 写法', reason: 'not-visible' };
+      const creditorGov = await h.look(creditor, { app: '政务', more: true });
+      const sueItem = creditorGov.items.find(
+        (item) => item.label.startsWith('起诉 ') && item.label.includes(obligationId),
+      );
+      h.record(
+        '债权人政务 App 菜单看到起诉项',
+        sueItem !== undefined,
+        sueItem === undefined
+          ? creditorGov.lines.slice(0, 4).join(' | ')
+          : `[${sueItem.handle}] ${sueItem.label}`,
+      );
+      if (sueItem === undefined)
+        return { ok: false, step: '债权人政务 App 菜单看到起诉项', reason: 'no-menu-item' };
+
+      const filed = await h.pickAndDo(creditor, {
+        step: '债权人从政务菜单起诉立案',
+        app: '政务',
+        more: true,
+        match: /^起诉 .*欠你/u,
+        text: '你欠我 5000 元，到期不还，请法官判还并解除原欠条',
+      });
+      const caseId = (filed.outcome?.parsed?.data as { case?: string } | undefined)?.case;
+      const filedCase =
+        caseId === undefined ? undefined : h.runtime.state.agreements?.cases[caseId];
+      const filedOk =
+        filed.ok &&
+        caseId !== undefined &&
+        filedCase !== undefined &&
+        filedCase.filerId === creditor &&
+        filedCase.respondentId === debtor &&
+        filedCase.subject.kind === 'obligation' &&
+        filedCase.subject.id === obligationId &&
+        filedCase.status === 'open';
+      h.record(
+        '债权人从政务菜单起诉立案',
+        filedOk,
+        filedOk ? `案件 ${caseId}` : `${filed.outcome?.error ?? 'no-case'}`,
+      );
+      if (!filedOk || caseId === undefined)
+        return { ok: false, step: '债权人从政务菜单起诉立案', reason: 'file-failed' };
+
+      // The judge's brief and 政务 menu show the case is ready to rule, with the appeal call.
+      const judgeBrief = h.runtime.context(judge) as {
+        readonly pendingRequests?: { readonly lines?: readonly string[] };
+      };
+      const judgeLine =
+        judgeBrief.pendingRequests?.lines?.find(
+          (line) => line.includes(caseId) && line.includes('可以判了') && line.includes('请你裁决'),
+        ) ?? '';
+      const sawCanRule = judgeLine.includes('appeal') && judgeLine.includes('"action":"rule"');
+      h.record(
+        '法官简报看到可以判了和 appeal 写法',
+        sawCanRule,
+        judgeLine === '' ? '无这一行' : judgeLine,
+      );
+      if (!sawCanRule)
+        return { ok: false, step: '法官简报看到可以判了和 appeal 写法', reason: 'not-visible' };
+      const judgeGov = await h.look(judge, { app: '政务', more: true });
+      const ruleItem = judgeGov.items.find(
+        (item) =>
+          item.label.includes(`案件 ${caseId}`) &&
+          item.label.includes('可以判了') &&
+          item.label.includes('"action":"rule"'),
+      );
+      h.record(
+        '法官政务 App 菜单看到待裁案件',
+        ruleItem !== undefined,
+        ruleItem === undefined
+          ? judgeGov.lines.slice(0, 4).join(' | ')
+          : `[${ruleItem.handle}] ${ruleItem.label}`,
+      );
+      if (ruleItem === undefined)
+        return { ok: false, step: '法官政务 App 菜单看到待裁案件', reason: 'no-menu-item' };
+
+      // The debtor borrows enough from a friend before the ruling so the ordered payment executes.
+      const loanBack = await h.g2(benefactor, 'give', {
+        to: debtor,
+        amount: '6000 元',
+        note: '先借你周转',
+      });
+      if (!loanBack.ok)
+        return { ok: false, step: '朋友借钱给债务人周转', reason: `${loanBack.error}` };
+      const moneyBefore = h.moneySupply();
+      const creditorBefore = h.agent(creditor).balance;
+      const debtorBefore = h.agent(debtor).balance;
+      const rule = await h.g2(judge, 'appeal', {
+        action: 'rule',
+        ref: caseId,
+        text: '欠款属实：判返还 5000 元，并解除原欠条义务',
+        remedies: [
+          { kind: 'transfer', from: debtor, to: creditor, amount: '5000 元' },
+          { kind: 'discharge', obligation: obligationId },
+        ],
+      });
+      const ruled = h.runtime.state.agreements?.cases[caseId];
+      const obligationAfter = h.runtime.state.agreements?.obligations[obligationId];
+      const movedCreditor = h.agent(creditor).balance - creditorBefore;
+      const movedDebtor = debtorBefore - h.agent(debtor).balance;
+      const executed =
+        rule.ok &&
+        ruled?.status === 'ruled' &&
+        obligationAfter?.status === 'discharged' &&
+        movedCreditor === 500_000 &&
+        movedDebtor === 500_000 &&
+        h.moneySupply() === moneyBefore;
+      h.record(
+        '法官裁决执行：5000 元到账、原义务解除、钱守恒',
+        executed,
+        rule.ok
+          ? `案件 ${caseId} 已裁决；债权人 +${movedCreditor / 100} 元，债务人 -${movedDebtor / 100} 元；义务 ${obligationAfter?.status ?? '缺失'}；货币总量不变=${h.moneySupply() === moneyBefore}`
+          : `裁决失败：${rule.error ?? rule.raw}`,
+      );
+      return executed
+        ? { ok: true }
+        : { ok: false, step: '法官裁决执行：5000 元到账、原义务解除、钱守恒', reason: 'execution' };
+    },
+  },
+
   // ── 9. 外部 ─────────────────────────────────────────────────────────────────────────────────
   {
     id: 'external.personal-import-and-export',

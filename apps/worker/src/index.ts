@@ -20,6 +20,14 @@ export {
 } from './openSociety/capabilityRoutes';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
+export {
+  APPEAL_USAGE_TEXT,
+  COURT_REMEDY_SHAPES,
+  courtFactsFor,
+  type CourtCaseHint,
+  type CourtFacts,
+  type CourtFileOption,
+} from './openSociety/agreements/agreementViews';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
 export {
   TOWN_APPOINTMENTS,

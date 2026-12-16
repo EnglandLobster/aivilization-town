@@ -7,7 +7,7 @@ import { proficiencyWords } from '../workProficiency';
 import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { acceptRefusal, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
-import { agreementAcceptBlockedReason } from '../agreements/agreementViews';
+import { agreementAcceptBlockedReason, courtFactsFor } from '../agreements/agreementViews';
 import { commuteWindowsOverlap } from '../routines/routineSpec';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
@@ -1183,6 +1183,44 @@ const government: AffordanceProvider = {
       const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
       const out: Affordance[] = [];
       const clip = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
+      const court =
+        c.state.agreements === undefined
+          ? undefined
+          : courtFactsFor(c.state, c.manifest, c.actorId);
+      const courtItems: Affordance[] = [];
+      if (court !== undefined) {
+        // A judge sees the cases waiting for a ruling first; the menu line carries the exact
+        // appeal call and its handle opens the full record without choosing a remedy for them.
+        for (const item of court.canRule)
+          courtItems.push({
+            identity: ['case-read', item.ref],
+            snapshot: [item.answered],
+            label: `案件 ${item.ref} 可以判了，等你裁决：${item.filer}诉${item.respondent}（${item.subject}）：「${clip(item.claim)}」——appeal {"action":"rule","ref":"${item.ref}","text":"理由","remedies":[…]}；点此看案卷`,
+            call: () => ({ name: 'agreements.read', arguments: { ref: item.ref } }),
+          });
+        for (const item of court.waitingAnswer)
+          courtItems.push({
+            identity: ['case-answer', item.ref],
+            snapshot: [item.answered],
+            label: `案件 ${item.ref}：${item.filer}起诉你「${clip(item.claim)}」——appeal {"action":"answer","ref":"${item.ref}","text":"你的答辩"}；也可点 do 直接写 text 答辩`,
+            asks: ['text'],
+            call: ({ text }) => ({
+              name: 'cases.answer',
+              arguments: { ref: item.ref, text: text ?? '' },
+            }),
+          });
+        for (const item of court.fileOptions)
+          courtItems.push({
+            identity: ['sue-obligation', item.ref],
+            snapshot: [item.status, item.dueAt],
+            label: `起诉 ${item.debtor}（${item.debtorId}）：欠你 ${item.what}，${item.status === 'defaulted' ? '已违约' : '已到期未还'}（义务 ${item.ref}；text=发生了什么、要法官怎么判）`,
+            asks: ['text'],
+            call: ({ text }) => ({
+              name: 'cases.file',
+              arguments: { ref: item.ref, claim: text ?? '' },
+            }),
+          });
+      }
       // town-voice-v1: a household has one ballot, held by its first living adult.
       const townVoice = c.manifest.townDefinition?.gen2?.governance !== undefined;
       const voting = townVoice ? householdVoting(c.state, c.manifest) : undefined;
@@ -1586,7 +1624,7 @@ const government: AffordanceProvider = {
           }),
         });
       }
-      return out;
+      return [...courtItems, ...out];
     },
   },
 };

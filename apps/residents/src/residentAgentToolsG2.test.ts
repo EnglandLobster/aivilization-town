@@ -237,6 +237,74 @@ test('appeal argument errors show the correct shapes and matching menu handles',
   expect(parsed.handles?.join('\n')).toContain('[hcase01]');
 });
 
+test('appeal remedy refusals list every remedy shape and attach matching menu handles', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const menuLine =
+    '[hcase02] 案件 C3 可以判了，请你裁决：appeal {"action":"rule","ref":"C3","text":"理由","remedies":[…]}';
+  const out = await executeG2Tool(
+    'appeal',
+    { action: 'rule', ref: 'C3', text: '理由', remedies: [] },
+    connection,
+    () => Promise.resolve({ ok: false, error: 'array-too-short:remedies' }),
+    [menuLine],
+  );
+  const parsed = JSON.parse(out.content) as { next?: string; handles?: string[] };
+  expect(parsed.next).toContain('remedies 写法不对');
+  expect(parsed.next).toContain('transfer');
+  expect(parsed.next).toContain('judgment-obligation');
+  expect(parsed.next).toContain('discharge');
+  expect(parsed.handles?.join('\n')).toContain('[hcase02]');
+});
+
+test('appeal file refusal carries the town guidance and menu handles', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const menuLine =
+    '[hcase03] 起诉 于桂英（g2-r02）：欠你 5000 元，已违约（义务 A2.1；text=发生了什么、要法官怎么判）';
+  const out = await executeG2Tool(
+    'appeal',
+    { action: 'file', ref: 'A2.1', text: '' },
+    connection,
+    () =>
+      Promise.resolve({
+        ok: false,
+        error: 'claim-required',
+        data: { next: '起诉要写 text：发生了什么、你要法官怎么判。' },
+      }),
+    [menuLine],
+  );
+  const parsed = JSON.parse(out.content) as { next?: string; handles?: string[] };
+  expect(parsed.next).toContain('起诉要写 text');
+  expect(parsed.handles?.join('\n')).toContain('[hcase03]');
+});
+
+test('a town capability refusal keeps the worker next step and adds matching menu handles', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const menuLine =
+    '[hcase04] 案件 C3 可以判了，等你裁决：appeal {"action":"rule","ref":"C3","text":"理由","remedies":[…]}';
+  const out = await executeResidentAgentTool(
+    {
+      name: 'town',
+      arguments: JSON.stringify({
+        command: 'courts rule',
+        args: { id: 'C3', expectedRevision: 1, remedy: 'dismiss' },
+      }),
+    },
+    connection,
+    () =>
+      Promise.resolve({
+        ok: false,
+        error: 'use-appeal-in-this-town',
+        data: { next: '这个二代镇用 appeal：appeal {"action":"rule","ref":"C3"}' },
+      }),
+    { toolSet: 'gen2', seenLines: [menuLine] },
+  );
+  expect(out.ok).toBe(false);
+  const parsed = JSON.parse(out.content) as { error?: string; next?: string; handles?: string[] };
+  expect(parsed.error).toBe('use-appeal-in-this-town');
+  expect(parsed.next).toContain('appeal');
+  expect(parsed.handles?.join('\n')).toContain('[hcase04]');
+});
+
 test('a mechanism group with an unknown operation lists its operations and related paths', async () => {
   const connection = { endpoint: 'http://town.test', token: 't' };
   const listing = {

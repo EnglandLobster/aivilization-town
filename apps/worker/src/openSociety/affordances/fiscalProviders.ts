@@ -33,6 +33,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { courtFactsFor } from '../agreements/agreementViews';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { readInsuranceFamily } from '../insurance/state';
 import { timeText, yuanText } from '../units/humanUnits';
@@ -1102,6 +1103,41 @@ export function govLines(c: AffordanceContext): string[] {
       lines.push(
         `公示中的公职决定（${act.id}）：${actLabel(act.action)}，${timeText(act.effectiveAt ?? w.clock.now, day)} 生效（居民可发起提案推翻）。`,
       );
+    }
+  }
+  if (c.state.agreements !== undefined) {
+    const court = courtFactsFor(c.state, c.manifest, c.actorId);
+    if (court !== undefined) {
+      if (court.canRule.length > 0)
+        lines.push(
+          `待你裁决 ${court.canRule.length} 件：${court.canRule
+            .slice(0, 4)
+            .map((item) => `${item.ref}（${item.filer}诉${item.respondent}，${item.subject}）`)
+            .join(
+              '；',
+            )}。用 appeal {"action":"rule","ref":"${court.canRule[0]!.ref}","text":"理由","remedies":[…]}；下面政务菜单里点案件可看案卷。`,
+        );
+      if (court.waitingAnswer.length > 0)
+        lines.push(
+          `等你答辩 ${court.waitingAnswer.length} 件：${court.waitingAnswer
+            .slice(0, 4)
+            .map((item) => item.ref)
+            .join(
+              '、',
+            )}；用 appeal {"action":"answer","ref":"${court.waitingAnswer[0]!.ref}","text":"答辩"}，或点下面政务菜单里的案件。`,
+        );
+      if (court.fileOptions.length > 0)
+        lines.push(
+          `可起诉（别人欠你，已违约或到期未还）：${court.fileOptions
+            .slice(0, 3)
+            .map(
+              (o) =>
+                `${o.debtor}欠你${o.what}（义务 ${o.ref}，${o.status === 'defaulted' ? '已违约' : '已到期'}）`,
+            )
+            .join(
+              '；',
+            )}。用 appeal {"action":"file","ref":"${court.fileOptions[0]!.ref}","text":"发生了什么、要法官怎么判"}，或点下面政务菜单里的起诉项。`,
+        );
     }
   }
   return lines;

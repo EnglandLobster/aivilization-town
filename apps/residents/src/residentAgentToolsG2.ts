@@ -13,6 +13,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
+import { APPEAL_USAGE_TEXT } from '@aivilization/worker';
 import { residentCliResult } from './cliResult';
 import type { TownConnection } from './townConnection';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
@@ -151,7 +152,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'appeal',
     description:
-      "Courts: file a case on an agreement or obligation you are party to (the arbitrator it names judges, else the town's elected judge; with the seat empty the case waits for one), or against a person over something with no agreement (against, and cite what it is about: an old account's ID, a fact); answer a case against you; as the judge, rule with remedies (transfer {from,to,amount}, fine {from,amount}, judgment-obligation {debtor,creditor,amount,due}, discharge {obligation}, dismiss); or withdraw your case.",
+      'Courts: action=file on an agreement/obligation you are party to (ref A12/A12.2) or against a resident (against, cite=[IDs/facts]); answer (ref C3); rule as judge (ref C3, remedies 1-6 objects: kind=transfer from,to,amount; fine from,amount; judgment-obligation debtor,creditor,amount,due; discharge obligation; dismiss; share-transfer property,from,to,amount); withdraw (ref). File/answer/rule need text; amounts in 元, due a town time.',
     parameters: obj(
       {
         action: { type: 'string', enum: ['file', 'answer', 'rule', 'withdraw'] },
@@ -682,8 +683,7 @@ const idsIn = (value: unknown): string[] =>
     .filter(Boolean);
 
 /** The correct shapes of the appeal tool, for a refusal whose own words only show an error. */
-const APPEAL_USAGE =
-  'appeal 正确写法：file {"ref":"A12"}（对约定/欠条起诉）或 file {"against":"居民ID","cite":["订单/约定ID或事实"],"text":"…"}；answer {"ref":"C3","text":"…"}；rule {"ref":"C3","remedies":[…],"text":"…"}；withdraw {"ref":"C3"}。案号/约定号从【待你回应】或 look 的菜单行里取。';
+const APPEAL_USAGE = APPEAL_USAGE_TEXT;
 
 /** A next step for a refusal whose own words do not give one. */
 function refusalNext(
@@ -882,15 +882,42 @@ function refusalNext(
     };
   if (error === 'case:not-the-respondent' || error === 'case:not-a-party') {
     const addendum = menuHandleAddendum(seenLines, 'cases.file', toolArgs);
+    const specific =
+      error === 'case:not-a-party'
+        ? '你不是这条约定/义务的当事人，不能对它起诉；只能对你是当事人的记录起诉，看【待你回应】或政务 App 菜单里列着的义务/案子。'
+        : '你不是这个案子的被告，不能 answer；法官用 action=rule，原告用 file/withdraw，先看案件引用再行动。';
     return {
-      next: `你不是这个案子的被告/当事人，不能 answer；法官用 action=rule，原告用 file/withdraw，先看案件引用再行动。${toolName === 'appeal' ? ` ${APPEAL_USAGE}` : ''}`,
+      next: `${specific}${toolName === 'appeal' ? ` ${APPEAL_USAGE}` : ''}`,
       ...(Array.isArray(addendum.handles) ? { handles: addendum.handles } : {}),
     };
   }
   if (toolName === 'appeal') {
-    const addendum = menuHandleAddendum(seenLines, 'cases.file', toolArgs);
+    const addendum = menuHandleAddendum(seenLines, 'cases.file', toolArgs, APPEAL_USAGE);
+    const specific =
+      /^(?:array-too-short:remedies|invalid-array:remedies|remedy-\d+:|case:remed(?:y|ies)|case:(?:dismiss-stands-alone|transfer-parties|judgment-parties|discharge-subject|discharge-already|amount|share-))/u.test(
+        error,
+      )
+        ? `remedies 写法不对：remedies 要 1-6 项，每项一个对象，按下面 APPEAL_USAGE 的字段写（dismiss 单独用；transfer 要 from/to/amount 元；discharge 要义务 ID；judgment-obligation 要 debtor/creditor/amount/due）。`
+        : error === 'claim-required' ||
+            error === 'text-required' ||
+            error === 'case:answer' ||
+            error === 'case:ruling-text'
+          ? `file/answer/rule 都要写 text：file 写发生了什么、要法官怎么判；answer 写你的答辩；rule 写判决理由。`
+          : error === 'case:not-the-judge'
+            ? `只有当前在任法官能裁决，且不能审自己是当事人的案子；先看简报【待你回应】或 政务 App 里有没有标着「可以判了，请你裁决」的案子。`
+            : error === 'case:already-ruled' ||
+                error === 'case:already-withdrawn' ||
+                error === 'case:unknown'
+              ? `这个案号现在没有待你处理的未结案件（可能已裁决/撤回或案号写错）；案号从【待你回应】或 政务 App 菜单行取。`
+              : error === 'case:unknown-agreement' ||
+                  error === 'case:agreement-not-in-force' ||
+                  error === 'case:already-open-on-this-subject'
+                ? `这个约定/义务号现在不能这样起诉（可能不存在、未生效、已结束或已有未结案件）；看【待你回应】或 政务 App 的起诉项里当前列出的义务/案号。`
+                : undefined;
+    const next =
+      detailNext ?? (specific === undefined ? APPEAL_USAGE : `${specific} ${APPEAL_USAGE}`);
     return {
-      next: APPEAL_USAGE,
+      next,
       ...(Array.isArray(addendum.handles) ? { handles: addendum.handles } : {}),
     };
   }

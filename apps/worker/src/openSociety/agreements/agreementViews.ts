@@ -77,6 +77,131 @@ function obligationWhat(o: Obligation, name: Names = (id) => id): string {
 const SOON_DAYS = 3;
 
 /**
+ * The exact shapes a resident can write for `appeal` (cases.*): shared by refusals and menu
+ * lines so the judge's options and the resident's filing words never drift from the parser.
+ */
+export const COURT_REMEDY_SHAPES = [
+  '{"kind":"dismiss"}',
+  '{"kind":"transfer","from":"付款人ID","to":"收款人ID","amount":"50 元"}',
+  '{"kind":"fine","from":"被罚人ID","amount":"50 元"}',
+  '{"kind":"judgment-obligation","debtor":"债务人ID","creditor":"债权人ID","amount":"50 元","due":"3 天后"}',
+  '{"kind":"discharge","obligation":"义务ID"}',
+  '{"kind":"share-transfer","property":"房产ID","from":"转出人ID","to":"转入人ID","amount":"50 元"}',
+] as const;
+export const APPEAL_USAGE_TEXT =
+  'appeal 正确写法：file {"ref":"A12.2","text":"发生了什么、要法官怎么判"}（没有约定时 file {"against":"居民ID","cite":["凭证/事实ID"],"text":"…"}）；answer {"ref":"C3","text":"答辩"}；rule {"ref":"C3","text":"理由","remedies":[{"kind":"dismiss"}]}；withdraw {"ref":"C3"}。file/answer/rule 都要写 text；remedies 要 1-6 项，每项选一种：' +
+  COURT_REMEDY_SHAPES.join('；') +
+  '。案号/约定号/义务号从【待你回应】或 政务 App 菜单行里取。';
+
+export type CourtCaseHint = {
+  readonly ref: string;
+  readonly filerId: string;
+  readonly filer: string;
+  readonly respondentId: string;
+  readonly respondent: string;
+  readonly subject: string;
+  readonly claim: string;
+  readonly answered: boolean;
+  readonly role: 'filer' | 'respondent' | 'judge';
+  readonly canRule: boolean;
+};
+export type CourtFileOption = {
+  readonly ref: string;
+  readonly kind: 'obligation';
+  readonly debtorId: string;
+  readonly debtor: string;
+  readonly what: string;
+  readonly status: 'defaulted' | 'overdue';
+  readonly dueAt: number;
+};
+/** The court facts one resident may act on now, with the short refs to name in appeal. */
+export type CourtFacts = {
+  readonly judgeId?: string;
+  readonly canRule: readonly CourtCaseHint[];
+  readonly waitingAnswer: readonly CourtCaseHint[];
+  readonly yourOpenCases: readonly CourtCaseHint[];
+  readonly fileOptions: readonly CourtFileOption[];
+};
+
+/**
+ * What this resident's court docket shows: the pending cases they may rule or answer, the open
+ * cases they are party to, and the debts owed to them that are due/defaulted and not yet under an
+ * open case. Only the case's parties and its judge see it; only the creditor sees a debt as theirs
+ * to sue on. Read-only; nothing here files, answers or rules by itself.
+ */
+export function courtFactsFor(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+): CourtFacts | undefined {
+  const s = state.agreements;
+  if (s === undefined) return undefined;
+  const name = namesOf(state, manifest);
+  const now = state.world.clock.now;
+  const hint = (c: Case): CourtCaseHint => ({
+    ref: c.id,
+    filerId: c.filerId,
+    filer: name(c.filerId),
+    respondentId: c.respondentId,
+    respondent: name(c.respondentId),
+    subject: subjectText(c.subject),
+    claim: c.claim,
+    answered: c.answer !== undefined,
+    role: c.filerId === actorId ? 'filer' : c.respondentId === actorId ? 'respondent' : 'judge',
+    canRule: caseJudgeOf(state.world, c) === actorId,
+  });
+  const open = s.openCases
+    .map((id) => s.cases[id])
+    .filter((c): c is Case => c !== undefined && c.status === 'open');
+  const yourOpenCases = open
+    .filter(
+      (c) =>
+        c.filerId === actorId ||
+        c.respondentId === actorId ||
+        caseJudgeOf(state.world, c) === actorId,
+    )
+    .map(hint);
+  const canRule = yourOpenCases.filter((c) => c.canRule);
+  const waitingAnswer = yourOpenCases.filter((c) => c.role === 'respondent' && !c.answered);
+  const underOpenCase = new Set(
+    open.flatMap((c) => (c.subject.kind === 'obligation' ? [c.subject.id] : [])),
+  );
+  const fileOptions: CourtFileOption[] = Object.values(s.obligations)
+    .filter(
+      (o) =>
+        o.creditorId === actorId &&
+        (o.status === 'defaulted' || (o.status === 'open' && o.dueAt <= now)) &&
+        !underOpenCase.has(o.id),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.status === 'defaulted') - Number(a.status === 'defaulted') ||
+        a.dueAt - b.dueAt ||
+        a.id.localeCompare(b.id, 'en'),
+    )
+    .map((o) => ({
+      ref: o.id,
+      kind: 'obligation' as const,
+      debtorId: o.debtorId,
+      debtor: name(o.debtorId),
+      what: obligationWhat(o, name),
+      status: o.status === 'defaulted' ? ('defaulted' as const) : ('overdue' as const),
+      dueAt: o.dueAt,
+    }));
+  const offices = state.world.publicGovernance?.authority.offices;
+  const judgeOffice = offices?.offices.find((o) => o.actions.includes('rule-case'));
+  const judgeId =
+    judgeOffice === undefined ? undefined : offices?.seats[judgeOffice.id]?.holder?.residentId;
+  return {
+    ...(judgeId === undefined ? {} : { judgeId }),
+    canRule,
+    waitingAnswer,
+    yourOpenCases,
+    fileOptions,
+  };
+}
+
+/**
  * What the clock does with an obligation when it falls due, from the debtor's or creditor's side
  * (agreements-v1: a money or goods obligation settles at its due instant when it can). Said
  * wherever a resident sees one: live run 2's only repeated payment was an accepted wage paid by
@@ -302,11 +427,11 @@ export function pendingRequestLines(
     } else if (o.creditorId === actorId) {
       if (o.status === 'defaulted')
         lines.push(
-          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o, name)}，已违约（可宽限、豁免、转让或起诉${securityFor(s, o.id) === undefined ? '' : '，或收走押品抵债'}）`,
+          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o, name)}，已违约（可起诉：appeal {"action":"file","ref":"${o.id}","text":"发生了什么、要法官怎么判"}；也可宽限、豁免、转让${securityFor(s, o.id) === undefined ? '' : '或收走押品抵债'}）`,
         );
       else if (o.content.kind === 'deed' && o.dueAt <= now)
         lines.push(
-          `[${o.id}] ${name(o.debtorId)}答应为你做到${obligationWhat(o, name)}，已到期：做到了就确认，没做到可起诉`,
+          `[${o.id}] ${name(o.debtorId)}答应为你做到${obligationWhat(o, name)}，已到期：做到了就确认，没做到可起诉 appeal {"action":"file","ref":"${o.id}","text":"…"}`,
         );
     }
   }
@@ -314,11 +439,11 @@ export function pendingRequestLines(
     const c = s.cases[id]!;
     if (c.respondentId === actorId && c.answer === undefined)
       lines.push(
-        `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉你：「${clip(c.claim, 50)}」，可以答辩`,
+        `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉你：「${clip(c.claim, 50)}」，可以答辩 appeal {"action":"answer","ref":"${c.id}","text":"…"}`,
       );
     else if (caseJudgeOf(state.world, c) === actorId)
       lines.push(
-        `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）`,
+        `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）——appeal {"action":"rule","ref":"${c.id}","text":"理由","remedies":[{"kind":"dismiss"}]}（remedies 1-6 项，可选 dismiss/transfer/fine/judgment-obligation/discharge/share-transfer，字段见 appeal 说明）`,
       );
   }
   lines.push(...permitLines(state, manifest, actorId, name));

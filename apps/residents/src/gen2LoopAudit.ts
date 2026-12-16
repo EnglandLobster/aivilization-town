@@ -17,6 +17,7 @@ import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { ChatCompletionClient } from '@aivilization/llm';
 import {
   ageDaysOf,
+  courtFactsFor,
   createTownManifest,
   digest,
   dueResidents,
@@ -2745,6 +2746,224 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'housing.rent-monthly-recurring',
+    domain: '房东与租客',
+    title:
+      '房东在家按月挂出租房约定（带每 30 天付款腿）→ 租客答应并搬入 → 银行菜单列出周期付款事实 → 到期自动付房租、货币守恒',
+    role: '房东 + 租客',
+    withoutLife: true,
+    run: async (h) => {
+      const DAY = 86_400_000;
+      // Start a minute into the day so the monthly due instant does not land on midnight, where
+      // the town's daily cadence also moves residents' balances.
+      h.advance(60_000);
+      const tenant = h.findUnemployed(20_000);
+      const tenantHome = h.agent(tenant).residenceLocationId;
+      const permit = h.runtime.manifest.townDefinition?.society.housing.assignment.permit;
+      const registry = propertyRegistryOf(h.runtime.state.world);
+      const titledHomes = new Set(
+        Object.values(registry.records)
+          .filter((record) => record.rightKind === 'building-title')
+          .map((record) => {
+            const home = permit?.homes.find((entry) => entry.parcelId === record.parcelId);
+            return home === undefined ? undefined : `${home.locationId}|${record.holderId}`;
+          })
+          .filter((entry): entry is string => entry !== undefined),
+      );
+      const landlord = h
+        .adultAgents()
+        .filter(
+          (a) =>
+            a.agentId !== tenant &&
+            a.lifeStage !== 'child' &&
+            a.residenceLocationId !== undefined &&
+            a.residenceLocationId !== null &&
+            a.residenceLocationId !== tenantHome &&
+            h.runtime.state.residents[a.agentId] !== undefined &&
+            titledHomes.has(`${a.residenceLocationId}|${a.agentId}`),
+        )
+        .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))[0];
+      if (landlord === undefined) return { ok: false, step: '找房东', reason: 'no-landlord' };
+      const home = landlord.residenceLocationId!;
+      await h.goAndArrive(landlord.agentId, home);
+      const menu = await h.look(landlord.agentId, { more: true });
+      const item = menu.items.find((i) => /^按月出租你在这里的房子/u.test(i.label));
+      if (item === undefined)
+        return { ok: false, step: '房东挂按月出租', reason: 'no-monthly-rent-item' };
+      const offered = await h.g2(landlord.agentId, 'do', {
+        handle: item.handle,
+        to: tenant,
+        amount: '100 元',
+        when: '90 天后',
+      });
+      const ref = (offered.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      h.record('房东按月出租房间', offered.ok && ref !== undefined, ref ?? `${offered.error}`);
+      if (!offered.ok || ref === undefined)
+        return { ok: false, step: '房东按月出租房间', reason: `${offered.error}` };
+      const accepted = await h.pickAndDo(tenant, {
+        step: '租客答应按月租房',
+        more: true,
+        match: new RegExp(`^答应 ${ref}（`, 'u'),
+      });
+      if (!accepted.ok) return { ok: false, step: '租客答应按月租房', reason: 'accept-failed' };
+      const agreement = h.runtime.state.agreements?.agreements[ref];
+      const payIndex = agreement?.legs.findIndex((leg) => leg.kind === 'pay-every') ?? -1;
+      const payLeg = payIndex >= 0 ? agreement?.legs[payIndex] : undefined;
+      const termsOk =
+        agreement?.status === 'accepted' &&
+        payLeg?.kind === 'pay-every' &&
+        payLeg.from === tenant &&
+        payLeg.to === landlord.agentId &&
+        payLeg.amountCents === 10_000 &&
+        payLeg.everyMs === 30 * DAY &&
+        payLeg.until !== undefined &&
+        payLeg.until > payLeg.start;
+      h.record('租房约定生效且带按月付款腿', termsOk, JSON.stringify(agreement?.legs));
+      if (!termsOk) return { ok: false, step: '租房约定成形', reason: 'terms-mismatch' };
+      await h.goAndArrive(tenant, home);
+      const move = await h.pickAndDo(tenant, {
+        step: '租客搬进按月租的房子',
+        more: true,
+        match: /^搬到这里住/u,
+      });
+      if (!move.ok) return { ok: false, step: '租客搬进按月租的房子', reason: 'move-failed' };
+      const bank = await h.look(tenant, { app: '银行', more: true });
+      const line = bank.items.find((entry) => entry.label.startsWith(`周期付款（约定 ${ref}）`));
+      const listed =
+        line !== undefined &&
+        line.label.includes('付给') &&
+        line.label.includes('100 元') &&
+        line.label.includes('下次') &&
+        line.label.includes('还剩');
+      h.record('银行菜单列出按月房租周期付款', listed, line?.label ?? '未列出');
+      if (!listed) return { ok: false, step: '银行菜单列出按月房租', reason: 'not-listed' };
+      const first = h.runtime.state.agreements?.obligations[`${ref}.${payIndex + 1}.1`];
+      if (first === undefined)
+        return { ok: false, step: '查找首月房租义务', reason: 'no-obligation' };
+      h.advanceTo(first.dueAt - 1_000);
+      const seqBefore = h.runtime.journal.commitCount;
+      const tenantBefore = h.agent(tenant).balance;
+      const landlordBefore = h.agent(landlord.agentId).balance;
+      const moneyBefore = h.moneySupply();
+      h.advanceTo(first.dueAt + 60_000);
+      // The town pays pensions at the month boundary as money entering from outside; the rent
+      // payment itself must not create or destroy money, so subtract those outside injections.
+      const outsideIn = h.runtime.journal.commits
+        .filter((c) => c.sequence > seqBefore)
+        .flatMap((c) => c.worldEvents ?? [])
+        .reduce(
+          (sum, event) =>
+            sum +
+            (event.type === 'TransferSchedulePosted' && event.payload.kind === 'pension'
+              ? event.payload.amount
+              : 0),
+          0,
+        );
+      const paid = tenantBefore - h.agent(tenant).balance;
+      const got = h.agent(landlord.agentId).balance - landlordBefore;
+      const settled = h.runtime.journal.commits.some((commit) =>
+        (commit.worldEvents ?? []).some(
+          (event) =>
+            event.type === 'ResidentAgreementSettled' &&
+            event.payload.ref === first.id &&
+            event.payload.transfers.some(
+              (t) => t.from === tenant && t.to === landlord.agentId && t.amount === 10_000,
+            ),
+        ),
+      );
+      const fulfilled = h.runtime.state.agreements?.obligations[first.id]?.status;
+      const conserved = h.moneySupply() - outsideIn === moneyBefore;
+      const ok = settled && paid === 10_000 && fulfilled === 'fulfilled' && conserved;
+      h.record(
+        '到期房租从租客进房东，货币守恒',
+        ok,
+        `结算划款=${String(settled)} 租客付 ${paid / 100}元 / 房东收 ${got / 100}元（含同期其他收支）/ 义务=${String(fulfilled)} / 守恒=${String(conserved)}（同期镇外养老金入 ${outsideIn / 100}元）`,
+      );
+      if (!ok) return { ok: false, step: '到期自动付房租', reason: 'rent-payment-mismatch' };
+      // Second month: the tenant moves the cash away before the due and grace boundaries, so the
+      // period defaults as an ordinary obligation and the landlord files a case from 政务.
+      const secondDue = first.dueAt + 30 * DAY;
+      const secondId = `${ref}.${payIndex + 1}.2`;
+      const sink = h
+        .adultAgents()
+        .filter(
+          (a) =>
+            a.agentId !== tenant &&
+            a.agentId !== landlord.agentId &&
+            h.runtime.state.residents[a.agentId] !== undefined,
+        )
+        .sort((x, y) => x.agentId.localeCompare(y.agentId, 'en'))[0]!;
+      const drainTenant = async (note: string) => {
+        const left = h.agent(tenant).balance;
+        if (left <= 0) return true;
+        const gave = await h.g2(tenant, 'give', {
+          to: sink.agentId,
+          amount: `${left / 100} 元`,
+          note,
+        });
+        return gave.ok;
+      };
+      h.advanceTo(secondDue - 1_000);
+      if (!(await drainTenant('到期前先把现金放朋友那里')))
+        return { ok: false, step: '租客转走现金', reason: 'drain-failed' };
+      h.advanceTo(secondDue + 60_000);
+      const second = h.runtime.state.agreements?.obligations[secondId];
+      if (second === undefined)
+        return { ok: false, step: '生成第二期房租义务', reason: 'no-second-obligation' };
+      if (second.status !== 'open')
+        return { ok: false, step: '第二期房租义务应未付', reason: `unexpected-${second.status}` };
+      if (!(await drainTenant('宽限期里攒到的也先放朋友那里')))
+        return { ok: false, step: '租客转走现金', reason: 'drain-failed' };
+      h.advanceTo(second.graceUntil - 60_000);
+      if (!(await drainTenant('宽限期结束前再放朋友那里')))
+        return { ok: false, step: '租客转走现金', reason: 'drain-failed' };
+      h.advanceTo(second.graceUntil + 60_000);
+      const defaulted = h.runtime.state.agreements?.obligations[secondId]?.status === 'defaulted';
+      h.record(
+        '第二个月付不出过宽限记违约',
+        defaulted,
+        `义务 ${secondId} 状态 ${h.runtime.state.agreements?.obligations[secondId]?.status}`,
+      );
+      if (!defaulted)
+        return { ok: false, step: '第二个月付不出过宽限记违约', reason: 'not-defaulted' };
+      const incumbent =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      if (incumbent === undefined) {
+        const judge = h
+          .adultAgents()
+          .filter(
+            (a) =>
+              ![tenant, landlord.agentId, sink.agentId].includes(a.agentId) &&
+              h.runtime.state.residents[a.agentId] !== undefined,
+          )
+          .sort((x, y) => x.agentId.localeCompare(y.agentId, 'en'))[0];
+        if (judge === undefined || !h.runtime.appointByCounty('judge', judge.agentId).ok)
+          return { ok: false, step: '县里任命法官', reason: 'judge-appoint' };
+      }
+      const filed = await h.pickAndDo(landlord.agentId, {
+        step: '房东从政务菜单起诉欠租',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^起诉 .*${secondId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u'),
+        text: '第二个月房租到期没付，请判付清',
+      });
+      const caseId = (filed.outcome?.parsed?.data as { case?: string } | undefined)?.case;
+      const filedCase =
+        caseId === undefined ? undefined : h.runtime.state.agreements?.cases[caseId];
+      const filedOk =
+        filed.ok && filedCase?.subject.kind === 'obligation' && filedCase.subject.id === secondId;
+      h.record(
+        '欠租违约可起诉并立案',
+        filedOk,
+        filedOk ? `案件 ${caseId}` : `${filed.outcome?.error ?? 'no-case'}`,
+      );
+      return filedOk
+        ? { ok: true }
+        : { ok: false, step: '欠租违约起诉立案', reason: 'file-failed' };
+    },
+  },
+  {
     id: 'housing.property-title-and-public-rent',
     domain: '房东与租客',
     title:
@@ -4592,19 +4811,154 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         amount: '300 元',
         when: '2 天后',
       });
-      h.record('提议分摊开销', proposed.ok, proposed.ok ? '已提议' : `${proposed.error}`);
-      if (!proposed.ok) return { ok: false, step: '提议分摊开销', reason: `${proposed.error}` };
-      const sign = await h.pickAndDo(b, {
-        step: '伴侣签约',
-        more: true,
-        match: /^签家庭约定（分摊开销/u,
-      });
-      if (!sign.ok) return { ok: false, step: '伴侣签约', reason: 'sign-failed' };
-      const active = Object.values(h.runtime.state.households?.agreements ?? {}).some(
-        (x) => x.kind === 'cost-share' && x.status === 'active',
+      const ref = (proposed.parsed?.data as { proposed?: string } | undefined)?.proposed;
+      h.record(
+        '提议分摊开销',
+        proposed.ok && ref !== undefined,
+        ref === undefined ? `${proposed.error}` : `约定 ${ref}`,
       );
-      h.record('分摊约定生效', active, `active=${active}`);
-      return active ? { ok: true } : { ok: false, step: '分摊约定生效', reason: 'not-active' };
+      if (!proposed.ok || ref === undefined)
+        return { ok: false, step: '提议分摊开销', reason: `${proposed.error}` };
+      const sign = await h.pickAndDo(b, {
+        step: '伴侣答应分摊约定',
+        more: true,
+        match: new RegExp(`^答应 ${ref}（`, 'u'),
+      });
+      if (!sign.ok) return { ok: false, step: '伴侣答应分摊约定', reason: 'accept-failed' };
+      const agreement = h.runtime.state.agreements?.agreements[ref];
+      const periodic = agreement?.legs.find((leg) => leg.kind === 'pay-every');
+      const active =
+        agreement?.status === 'accepted' &&
+        periodic?.kind === 'pay-every' &&
+        periodic.from === a &&
+        periodic.to === b &&
+        periodic.amountCents === 30_000 &&
+        periodic.everyMs === 7 * 86_400_000;
+      h.record(
+        '分摊约定生效为普通约定里的周期付款腿',
+        active,
+        `active=${String(active)} legs=${JSON.stringify(agreement?.legs)}`,
+      );
+      if (!active) return { ok: false, step: '分摊约定生效', reason: 'not-active' };
+      const bank = await h.look(a, { app: '银行', more: true });
+      const listed = bank.items.find((entry) => entry.label.startsWith(`周期付款（约定 ${ref}）`));
+      const factsOk =
+        listed !== undefined &&
+        listed.label.includes('付给') &&
+        listed.label.includes('300 元') &&
+        listed.label.includes('下次') &&
+        listed.label.includes('还剩');
+      h.record('银行菜单列出周期付款事实', factsOk, listed?.label ?? '未列出');
+      if (!factsOk) return { ok: false, step: '银行菜单列出周期付款事实', reason: 'not-listed' };
+      const first = h.runtime.state.agreements?.obligations[`${ref}.1.1`];
+      if (first === undefined)
+        return { ok: false, step: '查找第一期分摊义务', reason: 'no-obligation' };
+      h.advanceTo(first.dueAt - 1_000);
+      const aBeforeDue = h.agent(a).balance;
+      const bBeforeDue = h.agent(b).balance;
+      const moneyBeforeDue = h.moneySupply();
+      h.advanceTo(first.dueAt + 60_000);
+      const paidDue = aBeforeDue - h.agent(a).balance;
+      const gotDue = h.agent(b).balance - bBeforeDue;
+      const settled = h.runtime.journal.commits.some((commit) =>
+        (commit.worldEvents ?? []).some(
+          (event) =>
+            event.type === 'ResidentAgreementSettled' &&
+            event.payload.ref === first.id &&
+            event.payload.transfers.some((t) => t.from === a && t.to === b && t.amount === 30_000),
+        ),
+      );
+      const fulfilled = h.runtime.state.agreements?.obligations[first.id]?.status === 'fulfilled';
+      const conservedDue =
+        paidDue === 30_000 && gotDue === 30_000 && h.moneySupply() === moneyBeforeDue;
+      h.record(
+        '到期自动从一方付给伴侣、货币守恒',
+        settled && fulfilled && conservedDue,
+        `已付=${String(settled)} 付 ${paidDue / 100}元 / 收 ${gotDue / 100}元 / 状态=${h.runtime.state.agreements?.obligations[first.id]?.status} / 守恒=${String(h.moneySupply() === moneyBeforeDue)}`,
+      );
+      if (!settled || !fulfilled || !conservedDue)
+        return { ok: false, step: '到期自动付分摊款', reason: 'payment-missing' };
+      // Next week's share cannot be paid: it defaults as an ordinary obligation and the other
+      // partner files a case from 政务.
+      const secondDue = first.dueAt + 7 * 86_400_000;
+      const secondId = `${ref}.1.2`;
+      const sink = h
+        .adultAgents()
+        .filter(
+          (adult) =>
+            adult.agentId !== a &&
+            adult.agentId !== b &&
+            h.runtime.state.residents[adult.agentId] !== undefined,
+        )
+        .sort((x, y) => x.agentId.localeCompare(y.agentId, 'en'))[0]!;
+      const drainPayer = async (note: string) => {
+        const left = h.agent(a).balance;
+        if (left <= 0) return true;
+        const gave = await h.g2(a, 'give', {
+          to: sink.agentId,
+          amount: `${left / 100} 元`,
+          note,
+        });
+        return gave.ok;
+      };
+      h.advanceTo(secondDue - 1_000);
+      if (!(await drainPayer('到期前先把现金放朋友那里')))
+        return { ok: false, step: '付款方转走现金', reason: 'drain-failed' };
+      h.advanceTo(secondDue + 60_000);
+      const second = h.runtime.state.agreements?.obligations[secondId];
+      if (second === undefined)
+        return { ok: false, step: '生成第二期分摊义务', reason: 'no-second-obligation' };
+      if (second.status !== 'open')
+        return { ok: false, step: '第二期分摊义务应未付', reason: `unexpected-${second.status}` };
+      if (!(await drainPayer('宽限期里攒到的也先放朋友那里')))
+        return { ok: false, step: '付款方转走现金', reason: 'drain-failed' };
+      h.advanceTo(second.graceUntil - 60_000);
+      if (!(await drainPayer('宽限期结束前再放朋友那里')))
+        return { ok: false, step: '付款方转走现金', reason: 'drain-failed' };
+      h.advanceTo(second.graceUntil + 60_000);
+      const defaulted = h.runtime.state.agreements?.obligations[secondId]?.status === 'defaulted';
+      h.record(
+        '第二期分摊付不出过宽限记违约',
+        defaulted,
+        `义务 ${secondId} 状态 ${h.runtime.state.agreements?.obligations[secondId]?.status}`,
+      );
+      if (!defaulted)
+        return { ok: false, step: '第二期分摊付不出过宽限记违约', reason: 'not-defaulted' };
+      const incumbent =
+        h.runtime.state.world.publicGovernance?.authority.offices?.seats['judge']?.holder
+          ?.residentId;
+      if (incumbent === undefined) {
+        const judge = h
+          .adultAgents()
+          .filter(
+            (adult) =>
+              ![a, b, sink.agentId].includes(adult.agentId) &&
+              h.runtime.state.residents[adult.agentId] !== undefined,
+          )
+          .sort((x, y) => x.agentId.localeCompare(y.agentId, 'en'))[0];
+        if (judge === undefined || !h.runtime.appointByCounty('judge', judge.agentId).ok)
+          return { ok: false, step: '县里任命法官', reason: 'judge-appoint' };
+      }
+      const filed = await h.pickAndDo(b, {
+        step: '伴侣从政务菜单起诉欠分摊款',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^起诉 .*${secondId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u'),
+        text: '第二期分摊款到期没付，请判付清',
+      });
+      const caseId = (filed.outcome?.parsed?.data as { case?: string } | undefined)?.case;
+      const filedCase =
+        caseId === undefined ? undefined : h.runtime.state.agreements?.cases[caseId];
+      const filedOk =
+        filed.ok && filedCase?.subject.kind === 'obligation' && filedCase.subject.id === secondId;
+      h.record(
+        '分摊违约可起诉并立案',
+        filedOk,
+        filedOk ? `案件 ${caseId}` : `${filed.outcome?.error ?? 'no-case'}`,
+      );
+      return filedOk
+        ? { ok: true }
+        : { ok: false, step: '分摊违约起诉立案', reason: 'file-failed' };
     },
   },
 
@@ -5106,7 +5460,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     id: 'external.migrant-hire-and-rent',
     domain: '外部',
     title:
-      '外来务工者到镇 → 居民在「职场」请他干活（对方在自己的会话里答应）→ 发工钱入他的钱包；在家把屋子租给他',
+      '外来务工者到镇 → 居民在「职场」请他干活（对方在自己的会话里答应，约定带按天周期付款腿）→ 到期工钱自动进他的钱包；在家把屋子租给他',
     role: '雇主 / 房东 + 外来务工者（轻量会话）',
     run: async (h) => {
       const cohort = h.runtime.townDefinition.w3?.migrantLabor;
@@ -5146,26 +5500,57 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       h.record('外来务工者答应', accept.ok, accept.ok ? '成约' : `${accept.error}`);
       if (!accept.ok) return { ok: false, step: '外来务工者答应', reason: `${accept.error}` };
       const city = () => readW3CityProjection(h.runtime.state.world);
+      const wageAgreement = Object.values(h.runtime.state.agreements?.agreements ?? {}).find(
+        (a) =>
+          a.status === 'accepted' &&
+          a.counterpartyId === visitor &&
+          a.legs.some((leg) => leg.kind === 'pay-every' && leg.from === employer),
+      );
+      const payLeg = wageAgreement?.legs.find((leg) => leg.kind === 'pay-every');
+      const firstWage =
+        wageAgreement === undefined
+          ? undefined
+          : h.runtime.state.agreements?.obligations[
+              `${wageAgreement.id}.${wageAgreement.legs.indexOf(payLeg!) + 1}.1`
+            ];
+      const wageTerms =
+        wageAgreement !== undefined &&
+        payLeg?.kind === 'pay-every' &&
+        payLeg.amountCents === 8_000 &&
+        payLeg.everyMs === 86_400_000 &&
+        firstWage !== undefined;
+      h.record(
+        '雇佣约定带按天周期付款腿并生成第一期欠薪义务',
+        wageTerms,
+        `约定=${wageAgreement?.id ?? '无'} 义务=${firstWage?.id ?? '无'} 金额=${firstWage?.content.kind === 'money' ? firstWage.content.amountCents : '?'}`,
+      );
+      if (!wageTerms || firstWage === undefined)
+        return { ok: false, step: '雇佣约定按天付工钱', reason: 'no-periodic-wage-leg' };
+      const bank = await h.look(employer, { app: '银行', more: true });
+      const line = bank.items.find((entry) =>
+        entry.label.startsWith(`周期付款（约定 ${wageAgreement.id}）`),
+      );
+      const factsOk =
+        line !== undefined &&
+        line.label.includes(visitor) &&
+        line.label.includes('80 元') &&
+        line.label.includes('下次') &&
+        line.label.includes('还剩');
+      h.record('雇主银行菜单列出按天工钱周期', factsOk, line?.label ?? '未列出');
+      if (!factsOk) return { ok: false, step: '银行菜单列出周期工钱', reason: 'not-listed' };
       const walletBefore = city()?.migrants?.[visitor]?.walletBalance ?? 0;
       const cashBefore = h.agent(employer).balance;
-      const pay = await h.pickAndDo(employer, {
-        step: '给外来务工者发 1 天工钱',
-        app: '职场',
-        more: true,
-        match: /^给外来务工的 /u,
-        quantity: '1',
-      });
-      if (!pay.ok) return { ok: false, step: '给外来务工者发 1 天工钱', reason: 'pay-failed' };
+      h.advanceTo(firstWage.dueAt + 60_000);
       const paid = cashBefore - h.agent(employer).balance;
       const got = (city()?.migrants?.[visitor]?.walletBalance ?? 0) - walletBefore;
-      const ok = paid === 8_000 && got === 8_000;
+      const fulfilled = h.runtime.state.agreements?.obligations[firstWage.id]?.status;
+      const ok = paid === 8_000 && got === 8_000 && fulfilled === 'fulfilled';
       h.record(
-        '核对工钱从雇主账户进外来务工者钱包',
+        '到期工钱自动从雇主账户进外来务工者钱包',
         ok,
-        `雇主付 ${paid / 100}元 / 钱包收 ${got / 100}元`,
+        `雇主付 ${paid / 100}元 / 钱包收 ${got / 100}元 / 义务=${String(fulfilled)}`,
       );
-      if (!ok)
-        return { ok: false, step: '核对工钱从雇主账户进外来务工者钱包', reason: 'wage-mismatch' };
+      if (!ok) return { ok: false, step: '到期工钱自动进外来务工者钱包', reason: 'wage-mismatch' };
       const home = h.agent(employer).residenceLocationId;
       if (home === undefined || home === null)
         return { ok: false, step: '回家', reason: 'no-home' };
@@ -5199,9 +5584,65 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         housed,
         moveIn.ok ? `钱包付 ${rentPaid / 100}元 / 房东收 ${rentGot / 100}元` : `${moveIn.error}`,
       );
-      return housed
+      if (!housed)
+        return { ok: false, step: '外来务工者答应租屋', reason: moveIn.error ?? 'rent-mismatch' };
+      // A later day's wage cannot be paid: it becomes a defaulted ordinary obligation on the
+      // worker's court docket (the lightweight migrant session has no resident filing shell yet).
+      const secondDue = firstWage.dueAt + 86_400_000;
+      const secondWageId = `${wageAgreement.id}.${wageAgreement.legs.indexOf(payLeg) + 1}.2`;
+      const sink = h
+        .adultAgents()
+        .filter(
+          (adult) =>
+            adult.agentId !== employer &&
+            adult.agentId !== visitor &&
+            h.runtime.state.residents[adult.agentId] !== undefined,
+        )
+        .sort((x, y) => x.agentId.localeCompare(y.agentId, 'en'))[0]!;
+      const drainEmployer = async (note: string) => {
+        const left = h.agent(employer).balance;
+        if (left <= 0) return true;
+        const gave = await h.g2(employer, 'give', {
+          to: sink.agentId,
+          amount: `${left / 100} 元`,
+          note,
+        });
+        return gave.ok;
+      };
+      h.advanceTo(secondDue - 1_000);
+      if (!(await drainEmployer('到期前先把现金放朋友那里')))
+        return { ok: false, step: '雇主转走现金', reason: 'drain-failed' };
+      h.advanceTo(secondDue + 60_000);
+      const secondWage = h.runtime.state.agreements?.obligations[secondWageId];
+      if (secondWage === undefined)
+        return { ok: false, step: '生成下一天工钱义务', reason: 'no-second-wage' };
+      if (secondWage.status !== 'open')
+        return {
+          ok: false,
+          step: '下一天工钱义务应未付',
+          reason: `unexpected-${secondWage.status}`,
+        };
+      if (!(await drainEmployer('宽限期里攒到的也先放朋友那里')))
+        return { ok: false, step: '雇主转走现金', reason: 'drain-failed' };
+      h.advanceTo(secondWage.graceUntil - 60_000);
+      if (!(await drainEmployer('宽限期结束前再放朋友那里')))
+        return { ok: false, step: '雇主转走现金', reason: 'drain-failed' };
+      h.advanceTo(secondWage.graceUntil + 60_000);
+      const defaulted =
+        h.runtime.state.agreements?.obligations[secondWageId]?.status === 'defaulted';
+      const docket = courtFactsFor(h.runtime.state, h.runtime.manifest, visitor);
+      const suable =
+        docket?.fileOptions.some(
+          (option) => option.ref === secondWageId && option.status === 'defaulted',
+        ) ?? false;
+      h.record(
+        '某天工钱付不出过宽限记违约并列入可起诉义务',
+        defaulted && suable,
+        `义务 ${secondWageId} 状态 ${h.runtime.state.agreements?.obligations[secondWageId]?.status}；可起诉=${String(suable)}`,
+      );
+      return defaulted && suable
         ? { ok: true }
-        : { ok: false, step: '外来务工者答应租屋', reason: moveIn.error ?? 'rent-mismatch' };
+        : { ok: false, step: '欠薪违约可起诉', reason: 'not-suable' };
     },
   },
 

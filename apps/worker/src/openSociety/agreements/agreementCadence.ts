@@ -9,6 +9,8 @@ import {
   obligationDefaulted,
   obligationFulfilled,
   obligationsToSettle,
+  recurringNextBoundary,
+  recurringObligationsToCreate,
   wagesSettled,
   type AgreementEvent,
   type AgreementLeg,
@@ -22,7 +24,15 @@ import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
 import { isTownDebt, townDebtInstallment } from './townDebt';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { mergeStepEffects, settleLegs, withSecurityReleases } from './settlement';
+import {
+  isMigrantWalletParty,
+  mergeStepEffects,
+  migrantWageSettlementEffects,
+  settleLegs,
+  withSecurityReleases,
+} from './settlement';
+import { agreementRulesOf } from './agreementPolicy';
+import { townDefinitionOf } from '../townDefinition';
 
 /** The next instant something in the context falls due, after now; undefined when nothing does. */
 export function nextAgreementBoundary(state: OpenSocietyState): number | undefined {
@@ -34,6 +44,8 @@ export function nextAgreementBoundary(state: OpenSocietyState): number | undefin
     if (at > now && (next === undefined || at < next)) next = at;
   };
   for (const id of s.openAgreements) consider(s.agreements[id]!.expiresAt);
+  const recurring = recurringNextBoundary(s, now);
+  if (recurring !== undefined) consider(recurring);
   for (const id of s.openObligations) {
     const o = s.obligations[id]!;
     if (o.status !== 'open' || o.content.kind === 'deed') continue;
@@ -53,11 +65,24 @@ export function settleAgreementsNow(input: {
   const s = input.state.agreements;
   if (s === undefined) return undefined;
   const at = input.state.world.clock.now;
+  const rules = agreementRulesOf(townDefinitionOf(input.manifest), input.policies);
   const expired = expireAgreements(s, at);
-  const { due, lapsed } = obligationsToSettle(s, at);
-  if (expired.length === 0 && due.length === 0) return undefined;
-  let effects: OpenSocietyEffects = expired.length === 0 ? {} : { agreementEvents: expired };
+  const created = recurringObligationsToCreate(s, at, rules.graceMs);
+  const openingEvents: AgreementEvent[] = [
+    ...expired,
+    ...created.map(
+      (obligation): AgreementEvent => ({
+        type: 'ObligationChanged',
+        change: 'created',
+        obligation,
+      }),
+    ),
+  ];
+  let effects: OpenSocietyEffects =
+    openingEvents.length === 0 ? {} : { agreementEvents: openingEvents };
   let running = applyOpenSocietyEffects(input.state, effects);
+  const { due, lapsed } = obligationsToSettle(running.agreements ?? s, at);
+  if (openingEvents.length === 0 && due.length === 0) return undefined;
   const lapsedIds = new Set(lapsed.map((o) => o.id));
   for (const o of due) {
     if (o.content.kind === 'wages') {
@@ -70,6 +95,26 @@ export function settleAgreementsNow(input: {
         requestId: `${input.requestId}:${o.id}`,
       });
       if (step === undefined) continue;
+      effects = mergeStepEffects(effects, step);
+      running = applyOpenSocietyEffects(running, step);
+      continue;
+    }
+    // A migrant's daily wage: an ordinary recurring obligation to the boundary wallet.
+    if (o.content.kind === 'money' && isMigrantWalletParty(running, o.creditorId)) {
+      const paid = migrantWageSettlementEffects({
+        state: running,
+        manifest: input.manifest,
+        obligation: o,
+        requestId: `${input.requestId}:${o.id}`,
+      });
+      const agreementEvents: AgreementEvent[] =
+        paid !== undefined
+          ? [obligationFulfilled(o, at, 'auto')]
+          : lapsedIds.has(o.id)
+            ? [obligationDefaulted(o, at)]
+            : [];
+      if (agreementEvents.length === 0) continue;
+      const step = mergeStepEffects(paid ?? {}, { agreementEvents });
       effects = mergeStepEffects(effects, step);
       running = applyOpenSocietyEffects(running, step);
       continue;

@@ -93,6 +93,24 @@ export type AgreementLeg =
       readonly operation: string;
       readonly payload: Readonly<Record<string, unknown>>;
       readonly summary: string;
+    }
+  | {
+      /**
+       * A periodic payment: `from` pays `to` `amountCents` every `everyMs`, starting at `start`
+       * (the first payment's due instant), for `count` payments or through `until` (inclusive),
+       * whichever ends first; with neither, until the agreement is ended. Each period falls due as
+       * an ordinary money obligation (`<agreement>.<leg>.<period>`), settled automatically when
+       * the debtor can pay, and then following the ordinary default, forgiveness, extension and
+       * court paths. Nothing moves on acceptance beyond creating the first period's obligation.
+       */
+      readonly kind: 'pay-every';
+      readonly from: string;
+      readonly to: string;
+      readonly amountCents: number;
+      readonly everyMs: number;
+      readonly start: number;
+      readonly until?: number;
+      readonly count?: number;
     };
 
 export type SecurityAsset =
@@ -185,6 +203,28 @@ export type Obligation = {
   readonly defaultedAt?: number;
   /** Earlier creditors, oldest first (an assignment moves the claim, not the debt). */
   readonly assignedFrom?: readonly string[];
+};
+
+/** One periodic payment schedule as a party reads it: the facts only, never advice. */
+export type RecurringPaymentFact = {
+  readonly agreementId: string;
+  readonly legIndex: number;
+  readonly from: string;
+  readonly to: string;
+  readonly amountCents: number;
+  readonly everyMs: number;
+  readonly start: number;
+  readonly until?: number;
+  readonly count?: number;
+  /** The next due instant (an open/defaulted period first, else the next scheduled one). */
+  readonly nextDue: number;
+  /** The obligation id of the next due period when it already exists. */
+  readonly nextObligationId?: string;
+  /** Remaining scheduled periods; absent when the schedule has no end. */
+  readonly remaining?: number;
+  readonly total?: number;
+  /** True when the next due obligation is already open/defaulted. */
+  readonly overdue: boolean;
 };
 
 export type CaseRemedy =

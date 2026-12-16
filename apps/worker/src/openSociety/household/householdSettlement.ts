@@ -243,6 +243,8 @@ type PlanInput = {
   readonly nextSequence: number;
   /** Optional subset, so an ending command settles exactly its own dependent agreements first. */
   readonly agreementIds?: readonly string[];
+  /** False in towns where cost-share is an ordinary agreements-v1 pay-every leg. */
+  readonly legacyCostShare?: boolean;
 };
 
 /**
@@ -284,6 +286,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
     const settled = input.registry.settledPeriods?.[agreement.id] ?? 0;
 
     if (agreement.kind === 'cost-share') {
+      if (input.legacyCostShare === false) continue;
       for (const period of duePeriods(agreement, settled, input.at)) {
         const lines: HouseholdSettlementLine[] = [];
         for (const share of [...costSharePlan(agreement)].sort((a, b) => cmp(a.id, b.id))) {

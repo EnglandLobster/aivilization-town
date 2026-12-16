@@ -2172,6 +2172,7 @@ export class OpenSocietyRuntime {
         simulationId: this.manifest.simulationId,
         requestId,
         nextSequence: this.state.worldSequence + 1,
+        legacyCostShare: !g2Enabled(this.manifest, 'recurring-payments-v1'),
       });
       if (!plan.worldEvents.length && !plan.householdEvents.length) return;
       this.systemCommit(

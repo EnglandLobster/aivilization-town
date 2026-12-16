@@ -632,6 +632,7 @@ export const INDUSTRY_FEATURE_REGISTRY = [
  */
 export const G2_FEATURE_KEYS = [
   'agreements-v1',
+  'recurring-payments-v1',
   'affordance-menu-v1',
   'habit-v2',
   'human-units-v1',
@@ -666,6 +667,7 @@ const g2 = (
 /** Every generation-2 row, all off until a `gen2` definition founds a town. */
 export const G2_FEATURE_REGISTRY = [
   g2('agreements-v1', 'gen2.agreements', [], ['agreements']),
+  g2('recurring-payments-v1', 'gen2.recurringPayments', ['agreements-v1']),
   g2('affordance-menu-v1', 'gen2.affordances', ['human-units-v1']),
   g2('habit-v2', 'gen2.habits', ['human-units-v1']),
   g2('human-units-v1', 'gen2.units', []),

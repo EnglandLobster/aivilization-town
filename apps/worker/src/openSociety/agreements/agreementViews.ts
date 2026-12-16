@@ -6,6 +6,7 @@
  */
 import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
 import {
+  recurringPaymentsOf,
   respondToAgreement,
   securityFor,
   type Agreement,
@@ -22,7 +23,7 @@ import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
-import { agreementRulesOf, caseJudgeOf, dayLengthOf } from './agreementPolicy';
+import { agreementRulesOf, caseJudgeOf, dayLengthOf, partyIdsFor } from './agreementPolicy';
 import { settleLegs } from './settlement';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
@@ -58,6 +59,18 @@ export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: num
     return `${who}雇${whom}在${name(leg.enterpriseId)}做${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（按上工时长算，店里有钱当天付），每 ${Math.round(leg.everyMs / day)} 天镇上把欠的工钱结清，干到 ${timeText(leg.until, day)}`;
   if (leg.kind === 'pledge')
     return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
+  if (leg.kind === 'pay-every') {
+    const every = Math.round(leg.everyMs / day);
+    const end =
+      leg.until !== undefined && leg.count !== undefined
+        ? `，到 ${timeText(leg.until, day)} 为止或共 ${leg.count} 次（先到者为准）`
+        : leg.until !== undefined
+          ? `，到 ${timeText(leg.until, day)} 为止`
+          : leg.count !== undefined
+            ? `，共 ${leg.count} 次`
+            : '，直到约定结束';
+    return `${who}从 ${timeText(leg.start, day)} 起每 ${every} 天付给${whom} ${yuanText(leg.amountCents)}${end}`;
+  }
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
   if (leg.kind === 'pay') return `${who}${when}付给${whom} ${yuanText(leg.amountCents)}`;
   if (leg.kind === 'deliver') return `${who}${when}交给${whom} ${leg.commodity} ${leg.quantity}`;
@@ -588,6 +601,21 @@ export function listFor(
   const name = namesOf(state, manifest);
   const day = dayLengthOf(policies);
   const own = mine(state, s, actorId);
+  const seen = new Set<string>();
+  const recurring = partyIdsFor(state, actorId)
+    .flatMap((partyId) => recurringPaymentsOf(s, partyId))
+    .filter((fact) => {
+      const key = `${fact.agreementId}:${fact.legIndex}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        a.nextDue - b.nextDue ||
+        a.agreementId.localeCompare(b.agreementId, 'en') ||
+        a.legIndex - b.legIndex,
+    );
   const open = <T extends { status: string }>(list: T[], keep: (x: T) => boolean) =>
     list.filter(keep).reverse();
   return {
@@ -600,6 +628,20 @@ export function listFor(
     cases: open(own.cases, (c) => c.status === 'open').map((c) =>
       caseView(c, name, day, caseJudgeOf(state.world, c)),
     ),
+    ...(recurring.length === 0
+      ? {}
+      : {
+          recurringPayments: recurring.map((fact) => ({
+            agreement: fact.agreementId,
+            pays: fact.from === actorId ? 'you' : name(fact.from),
+            to: fact.to === actorId ? 'you' : name(fact.to),
+            amount: yuanText(fact.amountCents),
+            everyDays: Math.round(fact.everyMs / day),
+            nextDue: timeText(fact.nextDue, day),
+            remaining: fact.remaining ?? 'open-ended',
+            ...(fact.nextObligationId === undefined ? {} : { obligation: fact.nextObligationId }),
+          })),
+        }),
     templates: (definition.gen2?.agreements?.templates ?? []).map((t) => ({
       template: t.id,
       label: t.label,

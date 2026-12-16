@@ -10,6 +10,7 @@ import { propertyShareOf } from '@aivilization/premises';
 import {
   securitiesToRelease,
   type AgreementLeg,
+  type Obligation,
   type SecurityRight,
 } from '@aivilization/agreements';
 import { createEventEnvelope, type CoreCommandType } from '@aivilization/sim-core';
@@ -18,7 +19,9 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   handlePropertySecurityForeclosure,
+  planMigrantWage,
   propertyRegistryOf,
+  readW3CityProjection,
   type AgreementSettlementGoods,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -103,6 +106,50 @@ function settlementEffects(
   return { worldEvents: [decided.event] };
 }
 
+/** Whether `partyId` is an in-town migrant's boundary wallet (not yet a resident). */
+export function isMigrantWalletParty(state: OpenSocietyState, partyId: string): boolean {
+  const migrant = readW3CityProjection(state.world)?.migrants?.[partyId];
+  return migrant !== undefined && migrant.residentId === undefined;
+}
+
+/**
+ * A day's migrant wage owed by an employer to an in-town migrant's boundary wallet. The schedule
+ * is an ordinary agreement obligation; only the boundary wallet's settlement stays a
+ * `MigrantWagePaid` fact until migrants become ordinary parties (3.2). Undefined when the wallet
+ * or employer is gone or the employer cannot pay now (the obligation then stays owed/defaults).
+ */
+export function migrantWageSettlementEffects(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly obligation: Obligation;
+  readonly requestId: string;
+}): OpenSocietyEffects | undefined {
+  const o = input.obligation;
+  if (o.content.kind !== 'money' || !isMigrantWalletParty(input.state, o.creditorId))
+    return undefined;
+  if (input.state.world.agents[o.debtorId] === undefined) return undefined;
+  const plan = planMigrantWage({
+    projection: input.state.world,
+    visitorId: o.creditorId,
+    employerId: o.debtorId,
+    days: 1,
+    paymentId: `${input.requestId}:wage`,
+  });
+  if (!plan.accepted || plan.payload.amount !== o.content.amountCents) return undefined;
+  return {
+    worldEvents: [
+      createEventEnvelope({
+        id: `${input.requestId}:paid`,
+        simulationId: input.manifest.simulationId,
+        type: 'MigrantWagePaid' as const,
+        sequence: input.state.worldSequence + 1,
+        occurredAt: input.state.world.clock.now,
+        payload: plan.payload,
+      }),
+    ],
+  };
+}
+
 /** Money only (a ruling, a fee), after `before`. */
 export function settleTransfers(input: {
   readonly state: OpenSocietyState;
@@ -128,17 +175,19 @@ export function settleTransfers(input: {
 const legText = (leg: AgreementLeg) =>
   leg.kind === 'pay'
     ? `pay ${yuanText(leg.amountCents)}`
-    : leg.kind === 'deliver'
-      ? `deliver ${leg.quantity} ${leg.commodity}`
-      : leg.kind === 'employ'
-        ? `employ at ${leg.enterpriseId} as ${leg.occupation} for ${yuanText(leg.dailyCents)} a day`
-        : leg.kind === 'act'
-          ? leg.summary
-          : leg.kind === 'habit'
+    : leg.kind === 'pay-every'
+      ? `pay ${yuanText(leg.amountCents)} every ${Math.round(leg.everyMs / 3_600_000)}h`
+      : leg.kind === 'deliver'
+        ? `deliver ${leg.quantity} ${leg.commodity}`
+        : leg.kind === 'employ'
+          ? `employ at ${leg.enterpriseId} as ${leg.occupation} for ${yuanText(leg.dailyCents)} a day`
+          : leg.kind === 'act'
             ? leg.summary
-            : leg.kind === 'pledge'
-              ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
-              : leg.text;
+            : leg.kind === 'habit'
+              ? leg.summary
+              : leg.kind === 'pledge'
+                ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
+                : leg.text;
 
 /** The lien a property security right registers in the property registry. */
 export const securityLienId = (securityId: string) => `lien:security:${securityId}`;

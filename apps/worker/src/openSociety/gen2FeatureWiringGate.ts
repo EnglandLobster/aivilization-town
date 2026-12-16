@@ -604,6 +604,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'recurring-payments-v1',
+    wave: 'g2',
+    summary:
+      'Periodic agreement leg (pay-every): each period becomes an ordinary obligation; Bank menu lists every periodic payment on the resident.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/agreements/agreementCadence.ts',
+        pattern: /recurringObligationsToCreate/u,
+        note: 'Runtime creates each due period obligation and settles/defaults it in the agreements cadence',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /周期付款（约定/u,
+        note: 'Bank app lists the resident own periodic payments as facts',
+      },
+    ],
+  },
+  {
     feature: 'affordance-menu-v1',
     wave: 'g2',
     summary: 'Place and city-app action handle menus (`look` / `do`).',

@@ -73,7 +73,9 @@ import {
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import {
   enforcementEffects,
+  isMigrantWalletParty,
   mergeStepEffects,
+  migrantWageSettlementEffects,
   propertyFacts as propertyFactEffects,
   settleLegs,
   settleTransfers,
@@ -83,6 +85,7 @@ import {
 import { applyOpenSocietyEffects } from '../state';
 import { courtShareTransferFact } from '@aivilization/world';
 import { townSpendable } from './townDebt';
+import { g2Enabled } from '../g2FeatureSelection';
 
 /** The party id `actorId` may act for: themselves, an enterprise they manage, or the town public account as its representative. */
 function partyActorFor(
@@ -131,6 +134,7 @@ const decided = <T>(d: Decision<T>): Extract<Decision<T>, { ok: true }> => {
 
 /** A leg the resident wrote, sides as me/them, amounts in 元, due as a town time. */
 function writtenLeg(
+  state: OpenSocietyState,
   raw: unknown,
   index: number,
   me: string,
@@ -160,9 +164,22 @@ function writtenLeg(
       summary,
     };
   }
-  const from = raw.from === 'me' ? me : raw.from === 'them' ? them : undefined;
+  const payEvery = raw.kind === 'pay-every' || raw.kind === 'payEvery';
+  const partyRef = (value: unknown): string | undefined => {
+    if (value === 'me') return me;
+    if (value === 'them') return them;
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+  };
+  const from = payEvery
+    ? partyRef(raw.from)
+    : raw.from === 'me'
+      ? me
+      : raw.from === 'them'
+        ? them
+        : undefined;
   if (from === undefined) throw new ToolRefusal(`${at}:from-is-me-or-them`);
-  const to = from === me ? them : me;
+  const to = payEvery ? partyRef(raw.to ?? (from === them ? me : them)) : from === me ? them : me;
+  if (to === undefined) throw new ToolRefusal(`${at}:to-is-me-them-or-a-party`);
   const due =
     raw.due === undefined || raw.due === null || raw.due === ''
       ? undefined
@@ -183,6 +200,95 @@ function writtenLeg(
     if (typeof raw.commodity !== 'string' || quantity === undefined)
       throw new ToolRefusal(`${at}:commodity-and-quantity`);
     return { kind: 'deliver', from, to, commodity: raw.commodity, quantity, ...dueField };
+  }
+  if (payEvery) {
+    const enterpriseIdOf = (partyId: string): string | undefined => {
+      const prefixed = parseEnterprisePartyId(partyId);
+      if (prefixed !== undefined) return prefixed;
+      return state.world.agents[partyId] === undefined &&
+        state.world.enterprises[partyId] !== undefined
+        ? partyId
+        : undefined;
+    };
+    const knownParty = (partyId: string): boolean => {
+      if (partyId === PUBLIC_CREDITOR || state.world.agents[partyId] !== undefined) return true;
+      const enterpriseId = enterpriseIdOf(partyId);
+      return (
+        enterpriseId !== undefined && state.world.enterprises[enterpriseId]?.status === 'active'
+      );
+    };
+    if (!knownParty(from)) throw new ToolRefusal(`${at}:unknown-party`, { party: from });
+    if (!knownParty(to)) throw new ToolRefusal(`${at}:unknown-party`, { party: to });
+    const canonicalParty = (partyId: string): string => {
+      const enterpriseId = enterpriseIdOf(partyId);
+      return enterpriseId === undefined ? partyId : `enterprise:${enterpriseId}`;
+    };
+    // Every non-resident account named by a leg must be represented by one of the two signers
+    // (the proposer or the counterparty who accepts): the manager/controller of the enterprise,
+    // or the town representative for `public`.
+    const mayBind = (partyId: string): boolean => {
+      if (partyId === me || partyId === them) return true;
+      if (partyId === PUBLIC_CREDITOR)
+        return (
+          townRepresentativeOf(state.world) === me || townRepresentativeOf(state.world) === them
+        );
+      const enterpriseId = enterpriseIdOf(partyId);
+      if (enterpriseId === undefined) return false;
+      const enterprise = state.world.enterprises[enterpriseId];
+      return (
+        enterprise !== undefined &&
+        enterprise.status === 'active' &&
+        (enterpriseMayOperate(enterprise, me, 'trade') ||
+          enterpriseMayOperate(enterprise, them, 'trade'))
+      );
+    };
+    const boundFrom = canonicalParty(from);
+    const boundTo = canonicalParty(to);
+    if (!mayBind(boundFrom) || !mayBind(boundTo))
+      throw new ToolRefusal(`${at}:from-not-yours`, {
+        note: '只有当事双方本人、所管企业的管事人或镇长代表可以约定用那个账户收付。',
+      });
+    const amountCents = readCents(raw.amount);
+    if (amountCents === undefined)
+      throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
+    const everyRaw = raw.everyDays ?? raw.every;
+    const everyDays = readQuantity(everyRaw);
+    if (everyDays === undefined)
+      throw new ToolRefusal(`${at}:pay-every-everyDays`, { example: { everyDays: 7 } });
+    const everyMs = Math.round(everyDays * dayLengthMs);
+    if (!Number.isSafeInteger(everyMs) || everyMs < 3_600_000)
+      throw new ToolRefusal(`${at}:pay-every-period`);
+    const startRaw = raw.start ?? raw.firstDue ?? raw.due;
+    const start = startRaw === undefined ? undefined : readTime(startRaw, now, dayLengthMs);
+    if (start === undefined)
+      throw new ToolRefusal(`${at}:pay-every-start`, {
+        example: '第 3 天 18:00 / 3 天后 / 明天 9:00',
+      });
+    const untilRaw = raw.until ?? raw.end;
+    const until =
+      untilRaw === undefined || untilRaw === null || untilRaw === ''
+        ? undefined
+        : readTime(untilRaw, now, dayLengthMs);
+    if (untilRaw !== undefined && untilRaw !== null && untilRaw !== '' && until === undefined)
+      throw new ToolRefusal(`${at}:pay-every-until`, { example: '第 60 天 18:00' });
+    const countRaw = raw.count;
+    let count: number | undefined;
+    if (countRaw !== undefined && countRaw !== null && countRaw !== '') {
+      const parsed = typeof countRaw === 'number' ? countRaw : Number(countRaw);
+      if (!Number.isSafeInteger(parsed) || parsed < 1)
+        throw new ToolRefusal(`${at}:pay-every-count`, { example: 6 });
+      count = parsed;
+    }
+    return {
+      kind: 'pay-every',
+      from: boundFrom,
+      to: boundTo,
+      amountCents,
+      everyMs,
+      start,
+      ...(until === undefined ? {} : { until }),
+      ...(count === undefined ? {} : { count }),
+    };
   }
   if (raw.kind === 'deed') {
     if (typeof raw.text !== 'string' || due === undefined)
@@ -224,7 +330,7 @@ function writtenLeg(
       asset: { kind: 'goods', commodity: raw.commodity, quantity },
     };
   }
-  throw new ToolRefusal(`${at}:kind-is-pay-deliver-deed-or-pledge`);
+  throw new ToolRefusal(`${at}:kind-is-pay-deliver-deed-pledge-habit-or-pay-every`);
 }
 
 /** Template values read by each parameter's unit. */
@@ -522,8 +628,13 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
         legs = employingFirm(state, filled.legs, actorId);
       } else {
         if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
-        legs = args.legs.map((leg, i) => writtenLeg(leg, i, actorId, to, at, dayLengthMs));
+        legs = args.legs.map((leg, i) => writtenLeg(state, leg, i, actorId, to, at, dayLengthMs));
       }
+      if (
+        legs.some((leg) => leg.kind === 'pay-every') &&
+        !g2Enabled(manifest, 'recurring-payments-v1')
+      )
+        throw new ToolRefusal('agreement:pay-every-not-enabled');
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
       // keeper's own habit at county-slaughter). Refused with the places the words may mean.
@@ -707,6 +818,19 @@ function executeAgreementCallInner(input: AgreementToolInput): ToolExecution {
         throw new ToolRefusal('obligation:wages-are-settled-on-payday', {
           note: 'The town pays the wages the firm owes on each payday; the worker can claim earned wages in 职场 any time.',
         });
+      if (o.content.kind === 'money' && isMigrantWalletParty(state, o.creditorId)) {
+        const paid = migrantWageSettlementEffects({
+          state,
+          manifest,
+          obligation: o,
+          requestId,
+        });
+        if (paid === undefined) throw new ToolRefusal('not-enough-money');
+        return {
+          data: { ref: o.id, status: 'fulfilled' },
+          effects: mergeStepEffects({ agreementEvents: d.events }, paid),
+        };
+      }
       const leg: AgreementLeg =
         o.content.kind === 'money'
           ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }

@@ -41,6 +41,16 @@ export type TemplateShape = {
         readonly until: string;
       }
     | {
+        /** Periodic payment: every `everyDays` days from `start` through `until` or for `count` times. */
+        readonly kind: 'pay-every';
+        readonly from: Side;
+        readonly amount: string;
+        readonly everyDays: string;
+        readonly start: string;
+        readonly until?: string;
+        readonly count?: string;
+      }
+    | {
         readonly kind: 'pledge';
         readonly from: Side;
         /** Goods: a commodity and a quantity; or a property. */
@@ -114,6 +124,16 @@ export function instantiateTemplate(
           dailyCents: num(leg.wage),
           everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
           until: num(leg.until),
+        };
+      if (leg.kind === 'pay-every')
+        return {
+          kind: 'pay-every',
+          ...side(leg.from),
+          amountCents: num(leg.amount),
+          everyMs: Math.round(num(leg.everyDays) * dayLengthMs),
+          start: num(leg.start),
+          ...(leg.until === undefined ? {} : { until: num(leg.until) }),
+          ...(leg.count === undefined ? {} : { count: num(leg.count) }),
         };
       if (leg.kind === 'pledge')
         return {

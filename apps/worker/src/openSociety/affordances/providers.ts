@@ -33,6 +33,7 @@ import {
   joinEnterpriseRefusal,
   laborEffortBudgetRefusal,
   payDividendRefusal,
+  parseEnterprisePartyId,
   postEnterpriseJobRefusal,
   productRecordOf,
   propertyRegistryOf,
@@ -69,7 +70,9 @@ import { householdProposeRefusal } from '../household/householdTools';
 import { residenceRightAt } from '../housing/residencePermit';
 import { propertyShareOf } from '@aivilization/premises';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { townRepresentativeOf } from '../agreements/agreementPolicy';
+import { partyIdsFor, townRepresentativeOf } from '../agreements/agreementPolicy';
+import { g2Enabled } from '../g2FeatureSelection';
+import { recurringPaymentsOf } from '@aivilization/agreements';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
 import { readCents, readTime, timeText, yuanText } from '../units/humanUnits';
@@ -3177,31 +3180,62 @@ const family: AffordanceProvider = {
           });
         }
       }
+    const recurring = g2Enabled(c.manifest, 'recurring-payments-v1');
     for (const p of partnerships) {
       const partner = p.memberIds.find((id) => id !== me)!;
-      out.push({
-        identity: ['family-cost-share', p.id],
-        snapshot: [],
-        label: `和伴侣 ${nameOf(c, partner)}（${partner}）对半分摊家里的开销：amount=每 7 天一期的总额（元），when=第一期什么时候；对方签了才生效，到期各从自己账上付一半`,
-        needs: 'amount',
-        asks: ['when'],
-        call: ({ amountCents, when }) => {
-          const dueAt = readTime(when, w.clock.now, day);
-          if (dueAt === undefined)
-            throw new ToolRefusal('when-unreadable', { example: '第 3 天 18:00' });
-          return {
-            name: 'household.agree',
-            arguments: {
-              householdId: p.id,
-              kind: 'cost-share',
-              amount: amountCents / 100,
-              dueAt,
-              intervalMs: 7 * day,
-              share: 0.5,
-            },
-          };
-        },
-      });
+      if (recurring) {
+        out.push({
+          identity: ['family-cost-share', p.id],
+          snapshot: [],
+          label: `和伴侣 ${nameOf(c, partner)}（${partner}）对半分摊家里的开销：amount=你每 7 天付给对方的自己那一半（元），when=第一期什么时候；对方答应才生效，到期自动从你账上付，付不出记违约、可起诉`,
+          needs: 'amount',
+          asks: ['when'],
+          call: ({ amountCents, when }) => {
+            const dueAt = readTime(when, w.clock.now, day);
+            if (dueAt === undefined)
+              throw new ToolRefusal('when-unreadable', { example: '3 天后' });
+            return {
+              name: 'agreements.propose',
+              arguments: {
+                to: partner,
+                text: `和${nameOf(c, partner)}分摊家里的开销：从 ${timeText(dueAt, day)} 起每 7 天付给对方 ${amountCents / 100} 元`,
+                legs: [
+                  {
+                    kind: 'pay-every',
+                    from: 'me',
+                    amount: `${amountCents / 100} 元`,
+                    everyDays: 7,
+                    start: dueAt,
+                  },
+                ],
+              },
+            };
+          },
+        });
+      } else
+        out.push({
+          identity: ['family-cost-share', p.id],
+          snapshot: [],
+          label: `和伴侣 ${nameOf(c, partner)}（${partner}）对半分摊家里的开销：amount=每 7 天一期的总额（元），when=第一期什么时候；对方签了才生效，到期各从自己账上付一半`,
+          needs: 'amount',
+          asks: ['when'],
+          call: ({ amountCents, when }) => {
+            const dueAt = readTime(when, w.clock.now, day);
+            if (dueAt === undefined)
+              throw new ToolRefusal('when-unreadable', { example: '第 3 天 18:00' });
+            return {
+              name: 'household.agree',
+              arguments: {
+                householdId: p.id,
+                kind: 'cost-share',
+                amount: amountCents / 100,
+                dueAt,
+                intervalMs: 7 * day,
+                share: 0.5,
+              },
+            };
+          },
+        });
     }
     // Becoming family is proposed at someone's home, face to face (not across a crowded market).
     const place = placeOf(c);
@@ -3428,30 +3462,35 @@ const migrantWork: AffordanceProvider = {
   apps: {
     职场: (c) => {
       const out: Affordance[] = [];
+      const recurring = g2Enabled(c.manifest, 'recurring-payments-v1');
       for (const m of migrantsInTown(c)) {
         const open = m.employments.filter((e) => e.to === undefined);
         const mine = open.find((e) => e.employerId === c.actorId);
         if (mine !== undefined) {
-          out.push({
-            identity: ['migrant-pay', m.visitorId, mine.contractId],
-            snapshot: [mine.wagePerDay],
-            unitPriceCents: mine.wagePerDay,
-            priceSide: 'pay',
-            label: `给外来务工的 ${m.visitorId}（${m.occupation}）发工钱，每天 ${yuanText(mine.wagePerDay)}，从你账上付（数量写天数）`,
-            needs: 'quantity',
-            call: ({ quantity }) =>
-              feature('migrant.pay', {
-                visitorId: m.visitorId,
-                days: Math.max(1, Math.floor(quantity)),
-              }),
-          });
+          // New g2 towns settle the day wage automatically as a pay-every agreement leg.
+          if (!recurring)
+            out.push({
+              identity: ['migrant-pay', m.visitorId, mine.contractId],
+              snapshot: [mine.wagePerDay],
+              unitPriceCents: mine.wagePerDay,
+              priceSide: 'pay',
+              label: `给外来务工的 ${m.visitorId}（${m.occupation}）发工钱，每天 ${yuanText(mine.wagePerDay)}，从你账上付（数量写天数）`,
+              needs: 'quantity',
+              call: ({ quantity }) =>
+                feature('migrant.pay', {
+                  visitorId: m.visitorId,
+                  days: Math.max(1, Math.floor(quantity)),
+                }),
+            });
           continue;
         }
         if (open.length > 0 || offeredTo(c, m.visitorId, 'migrant.hire')) continue;
         out.push({
           identity: ['migrant-hire', m.visitorId],
           snapshot: [],
-          label: `请外来务工的 ${m.visitorId}（${m.occupation}）给你干活：amount=每天工钱（元），从你自己账上付；对方答应才算`,
+          label: recurring
+            ? `请外来务工的 ${m.visitorId}（${m.occupation}）给你干活：amount=每天工钱（元），从你自己账上付，每天自动结一期工钱；对方答应才算`
+            : `请外来务工的 ${m.visitorId}（${m.occupation}）给你干活：amount=每天工钱（元），从你自己账上付；对方答应才算`,
           needs: 'amount',
           call: ({ amountCents }) =>
             feature('migrant.hire', {
@@ -3549,6 +3588,53 @@ const housing: AffordanceProvider = {
             },
           },
         }),
+      });
+    const dayMs = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+    const monthlyTerms = c.policies.residentialAssignment?.permit;
+    const ownsHere =
+      monthlyTerms !== undefined &&
+      homeTitlesOf(w, monthlyTerms, c.actorId).some((home) => home.locationId === place);
+    if (
+      g2Enabled(c.manifest, 'recurring-payments-v1') &&
+      ownsHere &&
+      place === agent.residenceLocationId &&
+      s !== undefined
+    )
+      out.push({
+        identity: ['let-room-monthly', place],
+        snapshot: [],
+        label: `按月出租你在这里的房子/房间（${w.locations[place]?.name ?? place}）给一个人：to=租客 ID，amount=每月房租（元），when=租到什么时候（如 90 天后）；租客答应后每 30 天自动付你一期，付不出记违约、可起诉`,
+        needs: 'amount',
+        asks: ['to', 'when'],
+        call: ({ amountCents, to, when }) => {
+          const leaseEnd = readTime(when, w.clock.now, dayMs);
+          if (leaseEnd === undefined || leaseEnd <= w.clock.now)
+            throw new ToolRefusal('when-unreadable', { example: '90 天后' });
+          const firstDue = Math.min(w.clock.now + 30 * dayMs, leaseEnd);
+          return {
+            name: 'agreements.propose',
+            arguments: {
+              to,
+              text: `把我在${w.locations[place]?.name ?? place}的一间屋租给你住到 ${when}，每月房租 ${amountCents / 100} 元，每 30 天付一期`,
+              legs: [
+                {
+                  kind: 'deed',
+                  from: 'me',
+                  text: `让你住在${place}到 ${when}`,
+                  due: leaseEnd,
+                },
+                {
+                  kind: 'pay-every',
+                  from: 'them',
+                  amount: `${amountCents / 100} 元`,
+                  everyDays: 30,
+                  start: firstDue,
+                  until: leaseEnd,
+                },
+              ],
+            },
+          };
+        },
       });
     // opening-tenure-v1: one's own home here (a building title on a home in this residence) can
     // be sold (property-transfer-v1: money and title move together when the buyer accepts) or
@@ -3884,6 +3970,59 @@ const square: AffordanceProvider = {
 };
 
 /**
+ * Every periodic payment on the resident's own agreements, in 银行: who pays whom, how much, when
+ * the next period is due and how many remain. Facts only; clicking opens the agreement record.
+ */
+const recurringPayments: AffordanceProvider = {
+  id: 'recurring-payments',
+  apps: {
+    银行: (c) => {
+      if (!g2Enabled(c.manifest, 'recurring-payments-v1')) return [];
+      const s = c.state.agreements;
+      if (s === undefined) return [];
+      const day = c.policies.calendar?.dayLengthMs ?? 86_400_000;
+      const now = c.state.world.clock.now;
+      const partyLabel = (id: string): string => {
+        const enterpriseId = parseEnterprisePartyId(id);
+        if (enterpriseId !== undefined) {
+          const enterprise = c.state.world.enterprises[enterpriseId];
+          return enterprise === undefined ? id : `${enterprise.name}（${id}）`;
+        }
+        if (id === PUBLIC_CREDITOR) return '镇公共账户（public）';
+        return `${nameOf(c, id)}（${id}）`;
+      };
+      const seen = new Set<string>();
+      const facts = partyIdsFor(c.state, c.actorId)
+        .flatMap((partyId) => recurringPaymentsOf(s, partyId))
+        .filter((fact) => {
+          const key = `${fact.agreementId}:${fact.legIndex}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            a.nextDue - b.nextDue ||
+            a.agreementId.localeCompare(b.agreementId, 'en') ||
+            a.legIndex - b.legIndex,
+        );
+      return facts.map((fact): Affordance => {
+        const everyDays = Math.round(fact.everyMs / day);
+        const remaining = fact.remaining === undefined ? '长期（未定期）' : `${fact.remaining} 次`;
+        const from = partyLabel(fact.from);
+        const to = partyLabel(fact.to);
+        return {
+          identity: ['recurring-payment', fact.agreementId, fact.legIndex],
+          snapshot: [fact.nextDue, fact.remaining ?? -1],
+          label: `周期付款（约定 ${fact.agreementId}）：${from} 付给 ${to}，每 ${everyDays} 天 ${yuanText(fact.amountCents)}；下次 ${timeText(fact.nextDue, day)}；还剩 ${remaining}${fact.nextDue <= now ? '（已到期）' : ''}`,
+          call: () => ({ name: 'agreements.read', arguments: { ref: fact.agreementId } }),
+        };
+      });
+    },
+  },
+};
+
+/**
  * The answers to what waits for the resident: `do` runs them from any menu; the waiting lines
  * name their handles. Listed after every place action (the brief shows them with the offer).
  */
@@ -3896,6 +4035,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   commonsProvider,
   banking,
   borrowing,
+  recurringPayments,
   market,
   ownGoods,
   jobs,

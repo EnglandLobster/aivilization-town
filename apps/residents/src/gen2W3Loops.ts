@@ -285,14 +285,20 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       h.record('外来务工者答应雇佣', hired.ok, hired.ok ? '已受雇' : `${hired.error}`);
       if (!hired.ok) return { ok: false, step: '外来务工者答应雇佣', reason: `${hired.error}` };
 
-      const pay = await h.pickAndDo(host, {
-        step: '雇主发薪入外来者钱包',
-        app: '职场',
-        more: true,
-        match: /^给外来务工的 /u,
-        quantity: '5',
-      });
-      if (!pay.ok) return { ok: false, step: '雇主发薪入外来者钱包', reason: 'pay-failed' };
+      // The day wage now settles automatically each day from the pay-every agreement leg.
+      const wage = Object.values(h.runtime.state.agreements?.agreements ?? {}).find(
+        (a) => a.status === 'accepted' && a.counterpartyId === visitor,
+      );
+      const wageLeg = wage?.legs.find((leg) => leg.kind === 'pay-every');
+      const firstWage =
+        wage === undefined || wageLeg === undefined
+          ? undefined
+          : h.runtime.state.agreements?.obligations[
+              `${wage.id}.${wage.legs.indexOf(wageLeg) + 1}.1`
+            ];
+      if (firstWage === undefined)
+        return { ok: false, step: '雇主按天付工钱约定', reason: 'no-wage-obligation' };
+      h.advanceTo(firstWage.dueAt + 60_000);
 
       const home = h.agent(host).residenceLocationId;
       if (home === null || home === undefined)

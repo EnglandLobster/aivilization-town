@@ -40,8 +40,11 @@ export function tenanciesInForce(
     .filter(
       (a) =>
         a.status === 'accepted' &&
-        a.templateId === 'rent' &&
         a.counterpartyId === tenantId &&
+        (a.templateId === 'rent' ||
+          a.legs.some(
+            (leg) => leg.kind === 'pay-every' && leg.from === tenantId && leg.to === a.proposerId,
+          )) &&
         owed.has(`${a.id}|${a.proposerId}`),
     )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))

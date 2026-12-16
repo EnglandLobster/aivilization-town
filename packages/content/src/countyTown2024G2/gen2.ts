@@ -249,6 +249,52 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
   // use-right order (S5/S6), not an agreements-v1 template. Opening tenancies and generation-1
   // towns keep their historical records/replay paths untouched.
   {
+    id: 'pay-every',
+    label: '定期付款（每 N 天付一次，到某日为止）',
+    description:
+      '你从某天开始，每过 N 天付给对方一笔钱，到约定的日期为止；付款日到期自动从你账上付，付不出在宽限期后记违约，可被宽限、豁免或起诉。',
+    example: '从第 3 天起每 7 天付给李四 150 元，到第 60 天为止',
+    parameters: [
+      { name: 'amount', label: '每次金额（元）', unit: 'yuan' },
+      { name: 'everyDays', label: '每几天付一次', unit: 'quantity' },
+      { name: 'start', label: '第一次付款时间', unit: 'time' },
+      { name: 'until', label: '付到什么时候（含当日）', unit: 'time' },
+    ],
+    legs: [
+      {
+        kind: 'pay-every',
+        from: 'proposer',
+        amount: '$amount',
+        everyDays: '$everyDays',
+        start: '$start',
+        until: '$until',
+      },
+    ],
+  },
+  {
+    id: 'pay-every-times',
+    label: '定期付款（每 N 天付一次，共付几次）',
+    description:
+      '你从某天开始，每过 N 天付给对方一笔钱，共付约定的次数；付款日到期自动从你账上付，付不出在宽限期后记违约，可被宽限、豁免或起诉。',
+    example: '从第 3 天起每 30 天付给李四 500 元，共付 6 次',
+    parameters: [
+      { name: 'amount', label: '每次金额（元）', unit: 'yuan' },
+      { name: 'everyDays', label: '每几天付一次', unit: 'quantity' },
+      { name: 'start', label: '第一次付款时间', unit: 'time' },
+      { name: 'count', label: '共付几次', unit: 'quantity' },
+    ],
+    legs: [
+      {
+        kind: 'pay-every',
+        from: 'proposer',
+        amount: '$amount',
+        everyDays: '$everyDays',
+        start: '$start',
+        count: '$count',
+      },
+    ],
+  },
+  {
     id: 'meet',
     label: '约见',
     description: '双方答应在某时某地见面。',
@@ -301,6 +347,7 @@ export const GEN2_CLAUSES: Gen2Terms = {
     // treasury, so the town keeps paying its posts (repository choice).
     townDebt: { version: 'town-debt-v1', installmentHours: 24, treasuryShareBps: 5_000 },
   },
+  recurringPayments: { version: 'recurring-payments-v1' },
   affordances: { version: 'affordance-menu-v1', maxItems: 7 },
   habits: {
     version: 'habit-v2',

@@ -44,7 +44,7 @@ import {
   utilityNetworkLedgerOf,
   type W3CityProjectionState,
 } from '@aivilization/world';
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 import { conflictingUseRight } from '@aivilization/services';
 import {
   consentGate,
@@ -56,6 +56,8 @@ import { readSubscriptionsFamily } from './city/cityState';
 import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
 import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
+import { g2Enabled } from './g2FeatureSelection';
+import type { AgreementLeg } from '@aivilization/agreements';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
@@ -672,11 +674,31 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
     return refuse('migrant:hire-payload');
   if (context.actorId !== visitorId && context.actorId !== employerId)
     return refuse('migrant:not-a-party');
+  // The feature payload boundary has already read the day wage in 元 into whole cents.
+  const wagePerDayCents = roundCents(wagePerDay);
+  if (!Number.isSafeInteger(wagePerDayCents) || wagePerDayCents <= 0)
+    return refuse('migrant:hire-payload');
+  const recurring = g2Enabled(context.manifest, 'recurring-payments-v1');
+  const dayMs = 86_400_000;
+  const extraLegs: readonly AgreementLeg[] = recurring
+    ? [
+        {
+          kind: 'pay-every',
+          from: employerId,
+          to: visitorId,
+          amountCents: wagePerDayCents,
+          everyMs: dayMs,
+          // The offer lapses within a day, so acceptance is before this first payday.
+          start: context.state.world.clock.now + dayMs,
+        },
+      ]
+    : [];
   const gate = consentGate(
     context,
     'migrant.hire',
     context.actorId === visitorId ? employerId : visitorId,
     { visitorId, employerId, wagePerDay },
+    extraLegs,
   );
   if (!gate.ready) return gate.outcome;
   const plan = planMigrantEmployment({
@@ -684,7 +706,7 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
     visitorId,
     employerId,
     contractId: `${context.requestId}:employment`,
-    wagePerDay,
+    wagePerDay: wagePerDayCents,
   });
   if (!plan.accepted) return refuse(plan.reason);
   return worldCommit(
@@ -696,6 +718,7 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
 }
 
 function migrantPay(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (g2Enabled(context.manifest, 'recurring-payments-v1')) return refuse('migrant:pay-retired');
   const visitorId = context.payload['visitorId'];
   const days = context.payload['days'];
   if (!isName(visitorId) || !isWhole(days)) return refuse('migrant:pay-payload');

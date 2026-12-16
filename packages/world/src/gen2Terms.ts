@@ -118,6 +118,16 @@ export type AgreementTemplateLeg =
       readonly commodity?: string;
       readonly quantity?: string;
       readonly property?: string;
+    }
+  | {
+      /** A periodic payment: every `everyDays` days from `start` through `until` or `count` times. */
+      readonly kind: 'pay-every';
+      readonly from: AgreementSide;
+      readonly amount: string;
+      readonly everyDays: string;
+      readonly start: string;
+      readonly until?: string;
+      readonly count?: string;
     };
 
 /** A template parameter the proposer fills in: its unit decides how it is read and shown. */
@@ -577,6 +587,12 @@ export type Gen2Terms = {
   readonly memory?: { readonly version: 'resident-memory-v2' };
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
+  /**
+   * `recurring-payments-v1`: the `pay-every` agreement leg (periodic payments whose each period
+   * becomes an ordinary obligation, with default, forgiveness, extension and court). A definition
+   * without the clause keeps the old household cost-share register and migrant daily-wage cadence.
+   */
+  readonly recurringPayments?: { readonly version: 'recurring-payments-v1' };
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -606,6 +622,7 @@ export const GEN2_TERM_CLAUSES = [
   'memory',
   'stateOwned',
   'governance',
+  'recurringPayments',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -682,6 +699,12 @@ function assertTemplate(template: AgreementTemplate): void {
         reference(leg.commodity, 'commodity');
         reference(leg.quantity, 'quantity');
       }
+    } else if (leg.kind === 'pay-every') {
+      for (const field of ['amount', 'everyDays', 'start'] as const) reference(leg[field], field);
+      if (leg.until !== undefined) reference(leg.until, 'until');
+      if (leg.count !== undefined) reference(leg.count, 'count');
+      if (leg.until === undefined && leg.count === undefined)
+        throw at('pay-every-needs-until-or-count');
     } else throw at('leg-kind');
   }
 }
@@ -828,6 +851,13 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (aging !== undefined) {
     if (!isRecord(aging) || aging.version !== 'life-course-aging-v2')
       throw new Error('aging:version');
+  }
+  if (terms.recurringPayments !== undefined) {
+    if (
+      !isRecord(terms.recurringPayments) ||
+      terms.recurringPayments.version !== 'recurring-payments-v1'
+    )
+      throw new Error('recurringPayments:version');
   }
   const o = terms.opening;
   if (o !== undefined) {

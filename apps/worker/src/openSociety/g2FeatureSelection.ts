@@ -14,6 +14,7 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2 === undefined) return [];
   const on = new Set<G2FeatureKey>();
   if (gen2.agreements !== undefined) on.add('agreements-v1');
+  if (gen2.recurringPayments !== undefined) on.add('recurring-payments-v1');
   if (gen2.affordances !== undefined) on.add('affordance-menu-v1');
   if (gen2.habits !== undefined) on.add('habit-v2');
   if (gen2.units !== undefined) on.add('human-units-v1');

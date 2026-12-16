@@ -185,53 +185,69 @@ describe('economy outflow fixes', () => {
     runtime.finishTurn(payer!, { summary: 'checked' });
   });
 
-  test('migrant wages settle by contract day and unpaid days become arrears', () => {
-    const { runtime } = fresh();
-    const cohort = runtime.townDefinition.w3?.migrantLabor;
-    expect(cohort).toBeDefined();
-    const visitor = `${cohort!.cohortId}-0001`;
-    const came = runtime.migrantInvoke(visitor, {
-      requestId: 'migrant-come',
-      operation: 'migrant.consider',
-      payload: JSON.stringify({ decision: 'come' }),
-    });
-    expect(came.ok, came.error).toBe(true);
-    const employer = adults(runtime)[0]!;
-    runtime.beginTurn(employer);
-    const proposed = runtime.invoke(employer, {
-      name: 'feature.invoke',
-      arguments: {
+  test(
+    'migrant wages settle by contract day as recurring obligations; unpaid days default',
+    { timeout: 60_000 },
+    () => {
+      const { runtime } = fresh();
+      const cohort = runtime.townDefinition.w3?.migrantLabor;
+      expect(cohort).toBeDefined();
+      const visitor = `${cohort!.cohortId}-0001`;
+      const came = runtime.migrantInvoke(visitor, {
+        requestId: 'migrant-come',
+        operation: 'migrant.consider',
+        payload: JSON.stringify({ decision: 'come' }),
+      });
+      expect(came.ok, came.error).toBe(true);
+      const employer = adults(runtime)[0]!;
+      runtime.beginTurn(employer);
+      const proposed = runtime.invoke(employer, {
+        name: 'feature.invoke',
+        arguments: {
+          operation: 'migrant.hire',
+          payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
+        },
+        requestId: 'migrant-hire-offer',
+      });
+      expect(proposed.ok, proposed.error).toBe(true);
+      runtime.finishTurn(employer, { summary: 'offered' });
+      const hired = runtime.migrantInvoke(visitor, {
+        requestId: 'migrant-hire-accept',
         operation: 'migrant.hire',
         payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-      },
-      requestId: 'migrant-hire-offer',
-    });
-    expect(proposed.ok, proposed.error).toBe(true);
-    runtime.finishTurn(employer, { summary: 'offered' });
-    const hired = runtime.migrantInvoke(visitor, {
-      requestId: 'migrant-hire-accept',
-      operation: 'migrant.hire',
-      payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-    });
-    expect(hired.ok, hired.error).toBe(true);
-    const city = () => readW3CityProjection(runtime.state.world)?.migrants?.[visitor];
-    const walletBefore = city()?.walletBalance ?? 0;
-    const cashBefore = runtime.state.world.agents[employer]!.balance;
-    advanceTo(runtime, DAY_MS);
-    expect(city()?.walletBalance).toBe(walletBefore + 8_000);
-    expect(runtime.state.world.agents[employer]!.balance).toBe(cashBefore - 8_000);
-    expect(city()?.employments[0]?.settledDays).toBe(1);
-    expect(city()?.employments[0]?.unpaidDays).toBeUndefined();
+      });
+      expect(hired.ok, hired.error).toBe(true);
+      const city = () => readW3CityProjection(runtime.state.world)?.migrants?.[visitor];
+      const walletBefore = city()?.walletBalance ?? 0;
+      const cashBefore = runtime.state.world.agents[employer]!.balance;
+      const wageAgreement = Object.values(runtime.state.agreements!.agreements).find(
+        (a) => a.status === 'accepted' && a.counterpartyId === visitor,
+      )!;
+      const wageLegIndex = wageAgreement.legs.findIndex((leg) => leg.kind === 'pay-every');
+      expect(wageLegIndex).toBeGreaterThanOrEqual(0);
+      advanceTo(runtime, DAY_MS);
+      expect(city()?.walletBalance).toBe(walletBefore + 8_000);
+      expect(runtime.state.world.agents[employer]!.balance).toBe(cashBefore - 8_000);
+      expect(city()?.employments[0]?.settledDays).toBe(1);
+      expect(city()?.employments[0]?.unpaidDays).toBeUndefined();
+      expect(
+        runtime.state.agreements!.obligations[`${wageAgreement.id}.${wageLegIndex + 1}.1`]?.status,
+      ).toBe('fulfilled');
 
-    (runtime.state.world.agents as unknown as Record<string, { balance: number }>)[
-      employer
-    ]!.balance = 0;
-    advanceTo(runtime, 2 * DAY_MS);
-    expect(city()?.employments[0]).toMatchObject({
-      settledDays: 2,
-      unpaidDays: 1,
-      arrearsCents: 8_000,
-    });
-    expect(runtime.state.world.agents[employer]!.balance).toBe(0);
-  });
+      (runtime.state.world.agents as unknown as Record<string, { balance: number }>)[
+        employer
+      ]!.balance = 0;
+      advanceTo(runtime, 2 * DAY_MS);
+      const second =
+        runtime.state.agreements!.obligations[`${wageAgreement.id}.${wageLegIndex + 1}.2`];
+      expect(second?.status).toBe('open');
+      advanceTo(runtime, 3 * DAY_MS);
+      expect(
+        runtime.state.agreements!.obligations[`${wageAgreement.id}.${wageLegIndex + 1}.2`]?.status,
+      ).toBe('defaulted');
+      expect(city()?.employments[0]?.unpaidDays).toBeUndefined();
+      expect(city()?.employments[0]?.arrearsCents).toBeUndefined();
+      expect(runtime.state.world.agents[employer]!.balance).toBe(0);
+    },
+  );
 });

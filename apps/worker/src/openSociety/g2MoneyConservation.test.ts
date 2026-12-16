@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
-import { forEachCommittedRecord } from './journal';
+import { digest, forEachCommittedRecord } from './journal';
 import { committedWorldEventFlows } from './moneyBoundaryFlows';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -137,6 +137,75 @@ describe('county-g2 idle money conservation gate', () => {
       },
     );
   }
+
+  test(
+    'county-g2 (150 residents) idling 7 days conserves money and replays to the same state',
+    { timeout: 900_000 },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'g2-money-conservation-150-7d-'));
+      let runtime: OpenSocietyRuntime | undefined;
+      try {
+        const manifest = createTownManifest({
+          profile: 'county-g2',
+          count: 150,
+          seed: 'money-conservation-7d',
+          ...townV2LifeFeatures(1),
+        });
+        runtime = new OpenSocietyRuntime(dir, manifest);
+        const startMoney = runtime.state.world.moneySupply;
+        const startSequence = runtime.state.revision;
+        expect(domesticCirculatingMoney(runtime.state)).toBe(startMoney);
+
+        advanceIdleHours(runtime, 7 * 24);
+
+        const endMoney = runtime.state.world.moneySupply;
+        const moneyDelta = endMoney - startMoney;
+        expect(domesticCirculatingMoney(runtime.state)).toBe(endMoney);
+
+        const bop = balanceOfPaymentsOfTown(dir);
+        expect(bop.reconciliation.reconciled).toBe(true);
+        expect(bop.reconciliation.residual).toBe(0);
+        expect(bop.reconciliation.moneySupplyChange).toBe(moneyDelta);
+        expect(bop.reconciliation.boundaryNet).toBe(moneyDelta);
+        expect(bop.monetaryAuthority.net).toBe(0);
+        expect(bop.unclassified.count).toBe(0);
+        expect(bop.unclassified.amount).toBe(0);
+        expect(bop.totals.net + bop.monetaryAuthority.net).toBe(moneyDelta);
+
+        let landValueUpdated = 0;
+        let upkeepTotal = 0;
+        let upkeepEventsReplaced = 0;
+        forEachCommittedRecord(dir, (record) => {
+          if (record.sequence <= startSequence) return;
+          for (const event of record.worldEvents ?? []) {
+            if (event.type === 'RegionalLandValueUpdated') landValueUpdated += 1;
+            if (event.type === 'ResidentTimeSettled') {
+              for (const amount of Object.values(event.payload.upkeep)) upkeepTotal += amount;
+              upkeepEventsReplaced += event.payload.replaced.ResidentialUpkeepCharged ?? 0;
+            }
+          }
+        });
+        expect(landValueUpdated).toBeGreaterThanOrEqual(7);
+        expect(upkeepTotal).toBe(0);
+        expect(upkeepEventsReplaced).toBe(0);
+
+        const live = digest(runtime.state);
+        expect(runtime.journal.verifyFromGenesis().commits).toBe(runtime.state.revision);
+        runtime.close();
+        runtime = undefined;
+        const reopened = new OpenSocietyRuntime(dir, manifest);
+        try {
+          expect(digest(reopened.state)).toBe(live);
+          expect(reopened.journal.verifyFromGenesis().commits).toBe(reopened.state.revision);
+        } finally {
+          reopened.close();
+        }
+      } finally {
+        runtime?.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   test('PassersByServed inflows classify as external services rather than unclassified', () => {
     const dir = mkdtempSync(join(tmpdir(), 'g2-passers-bop-'));

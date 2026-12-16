@@ -1,6 +1,9 @@
 import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import type { OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
 
@@ -70,4 +73,22 @@ export function townRepresentativeOf(world: WorldProjection): string | undefined
     if (holder !== undefined) return holder;
   }
   return undefined;
+}
+
+/**
+ * The account parties `actorId` may bind in a contract: themselves, the active enterprises they
+ * manage, and the town public account when they are its representative (the mayor). Menu/read
+ * models use the same set as the write boundary so a manager or mayor sees what they signed.
+ */
+export function partyIdsFor(state: OpenSocietyState, actorId: string): string[] {
+  const ids = [actorId];
+  if (townRepresentativeOf(state.world) === actorId) ids.push(PUBLIC_CREDITOR);
+  const enterprises = Object.values(state.world.enterprises)
+    .filter(
+      (enterprise) =>
+        enterprise.status === 'active' && enterpriseMayOperate(enterprise, actorId, 'trade'),
+    )
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  for (const enterprise of enterprises) ids.push(`enterprise:${enterprise.enterpriseId}`);
+  return ids;
 }

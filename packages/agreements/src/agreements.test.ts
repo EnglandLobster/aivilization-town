@@ -9,6 +9,9 @@ import {
   obligationDefaulted,
   obligationsToSettle,
   proposeAgreement,
+  recurringNextBoundary,
+  recurringObligationsToCreate,
+  recurringPaymentsOf,
   respondToAgreement,
   ruleCase,
   wagesSettled,
@@ -305,5 +308,169 @@ describe('agreements-v1 domain', () => {
     expect(wagesSettled(s.obligations['a1.1']!, 10 * DAY, RULES.graceMs)).toMatchObject({
       change: 'fulfilled',
     });
+  });
+
+  test('a periodic payment leg creates one obligation per period, defaults and follows creditor acts', () => {
+    const DAY = 24 * HOUR;
+    const filled = instantiateTemplate(
+      {
+        id: 'pay-every-times',
+        parameters: [
+          { name: 'amount', unit: 'yuan' },
+          { name: 'everyDays', unit: 'quantity' },
+          { name: 'start', unit: 'time' },
+          { name: 'count', unit: 'quantity' },
+        ],
+        legs: [
+          {
+            kind: 'pay-every',
+            from: 'proposer',
+            amount: '$amount',
+            everyDays: '$everyDays',
+            start: '$start',
+            count: '$count',
+          },
+        ],
+      },
+      { proposerId: 'zhang', counterpartyId: 'li' },
+      { amount: 15_000, everyDays: 7, start: 7 * DAY, count: 2 },
+    );
+    if (!('legs' in filled)) throw new Error('missing');
+    let s = fold(
+      EMPTY_AGREEMENTS_STATE,
+      proposeAgreement({
+        state: EMPTY_AGREEMENTS_STATE,
+        rules: RULES,
+        id: 'a1',
+        at: 0,
+        proposerId: 'zhang',
+        counterpartyId: 'li',
+        text: '每 7 天付 150 元，共 2 次',
+        legs: filled.legs,
+      }),
+    );
+    const accepted = ok(
+      respondToAgreement({
+        state: s,
+        rules: RULES,
+        agreementId: 'a1',
+        actorId: 'li',
+        accept: true,
+        at: 1,
+      }),
+    );
+    expect(accepted.immediate).toEqual([]);
+    s = applyAgreementEvents(s, accepted.events);
+    expect(s.obligations['a1.1.1']).toMatchObject({
+      debtorId: 'zhang',
+      creditorId: 'li',
+      content: { kind: 'money', amountCents: 15_000 },
+      dueAt: 7 * DAY,
+    });
+    expect(recurringNextBoundary(s, 1)).toBe(14 * DAY);
+    expect(recurringPaymentsOf(s, 'zhang')).toEqual([
+      expect.objectContaining({
+        agreementId: 'a1',
+        amountCents: 15_000,
+        nextDue: 7 * DAY,
+        remaining: 2,
+        total: 2,
+      }),
+    ]);
+    // At the first due instant the existing obligation is due, not a duplicate.
+    expect(recurringObligationsToCreate(s, 7 * DAY, RULES.graceMs)).toEqual([]);
+    const dueFirst = obligationsToSettle(s, 7 * DAY).due[0]!;
+    expect(dueFirst.id).toBe('a1.1.1');
+    s = applyAgreementEvents(s, [
+      {
+        type: 'ObligationChanged',
+        change: 'fulfilled',
+        obligation: { ...dueFirst, status: 'fulfilled', closedAt: 7 * DAY },
+        by: 'auto',
+      },
+    ]);
+    expect(recurringNextBoundary(s, 7 * DAY)).toBe(14 * DAY);
+    const second = recurringObligationsToCreate(s, 14 * DAY, RULES.graceMs);
+    expect(second.map((o) => o.id)).toEqual(['a1.1.2']);
+    s = applyAgreementEvents(
+      s,
+      second.map((obligation) => ({
+        type: 'ObligationChanged' as const,
+        change: 'created' as const,
+        obligation,
+      })),
+    );
+    expect(obligationsToSettle(s, 14 * DAY + RULES.graceMs).lapsed.map((o) => o.id)).toEqual([
+      'a1.1.2',
+    ]);
+    s = applyAgreementEvents(s, [
+      obligationDefaulted(s.obligations['a1.1.2']!, 14 * DAY + RULES.graceMs),
+    ]);
+    expect(s.obligations['a1.1.2']!.status).toBe('defaulted');
+    expect(recurringPaymentsOf(s, 'li')[0]).toMatchObject({ remaining: 1, overdue: true });
+    // Forgiving the last period leaves nothing running.
+    s = fold(
+      s,
+      creditorActs({
+        state: s,
+        rules: RULES,
+        obligationId: 'a1.1.2',
+        actorId: 'li',
+        at: 15 * DAY,
+        act: { kind: 'forgive' },
+      }),
+    );
+    expect(recurringPaymentsOf(s, 'li')).toEqual([]);
+  });
+
+  test('a periodic leg bound by a date stops at the last due instant in that date', () => {
+    const DAY = 24 * HOUR;
+    let s = fold(
+      EMPTY_AGREEMENTS_STATE,
+      proposeAgreement({
+        state: EMPTY_AGREEMENTS_STATE,
+        rules: RULES,
+        id: 'a1',
+        at: 0,
+        proposerId: 'zhang',
+        counterpartyId: 'li',
+        text: 'every day until day 3.5',
+        legs: [
+          {
+            kind: 'pay-every',
+            from: 'zhang',
+            to: 'li',
+            amountCents: 100,
+            everyMs: DAY,
+            start: DAY,
+            until: 3.5 * DAY,
+          },
+        ],
+      }),
+    );
+    s = fold(
+      s,
+      respondToAgreement({
+        state: s,
+        rules: RULES,
+        agreementId: 'a1',
+        actorId: 'li',
+        accept: true,
+        at: 1,
+      }),
+    );
+    const created = recurringObligationsToCreate(s, 4 * DAY, RULES.graceMs);
+    expect(created.map((o) => o.id)).toEqual(['a1.1.2', 'a1.1.3']);
+    s = applyAgreementEvents(
+      s,
+      created.map((obligation) => ({
+        type: 'ObligationChanged' as const,
+        change: 'created' as const,
+        obligation,
+      })),
+    );
+    expect(recurringObligationsToCreate(s, 10 * DAY, RULES.graceMs)).toEqual([]);
+    expect(recurringNextBoundary(s, 4 * DAY)).toBeUndefined();
+    expect(recurringPaymentsOf(s, 'zhang')[0]).toMatchObject({ remaining: 3, total: 3 });
   });
 });

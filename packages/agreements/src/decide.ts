@@ -14,6 +14,7 @@ import type {
   CaseSubject,
   Obligation,
   ObligationContent,
+  RecurringPaymentFact,
   SecurityRight,
 } from './model';
 
@@ -48,7 +49,12 @@ export function legProblem(
       if (!isText(leg.operation, 96) || !isText(leg.summary, 400)) return `${at_}:act-shape`;
       continue;
     }
-    if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
+    if (leg.kind === 'pay-every') {
+      // A periodic payment may name any party able to hold an account (a resident, a firm
+      // `enterprise:<id>`, or the town `public`), not only the two who signed the agreement.
+      if (!isText(leg.from, 200) || !isText(leg.to, 200) || leg.from === leg.to)
+        return `${at_}:parties`;
+    } else if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
     if (leg.kind === 'habit') {
       if (!isRecord(leg.spec) || typeof leg.spec.kind !== 'string') return `${at_}:habit-spec`;
@@ -73,12 +79,27 @@ export function legProblem(
       // A security secures something: a later money or goods leg the grantor owes the holder.
       const secured = legs.some(
         (other) =>
-          (other.kind === 'pay' || other.kind === 'deliver') &&
-          other.from === leg.from &&
-          other.to === leg.to &&
-          other.due !== undefined,
+          ((other.kind === 'pay' || other.kind === 'deliver') &&
+            other.from === leg.from &&
+            other.to === leg.to &&
+            other.due !== undefined) ||
+          (other.kind === 'pay-every' && other.from === leg.from && other.to === leg.to),
       );
       if (!secured) return `${at_}:pledge-secures-nothing`;
+      continue;
+    }
+    if (leg.kind === 'pay-every') {
+      if (!cents(leg.amountCents)) return `${at_}:amount`;
+      if (!Number.isSafeInteger(leg.everyMs) || leg.everyMs < 3_600_000)
+        return `${at_}:pay-every-period`;
+      if (!Number.isSafeInteger(leg.start) || leg.start <= at) return `${at_}:pay-every-start`;
+      if (leg.until !== undefined && (!Number.isSafeInteger(leg.until) || leg.until < leg.start))
+        return `${at_}:pay-every-until`;
+      if (
+        leg.count !== undefined &&
+        (!Number.isSafeInteger(leg.count) || leg.count < 1 || leg.count > 1_200)
+      )
+        return `${at_}:pay-every-count`;
       continue;
     }
     if (leg.due !== undefined && (!Number.isSafeInteger(leg.due) || leg.due <= at))
@@ -228,6 +249,23 @@ export function respondToAgreement(input: {
       events.push({ type: 'ObligationChanged', change: 'created', obligation });
       return;
     }
+    if (leg.kind === 'pay-every') {
+      // The schedule is now in force and its first period is an ordinary money obligation.
+      const obligation: Obligation = {
+        id: recurringObligationId(agreement.id, index, 0),
+        source: { kind: 'agreement', id: agreement.id },
+        debtorId: leg.from,
+        creditorId: leg.to,
+        content: { kind: 'money', amountCents: leg.amountCents },
+        dueAt: leg.start,
+        graceUntil: leg.start + input.rules.graceMs,
+        status: 'open',
+        createdAt: input.at,
+      };
+      created.push(obligation);
+      events.push({ type: 'ObligationChanged', change: 'created', obligation });
+      return;
+    }
     const content = obligationContent(leg);
     if (leg.kind === 'act' || content === undefined || leg.due === undefined) {
       immediate.push(leg);
@@ -304,6 +342,191 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
         ]
       : [];
   });
+}
+
+/** One period's obligation id: `<agreementId>.<legIndex + 1>.<period + 1>`. */
+export const recurringObligationId = (
+  agreementId: string,
+  legIndex: number,
+  period: number,
+): string => `${agreementId}.${legIndex + 1}.${period + 1}`;
+
+/** The due instant of a periodic leg's period (0-based), or undefined past its term. */
+export function recurringDueAt(
+  leg: Extract<AgreementLeg, { kind: 'pay-every' }>,
+  period: number,
+): number | undefined {
+  if (!Number.isSafeInteger(period) || period < 0) return undefined;
+  if (leg.count !== undefined && period >= leg.count) return undefined;
+  const dueAt = leg.start + period * leg.everyMs;
+  if (leg.until !== undefined && dueAt > leg.until) return undefined;
+  return Number.isSafeInteger(dueAt) ? dueAt : undefined;
+}
+
+/** How many periods a periodic leg schedules, or undefined when it is open-ended. */
+export function recurringTotalPeriods(
+  leg: Extract<AgreementLeg, { kind: 'pay-every' }>,
+): number | undefined {
+  const byCount = leg.count;
+  const byUntil =
+    leg.until === undefined ? undefined : Math.floor((leg.until - leg.start) / leg.everyMs) + 1;
+  if (byCount !== undefined && byUntil !== undefined) return Math.min(byCount, byUntil);
+  return byCount ?? byUntil;
+}
+
+const periodOfObligation = (
+  agreementId: string,
+  legIndex: number,
+  id: string,
+): number | undefined => {
+  const prefix = `${agreementId}.${legIndex + 1}.`;
+  if (!id.startsWith(prefix)) return undefined;
+  const tail = id.slice(prefix.length);
+  if (!/^\d+$/u.test(tail)) return undefined;
+  const period = Number(tail) - 1;
+  return Number.isSafeInteger(period) && period >= 0 ? period : undefined;
+};
+
+/**
+ * Creates the obligations of accepted periodic-payment legs whose periods have fallen due by
+ * `at`. The caller applies these events before settling obligations at the same instant, so a
+ * period that can be paid is paid at its due instant and one that cannot stays owed and follows
+ * the ordinary grace/default path. Each period is created once (its id is deterministic).
+ */
+export function recurringObligationsToCreate(
+  state: AgreementsState,
+  at: number,
+  graceMs: number,
+): Obligation[] {
+  const out: Obligation[] = [];
+  for (const agreement of Object.values(state.agreements).sort((a, b) =>
+    a.id.localeCompare(b.id, 'en'),
+  )) {
+    if (agreement.status !== 'accepted') continue;
+    agreement.legs.forEach((leg, index) => {
+      if (leg.kind !== 'pay-every') return;
+      for (let period = 0; ; period += 1) {
+        const dueAt = recurringDueAt(leg, period);
+        if (dueAt === undefined || dueAt > at) break;
+        const id = recurringObligationId(agreement.id, index, period);
+        if (state.obligations[id] !== undefined) continue;
+        out.push({
+          id,
+          source: { kind: 'agreement', id: agreement.id },
+          debtorId: leg.from,
+          creditorId: leg.to,
+          content: { kind: 'money', amountCents: leg.amountCents },
+          dueAt,
+          graceUntil: dueAt + graceMs,
+          status: 'open',
+          createdAt: at,
+        });
+      }
+    });
+  }
+  return out;
+}
+
+/** The next periodic-payment instant after `after`, or undefined when none remains. */
+export function recurringNextBoundary(state: AgreementsState, after: number): number | undefined {
+  let next: number | undefined;
+  for (const agreement of Object.values(state.agreements)) {
+    if (agreement.status !== 'accepted') continue;
+    agreement.legs.forEach((leg, index) => {
+      if (leg.kind !== 'pay-every') return;
+      for (let period = 0; ; period += 1) {
+        const dueAt = recurringDueAt(leg, period);
+        if (dueAt === undefined) break;
+        if (state.obligations[recurringObligationId(agreement.id, index, period)] !== undefined)
+          continue;
+        if (dueAt > after && (next === undefined || dueAt < next)) next = dueAt;
+        break;
+      }
+    });
+  }
+  return next;
+}
+
+const closedObligation = (o: Obligation | undefined): boolean =>
+  o !== undefined && o.status !== 'open' && o.status !== 'defaulted';
+
+/**
+ * Every periodic payment either side of which is `partyId`, as facts: who pays whom, how much,
+ * how often, the next due instant and how many periods remain (absent when open-ended). Finished
+ * finite schedules are omitted.
+ */
+export function recurringPaymentsOf(
+  state: AgreementsState,
+  partyId: string,
+): RecurringPaymentFact[] {
+  const facts: RecurringPaymentFact[] = [];
+  for (const agreement of Object.values(state.agreements)) {
+    if (agreement.status !== 'accepted') continue;
+    agreement.legs.forEach((leg, legIndex) => {
+      if (leg.kind !== 'pay-every') return;
+      if (leg.from !== partyId && leg.to !== partyId) return;
+      const byPeriod = new Map<number, Obligation>();
+      for (const o of Object.values(state.obligations)) {
+        if (o.source.kind !== 'agreement' || o.source.id !== agreement.id) continue;
+        const period = periodOfObligation(agreement.id, legIndex, o.id);
+        if (period !== undefined) byPeriod.set(period, o);
+      }
+      const total = recurringTotalPeriods(leg);
+      const nextOwed = [...byPeriod.values()]
+        .filter((o) => !closedObligation(o))
+        .sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'))[0];
+      const firstMissing = (() => {
+        for (let period = 0; ; period += 1) {
+          const dueAt = recurringDueAt(leg, period);
+          if (dueAt === undefined) return undefined;
+          if (!byPeriod.has(period)) return { period, dueAt };
+        }
+      })();
+      const nextDue = nextOwed?.dueAt ?? firstMissing?.dueAt;
+      if (nextDue === undefined) return;
+      let remaining: number | undefined;
+      if (total !== undefined) {
+        let left = 0;
+        for (let period = 0; period < total; period += 1) {
+          if (!closedObligation(byPeriod.get(period))) left += 1;
+        }
+        if (left === 0) return;
+        remaining = left;
+      }
+      facts.push({
+        agreementId: agreement.id,
+        legIndex,
+        from: leg.from,
+        to: leg.to,
+        amountCents: leg.amountCents,
+        everyMs: leg.everyMs,
+        start: leg.start,
+        ...(leg.until === undefined ? {} : { until: leg.until }),
+        ...(leg.count === undefined ? {} : { count: leg.count }),
+        nextDue,
+        ...(nextOwed === undefined
+          ? firstMissing === undefined
+            ? {}
+            : {
+                nextObligationId: recurringObligationId(
+                  agreement.id,
+                  legIndex,
+                  firstMissing.period,
+                ),
+              }
+          : { nextObligationId: nextOwed.id }),
+        ...(remaining === undefined ? {} : { remaining }),
+        ...(total === undefined ? {} : { total }),
+        overdue: nextOwed?.status === 'defaulted',
+      });
+    });
+  }
+  return facts.sort(
+    (a, b) =>
+      a.nextDue - b.nextDue ||
+      a.agreementId.localeCompare(b.agreementId, 'en') ||
+      a.legIndex - b.legIndex,
+  );
 }
 
 /**

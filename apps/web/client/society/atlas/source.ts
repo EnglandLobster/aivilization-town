@@ -1,4 +1,4 @@
-import type { AtlasEntry, TownAtlas } from '@aivilization/observability';
+import type { AtlasDay, AtlasEntry, AtlasStreet, TownAtlas } from '@aivilization/observability';
 import { assertDocumentQuotes } from '../logic/card';
 
 export async function readAtlas(
@@ -7,11 +7,13 @@ export async function readAtlas(
   resident: string | undefined,
   signal: AbortSignal,
   town?: string,
+  layer?: AtlasStreet['layer'],
 ): Promise<TownAtlas> {
   const params = new URLSearchParams();
   if (commit !== null) params.set('commit', String(commit));
   if (resident) params.set('resident', resident);
   if (town) params.set('town', town);
+  if (layer) params.set('layer', layer);
   const response = await fetch(
     (town ? '/api/civ/atlas?' : '/observer/v1/atlas?') + params.toString(),
     {
@@ -28,10 +30,15 @@ export async function readAtlas(
         : '读取失败 · HTTP ' + response.status,
     );
   const data: unknown = await response.json();
-  return parseAtlas(data, commit, resident);
+  return parseAtlas(data, commit, resident, layer);
 }
 
-export function parseAtlas(input: unknown, commit: number | null, resident?: string): TownAtlas {
+export function parseAtlas(
+  input: unknown,
+  commit: number | null,
+  resident?: string,
+  layer?: AtlasStreet['layer'],
+): TownAtlas {
   const data = input as TownAtlas;
   if (
     !data ||
@@ -58,6 +65,21 @@ export function parseAtlas(input: unknown, commit: number | null, resident?: str
     (commit !== null && data.commit !== commit)
   )
     throw new Error('地图数据与请求的版本或提交不符。');
+  const street = data.street;
+  if (
+    (layer && !street) ||
+    (street &&
+      (street.schema !== 'atlas-street-v1' ||
+        street.layer !== layer ||
+        !Number.isSafeInteger(street.day) ||
+        [...(street.flows ?? []), ...(street.trades ?? [])].some((f) =>
+          f.refs.some((r) => r.commit > data.commit),
+        ) ||
+        (street.homes ?? []).some((h) =>
+          h.occupants.some((o) => o.since && o.since.commit > data.commit),
+        )))
+  )
+    throw Error('街区图层与回放时刻不符。');
   if (data.activityDay) {
     const d = data.activityDay;
     if (
@@ -127,4 +149,42 @@ export async function readSteps(
   )
     throw Error('回放节点与提交不符');
   return data.steps;
+}
+
+/** A parcel's records, or an address's milestones, up to the pinned commit across days. */
+export async function readLot(
+  token: string,
+  subject: { readonly parcel: string } | { readonly location: string },
+  day: number,
+  commit: number,
+  signal: AbortSignal,
+  town?: string,
+): Promise<AtlasDay> {
+  const params = new URLSearchParams({
+    ...subject,
+    day: String(day),
+    commit: String(commit),
+    view: 'history',
+  });
+  if (town) params.set('town', town);
+  const response = await fetch((town ? '/api/civ/day?' : '/observer/v1/day?') + params.toString(), {
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) throw Error('无法读取地块记录');
+  const data = (await response.json()) as AtlasDay;
+  const list: unknown = data.entries;
+  if (
+    data.schema !== 'atlas-day-v1' ||
+    data.span !== 'history' ||
+    data.commit !== commit ||
+    JSON.stringify(data.subject) !== JSON.stringify(subject) ||
+    !Array.isArray(list) ||
+    (list as AtlasEntry[]).some(
+      (e, i, all) => e.commit > commit || e.commit < (all[i - 1]?.commit ?? 0),
+    )
+  )
+    throw Error('地块记录与提交不符');
+  return data;
 }

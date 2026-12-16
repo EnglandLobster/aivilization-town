@@ -1,5 +1,6 @@
 import { isResidentPresent } from '@aivilization/world';
 import type {
+  AtlasStreet,
   TownAtlas,
   SocietyBrainLayer,
   SocietyLedgerLine,
@@ -625,6 +626,7 @@ export function observationAtlas(
   history: ObservationHistory,
   commit: number,
   residentId?: string,
+  layer?: AtlasStreet['layer'],
 ): TownAtlas {
   const state = commit === history.revision ? history.currentState : history.stateAt(commit);
   const names = displayNames(history.manifest, state);
@@ -666,6 +668,7 @@ export function observationAtlas(
     ...(residentId
       ? { activityDay: history.day({ resident: residentId }, undefined, commit) }
       : {}),
+    ...(layer ? { street: history.street.read(layer, state, commit) } : {}),
     ...(residentId && people.some((p) => p.residentId === residentId)
       ? {
           resident: publicCard(

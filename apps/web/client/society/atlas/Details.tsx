@@ -7,6 +7,15 @@ import { simClock, formatAmount } from '../logic/format';
 import { stageLabel, factLabel } from '../logic/stage';
 import { buildingUse, type Chronicle } from './chronicle';
 import type { Selection } from './layout';
+import { LotHistory, type LotReader } from './LotHistory';
+
+/** Reading a lot's history and moving the map to one of its records. */
+export type Lots = {
+  read: LotReader;
+  head: number;
+  jump: (commit: number) => void;
+  visit: (resident: string, commit: number) => void;
+};
 
 export type Directory = '居民' | '商户' | '地点';
 type Props = { news: Chronicle; data: TownAtlas; select: (target: Selection | null) => void };
@@ -200,7 +209,7 @@ export function DirectoryList({
   );
 }
 
-function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
+function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSite; lots: Lots }) {
   const people = data.people.filter((p) => !p.journey && p.locationId === site.locationId);
   const money = (n: number) => formatAmount(n, data.overview.currency);
   const parcel = data.map?.parcels.find((p) => p.parcelId === site.building?.parcel);
@@ -409,6 +418,20 @@ function Storefront({ data, news, select, site }: Props & { site: AtlasSite }) {
         </section>
       ))}
       {!site.building?.parcel && <Milestones news={news} id={site.id} />}
+      {site.building?.parcel ? (
+        <button
+          className="at-row at-lot-link"
+          onClick={() => select({ kind: 'parcel', id: site.building!.parcel! })}
+        >
+          看这块地的前后经历
+          <ChevronRight />
+        </button>
+      ) : (
+        site.locationId &&
+        site.id.startsWith('place:') && (
+          <LotHistory subject={{ location: site.locationId }} data={data} news={news} {...lots} />
+        )
+      )}
       <section>
         <h3>
           <Users />
@@ -596,6 +619,82 @@ function Diary({
   );
 }
 
+const lotUse: Record<string, string> = {
+  residential: '住宅用地',
+  commercial: '商业用地',
+  industrial: '工业用地',
+  'mixed-use': '混合用地',
+};
+function ParcelView({ data, news, select, id, lots }: Props & { id: string; lots: Lots }) {
+  const lot = data.map?.parcels.find((p) => p.parcelId === id);
+  // The lot's building at this commit: a project, then a completed address.
+  const site =
+    data.sites.find((s) => s.building?.parcel === id && s.locationId) ??
+    data.sites.find((s) => s.building?.parcel === id);
+  const b = site?.building;
+  const tenants = site?.locationId
+    ? data.sites.filter((s) => s.id.startsWith('firm:') && s.locationId === site.locationId)
+    : [];
+  return (
+    <>
+      <small className="at-kicker">
+        <MapPin />
+        地块 · {id}
+      </small>
+      <h2>
+        {!b
+          ? '空地'
+          : b.status === 'under-construction'
+            ? '在建工地'
+            : buildingUse(b.uses) || site.name}
+      </h2>
+      {lot && (
+        <p>
+          {lot.block} · {lot.areaSqm} m² · {lotUse[lot.use] ?? lot.use} · 西北角 ({lot.x}, {lot.y})
+          米
+        </p>
+      )}
+      {b ? (
+        <div className="at-values">
+          <span>
+            此刻
+            <b>
+              {b.status === 'under-construction'
+                ? '施工中'
+                : b.status === 'completed'
+                  ? '已落成'
+                  : b.status}
+            </b>
+          </span>
+          <span>
+            建筑面积<b>{b.area} m²</b>
+          </span>
+          <span>
+            土地使用人<b>{b.landHolder ? news.name(b.landHolder) : '未记录'}</b>
+          </span>
+          <span>
+            建造人<b>{b.builder ? news.name(b.builder) : '未记录'}</b>
+          </span>
+        </div>
+      ) : (
+        <p>此刻这块地上没有建筑。拖动下面的经历可看前后。</p>
+      )}
+      {[...(site?.firms ?? []), ...tenants.flatMap((t) => t.firms)].map((f) => (
+        <p key={f.id}>
+          <Store /> {f.name} · {status[f.status]} · 经营者 {news.name(f.owner)}
+        </p>
+      ))}
+      {site?.locationId && (
+        <button className="at-row" onClick={() => select({ kind: 'site', id: site.id })}>
+          楼内详情与在场的人
+          <ChevronRight />
+        </button>
+      )}
+      <LotHistory subject={{ parcel: id }} data={data} news={news} {...lots} />
+    </>
+  );
+}
+
 export function Details({
   data,
   news,
@@ -603,7 +702,8 @@ export function Details({
   target,
   follow,
   toggle,
-}: Props & { target: Selection; follow: boolean; toggle: () => void }) {
+  lots,
+}: Props & { target: Selection; follow: boolean; toggle: () => void; lots: Lots }) {
   const site = data.sites.find((s) => s.id === target.id);
   return (
     <aside className="at-panel at-details">
@@ -612,8 +712,10 @@ export function Details({
       </button>
       {target.kind === 'person' ? (
         <Diary news={news} data={data} id={target.id} follow={follow} toggle={toggle} />
+      ) : target.kind === 'parcel' ? (
+        <ParcelView news={news} data={data} select={select} id={target.id} lots={lots} />
       ) : site ? (
-        <Storefront news={news} data={data} select={select} site={site} />
+        <Storefront news={news} data={data} select={select} site={site} lots={lots} />
       ) : (
         <p>这个时点没有该建筑。</p>
       )}

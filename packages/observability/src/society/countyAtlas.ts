@@ -27,6 +27,12 @@ export type CountyTown = {
   /** Latest post-commit clock. Population uses the county's common cutoff. */
   readonly at?: number;
   readonly present: number;
+  /** Present at the cutoff on a stay from another town; their home town keeps them. */
+  readonly guests?: number;
+  /** Present at the cutoff after settling here from another town. */
+  readonly settled?: number;
+  /** This town's residents staying in another town at the cutoff. */
+  readonly away?: number;
   readonly commit: number;
   readonly gazettes: readonly { readonly at: number; readonly population: number }[];
   readonly issues: readonly Pick<

@@ -117,7 +117,25 @@ export function serveObserverRequest(input: {
   else if (day) {
     const params = url.searchParams;
     const resident = params.get('resident'),
-      parcel = params.get('parcel');
+      parcel = params.get('parcel'),
+      location = params.get('location');
+    if (params.get('view') === 'history') {
+      const commit =
+        query.at === undefined
+          ? (query.commit ?? observer.history.revision)
+          : observer.history.commitAt(query.at);
+      if (
+        resident !== null ||
+        params.getAll('parcel').length + params.getAll('location').length !== 1 ||
+        !(parcel || location)
+      )
+        throw new ObserverRequestError(400, 'observer-day-query-invalid');
+      respond(
+        200,
+        observer.history.lotHistory(parcel ? { parcel } : { location: location! }, commit),
+      );
+      return;
+    }
     const n = Number(params.get('day'));
     if (
       !/^\d+$/.test(params.get('day') ?? '') ||
@@ -140,9 +158,15 @@ export function serveObserverRequest(input: {
         steps: [...new Set(result.entries.map((e) => e.commit))],
       });
     } else respond(200, result);
-  } else if (atlas)
-    respond(200, observer.atlas(query, url.searchParams.get('resident') ?? undefined));
-  else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
+  } else if (atlas) {
+    const layer = url.searchParams.get('layer');
+    if (layer !== null && layer !== 'homes' && layer !== 'shops' && layer !== 'money')
+      throw new ObserverRequestError(400, 'observer-atlas-layer-invalid');
+    respond(
+      200,
+      observer.atlas(query, url.searchParams.get('resident') ?? undefined, layer ?? undefined),
+    );
+  } else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
   else if (pathname === '/observer/v1/document') respond(200, observer.document(query));
   else if (pathname === '/observer/v1/observation') {
     // The web client's single data route: a GET-only alias of `/document`, with an explicit mode.

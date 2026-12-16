@@ -1,4 +1,5 @@
 import type {
+  AtlasStreet,
   SocietyBrainLayer,
   SocietyMoneyFlowMatrix,
   SocietyObservationDocument,
@@ -126,8 +127,8 @@ export class TownObserver {
     });
   }
 
-  atlas(query: ObservationQuery = {}, residentId?: string) {
-    return observationAtlas(this.history, resolveQuery(this.history, query), residentId);
+  atlas(query: ObservationQuery = {}, residentId?: string, layer?: AtlasStreet['layer']) {
+    return observationAtlas(this.history, resolveQuery(this.history, query), residentId, layer);
   }
 
   frame(query: ObservationQuery = {}): SocietyObservationFrame {

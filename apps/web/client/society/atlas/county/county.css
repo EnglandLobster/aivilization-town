@@ -226,8 +226,12 @@
   color: #ffb636;
 }
 .ct-people,
-.ct-switch button:last-child {
+.ct-switch button:nth-child(2) {
   color: #37e7ca;
+}
+.ct-settle,
+.ct-switch button:last-child {
+  color: #f08bff;
 }
 .ct-pin {
   width: 100%;

@@ -28,6 +28,8 @@ function Status({ data }: { data: CountyAtlas }) {
           <tr>
             <th>镇名</th>
             <th>人口</th>
+            <th title="外镇来此暂住、户籍不在本镇的人">暂住</th>
+            <th title="从外镇落户迁来、此刻在镇的人">定居迁入</th>
             <th>M2 · 万元</th>
             <th>CPI</th>
             <th>PPI</th>
@@ -39,6 +41,8 @@ function Status({ data }: { data: CountyAtlas }) {
             <tr key={r.id}>
               <th>{nameOf(r.id)}</th>
               <td>{n(r.population)}</td>
+              <td>{n(r.guests)}</td>
+              <td>{n(r.settled)}</td>
               <td>{n((r.money ?? NaN) / 1e6, 2)}</td>
               <td>{n(r.cpi, 1)}</td>
               <td>{n(r.ppi, 1)}</td>
@@ -70,6 +74,16 @@ function Status({ data }: { data: CountyAtlas }) {
             。
           </p>
         )}
+        <p>
+          暂住的人户籍和房产留在原镇，计入所在镇的在场人口，不算定居。定居迁入只数落户迁来且此刻在镇的人。
+          {data.towns.some((t) => t.away) &&
+            ' 外出暂住（含返程途中）：' +
+              data.towns
+                .filter((t) => t.away)
+                .map((t) => nameOf(t.id) + ' ' + t.away + ' 人')
+                .join('、') +
+              '。'}
+        </p>
         <p>
           M2 含现金与存款。消费价格 CPI 与生产价格 PPI 以 100
           为基期，合计栏取三镇简单平均。失业率按失业人数除以劳动年龄人口计算。缺数显示为 —。

@@ -64,6 +64,8 @@ export function comparison(data: CountyAtlas) {
     return {
       id: t.id,
       population: t.present,
+      guests: t.guests,
+      settled: t.settled,
       money: issue?.monetary.m2Cents,
       cpi: issue?.activity.cpiIndex,
       ppi: issue?.activity.ppiIndex,
@@ -82,6 +84,8 @@ export function comparison(data: CountyAtlas) {
       {
         id: '合计',
         population: sum('population'),
+        guests: sum('guests'),
+        settled: sum('settled'),
         money: sum('money'),
         cpi: sum('cpi') / rows.length,
         ppi: sum('ppi') / rows.length,
@@ -92,12 +96,17 @@ export function comparison(data: CountyAtlas) {
   };
 }
 
+/** A stay and its return keep the home town; a settlement changes it. Never merged. */
 export function flowTotals(events: readonly Arrival[]) {
-  const totals = new Map<string, { from: string; to: string; cents: number; people: number }>();
+  const totals = new Map<
+    string,
+    { from: string; to: string; cents: number; people: number; settlers: number }
+  >();
   for (const e of events) {
     const key = e.from + '>' + e.to;
-    const row = totals.get(key) ?? { from: e.from, to: e.to, cents: 0, people: 0 };
+    const row = totals.get(key) ?? { from: e.from, to: e.to, cents: 0, people: 0, settlers: 0 };
     if (e.kind === 'goods') row.cents += e.cents;
+    else if (e.kind === 'settle') row.settlers++;
     else row.people++;
     totals.set(key, row);
   }

@@ -62,3 +62,30 @@ test('member day and playback reads pin one subject and one local commit', () =>
     expect(() => read(q)).toThrow('observer-day-query-invalid');
   expect(day).toHaveBeenCalledTimes(2);
 });
+
+test('a lot history pins one parcel or one address; a street layer is one of three', () => {
+  const respond = vi.fn<ObserverResponse>();
+  const lotHistory = vi.fn((subject: object, commit: number) => ({ subject, commit }));
+  const atlas = vi.fn((_query: object, _resident?: string, layer?: string) => ({ layer }));
+  const member = vi
+    .fn()
+    .mockReturnValue({ status: { commits: 6 }, history: { revision: 6, lotHistory }, atlas });
+  const read = (path: string, query: string) =>
+    serveCivObserverRequest({
+      method: 'GET',
+      member,
+      root: '/county',
+      respond,
+      url: new URL(`http://localhost/api/civ/${path}?town=lingkou&commit=5&` + query),
+    });
+  read('day', 'parcel=p&day=2&view=history');
+  expect(lotHistory).toHaveBeenLastCalledWith({ parcel: 'p' }, 5);
+  read('day', 'location=home&day=2&view=history');
+  expect(lotHistory).toHaveBeenLastCalledWith({ location: 'home' }, 5);
+  for (const q of ['day=1&view=history', 'parcel=p&location=x&day=1&view=history'])
+    expect(() => read('day', q)).toThrow('observer-day-query-invalid');
+  expect(() => read('day', 'resident=a&day=1&view=history')).toThrow('observer-day-query-invalid');
+  read('atlas', 'layer=money');
+  expect(respond).toHaveBeenLastCalledWith(200, { layer: 'money' });
+  expect(() => read('atlas', 'layer=gossip')).toThrow('observer-atlas-layer-invalid');
+});

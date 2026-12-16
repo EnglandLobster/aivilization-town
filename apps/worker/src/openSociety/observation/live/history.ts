@@ -13,6 +13,7 @@ import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { forEachCommittedRecord } from '../../journal';
 import { DayIndex } from './dayIndex';
+import { StreetIndex } from './streetIndex';
 import { atlasFacts } from './atlasFacts';
 import { AtlasAddresses, atlasMoment } from './atlas';
 import { counterpartyOf } from './events';
@@ -130,6 +131,7 @@ export class ObservationHistory {
   readonly currency: string;
   readonly map?: AtlasMap;
   readonly days: DayIndex;
+  readonly street: StreetIndex;
   private readonly cursor = { sequence: 0 };
   readonly addresses = new AtlasAddresses();
   private state: OpenSocietyState;
@@ -173,6 +175,7 @@ export class ObservationHistory {
     this.currency = observerCurrency(manifest);
     this.dayLength = observerDayLengthMs(manifest);
     this.state = initialOpenSocietyState(manifest);
+    this.street = new StreetIndex(manifest, this.state);
     this.addresses.record(this.state);
     this.foundingMoneySupply = this.state.world.moneySupply;
     const foundingAt = this.state.world.clock.now;
@@ -232,10 +235,21 @@ export class ObservationHistory {
     return this.foundingMoneySupply;
   }
 
-  day(subject: AtlasSubject, day: number | undefined, commit: number) {
+  day(
+    subject: Exclude<AtlasSubject, { readonly location: string }>,
+    day: number | undefined,
+    commit: number,
+  ) {
     const target = this.clampCommit(commit);
     const at = this.times[target]!;
     return this.days.read(subject, day ?? this.days.dayAt(at), target, at);
+  }
+
+  /** A parcel's recorded entries, or an address's milestones, over every day up to the commit. */
+  lotHistory(subject: { readonly parcel: string } | { readonly location: string }, commit: number) {
+    const target = this.clampCommit(commit);
+    const at = this.times[target]!;
+    return this.days.history(subject, this.days.dayAt(at), target, at);
   }
 
   atlasThrough(commit: number): AtlasMoment[] {
@@ -351,6 +365,7 @@ export class ObservationHistory {
     this.recordCounters(commit, next);
     const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
     const activity = this.days.record(commit, next);
+    this.street.record(commit, next);
     const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
 
     const changedDay =

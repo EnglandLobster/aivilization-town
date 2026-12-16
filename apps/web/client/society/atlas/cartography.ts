@@ -4,7 +4,7 @@ import type { Traveller } from './travel';
 import { point, rectangle, type Roads } from './roads';
 
 type Project = (p: Point, y: number) => { x: number; y: number };
-export type Layer = 'streets' | 'heat' | 'bus';
+export type Layer = 'streets' | 'heat' | 'bus' | 'homes' | 'shops' | 'money';
 
 export function mapInk(
   ctx: CanvasRenderingContext2D,

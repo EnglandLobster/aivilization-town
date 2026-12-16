@@ -2,7 +2,8 @@ import type { AtlasSite } from '@aivilization/observability';
 
 export type Point = { x: number; z: number };
 export type Plot = Point & { site: AtlasSite; width?: number; depth?: number };
-export type Selection = { kind: 'person' | 'site'; id: string };
+/** A parcel stays selectable before its building exists and after it changes hands. */
+export type Selection = { kind: 'person' | 'site' | 'parcel'; id: string };
 
 export function seed(id: string): number {
   let hash = 5381;

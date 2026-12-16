@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Package, Footprints, ChevronRight } from 'lucide-react';
+import { Package, Footprints, ChevronRight, HousePlus } from 'lucide-react';
 import type { CountyAtlas } from '@aivilization/observability';
 import { formatAmount } from '../../logic/format';
 import { flowTotals, nameOf, towns } from './model';
@@ -9,7 +9,8 @@ import { countyScene } from './scene';
 export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [goods, freight] = useState(true),
-    [people, travel] = useState(true);
+    [people, travel] = useState(true),
+    [settlers, move] = useState(true);
   useEffect(() => {
     if (canvas.current?.getContext('webgl2', { antialias: true }))
       return countyScene(canvas.current, data.roads);
@@ -31,6 +32,13 @@ export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string
         visible: people,
         max: Math.max(...flows.map((x) => x.people)),
       },
+      {
+        kind: 'settle',
+        row: f,
+        value: f.settlers,
+        visible: settlers,
+        max: Math.max(...flows.map((x) => x.settlers)),
+      },
     ])
     .filter((l) => l.value && l.visible);
   return (
@@ -42,14 +50,18 @@ export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string
         </button>
         <button aria-pressed={people} onClick={() => travel(!people)}>
           <Footprints />
-          人流 · 人次
+          暂住往返 · 人次
+        </button>
+        <button aria-pressed={settlers} onClick={() => move(!settlers)}>
+          <HousePlus />
+          定居迁移 · 人
         </button>
       </div>
       <div className="ct-plate">
         <canvas ref={canvas} aria-hidden="true" />
         <svg viewBox="0 0 1000 700" aria-label="县域公路和流向图">
           <defs>
-            {['goods', 'people'].map((kind) => (
+            {['goods', 'people', 'settle'].map((kind) => (
               <marker
                 id={kind}
                 key={kind}
@@ -97,7 +109,7 @@ export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string
           })}
           {lines.map(({ kind, value, row: f, max }) => {
             const point = route(f.from, f.to);
-            const lane = kind === 'goods' ? 13 : 32;
+            const lane = kind === 'goods' ? 13 : kind === 'people' ? 32 : 51;
             const points = Array.from({ length: 31 }, (_, i) => {
               const p = point(0.195 + (0.61 * i) / 30, lane);
               return p.x + ',' + p.y;
@@ -112,13 +124,23 @@ export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string
                   strokeWidth={w}
                   markerEnd={'url(#' + kind + ')'}
                 />
-                <polyline
-                  className="ct-pulse"
-                  points={points}
-                  stroke="#fff"
-                  strokeWidth={2}
-                  strokeDasharray="8 36"
-                />
+                {kind === 'people' ? (
+                  // A stay is drawn broken: the person keeps the home town.
+                  <polyline
+                    points={points}
+                    stroke="#10203e"
+                    strokeWidth={w}
+                    strokeDasharray="7 9"
+                  />
+                ) : (
+                  <polyline
+                    className="ct-pulse"
+                    points={points}
+                    stroke="#fff"
+                    strokeWidth={2}
+                    strokeDasharray="8 36"
+                  />
+                )}
               </g>
             );
           })}
@@ -138,16 +160,18 @@ export function CountyMap({ data, show }: { data: CountyAtlas; show: (id: string
       <div className="ct-caption">
         <div>
           {flows
-            .filter((f) => (goods && f.cents) || (people && f.people))
+            .filter((f) => (goods && f.cents) || (people && f.people) || (settlers && f.settlers))
             .map((f) => (
               <span key={f.from + f.to}>
                 {nameOf(f.from)} → {nameOf(f.to)}{' '}
                 {goods && f.cents > 0 && <b className="ct-goods">{formatAmount(f.cents)} 元</b>}{' '}
-                {people && f.people > 0 && <b className="ct-people">{f.people} 人次</b>}
+                {people && f.people > 0 && <b className="ct-people">暂住往返 {f.people} 人次</b>}{' '}
+                {settlers && f.settlers > 0 && <b className="ct-settle">定居 {f.settlers} 人</b>}
               </span>
             ))}
         </div>
-        建镇以来 · 线宽按各类到达量缩放 · 镇位与地形示意
+        建镇以来 · 虚线是暂住和返回（户籍不变），实线是落户定居 · 线宽按各类到达量缩放 ·
+        镇位与地形示意
       </div>
     </section>
   );

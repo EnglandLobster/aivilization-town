@@ -1,0 +1,247 @@
+/* Street layers (谁住进来 / 谁来做买卖 / 钱花到哪) and a lot's before-and-after history. */
+.at-layer header {
+  display: block;
+}
+.at-layer h2 {
+  margin: 0;
+}
+.at-panel .at-layer-note {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.at-panel .at-layer-sum {
+  color: var(--mint);
+  font-weight: 650;
+}
+.at-layer .at-list {
+  margin-top: 10px;
+}
+.at-panel section.at-home {
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.at-home h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.at-home h3 button {
+  font-weight: 700;
+  padding: 2px 4px;
+  text-align: left;
+}
+.at-panel .at-occupant {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  justify-items: start;
+  justify-content: start;
+  gap: 2px;
+  padding: 7px 8px;
+  border-left: 3px solid #1d7f74;
+  border-radius: 0 9px 9px 0;
+  margin: 4px 0;
+}
+.at-panel .at-occupant.at-new {
+  border-left-color: #f0952f;
+  background: #3a2a1a;
+}
+.at-panel .at-occupant.at-old {
+  border-left-color: #607386;
+}
+.at-panel .at-occupant b {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.at-panel .at-occupant em {
+  margin-left: 0;
+  background: #6d4b9a;
+  padding: 1px 7px;
+}
+.at-panel .at-occupant:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+.at-trade {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.at-trade th,
+.at-trade td {
+  padding: 6px 4px;
+  border-bottom: 1px solid #ffffff1c;
+  text-align: right;
+  vertical-align: top;
+  background: transparent;
+  color: inherit;
+}
+.at-trade th:first-child {
+  text-align: left;
+  max-width: 120px;
+}
+.at-trade thead th {
+  color: var(--quiet);
+  font-weight: 600;
+  font-size: 12px;
+}
+.at-trade button {
+  padding: 2px 4px;
+  font-size: 13px;
+  text-align: left;
+}
+.at-trade td button {
+  color: #ffc38d;
+}
+.at-panel .at-ref {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  color: var(--quiet);
+  padding: 4px 6px 4px 22px;
+}
+.at-panel .at-ref:not(:disabled):hover {
+  color: white;
+}
+.at-panel section.at-flows {
+  margin-top: 12px;
+}
+.at-flows h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.at-flows h3::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 7px;
+  background: #0f8a7e;
+}
+.at-flows.at-neighbour h3::before {
+  background: #d9771b;
+}
+.at-flows.at-outside h3::before {
+  background: #7b4bc4;
+}
+.at-flows h3 small {
+  margin-left: auto;
+}
+.at-panel .at-flow {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  justify-content: stretch;
+  width: 100%;
+  gap: 2px 6px;
+  text-align: left;
+  font-size: 13px;
+  padding: 6px 4px;
+  align-items: center;
+}
+.at-flow svg {
+  width: 14px;
+  color: var(--quiet);
+}
+.at-flow b {
+  color: var(--text);
+  white-space: nowrap;
+}
+.at-flow small {
+  grid-column: 2 / 4;
+}
+.at-panel section.at-lot {
+  margin-top: 16px;
+}
+.at-lot h3 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.at-lot h3 svg {
+  width: 16px;
+  color: var(--mint);
+}
+.at-lot-scrub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #223754;
+  border-radius: 12px;
+  padding: 6px;
+}
+.at-lot-scrub input {
+  flex: 1;
+  accent-color: #f0b44c;
+}
+.at-lot-scrub button {
+  padding: 3px;
+}
+.at-lot-scrub button:disabled {
+  opacity: 0.35;
+}
+.at-panel .at-lot-now {
+  color: #ffd79a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.at-lot-day {
+  margin-top: 10px;
+}
+.at-lot-day > b {
+  display: block;
+  font-size: 12px;
+  color: var(--quiet);
+  margin-bottom: 4px;
+}
+.at-lot-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-left: 2px solid #f0b44c;
+  margin: 3px 0 3px 4px;
+}
+.at-lot-row.at-future {
+  border-left-style: dashed;
+  border-left-color: #607386;
+  opacity: 0.55;
+}
+.at-lot-row > button:first-child {
+  flex: 1;
+  display: grid;
+  justify-content: start;
+  justify-items: start;
+  text-align: left;
+  font-size: 13px;
+  padding: 4px 8px;
+  gap: 1px;
+}
+.at-lot-row time {
+  font-size: 11px;
+  color: var(--quiet);
+}
+.at-panel .at-who {
+  font-size: 12px;
+  color: var(--mint);
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.at-panel .at-lot-link {
+  color: #ffd79a;
+  font-weight: 650;
+}
+.at-map-key .at-key {
+  color: var(--text);
+}
+.at-map-key .at-key b {
+  color: #ffd79a;
+}
+@media (max-width: 840px) {
+  .at-layer .at-layer-note {
+    display: none;
+  }
+}

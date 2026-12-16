@@ -13,10 +13,23 @@ type Session = {
   readonly revision: number;
 };
 
+const MILESTONES = new Set<AtlasEntry['kind']>([
+  'move',
+  'open',
+  'naturalize',
+  'enterTown',
+  'complete',
+  'birth',
+]);
+
 // A parcel's gateway is not the building on that parcel. Bind an address only on
 // completion, never retrospectively from the last snapshot.
 export class DayIndex {
   private readonly buckets = new Map<string, AtlasEntry[]>();
+  /** Every entry of a parcel in commit order, for the building's whole history. */
+  private readonly lots = new Map<string, AtlasEntry[]>();
+  /** Milestones of an address: moving in or out, an opening, settling or registering there. */
+  private readonly addresses = new Map<string, AtlasEntry[]>();
   private readonly parcels = new Map<string, string>();
   private readonly completed = new Set<string>();
   private readonly length: number;
@@ -32,7 +45,12 @@ export class DayIndex {
     return Math.floor(at / this.length) + 1;
   }
 
-  read(subject: AtlasSubject, day: number, commit: number, at: number): AtlasDay {
+  read(
+    subject: Exclude<AtlasSubject, { readonly location: string }>,
+    day: number,
+    commit: number,
+    at: number,
+  ): AtlasDay {
     const lookup = (n: number) =>
       this.buckets.get(
         JSON.stringify(
@@ -62,6 +80,28 @@ export class DayIndex {
     };
   }
 
+  /** A parcel's recorded entries, or an address's milestones, up to the commit across days. */
+  history(
+    subject: { readonly parcel: string } | { readonly location: string },
+    day: number,
+    commit: number,
+    at: number,
+  ): AtlasDay {
+    const list =
+      'parcel' in subject ? this.lots.get(subject.parcel) : this.addresses.get(subject.location);
+    return {
+      schema: 'atlas-day-v1',
+      town: this.town,
+      day,
+      dayLengthMs: this.length,
+      subject,
+      commit,
+      at,
+      span: 'history',
+      entries: (list ?? []).filter((e) => e.commit <= commit && e.at <= at),
+    };
+  }
+
   // Called once per replayed commit, independent of map keyframe frequency.
   record(
     record: Pick<OpenSocietyCommit, 'sequence' | 'inPersonStatements'> & {
@@ -75,16 +115,31 @@ export class DayIndex {
     const add = (ref: string, fact: Fact, time = at) => {
       const day = this.dayAt(time);
       const parcel = fact.parcel ?? (fact.location ? this.parcels.get(fact.location) : undefined);
+      // Moving out of a recorded building belongs to that building's history too.
+      const left = fact.from ? this.parcels.get(fact.from) : undefined;
       const entry: AtlasEntry = { ...fact, at: time, commit, ref, ...(parcel ? { parcel } : {}) };
       const put = (field: 'resident' | 'parcel', id: string) => {
         const key = JSON.stringify([day, field, id]);
         const bucket = this.buckets.get(key) ?? [];
         bucket.push(entry);
         this.buckets.set(key, bucket);
+        if (field === 'parcel') {
+          const lot = this.lots.get(id) ?? [];
+          lot.push(entry);
+          this.lots.set(id, lot);
+        }
       };
       if (entry.resident) put('resident', entry.resident);
       if (entry.other && entry.other !== entry.resident) put('resident', entry.other);
       if (parcel) put('parcel', parcel);
+      if (left && left !== parcel) put('parcel', left);
+      if (MILESTONES.has(entry.kind))
+        for (const location of new Set([entry.location, entry.from]))
+          if (location) {
+            const list = this.addresses.get(location) ?? [];
+            list.push(entry);
+            this.addresses.set(location, list);
+          }
       changed = true;
     };
     for (const [i, e] of (record.worldEvents ?? []).entries()) {
@@ -228,13 +283,21 @@ export class DayIndex {
         case 'ResidentArrivedFromTown':
         case 'ResidentDepartedForTown': {
           const j = e.payload.journey;
+          const home =
+            e.type === 'ResidentArrivedFromTown' ? e.payload.residenceLocationId : undefined;
           add(ref, {
             kind: e.type === 'ResidentArrivedFromTown' ? 'enterTown' : 'leaveTown',
             resident: j.actorId,
             journey: j.journeyId,
             townFrom: j.fromTown,
             townTo: j.toTown,
+            stay: j.mode === 'settle' ? 'settle' : 'sojourn',
+            ...(home ? { location: home } : {}),
           });
+          break;
+        }
+        case 'MigrantHoused': {
+          add(ref, { kind: 'move', resident: e.payload.visitorId, location: e.payload.placeId });
           break;
         }
         case 'ResidentArrived':
@@ -262,13 +325,16 @@ export class DayIndex {
           });
           break;
         }
-        case 'AgentResidenceChanged':
+        case 'AgentResidenceChanged': {
+          const from = e.payload.previousResidenceLocationId;
           add(ref, {
             kind: 'move',
             resident: e.payload.agentId,
             location: e.payload.nextResidenceLocationId,
+            ...(from ? { from } : {}),
           });
           break;
+        }
         case 'LandGranted': {
           const g = e.payload.grant;
           add(ref, { kind: 'grant', resident: g.granteeId, parcel: g.parcelId, amount: g.price });

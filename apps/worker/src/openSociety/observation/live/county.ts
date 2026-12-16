@@ -127,6 +127,8 @@ export function createCountyReader(root: string) {
       present: boolean;
       depart?: string;
       arrive?: string;
+      /** A cross-town move: a stay keeps the home town, a settlement changes it. */
+      stay?: 'sojourn' | 'settle' | 'return';
     }[] = [];
     let at = manifest.initialWorld.clock?.now ?? 0;
     const cursor = { sequence: 0 };
@@ -158,6 +160,7 @@ export function createCountyReader(root: string) {
                   at,
                   id: j.actorId,
                   present,
+                  stay: j.returning ? 'return' : j.mode === 'settle' ? 'settle' : 'sojourn',
                   ...(present ? { arrive: j.journeyId } : { depart: j.journeyId }),
                 });
                 break;
@@ -195,10 +198,21 @@ export function createCountyReader(root: string) {
     };
     const snapshot = (through: number, departed: Set<string>, arrived: Set<string>): CountyTown => {
       const present = new Set(initial);
+      const guests = new Set<string>(),
+        settled = new Set<string>(),
+        away = new Set<string>();
       for (const c of changes) {
         if (c.at > through) break;
         if (c.present) present.add(c.id);
         else present.delete(c.id);
+        if (c.present && c.stay === 'sojourn') guests.add(c.id);
+        if (c.present && c.stay === 'settle') settled.add(c.id);
+        if (c.present && c.stay === 'return') away.delete(c.id);
+        if (!c.present) {
+          guests.delete(c.id);
+          settled.delete(c.id);
+          if (c.stay === 'sojourn') away.add(c.id);
+        }
         if (c.depart) departed.add(c.depart);
         if (c.arrive) arrived.add(c.arrive);
       }
@@ -207,6 +221,9 @@ export function createCountyReader(root: string) {
         commit: cursor.sequence,
         at,
         present: present.size,
+        guests: [...guests].filter((id) => present.has(id)).length,
+        settled: [...settled].filter((id) => present.has(id)).length,
+        away: away.size,
         gazettes: [...gazettes],
         issues: [...issues],
       };

@@ -25,6 +25,8 @@ import {
   SunSnow,
   MoonStar,
   Sunset,
+  House,
+  Coins,
 } from 'lucide-react';
 import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../source';
 import { simClock } from '../logic/format';
@@ -36,11 +38,15 @@ import { winterScene } from './scene';
 import { winterLight } from './daylight';
 import { StreetNotes } from './StreetNotes';
 import { catchUp, playbackDuration, playbackTime } from './playback';
-import { readAtlas, readSteps } from './source';
+import { readAtlas, readLot, readSteps } from './source';
+import { StreetPanel } from './StreetPanel';
+import { isStreet, layerTitle } from './street';
+import type { Lots } from './Details';
 import { DayStrip } from './DayStrip';
 import { dates } from './day';
 import type { Selection } from './layout';
 import './atlas.css';
+import './street.css';
 
 export default function AtlasApp() {
   const member = useContext(TownContext);
@@ -77,6 +83,8 @@ export default function AtlasApp() {
   useEffect(() => () => pending.current?.abort(), []);
   const [directory, open] = useState<Directory | null>(null);
   const [layer, setLayer] = useState<Layer>('streets');
+  const street = isStreet(layer) ? layer : undefined;
+  const latest = useRef<TownAtlas | undefined>(undefined);
   const [labels, showLabels] = useState(false);
   const [fallback, flat] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -151,7 +159,7 @@ export default function AtlasApp() {
         // Keep only the three public map frames for this snapshot. Resident cards and
         // historical frames still go through the authenticated observer.
         const cache =
-          member && commit === null && (!resident || openingStory.current)
+          member && commit === null && !street && (!resident || openingStory.current)
             ? member.cache
             : undefined;
         const next =
@@ -162,6 +170,7 @@ export default function AtlasApp() {
             openingStory.current ? undefined : resident,
             abort.signal,
             member?.town.id,
+            street,
           ));
         if (abort.signal.aborted) return;
         if (cache && member) cache.set(member.town.id, next);
@@ -179,7 +188,7 @@ export default function AtlasApp() {
             last,
             next,
             abort.signal,
-            (c) => readAtlas(token, c, resident, abort.signal),
+            (c) => readAtlas(token, c, resident, abort.signal, undefined, street),
             (frame, time) => {
               setFrames(frame.keyframes);
               setData(frame);
@@ -192,6 +201,7 @@ export default function AtlasApp() {
         last = next;
         setData((previous) =>
           previous?.commit === next.commit &&
+          previous.street?.layer === next.street?.layer &&
           previous.resident?.residentId === next.resident?.residentId &&
           JSON.stringify(previous.activityDay?.subject) ===
             JSON.stringify(next.activityDay?.subject)
@@ -226,7 +236,7 @@ export default function AtlasApp() {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [token, commit, resident, config, select, member]);
+  }, [token, commit, resident, config, select, member, street]);
 
   useEffect(() => {
     if (!playing || !data || data.commit !== commit) return;
@@ -277,7 +287,15 @@ export default function AtlasApp() {
       open('地点');
       return;
     }
-    const view = winterScene(canvas.current, overlay.current, airCanvas.current, select, () =>
+    // A building on a granted parcel opens as its parcel, so dragging time never loses it.
+    const pick = (s: Selection | null) => {
+      const parcel =
+        s?.kind === 'site'
+          ? latest.current?.sites.find((x) => x.id === s.id)?.building?.parcel
+          : '';
+      select(parcel ? { kind: 'parcel', id: parcel } : s);
+    };
+    const view = winterScene(canvas.current, overlay.current, airCanvas.current, pick, () =>
       setFollow(false),
     );
     scene.current = view;
@@ -288,12 +306,46 @@ export default function AtlasApp() {
   }, [ready, select]);
   useEffect(() => {
     if (data && news && (commit === null || data.commit === commit))
-      scene.current?.update(data, target, follow, news, !!edition, layer);
-  }, [data, target, follow, commit, news, edition, layer]);
+      scene.current?.update(data, target, follow, news, !!edition || !!street, layer);
+  }, [data, target, follow, commit, news, edition, layer, street]);
 
   useEffect(() => {
     if (data) scene.current?.sample(at);
   }, [at, data, target, follow]);
+  latest.current = data;
+  const head = frames.at(-1)?.commit ?? data?.commit ?? 0;
+  const lots = useMemo<Lots>(() => {
+    const index = (c: number) => {
+      let found = 0;
+      for (const [i, f] of frames.entries()) if (f.commit <= c) found = i;
+      return found;
+    };
+    return {
+      head,
+      read: (subject, until, signal) =>
+        readLot(
+          token,
+          subject,
+          simClock(latest.current?.at ?? 0).day + 1,
+          until,
+          signal,
+          member?.town.id,
+        ),
+      jump: (c) => {
+        pending.current?.abort();
+        play(false);
+        setSteps(undefined);
+        sampleTravel(undefined);
+        seek(index(c));
+      },
+      visit: (id, c) => {
+        select({ kind: 'person', id });
+        seek(index(c));
+        setFollow(true);
+      },
+    };
+    // The day only labels the request; the history spans every day up to `head`.
+  }, [frames, head, token, member, select]);
   if (!data || !news)
     return (
       <main className="atlas at-login">
@@ -516,6 +568,7 @@ export default function AtlasApp() {
         />
       ) : target ? (
         <Details
+          lots={lots}
           news={news}
           key={target.kind + target.id}
           data={data}
@@ -525,7 +578,17 @@ export default function AtlasApp() {
           toggle={() => setFollow((v) => !v)}
         />
       ) : null}
-      {!edition && !directory && !target && (
+      {!edition && !directory && !target && street && (
+        <StreetPanel
+          data={data}
+          news={news}
+          layer={street}
+          select={select}
+          visit={lots.visit}
+          close={() => setLayer('streets')}
+        />
+      )}
+      {!edition && !directory && !target && !street && (
         <StreetNotes
           name={news.name}
           data={data}
@@ -593,6 +656,30 @@ export default function AtlasApp() {
             >
               <Bus />
             </button>
+            <button
+              aria-label="谁住进来"
+              title="谁住进来"
+              aria-pressed={layer === 'homes'}
+              onClick={() => setLayer(layer === 'homes' ? 'streets' : 'homes')}
+            >
+              <House />
+            </button>
+            <button
+              aria-label="谁来做买卖"
+              title="谁来做买卖"
+              aria-pressed={layer === 'shops'}
+              onClick={() => setLayer(layer === 'shops' ? 'streets' : 'shops')}
+            >
+              <Store />
+            </button>
+            <button
+              aria-label="钱花到哪"
+              title="钱花到哪"
+              aria-pressed={layer === 'money'}
+              onClick={() => setLayer(layer === 'money' ? 'streets' : 'money')}
+            >
+              <Coins />
+            </button>
             {data.sites.some((s) => s.footfall) && (
               <button
                 aria-label="今日客流"
@@ -608,13 +695,24 @@ export default function AtlasApp() {
       </nav>
       {data.map && layer !== 'streets' && (
         <div className="at-map-key at-glass">
-          {layer === 'heat'
-            ? '今日经过人数 · 按地点去重'
-            : data.map.transitLines.map((l) => (
-                <div key={l.name}>
-                  {l.name} · 每 {l.headwayMs / 60000} 分钟
-                </div>
-              ))}
+          {street ? (
+            <div className="at-key">
+              <b>{layerTitle[street]}</b>
+              {street === 'homes'
+                ? ' · 青色有搬入记录，橙色今天搬入，灰色开镇即住或未见搬入'
+                : street === 'shops'
+                  ? ' · 过＝路过 进＝进店 成＝成交单数'
+                  : ' · 青镇内 橙邻镇 紫县外 · 线宽按金额'}
+            </div>
+          ) : layer === 'heat' ? (
+            '今日经过人数 · 按地点去重'
+          ) : (
+            data.map.transitLines.map((l) => (
+              <div key={l.name}>
+                {l.name} · 每 {l.headwayMs / 60000} 分钟
+              </div>
+            ))
+          )}
         </div>
       )}
       <section className="at-timeline at-glass" aria-label="回放控制">

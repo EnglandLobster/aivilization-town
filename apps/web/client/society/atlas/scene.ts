@@ -1,6 +1,8 @@
 import { mapInk, type Layer } from './cartography';
 import { landscape } from './landscape';
-import { mappedPlots, roadNetwork, type Roads } from './roads';
+import { mappedPlots, rectangle, roadNetwork, type Roads } from './roads';
+import { streetInk } from './streetInk';
+import { isStreet } from './street';
 import { buildingUse, type Chronicle } from './chronicle';
 import {
   Color,
@@ -17,7 +19,7 @@ import {
 import type { TownAtlas } from '@aivilization/observability';
 import { trafficPlan } from './travel';
 import { winterLight } from './daylight';
-import { layout, type Point, type Selection } from './layout';
+import { layout, type Plot, type Point, type Selection } from './layout';
 import { townscape, villagers } from './scenery';
 import { winterAir } from './atmosphere';
 import { stageLabel } from '../logic/stage';
@@ -149,7 +151,16 @@ export function winterScene(
     center = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
     zoom = (town.size / Math.max(1, x1 - x0, z1 - z0)) * (width > height ? 1.49 : 0.91);
   }
-  function sitePlot(id: string) {
+  function sitePlot(id: string): Plot | undefined {
+    if (id.startsWith('parcel:')) {
+      const lot = frame?.map?.parcels.find((p) => 'parcel:' + p.parcelId === id);
+      return lot
+        ? {
+            ...rectangle(lot),
+            site: { id, slot: -1, name: lot.parcelId, kind: 'parcel', firms: [] },
+          }
+        : undefined;
+    }
     const site = frame?.sites.find((p) => p.id === id);
     return (
       plots.find((p) => p.site.id === id) ??
@@ -183,6 +194,8 @@ export function winterScene(
         layer,
         !selected && !labels && scale < 9,
       );
+    if (frame.map && isStreet(layer))
+      streetInk(ctx, project, frame, plots, layer, scale, (id) => town!.heights.get(id) ?? 5);
     const occupied = new Map<string, number>();
     for (const p of frame.people)
       if (!p.journey) occupied.set(p.locationId, (occupied.get(p.locationId) ?? 0) + 1);
@@ -548,7 +561,7 @@ export function winterScene(
   return {
     update(
       data: TownAtlas,
-      s: Selection | null,
+      chosen: Selection | null,
       follow: boolean,
       chronicle: Chronicle,
       reading: boolean,
@@ -556,6 +569,17 @@ export function winterScene(
     ) {
       news = chronicle;
       layer = mapLayer;
+      // The camera frames a parcel's current building, or the bare lot before it is built.
+      const s: Selection | null =
+        chosen?.kind === 'parcel'
+          ? {
+              kind: 'site',
+              id:
+                data.sites.find((x) => x.building?.parcel === chosen.id && x.locationId)?.id ??
+                data.sites.find((x) => x.building?.parcel === chosen.id)?.id ??
+                'parcel:' + chosen.id,
+            }
+          : chosen;
       paperOpen = reading;
       const changed = selected?.id !== s?.id || selected?.kind !== s?.kind;
       const refresh = frame !== data;

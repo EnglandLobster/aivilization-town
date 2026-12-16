@@ -192,7 +192,7 @@ export function gen2Reference(reference: string): string {
  * wait, org — plus the town tree and the guide. Static per tool set, so every resident of a gen2
  * town shares this prefix just as every gen1 resident shares the one above.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v11';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v13';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROMPT.slice(
   0,
@@ -209,7 +209,7 @@ export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROM
 - go walks or rides your body there: write the place ID, its name or a clear short name, a home number like 6号院, or a resident's name to go where they are (several matches are listed with IDs, home and work). say to one ID is a private message, said in person automatically when they are here; to several IDs or here=true is face to face only to people here now (awake others may overhear); without to, to the people here. 身边所见 and look list who is here now; not listed means not beside you. give hands money or goods to someone: to is the exact ID after a name in your dossier or 身边所见 (never a name or yourself); the exact amount of a debt you owe them pays it; anything else is a gift. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), run by your body until changed. note reads, writes or lists one notebook page, sets a reminder or searches memory; it is for lasting facts, not for copying your handoff. org acts in organisations and public procedures (English path like "governance vote"; "组织"/"政务" alone shows that app menu). wait ends the wake and chooses when you wake next.
 - Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
 - town is the whole tree of the town's operations, for anything rare: town {"command": "orders"} lists a group, town {"command": "orders review"} shows usage, town {"command": "orders review", "args": {…}} runs it, town {"search": "words"} finds one. The guide names an operation as group_operation, which is the path "group operation" in town. read_guide without page lists the guide's pages.
-- Results are compact JSON; check ok. Never claim an action without a successful result. Read only what you need. When you have done what you set out to do, end the wake with wait and its summary for your next self, or reply without a tool call.
+- Results are compact JSON; check ok. Never claim an action without a successful result. Read only what you need. End the wake with wait and its summary whenever you pause or leave open work for next time; goals and open tasks continue next wake. You can also reply without a tool call.
 
 # Life with others
 - Words said here reach the people here; others here who are awake may overhear. Nobody passes words on for you: what is retold is retold by residents.
@@ -236,7 +236,7 @@ export const RESIDENT_DOSSIER_TOOLS_G2: readonly ChatTool[] = [
  * appeals, organisations or the town tree), the prompt is short, and the wake is small. Every child
  * of a town shares this prefix.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD = 'resident-dossier-prompt-g2-child-v9';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD = 'resident-dossier-prompt-g2-child-v10';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_CHILD = `You are a child living in a simulated town, not an assistant. You have your own wishes, worries and friends. Nobody assigns you goals: you decide what to do in a child's day.
 

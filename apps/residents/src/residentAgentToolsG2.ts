@@ -16,6 +16,7 @@ import type { ChatTool } from '@aivilization/llm';
 import { residentCliResult } from './cliResult';
 import type { TownConnection } from './townConnection';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
+import { menuHandleAddendum } from './menuHandleHints';
 
 const obj = (properties: Record<string, unknown>, required: readonly string[] = []) => ({
   type: 'object',
@@ -202,7 +203,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'wait',
     description:
-      'End this wake and choose when you are woken next (a town time like 明天 7:00, or leave it out to wait for something to happen). summary is your handoff to your next wake.',
+      'End this wake and choose when you are woken next (a town time like 明天 7:00, or leave it out to wait for something to happen). Open tasks can continue next wake; summary is your handoff.',
     parameters: obj(
       { until: s('e.g. 明天 7:00', 40), summary: s('What to remember next time', 2000) },
       ['summary'],
@@ -601,8 +602,15 @@ export async function executeG2Tool(
   seenLines?: readonly string[],
 ): Promise<ResidentAgentToolOutcome> {
   const call = g2Call(name, args);
-  if ('error' in call)
-    return { ok: false, content: JSON.stringify({ ok: false, error: call.error }) };
+  if ('error' in call) {
+    const content: Record<string, unknown> = { ok: false, error: call.error };
+    if (name === 'appeal') {
+      const addendum = menuHandleAddendum(seenLines, 'cases.file', args, APPEAL_USAGE);
+      content.next = addendum.next ?? APPEAL_USAGE;
+      if (Array.isArray(addendum.handles)) content.handles = addendum.handles;
+    }
+    return { ok: false, content: JSON.stringify(content) };
+  }
   try {
     const result = await invoke(
       {
@@ -636,7 +644,10 @@ export async function executeG2Tool(
       ok,
       content: JSON.stringify(
         withAddendum(
-          withAddendum(shown, ok ? legacyIdHint(checkedText) : refusalNext(result)),
+          withAddendum(
+            shown,
+            ok ? legacyIdHint(checkedText) : refusalNext(result, name, args, seenLines),
+          ),
           !ok && legacyArg
             ? {
                 hint: '你写的 to/ID 是旧版居民编号（g2-r 开头），本镇没有这个人；请用档案、【身边所见】或人物卡里的当前“姓名（ID）”完整 ID（或直接写居民姓名去对方所在处）。',
@@ -670,8 +681,17 @@ const idsIn = (value: unknown): string[] =>
     .map((id) => id.trim())
     .filter(Boolean);
 
+/** The correct shapes of the appeal tool, for a refusal whose own words only show an error. */
+const APPEAL_USAGE =
+  'appeal 正确写法：file {"ref":"A12"}（对约定/欠条起诉）或 file {"against":"居民ID","cite":["订单/约定ID或事实"],"text":"…"}；answer {"ref":"C3","text":"…"}；rule {"ref":"C3","remedies":[…],"text":"…"}；withdraw {"ref":"C3"}。案号/约定号从【待你回应】或 look 的菜单行里取。';
+
 /** A next step for a refusal whose own words do not give one. */
-function refusalNext(result: unknown): Record<string, unknown> {
+function refusalNext(
+  result: unknown,
+  toolName?: string,
+  toolArgs?: Readonly<Record<string, unknown>>,
+  seenLines?: readonly string[],
+): Record<string, unknown> {
   const raw = (result as { error?: unknown } | null)?.error;
   const error = typeof raw === 'string' ? raw : '';
   const data = (result as { data?: unknown } | null)?.data;
@@ -860,9 +880,19 @@ function refusalNext(result: unknown): Record<string, unknown> {
     return {
       next: '对方现在不能签这类约定（见 data.note/why，例如未成年人只能做日常事项）；换日常来往或找能签的成年人，不要重复同一份。',
     };
-  if (error === 'case:not-the-respondent' || error === 'case:not-a-party')
+  if (error === 'case:not-the-respondent' || error === 'case:not-a-party') {
+    const addendum = menuHandleAddendum(seenLines, 'cases.file', toolArgs);
     return {
-      next: '你不是这个案子的被告/当事人，不能 answer；法官用 action=rule，原告用 file/withdraw，先看案件引用再行动。',
+      next: `你不是这个案子的被告/当事人，不能 answer；法官用 action=rule，原告用 file/withdraw，先看案件引用再行动。${toolName === 'appeal' ? ` ${APPEAL_USAGE}` : ''}`,
+      ...(Array.isArray(addendum.handles) ? { handles: addendum.handles } : {}),
     };
+  }
+  if (toolName === 'appeal') {
+    const addendum = menuHandleAddendum(seenLines, 'cases.file', toolArgs);
+    return {
+      next: APPEAL_USAGE,
+      ...(Array.isArray(addendum.handles) ? { handles: addendum.handles } : {}),
+    };
+  }
   return {};
 }

@@ -14,6 +14,7 @@ import { functionFormText, READ_GUIDE_TOOL, requiresArguments, TOWN_TOOL } from 
 import { residentSkillPages } from './residentSkill';
 import { townRequest, type TownConnection } from './townConnection';
 import { executeG2Tool, G2_RESIDENT_TOOLS, G2_TOOL_NAMES } from './residentAgentToolsG2';
+import { menuHandleAddendum } from './menuHandleHints';
 import {
   flagArguments,
   nearestNames,
@@ -357,7 +358,7 @@ export async function executeResidentAgentTool(
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
-  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree);
+  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree, options.seenLines);
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
   // The app names 组织/政务 in `org` naturally mean the city app menus (look app=…), not tree paths.
   if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name)) {
@@ -373,7 +374,13 @@ export async function executeResidentAgentTool(
         );
         return executeG2Tool('look', { app, ...lookArgs }, connection, invoke);
       }
-      return runTown({ command: args.command, args: args.args }, connection, invoke, tree);
+      return runTown(
+        { command: args.command, args: args.args },
+        connection,
+        invoke,
+        tree,
+        options.seenLines,
+      );
     }
     return executeG2Tool(call.name, args, connection, invoke, options.seenLines);
   }
@@ -437,31 +444,64 @@ async function runTown(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
   townTreeHelp: ReturnType<typeof townHelp> = TOWN_TREE_HELP,
+  seenLines: readonly string[] = [],
 ): Promise<ResidentAgentToolOutcome> {
+  const shapeRefusal = (message: string, capability = 'town.', args?: Record<string, unknown>) => {
+    const addendum = menuHandleAddendum(seenLines, capability, args);
+    const lines = [message];
+    if (typeof addendum.next === 'string' && addendum.next !== '')
+      lines.push('', `next: ${addendum.next}`);
+    if (Array.isArray(addendum.handles))
+      lines.push(
+        '',
+        `可用的菜单句柄（本次醒来/之前 look 已发出，直接 do 即可）：\n${(addendum.handles as readonly string[]).map((line) => `  ${line}`).join('\n')}`,
+      );
+    lines.push(
+      '',
+      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
+    );
+    return text(false, lines.join('\n'));
+  };
+  const rawArgs = input.args ?? input.arguments;
+  const commandForGuidance = () =>
+    typeof input.command === 'string' ? input.command.replace(/\s+/gu, '.') : 'town.';
   if (input.args !== undefined && input.arguments !== undefined)
-    return text(false, 'town: give the arguments once, as "args".');
-  const raw = input.args ?? input.arguments;
-  if (raw !== undefined && !isObject(raw))
-    return text(false, 'town: "args" must be an object of argument names and values.');
+    return shapeRefusal(
+      'town: give the arguments once, as "args".',
+      commandForGuidance(),
+      isObject(rawArgs) ? rawArgs : undefined,
+    );
+  if (rawArgs !== undefined && !isObject(rawArgs))
+    return shapeRefusal(
+      'town: "args" must be an object of argument names and values.',
+      commandForGuidance(),
+    );
   const rawCommand = commandOf(input.command);
   if (rawCommand === undefined)
-    return text(false, 'town: "command" must be a string, e.g. "orders review".');
+    return shapeRefusal(
+      'town: "command" must be a string, e.g. "orders review".',
+      commandForGuidance(),
+    );
   const prepared = prepareTownCommand(rawCommand);
   const mergedArgs: Record<string, unknown> | undefined =
-    Object.keys(prepared.inlineArgs).length === 0 && raw === undefined
+    Object.keys(prepared.inlineArgs).length === 0 && rawArgs === undefined
       ? undefined
-      : { ...prepared.inlineArgs, ...(raw ?? {}) };
+      : { ...prepared.inlineArgs, ...(rawArgs ?? {}) };
   const given: Record<string, unknown> | undefined = mergedArgs;
   const command = prepared.command;
   const feature = featurePath(command);
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
-    return text(false, 'town: "search" must be a string of words.');
+    return shapeRefusal('town: "search" must be a string of words.', commandForGuidance());
   // A model sometimes writes town {"command": "search words"} instead of the tool's search field.
   const aliasSearch = input.search === undefined ? /^search(?:\s+|$)/iu.exec(command) : null;
   if (aliasSearch !== null) {
     const words = command.slice(aliasSearch[0].length).trim();
-    if (words === '') return text(false, 'town: search needs words: town {"search": "words"}.');
+    if (words === '')
+      return shapeRefusal(
+        'town: search needs words: town {"search": "words"}.',
+        commandForGuidance(),
+      );
     return text(true, townTreeHelp.search(words, { kind: 'root' }));
   }
   // resident-harness-v2: this town's mechanism groups and operations are groups of the same tree.
@@ -573,10 +613,27 @@ async function runTown(
     );
   const refused = (error: string) => {
     const hint = townRefusalHint(error);
-    return text(
-      false,
-      `error: ${error}${hint === undefined ? '' : `\n\nnext: ${hint}`}\n\n${townTreeHelp.usage(operation)}`,
+    const addendum = menuHandleAddendum(
+      seenLines,
+      operation.definition.name,
+      isObject(given) ? given : undefined,
+      hint,
     );
+    const lines = [`error: ${error}`];
+    if (typeof addendum.next === 'string' && addendum.next !== '')
+      lines.push('', `next: ${addendum.next}`);
+    if (Array.isArray(addendum.handles))
+      lines.push(
+        '',
+        `可用的菜单句柄（本次醒来/之前 look 已发出，直接 do 即可）：\n${(addendum.handles as readonly string[]).map((line) => `  ${line}`).join('\n')}`,
+      );
+    lines.push(
+      '',
+      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
+      '',
+      townTreeHelp.usage(operation),
+    );
+    return text(false, lines.join('\n'));
   };
   const positional: string[] = [];
   const flagStart = parsed.rest.findIndex((word) => word.startsWith('-'));

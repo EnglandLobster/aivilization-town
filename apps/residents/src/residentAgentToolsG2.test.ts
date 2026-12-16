@@ -197,6 +197,46 @@ test('say explains private message vs face-to-face; old IDs are named on read an
   expect(refused.hint).toContain('旧版居民编号');
 });
 
+test('town/org argument errors include correct syntax and current menu handles', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const menuLine = '[h8q9i9i] 全镇各户表决「提议罢免镇长 ctv2-r066」：投赞成票';
+  const out = await executeResidentAgentTool(
+    { name: 'town', arguments: JSON.stringify({ command: 'governance vote', args: { id: 'p1' } }) },
+    connection,
+    () => Promise.resolve({ ok: true, data: {} }),
+    { toolSet: 'gen2', seenLines: [menuLine] },
+  );
+  expect(out.ok).toBe(false);
+  expect(out.content).toContain('error: missing-argument:');
+  expect(out.content).toContain('可用的菜单句柄');
+  expect(out.content).toContain('h8q9i9i');
+  expect(out.content).toContain('正确写法');
+  const org = await executeResidentAgentTool(
+    { name: 'org', arguments: JSON.stringify({ command: 'governance vote', args: {} }) },
+    connection,
+    () => Promise.resolve({ ok: true, data: {} }),
+    { toolSet: 'gen2', seenLines: [menuLine] },
+  );
+  expect(org.ok).toBe(false);
+  expect(org.content).toContain('h8q9i9i');
+  expect(org.content).toContain('正确写法');
+});
+
+test('appeal argument errors show the correct shapes and matching menu handles', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const menuLine = '[hcase01] 回应案件 C3：提交答辩';
+  const out = await executeG2Tool(
+    'appeal',
+    { action: 'answer', ref: 'C3', text: '' },
+    connection,
+    () => Promise.resolve({ ok: false, error: 'invalid-string:ref' }),
+    [menuLine],
+  );
+  const parsed = JSON.parse(out.content) as { next?: string; handles?: string[] };
+  expect(parsed.next).toContain('appeal 正确写法');
+  expect(parsed.handles?.join('\n')).toContain('[hcase01]');
+});
+
 test('a mechanism group with an unknown operation lists its operations and related paths', async () => {
   const connection = { endpoint: 'http://town.test', token: 't' };
   const listing = {

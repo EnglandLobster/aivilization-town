@@ -13,6 +13,7 @@ import { holdsAnswer, type HeldCall } from './conversationRecords';
 import {
   executeResidentAgentTool,
   invokeTown,
+  residentAgentCapability,
   residentAgentToolsFor,
   toolCallCapability,
   type ResidentAgentInvoke,
@@ -398,6 +399,129 @@ export function successfulCallKey(name: string, rawArguments: string): string | 
   }
   return undefined;
 }
+/** Capabilities with a built-in read-only meaning for tools the static tree does not name. */
+const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
+  'affordances.look',
+  'cognition.list',
+  'memory.search',
+  'routines.list',
+  'messages.list',
+  'files.index',
+  'files.list',
+  'files.search',
+  'files.read',
+  'files.history',
+]);
+
+/** Whether a successful call is a read-only one (never money, goods, body or a record change). */
+function isReadOnlyOutcome(callName: string, outcome: ResidentAgentToolOutcome): boolean {
+  if (!outcome.ok) return false;
+  if (outcome.capability !== undefined) {
+    if (READ_ONLY_CAPABILITIES.has(outcome.capability)) return true;
+    const definition = residentAgentCapability(outcome.capability);
+    return definition !== undefined && definition.mutates === false;
+  }
+  return callName === 'read_guide' || callName === 'town' || callName === 'org';
+}
+
+const recordOf = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/** One line naming what a read result holds, for an unchanged repeat answer. */
+function readSummary(content: string): string {
+  const clip = (text: string) => text.replace(/\s+/gu, ' ').trim().slice(0, 180);
+  try {
+    const parsed: unknown = JSON.parse(content);
+    const envelope = recordOf(parsed);
+    if (envelope !== undefined) {
+      if (typeof envelope.page === 'string') {
+        const text = typeof envelope.text === 'string' ? envelope.text : '';
+        const first = text.split('\n').find((line) => line.trim() !== '') ?? '';
+        return clip(`页 ${envelope.page}${first === '' ? '' : `：${first}`}`);
+      }
+      if (typeof envelope.text === 'string') return clip(envelope.text);
+      const data = recordOf(envelope.data);
+      if (data !== undefined) {
+        const bits: string[] = [];
+        if (typeof data.here === 'string') bits.push(`地点 ${data.here}`);
+        if (typeof data.app === 'string') bits.push(`app ${data.app}`);
+        if (Array.isArray(data.menu))
+          bits.push(
+            `菜单 ${data.menu.length}${typeof data.total === 'number' ? `/${data.total}` : ''} 项`,
+          );
+        if (Array.isArray(data.presentPeople))
+          bits.push(
+            `在场 ${data.presentPeople.length}/${typeof data.presentTotal === 'number' ? data.presentTotal : data.presentPeople.length} 人`,
+          );
+        if (Array.isArray(data.waitingForYou))
+          bits.push(`待你回应 ${data.waitingForYou.length} 项`);
+        if (Array.isArray(data.items)) {
+          bits.push(
+            `列表 ${data.items.length}${typeof data.total === 'number' ? `/${data.total}` : ''} 项`,
+          );
+          const first = recordOf(data.items[0]);
+          if (first !== undefined) {
+            const label = first.key ?? first.title ?? first.id ?? first.name;
+            const text =
+              first.statement ?? first.summary ?? first.preview ?? first.text ?? first.content;
+            if (typeof label === 'string' && label !== '') bits.push(`首项 ${clip(label)}`);
+            if (typeof text === 'string' && text !== '') bits.push(clip(text));
+          }
+        }
+        if (typeof data.statement === 'string') bits.push(clip(data.statement));
+        if (typeof data.text === 'string') bits.push(clip(data.text));
+        if (bits.length === 0) bits.push(clip(JSON.stringify(data)));
+        return clip(bits.join('；'));
+      }
+      return clip(JSON.stringify(envelope));
+    }
+  } catch {
+    // Non-JSON text (a help listing or a cut page): its first non-empty line is the summary.
+  }
+  return clip(content.split('\n').find((line) => line.trim() !== '') ?? content);
+}
+
+/** Result identity for "unchanged" comparisons: top-level revision/time do not change the view. */
+function normalizedRead(content: string): string {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    const envelope = recordOf(parsed);
+    if (envelope !== undefined) {
+      const rest = { ...envelope };
+      delete rest.revision;
+      delete rest.simulationTime;
+      return JSON.stringify(sortKeys(rest));
+    }
+  } catch {
+    // Non-JSON text compares verbatim.
+  }
+  return content.trim();
+}
+
+const UNCHANGED_READ_NOTE = '跟你这次醒来前面看到的一样，没有变化。';
+function unchangedReadContent(full: string): string {
+  return JSON.stringify({
+    ok: true,
+    unchanged: true,
+    sameAsEarlierInWake: true,
+    note: UNCHANGED_READ_NOTE,
+    summary: readSummary(full),
+  });
+}
+
+function guardrailNotice(
+  step: number,
+  commands: number,
+  maxSteps: number,
+  remaining: number,
+  toolSet: 'gen2' | undefined,
+): string {
+  const waitTool = toolSet === 'gen2' ? 'wait' : 'schedule_wait';
+  return `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 ${waitTool}（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
+}
+
 const DUPLICATE_CALL_NOTE =
   '刚才已经办过（同一次醒来内重复调用，未再执行、未再扣钱）；这是刚才的回执。';
 function duplicateCallOutcome(prior: ResidentAgentToolOutcome): ResidentAgentToolOutcome {
@@ -464,6 +588,10 @@ export async function runResidentAgentWake(
   const heldCalls: HeldCall[] = [];
   /** Successful money/goods calls already run in this wake, keyed by recipient/amount or handle. */
   const successfulCalls = new Map<string, ResidentAgentToolOutcome>();
+  /** Read-only calls already answered in this wake: signature → normalized full result. */
+  const seenReads = new Map<string, string>();
+  let guardrailNoticed = false;
+  const guardrailNoticeAt = Math.max(1, Math.min(5, Math.floor(input.maxSteps * 0.2)));
   const closingPrompt = input.closingPrompt ?? CONVERSATION_FULL;
   let closingText: string | undefined;
   let closingAt: number | undefined;
@@ -634,14 +762,24 @@ export async function runResidentAgentWake(
           elapsedMs: duplicate ? 0 : input.now() - from,
           output: outcome.content,
         });
-        const content = capped(outcome.content);
-        if (!duplicate && answered !== undefined && holdsAnswer(content))
+        let callContent = capped(outcome.content);
+        if (!duplicate && isReadOnlyOutcome(call.name, outcome)) {
+          const readSignature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
+          const normalized = normalizedRead(outcome.content);
+          const earlier = seenReads.get(readSignature);
+          if (earlier !== undefined && earlier === normalized) {
+            callContent = unchangedReadContent(outcome.content);
+          } else {
+            seenReads.set(readSignature, normalized);
+          }
+        }
+        if (!duplicate && answered !== undefined && holdsAnswer(callContent))
           heldCalls.push({
             message: messages.length,
             toolCallId: call.id,
             source: toolCallRecordSource(input.actorId, answered),
           });
-        append({ role: 'tool', toolCallId: call.id, content });
+        append({ role: 'tool', toolCallId: call.id, content: callContent });
         const budgetRefusal = errorOf(outcome.content) === 'turn-budget-exhausted';
         if (outcome.ok) lastLoopFailure = undefined;
         else if (!budgetRefusal) {
@@ -697,6 +835,21 @@ export async function runResidentAgentWake(
       } else if (input.softDeadlinePassed?.() === true) {
         closing = 'time-limit';
         messages.push({ role: 'user', content: wakeEnded(closing) });
+      } else {
+        // The guardrail's own fact, told before it fires (not a budget and not a penalty): the
+        // resident still has time to hand off and end with wait. Both the step and the call-count
+        // copy of the shared guardrail count, so whichever is nearer warns first.
+        const remainingSteps = input.maxSteps - step;
+        const remainingCalls =
+          input.maxCalls === undefined ? remainingSteps : input.maxCalls - commands;
+        const remaining = Math.min(remainingSteps, remainingCalls);
+        if (!guardrailNoticed && remaining > 0 && remaining <= guardrailNoticeAt) {
+          guardrailNoticed = true;
+          append({
+            role: 'user',
+            content: guardrailNotice(step, commands, input.maxSteps, remaining, input.toolSet),
+          });
+        }
       }
     }
     if (closing === 'conversation-full') handoff = 'written';

@@ -107,7 +107,13 @@ function provider(replies: number) {
         ? {
             role: 'assistant',
             content: null,
-            toolCalls: [{ id: `c${left}`, name: 'city_observe', arguments: '{"view":"market"}' }],
+            toolCalls: [
+              {
+                id: `c${left}`,
+                name: 'city_observe',
+                arguments: `{"view":"market","offset":${left}}`,
+              },
+            ],
           }
         : { role: 'assistant', content: '交接：茶钱还没付。' };
       return Promise.resolve({

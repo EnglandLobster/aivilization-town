@@ -1813,3 +1813,68 @@ test('tool results count toward the size at once: a step with a large result rea
     conversation: { compactNext: true },
   });
 });
+
+test('an identical read-only call returns an unchanged summary instead of repeating the page', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const t = driverWith(
+    [
+      say(null, [observe]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('看完了。'),
+    ],
+    () => {
+      const version = t.calls.runs.length === 3 ? 2 : 1;
+      return okResult({ panel: '状态', version });
+    },
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({ status: 'completed', summary: '看完了。' });
+  // Still runs and counts each call; only the delivered page is condensed when unchanged.
+  expect(t.calls.runs).toHaveLength(3);
+  const results = toolMessages(t.provider.requests[3]!.messages).map(
+    (m) => JSON.parse(m.content) as Record<string, unknown>,
+  );
+  expect((results[0]!.data as { version?: number }).version).toBe(1);
+  expect(results[1]).toMatchObject({
+    ok: true,
+    unchanged: true,
+    sameAsEarlierInWake: true,
+    note: '跟你这次醒来前面看到的一样，没有变化。',
+  });
+  expect(String(results[1]!.summary)).toContain('状态');
+  expect(results[1]).not.toHaveProperty('data');
+  expect(results[2]).not.toHaveProperty('unchanged');
+  expect((results[2]!.data as { version?: number }).version).toBe(2);
+});
+
+test('near the step guardrail the wake states the fact and asks for the handoff with wait', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const t = driverWith(
+    [
+      say(null, [observe]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('schedule_wait', { until: 5000, summary: '下次再说' })]),
+    ],
+    (request) =>
+      request.name === 'schedule.wait' ? okResult({ status: 'waiting' }) : okResult({ value: 1 }),
+  );
+  const result = await t.run(undefined, 6);
+  expect(result).toMatchObject({ status: 'completed', summary: '下次再说' });
+  expect(t.provider.requests).toHaveLength(6);
+  const beforeNotice = t.provider.requests[4]!.messages.map((m) => String(m.content ?? ''));
+  expect(beforeNotice.some((content) => content.includes('STEP GUARDRAIL NOTICE'))).toBe(false);
+  const sent = t.provider.requests[5]!.messages.filter((message) => message.role === 'user').map(
+    (message) => String(message.content),
+  );
+  const notice = sent.find((content) => content.includes('STEP GUARDRAIL NOTICE'));
+  expect(notice).toBeDefined();
+  expect(notice).toContain('不是预算');
+  expect(notice).toContain('第 5 步');
+  expect(notice).toContain('再走 1 步');
+  expect(notice).toContain('schedule_wait');
+  expect(t.trace()).toMatchObject({ end: 'waiting' });
+});

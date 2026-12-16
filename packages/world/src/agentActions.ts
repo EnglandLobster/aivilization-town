@@ -217,7 +217,7 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly proficiency?: WorkProficiencyTerms;
   /** ebike-mobility-v1 (g2): household electric bikes on the walking road network. */
   readonly ebike?: EbikeTerms;
-  /** outwork-v1: out-of-town migrant work destinations, fares and daily wages (town data). */
+  /** outwork: out-of-town migrant work destinations, fares and daily wages (town data). */
   readonly outwork?: OutworkTerms;
   /**
    * This town's occupations (town data, not code). Decisions that look an occupation up (public

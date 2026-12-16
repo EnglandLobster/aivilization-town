@@ -410,7 +410,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     }),
   );
   // W5 S5: passive settlement covers only residents present in this town (identity with no slice).
-  // outwork-v1: residents away working outside pay their living costs outside and do not decay here.
+  // outwork: residents away working outside pay their living costs outside and do not decay here.
   const passive = passiveResidentIds(input.projection);
   const allAgents = Object.values(intervalStartAgents)
     .filter(

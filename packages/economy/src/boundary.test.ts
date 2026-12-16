@@ -96,7 +96,7 @@ describe('boundary flows', () => {
     ).toBe('transfers');
   });
 
-  test('outwork fares are transport services and brought-home savings are transfers', () => {
+  test('outwork fares are transport services, wages and brought-home savings are transfers', () => {
     expect(
       classifyBoundaryAccount({
         sector: 'external',
@@ -114,10 +114,24 @@ describe('boundary flows', () => {
     expect(
       classifyBoundaryAccount({
         sector: 'external',
+        accountId: 'external:outwork-employer',
+        reason: 'outwork-wage',
+      }),
+    ).toBe('transfers');
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
         accountId: 'external:outwork-savings',
         reason: 'outwork-savings-brought-home',
       }),
     ).toBe('transfers');
+    // Sending part of a wage already in one's account to a family member is a purely domestic
+    // transfer: no outside entry, so no boundary flow.
+    expect(
+      boundaryFlowsOfTransaction(
+        transfer('domestic-give', 'agent', 'agent', 7, 'payments.transfer'),
+      ),
+    ).toEqual([]);
   });
 
   test('a burn on departure is the monetary authority, not a trade', () => {

@@ -5,7 +5,13 @@
  * `do`, `go`, `say`, `propose`, `respond`, `give`, `appeal`, `habit`, `note`, `wait`) and asserts
  * physical and accounting conservation.
  */
-import { readOutworkByAgent, readStandingCrops, readW2bProjection } from '@aivilization/world';
+import {
+  OUTWORK_VERSION,
+  readOutworkByAgent,
+  readStandingCrops,
+  readW2bProjection,
+} from '@aivilization/world';
+import { balanceOfPaymentsOfTown, createEconomicCompositionPayload } from '@aivilization/worker';
 import type { Gen2LoopDefinition } from './gen2LoopAudit';
 import { advanceUntil, electOffice, ensureFundsViaGive } from './gen2W3Loops';
 
@@ -409,15 +415,25 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
     id: 'outwork.depart-earn-remit-and-return',
     domain: '劳动力',
     title:
-      '本镇失业成年人决定去外地打工（扣路费出镇）→ 离镇期间不在镇上、家人照常过日子 → 外地攒钱往家汇款 → 到期坐车回镇带回余钱',
+      '本镇失业成年人决定去外地打工（扣路费出镇）→ 离镇期间不在镇上、家人照常过日子 → 外地日结工钱直接进本人账户 → 人在外地用普通转账给家人寄钱 → 到期坐车回镇并恢复镇内生活',
     role: '失业成年居民 + 同户家人',
     run: async (h) => {
+      const agreements = h.runtime.state.agreements;
+      const hasOpenDebt = (id: string) =>
+        Object.values(agreements?.obligations ?? {}).some(
+          (obligation) => obligation.debtorId === id && obligation.status === 'open',
+        );
+      const owners = new Set(
+        Object.values(h.runtime.state.world.enterprises).map((firm) => firm.ownerAgentId),
+      );
       const adultUnemployed = Object.values(h.runtime.state.world.agents)
         .filter(
           (a) =>
             a.job === null &&
             a.balance >= 3_500 &&
-            h.runtime.state.lifeCourse?.residents[a.agentId]?.stage === 'adult',
+            h.runtime.state.lifeCourse?.residents[a.agentId]?.stage === 'adult' &&
+            !hasOpenDebt(a.agentId) &&
+            !owners.has(a.agentId),
         )
         .sort((a, b) => a.agentId.localeCompare(b.agentId));
 
@@ -458,24 +474,28 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       const dest = terms?.destinations.find((entry) => entry.id === 'prefecture-factory');
       if (terms === undefined || dest === undefined)
         return { ok: false, step: '读取外出务工条款', reason: 'no-outwork-terms' };
+      if (terms.version !== OUTWORK_VERSION)
+        return { ok: false, step: '读取外出务工条款', reason: 'expected-outwork-v2' };
       const netDaily = dest.dailyWageCents - dest.dailyLivingCostCents;
       const stayDays = 5;
       if (stayDays < dest.minStayDays || stayDays > dest.maxStayDays)
         return { ok: false, step: '确定外出天数', reason: 'stay-out-of-range' };
 
       // 0. An eligible unemployed resident sees the outside-work facts in the wake brief without
-      // opening 外地 first, in definition order and without ranking/recommendation.
+      // opening 外地 first, in definition order and without ranking/recommendation. v2 has no
+      // remittance fee to list.
       const wake = await h.look(migrant, { more: true });
       const allNames = terms.destinations
         .filter((entry) => h.agent(migrant).balance >= entry.oneWayFareCents)
         .map((entry) => entry.name);
       if (
         !wake.raw.includes('外出打工（在「外地」App 菜单里看') ||
-        allNames.some((name) => !wake.raw.includes(name))
+        allNames.some((name) => !wake.raw.includes(name)) ||
+        wake.raw.includes('汇款费')
       )
         return { ok: false, step: '简报里看到外出打工事实', reason: 'no-outwork-in-wake-brief' };
       h.record(
-        '简报里看到外出打工事实（按定义顺序，不推荐）',
+        '简报里看到外出打工事实（按定义顺序，不推荐，无专门汇款费）',
         true,
         `简报里有外出打工路：${allNames.join('、')}`,
       );
@@ -499,13 +519,15 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       if (
         recDeparting?.phase !== 'departing' ||
         recDeparting.stayDays !== stayDays ||
+        recDeparting.version !== OUTWORK_VERSION ||
+        recDeparting.outsideBalanceCents !== undefined ||
         migrantStartBal - balAfterDepart !== dest.oneWayFareCents ||
         supplyBeforeDepart - supplyAfterDepart !== dest.oneWayFareCents
       )
         return {
           ok: false,
           step: '核对出镇路费扣款与货币流出守恒',
-          reason: `phase=${String(recDeparting?.phase)}, balDelta=${balAfterDepart - migrantStartBal}, supplyDelta=${supplyAfterDepart - supplyBeforeDepart}`,
+          reason: `version=${String(recDeparting?.version)}, phase=${String(recDeparting?.phase)}, balDelta=${balAfterDepart - migrantStartBal}, supplyDelta=${supplyAfterDepart - supplyBeforeDepart}`,
         };
       h.record(
         '出镇路费与外部流出账实一致',
@@ -529,101 +551,169 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         `${migrant} 此地菜单为空且不能在镇内走动；家人 ${familyMember} 此地有 ${familyHere.items.length} 项正常活动`,
       );
 
-      // 3. Advance 3 days (72h): migrant arrives (+4h) and settles 2 working days (+28h, +52h).
+      // 3. Advance 3 days (72h): migrant arrives (+4h) and settles 2 working days (+28h, +52h)
+      // straight into the migrant's own account.
       const startNow = h.runtime.state.world.clock.now;
       advanceUntil(h, startNow + 3 * DAY_MS);
-      const expectedOutside = 2 * netDaily;
+      const expectedWages = 2 * netDaily;
+      const expectedBal = migrantStartBal + expectedWages - dest.oneWayFareCents;
       const recWorking = readOutworkByAgent(h.runtime.state.world)?.[migrant];
       if (
         recWorking?.phase !== 'working' ||
         recWorking.settledDays !== 2 ||
-        recWorking.outsideBalanceCents !== expectedOutside
+        recWorking.version !== OUTWORK_VERSION ||
+        h.agent(migrant).balance !== expectedBal
       )
         return {
           ok: false,
-          step: '核对外地到达并按日结算净工资',
-          reason: `phase=${String(recWorking?.phase)}, settledDays=${String(recWorking?.settledDays)}, outside=${String(recWorking?.outsideBalanceCents)}, expected=${expectedOutside}`,
+          step: '核对外地到达并按日结算净工资进本人账户',
+          reason: `phase=${String(recWorking?.phase)}, settledDays=${String(recWorking?.settledDays)}, bal=${h.agent(migrant).balance}, expectedBal=${expectedBal}`,
         };
       h.record(
-        '外地按日结算工资与食宿',
+        '外地按日结算净工资直接进本人账户（食宿照实扣）',
         true,
-        `已结 ${recWorking.settledDays}/${recWorking.stayDays} 天，外地手头余钱 ${recWorking.outsideBalanceCents / 100} 元（日净攒 ${netDaily / 100} 元）`,
+        `已结 ${recWorking.settledDays}/${recWorking.stayDays} 天，每天净 ${netDaily / 100} 元（日薪 ${dest.dailyWageCents / 100} 减食宿 ${dest.dailyLivingCostCents / 100}），本人账户 ${expectedBal / 100} 元，镇内货币供应准确 +${expectedWages / 100} 元`,
       );
 
-      // 4. Migrant remits part of the outside earnings home to family member via 外地 menu.
-      const remitAmount =
-        Math.floor(
-          Math.max(
-            100,
-            Math.min(10_000, expectedOutside - dest.remitFeeCents - dest.oneWayFareCents),
-          ) / 100,
-        ) * 100;
-      if (remitAmount <= 0)
-        return { ok: false, step: '确定汇款金额', reason: 'no-remit-after-fares' };
+      // 4. Away 外地 menu has only early return: money sent home is an ordinary transfer.
+      const awayMenu = await h.look(migrant, { app: '外地', more: true });
+      const remitHandles = awayMenu.items.filter((item) => /汇钱|汇款|remit/iu.test(item.label));
+      const hasReturn = awayMenu.items.some((item) => /^提前动身回镇/u.test(item.label));
+      if (!awayMenu.ok || !hasReturn || remitHandles.length > 0)
+        return {
+          ok: false,
+          step: '核对「外地」菜单不再有专门汇款入口',
+          reason: `return=${String(hasReturn)}, remitHandles=${remitHandles.length}`,
+        };
+      h.record(
+        '在外地菜单只剩提前回镇，寄钱回家走普通转账',
+        true,
+        `外地菜单 ${awayMenu.items.length} 项：${awayMenu.items.map((item) => item.label.slice(0, 18)).join('、')}`,
+      );
+
+      const balanceNow = h.agent(migrant).balance;
+      const transferAmount =
+        Math.floor(Math.min(10_000, Math.max(0, balanceNow - dest.oneWayFareCents - 100)) / 100) *
+        100;
+      if (transferAmount <= 0)
+        return { ok: false, step: '确定给家人转账金额', reason: 'no-transfer-amount' };
       const familyBalBefore = h.agent(familyMember).balance;
-      const supplyBeforeRemit = h.runtime.state.world.moneySupply;
-      const remit = await h.pickAndDo(migrant, {
-        step: `在外地往家给 ${familyMember} 汇款 ${remitAmount / 100} 元`,
-        app: '外地',
-        more: true,
-        match: new RegExp(`^往家汇钱给 .*（${familyMember}）`, 'u'),
-        amount: `${remitAmount / 100} 元`,
+      const migrantBalBeforeTransfer = h.agent(migrant).balance;
+      const supplyBeforeTransfer = h.runtime.state.world.moneySupply;
+      const transfer = await h.g2(migrant, 'give', {
+        to: familyMember,
+        amount: `${transferAmount / 100} 元`,
+        note: '打工寄钱回家',
       });
-      if (!remit.ok) return { ok: false, step: '外地往家汇钱', reason: 'remit-failed' };
-
+      h.record(
+        `在外地用普通转账给 ${familyMember} 寄 ${transferAmount / 100} 元`,
+        transfer.ok,
+        transfer.ok
+          ? `give -> ${transfer.capability ?? 'payment'}`
+          : (transfer.error ?? transfer.raw),
+      );
+      if (!transfer.ok) return { ok: false, step: '外地给家人转账', reason: 'transfer-failed' };
       const familyBalAfter = h.agent(familyMember).balance;
-      const supplyAfterRemit = h.runtime.state.world.moneySupply;
-      const recAfterRemit = readOutworkByAgent(h.runtime.state.world)?.[migrant];
-      const expectedAfterRemit = expectedOutside - remitAmount - dest.remitFeeCents;
+      const supplyAfterTransfer = h.runtime.state.world.moneySupply;
+      const recAfterTransfer = readOutworkByAgent(h.runtime.state.world)?.[migrant];
       if (
-        familyBalAfter - familyBalBefore !== remitAmount ||
-        supplyAfterRemit - supplyBeforeRemit !== remitAmount ||
-        recAfterRemit?.outsideBalanceCents !== expectedAfterRemit ||
-        recAfterRemit.totalRemittedCents !== remitAmount
+        familyBalAfter - familyBalBefore !== transferAmount ||
+        h.agent(migrant).balance - migrantBalBeforeTransfer !== -transferAmount ||
+        supplyAfterTransfer !== supplyBeforeTransfer ||
+        recAfterTransfer === undefined
       )
         return {
           ok: false,
-          step: '核对汇款到账与外地余钱扣减守恒',
-          reason: `familyDelta=${familyBalAfter - familyBalBefore}, supplyDelta=${supplyAfterRemit - supplyBeforeRemit}, outside=${String(recAfterRemit?.outsideBalanceCents)}, expected=${expectedAfterRemit}`,
+          step: '核对普通转账到家人且镇内货币总量不变',
+          reason: `familyDelta=${familyBalAfter - familyBalBefore}, migrantDelta=${h.agent(migrant).balance - migrantBalBeforeTransfer}, supplyDelta=${supplyAfterTransfer - supplyBeforeTransfer}`,
         };
       h.record(
-        '外地汇款到家人账户且镇内货币供应准确增加',
+        '家人收到打工转账，只是镇内居民间转账不改变货币总量',
         true,
-        `家人 ${familyMember} +${remitAmount / 100} 元，外地余钱 ${expectedOutside / 100} -> ${expectedAfterRemit / 100} 元，镇内货币供应 +${remitAmount / 100} 元`,
+        `家人 ${familyMember} +${transferAmount / 100} 元，${migrant} -${transferAmount / 100} 元，镇内货币供应不变（仍 ${supplyAfterTransfer / 100} 元，不重复记外来收入）`,
       );
 
-      // 5. Advance past plannedReturnDepartAt + return travel -> returns to county-gate with the
-      // outside balance left after the return fare (or domestic fare if outside money is short).
+      // 5. Advance past plannedReturnDepartAt + return travel -> pays the return fare from the
+      // migrant's own account and returns to county-gate.
+      const recBeforeReturn = readOutworkByAgent(h.runtime.state.world)?.[migrant];
+      if (recBeforeReturn === undefined)
+        return { ok: false, step: '读取返程条款', reason: 'missing-outwork-record' };
+      const remainingNet = (stayDays - recBeforeReturn.settledDays) * netDaily;
       const migrantBalBeforeReturn = h.agent(migrant).balance;
       advanceUntil(
         h,
-        recAfterRemit.plannedReturnDepartAt + recAfterRemit.oneWayTravelMs + 3_600_000,
+        recBeforeReturn.plannedReturnDepartAt + recBeforeReturn.oneWayTravelMs + 3_600_000,
       );
       const recAfterReturn = readOutworkByAgent(h.runtime.state.world)?.[migrant];
       const migrantAfter = h.agent(migrant);
       const balanceDelta = migrantAfter.balance - migrantBalBeforeReturn;
-      const outsideAtReturn = stayDays * netDaily - remitAmount - dest.remitFeeCents;
-      const fareFromOutside = Math.min(outsideAtReturn, dest.oneWayFareCents);
-      const fareFromDomestic = dest.oneWayFareCents - fareFromOutside;
-      const broughtHome = outsideAtReturn - fareFromOutside;
+      const supplyAfterReturn = h.runtime.state.world.moneySupply;
+      const expectedBalanceDelta = remainingNet - dest.oneWayFareCents;
       const backHere = await h.look(migrant, { more: true });
       if (
         recAfterReturn !== undefined ||
         migrantAfter.locationId !== 'county-gate' ||
-        balanceDelta !== broughtHome - fareFromDomestic ||
+        balanceDelta !== expectedBalanceDelta ||
         backHere.items.length === 0
       )
         return {
           ok: false,
-          step: '核对到期回镇带回余钱并恢复镇内生活',
-          reason: `stillAway=${String(recAfterReturn !== undefined)}, loc=${String(migrantAfter.locationId)}, balanceDelta=${balanceDelta}, expected=${broughtHome - fareFromDomestic}, hereItems=${backHere.items.length}`,
+          step: '核对到期坐车回镇、回程路费实扣并恢复镇内生活',
+          reason: `stillAway=${String(recAfterReturn !== undefined)}, loc=${String(migrantAfter.locationId)}, balanceDelta=${balanceDelta}, expected=${expectedBalanceDelta}, hereItems=${backHere.items.length}`,
+        };
+      const totalSupplyDelta = supplyAfterReturn - supplyBeforeDepart;
+      const expectedTotalSupplyDelta = stayDays * netDaily - 2 * dest.oneWayFareCents;
+      const outworkWageEvents = h.runtime.journal
+        .readCommits(1, h.runtime.journal.commitCount)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter(
+          (event) =>
+            event.type === 'ResidentOutworkWageSettled' && event.payload.agentId === migrant,
+        );
+      if (outworkWageEvents.length !== stayDays)
+        return {
+          ok: false,
+          step: '核对外出打工按日结薪事件数',
+          reason: `wageEvents=${outworkWageEvents.length}, expected=${stayDays}`,
         };
       h.record(
-        '到期坐车回镇带回余钱并恢复镇内活动',
+        '到期坐车回镇口、回程路费从本人账户实扣并恢复镇内活动',
         true,
-        `${migrant} 回到镇口（county-gate），带回余钱 ${broughtHome / 100} 元（${stayDays} 天净攒 ${(stayDays * netDaily) / 100} 元，已汇回家 ${remitAmount / 100} 元，回程路费 ${(dest.oneWayFareCents - fareFromDomestic) / 100} 元），恢复镇内活动`,
+        `${migrant} 回到镇口（county-gate），后段结薪并扣回程路费后账户变化 ${balanceDelta / 100} 元（${stayDays} 天净攒 ${(stayDays * netDaily) / 100} 元 − 去程 ${dest.oneWayFareCents / 100} 元 − 回程 ${dest.oneWayFareCents / 100} 元 − 已转给家人 ${transferAmount / 100} 元；本趟应贡献货币净变化 ${expectedTotalSupplyDelta / 100} 元，全镇同期实际净变化 ${totalSupplyDelta / 100} 元）`,
       );
-      return { ok: true };
+
+      const composition = createEconomicCompositionPayload({
+        projection: h.runtime.state.world,
+        recordedAt: h.runtime.state.world.clock.now,
+      }).composition;
+      const domesticMoney =
+        composition.agents +
+        composition.enterprises +
+        composition.treasury +
+        composition.bank +
+        (composition.collectives ?? 0) +
+        (composition.estates ?? 0) +
+        (composition.publicServices ?? 0);
+      const bop = balanceOfPaymentsOfTown(h.dir);
+      const balanced =
+        domesticMoney === h.moneySupply() &&
+        bop.reconciliation.reconciled &&
+        bop.reconciliation.residual === 0 &&
+        bop.unclassified.count === 0;
+      h.record(
+        '整趟外出打工钱账守恒、对外收支对平且无未分类流水',
+        balanced,
+        `国内账户合计=${domesticMoney / 100}元 货币总量=${h.moneySupply() / 100}元 对外残差=${bop.reconciliation.residual} 未分类=${bop.unclassified.count}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return balanced && replay
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对钱账守恒/对外收支对平与重放一致',
+            reason: `balanced=${String(balanced)}, replay=${String(replay)}`,
+          };
     },
   },
 ];

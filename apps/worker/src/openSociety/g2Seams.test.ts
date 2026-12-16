@@ -49,7 +49,7 @@ describe('generation-2 behavioral boundary', () => {
     // Core gen2 mechanisms mounted in definition data.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });
     expect(g2.gen2?.standingCrops?.crops.length).toBeGreaterThan(0);
-    expect(g2.gen2?.outwork?.version).toBe('outwork-v1');
+    expect(g2.gen2?.outwork?.version).toBe('outwork-v2');
     expect(g2.gen2?.tenure?.titles.length).toBe(g2.society.housing.assignment.permit?.homes.length);
     expect(g2.w1!.land.leases.every((lease) => lease.use !== 'residence')).toBe(true);
 

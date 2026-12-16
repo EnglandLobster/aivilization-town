@@ -1,5 +1,5 @@
 /**
- * Generation-2 world event appliers (`standing-crops-v1`, `outwork-v1`).
+ * Generation-2 world event appliers (`standing-crops-v1`, `outwork`).
  *
  * Registered strictly from `worldAppliers.ts` (after W1..W5) so importing `standingCrops.ts` or
  * `outwork.ts` from domain/terms modules never shifts `applyW1ProjectionEvent` out of slot 0

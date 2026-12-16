@@ -25,9 +25,9 @@ import { STANDING_TOOLS } from './standing/standingCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v103';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v105';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v104';
+export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v106';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -494,7 +494,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'outwork',
     'AgentOutwork',
-    'outwork-v1: leave town temporarily for outside migrant work (depart), remit outside earnings home (remit), or return to town early (return).',
+    'outwork: leave town temporarily for outside migrant work (depart), or return early (return). outwork-v2 pays daily net wages straight into your own account and money is sent home by ordinary transfer; outwork-v1 towns also accept remit.',
     {
       action: choice(['depart', 'remit', 'return']),
       destinationId: text('Outwork destination ID (for depart)', 96),

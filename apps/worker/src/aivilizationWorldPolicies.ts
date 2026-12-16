@@ -305,7 +305,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
       : { proficiency: definition.gen2.proficiency }),
     ...(definition.gen2?.ebikes === undefined ? {} : { ebike: definition.gen2.ebikes }),
     ...(definition.currencyUnit === undefined ? {} : { currencyUnit: definition.currencyUnit }),
-    // outwork-v1: out-of-town migrant work destinations, fares and daily wages (town data).
+    // outwork v2: out-of-town migrant work destinations, fares and daily wages (town data).
     ...(definition.gen2?.outwork === undefined ? {} : { outwork: definition.gen2.outwork }),
     laborCost: { ...physiology.laborCost },
     criticalThresholds: { ...physiology.criticalThresholds },

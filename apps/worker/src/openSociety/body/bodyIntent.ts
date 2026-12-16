@@ -648,7 +648,7 @@ export function validateBodyIntent(
       },
     };
   const people = residentsOf(state, town);
-  // outwork-v1: while away from town the body is not here to walk to a town place. Refusing the
+  // outwork: while away from town the body is not here to walk to a town place. Refusing the
   // in-town move is the isolation rule itself, not a side effect of a place name being unknown.
   if (
     isAgentOnOutwork(state.world, actorId) &&
@@ -659,7 +659,7 @@ export function validateBodyIntent(
       reason: 'outwork-away',
       facts: { missing: [] },
       data: {
-        note: '你正在外地打工，不在镇上，不能在镇里走动。用「外地」菜单往家汇钱或提前回镇；合同到期也会回镇。',
+        note: '你正在外地打工，不在镇上，不能在镇里走动。打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。',
       },
     };
   const resolvedLegs: BodyLeg[] = [];

@@ -156,10 +156,12 @@ export function classifyBoundaryAccount(input: {
   // Money destroyed on departure or on an ownerless closure is a burn, not a trade.
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
-  // Outwork-v1 boundary flows: travel fares buy an outside transport service; money brought
-  // home from outside earnings (and remittances, matched above) is a transfer.
+  // Outwork boundary flows: travel fares buy an outside transport service; daily net wages paid
+  // by the outside employer (v2) are outside income booked as transfers; v1 brought-home savings
+  // are transfers too. A resident sending money home after a v2 wage is already domestic money,
+  // so that ordinary transfer produces no boundary flow.
   if (reason === 'outwork-outbound-fare' || reason === 'outwork-return-fare') return 'services';
-  if (reason === 'outwork-savings-brought-home') return 'transfers';
+  if (reason === 'outwork-wage' || reason === 'outwork-savings-brought-home') return 'transfers';
   // W4.F: the outside lender of last resort and the deposit-insurance fund are financial-account
   // counterparties (BoP v4). The closed set has no financial line, so they are booked as transfers
   // exactly like W3's outside public debt, and `observation-facts-v6` reads them under their

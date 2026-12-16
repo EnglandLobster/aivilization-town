@@ -763,7 +763,7 @@ function refusalNext(
     return { next: '提醒时间要在将来；写 明天 8:00 或 1 小时后 这样的时间。' };
   if (error === 'outwork-away')
     return {
-      next: '你正在外地打工，不在镇上，不能 go 到镇里的地点；用「外地」菜单汇钱或提前回镇，或等合同到期回镇。',
+      next: '你正在外地打工，不在镇上，不能 go 到镇里的地点；打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。',
     };
   if (error === 'amount-in-yuan-required')
     return {

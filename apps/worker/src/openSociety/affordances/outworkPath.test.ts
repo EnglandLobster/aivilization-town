@@ -55,6 +55,7 @@ describe('outwork path facts', () => {
     const now = (wake.data as { now?: string[] }).now ?? [];
     const path = now.find((line) => line.startsWith('外出打工（在「外地」App 菜单里看'));
     expect(path).toContain('「外地」App');
+    expect(path).not.toContain('汇款费');
     const names = terms!.destinations
       .filter((dest) => w.agents[actor!]!.balance >= dest.oneWayFareCents)
       .map((dest) => dest.name);

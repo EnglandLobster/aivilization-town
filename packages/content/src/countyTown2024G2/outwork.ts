@@ -3,11 +3,13 @@ import { OUTWORK_VERSION, type OutworkTerms } from '@aivilization/world';
 const HOUR_MS = 3_600_000;
 
 /**
- * Out-of-town migrant work destinations for `county-town-2024-g2` (`outwork-v1`).
+ * Out-of-town migrant work destinations for `county-town-2024-g2` (`outwork-v2`).
  *
  * Pure town-definition data: destinations, travel time, one-way fares, outside daily wages,
- * outside daily room-and-board costs, stay bounds and remittance fees. Residents decide whether
- * to go, how long to stay, how much to remit home, and when to return.
+ * outside daily room-and-board costs and stay bounds. Residents decide whether to go, how long to
+ * stay, how much to send home through ordinary transfers, and when to return. Wages are paid each
+ * day as wage minus outside living cost straight into the resident's own account; fares are
+ * deducted from that account; there is no outside pocket or dedicated remittance fee.
  *
  * Wages are 2024 central/outside-migrant monthly earnings divided by 30 days
  * (`specs/data/snapshot-2024-calibration.md` §3c: migrant workers all 4,961元/month, central
@@ -31,7 +33,6 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       dailyLivingCostCents: 5_000,
       minStayDays: 3,
       maxStayDays: 90,
-      remitFeeCents: 0,
     },
     {
       id: 'provincial-construction',
@@ -43,7 +44,6 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       dailyLivingCostCents: 5_500,
       minStayDays: 5,
       maxStayDays: 120,
-      remitFeeCents: 500,
     },
     {
       id: 'coastal-garment',
@@ -55,7 +55,6 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       dailyLivingCostCents: 6_000,
       minStayDays: 7,
       maxStayDays: 180,
-      remitFeeCents: 500,
     },
   ],
 };

@@ -112,8 +112,8 @@ export function menuOf(
   context: AffordanceContext,
   app?: string,
 ): readonly (Affordance & { readonly handle: string })[] {
-  // outwork-v1: while away from town on migrant work, no in-town place or town-app actions are
-  // offered; only outwork actions (remit home, early return) appear in 外地.
+  // outwork: while away from town on migrant work, no in-town place or town-app actions are
+  // offered; only outwork actions (early return, plus v1 remittance in old towns) appear in 外地.
   const travelling = context.state.world.transitByAgent?.[context.actorId] !== undefined;
   const activeProviders = isAgentOnOutwork(context.state.world, context.actorId)
     ? app === '外地'

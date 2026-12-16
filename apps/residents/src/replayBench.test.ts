@@ -1,0 +1,198 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import { forkTownAt } from './forkAt';
+import {
+  classifyIdentity,
+  loadArchiveWakeSamples,
+  runReplayBench,
+  scenarioOf,
+  selectReplaySamples,
+  type ArchiveWakeSample,
+} from './replayBench';
+
+const cleanup: string[] = [];
+afterEach(() => {
+  for (const dir of cleanup.reverse()) rmSync(dir, { recursive: true, force: true });
+  cleanup.length = 0;
+});
+const tempDir = (prefix: string) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cleanup.push(dir);
+  return dir;
+};
+
+function sample(overrides: Partial<ArchiveWakeSample> & { turnId: string }): ArchiveWakeSample {
+  return {
+    actorId: 'r1',
+    traceFile: '/nowhere',
+    day: 1,
+    identity: '工人',
+    scenario: 'self-wait',
+    end: 'waiting',
+    steps: 2,
+    rejects: 0,
+    firstRequestTokens: 100,
+    userChars: 100,
+    promptVersion: null,
+    model: null,
+    ...overrides,
+  };
+}
+
+describe('replay bench sampling', () => {
+  test('selection is deterministic, exact and covers identity, day and scenario strata', () => {
+    const pool: ArchiveWakeSample[] = [];
+    const identities = ['镇长', '法官', '老板', '工人', '老人', '孩子', '外来工', '其他'] as const;
+    const scenarios = ['guardrail', 'high-reject', 'self-wait', 'reply', 'other'] as const;
+    for (let day = 1; day <= 7; day++) {
+      for (const identity of identities) {
+        for (const scenario of scenarios) {
+          for (let n = 0; n < 3; n++) {
+            const turnId = `turn-${day}-${identity}-${scenario}-${n}`;
+            pool.push(
+              sample({
+                turnId,
+                day,
+                identity,
+                scenario,
+                end:
+                  scenario === 'guardrail'
+                    ? 'step-limit'
+                    : scenario === 'self-wait'
+                      ? 'waiting'
+                      : scenario === 'reply'
+                        ? 'reply'
+                        : 'waiting',
+                rejects: scenario === 'high-reject' ? 6 : 1,
+              }),
+            );
+          }
+        }
+      }
+    }
+    const first = selectReplaySamples(pool, 300, 'fixed-seed');
+    const second = selectReplaySamples([...pool].reverse(), 300, 'fixed-seed');
+    expect(first).toHaveLength(300);
+    expect(first.map((entry) => entry.turnId)).toEqual(second.map((entry) => entry.turnId));
+    expect(new Set(first.map((entry) => entry.day)).size).toBe(7);
+    expect(new Set(first.map((entry) => entry.identity)).size).toBe(8);
+    expect(new Set(first.map((entry) => entry.scenario)).size).toBe(5);
+    expect(new Set(first.map((entry) => entry.turnId)).size).toBe(300);
+  });
+
+  test('scenario and identity helpers keep the stated categories', () => {
+    expect(scenarioOf('step-limit', 10)).toBe('guardrail');
+    expect(scenarioOf('waiting', 5)).toBe('high-reject');
+    expect(scenarioOf('waiting', 0)).toBe('self-wait');
+    expect(scenarioOf('reply', 0)).toBe('reply');
+    const roles = { mayor: new Set(['mayor']), judge: new Set(['judge']), boss: new Set(['boss']) };
+    expect(classifyIdentity({ actorId: 'mayor', firstLine: '', fullText: '', roles })).toBe('镇长');
+    expect(
+      classifyIdentity({
+        actorId: 'county-v3-migrants-0001',
+        firstLine: '',
+        fullText: '你是开镇后迁入这个镇的',
+        roles,
+      }),
+    ).toBe('外来工');
+    expect(
+      classifyIdentity({
+        actorId: 'r010',
+        firstLine: '你叫某，今年 9 岁（儿童）。',
+        fullText: '你叫某，今年 9 岁（儿童）。',
+        roles,
+      }),
+    ).toBe('孩子');
+  });
+});
+
+describe('archive replay and fork-at', () => {
+  test('replay-bench replays a recorded wake on a fork and compares old vs current', async () => {
+    const root = tempDir('replay-bench-archive-');
+    const manifest = createOpenSocietyManifest({ count: 1 });
+    const actorId = manifest.residents[0]!.id;
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    const turn = runtime.beginTurn(actorId);
+    runtime.close();
+    const agentDir = join(root, 'agent', actorId);
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(
+      join(agentDir, `${turn.id}.json`),
+      JSON.stringify({
+        turnId: turn.id,
+        end: 'reply',
+        model: 'old-stub',
+        promptVersion: 'old-prompt',
+        requests: [100],
+        steps: [{}],
+        messages: [
+          { role: 'user', content: '【我是谁】\n你叫测试居民。今天是第 1 天。' },
+          { role: 'assistant', content: '今天就先这样。' },
+        ],
+      }),
+    );
+    expect(loadArchiveWakeSamples(root)).toHaveLength(1);
+    const result = await runReplayBench({
+      archiveRoot: root,
+      samples: 1,
+      seed: 'seed-1',
+      model: { kind: 'stub' },
+    });
+    expect(result.selectedSamples).toBe(1);
+    expect(result.comparedSamples).toBe(1);
+    const wake = result.samples[0]!;
+    expect(wake.error).toBeNull();
+    expect(wake.oldEnd).toBe('reply');
+    expect(wake.newEnd).toBe('reply');
+    expect(wake.newSteps).toBeGreaterThanOrEqual(1);
+    expect(wake.newPromptVersion).not.toBe('old-prompt');
+    expect(readFileSync(join(root, 'journal.jsonl'), 'utf8')).toContain(actorId);
+  });
+
+  test('fork-at copies the prefix at a quiescent instant and leaves the source untouched', () => {
+    const source = tempDir('fork-at-source-');
+    const target = tempDir('fork-at-target-');
+    rmSync(target, { recursive: true, force: true });
+    const manifest = createOpenSocietyManifest({ count: 1 });
+    const actorId = manifest.residents[0]!.id;
+    const runtime = new OpenSocietyRuntime(source, manifest);
+    const turn = runtime.beginTurn(actorId);
+    runtime.finishTurn(actorId, { summary: '第一觉', status: 'completed' });
+    runtime.advanceTime(1000, 'advance-1');
+    runtime.beginTurn(actorId);
+    runtime.finishTurn(actorId, { summary: '第二觉', status: 'completed' });
+    const expectedSequence = runtime.state.revision;
+    const expectedTime = runtime.state.world.clock.now;
+    runtime.close();
+    const before = readFileSync(join(source, 'manifest.json'));
+    const record = forkTownAt({
+      sourceRoot: source,
+      targetRoot: target,
+      atMs: expectedTime,
+      code: { commit: 'test-commit', dirty: false, promptVersion: 'current' },
+    });
+    expect(record.sourceSequence).toBe(expectedSequence);
+    expect(record.targetSimulationTime).toBe(expectedTime);
+    expect(record.code.commit).toBe('test-commit');
+    expect(readFileSync(join(source, 'manifest.json')).equals(before)).toBe(true);
+    const fork = JSON.parse(readFileSync(join(target, 'fork.json'), 'utf8')) as typeof record;
+    expect(fork.sourceSequence).toBe(expectedSequence);
+    expect(fork.targetSimulationTime).toBe(expectedTime);
+    const migration = JSON.parse(readFileSync(join(target, 'migration.json'), 'utf8')) as {
+      applied: boolean;
+      mismatches: unknown[];
+    };
+    expect(migration.applied).toBe(true);
+    const reopened = new OpenSocietyRuntime(target);
+    expect(reopened.state.revision).toBe(expectedSequence);
+    expect(reopened.state.world.clock.now).toBe(expectedTime);
+    reopened.close();
+    const sourceReopened = new OpenSocietyRuntime(source);
+    expect(sourceReopened.state.revision).toBe(expectedSequence);
+    sourceReopened.close();
+    expect(turn.id).toContain(actorId);
+  });
+});

@@ -4,7 +4,9 @@ import { callCommand } from './call';
 import { definitionCommand } from './definition';
 import { diagnosticsCommand } from './diagnostics';
 import { forkCommand } from './fork';
+import { forkAtCommand } from './forkAt';
 import { interveneCommand } from './intervene';
+import { replayBenchCommand } from './replayBench';
 import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
@@ -45,6 +47,8 @@ export const OPERATOR_HELP =
     ...diagnosticsCommand.help,
     ...scorecardCommand.help,
     ...forkCommand.help,
+    ...forkAtCommand.help,
+    ...replayBenchCommand.help,
     ...interveneCommand.help,
     ...labCommand.help,
     ...experimentCommand.help,

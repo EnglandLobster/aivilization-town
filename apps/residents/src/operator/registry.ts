@@ -6,7 +6,9 @@ import { definitionCommand } from './definition';
 import { diagnosticsCommand } from './diagnostics';
 import { experimentCommand } from './experiment';
 import { forkCommand } from './fork';
+import { forkAtCommand } from './forkAt';
 import { interveneCommand } from './intervene';
+import { replayBenchCommand } from './replayBench';
 import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
@@ -50,6 +52,8 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   diagnosticsCommand,
   scorecardCommand,
   forkCommand,
+  forkAtCommand,
+  replayBenchCommand,
   interveneCommand,
   labCommand,
   civCommand,

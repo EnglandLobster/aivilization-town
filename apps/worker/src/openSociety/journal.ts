@@ -90,6 +90,20 @@ export type OpenSocietyJournalStorage = {
    * one switch. Operator metadata, never persisted; every combination commits the same bytes.
    */
   readonly engineSwitches?: Partial<ScaleEngineV3Switches>;
+  /**
+   * Offline tooling hook: called after each commit replayed while opening (never on append), with
+   * the state, history store, byte range and index digest at that commit. Used by the replay bench
+   * to take snapshots at selected earlier points without opening a live town there.
+   */
+  readonly onReplayCommit?: (replay: {
+    readonly commit: OpenSocietyCommit;
+    readonly state: OpenSocietyState;
+    readonly history: ResidentHistory;
+    readonly line: Buffer;
+    readonly start: number;
+    readonly end: number;
+    readonly indexSha256: string;
+  }) => void;
 };
 type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
   readonly incompleteTail?: 'preserve-and-recover';
@@ -320,8 +334,25 @@ export class OpenSocietyJournal {
         ftruncateSync(this.indexFd, this.index.length * INDEX_ENTRY_BYTES);
       }
       const replayFrom = this.indexedEnd;
+      const onReplayCommit = options.onReplayCommit;
       const tail = this.scan(replayFrom, Infinity, (line, offset, segment) =>
-        this.replay(line, offset, segment),
+        this.replay(
+          line,
+          offset,
+          segment,
+          onReplayCommit === undefined
+            ? undefined
+            : (commit) =>
+                onReplayCommit({
+                  commit,
+                  state: this.current,
+                  history: this.history,
+                  line,
+                  start: offset,
+                  end: offset + line.length + 1,
+                  indexSha256: this.indexHash.copy().digest('hex'),
+                }),
+        ),
       );
       const active = this.active;
       if (tail.length && !options.incompleteTail) throw new Error('truncated-open-society-journal');
@@ -730,7 +761,12 @@ export class OpenSocietyJournal {
     this.indexedEnd = snapshot.end;
     return true;
   }
-  private replay(line: Buffer, offset: number, segment: Segment): void {
+  private replay(
+    line: Buffer,
+    offset: number,
+    segment: Segment,
+    after?: (commit: OpenSocietyCommit) => void,
+  ): void {
     // Persisted envelope boundary: hash, schema, sequence, duplicate ID and domain replay validate it.
     const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
     const { hash, ...body } = commit;
@@ -755,6 +791,7 @@ export class OpenSocietyJournal {
       throw new Error('duplicate-journal-request');
     this.remember(hash, key, offset, offset + line.length + 1);
     this.history.append(commitHistory(commit));
+    after?.(commit);
   }
   /** The key hash narrows to candidates; the real key is compared on the commit read from disk. */
   private findRequest(

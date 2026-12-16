@@ -21,6 +21,11 @@ export const OPERATOR_OPTIONS = {
   count: { type: 'string' },
   definition: { type: 'string' },
   seed: { type: 'string' },
+  // replay-bench: sample count and model interface; fork-at: the simulated instant to fork at.
+  samples: { type: 'string', default: '300' },
+  'model-backend': { type: 'string', default: 'stub' },
+  'at-ms': { type: 'string' },
+  'keep-work': { type: 'boolean' },
   digest: { type: 'boolean' },
   json: { type: 'boolean' },
   districts: { type: 'string' },

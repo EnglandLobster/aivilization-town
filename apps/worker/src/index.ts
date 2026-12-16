@@ -100,6 +100,7 @@ export * from './openSociety/societyMetrics';
 export { createEconomicCompositionPayload } from './marketMetrics';
 export * from './openSociety/commandGrammar';
 export {
+  OpenSocietyJournal,
   forEachCommittedRecord,
   recoverOpenSocietyJournal,
   verifyOpenSocietyJournal,
@@ -109,10 +110,14 @@ export {
 export type { JournalVerificationReport, OpenSocietyJournalStorage } from './openSociety/journal';
 export { readWriterLock, writerLockHolderAlive } from './openSociety/writerLock';
 export {
+  ResidentHistory,
+  commitHistory,
   latestVersions,
   type HistoryReader,
   type HistoryStream,
 } from './openSociety/residentHistory';
+export { snapshotJson } from './openSociety/journalStorage';
+export { initialOpenSocietyState, normalizeOpenSocietyState } from './openSociety/state';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
 /** The town-definition seam interfaces found, verify and export towns through. */

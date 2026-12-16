@@ -80,8 +80,16 @@ const INIT_ONLY_OPTIONS = [
   ...PHASE_B_FLAGS.map(([flag]) => flag),
 ] as const;
 
-/** Commands that write their result to `--out` (or, for `fork`, create it). */
-const OUT_COMMANDS: readonly string[] = ['vitality', 'diagnostics', 'scorecard', 'fork', 'lab'];
+/** Commands that write their result to `--out` (or, for `fork`/`fork-at`, create it). */
+const OUT_COMMANDS: readonly string[] = [
+  'vitality',
+  'diagnostics',
+  'scorecard',
+  'fork',
+  'fork-at',
+  'replay-bench',
+  'lab',
+];
 
 function commandValue(key: keyof OperatorValues): boolean {
   return values[key] !== undefined;

@@ -97,12 +97,19 @@ const GIVEN_NAMES = [
   '振华',
 ];
 
-/** Age buckets in percent of the population, from the county census table in specs/data. */
-const AGE_BUCKETS: readonly {
+type AgeBucket = {
   readonly min: number;
   readonly max: number;
   readonly weight: number;
-}[] = [
+};
+
+/**
+ * Age buckets in percent of the population, from the county census table in specs/data.
+ * This is the historical county-v2 table. Do not edit it: old definitions and archives recompute
+ * their opening residents from the generator they recorded, and changing a bucket moves resident
+ * ids/ages and breaks from-genesis replay (see `CountyV2AgeTable`).
+ */
+const AGE_BUCKETS: readonly AgeBucket[] = [
   { min: 0, max: 2, weight: 2.2 },
   { min: 3, max: 5, weight: 3.6 },
   { min: 6, max: 11, weight: 6.2 },
@@ -116,10 +123,21 @@ const AGE_BUCKETS: readonly {
   { min: 60, max: 64, weight: 5.4 },
   { min: 65, max: 74, weight: 7.2 },
   { min: 75, max: 84, weight: 4.2 },
-  // 85+ is about 1% of China's resident population (2020 census) and a little higher in an
-  // outflow county; 1.2 puts a 150-person town at about two 85+ elders (one scripted at 89).
-  { min: 85, max: 95, weight: 1.2 },
+  { min: 85, max: 95, weight: 2.0 },
 ];
+
+/**
+ * Generation-2 county openings (definitions carrying `gen2.aging`): 85+ is about 1% of China's
+ * resident population and a little higher in an outflow county; 1.2 puts a 150-person town at
+ * about two 85+ elders instead of three. Kept beside the historical table rather than edited in
+ * place so old archives replay with the ages they were founded with.
+ */
+const AGE_BUCKETS_G2: readonly AgeBucket[] = AGE_BUCKETS.map((bucket) =>
+  bucket.min === 85 ? { ...bucket, weight: 1.2 } : bucket,
+);
+
+/** Which age table an opening generator uses. `original` is frozen for old definitions/archives. */
+export type CountyV2AgeTable = 'original' | 'g2-adjusted';
 
 export type CountyV2EnterpriseTemplate = {
   readonly id: string;
@@ -704,7 +722,7 @@ function distribute(count: number, weights: readonly number[]): number[] {
   return floors;
 }
 
-function ageOf(bucket: (typeof AGE_BUCKETS)[number], rng: { nextFloat(): number }): number {
+function ageOf(bucket: AgeBucket, rng: { nextFloat(): number }): number {
   const years = bucket.min + Math.floor(rng.nextFloat() * (bucket.max - bucket.min + 1));
   const days = Math.floor(rng.nextFloat() * 365);
   return years * 365 + days;
@@ -746,15 +764,19 @@ type PersonDraft = {
 };
 
 /** The census buckets, with the three scripted edge cases forced in deterministically. */
-function planPeople(n: CountyV2Size, rng: { nextFloat(): number }): PersonDraft[] {
+function planPeople(
+  n: CountyV2Size,
+  rng: { nextFloat(): number },
+  ageBuckets: readonly AgeBucket[],
+): PersonDraft[] {
   const counts = distribute(
     n,
-    AGE_BUCKETS.map((bucket) => bucket.weight),
+    ageBuckets.map((bucket) => bucket.weight),
   );
   const drafts: PersonDraft[] = [];
   let index = 0;
-  for (let bucketIndex = 0; bucketIndex < AGE_BUCKETS.length; bucketIndex += 1) {
-    const bucket = AGE_BUCKETS[bucketIndex]!;
+  for (let bucketIndex = 0; bucketIndex < ageBuckets.length; bucketIndex += 1) {
+    const bucket = ageBuckets[bucketIndex]!;
     for (let count = 0; count < counts[bucketIndex]!; count += 1) {
       index += 1;
       drafts.push({
@@ -1038,11 +1060,12 @@ export function countyTownV2Opening(
   seed: string = COUNTY_V2_DEFAULT_SEED,
   staffing: CountyV2Staffing = 'county-sample',
   homes: CountyV2Homes = 'round-robin',
+  ageTable: CountyV2AgeTable = 'original',
 ): CountyV2Opening {
   assertSize(n);
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
   const rng = createSeededRandom(`${COUNTY_V2_DEFINITION_ID}:${seed}:${n}`);
-  const people = planPeople(n, rng);
+  const people = planPeople(n, rng, ageTable === 'g2-adjusted' ? AGE_BUCKETS_G2 : AGE_BUCKETS);
   const householdDrafts = planHouseholds(people);
   const byId = new Map(people.map((person) => [person.id, person]));
 

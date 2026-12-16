@@ -2,7 +2,7 @@
  * Generation-2 fiscal transfers (`definition-transfers-v2`, owner authorization 2026-12-15).
  *
  * The county-v2 schedule paid a monthly superior grant (420 元 per resident, 9,000 元 per office)
- * and 12 monthly household remittances; a seven-day live run never crossed the 30-day boundary, so
+ * and monthly household remittances; a seven-day live run never crossed the 30-day boundary, so
  * those rules posted nothing (lr30 BoP: 0 `DefinitionTransferPosted`). Real county governments
  * finance most of their budget from higher-level transfers; the county calibration volume
  * (`specs/data/snapshot-2024-calibration.md`, 安远县 2024 final accounts) records 上级补助收入

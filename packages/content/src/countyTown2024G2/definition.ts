@@ -25,6 +25,7 @@ import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_V2_DEFAULT_SEED,
   countyTownV2Opening,
+  type CountyV2AgeTable,
   type CountyV2Opening,
   type CountyV2Size,
 } from '../countyTown2024V2';
@@ -454,14 +455,22 @@ function withTransportableTrade(definition: TownDefinition): TownDefinition {
   };
 }
 
-/** The opening a size and seed found with. */
-export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
+/**
+ * The opening a size and seed found with. `ageTable` selects the 85+ age bucket: new g2
+ * definitions (`g2-adjusted`) use the county current-share table; definitions founded before
+ * `gen2.aging` existed (`original`) recompute the exact ages their archives recorded.
+ */
+export function countyG2Opening(
+  n: CountyG2Size,
+  seed: string,
+  ageTable: CountyV2AgeTable = 'g2-adjusted',
+): CountyV2Opening {
   // The 150/300 bands open as a working small town: each private firm opens with the few hands its
   // trade needs, working capital for their first weeks, and households with purses that match
   // their station (`opening.ts`, owner request 2026-12-14). The 40 fishbowl is assembled by hand.
   if (n === FISHBOWL_SIZE)
     return withG2ValueLevelOpening(withoutFakeServiceOpening(countyFishbowlOpening(seed).opening));
-  const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity');
+  const opening = countyTownV2Opening(n, seed, 'owners-only', 'within-capacity', ageTable);
   // Preschool children (under 6, without a simulated mind) start at home with their household
   // rather than stranded at primary school, matching `fishbowl.ts`. Without this, all nine infants
   // in live-run-12 remained at `county-school` and `guardian-household-routine-v1` saw every
@@ -964,5 +973,9 @@ export function countyG2OpeningOfDefinition(
     population.residents.length !== opening.size
   )
     throw new Error(`county-g2-definition-mismatch:${definition.id}`);
-  return countyG2Opening(opening.size, opening.seed);
+  return countyG2Opening(
+    opening.size,
+    opening.seed,
+    definition.gen2?.aging === undefined ? 'original' : 'g2-adjusted',
+  );
 }

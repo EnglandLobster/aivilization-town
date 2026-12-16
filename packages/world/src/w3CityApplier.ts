@@ -329,17 +329,13 @@ export function applyW3CityEvent(
       const payload = event.payload;
       const migrant = migrantOf(city, payload.visitorId, type);
       const next = applyCityTransaction(projection, payload.transaction, type);
-      const contract = migrant.employments.find(
-        (employment) => employment.contractId === payload.contractId,
-      );
+      // Older events predate the optional `days` field and the settled-days counter; the old
+      // applier left them untracked, so replay must not invent days from the amount (that changed
+      // old archive snapshots). Every new payment carries `days` explicitly.
       const days =
         payload.days !== undefined && Number.isSafeInteger(payload.days) && payload.days >= 1
           ? payload.days
-          : contract !== undefined &&
-              contract.wagePerDay > 0 &&
-              Number.isFinite(payload.amount / contract.wagePerDay)
-            ? Math.max(1, Math.round(payload.amount / contract.wagePerDay))
-            : undefined;
+          : undefined;
       const employments =
         days === undefined
           ? migrant.employments

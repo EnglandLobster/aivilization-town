@@ -3471,22 +3471,8 @@ const migrantWork: AffordanceProvider = {
       return [];
     const now = c.state.world.clock.now;
     const monthMs = 30 * 86_400_000;
-    // Show real town rent facts (committed rents for a 12 m² room) and each migrant's wallet/work
-    // state so landlords can price realistically or negotiate instead of guessing blind.
-    const city = readW3CityProjection(c.state.world);
-    const committedRents = Object.values(city?.rents ?? {})
-      .filter((fact) => fact.monthlyRent > 0 && fact.floorAreaM2 > 0)
-      .map((fact) => Math.round((fact.monthlyRent / fact.floorAreaM2) * 12));
-    const marketNote =
-      committedRents.length === 0
-        ? ''
-        : (() => {
-            const lo = Math.min(...committedRents);
-            const hi = Math.max(...committedRents);
-            return lo === hi
-              ? `；镇上类似房间月租参考 ${yuanText(lo)}`
-              : `；镇上类似房间月租参考 ${yuanText(lo)}–${yuanText(hi)}`;
-          })();
+    // Each migrant's wallet/work state is personal fact; district rent facts (public listings and
+    // committed deals) are shown as a status line by the affordance menu for the same place.
     return migrantsInTown(c)
       .filter(
         (m) =>
@@ -3496,7 +3482,7 @@ const migrantWork: AffordanceProvider = {
       )
       .map((m): Affordance => {
         const activeJob = m.employments.find((e) => e.to === undefined);
-        const migrantInfo = `对方手头最多能付约 ${yuanText(m.walletBalance)}/月${activeJob === undefined ? '，尚未务工' : `，已务工日薪 ${yuanText(activeJob.wagePerDay)}`}${marketNote}`;
+        const migrantInfo = `对方手头最多能付约 ${yuanText(m.walletBalance)}/月${activeJob === undefined ? '，尚未务工' : `，已务工日薪 ${yuanText(activeJob.wagePerDay)}`}`;
         return {
           identity: ['migrant-rent', m.visitorId, place],
           snapshot: [m.housing?.paidThrough ?? 0],

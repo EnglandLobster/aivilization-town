@@ -54,6 +54,7 @@ import {
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
 import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
+import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
@@ -501,6 +502,14 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
       Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
     );
   const inTown = isName(visitorId) ? city.migrants?.[visitorId] : undefined;
+  const anchorDistrict =
+    inTown?.housing?.districtId ??
+    (inTown === undefined
+      ? undefined
+      : inTown.placeId === undefined
+        ? undefined
+        : city.districts?.placeDistricts[inTown.placeId]);
+  const market = migrantMarketFacts(context.state, context.manifest, anchorDistrict);
   // What residents have offered this person (work, a room), every still-open offer listed (soonest
   // expiry first), each accepted by calling its operation with the same payload: the offer's terms
   // govern. For room offers the brief also notes whether the migrant's current wallet covers the
@@ -611,6 +620,8 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
     ...(naturalization === undefined ? {} : { naturalization }),
     ...(offers.length === 0 ? {} : { offers }),
     rentsPerM2ByDistrict: rents,
+    marketFacts: market.marketFacts,
+    livingCost: market.livingCost,
     seriesPublished: city.seriesPublished ?? {},
     considerationsToday: city.considerations?.visitorIds.length ?? 0,
     dailyConsiderationCap: cohort.dailyConsiderationCap,

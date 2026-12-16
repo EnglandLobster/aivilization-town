@@ -55,6 +55,8 @@ import { environmentLines, govLines, insuranceLines, utilityLines } from './fisc
 import { outworkPathLines, outworkStatusLines } from './outworkProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
+import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { livingCostLine, marketFactLine } from '../marketFacts';
 import { openDemandLines } from './demandCallProviders';
 import { sourcingFactsText } from './sourcing';
 import { registeredProductTrialLines } from './w3KnowledgeAndFranchiseProviders';
@@ -576,6 +578,8 @@ export function statusLines(
   if (app === undefined || app === '职场') lines.push(...outworkPathLines(context));
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
+  const selfBuild =
+    app === undefined || app === '政务' || app === '组织' ? selfBuildPathLines(context) : [];
   const busy = busyUntil(context);
   if (busy !== undefined) {
     const ownsActiveFirm =
@@ -595,8 +599,7 @@ export function statusLines(
         : `你正在去 ${placeName} 的路上，到 ${townTimeText(busy.until)} 才到；在那之前身体做不了别的事（说话、记笔记、等待${ownsActiveFirm ? '，以及给自家店进货、卖货、招人、定产线' : ''}可以）。`,
     );
   }
-  if (app === undefined || app === '政务' || app === '组织')
-    lines.push(...selfBuildPathLines(context));
+  lines.push(...selfBuild);
   if (app === '职场') {
     lines.push(...workLines(context));
     // work-proficiency-v1: how practised the resident is at the trade they work in.
@@ -739,6 +742,59 @@ export function statusLines(
     if (latestStats !== undefined) {
       lines.push(`广场告示·${formatTownStatsBriefLine(latestStats)}（全文见「社区论坛」最新帖子）`);
     }
+  }
+  // Market facts over committed public listings/deals (own district + adjacent), one compact line
+  // per relevant role; the planting is bounded to the actors and places that act on it.
+  const market = {
+    state: context.state,
+    manifest: context.manifest,
+    actorId: context.actorId,
+    dayLengthMs: day,
+  };
+  const place = context.state.world.agents[context.actorId]?.locationId;
+  const atResidence =
+    place !== undefined &&
+    place !== null &&
+    context.state.world.locations[place]?.kind === 'residence';
+  if (app === undefined && atResidence) {
+    const line = marketFactLine({
+      ...market,
+      categories: ['housing-rent', 'house-sale'],
+      label: '住房行情',
+    });
+    if (line !== undefined) lines.push(line);
+  }
+  if ((app === undefined && selfBuild.length > 0) || app === '政务') {
+    const line = marketFactLine({
+      ...market,
+      categories:
+        app === undefined && atResidence
+          ? ['homestead', 'commercial-land']
+          : ['homestead', 'commercial-land', 'house-sale'],
+      label: '地块行情',
+    });
+    if (line !== undefined) lines.push(line);
+  }
+  if (app === '组织') {
+    const shop = marketFactLine({ ...market, categories: ['shop-rent'], label: '铺面行情' });
+    if (shop !== undefined) lines.push(shop);
+    if (selfBuild.length > 0) {
+      const land = marketFactLine({
+        ...market,
+        categories: ['homestead', 'commercial-land'],
+        label: '地块行情',
+      });
+      if (land !== undefined) lines.push(land);
+    }
+  }
+  if (
+    app === '职场' ||
+    (app === undefined &&
+      context.state.world.agents[context.actorId]?.job === null &&
+      legalCapacityOf(context.state, context.actorId) === 'full')
+  ) {
+    const living = livingCostLine(context.state, context.manifest);
+    if (living !== undefined) lines.push(living);
   }
   return lines;
 }

@@ -3156,4 +3156,211 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         : { ok: false, step: '核对工资与货币守恒', reason: 'payroll-not-conserved' };
     },
   },
+  {
+    id: 'w3.market-facts-visible-150-seven-days',
+    domain: '城市生长',
+    title:
+      '150 人镇过 7 天：房东、租客、外来人、盖房人和店主在对应菜单与简报看到所在及相邻片区的挂牌/成交行情和生活开支（带日期、片区、面积、样本数，无数据写近期没有成交）；不改任何价格，钱守恒，重放一致',
+    role: '房东 + 租客 + 名下无房居民 + 外来务工者 + 店主',
+    count: 150,
+    withoutLife: true,
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const definition = h.runtime.townDefinition;
+      const city = () => readW3CityProjection(state().world);
+      const HOUR_MS = 3_600_000;
+      const atHomeAdults = h.adultIds().filter((id) => {
+        const location = h.agent(id).locationId;
+        return location !== null && state().world.locations[location]?.kind === 'residence';
+      });
+      const registry = propertyRegistryOf(state().world);
+      const titleHolders = new Set(
+        Object.values(registry.records)
+          .filter((record) => record.rightKind === 'building-title')
+          .map((record) => record.holderId),
+      );
+      const landlord = atHomeAdults.find((id) => titleHolders.has(id));
+      const nonTitle = atHomeAdults.filter((id) => !titleHolders.has(id));
+      if (landlord === undefined || nonTitle.length === 0)
+        return { ok: false, step: '找房东、租客和盖房人', reason: 'no-household-roles' };
+      const tenant = nonTitle[0]!;
+      const buyer = nonTitle[1] ?? nonTitle[0]!;
+      const openingPrices = Object.fromEntries(
+        Object.entries(city()?.rents ?? {})
+          .filter(([, fact]) => fact.source === 'opening-slice')
+          .map(([id, fact]) => [id, `${fact.monthlyRent}|${fact.floorAreaM2}|${fact.districtId}`]),
+      );
+      const landPriceSnapshot = JSON.stringify(
+        (definition.w3?.landGrant?.parcels ?? []).map(
+          (parcel) => `${parcel.parcelId}:${parcel.floorPrice}:${parcel.areaSqm}`,
+        ),
+      );
+      const moneyBefore = h.moneySupply();
+
+      const linesOf = (actorId: string) =>
+        (
+          h.runtime.context(actorId) as {
+            readonly placeMenu?: { readonly lines?: readonly string[] };
+          }
+        ).placeMenu?.lines ?? [];
+
+      const landlordLines = linesOf(landlord);
+      const landlordLook = await h.look(landlord, { more: true });
+      const landlordSees =
+        landlordLines.some((line) => /住房行情/.test(line) && /住房租金/.test(line)) &&
+        landlordLook.raw.includes('住房行情') &&
+        landlordLines.some((line) => /近 7 天|近期没有成交/.test(line));
+      h.record(
+        '房东定租金时在菜单和简报看到所在及相邻片区的住房行情',
+        landlordSees,
+        landlordLines.find((line) => /住房行情/.test(line))?.slice(0, 180) ?? '未看到住房行情',
+      );
+      if (!landlordSees)
+        return { ok: false, step: '房东看住房行情', reason: 'landlord-market-facts-missing' };
+
+      const tenantLines = linesOf(tenant);
+      const tenantSees = tenantLines.some(
+        (line) => /住房行情/.test(line) && /住房租金/.test(line) && /㎡/.test(line),
+      );
+      h.record(
+        '租客找房时在菜单和简报看到所在及相邻片区的住房租金行情',
+        tenantSees,
+        tenantLines.find((line) => /住房行情/.test(line))?.slice(0, 180) ?? '未看到住房行情',
+      );
+      if (!tenantSees)
+        return { ok: false, step: '租客看住房行情', reason: 'tenant-market-facts-missing' };
+
+      const buyerLines = linesOf(buyer);
+      const buyerLook = await h.look(buyer, { app: '政务', more: true });
+      const buyerSees =
+        buyerLines.some(
+          (line) =>
+            /地块行情/.test(line) &&
+            /宅基地/.test(line) &&
+            /商用地/.test(line) &&
+            /挂牌/.test(line) &&
+            /近 7 天|近期没有成交/.test(line),
+        ) &&
+        buyerLook.raw.includes('地块行情') &&
+        buyerLook.raw.includes('宅基地');
+      h.record(
+        '买房盖房时在简报和政务菜单看到宅基地、商用地挂牌/成交行情与房屋买卖',
+        buyerSees,
+        buyerLines.find((line) => /地块行情/.test(line))?.slice(0, 220) ?? '未看到地块行情',
+      );
+      if (!buyerSees)
+        return { ok: false, step: '盖房人看地块行情', reason: 'buyer-market-facts-missing' };
+
+      const owner = Object.values(state().world.enterprises)
+        .filter((enterprise) => enterprise.status === 'active')
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0]?.ownerAgentId;
+      if (owner !== undefined) {
+        const ownerLook = await h.look(owner, { app: '组织', more: true });
+        const ownerSees = ownerLook.raw.includes('铺面行情') && ownerLook.raw.includes('铺面租金');
+        h.record(
+          '店主在组织菜单看到所在及相邻片区的铺面租金行情',
+          ownerSees,
+          ownerSees ? '看到铺面行情' : ownerLook.raw.slice(0, 180),
+        );
+        if (!ownerSees)
+          return { ok: false, step: '店主看铺面行情', reason: 'owner-market-facts-missing' };
+      }
+
+      const cohort = definition.w3?.migrantLabor;
+      if (cohort === undefined)
+        return { ok: false, step: '外来务工条款', reason: 'no-migrant-cohort' };
+      const visitor = `${cohort.cohortId}-0001`;
+      const brief = h.runtime.migrantInvoke(visitor, {
+        requestId: 'market-facts-150-brief',
+        operation: 'migrant.brief',
+      });
+      const briefData = (brief.data ?? {}) as {
+        readonly marketFacts?: readonly string[];
+        readonly livingCost?: readonly string[];
+      };
+      const marketText = (briefData.marketFacts ?? []).join('\n');
+      const livingText = (briefData.livingCost ?? []).join('\n');
+      const outsiderSees =
+        brief.ok &&
+        /住房租金/.test(marketText) &&
+        /铺面租金/.test(marketText) &&
+        /宅基地/.test(marketText) &&
+        /商用地/.test(marketText) &&
+        /挂牌/.test(marketText) &&
+        /(近 7 天|近期没有成交)/.test(marketText) &&
+        /生活开支/.test(livingText) &&
+        /吃/.test(livingText) &&
+        /住/.test(livingText) &&
+        /水电/.test(livingText) &&
+        /交通/.test(livingText) &&
+        !/建议价|生活水平分|排名/.test(`${marketText}\n${livingText}`);
+      h.record(
+        '外来人考虑落脚时在简报看到所在及相邻片区的住房/铺面/地块行情和生活开支事实',
+        outsiderSees,
+        outsiderSees
+          ? `${(briefData.marketFacts ?? []).length} 行行情 + 生活开支`
+          : `${marketText}\n${livingText}`.slice(0, 240),
+      );
+      if (!outsiderSees)
+        return {
+          ok: false,
+          step: '外来人看行情与生活开支',
+          reason: 'migrant-market-facts-missing',
+        };
+
+      // Seven simulated days: the town runs its ordinary cadences without changing any price.
+      for (let step = 0; step < 28; step += 1) h.advance(6 * HOUR_MS);
+      const elapsedDays = state().world.clock.now / DAY_MS;
+      const openingAfter = Object.fromEntries(
+        Object.entries(city()?.rents ?? {})
+          .filter(([id]) => openingPrices[id] !== undefined)
+          .map(([id, fact]) => [id, `${fact.monthlyRent}|${fact.floorAreaM2}|${fact.districtId}`]),
+      );
+      const landPriceAfter = JSON.stringify(
+        (definition.w3?.landGrant?.parcels ?? []).map(
+          (parcel) => `${parcel.parcelId}:${parcel.floorPrice}:${parcel.areaSqm}`,
+        ),
+      );
+      const pricesUnchanged =
+        JSON.stringify(openingAfter) === JSON.stringify(openingPrices) &&
+        landPriceAfter === landPriceSnapshot;
+      h.record(
+        '过 7 天：开局已提交的租金事实和各挂牌地价保持原价',
+        pricesUnchanged && elapsedDays >= 6.99,
+        `天数=${elapsedDays.toFixed(2)} 价格未改=${pricesUnchanged}`,
+      );
+      const composition = createEconomicCompositionPayload({
+        projection: state().world,
+        recordedAt: state().world.clock.now,
+      }).composition;
+      const domesticMoney =
+        composition.agents +
+        composition.enterprises +
+        composition.treasury +
+        composition.bank +
+        (composition.collectives ?? 0) +
+        (composition.estates ?? 0) +
+        (composition.publicServices ?? 0);
+      const bop = balanceOfPaymentsOfTown(h.dir);
+      const moneyConserved =
+        domesticMoney === h.moneySupply() &&
+        bop.reconciliation.reconciled &&
+        bop.reconciliation.residual === 0 &&
+        bop.unclassified.count === 0;
+      h.record(
+        '过 7 天：国内账户合计等于货币总量、国际收支无残差且无未分类流水',
+        moneyConserved,
+        `之前=${moneyBefore / 100} 元 之后=${h.moneySupply() / 100} 元 账面=${domesticMoney / 100} 元 残差=${bop.reconciliation.residual} 未分类=${bop.unclassified.count}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return pricesUnchanged && moneyConserved && replay
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对价格、货币守恒与重放',
+            reason: `prices=${pricesUnchanged},money=${moneyConserved},replay=${replay}`,
+          };
+    },
+  },
 ];

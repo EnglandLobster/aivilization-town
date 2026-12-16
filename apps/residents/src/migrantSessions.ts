@@ -46,7 +46,7 @@ const SYSTEM = [
   '{"operation": "<one of the listed operations>", "payload": {…}} or {"operation": "none"}.',
   'For migrant.consider the payload is {"decision": "come"} or {"decision": "stay-away"}.',
   'The brief lists every open offer addressed to this person in offers. Any one of them (work or a room) is accepted by its "accept" operation and payload exactly as written; if several room offers are open, choose the one you want.',
-  'For a room offer (migrant.rent), check your walletBalance and the market rentsPerM2ByDistrict: accept only if affordable is true and you think the rent is worth paying. If the rent is too high or unaffordable, you may counter-offer by calling migrant.rent with counterOfferWith.payload plus your own monthlyRent (in yuan, within walletBalance), or choose {"operation": "none"}.',
+  'For a room offer (migrant.rent), check your walletBalance and the brief marketFacts (district rent listings and recent deals; rentsPerM2ByDistrict also lists the same committed rent facts per square metre) and livingCost (what people actually spent recently on food, housing, utilities and transport): accept only if affordable is true and you think the rent is worth paying. If the rent is too high or unaffordable, you may counter-offer by calling migrant.rent with counterOfferWith.payload plus your own monthlyRent (in yuan, within walletBalance), or choose {"operation": "none"}.',
   'If brief.inTown is present, they already live in town: never choose migrant.consider.',
   'When brief.naturalization.eligible is true, you may register as a full resident with {"operation": "naturalization.claim", "payload": {}}.',
   'To send savings home from your wallet, use {"operation": "migrant.remit", "payload": {"amount": <yuan>}}.',

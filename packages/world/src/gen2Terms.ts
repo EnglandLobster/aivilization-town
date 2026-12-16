@@ -595,6 +595,19 @@ export type Gen2Terms = {
    * without the clause keeps the old household cost-share register and migrant daily-wage cadence.
    */
   readonly recurringPayments?: { readonly version: 'recurring-payments-v1' };
+  /**
+   * `resident-perception-v1`: the bounded, natural perception projection shown to a resident
+   * before any deliberate inquiry. It reads only facts the resident may see (own body, weather,
+   * who and what is here, own messages, own stakes and appointments); investigation stays an
+   * explicit action and no secret of another resident enters it.
+   */
+  readonly perception?: { readonly version: 'resident-perception-v1' };
+  /**
+   * `life-scheduler-v1`: ordinary events merge into the regular wake windows, major events may
+   * interrupt promptly, ordinary events never wake a sleeping resident, and a free wake states
+   * objective facts without prescribing a task.
+   */
+  readonly lifeScheduler?: { readonly version: 'life-scheduler-v1' };
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -626,6 +639,8 @@ export const GEN2_TERM_CLAUSES = [
   'stateOwned',
   'governance',
   'recurringPayments',
+  'perception',
+  'lifeScheduler',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -861,6 +876,14 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       terms.recurringPayments.version !== 'recurring-payments-v1'
     )
       throw new Error('recurringPayments:version');
+  }
+  if (terms.perception !== undefined) {
+    if (!isRecord(terms.perception) || terms.perception.version !== 'resident-perception-v1')
+      throw new Error('perception:version');
+  }
+  if (terms.lifeScheduler !== undefined) {
+    if (!isRecord(terms.lifeScheduler) || terms.lifeScheduler.version !== 'life-scheduler-v1')
+      throw new Error('lifeScheduler:version');
   }
   const o = terms.opening;
   if (o !== undefined) {

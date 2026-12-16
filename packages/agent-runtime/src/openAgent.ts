@@ -89,6 +89,18 @@ export type OpenAgentPolicy = {
    */
   readonly stakesFeed?: OpenAgentStakesFeedPolicy;
   /**
+   * resident-perception-v1: bounded natural perception projection (own body, weather, who and
+   * what is here, own messages, own stakes and appointments) enters context before inquiry.
+   * Absent: no perception slice (historical context bytes).
+   */
+  readonly perception?: OpenAgentPerceptionPolicy;
+  /**
+   * life-scheduler-v1: ordinary events merge into regular wake windows, major events may
+   * interrupt promptly, ordinary events do not wake a sleeping resident, and a free wake states
+   * objective facts without prescribing a task. Absent: historical scheduler behavior.
+   */
+  readonly lifeScheduler?: OpenAgentLifeSchedulerPolicy;
+  /**
    * bank-capital-distribution-v1 (W5 Wave 0 contract): a bank dividend may not exceed retained
    * earnings. A founding-time town policy, not a resident one. Absent: BC3 alone (W4 behaviour).
    */
@@ -174,6 +186,16 @@ export type OpenAgentOverhearingPolicy = {
   readonly maxOverhearers: number;
   /** Overheard statements shown in one wake's context, newest first. */
   readonly maxShown: number;
+};
+/** `resident-perception-v1`: bounded natural perception projection, read-only. */
+export const RESIDENT_PERCEPTION_POLICY_VERSION = 'resident-perception-v1';
+export type OpenAgentPerceptionPolicy = {
+  readonly version: typeof RESIDENT_PERCEPTION_POLICY_VERSION;
+};
+/** `life-scheduler-v1`: life-like event classification, merging, sleep protection and free wakes. */
+export const LIFE_SCHEDULER_POLICY_VERSION = 'life-scheduler-v1';
+export type OpenAgentLifeSchedulerPolicy = {
+  readonly version: typeof LIFE_SCHEDULER_POLICY_VERSION;
 };
 /**
  * `stakes-feed-v1` (owner-approved 2026-12-12, architecture §5): the signpost layer widened from
@@ -873,7 +895,11 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
       (policy.stakesFeed.version !== STAKES_FEED_POLICY_VERSION ||
         ![policy.stakesFeed.maxLines, policy.stakesFeed.maxItems].every(
           (value) => Number.isSafeInteger(value) && value >= 1 && value <= 100,
-        )))
+        ))) ||
+    (policy.perception !== undefined &&
+      policy.perception.version !== RESIDENT_PERCEPTION_POLICY_VERSION) ||
+    (policy.lifeScheduler !== undefined &&
+      policy.lifeScheduler.version !== LIFE_SCHEDULER_POLICY_VERSION)
   )
     throw new Error('invalid-open-agent-policy');
 }

@@ -313,7 +313,8 @@ function statementsIn(
   return grouped;
 }
 
-function publicPostsAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
+/** Public posts attached to a place, newest first; the same pure fact `nearbyAt` caps and shows. */
+export function publicPostsAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
   const posts: NearbyItem[] = [];
   for (const document of postsIn(state.information.documents).get(locationId) ?? []) {
     if (document.deleted) continue;
@@ -328,8 +329,8 @@ function publicPostsAt(state: OpenSocietyState, locationId: string): NearbyItem[
   return posts.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
 }
 
-/** Active cash counters at the place; a counter is public (goods, price, seller), not private. */
-function countersAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
+/** Active public cash counters at a place, newest first; public goods, price and seller only. */
+export function countersAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
   const counters: NearbyItem[] = [];
   const offers = state.world.residentCommerce?.offers;
   if (offers === undefined) return counters;

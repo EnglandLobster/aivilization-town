@@ -857,6 +857,58 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'resident-perception-v1',
+    wave: 'g2',
+    summary:
+      'Bounded natural perception projection: own body, weather, who and what is here, own messages, appointments, household and stakes enter context and the dossier before inquiry.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/perception/residentPerception.ts',
+        pattern: /export function residentPerceptionContext/u,
+        note: 'residentPerception.ts derives the permission-safe perception projection from committed facts',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /residentPerceptionContext\(/u,
+        note: 'context.ts injects the perception slice only when the town enabled resident-perception-v1',
+      },
+      {
+        kind: 'runtime-hook',
+        file: DOSSIER_FILE,
+        pattern: /【此刻感知】/u,
+        note: 'dossier.ts renders the natural perception section for resident-perception-v1 towns',
+      },
+    ],
+  },
+  {
+    feature: 'life-scheduler-v1',
+    wave: 'g2',
+    summary:
+      'Life-like scheduler: major events interrupt awake residents promptly, ordinary events merge into regular wake windows, sleep is protected, and free wakes state objective facts.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/interrupts/interruptDelivery.ts',
+        pattern: /lifeSchedulerEnabled\(/u,
+        note: 'interruptDelivery.ts applies life-scheduler-v1 delivery, merging and sleep protection',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/interrupts/lifeScheduler.ts',
+        pattern: /export function isMajorLifeSignal/u,
+        note: 'lifeScheduler.ts classifies major/ordinary/emergency signals purely',
+      },
+      {
+        kind: 'runtime-hook',
+        file: DOSSIER_FILE,
+        pattern: /isLifeScheduler\(/u,
+        note: 'dossier.ts renders objective free-time wake wording when life-scheduler-v1 is on',
+      },
+    ],
+  },
+  {
     feature: 'town-voice-v1',
     wave: 'g2',
     summary:

@@ -428,6 +428,12 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // resident-memory-v2 (2026-12-16): scenario dossier, append-only remember/recall, sleep
   // consolidation and forgetting. Old definitions without the clause keep the old notebook path.
   memory: { version: 'resident-memory-v2' },
+  // resident-perception-v1 (2026-12-16): a bounded natural perception projection (own body,
+  // weather, who and what is here, own messages, own stakes) enters context before inquiry.
+  perception: { version: 'resident-perception-v1' },
+  // life-scheduler-v1 (2026-12-16): ordinary events merge into regular wake windows, major events
+  // may interrupt, ordinary events do not wake a sleeping resident, free wakes state facts only.
+  lifeScheduler: { version: 'life-scheduler-v1' },
 };
 
 /**

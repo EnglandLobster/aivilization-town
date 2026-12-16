@@ -26,6 +26,16 @@ import {
 import { startedFrom, stopIntent } from '../body/bodyContract';
 import { holdsAnyRole } from '../standing/residentStanding';
 import { decideReplyWake } from './replyWake';
+import {
+  emergencySleepWakeAt,
+  isLifeEmergencySignal,
+  isMajorLifeSignal,
+  lifeSchedulerEnabled,
+  lifeSchedulerQuantum,
+  majorSignalWakeAt,
+  ordinarySignalWakeAt,
+  sleepHoldDeliverAt,
+} from './lifeScheduler';
 
 /** A private message from elsewhere: the only signal `deferRemoteMessagesDuringSleep` defers. */
 const isRemoteMessage = (type: string, key: string): boolean =>
@@ -134,6 +144,8 @@ export function withInterruptSignals(
   firmRecipes?: readonly FirmRecipe[],
 ): OpenSocietyEffects {
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
+  const lifeScheduler = lifeSchedulerEnabled(policy);
+  const schedulerQuantum = lifeScheduler ? lifeSchedulerQuantum(policy, clock) : undefined;
   const detected = new Map<string, NewSignal>();
   for (const source of interruptSourcesFor(policy)) {
     for (const hit of source.detect({
@@ -187,6 +199,7 @@ export function withInterruptSignals(
     )
       continue;
     const base = Math.max(at, signal.detectedAt);
+    const major = lifeScheduler && isMajorLifeSignal(signal);
     // reply-wake-v1: an awake listener spoken to face to face gets a short wake to answer, after
     // the words take their time, unless the shared rule holds the line for their next ordinary
     // wake (a crowd, a pair's long back-and-forth, the hourly fuse, the day's allowance).
@@ -254,9 +267,11 @@ export function withInterruptSignals(
     }
     // Track C: while the person sleeps only their own exception list and the closed emergency
     // categories may wake them. Everything else is held for one natural-wake batch. With the
-    // filter policy absent, `sleepFilter` stays undefined and every later branch is historical.
+    // filter policy absent, `sleepFilter` stays undefined and every later branch is historical —
+    // unless `life-scheduler-v1` adds the same sleep protection with its own safety-emergency set.
     let sleepFilter: SleepFilterDecision | undefined;
     let filterWake = false;
+    let lifeEmergencyWakeAt: number | undefined;
     if (policy.interrupts.interruptFilter !== undefined) {
       const sleepEnd = sleepEndAt(after ?? state, signal.residentId, base);
       if (sleepEnd !== undefined) {
@@ -274,6 +289,34 @@ export function withInterruptSignals(
           wakeGridQuantumMs: clock.wakeGridQuantumMs,
         });
         filterWake = sleepFilter.action === 'wake';
+      }
+    } else if (lifeScheduler) {
+      const sleepEnd = sleepEndAt(after ?? state, signal.residentId, base);
+      if (sleepEnd !== undefined) {
+        const emergencyCategory = interruptCategoryOf(policy.interrupts, signal);
+        if (
+          isLifeEmergencySignal({
+            type: signal.type,
+            ...(emergencyCategory === undefined ? {} : { category: emergencyCategory }),
+          })
+        ) {
+          lifeEmergencyWakeAt = emergencySleepWakeAt({ at: base, quantumMs: schedulerQuantum });
+          sleepFilter = {
+            action: 'wake',
+            deliverAt: lifeEmergencyWakeAt,
+            ...(emergencyCategory === undefined ? {} : { category: emergencyCategory }),
+          };
+          filterWake = true;
+        } else {
+          sleepFilter = {
+            action: 'hold',
+            deliverAt: sleepHoldDeliverAt({
+              at: base,
+              sleepEnd,
+              quantumMs: schedulerQuantum,
+            }),
+          };
+        }
       }
     }
     // A remote private message does not cut a sleep short: it waits for the natural end. Emergency
@@ -301,24 +344,45 @@ export function withInterruptSignals(
             clock.wakeGridQuantumMs,
           )
         : undefined;
+    // `life-scheduler-v1`: major events interrupt an awake resident promptly; ordinary events
+    // merge into the resident's regular wake window instead of creating a new fragmented wake.
+    const interruptingMajor = major && sleepFilter?.action !== 'hold';
+    const majorDeliverAt =
+      lifeScheduler && major && sleepFilter === undefined && !filterWake
+        ? signal.urgency === 'immediate'
+          ? majorSignalWakeAt({ at: base, quantumMs: schedulerQuantum })
+          : (nextCheckpointAt(state, signal.residentId, base, clock) ??
+            majorSignalWakeAt({ at: base, quantumMs: schedulerQuantum }))
+        : undefined;
+    const ordinaryDeliverAt =
+      lifeScheduler && !major && sleepFilter === undefined && !filterWake
+        ? ordinarySignalWakeAt({ at: base, resident, quantumMs: schedulerQuantum })
+        : undefined;
     const deliverAt =
       sleepFilter?.action === 'hold'
         ? sleepFilter.deliverAt
-        : filterWake
-          ? align(base, clock.wakeGridQuantumMs)
-          : signal.urgency === 'immediate'
+        : lifeEmergencyWakeAt !== undefined
+          ? lifeEmergencyWakeAt
+          : filterWake
             ? align(base, clock.wakeGridQuantumMs)
-            : (reflection ??
-              deferred ??
-              nextCheckpointAt(state, signal.residentId, base, clock) ??
-              align(base, clock.wakeGridQuantumMs));
+            : majorDeliverAt !== undefined
+              ? majorDeliverAt
+              : ordinaryDeliverAt !== undefined
+                ? ordinaryDeliverAt
+                : signal.urgency === 'immediate'
+                  ? align(base, clock.wakeGridQuantumMs)
+                  : (reflection ??
+                    deferred ??
+                    nextCheckpointAt(state, signal.residentId, base, clock) ??
+                    align(base, clock.wakeGridQuantumMs));
 
     // `day` is the delivery day, used for reservation checks only. Never replace the persisted
     // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
     let throttled = false;
-    if (sleepFilter !== undefined) {
-      // A held batch reserves no wake and a person's own exception wakes without a social charge.
+    if (sleepFilter !== undefined || interruptingMajor) {
+      // A held batch reserves no wake and a person's own exception wakes without a social charge;
+      // a major life-scheduler event may interrupt promptly and is not spent from ordinary caps.
     } else if (day !== undefined && socialCap !== undefined) {
       // The day's social allowance never exceeds the town's overall checkpoint allowance.
       const effectiveSocialCap = Math.min(policy.interrupts.maxCheckpointWakesPerDay, socialCap);
@@ -413,6 +477,7 @@ export function withInterruptSignals(
     if (
       sleepFilter?.action !== 'hold' &&
       !reservedReflection &&
+      !interruptingMajor &&
       attention.pending.length >= policy.interrupts.maxPendingSignals
     ) {
       // Keep a reserved lane for immediate signals (a physiological crossing must never be

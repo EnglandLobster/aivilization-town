@@ -338,6 +338,63 @@ function nowLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   return lines;
 }
 
+/**
+ * `resident-perception-v1`: the natural perception projection, shown only when the town sends it.
+ * The lines are the town's bounded, ordered facts (critical own/ward facts first); this section
+ * renders them as they came and never ranks them into a recommendation.
+ */
+function perceptionLines(context: Readonly<Record<string, unknown>>): LineItem[] {
+  const perception = isObject(context.perception) ? context.perception : undefined;
+  if (perception === undefined) return [];
+  const attention = isObject(perception.attention) ? perception.attention : undefined;
+  const items = attention === undefined ? [] : list(attention.items);
+  const lines: LineItem[] = items
+    .map((item) => {
+      const text = oneLine(txt(item.text));
+      return item.critical === true && text !== '' ? criticalLine(text) : text;
+    })
+    .filter((item): item is LineItem => lineText(item) !== '');
+  if (lines.length === 0) {
+    // A minimal/structured context without an attention list still reads naturally: show the
+    // few objective facts the slice carries, in the same plain voice.
+    const body = isObject(perception.body) ? perception.body : undefined;
+    if (body !== undefined) {
+      const critical =
+        (typeof body.satiety === 'number' && body.satiety <= 20) ||
+        (typeof body.health === 'number' && body.health <= 40) ||
+        body.ill === true;
+      const text = `身体：饱腹 ${txt(body.satiety)}，精力 ${txt(body.energy)}，健康 ${txt(body.health)}${body.ill === true ? '，生病了' : ''}`;
+      lines.push(critical ? criticalLine(text) : text);
+    }
+    const weather = isObject(perception.weather) ? perception.weather : undefined;
+    if (weather !== undefined && str(weather.label) !== undefined)
+      lines.push(`天气：${oneLine(str(weather.label)!)}`);
+    const here = isObject(perception.here) ? perception.here : undefined;
+    const place = here !== undefined && isObject(here.place) ? here.place : undefined;
+    if (place !== undefined && str(place.name) !== undefined)
+      lines.push(`所在：${oneLine(str(place.name)!)}`);
+    const household = isObject(perception.household) ? perception.household : undefined;
+    if (household !== undefined) {
+      const partners = list(household.partners).map((entry) => txt(entry.name));
+      const kin = list(household.kin).flatMap((group) =>
+        list(group.members).map((member) => txt(member.name)),
+      );
+      const names = [...new Set([...partners, ...kin].filter((name) => name !== ''))];
+      if (names.length > 0) lines.push(`家里：${names.join('、')}`);
+    }
+    const stakes = isObject(perception.stakes) ? perception.stakes : undefined;
+    if (stakes !== undefined)
+      for (const line of list(stakes.lines)) {
+        const text = oneLine(txt(line));
+        if (text !== '') lines.push(text.includes('饿得直哭') ? criticalLine(text) : text);
+      }
+  }
+  const total =
+    attention !== undefined && typeof attention.total === 'number' ? attention.total : lines.length;
+  if (total > lines.length) lines.push(`（另有 ${total - lines.length} 条感知未列出）`);
+  return lines;
+}
+
 /** `stakes-v1`: my objective relations, one line each, as the town folds them. */
 function stakeLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   const stakes = isObject(context.stakes) ? context.stakes : undefined;
@@ -487,6 +544,7 @@ export function renderDossier(
   memory?: readonly string[],
 ): RenderedPart {
   const identity = identityBrief(context);
+  const perception = perceptionLines(context);
   // Keep the dedicated section's line (e.g. the stakes ledger) when the same fact also appears
   // in an earlier summary copy.
   return renderPart(
@@ -500,6 +558,15 @@ export function renderDossier(
               : identity.split('\n'),
           share: 0.14,
         },
+        ...(perception.length === 0
+          ? []
+          : [
+              {
+                title: '【此刻感知】（睁眼即知的身体、身边与自身事实；关注什么由你定）',
+                lines: perception,
+                share: 0.18,
+              },
+            ]),
         { title: '【此刻】', lines: nowLines(context), share: 0.14 },
         {
           title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
@@ -1433,6 +1500,7 @@ export function renderDossierV2(
   input: DossierV2Input = {},
 ): RenderedPart {
   const identity = identityBrief(context);
+  const perception = perceptionLines(context);
   const base = renderPart(
     dedupeSections(
       [
@@ -1444,6 +1512,15 @@ export function renderDossierV2(
               : identity.split('\n'),
           share: 0.14,
         },
+        ...(perception.length === 0
+          ? []
+          : [
+              {
+                title: '【此刻感知】（睁眼即知的身体、身边与自身事实；关注什么由你定）',
+                lines: perception,
+                share: 0.18,
+              },
+            ]),
         { title: '【此刻】', lines: nowLines(context), share: 0.14 },
         {
           title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
@@ -1627,6 +1704,11 @@ function feedLines(context: Readonly<Record<string, unknown>>): string[] {
 
 /** A generation-2 town's resident has the gen2 tools, not the first generation's functions. */
 const isG2 = (context: Readonly<Record<string, unknown>>) => context.toolSet === 'gen2';
+/** Whether the town was founded with `life-scheduler-v1` (plain free-time wake wording). */
+const isLifeScheduler = (context: Readonly<Record<string, unknown>>): boolean => {
+  const scheduler = isObject(context.lifeScheduler) ? context.lifeScheduler : undefined;
+  return scheduler?.version === 'life-scheduler-v1';
+};
 
 function inboxLines(
   context: Readonly<Record<string, unknown>>,
@@ -1724,7 +1806,7 @@ export function renderWake(
     reasonStr.startsWith('interrupt:body-threshold:') ||
     reasonStr.startsWith('interrupt:food-out:') ||
     reasonStr.startsWith('interrupt:illness:');
-  const reasonLine = wakeReasonText(context.wakeReason, nameOf);
+  const reasonLine = wakeReasonText(context.wakeReason, nameOf, isLifeScheduler(context));
   const urgentInterrupts = (isObject(context.interrupts) ? list(context.interrupts.pending) : [])
     .filter(
       (item) =>

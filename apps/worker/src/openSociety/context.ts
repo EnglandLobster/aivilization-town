@@ -48,6 +48,7 @@ import { routinesContext } from './routines/routineSignals';
 import { residentInterruptContext } from './interrupts/interruptContext';
 import { townClock, withTimeLabels } from './readableTime';
 import { nearbyContext } from './nearby/nearbyIndex';
+import { residentPerceptionContext } from './perception/residentPerception';
 import { followContext } from './follow/followIndex';
 import { householdContext } from './household/householdContext';
 import { reviewsContext } from './reviews/reviewPorts';
@@ -179,6 +180,12 @@ export function buildOpenResidentContext(
   // Stage 2 context slices: each exists only while its policy is on, so a town without it keeps
   // exactly the keys and bytes it had. Mood is placed only inside the caller's own `self` block.
   const nearbyView = state.nearby === undefined ? undefined : nearbyContext(state, actorId);
+  // resident-perception-v1: the natural perception projection, present only when the town
+  // enabled the clause; old towns keep the exact context keys and bytes they had.
+  const perceptionView =
+    policy.perception === undefined
+      ? undefined
+      : residentPerceptionContext(state, manifest, actorId);
   const followView = state.follow === undefined ? undefined : followContext(state, actorId);
   const householdView =
     state.household === undefined ? undefined : householdContext(state, actorId);
@@ -291,6 +298,10 @@ export function buildOpenResidentContext(
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
+    ...(perceptionView === undefined ? {} : { perception: perceptionView }),
+    ...(policy.lifeScheduler === undefined
+      ? {}
+      : { lifeScheduler: { version: policy.lifeScheduler.version } }),
     ...(overheardView === undefined ? {} : { overheard: overheardView }),
     ...(stakesView === undefined && ledger === undefined
       ? {}

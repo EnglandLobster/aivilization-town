@@ -65,7 +65,11 @@ const ADDRESSED: Readonly<Record<string, string>> = {
  * Why a resident is awake, in plain words. `nameOf` gives a person's name for an id; codes this
  * does not know are said as "其他原因" with the code's first word, never as the raw id chain.
  */
-export function wakeReasonText(reason: unknown, nameOf: (id: string) => string): string {
+export function wakeReasonText(
+  reason: unknown,
+  nameOf: (id: string) => string,
+  lifeScheduler = false,
+): string {
   if (typeof reason !== 'string' || reason === '') return '原因不明';
   const parts = reason.split(':');
   const [head, second, third, fourth] = parts;
@@ -106,7 +110,9 @@ export function wakeReasonText(reason: unknown, nameOf: (id: string) => string):
   if (head === 'plan-stopped') return '身体按你的意图做事时停下了，交回给你';
   if (head === 'transit-cancelled') return '你订的车次取消了';
   const plain: Readonly<Record<string, string>> = {
-    'free-activity': '到了你给自己约定的醒来时间，或一段空闲',
+    'free-activity': lifeScheduler
+      ? '此刻空闲，没有必须完成的事'
+      : '到了你给自己约定的醒来时间，或一段空闲',
     'activity-completed': '手上的事做完了',
     arrived: '到达了目的地',
     'arrived-from-town': '你刚从别的镇来到这里',

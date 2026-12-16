@@ -190,6 +190,10 @@ import {
   type OpenAgentOverhearingPolicy,
   type OpenAgentSocialNeedPolicy,
   type OpenAgentStakesFeedPolicy,
+  type OpenAgentPerceptionPolicy,
+  type OpenAgentLifeSchedulerPolicy,
+  RESIDENT_PERCEPTION_POLICY_VERSION,
+  LIFE_SCHEDULER_POLICY_VERSION,
   type OpenAgentTieredHistoryPolicy,
   BANK_DISTRIBUTION_POLICY_VERSION,
   BODY_INPUT_TOLERANCE_V2,
@@ -1570,6 +1574,10 @@ export function createOpenSocietyManifest(input: {
       : { ...gen2.overhearing };
   const stakesFeedPolicy: OpenAgentStakesFeedPolicy | undefined =
     gen2?.stakesFeed === undefined ? undefined : { ...gen2.stakesFeed };
+  const perceptionPolicy: OpenAgentPerceptionPolicy | undefined =
+    gen2?.perception === undefined ? undefined : { version: RESIDENT_PERCEPTION_POLICY_VERSION };
+  const lifeSchedulerPolicy: OpenAgentLifeSchedulerPolicy | undefined =
+    gen2?.lifeScheduler === undefined ? undefined : { version: LIFE_SCHEDULER_POLICY_VERSION };
   const balanceOfPaymentsPolicy = enabledPolicy(
     input.balanceOfPayments,
     BALANCE_OF_PAYMENTS_POLICY,
@@ -1675,6 +1683,8 @@ export function createOpenSocietyManifest(input: {
       ...(tieredHistoryPolicy ? { tieredHistory: tieredHistoryPolicy } : {}),
       ...(overhearingPolicy ? { overhearing: overhearingPolicy } : {}),
       ...(stakesFeedPolicy ? { stakesFeed: stakesFeedPolicy } : {}),
+      ...(perceptionPolicy ? { perception: perceptionPolicy } : {}),
+      ...(lifeSchedulerPolicy ? { lifeScheduler: lifeSchedulerPolicy } : {}),
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),

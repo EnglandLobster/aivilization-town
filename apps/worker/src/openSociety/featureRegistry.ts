@@ -646,6 +646,8 @@ export const G2_FEATURE_KEYS = [
   'life-course-aging-v2',
   'resident-memory-v2',
   'gathering-v1',
+  'resident-perception-v1',
+  'life-scheduler-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -689,6 +691,10 @@ export const G2_FEATURE_REGISTRY = [
   g2('resident-memory-v2', 'gen2.memory', []),
   // Scheduled social activities (square dancing, walks) and small-stake card tables.
   g2('gathering-v1', 'gen2.activities', ['agreements-v1']),
+  // Natural perception projection into context and dossier, bounded and permission-safe.
+  g2('resident-perception-v1', 'gen2.perception', []),
+  // Life-like scheduler: event merging, major interrupts, sleep protection, objective free wake.
+  g2('life-scheduler-v1', 'gen2.lifeScheduler', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

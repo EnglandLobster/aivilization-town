@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import {
   PUBLIC_TOWN_RULE_PARAMETER_VERSION,
+  TOWN_RULE_SET_VERSION,
   assertPublicAction,
   assertPublicTownRuleTerms,
+  assertTownRuleSetTerms,
   isPublicParameterKind,
   type PublicJurisdictionGrant,
   type PublicTownRuleTerms,
+  type TownRuleSetTerms,
 } from './index';
 
 const grant: PublicJurisdictionGrant = {
@@ -25,12 +28,30 @@ const terms: PublicTownRuleTerms = {
   value: { mode: 'capped', maxStakeCents: 500 },
 };
 
-describe('generic public-town-rule-v1 action', () => {
+describe('set-town-rule action: unified terms and legacy compatibility', () => {
+  const canonical: TownRuleSetTerms = {
+    version: TOWN_RULE_SET_VERSION,
+    values: { 'leisure.stakes': { mode: 'capped', maxStakeCents: 500 } },
+  };
+
+  test('accepts the complete values map from the town-rules registry', () => {
+    expect(() => assertTownRuleSetTerms(canonical)).not.toThrow();
+    expect(() =>
+      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 1, terms: canonical }, grant),
+    ).not.toThrow();
+    expect(() => assertTownRuleSetTerms({ ...canonical, version: 'v0' as never })).toThrow(
+      /invalid-town-rule-set:version/u,
+    );
+    expect(() => assertTownRuleSetTerms({ ...canonical, values: {} })).toThrow(
+      /invalid-town-rule-set:empty/u,
+    );
+  });
+
   test('accepts a named structured rule through the sealed action validator', () => {
     expect(isPublicParameterKind('set-town-rule')).toBe(true);
     expect(() => assertPublicTownRuleTerms(terms)).not.toThrow();
     expect(() =>
-      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 1, terms }, grant),
+      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 1, terms: terms as never }, grant),
     ).not.toThrow();
   });
 
@@ -51,11 +72,11 @@ describe('generic public-town-rule-v1 action', () => {
       /invalid-public-town-rule:value/u,
     );
     expect(() =>
-      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 0, terms }, grant),
+      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 0, terms: terms as never }, grant),
     ).toThrow();
     expect(() =>
       assertPublicAction(
-        { kind: 'set-town-rule', expectedRevision: 1, terms, extra: true } as never,
+        { kind: 'set-town-rule', expectedRevision: 1, terms: terms as never, extra: true } as never,
         grant,
       ),
     ).toThrow();

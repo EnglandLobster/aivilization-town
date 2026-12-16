@@ -54,6 +54,8 @@ import {
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
 import { outworkPathLines, outworkStatusLines } from './outworkProviders';
 import { onlineTradeStatusLines } from './onlineTradeProviders';
+import { marketDayLines } from './marketDayProviders';
+import { townRuleLines } from './townRulesProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
@@ -579,6 +581,8 @@ export function statusLines(
   }
   if (app === undefined || app === '职场') lines.push(...outworkPathLines(context));
   lines.push(...onlineTradeStatusLines(context, app));
+  lines.push(...marketDayLines(context));
+  if (app === '政务') lines.push(...townRuleLines(context));
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
   const selfBuild =

@@ -16,11 +16,16 @@ import {
 import { agreementSettlementEvent } from '@aivilization/world';
 import { yuanText } from './units/humanUnits';
 import {
+  handleCancelGatheringCommand,
   handleJoinGatheringCommand,
   handleLeaveGatheringCommand,
+  handleLinkGatheringCommand,
   handleOpenGatheringCommand,
   handlePlayGatheringCommand,
   leisureRulesOf,
+  readLeisureState,
+  visibleGatheringsFor,
+  type Gathering,
 } from '@aivilization/world';
 import {
   sequenced,
@@ -33,8 +38,12 @@ import type { OpenSocietyEffects } from './types';
 export const LEISURE_FEATURE_OPERATION_KEYS = {
   'activity.open': 'gathering-v1',
   'activity.join': 'gathering-v1',
+  'activity.attend': 'gathering-v1',
   'activity.leave': 'gathering-v1',
   'activity.play': 'gathering-v1',
+  'activity.link': 'gathering-v1',
+  'activity.cancel': 'gathering-v1',
+  'activity.read': 'gathering-v1',
 } as const;
 export type LeisureFeatureOperation = keyof typeof LEISURE_FEATURE_OPERATION_KEYS;
 
@@ -43,6 +52,7 @@ export function isLeisureFeatureOperation(name: string): name is LeisureFeatureO
 }
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
 const commit = (
   capability: string,
   effects: OpenSocietyEffects,
@@ -103,10 +113,18 @@ function activityOpen(context: FeatureOperationContext): FeatureOperationOutcome
     (!Array.isArray(inviteeIds) || inviteeIds.some((id) => !isName(id)))
   )
     return refuse('gathering:invitees');
+  const rawEndsAt = p['endsAt'];
+  if (durationMs === undefined && rawEndsAt !== undefined) {
+    if (!isTime(rawEndsAt) || rawEndsAt <= startsAt) return refuse('gathering:duration');
+    durationMs = rawEndsAt - startsAt;
+  }
+  const gatheringId = p['gatheringId'] ?? p['activityId'];
+  if (gatheringId !== undefined && !isName(gatheringId)) return refuse('gathering:id');
   const game = p['game'];
   if (game !== undefined && !isRecord(game)) return refuse('gathering:game');
   const handled = handleOpenGatheringCommand({
     command: command(context, {
+      ...(gatheringId === undefined ? {} : { gatheringId }),
       title,
       placeId,
       startsAt,
@@ -127,11 +145,16 @@ function activityOpen(context: FeatureOperationContext): FeatureOperationOutcome
   );
 }
 
+function gatheringIdOf(context: FeatureOperationContext): string | undefined {
+  const raw = context.payload['gatheringId'] ?? context.payload['activityId'];
+  return isName(raw) ? raw : undefined;
+}
+
 function activityJoin(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.gen2?.activities;
   if (terms === undefined) return refuse('feature-not-defined');
-  const gatheringId = context.payload['gatheringId'];
-  if (!isName(gatheringId)) return refuse('gathering:id');
+  const gatheringId = gatheringIdOf(context);
+  if (gatheringId === undefined) return refuse('gathering:id');
   const handled = handleJoinGatheringCommand({
     command: command(context, { gatheringId }),
     projection: context.state.world,
@@ -148,8 +171,8 @@ function activityJoin(context: FeatureOperationContext): FeatureOperationOutcome
 
 function activityLeave(context: FeatureOperationContext): FeatureOperationOutcome {
   if (context.definition.gen2?.activities === undefined) return refuse('feature-not-defined');
-  const gatheringId = context.payload['gatheringId'];
-  if (!isName(gatheringId)) return refuse('gathering:id');
+  const gatheringId = gatheringIdOf(context);
+  if (gatheringId === undefined) return refuse('gathering:id');
   const handled = handleLeaveGatheringCommand({
     command: command(context, { gatheringId }),
     projection: context.state.world,
@@ -197,8 +220,8 @@ function acceptedAgreement(input: {
 function activityPlay(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = context.definition.gen2?.activities;
   if (terms === undefined) return refuse('feature-not-defined');
-  const gatheringId = context.payload['gatheringId'];
-  if (!isName(gatheringId)) return refuse('gathering:id');
+  const gatheringId = gatheringIdOf(context);
+  if (gatheringId === undefined) return refuse('gathering:id');
   const handled = handlePlayGatheringCommand({
     command: command(context, { gatheringId }),
     projection: context.state.world,
@@ -304,13 +327,78 @@ function activityPlay(context: FeatureOperationContext): FeatureOperationOutcome
   );
 }
 
+function activityLink(context: FeatureOperationContext): FeatureOperationOutcome {
+  const terms = context.definition.gen2?.activities;
+  if (terms === undefined) return refuse('feature-not-defined');
+  const gatheringId = gatheringIdOf(context);
+  if (gatheringId === undefined) return refuse('gathering:id');
+  const kind = context.payload['kind'];
+  const recordId = context.payload['recordId'];
+  if (typeof recordId !== 'string' || recordId.trim() !== recordId || recordId.length === 0)
+    return refuse('gathering:link');
+  const handled = handleLinkGatheringCommand({
+    command: command(context, {
+      gatheringId,
+      kind: typeof kind === 'string' ? kind : '',
+      recordId,
+    }),
+    projection: context.state.world,
+    terms,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  return commit(
+    'feature.activity-link',
+    { worldEvents: sequenced(context, handled.events) },
+    { gathering: handled.value.gathering },
+  );
+}
+
+function activityCancel(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (context.definition.gen2?.activities === undefined) return refuse('feature-not-defined');
+  const gatheringId = gatheringIdOf(context);
+  if (gatheringId === undefined) return refuse('gathering:id');
+  const handled = handleCancelGatheringCommand({
+    command: command(context, { gatheringId }),
+    projection: context.state.world,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  return commit(
+    'feature.activity-cancel',
+    { worldEvents: sequenced(context, handled.events) },
+    { gathering: handled.value.gathering },
+  );
+}
+
+function activityRead(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (context.definition.gen2?.activities === undefined) return refuse('feature-not-defined');
+  const leisure = readLeisureState(context.state.world);
+  if (leisure === undefined) return refuse('gathering:not-enabled');
+  const id = gatheringIdOf(context);
+  const visible = visibleGatheringsFor(context.state.world, context.actorId);
+  if (id !== undefined) {
+    const found = leisure.gatherings[id];
+    if (found === undefined) return refuse(`gathering:unknown:${id}`);
+    if (!visible.some((gathering) => gathering.gatheringId === id))
+      return refuse('gathering:not-visible');
+    return read(found);
+  }
+  const items: readonly Gathering[] = visible.slice(0, 20);
+  return read({ items, total: visible.length });
+}
+
 const OPERATIONS: Readonly<
   Record<LeisureFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
   'activity.open': activityOpen,
   'activity.join': activityJoin,
+  'activity.attend': activityJoin,
   'activity.leave': activityLeave,
   'activity.play': activityPlay,
+  'activity.link': activityLink,
+  'activity.cancel': activityCancel,
+  'activity.read': activityRead,
 };
 
 export function runLeisureFeatureOperation(

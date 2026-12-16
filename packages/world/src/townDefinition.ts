@@ -83,6 +83,7 @@ import {
   passersByGoods,
   type Gen2Terms,
 } from './gen2Terms';
+import { assertMarketCalendarTerms, marketCalendarGoods } from './marketCalendar';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -303,6 +304,23 @@ export function assertTownDefinition(definition: TownDefinition): void {
           fail(`gen2:online-trade-unknown-pickup:${gen2.onlineTrade.countyPickupLocationId}`);
       }
     }
+    if (gen2.marketCalendar !== undefined) {
+      if (gen2.townRules === undefined) fail('gen2:market-calendar-needs-town-rules');
+      const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
+      part('gen2', () => assertMarketCalendarTerms(gen2.marketCalendar!, goods));
+      const requiredRules = [
+        'market.days',
+        'market.stallFee',
+        'market.places',
+        'market.usualDayCrowd',
+        'market.crowdMultiplierBps',
+      ];
+      const townRules = gen2.townRules;
+      if (townRules !== undefined)
+        for (const key of requiredRules)
+          if (!townRules.rules.some((rule) => rule.key === key))
+            fail(`gen2:market-calendar-missing-rule:${key}`);
+    }
   }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
@@ -324,6 +342,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ],
     ['premises-materials', premisesMaterialGoods(definition.premises)],
     ['market-reserves', endowmentGoods(definition.founding)],
+    ['market-calendar', marketCalendarGoods(definition.gen2?.marketCalendar)],
     ['population', populationReferences(definition.founding.population).goods],
     [
       'construction-materials',

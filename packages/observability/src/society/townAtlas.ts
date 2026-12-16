@@ -1,4 +1,5 @@
 import type { AtlasDay } from './atlasDay';
+import type { SocietyMarketDay } from './marketDay';
 import type { AtlasStreet } from './atlasStreet';
 import type {
   SocietyOverview,
@@ -394,4 +395,6 @@ export type TownAtlas = {
   readonly townStats?: SocietyTownStatsLayer;
   /** Online shopping, listings and parcel stations, when the town has online-trade facts. */
   readonly onlineTrade?: AtlasOnlineTrade;
+  /** market-calendar-v1: lunar date, market-day crowd and festival demand facts. */
+  readonly marketDay?: SocietyMarketDay;
 };

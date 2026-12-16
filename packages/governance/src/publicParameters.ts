@@ -104,9 +104,9 @@ export type PublicStateOwnedTerms = {
 };
 
 /**
- * One generic town-rule entry: a named rule with a structured value set through the ordinary
- * proposal / office-act procedure. This is the minimal shared shape used until the dedicated
- * town-rule registry lands; consumers read the current value by rule id.
+ * Legacy `public-town-rule-v1` single-entry terms, kept only to validate and replay archived
+ * journals. New actions use the dedicated `town-rule-set-v1` registry terms (`townRules.ts`) with
+ * the complete values map.
  */
 export type PublicTownRuleValue =
   | string

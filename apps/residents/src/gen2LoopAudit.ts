@@ -50,6 +50,7 @@ import { GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS } from './gen2DemandAccountsServiceL
 import { GEN2_INDUSTRY_LOOPS } from './gen2IndustryLoops';
 import { GEN2_EBIKE_LOOPS } from './gen2EbikeLoops';
 import { GEN2_LEISURE_LOOPS } from './gen2LeisureLoops';
+import { GEN2_MARKET_DAY_LOOPS } from './gen2MarketDayLoops';
 import { GEN2_ONLINE_TRADE_LOOPS } from './gen2OnlineTradeLoops';
 import type { TownConnection } from './townConnection';
 
@@ -6657,6 +6658,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_INDUSTRY_LOOPS,
   ...GEN2_EBIKE_LOOPS,
   ...GEN2_LEISURE_LOOPS,
+  ...GEN2_MARKET_DAY_LOOPS,
   ...GEN2_ONLINE_TRADE_LOOPS,
 ];
 

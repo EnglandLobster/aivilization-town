@@ -275,6 +275,9 @@ export function executePublicGovernanceTool(
     controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
     ...(catalogs === undefined ? {} : { catalogs }),
+    ...(m.townDefinition?.gen2?.townRules === undefined
+      ? {}
+      : { townRules: m.townDefinition.gen2.townRules }),
     // public-offices-v3: an office cannot pay a common account of a collective its holder is in.
     memberCollectives: (residentId) =>
       Object.values(s.collectives?.charters ?? {})

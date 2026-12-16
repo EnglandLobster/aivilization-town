@@ -990,8 +990,10 @@ export function createOpenSocietyManifest(input: {
               ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
                 ? { sectorTax: true }
                 : {}),
-              ...(definition.gen2?.activities !== undefined ? { townRules: true } : {}),
               ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
+              ...(definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined
+                ? { townRules: true }
+                : {}),
             },
             definition,
           ),
@@ -1076,20 +1078,33 @@ export function createOpenSocietyManifest(input: {
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
   }
+  if (
+    definition.gen2?.townRules !== undefined ||
+    definition.gen2?.activities !== undefined
+  ) {
+    const rules = definition.gen2.townRules;
+    const entries: { readonly ruleId: string; readonly value: TownRuleValue }[] = [];
+    if (rules !== undefined) {
+      for (const rule of rules.rules)
+        entries.push({ ruleId: rule.key, value: structuredClone(rule.defaultValue) });
+    }
+    if (
+      definition.gen2.activities !== undefined &&
+      !entries.some((entry) => entry.ruleId === 'leisure.stakes')
+    ) {
+      const initial = definition.gen2.activities.game.initialRules;
+      entries.push({
+        ruleId: 'leisure.stakes',
+        value: { mode: initial.mode, maxStakeCents: initial.maxStakeCents },
+      });
+    }
+    if (entries.length > 0)
+      world = writeTownRulesState(
+        world,
+        createInitialTownRules(entries, world.clock.now),
+      );
+  }
   if (definition.gen2?.activities !== undefined) {
-    const initial = definition.gen2.activities.game.initialRules;
-    world = writeTownRulesState(
-      world,
-      createInitialTownRules(
-        [
-          {
-            ruleId: 'leisure.stakes',
-            value: { mode: initial.mode, maxStakeCents: initial.maxStakeCents },
-          },
-        ],
-        world.clock.now,
-      ),
-    );
     world = writeLeisureState(
       world,
       createInitialLeisureState(definition.gen2.activities, world.clock.now),
@@ -2200,6 +2215,7 @@ import {
   writeLeisureState,
   writeStateOwnedState,
   writeTownRulesState,
+  type TownRuleValue,
 } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } from '@aivilization/world';

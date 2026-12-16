@@ -18,6 +18,8 @@ import {
   LEISURE_RULES_VERSION,
   type Gathering,
   type GatheringGameResult,
+  type GatheringLinkKind,
+  type GatheringLinkedRecord,
   type GatheringTerms,
   type LeisureRuleTerms,
 } from '@aivilization/society';
@@ -84,7 +86,8 @@ export function applyLeisureEvent(
     event.type !== 'GatheringCancelled' &&
     event.type !== 'GatheringJoined' &&
     event.type !== 'GatheringLeft' &&
-    event.type !== 'GatheringPlayed'
+    event.type !== 'GatheringPlayed' &&
+    event.type !== 'GatheringLinked'
   )
     return undefined;
   const payloadGathering = event.payload.gathering;
@@ -252,6 +255,8 @@ export function handleOpenGatheringCommand(input: {
     maxParticipants,
     attendees: [],
     status: 'scheduled',
+    openedAt: command.issuedAt,
+    linkedRecords: {},
     ...(game === undefined ? {} : { game }),
   };
   const event = envelope(command, 'GatheringOpened', { gathering }, input.nextSequence);
@@ -357,6 +362,111 @@ export function handleLeaveGatheringCommand(input: {
   };
   events.push(
     envelope(command, 'GatheringLeft', { gathering: next }, input.nextSequence + events.length),
+  );
+  return { status: 'accepted', events, value: { gathering: next } };
+}
+
+/** Link a record that paid for the gathering; only the host may link, and never money itself. */
+export function handleLinkGatheringCommand(input: {
+  readonly command: LeisureCommand<{
+    readonly gatheringId: string;
+    readonly kind: string;
+    readonly recordId: string;
+  }>;
+  readonly projection: WorldProjection;
+  readonly terms: GatheringTerms;
+  readonly nextSequence: number;
+}): LeisureCommandResult<{ readonly gathering: Gathering }> {
+  const { command, projection } = input;
+  const actorId = command.actorId;
+  if (!isName(actorId)) return rejected('gathering:actor');
+  const p = command.payload;
+  if (!isRecord(p)) return rejected('gathering:payload');
+  const gatheringId = p.gatheringId;
+  if (!isName(gatheringId)) return rejected('gathering:id');
+  const leisure = readLeisureState(projection);
+  if (leisure === undefined) return rejected('gathering:not-enabled');
+  const gathering = leisure.gatherings[gatheringId];
+  if (gathering === undefined) return rejected(`gathering:unknown:${gatheringId}`);
+  if (gathering.hostId !== actorId) return rejected('gathering:organizer-required');
+  if (gathering.status !== 'scheduled') return rejected('gathering:closed');
+  const kind = p.kind;
+  if (
+    kind !== 'agreement' &&
+    kind !== 'service-order' &&
+    kind !== 'transfer' &&
+    kind !== 'other'
+  )
+    return rejected('gathering:link');
+  if (!isName(p.recordId)) return rejected('gathering:link');
+  const links = gathering.linkedRecords ?? {};
+  if (links[p.recordId] !== undefined) return rejected('gathering:already-linked');
+  const link: GatheringLinkedRecord = {
+    kind: kind as GatheringLinkKind,
+    recordId: p.recordId,
+    linkedBy: actorId,
+    at: command.issuedAt,
+  };
+  const next: Gathering = {
+    ...gathering,
+    openedAt: gathering.openedAt ?? gathering.startsAt,
+    linkedRecords: { ...links, [link.recordId]: link },
+  };
+  const event = envelope(command, 'GatheringLinked', { gathering: next }, input.nextSequence);
+  return { status: 'accepted', events: [event], value: { gathering: next } };
+}
+
+/** Cancel a scheduled gathering as its host and release the body time joined attendees reserved. */
+export function handleCancelGatheringCommand(input: {
+  readonly command: LeisureCommand<{ readonly gatheringId: string }>;
+  readonly projection: WorldProjection;
+  readonly nextSequence: number;
+}): LeisureCommandResult<{ readonly gathering: Gathering }> {
+  const { command, projection } = input;
+  const actorId = command.actorId;
+  if (!isName(actorId)) return rejected('gathering:actor');
+  const gatheringId = command.payload?.gatheringId;
+  if (!isName(gatheringId)) return rejected('gathering:id');
+  const leisure = readLeisureState(projection);
+  if (leisure === undefined) return rejected('gathering:not-enabled');
+  const gathering = leisure.gatherings[gatheringId];
+  if (gathering === undefined) return rejected(`gathering:unknown:${gatheringId}`);
+  if (gathering.hostId !== actorId) return rejected('gathering:organizer-required');
+  if (gathering.status === 'cancelled') return rejected('gathering:cancelled');
+  if (gathering.status !== 'scheduled') return rejected('gathering:closed');
+  const events: WorldEvent[] = [];
+  for (const attendee of gathering.attendees) {
+    if (attendee.leftAt !== undefined) continue;
+    const activity = projection.activityTimeByAgent[attendee.residentId];
+    if (
+      activity !== undefined &&
+      activity.commandType === 'ResidentParticipate' &&
+      activity.startedAt === attendee.joinedAt &&
+      activity.availableAt === gathering.endsAt &&
+      command.issuedAt >= activity.startedAt &&
+      command.issuedAt < activity.availableAt
+    ) {
+      events.push(
+        endResidentParticipation({
+          projection,
+          actorId: attendee.residentId,
+          startedAt: activity.startedAt,
+          expectedUntil: gathering.endsAt,
+          simulationId: command.simulationId,
+          requestId: `${command.id}:cancel:${attendee.residentId}`,
+          nextSequence: input.nextSequence + events.length,
+        }),
+      );
+    }
+  }
+  const next: Gathering = {
+    ...gathering,
+    status: 'cancelled',
+    cancelledBy: actorId,
+    cancelledAt: command.issuedAt,
+  };
+  events.push(
+    envelope(command, 'GatheringCancelled', { gathering: next }, input.nextSequence + events.length),
   );
   return { status: 'accepted', events, value: { gathering: next } };
 }

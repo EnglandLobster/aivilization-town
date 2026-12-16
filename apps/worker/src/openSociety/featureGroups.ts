@@ -108,6 +108,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       'carriage.*',
       'insurance.*',
       'demand.*',
+      'market.*',
     ],
   },
   {
@@ -118,7 +119,13 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     key: 'network',
     plain: '人际：当面交换名片、引荐、署名声明与回应、场所告示',
-    members: ['appointment.*', 'contacts.*', 'introduction.*', 'attestation.*', 'notice.*'],
+    members: [
+      'appointment.*',
+      'contacts.*',
+      'introduction.*',
+      'attestation.*',
+      'notice.*',
+    ],
   },
   {
     key: 'family',

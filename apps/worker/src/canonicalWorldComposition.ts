@@ -83,6 +83,8 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   petitions: 'authority',
   socialMatters: 'authority',
   streetFootfall: 'agreement',
+  marketDay: 'agreement',
+  activities: 'agreement',
   conflictRecords: 'authority',
   townPulse: 'agreement',
   socialRelations: 'agreement',

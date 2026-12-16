@@ -27,6 +27,7 @@ import {
 } from '../industryInventory';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
+import { recordMarketCrowd } from '../marketCalendar';
 export function applyResidentCommerceProjection(
   w: WorldProjection,
   e: WorldEvent,
@@ -436,6 +437,28 @@ function applyPassersByServed(
     }
     total += s.amount;
   }
+  if (p.channel !== undefined) {
+    if (
+      (p.channel !== 'market-day' && p.channel !== 'festival') ||
+      !Number.isSafeInteger(p.dayIndex) ||
+      p.dayIndex === undefined ||
+      p.dayIndex < 0 ||
+      !Number.isSafeInteger(p.expectedBuyers) ||
+      p.expectedBuyers === undefined ||
+      p.expectedBuyers < 0 ||
+      (p.festivalId !== undefined && typeof p.festivalId !== 'string') ||
+      (p.demandMultiplierBps !== undefined &&
+        (!Number.isSafeInteger(p.demandMultiplierBps) || p.demandMultiplierBps <= 0))
+    )
+      throw new Error('passers-by-market-fields');
+  } else if (
+    p.dayIndex !== undefined ||
+    p.expectedBuyers !== undefined ||
+    p.festivalId !== undefined ||
+    p.demandMultiplierBps !== undefined
+  ) {
+    throw new Error('passers-by-market-fields-without-channel');
+  }
   let projected: WorldProjection = {
     ...w,
     agents,
@@ -451,6 +474,18 @@ function applyPassersByServed(
       ],
     },
   };
+  if (p.channel !== undefined)
+    projected = recordMarketCrowd(projected, {
+      dayIndex: p.dayIndex!,
+      at: p.at,
+      channel: p.channel,
+      expectedBuyers: p.expectedBuyers!,
+      servedQuantity: p.servings.reduce((sum, serving) => sum + serving.quantity, 0),
+      ...(p.festivalId === undefined ? {} : { festivalId: p.festivalId }),
+      ...(p.demandMultiplierBps === undefined
+        ? {}
+        : { demandMultiplierBps: p.demandMultiplierBps }),
+    }) as WorldProjection;
   for (const [index, serving] of p.servings.entries())
     projected = consumeIndustryInventoryBatches(projected, {
       commodity: serving.commodity,

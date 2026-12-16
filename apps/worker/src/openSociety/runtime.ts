@@ -3452,6 +3452,9 @@ export class OpenSocietyRuntime {
       nextSequence: this.state.worldSequence + 1,
       standingPolicies: policies,
       ...(catalogs === undefined ? {} : { catalogs }),
+      ...(this.townDefinition.gen2?.townRules === undefined
+        ? {}
+        : { townRules: this.townDefinition.gen2.townRules }),
       // The deadline re-decides the beneficiary relation on the world of that instant: a holder
       // who joined the recipient during the notice must not be paid by their own office.
       memberCollectives: (residentId) =>
@@ -3888,7 +3891,11 @@ export class OpenSocietyRuntime {
   }
   /** passers-by-v1: the meal times since the last one served, one system commit. */
   private servePassersBy(): void {
-    if (this.townDefinition?.gen2?.passersBy === undefined) return;
+    if (
+      this.townDefinition?.gen2?.passersBy === undefined &&
+      this.townDefinition?.gen2?.marketCalendar === undefined
+    )
+      return;
     const requestId = `passers-by-${this.state.world.clock.now}-${this.state.revision}`;
     const effects = passersByEffects({
       state: this.state,

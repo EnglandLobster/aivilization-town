@@ -7,22 +7,29 @@ import { GATHERING_VERSION, type GatheringTerms } from '@aivilization/society';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
+  TOWN_RULE_SET_VERSION,
+  TOWN_RULES_VERSION,
   applyWorldEvent,
   createInitialLeisureState,
   createInitialTownRules,
   createWorldProjection,
   decideTownRuleAction,
+  handleCancelGatheringCommand,
   handleJoinGatheringCommand,
   handleLeaveGatheringCommand,
+  handleLinkGatheringCommand,
   handleOpenGatheringCommand,
   handlePlayGatheringCommand,
   leisureRulesOf,
   readLeisureState,
   readTownRule,
+  townRuleValues,
   visibleGatheringsFor,
   writeLeisureState,
   writeTownRule,
   writeTownRulesState,
+  type TownRuleSetTerms,
+  type TownRulesTerms,
   type WorldEvent,
   type WorldProjection,
 } from './index';
@@ -47,6 +54,21 @@ const TERMS: GatheringTerms = {
 
 const square = asLocationId('square');
 const home = asLocationId('home');
+
+const RULES: TownRulesTerms = {
+  version: TOWN_RULES_VERSION,
+  rules: [
+    {
+      key: 'leisure.stakes',
+      label: '牌局输赢规则',
+      description: '带输赢牌局的规矩',
+      kind: 'record',
+      defaultValue: { mode: 'capped', maxStakeCents: 500 },
+      bounds: { keys: ['mode', 'maxStakeCents'] },
+      changeBy: 'mayor',
+    },
+  ],
+};
 
 function projection(at = 1_000, withRules = true): WorldProjection {
   const place = (locationId: typeof square, kind: 'social' | 'residence') => ({
@@ -83,13 +105,13 @@ function projection(at = 1_000, withRules = true): WorldProjection {
   return world;
 }
 
-function proposalFor(terms: PublicTownRuleTerms, expectedRevision = 1): PublicProposal {
+function proposalFor(terms: unknown, expectedRevision = 1): PublicProposal {
   return {
     id: 'p1',
     revision: 1,
     authorId: 'a',
     text: '牌局规则',
-    action: { kind: 'set-town-rule', expectedRevision, terms },
+    action: { kind: 'set-town-rule', expectedRevision, terms: terms as never },
     procedureRevision: 1,
     procedure: {
       electorate: ['a'],
@@ -114,27 +136,51 @@ const applyAll = (world: WorldProjection, events: readonly WorldEvent[]): WorldP
   events.reduce(applyWorldEvent, world);
 
 describe('generic town rules and leisure rule reads', () => {
-  test('set-town-rule validates shape and revision, and writes the shared sidecar', () => {
+  test('set-town-rule validates the complete map and revision, and writes the shared sidecar', () => {
     const world = projection();
-    const terms: PublicTownRuleTerms = {
-      version: PUBLIC_TOWN_RULE_PARAMETER_VERSION,
-      ruleId: 'leisure.stakes',
-      value: { mode: 'banned', maxStakeCents: 0 },
+    const terms: TownRuleSetTerms = {
+      version: TOWN_RULE_SET_VERSION,
+      values: { 'leisure.stakes': { mode: 'banned', maxStakeCents: 0 } },
     };
-    expect(decideTownRuleAction(world, proposalFor(terms))).toEqual({
-      accepted: true,
-      action: { kind: 'set-town-rule', expectedRevision: 1, terms },
-    });
-    expect(decideTownRuleAction(world, proposalFor(terms, 2))).toEqual({
+    expect(decideTownRuleAction(world, proposalFor(terms), RULES)).toEqual({ accepted: true });
+    expect(decideTownRuleAction(world, proposalFor(terms, 2), RULES)).toEqual({
       accepted: false,
-      reason: 'town-rule:revision-mismatch',
+      reason: 'public-parameter-revision-conflict',
     });
-    expect(decideTownRuleAction(world, proposalFor({ ...terms, ruleId: 'bad id' }))).toMatchObject({
+    expect(
+      decideTownRuleAction(
+        world,
+        proposalFor({
+          version: TOWN_RULE_SET_VERSION,
+          values: { 'leisure.stakes': { mode: 'banned', maxStakeCents: 0, extra: 1 } },
+        }),
+        RULES,
+      ),
+    ).toEqual({
       accepted: false,
-      reason: 'invalid-public-town-rule:id',
+      reason: 'invalid-town-rule-value:leisure.stakes:record-unknown-key',
     });
+    expect(
+      decideTownRuleAction(
+        world,
+        proposalFor({
+          version: TOWN_RULE_SET_VERSION,
+          values: { 'leisure.stakes': { mode: 'banned', maxStakeCents: 0 }, other: true },
+        }),
+        RULES,
+      ),
+    ).toEqual({ accepted: false, reason: 'invalid-town-rule-set:unknown-rule:other' });
+    expect(decideTownRuleAction(world, proposalFor(terms), undefined)).toEqual({
+      accepted: false,
+      reason: 'town-rules-not-defined',
+    });
+
     const updated = writeTownRule(world, terms, 2_000, 'office:mayor');
     expect(readTownRule(updated, 'leisure.stakes')).toEqual({ mode: 'banned', maxStakeCents: 0 });
+    expect(townRuleValues(RULES, updated)['leisure.stakes']).toEqual({
+      mode: 'banned',
+      maxStakeCents: 0,
+    });
     expect(leisureRulesOf(updated)).toEqual({
       version: 'leisure-rules-v1',
       mode: 'banned',
@@ -142,6 +188,25 @@ describe('generic town rules and leisure rule reads', () => {
     });
     const withoutRules = projection(1_000, false);
     expect(writeTownRule(withoutRules, terms, 2_000)).toEqual(withoutRules);
+  });
+
+  test('legacy public-town-rule-v1 terms remain valid for archived journals only', () => {
+    const world = projection();
+    const legacy: PublicTownRuleTerms = {
+      version: PUBLIC_TOWN_RULE_PARAMETER_VERSION,
+      ruleId: 'leisure.stakes',
+      value: { mode: 'banned', maxStakeCents: 0 },
+    };
+    expect(decideTownRuleAction(world, proposalFor(legacy), RULES)).toEqual({ accepted: true });
+    expect(
+      decideTownRuleAction(
+        world,
+        proposalFor({ ...legacy, ruleId: 'bad id' }),
+        RULES,
+      ),
+    ).toEqual({ accepted: false, reason: 'invalid-public-town-rule:id' });
+    const updated = writeTownRule(world, legacy, 2_000, 'office:mayor');
+    expect(readTownRule(updated, 'leisure.stakes')).toEqual({ mode: 'banned', maxStakeCents: 0 });
   });
 
   test('missing or malformed rule values read as undefined rather than guessed policy', () => {
@@ -368,5 +433,144 @@ describe('gathering-v1 world handlers', () => {
     expect(visibleGatheringsFor(next, 'b')).toHaveLength(1);
     expect(visibleGatheringsFor(next, 'a')).toHaveLength(1);
     expect(visibleGatheringsFor(next, 'c')).toHaveLength(0);
+  });
+
+  test('host links paid records and cancels a scheduled activity, releasing attendee time', () => {
+    let world = projection(1_000);
+    const open = handleOpenGatheringCommand({
+      command: {
+        id: 'open-3',
+        simulationId: 'sim-1',
+        issuedAt: 1_000,
+        actorId: 'a',
+        payload: { title: '广场舞', placeId: square, durationMs: 3_600_000 },
+      },
+      projection: world,
+      terms: TERMS,
+      nextSequence: 1,
+    });
+    expect(open.status).toBe('accepted');
+    if (open.status !== 'accepted') return;
+    expect(open.value.gathering.openedAt).toBe(1_000);
+    expect(open.value.gathering.linkedRecords).toEqual({});
+    world = applyAll(world, open.events);
+    const gatheringId = open.value.gathering.gatheringId;
+
+    const join = handleJoinGatheringCommand({
+      command: {
+        id: 'join-b',
+        simulationId: 'sim-1',
+        issuedAt: 1_000,
+        actorId: 'b',
+        payload: { gatheringId },
+      },
+      projection: world,
+      terms: TERMS,
+      nextSequence: 2,
+    });
+    expect(join.status).toBe('accepted');
+    if (join.status !== 'accepted') return;
+    world = applyAll(world, join.events);
+
+    const outsiderLink = handleLinkGatheringCommand({
+      command: {
+        id: 'link-b',
+        simulationId: 'sim-1',
+        issuedAt: 1_500,
+        actorId: 'b',
+        payload: { gatheringId, kind: 'transfer', recordId: 'transfer-1' },
+      },
+      projection: world,
+      terms: TERMS,
+      nextSequence: 10,
+    });
+    expect(outsiderLink).toEqual({ status: 'rejected', reason: 'gathering:organizer-required' });
+
+    const link = handleLinkGatheringCommand({
+      command: {
+        id: 'link-a',
+        simulationId: 'sim-1',
+        issuedAt: 1_500,
+        actorId: 'a',
+        payload: { gatheringId, kind: 'transfer', recordId: 'transfer-1' },
+      },
+      projection: world,
+      terms: TERMS,
+      nextSequence: 10,
+    });
+    expect(link.status).toBe('accepted');
+    if (link.status !== 'accepted') return;
+    expect(link.events.map((event) => event.type)).toEqual(['GatheringLinked']);
+    world = applyAll(world, link.events);
+    expect(readLeisureState(world)?.gatherings[gatheringId]?.linkedRecords?.['transfer-1']).toEqual(
+      {
+        kind: 'transfer',
+        recordId: 'transfer-1',
+        linkedBy: 'a',
+        at: 1_500,
+      },
+    );
+    const duplicate = handleLinkGatheringCommand({
+      command: {
+        id: 'link-a-again',
+        simulationId: 'sim-1',
+        issuedAt: 1_600,
+        actorId: 'a',
+        payload: { gatheringId, kind: 'transfer', recordId: 'transfer-1' },
+      },
+      projection: world,
+      terms: TERMS,
+      nextSequence: 20,
+    });
+    expect(duplicate).toEqual({ status: 'rejected', reason: 'gathering:already-linked' });
+
+    world = { ...world, clock: { ...world.clock, now: 2_000 } };
+    const outsiderCancel = handleCancelGatheringCommand({
+      command: {
+        id: 'cancel-b',
+        simulationId: 'sim-1',
+        issuedAt: 2_000,
+        actorId: 'b',
+        payload: { gatheringId },
+      },
+      projection: world,
+      nextSequence: 30,
+    });
+    expect(outsiderCancel).toEqual({ status: 'rejected', reason: 'gathering:organizer-required' });
+    const cancel = handleCancelGatheringCommand({
+      command: {
+        id: 'cancel-a',
+        simulationId: 'sim-1',
+        issuedAt: 2_000,
+        actorId: 'a',
+        payload: { gatheringId },
+      },
+      projection: world,
+      nextSequence: 30,
+    });
+    expect(cancel.status).toBe('accepted');
+    if (cancel.status !== 'accepted') return;
+    expect(cancel.events.map((event) => event.type)).toEqual([
+      'ResidentParticipationEnded',
+      'GatheringCancelled',
+    ]);
+    world = applyAll(world, cancel.events);
+    const cancelled = readLeisureState(world)?.gatherings[gatheringId];
+    expect(cancelled?.status).toBe('cancelled');
+    expect(cancelled?.cancelledBy).toBe('a');
+    expect(cancelled?.cancelledAt).toBe(2_000);
+    expect(world.activityTimeByAgent['b']?.availableAt).toBe(2_000);
+    const again = handleCancelGatheringCommand({
+      command: {
+        id: 'cancel-a-again',
+        simulationId: 'sim-1',
+        issuedAt: 2_100,
+        actorId: 'a',
+        payload: { gatheringId },
+      },
+      projection: world,
+      nextSequence: 40,
+    });
+    expect(again).toEqual({ status: 'rejected', reason: 'gathering:cancelled' });
   });
 });

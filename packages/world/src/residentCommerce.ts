@@ -34,6 +34,7 @@ import { industryStateOf } from './industryProjection';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { isAgentOnOutwork } from './outwork';
+import { hasActiveMarketStall } from './marketCalendar';
 import { stateOwnedPriceRefusal } from './stateOwned';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
@@ -162,7 +163,8 @@ export function residentCommerceEvent(input: {
               !Object.hasOwn(w.locations, placeId)
                 ? ('unknown-place' as const)
                 : mayOperateWorldPremises(w, actorId, placeId) ||
-                    w.agents[actorId]?.residenceLocationId === placeId
+                    w.agents[actorId]?.residenceLocationId === placeId ||
+                    hasActiveMarketStall(w, actorId, placeId, w.clock.now)
                   ? undefined
                   : ('may-not-sell-here' as const),
             isAt: (id: string, placeId: string) =>

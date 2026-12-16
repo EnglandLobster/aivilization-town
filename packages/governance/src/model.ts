@@ -18,10 +18,10 @@ import type { CourtScale } from './courts';
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
+import type { TownRuleSetTerms } from './townRules';
 import type {
   PublicCommonsRuleTerms,
   PublicLandTenureTerms,
-  PublicTownRuleTerms,
   PublicSectorTaxTerms,
   PublicStateOwnedTerms,
 } from './publicParameters';
@@ -211,12 +211,6 @@ export type PublicAction =
       readonly terms: PublicCommonsRuleTerms;
     }
   | {
-      /** One generic town-rule entry (rule id and structured value). */
-      readonly kind: 'set-town-rule';
-      readonly expectedRevision: number;
-      readonly terms: PublicTownRuleTerms;
-    }
-  | {
       /**
        * `state-owned-v1`: town-enacted governance terms for a state-owned public-utility
        * enterprise (appointed manager, daily fiscal loss-coverage ceiling, cash floor, and
@@ -225,6 +219,15 @@ export type PublicAction =
       readonly kind: 'set-state-owned';
       readonly expectedRevision: number;
       readonly terms: PublicStateOwnedTerms;
+    }
+  | {
+      /**
+       * `town-rules-v1`: generic town rules (market days, stall fees, limits …) as one complete
+       * values map, checked against the definition's rule entries when the decision is made.
+       */
+      readonly kind: 'set-town-rule';
+      readonly expectedRevision: number;
+      readonly terms: TownRuleSetTerms;
     }
   | {
       readonly kind: 'set-procedure';

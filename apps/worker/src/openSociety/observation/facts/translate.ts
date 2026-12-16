@@ -250,6 +250,20 @@ const IGNORED_WORLD_EVENTS = new Set([
   'MarketPriceIndexRecorded',
   'MedicalTreatmentCharged',
   'MoodChanged',
+  // Activities carry no money or goods by themselves; whatever they cost is linked through
+  // ordinary agreements, service orders and transfers that already have observation facts.
+  'GatheringOpened',
+  'GatheringJoined',
+  'GatheringLeft',
+  'GatheringPlayed',
+  'GatheringLinked',
+  'GatheringCancelled',
+  // The stall fee is a balanced domestic transfer (resident to treasury) already carried by its
+  // accounting transaction into the money-flow matrix; no neutral stall fact family yet.
+  'MarketStallOpened',
+  // Outside-buyer counter sales are already external boundary flows (`passers-by-purchase`) and
+  // shelf inventory leaves with the buyer; the channel/day fields don't add a money/goods fact.
+  'PassersByServed',
   'OutsideMarketSettled',
   'PersonalCognitionUpdated',
   'PetitionExpired',

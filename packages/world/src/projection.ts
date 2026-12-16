@@ -45,6 +45,8 @@ import {
 import { applyOpenLaborProjection } from './openLabor';
 import type { OpenLaborPolicy, PhysicalHousingRestPolicy } from '@aivilization/society';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
+import type { LeisureWorldState } from './leisure';
+import type { TownRulesState } from './townRules';
 import {
   applyHousingOccupancyProjection,
   advanceHousingOccupancyRevision,
@@ -145,6 +147,7 @@ import type {
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
 import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
+import type { MarketDayState } from './marketCalendar';
 import {
   applyTownSafeguardsProjection,
   observeTownSafeguardsTwap,
@@ -596,6 +599,12 @@ export type WorldProjection = {
   readonly onlineTrade?: OnlineTradeState;
   /** street-footfall-v1: daily passers-by and visitors per place; absent: no map footfall sidecar. */
   readonly streetFootfall?: StreetFootfallState;
+  /** market-calendar-v1: active temporary stall passes and market/festival crowd records. */
+  readonly marketDay?: MarketDayState;
+  /** gathering-v1: scheduled social activities, small-stake game hours and linked records. */
+  readonly leisure?: LeisureWorldState;
+  /** town-rules-v1: current values of the definition's generic town rule entries. */
+  readonly townRules?: TownRulesState;
   /** town-courts-v1: cases, rulings and the court's terms; absent: no court. */
   readonly publicCourts?: PublicCourtsState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */

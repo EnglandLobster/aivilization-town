@@ -29,6 +29,7 @@ import {
   type ObservationSector,
 } from './sectors';
 import { parseSocietyW2aLayer, type SocietyW2aLayer } from './societyW2a';
+import type { SocietyMarketDay } from './marketDay';
 import { parseSocietyW4Layer, type SocietyW4Layer } from './societyW4';
 import {
   checked,
@@ -372,6 +373,8 @@ export type SocietyObservationDocument = {
   readonly w4?: SocietyW4Layer;
   /** Periodic Town Statistics Bulletin layer (gen2); absent on towns without it. */
   readonly townStats?: SocietyTownStatsLayer;
+  /** market-calendar-v1: lunar date, market-day crowd and festival demand facts; absent when off. */
+  readonly marketDay?: SocietyMarketDay;
 };
 
 /** One directed movement of one good between two parties (a resident, enterprise or outside). */

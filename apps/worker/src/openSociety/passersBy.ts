@@ -1,54 +1,89 @@
 /**
- * passers-by-v1 (`gen2.passersBy`): people on the road stop at meal times and buy a portion from a
- * town counter. The definition says how many pass and what they would pay at most; the town's
- * counters (what is on the shelf, at what price) decide who serves them. The world's time advance
- * stops at every meal time, so a replay serves the same diners from the same counters.
+ * passers-by-v1 (`gen2.passersBy`) and `market-calendar-v1` (`gen2.marketCalendar`) application
+ * cadence: outside visits come from the one generic `outsiderFlowVisits` schedule (road meal
+ * passers-by, seasonal visitors, market-day crowd and festival-window shoppers are its presets).
+ * Each visit's buyers shop at the town's open counters under the same rule: half pick the cheapest
+ * qualifying counter, half take the first counter their road passes; a counter that is empty,
+ * overpriced or not open gets none of them. Outside money enters the seller's account and the
+ * goods leave the shelf; the world's time advance stops at every visit instant, so replay serves
+ * the same buyers from the same counters.
  */
 import type { Offer } from '@aivilization/commerce';
 import { roundCents } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import type { PassersByTerms, TownDefinition, WorldEvent } from '@aivilization/world';
+import {
+  marketCalendarScheduleOf,
+  outsiderFlowVisits,
+  type MarketCalendarGood,
+  type OutsiderFlowVisit,
+  type TownDefinition,
+  type WorldEvent,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 const DAY_MS = 86_400_000;
 
-const termsOf = (definition: TownDefinition | undefined): PassersByTerms | undefined =>
-  definition?.gen2?.passersBy;
+const outsideEnabled = (definition: TownDefinition | undefined): boolean =>
+  definition?.gen2?.passersBy !== undefined || definition?.gen2?.marketCalendar !== undefined;
 
-const minuteOf = (at: string) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3, 5));
-
-/** Every meal instant in `(from, to]`, in order, with its meal. */
-function mealsBetween(
-  terms: PassersByTerms,
+function visitsIn(
+  definition: TownDefinition | undefined,
+  state: OpenSocietyState,
   from: number,
   to: number,
   dayMs: number,
-): { readonly at: number; readonly meal: PassersByTerms['meals'][number] }[] {
-  const out: { at: number; meal: PassersByTerms['meals'][number] }[] = [];
-  const firstDay = Math.floor(Math.max(0, from) / dayMs);
-  for (let day = firstDay; day * dayMs <= to; day += 1)
-    for (const meal of terms.meals) {
-      const at = day * dayMs + Math.round((minuteOf(meal.at) / 1440) * dayMs);
-      if (at > from && at <= to) out.push({ at, meal });
-    }
-  return out.sort((a, b) => a.at - b.at);
+): readonly OutsiderFlowVisit[] {
+  return outsiderFlowVisits({
+    definition,
+    ...(marketCalendarScheduleOf(definition, state.world) === undefined
+      ? {}
+      : { schedule: marketCalendarScheduleOf(definition, state.world)! }),
+    from,
+    to,
+    dayMs,
+  });
 }
 
-/** The next meal time after now; undefined when the town has no passers-by. */
+/** The next outside-buyer visit after now; undefined when no clause schedules any. */
 export function nextPassersByBoundary(
   state: OpenSocietyState,
   definition: TownDefinition | undefined,
   dayMs: number = DAY_MS,
 ): number | undefined {
-  const terms = termsOf(definition);
-  if (terms === undefined || state.world.residentCommerce === undefined) return undefined;
+  if (!outsideEnabled(definition) || state.world.residentCommerce === undefined) return undefined;
   const now = state.world.clock.now;
-  return mealsBetween(terms, now, now + 2 * dayMs, dayMs)[0]?.at;
+  return visitsIn(definition, state, now, now + 40 * dayMs, dayMs)[0]?.at;
+}
+
+type CounterCandidate = {
+  readonly offer: Offer & { readonly shelf: number };
+  readonly cap: number;
+};
+
+function offerCounters(
+  commerce: NonNullable<OpenSocietyState['world']['residentCommerce']>,
+  goods: readonly MarketCalendarGood[],
+  places?: readonly string[],
+): CounterCandidate[] {
+  const caps = new Map(goods.map((good) => [good.commodity, good.maxUnitPriceCents]));
+  return Object.values(commerce.offers)
+    .filter(
+      (offer): offer is Offer & { readonly shelf: number } =>
+        offer.active &&
+        offer.counter === true &&
+        caps.has(offer.commodity) &&
+        offer.unitPrice <= caps.get(offer.commodity)! &&
+        (offer.shelf ?? 0) >= 1 &&
+        (places === undefined || (offer.placeId !== undefined && places.includes(offer.placeId))),
+    )
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((offer) => ({ offer, cap: caps.get(offer.commodity)! }));
 }
 
 /**
- * The servings of every meal time since the last one served, up to now: one `PassersByServed`
- * world fact per meal time (none when nobody found a counter, the meal time still recorded).
+ * The servings of every outside visit since the last one served, up to now: one `PassersByServed`
+ * world fact per visit (none when nobody found a counter, the visit time still recorded so the
+ * clock and the crowd record advance).
  */
 export function passersByEffects(input: {
   readonly state: OpenSocietyState;
@@ -57,55 +92,47 @@ export function passersByEffects(input: {
   readonly requestId: string;
   readonly dayMs?: number;
 }): OpenSocietyEffects {
-  const terms = termsOf(input.definition);
   const commerce = input.state.world.residentCommerce;
-  if (terms === undefined || commerce === undefined) return {};
+  if (commerce === undefined || !outsideEnabled(input.definition)) return {};
   const now = input.state.world.clock.now;
   const dayMs = input.dayMs ?? DAY_MS;
   const from = commerce.passersByServedAt ?? -1;
-  const meals = mealsBetween(terms, Math.max(from, now - dayMs), now, dayMs);
-  if (meals.length === 0) return {};
+  const visits = visitsIn(input.definition, input.state, Math.max(from, now - dayMs), now, dayMs);
+  if (visits.length === 0) return {};
   const shelf = new Map<string, number>();
   const worldEvents: WorldEvent[] = [];
-  for (const { at, meal } of meals) {
-    const cap = new Map(meal.menu.map((dish) => [dish.commodity, dish.maxUnitPrice]));
-    const counters = Object.values(commerce.offers)
-      .filter(
-        (offer): offer is Offer & { readonly shelf: number } =>
-          offer.active &&
-          offer.counter === true &&
-          cap.has(offer.commodity) &&
-          offer.unitPrice <= cap.get(offer.commodity)! &&
-          (offer.shelf ?? 0) >= 1,
-      )
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const left = (offer: Offer) => shelf.get(offer.id) ?? offer.shelf ?? 0;
-    // The season's visitors staying in town now come as well (visitors-v1's schedule).
-    const staying =
-      meal.visitors === true
-        ? (input.definition?.w2?.visitors ?? []).filter(
-            (visitor) => visitor.arrivesAt <= at && at < visitor.leavesAt,
-          ).length
-        : 0;
-    const diners = meal.diners + staying;
-    if (diners === 0) continue;
+  for (const visit of visits) {
+    const dayIndex = visit.dayIndex;
+    const sell = (
+      candidates: readonly CounterCandidate[],
+      buyers: number,
+      buyerOffset: number,
+    ): Map<string, number> => {
+      const bought = new Map<string, number>();
+      const left = (candidate: CounterCandidate) =>
+        shelf.get(candidate.offer.id) ?? candidate.offer.shelf;
+      for (let buyer = 0; buyer < buyers; buyer += 1) {
+        const open = candidates.filter((candidate) => left(candidate) >= 1);
+        if (open.length === 0) break;
+        const chosen =
+          buyer % 2 === 0
+            ? open.reduce((best, candidate) =>
+                candidate.offer.unitPrice / candidate.cap < best.offer.unitPrice / best.cap
+                  ? candidate
+                  : best,
+              )
+            : open[(buyerOffset + buyer) % open.length]!;
+        shelf.set(chosen.offer.id, left(chosen) - 1);
+        bought.set(chosen.offer.id, (bought.get(chosen.offer.id) ?? 0) + 1);
+      }
+      return bought;
+    };
     const bought = new Map<string, number>();
-    const day = Math.floor(at / dayMs);
-    for (let diner = 0; diner < diners; diner += 1) {
-      const open = counters.filter((offer) => left(offer) >= 1);
-      if (open.length === 0) break;
-      // Half look for the best price; half stop at the first counter their road passes.
-      const chosen =
-        diner % 2 === 0
-          ? open.reduce((best, offer) =>
-              offer.unitPrice / cap.get(offer.commodity)! <
-              best.unitPrice / cap.get(best.commodity)!
-                ? offer
-                : best,
-            )
-          : open[(day * 7 + diner) % open.length]!;
-      shelf.set(chosen.id, left(chosen) - 1);
-      bought.set(chosen.id, (bought.get(chosen.id) ?? 0) + 1);
+    for (const [demandIndex, demand] of visit.demands.entries()) {
+      const candidates = offerCounters(commerce, demand.wants, visit.placeIds);
+      const demandBought = sell(candidates, demand.buyers, dayIndex * 7 + demandIndex * 13);
+      for (const [offerId, quantity] of demandBought)
+        bought.set(offerId, (bought.get(offerId) ?? 0) + quantity);
     }
     const servings = [...bought].map(([offerId, quantity]) => {
       const offer = commerce.offers[offerId]!;
@@ -118,14 +145,32 @@ export function passersByEffects(input: {
         amount: roundCents(offer.unitPrice * quantity),
       };
     });
+    const expectedBuyers = visit.demands.reduce((sum, demand) => sum + demand.buyers, 0);
+    const fields = visit.marketDay
+      ? {
+          channel: 'market-day' as const,
+          dayIndex,
+          expectedBuyers,
+        }
+      : visit.festivalId !== undefined
+        ? {
+            channel: 'festival' as const,
+            dayIndex,
+            expectedBuyers,
+            festivalId: visit.festivalId,
+            ...(visit.demandMultiplierBps === undefined
+              ? {}
+              : { demandMultiplierBps: visit.demandMultiplierBps }),
+          }
+        : {};
     worldEvents.push(
       createEventEnvelope({
-        id: `${input.requestId}:passers-by:${at}`,
+        id: `${input.requestId}:passers-by:${visit.at}`,
         simulationId: input.simulationId,
         type: 'PassersByServed',
         sequence: input.state.worldSequence + 1 + worldEvents.length,
         occurredAt: now,
-        payload: { at, servings },
+        payload: { at: visit.at, servings, ...fields },
       }),
     );
   }

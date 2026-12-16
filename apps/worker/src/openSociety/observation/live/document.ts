@@ -44,6 +44,7 @@ import { buildW4Layer } from './w4Layer';
 import { observationFactsV6OfCommits } from '../facts/translate';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
 import { townStatsLayerOf } from '../../gen2/townStats';
+import { observationMarketDay } from './marketDay';
 
 type KeyframeView = {
   readonly commit: number;
@@ -561,6 +562,15 @@ export function buildObservationDocument(
       const townStats = townStatsLayerOf(state);
       return townStats === undefined ? {} : { townStats };
     })(),
+    ...(() => {
+      const marketDay = observationMarketDay(
+        history.manifest.townDefinition,
+        state.world,
+        at,
+        context.dayLengthMs,
+      );
+      return marketDay === undefined ? {} : { marketDay };
+    })(),
   };
 }
 
@@ -739,7 +749,16 @@ export function observationAtlas(
     })(),
     ...(() => {
       const onlineTrade = onlineTradeAtlasOf(state);
-      return onlineTrade === undefined ? {} : { onlineTrade };
+      const marketDay = observationMarketDay(
+        history.manifest.townDefinition,
+        state.world,
+        at,
+        observerDayLengthMs(history.manifest),
+      );
+      return {
+        ...(onlineTrade === undefined ? {} : { onlineTrade }),
+        ...(marketDay === undefined ? {} : { marketDay }),
+      };
     })(),
   };
 }

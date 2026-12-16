@@ -50,6 +50,7 @@ import {
   townBankLoanEligibility,
   townBankRepayDefaultedLoanRefusal,
   townBankWithdrawRefusal,
+  activeMarketStallAt,
   type TownDefinition,
 } from '@aivilization/world';
 import {
@@ -101,6 +102,8 @@ import { w3CommerceProvider } from './w3CommerceProviders';
 import { servicesProvider } from './servicesProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { demandCallProvider } from './demandCallProviders';
+import { marketDayProvider } from './marketDayProviders';
+import { townRulesProvider } from './townRulesProviders';
 import {
   defaultDefinitionLineUnavailable,
   factoryLineSummaries,
@@ -2835,9 +2838,12 @@ const ownGoods: AffordanceProvider = {
       const agent = w.agents[c.actorId];
       const here = placeOf(c);
       if (agent === undefined || here === undefined || w.residentCommerce === undefined) return [];
+      const stall = activeMarketStallAt(w, c.actorId, w.clock.now);
+      const atStall = stall !== undefined && stall.placeId === here;
       const ownPlace =
         here === agent.residenceLocationId ||
-        ownedFirms(c).some((e) => enterprisePlace(c, e.enterpriseId) === here);
+        ownedFirms(c).some((e) => enterprisePlace(c, e.enterpriseId) === here) ||
+        atStall;
       if (!ownPlace) return [];
       const mine = Object.values(w.residentCommerce.offers).filter(
         (o) =>
@@ -2877,7 +2883,7 @@ const ownGoods: AffordanceProvider = {
                 identity: ['shelve-own', here, commodity],
                 snapshot: [units],
                 availableQuantity: units,
-                label: `在这里摆柜台卖你自己的 ${goodLabelOf(c, commodity)}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆）`,
+                label: `在这里摆柜台卖你自己的 ${goodLabelOf(c, commodity)}（你有 ${units}；amount=每份价格（元），quantity=摆几份，不写就全摆${atStall ? '；这是集市临时摊位' : ''}）`,
                 needs: 'amount',
                 call: ({ amountCents, newId, quantity }) => ({
                   name: 'offers.publish',
@@ -4059,6 +4065,8 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   body,
   workplace,
   commonsProvider,
+  marketDayProvider,
+  townRulesProvider,
   banking,
   borrowing,
   recurringPayments,

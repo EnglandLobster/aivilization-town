@@ -5,15 +5,13 @@
  * - `此地`: residents at a non-residence place open or join an activity, leave early, or settle a
  *   card table they are attending.
  * - `广场`: public upcoming activities across town, with a walk-there handle.
- * - `政务`: the sitting mayor sets the town's `leisure.stakes` rule (allowed, capped or banned).
+ *
+ * The mayor's `leisure.stakes` controls live in the generic `town-rules-v1` 政务 menu
+ * (`townRulesProviders.ts`), which carries the full rule values map in one `set-town-rule` act.
  *
  * Hourly table venues are not here: they are an ordinary `service-orders-v1` standing offer with
  * per-hour pricing and capacity slots, published from `servicesProviders.ts`.
  */
-import {
-  PUBLIC_TOWN_RULE_PARAMETER_VERSION,
-  publicParameterRevision,
-} from '@aivilization/governance';
 import {
   gatheringAttendeeIds,
   gatheringJoinRefusal,
@@ -22,7 +20,6 @@ import {
   type LeisureRuleTerms,
 } from '@aivilization/society';
 import { leisureRulesOf, readLeisureState, visibleGatheringsFor } from '@aivilization/world';
-import { holdsOffice } from '../property/context';
 import { readTime, timeText, yuanText } from '../units/humanUnits';
 import {
   nameOf,
@@ -214,68 +211,5 @@ export const leisureProvider: AffordanceProvider = {
       return out;
     },
 
-    政务: (c) => {
-      const world = c.state.world;
-      const authority = world.publicGovernance?.authority;
-      if (authority === undefined || !holdsOffice(world, c.actorId, ['mayor'])) return [];
-      const mayor = authority.offices?.offices.find((office) => office.id === 'mayor');
-      if (mayor?.actions.includes('set-town-rule') !== true) return [];
-      if (readLeisureState(world) === undefined) return [];
-      const rule = leisureRulesOf(world);
-      const expectedRevision = publicParameterRevision(
-        authority.proposals,
-        'set-town-rule',
-        authority.offices?.acts,
-      );
-      const ruleAction = (
-        mode: 'allowed' | 'banned' | 'capped',
-        maxStakeCents: number,
-        text: string,
-      ) => ({
-        name: 'governance.act',
-        arguments: {
-          office: 'mayor',
-          action: {
-            kind: 'set-town-rule',
-            expectedRevision,
-            terms: {
-              version: PUBLIC_TOWN_RULE_PARAMETER_VERSION,
-              ruleId: 'leisure.stakes',
-              value: { mode, maxStakeCents },
-            },
-          },
-          text,
-        },
-      });
-      const out: Affordance[] = [];
-      if (rule?.mode !== 'banned')
-        out.push({
-          identity: ['leisure-ban'],
-          snapshot: [rule?.mode ?? 'allowed', expectedRevision],
-          label: `镇长规定禁止带输赢的牌局（禁赌；${ruleText(rule)}）`,
-          call: () => ruleAction('banned', 0, '镇长规定禁止带输赢的牌局'),
-        });
-      if (rule?.mode !== 'capped' || (rule?.maxStakeCents ?? 0) > 0)
-        out.push({
-          identity: ['leisure-cap'],
-          snapshot: [rule?.mode ?? 'allowed', rule?.maxStakeCents ?? 0, expectedRevision],
-          label: `镇长限制牌局每人每局最多输：amount=上限（元；${ruleText(rule)}）`,
-          needs: 'amount',
-          call: ({ amountCents }) =>
-            ruleAction(
-              'capped',
-              amountCents,
-              `镇长规定牌局每人每局最多输 ${yuanText(amountCents)}`,
-            ),
-        });
-      if (rule?.mode !== 'allowed')
-        out.push({
-          identity: ['leisure-allow'],
-          snapshot: [rule?.mode ?? 'allowed', expectedRevision],
-          label: `镇长放开牌局（不限额；${ruleText(rule)}）`,
-          call: () => ruleAction('allowed', 0, '镇长放开牌局'),
-        });
-      return out;
-    },
   },
 };

@@ -269,6 +269,8 @@ export * from './leisureEvents';
 export * from './townRules';
 export * from './onlineTrade';
 export * from './logistics';
+export * from './marketCalendar';
+export * from './outsiderFlow';
 export * from './stateOwned';
 export * from './publicAppointments';
 

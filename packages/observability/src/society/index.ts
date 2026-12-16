@@ -45,3 +45,4 @@ export * from './observationFactsV7';
 export * from './countyAtlas';
 export * from './atlasDay';
 export * from './atlasStreet';
+export * from './marketDay';

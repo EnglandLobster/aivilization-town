@@ -633,6 +633,8 @@ export const INDUSTRY_FEATURE_REGISTRY = [
 export const G2_FEATURE_KEYS = [
   'agreements-v1',
   'recurring-payments-v1',
+  'market-calendar-v1',
+  'town-rules-v1',
   'affordance-menu-v1',
   'habit-v2',
   'habit-v3',
@@ -675,6 +677,8 @@ const g2 = (
 export const G2_FEATURE_REGISTRY = [
   g2('agreements-v1', 'gen2.agreements', [], ['agreements']),
   g2('recurring-payments-v1', 'gen2.recurringPayments', ['agreements-v1']),
+  g2('market-calendar-v1', 'gen2.marketCalendar', []),
+  g2('town-rules-v1', 'gen2.townRules', []),
   g2('affordance-menu-v1', 'gen2.affordances', ['human-units-v1']),
   g2('habit-v2', 'gen2.habits', ['human-units-v1']),
   // habit-v3: supplier-scoped buy habits and immediate handback on an exception.

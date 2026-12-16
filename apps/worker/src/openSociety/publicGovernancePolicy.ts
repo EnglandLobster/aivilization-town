@@ -82,7 +82,7 @@ export function seedPublicGovernance(
     sectorTax?: boolean;
     /** state-owned-v1 (gen2): the electorate and mayor govern state-owned utility enterprises. */
     stateOwned?: boolean;
-    /** Generic town-rule entries (rule id + value). */
+    /** town-rules-v1: generic town rule entries can be set by mayor act or referendum. */
     townRules?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */

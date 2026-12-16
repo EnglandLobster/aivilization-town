@@ -182,6 +182,12 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     '{"parcelId"?: text, "visibility"?: "private"|"public"}',
   ),
   w2bOperation(
+    'market.stall',
+    'market-calendar-v1',
+    'Take a temporary stall at a market place on a market day; the stall fee goes to the town treasury and the pass lasts until the next town midnight.',
+    '{"placeId"?: text}',
+  ),
+  w2bOperation(
     'research.start',
     'research-trials-v1',
     'Start a production trial: a recipe law, a technique and substituted inputs you hold.',
@@ -289,13 +295,19 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'activity.open',
     'gathering-v1',
     'Schedule a social activity (free or a small-stake card table) at the place you are standing in.',
-    '{"title": text, "startsAt"?: number, "durationMs"?: number, "visibility"?: "public"|"invited", "inviteeIds"?: [text], "game"?: {"stakeCents": integer}}',
+    '{"title": text, "gatheringId"?: text, "placeId"?: text, "startsAt"?: number, "durationMs"?: number, "endsAt"?: number, "visibility"?: "public"|"invited", "inviteeIds"?: [text], "game"?: {"stakeCents": integer}}',
   ),
   w2bOperation(
     'activity.join',
     'gathering-v1',
     'Join a gathering at its place, reserving your body time until it ends.',
     '{"gatheringId": text}',
+  ),
+  w2bOperation(
+    'activity.attend',
+    'gathering-v1',
+    'Alias of activity.join: record that you joined a public gathering or one you were invited to.',
+    '{"gatheringId"?: text, "activityId"?: text}',
   ),
   w2bOperation(
     'activity.leave',
@@ -308,6 +320,24 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'gathering-v1',
     'Settle the card table you are attending: random draw plus practice decides one winner and the zero-sum result.',
     '{"gatheringId": text}',
+  ),
+  w2bOperation(
+    'activity.link',
+    'gathering-v1',
+    'As the host, link an agreement, service-order, transfer or other record that paid for the activity.',
+    '{"gatheringId"?: text, "activityId"?: text, "kind": "agreement"|"service-order"|"transfer"|"other", "recordId": text}',
+  ),
+  w2bOperation(
+    'activity.cancel',
+    'gathering-v1',
+    'As the host, cancel a scheduled activity and release attendee body time.',
+    '{"gatheringId"?: text, "activityId"?: text}',
+  ),
+  w2bOperation(
+    'activity.read',
+    'gathering-v1',
+    'Read a public activity or one you host, were invited to, or attended, with linked records.',
+    '{"gatheringId"?: text, "activityId"?: text}',
   ),
   // appointments-v1: listed only where the town was founded with the policy.
   w2bOperation(

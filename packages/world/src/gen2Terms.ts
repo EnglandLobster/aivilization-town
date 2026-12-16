@@ -4,6 +4,12 @@ import { assertOnlineTradeTerms, type OnlineTradeTerms } from './onlineTrade';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
 import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
 import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society';
+import {
+  assertMarketCalendarTerms,
+  marketCalendarGoods,
+  type MarketCalendarTerms,
+} from './marketCalendar';
+import { assertTownRulesTerms, type TownRulesTerms } from '@aivilization/governance';
 
 /**
  * The generation-2 part of a town definition (`gen2`), owner decision 2026-12-12.
@@ -581,6 +587,10 @@ export type Gen2Terms = {
   readonly circumstances?: OpeningCircumstancesTerms;
   readonly tenure?: OpeningTenureTerms;
   readonly passersBy?: PassersByTerms;
+  /** market-calendar-v1: lunar dates, market days, temporary stalls and festival demand facts. */
+  readonly marketCalendar?: MarketCalendarTerms;
+  /** town-rules-v1: generic town rule entries (market days, stall fee, later limits). */
+  readonly townRules?: TownRulesTerms;
   readonly needs?: LivingNeedsTerms;
   readonly standingCrops?: StandingCropsTerms;
   readonly perishables?: PerishableLossTerms;
@@ -644,6 +654,8 @@ export const GEN2_TERM_CLAUSES = [
   'circumstances',
   'tenure',
   'passersBy',
+  'marketCalendar',
+  'townRules',
   'needs',
   'standingCrops',
   'perishables',
@@ -931,6 +943,8 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
+  if (terms.marketCalendar !== undefined) assertMarketCalendarTerms(terms.marketCalendar);
+  if (terms.townRules !== undefined) assertTownRulesTerms(terms.townRules);
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
   if (terms.activities !== undefined) assertGatheringTerms(terms.activities);
@@ -1078,6 +1092,7 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
   return [
     ...new Set([
       ...(terms?.passersBy?.meals ?? []).flatMap((meal) => meal.menu.map((d) => d.commodity)),
+      ...marketCalendarGoods(terms?.marketCalendar),
       ...(terms?.needs?.categories ?? []).flatMap((category) =>
         category.requirement.preferredDefinitionId === undefined
           ? []

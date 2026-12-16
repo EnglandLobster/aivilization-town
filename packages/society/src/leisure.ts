@@ -83,6 +83,16 @@ export type GatheringGameResult = {
   readonly players: readonly GatheringGamePlayerResult[];
 };
 
+export type GatheringLinkKind = 'agreement' | 'service-order' | 'transfer' | 'other';
+
+/** A record of what paid for the gathering (agreement, service order, transfer or other). */
+export type GatheringLinkedRecord = {
+  readonly kind: GatheringLinkKind;
+  readonly recordId: string;
+  readonly linkedBy: string;
+  readonly at: number;
+};
+
 export type Gathering = {
   readonly version: typeof GATHERING_VERSION;
   readonly gatheringId: string;
@@ -96,6 +106,10 @@ export type Gathering = {
   readonly maxParticipants: number;
   readonly attendees: readonly GatheringAttendee[];
   readonly status: 'scheduled' | 'cancelled' | 'settled';
+  /** When the host opened the record (optional for archived pre-link gatherings). */
+  readonly openedAt?: number;
+  /** Records linked by the host as having paid for the gathering; never money itself. */
+  readonly linkedRecords?: Readonly<Record<string, GatheringLinkedRecord>>;
   readonly game?: GatheringGameSpec;
   readonly result?: GatheringGameResult;
   readonly cancelledAt?: number;
@@ -327,6 +341,24 @@ export function assertGathering(gathering: Gathering): void {
     !['scheduled', 'cancelled', 'settled'].includes(gathering.status)
   )
     throw new Error('gathering:record-state');
+  if (gathering.openedAt !== undefined && !isTime(gathering.openedAt))
+    throw new Error('gathering:record-opened-at');
+  if (gathering.linkedRecords !== undefined) {
+    if (!isRecord(gathering.linkedRecords)) throw new Error('gathering:record-links');
+    for (const [recordId, raw] of Object.entries(gathering.linkedRecords)) {
+      if (!isName(recordId) || !isRecord(raw) || !isName(raw.recordId) || raw.recordId !== recordId)
+        throw new Error('gathering:record-link');
+      if (
+        raw.kind !== 'agreement' &&
+        raw.kind !== 'service-order' &&
+        raw.kind !== 'transfer' &&
+        raw.kind !== 'other'
+      )
+        throw new Error('gathering:record-link-kind');
+      if (!isName(raw.linkedBy) || !isTime(raw.at))
+        throw new Error('gathering:record-link');
+    }
+  }
   if (gathering.game !== undefined) {
     const game = gathering.game;
     if (

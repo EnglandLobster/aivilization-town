@@ -5,6 +5,7 @@ export * from './electorateEligibility';
 export * from './officeNotice';
 export * from './model';
 export * from './publicParameters';
+export * from './townRules';
 export * from './subsidyParameters';
 export * from './utilityParameters';
 export * from './validation';

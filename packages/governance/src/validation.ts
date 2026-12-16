@@ -20,6 +20,7 @@ import {
 } from './offices';
 import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
+import { assertTownRuleSetTerms } from './townRules';
 import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertPublicCommonsRuleTerms,
@@ -27,6 +28,7 @@ import {
   assertPublicTownRuleTerms,
   assertPublicSectorTaxTerms,
   assertPublicStateOwnedTerms,
+  PUBLIC_TOWN_RULE_PARAMETER_VERSION,
 } from './publicParameters';
 import {
   assertValidTaxPolicy,
@@ -541,21 +543,25 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     }
     return;
   }
-  if (a.kind === 'set-town-rule') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
-    require(a.expectedRevision >= 1);
-    try {
-      assertPublicTownRuleTerms(a.terms);
-    } catch {
-      require(false);
-    }
-    return;
-  }
   if (a.kind === 'set-state-owned') {
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(a.expectedRevision >= 1);
     try {
       assertPublicStateOwnedTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-town-rule') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      const version = (a.terms as { readonly version?: unknown } | undefined)?.version;
+      // Explicit replay compatibility: towns archived before the unified registry carry the
+      // single-rule `public-town-rule-v1` action terms; new actions always carry the full set.
+      if (version === PUBLIC_TOWN_RULE_PARAMETER_VERSION) assertPublicTownRuleTerms(a.terms as never);
+      else assertTownRuleSetTerms(a.terms);
     } catch {
       require(false);
     }

@@ -10,6 +10,7 @@ export const LEISURE_EVENT_TYPES = [
   'GatheringJoined',
   'GatheringLeft',
   'GatheringPlayed',
+  'GatheringLinked',
 ] as const;
 
 export type LeisureEventType = (typeof LEISURE_EVENT_TYPES)[number];
@@ -20,4 +21,5 @@ export type LeisureEventPayloadByType = {
   readonly GatheringJoined: GatheringEventPayload;
   readonly GatheringLeft: GatheringEventPayload;
   readonly GatheringPlayed: GatheringEventPayload;
+  readonly GatheringLinked: GatheringEventPayload;
 };

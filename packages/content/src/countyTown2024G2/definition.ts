@@ -61,6 +61,8 @@ import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
 import { COUNTY_G2_ONLINE_TRADE } from './onlineTrade';
+import { COUNTY_G2_MARKET_CALENDAR } from './marketCalendar';
+import { COUNTY_G2_TOWN_RULES } from './townRules';
 import { withG2StandingCrops } from './standingCrops';
 import {
   COUNTY_G2_WATER_ENTERPRISE_ID,
@@ -747,7 +749,6 @@ export function countyTownG2DefinitionFor(
         gen2: {
           ...GEN2_CLAUSES,
           ebikes: COUNTY_G2_EBIKE_TERMS,
-          activities: COUNTY_G2_ACTIVITIES_TERMS,
           scheduling: GEN2_SCALE_SCHEDULING,
           opening: {
             version: 'county-opening-v1',
@@ -757,6 +758,9 @@ export function countyTownG2DefinitionFor(
           },
           // The season's visitors eat and sleep in town (the 150/300 bands have no road share).
           passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
+          marketCalendar: COUNTY_G2_MARKET_CALENDAR,
+          townRules: COUNTY_G2_TOWN_RULES,
+          activities: COUNTY_G2_ACTIVITIES_TERMS,
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,
@@ -837,6 +841,8 @@ export function countyTownG2DefinitionFor(
           seed,
         },
         passersBy: FISHBOWL_PASSERS_BY,
+        marketCalendar: COUNTY_G2_MARKET_CALENDAR,
+        townRules: COUNTY_G2_TOWN_RULES,
         needs: FISHBOWL_LIVING_NEEDS,
         equipment: g2Equipment(opening),
         outwork: COUNTY_G2_OUTWORK,
@@ -951,6 +957,8 @@ export function countyTownG2DefinitionForOpening(
           seed,
         },
         passersBy: options.passersBy ?? g2PassersBy({ noon: 0, dusk: 0 }),
+        marketCalendar: COUNTY_G2_MARKET_CALENDAR,
+        townRules: COUNTY_G2_TOWN_RULES,
         needs: G2_LIVING_NEEDS,
         equipment: g2Equipment(opening),
         outwork: COUNTY_G2_OUTWORK,

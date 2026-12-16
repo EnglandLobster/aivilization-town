@@ -42,6 +42,9 @@ import {
   handleCompleteResearchTrial,
   handleLicenseKnowledge,
   handleMeteredAccessLicenseCommand,
+  isAgentOnOutwork,
+  marketCalendarScheduleOf,
+  planMarketStallOpen,
   handleMeteredAccessMeasureCommand,
   handleNaturalStockSurveyCommand,
   handleOpenCustomVenue,
@@ -90,6 +93,7 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'commons.license': 'metered-access-v1',
   'commons.harvest': 'regenerating-stock-v1',
   'commons.survey': 'regenerating-stock-v1',
+  'market.stall': 'market-calendar-v1',
   'research.start': 'research-trials-v1',
   'research.complete': 'research-trials-v1',
   'invention.register': 'invention-registry-v1',
@@ -929,6 +933,52 @@ function knowledgeTransfer(
   );
 }
 
+// --- market calendar -------------------------------------------------------------------------
+
+function marketStall(context: FeatureOperationContext): FeatureOperationOutcome {
+  const schedule = marketCalendarScheduleOf(context.definition, context.state.world);
+  if (schedule === undefined) return refuse('feature-not-defined');
+  const world = context.state.world;
+  if (world.transitByAgent?.[context.actorId] !== undefined) return refuse('market:in-transit');
+  if (isAgentOnOutwork(world, context.actorId)) return refuse('market:away');
+  const placeId =
+    typeof context.payload['placeId'] === 'string'
+      ? context.payload['placeId']
+      : (world.agents[context.actorId]?.locationId ?? '');
+  if (!isName(placeId)) return refuse('market:place-required');
+  const calendar = context.manifest.worldPolicies['calendar'] as
+    | { readonly dayLengthMs?: number }
+    | undefined;
+  const dayLengthMs = calendar?.dayLengthMs ?? context.manifest.rhythm?.dayLengthMs ?? DAY_MS;
+  const at = world.clock.now;
+  const planned = planMarketStallOpen({
+    projection: world,
+    schedule,
+    actorId: context.actorId,
+    placeId,
+    dayIndex: Math.floor(at / dayLengthMs),
+    atMs: at,
+    dayLengthMs,
+    requestId: context.requestId,
+    simulationId: context.manifest.simulationId,
+    nextSequence: nextSequence(context),
+  });
+  if (!planned.accepted) return refuse(planned.reason);
+  const stall = planned.event.payload.stall;
+  return commit(
+    'feature.market-stall',
+    { worldEvents: [planned.event] },
+    {
+      stallId: stall.stallId,
+      sellerId: stall.sellerId,
+      placeId: stall.placeId,
+      dayIndex: stall.dayIndex,
+      validUntil: stall.validUntil,
+      feeCents: stall.feeCents,
+    },
+  );
+}
+
 // --- contacts, introductions, notices --------------------------------------------------------
 
 function contactsFamily(context: FeatureOperationContext) {
@@ -1429,6 +1479,7 @@ const OPERATIONS: Readonly<
   'attestation.revoke': attestationRevoke,
   'commons.license': commonsLicense,
   'commons.harvest': commonsHarvest,
+  'market.stall': marketStall,
   'commons.survey': commonsSurvey,
   'research.start': researchStart,
   'research.complete': researchComplete,

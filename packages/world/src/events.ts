@@ -8,6 +8,7 @@ import type {
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { StateOwnedSubsidySettledPayload } from './stateOwned';
+import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
 import type { EnterpriseOwnership, EnterpriseProductionLine } from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
@@ -634,6 +635,14 @@ export type PassersByServedPayload = {
     readonly unitPrice: number;
     readonly amount: number;
   }[];
+  /** market-calendar-v1: a market-day or festival outside-buyer event (absent: a meal time). */
+  readonly channel?: MarketCrowdRecord['channel'];
+  /** Town day index of the event (required when `channel` is present). */
+  readonly dayIndex?: number;
+  /** Outside buyers the schedule brought to town for this event. */
+  readonly expectedBuyers?: number;
+  readonly festivalId?: string;
+  readonly demandMultiplierBps?: number;
 };
 
 /**
@@ -2225,6 +2234,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseProductionLineActiveSet: EnterpriseProductionLineActiveSetPayload;
   readonly EnterpriseProductionLineRemoved: EnterpriseProductionLineRemovedPayload;
   readonly PassersByServed: PassersByServedPayload;
+  readonly MarketStallOpened: MarketStallOpenedPayload;
   readonly StandingCropMatured: StandingCropMaturedPayload;
   readonly StandingCropSpoiled: StandingCropSpoiledPayload;
   readonly GoodsSpoiled: GoodsSpoiledPayload;

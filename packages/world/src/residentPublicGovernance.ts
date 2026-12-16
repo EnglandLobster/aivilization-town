@@ -74,9 +74,9 @@ import type {
 import { decideTransitAction } from './publicTransit';
 import { decideLandTenureAction } from './handlers/landTenure';
 import { decideCommonsRuleAction } from './handlers/commons';
-import { decideTownRuleAction } from './townRules';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
+import { decideTownRuleAction, type TownRulesTerms } from './townRules';
 import { decideServicesAction } from './publicServices';
 import { decideLogisticsAction } from './residentLogistics';
 import {
@@ -112,6 +112,8 @@ type Context = {
    * living adult per household, ascending. Absent: every resident in town.
    */
   readonly voters?: () => readonly string[];
+  /** town-rules-v1: the definition's rule entries (bounds and keys). */
+  readonly townRules?: TownRulesTerms;
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
 /**
@@ -346,7 +348,7 @@ function decidePublicEffects(
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
   if (action.kind === 'set-town-rule') {
-    const d = decideTownRuleAction(input.projection, proposal);
+    const d = decideTownRuleAction(input.projection, proposal, input.townRules);
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
   if (action.kind === 'set-state-owned') {

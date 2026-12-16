@@ -95,6 +95,8 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/providers.ts',
   'apps/worker/src/openSociety/affordances/industryFactoryProviders.ts',
   'apps/worker/src/openSociety/affordances/commonsProviders.ts',
+  'apps/worker/src/openSociety/affordances/marketDayProviders.ts',
+  'apps/worker/src/openSociety/affordances/townRulesProviders.ts',
   'apps/worker/src/openSociety/affordances/outworkProviders.ts',
   'apps/worker/src/openSociety/affordances/w3PropertyProviders.ts',
   'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
@@ -322,6 +324,52 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'town-rules-v1',
+    wave: 'g2',
+    summary:
+      'Generic town rules: definition entries (kind, bounds, changeBy) + one `set-town-rule` public action through the ordinary proposal/office-act path; feature code reads current values.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/residentPublicGovernance.ts',
+        pattern: /decideTownRuleAction\(/,
+        note: 'residentPublicGovernance validates set-town-rule actions against the definition rules',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/townRulesProviders.ts',
+        pattern: /set-town-rule/,
+        note: 'townRulesProviders exposes generic town-rule changes in the 政务 menu',
+      },
+    ],
+  },
+  {
+    feature: 'market-calendar-v1',
+    wave: 'g2',
+    summary:
+      'Lunar calendar, market days, temporary stalls and festival demand: status/menu lines, stall fee into the treasury, outside buyers on market days and around festivals, observation crowd fields.',
+    evidence: [
+      {
+        kind: 'cadence',
+        file: 'apps/worker/src/openSociety/passersBy.ts',
+        pattern: /marketCalendar/,
+        note: 'passersByEffects serves market-day buyers and festival-window shoppers at scheduled town times',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/marketDayProviders.ts',
+        pattern: /feature\('market\.stall'/,
+        note: 'marketDayProviders exposes market.stall in the place menu on market days',
+      },
+      {
+        kind: 'g2-menu',
+        file: PROVIDERS_FILE,
+        pattern: /marketDayProvider/,
+        note: 'providers.ts mounts marketDayProvider',
+      },
+    ],
+  },
+  {
     feature: 'visitors-v1',
     wave: 'w2a',
     summary:
@@ -330,8 +378,14 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       {
         kind: 'cadence',
         file: 'apps/worker/src/openSociety/passersBy.ts',
+        pattern: /outsiderFlowVisits\(/u,
+        note: 'passersByEffects serves staying visitors at scheduled meals through the unified outside flow',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'packages/world/src/outsiderFlow.ts',
         pattern: /definition\?\.w2\?\.visitors/u,
-        note: 'passersByEffects serves w2.visitors at scheduled meal times',
+        note: 'outsiderFlow folds w2.visitors into the scheduled outside visits',
       },
       {
         kind: 'cadence',
@@ -1126,19 +1180,25 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     feature: 'gathering-v1',
     wave: 'g2',
     summary:
-      'Free social activities and small-stake card tables at places, with deterministic results and town rule setters.',
+      'Free social activities and small-stake card tables at places, with linked paying records, cancellation, deterministic results and town rule setters.',
     evidence: [
       {
         kind: 'g2-menu',
         file: 'apps/worker/src/openSociety/affordances/leisureProviders.ts',
         pattern: /feature\('activity\.(?:open|join|play)'/u,
-        note: 'leisureProviders.ts exposes activity.open/join/leave/play in 此地, 广场 and 政务 menus',
+        note: 'leisureProviders.ts exposes activity.open/join/leave/play in 此地 and 广场 menus',
+      },
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/townRulesProviders.ts',
+        pattern: /leisure\.stakes/u,
+        note: 'townRulesProviders exposes the town rule controls including leisure.stakes',
       },
       {
         kind: 'runtime-hook',
         file: 'apps/worker/src/openSociety/runtime.ts',
         pattern: /runLeisureFeatureOperation\(/u,
-        note: 'Runtime dispatches gathering-v1 feature operations',
+        note: 'Runtime dispatches gathering-v1 feature operations including link/cancel/read',
       },
     ],
   },

@@ -12,6 +12,7 @@ import { applyOutworkEvent } from './outwork';
 import { applyOnlineTradeEvent } from './onlineTrade';
 import { applyStateOwnedProjectionEvent } from './stateOwned';
 import { applyPublicOfficeAppointedProjection } from './publicAppointments';
+import { applyMarketDayEvent } from './marketCalendar';
 
 registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
@@ -19,3 +20,4 @@ registerWorldEventApplier(applyOutworkEvent);
 registerWorldEventApplier(applyOnlineTradeEvent);
 registerWorldEventApplier(applyStateOwnedProjectionEvent);
 registerWorldEventApplier(applyPublicOfficeAppointedProjection);
+registerWorldEventApplier(applyMarketDayEvent);

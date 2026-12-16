@@ -9,6 +9,7 @@ import { proficiencyWords } from '../workProficiency';
 import { unmetNeedsOf } from '../gen2/moodSocial';
 import type { OpenToolDefinition, OpenToolRequest } from '@aivilization/agent-runtime';
 import {
+  clinicStaffOnDuty,
   firmRecipeUnitsInStock,
   industryUseSpaceConfigOf,
   readOutworkByAgent,
@@ -597,6 +598,73 @@ export function statusLines(
   }
   // The resident's own applications and last cycle's outcome, here and in 职场.
   if (app === undefined || app === '职场') lines.push(...applicationLines(context, townTimeText));
+  // Public clinic staffing is a public fact before deciding to walk there; only gen2 menu towns
+  // carry this desk, so older towns keep their menu bytes.
+  if (
+    app === undefined &&
+    context.policies.seeDoctor?.clinic !== undefined &&
+    context.manifest.townDefinition?.gen2?.affordances !== undefined
+  ) {
+    const w = context.state.world;
+    for (const clinicPlace of Object.values(w.locations)
+      .filter((location) => location.kind === 'healthcare')
+      .sort((a, b) => String(a.locationId).localeCompare(String(b.locationId), 'en'))) {
+      const staff = clinicStaffOnDuty(
+        w,
+        String(clinicPlace.locationId),
+        context.policies.seeDoctor.clinic,
+      );
+      lines.push(
+        staff.length === 0
+          ? `${clinicPlace.name}（${clinicPlace.locationId}）眼下没有医生护士在班。`
+          : `${clinicPlace.name}（${clinicPlace.locationId}）眼下在班：${staff.map((id) => nameOf(context, id)).join('、')}。`,
+      );
+    }
+  }
+  // The market app lists counters at shops, not stalls at the market square; say so wherever it
+  // is read, and at a market place with no counters on the floor.
+  if (
+    context.manifest.townDefinition?.gen2?.affordances !== undefined &&
+    (app === '市集' || app === undefined)
+  ) {
+    const w = context.state.world;
+    const hasCounter = (placeId: string) =>
+      Object.values(w.residentCommerce?.offers ?? {}).some(
+        (offer) =>
+          offer.active &&
+          offer.counter === true &&
+          (offer.shelf ?? 0) > 0 &&
+          offer.placeId === placeId,
+      );
+    if (app === '市集') {
+      const shopPlaces = new Set(
+        Object.values(w.enterprises)
+          .filter(
+            (enterprise) => enterprise.status !== 'closed' && enterprise.placeId !== undefined,
+          )
+          .map((enterprise) => String(enterprise.placeId)),
+      );
+      const bare = Object.values(w.locations)
+        .filter(
+          (location) =>
+            location.kind === 'market' &&
+            !shopPlaces.has(String(location.locationId)) &&
+            !hasCounter(String(location.locationId)),
+        )
+        .sort((a, b) => String(a.locationId).localeCompare(String(b.locationId), 'en'));
+      if (bare.length > 0)
+        lines.push(
+          `${bare.map((location) => `${location.name}（${location.locationId}）`).join('、')}眼下没有摆出的柜台；柜台在各店里（本页列着），这个 App 在哪里都能看，不用先走到菜市场。`,
+        );
+    } else {
+      const place = context.state.world.agents[context.actorId]?.locationId;
+      const here = place === null || place === undefined ? undefined : w.locations[place];
+      if (here?.kind === 'market' && !hasCounter(String(here.locationId)))
+        lines.push(
+          '这里眼下没有摆出的柜台；各店在售的货看「市集」App（哪里都能看，不必先来这里）。',
+        );
+    }
+  }
   if (app === undefined) {
     lines.push(...environmentLines(context));
     lines.push(...utilityLines(context, 'here'));

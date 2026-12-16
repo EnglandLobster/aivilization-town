@@ -6,6 +6,7 @@ import {
   brainSignificantHits,
   brainSuppressesActivityWake,
   isAttentionWake,
+  isEventWake,
   messageWakeAt,
   openBrainAttention,
   residentBusyUntil,
@@ -1096,7 +1097,7 @@ export class OpenSocietyRuntime {
       pending && this.manifest.policy.messageWake
         ? messageWakeAt(this.state, this.manifest.policy, resident, this.state.world.clock.now)
         : this.state.world.clock.now;
-    const nextWakeAt = !pending
+    let nextWakeAt = !pending
       ? plannedWakeAt
       : this.manifest.policy.messageWake
         ? Math.min(plannedWakeAt, attentionAt)
@@ -1104,12 +1105,18 @@ export class OpenSocietyRuntime {
     // With addressed wakes the recorded reason is the one that set the time: an own wait that
     // comes first stays `scheduled-wake` (historical manifests record both as before).
     const addressed = this.manifest.policy.addressedWake !== undefined;
-    const wakeReason =
+    let wakeReason =
       pending && (!addressed || attentionAt <= plannedWakeAt)
         ? resident.wakeReason
         : addressed && status === 'waiting'
           ? 'scheduled-wake'
           : 'free-activity';
+    // A body step/activity/reminder wake that fell due while this opportunity was still running
+    // is still owed: the resident's own wait must not swallow it.
+    if (!pending && isEventWake(resident.wakeReason) && resident.nextWakeAt <= nextWakeAt) {
+      nextWakeAt = resident.nextWakeAt;
+      wakeReason = resident.wakeReason;
+    }
     const next: ResidentTurn = {
       ...turn,
       status,

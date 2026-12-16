@@ -55,14 +55,26 @@ export function travelMinutesFrom(
   };
 }
 
-/** "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟" (only facts available). */
+/**
+ * "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟；此刻那里有 3 人" (only
+ * facts available; people already on the road are neither here nor there yet).
+ */
 export function travelFactsFrom(c: AffordanceContext, destination: string): string | undefined {
   const facts = travelMinutesFrom(c, destination);
   const parts: string[] = [];
   if (facts.walkMinutes !== undefined) parts.push(`走路约 ${facts.walkMinutes} 分钟`);
   if (facts.ebikeMinutes !== undefined) parts.push(`骑车约 ${facts.ebikeMinutes} 分钟`);
   if (facts.transitMinutes !== undefined) parts.push(`坐车约 ${facts.transitMinutes} 分钟`);
-  return parts.length === 0 ? undefined : `从你现在的位置：${parts.join('，')}`;
+  if (parts.length === 0) return undefined;
+  const w = c.state.world;
+  const present = Object.values(w.agents).filter(
+    (agent) =>
+      agent.locationId === destination &&
+      w.transitByAgent?.[agent.agentId] === undefined &&
+      c.state.residents[agent.agentId]?.deceased === undefined,
+  ).length;
+  const presence = present === 0 ? '此刻那里没有人' : `此刻那里有 ${present} 人`;
+  return `从你现在的位置：${parts.join('，')}；${presence}`;
 }
 
 export function travelFactsToPlaces(

@@ -104,6 +104,24 @@ export function isAttentionWake(reason: string): boolean {
 }
 
 /**
+ * A wake that a committed event owed the resident (a body commit finished or stopped, an activity
+ * ended, a reminder came due, a booked transit was cancelled). Unlike a self-chosen wait, such a
+ * wake must survive the end of an opportunity that was still running when the event happened.
+ */
+export function isEventWake(reason: string | undefined): boolean {
+  return (
+    reason !== undefined &&
+    (isAttentionWake(reason) ||
+      reason === 'body-completed' ||
+      reason.startsWith('body-stopped:') ||
+      reason === 'activity-completed' ||
+      reason === 'arrived' ||
+      reason.startsWith('reminder:') ||
+      reason.startsWith('transit-cancelled:'))
+  );
+}
+
+/**
  * The paced wake rule for one addressed event: bring the resident's wake forward to the paced
  * time, never later than it already is; during their own opportunity, only mark it so that
  * finishTurn schedules it. The first cause that sets the wake is the one recorded.

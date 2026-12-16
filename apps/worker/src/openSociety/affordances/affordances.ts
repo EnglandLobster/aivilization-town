@@ -114,11 +114,16 @@ export function menuOf(
 ): readonly (Affordance & { readonly handle: string })[] {
   // outwork-v1: while away from town on migrant work, no in-town place or town-app actions are
   // offered; only outwork actions (remit home, early return) appear in 外地.
+  const travelling = context.state.world.transitByAgent?.[context.actorId] !== undefined;
   const activeProviders = isAgentOnOutwork(context.state.world, context.actorId)
     ? app === '外地'
       ? providers.filter((provider) => provider.id === 'outwork')
       : []
-    : providers;
+    : // A resident on the road is not at the place they left: its counters and people are not
+      // here now, and such handles would be refused as not-at-place. Apps remain reachable.
+      app === undefined && travelling
+      ? []
+      : providers;
   const all = activeProviders.flatMap((provider) =>
     app === undefined ? (provider.here?.(context) ?? []) : (provider.apps?.[app]?.(context) ?? []),
   );

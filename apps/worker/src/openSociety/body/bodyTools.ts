@@ -14,7 +14,12 @@ import {
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
 import { bodyInputV2 } from './bodyInputV2';
 import { residentActivityStage } from './activityStage';
-import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from './bodyRoute';
+import {
+  bodyPlanningLocation,
+  chooseTransitPair,
+  ebikeMsBetween,
+  walkMsBetween,
+} from './bodyRoute';
 import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
 import { withTimeLabels } from '../readableTime';
@@ -211,7 +216,7 @@ function preview(
   walkShownAsWalk = false,
 ) {
   const now = state.world.clock.now;
-  const here = state.world.agents[actorId]?.locationId ?? '';
+  const here = bodyPlanningLocation(state, actorId) ?? '';
   const legs = intent.legs.map((leg, index) => {
     const bound = intent.bound[index];
     if (leg.kind !== 'go')

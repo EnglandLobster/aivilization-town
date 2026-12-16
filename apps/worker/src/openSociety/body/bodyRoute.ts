@@ -47,6 +47,17 @@ type RouteFailure = {
 
 const locationId = (id: string) => asLocationId(id);
 
+/**
+ * Where a body plan written now starts: the destination of a journey already underway (the body
+ * cannot act before it arrives there), otherwise where the resident stands. Planning from the
+ * stale origin while travelling makes the bound origin wrong the moment the journey arrives.
+ */
+export function bodyPlanningLocation(state: OpenSocietyState, actorId: string): string | undefined {
+  const travel = state.world.transitByAgent?.[actorId];
+  if (travel !== undefined) return travel.toLocationId;
+  return state.world.agents[actorId]?.locationId ?? undefined;
+}
+
 /** Uncongested walking milliseconds from one place to another; undefined when disconnected. */
 export function walkMsBetween(
   world: WorldProjection,

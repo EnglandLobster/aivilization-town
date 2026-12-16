@@ -2,7 +2,7 @@ import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
-import { isAttentionWake } from './attention';
+import { isAttentionWake, isEventWake } from './attention';
 import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
 import { parseTownClock } from '@aivilization/society';
 import { readableRefusalData } from './readableTime';
@@ -68,16 +68,22 @@ export function executeScheduleTool(
     const turn =
       resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
     if (turn === undefined) throw new ToolRefusal('no-active-turn');
+    // A body/activity/reminder wake already owed during this turn is not pushed past its time.
+    const owedEventWake =
+      !isAttentionWake(resident.wakeReason) &&
+      isEventWake(resident.wakeReason) &&
+      resident.nextWakeAt <= until;
     return {
       data: { status: 'waiting', until },
       effects: {
         residents: [
           {
             ...resident,
-            nextWakeAt: until,
+            nextWakeAt: owedEventWake ? resident.nextWakeAt : until,
             // finishTurn then wakes them at the paced time if that comes before `until`.
-            wakeReason:
-              keepAttentionWake && isAttentionWake(resident.wakeReason)
+            wakeReason: owedEventWake
+              ? resident.wakeReason
+              : keepAttentionWake && isAttentionWake(resident.wakeReason)
                 ? resident.wakeReason
                 : 'scheduled-wake',
           },

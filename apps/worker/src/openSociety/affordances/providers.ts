@@ -120,6 +120,30 @@ import {
 import { interTownProvider } from './interTownProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
+
+/**
+ * A menu's "walk there" handle: the same body intent as the resident's own `go` (walking mode),
+ * so arrival wakes the resident, the route uses the body's bound terms, and it replaces rather
+ * than races an intent they already have. Towns without the body layer keep the direct command.
+ */
+function travelCall(
+  c: AffordanceContext,
+  to: string,
+  note = `go to ${to}`,
+): { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> } {
+  const body = c.state.body;
+  if (body === undefined) return { name: 'world.move', arguments: { targetLocationId: to } };
+  const now = c.state.world.clock.now;
+  return {
+    name: 'body.plan',
+    arguments: {
+      note,
+      validUntil: Math.min(now + 6 * 3_600_000, now + body.maxIntentLifetimeMs),
+      legs: [{ kind: 'go', to, travel: { mode: 'walk' } }],
+      replace: true,
+    },
+  };
+}
 const goodLabelOf = (c: AffordanceContext, commodity: string): string =>
   productRecordOf(c.state.world, commodity)?.displayName ?? commodity;
 const affinities = (c: AffordanceContext, placeId: string | undefined) =>
@@ -681,7 +705,7 @@ function clinicAffordances(c: AffordanceContext): Affordance[] {
           c,
           String(l.locationId),
         ),
-        call: () => ({ name: 'world.move', arguments: { targetLocationId: String(l.locationId) } }),
+        call: () => travelCall(c, String(l.locationId), `go to ${l.locationId} for the clinic`),
       };
     });
 }
@@ -879,7 +903,7 @@ const market: AffordanceProvider = {
           unitPriceCents: Math.round(o.unitPrice),
           priceSide: 'none',
           label: `${c.state.world.locations[place]?.name ?? place}（${place}）有 ${goodLabelOf(c, o.commodity)} 卖，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）：选它就走过去，到了在此处菜单里买${travelFactsFrom(c, place) === undefined ? '' : `；${travelFactsFrom(c, place)}`}`,
-          call: () => ({ name: 'world.move', arguments: { targetLocationId: place } }),
+          call: () => travelCall(c, place, `go to ${place} to buy ${o.commodity}`),
         });
       }
       for (const o of Object.values(orders).sort(
@@ -944,7 +968,7 @@ const workplace: AffordanceProvider = {
           c,
           placeId,
         ),
-        call: () => ({ name: 'world.move', arguments: { targetLocationId: placeId } }),
+        call: () => travelCall(c, placeId, `go to ${placeId} for work`),
       },
     ];
   },

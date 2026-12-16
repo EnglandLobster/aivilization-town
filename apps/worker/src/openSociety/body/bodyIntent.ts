@@ -7,6 +7,7 @@ import { isAgentOnOutwork } from '@aivilization/world';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
 import {
+  bodyPlanningLocation,
   chooseTransitPair,
   ebikeMsBetween,
   hasActiveEbike,
@@ -501,6 +502,7 @@ function residentsOf(
   const names = new Map(town?.residents?.map((r) => [r.id, r.displayName]) ?? []);
   return Object.keys(state.world.agents).map((id) => {
     const agent = state.world.agents[id]!;
+    const travel = state.world.transitByAgent?.[id];
     return {
       id,
       displayName:
@@ -508,7 +510,8 @@ function residentsOf(
         state.arrivedResidents?.[id]?.displayName ??
         agent.registration?.displayName ??
         id,
-      locationId: agent.locationId,
+      // Someone already on the road is where they are going, not the place they left.
+      locationId: travel?.toLocationId ?? agent.locationId,
       residenceLocationId: agent.residenceLocationId ?? null,
     };
   });
@@ -646,7 +649,7 @@ export function validateBodyIntent(
   // planned origin is the previous `go` destination, not the resident's current place.
   const nextPlanned = (leg: (typeof legs)[number]): string | undefined =>
     leg.kind === 'go' ? leg.to : undefined;
-  let plannedLocationId: string | undefined = state.world.agents[actorId]?.locationId ?? undefined;
+  let plannedLocationId: string | undefined = bodyPlanningLocation(state, actorId);
   for (const [index, leg] of legs.entries()) {
     if (leg.kind === 'go') {
       // gen2: a place is named by its ID; words that are not one are refused with the places they
@@ -811,8 +814,7 @@ export function validateBodyIntent(
     const next = nextPlanned(leg);
     if (next !== undefined) plannedLocationId = next;
   }
-  let boundPlannedLocationId: string | undefined =
-    state.world.agents[actorId]?.locationId ?? undefined;
+  let boundPlannedLocationId: string | undefined = bodyPlanningLocation(state, actorId);
   const bound = legs.map((leg) => {
     const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, boundPlannedLocationId);
     const next = nextPlanned(leg);
@@ -853,7 +855,7 @@ export function validateBodyIntent(
 function bodyInputWorld(state: OpenSocietyState, actorId: string): BodyInputWorld {
   const materials = state.world.materials;
   return {
-    here: state.world.agents[actorId]?.locationId ?? undefined,
+    here: bodyPlanningLocation(state, actorId),
     sourceLocation: (sourceId) => materials?.extraction?.sources[sourceId]?.locationId ?? undefined,
     ownOpenStocksAt: (locationId) =>
       Object.values(materials?.stocks ?? {})

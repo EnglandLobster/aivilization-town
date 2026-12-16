@@ -117,7 +117,13 @@ describe('do receipt', () => {
     const runtime = fresh();
     const mechanics = runtime.state.world.residentCommerce!;
     const offer = Object.values(mechanics.offers).find(
-      (o) => o.active && o.counter === true && (o.shelf ?? 0) >= 2 && o.placeId !== undefined,
+      (o) =>
+        o.active &&
+        o.counter === true &&
+        (o.shelf ?? 0) >= 2 &&
+        o.placeId !== undefined &&
+        // Keep the +1 元 raise below the 999 元 ceiling this test gives.
+        o.unitPrice < 90_000,
     );
     expect(offer).toBeDefined();
     const buyer = Object.keys(runtime.state.world.agents)

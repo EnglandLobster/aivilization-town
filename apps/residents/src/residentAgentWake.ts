@@ -10,6 +10,7 @@ import {
 } from '@aivilization/llm';
 import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
+import { softCompactToolResult } from './softCompaction';
 import {
   executeResidentAgentTool,
   invokeTown,
@@ -27,11 +28,13 @@ import type { ResidentMemorySession } from './memory/memorySession';
  * already ends with the wake's user message, until the resident replies, waits, or a guardrail
  * (the one step guardrail, the repeated-failure guardrail, the hard size limit, or the soft
  * deadline passed at the end of a step) closes the wake with one completion without tools that
- * asks for the handoff; then, past the compaction threshold, the handoff the next conversation
- * opens with. A provider answer that the
- * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
- * the caller's decision. A refusal of what was sent (`rejection: 'request'`, a 4xx other than one
- * about access or timing) also sets `compactNext`. The caller owns the conversation and the trace; this only grows
+ * asks for the handoff. In the unified pipeline (`softCompact`) reaching `compactTokens` or
+ * `hardLimitTokens` reports `compaction` for the caller to compact the SAME conversation in place
+ * after its memory/handoff flush; absent it, the historical behavior sets `compactNext` and the
+ * next conversation opens with the handoff. A provider answer that the conversation exceeds the
+ * model's context ends the wake as `context-overflow`; what to keep is the caller's decision. A
+ * refusal of what was sent (`rejection: 'request'`, a 4xx other than one about access or timing)
+ * also sets `compactNext`. The caller owns the conversation and the trace; this only grows
  * `messages` and reports what happened.
  */
 
@@ -59,6 +62,15 @@ const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 const CONVERSATION_FULL_V2 =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your memory and the town records remain. No more tools can run now. Reply in Chinese with your handoff: where you stopped, what you intend and owe, and what you are waiting for.';
+/**
+ * Unified pipeline (soft compaction in place): at the compaction threshold the same conversation
+ * continues after this reply; earlier turns are folded and the recent tail stays nearly verbatim.
+ */
+const SOFT_COMPACTION_PROMPT =
+  'CONVERSATION COMPACTING: this conversation reached its compaction threshold and is softly compacted in place after this reply. Your notebook and memory remain; older turns are folded and the most recent turns stay nearly verbatim, then you continue in this same conversation. No more tools can run now. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
+/** Level 3 hard-limit guardrail in the unified pipeline: close this wake safely, then compact. */
+const HARD_LIMIT_COMPACTION_PROMPT =
+  'CONVERSATION FULL: this conversation reached its hard size limit and is softly compacted in place after this reply. Your notebook and memory remain; no more tools can run now. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
 
 /**
  * resident-harness-v2: before a conversation closes, one step in which only the notebook can be
@@ -257,9 +269,16 @@ type WakeInput = {
    * shortened copy within its budget; the wake's own messages, and so its trace, stay whole.
    * Absent: the messages as they are (a continuing conversation never rewrites them).
    */
-  readonly fit?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
+  readonly fit?: (messages: ChatMessage[]) => readonly ChatMessage[];
   /** gen2: the town's tool set (its context's `toolSet`). */
   readonly toolSet?: 'gen2';
+  /**
+   * Unified pipeline: past `compactTokens` or at `hardLimitTokens`, ask for the handoff/fold and
+   * report `compaction` so the caller compacts this conversation in place; do not close it
+   * (`compactNext` stays false unless the compaction request fails or the provider overflows).
+   * Absent: the historical close-and-reopen handoff behavior.
+   */
+  readonly softCompact?: boolean;
   /** Optional call-count copy of the same guardrail (kept for the town's refusal path). */
   readonly maxCalls?: number;
   /**
@@ -305,6 +324,8 @@ export type WakeOutcome = {
   readonly closingText?: string;
   /** Length of `messages` before the closing began (the notebook step), when it did. */
   readonly closingAt?: number;
+  /** Unified soft compaction was requested at the threshold or the hard limit and its closing succeeded. */
+  readonly compaction?: 'threshold' | 'hard-limit';
   /** Set when identical failing calls in a row stopped the wake (`end: 'loop-stopped'`). */
   readonly loopStop?: LoopStop;
 };
@@ -558,10 +579,21 @@ function addUsage(total: WakeUsage, usage: ChatCompletionUsage | undefined) {
   total.cachedPromptTokens += usage?.cachedPromptTokens ?? 0;
   total.completionTokens += usage?.completionTokens ?? 0;
 }
-const cappedAt = (max: number) => (content: string) =>
-  content.length > max
-    ? `${content.slice(0, max)}\n[output truncated: ${content.length - max} more characters; narrow the query]`
-    : content;
+/**
+ * Bound one tool result on arrival. In the unified path an oversized result is immediately
+ * soft-compacted to its key facts and record/citation references (never a blind cut that drops
+ * the ids), falling back to a character cap only if the compact form itself still exceeds the
+ * limit. Results within the cap stay verbatim for the current step; level 1 shortens older ones at
+ * the watermark. The historical dossier path keeps its byte-identical truncation.
+ */
+const cappedAt = (max: number, immediateSoftCompact: boolean) => (content: string) => {
+  if (content.length <= max) return content;
+  if (immediateSoftCompact) {
+    const compacted = softCompactToolResult(content, max, { preserveReferences: true });
+    if (compacted.length <= max) return compacted;
+  }
+  return `${content.slice(0, max)}\n[output truncated: ${content.length - max} more characters; narrow the query]`;
+};
 
 /**
  * Runs one wake, appending to `messages`. A provider failure or an abort is reported as its end;
@@ -576,7 +608,10 @@ export async function runResidentAgentWake(
   const tools = new Map<number, ToolTrace>();
   const memoryV2 = input.memory?.policy === 'resident-memory-v2';
   const offered = input.tools ?? residentAgentToolsFor(input.toolSet, input.memory?.policy);
-  const capped = cappedAt(input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS);
+  const capped = cappedAt(
+    input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS,
+    input.softCompact === true,
+  );
   const steps: Record<string, unknown>[] = [];
   const usage: WakeUsage = {
     completions: 0,
@@ -592,6 +627,7 @@ export async function runResidentAgentWake(
   let rejection: WakeRejection | undefined;
   let sizeTokens = 0;
   let compactNext = false;
+  let compaction: 'threshold' | 'hard-limit' | undefined;
   let handoff: 'written' | 'failed' | undefined;
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
@@ -602,8 +638,17 @@ export async function runResidentAgentWake(
   const seenReads = new Map<string, string>();
   let guardrailNoticed = false;
   const guardrailNoticeAt = Math.max(1, Math.min(5, Math.floor(input.maxSteps * 0.2)));
-  const closingPrompt =
-    input.closingPrompt ?? (memoryV2 ? CONVERSATION_FULL_V2 : CONVERSATION_FULL);
+  const closingPrompt = (reason: 'threshold' | 'hard-limit' | undefined) =>
+    input.closingPrompt ??
+    (input.softCompact === true
+      ? reason === 'threshold'
+        ? SOFT_COMPACTION_PROMPT
+        : reason === 'hard-limit'
+          ? HARD_LIMIT_COMPACTION_PROMPT
+          : CONVERSATION_FULL
+      : memoryV2
+        ? CONVERSATION_FULL_V2
+        : CONVERSATION_FULL);
   let closingText: string | undefined;
   let closingAt: number | undefined;
   // The request ID of the call being run, once the town has answered it. The driver generates
@@ -725,7 +770,10 @@ export async function runResidentAgentWake(
         if (closing === 'conversation-full' && input.closingPrompt !== undefined) {
           closingText = text;
           summary = before;
-        } else summary = text || lastText;
+        } else {
+          if (closing === 'conversation-full' && input.softCompact === true) closingText = text;
+          summary = text || lastText;
+        }
         end = closing ?? 'reply';
         break;
       }
@@ -844,10 +892,11 @@ export async function runResidentAgentWake(
       input.onStep?.({ completeAt, sizeTokens, commands, heldCalls: [...heldCalls] });
       if (sizeTokens >= input.hardLimitTokens) {
         closing = 'conversation-full';
-        compactNext = true;
+        if (input.softCompact === true) compaction = 'hard-limit';
+        else compactNext = true;
         closingAt = messages.length;
         if (!memoryV2) await notebookStep();
-        messages.push({ role: 'user', content: closingPrompt });
+        messages.push({ role: 'user', content: closingPrompt('hard-limit') });
       } else if (stop === 'loop-stopped' || stop === 'step-limit' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
         messages.push({ role: 'user', content: wakeEnded(closing, loopStop) });
@@ -873,17 +922,19 @@ export async function runResidentAgentWake(
     }
     if (closing === 'conversation-full') handoff = 'written';
     else if (sizeTokens >= input.compactTokens) {
-      // Over the threshold: the resident writes the handoff the next conversation opens with.
-      compactNext = true;
+      // Over the threshold: the resident writes the handoff/memory flush the next conversation
+      // opens with, or (unified pipeline) the compaction that continues this conversation in place.
+      if (input.softCompact === true) compaction = 'threshold';
+      else compactNext = true;
       const before = messages.length;
       closingAt = before;
       if (!memoryV2) await notebookStep();
-      messages.push({ role: 'user', content: closingPrompt });
+      messages.push({ role: 'user', content: closingPrompt('threshold') });
       try {
         const { message, text } = await complete('none');
         answerUnrun(message.toolCalls ?? []);
-        if (input.closingPrompt !== undefined) closingText = text;
-        else if (text) summary = text;
+        if (input.softCompact === true || input.closingPrompt !== undefined) closingText = text;
+        if (input.closingPrompt === undefined && text) summary = text;
         handoff = 'written';
       } catch (caught) {
         if (!(caught instanceof ProviderFailure)) throw caught;
@@ -891,6 +942,8 @@ export async function runResidentAgentWake(
         messages.length = before;
         closingAt = undefined;
         handoff = 'failed';
+        compaction = undefined;
+        compactNext = true;
       }
     }
   } catch (thrown) {
@@ -925,8 +978,11 @@ export async function runResidentAgentWake(
       rejection = REFUSED_FOR_ACCESS.includes(status) ? 'access' : 'request';
     // The conversation cannot take another request: whatever is kept of it opens anew next. So
     // too when the provider refused what was sent: the conversation may hold what it refuses, and
-    // continuing it would be refused the same way in every later wake.
-    if (end === 'context-overflow' || rejection === 'request') compactNext = true;
+    // continuing it would be refused the same way in every later wake. A closing that did not
+    // complete in place (threshold or hard limit) also falls back to reopening next wake.
+    if (end === 'context-overflow' || rejection === 'request' || compaction !== undefined)
+      compactNext = true;
+    compaction = undefined;
   }
   return {
     end,
@@ -946,6 +1002,7 @@ export async function runResidentAgentWake(
     heldCalls,
     ...(closingText === undefined ? {} : { closingText }),
     ...(closingAt === undefined ? {} : { closingAt }),
+    ...(compaction === undefined ? {} : { compaction }),
     ...(loopStop === undefined ? {} : { loopStop }),
   };
 }

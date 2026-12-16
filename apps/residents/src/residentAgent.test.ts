@@ -497,7 +497,7 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
   expect(t.trace()).toMatchObject({ usage: { townCommands: 1 } });
 });
 
-test('long tool output is capped in the conversation; the trace keeps all of it', async () => {
+test('long tool output is immediately soft-compacted in the conversation; the trace keeps all of it', async () => {
   const big = okResult({ text: 'x'.repeat(30_000) });
   const t = driverWith(
     [say(null, [call('files_read', { spaceId: 's', path: 'p' })]), say('读完')],
@@ -505,8 +505,9 @@ test('long tool output is capped in the conversation; the trace keeps all of it'
   );
   await t.run();
   const content = toolMessages(t.provider.requests[1]!.messages)[0]!.content;
-  expect(content.length).toBeLessThan(24_200);
-  expect(content).toContain('[output truncated:');
+  expect(content.length).toBeLessThan(1_000);
+  expect(content).toContain('ok:true');
+  expect(content).toContain('已软压缩');
   const traced = (t.trace().messages as { role: string; output?: string }[]).find(
     (m) => m.role === 'tool',
   );
@@ -806,7 +807,7 @@ test("a runner stopped during a resident's very first wake is noticed too", asyn
   expect(loadResidentConversation(t.directory)!.inFlight).toBeUndefined();
 });
 
-test('compaction: past the threshold the resident writes a handoff and the next wake opens a new conversation', async () => {
+test('unified compaction: past the threshold the conversation is compacted in place and continues with the handoff and recent tail', async () => {
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' })]),
@@ -814,40 +815,54 @@ test('compaction: past the threshold the resident writes a handoff and the next 
       say(''), // the notebook-only step
       say('交接：我在攒钱开面包店，等 r2 回信。'),
       say('新的一段。'),
+      say(''), // next wake's notebook-only step
+      say('交接二。'),
     ],
     undefined,
     { compactTokens: 100 },
   );
   const first = await t.run();
-  // The handoff completion: no tools, after the CONVERSATION FULL message.
-  const handoffRequest = t.provider.requests[3]!;
-  expect(handoffRequest.toolChoice).toBe('none');
-  expect(last(handoffRequest)).toMatch(/^CONVERSATION FULL/);
+  // The closing completion: no tools, after the soft-compaction notice.
+  const closingRequest = t.provider.requests[3]!;
+  expect(closingRequest.toolChoice).toBe('none');
+  expect(last(closingRequest)).toMatch(/^CONVERSATION COMPACTING/);
   expect(first.summary).toBe('交接：我在攒钱开面包店，等 r2 回信。');
-  expect(t.trace(1)).toMatchObject({ conversation: { compactNext: true, handoff: 'written' } });
-  // The runtime puts the handoff in the next context's previousHandoff; the new conversation
-  // opens with the full context, which carries it.
+  expect(t.trace(1)).toMatchObject({
+    end: 'reply',
+    conversation: {
+      id: 'conversation-turn-1',
+      compactNext: false,
+      handoff: 'written',
+      compaction: { reason: 'threshold' },
+    },
+  });
+  const saved = loadResidentConversation(t.directory)!;
+  expect(saved).toMatchObject({ id: 'conversation-turn-1', compactNext: false });
+  expect(saved.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+  expect(saved.messages[1]!.content).toContain('EARLIER CONVERSATION COMPACTED IN PLACE');
+  expect(saved.messages[1]!.content).toContain('交接：我在攒钱开面包店，等 r2 回信。');
+  // Earlier turns are folded; the recent turns stay nearly verbatim in the same conversation.
+  expect(saved.messages.some((m) => m.role === 'assistant' && m.content === '看过了。')).toBe(true);
   await t.run(undefined, 40, { previousHandoff: first.summary, simulationTime: 2_000 });
   const opening = t.provider.requests[4]!;
-  expect(prefixBreaks(t.provider.requests.slice(0, 5))).toEqual([4]);
-  expect(opening.messages).toHaveLength(2);
   expect(opening.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
-  expect(opening.messages[1]!.content).toMatch(/^YOUR IDENTITY/);
-  expect(opening.messages[1]!.content).toContain(
-    '"previousHandoff":"交接：我在攒钱开面包店，等 r2 回信。"',
-  );
+  expect(opening.messages.slice(0, saved.messages.length)).toEqual(saved.messages);
+  expect(opening.messages.length).toBe(saved.messages.length + 1);
+  expect(last(opening)).toContain('WAKE: simulationTime 2000');
   expect(t.trace(2)).toMatchObject({
-    conversation: { id: 'conversation-turn-2', opened: 'compaction', startIndex: 0 },
+    conversation: { id: 'conversation-turn-1', opened: null, startIndex: saved.messages.length },
   });
 });
 
-test('a wake that reaches the hard limit is closed at once and compacted before the next wake', async () => {
+test('a wake that reaches the hard limit is closed at once and compacted in place before the next wake', async () => {
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' })]),
       say(''), // the notebook-only step
       say(null, [call('memory_search')]), // closing: answered as not run
       say('新的一段。'),
+      say(''), // next wake's notebook-only step
+      say('交接。'),
     ],
     undefined,
     { compactTokens: 50, hardLimitTokens: 100 },
@@ -860,10 +875,21 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
   expect(result.status).toBe('completed');
   expect(t.trace(1)).toMatchObject({
     end: 'conversation-full',
-    conversation: { compactNext: true },
+    conversation: {
+      id: 'conversation-turn-1',
+      compactNext: false,
+      compaction: { reason: 'hard-limit' },
+    },
   });
   await t.run();
-  expect(t.provider.requests[3]!.messages).toHaveLength(2);
+  const next = t.provider.requests[3]!;
+  // The same conversation continues from the compacted opening and tail, not a new one.
+  expect(next.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+  expect(next.messages.length).toBeGreaterThan(2);
+  expect(String(next.messages[1]?.content)).toContain('EARLIER CONVERSATION COMPACTED IN PLACE');
+  expect(t.trace(2)).toMatchObject({
+    conversation: { id: 'conversation-turn-1', opened: null },
+  });
 });
 
 const cutReply = (message: ChatAssistantMessage) => () =>
@@ -1512,7 +1538,7 @@ test('records of other own calls leave the next diff by the request IDs the driv
   expect(after.heldCalls).toEqual(saved.heldCalls);
 });
 
-test('held calls survive a kept cut-off and are dropped when a new conversation opens', async () => {
+test('held calls survive a kept cut-off and in-place compaction of the continuing conversation', async () => {
   const note = call('cognition_update', {
     key: 'g',
     kind: 'goal',
@@ -1523,12 +1549,14 @@ test('held calls survive a kept cut-off and are dropped when a new conversation 
     [
       say(null, [note]),
       new Error('socket hang up'),
-      // Wake 2: continues the kept steps; past the threshold, a handoff.
+      // Wake 2: continues the kept steps; past the threshold, compaction in place.
       say('继续。'),
       say(''), // the notebook-only step
       say('交接：开店。'),
-      // Wake 3: a new conversation.
+      // Wake 3: the same conversation continues.
       say('新的一段。'),
+      say(''), // its notebook-only step
+      say('交接二。'),
     ],
     () => okResult({ key: 'g', revision: 1 }),
     { compactTokens: 100 },
@@ -1545,10 +1573,20 @@ test('held calls survive a kept cut-off and are dropped when a new conversation 
   ]);
   await t.run();
   const compacting = loadResidentConversation(t.directory)!;
-  expect(compacting).toMatchObject({ compactNext: true, heldCalls: cut.heldCalls });
+  expect(compacting).toMatchObject({ id: 'conversation-turn-1', compactNext: false });
+  expect(compacting.heldCalls).toEqual(cut.heldCalls);
+  expect(t.trace(2)).toMatchObject({
+    conversation: {
+      id: 'conversation-turn-1',
+      opened: null,
+      compaction: { reason: 'threshold' },
+    },
+  });
   await t.run();
-  expect(t.trace(3)).toMatchObject({ conversation: { opened: 'compaction' } });
-  expect(loadResidentConversation(t.directory)!.heldCalls).toEqual([]);
+  expect(t.trace(3)).toMatchObject({
+    conversation: { id: 'conversation-turn-1', opened: null },
+  });
+  expect(loadResidentConversation(t.directory)!.heldCalls).toEqual(cut.heldCalls);
 });
 
 test('against the real authority: the record of an own call is sourced as the driver derives it', async () => {
@@ -1810,7 +1848,7 @@ test('tool results count toward the size at once: a step with a large result rea
   expect(result).toMatchObject({ status: 'completed', summary: '交接。' });
   expect(t.trace()).toMatchObject({
     end: 'conversation-full',
-    conversation: { compactNext: true },
+    conversation: { compactNext: false, compaction: { reason: 'hard-limit' } },
   });
 });
 

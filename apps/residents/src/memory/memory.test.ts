@@ -15,7 +15,7 @@ import type {
 } from '@aivilization/llm';
 import { parseBrainTierRouting } from '@aivilization/worker';
 import { createDossierResidentDriver } from '../brainInput/dossierDriver';
-import { createResidentAgentDriver } from '../residentAgent';
+import { createResidentAgentDriver, loadResidentConversation } from '../residentAgent';
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from '../residentAgentPrompt';
 import { episodeOf, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import {
@@ -182,7 +182,7 @@ test('a fold is kept only with every heading; citations it cannot back are repor
   });
 });
 
-test('large tier: the closing updates the checkpoint and the next conversation opens with the memory', async () => {
+test('large tier: compaction updates the memory checkpoint in place and the next wake continues with refreshed memory and tail', async () => {
   const dir = directory();
   const provider = scripted([
     send('c1'),
@@ -190,6 +190,8 @@ test('large tier: the closing updates the checkpoint and the next conversation o
     '', // the notebook-only step
     CHECKPOINT, // the fold, in place of the handoff
     '新的一段。',
+    '', // wake 2's notebook-only step
+    CHECKPOINT, // wake 2's fold, same conversation compacted again
   ]);
   const driver = () =>
     createResidentAgentDriver({
@@ -219,23 +221,43 @@ test('large tier: the closing updates the checkpoint and the next conversation o
   expect(memory.checkpoint).toMatchObject({ through: 1, text: CHECKPOINT, unknownRefs: [] });
   expect(memory.checkpoint!.tail).toContain('明天还你30元');
   expect(memory.checkpoint!.tail).not.toContain('整理记忆');
+  // In-place compaction: the same conversation is kept, with the refreshed memory opening and
+  // the recent turns as the near-verbatim tail.
+  const saved = loadResidentConversation(dir)!;
+  expect(saved).toMatchObject({ id: 'conversation-turn-1', compactNext: false });
+  expect(saved.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+  expect(String(saved.messages[1]?.content)).toContain('refreshed from disk');
+  expect(
+    saved.messages.some(
+      (m) => m.role === 'assistant' && m.content === '交接：答应明天还 r2 30 元。',
+    ),
+  ).toBe(true);
 
   await driver().run(
     wakeOf('turn-2', context({ previousHandoff: first.summary, simulationTime: 33_000_000 })),
   );
   const opening = provider.requests[4]!;
-  expect(opening.messages).toHaveLength(2);
+  expect(opening.messages.length).toBeGreaterThan(2);
   // The system message is the shared prefix: the same as without memory.
   expect(opening.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
   const text = textOf(opening, 1);
   expect(text).toContain('HOW YOUR MEMORY WORKS IN THIS TOWN');
   expect(text).toContain('MY MEMORY');
   expect(text).toContain('- 答应明天还 r2 30 元 [msg-abc12345]');
-  expect(text).toContain('【上一段对话收起前最后几次醒来】');
-  expect(text).toContain('MEMORY: this wake is E2.');
+  expect(text).toContain(
+    'refreshed from disk when this conversation was softly compacted in place',
+  );
+  expect(text).toContain('MEMORY: this conversation holds your memory through E1.');
   expect(text).not.toContain('"previousHandoff"');
-  // The log replays to the same memory.
+  expect(String(opening.messages.at(-1)?.content)).toContain('MEMORY: this wake is E2.');
+  expect(
+    opening.messages.some(
+      (m) => m.role === 'assistant' && m.content === '交接：答应明天还 r2 30 元。',
+    ),
+  ).toBe(true);
+  // The log replays to the same memory; the conversation stays the same id.
   expect(projectWorkingMemory(readMemoryLog(dir).events)).toEqual(loadWorkingMemory(dir));
+  expect(loadResidentConversation(dir)).toMatchObject({ id: 'conversation-turn-1', wakes: 2 });
 });
 
 test('small tier: the dossier reads the memory, and a fold runs on the same shared prefix', async () => {

@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import type { ChatCompletionClient, ChatMessage, ChatTool } from '@aivilization/llm';
+import { appendMemoryEvent } from './memoryLog';
+import {
+  applyConsolidationReply,
+  consolidationRequest,
+  consolidationUnknownRefs,
+  overLimitRetryText,
+} from './consolidation';
+import type { WorkingMemory } from './workingMemory';
+
+/** The settlements of this resident's money obligations (context `townMoney.lines`). */
+function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly string[] {
+  const block = context.townMoney;
+  if (block === null || typeof block !== 'object') return [];
+  const lines = (block as { lines?: unknown }).lines;
+  return Array.isArray(lines)
+    ? lines.filter((line): line is string => typeof line === 'string')
+    : [];
+}
+
+/**
+ * Today's town facts shown to sleep consolidation only as a contrast (never copied as numbers):
+ * the money settlements the town already made, and what changed among my stakes since last wake
+ * (agreement joined/fulfilled/breached, family births/deaths, 往来 lines when the town sends them).
+ */
+export function townChangeLines(context: Readonly<Record<string, unknown>>): readonly string[] {
+  const lines: string[] = [...townMoneyLines(context)];
+  const feed = context.stakesFeed;
+  if (feed !== null && typeof feed === 'object' && !Array.isArray(feed)) {
+    const items = (feed as { items?: unknown }).items;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) continue;
+        const text = (item as { text?: unknown }).text;
+        if (typeof text === 'string' && text.trim() !== '') lines.push(text.trim());
+      }
+    }
+  }
+  return [...new Set(lines)];
+}
+
+/** Background consolidations currently running, so a test or shutdown can wait for them. */
+const pendingConsolidations = new Set<Promise<void>>();
+const consolidatingDirectories = new Set<string>();
+
+/** Wait for all background sleep consolidations started so far (never blocks a wake itself). */
+export async function waitForPendingConsolidations(): Promise<void> {
+  while (pendingConsolidations.size > 0) await Promise.allSettled([...pendingConsolidations]);
+}
+
+/**
+ * Queue one sleep consolidation without blocking the wake. It uses the resident's own model with
+ * the same system prefix and tools (provider prefix cache), admission priority `background` (behind
+ * every wake at the gateway), and never counts in this wake's usage. One at a time per resident.
+ */
+export function scheduleConsolidation(input: {
+  readonly directory: string;
+  readonly client: ChatCompletionClient;
+  readonly model: string;
+  readonly system: string;
+  readonly tools: readonly ChatTool[];
+  readonly promptVersion: string;
+  readonly turnId: string;
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly memory: WorkingMemory;
+  readonly at: number;
+  readonly atLabel?: string;
+  readonly dayLengthMs: number;
+  readonly nameOf: (id: string) => string;
+  readonly roster: ReadonlyMap<string, string>;
+}): void {
+  if (consolidatingDirectories.has(input.directory)) return;
+  consolidatingDirectories.add(input.directory);
+  const run = async (): Promise<void> => {
+    try {
+      const memory = input.memory;
+      const request = consolidationRequest({
+        memory,
+        now: input.at,
+        roster: input.roster,
+        nameOf: input.nameOf,
+        townChanges: townChangeLines(input.context),
+      });
+      const requestSha256 = createHash('sha256').update(request).digest('hex');
+      const lastSeq = memory.episodes.at(-1)?.seq ?? 0;
+      const lastJotSeq = memory.jots.at(-1)?.seq ?? 0;
+      const previous =
+        memory.consolidation?.accepted === true ? memory.consolidation.blocks : undefined;
+      const materialFor = (extra: string) =>
+        `${previous === undefined ? '' : JSON.stringify(previous)}\n${request}${extra === '' ? '' : `\n${extra}`}`;
+      let extra = '';
+      let reply = '';
+      let retries = 0;
+      let parsed = applyConsolidationReply('', {
+        ...(previous === undefined ? {} : { previous }),
+        roster: input.roster,
+        lastSeq,
+        lastJotSeq,
+        material: materialFor(''),
+      });
+      for (;;) {
+        const messages: ChatMessage[] = [
+          { role: 'system', content: input.system },
+          { role: 'user', content: extra === '' ? request : `${request}\n\n${extra}` },
+        ];
+        const response = await input.client.complete({
+          model: input.model,
+          messages,
+          tools: [...input.tools],
+          toolChoice: 'none',
+          admission: { priority: 'background' },
+        });
+        reply = response.message.content ?? '';
+        parsed = applyConsolidationReply(reply, {
+          ...(previous === undefined ? {} : { previous }),
+          roster: input.roster,
+          lastSeq,
+          lastJotSeq,
+          material: materialFor(extra),
+        });
+        if (!parsed.ok && parsed.reason === 'over-limit' && retries === 0) {
+          retries = 1;
+          extra = overLimitRetryText(parsed.over ?? []);
+          continue;
+        }
+        break;
+      }
+      const base = {
+        type: 'consolidation' as const,
+        turnId: input.turnId,
+        at: input.at,
+        ...(input.atLabel === undefined ? {} : { atLabel: input.atLabel }),
+        through: lastSeq,
+        throughJot: lastJotSeq,
+        raw: reply,
+        requestSha256,
+        model: input.model,
+        promptVersion: input.promptVersion,
+        unknownRefs: parsed.ok
+          ? parsed.unknownRefs
+          : consolidationUnknownRefs(reply, {
+              lastSeq,
+              lastJotSeq,
+              material: materialFor(extra),
+            }),
+        ...(retries === 0 ? {} : { retries }),
+      };
+      if (parsed.ok) {
+        appendMemoryEvent(input.directory, {
+          ...base,
+          accepted: true,
+          blocks: parsed.blocks,
+          ...(parsed.wrongNames.length === 0 ? {} : { wrongNames: parsed.wrongNames }),
+        });
+      } else {
+        appendMemoryEvent(input.directory, {
+          ...base,
+          accepted: false,
+          reason: parsed.reason,
+        });
+      }
+    } catch {
+      // A failed background consolidation is not the wake's failure: old blocks stay and the next
+      // sleep or 24-hour trigger tries again. The log is untouched.
+    } finally {
+      consolidatingDirectories.delete(input.directory);
+    }
+  };
+  const promise = run().finally(() => {
+    pendingConsolidations.delete(promise);
+  });
+  pendingConsolidations.add(promise);
+}

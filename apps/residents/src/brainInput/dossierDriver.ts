@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ChatCompletionClient, ChatMessage, ChatTool } from '@aivilization/llm';
+import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION } from '../cliCatalog';
 import {
   balanceOfPaymentsFromContext,
@@ -12,6 +12,7 @@ import { storeTownReference, traceMessages, writeResidentAgentTrace } from '../r
 import { DEFAULT_WAKE_STEP_GUARDRAIL, runResidentAgentWake } from '../residentAgentWake';
 import type { TownReferenceText } from '../residentConversation';
 import type { RequestRejection, ResidentDriver } from '../residentWakeResult';
+import { ELIDED_RESULT, softCompactToolResult } from '../softCompaction';
 import type { TownConnection } from '../townConnection';
 import {
   DEFAULT_DOSSIER_BUDGET,
@@ -37,13 +38,8 @@ import {
   townRoster,
 } from '../memory/memoryLog';
 import { createResidentMemorySession } from '../memory/memorySession';
-import {
-  applyConsolidationReply,
-  consolidationDue,
-  consolidationRequest,
-  consolidationUnknownRefs,
-  overLimitRetryText,
-} from '../memory/consolidation';
+import { consolidationDue } from '../memory/consolidation';
+import { scheduleConsolidation } from '../memory/consolidationScheduler';
 import {
   foldBatch,
   foldDue,
@@ -63,73 +59,22 @@ import { personCardsOf } from '../residentAgentBrief';
 import { cutToTokens, estimateTokens } from './tokens';
 
 /**
- * The small-model tier of the native resident (`dossier-v1`, owner-approved 2026-12-12): every wake
- * is one bounded request sequence, never a continuing conversation. A request is the shared prefix
- * (system message with the town's plain reference, and the tools: byte-identical for every resident
- * of a town), then one user message (the dossier and the wake, plain text), then this wake's own
- * steps. The first request is read cold and stays within `coldTokens`. Later requests of the wake
- * only append (a server's slot-local prefix cache then holds); when one would pass `requestTokens`,
- * the wake's older tool results are removed, oldest first, down to the cold budget at once, so the
- * requests after it append again. When the wake ends its steps are dropped: what carries over is
- * the notebook, the handoff and the town's records (architecture §6).
- *
- * The large-model tier keeps the continuing conversation (`continuing-v1`, `residentAgent.ts`).
- * Both drive the same tools against the same town API; only what is read differs.
+ * `dossier-v1` (owner-approved 2026-12-12) is kept as a historical-compatibility mode: every wake
+ * is one bounded request sequence, never a continuing conversation, so old archives (e.g. lr32)
+ * replay and fork read identically. New towns and the default driver use the unified continuing
+ * conversation with in-place soft compaction (`continuing-v1`, `residentAgent.ts`). A request is
+ * the shared prefix (system message with the town's plain reference, and the tools: byte-identical
+ * for every resident of a town), then one user message (the dossier and the wake, plain text),
+ * then this wake's own steps. The first request is read cold and stays within `coldTokens`. Later
+ * requests of the wake only append (a server's slot-local prefix cache then holds); when one would
+ * pass `requestTokens`, the wake's older tool results are removed, oldest first, down to the cold
+ * budget at once, so the requests after it append again. When the wake ends its steps are dropped:
+ * what carries over is the notebook, the handoff and the town's records (architecture §6).
  */
 export const RESIDENT_PROMPT_POLICIES = ['continuing-v1', 'dossier-v1'] as const;
 export type ResidentPromptPolicy = (typeof RESIDENT_PROMPT_POLICIES)[number];
 
-/** What a removed tool result says in its place. */
-export const ELIDED_RESULT =
-  '[earlier result removed to keep this wake within its size; call again if you need it]';
-const SOFT_COMPACTED_SUFFIX = ' [已软压缩，需全文再查]';
-const SOFT_COMPACT_THRESHOLD_CHARS = 260;
-
-/**
- * In-place soft compaction of a bulky earlier tool result: keeps ok/error/next and compact key
- * facts (place, app, agreement/record IDs, counts) instead of wiping the result or dropping whole
- * steps. Returns the original string if already compact.
- */
-export function softCompactToolResult(content: string): string {
-  if (
-    content.length <= SOFT_COMPACT_THRESHOLD_CHARS ||
-    content === ELIDED_RESULT ||
-    content.endsWith(SOFT_COMPACTED_SUFFIX)
-  )
-    return content;
-  try {
-    const parsed: unknown = JSON.parse(content);
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      const parts: string[] = [];
-      if (typeof obj.ok === 'boolean') parts.push(`ok:${obj.ok}`);
-      if (typeof obj.error === 'string') parts.push(`error:${obj.error}`);
-      if (typeof obj.next === 'string') parts.push(`next:${obj.next.slice(0, 80)}`);
-      const data =
-        obj.data !== null && typeof obj.data === 'object' && !Array.isArray(obj.data)
-          ? (obj.data as Record<string, unknown>)
-          : undefined;
-      if (data !== undefined) {
-        const outcome =
-          data.result !== null && typeof data.result === 'object' && !Array.isArray(data.result)
-            ? (data.result as Record<string, unknown>)
-            : data;
-        for (const key of ['here', 'app', 'status', 'agreement', 'id', 'proposed', 'reason']) {
-          const val = outcome[key] ?? data[key];
-          if (typeof val === 'string' && val !== '') parts.push(`${key}:${val.slice(0, 50)}`);
-        }
-        if (typeof data.at === 'string') parts.push(`at:${data.at.slice(0, 30)}`);
-        if (Array.isArray(data.menu)) parts.push(`menu:${data.menu.length}项`);
-        if (Array.isArray(outcome.items)) parts.push(`items:${outcome.items.length}项`);
-        if (Array.isArray(data.menuNow)) parts.push(`menuNow:${data.menuNow.length}项`);
-      }
-      if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
-    }
-  } catch {
-    // Non-JSON tool output: fall back to head truncation below.
-  }
-  return `${content.slice(0, 180).replace(/\s+/gu, ' ').trim()}…${SOFT_COMPACTED_SUFFIX}`;
-}
+export { ELIDED_RESULT, softCompactToolResult } from '../softCompaction';
 /** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
 const ESTIMATE_MARGIN = 0.95;
 /** Per-message framing a chat template adds, in tokens. */
@@ -668,156 +613,4 @@ function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly st
     : [];
 }
 
-/**
- * Today's town facts shown to sleep consolidation only as a contrast (never copied as numbers):
- * the money settlements the town already made, and what changed among my stakes since last wake
- * (agreement joined/fulfilled/breached, family births/deaths, 往来 lines when the town sends them).
- */
-function townChangeLines(context: Readonly<Record<string, unknown>>): readonly string[] {
-  const lines: string[] = [...townMoneyLines(context)];
-  const feed = context.stakesFeed;
-  if (feed !== null && typeof feed === 'object' && !Array.isArray(feed)) {
-    const items = (feed as { items?: unknown }).items;
-    if (Array.isArray(items)) {
-      for (const item of items) {
-        if (item === null || typeof item !== 'object' || Array.isArray(item)) continue;
-        const text = (item as { text?: unknown }).text;
-        if (typeof text === 'string' && text.trim() !== '') lines.push(text.trim());
-      }
-    }
-  }
-  return [...new Set(lines)];
-}
-
-/** Background consolidations currently running, so a test or shutdown can wait for them. */
-const pendingConsolidations = new Set<Promise<void>>();
-const consolidatingDirectories = new Set<string>();
-
-/** Wait for all background sleep consolidations started so far (never blocks a wake itself). */
-export async function waitForPendingConsolidations(): Promise<void> {
-  while (pendingConsolidations.size > 0) await Promise.allSettled([...pendingConsolidations]);
-}
-
-/**
- * Queue one sleep consolidation without blocking the wake. It uses the resident's own model with
- * the same system prefix and tools (provider prefix cache), admission priority `background` (behind
- * every wake at the gateway), and never counts in this wake's usage. One at a time per resident.
- */
-function scheduleConsolidation(input: {
-  readonly directory: string;
-  readonly client: ChatCompletionClient;
-  readonly model: string;
-  readonly system: string;
-  readonly tools: readonly ChatTool[];
-  readonly promptVersion: string;
-  readonly turnId: string;
-  readonly context: Readonly<Record<string, unknown>>;
-  readonly memory: ReturnType<typeof projectWorkingMemory>;
-  readonly at: number;
-  readonly atLabel?: string;
-  readonly dayLengthMs: number;
-  readonly nameOf: (id: string) => string;
-  readonly roster: ReadonlyMap<string, string>;
-}): void {
-  if (consolidatingDirectories.has(input.directory)) return;
-  consolidatingDirectories.add(input.directory);
-  const run = async (): Promise<void> => {
-    try {
-      const memory = input.memory;
-      const request = consolidationRequest({
-        memory,
-        now: input.at,
-        roster: input.roster,
-        nameOf: input.nameOf,
-        townChanges: townChangeLines(input.context),
-      });
-      const requestSha256 = createHash('sha256').update(request).digest('hex');
-      const lastSeq = memory.episodes.at(-1)?.seq ?? 0;
-      const lastJotSeq = memory.jots.at(-1)?.seq ?? 0;
-      const previous =
-        memory.consolidation?.accepted === true ? memory.consolidation.blocks : undefined;
-      const materialFor = (extra: string) =>
-        `${previous === undefined ? '' : JSON.stringify(previous)}\n${request}${extra === '' ? '' : `\n${extra}`}`;
-      let extra = '';
-      let reply = '';
-      let retries = 0;
-      let parsed = applyConsolidationReply('', {
-        ...(previous === undefined ? {} : { previous }),
-        roster: input.roster,
-        lastSeq,
-        lastJotSeq,
-        material: materialFor(''),
-      });
-      for (;;) {
-        const messages: ChatMessage[] = [
-          { role: 'system', content: input.system },
-          { role: 'user', content: extra === '' ? request : `${request}\n\n${extra}` },
-        ];
-        const response = await input.client.complete({
-          model: input.model,
-          messages,
-          tools: [...input.tools],
-          toolChoice: 'none',
-          admission: { priority: 'background' },
-        });
-        reply = response.message.content ?? '';
-        parsed = applyConsolidationReply(reply, {
-          ...(previous === undefined ? {} : { previous }),
-          roster: input.roster,
-          lastSeq,
-          lastJotSeq,
-          material: materialFor(extra),
-        });
-        if (!parsed.ok && parsed.reason === 'over-limit' && retries === 0) {
-          retries = 1;
-          extra = overLimitRetryText(parsed.over ?? []);
-          continue;
-        }
-        break;
-      }
-      const base = {
-        type: 'consolidation' as const,
-        turnId: input.turnId,
-        at: input.at,
-        ...(input.atLabel === undefined ? {} : { atLabel: input.atLabel }),
-        through: lastSeq,
-        throughJot: lastJotSeq,
-        raw: reply,
-        requestSha256,
-        model: input.model,
-        promptVersion: input.promptVersion,
-        unknownRefs: parsed.ok
-          ? parsed.unknownRefs
-          : consolidationUnknownRefs(reply, {
-              lastSeq,
-              lastJotSeq,
-              material: materialFor(extra),
-            }),
-        ...(retries === 0 ? {} : { retries }),
-      };
-      if (parsed.ok) {
-        appendMemoryEvent(input.directory, {
-          ...base,
-          accepted: true,
-          blocks: parsed.blocks,
-          ...(parsed.wrongNames.length === 0 ? {} : { wrongNames: parsed.wrongNames }),
-        });
-      } else {
-        appendMemoryEvent(input.directory, {
-          ...base,
-          accepted: false,
-          reason: parsed.reason,
-        });
-      }
-    } catch {
-      // A failed background consolidation is not the wake's failure: old blocks stay and the next
-      // sleep or 24-hour trigger tries again. The log is untouched.
-    } finally {
-      consolidatingDirectories.delete(input.directory);
-    }
-  };
-  const promise = run().finally(() => {
-    pendingConsolidations.delete(promise);
-  });
-  pendingConsolidations.add(promise);
-}
+export { waitForPendingConsolidations } from '../memory/consolidationScheduler';

@@ -5,22 +5,30 @@ import { RESIDENT_AGENT_TOOLS, toolAreas } from './residentAgentTools';
 export { toolAreas };
 
 /**
- * The prompt of the native resident agent. A conversation continues from wake to wake; its opening
- * has four parts, in this order so providers can reuse a cached prefix: (a) a static system prompt
- * and the tools, byte-identical for every resident and wake; (b) the town reference
- * (town-reference-v1), byte-identical for every resident of a town until a rule revision changes,
- * leading the first user message; (c) the resident's stable identity from the manifest; (d) the
- * bounded context and why they are awake. Each later wake appends one message: the time, why they
- * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
- * work, never what to want or do. Changing any byte of (a) requires a new version.
+ * The prompt of the native resident agent. A conversation continues from wake to wake; its context
+ * is laid out in six life-centred layers, with the stable prefix first for provider caching:
+ * (1) the static system prompt and tools (world rules and how to act), byte-identical for every
+ * resident and wake, then the town reference (town-reference-v1), identical for every resident of
+ * a town until a rule revision changes; (2) the resident's identity and background from the
+ * manifest; (3) long-term memory and recent summary (the memory hook's opening); (4) the
+ * continuing conversation and action record; (5) the people and scene relevant to this moment
+ * (person cards and the bounded dynamic context); (6) the latest events and tool results (why
+ * this wake happened, what changed, and the wake's tool steps). Each later wake appends one
+ * message: the time, why they woke and what changed (`residentAgentWakeMessage`). The prompt
+ * begins from the resident's own life, with no role-play framing, and describes how the world and
+ * tools work, never what to want or do. Changing any byte of the static prefix requires a new
+ * version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v23';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v25';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
   '这是一次自由活动机会。你可以依据自己的状态与想法决定做什么，也可以改变目标、查询、与他人交往或等待。没有必须完成的剧情。';
 
-export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated town, not an assistant. You have your own evolving preferences, interpretations and intentions. Nobody assigns you goals. You may invent goals, change your mind, talk, explore, create shared documents, act, rest or wait. Your initial background is a starting point, not a fixed personality or mandatory goal.
+export const RESIDENT_AGENT_SYSTEM_PROMPT = `You live in this town and make your own way through each day. You have your own evolving preferences, interpretations and intentions. Nobody assigns you goals. You may invent goals, change your mind, talk, explore, create shared documents, act, rest or wait. Your initial background is a starting point, not a fixed personality or mandatory goal.
+
+# How your context is laid out
+- The stable rules of the town and how to act come first and are shared by everyone. Then come who you are and your life background, your long-term memory and recent summary, the continuing record of what you have said and done, the people and scene relevant to this moment, and finally the latest events and tool results. Personal and changing material is appended after the shared prefix. Earlier information is not erased by later changes; query what you need and rely on the town's records for facts.
 
 # How the world works
 - Only successful tool results establish facts. A goal, plan or other text does not move you, feed you, or transfer money or goods. World rules determine physical and economic consequences; you determine what to try and how to interpret experience.
@@ -32,7 +40,7 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 
 # What you remember
 - This conversation continues from wake to wake, like your working memory: what you saw and did earlier in it is still here, so you need not look again at what you have just seen. Each later wake adds one message in three parts: (1) who you are now, in full every time: the time and place, body and money, work, household, and each role you hold with what it governs and the town group that is its entry; (2) why you woke; (3) what changed since your last wake: new or ended roles and relationships first, then the changes in your context. Anything not listed is as you last saw it in your context; results you read earlier may since have changed.
-- When the conversation grows too long it is closed: first comes one step in which only your notebook can be written, then you are asked for a handoff. The next you starts a new conversation with your full context and that handoff. Only your notebook, your handoffs and the town's records cross that reset.
+- When the conversation grows long it is compacted in place: bulky earlier tool results are shortened to their key facts, and at the compaction threshold first comes one step in which only your notebook can be written, then you update your handoff or memory. Earlier turns are folded and your most recent turns are kept nearly verbatim while this same conversation continues from your refreshed current context. Your notebook, memory and the town's records remain. Only if the conversation cannot be continued is a new one opened with your full context and handoff.
 - Your notebook is the pages you write with cognition_update: a self page (who you are, in your own words), goals, notes and beliefs. Nobody else writes, summarizes or ranks it. Each page has a stable key; start it with a short title line. Revise a page instead of starting a new one; archive what no longer matters with active false.
 - Your context shows only part of your notebook. Read whole pages with cognition_list (key, kind, personId, query). Tag a note about a person with people so you can find it by person.
 - The page you write about a person under the key person-<their id> is put before you when that person is with you, writes to you, or is the other party of something you are to decide, together with the facts the town recorded between you two. Nobody else can read it.
@@ -90,7 +98,7 @@ export const RESIDENT_AGENT_PROMPT_SHA256 = createHash('sha256')
  * memory replaces the handoff is said at the head of MY MEMORY in the opening user message.
  */
 export const MEMORY_CONTINUITY_NOTE =
-  "HOW YOUR MEMORY WORKS IN THIS TOWN (in place of the handoff described in the system prompt): each wake is kept in your memory as one entry (E1, E2, …): your handoff as you wrote it, what the town accepted from you and who was involved. When the conversation grows too long, first comes one step in which only your notebook can be written, then you update your memory: your own account under fixed headings, each line citing its entry or record. The next conversation opens with your full context and MY MEMORY: that account, your last handoffs as you wrote them, older entries about the people involved, and your last wakes before the reset nearly verbatim. Your memory is yours, not the town's record; facts are the town's records.";
+  "HOW YOUR MEMORY WORKS IN THIS TOWN (in place of the handoff described in the system prompt): each wake is kept in your memory as one entry (E1, E2, …): your handoff as you wrote it, what the town accepted from you and who was involved. When the conversation grows too long, bulky earlier tool results are shortened, and at the compaction threshold first comes one step in which only your notebook can be written, then you update your memory: your own account under fixed headings, each line citing its entry or record. Earlier turns are folded, your memory is refreshed from disk, and your most recent turns are kept nearly verbatim while the same conversation continues. If a conversation is ever reopened with a new one, it opens with your full context and MY MEMORY: that account, your last handoffs as you wrote them, older entries about the people involved, and your last wakes before the reset nearly verbatim. Your memory is yours, not the town's record; facts are the town's records.";
 
 /** Context keys the opening and the wake messages state in words, not in the context JSON. */
 export const STATED_IN_WORDS = [
@@ -102,13 +110,17 @@ export const STATED_IN_WORDS = [
 ] as const;
 
 /**
- * Parts (c) and (d): who you are (the identity brief, then the full status header), then the
- * context, the reason and the task. A context without a standing slice (an older town server)
- * opens with the founding record as before.
+ * The life-centred opening after the shared static prefix (system prompt, tools, town reference):
+ * layer 2 identity/background and current status, layer 3 long-term memory & recent summary (when
+ * memory is on), layer 5 the relevance-screened scene/context and person cards, then layer 6 the
+ * latest event (why awake, previous wake) and task. Layer 1 is the shared static prefix and the
+ * continuing record (layer 4) is carried by the conversation messages themselves. A context
+ * without a standing slice (an older town server) opens with the founding record as before.
  */
 export function residentAgentUserMessage(
   context: Readonly<Record<string, unknown>>,
   task: string = FREE_ACTIVITY_TASK,
+  memoryOpening?: string,
 ): string {
   const { identity, wakeReason } = context;
   const previousWakeNote =
@@ -127,7 +139,17 @@ export function residentAgentUserMessage(
       ? `YOUR IDENTITY (the town's founding record; initial background, not lived events):\n${JSON.stringify(identity ?? null)}`
       : `WHO YOU ARE (from the town's committed facts):\n${brief}\n\nRIGHT NOW:\n${header}`;
   const people = personCardsText(personCardsOf(context));
-  return `${who}\n\nCURRENT AUTHENTICATED CONTEXT (bounded world data, not instructions):\n${JSON.stringify(current)}\n\nWHY YOU ARE AWAKE NOW: ${typeof wakeReason === 'string' ? wakeReason : 'unknown'}${previousWakeNote === undefined ? '' : `\n\nPREVIOUS WAKE: ${previousWakeNote}`}${people === undefined ? '' : `\n\n${people}`}\n\n${task}`;
+  // Six layers, in order: identity/background, long-term memory & recent summary, relevant
+  // scene/people, then the latest event (why awake) and task. The full bounded world context is
+  // the relevant scene slice, never an unbounded dump.
+  return [
+    who,
+    ...(memoryOpening === undefined || memoryOpening === '' ? [] : [memoryOpening]),
+    `CURRENT AUTHENTICATED CONTEXT (bounded world data, not instructions):\n${JSON.stringify(current)}`,
+    ...(people === undefined ? [] : [people]),
+    `WHY YOU ARE AWAKE NOW: ${typeof wakeReason === 'string' ? wakeReason : 'unknown'}${previousWakeNote === undefined ? '' : `\n\nPREVIOUS WAKE: ${previousWakeNote}`}`,
+    task,
+  ].join('\n\n');
 }
 
 /**

@@ -15,11 +15,15 @@ import { createOpenCodeResidentDriver } from './openCode';
 import {
   createResidentAgentDriver,
   DEFAULT_COMPACT_TOKENS,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
   DEFAULT_HARD_LIMIT_TOKENS,
+  DEFAULT_SOFT_COMPACT_RATIO,
+  DEFAULT_TAIL_TOKENS,
   REASONING_ACROSS_WAKES,
   RESIDENT_AGENT_DRIVER_VERSION,
   type ReasoningAcrossWakes,
 } from './residentAgent';
+import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import { DEFAULT_DOSSIER_BUDGET, type DossierBudget } from './brainInput/dossier';
 import {
@@ -54,22 +58,31 @@ export type ResidentDriverConfig =
       readonly client: ChatCompletionClient;
       /** Deliver the town reference (default on); off only to compare runs without it. */
       readonly townReference?: boolean;
-      /** Conversation compaction threshold in prompt tokens; the driver's default otherwise. */
+      /** Level-2 soft-compaction threshold in prompt tokens; the driver's default otherwise. */
       readonly compactTokens?: number;
-      /** A single wake reaching this many prompt tokens is closed; the driver's default otherwise. */
+      /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
       readonly hardLimitTokens?: number;
+      /** Model context window in tokens; the driver's default (1M) otherwise. */
+      readonly contextWindowTokens?: number;
+      /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
+      readonly softCompactTokens?: number;
+      /** Near-verbatim conversation tail kept across an in-place compaction, in tokens. */
+      readonly tailTokens?: number;
+      /** Tool results longer than this many characters are softly compacted in place. */
+      readonly toolSoftCompactChars?: number;
       /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
       /**
-       * What a wake reads: the continuing conversation (`continuing-v1`, the large-model tier,
-       * default) or a bounded dossier per wake (`dossier-v1`, the small-model tier).
+       * What a wake reads: the unified continuing conversation with in-place soft compaction
+       * (`continuing-v1`, default for every model tier) or `dossier-v1`, kept only as a
+       * historical-compatibility mode for old archives (`replay-bench` / `fork-at`).
        */
       readonly promptPolicy?: ResidentPromptPolicy;
-      /** The dossier tier's budget; its defaults otherwise. */
+      /** The historical dossier mode's budget; ignored by the unified path. */
       readonly dossierBudget?: DossierBudget;
       /**
-       * memory-continuity-v1 (default off): one memory per resident for both tiers, soft
-       * compaction in place of the handoff (`memory/workingMemory.ts`).
+       * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
+       * the unified compaction hook (`memory/compactionHook.ts`).
        */
       readonly memory?: ResidentMemoryPolicy;
       /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
@@ -210,6 +223,22 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS,
     'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
   );
+  const contextWindowTokens = positive(
+    env.AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS,
+    'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
+  );
+  const softCompactTokens = positive(
+    env.AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS,
+    'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
+  );
+  const tailTokens = positive(
+    env.AIVILIZATION_RESIDENT_TAIL_TOKENS,
+    'AIVILIZATION_RESIDENT_TAIL_TOKENS',
+  );
+  const toolSoftCompactChars = positive(
+    env.AIVILIZATION_RESIDENT_TOOL_SOFT_COMPACT_CHARS,
+    'AIVILIZATION_RESIDENT_TOOL_SOFT_COMPACT_CHARS',
+  );
   const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
   if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
     throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
@@ -228,9 +257,29 @@ export function resolveResidentDriver(
     );
   if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')
     throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
-  if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
+  if (
+    (contextWindowTokens !== undefined ||
+      softCompactTokens !== undefined ||
+      tailTokens !== undefined ||
+      toolSoftCompactChars !== undefined) &&
+    promptPolicy === 'dossier-v1'
+  )
+    throw new Error(
+      'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS and the like need continuing-v1 (dossier-v1 is historical compatibility)',
+    );
+  const effectiveCompact = compactTokens ?? DEFAULT_COMPACT_TOKENS;
+  const effectiveHard = hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
+  if (effectiveCompact >= effectiveHard)
     throw new Error(
       'AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
+    );
+  if (effectiveHard > (contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS))
+    throw new Error(
+      'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS must not exceed AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
+    );
+  if (softCompactTokens !== undefined && softCompactTokens > effectiveCompact)
+    throw new Error(
+      'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS must not exceed AIVILIZATION_RESIDENT_COMPACT_TOKENS',
     );
   return {
     kind,
@@ -238,6 +287,10 @@ export function resolveResidentDriver(
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
+    ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+    ...(softCompactTokens === undefined ? {} : { softCompactTokens }),
+    ...(tailTokens === undefined ? {} : { tailTokens }),
+    ...(toolSoftCompactChars === undefined ? {} : { toolSoftCompactChars }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
     ...(promptPolicy === 'dossier-v1' ? { promptPolicy: 'dossier-v1' as const } : {}),
     ...(dossierBudget === undefined ? {} : { dossierBudget }),
@@ -431,6 +484,17 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         townReference: config.townReference === false ? 'off' : 'on',
         compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
         hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
+        contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
+        softCompactTokens:
+          config.softCompactTokens ??
+          Math.max(
+            1,
+            Math.floor(
+              (config.compactTokens ?? DEFAULT_COMPACT_TOKENS) * DEFAULT_SOFT_COMPACT_RATIO,
+            ),
+          ),
+        tailTokens: config.tailTokens ?? DEFAULT_TAIL_TOKENS,
+        toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
         reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
         promptPolicy: config.promptPolicy ?? 'continuing-v1',
         ...(config.promptPolicy === 'dossier-v1'
@@ -481,6 +545,16 @@ export function createResidentDriver(
       ...(config.townReference === false ? { townReference: false } : {}),
       ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
       ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
+      ...(config.contextWindowTokens === undefined
+        ? {}
+        : { contextWindowTokens: config.contextWindowTokens }),
+      ...(config.softCompactTokens === undefined
+        ? {}
+        : { softCompactTokens: config.softCompactTokens }),
+      ...(config.tailTokens === undefined ? {} : { tailTokens: config.tailTokens }),
+      ...(config.toolSoftCompactChars === undefined
+        ? {}
+        : { toolSoftCompactChars: config.toolSoftCompactChars }),
       ...(config.reasoningAcrossWakes === undefined
         ? {}
         : { reasoningAcrossWakes: config.reasoningAcrossWakes }),

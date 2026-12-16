@@ -15,7 +15,6 @@ import {
   type HeldCall,
 } from './conversationRecords';
 import {
-  MEMORY_CONTINUITY_NOTE,
   RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
@@ -24,22 +23,11 @@ import {
   residentAgentWakeMessage,
 } from './residentAgentPrompt';
 import { estimateTokens } from './brainInput/tokens';
+import { memoryHookFor, type ResidentMemoryHook } from './memory/compactionHook';
+import { createResidentMemorySession } from './memory/memorySession';
 import {
-  appendMemoryEvent,
-  episodeOf,
-  knownPeople,
-  loadWorkingMemory,
-  recentTranscript,
-  townRoster,
-} from './memory/memoryLog';
-import {
-  episodeLine,
-  foldRequest,
   LARGE_TIER_MEMORY_BUDGET,
-  memorySections,
-  memoryText,
-  parseCheckpoint,
-  rosterOf,
+  RESIDENT_MEMORY_V2_VERSION,
   type MemoryBudget,
   type ResidentMemoryPolicy,
   type WorkingMemory,
@@ -52,7 +40,13 @@ import {
   standingChanges,
   statusHeader,
 } from './residentAgentBrief';
-import type { ResidentAgentInvoke } from './residentAgentTools';
+import { residentAgentToolsFor, type ResidentAgentInvoke } from './residentAgentTools';
+import {
+  DEFAULT_TOOL_SOFT_COMPACT_CHARS,
+  estimateRequestTokens,
+  selectVerbatimTail,
+  softCompactOldToolResults,
+} from './softCompaction';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
 import {
   DEFAULT_WAKE_STEP_GUARDRAIL,
@@ -92,12 +86,16 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * The native resident driver: an in-process tool loop over typed function tools, each executed
  * through the same identity-bound town API as a resident's terminal. A resident keeps one
  * continuing conversation, like a coding agent: the first wake opens it with the static system
- * prompt, the town reference and the full bounded context; every later wake appends one message
- * (the time, why they woke, and a structural diff of the context they were last given). Earlier
- * messages are never rewritten, so every request starts with the exact messages of the previous
- * one and the provider's prompt cache holds. Past a size threshold the resident writes a handoff
- * and the next wake opens a new conversation from the full context and that handoff
- * (`previousHandoff`). The conversation is a private file per resident (`residentConversation.ts`),
+ * prompt (and tools), the town reference and the full bounded context; every later wake appends
+ * one message (the time, why they woke, and a structural diff of the context they were last given).
+ * The static prefix stays byte-identical for the provider's prompt cache. The unified three-level
+ * soft compaction pipeline applies to every model tier, tuned only by parameters: level 1 shortens
+ * older bulky tool results in place at the soft watermark; level 2 at the compaction threshold
+ * flushes memory/handoff, folds earlier turns, keeps the newest turns within `tailTokens` nearly
+ * verbatim and continues the SAME conversation from refreshed context; level 3 is the hard-limit
+ * and provider-overflow guardrail (falling back to reopening a new conversation with the handoff).
+ * `dossier-v1` remains only as a historical-compatibility mode for old archives. The conversation
+ * is a private file per resident (`residentConversation.ts`),
  * saved after each completed tool step; a cut-off wake keeps its opening and completed steps, drops
  * only an unfinished step, and the next wake says so. A step that ends past the runner's soft
  * deadline closes the wake with a handoff, as the step limit does, before the hard abort. A
@@ -121,6 +119,15 @@ export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 export const DEFAULT_COMPACT_TOKENS = 160_000;
 /** Prompt tokens at which a single wake is closed at once, leaving room to reply. */
 export const DEFAULT_HARD_LIMIT_TOKENS = 220_000;
+/** The model window the default thresholds assume (1M-token models; smaller deployments lower all three). */
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000;
+/** Near-verbatim conversation tail kept across an in-place compaction (level 2). */
+export const DEFAULT_TAIL_TOKENS = 12_000;
+/** Level-1 tool-result soft-compaction watermark, below the level-2 compaction threshold. */
+export const DEFAULT_SOFT_COMPACT_RATIO = 0.75;
+/** What the fresh opening of a compacted conversation says about the in-place fold. */
+const COMPACTION_IN_PLACE_NOTE =
+  "EARLIER CONVERSATION COMPACTED IN PLACE: older tool results were shortened and earlier turns were folded into the refreshed context and memory above. The most recent turns of this same conversation follow verbatim; continue from here. Your notebook, memory and the town's records remain; use memory_search / memory_read (or the town's queries) for the original authorized records when you need details.";
 /** Top-level context fields a wake message states itself or the conversation already holds. */
 const NOT_DIFFED = new Set([
   'simulationTime',
@@ -144,10 +151,18 @@ export type ResidentAgentDriverOptions = {
   readonly directory: string;
   /** Verification task text; absent in free mode. */
   readonly task?: string;
-  /** Compaction threshold in prompt tokens (default 160,000). */
+  /** Level-2 soft-compaction threshold in prompt tokens (default 160,000). */
   readonly compactTokens?: number;
-  /** A wake reaching this many prompt tokens is closed at once (default 220,000). */
+  /** Level-3 hard limit in prompt tokens; a wake reaching it is closed safely at once (default 220,000). */
   readonly hardLimitTokens?: number;
+  /** Model context window in tokens; `hardLimitTokens` may not exceed it (default 1,000,000). */
+  readonly contextWindowTokens?: number;
+  /** Level-1 in-place tool-result compaction watermark in prompt tokens (default 75% of compactTokens). */
+  readonly softCompactTokens?: number;
+  /** Near-verbatim conversation tail kept across an in-place compaction, in tokens (default 12,000). */
+  readonly tailTokens?: number;
+  /** A tool result longer than this many characters is softly compacted in place (default 260). */
+  readonly toolSoftCompactChars?: number;
   /** Posts one capability call to the town; the real `/invoke` unless a test replaces it. */
   readonly invoke?: ResidentAgentInvoke;
   /**
@@ -176,6 +191,11 @@ export type ResidentAgentDriverOptions = {
    * conversation opens with that memory (soft compaction). Absent: the handoff as before.
    */
   readonly memory?: ResidentMemoryPolicy;
+  /**
+   * Adapter override for the memory compaction hook (e.g. a new policy such as
+   * `resident-memory-v2` implemented behind `ResidentMemoryHook`); default resolves `memory`.
+   */
+  readonly memoryHook?: ResidentMemoryHook;
   readonly memoryBudget?: MemoryBudget;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
@@ -231,11 +251,12 @@ function wakeStart(input: {
     ...Object.fromEntries(cards.map((card) => [card.id, cardDigest(card)])),
   };
   if (continued === undefined) {
-    // With memory, the last handoff is the memory's newest entry, not a context field.
+    // With memory, layer 3 (long-term memory and recent summary) sits between identity and the
+    // bounded current scene; the last handoff is memory's newest entry, not a context field.
     const userMessage =
       memory === undefined
         ? residentAgentUserMessage(context, task)
-        : `${residentAgentUserMessage(withoutHandoff(context), task)}\n\n${memory.opening}`;
+        : residentAgentUserMessage(withoutHandoff(context), task, memory.opening);
     const opening =
       notes.length === 0
         ? userMessage
@@ -311,64 +332,27 @@ const withoutHandoff = (context: Readonly<Record<string, unknown>>) =>
     ),
   );
 
-/**
- * memory-continuity-v1: what a new conversation opens with (the memory, then the last wakes of
- * the conversation its checkpoint closed) and what a continued one is told at a wake (this wake's
- * entry number, and the entries lived outside this conversation since its last wake, as written).
- */
-function memoryMessages(
-  memory: WorkingMemory,
-  input: {
-    readonly context: Readonly<Record<string, unknown>>;
-    readonly budget: MemoryBudget;
-    readonly seq: number;
-    /** The last entry the continued conversation holds. */
-    readonly through: number | undefined;
-  },
-): { readonly opening: string; readonly wake: string } {
-  const people = knownPeople(input.context);
-  const nameOf = (id: string) => {
-    const name = people.get(id);
-    return name === undefined || name === id ? id : `${name}（${id}）`;
-  };
-  const sections = memorySections(memory, {
-    involved: personCardsOf(input.context).map((card) => card.id),
-    nameOf,
-  });
-  const text = memoryText(sections, input.budget.memoryTokens, input.budget.episodeTokens);
-  const tail = memory.checkpoint?.tail;
-  const opening = [
-    MEMORY_CONTINUITY_NOTE,
-    "MY MEMORY (your own words and acts, not the town's records; [E12] is your twelfth wake; memory_search reads the original records):",
-    text === '' ? '（还没有记忆：这是你第一次醒来。）' : text,
-    ...(tail === undefined || tail === ''
-      ? []
-      : [`【上一段对话收起前最后几次醒来】（几乎原样，结果截短）\n${tail}`]),
-    `MEMORY: this wake is E${input.seq}.`,
-  ].join('\n\n');
-  const missed = memory.episodes.filter(
-    (episode) => input.through !== undefined && episode.seq > input.through,
-  );
-  const wake = [
-    ...(missed.length === 0
-      ? []
-      : [
-          `LIVED OUTSIDE THIS CONVERSATION since your last wake here (your memory entries, as you wrote them):\n${missed
-            .map((episode) => episodeLine(episode, nameOf))
-            .join('\n')}`,
-        ]),
-    `MEMORY: this wake is E${input.seq}.`,
-  ].join('\n');
-  return { opening, wake };
-}
-
 export function createResidentAgentDriver(options: ResidentAgentDriverOptions): ResidentDriver {
   const compactTokens = options.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
+  const contextWindowTokens = options.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  if (compactTokens >= hardLimitTokens)
+    throw new Error('compactTokens must be below hardLimitTokens');
+  if (hardLimitTokens > contextWindowTokens)
+    throw new Error('hardLimitTokens must not exceed contextWindowTokens');
+  const softCompactTokens =
+    options.softCompactTokens ??
+    Math.max(1, Math.floor(compactTokens * DEFAULT_SOFT_COMPACT_RATIO));
+  if (softCompactTokens > compactTokens)
+    throw new Error('softCompactTokens must not exceed compactTokens');
+  const tailTokens = options.tailTokens ?? options.memoryBudget?.tailTokens ?? DEFAULT_TAIL_TOKENS;
+  const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
   const reasoningAcrossWakes = options.reasoningAcrossWakes ?? 'keep';
   const now = options.now ?? Date.now;
-  const memoryOn = options.memory !== undefined;
+  const memoryHook =
+    options.memoryHook ??
+    (options.memory === undefined ? undefined : memoryHookFor(options.memory));
   const memoryBudget = options.memoryBudget ?? LARGE_TIER_MEMORY_BUDGET;
   // The system prompt is the same with or without memory (it is the pinned, shared prefix).
   const promptVersion = RESIDENT_AGENT_PROMPT_VERSION;
@@ -407,7 +391,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
-      const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
+      const memory = memoryHook?.load(options.directory);
+      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
+      const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
+      const toolsStatic = residentAgentToolsFor(
+        toolSet,
+        memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
+      );
       const system =
         context.toolSet === 'gen2' ? RESIDENT_AGENT_SYSTEM_PROMPT_G2 : RESIDENT_AGENT_SYSTEM_PROMPT;
       if (quarantined !== undefined)
@@ -431,6 +421,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let opening: string | undefined;
       let deliveredCards: Readonly<Record<string, string>> = {};
       let startIndex = 0;
+      let softCompactedToolResults = 0;
       saveResidentConversation(
         options.directory,
         inFlightConversation(saved, key, input.turnId, interrupted),
@@ -482,14 +473,35 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       };
 
       let wake: WakeOutcome;
+      let notes: readonly string[] = [];
       for (;;) {
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
-        const notes = [
+        notes = [
           ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
           ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
           ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
         ];
+        const reading =
+          memory === undefined || memoryHook === undefined
+            ? undefined
+            : {
+                context,
+                budget: memoryBudget,
+                seq: memory.nextSeq,
+                through: continued?.memoryThrough,
+              };
+        const memoryMessagesForWake =
+          memory === undefined || memoryHook === undefined || reading === undefined
+            ? undefined
+            : {
+                opening: memoryHook.newConversationOpening(memory, reading),
+                wake: memoryHook.continuedWakeSuffix(memory, reading),
+              };
+        const compactionPrompt =
+          memory === undefined || memoryHook === undefined || reading === undefined
+            ? undefined
+            : memoryHook.compactionPrompt(memory, reading);
         ({ messages, opening, deliveredCards } = wakeStart({
           continued,
           context,
@@ -497,18 +509,18 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           notes,
           task: options.task,
           system,
-          ...(memory === undefined
-            ? {}
-            : {
-                memory: memoryMessages(memory, {
-                  context,
-                  budget: memoryBudget,
-                  seq: memory.nextSeq,
-                  through: continued?.memoryThrough,
-                }),
-              }),
+          ...(memoryMessagesForWake === undefined ? {} : { memory: memoryMessagesForWake }),
         }));
         startIndex = continued === undefined ? 0 : continued.messages.length;
+        const memorySession =
+          memoryV2 && memory !== undefined
+            ? createResidentMemorySession({
+                directory: options.directory,
+                context,
+                memory,
+                turnId: input.turnId,
+              })
+            : undefined;
         wake = await runResidentAgentWake(
           {
             client: options.client,
@@ -531,19 +543,27 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             maxCalls: maxSteps,
             compactTokens,
             hardLimitTokens,
+            softCompact: true,
             balanceOfPayments: balanceOfPaymentsFromContext(context),
-            ...(context.toolSet === 'gen2' ? { toolSet: 'gen2' as const } : {}),
-            ...(memory === undefined
-              ? {}
-              : {
-                  closingPrompt: foldRequest(memory, {
-                    checkpointChars: memoryBudget.checkpointChars,
-                    // The conversation holds these wakes in full: a short line each, to cite.
-                    episodeTokens: Math.min(150, memoryBudget.episodeTokens),
-                    inConversation: true,
-                    known: townRoster(context),
-                  }),
-                }),
+            tools: toolsStatic,
+            ...(toolSet === undefined ? {} : { toolSet }),
+            ...(memorySession === undefined ? {} : { memory: memorySession }),
+            ...(compactionPrompt === undefined ? {} : { closingPrompt: compactionPrompt }),
+            // Level 1: before a request crosses the soft-compaction watermark, bulky earlier tool
+            // results are shortened in place, oldest first; system prefix, opening and newest
+            // step stay untouched. The wake loop's messages are mutated so the compaction is
+            // saved with the conversation and holds for later requests.
+            fit: (current) => {
+              if (estimateRequestTokens(current, toolsStatic) >= softCompactTokens) {
+                const result = softCompactOldToolResults(current, {
+                  thresholdChars: toolSoftCompactChars,
+                  tokenBudget: softCompactTokens,
+                  tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
+                });
+                softCompactedToolResults += result.compacted;
+              }
+              return current;
+            },
             // Each completed step is saved, so a runner killed mid-wake leaves it in the
             // conversation too.
             onStep: (step) => {
@@ -571,7 +591,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         continued = undefined;
         openReason = 'context-overflow';
       }
-      const { end, error, sizeTokens, compactNext, handoff, usage, commands } = wake;
+      const { end, error, sizeTokens, compactNext, handoff, usage, commands, compaction } = wake;
       // The handoff this wake began with. The turn's summary is the next wake's previousHandoff,
       // which a new conversation opens with: a wake that leaves none must not erase it.
       const previousHandoff =
@@ -616,87 +636,181 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         ...(error === undefined ? {} : { error }),
         ...(cutOffKept === undefined ? {} : { keptSteps: stepsUpTo(keptLength) }),
       };
-      if (overflow && cutOffKept !== undefined) {
-        // The next conversation opens with the handoff this wake began with and the last thing
-        // the resident wrote in it, and a note that says so.
-        summary =
-          [previousHandoff, wake.lastText].filter(Boolean).join('\n\n') ||
-          `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
-        saveResidentConversation(
-          options.directory,
-          conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
-        );
-      } else if (status === 'provider-error') {
-        summary =
-          wake.lastText || previousHandoff || `(no handoff: ${end} after ${commands} tool calls)`;
-        // A conversation found too large, or refused for what it holds, is not continued: the
-        // next wake opens a new one, with or without this wake's completed steps on file.
-        const closed = overflowed !== undefined || compactNext;
-        saveResidentConversation(
-          options.directory,
-          conversationAfterCutOff(
-            saved !== undefined && closed ? { ...saved, compactNext: true } : saved,
-            key,
-            cutOff,
-            cutOffKept !== undefined && closed ? { ...cutOffKept, compactNext: true } : cutOffKept,
-          ),
-        );
-      } else
-        saveResidentConversation(
-          options.directory,
-          holding(messages, sizeTokens, compactNext, wake.heldCalls),
-        );
-      // memory-continuity-v1: the wake becomes an episode; a closing reply is the new checkpoint.
+      // The wake's messages as traced, taken before any in-place compaction rewrites the
+      // conversation. A compaction of earlier turns does not hide what this wake itself did.
+      const wakeTraceMessages = traceMessages({
+        messages,
+        startIndex,
+        tools: wake.tools,
+        openedWith:
+          continued === undefined && reference !== undefined && opening !== undefined
+            ? { reference, opening }
+            : null,
+      });
+      // memory-continuity-v1 / adapter: the wake becomes an episode; a closing reply is the new
+      // checkpoint (or the memory policy's flush). Reloaded from disk for the compacted opening.
       let memoryTrace: Record<string, unknown> | undefined;
-      if (memory !== undefined && usage.completions > 0) {
-        const ownEnd = wake.closingAt ?? messages.length;
-        const episode = episodeOf({
-          seq: memory.nextSeq,
+      let memoryAfter: WorkingMemory | undefined = memory;
+      let memoryEpisodeSeq: number | undefined;
+      const recordMemory = () => {
+        if (memory === undefined || memoryHook === undefined || usage.completions <= 0) return;
+        const recorded = memoryHook.recordWake({
+          directory: options.directory,
+          policy: memoryHook.policy,
           turnId: input.turnId,
           context,
+          budget: memoryBudget,
+          current: memory,
           end,
-          handoff: status === 'completed' ? wake.summary || wake.lastText : wake.lastText,
-          wake: messages.slice(startIndex, ownEnd),
-          heldCalls: wake.heldCalls
-            .filter((call) => call.message < ownEnd)
-            .map((call) => ({ ...call, message: call.message - startIndex })),
-          tier: 'continuing',
+          status,
+          summary: wake.summary,
+          lastText: wake.lastText,
+          messages,
+          startIndex,
+          closingAt: wake.closingAt,
+          closingText: wake.closingText,
+          heldCalls: wake.heldCalls,
+          tailTokens,
+          promptVersion,
+          background: {
+            client: options.client,
+            model: options.model,
+            system,
+            tools: toolsStatic,
+            promptVersion,
+          },
         });
-        appendMemoryEvent(options.directory, episode);
+        memoryAfter = recorded.state;
+        memoryEpisodeSeq = recorded.episodeSeq;
         memoryTrace = {
-          policy: options.memory,
-          episode: episode.seq,
+          ...recorded.trace,
           ...(continued === undefined
             ? { openingMemoryTokens: estimateTokens(opening ?? '') }
             : { through: continued.memoryThrough ?? null }),
         };
-        if (wake.closingText !== undefined) {
-          const checkpoint = parseCheckpoint(wake.closingText, {
-            lastSeq: episode.seq,
-            material: JSON.stringify(messages.slice(0, ownEnd)),
-            roster: rosterOf(memory, townRoster(context)),
-          });
-          if (checkpoint.ok)
-            appendMemoryEvent(options.directory, {
-              type: 'checkpoint',
-              through: episode.seq,
-              turnId: input.turnId,
-              at: episode.at,
-              ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
-              text: checkpoint.text,
-              tail: recentTranscript(
-                messages.slice(0, ownEnd),
-                memoryBudget.tailTokens,
-                estimateTokens,
-              ),
-              unknownRefs: checkpoint.unknownRefs,
-              ...(checkpoint.wrongNames.length === 0 ? {} : { wrongNames: checkpoint.wrongNames }),
-              promptVersion,
-            });
-          memoryTrace.checkpoint = checkpoint.ok
-            ? { kept: true, unknownRefs: checkpoint.unknownRefs }
-            : { kept: false, missing: checkpoint.missing };
+      };
+      let compactionTrace: Record<string, unknown> | undefined;
+      if (compaction !== undefined) {
+        // Level 2/3: in-place soft compaction. The memory/notebook flush above (this wake's
+        // closing fold or handoff) is recorded first; the reloaded memory, current context and
+        // town ledger form the refreshed opening of the SAME conversation, earlier turns are
+        // folded, and the newest turns within `tailTokens` stay nearly verbatim.
+        recordMemory();
+        const ownEnd = wake.closingAt ?? messages.length;
+        const tailSelection = selectVerbatimTail(messages, {
+          fromIndex: 2,
+          endIndex: ownEnd,
+          tailTokens,
+        });
+        const state = memoryAfter ?? memory;
+        const readingForCompaction =
+          state === undefined || memoryHook === undefined
+            ? undefined
+            : {
+                context,
+                budget: memoryBudget,
+                seq: state.nextSeq,
+                through: memoryEpisodeSeq ?? continued?.memoryThrough,
+              };
+        const handoffBefore =
+          wake.closingText !== undefined && wake.closingText.trim() !== ''
+            ? wake.closingText.trim()
+            : typeof context.previousHandoff === 'string' && context.previousHandoff !== ''
+              ? context.previousHandoff
+              : undefined;
+        const refreshedMemory =
+          state !== undefined && memoryHook !== undefined && readingForCompaction !== undefined
+            ? memoryHook.compactionOpening(state, readingForCompaction)
+            : undefined;
+        const openingParts = [
+          residentAgentUserMessage(withoutHandoff(context), options.task, refreshedMemory),
+          COMPACTION_IN_PLACE_NOTE,
+        ];
+        if (memoryHook === undefined && handoffBefore !== undefined)
+          openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
+        if (notes.length > 0) openingParts.push(notes.map((note) => `NOTE: ${note}`).join('\n'));
+        const openingText = openingParts.join('\n\n');
+        const compactedOpening =
+          reference === undefined ? openingText : `${reference.text}\n\n${openingText}`;
+        const tailOffset = 2;
+        const remappedCalls: HeldCall[] = [];
+        for (const call of [...(continued?.heldCalls ?? []), ...wake.heldCalls]) {
+          const tailIndex = tailSelection.oldToNew.get(call.message);
+          if (tailIndex === undefined) continue;
+          const result = tailSelection.messages[tailIndex];
+          if (result?.role !== 'tool' || result.toolCallId !== call.toolCallId) continue;
+          remappedCalls.push({ ...call, message: tailIndex + tailOffset });
         }
+        const kept: ChatMessage[] = [
+          messages[0]!,
+          { role: 'user', content: compactedOpening },
+          ...tailSelection.messages,
+        ];
+        const keptForFile = reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept;
+        const compactedSizeTokens = estimateRequestTokens(keptForFile, toolsStatic);
+        const memoryThroughForConversation =
+          memoryEpisodeSeq ?? (memory === undefined ? undefined : memory.nextSeq);
+        const compactedConversation: ResidentConversation = {
+          version: RESIDENT_CONVERSATION_VERSION,
+          id: conversationId,
+          ...key,
+          messages: keptForFile,
+          lastContext: context,
+          lastReference: reference ?? continued?.lastReference ?? null,
+          wakes: (continued?.wakes ?? 0) + 1,
+          sizeTokens: compactedSizeTokens,
+          compactNext: false,
+          heldCalls: heldCallsIn(keptForFile, remappedCalls),
+          deliveredCards,
+          ...(memoryThroughForConversation === undefined
+            ? {}
+            : { memoryThrough: memoryThroughForConversation }),
+        };
+        saveResidentConversation(options.directory, compactedConversation);
+        compactionTrace = {
+          reason: compaction,
+          beforeMessages: messages.length,
+          beforeTokens: sizeTokens,
+          afterMessages: kept.length,
+          afterTokens: compactedSizeTokens,
+          tailTokens,
+          tailMessages: tailSelection.messages.length,
+          keptHeldCalls: compactedConversation.heldCalls?.length ?? 0,
+        };
+      } else {
+        if (overflow && cutOffKept !== undefined) {
+          // The next conversation opens with the handoff this wake began with and the last thing
+          // the resident wrote in it, and a note that says so.
+          summary =
+            [previousHandoff, wake.lastText].filter(Boolean).join('\n\n') ||
+            `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
+          saveResidentConversation(
+            options.directory,
+            conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
+          );
+        } else if (status === 'provider-error') {
+          summary =
+            wake.lastText || previousHandoff || `(no handoff: ${end} after ${commands} tool calls)`;
+          // A conversation found too large, or refused for what it holds, is not continued: the
+          // next wake opens a new one, with or without this wake's completed steps on file.
+          const closed = overflowed !== undefined || compactNext;
+          saveResidentConversation(
+            options.directory,
+            conversationAfterCutOff(
+              saved !== undefined && closed ? { ...saved, compactNext: true } : saved,
+              key,
+              cutOff,
+              cutOffKept !== undefined && closed
+                ? { ...cutOffKept, compactNext: true }
+                : cutOffKept,
+            ),
+          );
+        } else
+          saveResidentConversation(
+            options.directory,
+            holding(messages, sizeTokens, compactNext, wake.heldCalls),
+          );
+        recordMemory();
       }
       if (reference !== undefined) storeTownReference(options.directory, reference);
       const townReference =
@@ -743,6 +857,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           reasoningAcrossWakes,
           sizeTokens,
           compactNext,
+          ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
+          ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
           ...(handoff === undefined ? {} : { handoff }),
           ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
           // The conversation this wake began in, which the provider found too large.
@@ -754,15 +870,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
         wakeGuardrail: maxSteps,
         steps: wake.steps,
-        messages: traceMessages({
-          messages,
-          startIndex,
-          tools: wake.tools,
-          openedWith:
-            continued === undefined && reference !== undefined && opening !== undefined
-              ? { reference, opening }
-              : null,
-        }),
+        messages: wakeTraceMessages,
       });
       return {
         status,

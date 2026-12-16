@@ -3,26 +3,38 @@
 依据：架构再审视报告 C 第 3–5 节（推荐动作 A3）、报告 B 第 6.3 节（上下文预算）。架构文档第 5、6 节已按本规格
 修订。状态见 `SOCIETY_STATUS.md` 第 25 节。
 
-## 1. 两种读法（`apps/residents/src/brainInput/`）
+## 1. 读法：统一接续对话 + 原地软压缩，`dossier-v1` 仅作历史兼容（2026-12-16 修订）
 
-| 读法            | 给谁             | 一次醒来读什么                                                                                 |
-| --------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
-| `continuing-v1` | 大模型档（默认） | 一段接续对话：静态前缀 + 镇参考 + 开场全量上下文，以后每次醒来追加一条差异；过 160k 写交接重开 |
-| `dossier-v1`    | 小模型档         | 一组有界请求：共享前缀 + 档案 + 醒来段 + 这次醒来自己的步骤；醒来结束全部丢弃                  |
+2026-12-16 起所有档位默认走同一套参数化管线：接续对话 + 原地三级软压缩（`continuing-v1`，`residentAgent.ts` /
+`softCompaction.ts`）。阈值全部由配置/环境变量给出，不再写死 8k/16k，默认适配大上下文模型（1M 窗：1 级水位
+120k = 75% × compactTokens，2 级 `COMPACT_TOKENS` 160k，3 级硬上限 `HARD_LIMIT_TOKENS` 220k，保留近原样尾部
+`TAIL_TOKENS` 12k；128k 窗部署例：上下文 128k、compact 80k、hard 110k）。1 级在请求过水位时把较早的臃肿工具
+结果原地软压缩（字符阈值 `TOOL_SOFT_COMPACT_CHARS`，默认 260）；2 级到 `COMPACT_TOKENS` 时先写笔记本/刷新记忆
+或交接，折叠较早回合、保留 `TAIL_TOKENS` 内的近原样尾部，并在**同一对话**中继续；3 级硬上限与供应商上下文溢出
+仍作安全兜底。静态系统提示与工具表跨居民/记忆开关逐字节不变，居民动态内容只放后面的消息；开场按六层生活中心
+组织（共享前缀 → 身份背景 → 长期记忆/近期摘要 → 接续记录 → 相关人物场景 → 最新事件），超大工具结果到达即带
+引用精简，压缩前冲刷经历/承诺/引用并可经授权查询回查原始记录。系统提示版本为 `resident-agent-prompt-v25`。
 
-- 选择：运行设置，不进世界状态。`AIVILIZATION_RESIDENT_PROMPT_POLICY=dossier-v1` 让整次运行用有界档案；档位文件
-  （`--brain-tiers FILE`）可以按档写 `"promptPolicies": {"B": "dossier-v1", "C": "dossier-v1"}`，A 档保留接续对话。
-- 预算（`DossierBudget`，全部可配置，环境变量前缀 `AIVILIZATION_RESIDENT_`）：一次醒来的第一个请求是冷读，按
-  `COLD_TOKENS`（默认 8000）装；之后的请求只追加，最多到 `REQUEST_TOKENS`（默认 16000），超过时一次性把较早的
-  结果让掉、回到冷预算，再继续只追加。档案和醒来段分前缀剩下的部分（最多 `DOSSIER_TOKENS` 2600、
-  `WAKE_TOKENS` 1500）；一条工具结果 `TOOL_RESULT_CHARS` 3000 字符；镇参考 `REFERENCE` 默认只放索引（`index`），
-  可改全文（`full`）。
-- 步数护栏不是预算：`OpenAgentPolicy.maxCallsPerTurn`（默认 40）对成人、孩子、回话醒来统一生效，镇侧
-  `runtime` 检查与居民驱动经 `context.budget.maxCallsPerTurn` 共用这一个来源。可在开局用 `init --wake-steps N`
-  写入 manifest，或在运行轮次用 `AIVILIZATION_RESIDENT_WAKE_STEPS=N` 覆盖；提示词和简报不再写“最多几步”或
-  剩余步数，只说事办完用 `wait`/回复交接。防打转护栏：同一次醒来里同工具同参数连续失败 3 次即结束醒来
-  （`loop-stopped`），并在下次简报如实写一句发生了什么。
-- 为什么按冷读定预算（2026-12-12 小模型服务实测，Qwen4-35B-A3B on Strata）：前缀缓存只在单个槽位内有效、没有
+`dossier-v1` 保留为**历史兼容模式**：仅用于旧档（如 lr32 的 `dossier-v1` 档案）的只读回放、`replay-bench` 与
+`fork-at`，其档案/提示词/行为和字节完全不变。新镇和默认驱动走统一接续对话路径，不启用 `dossier-v1`。
+
+| 读法            | 给谁                     | 一次醒来读什么                                                                                       |
+| --------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `continuing-v1` | 所有模型档（默认）       | 一段接续对话：静态前缀 + 镇参考 + 开场全量上下文，以后每次醒来追加差异；到达阈值后原地软压缩并继续 |
+| `dossier-v1`    | 历史兼容（旧档回放/分叉） | 一组有界请求：共享前缀 + 档案 + 醒来段 + 这次醒来自己的步骤；醒来结束全部丢弃                        |
+
+- 选择：运行设置，不进世界状态。`AIVILIZATION_RESIDENT_PROMPT_POLICY=dossier-v1` 仅让旧档回放按有界档案走；档位文件
+  （`--brain-tiers FILE`）仍可读旧档的 `"promptPolicies"`，但新镇默认 `continuing-v1`。
+- 阈值环境变量（前缀 `AIVILIZATION_RESIDENT_`）：`CONTEXT_WINDOW_TOKENS`（默认 1000000）、`COMPACT_TOKENS`
+  （默认 160000）、`HARD_LIMIT_TOKENS`（默认 220000）、`SOFT_COMPACT_TOKENS`（默认 75% × COMPACT_TOKENS）、
+  `TAIL_TOKENS`（默认 12000）、`TOOL_SOFT_COMPACT_CHARS`（默认 260）；约束为
+  `soft ≤ compact < hard ≤ contextWindow`。这些参数需要 `continuing-v1`（`dossier-v1` 是历史兼容，拒绝混用）。
+- 旧的 `DossierBudget`（`DossierBudget`，环境变量前缀 `AIVILIZATION_RESIDENT_`）仍只服务历史兼容 `dossier-v1`：
+  一次醒来的第一个请求是冷读，按 `COLD_TOKENS`（默认 8000）装；之后的请求只追加，最多到 `REQUEST_TOKENS`
+  （默认 16000），超过时一次性把较早的结果让掉、回到冷预算，再继续只追加。档案和醒来段分前缀剩下的部分
+  （最多 `DOSSIER_TOKENS` 2600、`WAKE_TOKENS` 1500）；一条工具结果 `TOOL_RESULT_CHARS` 3000 字符；镇参考
+  `REFERENCE` 默认只放索引（`index`），可改全文（`full`）。
+- 为什么历史 `dossier-v1` 按冷读定预算（2026-12-12 小模型服务实测，Qwen4-35B-A3B on Strata）：前缀缓存只在单个槽位内有效、没有
   跨请求的全局前缀池，16k 冷输入约 5 s prefill；所以冷读的大小决定吞吐，而同一次醒来里只追加不改写的请求能吃到
   槽位内缓存。共享静态前缀照做，为将来换成有全局前缀缓存的服务（vLLM、SGLang）准备，但不假设现网能命中。
 - token 估计（`tokens.ts`）：一个中日韩字符记 1，其余每 3.2 个字符记 1。对 48h 真跑 69 个开场请求校准，
@@ -105,7 +117,7 @@
 - `AIVILIZATION_RESIDENT_SLIM_SAME_DAY`（接续对话里同日精简状态头）：由有界档案取代。
 - 接续对话的醒来行不再写"town revision N"。
 
-## 5. 等小模型接口到位后
+## 5. 等小模型接口到位后（历史兼容 `dossier-v1` 相比统一路径的对照实验）
 
 先做报告 C 的 E0（`verify:model-replay` 格式预检），再做 E9（同一小模型 `continuing-v1` 对 `dossier-v1`：承诺兑现率
 非劣效、token 成本、文本多样性斜率）和 E6（旁听、利害路牌、通讯录各开关的消融）。

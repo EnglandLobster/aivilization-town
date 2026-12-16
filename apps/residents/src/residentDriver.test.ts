@@ -36,3 +36,103 @@ test('one server by default, several from AIVILIZATION_LLM_ENDPOINTS; each its o
     resolveResidentDriver({}, { ...base, AIVILIZATION_LLM_ENDPOINTS: '[{"url":"x"}]' }),
   ).toThrow(/JSON array/);
 });
+
+test('unified soft-compaction parameters: modern large-context defaults, 128k/1M deployment tuning, and validation', () => {
+  const defaults = resolveResidentDriver({ model: 'qwen', endpoint: 'http://a.test/v1' }, base);
+  expect(describeResidentDriver(defaults)).toMatchObject({
+    promptPolicy: 'continuing-v1',
+    contextWindowTokens: 1_000_000,
+    compactTokens: 160_000,
+    hardLimitTokens: 220_000,
+    softCompactTokens: 120_000,
+    tailTokens: 12_000,
+    toolSoftCompactChars: 260,
+  });
+  const deployment128k = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '128000',
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '60000',
+      AIVILIZATION_RESIDENT_TAIL_TOKENS: '8000',
+      AIVILIZATION_RESIDENT_TOOL_SOFT_COMPACT_CHARS: '400',
+    },
+  );
+  expect(deployment128k).toMatchObject({
+    contextWindowTokens: 128_000,
+    compactTokens: 80_000,
+    hardLimitTokens: 110_000,
+    softCompactTokens: 60_000,
+    tailTokens: 8_000,
+    toolSoftCompactChars: 400,
+  });
+  expect(describeResidentDriver(deployment128k)).toMatchObject({
+    contextWindowTokens: 128_000,
+    compactTokens: 80_000,
+    hardLimitTokens: 110_000,
+    softCompactTokens: 60_000,
+    tailTokens: 8_000,
+    toolSoftCompactChars: 400,
+  });
+  const deployment1m = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '1000000',
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '160000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '220000',
+    },
+  );
+  expect(describeResidentDriver(deployment1m)).toMatchObject({
+    contextWindowTokens: 1_000_000,
+    compactTokens: 160_000,
+    hardLimitTokens: 220_000,
+    softCompactTokens: 120_000,
+  });
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      {
+        ...base,
+        AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '128000',
+        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '220000',
+        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '160000',
+      },
+    ),
+  ).toThrow(/CONTEXT_WINDOW_TOKENS/u);
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      {
+        ...base,
+        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
+        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
+        AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '90000',
+      },
+    ),
+  ).toThrow(/SOFT_COMPACT_TOKENS/u);
+  const customRatio = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '100000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '140000',
+    },
+  );
+  expect(describeResidentDriver(customRatio)).toMatchObject({
+    compactTokens: 100_000,
+    softCompactTokens: 75_000,
+  });
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      {
+        ...base,
+        AIVILIZATION_RESIDENT_PROMPT_POLICY: 'dossier-v1',
+        AIVILIZATION_RESIDENT_TAIL_TOKENS: '5000',
+      },
+    ),
+  ).toThrow(/need continuing-v1/u);
+});

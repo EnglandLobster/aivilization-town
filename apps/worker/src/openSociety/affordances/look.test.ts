@@ -119,6 +119,42 @@ describe('look paging and filters', () => {
     runtime.finishTurn(actor, { summary: 'looked' });
   });
 
+  test('a look without app lists who is here now and says absent people are not beside you', () => {
+    const runtime = fresh();
+    const actors = Object.keys(runtime.state.world.agents).sort();
+    const pair = actors.flatMap((a) => {
+      if (legalCapacityOf(runtime.state, a) !== 'full') return [];
+      const place = runtime.state.world.agents[a]?.locationId;
+      if (place === null || place === undefined) return [];
+      const other = actors.find(
+        (b) =>
+          b !== a &&
+          runtime.state.world.agents[b]?.locationId === place &&
+          runtime.state.residents[b]?.deceased === undefined,
+      );
+      return other === undefined ? [] : [[a, other, place] as const];
+    })[0];
+    expect(pair).toBeDefined();
+    const [actor, other] = pair!;
+    runtime.beginTurn(actor);
+    const looked = runtime.invoke(actor, {
+      name: 'affordances.look',
+      arguments: {},
+      requestId: id('look-present'),
+    });
+    expect(looked.ok, looked.error).toBe(true);
+    const data = looked.data as {
+      presentPeople?: string[];
+      presentTotal?: number;
+      presentNote?: string;
+    };
+    expect(data.presentPeople).toBeDefined();
+    expect(data.presentTotal).toBeGreaterThanOrEqual(1);
+    expect(data.presentPeople!.join('\n')).toContain(other);
+    expect(data.presentNote).toContain('不在名单上的此刻不在你身边');
+    runtime.finishTurn(actor, { summary: 'looked' });
+  });
+
   test('a known public board reads its latest posts directly; ambiguous/missing names list facts only', () => {
     const runtime = fresh();
     const actor = Object.keys(runtime.state.world.agents)

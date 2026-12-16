@@ -24,6 +24,7 @@ import { controllerAvailable } from './resourceControlAccess';
 import { publicMoneyView } from './publicMoney';
 import { placeReadEffects } from './publicRegistries';
 import { householdVoting, officeRefusal } from './gen2/townVoice';
+import { residentIdentity } from './residentIdentity';
 
 /** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
 const MEMBER_PREVIEW = 100;
@@ -155,7 +156,10 @@ export function executePublicGovernanceTool(
   const id = stringArg(args, 'id');
   if (['governance.read', 'governance.votes', 'governance.objections'].includes(name)) {
     const p = a.proposals[id];
-    if (!Object.hasOwn(a.proposals, id) || !p) throw new ToolRefusal('public-proposal-not-found');
+    if (!Object.hasOwn(a.proposals, id) || !p)
+      throw new ToolRefusal('public-proposal-not-found', {
+        next: '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先 look app=政务 或 town governance list 看当前提案的 id。',
+      });
     if (name === 'governance.votes')
       return result(
         pageItems(
@@ -288,8 +292,65 @@ export function executePublicGovernanceTool(
       const advice = officeStepAdvice(s.world, policies, command.action);
       throw new ToolRefusal(d.reason, advice === undefined ? undefined : { stepAdvice: advice });
     }
+    const advice: Record<string, unknown> = {};
+    if (d.reason === 'public-proposal-revision-conflict' && 'id' in command) {
+      const proposal = a.proposals[command.id];
+      if (proposal !== undefined) advice.currentRevision = proposal.revision;
+      advice.next =
+        'expectedRevision 是这份提案自己的当前 revision（刚才读到的提案版本；不是 town 返回的全局 revision，就是 tool 结果外层的 revision）。把上面 currentRevision 原样填到 expectedRevision 再投一次；不肯定就先 look app=政务 或 town governance read 重新读。不要反复拿外层 revision 试。';
+    } else if (
+      d.reason === 'public-office-candidate-not-standing' &&
+      command.type === 'elect' &&
+      a.offices !== undefined
+    ) {
+      const seat = a.offices.seats[command.officeId];
+      if (seat !== undefined)
+        advice.candidates = Object.values(seat.candidates)
+          .sort((l, r) => l.order - r.order)
+          .map((c) => ({
+            id: c.residentId,
+            name: residentIdentity(s, m, c.residentId)?.displayName ?? c.residentId,
+          }));
+      advice.next =
+        '这份选举只有当前在册候选人才可投：从上面的 candidates 名单里选一个 resident ID 写到 candidate；先 look app=政务 或 town governance offices --section candidates 可看当前候选人。不要逐个猜镇民。';
+    } else if (d.reason === 'public-proposal-not-found') {
+      advice.next =
+        '镇上现在没有这个提案 ID（旧笔记/旧聊天里的编号可能已失效）；先 look app=政务 或 town governance list 看当前提案的 id。';
+    } else if (
+      [
+        'public-voting-closed',
+        'public-voting-deadline-passed',
+        'public-office-election-closing',
+        'public-voter-not-eligible',
+      ].includes(d.reason)
+    ) {
+      advice.next =
+        '这项投票/选举现在已截止或你不在选民/候选名单里，不能再投，不要重复试；看 look app=政务 的待办或等下一轮。';
+    } else if (d.reason === 'public-office-ballot-unchanged') {
+      advice.next = '你已经投给这位候选人了，不用重复；想改投就选另一位在册候选人。';
+    } else if (
+      [
+        'public-vote-change-disabled',
+        'public-vote-change-limit',
+        'public-voting-still-open',
+      ].includes(d.reason)
+    ) {
+      advice.next =
+        d.reason === 'public-voting-still-open'
+          ? '提案还没到截止时间，现在不能执行/计票；等截止后再来，不要重复试。'
+          : '你现在不能改投或改投次数已到上限，不用再重试。';
+    } else if (
+      d.reason === 'public-office-candidate-limit' ||
+      d.reason === 'public-office-already-standing'
+    ) {
+      advice.next =
+        d.reason === 'public-office-already-standing'
+          ? '你已经在竞选这个公职，不用重复登记；等选举即可。'
+          : '这个公职的候选人已满，不能再登记。';
+    }
     throw new ToolRefusal(
       d.reason === 'public-office-not-found' && a.offices ? officeNotFound(a.offices) : d.reason,
+      Object.keys(advice).length === 0 ? undefined : advice,
     );
   }
   const acted =

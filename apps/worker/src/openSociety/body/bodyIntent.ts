@@ -281,16 +281,36 @@ export function placesMeant(
  * ("6号院", "home-6", "6"), or another resident's name (where they are; adding 家/住处 for their
  * home). One match is bound as written; several are returned as candidates, never guessed.
  */
+export type PlaceResidentChoice = {
+  readonly id: string;
+  readonly name: string;
+  readonly placeId?: string | null;
+  readonly place?: string;
+  readonly residence?: string;
+  readonly job?: string;
+};
+
 export type WrittenPlaceMatch =
   | { readonly kind: 'match'; readonly id: string }
-  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly note: string }
-  | { readonly kind: 'unknown'; readonly note: string; readonly ids?: readonly string[] };
+  | {
+      readonly kind: 'ambiguous';
+      readonly ids: readonly string[];
+      readonly note: string;
+      readonly residents?: readonly PlaceResidentChoice[];
+    }
+  | {
+      readonly kind: 'unknown';
+      readonly note: string;
+      readonly ids?: readonly string[];
+      readonly residents?: readonly PlaceResidentChoice[];
+    };
 
 export type PlaceResident = {
   readonly id: string;
   readonly displayName: string;
   readonly locationId?: string | null;
   readonly residenceLocationId?: string | null;
+  readonly job?: string | null;
 };
 
 const PLACE_CN_DIGITS: Readonly<Record<string, number>> = {
@@ -330,6 +350,12 @@ export function resolvePlaceWritten(
   if (raw === '') return undefined;
   const ids = Object.keys(locations).sort((a, b) => a.localeCompare(b, 'en'));
   const label = (id: string) => `${locations[id]?.name ?? id}（${id}）`;
+  if (/\bg2-r\d+\b/iu.test(raw))
+    return {
+      kind: 'unknown',
+      ids: [],
+      note: `「${raw}」是旧版居民编号（g2-r 开头），本镇没有这个 ID。请在档案、【身边所见】或人物卡里看现在的“姓名（ID）”；go 可以直接写当前居民 ID 或居民姓名去对方所在处，也可以写地点 ID。`,
+    };
   if (Object.hasOwn(locations, raw)) return { kind: 'match', id: raw };
   const kindSuffix =
     /^([A-Za-z0-9][A-Za-z0-9:_-]*)\s*(?:[（(][^）)]*[）)]|\s+(?:market|production|social|food|residence|healthcare|education)\b)/u.exec(
@@ -392,6 +418,20 @@ export function resolvePlaceWritten(
     if (target !== '' && Object.hasOwn(locations, target)) return { kind: 'match', id: target };
   }
   if (matchedPeople.length > 0) {
+    const describe = (person: PlaceResident): PlaceResidentChoice => {
+      const placeId = person.locationId ?? null;
+      const homeId = person.residenceLocationId ?? null;
+      return {
+        id: person.id,
+        name: person.displayName,
+        placeId,
+        ...(placeId !== null && Object.hasOwn(locations, placeId) ? { place: label(placeId) } : {}),
+        ...(homeId !== null && Object.hasOwn(locations, homeId)
+          ? { residence: label(homeId) }
+          : {}),
+        ...(person.job === null || person.job === undefined ? {} : { job: person.job }),
+      };
+    };
     const wanted = homeMatch === null ? 'locationId' : 'residenceLocationId';
     const places = [
       ...new Set(
@@ -404,15 +444,26 @@ export function resolvePlaceWritten(
       ),
     ];
     if (places.length === 1) return { kind: 'match', id: places[0]! };
-    if (places.length > 1)
+    const choices = matchedPeople.slice(0, 8).map(describe);
+    if (places.length > 1) {
+      const detail = choices
+        .map(
+          (choice) =>
+            `${choice.name}（${choice.id}${choice.residence === undefined ? '' : `，住 ${choice.residence}`}${choice.job === undefined ? '' : `，${choice.job}`}${choice.place === undefined ? '' : `，此刻在 ${choice.place}`}）`,
+        )
+        .join('；');
       return {
         kind: 'ambiguous',
         ids: places,
-        note: `这些人不在同一个地方，写地点 ID：${places.map(label).join('、')}`,
+        note: `匹配到 ${matchedPeople.length} 位同名/匹配的居民，不在同一个地方，不替你猜：${detail}。写你要去的那位居民 ID（go 的 to 写居民 ID），或写对应地点 ID：${places.map(label).join('、')}`,
+        residents: choices,
       };
+    }
     return {
       kind: 'unknown',
-      note: `没找到 ${raw} 此刻所在的地方（可能不在镇上或正在路上）；写地点 ID 或地点名称。`,
+      note: `匹配到 ${matchedPeople.length} 位居民，但此刻都没有可去的地点（可能不在镇上或正在路上）；写地点 ID 或居民姓名，用【身边所见】/look 确认在场。`,
+      ids: [],
+      residents: choices,
     };
   }
   // Home numbers: "6号院", "home-6", "county-home-6", or a bare number matching one home.
@@ -513,6 +564,7 @@ function residentsOf(
       // Someone already on the road is where they are going, not the place they left.
       locationId: travel?.toLocationId ?? agent.locationId,
       residenceLocationId: agent.residenceLocationId ?? null,
+      job: agent.job,
     };
   });
 }
@@ -626,6 +678,7 @@ export function validateBodyIntent(
             note: found.note,
             meant,
             ...(ids.length === 0 ? {} : { candidates: ids }),
+            ...(found.residents === undefined ? {} : { residents: found.residents }),
           },
         };
       }

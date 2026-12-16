@@ -24,6 +24,7 @@ import {
   indexInformationDocuments,
 } from '@aivilization/information';
 import { ToolRefusal } from '../arguments';
+import { residentActivityStage } from '../body/activityStage';
 import { choice, number, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -445,6 +446,34 @@ export function lookAround(input: {
   let shownItems = pageItems;
   let nowLines = [...notes];
   let waitingLines = waitingFull === undefined ? undefined : [...waitingFull];
+  // Who is standing here now, so a resident can check before speaking face to face: a private
+  // message to one resident still becomes face-to-face speech when they are here, and people
+  // not listed here are not beside you. Absent while the caller is travelling or when no place
+  // is known.
+  const presentPeople =
+    app === undefined &&
+    place !== null &&
+    place !== undefined &&
+    state.world.transitByAgent?.[actorId] === undefined
+      ? Object.values(state.world.agents)
+          .filter(
+            (agent) =>
+              agent.agentId !== actorId &&
+              agent.locationId === place &&
+              state.residents[agent.agentId]?.deceased === undefined &&
+              state.world.transitByAgent?.[agent.agentId] === undefined,
+          )
+          .map((agent) => ({
+            id: agent.agentId,
+            name: nameOf(context, agent.agentId),
+            stage: residentActivityStage(state, agent.agentId).stage,
+            arrivedAt: state.residents[agent.agentId]?.presence?.arrivedAt ?? 0,
+          }))
+          .sort((a, b) => a.arrivedAt - b.arrivedAt || a.id.localeCompare(b.id, 'en'))
+      : undefined;
+  let shownPeople = presentPeople;
+  const peopleLine = (person: NonNullable<typeof presentPeople>[number]) =>
+    `${person.name}（${person.id}）${person.stage === 'idle' ? '' : `[${person.stage}]`}`;
   const buildData = () => {
     const shown = shownItems.length;
     const nextOffset = offset + shown;
@@ -462,6 +491,18 @@ export function lookAround(input: {
       ...(waitingLines === undefined || waitingLines.length === 0
         ? {}
         : { waitingForYou: waitingLines }),
+      ...(shownPeople === undefined
+        ? {}
+        : {
+            presentPeople: shownPeople.map(peopleLine),
+            presentTotal: presentPeople!.length,
+            presentNote:
+              presentPeople!.length === 0
+                ? '此刻没有别人在这里（你独自在此）。不在名单上的人此刻不在你身边。'
+                : shownPeople.length < presentPeople!.length
+                  ? `只列出了前 ${shownPeople.length}/${presentPeople!.length} 人；不在名单上的此刻不在你身边。`
+                  : '以上是此刻在这里的人；不在名单上的此刻不在你身边。',
+          }),
       ...(shown === 0
         ? {
             empty: filtered
@@ -490,6 +531,14 @@ export function lookAround(input: {
     waitingLines.length > 0
   ) {
     waitingLines = waitingLines.slice(0, -1);
+    data = buildData();
+  }
+  while (
+    JSON.stringify(data).length > LOOK_RESULT_CHARS &&
+    shownPeople !== undefined &&
+    shownPeople.length > 1
+  ) {
+    shownPeople = shownPeople.slice(0, -1);
     data = buildData();
   }
   const shownLines = shownItems.map((item) => menuLineText(item));

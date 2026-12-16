@@ -490,7 +490,9 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
     /^search "yourself reminder" under self: 1 operation\n {2}schedule remind\(/u,
   );
   expect(results.usage).toMatch(/^usage: town \{"command": "governance vote", "args": \{…\}\}/u);
-  expect(results.refused).toBe(`error: missing-argument:expectedRevision\n\n${results.usage}`);
+  expect(results.refused).toContain('error: missing-argument:expectedRevision');
+  expect(results.refused).toContain('next: expectedRevision');
+  expect(results.refused).toContain(results.usage);
   expect(String((json('guide') as { text: string }).text)).toContain('name: town-resident');
   expect(t.trace()).toMatchObject({ usage: { townCommands: 1 } });
 });

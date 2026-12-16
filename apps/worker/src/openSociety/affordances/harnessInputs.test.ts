@@ -106,6 +106,46 @@ describe('wide place input for go', () => {
       'county-home-3',
       'county-home-6',
     ]);
+    const twins = resolvePlaceWritten(locations, '同名', [
+      {
+        id: 'r3',
+        displayName: '同名',
+        locationId: 'county-supermarket',
+        residenceLocationId: 'county-home-6',
+        job: '店员',
+      },
+      {
+        id: 'r4',
+        displayName: '同名',
+        locationId: 'county-noodle-shop',
+        residenceLocationId: 'county-home-3',
+        job: '厨师',
+      },
+    ]);
+    expect(twins?.kind).toBe('ambiguous');
+    expect(twins?.kind === 'ambiguous' ? twins.residents : []).toEqual([
+      {
+        id: 'r3',
+        name: '同名',
+        placeId: 'county-supermarket',
+        place: '惠民超市（county-supermarket）',
+        residence: '北巷六号院（county-home-6）',
+        job: '店员',
+      },
+      {
+        id: 'r4',
+        name: '同名',
+        placeId: 'county-noodle-shop',
+        place: '陈记面馆（county-noodle-shop）',
+        residence: '西街三号院（county-home-3）',
+        job: '厨师',
+      },
+    ]);
+    expect(twins?.kind === 'ambiguous' ? twins.note : '').toContain('r3');
+    expect(twins?.kind === 'ambiguous' ? twins.note : '').toContain('厨师');
+    const old = resolvePlaceWritten(locations, 'g2-r07', people);
+    expect(old?.kind).toBe('unknown');
+    expect(old?.kind === 'unknown' ? old.note : '').toContain('旧版居民编号');
   });
 });
 

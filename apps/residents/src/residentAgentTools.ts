@@ -359,15 +359,24 @@ export async function executeResidentAgentTool(
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
   if (call.name === TOWN_TOOL) return runTown(args, connection, invoke, tree);
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
-  // The app name 组织 in `org` naturally means the 组织 menu (look app=组织), not a tree path.
-  if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name))
-    return call.name === 'org'
-      ? typeof args.command === 'string' &&
-        /^\s*组织(?:\s+.*)?$/u.test(args.command) &&
-        args.args === undefined
-        ? executeG2Tool('look', { app: '组织' }, connection, invoke)
-        : runTown({ command: args.command, args: args.args }, connection, invoke, tree)
-      : executeG2Tool(call.name, args, connection, invoke, options.seenLines);
+  // The app names 组织/政务 in `org` naturally mean the city app menus (look app=…), not tree paths.
+  if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name)) {
+    if (call.name === 'org') {
+      const command = typeof args.command === 'string' ? args.command.trim() : '';
+      const app = /^(组织|政务)(?:\s+menu)?\s*$/u.exec(command)?.[1];
+      if (app !== undefined && (args.args === undefined || isObject(args.args))) {
+        const extra = isObject(args.args) ? args.args : {};
+        const lookArgs = Object.fromEntries(
+          Object.entries(extra).filter(([key]) =>
+            ['cursor', 'limit', 'object', 'category', 'place', 'more'].includes(key),
+          ),
+        );
+        return executeG2Tool('look', { app, ...lookArgs }, connection, invoke);
+      }
+      return runTown({ command: args.command, args: args.args }, connection, invoke, tree);
+    }
+    return executeG2Tool(call.name, args, connection, invoke, options.seenLines);
+  }
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
     const operation = args.operation;
@@ -448,11 +457,42 @@ async function runTown(
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
     return text(false, 'town: "search" must be a string of words.');
+  // A model sometimes writes town {"command": "search words"} instead of the tool's search field.
+  const aliasSearch = input.search === undefined ? /^search(?:\s+|$)/iu.exec(command) : null;
+  if (aliasSearch !== null) {
+    const words = command.slice(aliasSearch[0].length).trim();
+    if (words === '') return text(false, 'town: search needs words: town {"search": "words"}.');
+    return text(true, townTreeHelp.search(words, { kind: 'root' }));
+  }
   // resident-harness-v2: this town's mechanism groups and operations are groups of the same tree.
-  // A group key (`banking`), an operation's own name (`ledger.statement`), its words
-  // (`ledger statement`) or the group and the name (`banking bank.loan.offer`) reach it; an
-  // exact operation name of this town wins over a static `group.operation` alias.
+  // A group key (`banking`) or the Chinese title the reference prints after it (`司法`), an
+  // operation's own name (`ledger.statement`), its words (`ledger statement`) or the group and
+  // the name (`banking bank.loan.offer`) reach it; an exact operation name of this town wins over
+  // a static `group.operation` alias.
   const mechanism = await mechanismCommand(command, connection, invoke, 'before');
+  if (mechanism?.kind === 'unknown-operation') {
+    const members = mechanism.listing.operations
+      .filter((entry) => entry.group === mechanism.group)
+      .map((entry) => entry.name);
+    const near = nearestNames(mechanism.word, members);
+    const related = relatedOperationPaths(mechanism.word, mechanism.listing).filter(
+      (path) => !members.includes(path),
+    );
+    return text(
+      false,
+      [
+        `town: ${mechanism.group} is a group of this town, but has no operation named '${mechanism.word}'.${near.length === 0 ? '' : ` Nearest operations in ${mechanism.group}: ${near.join(', ')}.`}`,
+        ...(related.length === 0 ? [] : [`Related operations elsewhere: ${related.join(', ')}.`]),
+        '',
+        mechanismGroupListing(mechanism.group, mechanism.listing),
+      ].join('\n'),
+    );
+  }
+  if (mechanism?.kind === 'disabled-group')
+    return text(
+      false,
+      `town: this town enables no ${mechanism.group} operations. Enabled mechanism groups: ${[...new Set(mechanism.listing.operations.map((entry) => entry.group ?? '').filter(Boolean))].join(', ') || 'none'}.`,
+    );
   if (mechanism?.kind === 'group') {
     if (given !== undefined && Object.keys(given).length > 0)
       return text(
@@ -494,7 +534,14 @@ async function runTown(
         : [
             ...new Set(listing.operations.flatMap((entry) => [entry.group ?? '', entry.name])),
           ].filter(Boolean);
-    return text(false, townTreeHelp.notFound(parsed.at, parsed.word, names));
+    const related = relatedOperationPaths(
+      parsed.word,
+      'error' in listing ? undefined : listing,
+    ).slice(0, 4);
+    return text(
+      false,
+      `${townTreeHelp.notFound(parsed.at, parsed.word, names)}${related.length === 0 ? '' : `\nRelated operations: ${related.join(', ')}.`}`,
+    );
   }
   const search = input.search?.trim() ?? '';
   if (search !== '') {
@@ -524,8 +571,13 @@ async function runTown(
       true,
       `${townTreeHelp.usage(operation)}\n\nEvery argument is optional. To run it with none: ${TOWN_TOOL} ${JSON.stringify({ command: operation.path, args: {} })}`,
     );
-  const refused = (error: string) =>
-    text(false, `error: ${error}\n\n${townTreeHelp.usage(operation)}`);
+  const refused = (error: string) => {
+    const hint = townRefusalHint(error);
+    return text(
+      false,
+      `error: ${error}${hint === undefined ? '' : `\n\nnext: ${hint}`}\n\n${townTreeHelp.usage(operation)}`,
+    );
+  };
   const positional: string[] = [];
   const flagStart = parsed.rest.findIndex((word) => word.startsWith('-'));
   const beforeFlags = flagStart < 0 ? parsed.rest : parsed.rest.slice(0, flagStart);
@@ -716,7 +768,50 @@ type MechanismCommand =
       readonly exact: boolean;
       /** An older spelling with a group prefix (`enterprise.ledger.statement`). */
       readonly legacy?: string;
-    };
+    }
+  | {
+      readonly kind: 'unknown-operation';
+      readonly group: string;
+      readonly word: string;
+      readonly listing: FeatureListing;
+    }
+  | { readonly kind: 'disabled-group'; readonly group: string; readonly listing: FeatureListing };
+
+/** A hint after a refused operation argument, saying what the value is rather than retrying. */
+function townRefusalHint(error: string): string | undefined {
+  if (/^missing-argument:expectedRevision\b/u.test(error))
+    return 'expectedRevision 是被操作对象自己的 revision（不是 town 返回的全局 revision）：先用 town governance read 或 look app=政务 看当前提案的 revision，再原样填入；能点政务菜单里的句柄则直接 do 该句柄。';
+  if (/^missing-argument:recipientId\b/u.test(error))
+    return 'messages send 的参数名是 recipientId（不是 to）；日常发话直接用 say 工具：say {"to": "居民ID", "text": "…"}。';
+  if (/^invalid-number:limit\b/u.test(error) || /^invalid-number:offset\b/u.test(error))
+    return 'limit 最多 30、offset 从 0 开始；按用法里的范围重写。';
+  return undefined;
+}
+
+/** Operation paths and enabled mechanism operations whose name or description holds the word. */
+function relatedOperationPaths(word: string, listing?: FeatureListing): string[] {
+  const target = loose(word);
+  if (target.length < 2) return [];
+  const staticMatches = TOWN_TREE.flatMap((area) => area.groups).flatMap((group) =>
+    group.operations
+      .filter(
+        (operation) =>
+          loose(operation.path).includes(target) ||
+          loose(operation.name).includes(target) ||
+          (operation.definition.description ?? '').toLowerCase().includes(target),
+      )
+      .map((operation) => operation.path),
+  );
+  const featureMatches = (listing?.operations ?? [])
+    .filter(
+      (entry) =>
+        loose(entry.name).includes(target) ||
+        (entry.description ?? '').toLowerCase().includes(target) ||
+        loose(entry.group ?? '').includes(target),
+    )
+    .map((entry) => entry.name);
+  return [...new Set([...staticMatches, ...featureMatches])].slice(0, 6);
+}
 
 /**
  * What a command names among this town's mechanisms, if anything: a group, or an operation by its
@@ -737,23 +832,28 @@ async function mechanismCommand(
   const plain = path.filter((word) => !HELP_WORD.test(word)).map((word) => word.toLowerCase());
   const first = plain[0];
   if (first === undefined) return undefined;
+  const group = mechanismGroupOf(first);
   // Before the static tree is tried, only a mechanism group or a dotted word that is not a static
   // capability's own name needs the listing; after a miss, the words joined by dots too.
   const candidate =
-    MECHANISM_GROUP_KEYS.has(first) ||
+    group !== undefined ||
     (first.includes('.') && residentAgentCapabilityByName(first) === undefined);
   if (!candidate && (stage === 'before' || plain.length < 2)) return undefined;
   const listing = await featureListing(connection, invoke);
   if ('error' in listing) return undefined;
   const names = new Set(listing.operations.map((entry) => entry.name));
-  if (MECHANISM_GROUP_KEYS.has(first)) {
+  if (group !== undefined) {
+    const members = listing.operations.filter((entry) => entry.group === group);
     if (plain.length === 1)
-      return listing.operations.some((entry) => entry.group === first)
-        ? { kind: 'group', group: first, listing }
-        : undefined;
+      return members.length > 0
+        ? { kind: 'group', group, listing }
+        : { kind: 'disabled-group', group, listing };
     const rest = plain.slice(1);
     const name = [rest[0]!, rest.join('.')].find((candidate) => names.has(candidate));
-    return name === undefined ? undefined : { kind: 'operation', name, help, exact: true };
+    if (name !== undefined) return { kind: 'operation', name, help, exact: true };
+    return members.length > 0
+      ? { kind: 'unknown-operation', group, word: rest[0]!, listing }
+      : { kind: 'disabled-group', group, listing };
   }
   if (plain.length === 1) {
     if (names.has(first)) return { kind: 'operation', name: first, help, exact: true };
@@ -774,6 +874,18 @@ async function mechanismCommand(
 }
 
 const MECHANISM_GROUP_KEYS = new Set(FEATURE_GROUPS.map((group) => group.key));
+/** The Chinese title each mechanism group prints before its colon, as a command alias. */
+const MECHANISM_GROUP_TITLES = new Map(
+  FEATURE_GROUPS.flatMap((group) => {
+    const title = group.plain.split(/[：:]/u)[0]?.trim();
+    return title === undefined || title === '' ? [] : [[title, group.key] as const];
+  }),
+);
+function mechanismGroupOf(word: string): string | undefined {
+  const lower = word.toLowerCase();
+  if (MECHANISM_GROUP_KEYS.has(lower)) return lower;
+  return MECHANISM_GROUP_TITLES.get(word.trim());
+}
 /** A static capability by its exact catalog name (`orders.review`), not by an alias. */
 const residentAgentCapabilityByName = (name: string) => definitions.get(name);
 const mechanismPlain = (key: string) =>

@@ -213,6 +213,7 @@ const TOWN_COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'work production create': 'production create',
   'messages unread': 'messages list',
   'agreements list': 'household agreements',
+  organization: 'organizations',
 };
 export function prepareTownCommand(command: string): {
   readonly command: string;

@@ -74,12 +74,15 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'say',
     description:
-      'Say words to someone. to: resident ID(s), comma-separated (past 3, the rest overhear). Here: face to face, awake people here may overhear; not here: a private message needs their contact. Without to: the people here (first 3 awake).',
+      'Say words to someone. to one ID from your dossier: a private message, said in person automatically when they are here. to several IDs or here=true: face-to-face only, to people here now and not travelling (past 3 named; awake others may overhear). Without to: the people here (first 3 awake). 身边所见 or look shows who is here; do not set here=true for someone not shown as here.',
     parameters: obj(
       {
         text: s('What you say', 2000),
         to: s('Resident ID(s) from your dossier, comma-separated', 200),
-        here: { type: 'boolean', description: 'Face to face only, never a private message' },
+        here: {
+          type: 'boolean',
+          description: 'Face-to-face to people here now; leave out for one ID (private message)',
+        },
       },
       ['text'],
     ),
@@ -132,7 +135,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'give',
     description:
-      'Give money (amount in 元) or goods (commodity+quantity, in person) to another resident. Exactly the amount you owe them pays that debt; other money is a gift. Due debts in 利害账 are paid automatically at due time.',
+      'Give money (amount in 元) or goods (commodity+quantity, in person) to another resident. to is the exact ID in your dossier or 身边所见 (never a name or yourself). Exactly the amount you owe them pays that debt; other money is a gift. Due debts in 利害账 are paid automatically at due time.',
     parameters: obj(
       {
         to: s('The other resident’s exact ID from your dossier (never a name or yourself)', 96),
@@ -153,7 +156,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         action: { type: 'string', enum: ['file', 'answer', 'rule', 'withdraw'] },
         ref: s('A12 / A12.2 to file; C3 otherwise', 40),
         against: s('file without an agreement: the resident ID you sue', 96),
-        cite: s('with against: what it is about, e.g. g2-dp-canteen-tables', 200),
+        cite: s('with against: an order/agreement record ID or a fact (not a stale ID)', 200),
         text: s('Your claim, answer or reasons', 2000),
         remedies: { type: 'array', items: { type: 'object' }, maxItems: 6 },
       },
@@ -208,7 +211,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'org',
     description:
-      'Act in an organisation or the town: collectives, governance (vote, propose, run for office), funds, enterprises. command is a path in the town tree under those areas (e.g. "governance vote"); without args it shows the usage.',
+      'Act in an organisation or the town: collectives, governance (vote, propose, run for office), funds, enterprises. command is an English town-tree path (e.g. "governance vote"; "组织"/"政务" alone shows that app menu); without args it shows usage.',
     parameters: obj({ command: s('A path, e.g. governance vote', 200), args: { type: 'object' } }, [
       'command',
     ]),
@@ -575,6 +578,20 @@ const noteKey = (key: string) =>
     ? key
     : `note-${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
 
+/** A resident ID in the obsolete earlier-run format (`g2-r07`), only used to explain it on read. */
+const LEGACY_RESIDENT_ID = /\bg2-r\d+\b/iu;
+
+/**
+ * A non-blocking note when a resident's own text or a note read still carries an obsolete
+ * earlier-run ID, so it is not copied into another call. Never changes what is stored.
+ */
+function legacyIdHint(text: string): Record<string, unknown> {
+  if (!LEGACY_RESIDENT_ID.test(text)) return {};
+  return {
+    hint: '这里出现的是旧版居民编号（g2-r 开头），本镇现在的居民 ID 见档案、【身边所见】或人物卡里的“姓名（ID）”，不要照抄旧编号；写人到 to 用当前完整 ID。',
+  };
+}
+
 /** Runs one generation-2 tool call (all but `org`, which the caller routes through the tree). */
 export async function executeG2Tool(
   name: string,
@@ -598,14 +615,33 @@ export async function executeG2Tool(
     );
     const ok =
       result !== null && typeof result === 'object' && (result as { ok?: unknown }).ok === true;
+    const shown = residentCliResult(call.name, result as never, 'function');
+    const checkedText = [
+      ...(call.name === 'cognition.update' || call.name === 'schedule.wait'
+        ? Object.values(call.arguments).filter(
+            (value): value is string => typeof value === 'string',
+          )
+        : []),
+      ...(call.name === 'cognition.list' || call.name === 'cognition.update'
+        ? [JSON.stringify(shown)]
+        : []),
+    ].join('\n');
+    const argIds = Object.values(args).filter(
+      (value): value is string => typeof value === 'string',
+    );
+    const legacyArg = argIds.find((value) => LEGACY_RESIDENT_ID.test(value)) !== undefined;
     return {
       capability: call.name,
       arguments: call.arguments,
       ok,
       content: JSON.stringify(
         withAddendum(
-          residentCliResult(call.name, result as never, 'function'),
-          ok ? {} : refusalNext(result),
+          withAddendum(shown, ok ? legacyIdHint(checkedText) : refusalNext(result)),
+          !ok && legacyArg
+            ? {
+                hint: '你写的 to/ID 是旧版居民编号（g2-r 开头），本镇没有这个人；请用档案、【身边所见】或人物卡里的当前“姓名（ID）”完整 ID（或直接写居民姓名去对方所在处）。',
+              }
+            : {},
         ),
       ),
     };
@@ -645,15 +681,15 @@ function refusalNext(result: unknown): Record<string, unknown> {
     };
   if (error.startsWith('recipient-not-here:'))
     return {
-      next: `${error.slice('recipient-not-here:'.length)} 不在你身边。当面说只对在场的人；不在场的人一次给一个人发私信（say to 只写一个 ID）。`,
+      next: `${error.slice('recipient-not-here:'.length)} 不在你身边（此刻不在同一处，或在路上）。当面说只对此刻在这里、没在路上的人；给一个人的私信不要写 here：say {"to": "对方ID", "text": "…"}（对方若在这里会自动当面说，不在会发私信）。想当面说，先看【身边所见】或 look 的在场名单，走到同一处再 say；多人一起说话只对都在场的人。`,
     };
   if (error.startsWith('recipient-in-transit:') || error === 'in-transit')
     return {
-      next: '对方正在路上，听不到当面的话。有联系方式就发私信（say to 对方，不写 here），或等对方到了地方再去当面说。',
+      next: '对方正在路上，听不到当面的话。给一个人发私信不要写 here：say {"to": "对方ID", "text": "…"}（对方不在身边会发私信，需要联系方式），或等对方到了地方再去当面说。',
     };
   if (error === 'no-one-nearby')
     return {
-      next: '这里眼下没有醒着、能听见你的人。想找谁就去对方在的地方，或给有联系方式的人发私信（say to）。',
+      next: '这里眼下没有醒着、能听见你的人。想找谁就去对方在的地方，或给有联系方式的人发私信（say 只写 to 一个 ID，不写 here）；看【身边所见】或 look 确认谁在这里。',
     };
   const busy = /^agent is busy with (\w+) until simulation time (\d+) \(now (\d+)\)$/u.exec(error);
   if (busy !== null) {
@@ -748,7 +784,69 @@ function refusalNext(result: unknown): Record<string, unknown> {
     return { next: '你是这家店的内部人，不能在自己店里买；去别的店买，或用 组织/菜单处理自家货。' };
   if (error === 'invalid-transfer')
     return {
-      next: 'give 只能给另一位居民：to 写档案里“姓名（ID）”括号中的完整 ID（不是姓名，不是 g2-r…，也不能写自己）；给自家店铺周转用 组织，不写 note 也可以。',
+      next: 'give 只能给另一位居民：to 写档案、【身边所见】或人物卡里“姓名（ID）”括号中的当前完整 ID（不是姓名，不是旧版编号，也不能写自己）；给自家店铺周转用 组织 app，不写 note 也可以。',
+    };
+  if (error === 'unknown-place') {
+    const people =
+      data !== null &&
+      typeof data === 'object' &&
+      Array.isArray((data as { residents?: unknown }).residents)
+        ? (data as { residents: readonly { id?: unknown; placeId?: unknown }[] }).residents
+        : [];
+    const note =
+      data !== null &&
+      typeof data === 'object' &&
+      typeof (data as { note?: unknown }).note === 'string'
+        ? (data as { note: string }).note
+        : '';
+    const first = people[0];
+    const firstResidentId = typeof first?.id === 'string' ? first.id : undefined;
+    const firstPlaceId = typeof first?.placeId === 'string' ? first.placeId : undefined;
+    const target = firstResidentId ?? firstPlaceId;
+    const targetText =
+      target === undefined
+        ? ''
+        : `按你认识的住址/职业选一位后，go {"to": "${target}"}${firstPlaceId !== undefined && firstPlaceId !== target ? ` 或 go {"to": "${firstPlaceId}"}` : ''}；`;
+    return {
+      next: `${note === '' ? '没有唯一匹配的地点或人。' : `${note} `}${targetText}不要猜：写档案/【身边所见】里完整的地点 ID 或居民 ID，或写居民姓名去对方所在处。`,
+    };
+  }
+  if (
+    /^agreement:(?:not-addressed-to-you|already-accepted|already-declined|already-expired|unknown)\b/u.test(
+      error,
+    ) ||
+    error === 'agreement-not-found'
+  )
+    return {
+      next: '这份约定现在不在等你回应：可能已答过、过期、不是写给你的，或沿用了笔记/旧消息里的旧 ref。不要重复应答；看简报【待你回应】或 look 的待回应项，只对当前列出的 ref 用 respond。',
+    };
+  if (
+    /^obligation:(?:unknown|already-fulfilled|not-your-debt|not-your-claim|money-and-goods-are-settled-not-confirmed)\b/u.test(
+      error,
+    )
+  )
+    return {
+      next: '这份欠条/债务当前不是这个状态或不是对你的（可能已结清/已确认/不是你的）。看简报【待你回应】/利害账或 look 的当前待回应项；不要照抄旧笔记里的 ref。',
+    };
+  if (error === 'goods-not-handed-over' || error === 'not-enough-money')
+    return {
+      next:
+        error === 'not-enough-money'
+          ? '你账上现金不够当场付这一笔；现在不要重复 accept，可以 respond decline/还价，或等有钱再走菜单答应。'
+          : '当场钱货交接现在办不成（对方在睡觉/上班/在路上、不在同一处，或货不够）。先别重复 accept：看 brief/look 的【待你回应】说明；等双方同处且对方有空有货再答应，或先拒绝/还价。',
+    };
+  if (
+    error === 'routine-overlap' ||
+    error === 'routine-spec-incomplete' ||
+    error === 'routine-limit'
+  )
+    return {
+      next:
+        error === 'routine-overlap'
+          ? '接受这份排班后会和你的现有习惯时间重叠，现在接受不了；不要重复 accept，可拒绝或改约时间。'
+          : error === 'routine-limit'
+            ? '你的习惯数已到上限，先取消/暂停一条旧习惯再接受；不要重复 accept。'
+            : '这份排班的钟点/字段不全，接受不了；提醒对方按 HH:MM 重提，或先拒绝。',
     };
   if (error === 'agreement:employ-at-a-firm-you-run')
     return {

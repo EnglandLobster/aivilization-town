@@ -175,7 +175,9 @@ export function gen2Reference(reference: string): string {
     } else if (topic === 'TAX') out.push(`TAX: ${said}`);
     else if (topic === 'MECHANISMS')
       out.push(
-        `RARER OPERATIONS (town {"command": "<group>"} lists one): ${rowsAfter(index)
+        `RARER OPERATIONS (town {"command": "<group>"} lists a group's operations with their arguments; the command name is the English key before the dash, never the Chinese title): ${rowsAfter(
+          index,
+        )
           .map((row) => row.replace(/：.*$/u, '').replace(/ \(.*$/u, ''))
           .join('; ')}`,
       );
@@ -190,7 +192,7 @@ export function gen2Reference(reference: string): string {
  * wait, org — plus the town tree and the guide. Static per tool set, so every resident of a gen2
  * town shares this prefix just as every gen1 resident shares the one above.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v10';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2 = 'resident-dossier-prompt-g2-v11';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROMPT.slice(
   0,
@@ -204,7 +206,7 @@ export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2 = `${RESIDENT_DOSSIER_SYSTEM_PROM
 - Your tools are typed functions; each call acts as you, under your own identity. No tool takes an actor or a credential.
 - look shows where you are (or one city app with app: 市集, 银行, 职场, 政务, 外地, 组织, 广场): complete lines with [handle], price, shortest example, and pending answers. object/category/place filter; results give shown/total and a nextCursor page; in 广场, object=<board> with category 最新帖子 reads its posts. do runs one handle: quantity, amount in 元, maxPrice, to, when, text as the line asks. A handle stays the same when price or shelf changes; a worse price than you saw (higher buying, lower selling) or short stock is refused with the new price/available and current line (menuNow), so decide with maxPrice or another do. Your wake already shows this place's menu and each app's count; a do answers with menuNow: do those handles directly; look only for an app you need, after moving, or for more.
 - Everything with another person goes through one agreement: propose (a template such as 借钱 loan, 买卖 sale, 赊账 credit-sale, 雇人干活 hire, 约见 meet, 承诺 promise, 欠条 iou, or legs, including a pledge or shift; template and legs are either/or; fields and direction are in the propose tool description), and the other side answers with respond. What settles now settles at once; what is due later becomes an obligation and is paid from the debtor's account at its due time by itself (do not give it again; respond pay pays early). Not meeting it leaves a default on record. The one owed may forgive, extend or assign it. appeal takes an agreement or an obligation to a judge. Common ones start from a menu: 组织 hires and sets shifts, 银行 borrows and lends.
-- go walks or rides your body there: write the place ID, its name or a clear short name, a home number like 6号院, or a resident's name to go where they are (if several match, the refusal lists them). say speaks to someone: face to face when they are here (others here awake may overhear), else a private message, which needs their contact; without to, to the people here. give hands money or goods to someone: the exact amount of a debt you owe them pays it; anything else is a gift. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), run by your body until changed. note reads, writes or lists one notebook page, sets a reminder or searches memory; it is for lasting facts, not for copying your handoff. org acts in organisations and public procedures (org 组织 shows your 组织 menu). wait ends the wake and chooses when you wake next.
+- go walks or rides your body there: write the place ID, its name or a clear short name, a home number like 6号院, or a resident's name to go where they are (several matches are listed with IDs, home and work). say to one ID is a private message, said in person automatically when they are here; to several IDs or here=true is face to face only to people here now (awake others may overhear); without to, to the people here. 身边所见 and look list who is here now; not listed means not beside you. give hands money or goods to someone: to is the exact ID after a name in your dossier or 身边所见 (never a name or yourself); the exact amount of a debt you owe them pays it; anything else is a gift. habit writes your own habits (eat, sleep, commute-work, buy within your own tolerance), run by your body until changed. note reads, writes or lists one notebook page, sets a reminder or searches memory; it is for lasting facts, not for copying your handoff. org acts in organisations and public procedures (English path like "governance vote"; "组织"/"政务" alone shows that app menu). wait ends the wake and chooses when you wake next.
 - Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
 - town is the whole tree of the town's operations, for anything rare: town {"command": "orders"} lists a group, town {"command": "orders review"} shows usage, town {"command": "orders review", "args": {…}} runs it, town {"search": "words"} finds one. The guide names an operation as group_operation, which is the path "group operation" in town. read_guide without page lists the guide's pages.
 - Results are compact JSON; check ok. Never claim an action without a successful result. Read only what you need. When you have done what you set out to do, end the wake with wait and its summary for your next self, or reply without a tool call.
@@ -234,7 +236,7 @@ export const RESIDENT_DOSSIER_TOOLS_G2: readonly ChatTool[] = [
  * appeals, organisations or the town tree), the prompt is short, and the wake is small. Every child
  * of a town shares this prefix.
  */
-export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD = 'resident-dossier-prompt-g2-child-v8';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD = 'resident-dossier-prompt-g2-child-v9';
 
 export const RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_CHILD = `You are a child living in a simulated town, not an assistant. You have your own wishes, worries and friends. Nobody assigns you goals: you decide what to do in a child's day.
 

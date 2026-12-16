@@ -582,19 +582,33 @@ function hereLines(
       str(person.activityStage),
     ]),
   );
-  const lines =
-    people.length === 0
-      ? []
-      : [
-          `在这里的人（按到场先后，共 ${total} 人）：${people
-            .map((person) => {
-              const id = txt(person.id);
-              const doing = stage.get(id);
-              const crying = person.crying === 'hungry' ? '（饿得直哭）' : '';
-              return `${nameOf(id)}${doing === undefined ? '' : `（${doing}）`}${crying}`;
-            })
-            .join('、')}`,
+  // Not-listed people are not beside you (except when the context cap showed only the first
+  // names, in which case say so and point to look for the complete list): say to someone here
+  // works to their face, say to someone absent goes as a private message.
+  let lines: string[];
+  if (people.length === 0)
+    lines =
+      total === 0
+        ? [
+            '在这里的人：0 人（此刻身边没有别人；要当面说话得走到对方所在处，否则给有联系方式的人发私信）',
+          ]
+        : [`在这里的人：共 ${total} 人（名单未显示，用 look 看在场名单）`];
+  else {
+    const shown = people
+      .map((person) => {
+        const id = txt(person.id);
+        const doing = stage.get(id);
+        const tags = [
+          ...(doing !== undefined && doing !== 'idle' ? [doing] : []),
+          ...(person.crying === 'hungry' ? ['饿得直哭'] : []),
         ];
+        return `${nameOf(id)}${tags.length === 0 ? '' : `[${tags.join('，')}]`}`;
+      })
+      .join('、');
+    lines = [
+      `${total > people.length ? `在这里的人（按到场先后，共 ${total} 人，名单只列前 ${people.length} 位；全部在场名单用 look）` : `在这里的人（按到场先后，共 ${total} 人；不在名单上的此刻不在你身边）`}：${shown}`,
+    ];
+  }
   if (nearby !== undefined) {
     const counters = list(nearby.counters).map((item) => oneLine(txt(item.summary ?? '')));
     const posts = list(nearby.publicPosts).map((item) => oneLine(txt(item.summary ?? '')));

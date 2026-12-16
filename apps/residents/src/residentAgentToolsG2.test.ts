@@ -2,10 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_G2 } from './residentAgentPrompt';
 import {
   RESIDENT_AGENT_TOOLS_G2,
+  executeResidentAgentTool,
   residentAgentToolsFor,
   RESIDENT_AGENT_TOOLS,
 } from './residentAgentTools';
-import { G2_RESIDENT_TOOLS, g2Call } from './residentAgentToolsG2';
+import { G2_RESIDENT_TOOLS, executeG2Tool, g2Call } from './residentAgentToolsG2';
 import { prepareTownCommand } from './townCommandTree';
 
 describe('generation-2 resident tools', () => {
@@ -154,7 +155,8 @@ test('look filtering aliases, propose template details and no copyable fake hand
   const text = JSON.stringify(G2_RESIDENT_TOOLS);
   expect(text).not.toContain('hk3x97q');
   // No stale town-prefix example that residents copy into give/say/give IDs.
-  expect(text).not.toContain('g2-r07');
+  expect(text).not.toContain('g2-r');
+  expect(text).not.toContain('g2-dp');
   const note = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'note')!;
   expect(note.description).not.toContain('交接');
   expect(note.description).not.toContain('查全文');
@@ -172,4 +174,79 @@ test('look filtering aliases, propose template details and no copyable fake hand
   const lookProps = (look.parameters as { properties?: Record<string, unknown> }).properties ?? {};
   for (const field of ['object', 'category', 'place', 'cursor', 'limit'])
     expect(lookProps).toHaveProperty(field);
+});
+
+test('say explains private message vs face-to-face; old IDs are named on read and refused without copying', async () => {
+  const say = G2_RESIDENT_TOOLS.find((tool) => tool.name === 'say')!;
+  expect(say.description).toContain('private message');
+  expect(say.description).toContain('do not set here=true');
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const note = await executeG2Tool('note', { key: 'self' }, connection, () =>
+    Promise.resolve({
+      ok: true,
+      data: { items: [{ key: 'self', statement: '我丈夫 g2-r07 在磨坊。' }] },
+    }),
+  );
+  const noteJson = JSON.parse(note.content) as { hint?: string };
+  expect(noteJson.hint).toContain('旧版居民编号');
+  const give = await executeG2Tool('give', { to: 'g2-r03', amount: '10 元' }, connection, () =>
+    Promise.resolve({ ok: false, error: 'invalid-transfer' }),
+  );
+  const refused = JSON.parse(give.content) as { next?: string; hint?: string };
+  expect(refused.next).not.toContain('g2-r');
+  expect(refused.hint).toContain('旧版居民编号');
+});
+
+test('a mechanism group with an unknown operation lists its operations and related paths', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const listing = {
+    operations: [
+      { name: 'custody.read', group: 'justice', description: 'Read custody accounts.' },
+      { name: 'custody.release', group: 'justice', description: 'Release custody.' },
+      { name: 'ledger.statement', group: 'enterprise', description: 'Read the ledger.' },
+    ],
+  };
+  const calls: string[] = [];
+  const invoke = ((request: { name: string }) => {
+    calls.push(request.name);
+    if (request.name === 'feature.invoke') return Promise.resolve({ ok: true, data: listing });
+    if (request.name === 'affordances.look')
+      return Promise.resolve({ ok: true, data: { app: '政务', menu: [] } });
+    return Promise.resolve({ ok: false, error: 'unexpected-call' });
+  }) as never;
+  const missing = await executeResidentAgentTool(
+    { name: 'town', arguments: JSON.stringify({ command: 'justice cases' }) },
+    connection,
+    invoke,
+    { toolSet: 'gen2' },
+  );
+  expect(missing.ok).toBe(false);
+  expect(missing.content).toContain('justice is a group of this town');
+  expect(missing.content).toContain('custody.read');
+  expect(missing.content).toContain('Related operations elsewhere');
+  const chinese = await executeResidentAgentTool(
+    { name: 'town', arguments: JSON.stringify({ command: '企业组织' }) },
+    connection,
+    invoke,
+    { toolSet: 'gen2' },
+  );
+  expect(chinese.ok).toBe(true);
+  expect(chinese.content).toContain('ledger.statement');
+  const searched = await executeResidentAgentTool(
+    { name: 'town', arguments: JSON.stringify({ command: 'search vote' }) },
+    connection,
+    invoke,
+    { toolSet: 'gen2' },
+  );
+  expect(searched.ok).toBe(true);
+  expect(searched.content).toContain('governance vote');
+  const org = await executeResidentAgentTool(
+    { name: 'org', arguments: JSON.stringify({ command: '政务' }) },
+    connection,
+    invoke,
+    { toolSet: 'gen2' },
+  );
+  expect(org.ok).toBe(true);
+  expect(org.content).toContain('"app":"政务"');
+  expect(calls).toContain('affordances.look');
 });

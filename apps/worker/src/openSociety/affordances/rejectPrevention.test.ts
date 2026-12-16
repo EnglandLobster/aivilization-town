@@ -44,6 +44,34 @@ const waitingOf = (runtime: OpenSocietyRuntime, actorId: string, requestId: stri
   return (look.data as { waitingForYou?: string[] }).waitingForYou ?? [];
 };
 
+test('governance refusals say what to read next and list standing candidates', () => {
+  const runtime = fresh();
+  const [adult] = adultPair(runtime);
+  runtime.beginTurn(adult);
+  const missing = runtime.invoke(adult, {
+    name: 'governance.read',
+    arguments: { id: 'do-missing-proposal' },
+    requestId: 'gov-missing',
+  });
+  expect(missing.ok).toBe(false);
+  expect(missing.error).toBe('public-proposal-not-found');
+  expect((missing.data as { next?: string } | null)?.next).toContain('governance list');
+  const offices = runtime.state.world.publicGovernance?.authority.offices;
+  expect(offices).toBeDefined();
+  const office = offices!.offices[0]!.id;
+  const elect = runtime.invoke(adult, {
+    name: 'governance.elect',
+    arguments: { office, candidate: 'not-a-resident' },
+    requestId: 'gov-elect',
+  });
+  expect(elect.ok).toBe(false);
+  expect(elect.error).toBe('public-office-candidate-not-standing');
+  const data = elect.data as { next?: string; candidates?: unknown[] } | null;
+  expect(data?.next).toContain('candidates');
+  expect(Array.isArray(data?.candidates)).toBe(true);
+  runtime.finishTurn(adult, { summary: 'tested' });
+});
+
 test('an open offer whose handover cannot happen now is explained, offers no accept handle, and becomes acceptable once they meet', () => {
   const runtime = fresh();
   const [seller, buyer] = adultPair(runtime);

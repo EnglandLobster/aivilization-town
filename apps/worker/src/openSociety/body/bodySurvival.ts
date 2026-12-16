@@ -12,6 +12,7 @@
 import {
   commoditySatietyRecovery,
   isAgentOnOutwork,
+  isResidentPresent,
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
@@ -80,6 +81,7 @@ function isAgentBlocked(state: OpenSocietyState, actorId: string): boolean {
   const now = state.world.clock.now;
   if (state.world.transitByAgent?.[actorId] !== undefined) return true;
   if (isAgentOnOutwork(state.world, actorId)) return true;
+  if (!isResidentPresent(state.world, actorId)) return true;
   const activity = state.world.activityTimeByAgent[actorId];
   return activity !== undefined && activity.availableAt > now;
 }

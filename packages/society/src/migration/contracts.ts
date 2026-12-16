@@ -12,6 +12,13 @@
 
 export const INTER_TOWN_MIGRATION_VERSION = 'inter-town-migration-v1' as const;
 
+/**
+ * Appended optional journey marker: the traveller's simulated body travels with the journey.
+ * A town that still keeps an older record replaces its physiology from `person` on arrival;
+ * journeys committed before this marker keep their historical projection unchanged.
+ */
+export const INTER_TOWN_BODY_TRANSFER_VERSION = 'inter-town-body-v1' as const;
+
 /** `settle` moves registration; `sojourn` keeps it and works away, free to return. */
 export const MIGRATION_MODES = ['settle', 'sojourn'] as const;
 export type MigrationMode = (typeof MIGRATION_MODES)[number];
@@ -68,6 +75,12 @@ export type MigrationJourney = {
    * on journeys committed before it existed and when the notebook is empty.
    */
   readonly notebook?: readonly MigrantNotebookPage[];
+  /**
+   * Appended optional marker (inter-town-body-v1): the town they leave has settled their body up
+   * to departure (any local rest ended there), and the town they reach restores `person.physiology`
+   * when it already has a record for them. Absent on older journeys, whose replay stays unchanged.
+   */
+  readonly bodyTransfer?: typeof INTER_TOWN_BODY_TRANSFER_VERSION;
 };
 
 /** One notebook page a traveller carries: the resident's own words, never a town fact. */

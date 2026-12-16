@@ -18,7 +18,11 @@
  * Sleep is the ordinary `AgentSleep` command: recovery, the busy time and everything else is the
  * world's own rule. Never runs outside a generation-2 town (the runtime gates on `childhood`).
  */
-import { isAgentOnOutwork, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  isAgentOnOutwork,
+  isResidentPresent,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
 
@@ -82,6 +86,7 @@ export function bodySleepForResident(input: {
   if (
     state.world.transitByAgent?.[residentId] !== undefined ||
     isAgentOnOutwork(state.world, residentId) ||
+    !isResidentPresent(state.world, residentId) ||
     (activity !== undefined && activity.availableAt > now) ||
     state.world.residentRest.activeByActor[residentId] !== undefined ||
     agent.locationId === null

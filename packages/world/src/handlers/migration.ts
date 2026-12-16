@@ -15,8 +15,10 @@ import { CIV_ENVELOPE_VERSION, civEnvelopeId, createEventEnvelope } from '@aivil
 import type { CivEnvelope } from '@aivilization/sim-core';
 import type { TownGazette } from '@aivilization/governance';
 import {
+  INTER_TOWN_BODY_TRANSFER_VERSION,
   decideDeparture,
   decideInterTownArrival,
+  interruptResidentRest,
   migrationFareCents,
   migrationJourneyTimes,
   portableDigest,
@@ -262,6 +264,7 @@ export function residentDepartureEvent(
     portableDigest: portableDigest(portable),
     memorySummary: input.memorySummary,
     person: input.person,
+    bodyTransfer: INTER_TOWN_BODY_TRANSFER_VERSION,
     ...(input.notebook === undefined || input.notebook.length === 0
       ? {}
       : { notebook: input.notebook }),
@@ -373,4 +376,41 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
     },
   });
   return { event, admitted: false, journey };
+}
+
+/**
+ * A traveller leaving this town stops any rest still in progress at the departure boundary; a
+ * session cannot stay active while home settlement is paused, or its first resumed interval would
+ * start after its recorded progress. Other in-town activities need the place they happen at, so
+ * the station departure already excludes an active study, work or construction session.
+ */
+export function residentTownAbsenceEvents(input: {
+  readonly projection: WorldProjection;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly actorId: string;
+}): WorldEvent[] {
+  const state = input.projection.residentRest;
+  const id = state?.activeByActor[input.actorId];
+  const session = id ? state?.sessions[id] : undefined;
+  if (!state || !id || !session) return [];
+  const stopped = interruptResidentRest({
+    state,
+    actorId: input.actorId,
+    id,
+    expectedRevision: session.revision,
+    at: input.projection.clock.now,
+  });
+  if (!stopped.accepted) throw Error(stopped.reason);
+  return stopped.events.map((rest, index) =>
+    createEventEnvelope({
+      id: `${input.requestId}:town-absence-rest:${index}`,
+      simulationId: input.simulationId,
+      sequence: input.nextSequence + index,
+      occurredAt: input.projection.clock.now,
+      type: 'ResidentRestSessionChanged',
+      payload: { previousRevision: rest.previousRevision, session: rest.session },
+    }),
+  );
 }

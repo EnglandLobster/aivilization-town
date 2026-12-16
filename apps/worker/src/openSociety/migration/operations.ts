@@ -16,6 +16,7 @@ import {
   type MigrationMode,
 } from '@aivilization/society';
 import {
+  applyWorldEvent,
   civNeighbours,
   civPopulationOf,
   civRouteTo,
@@ -26,6 +27,7 @@ import {
   readCivPresence,
   receivedGazette,
   residentDepartureEvent,
+  residentTownAbsenceEvents,
   type CivFederationTerms,
 } from '@aivilization/world';
 import {
@@ -35,6 +37,7 @@ import {
 } from '../featureOperations/catalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { residentIdentity } from '../residentIdentity';
+import { bodyStateWithIntent, finishIntent } from '../body/bodyContract';
 import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
@@ -179,12 +182,33 @@ function departure(
   });
   if (decision.kind === 'refused') return refuse(decision.reason);
   const { journey } = decision;
+  const at = context.state.world.clock.now;
+  const afterDeparture = applyWorldEvent(context.state.world, decision.event);
+  const absenceEvents = residentTownAbsenceEvents({
+    projection: afterDeparture,
+    simulationId: context.manifest.simulationId,
+    requestId: context.requestId,
+    nextSequence: context.state.worldSequence + 2,
+    actorId: context.actorId,
+  });
+  const resident = context.state.residents[context.actorId];
+  const intent = resident?.body?.intent;
+  const bodyIntentEnded =
+    resident !== undefined && intent?.status === 'active'
+      ? [
+          {
+            ...resident,
+            body: bodyStateWithIntent(resident.body, finishIntent(intent, 'exited', at)),
+          },
+        ]
+      : [];
   return {
     kind: 'commit',
     capability: returning ? 'migrate.return' : 'migrate.depart',
     effects: {
-      worldEvents: [decision.event],
-      experiences: [departureExperience(journey, context.requestId, context.state.world.clock.now)],
+      worldEvents: [decision.event, ...absenceEvents],
+      ...(bodyIntentEnded.length === 0 ? {} : { residents: bodyIntentEnded }),
+      experiences: [departureExperience(journey, context.requestId, at)],
     },
     data: {
       journeyId: journey.journeyId,

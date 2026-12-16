@@ -15,6 +15,7 @@
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { assertTownGazette } from '@aivilization/governance';
 import {
+  INTER_TOWN_BODY_TRANSFER_VERSION,
   portableDigest,
   recognizeInitialQualification,
   type EducationLevel,
@@ -156,12 +157,17 @@ export function applyInterTownMigrationEvent(
         throw new Error('migration-arrival-location');
       let agents = projection.agents;
       if (existing !== undefined) {
+        const carriedBody =
+          journey.bodyTransfer === INTER_TOWN_BODY_TRANSFER_VERSION && journey.person !== undefined
+            ? { physiology: { ...journey.person.physiology } }
+            : {};
         agents = {
           ...agents,
           [journey.actorId]: {
             ...existing,
             locationId: asLocationId(location),
             balance: existing.balance + journey.cashCents,
+            ...carriedBody,
           },
         };
       } else {

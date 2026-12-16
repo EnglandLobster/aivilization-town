@@ -1,3 +1,4 @@
+import { isAgentOnOutwork, isResidentPresent } from '@aivilization/world';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import type { BodyIntent, BodyStopReason } from './bodyTypes';
@@ -70,6 +71,7 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
     const resident = state.residents[actorId];
     const intent = resident?.body?.intent;
     if (resident === undefined || intent === undefined || intent.status !== 'active') return;
+    if (isAgentOnOutwork(state.world, actorId) || !isResidentPresent(state.world, actorId)) return;
     const now = state.world.clock.now;
     const live =
       resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];

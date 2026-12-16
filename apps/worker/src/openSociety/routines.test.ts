@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { readCivPresence, writeCivPresence } from '@aivilization/world';
 import type { MaterialStock } from '@aivilization/materials';
 import { ToolRefusal } from './arguments';
 import { digest } from './journal';
@@ -214,6 +215,18 @@ function town() {
     for (const effects of applied) next = applyOpenSocietyEffects(next, effects);
     return next;
   };
+  const setPresence = (actorId: string, present: boolean) => {
+    const residents = { ...(readCivPresence(state.world)?.residents ?? {}) };
+    if (present) delete residents[actorId];
+    else
+      residents[actorId] = {
+        status: 'away',
+        townId: 'other-town',
+        journeyId: `journey-${actorId}`,
+        since: state.world.clock.now,
+      };
+    state = { ...state, world: writeCivPresence(state.world, { residents }) };
+  };
   return {
     manifest,
     a,
@@ -230,6 +243,7 @@ function town() {
     setMarket,
     setStock,
     replay,
+    setPresence,
   };
 }
 
@@ -764,6 +778,20 @@ test('an overnight window keeps the previous day key until its wake time', () =>
     DAY,
   )!;
   expect(next).toMatchObject({ key: 'day-1', status: 'future', dueAt: at(1, 22) });
+});
+
+test('a resident away from town fires no routine until returning', () => {
+  const t = town();
+  t.setRoutines(t.a, [routine(t.a, 'sleep-own', sleep())]);
+  t.setNow(at(1, 22));
+  t.setPresence(t.a, false);
+  t.fire();
+  expect(t.commits()).toHaveLength(0);
+  expect(t.state().residents[t.a]!.body?.intent).toBeUndefined();
+
+  t.setPresence(t.a, true);
+  t.fire();
+  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
 });
 
 test('the Wave 2 routine catalog slice and its declarations stay in step', () => {

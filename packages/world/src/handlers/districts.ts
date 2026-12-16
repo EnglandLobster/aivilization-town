@@ -72,6 +72,12 @@ export type CityMigrant = {
     readonly wagePerDay: number;
     readonly from: number;
     readonly to?: number;
+    /** Whole contract days already settled (paid or recorded as arrears). */
+    readonly settledDays?: number;
+    /** Whole days whose wage could not be paid when due. */
+    readonly unpaidDays?: number;
+    /** Unpaid migrant wages accumulated for this contract, in cents. */
+    readonly arrearsCents?: number;
   }[];
   readonly housing?: {
     readonly landlordId: string;

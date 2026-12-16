@@ -364,7 +364,7 @@ export const GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS: readonly Gen2LoopDefinition[] =
         step: '托运人从外地买 1 份大米作为货物',
         app: '外地',
         more: true,
-        match: /^从外地买 大米，/u,
+        match: /^(?:【[^】]+】)?从外地买 大米，/u,
         quantity: '1',
       });
       if (!bought.ok) return { ok: false, step: '买货物', reason: 'buy-goods-failed' };

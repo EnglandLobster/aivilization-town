@@ -12,6 +12,7 @@ import {
   type WorldEnterpriseState,
 } from '@aivilization/world';
 import type { Affordance, AffordanceContext, AffordanceProvider } from './affordances';
+import { materialCostFacts } from './sourcing';
 
 const HOUR_MS = 3_600_000;
 
@@ -129,10 +130,15 @@ export function factoryLineWorkAffordances(input: {
         : preview.session.workMs / batches;
     const minutes = perBatchMs / 60_000;
     if (resolved.kind === 'definition') {
+      const materials: Record<string, number> = {};
+      for (const slot of resolved.method.inputs) {
+        const good = slot.requirement.preferredDefinitionId ?? slot.slotId;
+        materials[good] = (materials[good] ?? 0) + slot.requirement.quantity;
+      }
       out.push({
         identity: ['make-line', firm.enterpriseId, handle.lineId],
         snapshot: [handle.lineId, Math.min(batches, 9999), Math.max(1, Math.round(perBatchMs))],
-        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做「${resolved.displayName}」（产线 ${handle.lineId}；${minutes < 1 ? '不到 1' : short(minutes)} 分钟一批；现有料够做 ${batches} 批，约 ${Math.round(HOUR_MS / 60_000)} 分钟起按班出货）：4 小时（数量写小时数）`,
+        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做「${resolved.displayName}」（产线 ${handle.lineId}；每份料本：${materialCostFacts(c, materials, { asEnterpriseId: firm.enterpriseId })}；${minutes < 1 ? '不到 1' : short(minutes)} 分钟一批；现有料够做 ${batches} 批，约 ${Math.round(HOUR_MS / 60_000)} 分钟起按班出货）：4 小时（数量写小时数）`,
         needs: 'quantity',
         call: ({ quantity }) => ({
           name: 'world.work',
@@ -150,7 +156,7 @@ export function factoryLineWorkAffordances(input: {
       out.push({
         identity: ['make-line', firm.enterpriseId, handle.lineId],
         snapshot: [handle.lineId, Math.min(batches, 9999), Math.max(1, Math.round(perBatchMs))],
-        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(outputs)}（产线 ${handle.lineId}；每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${batches} 份）：4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
+        label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(outputs)}（产线 ${handle.lineId}；每份要 ${goodsText(recipe.inputs)}；每份料本：${materialCostFacts(c, recipe.inputs, { asEnterpriseId: firm.enterpriseId })}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${batches} 份）：4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
         needs: 'quantity',
         call: ({ quantity }) => ({
           name: 'world.work',

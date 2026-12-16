@@ -69,6 +69,8 @@ import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } fr
 import { g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
+import { withG2Transfers } from './transfers';
+import { withG2TimberOpening } from './timber';
 import { withG2EbikeGoods, withG2EbikeOpening, COUNTY_G2_EBIKE_TERMS } from './ebike';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
@@ -472,9 +474,10 @@ export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening 
         : resident,
     ),
   });
+  const withTimber = withG2TimberOpening(stateOwned);
   return withG2ValueLevelOpening(
     withoutFakeServiceOpening(
-      withStreetRentDefaults(withG2EbikeOpening(withG2OpeningTune(stateOwned, seed), seed)),
+      withStreetRentDefaults(withG2EbikeOpening(withG2OpeningTune(withTimber, seed), seed)),
     ),
   );
 }
@@ -693,8 +696,11 @@ export function countyTownG2DefinitionFor(
   if (n !== FISHBOWL_SIZE) {
     const opening = countyG2Opening(n, seed);
     const id = COUNTY_G2_DEFINITION_ID;
-    const v3 = withoutFakeServiceGoods(
-      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+    const v3 = withG2Transfers(
+      withoutFakeServiceGoods(
+        countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+      ),
+      opening,
     );
     const band = countyBandPublicEmployment(v3, opening);
     const spatial = g2Spatial(v3.spatial, n, opening);
@@ -747,8 +753,11 @@ export function countyTownG2DefinitionFor(
   const opening = withG2ValueLevelOpening(withoutFakeServiceOpening(rawFishbowl.opening));
   const idOfRole = rawFishbowl.idOfRole;
   const id = COUNTY_G2_DEFINITION_ID;
-  const v3 = withoutFakeServiceGoods(
-    countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+  const v3 = withG2Transfers(
+    withoutFakeServiceGoods(
+      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id),
+    ),
+    opening,
   );
   const circumstances = fishbowlCircumstances(opening, idOfRole, seed);
   const base = g2SectorTax(g2Economy(v3));

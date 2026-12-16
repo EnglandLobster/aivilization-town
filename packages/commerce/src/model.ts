@@ -251,6 +251,8 @@ export type CommerceState = {
   orders: Readonly<Record<string, Order>>;
   requests: Readonly<Record<string, PaymentRequest>>;
   deposits: Readonly<Record<string, Deposit>>;
+  /** Direct resident payments and payment-request shares, readable by both parties. */
+  receipts?: Readonly<Record<string, PaymentReceipt>>;
   /** market-street-v1: places of sale, on-site service and reviews. */
   market?: MarketStreetState;
   /** order-settlement-v2; absent: delivered orders wait for the buyer (v1). */
@@ -270,6 +272,15 @@ export type CommerceState = {
     readonly quantity: number;
   }[];
 };
+/** A receipt both the payer and the payee can read: a direct resident-to-resident payment. */
+export type PaymentReceipt = {
+  readonly id: string;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly amount: number;
+  readonly note: string;
+  readonly at: number;
+};
 export type CommerceEvent =
   | {
       type: 'CommerceEnabled';
@@ -286,6 +297,7 @@ export type CommerceEvent =
   | { type: 'OfferChanged'; offer: Offer }
   | { type: 'OrderChanged'; order: Order }
   | { type: 'PaymentRequestChanged'; request: PaymentRequest }
+  | { type: 'PaymentReceiptRecorded'; receipt: PaymentReceipt }
   | { type: 'DepositChanged'; deposit: Deposit }
   | { type: 'MarketReviewPosted'; review: MarketReview }
   | { type: 'MarketReviewReplied'; review: MarketReview };
@@ -735,6 +747,24 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
     case 'PaymentRequestChanged':
       check(s.requests[e.request.id]?.revision, e.request.revision);
       return { ...s, requests: { ...s.requests, [e.request.id]: e.request } };
+    case 'PaymentReceiptRecorded': {
+      const r = e.receipt;
+      if (
+        !r ||
+        typeof r.id !== 'string' ||
+        r.id.length === 0 ||
+        typeof r.fromId !== 'string' ||
+        typeof r.toId !== 'string' ||
+        !Number.isFinite(r.amount) ||
+        r.amount <= 0 ||
+        typeof r.note !== 'string' ||
+        !Number.isFinite(r.at) ||
+        r.at < 0
+      )
+        throw new Error('invalid-payment-receipt');
+      if (s.receipts?.[r.id] !== undefined) throw new Error('payment-receipt-duplicate');
+      return { ...s, receipts: { ...(s.receipts ?? {}), [r.id]: r } };
+    }
     case 'DepositChanged':
       check(s.deposits[e.deposit.id]?.revision, e.deposit.revision);
       return { ...s, deposits: { ...s.deposits, [e.deposit.id]: e.deposit } };

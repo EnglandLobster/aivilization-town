@@ -32,7 +32,10 @@ export const G2_LABOUR_MINUTES: Readonly<Record<string, number>> = {
   'grow-soy': 11,
   'raise-pig': 8,
   'raise-hens': 8,
-  'log-timber': 720,
+  // A woodlot hand with a small saw and hand cart fells and hauls one cubic metre in about half a
+  // working day; 12h (720) exceeded the 8h maximum work shift, so no generation-2 hand could ever
+  // start the batch and the north-slope timber farm opened unable to produce a log.
+  'log-timber': 240,
   'dig-sand': 6,
   'dig-clay': 6,
   'generate-electricity': 0.01,

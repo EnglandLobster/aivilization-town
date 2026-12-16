@@ -329,11 +329,66 @@ export function applyW3CityEvent(
       const payload = event.payload;
       const migrant = migrantOf(city, payload.visitorId, type);
       const next = applyCityTransaction(projection, payload.transaction, type);
+      const contract = migrant.employments.find(
+        (employment) => employment.contractId === payload.contractId,
+      );
+      const days =
+        payload.days !== undefined && Number.isSafeInteger(payload.days) && payload.days >= 1
+          ? payload.days
+          : contract !== undefined &&
+              contract.wagePerDay > 0 &&
+              Number.isFinite(payload.amount / contract.wagePerDay)
+            ? Math.max(1, Math.round(payload.amount / contract.wagePerDay))
+            : undefined;
+      const employments =
+        days === undefined
+          ? migrant.employments
+          : migrant.employments.map((employment) =>
+              employment.contractId === payload.contractId
+                ? { ...employment, settledDays: (employment.settledDays ?? 0) + days }
+                : employment,
+            );
       return writeW3CityProjection(
         next,
         withMigrant(city, {
           ...migrant,
+          employments,
           walletBalance: migrant.walletBalance + walletDelta(payload.transaction, migrant.walletId),
+        }),
+      );
+    }
+    case 'MigrantWageArrearsRecorded': {
+      const payload = event.payload;
+      const migrant = migrantOf(city, payload.visitorId, type);
+      const employment = migrant.employments.find(
+        (entry) => entry.contractId === payload.contractId,
+      );
+      if (employment === undefined) throw new Error(`w3-city-unknown-employment:${type}`);
+      const arrearsBefore = employment.arrearsCents ?? 0;
+      if (
+        !Number.isSafeInteger(payload.days) ||
+        payload.days < 1 ||
+        !Number.isSafeInteger(payload.amountCents) ||
+        payload.amountCents <= 0 ||
+        payload.totalArrearsCents !== arrearsBefore + payload.amountCents
+      )
+        throw new Error(`w3-city-migrant-arrears-mismatch:${type}`);
+      const employments = migrant.employments.map((entry) =>
+        entry.contractId === payload.contractId
+          ? {
+              ...entry,
+              settledDays: (entry.settledDays ?? 0) + payload.days,
+              unpaidDays: (entry.unpaidDays ?? 0) + payload.days,
+              arrearsCents: payload.totalArrearsCents,
+            }
+          : entry,
+      );
+      return writeW3CityProjection(
+        projection,
+        withMigrant(city, {
+          ...migrant,
+          employments,
+          factRefs: [...migrant.factRefs, event.id],
         }),
       );
     }

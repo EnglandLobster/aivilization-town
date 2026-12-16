@@ -19,6 +19,7 @@ export const W3_CITY_EVENT_TYPES = [
   'MigrantAccessGranted',
   'MigrantEmployed',
   'MigrantWagePaid',
+  'MigrantWageArrearsRecorded',
   'MigrantHoused',
   'MigrantRemitted',
   'NaturalizationClaimed',

@@ -120,12 +120,19 @@ export function planMigrantWage(input: {
   readonly employerId: string;
   readonly days: number;
   readonly paymentId: string;
+  /** Settle this exact contract (daily cadence may pay a contract whose term has closed). */
+  readonly contractId?: string;
 }): MigrantPlan<MigrantWagePaidPayload> {
   const migrant = cityMigrantOf(input.projection, input.visitorId);
   if (migrant === undefined) return { accepted: false, reason: 'migrant:not-in-town' };
-  const employment = migrant.employments.find(
-    (entry) => entry.employerId === input.employerId && entry.to === undefined,
-  );
+  const employment =
+    input.contractId === undefined
+      ? migrant.employments.find(
+          (entry) => entry.employerId === input.employerId && entry.to === undefined,
+        )
+      : migrant.employments.find(
+          (entry) => entry.contractId === input.contractId && entry.employerId === input.employerId,
+        );
   if (employment === undefined) return { accepted: false, reason: 'migrant:not-your-employee' };
   if (!Number.isSafeInteger(input.days) || input.days < 1)
     return { accepted: false, reason: 'migrant:days' };
@@ -140,6 +147,7 @@ export function planMigrantWage(input: {
       employerId: input.employerId,
       contractId: employment.contractId,
       amount,
+      days: input.days,
       transaction: createMoneyTransfer({
         transactionId: `${input.paymentId}:wage`,
         reason: 'nonresident-compensation',

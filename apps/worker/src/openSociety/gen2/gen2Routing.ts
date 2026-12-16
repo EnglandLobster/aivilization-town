@@ -10,7 +10,8 @@
  *   message needs a contact; words to a person beside you do not.
  * - `payments.transfer` to someone the payer owes exactly that amount, on one open money
  *   obligation, pays that obligation (`obligations.settle`): giving a creditor the sum you owe is
- *   paying the debt. Any other amount is a gift, as before.
+ *   paying the debt. Any other amount is a gift, as before. A payment matching an obligation the
+ *   clock auto-settled at this very instant is recognized as already paid below (no second debit).
  */
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { OpenSocietyState } from '../types';

@@ -165,9 +165,9 @@ export type PortTradeSettledV3Payload = {
 };
 
 /**
- * A definition transfer posted (definition-transfers-v1), or an operator's counterfactual
- * intervention (`counterfactual-lab-v1`, kind `intervention`): money from a named outside account
- * into a town account, recorded in the balance of payments as a transfer.
+ * A definition transfer posted (definition-transfers-v1/v2; v2 adds daily rules), or an operator's
+ * counterfactual intervention (`counterfactual-lab-v1`, kind `intervention`): money from a named
+ * outside account into a town account, recorded in the balance of payments as a transfer.
  */
 export type DefinitionTransferPostedPayload = {
   readonly ruleId: string;

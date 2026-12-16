@@ -113,6 +113,35 @@ export function executeCommerceTool(
     if (!data) throw new ToolRefusal('record-not-found');
     return result(data);
   }
+  // A payment matching a money obligation that fell due and was auto-settled at this same instant
+  // must not be debited a second time (lr30: manual give at the exact due tick doubled A308.1).
+  if (
+    name === 'payments.transfer' &&
+    state.agreements !== undefined &&
+    typeof args.targetId === 'string' &&
+    typeof args.amount === 'number'
+  ) {
+    const at = state.world.clock.now;
+    const settled = Object.values(state.agreements.obligations).filter(
+      (o) =>
+        o.debtorId === actorId &&
+        o.creditorId === args.targetId &&
+        o.content.kind === 'money' &&
+        o.content.amountCents === args.amount &&
+        o.status === 'fulfilled' &&
+        o.closedAt === at,
+    );
+    if (settled.length > 0) {
+      return result({
+        transferred: false,
+        alreadySettled: true,
+        obligation: settled[0]!.id,
+        amount: args.amount,
+        to: args.targetId,
+        note: '该笔欠款已在到期时自动扣款结清，本次没有重复扣款',
+      });
+    }
+  }
   let c: CommerceCommand;
   switch (name) {
     case 'offers.publish':
@@ -331,6 +360,10 @@ export function executeCommerceTool(
     next = applyOpenSocietyEffects(next, { worldEvents: meal });
   }
   const after = next.world.residentCommerce!;
+  const paymentReceipt =
+    name === 'payments.transfer'
+      ? after.receipts?.[`commerce-${digest([actorId, requestId]).slice(0, 32)}:receipt`]
+      : undefined;
   const data =
     name === 'orders.review' || name === 'orders.reply'
       ? after.market!.reviews[
@@ -345,7 +378,12 @@ export function executeCommerceTool(
           : group === 'deposits'
             ? after.deposits[id]
             : name === 'payments.transfer'
-              ? { transferred: true, amount: args.amount, to: args.targetId }
+              ? {
+                  transferred: true,
+                  amount: args.amount,
+                  to: args.targetId,
+                  ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
+                }
               : after.requests[id];
   // attested-reviews-v1: the buyer's own completed order is a fact they may review. The receipt
   // only points at it (no rating, no advice), and a town without the policy never sees the key.

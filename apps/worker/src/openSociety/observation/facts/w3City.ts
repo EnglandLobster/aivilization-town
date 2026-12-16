@@ -23,6 +23,7 @@ const W3_CITY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'MigrantAccessGranted',
   'MigrantEmployed',
   'MigrantWagePaid',
+  'MigrantWageArrearsRecorded',
   'MigrantHoused',
   'MigrantRemitted',
   'NaturalizationClaimed',
@@ -230,6 +231,19 @@ export function translateW3CityFact(input: W3TranslateInput): W3TranslateResult 
           subjectId: str(p['visitorId']),
           residentId: str(p['employerId']),
           amount: num(p['amount']),
+        }),
+      );
+      break;
+    case 'MigrantWageArrearsRecorded':
+      facts.push(
+        fact(input, {
+          kind: 'migrant-labour',
+          change: 'wage-arrears',
+          subjectId: str(p['visitorId']),
+          residentId: str(p['employerId']),
+          amount: num(p['amountCents']),
+          quantity: num(p['days']),
+          status: num(p['totalArrearsCents'])?.toString(),
         }),
       );
       break;

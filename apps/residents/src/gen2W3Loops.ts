@@ -638,7 +638,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买建材 ${commodity}×${need - have}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
           quantity: String(need - have),
         });
         if (!buy.ok)
@@ -883,7 +883,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买建材 ${commodity}×${need - have}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
           quantity: String(need - have),
         });
         if (!buy.ok)
@@ -1076,7 +1076,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买建材 ${commodity}×${need - have}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
           quantity: String(need - have),
         });
         if (!buy.ok)
@@ -2074,7 +2074,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
         step: `承运人在外地 App 采购货运燃料 ${vehicle.fuelCommodity}×5`,
         app: '外地',
         more: true,
-        match: new RegExp(`^从外地买 ${vehicle.fuelCommodity}，`, 'u'),
+        match: new RegExp(`^(?:【[^】]+】)?从外地买 ${vehicle.fuelCommodity}，`, 'u'),
         quantity: '5',
       });
       if (!buyFuel.ok) return { ok: false, step: '采购货运燃料', reason: 'fuel-buy-failed' };
@@ -2100,7 +2100,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `托运人在外地 App 备货 ${cargoCommodity}×${2 - haveCargo}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${cargoCommodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${cargoCommodity}，`, 'u'),
           quantity: String(2 - haveCargo),
         });
         if (!buyCargo.ok) return { ok: false, step: '托运人备货', reason: 'cargo-buy-failed' };
@@ -2230,7 +2230,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买试做材料 ${good}×${quantity}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${good}，`, 'u'),
           quantity,
         });
         if (!bought.ok) return { ok: false, step: `采购 ${good}`, reason: 'buy-input-failed' };
@@ -2478,7 +2478,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `乙采购试做材料 ${good}×${quantity}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${good}，`, 'u'),
           quantity,
         });
         if (!bought.ok) return { ok: false, step: `乙采购 ${good}`, reason: 'buy-input-failed' };
@@ -2607,7 +2607,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
       const bought = await h.pickAndDo(buyer, {
         step: `丙在柜台买走「${productName}」`,
         more: true,
-        match: new RegExp(`^买 ${productName}，`, 'u'),
+        match: new RegExp(`^(?:【[^】]+】)?买 ${productName}，`, 'u'),
         quantity: '1',
       });
       if (!bought.ok) return { ok: false, step: '丙买产品', reason: 'buy-failed' };
@@ -2896,7 +2896,7 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买试做材料 ${good}×${quantity}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${good}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${good}，`, 'u'),
           quantity,
         });
         if (!bought.ok) return { ok: false, step: `采购 ${good}`, reason: 'buy-input-failed' };

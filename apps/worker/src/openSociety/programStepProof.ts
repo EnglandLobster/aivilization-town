@@ -45,7 +45,19 @@ export function assertProgramStepEffects(
           occurredAt: authority.at,
           payload: {
             policyVersion: 'resident-commerce-v1',
-            events: [],
+            events: [
+              {
+                type: 'PaymentReceiptRecorded',
+                receipt: {
+                  id: `${transactionId}:receipt`,
+                  fromId: authority.principalId,
+                  toId: String(args.targetId),
+                  amount: Number(args.amount),
+                  note: String(args.note),
+                  at: authority.at,
+                },
+              },
+            ],
             stockTransfers: [],
             transactions: [
               createMoneyTransfer({

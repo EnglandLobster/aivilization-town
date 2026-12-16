@@ -176,7 +176,7 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
         step: '乙从外地买 15 件五金件备料',
         app: '外地',
         more: true,
-        match: /^从外地买 五金件，/u,
+        match: /^(?:【[^】]+】)?从外地买 五金件，/u,
         quantity: '15',
       });
       if (!inventorBought.ok)
@@ -239,6 +239,7 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
       let definitionId: string | undefined;
       let trialBatchId: string | undefined;
       let toolCapability = 0;
+      const successfulTrialIds = new Set<string>();
       for (let attempt = 0; attempt < 12 && trialId === undefined; attempt += 1) {
         const did = await h.pickAndDo(inventor, {
           step: `乙组织 App 试做组装省工工具（第 ${attempt + 1} 次）`,
@@ -259,6 +260,12 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
           return { ok: false, step: '查验工具试做', reason: 'trial-missing' };
         const cap = trial.evaluation.output.coordinates['cap.assemble'] ?? 0;
         if ((trial.evaluation.outcome ?? 'success') === 'failed' || !(cap >= 0.45)) {
+          h.advanceTo(world.clock.now + 2 * 3_600_000 + 60_000);
+          continue;
+        }
+        successfulTrialIds.add(trial.trialId);
+        const held = h.agent(inventor).inventory[trial.definitionId] ?? 0;
+        if (held + 1e-9 < 1) {
           h.advanceTo(world.clock.now + 2 * 3_600_000 + 60_000);
           continue;
         }
@@ -334,7 +341,7 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
       const bought = await h.pickAndDo(contractor, {
         step: '丙在柜台买走乙的「省工工具」',
         more: true,
-        match: /^买 省工工具，/u,
+        match: /^(?:【[^】]+】)?买 省工工具，/u,
         quantity: '1',
       });
       if (!bought.ok) return { ok: false, step: '丙买工具', reason: 'tool-buy-failed' };
@@ -346,16 +353,20 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
           batch.definitionId === definitionId &&
           batch.quantity > 0,
       );
+      const usableToolBatches = contractorBatches.filter(
+        (batch) => (batch.coordinates['cap.assemble'] ?? 0) >= 0.45,
+      );
       const toolBatch =
-        contractorBatches.find((batch) => batch.batchId === trialBatchId) ??
-        contractorBatches.sort((left, right) => left.batchId.localeCompare(right.batchId, 'en'))[0];
+        usableToolBatches.find((batch) => batch.batchId === trialBatchId) ??
+        usableToolBatches.sort((left, right) => left.batchId.localeCompare(right.batchId, 'en'))[0];
       const saleOk =
         toolBatch !== undefined &&
         Math.abs((h.agent(contractor).inventory[definitionId] ?? 0) - 1) < 1e-6 &&
         sellerBefore + 30_000 === h.agent(inventor).balance &&
         buyerBefore - 30_000 === h.agent(contractor).balance &&
         h.moneySupply() === moneyBeforeToolSale &&
-        toolBatch.trialId === trialId &&
+        toolBatch.trialId !== undefined &&
+        successfulTrialIds.has(toolBatch.trialId) &&
         (toolBatch.coordinates['cap.assemble'] ?? 0) >= 0.45;
       h.record(
         '丙买下乙的工具：批次画像与试做来源一起转给丙、货款守恒',
@@ -377,7 +388,7 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `甲外地买建材 ${commodity}×${need - have}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
           quantity: String(need - have),
         });
         if (!buyMaterial.ok)
@@ -508,6 +519,7 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
       );
       const ledgerDuration = ledger?.lines.find((line) => line.kind === 'duration');
       const traceBatch = industryStateOf(afterComplete).batches[toolBatch.batchId];
+      const soldTrialId = toolBatch.trialId;
       const tracedTrial =
         traceBatch?.trialId === undefined
           ? undefined
@@ -518,7 +530,8 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
         ledgerDuration.kind === 'duration' &&
         ledgerDuration.durationMs === expectedDurationMs &&
         traceBatch !== undefined &&
-        traceBatch.trialId === trialId &&
+        soldTrialId !== undefined &&
+        traceBatch.trialId === soldTrialId &&
         tracedTrial !== undefined &&
         tracedTrial.definitionId === definitionId &&
         tracedTrial.evaluation.output.coordinates['cap.assemble'] === capability;

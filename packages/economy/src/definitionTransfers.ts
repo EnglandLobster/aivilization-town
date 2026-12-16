@@ -9,13 +9,18 @@
  */
 
 export const DEFINITION_TRANSFER_VERSION = 'definition-transfers-v1' as const;
-export type DefinitionTransferVersion = typeof DEFINITION_TRANSFER_VERSION;
+export const DEFINITION_TRANSFER_VERSION_V2 = 'definition-transfers-v2' as const;
+export type DefinitionTransferVersion =
+  | typeof DEFINITION_TRANSFER_VERSION
+  | typeof DEFINITION_TRANSFER_VERSION_V2;
 
 export const DEFINITION_TRANSFER_KINDS = ['superior-grant', 'remittance'] as const;
 export type DefinitionTransferKind = (typeof DEFINITION_TRANSFER_KINDS)[number];
 
-export const TRANSFER_CADENCES = ['monthly', 'quarterly', 'annual'] as const;
+export const TRANSFER_CADENCES = ['daily', 'monthly', 'quarterly', 'annual'] as const;
 export type TransferCadence = (typeof TRANSFER_CADENCES)[number];
+/** v1 schedules keep their original cadences; daily is additive in definition-transfers-v2. */
+const V1_TRANSFER_CADENCES = ['monthly', 'quarterly', 'annual'] as const;
 
 /** One rule. Amounts are non-negative magnitudes paid in the town's currency. */
 export type DefinitionTransferRule = {
@@ -89,7 +94,10 @@ export function assertDefinitionTransferRule(rule: DefinitionTransferRule): void
 /** Throws `invalid-definition-transfers:<detail>`. */
 export function assertDefinitionTransferSchedule(schedule: DefinitionTransferSchedule): void {
   if (!isRecord(schedule)) throw new Error('invalid-definition-transfers:shape');
-  if (schedule.version !== DEFINITION_TRANSFER_VERSION)
+  if (
+    schedule.version !== DEFINITION_TRANSFER_VERSION &&
+    schedule.version !== DEFINITION_TRANSFER_VERSION_V2
+  )
     throw new Error(`invalid-definition-transfers:version:${String(schedule.version)}`);
   if (!isName(schedule.currency)) throw new Error('invalid-definition-transfers:currency');
   if (!isArrayOf<DefinitionTransferRule>(schedule.rules))
@@ -98,6 +106,11 @@ export function assertDefinitionTransferSchedule(schedule: DefinitionTransferSch
   for (const rule of schedule.rules) {
     try {
       assertDefinitionTransferRule(rule);
+      if (
+        schedule.version === DEFINITION_TRANSFER_VERSION &&
+        !(V1_TRANSFER_CADENCES as readonly unknown[]).includes(rule.cadence)
+      )
+        throw new Error('invalid-definition-transfer:cadence-daily-requires-v2');
     } catch (error) {
       throw new Error(
         `invalid-definition-transfers:${error instanceof Error ? error.message : String(error)}`,

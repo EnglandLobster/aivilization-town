@@ -217,7 +217,19 @@ export function decideCommerce(
     if (p.balance(a) < c.amount) return no('insufficient-balance');
     return {
       accepted: true,
-      events: [],
+      events: [
+        {
+          type: 'PaymentReceiptRecorded',
+          receipt: {
+            id: `${transactionId}:receipt`,
+            fromId: a,
+            toId: c.targetId,
+            amount: c.amount,
+            note: c.note,
+            at,
+          },
+        },
+      ],
       transactions: [transfer(a, c.targetId, c.amount)],
       stockTransfers: [],
     };
@@ -273,6 +285,17 @@ export function decideCommerce(
             paidBy,
             closed: paidBy.length === r.payers.length,
             revision: r.revision + 1,
+          },
+        },
+        {
+          type: 'PaymentReceiptRecorded',
+          receipt: {
+            id: `${transactionId}:receipt`,
+            fromId: a,
+            toId: r.requesterId,
+            amount: r.amountEach,
+            note: r.description,
+            at,
           },
         },
       ],

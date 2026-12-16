@@ -26,7 +26,7 @@ export const GEN2_DEMAND_LOOPS: readonly Gen2LoopDefinition[] = [
         step: '卖方从外地买 2 件砖备货',
         app: '外地',
         more: true,
-        match: /^从外地买 砖，/u,
+        match: /^(?:【[^】]+】)?从外地买 砖，/u,
         quantity: '2',
       });
       if (!bought.ok) return { ok: false, step: '卖方备货砖', reason: 'seller-stock-failed' };

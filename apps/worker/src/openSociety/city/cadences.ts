@@ -10,6 +10,8 @@
  * - `district-series-month-end`: the same periods' district series with k suppression.
  * - `encounter-realtime`: a bounded look at each shared place records who met whom (at most one
  *   sighting per pair, place and day).
+ * - `migrant-wage-day`: each completed 24-hour migrant employment contract day is paid from the
+ *   employer's own account, or recorded as arrears when the employer cannot pay.
  *
  * A cadence only enumerates boundaries and calls the owning decision through a `world` handler; it
  * never carries a formula. It touches only due entities and catches up boundary by boundary.
@@ -19,6 +21,7 @@ import {
   economicAccount,
   planDistrictSeriesPublication,
   rentPerSquareMetre,
+  roundCents,
   type StatisticsPricePoint,
 } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
@@ -29,6 +32,7 @@ import {
   planCrossDistrictDeparture,
   planCrossDistrictDepartureCost,
   planFieldDiffusion,
+  planMigrantWage,
   publishStatistics,
   readW3CityProjection,
   type TownDefinition,
@@ -58,6 +62,7 @@ const W3_CITY_CADENCE_IDS = [
   'statistics-month-end',
   'district-series-month-end',
   'encounter-realtime',
+  'migrant-wage-day',
 ] as const;
 
 const definitions = new WeakMap<OpenSocietyManifest, TownDefinition>();
@@ -330,6 +335,90 @@ function districtSeries(
   }
 }
 
+/**
+ * Migrant wage settlement by contract day. Each completed 24-hour contract day is settled once:
+ * the employer pays from their own account into the non-resident wallet (`MigrantWagePaid`); if
+ * the employer cannot pay that day, the unpaid amount is recorded as arrears
+ * (`MigrantWageArrearsRecorded`) without moving money. A manual `migrant.pay` counts the days it
+ * covers through `settledDays`, so the daily cadence does not pay them twice.
+ */
+function migrantWages(input: W3CityCadenceInput, push: ReturnType<typeof eventSink>['push']) {
+  const city = readW3CityProjection(input.state.world);
+  if (city?.migrants === undefined) return;
+  const balances = new Map<string, number>();
+  const balanceOf = (employerId: string): number => {
+    const cached = balances.get(employerId);
+    if (cached !== undefined) return cached;
+    const balance = input.state.world.agents[employerId]?.balance ?? 0;
+    balances.set(employerId, balance);
+    return balance;
+  };
+  for (const visitorId of Object.keys(city.migrants).sort((a, b) => a.localeCompare(b, 'en'))) {
+    const migrant = city.migrants[visitorId]!;
+    if (migrant.residentId !== undefined) continue;
+    for (const employment of [...migrant.employments].sort((a, b) =>
+      a.contractId.localeCompare(b.contractId, 'en'),
+    )) {
+      if (!(employment.wagePerDay > 0)) continue;
+      const end = Math.min(input.now, employment.to ?? input.now);
+      if (end <= employment.from) continue;
+      const dueDays = Math.floor((end - employment.from) / CITY_DAY_MS);
+      const settledDays = employment.settledDays ?? 0;
+      if (dueDays <= settledDays) continue;
+      let arrears = employment.arrearsCents ?? 0;
+      const dayMs = CITY_DAY_MS;
+      for (let day = settledDays; day < dueDays; day += 1) {
+        const dueAt = employment.from + (day + 1) * dayMs;
+        if (dueAt > input.now) break;
+        const wage = roundCents(employment.wagePerDay);
+        if (!(wage > 0)) continue;
+        const employerId = employment.employerId;
+        const balance = balanceOf(employerId);
+        const paymentId = `${input.requestId}:migrant-wage:${visitorId}:${employment.contractId}:${day}`;
+        const employer = input.state.world.agents[employerId];
+        if (employer !== undefined && balance + 1e-9 >= wage) {
+          const plan = planMigrantWage({
+            projection: {
+              ...input.state.world,
+              clock: { ...input.state.world.clock, now: dueAt },
+              agents: {
+                ...input.state.world.agents,
+                [employerId]: { ...employer, balance },
+              },
+            },
+            visitorId,
+            employerId,
+            contractId: employment.contractId,
+            days: 1,
+            paymentId,
+          });
+          if (plan.accepted) {
+            push('MigrantWagePaid', plan.payload, dueAt);
+            balances.set(employerId, balance - plan.payload.amount);
+            continue;
+          }
+          if (plan.reason !== 'migrant:wage-unaffordable') continue;
+        }
+        const totalArrearsCents = arrears + wage;
+        push(
+          'MigrantWageArrearsRecorded',
+          {
+            visitorId,
+            employerId,
+            contractId: employment.contractId,
+            days: 1,
+            amountCents: wage,
+            totalArrearsCents,
+            at: dueAt,
+          },
+          dueAt,
+        );
+        arrears = totalArrearsCents;
+      }
+    }
+  }
+}
+
 function encounters(
   input: W3CityCadenceInput,
   definition: TownDefinition,
@@ -406,5 +495,7 @@ export function advanceW3CityCadences(
     districtSeries(input, definition, sink.push);
   if (implemented.has('encounter-realtime') && enabled.has('functional-districts-v1'))
     encounters(input, definition, sink.push);
+  if (implemented.has('migrant-wage-day') && enabled.has('migrant-labor-v1'))
+    migrantWages(input, sink.push);
   return sink.events.length === 0 ? undefined : { worldEvents: sink.events };
 }

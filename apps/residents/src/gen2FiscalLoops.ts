@@ -484,9 +484,11 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
       starve();
       const treasuryBeforeBoundary = h.runtime.state.world.treasury ?? 0;
       h.advanceTo(boundary + 60_000);
-      const settled = committedWorldEvents(h, eventsBefore, commitBefore).filter(
-        (ev) => ev.type === 'PublicReliefSettled',
-      );
+      const intervalEvents = committedWorldEvents(h, eventsBefore, commitBefore);
+      const grantsAtBoundary = intervalEvents
+        .filter((ev) => ev.type === 'DefinitionTransferPosted')
+        .reduce((sum, ev) => sum + (ev.payload as { amount?: number }).amount!, 0);
+      const settled = intervalEvents.filter((ev) => ev.type === 'PublicReliefSettled');
       const payments = settled.flatMap(
         (ev) =>
           (ev.payload as { settlement: { at: number; payments: readonly { paid: number }[] } })
@@ -500,7 +502,7 @@ export const GEN2_FISCAL_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         firstAt - decidedAt <= DAY_MS &&
         firstAt === boundary &&
         paid > 0 &&
-        treasuryBeforeBoundary - (h.runtime.state.world.treasury ?? 0) >= paid &&
+        treasuryBeforeBoundary + grantsAtBoundary - (h.runtime.state.world.treasury ?? 0) >= paid &&
         // The payments are transfers inside the town: each moves money, none makes or unmakes it
         // (the town's total also moves with its outside trade in the same minutes).
         settled.every((ev) =>

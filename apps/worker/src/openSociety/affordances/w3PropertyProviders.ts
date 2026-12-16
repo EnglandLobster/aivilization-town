@@ -34,7 +34,7 @@ import {
   type AffordanceContext,
   type AffordanceProvider,
 } from './affordances';
-import { sourcingFactsText } from './sourcing';
+import { materialCostFacts, sourcingFactsText } from './sourcing';
 
 const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
   name: 'feature.invoke',
@@ -72,6 +72,23 @@ const FLOOR_USE: Readonly<Record<LandUseClass, BuiltFloorUse>> = {
   industrial: 'industrial',
   civic: 'public',
 };
+
+/** Whole material baskets the resident's current inventory supports for one construction spec. */
+function buildMaterialSets(
+  materials: Readonly<Record<string, number>>,
+  inventory: Readonly<Record<string, number>>,
+): number {
+  const entries = Object.entries(materials).filter(([, need]) => need > 0);
+  if (entries.length === 0) return 0;
+  return Math.max(
+    0,
+    Math.floor(
+      Math.min(
+        ...entries.map(([good, need]) => Math.floor(((inventory[good] ?? 0) + 1e-9) / need)),
+      ),
+    ),
+  );
+}
 
 function floorPlan(
   areaSqm: number,
@@ -344,11 +361,12 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
           const matText = Object.entries(materials)
             .map(([k, v]) => `${k}×${Math.round(v * 100) / 100}`)
             .join('、');
+          const buildSets = buildMaterialSets(materials, agent.inventory);
           const floors = floorPlan(area, spec.maxFloorAreaM2, spec.maxFloors, permit.use);
           out.push({
             identity: ['w3-build-start', permit.permitId, spec.specId],
             snapshot: [area, permit.use],
-            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}，耗料 ${matText}）：quantity=工期天数（默认 1 天）`,
+            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}，耗料 ${matText}；每份料本：${materialCostFacts(c, materials)}；现有库存够做 ${buildSets} 份）：quantity=工期天数（默认 1 天）`,
             call: ({ quantity }) =>
               feature('build.start', {
                 parcelId: permit.parcelId,
@@ -375,10 +393,11 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
           const facts = shortEntries
             .map(([good, lack]) => `${good}×${lack}（${sourcingFactsText(c, good)}）`)
             .join('；');
+          const buildSets = buildMaterialSets(materials, agent.inventory);
           out.push({
             identity: ['w3-build-start-short', permit.permitId, spec.specId],
             snapshot: [area, short],
-            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${facts}`,
+            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${facts}；每份料本：${materialCostFacts(c, materials)}；现有库存够做 ${buildSets} 份`,
             call: () => {
               throw new ToolRefusal('construction-materials-short', {
                 short,

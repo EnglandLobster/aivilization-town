@@ -125,7 +125,15 @@ const APPAREL_TOOLS_AND_BULK_MATERIALS = new Set([
   '工具',
   '外部工业品',
 ]);
-const HEAVY_MATERIALS_AND_DURABLES = new Set(['水泥', '砖', '原木', '家电', '家具', '板材']);
+const HEAVY_MATERIALS_AND_DURABLES = new Set([
+  '水泥',
+  '砖',
+  '原木',
+  '家电',
+  '家具',
+  '板材',
+  '电动车',
+]);
 
 describe('money-cents-v1 realistic-magnitude CI guard', () => {
   test('pensions: default schedule, life-course port, and live county-g2 elder payout are in realistic yuan (100–160 元/月)', () => {
@@ -478,12 +486,14 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         expectRealisticYuan(`${tag}.education.levelTuition.${lvl}`, tuition, 5, 500);
       }
 
-      // Transfers (superior grants & household remittances)
+      // Transfers (superior grants & household remittances). Daily rules are compared at their
+      // 30-day equivalent so a 25.10 元/day grant stays in the same realistic band as a monthly one.
       for (const rule of def.w1?.transfers.rules ?? []) {
+        const periodFactor = rule.cadence === 'daily' ? 30 : 1;
         if (rule.perCapita !== undefined) {
           expectRealisticYuan(
             `${tag}.transfer.${rule.ruleId}.perCapita`,
-            rule.perCapita,
+            rule.perCapita * periodFactor,
             50,
             5_000,
           );
@@ -491,7 +501,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         if (rule.perOffice !== undefined) {
           expectRealisticYuan(
             `${tag}.transfer.${rule.ruleId}.perOffice`,
-            rule.perOffice,
+            rule.perOffice * periodFactor,
             1_000,
             100_000,
           );
@@ -499,7 +509,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         if (rule.fixedAmount !== undefined) {
           expectRealisticYuan(
             `${tag}.transfer.${rule.ruleId}.fixedAmount`,
-            rule.fixedAmount,
+            rule.fixedAmount * periodFactor,
             100,
             10_000,
           );

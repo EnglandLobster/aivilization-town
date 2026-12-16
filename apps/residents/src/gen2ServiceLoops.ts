@@ -128,7 +128,7 @@ export const GEN2_SERVICE_LOOPS: readonly Gen2LoopDefinition[] = [
           step: `外地买建材 ${commodity}×${need - have}`,
           app: '外地',
           more: true,
-          match: new RegExp(`^从外地买 ${commodity}，`, 'u'),
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
           quantity: String(need - have),
         });
         if (!buy.ok)
@@ -406,7 +406,7 @@ export const GEN2_SERVICE_LOOPS: readonly Gen2LoopDefinition[] = [
         step: '租客从外地买大米 2 份作为托运货物',
         app: '外地',
         more: true,
-        match: /^从外地买 大米，/u,
+        match: /^(?:【[^】]+】)?从外地买 大米，/u,
         quantity: '2',
       });
       if (!bought.ok) return { ok: false, step: '买大米', reason: 'buy-goods-failed' };

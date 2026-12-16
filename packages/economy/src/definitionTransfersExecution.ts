@@ -18,6 +18,7 @@ import {
 } from './definitionTransfers';
 
 export const TRANSFER_PERIOD_DAYS: Readonly<Record<TransferCadence, number>> = {
+  daily: 1,
   monthly: 30,
   quarterly: 90,
   annual: 365,

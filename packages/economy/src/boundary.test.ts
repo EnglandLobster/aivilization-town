@@ -96,6 +96,30 @@ describe('boundary flows', () => {
     ).toBe('transfers');
   });
 
+  test('outwork fares are transport services and brought-home savings are transfers', () => {
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
+        accountId: 'external:outwork-transport',
+        reason: 'outwork-outbound-fare',
+      }),
+    ).toBe('services');
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
+        accountId: 'external:outwork-transport',
+        reason: 'outwork-return-fare',
+      }),
+    ).toBe('services');
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
+        accountId: 'external:outwork-savings',
+        reason: 'outwork-savings-brought-home',
+      }),
+    ).toBe('transfers');
+  });
+
   test('a burn on departure is the monetary authority, not a trade', () => {
     expect(
       classifyBoundaryAccount({

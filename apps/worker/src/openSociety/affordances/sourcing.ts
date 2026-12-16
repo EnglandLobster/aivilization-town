@@ -291,6 +291,64 @@ export function enterpriseOutsideMaxBuyQty(
     : Math.floor(firm.balance / Math.max(1, askCents));
 }
 
+/** Cheapest active local counter price per unit (cents), excluding the buyer's own/enterprise offers. */
+export function localLowestCounterPriceCents(
+  c: AffordanceContext,
+  commodity: string,
+  options: { readonly asEnterpriseId?: string } = {},
+): number | undefined {
+  const offers = Object.values(c.state.world.residentCommerce?.offers ?? {}).filter(
+    (o) =>
+      o.active &&
+      o.counter === true &&
+      o.commodity === commodity &&
+      (o.shelf ?? 0) > 0 &&
+      o.placeId !== undefined &&
+      o.sellerId !== c.actorId &&
+      !(
+        options.asEnterpriseId !== undefined &&
+        o.sellerAccount?.kind === 'enterprise' &&
+        o.sellerAccount.id === options.asEnterpriseId
+      ) &&
+      o.unitPrice > 0,
+  );
+  if (offers.length === 0) return undefined;
+  return Math.min(...offers.map((o) => o.unitPrice));
+}
+
+/**
+ * A recipe/construction basket's material cost in two factual columns: the sum of local lowest
+ * counter prices and the sum of outside landed import prices. Missing quotes are named, never
+ * estimated; no supplier is recommended.
+ */
+export function materialCostFacts(
+  c: AffordanceContext,
+  materials: Readonly<Record<string, number>>,
+  options: { readonly asEnterpriseId?: string } = {},
+): string {
+  const entries = Object.entries(materials).filter(([, qty]) => qty > 0);
+  if (entries.length === 0) return '本地最低价 无 / 外地落地价 无';
+  let localTotal = 0;
+  let outsideTotal = 0;
+  const localMissing: string[] = [];
+  const outsideMissing: string[] = [];
+  for (const [good, qty] of entries) {
+    const local = localLowestCounterPriceCents(c, good, options);
+    if (local === undefined) localMissing.push(good);
+    else localTotal += qty * local;
+    const outside = outsideAskCents(c, good);
+    if (outside === undefined) outsideMissing.push(good);
+    else outsideTotal += qty * outside;
+  }
+  const column = (label: string, total: number, missing: readonly string[]) =>
+    missing.length === entries.length
+      ? `${label} 无报价（缺 ${missing.join('、')}）`
+      : missing.length > 0
+        ? `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.join('、')} 报价）`
+        : `${label} 约 ${yuanText(Math.round(total))}`;
+  return `${column('本地最低价', localTotal, localMissing)} / ${column('外地落地价', outsideTotal, outsideMissing)}`;
+}
+
 /** Cheapest active local counters (up to `limit`) as facts with their callable handles. */
 export function localCounterFacts(
   c: AffordanceContext,

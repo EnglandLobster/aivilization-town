@@ -84,6 +84,7 @@ import {
   maxPortImportQty,
   portQuote,
   sourcingFactsText,
+  materialCostFacts,
 } from './sourcing';
 import {
   publicPostPlacesOf,
@@ -304,7 +305,7 @@ function workAffordances(c: AffordanceContext): Affordance[] {
     out.push({
       identity: ['make', firm.enterpriseId, recipe.id],
       snapshot: [Math.min(units, 9999)],
-      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}${recipe.id === firm.productionRecipeId ? '（店里在做的）' : ''}（每份要 ${goodsText(recipe.inputs)}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
+      label: `${owner ? `在自家${firm.name}干活（不领工钱）` : `上班做${occupation}`}，做 ${goodsText(recipe.outputs)}${recipe.id === firm.productionRecipeId ? '（店里在做的）' : ''}（每份要 ${goodsText(recipe.inputs)}；每份料本：${materialCostFacts(c, recipe.inputs, { asEnterpriseId: firm.enterpriseId })}；约 ${minutes < 1 ? '不到 1' : short(minutes)} 分钟一份；店里的料够做 ${units} 份），4 小时（数量写小时数）：做出的货进${firm.name}的库存`,
       needs: 'quantity',
       call: ({ quantity }) => ({
         name: 'world.work',
@@ -2144,19 +2145,13 @@ export function firmLines(c: AffordanceContext): string[] {
         `${e.name}现在做 收割在田${lineCrop.commodity}：雇工照班来上工就收割入库（待收 ${Math.floor(lineCrop.remainingQuantity)} 公斤，状态：${lineCrop.status === 'ready' ? '成熟待收' : lineCrop.status === 'harvested' ? '已收完' : lineCrop.status === 'spoiled' ? '已烂在地里' : '未成熟'}）。`,
       );
     else if (line !== undefined) {
-      let inputCostCents = 0;
-      for (const [good, qty] of Object.entries(line.inputs))
-        if (qty > 0) inputCostCents += qty * (poolByGood.get(good) ?? 0);
       const outputEntries = Object.entries(line.outputs).filter(([, qty]) => qty > 0);
       const allOutputsPriced =
         outputEntries.length > 0 && outputEntries.every(([good]) => poolByGood.has(good));
       const outputPortCents = allOutputsPriced
         ? outputEntries.reduce((sum, [good, qty]) => sum + qty * (poolByGood.get(good) ?? 0), 0)
         : undefined;
-      const costHint =
-        inputCostCents > 0
-          ? `；按外地价算每份料本约 ${yuanText(Math.round(inputCostCents))}${outputPortCents !== undefined ? `，成品外地价约 ${yuanText(Math.round(outputPortCents))}` : ''}`
-          : '';
+      const costHint = `；每份料本：${materialCostFacts(c, line.inputs, { asEnterpriseId: e.enterpriseId })}${outputPortCents !== undefined ? `；成品外地价约 ${yuanText(Math.round(outputPortCents))}` : ''}`;
       lines.push(
         `${e.name}现在做 ${goodsText(line.outputs)}：雇工照班来上工就做这个（店里的料够做 ${firmRecipeUnitsInStock(line, e.inventory, c.policies.useSpace)} 份${costHint}）；要改做别的，在这里改。`,
       );
@@ -2400,7 +2395,7 @@ const organisation: AffordanceProvider = {
           out.push({
             identity: ['line', e.enterpriseId, recipe.id],
             snapshot: [],
-            label: `让${e.name}${e.productionRecipeId === undefined ? '' : '改'}做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；店里的料够做 ${firmRecipeUnitsInStock(recipe, e.inventory, c.policies.useSpace)} 份）：雇工照班来上工就做这个`,
+            label: `让${e.name}${e.productionRecipeId === undefined ? '' : '改'}做 ${goodsText(recipe.outputs)}（每份要 ${goodsText(recipe.inputs)}；每份料本：${materialCostFacts(c, recipe.inputs, { asEnterpriseId: e.enterpriseId })}；店里的料够做 ${firmRecipeUnitsInStock(recipe, e.inventory, c.policies.useSpace)} 份）：雇工照班来上工就做这个`,
             call: () => ({
               name: 'world.set_production_line',
               arguments: { enterpriseId: e.enterpriseId, recipeId: recipe.id },

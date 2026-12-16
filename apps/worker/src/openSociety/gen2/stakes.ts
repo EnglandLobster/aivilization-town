@@ -252,7 +252,6 @@ export function settledMoneyLines(
   dayLengthMs: number = DAY_MS,
 ): readonly string[] {
   const obligations = state.agreements?.obligations;
-  if (obligations === undefined) return [];
   const now = state.world.clock.now;
   const name = (id: string) => {
     const entId = parseEnterprisePartyId(id);
@@ -266,23 +265,36 @@ export function settledMoneyLines(
   };
   const when = (at: number) => formatTownClock(at, dayLengthMs).label;
   const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
-  return Object.values(obligations)
-    .filter(
-      (o) =>
-        o.status === 'fulfilled' &&
-        o.content.kind === 'money' &&
-        o.closedAt !== undefined &&
-        o.closedAt > now - dayLengthMs &&
-        (o.debtorId === actorId || o.creditorId === actorId),
+  const entries: { readonly at: number; readonly id: string; readonly text: string }[] = [];
+  for (const o of Object.values(obligations ?? {})) {
+    if (
+      o.status !== 'fulfilled' ||
+      o.content.kind !== 'money' ||
+      o.closedAt === undefined ||
+      o.closedAt <= now - dayLengthMs ||
+      (o.debtorId !== actorId && o.creditorId !== actorId)
     )
-    .sort((a, b) => a.closedAt! - b.closedAt! || a.id.localeCompare(b.id))
-    .map((o) => {
-      const amount = o.content.kind === 'money' ? yuan(o.content.amountCents) : '';
-      const how = o.closedAt === o.dueAt ? '到期时镇上按约定划账' : '已结清';
-      return o.debtorId === actorId
-        ? `${o.id}：你付给${name(o.creditorId)} ${amount}（${when(o.closedAt!)}，${how}）`
-        : `${o.id}：${name(o.debtorId)}付给你 ${amount}（${when(o.closedAt!)}，${how}）`;
+      continue;
+    const amount = o.content.kind === 'money' ? yuan(o.content.amountCents) : '';
+    const how = o.closedAt === o.dueAt ? '到期时镇上按约定划账' : '已结清';
+    entries.push({
+      at: o.closedAt,
+      id: o.id,
+      text:
+        o.debtorId === actorId
+          ? `${o.id}：你付给${name(o.creditorId)} ${amount}（${when(o.closedAt)}，${how}）`
+          : `${o.id}：${name(o.debtorId)}付给你 ${amount}（${when(o.closedAt)}，${how}）`,
     });
+  }
+  for (const r of Object.values(state.world.residentCommerce?.receipts ?? {})) {
+    if (r.at <= now - dayLengthMs || (r.fromId !== actorId && r.toId !== actorId)) continue;
+    const text =
+      r.fromId === actorId
+        ? `收据 ${r.id}：你付给${name(r.toId)} ${yuan(r.amount)}（${when(r.at)}，已到账；备注：${r.note}）`
+        : `收据 ${r.id}：${name(r.fromId)}付给你 ${yuan(r.amount)}（${when(r.at)}，已到账；备注：${r.note}）`;
+    entries.push({ at: r.at, id: r.id, text });
+  }
+  return entries.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).map((entry) => entry.text);
 }
 
 /** Everyone the ledger names: the stakes feed follows their public facts. */

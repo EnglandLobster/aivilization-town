@@ -390,6 +390,18 @@ export type MigrantWagePaidPayload = {
   readonly amount: number;
   readonly transaction: AccountingTransaction;
   readonly at: number;
+  /** Days this payment settles (manual or daily cadence); absent on older events. */
+  readonly days?: number;
+};
+/** A day's migrant wage due when the employer could not pay it: recorded as arrears, not money. */
+export type MigrantWageArrearsRecordedPayload = {
+  readonly visitorId: string;
+  readonly employerId: string;
+  readonly contractId: string;
+  readonly days: number;
+  readonly amountCents: number;
+  readonly totalArrearsCents: number;
+  readonly at: number;
 };
 /** Block Ⅲ additive: a rented room; the rent leaves the boundary wallet for the landlord. */
 export type MigrantHousedPayload = {
@@ -502,6 +514,7 @@ export const W3_EVENT_TYPES = [
   'CarriageDelivered',
   'UtilityNetworkExpanded',
   'MigrantWagePaid',
+  'MigrantWageArrearsRecorded',
   'MigrantHoused',
   'SubscriberPostPublished',
 ] as const;
@@ -568,6 +581,7 @@ export type W3EventPayloadByType = {
   readonly CarriageDelivered: CarriageDeliveredPayload;
   readonly UtilityNetworkExpanded: UtilityNetworkExpandedPayload;
   readonly MigrantWagePaid: MigrantWagePaidPayload;
+  readonly MigrantWageArrearsRecorded: MigrantWageArrearsRecordedPayload;
   readonly MigrantHoused: MigrantHousedPayload;
   readonly SubscriberPostPublished: SubscriberPostPublishedPayload;
 };

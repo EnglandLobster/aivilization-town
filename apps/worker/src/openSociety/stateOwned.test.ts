@@ -570,12 +570,27 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         };
         expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);
 
-        // Advance past Day 1 boundary: power-station needs ~1,500,000 cents, treasury has 50,000 cents.
+        // Advance past Day 1 boundary: power-station needs ~1,500,000 cents. The day boundary also
+        // posts the daily superior grant (definition-transfers-v2), so the treasury holds that
+        // grant plus the 50,000 cents before paying what it can.
         t.advanceHours(24);
+        const dailyGrants = t.runtime.journal.commits
+          .flatMap((commit) => commit.worldEvents ?? [])
+          .filter(
+            (event) =>
+              event.type === 'DefinitionTransferPosted' &&
+              event.payload.ruleId === 'superior-grant-daily-v2',
+          )
+          .reduce(
+            (sum, event) =>
+              sum + (event.type === 'DefinitionTransferPosted' ? event.payload.amount : 0),
+            0,
+          );
+        expect(dailyGrants).toBeGreaterThan(0);
 
         expect(t.runtime.state.world.treasury).toBe(0);
         const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
-        expect(rec.cumulativeSubsidyCents).toBe(50_000);
+        expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants);
         expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
         // Both 政务 and 组织 menus surface the treasury shortfall clearly.

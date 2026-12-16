@@ -642,6 +642,7 @@ export const G2_FEATURE_KEYS = [
   'resident-mood-v3',
   'wake-window-v1',
   'childhood-v1',
+  'life-course-aging-v2',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -678,6 +679,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('wake-window-v1', 'gen2.scheduling', []),
   // How a child lives: fed by their guardian, a small mind, no work below the working age.
   g2('childhood-v1', 'gen2.childhood', []),
+  // Age mortality from China's life table (annual probability by age, converted to a day).
+  g2('life-course-aging-v2', 'gen2.aging', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

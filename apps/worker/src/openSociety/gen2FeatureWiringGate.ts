@@ -784,6 +784,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
   },
 
   {
+    feature: 'life-course-aging-v2',
+    wave: 'g2',
+    summary:
+      "Daily age mortality follows China's life table (`lifeCourseV2/policy.ts`), settled by the life-course aging cadence.",
+    evidence: [
+      {
+        kind: 'cadence',
+        file: RUNTIME_FILE,
+        pattern: /this\.settleAging\(\)/u,
+        note: 'Runtime settles the daily age hazard and health decline',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/lifeCourseV2/policy.ts',
+        pattern: /LIFE_TABLE_AGING_POLICY/u,
+        note: 'The gen2.aging clause selects the life-table policy',
+      },
+    ],
+  },
+  {
     feature: 'town-voice-v1',
     wave: 'g2',
     summary:

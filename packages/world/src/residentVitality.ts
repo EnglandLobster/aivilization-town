@@ -129,7 +129,7 @@ export function prepareResidentDeath(
   if (!policy || !a || !residentBodyDead(a.physiology.health))
     throw Error('resident-not-due-to-die');
   const at = w.clock.now;
-  const cause = residentDeathCause(a.physiology, input.exhaustionEnergyThreshold);
+  const cause = a.deathCause ?? residentDeathCause(a.physiology, input.exhaustionEnergyThreshold);
   const events: WorldEvent[] = [];
   for (const command of commerceEndedByDeath(w, input.agentId)) {
     const d = residentCommerceEvent({

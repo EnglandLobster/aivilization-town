@@ -246,6 +246,12 @@ export type WorldAgentState = {
    */
   readonly lifeStage?: 'child' | 'teen' | 'adult' | 'elderly';
   /**
+   * Cause written by the fact that brought health to zero when the body alone does not show it
+   * (`old-age`, from the age law). Absent on legacy snapshots and whenever health has not reached
+   * zero; the death settlement falls back to the body-based cause.
+   */
+  readonly deathCause?: 'old-age';
+  /**
    * Simulation time the agent was forcibly retired by town lifecycle, set
    * by AgentRetired. Agents carrying this field accrue the hourly pension;
    * absent means not retired.
@@ -2452,6 +2458,11 @@ function applyWorldEventUnobserved(
       return updateAgent(projection, event.payload.agentId, (agent) => ({
         ...agent,
         physiology: event.payload.next,
+        // The age law's death draw sets `old-age` on the zeroing fact; keep it for the settlement
+        // so old age is not misreported as illness from the unchanged satiety and energy.
+        ...(event.payload.reason === 'old-age' && event.payload.next.health <= 0
+          ? { deathCause: 'old-age' as const }
+          : {}),
       }));
     case 'PhysiologicalDistressChanged':
       return applyPhysiologicalDistressChange(projection, event);

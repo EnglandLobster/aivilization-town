@@ -44,6 +44,10 @@ import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
  *   - `mood` (`resident-mood-v3`, "mood v2" in the architecture text; the policy name
  *     `resident-mood-v2` was already the W1 meal-experience slice): mood and stress also feel debt
  *     pressure, the household's unmet obligations, isolation and loss against one's own reference.
+ *
+ * - `aging` (`life-course-aging-v2`): the daily age mortality hazard follows China's current life
+ *   table (annual probabilities by age, converted to a day), replacing v1's Gompertz approximation.
+ *   A definition without the clause keeps `life-course-aging-v1`; old towns replay unchanged.
  */
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
@@ -566,6 +570,7 @@ export type Gen2Terms = {
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
+  readonly aging?: { readonly version: 'life-course-aging-v2' };
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
 };
@@ -593,6 +598,7 @@ export const GEN2_TERM_CLAUSES = [
   'stakes',
   'mood',
   'childhood',
+  'aging',
   'stateOwned',
   'governance',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -812,6 +818,11 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       w.heavyOccupations.some((o) => !name(o))
     )
       throw new Error('childhood:work');
+  }
+  const aging = terms.aging;
+  if (aging !== undefined) {
+    if (!isRecord(aging) || aging.version !== 'life-course-aging-v2')
+      throw new Error('aging:version');
   }
   const o = terms.opening;
   if (o !== undefined) {

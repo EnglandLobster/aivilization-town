@@ -24,7 +24,7 @@ export type ResidentVitalityPolicy = {
   readonly hungerHealthPerHour: number;
   readonly workMinimumHealth: number;
 };
-export type ResidentDeathCause = 'starvation' | 'exhaustion' | 'illness';
+export type ResidentDeathCause = 'old-age' | 'starvation' | 'exhaustion' | 'illness';
 /**
  * Health at or below this is 0. Body arithmetic is in doubles; a body whose loss reaches exactly
  * 0 at an instant can be a few ulps above it depending on how the time was split.
@@ -57,7 +57,8 @@ export function residentBodyDead(health: number): boolean {
 
 /**
  * The harm under way when health reached 0: hunger if satiety is 0, else exhaustion if energy is
- * below its threshold, else illness (the only harm that is not continuous).
+ * below its threshold, else illness (the only harm that is not continuous). Old age is not a body
+ * harm: the age law writes it on the health-to-zero event, and the death settlement keeps it.
  */
 export function residentDeathCause(
   body: PhysiologicalState,

@@ -12,6 +12,7 @@ import {
 } from '@aivilization/content/countyTown2024G2';
 import { assertFeatureRegistry, G2_FEATURE_KEYS, G2_FEATURE_REGISTRY } from './featureRegistry';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
+import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
 import { createTownManifest } from './runProfile';
 
 describe('generation-2 behavioral boundary', () => {
@@ -56,6 +57,12 @@ describe('generation-2 behavioral boundary', () => {
       G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
     );
     expect(enabledG2FeaturesOf(COUNTY_TOWN_2024_V3_DEFINITION)).toEqual([]);
+    expect(lifeCourseV2PolicyOf(g2)?.aging.version).toBe('life-course-aging-v2');
+    const { aging: _aging, ...gen2WithoutAging } = g2.gen2!;
+    void _aging;
+    expect(lifeCourseV2PolicyOf({ ...g2, gen2: gen2WithoutAging })?.aging.version).toBe(
+      'life-course-aging-v1',
+    );
   });
 
   test('a bad gen2 clause fails the definition with its clause named', () => {

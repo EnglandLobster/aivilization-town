@@ -66,4 +66,48 @@ describe('death settlement batches at one instant', () => {
       runtime.close();
     }
   }, 30_000);
+
+  test('a body whose health the age law zeroed is recorded as an old-age death, not illness', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'death-old-age-'));
+    roots.push(dir);
+    const manifest = createTownManifest({
+      profile: 'county-g2',
+      count: 40,
+      seed: 'death-old-age-seed',
+      ...townV2LifeFeatures(1),
+      vitality: true,
+    });
+    const runtime = new OpenSocietyRuntime(dir, manifest);
+    try {
+      expect(runtime.state.lifeCourse?.aging.version).toBe('life-course-aging-v2');
+      const internal = runtime as unknown as {
+        readonly state: OpenSocietyState;
+        settleDeaths(): void;
+      };
+      const id = Object.keys(internal.state.world.agents).sort()[0]!;
+      const agent = internal.state.world.agents[id]!;
+      (agent.physiology as { health: number }).health = 0;
+      // The aging fact records the cause on the projection alongside the zeroed body.
+      (agent as unknown as { deathCause?: 'old-age' }).deathCause = 'old-age';
+      internal.settleDeaths();
+      expect(runtime.state.residents[id]?.deceased?.cause).toBe('old-age');
+      const deathCommit = runtime.journal.commits.find(
+        (commit) => commit.capability === 'system.death',
+      );
+      const died = deathCommit?.worldEvents?.find((event) => event.type === 'AgentDied');
+      expect(died?.payload?.cause).toBe('old-age');
+      const live = digest(runtime.state);
+      runtime.journal.verifyFromGenesis();
+      runtime.close();
+      const reopened = new OpenSocietyRuntime(dir, manifest);
+      try {
+        expect(reopened.state.residents[id]?.deceased?.cause).toBe('old-age');
+        expect(digest(reopened.state)).toBe(live);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      runtime.close();
+    }
+  }, 30_000);
 });

@@ -375,6 +375,9 @@ export const GEN2_CLAUSES: Gen2Terms = {
       heavyOccupations: ['屠宰工', '砖瓦工', '水泥工', '司机'],
     },
   },
+  // life-course-aging-v2 (2026-12-15): the daily age mortality hazard follows China's current
+  // life table (annual probability by age, converted to a day) instead of v1's Gompertz fit.
+  aging: { version: 'life-course-aging-v2' },
 };
 
 /**

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_AGING_POLICY,
   DEFAULT_BIRTH_POLICY,
+  LIFE_COURSE_AGING_V2_VERSION,
+  LIFE_TABLE_AGING_POLICY,
   GUARDIANSHIP_OPERATIONS,
   LIFE_COURSE_STATE_VERSION,
   ageDaysAt,
@@ -134,6 +136,34 @@ describe('age and life-stage law', () => {
     expect(healthDeclinePerDay(10 * 365, policy)).toBe(0);
     expect(healthDeclinePerDay(80 * 365, policy)).toBeGreaterThan(0);
     expect(healthDeclinePerDay(900 * 365, policy)).toBe(policy.maxHealthDeclinePerDay);
+  });
+
+  test('life-table aging keeps an 84-year-old near a one-in-ten yearly death, not a monthly one', () => {
+    const policy = LIFE_TABLE_AGING_POLICY;
+    expect(policy.version).toBe(LIFE_COURSE_AGING_V2_VERSION);
+    const young = mortalityHazardPerDay(20 * 365, policy);
+    const older = mortalityHazardPerDay(60 * 365, policy);
+    const old = mortalityHazardPerDay(84 * 365 + 180, policy);
+    const veryOld = mortalityHazardPerDay(95 * 365, policy);
+    expect(young).toBeGreaterThan(0);
+    expect(older).toBeGreaterThan(young);
+    expect(old).toBeGreaterThan(older);
+    expect(veryOld).toBeGreaterThan(old);
+    expect(veryOld).toBeLessThanOrEqual(policy.maxHazardPerDay);
+    // A day's hazard compounds to the year's death chance: about a tenth at 84, not 99%.
+    const yearlyAt84 = 1 - (1 - old) ** 365;
+    expect(yearlyAt84).toBeGreaterThan(0.04);
+    expect(yearlyAt84).toBeLessThan(0.25);
+    expect(mortalityHazardPerDay(500 * 365, policy)).toBeLessThanOrEqual(policy.maxHazardPerDay);
+    expect(() => assertAgingPolicy({ ...policy, annualMortalityByAge: [] })).toThrow(
+      'invalid-aging-policy:mortality-table',
+    );
+    expect(() => assertAgingPolicy({ ...policy, annualMortalityByAge: [0.01, 1.2] })).toThrow(
+      'invalid-aging-policy:mortality-table',
+    );
+    expect(() =>
+      assertAgingPolicy({ ...policy, version: 'life-course-aging-v0' as never }),
+    ).toThrow('invalid-aging-policy:version');
   });
 });
 

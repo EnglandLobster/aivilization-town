@@ -2734,6 +2734,7 @@ export class OpenSocietyRuntime {
     if (this.journal.lookup('system', requestId) !== undefined) return;
     const events: WorldEvent[] = [];
     const died: string[] = [];
+    const ended: string[] = [];
     for (const id of Object.keys(ledger.residents).sort()) {
       const agent = this.state.world.agents[id];
       if (agent === undefined || this.state.residents[id]?.deceased !== undefined) continue;
@@ -2753,6 +2754,7 @@ export class OpenSocietyRuntime {
       const health = dies ? 0 : Math.max(0, agent.physiology.health - decline);
       if (health === agent.physiology.health) continue;
       if (dies) died.push(id);
+      if (health === 0) ended.push(id);
       events.push(
         createEventEnvelope({
           id: `${requestId}:${id}`,
@@ -2764,7 +2766,7 @@ export class OpenSocietyRuntime {
             agentId: agent.agentId,
             previous: agent.physiology,
             next: { ...agent.physiology, health },
-            reason: dies ? 'old-age' : 'aging',
+            reason: health === 0 ? 'old-age' : 'aging',
           },
         }),
       );
@@ -2780,7 +2782,7 @@ export class OpenSocietyRuntime {
         ...(died.length === 0 ? {} : { endOfLife: died }),
       },
     );
-    if (died.length > 0) this.settleDeaths();
+    if (ended.length > 0) this.settleDeaths();
   }
   /**
    * childhood-v1: a pregnancy as lived (wiring audit P0-9: its cost and its labour capacity were
@@ -3223,10 +3225,11 @@ export class OpenSocietyRuntime {
     // then an aging death right after); each batch is keyed by its dead residents and their causes
     // so the second commit does not collide with the first one's request id. The digest keeps the
     // id short and inside the population-event id alphabet while still distinguishing batches.
-    const deathKeys = due.map(
-      (actorId) =>
-        `${actorId}:${residentDeathCause(this.state.world.agents[actorId]!.physiology, threshold)}`,
-    );
+    const deathKeys = due.map((actorId) => {
+      const agent = this.state.world.agents[actorId]!;
+      const cause = agent.deathCause ?? residentDeathCause(agent.physiology, threshold);
+      return `${actorId}:${cause}`;
+    });
     const requestId = `death-${at}:${digest(deathKeys).slice(0, 24)}`;
     let world = this.state.world;
     const events: WorldEvent[] = [];

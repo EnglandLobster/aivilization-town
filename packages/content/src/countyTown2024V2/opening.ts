@@ -116,7 +116,9 @@ const AGE_BUCKETS: readonly {
   { min: 60, max: 64, weight: 5.4 },
   { min: 65, max: 74, weight: 7.2 },
   { min: 75, max: 84, weight: 4.2 },
-  { min: 85, max: 95, weight: 2.0 },
+  // 85+ is about 1% of China's resident population (2020 census) and a little higher in an
+  // outflow county; 1.2 puts a 150-person town at about two 85+ elders (one scripted at 89).
+  { min: 85, max: 95, weight: 1.2 },
 ];
 
 export type CountyV2EnterpriseTemplate = {

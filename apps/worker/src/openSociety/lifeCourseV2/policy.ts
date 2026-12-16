@@ -10,6 +10,7 @@ import type { LifeCourseTerms } from '@aivilization/society';
 import {
   DEFAULT_AGING_POLICY,
   DEFAULT_BIRTH_POLICY,
+  LIFE_TABLE_AGING_POLICY,
   type AgingPolicy,
   type BirthPolicy,
 } from '@aivilization/society';
@@ -28,17 +29,28 @@ function lifeCourseV2TermsOf(definition: TownDefinition): LifeCourseTerms | unde
   return definition.w2?.lifeCourse;
 }
 
-/** The policy a town runs; aging and birth keep their versioned defaults in W2a. */
-export function lifeCourseV2Policy(terms: LifeCourseTerms): LifeCourseV2Policy {
+/**
+ * The policy a town runs; aging is `life-course-aging-v2` when the definition carries the
+ * `gen2.aging` clause and the original v1 policy otherwise, so old definitions keep their replay.
+ */
+export function lifeCourseV2Policy(
+  terms: LifeCourseTerms,
+  aging: AgingPolicy = DEFAULT_AGING_POLICY,
+): LifeCourseV2Policy {
   return {
     version: LIFE_COURSE_V2_POLICY_VERSION,
     terms: structuredClone(terms),
-    aging: { ...DEFAULT_AGING_POLICY },
+    aging: structuredClone(aging),
     birth: { ...DEFAULT_BIRTH_POLICY },
   };
 }
 
 export function lifeCourseV2PolicyOf(definition: TownDefinition): LifeCourseV2Policy | undefined {
   const terms = lifeCourseV2TermsOf(definition);
-  return terms === undefined ? undefined : lifeCourseV2Policy(terms);
+  if (terms === undefined) return undefined;
+  const aging: AgingPolicy =
+    definition.gen2?.aging?.version === 'life-course-aging-v2'
+      ? LIFE_TABLE_AGING_POLICY
+      : DEFAULT_AGING_POLICY;
+  return lifeCourseV2Policy(terms, aging);
 }

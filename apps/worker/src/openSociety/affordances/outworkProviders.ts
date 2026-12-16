@@ -152,6 +152,37 @@ export const outworkProvider: AffordanceProvider = {
   },
 };
 
+/**
+ * The out-of-town work road in the resident's own brief (`outwork-v1`): same objective eligibility
+ * as the 外地 menu (adult with full capacity, no local job, free, not in transit or already away,
+ * able to pay at least one fare), same definition order, facts only. It never ranks or recommends;
+ * it just makes the options visible without opening 外地 first.
+ */
+export function outworkPathLines(c: AffordanceContext): string[] {
+  const w = c.state.world;
+  const me = c.actorId;
+  const agent = w.agents[me];
+  const terms = c.manifest.townDefinition?.gen2?.outwork;
+  if (agent === undefined || terms === undefined) return [];
+  if (readOutworkByAgent(w)?.[me] !== undefined) return [];
+  if (legalCapacityOf(c.state, me) !== 'full') return [];
+  if (agent.job !== null) return [];
+  if (w.transitByAgent?.[me] !== undefined) return [];
+  const busy = w.activityTimeByAgent[me];
+  if (busy !== undefined && busy.availableAt > w.clock.now) return [];
+  const affordable = terms.destinations.filter((dest) => agent.balance >= dest.oneWayFareCents);
+  if (affordable.length === 0) return [];
+  const facts = affordable.map((dest) => {
+    const hours = Math.round(dest.oneWayTravelMs / HOUR_MS);
+    const netDaily = dest.dailyWageCents - dest.dailyLivingCostCents;
+    const fee = dest.remitFeeCents > 0 ? `汇款费 ${yuanText(dest.remitFeeCents)}` : '免汇款费';
+    return `${dest.name}（${dest.distanceKm}公里，单程${hours}小时，路费 ${yuanText(dest.oneWayFareCents)}，日薪 ${yuanText(dest.dailyWageCents)}，外地食宿 ${yuanText(dest.dailyLivingCostCents)}/天，净攒 ${yuanText(netDaily)}/天，${dest.minStayDays}–${dest.maxStayDays}天，${fee}）`;
+  });
+  return [
+    `外出打工（在「外地」App 菜单里看：look app=外地；离镇期间不在镇上）：${facts.join('；')}`,
+  ];
+}
+
 export function outworkStatusLines(c: AffordanceContext): string[] {
   const rec = readOutworkByAgent(c.state.world)?.[c.actorId];
   if (rec === undefined) return [];

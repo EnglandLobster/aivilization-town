@@ -52,7 +52,7 @@ import {
   workLines,
 } from './providers';
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
-import { outworkStatusLines } from './outworkProviders';
+import { outworkPathLines, outworkStatusLines } from './outworkProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
 import { openDemandLines } from './demandCallProviders';
@@ -573,6 +573,7 @@ export function statusLines(
     lines.push(...outworkNotes);
     return lines;
   }
+  if (app === undefined || app === '职场') lines.push(...outworkPathLines(context));
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
   const busy = busyUntil(context);
@@ -912,9 +913,11 @@ export function routeAffordanceDo(input: {
     policies: input.policies,
     actorId: input.actorId,
   };
-  // A handle names an action, not the menu it was read from: the named menu first, then the place
-  // and every app (live-run-1: 55 handles read in an app were refused because do left out app).
-  const menuOrder = [app, ...[undefined, ...GEN2_APPS].filter((other) => other !== app)];
+  // A handle names an action, not the menu it was read from: with no app, search here and every
+  // app (live-run-1: 55 handles read in an app were refused because do left out app). With an
+  // explicit app, stay inside that menu so a stale handle cannot run an unrelated action in another
+  // app (lr31 r073 passed a 外地 work handle with app=市集 and accidentally signed a 90-day contract).
+  const menuOrder = app === undefined ? [undefined, ...GEN2_APPS] : [app];
   const byHandle = new Map<
     string,
     { readonly menu: string | undefined; readonly item: ReturnType<typeof menuOf>[number] }

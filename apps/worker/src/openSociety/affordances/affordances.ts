@@ -201,14 +201,15 @@ export function menuArgumentHint(item: Pick<Affordance, 'label' | 'needs' | 'ask
   if (item.needs === 'quantity') {
     if (/百分数|百分比|税率|利率|%/u.test(item.label)) parts.push('quantity=8（百分数）');
     else {
-      const unit = /小时|钟头/u.test(item.label)
-        ? '小时'
-        : /公斤/u.test(item.label)
-          ? '公斤'
-          : /斤/u.test(item.label)
-            ? '斤'
-            : /天数|按天|几天/u.test(item.label)
-              ? '天'
+      // A label can mention both travel hours and how many days to stay; the stay-days wording wins.
+      const unit = /天数|按天|几天/u.test(item.label)
+        ? '天'
+        : /小时|钟头/u.test(item.label)
+          ? '小时'
+          : /公斤/u.test(item.label)
+            ? '公斤'
+            : /斤/u.test(item.label)
+              ? '斤'
               : /平方米|㎡/u.test(item.label)
                 ? '㎡'
                 : '份';

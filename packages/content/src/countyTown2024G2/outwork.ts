@@ -8,6 +8,14 @@ const HOUR_MS = 3_600_000;
  * Pure town-definition data: destinations, travel time, one-way fares, outside daily wages,
  * outside daily room-and-board costs, stay bounds and remittance fees. Residents decide whether
  * to go, how long to stay, how much to remit home, and when to return.
+ *
+ * Wages are 2024 central/outside-migrant monthly earnings divided by 30 days
+ * (`specs/data/snapshot-2024-calibration.md` §3c: migrant workers all 4,961元/month, central
+ * region 4,745, outside home area 5,634, manufacturing 4,978, construction 5,743): the county
+ * prefecture factory pays 165元/day (~4,950元/month), the provincial construction site
+ * 190元/day (~5,700元/month), and the coastal garment factory 200元/day (~6,000元/month).
+ * Living costs 50–60元/day are modest migrant room-and-board; one-way bus/train fares stay
+ * 35/120/280元 for 80/260/950 km. No wage is tuned to balance the town's accounts.
  */
 export const COUNTY_G2_OUTWORK: OutworkTerms = {
   version: OUTWORK_VERSION,
@@ -19,7 +27,7 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       distanceKm: 80,
       oneWayTravelMs: 4 * HOUR_MS,
       oneWayFareCents: 3_500,
-      dailyWageCents: 22_000,
+      dailyWageCents: 16_500,
       dailyLivingCostCents: 5_000,
       minStayDays: 3,
       maxStayDays: 90,
@@ -31,8 +39,8 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       distanceKm: 260,
       oneWayTravelMs: 12 * HOUR_MS,
       oneWayFareCents: 12_000,
-      dailyWageCents: 28_000,
-      dailyLivingCostCents: 6_000,
+      dailyWageCents: 19_000,
+      dailyLivingCostCents: 5_500,
       minStayDays: 5,
       maxStayDays: 120,
       remitFeeCents: 500,
@@ -43,8 +51,8 @@ export const COUNTY_G2_OUTWORK: OutworkTerms = {
       distanceKm: 950,
       oneWayTravelMs: 24 * HOUR_MS,
       oneWayFareCents: 28_000,
-      dailyWageCents: 32_000,
-      dailyLivingCostCents: 7_500,
+      dailyWageCents: 20_000,
+      dailyLivingCostCents: 6_000,
       minStayDays: 7,
       maxStayDays: 180,
       remitFeeCents: 500,

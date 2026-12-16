@@ -12,7 +12,13 @@ import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { yuanText } from '../units/humanUnits';
-import { handleOf, menuLineText, resolveHandle, type Affordance } from './affordances';
+import {
+  handleOf,
+  menuArgumentHint,
+  menuLineText,
+  resolveHandle,
+  type Affordance,
+} from './affordances';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -414,4 +420,22 @@ test('menu lines carry their shortest argument example and unit; all missing arg
   );
   expect(refused.reason).toBe('missing-arguments');
   expect(refused.data?.missing).toEqual(['amount', 'to', 'when', 'text']);
+});
+
+describe('menu argument unit hint', () => {
+  test('a stay-days action that mentions travel hours is hinted in 天, not 小时', () => {
+    expect(
+      menuArgumentHint({
+        label:
+          '去外地打工：地级市电子厂（80公里，单程4小时，路费 35 元，日薪 165 元，外地食宿 50 元/天，净攒 115 元/天；quantity 填天数 3–90，不填默认 3 天）',
+        needs: 'quantity',
+      }),
+    ).toBe('（例 quantity=1 天）');
+    expect(
+      menuArgumentHint({
+        label: '在此干活，4 小时（数量写小时数）',
+        needs: 'quantity',
+      }),
+    ).toBe('（例 quantity=1 小时）');
+  });
 });

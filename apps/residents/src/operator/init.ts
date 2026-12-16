@@ -130,6 +130,8 @@ export const initCommand: OperatorCommand = {
     '          contact book; public posts paid K times the private tier)]',
     '          [--wake-steps N (the one wake step guardrail for every wake class, default 40; also overridable per run',
     '          with AIVILIZATION_RESIDENT_WAKE_STEPS=N; a guardrail only, not a per-turn budget)]',
+    '          [--wake-lookahead-minutes N (a gen2 town: replace only the wake window lookahead, in whole minutes 1-1440',
+    '          on the 5-minute grid; recorded in manifest provenance, default keeps the definition terms)]',
   ],
   run({ root, values }) {
     const { runtime } = openOperatorRuntime(root, foundingManifest(values));

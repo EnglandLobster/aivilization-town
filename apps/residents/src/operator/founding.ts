@@ -168,6 +168,7 @@ export function foundingManifest(
     ...(values['wake-steps'] === undefined
       ? {}
       : { wakeStepGuardrail: integer(values['wake-steps'], 1, 10_000) }),
+    ...wakeLookaheadOption(values['wake-lookahead-minutes']),
     // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(
@@ -243,4 +244,13 @@ function engineOption(engine: string | undefined): { readonly engine?: 'scale-en
   if (engine === undefined) return {};
   if (engine !== 'scale-engine-v3') throw new Error('invalid-engine');
   return { engine };
+}
+
+/**
+ * `--wake-lookahead-minutes N`: a gen2 town's wake window lookahead, in whole minutes (1–1440;
+ * the manifest policy checks it aligns to the 5-minute wake grid). Replaces only that one term.
+ */
+function wakeLookaheadOption(value: string | undefined): { readonly wakeLookaheadMs?: number } {
+  if (value === undefined) return {};
+  return { wakeLookaheadMs: integer(value, 1, 24 * 60) * 60_000 };
 }

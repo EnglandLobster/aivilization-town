@@ -465,9 +465,21 @@ export function createTownManifest(
     readonly g2Variant?: readonly CountyG2Variant[];
     /** The one wake step guardrail for every wake class (default 40). */
     readonly wakeStepGuardrail?: number;
+    /**
+     * Gen2 wake window lookahead override (ms): replaces only `policy.wakeWindow.lookaheadMs`
+     * from the definition's `gen2.scheduling`; absent keeps the definition's terms.
+     */
+    readonly wakeLookaheadMs?: number;
   } = {},
 ) {
-  const { profile = TOWN_PROFILE, contactBook, g2Variant, wakeStepGuardrail, ...given } = input;
+  const {
+    profile = TOWN_PROFILE,
+    contactBook,
+    g2Variant,
+    wakeStepGuardrail,
+    wakeLookaheadMs,
+    ...given
+  } = input;
   if (
     wakeStepGuardrail !== undefined &&
     (!Number.isSafeInteger(wakeStepGuardrail) || wakeStepGuardrail < 1)
@@ -516,6 +528,7 @@ export function createTownManifest(
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
+    ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
     ...(county ? COUNTY_V2_COMMERCE : {}),

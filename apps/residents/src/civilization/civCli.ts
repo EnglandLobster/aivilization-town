@@ -29,6 +29,7 @@ export const civCommand: OperatorCommand = {
     '          timestamped envelopes: goods, settlements, travellers and gazettes; each town keeps its own journal and',
     '          replays alone. init --preset civilization-2024-v5 founds the three-town preset;',
     '          init --preset civilization-2024-g2-v2 founds the 3×100 generation-2 towns with county-g2 town offices;',
+    "          [--wake-lookahead-minutes N] replaces only the members' wake window lookahead in whole minutes;",
     '          run advances every town',
     '          epoch by epoch; status and verify read the ledger and check CV1-CV5; observe is read-only)',
   ],

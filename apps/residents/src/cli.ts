@@ -45,6 +45,7 @@ const INIT_ONLY_OPTIONS = [
   'tiered-history',
   'schedule-order',
   'g2-variant',
+  'wake-lookahead-minutes',
   'nearby',
   'mood',
   'city-ledgers',
@@ -116,8 +117,11 @@ async function main() {
     throw new Error('json-option-requires-definition-audit');
   if (values.profile !== undefined && (command !== 'init' || !isTownProfile(values.profile)))
     throw new Error('invalid-or-conflicting-initialization-profile');
-  // `civ init` takes the members' size and county seed; every member's shape is the preset's.
-  const allowed = (key: string) => civSubcommand === 'init' && (key === 'count' || key === 'seed');
+  // `civ init` takes the members' size, county seed and the gen2 wake lookahead override; every
+  // other member shape is the preset's.
+  const allowed = (key: string) =>
+    civSubcommand === 'init' &&
+    (key === 'count' || key === 'seed' || key === 'wake-lookahead-minutes');
   if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key) && !allowed(key)))
     throw new Error('town-shape-options-require-init');
   if (

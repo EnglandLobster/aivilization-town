@@ -1,5 +1,5 @@
 /**
- * `civ init --root CIV_DIR --preset civilization-2024-v5 [--count 150|300] [--seed S]` (W5.F, RFC
+ * `civ init --root CIV_DIR --preset civilization-2024-v5 [--count 150|300] [--seed S] [--wake-lookahead-minutes N]` (W5.F, RFC
  * W5 §3 建镇入口, §4 文明目录).
  *
  * Founds every member town of the preset under `towns/<townId>/`, each the ordinary way (`init`'s

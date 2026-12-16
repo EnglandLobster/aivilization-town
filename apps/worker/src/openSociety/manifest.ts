@@ -374,6 +374,12 @@ export function createOpenSocietyManifest(input: {
   policy?: OpenAgentPolicy;
   /** The wake step guardrail for every wake class (default 40; see OpenAgentPolicy.maxCallsPerTurn). */
   wakeStepGuardrail?: number;
+  /**
+   * Founding override for a gen2 town's wake window lookahead (ms): replaces only
+   * `policy.wakeWindow.lookaheadMs` from the definition's `gen2.scheduling`, recorded in
+   * `provenance.wakeLookaheadMs`; absent keeps the definition's terms and old manifests intact.
+   */
+  wakeLookaheadMs?: number;
   cityChannels?: boolean;
   life?: boolean;
   /**
@@ -1491,10 +1497,12 @@ export function createOpenSocietyManifest(input: {
     policy: { ...w5Policy, ...(bodyPolicy ? { body: bodyPolicy } : {}) },
   });
   world = foundCivWorldSlices(world, definition, enabledW5Features);
-  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only.
+  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only, with
+  // an explicit founding override of the lookahead when given.
   const schedulingPolicy = gen2SchedulingPolicy(
     definition.gen2?.scheduling,
     input.wakeGrid === true,
+    input.wakeLookaheadMs,
   );
   const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
@@ -1687,6 +1695,11 @@ export function createOpenSocietyManifest(input: {
     provenance: {
       ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
       ...(outsidePortV3Commands ? { outsidePortV3: OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } : {}),
+      // A founding override of the definition's wake window, kept so a recorded town says why
+      // its policy differs from the definition's terms (only when given; old manifests have none).
+      ...(input.wakeLookaheadMs === undefined
+        ? {}
+        : { wakeLookaheadMs: String(input.wakeLookaheadMs) }),
       // money-cents-v1: every amount this town records is whole cents.
       money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
@@ -2285,13 +2298,26 @@ import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 function gen2SchedulingPolicy(
   terms: Gen2SchedulingTerms | undefined,
   wakeGrid: boolean,
+  wakeLookaheadMs: number | undefined,
 ): Pick<OpenAgentPolicy, 'wakeWindow'> {
-  if (terms === undefined) return {};
+  if (terms === undefined) {
+    if (wakeLookaheadMs !== undefined) throw new Error('wake-lookahead-requires-wake-window');
+    return {};
+  }
   if (!wakeGrid) throw new Error('wake-window-requires-wake-grid');
+  const lookaheadMs = wakeLookaheadMs ?? terms.wakeWindow.lookaheadMs;
+  const { quantumMs } = RESIDENT_WAKE_GRID_POLICY;
+  if (
+    !Number.isSafeInteger(lookaheadMs) ||
+    lookaheadMs < quantumMs ||
+    lookaheadMs > 86_400_000 ||
+    lookaheadMs % quantumMs !== 0
+  )
+    throw new Error('invalid-wake-lookahead');
   return {
     wakeWindow: {
       version: WAKE_WINDOW_POLICY_VERSION,
-      lookaheadMs: terms.wakeWindow.lookaheadMs,
+      lookaheadMs,
       holdAtPlace: terms.wakeWindow.holdAtPlace,
       openingSpreadMs: terms.wakeWindow.openingSpreadMs,
     },

@@ -25,6 +25,7 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2.scheduling !== undefined) on.add('wake-window-v1');
   if (gen2.childhood !== undefined) on.add('childhood-v1');
   if (gen2.aging !== undefined) on.add('life-course-aging-v2');
+  if (gen2.memory !== undefined) on.add('resident-memory-v2');
   return G2_FEATURE_KEYS.filter((key) => on.has(key));
 }
 

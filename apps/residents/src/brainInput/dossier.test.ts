@@ -4,7 +4,7 @@
  * of a town; nothing of a wake carries into the next; the text residents read carries no control
  * vocabulary (versions, revision numbers, wake-reason codes).
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -15,7 +15,17 @@ import type {
   ChatTool,
 } from '@aivilization/llm';
 import { resolveResidentDriver, createResidentDriver } from '../residentDriver';
-import { DEFAULT_DOSSIER_BUDGET, partBudgets, renderDossier, renderWake } from './dossier';
+import {
+  DEFAULT_DOSSIER_BUDGET,
+  MEMORY_V2_RESIDENT_TOKENS,
+  MEMORY_V2_SCENE_TOKENS,
+  MEMORY_V2_TOTAL_TOKENS,
+  RESIDENT_DOSSIER_VERSION_V2,
+  partBudgets,
+  renderDossier,
+  renderDossierV2,
+  renderWake,
+} from './dossier';
 import { estimateTokens } from './tokens';
 import {
   createDossierResidentDriver,
@@ -23,7 +33,13 @@ import {
   requestTokens,
   softCompactToolResult,
 } from './dossierDriver';
-import { foldBatch, foldRequest, SMALL_TIER_MEMORY_BUDGET } from '../memory/workingMemory';
+import {
+  foldBatch,
+  foldRequest,
+  SMALL_TIER_MEMORY_BUDGET,
+  type Episode,
+  type WorkingMemory,
+} from '../memory/workingMemory';
 import {
   RESIDENT_DOSSIER_PROMPT_SHA256,
   RESIDENT_DOSSIER_PROMPT_VERSION,
@@ -696,4 +712,293 @@ test('actionable menu lines keep their own budget and duplicate explanations col
   const rendered = renderWake(ctx, 260);
   expect(rendered.text).toContain('[h123abc] 买 水');
   expect(rendered.text.split(duplicateNote).length - 1).toBeLessThanOrEqual(1);
+});
+
+const v2Episode = (seq: number, text: string, people: readonly string[] = []): Episode => ({
+  type: 'episode',
+  seq,
+  turnId: `t-${seq}`,
+  at: 100_000_000 + seq * 1_000,
+  atLabel: `Day 2 · 09:${String(seq).padStart(2, '0')}`,
+  end: 'reply',
+  text,
+  acts: [],
+  people,
+  sources: [],
+  tier: 'dossier',
+});
+
+const v2Memory = (text: string, episodes: readonly Episode[]): WorkingMemory => ({
+  checkpoint: {
+    type: 'checkpoint',
+    through: episodes.at(-1)?.seq ?? 0,
+    turnId: 'checkpoint',
+    at: 100_000_000,
+    text,
+    unknownRefs: [],
+    promptVersion: 'test',
+  },
+  episodes,
+  pending: [],
+  nextSeq: (episodes.at(-1)?.seq ?? 0) + 1,
+});
+
+const v2Context = (extra: Record<string, unknown> = {}) =>
+  context('ctv2-r010', '徐桂英', {
+    toolSet: 'gen2',
+    notebook: { selfPage: { statement: '我是徐桂英，9 岁，住在南巷五号院。' } },
+    clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+    simulationTime: 120_600_000,
+    previousHandoff: 'Day 2 · 09:30。去茶馆找王二说清楚茶钱。另外把工钱算清。',
+    personCards: [
+      {
+        id: 'r2',
+        name: '王二',
+        why: ['here'],
+        facts: [{ at: 'Day 2 · 09:00', kind: 'message', fact: '王二给你发了消息：周三还钱' }],
+        met: { count: 3, lastAt: 'Day 2 · 09:00', lastPlace: '茶馆' },
+        reach: 'message',
+      },
+    ],
+    standing: {
+      ...standing('徐桂英'),
+      place: { id: 'county-teahouse', name: '茶馆' },
+      household: [{ id: 'r2', name: '王二', relation: '邻居' }],
+      acquaintances: [],
+    },
+    action: { travel: { toLocationId: 'county-teahouse', toLocationName: '茶馆' } },
+    appointments: {
+      items: [
+        {
+          id: 'a1',
+          kind: 'meet',
+          organizer: '王二',
+          placeId: '茶馆',
+          startAt: 136_800_000,
+          start: 'Day 2 · 14:00',
+          note: '谈茶钱',
+          replies: [],
+        },
+      ],
+    },
+    reminders: [
+      { id: 'rm1', ownerId: 'ctv2-r010', at: 120_500_000, text: '下午去茶馆', done: false },
+    ],
+    stakes: {
+      version: 'stake-relations-v1',
+      lines: [{ text: '你答应 王二（r2） 还 30 元，Day 2 · 18:00 到期（义务 o1）' }],
+    },
+    ...extra,
+  });
+
+test('resident-memory-v2 renders town facts, then bounded resident and scenario memory without old sections', () => {
+  const memory = v2Memory(
+    [
+      '## 在做的事和打算',
+      '- 把茶钱还清。[E41]',
+      '## 欠账与说好的事',
+      '- 我答应约高雪梅（ctv2-r018）一起玩，待兑现。[E41]',
+      '- Day 2 · 09:00 前交房租。[E2]',
+      '## 对人的看法',
+      '- 王二（r2）：嘴上凶，其实讲理。[E1]',
+      '## 摸清的门道',
+      '- 茶馆（county-teahouse）：下午茶便宜，三杯 2 元。[E1]',
+      '## 经过',
+      '- 流水不该出现。',
+    ].join('\n'),
+    [
+      v2Episode(1, 'Day 2 · 08:00 醒来。在茶馆和王二（r2）聊了茶钱。', ['r2']),
+      v2Episode(2, 'Day 2 · 09:00 醒来。房东催房租。'),
+      v2Episode(
+        41,
+        'Day 3 17:30 结束。回复了高雪梅（ctv2-r018）的消息，约晚点一起玩。等：孙永强回复。',
+        ['ctv2-r018'],
+      ),
+    ],
+  );
+  const ctx = v2Context();
+  const rendered = renderDossierV2(ctx, 2_600, { memory, todayJots: ['今天要还茶钱。'] });
+  const text = rendered.text;
+  expect(text).toContain('【我是谁】');
+  expect(text).toContain('【此刻】');
+  expect(text).toContain('【我的利害账】');
+  expect(text).toContain('【我】');
+  expect(text).toContain('【上次停在】');
+  expect(text).toContain('去茶馆找王二说清楚茶钱。（没做完的下次接着来，相关的时候会提醒你）');
+  expect(text).not.toContain('另外把工钱算清。');
+  expect(text).toContain('【今天记下的】');
+  expect(text).toContain('今天要还茶钱。');
+  expect(text).toContain('【见到某人】');
+  expect(text).toContain('王二（r2）');
+  expect(text).toContain('看：王二（r2）：嘴上凶，其实讲理。');
+  expect(text).toContain('镇上：邻居；能私信；见过3次');
+  expect(text).toContain('【有约要履行】');
+  expect(text).toContain('你答应 王二（r2） 还 30 元，Day 2 · 18:00 到期');
+  expect(text).toContain('约见Day 2 · 14:00，王二发起，在茶馆：谈茶钱');
+  expect(text).toContain('提醒到点：下午去茶馆');
+  expect(text).toContain('心事：我答应约高雪梅（ctv2-r018）一起玩，待兑现');
+  expect(text).toContain('当初说：「回复了高雪梅');
+  expect(text).not.toContain('Day 3 17:30 结束。');
+  expect(text).toContain('【到了某地】');
+  expect(text).toContain('茶馆（county-teahouse）：下午茶便宜，三杯 2 元。');
+  expect(text).toContain('上次来这里：');
+  expect(text).toContain('【心事到点】');
+  expect(text).toContain('心事到点：Day 2 · 09:00 前交房租。');
+  // Old notebook / raw history / prompts to write pages are gone.
+  expect(text).not.toContain('【我的笔记本】');
+  expect(text).not.toContain('【上次醒来时你留给自己的交接】');
+  expect(text).not.toContain('【近来经历】');
+  expect(text).not.toContain('你没写过他的页');
+  expect(text).not.toContain('【我整理过的记忆】');
+  // Fixed scenario order: people, commitments, place, time-due worries.
+  expect(text.indexOf('【见到某人】')).toBeLessThan(text.indexOf('【有约要履行】'));
+  expect(text.indexOf('【有约要履行】')).toBeLessThan(text.indexOf('【到了某地】'));
+  expect(text.indexOf('【到了某地】')).toBeLessThan(text.indexOf('【心事到点】'));
+  // The old renderer stays as it was for towns without the switch.
+  const old = renderDossier(ctx, 2_600);
+  expect(old.text).toContain('【上次醒来时你留给自己的交接】');
+  expect(old.text).not.toContain('【见到某人】');
+});
+
+test('resident-memory-v2 keeps resident <=150, scene <=300, memory <=450 tokens and notices cut lines', () => {
+  const promises = Array.from(
+    { length: 12 },
+    (_, index) =>
+      `- 我答应帮第${index + 1}位邻居去镇口办事，顺便看看今天集市上的米价和油盐价钱怎么样，回来再商量。[E41]`,
+  );
+  const memory = v2Memory(
+    [
+      '## 在做的事和打算',
+      '- 好多事情。[E41]',
+      '## 欠账与说好的事',
+      ...promises,
+      '## 对人的看法',
+      `- 王二（r2）：${'嘴上凶其实讲理，'.repeat(12)}[E1]`,
+      '## 摸清的门道',
+      `- 茶馆（county-teahouse）：下午茶便宜，${'三杯两元，'.repeat(12)}[E1]`,
+    ].join('\n'),
+    [
+      v2Episode(1, `Day 2 · 08:00 醒来。和王二（r2）聊了茶钱。${'说了很多很多话。'.repeat(8)}`, [
+        'r2',
+      ]),
+      v2Episode(2, `Day 2 · 09:00 醒来。房东催房租。${'又说了很多。'.repeat(8)}`),
+      v2Episode(
+        41,
+        `Day 3 17:30 结束。回复了高雪梅（ctv2-r018）的消息，约晚点一起玩。${'细节。'.repeat(8)}`,
+      ),
+    ],
+  );
+  const cards = ['r2', 'r3', 'r4'].map((id, index) => ({
+    id,
+    name: `邻居${index + 1}`,
+    why: ['here'],
+    page: {
+      key: `person-${id}`,
+      text: `这个人${'挺有意思的，'.repeat(18)}`,
+      truncated: false,
+      revision: 1,
+    },
+    facts: [
+      {
+        at: 'Day 2 · 09:00',
+        kind: 'message',
+        fact: `邻居${index + 1}给你发了消息：${'约你去喝茶。'.repeat(4)}`,
+      },
+    ],
+    met: { count: 9, lastAt: 'Day 2 · 09:00', lastPlace: '茶馆' },
+    reach: 'message',
+  }));
+  const ctx = v2Context({
+    notebook: {
+      selfPage: {
+        statement: `我是徐桂英，9岁。${'我喜欢住在这个院子里，和邻居们打招呼。'.repeat(25)}`,
+      },
+    },
+    previousHandoff: `Day 2 · 09:30。${'去茶馆找王二说清楚茶钱。'.repeat(10)}还有别的话。`,
+    personCards: cards,
+  });
+  const rendered = renderDossierV2(ctx, 2_600, {
+    memory,
+    todayJots: [
+      '今天记下第一句。',
+      '今天记下第二句。',
+      '今天记下第三句。',
+      '第四条不该出现。',
+      '第五条也不该出现。',
+    ],
+  });
+  const text = rendered.text;
+  expect(rendered.tokens).toBeLessThanOrEqual(2_600);
+  expect(text).toContain('今天记下第一句。');
+  expect(text).toContain('今天记下第三句。');
+  expect(text).not.toContain('第四条不该出现。');
+  expect(text).not.toContain('第五条也不该出现。');
+  expect(text).toMatch(/另有 \d+ 条，用 recall 查/);
+  const headings = [
+    '【我】',
+    '【上次停在】',
+    '【今天记下的】',
+    '【见到某人】',
+    '【有约要履行】',
+    '【到了某地】',
+    '【心事到点】',
+  ];
+  const positions = headings
+    .map((heading) => text.indexOf(`\n\n${heading}`))
+    .filter((position) => position >= 0);
+  expect(positions.length).toBeGreaterThan(0);
+  const memoryStart = Math.min(...positions);
+  const sceneStartCandidates = ['【见到某人】', '【有约要履行】', '【到了某地】', '【心事到点】']
+    .map((heading) => text.indexOf(`\n\n${heading}`))
+    .filter((position) => position >= 0);
+  const sceneStart =
+    sceneStartCandidates.length === 0 ? text.length : Math.min(...sceneStartCandidates);
+  const memoryText = text.slice(memoryStart).replace(/^\n+/u, '');
+  const residentText = text.slice(memoryStart, sceneStart).replace(/^\n+|\n+$/gu, '');
+  const sceneText = sceneStart === text.length ? '' : text.slice(sceneStart).replace(/^\n+/u, '');
+  expect(estimateTokens(memoryText)).toBeLessThanOrEqual(MEMORY_V2_TOTAL_TOKENS);
+  expect(estimateTokens(residentText)).toBeLessThanOrEqual(MEMORY_V2_RESIDENT_TOKENS);
+  expect(estimateTokens(sceneText)).toBeLessThanOrEqual(MEMORY_V2_SCENE_TOKENS);
+  // The self page is cut at 120 characters.
+  expect(text).not.toContain('我喜欢住在这个院子里，和邻居们打招呼。'.repeat(25));
+});
+
+test('the dossier driver uses resident-memory-v2 and records its version in the trace', async () => {
+  const p = provider(0);
+  const directory = mkdtempSync(join(tmpdir(), 'dossier-v2-'));
+  dirs.push(directory);
+  const run = createDossierResidentDriver({
+    connection: { endpoint: 'http://127.0.0.1:1', token: 'secret-xyz' },
+    client: p.client,
+    model: 'small',
+    directory,
+    budget: DEFAULT_DOSSIER_BUDGET,
+    memory: 'resident-memory-v2',
+    loadTownReference: () =>
+      Promise.resolve({ version: 'town-reference-v1', digest: 'd', text: REFERENCE }),
+    invoke: () => Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 1 }),
+  });
+  const ctx = v2Context({
+    memoryVersion: 'resident-memory-v2',
+    personCards: [
+      {
+        id: 'r2',
+        name: '王二',
+        why: ['here'],
+        facts: [],
+        met: { count: 1, lastAt: 'Day 2 · 09:00' },
+        reach: 'message',
+      },
+    ],
+  });
+  const result = await wake(run, ctx, 'turn-v2');
+  expect(result.status).toBe('completed');
+  const user = p.requests[0]!.messages[1]!.content ?? '';
+  expect(user).toContain('【我是谁】');
+  expect(user).toContain('【我】');
+  expect(user).not.toContain('【我的笔记本】');
+  const trace = JSON.parse(readFileSync(join(directory, 'turn-v2.json'), 'utf8')) as {
+    dossierVersion?: string;
+  };
+  expect(trace.dossierVersion).toBe(RESIDENT_DOSSIER_VERSION_V2);
 });

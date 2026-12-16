@@ -1,4 +1,5 @@
 import { identityBrief, personCardsOf, standingOf, statusHeader } from '../residentAgentBrief';
+import type { WorkingMemory } from '../memory/workingMemory';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 
@@ -17,6 +18,16 @@ import { wakeReasonText } from './plainText';
  * where to read them; the budgets are parameters of the small-model tier (`DossierBudget`).
  */
 export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v3';
+/**
+ * resident-memory-v2's scenario dossier: the same three town-fact sections, followed by at most
+ * 450 tokens of memory (<=150 resident: my self page, where I last stopped, what I noted today;
+ * <=300 by scene: people before me, commitments due, where I am, time-due worries). The old
+ * `renderDossier` stays byte-identical for towns without the founding switch.
+ */
+export const RESIDENT_DOSSIER_VERSION_V2 = 'resident-dossier-v4';
+export const MEMORY_V2_TOTAL_TOKENS = 450;
+export const MEMORY_V2_RESIDENT_TOKENS = 150;
+export const MEMORY_V2_SCENE_TOKENS = 300;
 
 export type DossierBudget = {
   /**
@@ -530,6 +541,878 @@ export function renderDossier(
     ),
     budget,
   );
+}
+
+export type DossierV2Input = {
+  readonly memory?: WorkingMemory;
+  /** Today's `remember` sentences not yet folded into a block (step 2 writes them). */
+  readonly todayJots?: readonly string[];
+};
+
+const V2_HANDOFF_NOTE = '（没做完的下次接着来，相关的时候会提醒你）';
+const V2_CHECKPOINT = {
+  promises: '欠账与说好的事',
+  views: '对人的看法',
+  places: '摸清的门道',
+} as const;
+/** Per-line caps of the scenario sections, so earlier scenes do not crowd out every later one. */
+const V2_PEOPLE_LINE_TOKENS = 86;
+const V2_PROMISE_LINE_TOKENS = 42;
+const V2_PLACE_LINE_TOKENS = 40;
+const V2_WORRY_LINE_TOKENS = 36;
+
+const firstSentence = (text: string): string => {
+  const single = oneLine(text);
+  const stop = single.search(/[。！？!?]/u);
+  return stop < 0 ? single : single.slice(0, stop + 1);
+};
+const cutToChars = (text: string, chars: number): string =>
+  text.length <= chars ? text : `${text.slice(0, Math.max(0, chars - 1))}…`;
+const stripCitations = (text: string): string =>
+  text.replace(/\s*\[E\d+(?:\s*[,，]\s*E\d+)*\]/gu, '').trim();
+/** Drop a leading town-clock paragraph ("Day 3 17:30 结束。" / "第3天 17:30后醒来。"). */
+const stripClockLead = (text: string): string =>
+  text
+    .replace(
+      /^(?:(?:Day\s*\d+\s*[·.、]?\s*\d{1,2}[:：]\d{2}|第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2})[^。！？]*[。！？]?\s*)+/u,
+      '',
+    )
+    .trim();
+
+/** The last checkpoint's section lines, keyed by heading without the leading "## ". */
+function checkpointSections(memory: WorkingMemory | undefined): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  const text = memory?.checkpoint?.text;
+  if (text === undefined) return map;
+  let heading: string | undefined;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('## ')) {
+      heading = line.slice(3).trim();
+      map.set(heading, []);
+      continue;
+    }
+    if (heading === undefined || line === '') continue;
+    const cleaned = line.replace(/^[-*]\s*/u, '').trim();
+    if (cleaned === '' || cleaned === '（无）') continue;
+    map.get(heading)!.push(cleaned);
+  }
+  return map;
+}
+
+function selfStatementOf(context: Readonly<Record<string, unknown>>): string | undefined {
+  const notebook = isObject(context.notebook) ? context.notebook : undefined;
+  const selfPage =
+    notebook !== undefined && isObject(notebook.selfPage) ? notebook.selfPage : undefined;
+  const fromNotebook = selfPage === undefined ? undefined : str(selfPage.statement);
+  if (fromNotebook !== undefined) return fromNotebook;
+  const cognition = isObject(context.cognition) ? list(context.cognition.items) : [];
+  const entry = cognition.find(
+    (item) => item.kind === 'self' || (item.kind === 'note' && item.key === 'self'),
+  );
+  return entry === undefined ? undefined : str(entry.statement);
+}
+
+const dayLengthOf = (context: Readonly<Record<string, unknown>>): number | undefined => {
+  const clock = isObject(context.clock) ? context.clock : undefined;
+  return typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0
+    ? clock.dayLengthMs
+    : undefined;
+};
+
+const DAY_TIME =
+  /(?:Day\s*(\d+)\s*[·.、]?\s*(\d{1,2})[:：](\d{2})|第\s*(\d+)\s*天\s*[·.、]?\s*(\d{1,2})[:：](\d{2}))/u;
+/** A town-clock time written in a line ("Day 6 · 18:00" / "第6天 18:00") as simulation ms. */
+function clockTimeIn(text: string, context: Readonly<Record<string, unknown>>): number | undefined {
+  const dayLength = dayLengthOf(context);
+  const match = DAY_TIME.exec(text);
+  if (match === null || dayLength === undefined) return undefined;
+  const day = Number(match[1] ?? match[4]);
+  const hours = Number(match[2] ?? match[5]);
+  const minutes = Number(match[3] ?? match[6]);
+  if (!Number.isFinite(day) || hours > 23 || minutes > 59) return undefined;
+  return (day - 1) * dayLength + ((hours * 60 + minutes) / (24 * 60)) * dayLength;
+}
+
+const PERSON_ID_IN_TEXT = /[a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+/giu;
+const NAMED_ID_IN_TEXT =
+  /([\p{Script=Han}]{2,6})\s*[（(]\s*([a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+)\s*[）)]/giu;
+
+function personNameMap(context: Readonly<Record<string, unknown>>): Map<string, string> {
+  const names = new Map<string, string>();
+  const add = (id: unknown, name: unknown) => {
+    if (typeof id === 'string' && typeof name === 'string' && name !== '') names.set(id, name);
+  };
+  for (const card of personCardsOf(context)) add(card.id, card.name);
+  const standing = standingOf(context);
+  for (const person of [...(standing?.household ?? []), ...(standing?.acquaintances ?? [])])
+    add(person.id, person.name);
+  const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
+  for (const person of nearby) add(person.id, person.name);
+  return names;
+}
+
+/** Whether a line names this person (by id or by display name). */
+function mentionsIn(line: string, id: string | undefined, name: string | undefined): boolean {
+  return (
+    (id !== undefined && id !== '' && line.includes(id)) ||
+    (name !== undefined && name !== '' && line.includes(name))
+  );
+}
+
+/** The names and ids a line mentions, used to pick the sentence that speaks about them. */
+function needlesFromLine(line: string, context: Readonly<Record<string, unknown>>): string[] {
+  const needles = new Set<string>();
+  for (const match of line.matchAll(PERSON_ID_IN_TEXT)) needles.add(match[0]);
+  for (const match of line.matchAll(NAMED_ID_IN_TEXT)) {
+    needles.add(match[1]!);
+    needles.add(match[2]!);
+  }
+  for (const [id, name] of personNameMap(context))
+    if (line.includes(id) || line.includes(name)) needles.add(name);
+  for (const match of line.matchAll(/「([^」]{2,})」/gu)) needles.add(match[1]!);
+  return [...needles].filter((needle) => needle !== '');
+}
+
+const V2_QUOTE_VERBS = /(答应|约|承诺|约定|欠|说好|帮|送|借|给|提醒)/u;
+
+/** Pick the sentence of an account that speaks about the line (not its clock lead). */
+function sentenceFor(text: string, needles: readonly string[], quoteTokens: number): string {
+  const cleaned = stripClockLead(oneLine(stripCitations(text)));
+  const sentences = cleaned
+    .split(/(?<=[。！？!?])/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  const picked =
+    sentences.find((part) => needles.some((needle) => part.includes(needle))) ??
+    sentences.find((part) => V2_QUOTE_VERBS.test(part)) ??
+    sentences[0] ??
+    '';
+  return cutToTokens(picked, quoteTokens);
+}
+
+/** The citation [E41] on a checkpoint line names the episode where the words were said. */
+function episodeQuoteForLine(
+  line: string,
+  context: Readonly<Record<string, unknown>>,
+  memory: WorkingMemory | undefined,
+): string | undefined {
+  if (memory === undefined) return undefined;
+  const needles = needlesFromLine(line, context);
+  for (const match of line.matchAll(/\[E(\d+)\]/gu)) {
+    const episode = memory.episodes.find((entry) => entry.seq === Number(match[1]));
+    if (episode === undefined || episode.text.trim() === '') continue;
+    const picked = sentenceFor(episode.text, needles, 34);
+    if (picked !== '') return picked;
+  }
+  return undefined;
+}
+
+/** Find the resident's own words that led to a line: latest episode naming its people or quote. */
+function sourceQuoteFor(
+  line: string,
+  context: Readonly<Record<string, unknown>>,
+  memory: WorkingMemory | undefined,
+): string | undefined {
+  if (memory === undefined) return undefined;
+  const needles = needlesFromLine(line, context);
+  if (needles.length === 0) return undefined;
+  for (const episode of [...memory.episodes].reverse()) {
+    if (episode.text.trim() === '') continue;
+    const haystack = `${episode.text}\n${episode.acts.join('\n')}`;
+    if (!needles.some((needle) => haystack.includes(needle))) continue;
+    const picked = sentenceFor(episode.text, needles, 34);
+    if (picked !== '') return picked;
+  }
+  return undefined;
+}
+
+/** The original sentence of the latest experience that names this person. */
+function recentExperienceAbout(
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+  id: string,
+  name: string,
+): string | undefined {
+  const needles = [...(name === '' ? [] : [name]), ...(id === '' ? [] : [id])];
+  if (memory !== undefined) {
+    for (const episode of [...memory.episodes].reverse()) {
+      if (episode.text.trim() === '') continue;
+      if (
+        episode.people.includes(id) ||
+        episode.text.includes(id) ||
+        (name !== '' && episode.text.includes(name))
+      ) {
+        const sentence = sentenceFor(episode.text, needles, 24);
+        if (sentence !== '') return `${episode.atLabel ?? ''} ${sentence}`.trim();
+      }
+    }
+  }
+  const memories = isObject(context.memories) ? list(context.memories.items) : [];
+  for (const entry of memories) {
+    const people = Array.isArray(entry.people) ? entry.people : [];
+    const summary = txt(entry.summary ?? '');
+    if (people.includes(id) || mentionsIn(summary, id, name)) {
+      const sentence = sentenceFor(summary, needles, 24);
+      if (sentence !== '') return `${txt(entry.atLabel ?? '')} ${sentence}`.trim();
+    }
+  }
+  return undefined;
+}
+
+function relationOf(context: Readonly<Record<string, unknown>>, id: string): string | undefined {
+  const standing = standingOf(context);
+  if (standing === undefined) return undefined;
+  const member = [...standing.household, ...standing.acquaintances].find(
+    (person) => person.id === id,
+  );
+  return member?.relation;
+}
+
+/** The last handoff as one sentence (not its todo list), marked to be picked up later. */
+function handoffLine(handoff: string): string {
+  const single = oneLine(handoff);
+  const withoutClock = single
+    .replace(
+      /^(?:Day\s*\d+\s*[·.、]?\s*\d{1,2}[:：]\d{2}|第\s*\d+\s*天\s*[·.、]?\s*\d{1,2}[:：]\d{2})[。.、，,\s]*/u,
+      '',
+    )
+    .trim();
+  const sentence = firstSentence(withoutClock === '' ? single : withoutClock);
+  return cutToTokens(sentence === '' ? single : sentence, 70);
+}
+
+/**
+ * Fit one person's merged card within `cap` tokens: keep the name, my view, town facts, related
+ * worries and latest experience in that order, shortening the tail pieces first (keeping the
+ * worry whenever room remains) so the card stays a card.
+ */
+function fitPeopleCard(
+  card: { readonly id: string; readonly name: string },
+  segments: readonly { readonly text: string; readonly min: number }[],
+  cap: number,
+): string {
+  const pieces = segments.map((segment) => ({
+    original: segment.text,
+    cap: estimateTokens(segment.text),
+    min: Math.min(estimateTokens(segment.text), segment.min),
+  }));
+  const textOf = () =>
+    [
+      `${card.name}（${card.id}）`,
+      ...pieces
+        .filter((piece) => piece.cap > 0 || piece.min > 0)
+        .map((piece) => cutToTokens(piece.original, piece.cap)),
+    ]
+      .filter((part) => part !== '')
+      .join('；');
+  while (estimateTokens(textOf()) > cap) {
+    const over = estimateTokens(textOf()) - cap;
+    // Trim the lowest-priority piece with room first (recent → worries → facts → view); a
+    // zero-minimum piece that reaches zero is dropped rather than shown as "…".
+    let target = -1;
+    for (let index = pieces.length - 1; index >= 0; index--) {
+      if (pieces[index]!.cap > pieces[index]!.min) {
+        target = index;
+        break;
+      }
+    }
+    if (target < 0) {
+      for (let index = pieces.length - 1; index >= 0; index--) {
+        if (pieces[index]!.min === 0 && pieces[index]!.cap > 0) {
+          target = index;
+          break;
+        }
+      }
+      if (target < 0) break;
+      pieces[target]!.cap = 0;
+      continue;
+    }
+    const piece = pieces[target]!;
+    const next = Math.max(piece.min, piece.cap - Math.max(1, Math.min(8, over)));
+    if (next <= 0 && piece.min === 0) piece.cap = 0;
+    else if (next >= piece.cap) break;
+    else piece.cap = next;
+  }
+  const rendered = textOf();
+  return estimateTokens(rendered) <= cap ? rendered : cutToTokens(rendered, cap);
+}
+
+type ScenePersonCard = {
+  readonly id: string;
+  readonly name: string;
+  readonly why: readonly string[];
+  readonly page?: {
+    readonly key: string;
+    readonly text: string;
+    readonly truncated: boolean;
+    readonly revision: number;
+  };
+  readonly reach?: 'message' | 'in-person';
+  readonly met?: {
+    readonly count: number;
+    readonly lastAt: string | number;
+    readonly lastPlace?: string;
+  };
+  readonly facts: readonly {
+    readonly at: string | number;
+    readonly kind: string;
+    readonly fact: string;
+    readonly truncated?: true;
+  }[];
+};
+
+/** The people this wake involves (those here and the town's cards, at most three), as merged cards. */
+function scenePeopleLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+  sections: ReadonlyMap<string, readonly string[]>,
+  shownPromises: Set<string>,
+): string[] {
+  const memory = input.memory;
+  const views = sections.get(V2_CHECKPOINT.views) ?? [];
+  const promises = sections.get(V2_CHECKPOINT.promises) ?? [];
+  const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
+  const cards = new Map(personCardsOf(context).map((card) => [card.id, card]));
+  const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
+  const candidates: ScenePersonCard[] = [];
+  const seenIds = new Set<string>();
+  const addCandidate = (card: ScenePersonCard) => {
+    if (card.id === '' || seenIds.has(card.id)) return;
+    seenIds.add(card.id);
+    candidates.push(card);
+  };
+  for (const person of nearby) {
+    const id = txt(person.id);
+    if (id === '') continue;
+    const existing = cards.get(id);
+    if (existing !== undefined) addCandidate(existing);
+    else
+      addCandidate({
+        id,
+        name: txt(person.name) || id,
+        why: ['here'],
+        facts: [],
+      });
+  }
+  for (const card of cards.values()) addCandidate(card);
+  // People here come first (the design's "见到谁就带谁"), then whoever woke the resident or is
+  // waiting on them; among equals prefer those we actually have something to say about (a view,
+  // a promise, a relation, a record or a recent experience).
+  const nearbyIds = new Set(nearby.map((person) => txt(person.id)).filter((id) => id !== ''));
+  const score = (card: ScenePersonCard): number => {
+    let value = 0;
+    if (nearbyIds.has(card.id) || card.why.includes('here')) value += 100;
+    if (card.why.includes('woke-you')) value += 40;
+    if (card.why.includes('pending-decision')) value += 20;
+    if (card.why.includes('unread-message')) value += 10;
+    if (views.some((line) => mentionsIn(line, card.id, card.name))) value += 4;
+    if (promises.some((line) => mentionsIn(line, card.id, card.name))) value += 4;
+    if (relationOf(context, card.id) !== undefined) value += 2;
+    if (
+      card.facts.length > 0 ||
+      stakes.some((line) => mentionsIn(oneLine(txt(line.text)), card.id, card.name))
+    )
+      value += 2;
+    if (recentExperienceAbout(memory, context, card.id, card.name) !== undefined) value += 1;
+    return value;
+  };
+  const ranked = candidates
+    .map((card, index) => ({ card, index, score: score(card) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 3)
+    .map((entry) => entry.card);
+  return ranked.map((card) => {
+    const written = card.page === undefined ? undefined : oneLine(stripCitations(card.page.text));
+    const view =
+      written !== undefined
+        ? written
+        : (() => {
+            const line = views.find((entry) => mentionsIn(entry, card.id, card.name));
+            return line === undefined ? undefined : stripCitations(line);
+          })();
+    const facts: string[] = [];
+    const relation = relationOf(context, card.id);
+    if (relation !== undefined) facts.push(relation);
+    if (card.reach === 'message') facts.push('能私信');
+    else if (card.reach === 'in-person') facts.push('没联系方式');
+    if (card.met !== undefined)
+      facts.push(
+        `见过${card.met.count}次，最近${txt(card.met.lastAt)}${card.met.lastPlace === undefined ? '' : `在${card.met.lastPlace}`}`,
+      );
+    const recorded = [
+      ...card.facts.slice(0, 1).map((fact) => `${txt(fact.at)} ${oneLine(txt(fact.fact))}`),
+      ...stakes
+        .map((line) => oneLine(txt(line.text)))
+        .filter((line) => mentionsIn(line, card.id, card.name))
+        .slice(0, 1),
+    ];
+    if (recorded.length > 0) facts.push(`往来：${stripCitations(recorded.join('；'))}`);
+    const related = promises.filter((line) => mentionsIn(line, card.id, card.name));
+    const shown = related.slice(0, 2);
+    for (const line of shown) shownPromises.add(oneLine(line));
+    const recent = recentExperienceAbout(memory, context, card.id, card.name);
+    const segments: { readonly text: string; readonly min: number }[] = [];
+    if (view !== undefined && view !== '')
+      segments.push({ text: `看：${cutToTokens(view, 34)}`, min: 12 });
+    if (facts.length > 0)
+      segments.push({ text: `镇上：${cutToTokens(facts.join('；'), 30)}`, min: 10 });
+    if (shown.length > 0)
+      segments.push({
+        text: `心事：${cutToTokens(shown.map((line) => stripCitations(line)).join('；'), 30)}`,
+        min: 14,
+      });
+    if (recent !== undefined) segments.push({ text: `最近：${cutToTokens(recent, 22)}`, min: 0 });
+    return fitPeopleCard(card, segments, V2_PEOPLE_LINE_TOKENS);
+  });
+}
+
+function scenePromiseLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+  sections: ReadonlyMap<string, readonly string[]>,
+  shownPromises: Set<string>,
+): string[] {
+  const lines: string[] = [];
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const dayLength = dayLengthOf(context) ?? 86_400_000;
+  const promises = sections.get(V2_CHECKPOINT.promises) ?? [];
+  const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
+  for (const raw of stakes) {
+    const text = stripCitations(oneLine(txt(raw.text)));
+    if (text === '') continue;
+    const due = clockTimeIn(text, context);
+    const dueSoon = due !== undefined ? due <= now + dayLength : text.includes('已违约');
+    if (!text.includes('到期') && !text.includes('已违约')) continue;
+    if (!dueSoon && !text.includes('已违约')) continue;
+    const bits = [text];
+    const related = promises.find((line) => {
+      const refs = [...text.matchAll(NAMED_ID_IN_TEXT)].map((m) => m[2]!);
+      return refs.some((id) => line.includes(id)) && !relatedOnCard(shownPromises, line);
+    });
+    let source: string | undefined;
+    if (related !== undefined) {
+      shownPromises.add(oneLine(related));
+      bits.push(`心事：${stripCitations(oneLine(related))}`);
+      source = episodeQuoteForLine(related, context, input.memory);
+    }
+    source ??= sourceQuoteFor(text, context, input.memory);
+    if (source !== undefined) bits.push(`当初说：「${source}」`);
+    lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
+  }
+  const appointments = isObject(context.appointments) ? list(context.appointments.items) : [];
+  for (const appointment of appointments) {
+    const startAt = typeof appointment.startAt === 'number' ? appointment.startAt : undefined;
+    if (startAt === undefined) continue;
+    const sameDay = Math.floor(startAt / dayLength) === Math.floor(now / dayLength);
+    if (!sameDay) continue;
+    const note = str(appointment.note);
+    const bits = [
+      `约见${txt(appointment.start)}，${txt(appointment.organizer)}发起，在${txt(appointment.placeId)}${note === undefined ? '' : `：${oneLine(note)}`}`,
+    ];
+    const source = sourceQuoteFor(
+      `${txt(appointment.organizer)} ${txt(appointment.placeId)} ${note ?? ''}`,
+      context,
+      input.memory,
+    );
+    if (source !== undefined) bits.push(`当初说：「${source}」`);
+    lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
+  }
+  const reminders = Array.isArray(context.reminders) ? list(context.reminders) : [];
+  for (const reminder of reminders) {
+    const at = typeof reminder.at === 'number' ? reminder.at : undefined;
+    if (at === undefined || at > now || reminder.done === true) continue;
+    const text = oneLine(txt(reminder.text));
+    if (text === '') continue;
+    lines.push(cutToTokens(`提醒到点：${text}`, V2_PROMISE_LINE_TOKENS));
+  }
+  // Step 1 has no structured worries yet: the checkpoint's promised lines stand in as the
+  // resident's worries. Lines already on a person's card are not repeated; a line tied to an
+  // explicit clock time waits for "心事到点".
+  for (const promise of promises) {
+    const line = oneLine(promise);
+    if (shownPromises.has(line)) continue;
+    if (clockTimeIn(line, context) !== undefined) continue;
+    const bits = [`心事：${stripCitations(line)}`];
+    const source =
+      episodeQuoteForLine(promise, context, input.memory) ??
+      sourceQuoteFor(promise, context, input.memory);
+    if (source !== undefined) bits.push(`当初说：「${source}」`);
+    lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
+  }
+  return lines;
+}
+
+const relatedOnCard = (shown: ReadonlySet<string>, line: string): boolean =>
+  shown.has(oneLine(line));
+
+function scenePlaceLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+  sections: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const places: { id?: string; name?: string }[] = [];
+  const standing = standingOf(context);
+  if (standing?.place !== null && standing?.place !== undefined)
+    places.push({ id: standing.place.id, name: standing.place.name });
+  const action = isObject(context.action) ? context.action : undefined;
+  const travel = action !== undefined && isObject(action.travel) ? action.travel : undefined;
+  const travelId =
+    travel === undefined ? undefined : (str(travel.toLocationId) ?? str(travel.destinationId));
+  const travelName = travel === undefined ? undefined : str(travel.toLocationName);
+  if (travelId !== undefined || travelName !== undefined)
+    places.push({
+      ...(travelId === undefined ? {} : { id: travelId }),
+      ...(travelName === undefined ? {} : { name: travelName }),
+    });
+  if (places.length === 0) return [];
+  const matchesPlace = (text: string) =>
+    places.some(
+      (place) =>
+        (place.id !== undefined && text.includes(place.id)) ||
+        (place.name !== undefined && place.name !== '' && text.includes(place.name)),
+    );
+  const lines: string[] = [];
+  const placesLines = (sections.get(V2_CHECKPOINT.places) ?? []).filter(matchesPlace);
+  for (const line of placesLines.slice(0, 3))
+    lines.push(cutToTokens(stripCitations(line), V2_PLACE_LINE_TOKENS));
+  let found = false;
+  if (input.memory !== undefined) {
+    for (const episode of [...input.memory.episodes].reverse()) {
+      if (episode.text.trim() === '' || !matchesPlace(episode.text)) continue;
+      const picked = sentenceFor(episode.text, [], 34);
+      if (picked === '') continue;
+      lines.push(cutToTokens(`上次来这里：${picked}`, V2_PLACE_LINE_TOKENS));
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    const memories = isObject(context.memories) ? list(context.memories.items) : [];
+    for (const entry of memories) {
+      const summary = txt(entry.summary ?? '');
+      const locations = Array.isArray(entry.locationIds) ? entry.locationIds : [];
+      if (
+        !matchesPlace(summary) &&
+        !places.some((p) => p.id !== undefined && locations.includes(p.id))
+      )
+        continue;
+      const picked = sentenceFor(summary, [], 34);
+      if (picked === '') continue;
+      lines.push(cutToTokens(`上次来这里：${picked}`, V2_PLACE_LINE_TOKENS));
+      break;
+    }
+  }
+  return lines;
+}
+
+function sceneWorryLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+  sections: ReadonlyMap<string, readonly string[]>,
+  shownPromises: ReadonlySet<string>,
+): string[] {
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const lines: string[] = [];
+  for (const promise of sections.get(V2_CHECKPOINT.promises) ?? []) {
+    const line = oneLine(promise);
+    if (shownPromises.has(line)) continue;
+    const at = clockTimeIn(line, context);
+    if (at === undefined || at > now) continue;
+    const bits = [`心事到点：${stripCitations(line)}`];
+    const source =
+      episodeQuoteForLine(promise, context, input.memory) ??
+      sourceQuoteFor(promise, context, input.memory);
+    if (source !== undefined) bits.push(`当初说：「${source}」`);
+    lines.push(cutToTokens(bits.join('；'), V2_WORRY_LINE_TOKENS));
+  }
+  return lines;
+}
+
+type V2Section = { readonly title: string; readonly lines: readonly string[] };
+type FittedV2 = {
+  readonly text: string;
+  readonly tokens: number;
+  readonly sections: readonly { title: string; tokens: number; cutLines: number }[];
+};
+
+/**
+ * Fit scene sections in order within `budget`: lines are offered in order, each cut to its
+ * section's line cap; each later non-empty section keeps room for at least one (short) line, and
+ * the lines not shown are counted in one notice "（另有 N 条，用 recall 查）". The notice is
+ * included only when lines were dropped, and if it does not fit the last kept lines give way so
+ * the whole stays within budget.
+ */
+function fitV2Sections(
+  sections: readonly V2Section[],
+  budget: number,
+  maxLineTokens: readonly number[],
+): FittedV2 {
+  const prepared = sections.map((section, index) => ({
+    title: section.title,
+    lines: section.lines.map((line) => cutToTokens(line, maxLineTokens[index] ?? 80)),
+  }));
+  const totalCandidates = prepared.reduce((sum, section) => sum + section.lines.length, 0);
+  const noticeText = (cut: number) => `（另有 ${cut} 条，用 recall 查）`;
+  const kept = prepared.map((section) => ({ title: section.title, lines: [] as string[] }));
+  const textOf = () =>
+    kept
+      .filter((section) => section.lines.length > 0)
+      .map((section) => [section.title, ...section.lines].join('\n'))
+      .join('\n\n');
+  const keptCount = () => kept.reduce((sum, section) => sum + section.lines.length, 0);
+  const fillInto = (noticeReserve: number): void => {
+    for (const section of kept) section.lines.length = 0;
+    for (const [index, section] of prepared.entries()) {
+      let reserve = noticeReserve;
+      for (let later = index + 1; later < prepared.length; later++) {
+        const next = prepared[later]!;
+        if (next.lines.length === 0) continue;
+        reserve += estimateTokens(next.title) + 1 + 14;
+      }
+      const limit = Math.max(0, budget - reserve);
+      let closed = false;
+      for (const line of section.lines) {
+        if (closed) break;
+        kept[index]!.lines.push(line);
+        if (estimateTokens(textOf()) <= limit) continue;
+        kept[index]!.lines.pop();
+        const base = estimateTokens(textOf());
+        const maxForLine = maxLineTokens[index] ?? 80;
+        let best: string | undefined;
+        for (let tokens = Math.min(maxForLine, Math.max(0, limit - base)); tokens >= 12; tokens--) {
+          kept[index]!.lines.push(cutToTokens(line, tokens));
+          const fits = estimateTokens(textOf()) <= limit;
+          kept[index]!.lines.pop();
+          if (fits) {
+            best = cutToTokens(line, tokens);
+            break;
+          }
+        }
+        if (best !== undefined && best !== '') kept[index]!.lines.push(best);
+        closed = true;
+      }
+    }
+  };
+  fillInto(0);
+  let cut = totalCandidates - keptCount();
+  if (cut > 0) {
+    const base = textOf();
+    const notice = noticeText(cut);
+    const withNotice = base === '' ? notice : `${base}\n\n${notice}`;
+    if (estimateTokens(withNotice) > budget) fillInto(estimateTokens(notice) + 2);
+    for (;;) {
+      cut = totalCandidates - keptCount();
+      if (cut <= 0) break;
+      const baseNow = textOf();
+      const noticeNow = noticeText(cut);
+      const text = baseNow === '' ? noticeNow : `${baseNow}\n\n${noticeNow}`;
+      if (estimateTokens(text) <= budget) break;
+      let removed = false;
+      for (let index = kept.length - 1; index >= 0; index--) {
+        if (kept[index]!.lines.length === 0) continue;
+        kept[index]!.lines.pop();
+        removed = true;
+        break;
+      }
+      if (!removed) break;
+    }
+  }
+  const cutFinal = totalCandidates - keptCount();
+  const baseFinal = textOf();
+  const noticeFinal = cutFinal > 0 ? noticeText(cutFinal) : '';
+  const candidate =
+    noticeFinal === ''
+      ? baseFinal
+      : baseFinal === ''
+        ? noticeFinal
+        : `${baseFinal}\n\n${noticeFinal}`;
+  const finalText = estimateTokens(candidate) <= budget ? candidate : '';
+  return {
+    text: finalText,
+    tokens: estimateTokens(finalText),
+    sections: prepared.map((section, index) => ({
+      title: section.title,
+      tokens:
+        finalText === '' || kept[index]!.lines.length === 0
+          ? 0
+          : estimateTokens([section.title, ...kept[index]!.lines].join('\n')),
+      cutLines: section.lines.length - kept[index]!.lines.length,
+    })),
+  };
+}
+
+/** Fit the always-present resident block (self ≤120 chars, last handoff one line, today's notes). */
+function fitResidentV2(sections: readonly V2Section[], budget: number): FittedV2 {
+  type Entry = {
+    readonly original: string;
+    readonly suffix: string;
+    cap: number;
+    readonly min: number;
+  };
+  const blocks = sections.map((section) => ({
+    title: section.title,
+    entries: section.lines.map((line): Entry => {
+      const suffix =
+        section.title === '【上次停在】' && line.endsWith(V2_HANDOFF_NOTE) ? V2_HANDOFF_NOTE : '';
+      const original = suffix === '' ? line : line.slice(0, -suffix.length);
+      const full = estimateTokens(original);
+      const cap = section.title === '【今天记下的】' ? Math.min(full, 40) : full;
+      const min = Math.min(cap, section.title === '【上次停在】' ? 12 : 8);
+      return { original, suffix, cap, min };
+    }),
+  }));
+  const lineText = (entry: Entry) => `${cutToTokens(entry.original, entry.cap)}${entry.suffix}`;
+  const textOf = () =>
+    blocks
+      .filter((block) => block.entries.length > 0)
+      .map((block) => [block.title, ...block.entries.map(lineText)].join('\n'))
+      .join('\n\n');
+  while (estimateTokens(textOf()) > budget) {
+    const over = estimateTokens(textOf()) - budget;
+    let target: Entry | undefined;
+    for (const block of blocks)
+      for (const entry of block.entries)
+        if (entry.cap > entry.min && (target === undefined || entry.cap > target.cap))
+          target = entry;
+    if (target === undefined) break;
+    const next = Math.max(target.min, target.cap - Math.max(1, Math.min(8, over)));
+    if (next >= target.cap) break;
+    target.cap = next;
+  }
+  // If even the minimum bodies plus titles are over (a very small child budget), drop entries
+  // from the tail rather than exceed the resident budget.
+  while (estimateTokens(textOf()) > budget) {
+    let dropped = false;
+    for (let blockIndex = blocks.length - 1; blockIndex >= 0 && !dropped; blockIndex--) {
+      const block = blocks[blockIndex]!;
+      if (block.entries.length > 0) {
+        block.entries.pop();
+        dropped = true;
+      }
+    }
+    if (!dropped) break;
+  }
+  const kept = blocks
+    .map((block) => ({ title: block.title, lines: block.entries.map(lineText) }))
+    .filter((block) => block.lines.length > 0);
+  const finalText = kept.map((block) => [block.title, ...block.lines].join('\n')).join('\n\n');
+  return {
+    text: finalText,
+    tokens: estimateTokens(finalText),
+    sections: kept.map((block) => ({
+      title: block.title,
+      tokens: estimateTokens([block.title, ...block.lines].join('\n')),
+      cutLines: 0,
+    })),
+  };
+}
+
+/**
+ * resident-memory-v2's scenario dossier. Town facts (who I am, where I stand, my stakes) come
+ * first; the memory block after them is bounded: <=150 tokens resident (my self page's first 120
+ * characters, one sentence of where I stopped, up to three notes from today) and <=300 tokens by
+ * scene, in the fixed order people before me, commitments due, where I am, time-due worries; what
+ * does not fit says how many lines are left for `recall`.
+ */
+export function renderDossierV2(
+  context: Readonly<Record<string, unknown>>,
+  budget: number,
+  input: DossierV2Input = {},
+): RenderedPart {
+  const identity = identityBrief(context);
+  const base = renderPart(
+    dedupeSections(
+      [
+        {
+          title: '【我是谁】',
+          lines:
+            identity === undefined
+              ? [oneLine(JSON.stringify(context.identity ?? null))]
+              : identity.split('\n'),
+          share: 0.14,
+        },
+        { title: '【此刻】', lines: nowLines(context), share: 0.14 },
+        {
+          title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
+          lines: stakeLines(context),
+          share: 0.14,
+        },
+      ],
+      'last',
+    ),
+    budget,
+  );
+  const sepText = '\n\n';
+  const sepTokens = estimateTokens(sepText);
+  const memoryBudget = Math.min(
+    MEMORY_V2_TOTAL_TOKENS,
+    Math.max(0, budget - base.tokens - (base.text === '' ? 0 : sepTokens)),
+  );
+  if (memoryBudget <= 0) return { ...base, sections: [...base.sections] };
+
+  const self = selfStatementOf(context);
+  const handoff = str(context.previousHandoff);
+  const jots = (input.todayJots ?? [])
+    .map((line) => oneLine(line))
+    .filter((line) => line !== '')
+    .slice(0, 3);
+  const residentSections: V2Section[] = [
+    ...(self === undefined ? [] : [{ title: '【我】', lines: [cutToChars(oneLine(self), 120)] }]),
+    ...(handoff === undefined
+      ? []
+      : [{ title: '【上次停在】', lines: [`${handoffLine(handoff)}${V2_HANDOFF_NOTE}`] }]),
+    ...(jots.length === 0 ? [] : [{ title: '【今天记下的】', lines: jots }]),
+  ];
+  const resident = fitResidentV2(
+    residentSections,
+    Math.min(MEMORY_V2_RESIDENT_TOKENS, memoryBudget),
+  );
+  const betweenResidentAndScene = resident.text === '' ? 0 : sepTokens;
+  const sceneBudget = Math.min(
+    MEMORY_V2_SCENE_TOKENS,
+    Math.max(0, memoryBudget - resident.tokens - betweenResidentAndScene),
+  );
+  const sections = checkpointSections(input.memory);
+  const shownPromises = new Set<string>();
+  const seen = new Set<string>();
+  const unique = (lines: readonly string[]) =>
+    lines.filter((line) => {
+      const key = oneLine(line);
+      if (key === '' || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const peopleLines = unique(scenePeopleLines(context, input, sections, shownPromises));
+  const sceneSections: V2Section[] = [
+    { title: '【见到某人】', lines: peopleLines },
+    {
+      title: '【有约要履行】',
+      lines: unique(scenePromiseLines(context, input, sections, shownPromises)),
+    },
+    {
+      title: '【到了某地】',
+      lines: unique(scenePlaceLines(context, input, sections)),
+    },
+    {
+      title: '【心事到点】',
+      lines: unique(sceneWorryLines(context, input, sections, shownPromises)),
+    },
+  ].filter((section) => section.lines.length > 0);
+  const scene = fitV2Sections(sceneSections, sceneBudget, [
+    V2_PEOPLE_LINE_TOKENS,
+    V2_PROMISE_LINE_TOKENS,
+    V2_PLACE_LINE_TOKENS,
+    V2_WORRY_LINE_TOKENS,
+  ]);
+  const memoryParts = [resident, scene].filter((part) => part.text !== '');
+  const memoryText = memoryParts.map((part) => part.text).join(sepText);
+  const combined = [base.text, memoryText].filter((part) => part !== '').join(sepText);
+  return {
+    text: combined,
+    tokens: estimateTokens(combined),
+    sections: [...base.sections, ...memoryParts.flatMap((part) => part.sections)],
+  };
 }
 
 /** A slot another context provides as ready lines (`{ lines, total }`); empty when absent. */

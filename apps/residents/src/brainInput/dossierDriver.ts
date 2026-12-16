@@ -17,8 +17,10 @@ import {
   DEFAULT_DOSSIER_BUDGET,
   partBudgets,
   renderDossier,
+  renderDossierV2,
   renderWake,
   RESIDENT_DOSSIER_VERSION,
+  RESIDENT_DOSSIER_VERSION_V2,
   type DossierBudget,
 } from './dossier';
 import {
@@ -41,6 +43,7 @@ import {
   memorySections,
   memoryText,
   parseCheckpoint,
+  RESIDENT_MEMORY_V2_VERSION,
   rosterOf,
   projectWorkingMemory,
   SMALL_TIER_MEMORY_BUDGET,
@@ -222,7 +225,6 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
   const now = options.now ?? Date.now;
   const cap = Math.floor(budget.requestTokens * ESTIMATE_MARGIN);
   const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
-  const memoryOn = options.memory !== undefined;
   const memoryBudget = options.memoryBudget ?? SMALL_TIER_MEMORY_BUDGET;
   return {
     id: `agent:${options.model}`,
@@ -276,6 +278,11 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         requestTokens([{ role: 'system', content: system }]) +
         (facts === undefined ? 0 : estimateTokens(facts) + 1);
       const parts = child ?? partBudgets(budget, prefixTokens);
+      const memoryOn = options.memory !== undefined;
+      // resident-memory-v2: the founding switch marks the context, or the run chooses the policy.
+      const memoryV2 =
+        options.memory === RESIDENT_MEMORY_V2_VERSION ||
+        context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
       const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
       const people = townRoster(context);
       const nameOf = (id: string) => {
@@ -283,7 +290,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         return name === undefined || name === id ? id : `${name}（${id}）`;
       };
       const memoryLines =
-        memory === undefined
+        memory === undefined || memoryV2
           ? undefined
           : memoryText(
               memorySections(memory, {
@@ -296,7 +303,11 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             )
               .split('\n')
               .filter((line) => line !== '');
-      const dossier = renderDossier(context, parts.dossier, memoryLines);
+      const dossier = memoryV2
+        ? renderDossierV2(context, parts.dossier, {
+            ...(memory === undefined ? {} : { memory }),
+          })
+        : renderDossier(context, parts.dossier, memoryLines);
       const wakePart = renderWake(context, parts.wake);
       const user = [
         ...(facts === undefined ? [] : [facts]),
@@ -480,7 +491,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           promptPolicy: 'dossier-v1',
           promptVersion: prefix.version,
           promptSha256: prefix.sha256,
-          dossierVersion: RESIDENT_DOSSIER_VERSION,
+          dossierVersion: memoryV2 ? RESIDENT_DOSSIER_VERSION_V2 : RESIDENT_DOSSIER_VERSION,
           budget,
           wakeGuardrail: maxSteps,
           transport: RESIDENT_CLI_VERSION,

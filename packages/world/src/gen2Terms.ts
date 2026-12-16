@@ -48,6 +48,9 @@ import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
  * - `aging` (`life-course-aging-v2`): the daily age mortality hazard follows China's current life
  *   table (annual probabilities by age, converted to a day), replacing v1's Gompertz approximation.
  *   A definition without the clause keeps `life-course-aging-v1`; old towns replay unchanged.
+ * - `memory` (`resident-memory-v2`): the resident memory read/write contract (scenario dossier,
+ *   append-only remember/recall, sleep consolidation). A definition without the clause keeps the
+ *   old notebook and memory-continuity-v1; old archives replay unchanged.
  */
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
@@ -571,6 +574,7 @@ export type Gen2Terms = {
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
   readonly aging?: { readonly version: 'life-course-aging-v2' };
+  readonly memory?: { readonly version: 'resident-memory-v2' };
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
 };
@@ -599,6 +603,7 @@ export const GEN2_TERM_CLAUSES = [
   'mood',
   'childhood',
   'aging',
+  'memory',
   'stateOwned',
   'governance',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -833,6 +838,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   }
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
+  if (terms.memory !== undefined) versioned(terms.memory, 'resident-memory-v2', 'memory');
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);

@@ -152,6 +152,42 @@ describe('archive replay and fork-at', () => {
     expect(readFileSync(join(root, 'journal.jsonl'), 'utf8')).toContain(actorId);
   });
 
+  test('replay-bench runs new code under resident-memory-v2 when asked', async () => {
+    const root = tempDir('replay-bench-memory-v2-');
+    const manifest = createOpenSocietyManifest({ count: 1 });
+    const actorId = manifest.residents[0]!.id;
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    const turn = runtime.beginTurn(actorId);
+    runtime.close();
+    const agentDir = join(root, 'agent', actorId);
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(
+      join(agentDir, `${turn.id}.json`),
+      JSON.stringify({
+        turnId: turn.id,
+        end: 'reply',
+        model: 'old-stub',
+        promptVersion: 'old-prompt',
+        requests: [100],
+        steps: [{}],
+        messages: [
+          { role: 'user', content: '【我是谁】\n你叫测试居民。今天是第 1 天。' },
+          { role: 'assistant', content: '今天就先这样。' },
+        ],
+      }),
+    );
+    const result = await runReplayBench({
+      archiveRoot: root,
+      samples: 1,
+      seed: 'seed-1',
+      model: { kind: 'stub' },
+      memory: 'resident-memory-v2',
+    });
+    expect(result.selectedSamples).toBe(1);
+    expect(result.comparedSamples).toBe(1);
+    expect(result.samples[0]!.error).toBeNull();
+  });
+
   test('fork-at copies the prefix at a quiescent instant and leaves the source untouched', () => {
     const source = tempDir('fork-at-source-');
     const target = tempDir('fork-at-target-');

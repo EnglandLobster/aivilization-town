@@ -31,6 +31,7 @@ import {
 } from '@aivilization/worker';
 import { createDossierResidentDriver } from './brainInput/dossierDriver';
 import type { DossierBudget } from './brainInput/dossier';
+import type { ResidentMemoryPolicy } from './memory/workingMemory';
 import { runResidentWake } from './opportunityRunner';
 import type { TownConnection } from './townConnection';
 
@@ -94,6 +95,8 @@ export type ReplayBenchOptions = {
   readonly keepWork?: boolean;
   readonly onProgress?: (done: number, total: number, turnId: string) => void;
   readonly now?: () => number;
+  /** The memory policy the new code runs with; old archives replay as memory-continuity-v1. */
+  readonly memory?: ResidentMemoryPolicy;
 };
 
 export type ReplayCapture = {
@@ -802,8 +805,9 @@ async function replayOneWake(input: {
   readonly model: ReplayBenchModel;
   readonly timeoutMs: number;
   readonly memoryCache: MemoryCache;
+  readonly memory: ResidentMemoryPolicy;
 }): Promise<ReplayWakeResult> {
-  const { archiveRoot, workRoot, sample, capture, model, timeoutMs, memoryCache } = input;
+  const { archiveRoot, workRoot, sample, capture, model, timeoutMs, memoryCache, memory } = input;
   const old = readOldTrace(sample.traceFile);
   const base: ReplayWakeResult = {
     turnId: sample.turnId,
@@ -877,7 +881,7 @@ async function replayOneWake(input: {
         ...(budget === undefined ? {} : { budget }),
         invoke: options.invoke,
         loadTownReference: options.loadTownReference,
-        memory: 'memory-continuity-v1',
+        memory,
       });
       const outcome = await runResidentWake({
         driver,
@@ -1342,6 +1346,7 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
         model: options.model,
         timeoutMs,
         memoryCache,
+        memory: options.memory ?? 'memory-continuity-v1',
       });
       results.push(outcome);
     } catch (error) {

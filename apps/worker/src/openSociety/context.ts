@@ -57,6 +57,7 @@ import { tieredHistoryView } from './tieredHistory/tieredHistory';
 import { appointmentsContext } from './appointments/appointmentContext';
 import { overheardContext } from './nearby/overheard';
 import { residentStakes, stakesFeed } from './stakes/residentStakes';
+import { g2Enabled } from './g2FeatureSelection';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -278,6 +279,11 @@ export function buildOpenResidentContext(
         }));
   const context = {
     ...(gen2 ? { toolSet: 'gen2' as const } : {}),
+    // resident-memory-v2: the founding switch marks the scenario dossier read-side (old towns
+    // have no such key and keep their dossier bytes unchanged).
+    ...(g2Enabled(manifest, 'resident-memory-v2')
+      ? { memoryVersion: 'resident-memory-v2' as const }
+      : {}),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
     ...(placeMenu === undefined ? {} : { placeMenu }),
     ...(appMenus === undefined ? {} : { appMenus }),

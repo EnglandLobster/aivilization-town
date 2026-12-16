@@ -24,6 +24,8 @@ export const OPERATOR_OPTIONS = {
   // replay-bench: sample count and model interface; fork-at: the simulated instant to fork at.
   samples: { type: 'string', default: '300' },
   'model-backend': { type: 'string', default: 'stub' },
+  // replay-bench: the resident memory policy the current code runs with.
+  memory: { type: 'string' },
   'at-ms': { type: 'string' },
   'keep-work': { type: 'boolean' },
   digest: { type: 'boolean' },

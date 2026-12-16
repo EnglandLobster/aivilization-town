@@ -804,6 +804,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'resident-memory-v2',
+    wave: 'g2',
+    summary:
+      'Resident memory v2: scenario dossier, append-only remember/recall and sleep consolidation replace the notebook path.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: DOSSIER_FILE,
+        pattern: /RESIDENT_DOSSIER_VERSION_V2/u,
+        note: 'dossier.ts renders the scenario dossier for resident-memory-v2 towns',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /resident-memory-v2/u,
+        note: 'context.ts marks resident-memory-v2 towns for the dossier driver',
+      },
+    ],
+  },
+  {
     feature: 'town-voice-v1',
     wave: 'g2',
     summary:

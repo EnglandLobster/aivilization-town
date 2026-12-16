@@ -137,5 +137,5 @@ export type BrainTierRouting = {
 };
 export const BRAIN_PROMPT_POLICIES = ['continuing-v1', 'dossier-v1'] as const;
 export type BrainPromptPolicy = (typeof BRAIN_PROMPT_POLICIES)[number];
-export const BRAIN_MEMORY_POLICIES = ['memory-continuity-v1'] as const;
+export const BRAIN_MEMORY_POLICIES = ['memory-continuity-v1', 'resident-memory-v2'] as const;
 export type BrainMemoryPolicy = (typeof BRAIN_MEMORY_POLICIES)[number];

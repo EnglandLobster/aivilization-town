@@ -109,9 +109,10 @@ const positive = (value: string | undefined, name: string) => {
   return parsed;
 };
 /**
- * memory-continuity-v1 is the default of a generation-2 town's run (wiring audit P2-6: a county-g2
- * town run with the defaults had no memory across wakes); `AIVILIZATION_RESIDENT_MEMORY=off`
- * leaves it out. Other towns keep the run setting as given.
+ * A generation-2 town's default memory is chosen by its founding switch: `resident-memory-v2`
+ * towns default to `resident-memory-v2`; older generation-2 towns keep `memory-continuity-v1`
+ * (wiring audit P2-6: a county-g2 town run with the defaults had no memory across wakes).
+ * `AIVILIZATION_RESIDENT_MEMORY=off` leaves it out. Other towns keep the run setting as given.
  */
 export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   config: T,
@@ -120,8 +121,12 @@ export function withTownMemoryDefault<T extends ResidentDriverConfig>(
 ): T {
   if (config.kind !== 'agent' || config.memory !== undefined) return config;
   if (env.AIVILIZATION_RESIDENT_MEMORY === 'off') return config;
-  if ((manifest.enabledG2Features ?? []).length === 0) return config;
-  return { ...config, memory: 'memory-continuity-v1' };
+  const features = manifest.enabledG2Features ?? [];
+  if (features.length === 0) return config;
+  return {
+    ...config,
+    memory: features.includes('resident-memory-v2') ? 'resident-memory-v2' : 'memory-continuity-v1',
+  };
 }
 
 export function resolveResidentDriver(
@@ -218,7 +223,9 @@ export function resolveResidentDriver(
       ? undefined
       : env.AIVILIZATION_RESIDENT_MEMORY || undefined;
   if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
-    throw new Error('AIVILIZATION_RESIDENT_MEMORY must be memory-continuity-v1');
+    throw new Error(
+      `AIVILIZATION_RESIDENT_MEMORY must be ${RESIDENT_MEMORY_POLICIES.join(' or ')}`,
+    );
   if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')
     throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
   if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))

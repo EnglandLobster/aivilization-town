@@ -7,6 +7,7 @@ import {
   type ReplayBenchModel,
 } from '../replayBench';
 import { resolveResidentDriver } from '../residentDriver';
+import { RESIDENT_MEMORY_POLICIES } from '../memory/workingMemory';
 import { integer, type OperatorCommand } from './command';
 
 /**
@@ -17,7 +18,8 @@ export const replayBenchCommand: OperatorCommand = {
   name: 'replay-bench',
   help: [
     '  replay-bench --root ARCHIVE_COPY [--samples 300] [--seed S] [--model-backend stub|real]',
-    '          [--out REPORT.md] [--file RESULT.json] [--timeout MS] [--keep-work]',
+    '          [--memory memory-continuity-v1|resident-memory-v2] [--out REPORT.md]',
+    '          [--file RESULT.json] [--timeout MS] [--keep-work]',
     '          (replay-bench-v1: samples wakes from a copied archive by day, identity and end type, replays the',
     '          archive once to the start of each sampled wake, forks that moment into a temporary town, re-renders',
     '          the dossier/brief/menus/tools with current code and runs the wake there; the archive is read only.',
@@ -30,6 +32,11 @@ export const replayBenchCommand: OperatorCommand = {
     const backend = values['model-backend'] ?? 'stub';
     if (backend !== 'stub' && backend !== 'real')
       throw new Error('model-backend-must-be-stub-or-real');
+    const rawMemory = values.memory ?? 'memory-continuity-v1';
+    if (!(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(rawMemory))
+      throw new Error('memory-must-be-memory-continuity-v1-or-resident-memory-v2');
+    const memory = rawMemory as (typeof RESIDENT_MEMORY_POLICIES)[number];
+
     let model: ReplayBenchModel;
     if (backend === 'stub') {
       model = { kind: 'stub' };
@@ -56,6 +63,7 @@ export const replayBenchCommand: OperatorCommand = {
       seed,
       model,
       timeoutMs,
+      memory,
       ...(values['keep-work'] === true ? { keepWork: true } : {}),
       onProgress: (done, total) => {
         if (done === total || done - lastProgress >= Math.max(1, Math.floor(total / 10))) {

@@ -21,7 +21,11 @@ import { cutToTokens, estimateTokens } from '../brainInput/tokens';
  * resident's, the facts are the town's records.
  */
 export const MEMORY_CONTINUITY_VERSION = 'memory-continuity-v1';
-export const RESIDENT_MEMORY_POLICIES = [MEMORY_CONTINUITY_VERSION] as const;
+export const RESIDENT_MEMORY_V2_VERSION = 'resident-memory-v2';
+export const RESIDENT_MEMORY_POLICIES = [
+  MEMORY_CONTINUITY_VERSION,
+  RESIDENT_MEMORY_V2_VERSION,
+] as const;
 export type ResidentMemoryPolicy = (typeof RESIDENT_MEMORY_POLICIES)[number];
 
 export type Episode = {

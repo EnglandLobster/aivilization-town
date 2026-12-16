@@ -1,8 +1,9 @@
 /**
  * Wiring audit P2-6 and P1-11, and the private-message reach (live runs 5–6): what a generation-2
- * resident wakes with by default. A county-g2 town founds with the notebook windows and runs with
- * memory-continuity-v1 unless the run says `off`; following and appointments are off by ROI; the
- * dossier says who can be messaged and whom one met lately.
+ * resident wakes with by default. A county-g2 town founds with resident-memory-v2 and runs with
+ * resident-memory-v2 unless the run says `off`; an older g2 town keeps memory-continuity-v1;
+ * following and appointments are off by ROI; the dossier says who can be messaged and whom one met
+ * lately.
  */
 import { expect, test } from 'vitest';
 import { createTownManifest } from '@aivilization/worker';
@@ -24,10 +25,14 @@ test('a county-g2 town founds with notebook memory, without appointments or foll
     ResidentDriverConfig,
     { kind: 'agent' }
   >;
-  expect(withTownMemoryDefault(config, manifest, {}).memory).toBe('memory-continuity-v1');
+  expect(withTownMemoryDefault(config, manifest, {}).memory).toBe('resident-memory-v2');
   expect(
     withTownMemoryDefault(config, manifest, { AIVILIZATION_RESIDENT_MEMORY: 'off' }).memory,
   ).toBeUndefined();
+  // An older g2 town without the resident-memory-v2 switch keeps the old memory default.
+  expect(withTownMemoryDefault(config, { enabledG2Features: ['agreements-v1'] }, {}).memory).toBe(
+    'memory-continuity-v1',
+  );
   // A first-generation town keeps the run setting as given.
   expect(withTownMemoryDefault(config, {}, {}).memory).toBeUndefined();
 });

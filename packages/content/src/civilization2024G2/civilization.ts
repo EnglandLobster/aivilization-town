@@ -25,6 +25,7 @@ import {
   CIV_G2_TOWN_SIZE,
   CIV_G2_TOWNS,
   CIVILIZATION_2024_G2_ID,
+  CIVILIZATION_2024_G2_V2_ID,
   civG2Prefix,
   namespacedId,
   type CivG2TownId,
@@ -72,11 +73,14 @@ export function civG2RoutesOf(townId: string): readonly InterTownRouteTerms[] {
   return CIV_G2_ROUTES.filter((entry) => entry.towns.includes(townId));
 }
 
-export function civG2FederationTerms(townId: CivG2TownId): CivFederationTerms {
+export function civG2FederationTerms(
+  townId: CivG2TownId,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
+): CivFederationTerms {
   const prefix = civG2Prefix(townId);
   return {
     version: CIVILIZATION_FEDERATION_VERSION,
-    civilizationId: CIVILIZATION_2024_G2_ID,
+    civilizationId,
     townId,
     namespacePrefix: prefix,
     epochMs: CIV_G2_EPOCH_MS,
@@ -88,8 +92,12 @@ export function civG2FederationTerms(townId: CivG2TownId): CivFederationTerms {
   };
 }
 
-export function civG2TownDefinitionId(townId: CivG2TownId, seed: string): string {
-  const base = `${CIVILIZATION_2024_G2_ID}/${townId}`;
+export function civG2TownDefinitionId(
+  townId: CivG2TownId,
+  seed: string,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
+): string {
+  const base = `${civilizationId}/${townId}`;
   return seed === CIV_G2_DEFAULT_SEED ? base : `${base}:n${CIV_G2_TOWN_SIZE}:${seed}`;
 }
 
@@ -101,8 +109,12 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
  * access and walking speed), so a later per-town map can replace the map data without touching
  * the world rules or hard-coding another town's place IDs here.
  */
-function withStations(definition: TownDefinition, townId: CivG2TownId): TownDefinition {
-  const federation = civG2FederationTerms(townId);
+function withStations(
+  definition: TownDefinition,
+  townId: CivG2TownId,
+  civilizationId: string,
+): TownDefinition {
+  const federation = civG2FederationTerms(townId, civilizationId);
   const spatial = definition.spatial;
   if (spatial.layout !== 'explicit-areas') throw new Error('civ-g2-county-layout');
   const settlement = spatial.areas.find(
@@ -181,18 +193,19 @@ function withStations(definition: TownDefinition, townId: CivG2TownId): TownDefi
 export function civG2TownDefinitionFor(
   townId: CivG2TownId,
   seed: string = CIV_G2_DEFAULT_SEED,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
 ): TownDefinition {
   const opening = civG2TownOpening(townId, seed);
   const base = countyTownG2DefinitionForOpening(opening, {
-    id: civG2TownDefinitionId(townId, seed),
+    id: civG2TownDefinitionId(townId, seed, civilizationId),
     seed,
     generator: 'civ-g2-towns-v1',
   });
-  const federation = civG2FederationTerms(townId);
-  const stationDefinition = withStations(base, townId);
+  const federation = civG2FederationTerms(townId, civilizationId);
+  const stationDefinition = withStations(base, townId, civilizationId);
   return deepFreeze({
     ...stationDefinition,
-    id: civG2TownDefinitionId(townId, seed),
+    id: civG2TownDefinitionId(townId, seed, civilizationId),
     civ: {
       trade: {
         federation,
@@ -208,20 +221,22 @@ export function civG2TownDefinitionFor(
 
 export function civG2MemberDefinitions(
   seed: string = CIV_G2_DEFAULT_SEED,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
 ): Readonly<Record<CivG2TownId, TownDefinition>> {
   return {
-    lingkou: civG2TownDefinitionFor('lingkou', seed),
-    hewan: civG2TownDefinitionFor('hewan', seed),
-    chengguan: civG2TownDefinitionFor('chengguan', seed),
+    lingkou: civG2TownDefinitionFor('lingkou', seed, civilizationId),
+    hewan: civG2TownDefinitionFor('hewan', seed, civilizationId),
+    chengguan: civG2TownDefinitionFor('chengguan', seed, civilizationId),
   };
 }
 
 export function civilization2024G2Definition(
   members: Readonly<Record<CivG2TownId, TownDefinition>>,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
 ): CivilizationDefinition {
   return {
     version: CIVILIZATION_DEFINITION_VERSION,
-    id: CIVILIZATION_2024_G2_ID,
+    id: civilizationId,
     epochMs: CIV_G2_EPOCH_MS,
     dayLengthMs: CIV_G2_DAY_MS,
     startsAt: CIV_G2_STARTS_AT,
@@ -241,6 +256,22 @@ export function civilization2024G2(seed: string = CIV_G2_DEFAULT_SEED): {
 } {
   const towns = civG2MemberDefinitions(seed);
   return { definition: civilization2024G2Definition(towns), towns };
+}
+
+/**
+ * `civilization-2024-g2-v2`: the same three 100-person towns and opening data, with the member
+ * manifests founded with the full county-g2 town-office bundle. Old `civilization-2024-g2`
+ * archives and preset stay unchanged.
+ */
+export function civilization2024G2V2(seed: string = CIV_G2_DEFAULT_SEED): {
+  readonly definition: CivilizationDefinition;
+  readonly towns: Readonly<Record<CivG2TownId, TownDefinition>>;
+} {
+  const towns = civG2MemberDefinitions(seed, CIVILIZATION_2024_G2_V2_ID);
+  return {
+    definition: civilization2024G2Definition(towns, CIVILIZATION_2024_G2_V2_ID),
+    towns,
+  };
 }
 
 export { CIV_G2_TOWN_IDS };

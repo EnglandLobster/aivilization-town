@@ -3,10 +3,11 @@
 //
 //   pnpm --filter @aivilization/residents verify:multi-town [--keep DIR]
 //
-// Founds `civilization-2024-g2` (岭口 / 河湾 / 城关, 100 people each), drives seven simulated
+// Founds `civilization-2024-g2-v2` (岭口 / 河湾 / 城关, 100 people each), drives seven simulated
 // days through the generation-2 menus (look/do/go/habit only; never town/org), and checks:
 // money/goods conservation CV1–CV5, per-town replay from genesis, `civ verify`, the read-only
-// observatory, one enterprise neighbour trade, one migration + return and one neighbour gazette.
+// observatory, one enterprise neighbour trade, one migration + return, one neighbour gazette,
+// and in every town a homestead grant → permit → construction → move-in and one filed/ruled case.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -40,18 +41,19 @@ const root = keepDir ?? mkdtempSync(join(tmpdir(), 'verify-multitown-g2-'));
 if (keepDir !== undefined) rmSync(root, { recursive: true, force: true });
 
 try {
-  step('civ init --preset civilization-2024-g2 (3 × 100 people)');
+  step('civ init --preset civilization-2024-g2-v2 (3 × 100 people)');
   const founded = json(
     'civ',
     'init',
     '--root',
     root,
     '--preset',
-    'civilization-2024-g2',
+    'civilization-2024-g2-v2',
     '--seed',
     'civ-g2-default',
   );
   assert.deepEqual(Object.keys(founded.towns), ['chengguan', 'hewan', 'lingkou']);
+  assert.equal(founded.civilization.definitionId, 'civilization-2024-g2-v2');
   for (const town of Object.values(founded.towns)) assert.equal(town.residents, 100);
   assert.deepEqual(founded.civilization.enabledKeys, [
     'body-input-v2',
@@ -89,6 +91,17 @@ try {
   assert.ok(typeof result.gazette.day === 'number', 'neighbour gazette day');
   assert.notEqual(result.gazette.values, null, 'neighbour gazette values');
   assert.equal(result.observatoryReadOnly, true, 'observatory left every file unchanged');
+  for (const town of result.governance) {
+    assert.equal(town.officeSeatsResidentHeld, true, `${town.townId}: resident-held offices`);
+    assert.equal(town.landGranted, true, `${town.townId}: homestead granted`);
+    assert.equal(town.permitGranted, true, `${town.townId}: development permit granted`);
+    assert.equal(town.constructionCompleted, true, `${town.townId}: construction completed`);
+    assert.ok(town.builtLocationId.length > 0, `${town.townId}: built home location`);
+    assert.equal(town.movedIn, true, `${town.townId}: moved into the new home`);
+    assert.equal(town.caseFiled, true, `${town.townId}: court case filed`);
+    assert.equal(town.caseRuled, true, `${town.townId}: court case ruled`);
+    assert.equal(town.caseStatus, 'ruled', `${town.townId}: court case status`);
+  }
 
   step('civ verify: CV1–CV5 and the civilization ledger');
   const verified = json('civ', 'verify', '--root', root);
@@ -148,6 +161,7 @@ try {
     trade: result.tradeSummary,
     migration: result.migration,
     gazette: { townId: result.gazette.townId, day: result.gazette.day },
+    governance: result.governance,
     verify: { ok: verified.ok, records: verified.records },
     observatory: {
       lamps: observed.lamps,

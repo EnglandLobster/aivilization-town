@@ -12,6 +12,8 @@
  * profile: old definitions and old archives are untouched. Data only.
  */
 export const CIVILIZATION_2024_G2_ID = 'civilization-2024-g2' as const;
+/** The versioned preset whose member towns found with the full county-g2 town offices. */
+export const CIVILIZATION_2024_G2_V2_ID = 'civilization-2024-g2-v2' as const;
 export const CIV_G2_EPOCH_MS = 3_600_000;
 export const CIV_G2_DAY_MS = 86_400_000;
 export const CIV_G2_STARTS_AT = 0;

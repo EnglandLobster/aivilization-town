@@ -881,15 +881,16 @@ export function civG2TownOpening(
   );
 }
 
-/** The opening of a `civilization-2024-g2/<town>` member definition, or undefined. */
+/** The opening of a `civilization-2024-g2[-v2]/<town>` member definition, or undefined. */
 export function civG2OpeningOfDefinition(definition: {
   readonly id: string;
   readonly founding: { readonly population: unknown };
   readonly gen2?: { readonly opening?: { readonly size?: unknown; readonly seed?: unknown } };
 }): CountyV2Opening | undefined {
-  const match = /^civilization-2024-g2\/(lingkou|hewan|chengguan)(?::n(\d+):(.+))?$/u.exec(
-    definition.id,
-  );
+  const match =
+    /^(?:civilization-2024-g2|civilization-2024-g2-v2)\/(lingkou|hewan|chengguan)(?::n(\d+):(.+))?$/u.exec(
+      definition.id,
+    );
   if (match === null) return undefined;
   const townId = match[1] as CivG2TownId;
   const size = match[2] === undefined ? CIV_G2_TOWN_SIZE : Number(match[2]);

@@ -1,10 +1,13 @@
 /**
- * Deterministic acceptance driver for the three-town generation-2 preset (`civilization-2024-g2`):
+ * Deterministic acceptance driver for the three-town generation-2 preset (`civilization-2024-g2-v2`):
  * opens a founded civilization, runs its 168 one-hour epochs, and scripts a few residents strictly
  * through the generation-2 tools (`look`/`do`/`go`/`habit`; never `town`/`org`) for one neighbour
  * trade (enterprise buyer and seller), one sojourn and return, and one neighbour gazette read.
- * Everyone else keeps their own habits (sleep, eat, work) run by their bodies; the run reports
- * populations, deaths, output and trade amounts. Evidence: deterministic script, no model.
+ * Each town's scripted residents also take a homestead through grant, permit, construction and
+ * move-in, and file and rule one court case through the generation-2 menus/tools. Everyone else
+ * keeps their own habits (sleep, eat, work) run by their bodies; the run reports populations,
+ * deaths, output, trade amounts and the per-town governance checks. Evidence: deterministic
+ * script, no model.
  */
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readdirSync, readSync } from 'node:fs';
@@ -24,7 +27,14 @@ import {
   type CivTownHandle,
   type OpenSocietyCommit,
 } from '@aivilization/worker';
-import { civPopulationOf, isResidentPresent, readInterTownTradeState } from '@aivilization/world';
+import {
+  civPopulationOf,
+  isResidentPresent,
+  permitsOf,
+  propertyRegistryOf,
+  readInterTownTradeState,
+  w3PropertyStateOf,
+} from '@aivilization/world';
 import { executeG2Tool } from './residentAgentToolsG2';
 import type { TownConnection } from './townConnection';
 
@@ -73,14 +83,551 @@ type TownRun = {
   readonly handle: CivTownHandle;
 };
 
+type BuildPhase =
+  | 'land-apply'
+  | 'land-accept'
+  | 'permit-apply'
+  | 'permit-decide'
+  | 'materials'
+  | 'start'
+  | 'complete-wait'
+  | 'go'
+  | 'move-wait'
+  | 'done'
+  | 'failed';
+
+type CasePhase = 'waiting' | 'rule' | 'done' | 'failed';
+
+type TownGovernanceWork = {
+  readonly townId: string;
+  readonly parcelId: string;
+  readonly areaSqm: number;
+  seatsVerified: boolean;
+  mayorId?: string;
+  judgeId?: string;
+  builder?: string;
+  filer?: string;
+  respondent?: string;
+  caseCite?: string;
+  caseId?: string;
+  casePhase: CasePhase;
+  caseFiledAtEpoch?: number;
+  buildPhase: BuildPhase;
+  proposalId?: string;
+  permitId?: string;
+  buildProcessId?: string;
+  buildDueAt?: number;
+  builtLocationId?: string;
+  goIssuedAtEpoch?: number;
+  landGranted: boolean;
+  permitGranted: boolean;
+  constructionCompleted: boolean;
+  movedIn: boolean;
+  caseFiled: boolean;
+  caseRuled: boolean;
+};
+
 class MultiTownScript {
   readonly towns: ReadonlyMap<string, TownRun>;
   readonly steps: StepRecord[] = [];
+  readonly governance = new Map<string, TownGovernanceWork>();
   private seq = 0;
   private pageSeq = 0;
 
   constructor(towns: ReadonlyMap<string, TownRun>) {
     this.towns = towns;
+    for (const townId of towns.keys()) {
+      this.governance.set(townId, {
+        townId,
+        parcelId: 'parcel-grant-west-1',
+        areaSqm: 20,
+        seatsVerified: false,
+        casePhase: 'waiting',
+        buildPhase: 'land-apply',
+        landGranted: false,
+        permitGranted: false,
+        constructionCompleted: false,
+        movedIn: false,
+        caseFiled: false,
+        caseRuled: false,
+      });
+    }
+  }
+
+  private officeHolder(townId: string, officeId: string): string | undefined {
+    return this.town(townId).runtime.state.world.publicGovernance?.authority.offices?.seats[
+      officeId
+    ]?.holder?.residentId;
+  }
+
+  private eligibleAdults(townId: string): string[] {
+    const state = this.town(townId).runtime.state;
+    return Object.keys(state.world.agents)
+      .filter((id) => {
+        const resident = state.residents[id];
+        return (
+          resident !== undefined &&
+          resident.deceased === undefined &&
+          legalCapacityOf(state, id) === 'full'
+        );
+      })
+      .sort((a, b) => a.localeCompare(b, 'en'));
+  }
+
+  private async stepTownBuild(
+    townId: string,
+    work: TownGovernanceWork,
+    epoch: number,
+  ): Promise<void> {
+    const town = this.town(townId);
+    const state = town.runtime.state;
+    const builder = work.builder;
+    if (builder === undefined) return;
+    if (state.residents[builder]?.deceased !== undefined) {
+      if (work.buildPhase !== 'failed')
+        this.record(townId, builder, '建房居民仍健在', false, '建房居民已死亡');
+      work.buildPhase = 'failed';
+      return;
+    }
+    const parcelId = work.parcelId;
+    if (work.buildPhase === 'land-apply') {
+      const res = await this.pickAndDo(townId, builder, {
+        step: '政务 App 申请宅基地 parcel-grant-west-1',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^申请宅基地 ${parcelId}`, 'u'),
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const mayor = this.officeHolder(townId, 'mayor') ?? work.mayorId;
+      const proposal = Object.values(town.runtime.state.agreements?.agreements ?? {}).find(
+        (agreement) =>
+          agreement.status === 'open' &&
+          agreement.proposerId === builder &&
+          agreement.counterpartyId === mayor &&
+          agreement.legs.some((leg) => leg.kind === 'act' && leg.operation === 'land.grant'),
+      );
+      if (proposal === undefined) {
+        this.record(townId, builder, '宅基地申请生成待镇长审批', false, '未生成宅基地约定');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.proposalId = proposal.id;
+      work.buildPhase = 'land-accept';
+      return;
+    }
+    if (work.buildPhase === 'land-accept') {
+      const mayor = this.officeHolder(townId, 'mayor') ?? work.mayorId;
+      if (mayor === undefined || work.proposalId === undefined) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const res = await this.pickAndDo(townId, mayor, {
+        step: '镇长在待办里答应宅基地分配',
+        more: true,
+        match: new RegExp(`^答应 ${work.proposalId}`, 'u'),
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const registry = propertyRegistryOf(town.runtime.state.world);
+      const useRight = Object.values(registry.records).find(
+        (record) =>
+          record.parcelId === parcelId &&
+          record.rightKind === 'use-right' &&
+          record.holderId === builder,
+      );
+      work.landGranted = useRight !== undefined;
+      if (!work.landGranted) {
+        this.record(townId, builder, '核对批地结果', false, '未登记宅基地使用权');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.buildPhase = 'permit-apply';
+      return;
+    }
+    if (work.buildPhase === 'permit-apply') {
+      const res = await this.pickAndDo(townId, builder, {
+        step: `政务 App 申请建房开发许可（${work.areaSqm}㎡）`,
+        app: '政务',
+        more: true,
+        match: new RegExp(`^申请建房开发许可（地块 ${parcelId}`, 'u'),
+        quantity: String(work.areaSqm),
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const permit = Object.values(permitsOf(town.runtime.state.world)).find(
+        (entry) =>
+          entry.applicantId === builder &&
+          entry.parcelId === parcelId &&
+          entry.status === 'applied',
+      );
+      if (permit === undefined) {
+        this.record(townId, builder, '核对开发许可申请已提交', false, '未找到许可申请');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.permitId = permit.permitId;
+      work.buildPhase = 'permit-decide';
+      return;
+    }
+    if (work.buildPhase === 'permit-decide') {
+      const mayor = this.officeHolder(townId, 'mayor') ?? work.mayorId;
+      if (mayor === undefined) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const res = await this.pickAndDo(townId, mayor, {
+        step: '镇长批准建房开发许可',
+        app: '政务',
+        more: true,
+        match: new RegExp(`^批准开发许可 .*地块 ${parcelId}`, 'u'),
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const permit =
+        work.permitId === undefined
+          ? undefined
+          : permitsOf(town.runtime.state.world)[work.permitId];
+      work.permitGranted = permit?.status === 'granted';
+      if (!work.permitGranted) {
+        this.record(townId, builder, '核对开发许可已批准', false, '许可未批准');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.buildPhase = 'materials';
+      return;
+    }
+    if (work.buildPhase === 'materials') {
+      const definition = town.runtime.manifest.townDefinition;
+      const spec = definition?.w2?.builtStock.specs.find((entry) => entry.specId === 'old-brick');
+      if (spec === undefined) {
+        this.record(townId, builder, '读取自建房规格', false, '缺少 old-brick 规格');
+        work.buildPhase = 'failed';
+        return;
+      }
+      for (const [commodity, perSqm] of Object.entries(spec.materialCosts)) {
+        const need = Math.ceil(perSqm * work.areaSqm);
+        const have = town.runtime.state.world.agents[builder]?.inventory[commodity] ?? 0;
+        if (have >= need) continue;
+        const buy = await this.pickAndDo(townId, builder, {
+          step: `外地买建材 ${commodity}×${need - have}`,
+          app: '外地',
+          more: true,
+          match: new RegExp(`^(?:【[^】]+】)?从外地买 ${commodity}，`, 'u'),
+          quantity: String(need - have),
+        });
+        if (!buy.ok) {
+          work.buildPhase = 'failed';
+          return;
+        }
+      }
+      work.buildPhase = 'start';
+      return;
+    }
+    if (work.buildPhase === 'start') {
+      const res = await this.pickAndDo(townId, builder, {
+        step: `组织 App 开工盖房（${work.areaSqm}㎡，工期 1 天）`,
+        app: '组织',
+        more: true,
+        match: new RegExp(`^开工盖房（地块 ${parcelId}.*规格 old-brick`, 'u'),
+        quantity: '1',
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const proc = Object.values(
+        w3PropertyStateOf(town.runtime.state.world).construction?.open ?? {},
+      ).find((entry) => entry.parcelId === parcelId);
+      if (proc === undefined) {
+        this.record(townId, builder, '核对在建工程', false, '未找到在建工程');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.buildProcessId = proc.processId;
+      work.buildDueAt = proc.at + proc.durationMs;
+      work.buildPhase = 'complete-wait';
+      return;
+    }
+    if (work.buildPhase === 'complete-wait') {
+      if (work.buildDueAt === undefined) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      if (town.runtime.state.world.clock.now < work.buildDueAt + 60_000) return;
+      const res = await this.pickAndDo(townId, builder, {
+        step: '组织 App 竣工验收并领取产权',
+        app: '组织',
+        more: true,
+        match: new RegExp(`^竣工验收并领取产权（地块 ${parcelId}`, 'u'),
+      });
+      if (!res.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const world = town.runtime.state.world;
+      const title = Object.values(propertyRegistryOf(world).records).find(
+        (record) =>
+          record.parcelId === parcelId &&
+          record.rightKind === 'building-title' &&
+          record.holderId === builder,
+      );
+      const builtLocation = Object.values(world.locations).find(
+        (location) =>
+          location.kind === 'residence' && location.source?.startsWith(`built-stock:${parcelId}:`),
+      );
+      work.constructionCompleted = title !== undefined && builtLocation !== undefined;
+      if (!work.constructionCompleted) {
+        this.record(townId, builder, '核对竣工产权与新住宅', false, '未登记产权或未生成新住宅');
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.builtLocationId = builtLocation!.locationId;
+      work.buildPhase = 'go';
+      return;
+    }
+    if (work.buildPhase === 'go') {
+      if (work.builtLocationId === undefined) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const go = await this.g2(townId, builder, 'go', {
+        to: work.builtLocationId,
+        how: 'walk',
+      });
+      this.record(
+        townId,
+        builder,
+        '步行前往新建住宅',
+        go.ok,
+        go.ok ? `去 ${work.builtLocationId}` : (go.error ?? go.raw),
+      );
+      if (!go.ok) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      work.goIssuedAtEpoch = epoch;
+      work.buildPhase = 'move-wait';
+      return;
+    }
+    if (work.buildPhase === 'move-wait') {
+      if (work.builtLocationId === undefined) {
+        work.buildPhase = 'failed';
+        return;
+      }
+      const world = town.runtime.state.world;
+      const agent = world.agents[builder];
+      if (
+        agent?.locationId === work.builtLocationId &&
+        world.transitByAgent?.[builder] === undefined
+      ) {
+        const res = await this.pickAndDo(townId, builder, {
+          step: '此地菜单搬入新建住宅',
+          more: true,
+          match: /^搬到这里住（这里有你的房子/u,
+        });
+        if (!res.ok) {
+          work.buildPhase = 'failed';
+          return;
+        }
+        const nowAgent = town.runtime.state.world.agents[builder];
+        work.movedIn = nowAgent?.residenceLocationId === work.builtLocationId;
+        if (!work.movedIn) {
+          this.record(townId, builder, '核对搬入新建住宅', false, '住址未更新');
+          work.buildPhase = 'failed';
+          return;
+        }
+        work.buildPhase = 'done';
+        return;
+      }
+      // A body plan stopped by an earlier routine may need one fresh walk; do it only after the
+      // issued plan has had several epochs to finish, never as a new resident choice.
+      if (
+        work.goIssuedAtEpoch !== undefined &&
+        epoch >= work.goIssuedAtEpoch + 6 &&
+        world.transitByAgent?.[builder] === undefined
+      ) {
+        const intent = town.runtime.state.residents[builder]?.body?.intent;
+        if (intent !== undefined && ['stopped', 'cancelled', 'exited'].includes(intent.status)) {
+          const go = await this.g2(townId, builder, 'go', {
+            to: work.builtLocationId,
+            how: 'walk',
+          });
+          if (go.ok) work.goIssuedAtEpoch = epoch;
+        }
+      }
+    }
+  }
+
+  private async stepTownCase(
+    townId: string,
+    work: TownGovernanceWork,
+    epoch: number,
+  ): Promise<void> {
+    const town = this.town(townId);
+    if (work.casePhase === 'waiting') {
+      const filer = work.filer;
+      const respondent = work.respondent;
+      if (filer === undefined || respondent === undefined) {
+        work.casePhase = 'failed';
+        return;
+      }
+      const cite = work.caseCite ?? 'county-office';
+      const filed = await this.g2(townId, filer, 'appeal', {
+        action: 'file',
+        against: respondent,
+        cite,
+        text: '公共事务纠纷，请镇上法官按事实裁决',
+      });
+      const caseId = (filed.parsed?.data as { readonly case?: unknown } | undefined)?.case;
+      const id = typeof caseId === 'string' ? caseId : undefined;
+      const record = id === undefined ? undefined : town.runtime.state.agreements?.cases[id];
+      work.caseFiled = filed.ok && id !== undefined && record !== undefined;
+      this.record(
+        townId,
+        filer,
+        '政务/判案：居民向镇上法官立案',
+        work.caseFiled,
+        work.caseFiled
+          ? `案件 ${id}（原告 ${filer}，被告 ${respondent}）`
+          : (filed.error ?? filed.raw),
+      );
+      if (!work.caseFiled || id === undefined) {
+        work.casePhase = 'failed';
+        return;
+      }
+      work.caseId = id;
+      work.caseFiledAtEpoch = epoch;
+      work.casePhase = 'rule';
+      return;
+    }
+    if (work.casePhase === 'rule') {
+      if (work.caseFiledAtEpoch !== undefined && epoch <= work.caseFiledAtEpoch) return;
+      if (work.caseId === undefined || work.filer === undefined || work.respondent === undefined) {
+        work.casePhase = 'failed';
+        return;
+      }
+      const judge = this.officeHolder(townId, 'judge') ?? work.judgeId;
+      if (
+        judge === undefined ||
+        judge === work.filer ||
+        judge === work.respondent ||
+        town.runtime.state.world.agents[judge] === undefined
+      )
+        return;
+      const filerBefore = town.runtime.state.world.agents[work.filer]?.balance ?? 0;
+      const respondentBefore = town.runtime.state.world.agents[work.respondent]?.balance ?? 0;
+      const ruled = await this.g2(townId, judge, 'appeal', {
+        action: 'rule',
+        ref: work.caseId,
+        text: '判被告向原告支付 1 元',
+        remedies: [
+          {
+            kind: 'transfer',
+            from: work.respondent,
+            to: work.filer,
+            amount: '1 元',
+          },
+        ],
+      });
+      const caseNow = town.runtime.state.agreements?.cases[work.caseId];
+      const filerAfter = town.runtime.state.world.agents[work.filer]?.balance ?? 0;
+      const respondentAfter = town.runtime.state.world.agents[work.respondent]?.balance ?? 0;
+      const moved = filerAfter - filerBefore === 100 && respondentBefore - respondentAfter === 100;
+      work.caseRuled = ruled.ok && caseNow?.status === 'ruled' && moved;
+      this.record(
+        townId,
+        judge,
+        '法官判案：判被告向原告支付 1 元',
+        work.caseRuled,
+        work.caseRuled
+          ? `案件 ${work.caseId} 已裁决；原告 ${work.filer} 收 1 元，被告 ${work.respondent} 付 1 元`
+          : `${ruled.error ?? ruled.raw}；案件状态=${caseNow?.status ?? 'missing'}，金额变化=${filerAfter - filerBefore}/${respondentBefore - respondentAfter}`,
+      );
+      work.casePhase = work.caseRuled ? 'done' : 'failed';
+    }
+  }
+
+  async stepGovernance(epoch: number): Promise<void> {
+    for (const townId of [...this.towns.keys()].sort()) {
+      const work = this.governance.get(townId);
+      if (work === undefined) continue;
+      const town = this.town(townId);
+      if (!work.seatsVerified) {
+        if (epoch < 1) continue;
+        const mayor = this.officeHolder(townId, 'mayor');
+        const judge = this.officeHolder(townId, 'judge');
+        const state = town.runtime.state;
+        const valid =
+          mayor !== undefined &&
+          judge !== undefined &&
+          mayor !== judge &&
+          [mayor, judge].every(
+            (id) =>
+              state.world.agents[id] !== undefined && state.residents[id]?.deceased === undefined,
+          );
+        if (!valid) continue;
+        work.seatsVerified = true;
+        work.mayorId = mayor;
+        work.judgeId = judge;
+        this.record(townId, mayor, '镇上公职由居民担任', true, `镇长=${mayor} 法官=${judge}`);
+        const adults = this.eligibleAdults(townId);
+        const offices = new Set(
+          Object.values(state.world.publicGovernance?.authority.offices?.seats ?? {})
+            .map((seat) => seat.holder?.residentId)
+            .filter((id): id is string => typeof id === 'string'),
+        );
+        const builderPool = adults
+          .filter((id) => !offices.has(id))
+          .sort((a, b) => {
+            const aAgent = state.world.agents[a];
+            const bAgent = state.world.agents[b];
+            const employed =
+              Number(bAgent?.job !== null && bAgent?.job !== undefined) -
+              Number(aAgent?.job !== null && aAgent?.job !== undefined);
+            if (employed !== 0) return employed;
+            const balance = (bAgent?.balance ?? 0) - (aAgent?.balance ?? 0);
+            return balance !== 0 ? balance : a.localeCompare(b, 'en');
+          });
+        const builder =
+          builderPool.find((id) => (state.world.agents[id]?.balance ?? 0) >= 1_500_000) ??
+          builderPool[0];
+        if (builder === undefined) {
+          work.buildPhase = 'failed';
+          work.casePhase = 'failed';
+          this.record(townId, 'system', '找建房与诉讼居民', false, '没有可用的成年居民');
+          continue;
+        }
+        work.builder = builder;
+        const parties = adults.filter(
+          (id) =>
+            !offices.has(id) && id !== builder && (state.world.agents[id]?.balance ?? 0) >= 10_000,
+        );
+        const filer = parties[0];
+        const respondent = parties.find((id) => id !== filer);
+        if (filer === undefined || respondent === undefined) {
+          work.casePhase = 'failed';
+          this.record(townId, 'system', '找诉讼双方居民', false, '没有两名合适居民');
+        } else {
+          work.filer = filer;
+          work.respondent = respondent;
+          work.caseCite = state.world.agents[filer]?.residenceLocationId ?? 'county-office';
+        }
+      }
+      if (!work.seatsVerified) continue;
+      if (work.buildPhase !== 'failed' && work.buildPhase !== 'done')
+        await this.stepTownBuild(townId, work, epoch);
+      if (work.casePhase !== 'failed' && work.casePhase !== 'done')
+        await this.stepTownCase(townId, work, epoch);
+    }
   }
 
   private town(townId: string): TownRun {
@@ -183,6 +730,8 @@ class MultiTownScript {
       readonly quantity?: string;
       readonly amount?: string;
       readonly maxPrice?: string;
+      readonly text?: string;
+      readonly to?: string;
     },
   ): Promise<{ readonly ok: boolean; readonly outcome?: G2Result; readonly item?: MenuItem }> {
     const menu = await this.look(townId, actorId, {
@@ -211,6 +760,8 @@ class MultiTownScript {
     if (input.quantity !== undefined) doArgs.quantity = input.quantity;
     if (input.amount !== undefined) doArgs.amount = input.amount;
     if (input.maxPrice !== undefined) doArgs.maxPrice = input.maxPrice;
+    if (input.text !== undefined) doArgs.text = input.text;
+    if (input.to !== undefined) doArgs.to = input.to;
     const outcome = await this.g2(townId, actorId, 'do', doArgs);
     this.record(
       townId,
@@ -325,6 +876,23 @@ export type MultiTownAcceptanceResult = {
     readonly verified: boolean;
     readonly failures: readonly string[];
   };
+  readonly governance: readonly {
+    readonly townId: string;
+    readonly mayorId: string;
+    readonly judgeId: string;
+    readonly builder: string;
+    readonly parcelId: string;
+    readonly landGranted: boolean;
+    readonly permitGranted: boolean;
+    readonly constructionCompleted: boolean;
+    readonly builtLocationId: string;
+    readonly movedIn: boolean;
+    readonly caseId: string;
+    readonly caseStatus: string;
+    readonly caseFiled: boolean;
+    readonly caseRuled: boolean;
+    readonly officeSeatsResidentHeld: boolean;
+  }[];
 };
 
 export async function runMultiTownAcceptance(input: {
@@ -414,6 +982,7 @@ export async function runMultiTownAcceptance(input: {
   };
 
   const scriptedAt = async (epoch: number): Promise<void> => {
+    await script.stepGovernance(epoch);
     // T = 26h: read a neighbour's gazette through the 外地 app (arrived after one day's delay).
     if (epoch === 26) {
       const hewanState = towns.get('hewan')!.runtime.state;
@@ -723,6 +1292,29 @@ export async function runMultiTownAcceptance(input: {
       sellerStatus,
       completed: buyerStatus === 'arrived' && sellerStatus === 'settled',
     };
+    const governance = townIds.map((townId) => {
+      const work = script.governance.get(townId)!;
+      const stateNow = towns.get(townId)!.runtime.state;
+      const caseStatus =
+        work.caseId === undefined ? undefined : stateNow.agreements?.cases[work.caseId]?.status;
+      return {
+        townId,
+        mayorId: work.mayorId ?? '',
+        judgeId: work.judgeId ?? '',
+        builder: work.builder ?? '',
+        parcelId: work.parcelId,
+        landGranted: work.landGranted,
+        permitGranted: work.permitGranted,
+        constructionCompleted: work.constructionCompleted,
+        builtLocationId: work.builtLocationId ?? '',
+        movedIn: work.movedIn,
+        caseId: work.caseId ?? '',
+        caseStatus: caseStatus ?? 'none',
+        caseFiled: work.caseFiled,
+        caseRuled: work.caseRuled && caseStatus === 'ruled',
+        officeSeatsResidentHeld: work.seatsVerified,
+      };
+    });
     const migrationReturned =
       migrationActor !== undefined &&
       presentIn(towns.get(migrationFrom)!.runtime.state, migrationActor) &&
@@ -750,6 +1342,7 @@ export async function runMultiTownAcceptance(input: {
         verified: observation.lamps.CV5 === 'ok',
         failures: [...(observation.details.CV5 ?? [])],
       },
+      governance,
     };
   } finally {
     for (const town of towns.values()) {

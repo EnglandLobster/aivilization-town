@@ -27,7 +27,9 @@ export const civCommand: OperatorCommand = {
   help: [
     '  civ     init|run|status|verify|observe --root CIV_DIR (several towns in one civilization, linked only by',
     '          timestamped envelopes: goods, settlements, travellers and gazettes; each town keeps its own journal and',
-    '          replays alone. init --preset civilization-2024-v5 founds the three-town preset; run advances every town',
+    '          replays alone. init --preset civilization-2024-v5 founds the three-town preset;',
+    '          init --preset civilization-2024-g2-v2 founds the 3×100 generation-2 towns with county-g2 town offices;',
+    '          run advances every town',
     '          epoch by epoch; status and verify read the ledger and check CV1-CV5; observe is read-only)',
   ],
   async run(context) {

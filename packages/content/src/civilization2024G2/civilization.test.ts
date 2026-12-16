@@ -3,6 +3,7 @@ import { civilizationFoundingFailures } from '@aivilization/world';
 import { applyCountyV2Founding } from '../countyTown2024V2';
 import {
   civilization2024G2,
+  civilization2024G2V2,
   CIV_G2_TOWN_IDS,
   civG2OpeningOfDefinition,
   civG2TownOpening,
@@ -62,6 +63,24 @@ describe('civilization-2024-g2 opening and definitions', () => {
           town.spatial.links.some((link) => link.from === stationId || link.to === stationId),
         ).toBe(true);
       }
+    }
+  });
+
+  test('v2 keeps the same openings under the versioned town definition ids and federation', () => {
+    const old = civilization2024G2('civ-g2-test');
+    const v2 = civilization2024G2V2('civ-g2-test');
+    expect(v2.definition.id).toBe('civilization-2024-g2-v2');
+    expect(civilizationFoundingFailures(v2.definition, Object.values(v2.towns))).toEqual([]);
+    for (const townId of CIV_G2_TOWN_IDS) {
+      const oldTown = old.towns[townId];
+      const v2Town = v2.towns[townId];
+      expect(v2Town.id.startsWith(`civilization-2024-g2-v2/${townId}`)).toBe(true);
+      expect(oldTown.id.startsWith(`civilization-2024-g2/${townId}`)).toBe(true);
+      expect(v2Town.civ?.trade?.federation?.civilizationId).toBe('civilization-2024-g2-v2');
+      expect(civG2OpeningOfDefinition(v2Town)).toEqual(civG2OpeningOfDefinition(oldTown));
+      expect(v2Town.institutions.offices?.map((office) => office.id)).toEqual(['mayor', 'judge']);
+      expect(v2Town.w3?.landGrant?.parcels?.length).toBeGreaterThan(0);
+      expect(v2Town.w3?.transit?.lines?.length).toBeGreaterThan(0);
     }
   });
 

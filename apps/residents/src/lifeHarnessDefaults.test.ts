@@ -5,6 +5,8 @@
  * dossier says who can be messaged and whom one met lately.
  */
 import { expect, test } from 'vitest';
+import { createTownManifest } from '@aivilization/worker';
+import { civMemberManifest } from './civilization/civInit';
 import { foundingManifest } from './operator/founding';
 import type { OperatorValues } from './operator/options';
 import { withTownMemoryDefault, type ResidentDriverConfig } from './residentDriver';
@@ -38,6 +40,36 @@ test('the wake step guardrail defaults to 40 and can be recorded at founding', (
   expect(() =>
     foundingManifest(values({ profile: 'county-g2', count: '40', 'wake-steps': '0' })),
   ).toThrow(/integer/u);
+});
+
+test('civilization-2024-g2-v2 members carry the county-g2 town-office bundle; the original preset stays as it was', () => {
+  const definition = createTownManifest({ profile: 'county-g2', count: 150 }).townDefinition;
+  expect(definition).toBeDefined();
+  const v2 = civMemberManifest('civilization-2024-g2-v2', 'lingkou', definition!, {
+    root: ['.'],
+    seed: 's1',
+  } as OperatorValues);
+  expect(v2.provenance.publicOffices).toBeDefined();
+  expect(v2.provenance.publicPayments).toBeDefined();
+  expect(v2.provenance.publicGovernance).toBeDefined();
+  expect(v2.provenance.credit).toBeDefined();
+  expect(v2.provenance.residentSpending).toBeDefined();
+  expect(v2.provenance.officeNotice).toBeDefined();
+  expect(v2.provenance.residentProvision).toBeDefined();
+  expect(v2.initialWorld.publicGovernance?.authority.offices?.offices.map((o) => o.id)).toEqual([
+    'mayor',
+    'judge',
+  ]);
+  expect(v2.initialWorld.publicBank).toBeDefined();
+  expect(v2.initialWorld.publicRelief).toBeDefined();
+  expect(v2.initialWorld.governance?.publicBudget?.allocations).toEqual([]);
+
+  const old = civMemberManifest('civilization-2024-g2', 'lingkou', definition!, {
+    root: ['.'],
+    seed: 's1',
+  } as OperatorValues);
+  expect(old.initialWorld.publicGovernance?.authority.offices).toBeUndefined();
+  expect(old.provenance.publicOffices).toBeUndefined();
 });
 
 test('the dossier says who can be messaged and whom one met lately', () => {

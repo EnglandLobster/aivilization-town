@@ -11,6 +11,7 @@
  */
 import {
   assertCivilizationRootFree,
+  CIVILIZATION_2024_G2_V2_ID,
   COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
@@ -45,11 +46,14 @@ export function civMemberManifest(
       'reply-wake': true,
       ...(g2 ? { 'resident-memory': true } : { appointments: true }),
       'social-need': true,
-      ...(g2 ? COUNTY_G2_PUBLIC_OFFICES : { 'bank-distribution-guard': true }),
+      ...(g2 ? {} : { 'bank-distribution-guard': true }),
       'body-input-v2': true,
       engine: 'scale-engine-v3',
     },
     definition,
+    // The original `civilization-2024-g2` wiring passed this bundle as ignored values; the
+    // versioned preset now hands it to the manifest builder as real founding inputs.
+    g2 && civilizationId === CIVILIZATION_2024_G2_V2_ID ? COUNTY_G2_PUBLIC_OFFICES : undefined,
   );
 }
 

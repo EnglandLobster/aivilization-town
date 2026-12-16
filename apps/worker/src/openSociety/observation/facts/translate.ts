@@ -244,6 +244,10 @@ const IGNORED_WORLD_EVENTS = new Set([
   'RenewableResourceExtracted',
   'RenewableResourceRegenerated',
   'ResidentCourtCommitted',
+  // Agreement steps (filing fees, obligation and court transfers) are balanced domestic transfers
+  // already carried by their accounting transactions into the money-flow matrix; the v7 contract
+  // has no neutral agreement-settlement fact family.
+  'ResidentAgreementSettled',
   'ResidentEstateSettled',
   // A gift moves goods, not money or a trade; no observation fact family covers it yet.
   'ResourceTransferred',

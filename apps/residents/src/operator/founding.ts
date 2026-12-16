@@ -104,6 +104,11 @@ export function foundingManifest(
    * bundle its county opening needs; `--definition` and `--profile` must not also be given.
    */
   member?: TownDefinition,
+  /**
+   * Manifest inputs a versioned preset bundles itself (for example the county-g2 public-office
+   * features); absent keeps every operator flag path unchanged.
+   */
+  memberFeatures?: Partial<NonNullable<Parameters<typeof createTownManifest>[0]>>,
 ): OpenSocietyManifest {
   const values = withProfileDefaults(given);
   if (member !== undefined && (values.definition !== undefined || values.profile !== undefined))
@@ -200,6 +205,7 @@ export function foundingManifest(
     ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
     ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
     ...(values['court-checks'] ? { publicPayments: true, publicOffices: true, courts: true } : {}),
+    ...(memberFeatures ?? {}),
   });
 }
 

@@ -46,6 +46,13 @@ import {
   RESIDENT_DOSSIER_SYSTEM_PROMPT,
   RESIDENT_DOSSIER_TOOLS,
   RESIDENT_DOSSIER_SYSTEM_PROMPT_G2,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2,
+  RESIDENT_DOSSIER_TOOLS_G2,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_V2,
+  RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_V2,
+  RESIDENT_DOSSIER_TOOLS_G2_V2,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_V2,
   dossierPrefix,
 } from './dossierPrompt';
 import { plainReference, wakeReasonText } from './plainText';
@@ -475,7 +482,16 @@ test('multi-day context stays flat: old unread DMs collapse, stake signposts sho
   const batch = foldBatch({ pending: episodes }, SMALL_TIER_MEMORY_BUDGET);
   expect(batch.length).toBeLessThanOrEqual(SMALL_TIER_MEMORY_BUDGET.foldEpisodes);
   const req = foldRequest(
-    { checkpoint: undefined, episodes, pending: episodes, nextSeq: 21 },
+    {
+      checkpoint: undefined,
+      episodes,
+      pending: episodes,
+      nextSeq: 21,
+      jots: [],
+      nextJotSeq: 1,
+      consolidation: undefined,
+      consolidationAt: undefined,
+    },
     {
       checkpointChars: SMALL_TIER_MEMORY_BUDGET.checkpointChars,
       episodeTokens: SMALL_TIER_MEMORY_BUDGET.episodeTokens,
@@ -677,6 +693,55 @@ test('the gen2 shared prefix stays small enough that the cold budget leaves a re
   expect(parts.wake).toBeGreaterThanOrEqual(400);
 });
 
+test('resident-memory-v2 has its own stable gen2/child prefix and leaves the old gen2 prefix bytes unchanged', () => {
+  const oldGen2 = dossierPrefix('gen2');
+  expect(oldGen2.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2);
+  expect(oldGen2.system).toBe(RESIDENT_DOSSIER_SYSTEM_PROMPT_G2);
+  expect(oldGen2.tools).toBe(RESIDENT_DOSSIER_TOOLS_G2);
+  expect(oldGen2.system).toContain('Your handoff and your notebook carry over');
+  expect(oldGen2.tools.map((tool) => tool.name)).toContain('note');
+
+  const v2 = dossierPrefix('gen2', undefined, 'resident-memory-v2');
+  expect(v2.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_V2);
+  expect(v2.system).toBe(RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_V2);
+  expect(v2.tools).toBe(RESIDENT_DOSSIER_TOOLS_G2_V2);
+  expect(v2.system).not.toContain('notebook');
+  expect(v2.system).toContain('remember');
+  expect(v2.system).toContain('recall');
+  const names = v2.tools.map((tool) => tool.name);
+  expect(names).toContain('remember');
+  expect(names).toContain('recall');
+  expect(names).not.toContain('note');
+  // Same prefix for every v2 resident (cacheable), and it fits the cold budget.
+  expect(dossierPrefix('gen2', undefined, 'resident-memory-v2').sha256).toBe(v2.sha256);
+  const systemTokens = requestTokens([{ role: 'system', content: v2.system }]);
+  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, systemTokens + 707 + 1);
+  expect(parts.dossier).toBeGreaterThanOrEqual(700);
+  expect(parts.wake).toBeGreaterThanOrEqual(400);
+
+  const childOld = dossierPrefix('gen2', 'light');
+  expect(childOld.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD);
+  expect(childOld.tools.map((tool) => tool.name)).toContain('note');
+  const childV2 = dossierPrefix('gen2', 'light', 'resident-memory-v2');
+  expect(childV2.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_V2);
+  expect(childV2.system).not.toContain('notebook');
+  expect(childV2.tools.map((tool) => tool.name)).toEqual([
+    'look',
+    'do',
+    'go',
+    'say',
+    'give',
+    'habit',
+    'remember',
+    'recall',
+    'wait',
+  ]);
+  // Gen1 is not changed by the v2 flag.
+  expect(dossierPrefix(undefined, undefined, 'resident-memory-v2')).toEqual(
+    dossierPrefix(undefined),
+  );
+});
+
 test('a section never collapses to only “另有 N 条” because its first line is longer than its share', () => {
   const longIdentity = '你叫李四。'.repeat(120);
   const rendered = renderDossier(
@@ -741,6 +806,10 @@ const v2Memory = (text: string, episodes: readonly Episode[]): WorkingMemory => 
   episodes,
   pending: [],
   nextSeq: (episodes.at(-1)?.seq ?? 0) + 1,
+  jots: [],
+  nextJotSeq: 1,
+  consolidation: undefined,
+  consolidationAt: undefined,
 });
 
 const v2Context = (extra: Record<string, unknown> = {}) =>
@@ -1001,4 +1070,174 @@ test('the dossier driver uses resident-memory-v2 and records its version in the 
     dossierVersion?: string;
   };
   expect(trace.dossierVersion).toBe(RESIDENT_DOSSIER_VERSION_V2);
+  expect((trace as { promptVersion?: string }).promptVersion).toBe(
+    RESIDENT_DOSSIER_PROMPT_VERSION_G2_V2,
+  );
+  const tools = p.requests[0]!.tools.map((tool) => tool.name);
+  expect(tools).toContain('remember');
+  expect(tools).toContain('recall');
+  expect(tools).not.toContain('note');
+});
+
+test('resident-memory-v2 renders the four consolidation blocks, hides faded episodes and shortens dormant person cards', () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const accepted = {
+    type: 'consolidation' as const,
+    turnId: 'c1',
+    at: now - day,
+    through: 1,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'm',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true as const,
+    blocks: {
+      self: '我是徐桂英，最近在攒钱还王二的茶钱，想把日子过稳。',
+      people: [
+        {
+          id: 'r2',
+          name: '王二',
+          text: '王二靠得住，借过我钱。他在茶馆做事，平时话很多。',
+        },
+      ],
+      doors: ['茶馆（county-teahouse）：下午茶便宜，三杯 2 元。'],
+      worries: ['答应王二明天还茶钱｜线索：见到王二。'],
+    },
+  };
+  const light: Episode = {
+    ...v2Episode(1, 'Day 1 · 08:00 醒来。走路上班经过茶馆，很普通。', ['r2']),
+    at: 1_000,
+    weight: 1,
+  };
+  const memory: WorkingMemory = {
+    checkpoint: undefined,
+    episodes: [light],
+    pending: [],
+    nextSeq: 2,
+    jots: [],
+    nextJotSeq: 1,
+    consolidation: accepted,
+    consolidationAt: accepted.at,
+  };
+  const ctx = v2Context({
+    simulationTime: now,
+    clock: { now: 'Day 100 · 09:00', nowMs: now, dayLengthMs: day },
+    personCards: [
+      {
+        id: 'r2',
+        name: '王二',
+        why: ['here'],
+        facts: [],
+        met: { count: 1, lastAt: 1_000, lastPlace: '茶馆' },
+        reach: 'message',
+      },
+    ],
+    notebook: { selfPage: { statement: '旧自述页不应该优先。' } },
+    previousHandoff: '',
+    stakes: { version: 'stake-relations-v1', lines: [] },
+    appointments: { items: [] },
+    reminders: [],
+  });
+  const text = renderDossierV2(ctx, 2_600, { memory }).text;
+  // Self comes from the consolidation; old notebook statement is not read when a self block exists.
+  expect(text).toContain('我是徐桂英，最近在攒钱还王二的茶钱');
+  expect(text).not.toContain('旧自述页不应该优先');
+  // Person card view comes from the consolidation; after 30 simulated days without contact only
+  // the first sentence remains.
+  expect(text).toContain('王二靠得住，借过我钱。');
+  expect(text).not.toContain('他在茶馆做事');
+  // Worries and doors feed the scene sections.
+  expect(text).toContain('心事：答应王二明天还茶钱');
+  expect(text).toContain('茶馆（county-teahouse）：下午茶便宜，三杯 2 元。');
+  // The light episode is 100 days old and not cited by the blocks: faded from automatic context.
+  expect(text).not.toContain('走路上班经过茶馆');
+});
+
+test('resident-memory-v2 reads the four consolidated blocks, hides faded experiences and trims 30-day-dormant person cards', () => {
+  const day = 86_400_000;
+  const now = 31 * day;
+  const oldAboutWang = {
+    ...v2Episode(1, 'Day 1 · 08:00 醒来。第一次认识王二，在茶馆喝过茶。', ['r2']),
+    at: 0,
+  };
+  const oldAtTea = {
+    ...v2Episode(2, 'Day 1 · 09:00 醒来。今天在茶馆读了很多旧书。'),
+    at: 0,
+  };
+  const recentAtTea = {
+    ...v2Episode(3, 'Day 31 · 09:00 醒来。今天在茶馆买了新茶。'),
+    at: now - 1_000,
+  };
+  const memory: WorkingMemory = {
+    ...v2Memory('', [oldAboutWang, oldAtTea, recentAtTea]),
+    consolidation: {
+      type: 'consolidation',
+      turnId: 'c1',
+      at: now - 10_000,
+      through: 3,
+      throughJot: 0,
+      raw: '',
+      requestSha256: 'sha',
+      model: 'small',
+      promptVersion: 'p',
+      unknownRefs: [],
+      accepted: true,
+      blocks: {
+        self: '我是徐桂英，想把茶钱还清。',
+        people: [
+          {
+            id: 'r2',
+            name: '王二',
+            text: '王二靠得住，借过我钱。他后来搬去了外地。',
+          },
+        ],
+        doors: ['茶馆（county-teahouse）：下午茶便宜。[E3]'],
+        worries: ['答应王二明天还钱｜线索：见到王二。[E3]'],
+      },
+    },
+    consolidationAt: now - 10_000,
+  };
+  const ctx = v2Context({
+    simulationTime: now,
+    clock: { now: 'Day 31 · 09:30', nowMs: now, dayLengthMs: day },
+    notebook: { selfPage: { statement: '旧的笔记本自述。' } },
+    previousHandoff: '上次停在：去茶馆。',
+    personCards: [
+      {
+        id: 'r2',
+        name: '王二',
+        why: ['here'],
+        facts: [{ at: 0, kind: 'message', fact: '很久以前给你发过消息。' }],
+        met: { count: 1, lastAt: 0, lastPlace: '茶馆' },
+        reach: 'message',
+      },
+    ],
+    standing: {
+      ...standing('徐桂英'),
+      place: { id: 'county-teahouse', name: '茶馆' },
+      household: [{ id: 'r2', name: '王二', relation: '邻居' }],
+      acquaintances: [],
+    },
+    stakes: { version: 'stake-relations-v1', lines: [] },
+    appointments: { items: [] },
+    reminders: [],
+  });
+  const text = renderDossierV2(ctx, 2_600, { memory }).text;
+  // Four consolidated blocks: self replaces the notebook self; blocks feed scenes.
+  expect(text).toContain('【我】\n我是徐桂英，想把茶钱还清。');
+  expect(text).not.toContain('旧的笔记本自述');
+  expect(text).toContain('心事：答应王二明天还钱');
+  expect(text).toContain('茶馆（county-teahouse）：下午茶便宜');
+  // 30 simulated days with no contact: only the first sentence of the person card is shown.
+  expect(text).toContain('王二靠得住，借过我钱。');
+  expect(text).not.toContain('他后来搬去了外地');
+  // Faded light experience is not used for "上次来这里"; the recent one is.
+  expect(text).toContain('上次来这里：');
+  expect(text).not.toContain('读了旧书');
+  expect(text).toContain('买了新茶');
+  // The old checkpoint-free memory fields stay untouched for old towns.
+  expect(renderDossier(v2Context(), 2_600).text).toContain('【上次醒来时你留给自己的交接】');
 });

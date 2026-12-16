@@ -841,6 +841,18 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         pattern: /resident-memory-v2/u,
         note: 'context.ts marks resident-memory-v2 towns for the dossier driver',
       },
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /G2_RESIDENT_TOOLS_V2/u,
+        note: 'residentAgentToolsG2.ts exposes remember/recall in place of note for v2 towns',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/brainInput/dossierPrompt.ts',
+        pattern: /RESIDENT_DOSSIER_PROMPT_VERSION_G2_V2/u,
+        note: 'dossierPrompt.ts serves the v2 gen2 and child shared prefixes',
+      },
     ],
   },
   {

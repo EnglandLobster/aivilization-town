@@ -222,6 +222,56 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
 
 export const G2_TOOL_NAMES: ReadonlySet<string> = new Set(G2_RESIDENT_TOOLS.map((t) => t.name));
 
+/**
+ * resident-memory-v2's generation-2 tools: the same surface with `note` replaced by append-only
+ * `remember` and read-only `recall`, and `wait`'s summary narrowed to one sentence saying where
+ * the resident stopped (<=80 chars). No static page write/read/list exists in this table.
+ */
+const G2_REMEMBER_TOOL: ChatTool = {
+  name: 'remember',
+  description:
+    "Append one sentence (text, <=120 chars) to today's memory for yourself. about names a person, place or agreement (ID or name); unresolved words are kept as written. when marks it as a worry, and a time like 明天 8:00 also sets a reminder. Returns only that it was noted; it is not shown back in this wake and is sorted into your memory when you sleep.",
+  parameters: obj(
+    {
+      text: s('One sentence to remember (<=120 chars)', 120),
+      about: s('Optional: person/place/agreement ID or name', 96),
+      when: s('Optional: a time like 明天 8:00, or a cue like 下次见到他', 60),
+    },
+    ['text'],
+  ),
+};
+const G2_RECALL_TOOL: ChatTool = {
+  name: 'recall',
+  description:
+    'Search your own memory: old experiences as you wrote them, your memory blocks and notes from today. Give query words, or person/place/about (ID or name). Read-only; returns at most 5 matching entries.',
+  parameters: obj({
+    query: s('Words to search in your experiences and memory', 200),
+    person: s('Person ID or name', 96),
+    place: s('Place ID or name', 96),
+    about: s('Agreement/record ID or words', 96),
+  }),
+};
+const G2_WAIT_V2_TOOL: ChatTool = {
+  name: 'wait',
+  description:
+    'End this wake and choose when you are woken next (a town time like 明天 7:00, or leave it out to wait for something to happen). summary is one sentence saying where you stopped (<=80 chars), not a todo list; unfinished things can continue next wake.',
+  parameters: obj(
+    {
+      until: s('e.g. 明天 7:00', 40),
+      summary: s('One sentence: where you stopped (<=80 chars)', 80),
+    },
+    ['summary'],
+  ),
+};
+export const G2_RESIDENT_TOOLS_V2: readonly ChatTool[] = G2_RESIDENT_TOOLS.flatMap((tool) => {
+  if (tool.name === 'note') return [G2_REMEMBER_TOOL, G2_RECALL_TOOL];
+  if (tool.name === 'wait') return [G2_WAIT_V2_TOOL];
+  return [tool];
+});
+export const G2_V2_TOOL_NAMES: ReadonlySet<string> = new Set(
+  G2_RESIDENT_TOOLS_V2.map((t) => t.name),
+);
+
 type Call = { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };
 const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
 const yuanNumber = (v: unknown): number | undefined => {
@@ -601,6 +651,7 @@ export async function executeG2Tool(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
   seenLines?: readonly string[],
+  v2 = false,
 ): Promise<ResidentAgentToolOutcome> {
   const call = g2Call(name, args);
   if ('error' in call) {
@@ -647,7 +698,7 @@ export async function executeG2Tool(
         withAddendum(
           withAddendum(
             shown,
-            ok ? legacyIdHint(checkedText) : refusalNext(result, name, args, seenLines),
+            ok ? legacyIdHint(checkedText) : refusalNext(result, name, args, seenLines, v2),
           ),
           !ok && legacyArg
             ? {
@@ -691,6 +742,7 @@ function refusalNext(
   toolName?: string,
   toolArgs?: Readonly<Record<string, unknown>>,
   seenLines?: readonly string[],
+  v2 = false,
 ): Record<string, unknown> {
   const raw = (result as { error?: unknown } | null)?.error;
   const error = typeof raw === 'string' ? raw : '';
@@ -723,7 +775,7 @@ function refusalNext(
     };
     const minutes = Math.max(1, Math.ceil((Number(busy[2]) - Number(busy[3])) / 60_000));
     return {
-      next: `你现在正忙（${words[busy[1]!] ?? busy[1]}），大约还要 ${minutes} 分钟才空；在那之前身体做不了别的动作，可以说话、记笔记、等待，或换 menuNow 里不受身体限制的事（如自家店进货卖货）。`,
+      next: `你现在正忙（${words[busy[1]!] ?? busy[1]}），大约还要 ${minutes} 分钟才空；在那之前身体做不了别的动作，${v2 ? '可以说话、记下想到的事、等待' : '可以说话、记笔记、等待'}，或换 menuNow 里不受身体限制的事（如自家店进货卖货）。`,
     };
   }
   const balance = /^insufficient balance: required ([\d.]+), available ([\d.]+)/u.exec(error);
@@ -804,7 +856,7 @@ function refusalNext(
     return { next: '你是这家店的内部人，不能在自己店里买；去别的店买，或用 组织/菜单处理自家货。' };
   if (error === 'invalid-transfer')
     return {
-      next: 'give 只能给另一位居民：to 写档案、【身边所见】或人物卡里“姓名（ID）”括号中的当前完整 ID（不是姓名，不是旧版编号，也不能写自己）；给自家店铺周转用 组织 app，不写 note 也可以。',
+      next: `give 只能给另一位居民：to 写档案、【身边所见】或人物卡里“姓名（ID）”括号中的当前完整 ID（不是姓名，不是旧版编号，也不能写自己）；给自家店铺周转用 组织 app${v2 ? '' : '，不写 note 也可以'}。`,
     };
   if (error === 'unknown-place') {
     const people =
@@ -838,7 +890,7 @@ function refusalNext(
     error === 'agreement-not-found'
   )
     return {
-      next: '这份约定现在不在等你回应：可能已答过、过期、不是写给你的，或沿用了笔记/旧消息里的旧 ref。不要重复应答；看简报【待你回应】或 look 的待回应项，只对当前列出的 ref 用 respond。',
+      next: `这份约定现在不在等你回应：可能已答过、过期、不是写给你的，${v2 ? '或沿用了旧记录里的旧 ref' : '或沿用了笔记/旧消息里的旧 ref'}。不要重复应答；看简报【待你回应】或 look 的待回应项，只对当前列出的 ref 用 respond。`,
     };
   if (
     /^obligation:(?:unknown|already-fulfilled|not-your-debt|not-your-claim|money-and-goods-are-settled-not-confirmed)\b/u.test(
@@ -846,7 +898,7 @@ function refusalNext(
     )
   )
     return {
-      next: '这份欠条/债务当前不是这个状态或不是对你的（可能已结清/已确认/不是你的）。看简报【待你回应】/利害账或 look 的当前待回应项；不要照抄旧笔记里的 ref。',
+      next: `这份欠条/债务当前不是这个状态或不是对你的（可能已结清/已确认/不是你的）。看简报【待你回应】/利害账或 look 的当前待回应项；${v2 ? '不要照抄旧记录里的 ref。' : '不要照抄旧笔记里的 ref。'}`,
     };
   if (error === 'goods-not-handed-over' || error === 'not-enough-money')
     return {

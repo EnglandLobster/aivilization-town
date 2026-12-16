@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
+import type { ChatCompletionClient, ChatMessage, ChatTool } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION } from '../cliCatalog';
 import {
   balanceOfPaymentsFromContext,
@@ -36,6 +36,14 @@ import {
   wentToSleep,
   townRoster,
 } from '../memory/memoryLog';
+import { createResidentMemorySession } from '../memory/memorySession';
+import {
+  applyConsolidationReply,
+  consolidationDue,
+  consolidationRequest,
+  consolidationUnknownRefs,
+  overLimitRetryText,
+} from '../memory/consolidation';
 import {
   foldBatch,
   foldDue,
@@ -47,6 +55,7 @@ import {
   rosterOf,
   projectWorkingMemory,
   SMALL_TIER_MEMORY_BUDGET,
+  todayJotTexts,
   type MemoryBudget,
   type ResidentMemoryPolicy,
 } from '../memory/workingMemory';
@@ -126,7 +135,8 @@ const ESTIMATE_MARGIN = 0.95;
 /** Per-message framing a chat template adds, in tokens. */
 const MESSAGE_OVERHEAD = 4;
 
-// The larger of the two static tool sets (gen1 and gen2), so a fit never undercounts.
+// The larger of the two static gen1/gen2 tool sets, so a fit never undercounts. resident-memory-v2
+// omits `note`, so a v2 wake measures its own (slightly larger) tool set in the driver instead.
 const toolsTokens = Math.max(
   estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS)),
   estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS_G2)),
@@ -137,9 +147,12 @@ const messageTokens = (message: ChatMessage) =>
   (message.role === 'assistant' && message.toolCalls !== undefined
     ? estimateTokens(JSON.stringify(message.toolCalls))
     : 0);
+/** The estimated prompt tokens of a request with these messages and this tool-set weight. */
+export const requestTokensWithTools = (messages: readonly ChatMessage[], toolTokens: number) =>
+  toolTokens + messages.reduce((sum, message) => sum + messageTokens(message), 0);
 /** The estimated prompt tokens of a request with these messages and the dossier tools. */
 export const requestTokens = (messages: readonly ChatMessage[]) =>
-  toolsTokens + messages.reduce((sum, message) => sum + messageTokens(message), 0);
+  requestTokensWithTools(messages, toolsTokens);
 
 /** What the dossier message says once earlier steps of the wake have been dropped. */
 const droppedNote = (steps: number) =>
@@ -154,8 +167,13 @@ const droppedNote = (steps: number) =>
  * 3. Only as a last resort (e.g. very long assistant replies), drop whole earliest steps with a
  *    note, and finally trim the newest step's tool results.
  */
-export function fitToBudget(messages: ChatMessage[], budget: number): void {
-  if (requestTokens(messages) <= budget) return;
+export function fitToBudget(
+  messages: ChatMessage[],
+  budget: number,
+  toolTokens = toolsTokens,
+): void {
+  const tokens = (list: readonly ChatMessage[]) => requestTokensWithTools(list, toolTokens);
+  if (tokens(messages) <= budget) return;
   const lastAssistant = () => {
     let index = messages.length - 1;
     while (index >= 0 && messages[index]!.role !== 'assistant') index--;
@@ -167,13 +185,13 @@ export function fitToBudget(messages: ChatMessage[], budget: number): void {
     const compacted = softCompactToolResult(message.content ?? '');
     if (compacted === message.content) continue;
     messages[index] = { ...message, content: compacted };
-    if (requestTokens(messages) <= budget) return;
+    if (tokens(messages) <= budget) return;
   }
   for (let index = 2; index < lastAssistant(); index++) {
     const message = messages[index]!;
     if (message.role !== 'tool' || message.content === ELIDED_RESULT) continue;
     messages[index] = { ...message, content: ELIDED_RESULT };
-    if (requestTokens(messages) <= budget) return;
+    if (tokens(messages) <= budget) return;
   }
   const dossier = messages[1]!;
   const base = String(dossier.content ?? '').replace(
@@ -181,7 +199,7 @@ export function fitToBudget(messages: ChatMessage[], budget: number): void {
     '',
   );
   let dropped = Number(/较早的 (\d+) 步/u.exec(String(dossier.content ?? ''))?.[1] ?? 0);
-  while (requestTokens(messages) > budget && lastAssistant() > 2) {
+  while (tokens(messages) > budget && lastAssistant() > 2) {
     // The earliest step: its reply at index 2 and the answers that follow it.
     let end = 3;
     while (end < messages.length && messages[end]!.role === 'tool') end++;
@@ -193,7 +211,7 @@ export function fitToBudget(messages: ChatMessage[], budget: number): void {
   for (let index = newest + 1; index < messages.length; index++) {
     const message = messages[index]!;
     if (message.role !== 'tool') continue;
-    const over = requestTokens(messages) - budget;
+    const over = tokens(messages) - budget;
     if (over <= 0) return;
     const content = message.content ?? '';
     const keep = Math.max(0, estimateTokens(content) - over - 20);
@@ -252,7 +270,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         typeof mindTerms.wakeTokens === 'number'
           ? { dossier: mindTerms.dossierTokens, wake: mindTerms.wakeTokens }
           : undefined;
-      const prefix = dossierPrefix(toolSet, child === undefined ? undefined : 'light');
+      // resident-memory-v2: the founding switch marks the context, or the run chooses the policy.
+      const memoryV2 =
+        options.memory === RESIDENT_MEMORY_V2_VERSION ||
+        context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
+      const prefix = dossierPrefix(
+        toolSet,
+        child === undefined ? undefined : 'light',
+        memoryV2 ? RESIDENT_MEMORY_V2_VERSION : options.memory,
+      );
       const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       // One guardrail for every wake class, set by the town/run context (same source as the
@@ -274,16 +300,24 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         child === undefined
           ? dossierReference(reference?.text, budget.reference, toolSet)
           : undefined;
+      const prefixToolsTokens = Math.max(toolsTokens, estimateTokens(JSON.stringify(prefix.tools)));
+      const estimateRequest = (messages: readonly ChatMessage[]) =>
+        requestTokensWithTools(messages, prefixToolsTokens);
       const prefixTokens =
-        requestTokens([{ role: 'system', content: system }]) +
+        estimateRequest([{ role: 'system', content: system }]) +
         (facts === undefined ? 0 : estimateTokens(facts) + 1);
       const parts = child ?? partBudgets(budget, prefixTokens);
       const memoryOn = options.memory !== undefined;
-      // resident-memory-v2: the founding switch marks the context, or the run chooses the policy.
-      const memoryV2 =
-        options.memory === RESIDENT_MEMORY_V2_VERSION ||
-        context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
-      const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
+      const memory = memoryOn || memoryV2 ? loadWorkingMemory(options.directory) : undefined;
+      const memorySession =
+        memoryV2 && memory !== undefined
+          ? createResidentMemorySession({
+              directory: options.directory,
+              context,
+              memory,
+              turnId: input.turnId,
+            })
+          : undefined;
       const people = townRoster(context);
       const nameOf = (id: string) => {
         const name = people.get(id);
@@ -303,9 +337,28 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             )
               .split('\n')
               .filter((line) => line !== '');
+      const clock = context.clock;
+      const at =
+        typeof context.simulationTime === 'number'
+          ? context.simulationTime
+          : clock !== null &&
+              typeof clock === 'object' &&
+              typeof (clock as { nowMs?: unknown }).nowMs === 'number'
+            ? (clock as { nowMs: number }).nowMs
+            : 0;
+      const dayLengthMs =
+        clock !== null &&
+        typeof clock === 'object' &&
+        typeof (clock as { dayLengthMs?: unknown }).dayLengthMs === 'number' &&
+        (clock as { dayLengthMs: number }).dayLengthMs > 0
+          ? (clock as { dayLengthMs: number }).dayLengthMs
+          : 86_400_000;
       const dossier = memoryV2
         ? renderDossierV2(context, parts.dossier, {
             ...(memory === undefined ? {} : { memory }),
+            ...(memory === undefined
+              ? {}
+              : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
           })
         : renderDossier(context, parts.dossier, memoryLines);
       const wakePart = renderWake(context, parts.wake);
@@ -348,6 +401,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           balanceOfPayments: balanceOfPaymentsFromContext(context),
           tools: prefix.tools,
           ...(toolSet === undefined ? {} : { toolSet }),
+          ...(memorySession === undefined ? {} : { memory: memorySession }),
           maxToolOutputChars: budget.toolResultChars,
           fit: (all) => {
             // Append what the wake added since the last request; softly compact bulky earlier tool
@@ -355,12 +409,13 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             // prefix cache holds across append-only stretches, and mid-turn requests stay lean.
             sent.push(...all.slice(taken));
             taken = all.length;
-            const baseTokens = sent.length >= 2 ? requestTokens([sent[0]!, sent[1]!]) : 0;
+            const baseTokens = sent.length >= 2 ? estimateRequest([sent[0]!, sent[1]!]) : 0;
             const softTarget = Math.min(cap, Math.max(lowWater, baseTokens + 1_600));
             const softTrigger = Math.min(cap, Math.max(softTarget + 2_200, Math.floor(cap * 0.85)));
-            if (requestTokens(sent) > softTrigger) fitToBudget(sent, softTarget);
-            if (requestTokens(sent) > cap) fitToBudget(sent, lowWater);
-            requests.push(requestTokens(sent));
+            if (estimateRequest(sent) > softTrigger)
+              fitToBudget(sent, softTarget, prefixToolsTokens);
+            if (estimateRequest(sent) > cap) fitToBudget(sent, lowWater, prefixToolsTokens);
+            requests.push(estimateRequest(sent));
             return [...sent];
           },
         },
@@ -397,19 +452,54 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           tier: 'dossier',
         });
         appendMemoryEvent(options.directory, episode);
-        const after = projectWorkingMemory([
-          ...(memory.checkpoint === undefined ? [] : [memory.checkpoint]),
-          ...memory.episodes,
-          episode,
-        ]);
+        // v2 reloads the log after the wake so jots `remember` wrote during this wake are included;
+        // old towns keep the same in-memory projection as before.
+        const after = memoryV2
+          ? loadWorkingMemory(options.directory)
+          : projectWorkingMemory([
+              ...(memory.checkpoint === undefined ? [] : [memory.checkpoint]),
+              ...memory.episodes,
+              episode,
+            ]);
         const sleeping = wentToSleep(own);
         memoryTrace = {
-          policy: options.memory,
+          policy: memoryV2 ? RESIDENT_MEMORY_V2_VERSION : options.memory,
           episode: episode.seq,
           renderedLines: memoryLines?.length ?? 0,
           pending: after.pending.length,
         };
+        // resident-memory-v2: sleep consolidation runs as a background task (background priority,
+        // never counted in this wake's usage); old towns keep the synchronous six-section fold.
         if (
+          memoryV2 &&
+          !failed &&
+          consolidationDue({
+            memory: after,
+            sleeping,
+            at: episode.at,
+            dayLengthMs,
+          })
+        ) {
+          memoryTrace.consolidation = { scheduled: true, sleeping };
+          scheduleConsolidation({
+            directory: options.directory,
+            client: options.client,
+            model: options.model,
+            system,
+            tools: prefix.tools,
+            promptVersion: prefix.version,
+            turnId: input.turnId,
+            context,
+            memory: after,
+            at: episode.at,
+            ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
+            dayLengthMs,
+            nameOf,
+            roster: rosterOf(after, townRoster(context)),
+          });
+        }
+        if (
+          !memoryV2 &&
           !failed &&
           input.budget?.softPassed() !== true &&
           foldDue(after, memoryBudget, { sleeping })
@@ -568,7 +658,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
   };
 }
 
-/** The town's settlements of this resident's money obligations (context `townMoney.lines`). */
+/** The settlements of this resident's money obligations (context `townMoney.lines`). */
 function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly string[] {
   const block = context.townMoney;
   if (block === null || typeof block !== 'object') return [];
@@ -576,4 +666,158 @@ function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly st
   return Array.isArray(lines)
     ? lines.filter((line): line is string => typeof line === 'string')
     : [];
+}
+
+/**
+ * Today's town facts shown to sleep consolidation only as a contrast (never copied as numbers):
+ * the money settlements the town already made, and what changed among my stakes since last wake
+ * (agreement joined/fulfilled/breached, family births/deaths, 往来 lines when the town sends them).
+ */
+function townChangeLines(context: Readonly<Record<string, unknown>>): readonly string[] {
+  const lines: string[] = [...townMoneyLines(context)];
+  const feed = context.stakesFeed;
+  if (feed !== null && typeof feed === 'object' && !Array.isArray(feed)) {
+    const items = (feed as { items?: unknown }).items;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) continue;
+        const text = (item as { text?: unknown }).text;
+        if (typeof text === 'string' && text.trim() !== '') lines.push(text.trim());
+      }
+    }
+  }
+  return [...new Set(lines)];
+}
+
+/** Background consolidations currently running, so a test or shutdown can wait for them. */
+const pendingConsolidations = new Set<Promise<void>>();
+const consolidatingDirectories = new Set<string>();
+
+/** Wait for all background sleep consolidations started so far (never blocks a wake itself). */
+export async function waitForPendingConsolidations(): Promise<void> {
+  while (pendingConsolidations.size > 0) await Promise.allSettled([...pendingConsolidations]);
+}
+
+/**
+ * Queue one sleep consolidation without blocking the wake. It uses the resident's own model with
+ * the same system prefix and tools (provider prefix cache), admission priority `background` (behind
+ * every wake at the gateway), and never counts in this wake's usage. One at a time per resident.
+ */
+function scheduleConsolidation(input: {
+  readonly directory: string;
+  readonly client: ChatCompletionClient;
+  readonly model: string;
+  readonly system: string;
+  readonly tools: readonly ChatTool[];
+  readonly promptVersion: string;
+  readonly turnId: string;
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly memory: ReturnType<typeof projectWorkingMemory>;
+  readonly at: number;
+  readonly atLabel?: string;
+  readonly dayLengthMs: number;
+  readonly nameOf: (id: string) => string;
+  readonly roster: ReadonlyMap<string, string>;
+}): void {
+  if (consolidatingDirectories.has(input.directory)) return;
+  consolidatingDirectories.add(input.directory);
+  const run = async (): Promise<void> => {
+    try {
+      const memory = input.memory;
+      const request = consolidationRequest({
+        memory,
+        now: input.at,
+        roster: input.roster,
+        nameOf: input.nameOf,
+        townChanges: townChangeLines(input.context),
+      });
+      const requestSha256 = createHash('sha256').update(request).digest('hex');
+      const lastSeq = memory.episodes.at(-1)?.seq ?? 0;
+      const lastJotSeq = memory.jots.at(-1)?.seq ?? 0;
+      const previous =
+        memory.consolidation?.accepted === true ? memory.consolidation.blocks : undefined;
+      const materialFor = (extra: string) =>
+        `${previous === undefined ? '' : JSON.stringify(previous)}\n${request}${extra === '' ? '' : `\n${extra}`}`;
+      let extra = '';
+      let reply = '';
+      let retries = 0;
+      let parsed = applyConsolidationReply('', {
+        ...(previous === undefined ? {} : { previous }),
+        roster: input.roster,
+        lastSeq,
+        lastJotSeq,
+        material: materialFor(''),
+      });
+      for (;;) {
+        const messages: ChatMessage[] = [
+          { role: 'system', content: input.system },
+          { role: 'user', content: extra === '' ? request : `${request}\n\n${extra}` },
+        ];
+        const response = await input.client.complete({
+          model: input.model,
+          messages,
+          tools: [...input.tools],
+          toolChoice: 'none',
+          admission: { priority: 'background' },
+        });
+        reply = response.message.content ?? '';
+        parsed = applyConsolidationReply(reply, {
+          ...(previous === undefined ? {} : { previous }),
+          roster: input.roster,
+          lastSeq,
+          lastJotSeq,
+          material: materialFor(extra),
+        });
+        if (!parsed.ok && parsed.reason === 'over-limit' && retries === 0) {
+          retries = 1;
+          extra = overLimitRetryText(parsed.over ?? []);
+          continue;
+        }
+        break;
+      }
+      const base = {
+        type: 'consolidation' as const,
+        turnId: input.turnId,
+        at: input.at,
+        ...(input.atLabel === undefined ? {} : { atLabel: input.atLabel }),
+        through: lastSeq,
+        throughJot: lastJotSeq,
+        raw: reply,
+        requestSha256,
+        model: input.model,
+        promptVersion: input.promptVersion,
+        unknownRefs: parsed.ok
+          ? parsed.unknownRefs
+          : consolidationUnknownRefs(reply, {
+              lastSeq,
+              lastJotSeq,
+              material: materialFor(extra),
+            }),
+        ...(retries === 0 ? {} : { retries }),
+      };
+      if (parsed.ok) {
+        appendMemoryEvent(input.directory, {
+          ...base,
+          accepted: true,
+          blocks: parsed.blocks,
+          ...(parsed.wrongNames.length === 0 ? {} : { wrongNames: parsed.wrongNames }),
+        });
+      } else {
+        appendMemoryEvent(input.directory, {
+          ...base,
+          accepted: false,
+          reason: parsed.reason,
+        });
+      }
+    } catch {
+      // A failed background consolidation is not the wake's failure: old blocks stay and the next
+      // sleep or 24-hour trigger tries again. The log is untouched.
+    } finally {
+      consolidatingDirectories.delete(input.directory);
+    }
+  };
+  const promise = run().finally(() => {
+    pendingConsolidations.delete(promise);
+  });
+  pendingConsolidations.add(promise);
 }

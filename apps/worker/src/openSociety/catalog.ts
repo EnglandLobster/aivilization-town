@@ -28,6 +28,18 @@ import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
 export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v105';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
 export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v106';
+/** The catalog version a town records when its founding definition enables `resident-memory-v2`. */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2 = 'open-capabilities-v107';
+
+/** The catalog version a town records, from the founding switches that change its tools. */
+export function openCapabilityCatalogVersion(input: {
+  readonly residentMemoryV2?: boolean;
+  readonly balanceOfPayments?: boolean;
+}): string {
+  if (input.residentMemoryV2 === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2;
+  if (input.balanceOfPayments === true) return OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
+  return OPEN_CAPABILITY_CATALOG_VERSION;
+}
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';

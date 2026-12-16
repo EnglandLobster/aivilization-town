@@ -13,7 +13,14 @@ import { residentCliResult } from './cliResult';
 import { functionFormText, READ_GUIDE_TOOL, requiresArguments, TOWN_TOOL } from './commandForms';
 import { residentSkillPages } from './residentSkill';
 import { townRequest, type TownConnection } from './townConnection';
-import { executeG2Tool, G2_RESIDENT_TOOLS, G2_TOOL_NAMES } from './residentAgentToolsG2';
+import {
+  executeG2Tool,
+  G2_RESIDENT_TOOLS,
+  G2_RESIDENT_TOOLS_V2,
+  G2_TOOL_NAMES,
+} from './residentAgentToolsG2';
+import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
+import type { ResidentMemorySession } from './memory/memorySession';
 import { menuHandleAddendum } from './menuHandleHints';
 import {
   flagArguments,
@@ -268,9 +275,21 @@ export const RESIDENT_AGENT_TOOLS: readonly ChatTool[] = [
 ];
 /** Generation 2 (`county-town-2024-g2` and later): about ten tools plus the tree as a fallback. */
 export const RESIDENT_AGENT_TOOLS_G2: readonly ChatTool[] = [...G2_RESIDENT_TOOLS, TOWN_TREE_TOOL];
+/** Generation 2 with resident-memory-v2: `remember`/`recall` replace `note`. */
+export const RESIDENT_AGENT_TOOLS_G2_V2: readonly ChatTool[] = [
+  ...G2_RESIDENT_TOOLS_V2,
+  TOWN_TREE_TOOL,
+];
 /** The tools of a town's tool set (its context says `toolSet: "gen2"`). */
-export const residentAgentToolsFor = (toolSet: 'gen2' | undefined): readonly ChatTool[] =>
-  toolSet === 'gen2' ? RESIDENT_AGENT_TOOLS_G2 : RESIDENT_AGENT_TOOLS;
+export const residentAgentToolsFor = (
+  toolSet: 'gen2' | undefined,
+  memory?: ResidentMemoryPolicy,
+): readonly ChatTool[] =>
+  toolSet === 'gen2'
+    ? memory === 'resident-memory-v2'
+      ? RESIDENT_AGENT_TOOLS_G2_V2
+      : RESIDENT_AGENT_TOOLS_G2
+    : RESIDENT_AGENT_TOOLS;
 
 /** Posts one capability call to the town as the connection's resident. */
 export type ResidentAgentInvoke = (
@@ -352,6 +371,8 @@ export async function executeResidentAgentTool(
     readonly toolSet?: 'gen2';
     /** Complete menu lines the model was actually sent before this call (gen2 do consent). */
     readonly seenLines?: readonly string[];
+    /** resident-memory-v2: the per-wake frozen memory session (remember/recall). */
+    readonly memory?: ResidentMemorySession;
   } = {},
 ): Promise<ResidentAgentToolOutcome> {
   const args = parseArguments(call.arguments);
@@ -360,6 +381,16 @@ export async function executeResidentAgentTool(
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
   if (call.name === TOWN_TOOL)
     return runTown(args, connection, invoke, tree, options.seenLines, options.toolSet === 'gen2');
+  const memory = options.toolSet === 'gen2' ? options.memory : undefined;
+  const memoryV2 = memory?.policy === RESIDENT_MEMORY_V2_VERSION;
+  if (memory !== undefined) {
+    if (call.name === 'remember') return memory.remember(args, connection, invoke);
+    if (call.name === 'recall') return memory.recall(args);
+    if (call.name === 'note')
+      return refusal('unknown-tool:note', {
+        help: 'resident-memory-v2 has no note: use remember to add one sentence, recall to search your memory',
+      });
+  }
   // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
   // The app names 组织/政务 in `org` naturally mean the city app menus (look app=…), not tree paths.
   if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name)) {
@@ -373,7 +404,7 @@ export async function executeResidentAgentTool(
             ['cursor', 'limit', 'object', 'category', 'place', 'more'].includes(key),
           ),
         );
-        return executeG2Tool('look', { app, ...lookArgs }, connection, invoke);
+        return executeG2Tool('look', { app, ...lookArgs }, connection, invoke, undefined, memoryV2);
       }
       return runTown(
         { command: args.command, args: args.args },
@@ -384,7 +415,7 @@ export async function executeResidentAgentTool(
         options.toolSet === 'gen2',
       );
     }
-    return executeG2Tool(call.name, args, connection, invoke, options.seenLines);
+    return executeG2Tool(call.name, args, connection, invoke, options.seenLines, memoryV2);
   }
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {

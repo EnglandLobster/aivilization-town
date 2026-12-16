@@ -20,6 +20,7 @@ import {
   type ResidentAgentToolOutcome,
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
+import type { ResidentMemorySession } from './memory/memorySession';
 
 /**
  * One wake of the native resident: completions and tool execution over a message list that
@@ -56,6 +57,8 @@ export const DEFAULT_WAKE_STEP_GUARDRAIL = 40;
 export const REPEATED_FAILURE_GUARDRAIL = 3;
 const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
+const CONVERSATION_FULL_V2 =
+  'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your memory and the town records remain. No more tools can run now. Reply in Chinese with your handoff: where you stopped, what you intend and owe, and what you are waiting for.';
 
 /**
  * resident-harness-v2: before a conversation closes, one step in which only the notebook can be
@@ -265,6 +268,11 @@ type WakeInput = {
    * the summary.
    */
   readonly closingPrompt?: string;
+  /**
+   * resident-memory-v2: the per-wake memory session. Its policy selects the v2 tool table and
+   * closing prompt; `remember`/`recall` run locally through it and never touch the town.
+   */
+  readonly memory?: ResidentMemorySession;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -404,6 +412,7 @@ const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
   'affordances.look',
   'cognition.list',
   'memory.search',
+  'memory.recall',
   'routines.list',
   'messages.list',
   'files.index',
@@ -565,7 +574,8 @@ export async function runResidentAgentWake(
 ): Promise<WakeOutcome> {
   // Tool results with their full output by message index, for the trace.
   const tools = new Map<number, ToolTrace>();
-  const offered = input.tools ?? residentAgentToolsFor(input.toolSet);
+  const memoryV2 = input.memory?.policy === 'resident-memory-v2';
+  const offered = input.tools ?? residentAgentToolsFor(input.toolSet, input.memory?.policy);
   const capped = cappedAt(input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS);
   const steps: Record<string, unknown>[] = [];
   const usage: WakeUsage = {
@@ -592,7 +602,8 @@ export async function runResidentAgentWake(
   const seenReads = new Map<string, string>();
   let guardrailNoticed = false;
   const guardrailNoticeAt = Math.max(1, Math.min(5, Math.floor(input.maxSteps * 0.2)));
-  const closingPrompt = input.closingPrompt ?? CONVERSATION_FULL;
+  const closingPrompt =
+    input.closingPrompt ?? (memoryV2 ? CONVERSATION_FULL_V2 : CONVERSATION_FULL);
   let closingText: string | undefined;
   let closingAt: number | undefined;
   // The request ID of the call being run, once the town has answered it. The driver generates
@@ -680,6 +691,7 @@ export async function runResidentAgentWake(
           balanceOfPayments: input.balanceOfPayments === true,
           ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
           ...(input.toolSet === 'gen2' ? { seenLines: [...delivered] } : {}),
+          ...(input.memory === undefined ? {} : { memory: input.memory }),
         });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {
@@ -747,6 +759,7 @@ export async function runResidentAgentWake(
             balanceOfPayments: input.balanceOfPayments === true,
             ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
             ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
+            ...(input.memory === undefined ? {} : { memory: input.memory }),
           });
           if (successKey !== undefined && outcome.ok) successfulCalls.set(successKey, outcome);
         }
@@ -773,7 +786,13 @@ export async function runResidentAgentWake(
             seenReads.set(readSignature, normalized);
           }
         }
-        if (!duplicate && answered !== undefined && holdsAnswer(callContent))
+        if (
+          !duplicate &&
+          answered !== undefined &&
+          holdsAnswer(callContent) &&
+          outcome.capability !== 'memory.remember' &&
+          outcome.capability !== 'memory.recall'
+        )
           heldCalls.push({
             message: messages.length,
             toolCallId: call.id,
@@ -827,7 +846,7 @@ export async function runResidentAgentWake(
         closing = 'conversation-full';
         compactNext = true;
         closingAt = messages.length;
-        await notebookStep();
+        if (!memoryV2) await notebookStep();
         messages.push({ role: 'user', content: closingPrompt });
       } else if (stop === 'loop-stopped' || stop === 'step-limit' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
@@ -858,7 +877,7 @@ export async function runResidentAgentWake(
       compactNext = true;
       const before = messages.length;
       closingAt = before;
-      await notebookStep();
+      if (!memoryV2) await notebookStep();
       messages.push({ role: 'user', content: closingPrompt });
       try {
         const { message, text } = await complete('none');

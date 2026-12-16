@@ -1,0 +1,609 @@
+import {
+  CONSOLIDATION_DOORS_MAX,
+  CONSOLIDATION_PERSON_CHARS,
+  CONSOLIDATION_SELF_CHARS,
+  CONSOLIDATION_WORRIES_MAX,
+  episodeLine,
+  nameIdMismatches,
+  type ConsolidationBlocks,
+  type ConsolidationPersonCard,
+  type WorkingMemory,
+} from './workingMemory';
+
+/**
+ * resident-memory-v2 sleep consolidation: one request a night (shared prefix with the wake, so the
+ * provider's prefix cache still holds), a line-oriented diff of the four blocks, and deterministic
+ * validation before the answer is accepted into the memory log. Nothing here calls a model or
+ * writes the log; the driver schedules the request with background priority and appends the event.
+ *
+ * The format is deliberately plain:
+ *
+ *   ## 我
+ *   保留：<old text> | 改写：<old> => <new> | 新增：<new> | 淡忘：<old> — <reason>
+ *   ## 人
+ *   ### 王二（r2）
+ *   改写：<old card> => <new card> [E3]
+ *   ## 门道
+ *   新增：茶馆下午茶便宜 [E2]
+ *   ## 心事
+ *   新增：答应高雪梅一起玩｜线索：见到高雪梅 [E3]
+ *   淡忘：<old worry> — 已兑现 [E5]
+ */
+
+const HEADINGS = {
+  self: '## 我',
+  people: '## 人',
+  doors: '## 门道',
+  worries: '## 心事',
+} as const;
+
+type ActionKind = 'keep' | 'rewrite' | 'add' | 'forget';
+const ACTION_LABEL: Readonly<Record<string, ActionKind>> = {
+  保留: 'keep',
+  改写: 'rewrite',
+  新增: 'add',
+  淡忘: 'forget',
+};
+const ACTION_LINE = /^(保留|改写|新增|淡忘)\s*[：:]\s*(.*)$/u;
+const PERSON_HEADER = /^###\s+(.+)$/u;
+const NAMED_PAIR =
+  /^([\p{Script=Han}\p{L} ·]{1,20})\s*[（(]\s*([a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+)\s*[）)]\s*$/u;
+const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
+const CITATION = /\[E\d+\]|\[[^\]]*\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b[^\]]*\]/u;
+const PROMISE_CARD = /(答应|承诺|约定|说好|保证|欠|托我|托付)/u;
+
+type ParsedLine = {
+  readonly action: ActionKind;
+  /** For 改写: the old text left of =>; for 保留/淡忘: the old text. */
+  readonly oldText?: string;
+  /** For 保留/改写/新增: the resulting text. */
+  readonly text?: string;
+  /** The raw content after the action label (used for citations on 淡忘). */
+  readonly raw: string;
+};
+
+function parseActionLine(line: string): ParsedLine | undefined {
+  const match = ACTION_LINE.exec(line.trim());
+  if (match === null) return undefined;
+  const action = ACTION_LABEL[match[1]!]!;
+  const raw = match[2]!.trim();
+  if (action === 'keep') return { action, text: raw, raw };
+  if (action === 'add') return { action, text: raw, raw };
+  if (action === 'rewrite') {
+    const arrow = /^(.*?)\s*(?:=>|→)\s*(.*)$/u.exec(raw);
+    if (arrow !== null) return { action, oldText: arrow[1]!.trim(), text: arrow[2]!.trim(), raw };
+    return { action, text: raw, raw };
+  }
+  // 淡忘：<old> — <reason>. The old text is everything before the dash; the reason keeps citations.
+  const dash = /^(.*?)\s*(?:—|--|｜|\|)\s*(.*)$/u.exec(raw);
+  if (dash !== null) return { action, oldText: dash[1]!.trim(), text: dash[2]!.trim(), raw };
+  return { action, oldText: raw, raw };
+}
+
+const normalize = (text: string) =>
+  text
+    .replace(/\s+/gu, '')
+    .replace(/[。；，、,.;!?！？]/gu, '')
+    .trim();
+
+function findPrevious(entries: readonly string[], oldText: string | undefined): number {
+  if (oldText === undefined || oldText === '') return -1;
+  const norm = normalize(oldText);
+  if (norm === '') return -1;
+  for (const [index, entry] of entries.entries()) {
+    const candidate = normalize(entry);
+    if (candidate === norm) return index;
+    if (norm.length >= 4 && candidate.length >= 4) {
+      if (candidate.includes(norm) || norm.includes(candidate)) return index;
+    }
+  }
+  return -1;
+}
+
+function applyList(
+  previous: readonly string[],
+  lines: readonly ParsedLine[],
+  options: { readonly protectForget?: boolean } = {},
+): { readonly result: string[]; readonly deleted: number; readonly retainedProtected: number } {
+  const covered = new Set<number>();
+  const deleted = new Set<number>();
+  const result: string[] = [];
+  let retainedProtected = 0;
+  const push = (text: string) => {
+    const cleaned = text.trim();
+    if (cleaned !== '' && !result.includes(cleaned)) result.push(cleaned);
+  };
+  for (const line of lines) {
+    if (line.action === 'add') {
+      if (line.text !== undefined && line.text !== '') push(line.text);
+      continue;
+    }
+    const matched = findPrevious(previous, line.oldText);
+    if (line.action === 'keep') {
+      if (matched >= 0) {
+        covered.add(matched);
+        push(previous[matched]!);
+      } else if (line.text !== undefined && line.text !== '') push(line.text);
+      continue;
+    }
+    if (line.action === 'rewrite') {
+      if (matched >= 0) covered.add(matched);
+      if (line.text !== undefined && line.text !== '') push(line.text);
+      continue;
+    }
+    // 淡忘: a worry (or a promise in a person's card) may only be deleted with a cited source.
+    if (matched >= 0) {
+      covered.add(matched);
+      if (options.protectForget === true && !CITATION.test(line.raw)) {
+        // Without a cited source a worry cannot be forgotten: keep the old line as it was.
+        retainedProtected++;
+        push(previous[matched]!);
+        continue;
+      }
+      deleted.add(matched);
+    }
+  }
+  for (const [index, entry] of previous.entries()) {
+    if (covered.has(index)) continue;
+    push(entry);
+  }
+  return { result, deleted: deleted.size, retainedProtected };
+}
+
+type RawPersonSection = {
+  readonly header: string;
+  readonly lines: readonly ParsedLine[];
+};
+
+function parseSections(reply: string):
+  | {
+      readonly ok: true;
+      readonly self: readonly ParsedLine[];
+      readonly people: readonly RawPersonSection[];
+      readonly doors: readonly ParsedLine[];
+      readonly worries: readonly ParsedLine[];
+    }
+  | { readonly ok: false; readonly missing: readonly string[]; readonly bad?: string } {
+  const lines = reply.replace(/\r\n/gu, '\n').split('\n');
+  const positions: Partial<Record<keyof typeof HEADINGS, number>> = {};
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    for (const key of Object.keys(HEADINGS) as (keyof typeof HEADINGS)[]) {
+      if (line === HEADINGS[key] && positions[key] === undefined) positions[key] = index;
+    }
+  }
+  const missing = (Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
+    .filter((key) => positions[key] === undefined)
+    .map((key) => HEADINGS[key]);
+  if (missing.length > 0) return { ok: false, missing };
+  const sectionLines = (key: keyof typeof HEADINGS): string[] => {
+    const start = positions[key]!;
+    const later = Object.values(positions).filter(
+      (at): at is number => typeof at === 'number' && at > start,
+    );
+    const end = later.length === 0 ? lines.length : Math.min(...later);
+    return lines.slice(start + 1, end).map((line) => line.trim());
+  };
+  const parseActions = (list: readonly string[]) => {
+    const out: ParsedLine[] = [];
+    for (const line of list) {
+      if (line === '' || line === '（无）' || line === '无') continue;
+      if (!ACTION_LINE.test(line)) continue;
+      const parsed = parseActionLine(line);
+      if (parsed !== undefined) out.push(parsed);
+    }
+    return out;
+  };
+  const self = parseActions(sectionLines('self'));
+  const doors = parseActions(sectionLines('doors'));
+  const worries = parseActions(sectionLines('worries'));
+  const people: RawPersonSection[] = [];
+  let current: { header: string; lines: string[] } | undefined;
+  const flush = () => {
+    if (current !== undefined)
+      people.push({ header: current.header, lines: parseActions(current.lines) });
+    current = undefined;
+  };
+  for (const line of sectionLines('people')) {
+    if (line === '' || line === '（无）' || line === '无') continue;
+    const header = PERSON_HEADER.exec(line);
+    if (header !== null) {
+      flush();
+      current = { header: header[1]!.trim(), lines: [] };
+      continue;
+    }
+    if (current === undefined) {
+      // An action line without a person header is a format error.
+      if (ACTION_LINE.test(line))
+        return { ok: false, missing: [], bad: '人块条目必须在 ### 名字（ID） 之下' };
+      continue;
+    }
+    current.lines.push(line);
+  }
+  flush();
+  return { ok: true, self, people, doors, worries };
+}
+
+export type ConsolidationParseResult =
+  | {
+      readonly ok: true;
+      readonly blocks: ConsolidationBlocks;
+      readonly unknownRefs: readonly string[];
+      readonly wrongNames: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'missing' | 'format' | 'over-limit' | 'loss-limit';
+      readonly message: string;
+      readonly missing?: readonly string[];
+      readonly over?: readonly string[];
+    };
+
+function checkLimits(blocks: ConsolidationBlocks): string[] {
+  const over: string[] = [];
+  if ([...blocks.self].length > CONSOLIDATION_SELF_CHARS)
+    over.push(`我：${[...blocks.self].length} 字（上限 ${CONSOLIDATION_SELF_CHARS} 字）`);
+  for (const person of blocks.people) {
+    if ([...person.text].length > CONSOLIDATION_PERSON_CHARS)
+      over.push(
+        `人卡 ${person.name}：${[...person.text].length} 字（上限 ${CONSOLIDATION_PERSON_CHARS} 字）`,
+      );
+  }
+  if (blocks.doors.length > CONSOLIDATION_DOORS_MAX)
+    over.push(`门道：${blocks.doors.length} 条（上限 ${CONSOLIDATION_DOORS_MAX} 条）`);
+  if (blocks.worries.length > CONSOLIDATION_WORRIES_MAX)
+    over.push(`心事：${blocks.worries.length} 条（上限 ${CONSOLIDATION_WORRIES_MAX} 条）`);
+  return over;
+}
+
+function parsePersonHeader(
+  header: string,
+  roster: ReadonlyMap<string, string>,
+  previousPeople: readonly ConsolidationPersonCard[],
+): { readonly id?: string; readonly name: string } {
+  const pair = NAMED_PAIR.exec(header);
+  if (pair !== null) {
+    const id = pair[2]!;
+    return { id, name: roster.get(id) ?? pair[1]!.trim() };
+  }
+  const name = header.trim();
+  for (const [id, known] of roster) if (known === name) return { id, name: known };
+  const old = previousPeople.find((person) => person.name === name);
+  return old?.id === undefined ? { name } : { id: old.id, name: old.name };
+}
+
+function findPreviousPerson(
+  previous: readonly ConsolidationPersonCard[],
+  header: { readonly id?: string; readonly name: string },
+  rawHeader: string,
+): number {
+  for (const [index, card] of previous.entries()) {
+    if (header.id !== undefined && card.id === header.id) return index;
+    if (card.name !== '' && header.name === card.name) return index;
+    if (header.id !== undefined && card.id === undefined && card.name === header.name) return index;
+    if (header.name !== '' && rawHeader.includes(header.name) && card.name === header.name)
+      return index;
+    if (card.id !== undefined && rawHeader.includes(card.id)) return index;
+  }
+  return -1;
+}
+
+export function consolidationUnknownRefs(
+  reply: string,
+  input: { readonly lastSeq: number; readonly lastJotSeq: number; readonly material: string },
+): string[] {
+  const unknown = new Set<string>();
+  for (const match of reply.matchAll(/\[E(\d+)\]/gu))
+    if (Number(match[1]) < 1 || Number(match[1]) > input.lastSeq) unknown.add(`E${match[1]}`);
+  for (const match of reply.matchAll(/\[J(\d+)\]/gu))
+    if (Number(match[1]) < 1 || Number(match[1]) > input.lastJotSeq) unknown.add(`J${match[1]}`);
+  for (const bracket of reply.matchAll(/\[([^\]]*)\]/gu))
+    for (const id of bracket[1]!.matchAll(RECORD_ID))
+      if (!input.material.includes(id[0])) unknown.add(id[0]);
+  return [...unknown].sort();
+}
+
+/**
+ * Parse one consolidation reply and apply its diff to the previous blocks. The four headings must
+ * all be present; old entries not mentioned stay; a listed 淡忘 needs a citation for a worry;
+ * deletions over half of all old entries are refused; over-limit blocks are returned as
+ * `over-limit` (never truncated) so the driver can ask once more to merge, then keep the old blocks.
+ */
+export function applyConsolidationReply(
+  reply: string,
+  input: {
+    readonly previous?: ConsolidationBlocks;
+    readonly roster: ReadonlyMap<string, string>;
+    readonly lastSeq: number;
+    readonly lastJotSeq: number;
+    readonly material: string;
+  },
+): ConsolidationParseResult {
+  const parsed = parseSections(reply);
+  if (!parsed.ok) {
+    if (parsed.bad !== undefined) return { ok: false, reason: 'format', message: parsed.bad };
+    return {
+      ok: false,
+      reason: 'missing',
+      message: `缺块：${parsed.missing.join('、')}`,
+      missing: parsed.missing,
+    };
+  }
+  const previous = input.previous ?? { self: '', people: [], doors: [], worries: [] };
+
+  // 我: an unmentioned old self stays; 新增 appends to it; 改写 replaces it; 淡忘 is not allowed
+  // to silently drop who I am (keep it unless a rewrite gives a new self).
+  const selfPieces: string[] = [];
+  let keptOldSelf = false;
+  let rewroteSelf = false;
+  for (const line of parsed.self) {
+    if (line.action === 'forget') continue;
+    if (line.action === 'keep') {
+      if (previous.self !== '') keptOldSelf = true;
+      else if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
+    } else if (line.action === 'rewrite') {
+      rewroteSelf = true;
+      if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
+    } else if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
+  }
+  if (previous.self !== '' && !keptOldSelf && !rewroteSelf) selfPieces.unshift(previous.self);
+  const self = selfPieces.join('\n').trim();
+  if (self === '') return { ok: false, reason: 'format', message: '我块是空的' };
+
+  // 人: old cards mentioned by header are replaced/extended; unmentioned old cards stay.
+  const seenPeople = new Set<number>();
+  const people: ConsolidationPersonCard[] = [];
+  const deletedPeople = new Set<number>();
+  for (const section of parsed.people) {
+    const header = parsePersonHeader(section.header, input.roster, previous.people);
+    const matched = findPreviousPerson(previous.people, header, section.header);
+    if (matched >= 0) seenPeople.add(matched);
+    const oldCard = matched >= 0 ? previous.people[matched] : undefined;
+    const pieces: string[] = [];
+    let deletedCard = false;
+    const actions = section.lines;
+    if (actions.length === 0) continue;
+    for (const line of actions) {
+      if (line.action === 'keep') {
+        if (oldCard !== undefined) pieces.push(oldCard.text);
+        else if (line.text !== undefined && line.text !== '') pieces.push(line.text);
+      } else if (line.action === 'rewrite') {
+        if (line.text !== undefined && line.text !== '') pieces.push(line.text);
+      } else if (line.action === 'add') {
+        if (line.text !== undefined && line.text !== '') pieces.push(line.text);
+      } else if (line.action === 'forget') {
+        if (oldCard !== undefined) deletedCard = true;
+      }
+    }
+    if (deletedCard && pieces.length === 0) {
+      const cardPromise = oldCard !== undefined && PROMISE_CARD.test(oldCard.text);
+      const cited = actions.some((line) => line.action === 'forget' && CITATION.test(line.raw));
+      if (cardPromise && !cited) {
+        // A promise in a person card cannot be deleted without a cited source: keep the card.
+        if (oldCard !== undefined) people.push(oldCard);
+        continue;
+      }
+      if (matched >= 0) deletedPeople.add(matched);
+      continue;
+    }
+    if (oldCard !== undefined && !actions.some((line) => line.action === 'rewrite'))
+      if (!actions.some((line) => line.action === 'keep'))
+        // Only 新增 (or 淡忘 + 新增): keep the old card's text and append what is new.
+        pieces.unshift(oldCard.text);
+    const text = [
+      ...new Set(pieces.map((piece) => piece.trim()).filter((piece) => piece !== '')),
+    ].join('；');
+    if (text === '') continue;
+    const resolved = parsePersonHeader(section.header, input.roster, previous.people);
+    people.push({
+      ...(resolved.id === undefined ? {} : { id: resolved.id }),
+      name: resolved.name,
+      text,
+    });
+  }
+  for (const [index, card] of previous.people.entries()) {
+    if (seenPeople.has(index) || deletedPeople.has(index)) continue;
+    people.push(card);
+  }
+
+  const doors = applyList(previous.doors, parsed.doors);
+  const worries = applyList(previous.worries, parsed.worries, { protectForget: true });
+  const oldTotal = previous.people.length + previous.doors.length + previous.worries.length;
+  const deletedTotal = deletedPeople.size + doors.deleted + worries.deleted;
+  if (oldTotal > 0 && deletedTotal / oldTotal > 0.5) {
+    return {
+      ok: false,
+      reason: 'loss-limit',
+      message: `一次删掉 ${deletedTotal}/${oldTotal} 条，超过一半，不收`,
+    };
+  }
+
+  const blocks: ConsolidationBlocks = {
+    self,
+    people,
+    doors: doors.result,
+    worries: worries.result,
+  };
+  const over = checkLimits(blocks);
+  if (over.length > 0) {
+    return {
+      ok: false,
+      reason: 'over-limit',
+      message: `超出上限：${over.join('；')}`,
+      over,
+    };
+  }
+  return {
+    ok: true,
+    blocks,
+    unknownRefs: consolidationUnknownRefs(reply, input),
+    wrongNames: nameIdMismatches(reply, input.roster),
+  };
+}
+
+/** The correction message sent once when a consolidation answer was over its block limits. */
+export function overLimitRetryText(over: readonly string[]): string {
+  return `上一次的输出超出上限，没有收，也没有截断：${over.join('；')}。请把同一件事合并得更短（保留最重要的出处和线索），重新只输出四块，仍按原来的格式，每块上限不变。`;
+}
+
+/** The consolidation request after the shared system prefix and tools. */
+export function consolidationRequest(input: {
+  readonly memory: WorkingMemory;
+  readonly now: number;
+  readonly roster: ReadonlyMap<string, string>;
+  readonly nameOf?: (id: string) => string;
+  readonly townChanges?: readonly string[];
+}): string {
+  const nameOf =
+    input.nameOf ??
+    ((id: string) => {
+      const name = input.roster.get(id);
+      return name === undefined || name === id ? id : `${name}（${id}）`;
+    });
+  const previous =
+    input.memory.consolidation?.accepted === true
+      ? input.memory.consolidation.blocks
+      : { self: '', people: [], doors: [], worries: [] };
+  const throughEpisode =
+    input.memory.consolidation?.accepted === true ? input.memory.consolidation.through : 0;
+  const throughJot =
+    input.memory.consolidation?.accepted === true ? input.memory.consolidation.throughJot : 0;
+  const pending = input.memory.episodes.filter((episode) => episode.seq > throughEpisode);
+  const jots = input.memory.jots.filter((jot) => jot.seq > throughJot);
+
+  // People today's material involves: their old cards go into the request (at most twelve).
+  const involved: string[] = [];
+  const addPerson = (id: string) => {
+    if (involved.includes(id) || involved.length >= 12) return;
+    if (id !== '') involved.push(id);
+  };
+  for (const episode of pending) for (const id of episode.people) addPerson(id);
+  for (const jot of jots) {
+    for (const id of jot.people ?? []) addPerson(id);
+    if (jot.about?.kind === 'person' && jot.about.id !== undefined) addPerson(jot.about.id);
+  }
+  const involvedCards = previous.people.filter(
+    (card) =>
+      (card.id !== undefined && involved.includes(card.id)) ||
+      (card.name !== '' && involved.some((id) => input.roster.get(id) === card.name)),
+  );
+  const shownPeopleCards = involvedCards.slice(0, 12);
+
+  const oldPeopleLines =
+    shownPeopleCards.length === 0
+      ? ['（今天牵涉到的人里，没有旧人卡）']
+      : shownPeopleCards.flatMap((card) => [
+          `### ${card.name}${card.id === undefined ? '' : `（${card.id}）`}`,
+          card.text,
+        ]);
+  const oldBlocks = [
+    HEADINGS.self,
+    previous.self === '' ? '（还没有）' : previous.self,
+    '',
+    HEADINGS.people,
+    ...oldPeopleLines,
+    ...(previous.people.length > shownPeopleCards.length
+      ? [
+          `（另有 ${previous.people.length - shownPeopleCards.length} 张旧人卡今天没牵涉到，没列出的旧人卡原样保留）`,
+        ]
+      : []),
+    '',
+    HEADINGS.doors,
+    ...(previous.doors.length === 0 ? ['（还没有）'] : previous.doors.map((line) => `- ${line}`)),
+    '',
+    HEADINGS.worries,
+    ...(previous.worries.length === 0
+      ? ['（还没有）']
+      : previous.worries.map((line) => `- ${line}`)),
+  ].join('\n');
+
+  const episodeLines = pending
+    .slice(-40)
+    .map((episode) => episodeLine(episode, nameOf))
+    .join('\n');
+  const jotLines = jots
+    .slice(-60)
+    .map((jot) => {
+      const about =
+        jot.about === undefined
+          ? ''
+          : `（关于：${jot.about.kind === 'person' ? '人' : jot.about.kind === 'place' ? '地方' : jot.about.kind === 'agreement' ? '约定' : '事'} ${jot.about.name ?? jot.about.id ?? ''}）`;
+      const when = jot.when === undefined ? '' : `（心事线索：${jot.when}）`;
+      return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}`;
+    })
+    .join('\n');
+  const roster = [...input.roster]
+    .filter(
+      ([id, name]) =>
+        name !== id &&
+        name !== '' &&
+        (involved.includes(id) ||
+          previous.people.some((card) => card.id === id || card.name === name)),
+    )
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([id, name]) => `${name}（${id}）`);
+
+  return [
+    '睡眠整理：你刚睡下（或一天过去了）。把今天新发生的经历和今天记下的句子，整理进你自己的四块记忆：我、人、门道、心事。这是你自己的记忆，不是镇上的记录；镇上的事实下面只作对照，不准把数字抄进记忆。',
+    '',
+    '输出格式：只输出下面四块，四块都要有，每块标题单独一行；不要调用工具，不要写别的话，不要解释。每块里每条一行，用这四种开头：',
+    '- `保留：<旧条目原文>`（照抄旧的，不改）',
+    '- `改写：<旧条目原文> => <新内容>`（旧条目换成新内容）',
+    '- `新增：<新内容>`',
+    '- `淡忘：<旧条目原文> — <原因>`（删掉旧条目；心事必须写出兑现或放弃的出处）',
+    '',
+    HEADINGS.self,
+    HEADINGS.people,
+    '### 名字（ID）',
+    '（每张人卡一段话；新认识的人也要用 ### 开头）',
+    HEADINGS.doors,
+    HEADINGS.worries,
+    '',
+    '规则：',
+    `- 上限：我不超过 ${CONSOLIDATION_SELF_CHARS} 字；每人一张人卡不超过 ${CONSOLIDATION_PERSON_CHARS} 字；门道不超过 ${CONSOLIDATION_DOORS_MAX} 条；心事不超过 ${CONSOLIDATION_WORRIES_MAX} 条。超了不收、不截断，会让你再合并一次。`,
+    '- 每条新增或改写都要写出处：[E编号]（下面列出的经历）、镇上记录的 id（方括号），或照抄 remember 的原话；不要编不存在的出处。',
+    '- 人名和 ID 照下面的名册写，名字和 ID 要对上；名册里没有的人只写名字，不要猜 ID。',
+    '- 心事每条写清是什么、什么线索会提醒你（见到谁、到哪儿、什么时候），并写出来源；口头答应别人的事尤其要留着。',
+    '- 删心事只能在淡忘里写清已兑现或已放弃的出处，例如 `淡忘：答应高雪梅一起玩 — 已兑现 [E5]`；没有出处的删除不算，会保留。',
+    '- 一次淡忘删掉的旧条目不能超过旧条目的一半，超过了整次都不收。',
+    '- 门道每条带地点或对象；人卡写你自己的看法和发生过的事，镇上给的数字只作对照。',
+    '- 旧条目没列到的会原样保留；没被新经历推翻的不要改写或淡忘。',
+    '',
+    '你以前的四块（今天牵涉到的人的旧人卡在这里列出，最多 12 张；没列出的旧人卡原样保留）：',
+    oldBlocks,
+    '',
+    ...(roster.length === 0
+      ? []
+      : [`名册（镇上记下的名字和 id，以此为准）：${roster.join('、')}`, '']),
+    '要整理的今天的经历（当时我写的交接、做成的事和牵涉的人）：',
+    episodeLines === '' ? '（没有新的经历）' : episodeLines,
+    '',
+    '今天我醒着记下的原话（remember）：',
+    jotLines === '' ? '（没有新记下的句子）' : jotLines,
+    '',
+    '镇上今天的事实变动（只作对照，不许抄数字）：',
+    ...((input.townChanges ?? []).length === 0
+      ? ['（今天没有特别记录的变动）']
+      : (input.townChanges ?? []).map((line) => `- ${line}`)),
+  ].join('\n');
+}
+
+/** Whether a consolidation is due: asleep in this wake, or 24 simulated hours since the last try. */
+export function consolidationDue(input: {
+  readonly memory: WorkingMemory;
+  readonly sleeping: boolean;
+  readonly at: number;
+  readonly dayLengthMs: number;
+}): boolean {
+  const { memory } = input;
+  const accepted = memory.consolidation?.accepted === true ? memory.consolidation : undefined;
+  const hasNewEpisodes = memory.episodes.some((episode) => episode.seq > (accepted?.through ?? 0));
+  const hasNewJots = memory.jots.some((jot) => jot.seq > (accepted?.throughJot ?? 0));
+  if (!hasNewEpisodes && !hasNewJots) return false;
+  if (input.sleeping) return true;
+  const lastTryAt = memory.consolidationAt ?? memory.episodes[0]?.at ?? input.at;
+  const day = input.dayLengthMs > 0 ? input.dayLengthMs : 86_400_000;
+  return input.at - lastTryAt >= day;
+}
+
+export type { ConsolidationParseResult as ParsedConsolidation };

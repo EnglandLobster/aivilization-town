@@ -215,10 +215,7 @@ import {
   OPEN_SOCIETY_SCHEMA_VERSION,
   type OpenSocietyManifest,
 } from './types';
-import {
-  OPEN_CAPABILITY_CATALOG_VERSION,
-  OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
-} from './catalog';
+import { openCapabilityCatalogVersion } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
@@ -1926,10 +1923,10 @@ export function createOpenSocietyManifest(input: {
       reading: 'resident-original-reading-v2',
       settlement: input.orderSettlement ? ORDER_SETTLEMENT_POLICY.version : 'order-settlement-v1',
       context: 'open-agent-context-v1',
-      capabilityCatalog:
-        balanceOfPaymentsPolicy === undefined
-          ? OPEN_CAPABILITY_CATALOG_VERSION
-          : OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
+      capabilityCatalog: openCapabilityCatalogVersion({
+        residentMemoryV2: enabledG2FeaturesOf(definition).includes('resident-memory-v2'),
+        balanceOfPayments: balanceOfPaymentsPolicy !== undefined,
+      }),
       cognition: cognitionVersion,
       information: DEFAULT_INFORMATION_POLICY.version,
       ...(input.life === false

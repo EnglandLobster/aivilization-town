@@ -1,5 +1,11 @@
 import { identityBrief, personCardsOf, standingOf, statusHeader } from '../residentAgentBrief';
-import type { WorkingMemory } from '../memory/workingMemory';
+import {
+  dailyIncomeOf,
+  episodeVisible,
+  referencedEpisodeSeqs,
+  type ConsolidationBlocks,
+  type WorkingMemory,
+} from '../memory/workingMemory';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 
@@ -580,7 +586,25 @@ const stripClockLead = (text: string): string =>
     .trim();
 
 /** The last checkpoint's section lines, keyed by heading without the leading "## ". */
+function consolidationBlocksOf(memory: WorkingMemory | undefined): ConsolidationBlocks | undefined {
+  return memory?.consolidation?.accepted === true ? memory.consolidation.blocks : undefined;
+}
+
 function checkpointSections(memory: WorkingMemory | undefined): Map<string, string[]> {
+  const consolidation = consolidationBlocksOf(memory);
+  if (consolidation !== undefined) {
+    return new Map([
+      [V2_CHECKPOINT.promises, [...consolidation.worries]],
+      [
+        V2_CHECKPOINT.views,
+        consolidation.people.map(
+          (person) =>
+            `${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}`,
+        ),
+      ],
+      [V2_CHECKPOINT.places, [...consolidation.doors]],
+    ]);
+  }
   const map = new Map<string, string[]>();
   const text = memory?.checkpoint?.text;
   if (text === undefined) return map;
@@ -619,6 +643,63 @@ const dayLengthOf = (context: Readonly<Record<string, unknown>>): number | undef
     ? clock.dayLengthMs
     : undefined;
 };
+
+/** Deterministic forgetting: expired experiences stay in the log and recall, not in the dossier. */
+function episodeVisibleNow(
+  episode: WorkingMemory['episodes'][number],
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+): boolean {
+  if (memory === undefined) return true;
+  return episodeVisible(episode, {
+    now: typeof context.simulationTime === 'number' ? context.simulationTime : 0,
+    dayLengthMs: dayLengthOf(context) ?? 86_400_000,
+    referenced: referencedEpisodeSeqs(memory),
+    ...(dailyIncomeOf(context) === undefined ? {} : { dailyIncome: dailyIncomeOf(context) }),
+  });
+}
+
+/** A person card with no contact for 30 simulated days shows only its first sentence. */
+function personCardView(
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+  card: {
+    readonly id: string;
+    readonly name: string;
+    readonly met?: { readonly lastAt: string | number };
+    readonly facts: readonly { readonly at: string | number; readonly fact: string }[];
+  },
+  text: string,
+): string {
+  const cleaned = stripCitations(text);
+  const dayLength = dayLengthOf(context) ?? 86_400_000;
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  let last: number | undefined;
+  const consider = (value: unknown) => {
+    if (typeof value === 'number' && Number.isFinite(value)) last = Math.max(last ?? value, value);
+  };
+  if (card.met !== undefined) consider(card.met.lastAt);
+  for (const fact of card.facts) consider(fact.at);
+  if (memory !== undefined) {
+    for (const episode of memory.episodes) {
+      if (
+        episode.people.includes(card.id) ||
+        (card.name !== '' && episode.text.includes(card.name))
+      )
+        consider(episode.at);
+    }
+    for (const jot of memory.jots) {
+      if (
+        (jot.people ?? []).includes(card.id) ||
+        jot.about?.id === card.id ||
+        (card.name !== '' && jot.text.includes(card.name))
+      )
+        consider(jot.at);
+    }
+  }
+  if (last !== undefined && now - last > 30 * dayLength) return firstSentence(cleaned);
+  return cleaned;
+}
 
 const DAY_TIME =
   /(?:Day\s*(\d+)\s*[·.、]?\s*(\d{1,2})[:：](\d{2})|第\s*(\d+)\s*天\s*[·.、]?\s*(\d{1,2})[:：](\d{2}))/u;
@@ -701,7 +782,12 @@ function episodeQuoteForLine(
   const needles = needlesFromLine(line, context);
   for (const match of line.matchAll(/\[E(\d+)\]/gu)) {
     const episode = memory.episodes.find((entry) => entry.seq === Number(match[1]));
-    if (episode === undefined || episode.text.trim() === '') continue;
+    if (
+      episode === undefined ||
+      episode.text.trim() === '' ||
+      !episodeVisibleNow(episode, memory, context)
+    )
+      continue;
     const picked = sentenceFor(episode.text, needles, 34);
     if (picked !== '') return picked;
   }
@@ -718,7 +804,7 @@ function sourceQuoteFor(
   const needles = needlesFromLine(line, context);
   if (needles.length === 0) return undefined;
   for (const episode of [...memory.episodes].reverse()) {
-    if (episode.text.trim() === '') continue;
+    if (episode.text.trim() === '' || !episodeVisibleNow(episode, memory, context)) continue;
     const haystack = `${episode.text}\n${episode.acts.join('\n')}`;
     if (!needles.some((needle) => haystack.includes(needle))) continue;
     const picked = sentenceFor(episode.text, needles, 34);
@@ -737,7 +823,7 @@ function recentExperienceAbout(
   const needles = [...(name === '' ? [] : [name]), ...(id === '' ? [] : [id])];
   if (memory !== undefined) {
     for (const episode of [...memory.episodes].reverse()) {
-      if (episode.text.trim() === '') continue;
+      if (episode.text.trim() === '' || !episodeVisibleNow(episode, memory, context)) continue;
       if (
         episode.people.includes(id) ||
         episode.text.includes(id) ||
@@ -870,8 +956,21 @@ function scenePeopleLines(
   shownPromises: Set<string>,
 ): string[] {
   const memory = input.memory;
+  const blocks = consolidationBlocksOf(memory);
   const views = sections.get(V2_CHECKPOINT.views) ?? [];
   const promises = sections.get(V2_CHECKPOINT.promises) ?? [];
+  const viewFor = (card: ScenePersonCard): string | undefined => {
+    if (blocks !== undefined) {
+      const written = blocks.people.find(
+        (person) =>
+          (person.id !== undefined && person.id === card.id) ||
+          (card.name !== '' && person.name === card.name) ||
+          (card.id !== '' && person.name === card.id),
+      );
+      if (written !== undefined) return personCardView(memory, context, card, written.text);
+    }
+    return undefined;
+  };
   const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
   const cards = new Map(personCardsOf(context).map((card) => [card.id, card]));
   const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
@@ -906,7 +1005,8 @@ function scenePeopleLines(
     if (card.why.includes('woke-you')) value += 40;
     if (card.why.includes('pending-decision')) value += 20;
     if (card.why.includes('unread-message')) value += 10;
-    if (views.some((line) => mentionsIn(line, card.id, card.name))) value += 4;
+    if (viewFor(card) !== undefined || views.some((line) => mentionsIn(line, card.id, card.name)))
+      value += 4;
     if (promises.some((line) => mentionsIn(line, card.id, card.name))) value += 4;
     if (relationOf(context, card.id) !== undefined) value += 2;
     if (
@@ -923,14 +1023,21 @@ function scenePeopleLines(
     .slice(0, 3)
     .map((entry) => entry.card);
   return ranked.map((card) => {
+    const memoryView = viewFor(card);
     const written = card.page === undefined ? undefined : oneLine(stripCitations(card.page.text));
     const view =
-      written !== undefined
-        ? written
-        : (() => {
-            const line = views.find((entry) => mentionsIn(entry, card.id, card.name));
-            return line === undefined ? undefined : stripCitations(line);
-          })();
+      memoryView !== undefined
+        ? memoryView
+        : written !== undefined
+          ? written
+          : (() => {
+              const line = views.find((entry) => mentionsIn(entry, card.id, card.name));
+              if (line === undefined) return undefined;
+              const stripped = stripCitations(line);
+              // Old checkpoint fallback: view lines are "名字（ID）：text" from consolidation only,
+              // and the checkpoint's view lines stay as they were.
+              return stripped;
+            })();
     const facts: string[] = [];
     const relation = relationOf(context, card.id);
     if (relation !== undefined) facts.push(relation);
@@ -1079,7 +1186,12 @@ function scenePlaceLines(
   let found = false;
   if (input.memory !== undefined) {
     for (const episode of [...input.memory.episodes].reverse()) {
-      if (episode.text.trim() === '' || !matchesPlace(episode.text)) continue;
+      if (
+        episode.text.trim() === '' ||
+        !matchesPlace(episode.text) ||
+        !episodeVisibleNow(episode, input.memory, context)
+      )
+        continue;
       const picked = sentenceFor(episode.text, [], 34);
       if (picked === '') continue;
       lines.push(cutToTokens(`上次来这里：${picked}`, V2_PLACE_LINE_TOKENS));
@@ -1351,7 +1463,11 @@ export function renderDossierV2(
   );
   if (memoryBudget <= 0) return { ...base, sections: [...base.sections] };
 
-  const self = selfStatementOf(context);
+  const consolidatedSelf = consolidationBlocksOf(input.memory)?.self.trim();
+  const self =
+    consolidatedSelf !== undefined && consolidatedSelf !== ''
+      ? consolidatedSelf
+      : selfStatementOf(context);
   const handoff = str(context.previousHandoff);
   const jots = (input.todayJots ?? [])
     .map((line) => oneLine(line))

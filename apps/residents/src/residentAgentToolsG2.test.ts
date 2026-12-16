@@ -1,12 +1,23 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_G2 } from './residentAgentPrompt';
 import {
   RESIDENT_AGENT_TOOLS_G2,
+  RESIDENT_AGENT_TOOLS_G2_V2,
   executeResidentAgentTool,
   residentAgentToolsFor,
   RESIDENT_AGENT_TOOLS,
 } from './residentAgentTools';
-import { G2_RESIDENT_TOOLS, executeG2Tool, g2Call } from './residentAgentToolsG2';
+import {
+  G2_RESIDENT_TOOLS,
+  G2_RESIDENT_TOOLS_V2,
+  executeG2Tool,
+  g2Call,
+} from './residentAgentToolsG2';
+import { projectWorkingMemory } from './memory/workingMemory';
+import { createResidentMemorySession } from './memory/memorySession';
 import { prepareTownCommand } from './townCommandTree';
 
 describe('generation-2 resident tools', () => {
@@ -30,6 +41,122 @@ describe('generation-2 resident tools', () => {
     expect(residentAgentToolsFor(undefined)).toBe(RESIDENT_AGENT_TOOLS);
     expect(RESIDENT_AGENT_SYSTEM_PROMPT_G2).toContain('# How to act (this town)');
     expect(RESIDENT_AGENT_SYSTEM_PROMPT_G2).not.toContain('city_query');
+  });
+
+  test('resident-memory-v2 swaps note for remember/recall and narrows wait to one sentence', () => {
+    const names = RESIDENT_AGENT_TOOLS_G2_V2.map((tool) => tool.name);
+    expect(names).toEqual([
+      'look',
+      'do',
+      'go',
+      'say',
+      'propose',
+      'respond',
+      'give',
+      'appeal',
+      'habit',
+      'remember',
+      'recall',
+      'wait',
+      'org',
+      'town',
+    ]);
+    expect(names).not.toContain('note');
+    expect(residentAgentToolsFor('gen2', 'resident-memory-v2')).toBe(RESIDENT_AGENT_TOOLS_G2_V2);
+    expect(G2_RESIDENT_TOOLS_V2).toHaveLength(G2_RESIDENT_TOOLS.length + 1);
+    const waitV2 = RESIDENT_AGENT_TOOLS_G2_V2.find((tool) => tool.name === 'wait')!;
+    const waitOld = RESIDENT_AGENT_TOOLS_G2.find((tool) => tool.name === 'wait')!;
+    expect(
+      (waitV2.parameters as { properties: { summary: { maxLength?: number } } }).properties.summary
+        .maxLength,
+    ).toBe(80);
+    expect(waitV2.description).toContain('where you stopped');
+    expect(waitV2.description).toContain('not a todo list');
+    expect(
+      (waitOld.parameters as { properties: { summary: { maxLength?: number } } }).properties.summary
+        .maxLength,
+    ).toBe(2000);
+    const remember = RESIDENT_AGENT_TOOLS_G2_V2.find((tool) => tool.name === 'remember')!;
+    expect(
+      (remember.parameters as { properties: { text: { maxLength?: number } } }).properties.text
+        .maxLength,
+    ).toBe(120);
+  });
+
+  test('resident-memory-v2 executes remember/recall locally and refuses note with a hint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tools-v2-'));
+    try {
+      const memory = projectWorkingMemory([]);
+      const session = createResidentMemorySession({
+        directory: dir,
+        context: {
+          identity: { id: 'r1', displayName: '李四' },
+          toolSet: 'gen2',
+          simulationTime: 1000,
+          clock: { now: 'Day 1 · 01:00', nowMs: 1000, dayLengthMs: 86_400_000 },
+        },
+        memory,
+        turnId: 't1',
+      });
+      const connection = { endpoint: 'http://town.test', token: 't' };
+      let invoked = 0;
+      const invoke = () => {
+        invoked++;
+        return Promise.resolve({ ok: true, data: {} });
+      };
+      const remember = await executeResidentAgentTool(
+        { name: 'remember', arguments: JSON.stringify({ text: '王二欠我 30 元', about: '王二' }) },
+        connection,
+        invoke,
+        { toolSet: 'gen2', memory: session },
+      );
+      expect(remember.ok).toBe(true);
+      expect(remember.capability).toBe('memory.remember');
+      expect(remember.content).toBe(JSON.stringify({ ok: true, message: '记下了' }));
+      expect(invoked).toBe(0);
+      const recall = await executeResidentAgentTool(
+        { name: 'recall', arguments: JSON.stringify({ query: '王二' }) },
+        connection,
+        invoke,
+        { toolSet: 'gen2', memory: session },
+      );
+      expect(recall.capability).toBe('memory.recall');
+      expect(JSON.parse(recall.content)).toMatchObject({ ok: true, items: [] });
+      expect(invoked).toBe(0);
+      const note = await executeResidentAgentTool(
+        { name: 'note', arguments: JSON.stringify({ key: 'self', text: '我是谁' }) },
+        connection,
+        invoke,
+        { toolSet: 'gen2', memory: session },
+      );
+      expect(note.ok).toBe(false);
+      const refused = JSON.parse(note.content) as { error?: string; help?: string };
+      expect(refused.error).toBe('unknown-tool:note');
+      expect(refused.help).toContain('remember');
+      expect(refused.help).toContain('recall');
+      expect(invoked).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('resident-memory-v2 refusal next-steps speak of remember, not notebook notes', async () => {
+    const connection = { endpoint: 'http://town.test', token: 't' };
+    const out = await executeG2Tool(
+      'give',
+      { to: 'g2-r03', amount: '10 元' },
+      connection,
+      () => Promise.resolve({ ok: false, error: 'invalid-transfer' }),
+      undefined,
+      true,
+    );
+    const refused = JSON.parse(out.content) as { next?: string };
+    expect(refused.next).toContain('组织 app');
+    expect(refused.next).not.toContain('note');
+    const old = await executeG2Tool('give', { to: 'g2-r03', amount: '10 元' }, connection, () =>
+      Promise.resolve({ ok: false, error: 'invalid-transfer' }),
+    );
+    expect((JSON.parse(old.content) as { next: string }).next).toContain('不写 note 也可以');
   });
 
   test('each tool is one town capability; answers and amounts are read, not guessed', () => {

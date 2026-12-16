@@ -7,7 +7,9 @@ import { capabilityFunctionName } from '@aivilization/worker';
 import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
 import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
 import {
+  dailyIncomeOf,
   EPISODE_TEXT_CHARS,
+  episodeWeight,
   type Episode,
   type MemoryEvent,
   namedPairs,
@@ -45,7 +47,13 @@ export function readMemoryLog(directory: string): {
     if (line.trim() === '') continue;
     try {
       const value: unknown = JSON.parse(line);
-      if (isObject(value) && (value.type === 'episode' || value.type === 'checkpoint'))
+      if (
+        isObject(value) &&
+        (value.type === 'episode' ||
+          value.type === 'checkpoint' ||
+          value.type === 'jot' ||
+          value.type === 'consolidation')
+      )
         events.push(value as MemoryEvent);
       else skipped++;
     } catch {
@@ -157,8 +165,8 @@ function returnedId(data: unknown): string | undefined {
   return undefined;
 }
 
-/** Not acts: the wait (its summary is the handoff) and the notebook (the resident's own pages). */
-const NOT_ACTS = /^(schedule\.wait|cognition\.)/u;
+/** Not acts: the wait (its summary is the handoff), the notebook and the v2 memory tools. */
+const NOT_ACTS = /^(schedule\.wait|cognition\.|memory\.)/u;
 /**
  * The capability a call ran and whether it changes something: a generation-2 tool by the call it
  * makes (`org` is the tree), any other through the town's catalogue.
@@ -167,6 +175,9 @@ function capabilityOf(
   call: { readonly name: string; readonly arguments: string },
   gen2: boolean,
 ): { readonly name: string; readonly mutates: boolean } | undefined {
+  // resident-memory-v2: remember/recall are the resident's own memory, never town acts.
+  if (gen2 && (call.name === 'remember' || call.name === 'recall'))
+    return { name: `memory.${call.name}`, mutates: false };
   if (gen2 && G2_TOOL_NAMES.has(call.name)) {
     const args = parsed(call.arguments);
     if (!isObject(args)) return undefined;
@@ -251,6 +262,7 @@ export function episodeOf(input: {
     ...(Object.keys(names).length === 0 ? {} : { names }),
     sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
     tier: input.tier,
+    weight: episodeWeight({ acts, text: handoff, weight: undefined }, dailyIncomeOf(context)),
   };
 }
 

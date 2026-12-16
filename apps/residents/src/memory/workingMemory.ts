@@ -54,6 +54,8 @@ export type Episode = {
   readonly sources: readonly string[];
   /** Which tier lived it. */
   readonly tier: 'continuing' | 'dossier';
+  /** Deterministic weight of the wake (3 heavy, 2 medium, 1 light); v2 forgetting reads it. */
+  readonly weight?: MemoryWeight;
 };
 export type Checkpoint = {
   readonly type: 'checkpoint';
@@ -72,7 +74,100 @@ export type Checkpoint = {
   readonly wrongNames?: readonly string[];
   readonly promptVersion: string;
 };
-export type MemoryEvent = Episode | Checkpoint;
+export type JotAbout = {
+  /** What the resident said the sentence is about, resolved against the roster when it can be. */
+  readonly kind: 'person' | 'place' | 'agreement' | 'other';
+  /** The resolved id, when the roster (or a record) names it. */
+  readonly id?: string;
+  /** The name as the resident wrote it, or the town's name for the id. */
+  readonly name?: string;
+};
+/**
+ * resident-memory-v2: one sentence a resident appended with `remember` during a wake. It is never
+ * edited in place; a sleep consolidation folds it into the four blocks, and the original stays in
+ * the log. `when` is a time or cue the resident attached ("明天 8 点", "下次见到他").
+ */
+export type Jot = {
+  readonly type: 'jot';
+  /** J<seq>, from 1, in the order the resident wrote them. */
+  readonly seq: number;
+  readonly turnId: string;
+  readonly at: number;
+  readonly atLabel?: string;
+  /** The sentence, cut to `JOT_TEXT_CHARS`. */
+  readonly text: string;
+  readonly about?: JotAbout;
+  readonly when?: string;
+  /** People and places resolved from the roster/context (ids). */
+  readonly people?: readonly string[];
+  readonly places?: readonly string[];
+  /** Deterministic weight (3 when `when` is set, else 2); v2 forgetting reads it. */
+  readonly weight?: MemoryWeight;
+};
+
+export type MemoryWeight = 1 | 2 | 3;
+
+export type ConsolidationPersonCard = {
+  /** The person's roster id, when the roster or a card header names one. */
+  readonly id?: string;
+  readonly name: string;
+  /** My view of them, at most `CONSOLIDATION_PERSON_CHARS` characters. */
+  readonly text: string;
+};
+
+/** resident-memory-v2's four blocks after one night's consolidation. */
+export type ConsolidationBlocks = {
+  /** 我: who I am, what I care about, my mood and long plans (<= 300 characters). */
+  readonly self: string;
+  /** 人: one card per person I know (each <= 150 characters). */
+  readonly people: readonly ConsolidationPersonCard[];
+  /** 门道: how to get things done, where it is cheap, whom to trust (<= 10 entries). */
+  readonly doors: readonly string[];
+  /** 心事: plans, spoken promises, things I wait for (<= 8 entries, each with its cue). */
+  readonly worries: readonly string[];
+};
+
+type ConsolidationBase = {
+  readonly type: 'consolidation';
+  readonly turnId: string;
+  readonly at: number;
+  readonly atLabel?: string;
+  /** The last episode and jot this attempt took in. */
+  readonly through: number;
+  readonly throughJot: number;
+  /** The model's reply exactly as returned (kept for the observer and replay). */
+  readonly raw: string;
+  /** sha256 of the request text the model was given. */
+  readonly requestSha256: string;
+  readonly model: string;
+  readonly promptVersion: string;
+  readonly unknownRefs: readonly string[];
+  readonly wrongNames?: readonly string[];
+  /** Number of over-limit retries made before this answer was accepted or rejected. */
+  readonly retries?: number;
+};
+
+/**
+ * One sleep consolidation in the log. An accepted one replaces the four blocks in the pure
+ * projection; a rejected one keeps the old blocks and goes into the log marked `accepted: false`
+ * (the raw reply and reason stay visible, and the next trigger does not fire on every wake).
+ */
+export type Consolidation =
+  | (ConsolidationBase & {
+      readonly accepted: true;
+      readonly blocks: ConsolidationBlocks;
+    })
+  | (ConsolidationBase & {
+      readonly accepted: false;
+      readonly reason: string;
+    });
+
+export type MemoryEvent = Episode | Checkpoint | Jot | Consolidation;
+
+export const CONSOLIDATION_SELF_CHARS = 300;
+export const CONSOLIDATION_PERSON_CHARS = 150;
+export const CONSOLIDATION_DOORS_MAX = 10;
+export const CONSOLIDATION_WORRIES_MAX = 8;
 
 export type WorkingMemory = {
   readonly checkpoint: Checkpoint | undefined;
@@ -82,25 +177,193 @@ export type WorkingMemory = {
   readonly pending: readonly Episode[];
   /** The seq the next episode gets. */
   readonly nextSeq: number;
+  /** Every `remember` sentence in the log, oldest first. */
+  readonly jots: readonly Jot[];
+  /** The seq the next jot gets. */
+  readonly nextJotSeq: number;
+  /** The latest accepted v2 sleep consolidation (four blocks), if any. */
+  readonly consolidation: Consolidation | undefined;
+  /** When the latest consolidation attempt (accepted or rejected) ran, if any. */
+  readonly consolidationAt: number | undefined;
 };
 
-/** The memory a log holds: the last checkpoint and the episodes, each turn once. */
+/** The memory a log holds: the last checkpoint, the episodes and the jots, each turn/seq once. */
 export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMemory {
   const byTurn = new Map<string, Episode>();
+  const byJot = new Map<number, Jot>();
   let checkpoint: Checkpoint | undefined;
+  let consolidation: Consolidation | undefined;
+  let consolidationAt: number | undefined;
   for (const event of events) {
     if (event.type === 'episode') {
       if (!byTurn.has(event.turnId)) byTurn.set(event.turnId, event);
+    } else if (event.type === 'jot') {
+      if (!byJot.has(event.seq)) byJot.set(event.seq, event);
+    } else if (event.type === 'consolidation') {
+      consolidationAt = event.at;
+      if (event.accepted) consolidation = event;
     } else if (checkpoint === undefined || event.through >= checkpoint.through) checkpoint = event;
   }
   const episodes = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
-  const through = checkpoint?.through ?? 0;
+  const jots = [...byJot.values()].sort((a, b) => a.seq - b.seq);
+  const through = Math.max(
+    checkpoint?.through ?? 0,
+    consolidation?.accepted === true ? consolidation.through : 0,
+  );
   return {
     checkpoint,
     episodes,
     pending: episodes.filter((episode) => episode.seq > through),
     nextSeq: (episodes.at(-1)?.seq ?? 0) + 1,
+    jots,
+    nextJotSeq: (jots.at(-1)?.seq ?? 0) + 1,
+    consolidation,
+    consolidationAt,
   };
+}
+
+const plainWeight = (value: unknown): MemoryWeight | undefined =>
+  value === 1 || value === 2 || value === 3 ? value : undefined;
+
+const HEAVY_TEXT =
+  /(去世|过世|死了|病逝|丧事|办丧|结婚|婚嫁|成亲|出嫁|娶妻|娶媳妇|生下|生了孩子|出生|流产|坠胎|上法庭|起诉|提告|打官司|违约|绝交|打架|被打|挨打|被开除|被辞退|被赶出|赶出家门|拒婚|退婚)/u;
+const HEAVY_ACT =
+  /(agreement|agree|contract|breach|court|adjudicat|lawsuit| lawsuit|marriage|wedding|divorce|birth|death|funeral|违约|起诉|上法庭)/iu;
+const MEDIUM_TEXT =
+  /(认识|头一回|第一次|送礼|礼物|随礼|帮了|帮忙|被帮|照顾|请客|拒绝|被拒|不同意|没收下|不收下|送给我|借给|借我)/u;
+const MEDIUM_ACT = /(give|gift|help|aid|visit|travel|move|borrow|return|remember)/iu;
+const CONFLICT_HEAVY =
+  /(被打|挨打|打架|吵架|冲突|被开除|被辞退|开除|辞退|被拒婚|拒婚|退婚|绝交|被赶出|赶出)/u;
+
+/** The resident's one-day income in the unit the `give` acts use, when the context has one. */
+export function dailyIncomeOf(context: Readonly<Record<string, unknown>>): number | undefined {
+  const direct = context.dailyIncome;
+  if (typeof direct === 'number' && direct > 0) return direct;
+  const standing = context.standing;
+  if (standing !== null && typeof standing === 'object' && !Array.isArray(standing)) {
+    const income = (standing as Record<string, unknown>).dailyIncome;
+    if (typeof income === 'number' && income > 0) return income;
+  }
+  return undefined;
+}
+
+/**
+ * Deterministic weight of an experience (3 heavy, 2 medium, 1 light): computed from committed acts
+ * and the resident's own words, never from a model call. `remember` with `when` is heavy; an
+ * ordinary `remember` is medium.
+ */
+export function episodeWeight(
+  episode: {
+    readonly acts: readonly string[];
+    readonly text: string;
+    readonly weight?: MemoryWeight | undefined;
+    readonly sources?: readonly string[];
+  },
+  dailyIncome?: number,
+): MemoryWeight {
+  const stored = plainWeight(episode.weight);
+  if (stored !== undefined) return stored;
+  const text = episode.text ?? '';
+  const acts = episode.acts.join(' ');
+  if (HEAVY_TEXT.test(text) || HEAVY_ACT.test(acts) || CONFLICT_HEAVY.test(text)) return 3;
+  if (dailyIncome !== undefined && dailyIncome > 0) {
+    for (const match of acts.matchAll(/amount=([\d.]+)/gu)) {
+      if (Number(match[1]) >= dailyIncome) return 3;
+    }
+  }
+  if (MEDIUM_TEXT.test(text) || MEDIUM_ACT.test(acts)) return 2;
+  return 1;
+}
+
+export function jotWeight(jot: {
+  readonly when?: string | undefined;
+  readonly weight?: MemoryWeight | undefined;
+}): MemoryWeight {
+  const stored = plainWeight(jot.weight);
+  if (stored !== undefined) return stored;
+  return jot.when === undefined ? 2 : 3;
+}
+
+/** How many simulated days each weight stays in automatic scenario retrieval (heavy never). */
+export const WEIGHT_FORGET_DAYS: Readonly<Record<MemoryWeight, number | undefined>> = {
+  1: 2,
+  2: 14,
+  3: undefined,
+};
+
+/** Episode refs the accepted memory blocks cite; cited experiences never fade. */
+export function referencedEpisodeSeqs(
+  memory: Pick<WorkingMemory, 'consolidation' | 'checkpoint'>,
+): Set<number> {
+  const text = [
+    ...(memory.consolidation?.accepted === true
+      ? [
+          memory.consolidation.blocks.self,
+          ...memory.consolidation.blocks.people.map((person) => person.text),
+          ...memory.consolidation.blocks.doors,
+          ...memory.consolidation.blocks.worries,
+        ]
+      : []),
+    memory.checkpoint?.text ?? '',
+  ].join('\n');
+  const out = new Set<number>();
+  for (const match of text.matchAll(/\[E(\d+)\]/gu)) out.add(Number(match[1]));
+  return out;
+}
+
+/**
+ * Whether an experience is still brought into automatic context at `now`: weight 1 fades after
+ * 2 simulated days, weight 2 after 14, weight 3 never; anything the blocks cite never fades.
+ * Expired episodes remain in the log and `recall` still finds them.
+ */
+export function episodeVisible(
+  episode: Pick<Episode, 'seq' | 'at' | 'acts' | 'text' | 'weight'>,
+  input: {
+    readonly now: number;
+    readonly dayLengthMs: number;
+    readonly referenced?: ReadonlySet<number> | undefined;
+    readonly dailyIncome?: number | undefined;
+  },
+): boolean {
+  if (input.referenced?.has(episode.seq) === true) return true;
+  const weight = episodeWeight(episode, input.dailyIncome);
+  const days = WEIGHT_FORGET_DAYS[weight];
+  if (days === undefined) return true;
+  if (input.dayLengthMs <= 0) return true;
+  return input.now - episode.at <= days * input.dayLengthMs;
+}
+
+export const JOT_TEXT_CHARS = 120;
+
+/** The simulated day of a moment (0-based, the clock's Day N counts from 1). */
+export function townDayOf(at: number, dayLengthMs: number): number {
+  return dayLengthMs > 0 ? Math.floor(at / dayLengthMs) : 0;
+}
+
+/** Jots written on the same simulated day as `at` (oldest first). */
+export function jotsOfDay(
+  memory: Pick<WorkingMemory, 'jots'>,
+  input: { readonly at: number; readonly dayLengthMs: number; readonly afterSeq?: number },
+): readonly Jot[] {
+  const day = townDayOf(input.at, input.dayLengthMs);
+  return memory.jots.filter(
+    (jot) => townDayOf(jot.at, input.dayLengthMs) === day && jot.seq > (input.afterSeq ?? 0),
+  );
+}
+
+/** Today's unconsolidated `remember` sentences, as the dossier's 【今天记下的】 shows them. */
+export function todayJotTexts(
+  memory: Pick<WorkingMemory, 'jots'>,
+  input: {
+    readonly at: number;
+    readonly dayLengthMs: number;
+    readonly afterSeq?: number;
+    readonly limit?: number;
+  },
+): readonly string[] {
+  return jotsOfDay(memory, input)
+    .slice(0, input.limit ?? 3)
+    .map((jot) => jot.text);
 }
 
 /** Headings of a checkpoint, in order; a fold whose text lacks one is not kept. */

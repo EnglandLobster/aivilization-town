@@ -24,7 +24,7 @@
  */
 export const MODEL_GATEWAY_VERSION = 'model-gateway-v1';
 
-export const GATEWAY_PRIORITIES = ['continuation', 'reply', 'scheduled'] as const;
+export const GATEWAY_PRIORITIES = ['continuation', 'reply', 'scheduled', 'background'] as const;
 export type GatewayPriority = (typeof GATEWAY_PRIORITIES)[number];
 
 /** What a request brings to the gateway besides its abort signal. */
@@ -150,6 +150,7 @@ export function createModelGateway(
     continuation: [],
     reply: [],
     scheduled: [],
+    background: [],
   };
   const head = (): { readonly waiter: Waiter; readonly queue: Waiter[] } | undefined => {
     for (const priority of GATEWAY_PRIORITIES) {
@@ -293,6 +294,7 @@ export function createModelGateway(
         continuation: queues.continuation.length,
         reply: queues.reply.length,
         scheduled: queues.scheduled.length,
+        background: queues.background.length,
       },
       served,
       overloads,

@@ -73,6 +73,7 @@ import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
 import { withG2Transfers } from './transfers';
 import { withG2TimberOpening } from './timber';
 import { withG2EbikeGoods, withG2EbikeOpening, COUNTY_G2_EBIKE_TERMS } from './ebike';
+import { COUNTY_G2_ACTIVITIES_TERMS, COUNTY_G2_VENUE_TABLES_TERMS } from './leisure';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
 export const COUNTY_G2_CANONICAL_SIZE = 150;
@@ -135,6 +136,7 @@ const G2_OFFICES = [
       'set-subsidy',
       'set-sector-tax',
       'set-commons-rules',
+      'set-town-rule',
       'set-state-owned',
       'set-bank',
     ],
@@ -577,24 +579,40 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   const { craftMastery: _mastery, researchTrials: _researchTrials, ...rest } = w2b;
   void _mastery;
   void _researchTrials;
-  if (w2b.information === undefined) return rest;
+  const { customVenue: _customVenue, ...commerceRest } = rest.commerce ?? {};
+  void _customVenue;
+  const commerce =
+    rest.commerce === undefined
+      ? undefined
+      : { ...commerceRest, venueTables: COUNTY_G2_VENUE_TABLES_TERMS };
+  const merged = commerce === undefined ? rest : { ...rest, commerce };
+  if (w2b.information === undefined) return merged;
   if (
     !Object.hasOwn(w2b.information, 'condition-sources-v2') &&
     !Object.hasOwn(w2b.information, 'invention-registry-v1')
   )
-    return rest;
+    return merged;
   const information = { ...w2b.information };
   delete information['condition-sources-v2'];
   delete information['invention-registry-v1'];
-  return { ...rest, information };
+  return { ...merged, information };
 }
 
 /** Generation 2 replaces cross-family composite invention with product definitions (S2). */
 function g2W3(w3: TownDefinition['w3']): TownDefinition['w3'] {
   if (w3 === undefined) return w3;
-  const { composite: _composite, subscriptions: _subscriptions, ...rest } = w3;
+  // Franchise signs and royalties read custom-venue outlets/bookings, which county-g2 no longer
+  // opens (custom-venue-v1 is off; hourly venue service is composed from service-orders-v1).
+  // Historical V3 definitions keep `franchise` unchanged.
+  const {
+    composite: _composite,
+    subscriptions: _subscriptions,
+    franchise: _franchise,
+    ...rest
+  } = w3;
   void _composite;
   void _subscriptions;
+  void _franchise;
   return rest;
 }
 
@@ -728,6 +746,7 @@ export function countyTownG2DefinitionFor(
         gen2: {
           ...GEN2_CLAUSES,
           ebikes: COUNTY_G2_EBIKE_TERMS,
+          activities: COUNTY_G2_ACTIVITIES_TERMS,
           scheduling: GEN2_SCALE_SCHEDULING,
           opening: {
             version: 'county-opening-v1',
@@ -808,6 +827,7 @@ export function countyTownG2DefinitionFor(
       gen2: {
         ...GEN2_CLAUSES,
         ebikes: COUNTY_G2_EBIKE_TERMS,
+        activities: COUNTY_G2_ACTIVITIES_TERMS,
         opening: {
           version: 'county-opening-v1',
           generator: 'county-fishbowl-v1',
@@ -919,6 +939,7 @@ export function countyTownG2DefinitionForOpening(
       gen2: {
         ...GEN2_CLAUSES,
         ebikes: COUNTY_G2_EBIKE_TERMS,
+        activities: COUNTY_G2_ACTIVITIES_TERMS,
         scheduling: GEN2_SCALE_SCHEDULING,
         opening: {
           version: 'county-opening-v1',

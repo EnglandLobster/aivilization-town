@@ -981,6 +981,7 @@ export function createOpenSocietyManifest(input: {
               ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
                 ? { sectorTax: true }
                 : {}),
+              ...(definition.gen2?.activities !== undefined ? { townRules: true } : {}),
               ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
             },
             definition,
@@ -1065,6 +1066,25 @@ export function createOpenSocietyManifest(input: {
   };
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
+  }
+  if (definition.gen2?.activities !== undefined) {
+    const initial = definition.gen2.activities.game.initialRules;
+    world = writeTownRulesState(
+      world,
+      createInitialTownRules(
+        [
+          {
+            ruleId: 'leisure.stakes',
+            value: { mode: initial.mode, maxStakeCents: initial.maxStakeCents },
+          },
+        ],
+        world.clock.now,
+      ),
+    );
+    world = writeLeisureState(
+      world,
+      createInitialLeisureState(definition.gen2.activities, world.clock.now),
+    );
   }
   // state-owned-v1: open founding utility counters (stock moves enterprise -> counter shelf,
   // conserving total stock) so town electricity/water are immediately available from Day 0.
@@ -2150,9 +2170,13 @@ import {
   RESIDENT_PUBLIC_SPENDING_POLICY,
 } from '@aivilization/society';
 import {
+  createInitialLeisureState,
   createInitialStateOwnedState,
+  createInitialTownRules,
   publicReliefWorldPolicies,
+  writeLeisureState,
   writeStateOwnedState,
+  writeTownRulesState,
 } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } from '@aivilization/world';

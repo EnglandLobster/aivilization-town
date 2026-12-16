@@ -78,6 +78,7 @@ export * from './lifeCourse';
 export * from './skillTiersV2';
 export * from './visitors';
 export * from './visitors/index';
+export * from './leisure';
 export * from './interruptPreferences';
 export * from './attributes/attributeReveal';
 export * from './attributes/attributeExperience';

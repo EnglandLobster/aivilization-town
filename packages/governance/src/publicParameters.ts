@@ -15,6 +15,7 @@ export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax-v1' as con
 export const PUBLIC_LAND_TENURE_PARAMETER_VERSION = 'public-land-tenure-v1' as const;
 export const PUBLIC_COMMONS_RULE_PARAMETER_VERSION = 'public-commons-rule-v1' as const;
 export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
+export const PUBLIC_TOWN_RULE_PARAMETER_VERSION = 'public-town-rule-v1' as const;
 
 /** The code bounds every sector-tax term is checked against. */
 export const PUBLIC_SECTOR_TAX_BOUNDS = {
@@ -102,10 +103,67 @@ export type PublicStateOwnedTerms = {
   readonly maxPrice: number;
 };
 
+/**
+ * One generic town-rule entry: a named rule with a structured value set through the ordinary
+ * proposal / office-act procedure. This is the minimal shared shape used until the dedicated
+ * town-rule registry lands; consumers read the current value by rule id.
+ */
+export type PublicTownRuleValue =
+  | string
+  | number
+  | boolean
+  | Readonly<Record<string, string | number | boolean>>;
+
+export type PublicTownRuleTerms = {
+  readonly version: typeof PUBLIC_TOWN_RULE_PARAMETER_VERSION;
+  readonly ruleId: string;
+  readonly value: PublicTownRuleValue;
+};
+
+export const PUBLIC_TOWN_RULE_BOUNDS = {
+  version: 'public-town-rule-bounds-v1',
+  maxRuleIdLength: 96,
+  maxTextLength: 240,
+  maxRecordKeys: 12,
+} as const;
+
+function townRuleValueValid(value: unknown, depth = 0): boolean {
+  if (typeof value === 'string') return value.length <= PUBLIC_TOWN_RULE_BOUNDS.maxTextLength;
+  if (typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= 1e12;
+  if (!isRecord(value) || depth > 1) return false;
+  const entries = Object.entries(value);
+  return (
+    entries.length <= PUBLIC_TOWN_RULE_BOUNDS.maxRecordKeys &&
+    entries.every(
+      ([key, entry]) =>
+        isName(key) &&
+        key.length <= 64 &&
+        (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') &&
+        townRuleValueValid(entry, depth + 1),
+    )
+  );
+}
+
+/** Throws `invalid-public-town-rule:<detail>`. */
+export function assertPublicTownRuleTerms(terms: PublicTownRuleTerms): void {
+  if (!isRecord(terms)) throw new Error('invalid-public-town-rule:shape');
+  if (terms.version !== PUBLIC_TOWN_RULE_PARAMETER_VERSION)
+    throw new Error(`invalid-public-town-rule:version:${String(terms.version)}`);
+  if (
+    !isName(terms.ruleId) ||
+    terms.ruleId.length > PUBLIC_TOWN_RULE_BOUNDS.maxRuleIdLength ||
+    !TOWN_RULE_ID_PATTERN.test(terms.ruleId)
+  )
+    throw new Error('invalid-public-town-rule:id');
+  if (!townRuleValueValid(terms.value)) throw new Error('invalid-public-town-rule:value');
+}
+
 export type PublicParameterKind =
   | 'set-sector-tax'
   | 'set-land-tenure'
   | 'set-commons-rules'
+  | 'set-town-rule'
   | 'set-state-owned';
 
 /** The narrow world facts the public-parameter deciders read: committed proposals and office acts. */
@@ -140,6 +198,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
+
+const TOWN_RULE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
 
 const isWhole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value);
@@ -253,6 +313,7 @@ export function isPublicParameterKind(value: unknown): value is PublicParameterK
     value === 'set-sector-tax' ||
     value === 'set-land-tenure' ||
     value === 'set-commons-rules' ||
+    value === 'set-town-rule' ||
     value === 'set-state-owned'
   );
 }

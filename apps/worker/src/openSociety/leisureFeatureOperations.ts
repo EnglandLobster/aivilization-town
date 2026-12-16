@@ -1,0 +1,321 @@
+/**
+ * Generation-2 leisure feature operations (`gathering-v1`).
+ *
+ * Every operation reads committed state, asks the owning domain's pure decision or world handler,
+ * and returns one commit. Card-game results settle through ordinary agreements-v1 records and
+ * balanced `ResidentAgreementSettled` transfers; a player who cannot pay at once gets an ordinary
+ * money obligation due now, which the clock settles when able and marks defaulted after its grace.
+ */
+import {
+  EMPTY_AGREEMENTS_STATE,
+  applyAgreementEvents,
+  type Agreement,
+  type AgreementEvent,
+  type Obligation,
+} from '@aivilization/agreements';
+import { agreementSettlementEvent } from '@aivilization/world';
+import { yuanText } from './units/humanUnits';
+import {
+  handleJoinGatheringCommand,
+  handleLeaveGatheringCommand,
+  handleOpenGatheringCommand,
+  handlePlayGatheringCommand,
+  leisureRulesOf,
+} from '@aivilization/world';
+import {
+  sequenced,
+  type FeatureOperationContext,
+  type FeatureOperationOutcome,
+} from './featureOperations';
+import { nextAgreementId } from './agreements/agreementIds';
+import type { OpenSocietyEffects } from './types';
+
+export const LEISURE_FEATURE_OPERATION_KEYS = {
+  'activity.open': 'gathering-v1',
+  'activity.join': 'gathering-v1',
+  'activity.leave': 'gathering-v1',
+  'activity.play': 'gathering-v1',
+} as const;
+export type LeisureFeatureOperation = keyof typeof LEISURE_FEATURE_OPERATION_KEYS;
+
+export function isLeisureFeatureOperation(name: string): name is LeisureFeatureOperation {
+  return Object.hasOwn(LEISURE_FEATURE_OPERATION_KEYS, name);
+}
+
+const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
+const commit = (
+  capability: string,
+  effects: OpenSocietyEffects,
+  data: unknown,
+): FeatureOperationOutcome => ({
+  kind: 'commit',
+  capability,
+  effects,
+  data,
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 120;
+const isTime = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value);
+
+function command<T>(context: FeatureOperationContext, payload: T) {
+  return {
+    id: context.requestId,
+    simulationId: context.manifest.simulationId,
+    issuedAt: context.state.world.clock.now,
+    actorId: context.actorId,
+    payload,
+  };
+}
+
+function activityOpen(context: FeatureOperationContext): FeatureOperationOutcome {
+  const terms = context.definition.gen2?.activities;
+  if (terms === undefined) return refuse('feature-not-defined');
+  const p = context.payload;
+  if (!isRecord(p)) return refuse('gathering:payload');
+  const rawTitle = p['title'];
+  if (typeof rawTitle !== 'string' || rawTitle.trim() === '') return refuse('gathering:title');
+  const title = rawTitle.trim();
+  const rawPlace = p['placeId'];
+  const placeId = isName(rawPlace)
+    ? rawPlace
+    : (context.state.world.agents[context.actorId]?.locationId ?? undefined);
+  if (placeId === undefined) return refuse('gathering:place');
+  const startsAt = p['startsAt'] ?? context.state.world.clock.now;
+  if (!isTime(startsAt)) return refuse('gathering:starts-at');
+  const rawDurationMs = p['durationMs'];
+  let durationMs: number | undefined;
+  if (rawDurationMs !== undefined) {
+    if (!isWhole(rawDurationMs)) return refuse('gathering:duration');
+    durationMs = rawDurationMs;
+  }
+  const visibility = p['visibility'];
+  if (visibility !== undefined && typeof visibility !== 'string')
+    return refuse('gathering:visibility');
+  const inviteeIds = p['inviteeIds'];
+  if (
+    inviteeIds !== undefined &&
+    (!Array.isArray(inviteeIds) || inviteeIds.some((id) => !isName(id)))
+  )
+    return refuse('gathering:invitees');
+  const game = p['game'];
+  if (game !== undefined && !isRecord(game)) return refuse('gathering:game');
+  const handled = handleOpenGatheringCommand({
+    command: command(context, {
+      title,
+      placeId,
+      startsAt,
+      ...(durationMs === undefined ? {} : { durationMs }),
+      ...(visibility === undefined ? {} : { visibility }),
+      ...(inviteeIds === undefined ? {} : { inviteeIds: inviteeIds as string[] }),
+      ...(game === undefined ? {} : { game: game as { stakeCents: number } }),
+    }),
+    projection: context.state.world,
+    terms,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  return commit(
+    'feature.activity-open',
+    { worldEvents: sequenced(context, handled.events) },
+    { gathering: handled.value.gathering },
+  );
+}
+
+function activityJoin(context: FeatureOperationContext): FeatureOperationOutcome {
+  const terms = context.definition.gen2?.activities;
+  if (terms === undefined) return refuse('feature-not-defined');
+  const gatheringId = context.payload['gatheringId'];
+  if (!isName(gatheringId)) return refuse('gathering:id');
+  const handled = handleJoinGatheringCommand({
+    command: command(context, { gatheringId }),
+    projection: context.state.world,
+    terms,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  return commit(
+    'feature.activity-join',
+    { worldEvents: sequenced(context, handled.events) },
+    { gathering: handled.value.gathering },
+  );
+}
+
+function activityLeave(context: FeatureOperationContext): FeatureOperationOutcome {
+  if (context.definition.gen2?.activities === undefined) return refuse('feature-not-defined');
+  const gatheringId = context.payload['gatheringId'];
+  if (!isName(gatheringId)) return refuse('gathering:id');
+  const handled = handleLeaveGatheringCommand({
+    command: command(context, { gatheringId }),
+    projection: context.state.world,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  return commit(
+    'feature.activity-leave',
+    { worldEvents: sequenced(context, handled.events) },
+    { gathering: handled.value.gathering },
+  );
+}
+
+function acceptedAgreement(input: {
+  readonly id: string;
+  readonly loserId: string;
+  readonly winnerId: string;
+  readonly amountCents: number;
+  readonly due?: number;
+  readonly at: number;
+  readonly text: string;
+  readonly expiresAt: number;
+}): Agreement {
+  return {
+    id: input.id,
+    proposerId: input.loserId,
+    counterpartyId: input.winnerId,
+    text: input.text,
+    legs: [
+      {
+        kind: 'pay',
+        from: input.loserId,
+        to: input.winnerId,
+        amountCents: input.amountCents,
+        ...(input.due === undefined ? {} : { due: input.due }),
+      },
+    ],
+    status: 'accepted',
+    proposedAt: input.at,
+    decidedAt: input.at,
+    expiresAt: input.expiresAt,
+  };
+}
+
+function activityPlay(context: FeatureOperationContext): FeatureOperationOutcome {
+  const terms = context.definition.gen2?.activities;
+  if (terms === undefined) return refuse('feature-not-defined');
+  const gatheringId = context.payload['gatheringId'];
+  if (!isName(gatheringId)) return refuse('gathering:id');
+  const handled = handlePlayGatheringCommand({
+    command: command(context, { gatheringId }),
+    projection: context.state.world,
+    terms,
+    seed: `${context.manifest.seed}:${context.manifest.simulationId}`,
+    nextSequence: context.state.worldSequence + 1,
+  });
+  if (handled.status !== 'accepted') return refuse(handled.reason);
+  const agreementsState = context.state.agreements ?? EMPTY_AGREEMENTS_STATE;
+  if (context.state.agreements === undefined) return refuse('agreements-not-enabled');
+  const agreementTerms = context.definition.gen2?.agreements;
+  const dayLengthMs =
+    (context.manifest.worldPolicies as { readonly calendar?: { readonly dayLengthMs?: number } })
+      .calendar?.dayLengthMs ?? 86_400_000;
+  const hourMs = dayLengthMs / 24;
+  const rules = {
+    defaultProposalMs: (agreementTerms?.defaultProposalHours ?? 24) * hourMs,
+    graceMs: (agreementTerms?.defaultGraceHours ?? 24) * hourMs,
+  };
+  const now = context.state.world.clock.now;
+  const { result, gathering } = handled.value;
+  const events: AgreementEvent[] = [];
+  let agreements = agreementsState;
+  const worldEvents = [...sequenced(context, handled.events)];
+  for (const player of result.players) {
+    if (player.deltaCents >= 0) continue;
+    const amountCents = -player.deltaCents;
+    const loserId = player.residentId;
+    const winnerId = result.winnerId;
+    const agreementId = nextAgreementId(agreements);
+    const text = `牌局「${gathering.title}」输给对手：每人输赢 ${yuanText(amountCents)}`;
+    const loserBalance = context.state.world.agents[loserId]?.balance ?? 0;
+    const canPayNow = loserBalance >= amountCents;
+    if (canPayNow) {
+      const agreement = acceptedAgreement({
+        id: agreementId,
+        loserId,
+        winnerId,
+        amountCents,
+        at: now,
+        text,
+        expiresAt: now + rules.defaultProposalMs,
+      });
+      events.push({ type: 'AgreementChanged', change: 'accepted', agreement });
+      agreements = applyAgreementEvents(agreements, [
+        { type: 'AgreementChanged', change: 'accepted', agreement },
+      ]);
+      const settled = agreementSettlementEvent({
+        projection: context.state.world,
+        ref: agreementId,
+        reason: 'agreement-leg',
+        transfers: [{ from: loserId, to: winnerId, amount: amountCents }],
+        requestId: `${context.requestId}:game:${agreementId}`,
+        simulationId: context.manifest.simulationId,
+        nextSequence: context.state.worldSequence + worldEvents.length + 1,
+      });
+      if (!settled.accepted) return refuse(`gathering:settlement:${settled.reason}`);
+      worldEvents.push(settled.event);
+    } else {
+      const dueAt = now;
+      const agreement = acceptedAgreement({
+        id: agreementId,
+        loserId,
+        winnerId,
+        amountCents,
+        due: dueAt,
+        at: now,
+        text,
+        expiresAt: now + rules.defaultProposalMs,
+      });
+      const obligation: Obligation = {
+        id: `${agreementId}.1`,
+        source: { kind: 'agreement', id: agreementId },
+        debtorId: loserId,
+        creditorId: winnerId,
+        content: { kind: 'money', amountCents },
+        dueAt,
+        graceUntil: dueAt + rules.graceMs,
+        status: 'open',
+        createdAt: now,
+      };
+      events.push(
+        { type: 'AgreementChanged', change: 'accepted', agreement },
+        { type: 'ObligationChanged', change: 'created', obligation },
+      );
+      agreements = applyAgreementEvents(agreements, [
+        { type: 'AgreementChanged', change: 'accepted', agreement },
+        { type: 'ObligationChanged', change: 'created', obligation },
+      ]);
+    }
+  }
+  return commit(
+    'feature.activity-play',
+    {
+      worldEvents,
+      agreementEvents: events,
+    },
+    {
+      gathering,
+      result,
+      rule: leisureRulesOf(context.state.world),
+    },
+  );
+}
+
+const OPERATIONS: Readonly<
+  Record<LeisureFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
+> = {
+  'activity.open': activityOpen,
+  'activity.join': activityJoin,
+  'activity.leave': activityLeave,
+  'activity.play': activityPlay,
+};
+
+export function runLeisureFeatureOperation(
+  operation: LeisureFeatureOperation,
+  context: FeatureOperationContext,
+): FeatureOperationOutcome {
+  return OPERATIONS[operation](context);
+}

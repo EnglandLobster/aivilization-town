@@ -35,6 +35,7 @@ import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicG
 import { applyReliefAction } from '../publicRelief';
 import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
 import { applyStateOwnedGovernanceTerms } from '../stateOwned';
+import { writeTownRule } from '../townRules';
 import { applyTransitAction } from '../publicTransit';
 import { applyServicesAction } from '../publicServices';
 import { applyLogisticsAction } from '../residentLogistics';
@@ -436,6 +437,9 @@ export function applyResidentPublicGovernanceProjection(
           },
         });
       }
+    } else if (p.action.kind === 'set-town-rule') {
+      if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
+      next = writeTownRule(next, p.action.terms, first.at, actorId);
     } else if (p.action.kind === 'set-state-owned') {
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
       next = applyStateOwnedGovernanceTerms(w, p.action.terms, first.at, actorId);

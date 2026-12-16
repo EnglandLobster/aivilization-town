@@ -645,6 +645,7 @@ export const G2_FEATURE_KEYS = [
   'childhood-v1',
   'life-course-aging-v2',
   'resident-memory-v2',
+  'gathering-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -686,6 +687,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('life-course-aging-v2', 'gen2.aging', []),
   // Resident memory: scenario read-side, append-only remember/recall, sleep consolidation.
   g2('resident-memory-v2', 'gen2.memory', []),
+  // Scheduled social activities (square dancing, walks) and small-stake card tables.
+  g2('gathering-v1', 'gen2.activities', ['agreements-v1']),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

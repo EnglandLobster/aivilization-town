@@ -285,6 +285,30 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'As the seller, refund the unused remainder of a card you sold.',
     '{"cardId": text}',
   ),
+  w2bOperation(
+    'activity.open',
+    'gathering-v1',
+    'Schedule a social activity (free or a small-stake card table) at the place you are standing in.',
+    '{"title": text, "startsAt"?: number, "durationMs"?: number, "visibility"?: "public"|"invited", "inviteeIds"?: [text], "game"?: {"stakeCents": integer}}',
+  ),
+  w2bOperation(
+    'activity.join',
+    'gathering-v1',
+    'Join a gathering at its place, reserving your body time until it ends.',
+    '{"gatheringId": text}',
+  ),
+  w2bOperation(
+    'activity.leave',
+    'gathering-v1',
+    'Leave a gathering early and release the time you reserved.',
+    '{"gatheringId": text}',
+  ),
+  w2bOperation(
+    'activity.play',
+    'gathering-v1',
+    'Settle the card table you are attending: random draw plus practice decides one winner and the zero-sum result.',
+    '{"gatheringId": text}',
+  ),
   // appointments-v1: listed only where the town was founded with the policy.
   w2bOperation(
     'appointment.propose',

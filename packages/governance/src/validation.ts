@@ -24,6 +24,7 @@ import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertPublicCommonsRuleTerms,
   assertPublicLandTenureTerms,
+  assertPublicTownRuleTerms,
   assertPublicSectorTaxTerms,
   assertPublicStateOwnedTerms,
 } from './publicParameters';
@@ -263,6 +264,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-sector-tax',
           'set-land-tenure',
           'set-commons-rules',
+          'set-town-rule',
           'set-state-owned',
         ].includes(a),
       ),
@@ -534,6 +536,16 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(a.expectedRevision >= 1);
     try {
       assertPublicCommonsRuleTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-town-rule') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      assertPublicTownRuleTerms(a.terms);
     } catch {
       require(false);
     }

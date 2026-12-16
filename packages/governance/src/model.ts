@@ -21,6 +21,7 @@ import type { OfficeChecks, OfficeScale } from './offices';
 import type {
   PublicCommonsRuleTerms,
   PublicLandTenureTerms,
+  PublicTownRuleTerms,
   PublicSectorTaxTerms,
   PublicStateOwnedTerms,
 } from './publicParameters';
@@ -208,6 +209,12 @@ export type PublicAction =
       readonly kind: 'set-commons-rules';
       readonly expectedRevision: number;
       readonly terms: PublicCommonsRuleTerms;
+    }
+  | {
+      /** One generic town-rule entry (rule id and structured value). */
+      readonly kind: 'set-town-rule';
+      readonly expectedRevision: number;
+      readonly terms: PublicTownRuleTerms;
     }
   | {
       /**

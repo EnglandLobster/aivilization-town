@@ -3,6 +3,7 @@ import {
   assertServiceEffect,
   assertServiceOffer,
   assertServiceOrder,
+  assertStandingServiceConsent,
   type ServiceOrder,
 } from './index';
 
@@ -185,6 +186,115 @@ describe('services S5 decisions and use-right calendar', () => {
       at: 50,
     });
     expect(expiredAtDeadline.ok && expiredAtDeadline.order.status === 'expired').toBe(true);
+  });
+
+  test('standing consent validates per-hour pricing, capacity and max limits', () => {
+    const useRight = {
+      kind: 'use-right',
+      asset: { kind: 'space', id: 'teahouse' },
+      from: 0,
+      to: 1_000_000,
+      capacityUnits: 4,
+    } as const;
+    const valid = {
+      version: 'standing-consent-v1',
+      pricing: 'per-hour',
+      unitPriceCents: 1_200,
+      capacity: 4,
+      maxHours: 8,
+    } as const;
+    expect(() => assertStandingServiceConsent(valid, useRight)).not.toThrow();
+    expect(() =>
+      assertStandingServiceConsent(valid, {
+        kind: 'knowledge-access',
+        artifact: { kind: 'artifact', id: 'a1' },
+        mode: 'class',
+      }),
+    ).toThrow(/per-hour-needs-use-right/u);
+    expect(() => assertStandingServiceConsent({ ...valid, capacity: 0 }, useRight)).toThrow(
+      /capacity/u,
+    );
+    expect(() => assertStandingServiceConsent({ ...valid, maxHours: 0 }, useRight)).toThrow(
+      /max-hours/u,
+    );
+    expect(() => assertStandingServiceConsent({ ...valid, unitPriceCents: 0 }, useRight)).toThrow(
+      /price/u,
+    );
+    expect(() =>
+      assertServiceOffer({
+        version: 'service-orders-v1',
+        offerId: 'offer-standing-invalid',
+        providerId: 'bing',
+        effect: useRight,
+        priceCents: 1_200,
+        active: true,
+        createdAt: 5,
+        standingConsent: { ...valid, pricing: 'per-order', maxUnits: 0 },
+      }),
+    ).toThrow(/max-units/u);
+  });
+
+  test('capacity slots share one pool while exclusive grants still conflict', async () => {
+    const { conflictingUseRight, nextUseRightCapacitySlot, assertServiceUseRightGrant } =
+      await import('./decision');
+    const asset = { kind: 'space' as const, id: 'teahouse' };
+    const base = {
+      orderId: 'so-1',
+      asset,
+      customerId: 'jia',
+      providerId: 'bing',
+      from: 100,
+      to: 200,
+      grantedAt: 100,
+      status: 'active' as const,
+    };
+    const first = { ...base, grantId: 'g1', capacitySlot: 1, capacityTotal: 2 };
+    expect(() => assertServiceUseRightGrant(first)).not.toThrow();
+    expect(() =>
+      assertServiceUseRightGrant({ ...base, grantId: 'g-bad', capacitySlot: 1 }),
+    ).toThrow(/capacity-pair/u);
+    expect(() =>
+      assertServiceUseRightGrant({ ...base, grantId: 'g-bad', capacitySlot: 3, capacityTotal: 2 }),
+    ).toThrow(/capacity-slot/u);
+    expect(nextUseRightCapacitySlot([first], { asset, from: 150, to: 250, capacity: 2 })).toEqual({
+      ok: true,
+      slot: 2,
+    });
+    const second = { ...base, grantId: 'g2', capacitySlot: 2, capacityTotal: 2, customerId: 'yi' };
+    expect(
+      nextUseRightCapacitySlot([first, second], { asset, from: 150, to: 250, capacity: 2 }),
+    ).toEqual({ ok: false, reason: 'service:capacity-full' });
+    expect(nextUseRightCapacitySlot([first], { asset, from: 150, to: 250, capacity: 3 })).toEqual({
+      ok: false,
+      reason: 'service:use-right-conflict:g1',
+    });
+    expect(
+      nextUseRightCapacitySlot([{ ...base, grantId: 'exclusive' }], {
+        asset,
+        from: 150,
+        to: 250,
+        capacity: 2,
+      }),
+    ).toEqual({ ok: false, reason: 'service:use-right-conflict:exclusive' });
+    expect(
+      conflictingUseRight([first], {
+        asset,
+        from: 150,
+        to: 250,
+        capacitySlot: 2,
+        capacityTotal: 2,
+      }),
+    ).toBeUndefined();
+    expect(
+      conflictingUseRight([first], {
+        asset,
+        from: 150,
+        to: 250,
+        capacitySlot: 1,
+        capacityTotal: 2,
+      })?.grantId,
+    ).toBe('g1');
+    expect(conflictingUseRight([first, second], { asset, from: 150, to: 250 })?.grantId).toBe('g1');
   });
 
   test('use rights are exclusive per asset and cover only their window', async () => {

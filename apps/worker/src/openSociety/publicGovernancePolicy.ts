@@ -39,6 +39,8 @@ export function presetPublicOffices(
     logistics?: boolean;
     /** town-courts-v1: an elected judge rules on cases; the mayor sets the court's terms. */
     courts?: boolean;
+    /** Generic town-rule entries: the mayor sets named rule values. */
+    townRules?: boolean;
   },
   roster: readonly PublicOffice[] = requireInstitutionTerms(TOWN_DEFINITION_V0, 'offices'),
 ): PublicOffice[] {
@@ -50,6 +52,7 @@ export function presetPublicOffices(
     services: options.services === true,
     logistics: options.logistics === true,
     courts: options.courts === true,
+    townRules: options.townRules === true,
   });
 }
 
@@ -79,6 +82,8 @@ export function seedPublicGovernance(
     sectorTax?: boolean;
     /** state-owned-v1 (gen2): the electorate and mayor govern state-owned utility enterprises. */
     stateOwned?: boolean;
+    /** Generic town-rule entries (rule id + value). */
+    townRules?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
   definition: TownDefinition = TOWN_DEFINITION_V0,
@@ -101,6 +106,7 @@ export function seedPublicGovernance(
         'set-procedure',
         'invalidate-decision',
         ...(options.sectorTax === true ? (['set-sector-tax'] as const) : []),
+        ...(options.townRules === true ? (['set-town-rule'] as const) : []),
         ...(options.stateOwned === true ? (['set-state-owned'] as const) : []),
       ],
     },

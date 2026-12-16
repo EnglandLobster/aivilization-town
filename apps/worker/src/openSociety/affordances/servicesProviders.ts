@@ -14,6 +14,7 @@ import {
   readW3CityProjection,
   industryUseSpaceConfigOf,
   charterSuspendsActor,
+  enterprisePartyId,
   parseEnterprisePartyId,
 } from '@aivilization/world';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
@@ -202,6 +203,20 @@ function useRightAssetLabel(
   return `设备批次（${asset.id}）`;
 }
 
+function standingVenueLocation(
+  c: AffordanceContext,
+  asset: { readonly kind: string; readonly id: string },
+): string | undefined {
+  if (asset.kind !== 'space') return undefined;
+  const world = c.state.world;
+  if (world.locations[asset.id] !== undefined) return asset.id;
+  const firm = world.enterprises[asset.id];
+  if (firm !== undefined && firm.status === 'active') return firm.placeId;
+  const building = world.premises?.buildings[asset.id];
+  if (building !== undefined && building.status === 'operational') return building.locationId;
+  return undefined;
+}
+
 function findLocationId(c: AffordanceContext, text: string | undefined): string | undefined {
   if (text === undefined) return undefined;
   const world = c.state.world;
@@ -362,6 +377,60 @@ export const servicesProvider: AffordanceProvider = {
                 notes: `出租场地 ${firm.placeId}`,
               }),
           });
+        const venueTables = def?.w2b?.commerce?.venueTables;
+        if (firm.placeId !== undefined && venueTables !== undefined) {
+          const alreadyStanding = Object.values(services.offers).some(
+            (offer) =>
+              offer.active &&
+              offer.standingConsent?.pricing === 'per-hour' &&
+              offer.effect.kind === 'use-right' &&
+              offer.effect.asset.kind === 'space' &&
+              offer.effect.asset.id === firm.placeId &&
+              (offer.providerId === firm.enterpriseId ||
+                offer.providerAccount?.id === firm.enterpriseId),
+          );
+          if (!alreadyStanding) {
+            const parcels = def?.w3?.landGrant?.parcels ?? def?.w1?.land.parcels ?? [];
+            const parcel = parcels.find(
+              (entry) => entry.parcelId === `parcel-e-${firm.enterpriseId}`,
+            );
+            const areaSqm = parcel?.areaSqm ?? 2_400;
+            const tables = Math.max(
+              1,
+              Math.min(venueTables.maxTables, Math.floor(areaSqm / venueTables.areaPerTable)),
+            );
+            const placeName = world.locations[firm.placeId]?.name ?? firm.placeId;
+            const standingPlaceId = firm.placeId;
+            out.push({
+              identity: ['service-offer-hourly-venue', firm.placeId],
+              snapshot: [firm.enterpriseId, tables, venueTables.maxHours],
+              label: `在「${firm.name}」开设按小时收费的场地（${placeName}，按台计费，最多 ${tables} 台，每次最多 ${venueTables.maxHours} 小时）：amount=每台每小时价格（元），text=场地名（如牌桌、茶座）`,
+              needs: 'amount',
+              asks: ['text'],
+              call: ({ amountCents, text }) =>
+                feature('service.offer', {
+                  providerId: enterprisePartyId(firm.enterpriseId),
+                  effect: {
+                    kind: 'use-right',
+                    asset: { kind: 'space', id: standingPlaceId },
+                    from: now,
+                    to: now + 30 * DAY_MS,
+                    capacityUnits: tables,
+                  },
+                  price: amountCents / 100,
+                  notes:
+                    text !== undefined && text.trim() !== '' ? text.trim() : `${firm.name}牌桌`,
+                  standingConsent: {
+                    version: 'standing-consent-v1',
+                    pricing: 'per-hour',
+                    unitPriceCents: amountCents,
+                    capacity: tables,
+                    maxHours: venueTables.maxHours,
+                  },
+                }),
+            });
+          }
+        }
       }
       for (const locationId of ownedHomeLocations(c))
         out.push({
@@ -510,11 +579,62 @@ export const servicesProvider: AffordanceProvider = {
       const out: Affordance[] = [];
       const services = serviceStateOf(world);
 
-      // 1. Public use-right offers from other providers.
+      // 1a. Standing per-hour venue offers: pay by the hour for a free table/seat now, from the
+      // place itself (the order requires the customer to be there).
+      const actorAtPlace = (placeId: string): boolean =>
+        world.agents[c.actorId]?.locationId === placeId &&
+        world.transitByAgent?.[c.actorId] === undefined;
+      for (const offer of Object.values(services.offers)
+        .filter((entry) => {
+          if (
+            !entry.active ||
+            entry.standingConsent?.pricing !== 'per-hour' ||
+            entry.effect.kind !== 'use-right' ||
+            actsFor(c, entry.providerId)
+          )
+            return false;
+          const placeId = standingVenueLocation(c, entry.effect.asset);
+          return placeId === undefined || actorAtPlace(placeId);
+        })
+        .sort((left, right) => left.offerId.localeCompare(right.offerId, 'en'))
+        .slice(0, 4)) {
+        const effect = offer.effect;
+        const consent = offer.standingConsent;
+        if (effect.kind !== 'use-right' || consent === undefined) continue;
+        const providerFirmId = offer.providerAccount?.id;
+        const providerName =
+          (providerFirmId === undefined ? undefined : world.enterprises[providerFirmId]?.name) ??
+          world.enterprises[offer.providerId]?.name ??
+          nameOf(c, offer.providerId);
+        const venueLabel =
+          offer.notes !== undefined && offer.notes.trim() !== ''
+            ? offer.notes.trim()
+            : useRightAssetLabel(effect.asset, c);
+        out.push({
+          identity: ['service-order-hourly-offer', offer.offerId],
+          snapshot: [
+            offer.createdAt,
+            consent.unitPriceCents,
+            consent.capacity ?? 1,
+            consent.maxHours ?? 0,
+          ],
+          unitPriceCents: consent.unitPriceCents,
+          ...(consent.maxHours === undefined ? {} : { availableQuantity: consent.maxHours }),
+          needs: 'quantity',
+          label: `租用「${venueLabel}」按小时（${providerName}，${yuanText(consent.unitPriceCents)}/小时，${consent.capacity ?? 1} 台位${consent.maxHours === undefined ? '' : `，每次最多 ${consent.maxHours} 小时`}）：quantity=小时数，直接下单`,
+          call: ({ quantity }) =>
+            feature('service.order', { offerId: offer.offerId, hours: quantity }),
+        });
+      }
+
+      // 1b. Public use-right offers from other providers (ordinary fixed-window rentals).
       for (const offer of Object.values(services.offers)
         .filter(
           (entry) =>
-            entry.active && entry.providerId !== c.actorId && entry.effect.kind === 'use-right',
+            entry.active &&
+            entry.providerId !== c.actorId &&
+            entry.effect.kind === 'use-right' &&
+            entry.standingConsent?.pricing !== 'per-hour',
         )
         .sort((left, right) => left.offerId.localeCompare(right.offerId, 'en'))
         .slice(0, 6)) {

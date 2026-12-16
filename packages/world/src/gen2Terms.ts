@@ -2,6 +2,7 @@ import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
 import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
+import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society';
 
 /**
  * The generation-2 part of a town definition (`gen2`), owner decision 2026-12-12.
@@ -585,6 +586,7 @@ export type Gen2Terms = {
   readonly childhood?: ChildhoodTerms;
   readonly aging?: { readonly version: 'life-course-aging-v2' };
   readonly memory?: { readonly version: 'resident-memory-v2' };
+  readonly activities?: GatheringTerms;
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
   /**
@@ -620,6 +622,7 @@ export const GEN2_TERM_CLAUSES = [
   'childhood',
   'aging',
   'memory',
+  'activities',
   'stateOwned',
   'governance',
   'recurringPayments',
@@ -874,6 +877,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
   if (terms.needs !== undefined) assertLivingNeeds(terms.needs);
   if (terms.standingCrops !== undefined) assertStandingCropsTerms(terms.standingCrops);
+  if (terms.activities !== undefined) assertGatheringTerms(terms.activities);
   if (terms.stateOwned !== undefined) assertStateOwnedTerms(terms.stateOwned);
   if (terms.governance !== undefined) {
     const g = terms.governance;

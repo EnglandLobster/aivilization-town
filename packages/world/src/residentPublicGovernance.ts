@@ -74,6 +74,7 @@ import type {
 import { decideTransitAction } from './publicTransit';
 import { decideLandTenureAction } from './handlers/landTenure';
 import { decideCommonsRuleAction } from './handlers/commons';
+import { decideTownRuleAction } from './townRules';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideServicesAction } from './publicServices';
@@ -342,6 +343,10 @@ function decidePublicEffects(
   }
   if (action.kind === 'set-commons-rules') {
     const d = decideCommonsRuleAction(input.projection, proposal);
+    if (!d.accepted) return { accepted: false, reason: d.reason };
+  }
+  if (action.kind === 'set-town-rule') {
+    const d = decideTownRuleAction(input.projection, proposal);
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
   if (action.kind === 'set-state-owned') {

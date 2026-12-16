@@ -154,6 +154,24 @@ export type ServiceAccount = {
   readonly id: string;
 };
 
+export const STANDING_SERVICE_CONSENT_VERSION = 'standing-consent-v1' as const;
+
+/**
+ * Standing consent (`standing-consent-v1`): publishing the offer is the provider's prior
+ * agreement to any order inside its written price, capacity, duration and availability window.
+ * Per-hour pricing is only meaningful for a `use-right` effect; per-order pricing covers a fixed
+ * service order. The provider still chooses the price, capacity and terms when publishing.
+ */
+export type StandingServiceConsent = {
+  readonly version: typeof STANDING_SERVICE_CONSENT_VERSION;
+  readonly pricing: 'per-order' | 'per-hour';
+  readonly unitPriceCents: number;
+  /** Simultaneous capacity units (seats / tables) on one asset across overlapping grants. */
+  readonly capacity?: number;
+  readonly maxHours?: number;
+  readonly maxUnits?: number;
+};
+
 export type ServiceOffer = {
   readonly version: typeof SERVICE_ORDERS_VERSION;
   readonly offerId: string;
@@ -162,6 +180,7 @@ export type ServiceOffer = {
   readonly effect: ServiceEffect;
   readonly priceCents: number;
   readonly maxOrders?: number;
+  readonly standingConsent?: StandingServiceConsent;
   readonly active: boolean;
   readonly createdAt: number;
   readonly notes?: string;
@@ -179,6 +198,7 @@ export type ServiceOrder = {
   readonly customerId: string;
   readonly providerId: string;
   readonly providerAccount?: ServiceAccount;
+  readonly offerId?: string;
   readonly effect: ServiceEffect;
   readonly priceTerms: ServicePaymentTerms;
   readonly deadline?: number;
@@ -479,6 +499,41 @@ export function assertServiceOffer(offer: ServiceOffer): void {
   if (!isTime(offer.createdAt)) throw new Error('invalid-service-offer:created-at');
   if (offer.notes !== undefined && typeof offer.notes !== 'string')
     throw new Error('invalid-service-offer:notes');
+  if (offer.standingConsent !== undefined)
+    assertStandingServiceConsent(offer.standingConsent, offer.effect);
+}
+
+export function assertStandingServiceConsent(
+  consent: StandingServiceConsent,
+  effect: ServiceEffect,
+): void {
+  if (!isRecord(consent) || consent.version !== STANDING_SERVICE_CONSENT_VERSION)
+    throw new Error('invalid-standing-consent:version');
+  if (consent.pricing !== 'per-order' && consent.pricing !== 'per-hour')
+    throw new Error('invalid-standing-consent:pricing');
+  if (
+    !isFinite(consent.unitPriceCents) ||
+    consent.unitPriceCents <= 0 ||
+    !Number.isSafeInteger(consent.unitPriceCents)
+  )
+    throw new Error('invalid-standing-consent:price');
+  if (
+    consent.capacity !== undefined &&
+    (!Number.isSafeInteger(consent.capacity) || consent.capacity < 1)
+  )
+    throw new Error('invalid-standing-consent:capacity');
+  if (
+    consent.maxHours !== undefined &&
+    (!Number.isSafeInteger(consent.maxHours) || consent.maxHours < 1)
+  )
+    throw new Error('invalid-standing-consent:max-hours');
+  if (
+    consent.maxUnits !== undefined &&
+    (!Number.isSafeInteger(consent.maxUnits) || consent.maxUnits < 1)
+  )
+    throw new Error('invalid-standing-consent:max-units');
+  if (consent.pricing === 'per-hour' && effect.kind !== 'use-right')
+    throw new Error('invalid-standing-consent:per-hour-needs-use-right');
 }
 
 /** Throws `invalid-service-order:<detail>`. */
@@ -510,6 +565,8 @@ export function assertServiceOrder(order: ServiceOrder): void {
     throw new Error('invalid-service-order:revision');
   if (order.agreementId !== undefined && !isName(order.agreementId))
     throw new Error('invalid-service-order:agreement');
+  if (order.offerId !== undefined && !isName(order.offerId))
+    throw new Error('invalid-service-order:offer');
   if (order.obligationIds !== undefined) {
     if (!Array.isArray(order.obligationIds) || order.obligationIds.some((id) => !isName(id)))
       throw new Error('invalid-service-order:obligations');

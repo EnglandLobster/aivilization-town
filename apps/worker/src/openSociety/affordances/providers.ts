@@ -123,6 +123,7 @@ import {
   utilityAndEnvironmentProvider,
 } from './fiscalProviders';
 import { interTownProvider } from './interTownProviders';
+import { leisureProvider } from './leisureProviders';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 
@@ -4059,6 +4060,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   w3KnowledgeAndFranchiseProvider,
   demandCallProvider,
   industryFactoryProvider,
+  leisureProvider,
   answers,
   square,
 ];

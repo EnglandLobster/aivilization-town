@@ -16,6 +16,9 @@ import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/econom
 import {
   applyWorldEvent,
   factoryStateOf,
+  LEISURE_EVENT_TYPES,
+  leisureRulesOf,
+  readLeisureState,
   W2B_COMMERCE_EVENT_TYPES,
   type WorldEvent,
   type WorldProjection,
@@ -124,6 +127,32 @@ export type ObservationTownContext = {
     readonly commodity: string;
     readonly quantity: number;
   }[];
+  /**
+   * `gathering-v1`: read-only leisure facts for the fishbowl (scheduled/held activities and card
+   * results). Present on W2b+ reads only when the town has the leisure sidecar; never a rule
+   * input. Hourly venue offers and orders live in the generic `service-orders-v1` read model.
+   */
+  readonly leisure?: {
+    readonly activities: readonly {
+      readonly gatheringId: string;
+      readonly hostId: string;
+      readonly title: string;
+      readonly placeId: string;
+      readonly startsAt: number;
+      readonly endsAt: number;
+      readonly visibility: string;
+      readonly status: string;
+      readonly attendees: readonly string[];
+      readonly stakeCents?: number;
+      readonly winnerId?: string;
+      readonly deltas?: Readonly<Record<string, number>>;
+    }[];
+    readonly gameHours: Readonly<Record<string, number>>;
+    readonly rule?: {
+      readonly mode: string;
+      readonly maxStakeCents: number;
+    };
+  };
   /**
    * `observation-facts-v6` only: the boundary flows read as financial-account subjects (BoP v4).
    * Absent in v1–v5 reads, whose context bytes stay as they were.
@@ -827,6 +856,46 @@ function translateJournal(
       : [...localProduction.entries()]
           .map(([commodity, quantity]) => ({ commodity, quantity }))
           .sort((a, b) => a.commodity.localeCompare(b.commodity));
+  const leisureState = readsW2b(format) ? readLeisureState(closingState.world) : undefined;
+  const leisureRule = leisureState === undefined ? undefined : leisureRulesOf(closingState.world);
+  const leisureExport =
+    leisureState === undefined
+      ? undefined
+      : {
+          activities: Object.values(leisureState.gatherings)
+            .sort(
+              (left, right) =>
+                left.startsAt - right.startsAt ||
+                left.gatheringId.localeCompare(right.gatheringId, 'en'),
+            )
+            .map((gathering) => ({
+              gatheringId: gathering.gatheringId,
+              hostId: gathering.hostId,
+              title: gathering.title,
+              placeId: gathering.placeId,
+              startsAt: gathering.startsAt,
+              endsAt: gathering.endsAt,
+              visibility: gathering.visibility,
+              status: gathering.status,
+              attendees: gathering.attendees.map((attendee) => attendee.residentId),
+              ...(gathering.game === undefined ? {} : { stakeCents: gathering.game.stakeCents }),
+              ...(gathering.result === undefined
+                ? {}
+                : {
+                    winnerId: gathering.result.winnerId,
+                    deltas: Object.fromEntries(
+                      gathering.result.players.map((player) => [
+                        player.residentId,
+                        player.deltaCents,
+                      ]),
+                    ),
+                  }),
+            })),
+          gameHours: { ...leisureState.gameHours },
+          ...(leisureRule === undefined
+            ? {}
+            : { rule: { mode: leisureRule.mode, maxStakeCents: leisureRule.maxStakeCents } }),
+        };
   const popEnd = Object.keys(closingState.residents).length;
   const composition = createEconomicCompositionPayload({
     projection: closingState.world,
@@ -881,6 +950,7 @@ function translateJournal(
         .sort(),
       publicOccupationNames: publicOccupations,
       ...(production === undefined ? {} : { localProduction: production }),
+      ...(leisureExport === undefined ? {} : { leisure: leisureExport }),
       ...(readsW4(format) ? { financialAccount: financialAccountOfFlows(facts) } : {}),
       ignored: {
         total: Object.values(ignored).reduce((total, count) => total + count, 0),
@@ -1208,6 +1278,7 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
   if (readsW2a(format) && isW2aObservedType(type)) return true;
   if (readsW2b(format) && isW2bObservedType(type)) return true;
   if (readsW2b(format) && W2B_COMMERCE_TYPES.has(type)) return true;
+  if (readsW2b(format) && LEISURE_TYPES.has(type)) return true;
   if (readsW3(format) && (isW3ObservedType(type) || BANK_LOAN_TYPES.has(type))) return true;
   if (readsW4(format) && isW4ObservedType(type)) return true;
   if (format === 'observation-facts-v7' && isInterTownObservedType(type)) return true;
@@ -1346,6 +1417,9 @@ function translateWorldEvent(
     translateCommerceFreedom(context, type, payload, origin);
     return undefined;
   }
+  // `gathering-v1` facts themselves move no money or ownership; card settlements arrive as ordinary
+  // agreement settlements above. Recognition here keeps them out of `untranslated`.
+  if (readsW2b(context.format) && LEISURE_TYPES.has(type)) return undefined;
   switch (type) {
     case 'FactoryBatchStarted':
     case 'FactoryBatchInterrupted':
@@ -1645,6 +1719,7 @@ function translatePublicGovernance(
 
 /** The commercial-freedom facts (W2b integration) that read as v4 trades; the rest carry no fact. */
 const W2B_COMMERCE_TYPES: ReadonlySet<string> = new Set(W2B_COMMERCE_EVENT_TYPES);
+const LEISURE_TYPES: ReadonlySet<string> = new Set(LEISURE_EVENT_TYPES);
 
 /** The paying and paid parties of a balanced transfer, read from its entries. */
 function transferParties(

@@ -40,6 +40,9 @@ export type ServiceUseRightGrant = {
   readonly from: number;
   readonly to: number;
   readonly capacityUnits?: number;
+  /** Standing venue capacity: one occupied unit among `capacityTotal` over this interval. */
+  readonly capacitySlot?: number;
+  readonly capacityTotal?: number;
   readonly recurrence?: UseRightRecurrence;
   readonly restrictions?: readonly string[];
   readonly grantedAt: number;
@@ -98,7 +101,11 @@ export function useRightWindowsOverlap(
   return a.startMinuteOfDay < b.endMinuteOfDay && b.startMinuteOfDay < a.endMinuteOfDay;
 }
 
-/** The active grant that already occupies `asset` in the candidate's window, if any. */
+/**
+ * The active grant that already occupies `asset` in the candidate's window, if any. Grants with
+ * `capacityTotal`/`capacitySlot` share a finite pool of slots; a guarantee without capacity terms
+ * remains exclusive, and a differently sized or slot-colliding pool conflicts.
+ */
 export function conflictingUseRight(
   grants: readonly ServiceUseRightGrant[],
   candidate: {
@@ -106,16 +113,62 @@ export function conflictingUseRight(
     readonly from: number;
     readonly to: number;
     readonly recurrence?: UseRightRecurrence;
+    readonly capacitySlot?: number;
+    readonly capacityTotal?: number;
   },
   exceptGrantId?: string,
 ): ServiceUseRightGrant | undefined {
-  return grants.find(
+  const overlapping = grants.filter(
     (grant) =>
       grant.status === 'active' &&
       grant.grantId !== exceptGrantId &&
       sameServiceAsset(grant.asset, candidate.asset) &&
       useRightWindowsOverlap(grant, candidate),
   );
+  if (candidate.capacityTotal === undefined || candidate.capacitySlot === undefined)
+    return overlapping[0];
+  if (overlapping.length >= candidate.capacityTotal) return overlapping[0];
+  return overlapping.find(
+    (grant) =>
+      grant.capacityTotal === undefined ||
+      grant.capacitySlot === undefined ||
+      grant.capacityTotal !== candidate.capacityTotal ||
+      grant.capacitySlot === candidate.capacitySlot,
+  );
+}
+
+/** Allocate the lowest free capacity slot for a standing use-right, or why none is free. */
+export function nextUseRightCapacitySlot(
+  grants: readonly ServiceUseRightGrant[],
+  candidate: {
+    readonly asset: ServiceAssetRef;
+    readonly from: number;
+    readonly to: number;
+    readonly recurrence?: UseRightRecurrence;
+    readonly capacity: number;
+  },
+  exceptGrantId?: string,
+): { readonly ok: true; readonly slot: number } | { readonly ok: false; readonly reason: string } {
+  if (!Number.isSafeInteger(candidate.capacity) || candidate.capacity < 1)
+    return { ok: false, reason: 'service:capacity-invalid' };
+  const overlapping = grants.filter(
+    (grant) =>
+      grant.status === 'active' &&
+      grant.grantId !== exceptGrantId &&
+      sameServiceAsset(grant.asset, candidate.asset) &&
+      useRightWindowsOverlap(grant, candidate),
+  );
+  for (const grant of overlapping)
+    if (
+      grant.capacityTotal === undefined ||
+      grant.capacitySlot === undefined ||
+      grant.capacityTotal !== candidate.capacity
+    )
+      return { ok: false, reason: `service:use-right-conflict:${grant.grantId}` };
+  const used = new Set(overlapping.map((grant) => grant.capacitySlot));
+  for (let slot = 1; slot <= candidate.capacity; slot += 1)
+    if (!used.has(slot)) return { ok: true, slot };
+  return { ok: false, reason: 'service:capacity-full' };
 }
 
 /** Whether the grant's time window (and recurrence, when present) covers `at`. */
@@ -173,6 +226,17 @@ export function assertServiceUseRightGrant(grant: ServiceUseRightGrant): void {
   if (!isSafeTime(grant.grantedAt)) throw new Error('invalid-service-use-right:granted-at');
   if (!['active', 'expired', 'revoked'].includes(grant.status))
     throw new Error('invalid-service-use-right:status');
+  if ((grant.capacitySlot === undefined) !== (grant.capacityTotal === undefined))
+    throw new Error('invalid-service-use-right:capacity-pair');
+  if (grant.capacitySlot !== undefined && grant.capacityTotal !== undefined) {
+    if (
+      !Number.isSafeInteger(grant.capacitySlot) ||
+      !Number.isSafeInteger(grant.capacityTotal) ||
+      grant.capacitySlot < 1 ||
+      grant.capacitySlot > grant.capacityTotal
+    )
+      throw new Error('invalid-service-use-right:capacity-slot');
+  }
 }
 
 /** Whether the grant's declared status is active and `at` lies inside its covered time. */

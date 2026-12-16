@@ -111,6 +111,11 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ],
   },
   {
+    key: 'leisure',
+    plain: '日常休闲：按小时收费的场地、晚饭后广场活动与带小输赢的牌局',
+    members: ['activity.*'],
+  },
+  {
     key: 'network',
     plain: '人际：当面交换名片、引荐、署名声明与回应、场所告示',
     members: ['appointment.*', 'contacts.*', 'introduction.*', 'attestation.*', 'notice.*'],

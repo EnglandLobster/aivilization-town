@@ -21,6 +21,7 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
+import { isLeisureFeatureOperation, runLeisureFeatureOperation } from './leisureFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
 import {
@@ -4469,6 +4470,25 @@ export class OpenSocietyRuntime {
         request.requestId,
         () =>
           runW2bFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
+        fingerprint,
+      );
+    }
+    if (isLeisureFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runLeisureFeatureOperation(operation, {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,

@@ -252,6 +252,7 @@ export const OFFICE_ACTION_KINDS = [
   'set-sector-tax',
   'set-land-tenure',
   'set-commons-rules',
+  'set-town-rule',
   'set-state-owned',
   'rule-case',
 ] as const satisfies readonly PublicAction['kind'][];
@@ -482,6 +483,7 @@ export type OfficeLevers = {
   readonly services: boolean;
   readonly logistics: boolean;
   readonly courts: boolean;
+  readonly townRules?: boolean;
   readonly immigration: boolean;
   /**
    * agreements-v1 (gen2): the town's cases, which an elected judge rules (`rule-case`) without the
@@ -498,6 +500,7 @@ const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyo
   'set-logistics': 'logistics',
   'set-courts': 'courts',
   'rule-case': 'courts',
+  'set-town-rule': 'townRules',
   'set-immigration': 'immigration',
 };
 /** The levers a public authority's grant (and the town's immigration) make available. */
@@ -509,6 +512,7 @@ export function officeLeversOf(s: PublicGovernanceState, immigration: boolean): 
     services: !!s.grant.services,
     logistics: !!s.grant.logistics,
     courts: !!s.grant.courts,
+    townRules: s.grant.actions.includes('set-town-rule'),
     immigration,
   };
 }
@@ -584,6 +588,9 @@ export function enablePublicOfficesAuthority(
     ...(input.immigration ? (['set-immigration'] as const) : []),
     ...(held.has('set-commons-rules') && !s.grant.actions.includes('set-commons-rules')
       ? (['set-commons-rules'] as const)
+      : []),
+    ...(held.has('set-town-rule') && !s.grant.actions.includes('set-town-rule')
+      ? (['set-town-rule'] as const)
       : []),
     ...(held.has('set-state-owned') && !s.grant.actions.includes('set-state-owned')
       ? (['set-state-owned'] as const)

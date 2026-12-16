@@ -296,6 +296,7 @@ export function standingSetting(
     case 'set-sector-tax':
     case 'set-land-tenure':
     case 'set-commons-rules':
+    case 'set-town-rule':
     case 'set-state-owned': {
       const proposals = w.publicGovernance?.authority.proposals ?? {};
       const acts = w.publicGovernance?.authority.offices?.acts;

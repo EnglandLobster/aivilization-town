@@ -105,6 +105,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/affordances.ts',
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
   'apps/worker/src/openSociety/affordances/servicesProviders.ts',
+  'apps/worker/src/openSociety/affordances/leisureProviders.ts',
 ]);
 
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
@@ -964,6 +965,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
       },
     ],
   },
+  {
+    feature: 'gathering-v1',
+    wave: 'g2',
+    summary:
+      'Free social activities and small-stake card tables at places, with deterministic results and town rule setters.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/leisureProviders.ts',
+        pattern: /feature\('activity\.(?:open|join|play)'/u,
+        note: 'leisureProviders.ts exposes activity.open/join/leave/play in 此地, 广场 and 政务 menus',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/runtime.ts',
+        pattern: /runLeisureFeatureOperation\(/u,
+        note: 'Runtime dispatches gathering-v1 feature operations',
+      },
+    ],
+  },
   // ---- W3 knowledge, patents, custom venues & franchise (Batch 4) ----
   {
     feature: 'knowledge-transfer-v1',
@@ -996,39 +1017,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: PROPERTY_CADENCES_FILE,
         pattern: /patentExpiryFacts\(/u,
         note: 'advanceBlockIICadences moves expired patents into the public domain',
-      },
-    ],
-  },
-  {
-    feature: 'custom-venue-v1',
-    wave: 'w2b',
-    summary: 'Custom venues open on leased premises in 组织 App and accept bookings in 市集 App.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('venue\.(?:open|book)'/u,
-        note: '组织 and 市集 Apps expose venue.open and venue.book handles',
-      },
-    ],
-  },
-  {
-    feature: 'franchise-v1',
-    wave: 'w3',
-    summary:
-      'Format registration, bilateral franchise agreements, sign posting/withdrawal cadence, and royalty settlement in 组织 App.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /feature\('franchise\.(?:agree|sign|royalty)'/u,
-        note: '组织 App exposes format.register and franchise.agree/sign/royalty handles',
-      },
-      {
-        kind: 'cadence',
-        file: PROPERTY_CADENCES_FILE,
-        pattern: /franchiseSignWithdrawalFacts\(/u,
-        note: 'advanceBlockIICadences withdraws expired franchise signs automatically',
       },
     ],
   },
@@ -1598,6 +1586,18 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
     feature: 'craft-mastery-v1',
     auditRef: 'P1-2',
     summary: '按 ROI 暂不做：手艺精通等级；熟练度只保留一种（work-proficiency-v1）。',
+  },
+  {
+    feature: 'custom-venue-v1',
+    auditRef: 'line4-leisure',
+    summary:
+      '按 ROI 暂不做：二代由通用按时收费场地服务（service-orders-v1 的 standing-consent-v1 + 按小时定价 + 台位容量）承担棋牌室/茶馆/理发等场地；旧 V2b 镇与档案保留 custom-venue-v1。',
+  },
+  {
+    feature: 'franchise-v1',
+    auditRef: 'line4-leisure',
+    summary:
+      '随 custom-venue-v1 退出二代：加盟招牌要挂在自营场所、提成按场所预约营收算，二代没有 custom-venue 门店；旧 V3 定义与档案保留业态模板、加盟协议、挂牌撤牌与提成。',
   },
 ];
 

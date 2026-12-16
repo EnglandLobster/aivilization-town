@@ -42,7 +42,8 @@ import './w4TaxObservation';
 // none). Each returns `undefined` for every type outside its own family (Z2).
 import './interTownTradeApplier';
 import './interTownMigrationApplier';
-// gen2 (agreements-v1, clinic-care, standing-crops-v1, outwork):
+// gen2 (agreements-v1, clinic-care, standing-crops-v1, outwork-v1, gatherings):
+import './leisureApplier';
 import './agreementSettlement';
 import './clinicCareApplier';
 import './gen2DomainApplier';

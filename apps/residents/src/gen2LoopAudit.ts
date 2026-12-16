@@ -49,6 +49,7 @@ import { GEN2_DEMAND_LOOPS } from './gen2DemandLoops';
 import { GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS } from './gen2DemandAccountsServiceLoops';
 import { GEN2_INDUSTRY_LOOPS } from './gen2IndustryLoops';
 import { GEN2_EBIKE_LOOPS } from './gen2EbikeLoops';
+import { GEN2_LEISURE_LOOPS } from './gen2LeisureLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -6227,6 +6228,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS,
   ...GEN2_INDUSTRY_LOOPS,
   ...GEN2_EBIKE_LOOPS,
+  ...GEN2_LEISURE_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

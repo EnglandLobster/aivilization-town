@@ -11,8 +11,10 @@
 import {
   assertServiceEffect,
   assertServiceOffer,
+  assertStandingServiceConsent,
   conflictingUseRight,
   decideServiceOrderTransition,
+  nextUseRightCapacitySlot,
   sameServiceAsset,
   useRightIsLive,
   type KnowledgeAccessEffect,
@@ -22,9 +24,16 @@ import {
   type ServiceOrder,
   type ServicePaymentTerms,
   type ServiceUseRightGrant,
+  type StandingServiceConsent,
 } from '@aivilization/services';
+import {
+  EMPTY_AGREEMENTS_STATE,
+  type Agreement,
+  type AgreementEvent,
+} from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
+  agreementSettlementEvent,
   allocateRequirementsFromInventory,
   createDistrictMapPort,
   handleConstructionComplete,
@@ -37,6 +46,7 @@ import {
   propertyRegistryOf,
   registryStateOf,
   serviceStateOf,
+  enterprisePartyId,
   parseEnterprisePartyId,
   partyInventoryOf,
   readW3CityProjection,
@@ -64,6 +74,7 @@ import {
   SERVICE_FEATURE_OPERATION_KEYS,
   type ServiceFeatureOperation,
 } from './serviceOperationCatalog';
+import { nextAgreementId } from './agreements/agreementIds';
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -600,10 +611,29 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
   } catch (error) {
     return refuse(error instanceof Error ? error.message : 'service:invalid-effect');
   }
-  const providerId = isName(p['providerId']) ? p['providerId'] : context.actorId;
-  if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
-  if (!actsFor(world, context.actorId, providerId)) return refuse('service:not-provider');
-  const priceCents = priceCentsOf(p['price'] ?? p['priceCents']) ?? 0;
+  const rawProviderId = isName(p['providerId']) ? p['providerId'] : context.actorId;
+  if (!partyExists(world, rawProviderId)) return refuse('service:unknown-provider');
+  if (!actsFor(world, context.actorId, rawProviderId)) return refuse('service:not-provider');
+  const providerFirmId = enterpriseIdOfParty(world, rawProviderId);
+  const providerId =
+    providerFirmId === undefined ? rawProviderId : enterprisePartyId(providerFirmId);
+  const providerAccount =
+    providerFirmId === undefined ? undefined : { kind: 'enterprise' as const, id: providerFirmId };
+  let standingConsent: StandingServiceConsent | undefined;
+  if (p['standingConsent'] !== undefined) {
+    if (!isRecord(p['standingConsent'])) return refuse('service:standing-consent');
+    try {
+      assertStandingServiceConsent(
+        p['standingConsent'] as unknown as StandingServiceConsent,
+        effect,
+      );
+    } catch (error) {
+      return refuse(error instanceof Error ? error.message : 'service:standing-consent');
+    }
+    standingConsent = p['standingConsent'] as unknown as StandingServiceConsent;
+  }
+  const priceCents =
+    priceCentsOf(p['price'] ?? p['priceCents'] ?? standingConsent?.unitPriceCents) ?? 0;
   if (effect.kind === 'use-right') {
     if (effect.to <= now) return refuse('service:use-right-window-past');
     const authorized = authorizeAsset(context, providerId, effect.asset);
@@ -615,6 +645,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
     version: 'service-orders-v1',
     offerId,
     providerId,
+    ...(providerAccount === undefined ? {} : { providerAccount }),
     effect,
     priceCents,
     active: true,
@@ -624,6 +655,7 @@ function serviceOfferOperation(context: FeatureOperationContext): FeatureOperati
     p['maxOrders'] > 0
       ? { maxOrders: p['maxOrders'] }
       : {}),
+    ...(standingConsent === undefined ? {} : { standingConsent }),
     ...(typeof p['notes'] === 'string' ? { notes: p['notes'] } : {}),
   };
   try {
@@ -653,16 +685,76 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   let priceCents = 0;
   let note: string | undefined;
   let orderIdGiven: string | undefined;
+  let standing:
+    | {
+        readonly consent: StandingServiceConsent;
+        readonly totalCents: number;
+        readonly units: number;
+      }
+    | undefined;
 
   if (isName(p['offerId'])) {
     offer = services.offers[p['offerId']];
     if (offer === undefined) return refuse(`service:unknown-offer:${p['offerId']}`);
     if (!offer.active) return refuse('service:offer-inactive');
-    if (offer.providerId === context.actorId) return refuse('service:offer-own');
-    providerId = offer.providerId;
+    if (offer.providerId === context.actorId || actsFor(world, context.actorId, offer.providerId))
+      return refuse('service:offer-own');
+    const maxOrders = offer.maxOrders;
+    if (maxOrders !== undefined) {
+      const selectedOfferId = offer.offerId;
+      const taken = Object.values(services.orders).filter(
+        (order) =>
+          order.offerId === selectedOfferId &&
+          order.status !== 'cancelled' &&
+          order.status !== 'expired',
+      ).length;
+      if (taken >= maxOrders) return refuse('service:offer-full');
+    }
+    providerId =
+      offer.providerAccount === undefined
+        ? offer.providerId
+        : enterprisePartyId(offer.providerAccount.id);
     customerId = context.actorId;
     effect = offer.effect;
     priceCents = offer.priceCents;
+    if (offer.standingConsent !== undefined) {
+      const consent = offer.standingConsent;
+      if (consent.pricing === 'per-hour') {
+        if (effect.kind !== 'use-right') return refuse('service:standing-needs-use-right');
+        const hours = p['hours'] === undefined ? 1 : p['hours'];
+        if (
+          typeof hours !== 'number' ||
+          !Number.isSafeInteger(hours) ||
+          hours < 1 ||
+          (consent.maxHours !== undefined && hours > consent.maxHours)
+        )
+          return refuse('service:hours');
+        const start = p['startAt'] === undefined ? now : p['startAt'];
+        if (!isTime(start) || start < now || start < effect.from)
+          return refuse('service:use-right-window-past');
+        const end = start + hours * 3_600_000;
+        if (!Number.isSafeInteger(end) || end > effect.to)
+          return refuse('service:use-right-window');
+        effect = { ...effect, from: start, to: end };
+        const total = consent.unitPriceCents * hours;
+        if (!Number.isSafeInteger(total)) return refuse('service:price');
+        priceCents = total;
+        standing = { consent, totalCents: total, units: hours };
+      } else {
+        const units = p['quantity'] === undefined ? 1 : p['quantity'];
+        if (
+          typeof units !== 'number' ||
+          !Number.isSafeInteger(units) ||
+          units < 1 ||
+          (consent.maxUnits !== undefined && units > consent.maxUnits)
+        )
+          return refuse('service:quantity');
+        const total = consent.unitPriceCents * units;
+        if (!Number.isSafeInteger(total)) return refuse('service:price');
+        priceCents = total;
+        standing = { consent, totalCents: total, units };
+      }
+    }
   } else {
     const counterpartyId = p['counterpartyId'];
     if (!isName(counterpartyId)) return refuse('service:counterparty');
@@ -689,6 +781,8 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     settlementValue === 'on-completion' || settlementValue === 'scheduled'
       ? settlementValue
       : 'on-acceptance';
+  if (standing !== undefined && settlement !== 'on-acceptance')
+    return refuse('service:standing-prepaid');
   const deadline = isTime(p['deadline']) ? p['deadline'] : undefined;
   const dueAtInput = isTime(p['dueAt']) ? p['dueAt'] : undefined;
   if (settlement !== 'on-acceptance') {
@@ -711,27 +805,66 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     ...(offer === undefined ? {} : { offerId: offer.offerId }),
   };
   const counterpartyId = context.actorId === customerId ? providerId : customerId;
-  const extraLegs =
-    priceCents > 0
-      ? [
-          {
-            kind: 'pay' as const,
-            from: customerId,
-            to: providerId,
-            amountCents: priceCents,
-            ...(dueAt === undefined ? {} : { due: dueAt }),
-          },
-        ]
-      : [];
-  // The trial (inside consentGate) validates the effect under the exact same terms without moving
-  // state; an effect that cannot be carried out is refused before it is offered.
-  const gate = consentGate(context, 'service.order', counterpartyId, termsPayload, extraLegs);
-  if (!gate.ready) return gate.outcome;
+  const providerEnterpriseId = enterpriseIdOfParty(world, providerId);
+  const originalProviderId =
+    providerEnterpriseId === undefined ? providerId : enterprisePartyId(providerEnterpriseId);
+  const originalCustomerId = customerId;
+  let agreementEvents: AgreementEvent[] | undefined;
+  let agreementId: string;
+  if (standing !== undefined) {
+    if (offer === undefined) return refuse('service:standing-needs-offer');
+    if (context.state.agreements === undefined) return refuse('service:agreements-not-enabled');
+    if (priceCents <= 0) return refuse('service:standing-price');
+    const payer = world.agents[originalCustomerId];
+    if (payer === undefined) return refuse('service:standing-customer-not-resident');
+    if (payer.balance < priceCents) return refuse('service:insufficient-funds');
+    const agreementText =
+      offer?.notes !== undefined && offer.notes.trim() !== ''
+        ? offer.notes
+        : `服务报价 ${offer?.offerId ?? ''}`;
+    agreementId = nextAgreementId(context.state.agreements ?? EMPTY_AGREEMENTS_STATE);
+    const agreement: Agreement = {
+      id: agreementId,
+      proposerId: originalCustomerId,
+      counterpartyId: originalProviderId,
+      text: `${agreementText}（${standing.units} ${standing.consent.pricing === 'per-hour' ? '小时' : '份'}，共 ${priceCents} 分）`,
+      legs: [
+        {
+          kind: 'pay',
+          from: originalCustomerId,
+          to: originalProviderId,
+          amountCents: priceCents,
+        },
+      ],
+      status: 'accepted',
+      proposedAt: now,
+      decidedAt: now,
+      expiresAt: now + 86_400_000,
+    };
+    agreementEvents = [{ type: 'AgreementChanged', change: 'accepted', agreement }];
+  } else {
+    const extraLegs =
+      priceCents > 0
+        ? [
+            {
+              kind: 'pay' as const,
+              from: customerId,
+              to: providerId,
+              amountCents: priceCents,
+              ...(dueAt === undefined ? {} : { due: dueAt }),
+            },
+          ]
+        : [];
+    // The trial (inside consentGate) validates the effect under the exact same terms without moving
+    // state; an effect that cannot be carried out is refused before it is offered.
+    const gate = consentGate(context, 'service.order', counterpartyId, termsPayload, extraLegs);
+    if (!gate.ready) return gate.outcome;
+    agreementId = context.agreementId ?? 'trial';
+  }
 
   // The agreement's acceptance is executing this act: create the accepted order and settle any
   // acceptance-time effect (a use right or a copy grant) as real facts. ServiceOrder names the
   // account id itself (plain enterprise id / public), while agreement settlements keep the party id.
-  const providerEnterpriseId = parseEnterprisePartyId(providerId);
   const providerAccount =
     providerEnterpriseId === undefined
       ? undefined
@@ -739,7 +872,6 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   providerId = providerEnterpriseId ?? providerId;
   customerId = parseEnterprisePartyId(customerId) ?? customerId;
   if (customerId === providerId) return refuse('service:with-yourself');
-  const agreementId = context.agreementId ?? 'trial';
   const orderId = orderIdGiven ?? `so:${agreementId === 'trial' ? context.requestId : agreementId}`;
   if (services.orders[orderId] !== undefined) return refuse('service:order-exists');
   const priceTerms: ServicePaymentTerms = {
@@ -753,6 +885,7 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     customerId,
     providerId,
     ...(providerAccount === undefined ? {} : { providerAccount }),
+    ...(offer === undefined ? {} : { offerId: offer.offerId }),
     effect,
     priceTerms,
     ...(deadline === undefined ? {} : { deadline }),
@@ -772,8 +905,31 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     const authorized = authorizeAsset(context, providerId, effect.asset);
     if (!authorized.ok) return refuse(authorized.reason);
     const existing = Object.values(services.useRights);
-    const conflict = conflictingUseRight(existing, effect);
-    if (conflict !== undefined) return refuse(`service:use-right-conflict:${conflict.grantId}`);
+    let capacitySlot: number | undefined;
+    let capacityTotal: number | undefined;
+    if (standing !== undefined) {
+      if (authorized.locationId !== undefined) {
+        if (
+          world.agents[customerId]?.locationId !== authorized.locationId ||
+          world.transitByAgent?.[customerId] !== undefined
+        )
+          return refuse('service:customer-not-at-place');
+      }
+      const capacity = standing.consent.capacity ?? 1;
+      const slot = nextUseRightCapacitySlot(existing, {
+        asset: effect.asset,
+        from: effect.from,
+        to: effect.to,
+        ...(effect.recurrence === undefined ? {} : { recurrence: effect.recurrence }),
+        capacity,
+      });
+      if (!slot.ok) return refuse(slot.reason);
+      capacitySlot = slot.slot;
+      capacityTotal = capacity;
+    } else {
+      const conflict = conflictingUseRight(existing, effect);
+      if (conflict !== undefined) return refuse(`service:use-right-conflict:${conflict.grantId}`);
+    }
     const grantId = makeGrantId(orderId);
     const grant: ServiceUseRightGrant = {
       grantId,
@@ -784,6 +940,8 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
       from: effect.from,
       to: effect.to,
       ...(effect.capacityUnits === undefined ? {} : { capacityUnits: effect.capacityUnits }),
+      ...(capacitySlot === undefined ? {} : { capacitySlot }),
+      ...(capacityTotal === undefined ? {} : { capacityTotal }),
       ...(effect.recurrence === undefined ? {} : { recurrence: effect.recurrence }),
       ...(effect.restrictions === undefined ? {} : { restrictions: effect.restrictions }),
       grantedAt: now,
@@ -857,17 +1015,35 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
     facts.push(orderChangedFact(context, finalOrder, change));
   }
   if (facts.length === 0) facts.push(orderChangedFact(context, finalOrder, change));
+  const worldEvents = [...envelopes(context, facts)];
+  if (standing !== undefined) {
+    const settled = agreementSettlementEvent({
+      projection: world,
+      ref: agreementId,
+      reason: 'agreement-leg',
+      transfers: [{ from: originalCustomerId, to: originalProviderId, amount: priceCents }],
+      requestId: `${context.requestId}:standing`,
+      simulationId: context.manifest.simulationId,
+      nextSequence: context.state.worldSequence + worldEvents.length + 1,
+    });
+    if (!settled.accepted) return refuse(`service:payment:${settled.reason}`);
+    worldEvents.push(settled.event);
+  }
   return {
     kind: 'commit',
     capability: 'feature.service-order',
     effects: {
-      worldEvents: sequenced(context, envelopes(context, facts)),
+      worldEvents: sequenced(context, worldEvents),
+      ...(agreementEvents === undefined ? {} : { agreementEvents }),
     },
     data: {
       orderId,
       status: finalOrder.status,
       agreementId,
       ...(evidenceFactId === undefined ? {} : { evidenceFactId }),
+      ...(standing === undefined
+        ? {}
+        : { standingConsent: true, totalCents: standing.totalCents, units: standing.units }),
     },
   };
 }

@@ -128,6 +128,7 @@ import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
 import type { W2BCommerceEventPayloadByType } from './w2bCommerceEvents';
+import type { LeisureEventPayloadByType } from './leisureEvents';
 import type { W3EventPayloadByType } from './w3Events';
 import type { IndustryEventPayloadByType } from './industryEvents';
 import type { ServiceEventPayloadByType } from './serviceEvents';
@@ -2293,6 +2294,7 @@ export type WorldEventPayloadByType = {
   W2AEventPayloadByType &
   W2BEventPayloadByType &
   W2BCommerceEventPayloadByType &
+  LeisureEventPayloadByType &
   W3EventPayloadByType &
   W4EventPayloadByType &
   InterTownEventPayloadByType &

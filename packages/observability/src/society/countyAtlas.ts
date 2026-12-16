@@ -24,6 +24,8 @@ export type CountyVisit = Arrival & {
 };
 export type CountyTown = {
   readonly id: string;
+  /** Latest post-commit clock. Population uses the county's common cutoff. */
+  readonly at?: number;
   readonly present: number;
   readonly commit: number;
   readonly gazettes: readonly { readonly at: number; readonly population: number }[];
@@ -34,6 +36,8 @@ export type CountyTown = {
 };
 export type CountyAtlas = {
   readonly schema: 'county-atlas-v1';
+  readonly through?: number;
+  readonly inTransit?: number;
   readonly towns: readonly CountyTown[];
   readonly roads: readonly { readonly from: string; readonly to: string; readonly km: number }[];
   readonly arrivals: readonly (CountyDelivery | CountyVisit)[];

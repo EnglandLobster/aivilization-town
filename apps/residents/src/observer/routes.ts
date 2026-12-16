@@ -14,6 +14,7 @@ export const OBSERVER_ROUTES = [
   { method: 'GET', path: '/observer/v1/observation' },
   { method: 'GET', path: '/observer/v1/overview' },
   { method: 'GET', path: '/observer/v1/atlas' },
+  { method: 'GET', path: '/observer/v1/day' },
   { method: 'GET', path: '/observer/v1/stats' },
   { method: 'GET', path: '/observer/v1/frame' },
   { method: 'GET', path: '/observer/v1/places' },
@@ -94,7 +95,8 @@ export function serveObserverRequest(input: {
   const query = queryOf(url);
   // A pinned prefix already in memory is immutable. Scrubbing must not rescan a live journal.
   const atlas = url.pathname === '/observer/v1/atlas';
-  if (!atlas || query.commit === undefined || query.commit > observer.history.revision)
+  const day = url.pathname === '/observer/v1/day';
+  if (!(atlas || day) || query.commit === undefined || query.commit > observer.history.revision)
     observer.refresh();
   if (query.commit !== undefined && query.commit > observer.status.commits)
     throw new ObserverRequestError(400, 'observer-query-commit-out-of-range');
@@ -112,7 +114,33 @@ export function serveObserverRequest(input: {
       readOnly: true,
       ...observer.status,
     });
-  else if (atlas)
+  else if (day) {
+    const params = url.searchParams;
+    const resident = params.get('resident'),
+      parcel = params.get('parcel');
+    const n = Number(params.get('day'));
+    if (
+      !/^\d+$/.test(params.get('day') ?? '') ||
+      !Number.isSafeInteger(n) ||
+      n < 1 ||
+      params.getAll('day').length !== 1 ||
+      params.getAll('parcel').length + params.getAll('resident').length !== 1 ||
+      !(resident || parcel)
+    )
+      throw new ObserverRequestError(400, 'observer-day-query-invalid');
+    const commit =
+      query.at === undefined
+        ? (query.commit ?? observer.history.revision)
+        : observer.history.commitAt(query.at);
+    const result = observer.history.day(resident ? { resident } : { parcel: parcel! }, n, commit);
+    if (params.get('view') === 'steps') {
+      respond(200, {
+        ...result,
+        entries: undefined,
+        steps: [...new Set(result.entries.map((e) => e.commit))],
+      });
+    } else respond(200, result);
+  } else if (atlas)
     respond(200, observer.atlas(query, url.searchParams.get('resident') ?? undefined));
   else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
   else if (pathname === '/observer/v1/document') respond(200, observer.document(query));

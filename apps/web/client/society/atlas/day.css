@@ -1,0 +1,227 @@
+.at-day {
+  position: absolute;
+  bottom: 106px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1070px, 94%);
+  padding: 10px 17px 13px;
+  background: linear-gradient(110deg, #102641f7, #11203df5);
+  box-shadow: 0 16px 38px #07132b4d;
+}
+.at-day header,
+.ad-date,
+.ad-list,
+.at-day time,
+.ad-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.at-day header strong {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.at-day header button {
+  padding: 6px;
+  gap: 4px;
+}
+.at-day header button:hover,
+.at-day [aria-pressed='true'],
+.ad-back {
+  color: var(--mint);
+  background: #73e1db12;
+}
+.at-day button:disabled {
+  opacity: 0.35;
+}
+.ad-here {
+  font-size: 13px;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.ad-date {
+  white-space: nowrap;
+  border-inline: 1px solid #c2f3ff2e;
+  padding-inline: 7px;
+}
+.ad-list {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #7089a9 transparent;
+  align-items: stretch;
+  gap: 8px;
+  scroll-snap-type: x proximity;
+  color: var(--quiet);
+}
+.at-day [data-kind] {
+  --tone: #8cdbff;
+}
+.at-day [data-kind='work'] {
+  --tone: #ffc77a;
+}
+.at-day [data-kind='talk'],
+.at-day [data-kind='rest'] {
+  --tone: #d2b9ff;
+}
+.at-day [data-kind='buy'],
+.at-day [data-kind='sell'],
+.at-day [data-kind='meal'] {
+  --tone: var(--mint);
+}
+.ad-list article {
+  flex: none;
+  scroll-snap-align: start;
+  background: #ccecff0d;
+  border: 1px solid #bddcff21;
+  border-radius: 11px;
+}
+.ad-list article[aria-current='true'],
+.ad-list article:hover {
+  border-color: var(--tone);
+  background: #4186ac30;
+}
+.ad-list article button {
+  min-width: 134px;
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  gap: 1px;
+  padding: 7px 13px;
+  font-size: 12px;
+  max-width: 248px;
+  overflow-wrap: anywhere;
+}
+.ad-list article .ad-other {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mint);
+  width: 100%;
+  padding-block: 4px;
+  border-top: 1px solid #ffffff26;
+}
+.ad-list b {
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ad-list time {
+  color: var(--tone);
+  font-weight: 650;
+  margin-bottom: 2px;
+}
+.ad-list small {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--quiet);
+}
+.ad-list svg {
+  width: 15px;
+  height: 15px;
+}
+.ad-hours {
+  height: 32px;
+  position: relative;
+  justify-content: space-between;
+  align-items: start;
+  margin: 4px 4px 2px;
+  color: var(--quiet);
+  font-size: 12px;
+  background: linear-gradient(#59738b, #59738b) 0 20px/100% 2px no-repeat;
+}
+.atlas .ad-hours svg {
+  position: absolute;
+  top: 17px;
+  width: 100%;
+  height: 8px;
+  overflow: visible;
+}
+.ad-hours line {
+  stroke: var(--tone);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.at-day ~ .at-tools {
+  top: 38%;
+  max-height: calc(100% - 430px);
+  overflow: auto;
+  scrollbar-width: none;
+}
+.atlas:has(.at-day) .at-map-key {
+  bottom: 310px;
+}
+.atlas:has(.at-day) .at-timeline {
+  width: min(885px, 94%);
+}
+.atlas:has(.at-day) footer {
+  display: none;
+}
+.atlas.at-rewinding > :not(.at-timeline) {
+  visibility: hidden;
+}
+@media (max-width: 840px) {
+  .at-day {
+    bottom: 86px;
+    padding: 8px 10px;
+    width: 96%;
+  }
+  .at-day header {
+    gap: 2px;
+  }
+  .at-day header strong {
+    font-size: 15px;
+    flex: 1;
+  }
+  .at-day header button {
+    padding: 6px;
+  }
+  .at-day header button span,
+  .ad-here {
+    display: none;
+  }
+  .ad-date {
+    font-size: 12px;
+    gap: 2px;
+    padding-inline: 1px;
+  }
+  .ad-back {
+    font-size: 0;
+  }
+  .at-day header svg {
+    width: 16px;
+    height: 16px;
+  }
+  .ad-hours {
+    margin-block: 1px;
+  }
+  .at-day ~ .at-tools {
+    top: 127px;
+    transform: none;
+    max-height: calc(100% - 425px);
+  }
+  .at-day ~ .at-map-key {
+    display: none;
+  }
+  .ad-list article button {
+    min-width: 122px;
+    padding: 6px 9px;
+  }
+  .ad-list b {
+    font-size: 13px;
+  }
+}
+
+.at-paper .at-related {
+  color: var(--mint);
+  font-size: 12px;
+  display: inline-flex;
+}
+.at-paper .at-related svg {
+  width: 14px;
+  height: 14px;
+}

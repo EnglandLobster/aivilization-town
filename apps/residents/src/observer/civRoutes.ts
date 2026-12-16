@@ -15,6 +15,7 @@ import {
   countyMembers,
   createTownObserver,
   readCountyAtlas,
+  createCountyReader,
   type TownObserver,
 } from '@aivilization/worker/observation';
 import { serveObserverRequest, type ObserverResponse } from './routes';
@@ -33,6 +34,11 @@ export function memberAtlasReader(main: TownObserver) {
   };
 }
 
+// The cache lifetime is that of the standalone observer, never a simulation.
+const counties = new WeakMap<
+  ReturnType<typeof memberAtlasReader>,
+  { root: string; read: ReturnType<typeof createCountyReader> }
+>();
 export const CIV_OBSERVER_PREFIX = '/api/civ/';
 
 export function isCivObserverPath(pathname: string): boolean {
@@ -56,17 +62,25 @@ export function serveCivObserverRequest(input: {
     return;
   }
   if (input.url.pathname === '/api/civ/county') {
-    input.respond(200, readCountyAtlas(input.root));
+    if (!input.member) input.respond(200, readCountyAtlas(input.root));
+    else {
+      let reader = counties.get(input.member);
+      if (reader?.root !== input.root) {
+        reader = { root: input.root, read: createCountyReader(input.root) };
+        counties.set(input.member, reader);
+      }
+      input.respond(200, reader.read());
+    }
     return;
   }
-  if (input.url.pathname === '/api/civ/atlas' && input.member) {
+  if (['/api/civ/atlas', '/api/civ/day'].includes(input.url.pathname) && input.member) {
     const id = countyMembers.find((t) => t === input.url.searchParams.get('town'));
     if (!id) {
       input.respond(404, { error: 'county-member-unknown' });
       return;
     }
     const url = new URL(input.url);
-    url.pathname = '/observer/v1/atlas';
+    url.pathname = '/observer/v1/' + url.pathname.split('/').at(-1);
     serveObserverRequest({ ...input, url, observer: input.member(join(input.root, 'towns', id)) });
     return;
   }

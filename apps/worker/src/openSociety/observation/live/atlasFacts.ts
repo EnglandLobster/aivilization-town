@@ -182,25 +182,7 @@ export function atlasFacts(
           });
       }
   }
-  if (effects.informationEvents?.length && offices) {
-    const holders = officeHolders(after);
-    for (const event of effects.informationEvents) {
-      if (event.type !== 'MessageSent') continue;
-      const { senderId, recipientId, content } = event.message;
-      const match = /^【信访(答复)?·([^】]{1,12})】/u.exec(content);
-      if (!match) continue;
-      const official = match[1] ? senderId : recipientId;
-      const title = holders.get(official);
-      if (title)
-        facts.push({
-          kind: match[1] ? 'answer' : 'petition',
-          id: match[1] ? recipientId : senderId,
-          official,
-          title,
-          topic: match[2]!,
-        });
-    }
-  }
+  // Message bodies (including petition subjects) are private.
   for (const event of effects.worldEvents ?? []) {
     switch (event.type) {
       case 'ResidentPublicGovernanceCommitted':

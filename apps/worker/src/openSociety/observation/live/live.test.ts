@@ -213,7 +213,8 @@ describe('read-only observation of a committed town', () => {
     const map = observer.atlas({ commit: target }, b);
     expect(map).toEqual(prefixObserver.atlas({}, b));
     expect(map.resident?.day.quotes).toEqual([]);
-    expect(observer.atlas({}, b).resident?.day.quotes[0]?.text).toContain('第二封');
+    expect(observer.atlas({}, b).resident?.day.quotes).toEqual([]);
+    expect(JSON.stringify(observer.atlas({}, b))).not.toContain('第二封');
     expect(map.people.find((p) => p.residentId === b)?.cash).toBe(
       prefixObserver.history.currentState.world.agents[b]?.balance,
     );
@@ -394,4 +395,20 @@ test('the observer exports this town’s road map and reads the day pair at the 
   const legacy = createTownObserver({ root: foundedTown().root }).atlas();
   expect(legacy).not.toHaveProperty('map');
   expect(legacy.sites.every((s) => !s.footfall)).toBe(true);
+});
+
+test('the day index gives both parties the same speech reference without any conversation text', () => {
+  const { root, a, b, c } = foundedTown();
+  const o = createTownObserver({ root });
+  o.refresh();
+  const d = o.atlas({}, a).activityDay!;
+  const talk = d.entries.find((e) => e.kind === 'talk')!;
+  expect(talk).toMatchObject({ resident: a, other: b, location: 'workshop', at: 0 });
+  expect(o.history.day({ resident: a }, 1, talk.commit - 1).entries).toEqual([]);
+  expect(o.atlas({ commit: talk.commit }, b).activityDay?.entries).toEqual([talk]);
+  expect(o.atlas({}, c).activityDay?.entries.some((e) => e.kind === 'talk')).toBe(false);
+  for (const id of [a, b])
+    expect(JSON.stringify(o.atlas({}, id))).not.toMatch(/市场，回来|晚上一起|看完医生/);
+  expect(d.entries).toEqual([talk]);
+  expect(o.history.day({ resident: a }, 2, d.commit).entries).toEqual([]);
 });

@@ -32,15 +32,30 @@ export function Gazette({
   const days = frames.map((f) => simClock(f.at).day);
   const yesterday = days.lastIndexOf(today - 1);
   const tomorrow = days.lastIndexOf(today + 1);
+  const residents = new Set(data.people.map((p) => p.residentId));
   const list = (items: Story[]) =>
     items.map((s, i) => (
-      <button className="at-story" key={s.commit + '-' + i} onClick={() => visit(s)}>
-        <span>
-          <b>{s.topic}</b> {daily ? simClock(s.at).short : simClock(s.at).label} · #{s.commit}
-        </span>
-        <strong>{s.text}</strong>
-        <ChevronRight />
-      </button>
+      <div key={s.commit + '-' + i}>
+        <button className="at-story" onClick={() => visit(s)}>
+          <span>
+            <b>{s.topic}</b> {daily ? simClock(s.at).short : simClock(s.at).label} · #{s.commit}
+          </span>
+          <strong>{s.text}</strong>
+          <ChevronRight />
+        </button>
+        {[...new Set(s.related)]
+          .filter((id) => id !== s.target.id && residents.has(id))
+          .map((id) => (
+            <button
+              className="at-related"
+              key={id}
+              onClick={() => visit({ ...s, target: { kind: 'person', id } })}
+            >
+              看{news.name(id)}的一天
+              <ChevronRight />
+            </button>
+          ))}
+      </div>
     ));
   return (
     <aside className="at-panel at-paper" aria-label="小镇日报">

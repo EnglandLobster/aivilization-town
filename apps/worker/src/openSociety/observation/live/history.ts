@@ -3,6 +3,7 @@ import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
 import type {
   AtlasMap,
   AtlasMoment,
+  AtlasSubject,
   SocietyLedgerLine,
   SocietyQuote,
   SocietyRelationshipKind,
@@ -11,6 +12,7 @@ import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { forEachCommittedRecord } from '../../journal';
+import { DayIndex } from './dayIndex';
 import { atlasFacts } from './atlasFacts';
 import { AtlasAddresses, atlasMoment } from './atlas';
 import { counterpartyOf } from './events';
@@ -127,6 +129,8 @@ export class ObservationHistory {
   readonly keyframeEveryCommits: number;
   readonly currency: string;
   readonly map?: AtlasMap;
+  readonly days: DayIndex;
+  private readonly cursor = { sequence: 0 };
   readonly addresses = new AtlasAddresses();
   private state: OpenSocietyState;
   private readonly commits: OpenSocietyCommit[] = [];
@@ -160,6 +164,7 @@ export class ObservationHistory {
       throw new Error('invalid-observer-keyframe-interval');
     this.root = root;
     this.manifest = manifest;
+    this.days = new DayIndex(manifest);
     const spatial = manifest.townDefinition?.spatial;
     if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1')
       this.map = exportCountyG2Map(spatial);
@@ -186,12 +191,16 @@ export class ObservationHistory {
   /** Reads every committed record not yet applied; returns how many were added. */
   refresh(): number {
     let appended = 0;
-    forEachCommittedRecord(this.root, (commit) => {
-      if (commit.sequence <= this.lastSequence) return;
-      if (commit.sequence !== this.lastSequence + 1) throw new Error('observer-journal-gap');
-      this.apply(commit);
-      appended += 1;
-    });
+    forEachCommittedRecord(
+      this.root,
+      (commit) => {
+        if (commit.sequence <= this.lastSequence) return;
+        if (commit.sequence !== this.lastSequence + 1) throw new Error('observer-journal-gap');
+        this.apply(commit);
+        appended += 1;
+      },
+      this.cursor,
+    );
     return appended;
   }
 
@@ -221,6 +230,12 @@ export class ObservationHistory {
 
   get openingMoneySupply(): number {
     return this.foundingMoneySupply;
+  }
+
+  day(subject: AtlasSubject, day: number | undefined, commit: number) {
+    const target = this.clampCommit(commit);
+    const at = this.times[target]!;
+    return this.days.read(subject, day ?? this.days.dayAt(at), target, at);
   }
 
   atlasThrough(commit: number): AtlasMoment[] {
@@ -335,6 +350,7 @@ export class ObservationHistory {
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
     const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
+    const activity = this.days.record(commit, next);
     const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
 
     const changedDay =
@@ -342,7 +358,7 @@ export class ObservationHistory {
     // Keep the final committed prefix of each day available from the daily paper.
     if (changedDay && this.atlasFrames.at(-1)?.commit !== this.revision)
       this.atlasFrames.push({ commit: this.revision, at: this.simulationTime });
-    if (moment || commit.sequence % this.keyframeEveryCommits === 0 || changedDay)
+    if (activity || moment || commit.sequence % this.keyframeEveryCommits === 0 || changedDay)
       this.atlasFrames.push(moment ?? { commit: commit.sequence, at });
     this.addresses.record(next, this.state);
     this.state = next;

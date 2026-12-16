@@ -1,4 +1,4 @@
-import type { TownAtlas } from '@aivilization/observability';
+import type { AtlasEntry, TownAtlas } from '@aivilization/observability';
 import { assertDocumentQuotes } from '../logic/card';
 
 export async function readAtlas(
@@ -58,6 +58,32 @@ export function parseAtlas(input: unknown, commit: number | null, resident?: str
     (commit !== null && data.commit !== commit)
   )
     throw new Error('地图数据与请求的版本或提交不符。');
+  if (data.activityDay) {
+    const d = data.activityDay;
+    if (
+      d.schema !== 'atlas-day-v1' ||
+      d.commit !== data.commit ||
+      d.at !== data.at ||
+      !('resident' in d.subject) ||
+      d.subject.resident !== resident ||
+      !Number.isSafeInteger(d.dayLengthMs) ||
+      d.dayLengthMs < 1 ||
+      d.day !== Math.floor(data.at / d.dayLengthMs) + 1 ||
+      (d.previousCommit !== undefined &&
+        (!Number.isSafeInteger(d.previousCommit) || d.previousCommit >= data.commit)) ||
+      !Array.isArray(d.entries) ||
+      d.entries.some(
+        (e: AtlasEntry) =>
+          !Number.isSafeInteger(e.commit) ||
+          !Number.isSafeInteger(e.at) ||
+          Math.floor(e.at / d.dayLengthMs) + 1 !== d.day ||
+          e.commit > data.commit ||
+          e.at > data.at ||
+          (e.resident !== resident && e.other !== resident),
+      )
+    )
+      throw Error('时间带与居民或回放时刻不符。');
+  }
   if (data.resident) {
     if (
       data.resident.residentId !== resident ||
@@ -67,4 +93,38 @@ export function parseAtlas(input: unknown, commit: number | null, resident?: str
     assertDocumentQuotes([data.resident]);
   }
   return data;
+}
+
+/** Explicit playback asks only for stop numbers up to the pinned day end. */
+export async function readSteps(
+  token: string,
+  resident: string,
+  day: number,
+  commit: number,
+  signal: AbortSignal,
+  town?: string,
+) {
+  const params = new URLSearchParams({
+    resident,
+    day: String(day),
+    commit: String(commit),
+    view: 'steps',
+  });
+  if (town) params.set('town', town);
+  const response = await fetch((town ? '/api/civ/day?' : '/observer/v1/day?') + params.toString(), {
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) throw Error('无法读取回放节点');
+  const data = (await response.json()) as { steps: number[]; commit: number };
+  if (
+    data.commit !== commit ||
+    !Array.isArray(data.steps) ||
+    data.steps.some(
+      (n, i) => !Number.isSafeInteger(n) || n < 1 || n > commit || n <= (data.steps[i - 1] ?? 0),
+    )
+  )
+    throw Error('回放节点与提交不符');
+  return data.steps;
 }

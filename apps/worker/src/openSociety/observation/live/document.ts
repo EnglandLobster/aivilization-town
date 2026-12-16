@@ -606,7 +606,21 @@ export function observationBrains(
   });
 }
 
-/** A map request must never join the latest ledger or businesses to an earlier frame. */
+/** Street view carries public reviews only. Speech is represented by the day index. */
+function publicCard(card: SocietyResidentCard): SocietyResidentCard {
+  const quotes = card.day.quotes.filter((q) => q.channel === 'review');
+  const visible = new Set(quotes.map((q) => q.factId));
+  return {
+    ...card,
+    day: {
+      ...card.day,
+      quotes,
+      timeline: card.day.timeline.filter((row) => !row.factId || visible.has(row.factId)),
+      relationships: card.day.relationships.filter((r) => r.kind !== 'message'),
+    },
+  };
+}
+
 export function observationAtlas(
   history: ObservationHistory,
   commit: number,
@@ -649,16 +663,21 @@ export function observationAtlas(
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
     sites: history.addresses.sites(state, keyframes),
     people,
+    ...(residentId
+      ? { activityDay: history.day({ resident: residentId }, undefined, commit) }
+      : {}),
     ...(residentId && people.some((p) => p.residentId === residentId)
       ? {
-          resident: cardOf(
-            history,
-            state,
-            residentId,
-            at,
-            observerDayLengthMs(history.manifest),
-            names,
-            commit,
+          resident: publicCard(
+            cardOf(
+              history,
+              state,
+              residentId,
+              at,
+              observerDayLengthMs(history.manifest),
+              names,
+              commit,
+            ),
           ),
         }
       : {}),

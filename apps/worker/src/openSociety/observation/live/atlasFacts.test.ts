@@ -73,7 +73,7 @@ test('water and power receipts exclude treasury income and bills left unpaid', (
   ]);
 });
 
-test('appointments and petition direction require a serving official, a reply does not prove relief', () => {
+test('appointments are public, private petition subjects are excluded', () => {
   const { state, id } = town();
   const appointment = publicOfficeAppointedEvent({
     projection: state.world,
@@ -105,11 +105,7 @@ test('appointments and petition direction require a serving official, a reply do
       { worldEvents: [appointment], informationEvents: messages },
       new Map(),
     ),
-  ).toEqual([
-    { kind: 'office', id, title: '镇长', appointed: true },
-    { kind: 'petition', id: 'r', official: id, title: '镇长', topic: '缺货' },
-    { kind: 'answer', id: 'r', official: id, title: '镇长', topic: '缺货' },
-  ]);
+  ).toEqual([{ kind: 'office', id, title: '镇长', appointed: true }]);
 });
 
 test('a completed stock and its street address share one plot and one growth event', () => {

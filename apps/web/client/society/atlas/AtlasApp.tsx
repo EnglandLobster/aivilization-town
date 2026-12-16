@@ -36,7 +36,9 @@ import { winterScene } from './scene';
 import { winterLight } from './daylight';
 import { StreetNotes } from './StreetNotes';
 import { catchUp, playbackDuration, playbackTime } from './playback';
-import { readAtlas } from './source';
+import { readAtlas, readSteps } from './source';
+import { DayStrip } from './DayStrip';
+import { dates } from './day';
 import type { Selection } from './layout';
 import './atlas.css';
 
@@ -59,7 +61,20 @@ export default function AtlasApp() {
   const [target, setTarget] = useState<Selection | null>(
     focus && focus.kind !== 'goods' ? { kind: 'person', id: focus.resident } : null,
   );
-  const [follow, setFollow] = useState(false);
+  const [follow, setFollow] = useState(!!focus && focus.kind !== 'goods');
+  const [back, remember] = useState<string>();
+  const [diary, showDiary] = useState(false);
+  const [steps, setSteps] = useState<readonly number[]>();
+  const [dayError, setDayError] = useState('');
+  const [travelAt, sampleTravel] = useState<number>();
+  const pending = useRef<AbortController | null>(null);
+  const stop = useCallback(() => {
+    pending.current?.abort();
+    play(false);
+    setSteps(undefined);
+    setDayError('');
+  }, []);
+  useEffect(() => () => pending.current?.abort(), []);
   const [directory, open] = useState<Directory | null>(null);
   const [layer, setLayer] = useState<Layer>('streets');
   const [labels, showLabels] = useState(false);
@@ -69,13 +84,20 @@ export default function AtlasApp() {
     overlay = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof winterScene> | null>(null);
   const focusBuilding = useRef<string | undefined>(undefined);
-  const select = useCallback((s: Selection | null) => {
-    focusBuilding.current = undefined;
-    setTarget(s);
-    publish(null);
-    open(null);
-    setFollow(false);
-  }, []);
+  const select = useCallback(
+    (s: Selection | null) => {
+      focusBuilding.current = undefined;
+      stop();
+      if (s?.kind !== 'person') sampleTravel(undefined);
+      remember(undefined);
+      showDiary(false);
+      setTarget(s);
+      publish(null);
+      open(null);
+      setFollow(s?.kind === 'person');
+    },
+    [stop],
+  );
   const resident = target?.kind === 'person' ? target.id : undefined;
   const current = cursor === null ? frames.length - 1 : Math.floor(cursor);
   const subframe = cursor === null ? 0 : cursor - current;
@@ -91,14 +113,18 @@ export default function AtlasApp() {
       if (replacement) setTarget({ kind: 'site', id: replacement.id });
     }
   }, [data, target]);
-  const at = data
-    ? cursor === null
-      ? Math.max(data.at, liveAt)
-      : data.commit === commit
-        ? playbackTime(data, frames[current + 1], subframe)
-        : data.at
-    : 0;
+  const at =
+    travelAt ??
+    (data
+      ? cursor === null
+        ? Math.max(data.at, liveAt)
+        : data.commit === commit
+          ? playbackTime(data, frames[current + 1], subframe)
+          : data.at
+      : 0);
   const light = winterLight(at);
+  const day = simClock(data?.at ?? 0).day + 1;
+  const days = useMemo(() => dates(frames, day), [frames, day]);
   const startPaused = useRef(!member && config.mode === 'replay');
   const openingStory = useRef(focus);
   useEffect(() => {
@@ -166,7 +192,9 @@ export default function AtlasApp() {
         last = next;
         setData((previous) =>
           previous?.commit === next.commit &&
-          previous.resident?.residentId === next.resident?.residentId
+          previous.resident?.residentId === next.resident?.residentId &&
+          JSON.stringify(previous.activityDay?.subject) ===
+            JSON.stringify(next.activityDay?.subject)
             ? previous
             : next,
         );
@@ -202,6 +230,29 @@ export default function AtlasApp() {
 
   useEffect(() => {
     if (!playing || !data || data.commit !== commit) return;
+    if (steps) {
+      if (!steps.length) return;
+      const next = steps.find((index) => index > current);
+      if (next === undefined) {
+        stop();
+        return;
+      }
+      const trip = data.people.find((p) => p.residentId === resident)?.journey;
+      const start = travelAt ?? data.at;
+      const until = trip ? Math.min(frames[next]!.at, trip.arrivesAt) : start;
+      const duration =
+        (until > start ? Math.min(6000, 1200 + (until - start) / 1000) : 1700) / speed;
+      const since = performance.now();
+      const timer = window.setInterval(() => {
+        const fraction = (performance.now() - since) / duration;
+        if (fraction >= 1) {
+          clearInterval(timer);
+          sampleTravel(undefined);
+          seek(next);
+        } else if (until > start) sampleTravel(Math.floor(start + (until - start) * fraction));
+      }, 50);
+      return () => clearInterval(timer);
+    }
     if (current >= frames.length - 1) {
       play(false);
       return;
@@ -216,7 +267,7 @@ export default function AtlasApp() {
       seek((index) => (index === null ? null : Math.min(current + 1, index + elapsed / duration)));
     }, 50);
     return () => clearInterval(timer);
-  }, [current, playing, speed, frames, data, commit, follow, resident]);
+  }, [current, playing, speed, frames, data, commit, follow, resident, steps, stop]);
 
   useEffect(() => {
     if (!ready || !canvas.current || !overlay.current || !airCanvas.current) return;
@@ -277,7 +328,7 @@ export default function AtlasApp() {
       </main>
     );
 
-  const clock = simClock(at);
+  const clock = simClock(commit !== null && data.commit > commit ? frames[current]!.at : at);
   const overview = data.overview;
   const show = (mode: Directory) => {
     select(null);
@@ -288,15 +339,53 @@ export default function AtlasApp() {
     publish(edition === mode ? null : mode);
   };
   const jump = (index: number | null) => {
-    play(false);
+    stop();
+    sampleTravel(undefined);
     seek(index);
   };
   const togglePlay = () => {
-    if (!playing && current >= frames.length - 1) seek(0);
+    if (playing) {
+      stop();
+      return;
+    }
+    if (resident && data.activityDay && days.end >= 0) {
+      if (cursor === null) seek(current);
+      const abort = new AbortController();
+      pending.current = abort;
+      setDayError('');
+      play(true);
+      setSteps([]);
+      const last = frames[days.end]!.commit;
+      void readSteps(token, resident, day, last, abort.signal, member?.town.id)
+        .then((commits) => {
+          if (abort.signal.aborted) return;
+          const ids = new Set(commits);
+          const nodes = frames.flatMap((f, i) => (ids.has(f.commit) ? [i] : []));
+          if (!nodes.length) {
+            stop();
+            setDayError('这一天还没有活动记录。');
+            return;
+          }
+          const start = current >= nodes.at(-1)! ? nodes[0]! : current;
+          if (start !== current) sampleTravel(undefined);
+          seek(start);
+          setSteps(nodes);
+          setFollow(true);
+        })
+        .catch(() => {
+          if (!abort.signal.aborted) {
+            stop();
+            setDayError('读取回放节点失败。');
+          }
+        });
+      return;
+    }
+    if (current >= frames.length - 1) seek(0);
+    sampleTravel(undefined);
     play(!playing);
   };
   return (
-    <main className="atlas">
+    <main className={commit !== null && data.commit > commit ? 'atlas at-rewinding' : 'atlas'}>
       <canvas
         ref={canvas}
         className="at-scene"
@@ -399,18 +488,44 @@ export default function AtlasApp() {
       {directory ? (
         <DirectoryList news={news} data={data} select={select} mode={directory} change={open} />
       ) : null}
-      {target ? (
+      {resident && !diary ? (
+        <DayStrip
+          id={resident}
+          news={news}
+          data={data}
+          back={back}
+          days={days}
+          jump={jump}
+          error={dayError}
+          follow={follow}
+          toggle={() => setFollow((v) => !v)}
+          more={() => showDiary(true)}
+          close={() => select(null)}
+          select={(id) => {
+            if (cursor === null) seek(current);
+            select({ kind: 'person', id });
+            remember(resident);
+          }}
+          go={(seq) => {
+            const index = frames.findIndex((f) => f.commit === seq);
+            if (index >= 0) {
+              jump(index);
+              setFollow(true);
+            }
+          }}
+        />
+      ) : target ? (
         <Details
           news={news}
           key={target.kind + target.id}
           data={data}
-          select={select}
+          select={(s) => (diary && !s ? showDiary(false) : select(s))}
           target={target}
           follow={follow}
           toggle={() => setFollow((v) => !v)}
         />
       ) : null}
-      {!edition && !directory && (
+      {!edition && !directory && !target && (
         <StreetNotes
           name={news.name}
           data={data}
@@ -520,8 +635,9 @@ export default function AtlasApp() {
         </div>
         <button
           className="at-play"
-          aria-label={playing ? '暂停' : '播放'}
-          disabled={frames.length < 2}
+          aria-label={playing ? '暂停' : resident ? '连播当天' : '播放'}
+          title={resident ? '按当天变化连播' : '播放'}
+          disabled={frames.length < 2 || (commit !== null && data.commit !== commit && !playing)}
           onClick={togglePlay}
         >
           {playing ? <Pause /> : <Play />}
@@ -536,7 +652,12 @@ export default function AtlasApp() {
         <div className="at-track">
           <div>
             <span>
-              {cursor === null ? '最新记录' : '历史回放'} · #{data.commit}
+              {commit !== null && data.commit > commit
+                ? '正在回到'
+                : cursor === null
+                  ? '最新记录'
+                  : '历史回放'}{' '}
+              · #{commit ?? data.commit}
             </span>
             <span>
               {current + 1} / {frames.length} 帧

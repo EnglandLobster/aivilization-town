@@ -50,4 +50,4 @@ export type {
   ObservationLedgerLine,
   ObservationTransition,
 } from './history';
-export { countyMembers, readCountyAtlas } from './county';
+export { countyMembers, createCountyReader, readCountyAtlas } from './county';

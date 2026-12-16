@@ -199,7 +199,8 @@ describe('society observe end to end', () => {
       observerToken,
     );
     expect(await atlas.json()).toMatchObject({
-      resident: { day: { quotes: [{ text: '广场见。' }] } },
+      resident: { day: { quotes: [] } },
+      activityDay: { schema: 'atlas-day-v1', subject: { resident: town.speaker } },
     });
     expect((await get(pinned, observerToken)).status).toBe(200);
     const livePage = await get('/ui/society');

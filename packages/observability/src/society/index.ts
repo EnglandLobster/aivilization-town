@@ -43,3 +43,4 @@ export * from './observationFactsV6';
 // W5 Wave 0 read-side contract: the v7 neutral fact skeleton (strict superset of v6).
 export * from './observationFactsV7';
 export * from './countyAtlas';
+export * from './atlasDay';

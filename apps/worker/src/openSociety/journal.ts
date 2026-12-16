@@ -982,8 +982,11 @@ export function verifyOpenSocietyJournal(rootDir: string): JournalVerificationRe
 export function forEachCommittedRecord(
   rootDir: string,
   visit: (commit: OpenSocietyCommit) => void,
+  // An observer may retain a cursor scoped to this append-only journal. A rename
+  // to a sealed segment preserves the inode. A new active file starts at byte 0.
+  cursor?: { sequence: number; inode?: number; offset?: number },
 ): void {
-  let next = 1;
+  let next = (cursor?.sequence ?? 0) + 1;
   /** 'ahead': the file starts after `next` (renamed away since the listing); 'stopped': incomplete. */
   const read = (path: string): 'complete' | 'missing' | 'ahead' | 'stopped' => {
     let fd: number;
@@ -995,7 +998,9 @@ export function forEachCommittedRecord(
     }
     let status: 'complete' | 'ahead' | 'stopped' = 'complete';
     try {
-      forEachLine(fd, 0, fstatSync(fd).size, (line) => {
+      const { ino, size } = fstatSync(fd);
+      const from = cursor?.inode === ino ? (cursor.offset ?? 0) : 0;
+      forEachLine(fd, from, size, (line, offset) => {
         let commit: OpenSocietyCommit;
         try {
           commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
@@ -1009,6 +1014,11 @@ export function forEachCommittedRecord(
           return true;
         }
         visit(commit);
+        if (cursor) {
+          cursor.sequence = commit.sequence;
+          cursor.inode = ino;
+          cursor.offset = offset + line.length + 1;
+        }
         next++;
         return false;
       });

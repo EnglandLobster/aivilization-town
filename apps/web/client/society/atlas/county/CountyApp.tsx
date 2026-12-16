@@ -17,6 +17,11 @@ function Status({ data }: { data: CountyAtlas }) {
       <h2>
         <ChartColumn />
         三镇概况
+        {data.through !== undefined && (
+          <small>
+            在场 · {simClock(data.through).label}&emsp;途中 {data.inTransit ?? '未知'} 人
+          </small>
+        )}
       </h2>
       <table>
         <thead>
@@ -44,11 +49,27 @@ function Status({ data }: { data: CountyAtlas }) {
       </table>
       <details>
         <summary>
-          人口按各镇末帧 ·{' '}
+          {data.through !== undefined ? '人口按共同整点' : '人口按各镇末帧'} ·{' '}
           {period
             ? '其余为第 ' + period.fromDay + '–' + period.toDay + ' 天统计'
             : '尚无三镇同期统计'}
         </summary>
+        {data.through !== undefined && (
+          <p>
+            在途单列。各镇最新进度为
+            {data.towns
+              .map(
+                (t) =>
+                  nameOf(t.id) +
+                  ' ' +
+                  (t.at === undefined ? '未知' : simClock(t.at).label) +
+                  ' #' +
+                  t.commit,
+              )
+              .join('、')}
+            。
+          </p>
+        )}
         <p>
           M2 含现金与存款。消费价格 CPI 与生产价格 PPI 以 100
           为基期，合计栏取三镇简单平均。失业率按失业人数除以劳动年龄人口计算。缺数显示为 —。

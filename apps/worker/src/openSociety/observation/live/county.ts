@@ -5,7 +5,7 @@ import type {
   CountyVisit,
   TownStatsBulletin,
 } from '@aivilization/observability';
-import type { WorldEvent } from '@aivilization/world';
+import { isResidentPresent, type WorldEvent } from '@aivilization/world';
 import { forEachCommittedRecord } from '../../journal';
 import { readObserverManifest } from './source';
 
@@ -97,12 +97,12 @@ class CountyArrivals {
 
 // Stream the three member journals once. Keeping three complete replay histories here
 // would pin several GiB even when the reader only wants the county overview.
-export function readCountyAtlas(root: string): CountyAtlas {
+export function createCountyReader(root: string) {
   const roads = new Map<string, CountyAtlas['roads'][number]>();
   const people: Names = new Map();
   const firms = new Map<string, Names>();
   const arrivals = new Map<string, CountyArrivals>();
-  const towns = countyMembers.map((id): CountyTown => {
+  const readers = countyMembers.map((id) => {
     const path = join(root, 'towns', id);
     const manifest = readObserverManifest(path);
     const federation = manifest.townDefinition?.civ?.trade?.federation;
@@ -118,75 +118,146 @@ export function readCountyAtlas(root: string): CountyAtlas {
     );
     firms.set(id, names);
     const incoming = new CountyArrivals();
-    const present = new Set(manifest.residents.map((r) => r.id));
+    const initial = manifest.residents
+      .filter((r) => isResidentPresent(manifest.initialWorld, r.id))
+      .map((r) => r.id);
+    const changes: {
+      at: number;
+      id: string;
+      present: boolean;
+      depart?: string;
+      arrive?: string;
+    }[] = [];
+    let at = manifest.initialWorld.clock?.now ?? 0;
+    const cursor = { sequence: 0 };
     arrivals.set(id, incoming);
     const gazettes: CountyTown['gazettes'][number][] = [];
     const issues: TownStatsBulletin[] = [];
-    let commit = 0;
-    forEachCommittedRecord(path, (record) => {
-      commit = record.sequence;
-      if (record.townStatsBulletin) issues.push(record.townStatsBulletin);
-      for (const event of record.worldEvents ?? []) {
-        switch (event.type) {
-          case 'ResidentBorn':
-            present.add(event.payload.residentId);
-            break;
-          case 'ResidentArrived':
-            present.add(event.payload.agentId);
-            break;
-          case 'ResidentArrivedFromTown':
-            present.add(event.payload.journey.actorId);
-            break;
-          case 'ResidentDepartedForTown':
-            present.delete(event.payload.journey.actorId);
-            break;
-          case 'AgentDied':
-          case 'AgentEmigrated':
-            present.delete(event.payload.agentId);
-            break;
-        }
-        if (event.type === 'TownGazettePublished') {
-          const { values, asOf } = event.payload.gazette;
-          if (values.population !== undefined)
-            gazettes.push({ at: asOf, population: values.population });
-        } else if (event.type === 'EnterpriseFounded')
-          names.set(event.payload.enterpriseId, event.payload.name);
-        else incoming.record(event, commit);
+    const refresh = () => {
+      forEachCommittedRecord(
+        path,
+        (record) => {
+          const commit = record.sequence;
+          if (record.townStatsBulletin) issues.push(record.townStatsBulletin);
+          const events = record.worldEvents ?? [];
+          for (const e of events) if (e.type === 'SimulationTimeAdvanced') at = e.payload.next.now;
+          for (const event of events) {
+            switch (event.type) {
+              case 'NaturalizationRegistered':
+              case 'ResidentBorn':
+                changes.push({ at, id: event.payload.residentId, present: true });
+                break;
+              case 'ResidentArrived':
+                changes.push({ at, id: event.payload.agentId, present: true });
+                break;
+              case 'ResidentArrivedFromTown':
+              case 'ResidentDepartedForTown': {
+                const j = event.payload.journey;
+                const present = event.type === 'ResidentArrivedFromTown';
+                changes.push({
+                  at,
+                  id: j.actorId,
+                  present,
+                  ...(present ? { arrive: j.journeyId } : { depart: j.journeyId }),
+                });
+                break;
+              }
+              case 'ResidentArrivalRefused': {
+                const { journey } = event.payload.envelope.payload as {
+                  journey: { journeyId: string };
+                };
+                changes.push({
+                  at,
+                  id: event.payload.actorId,
+                  present: false,
+                  arrive: event.payload.journeyId,
+                  depart: journey.journeyId,
+                });
+                break;
+              }
+              case 'AgentDied':
+              case 'AgentEmigrated':
+                changes.push({ at, id: event.payload.agentId, present: false });
+                break;
+            }
+            if (event.type === 'TownGazettePublished') {
+              const { values, asOf } = event.payload.gazette;
+              if (values.population !== undefined)
+                gazettes.push({ at: asOf, population: values.population });
+            } else if (event.type === 'EnterpriseFounded')
+              names.set(event.payload.enterpriseId, event.payload.name);
+            else incoming.record(event, commit);
+          }
+        },
+        cursor,
+      );
+      return at;
+    };
+    const snapshot = (through: number, departed: Set<string>, arrived: Set<string>): CountyTown => {
+      const present = new Set(initial);
+      for (const c of changes) {
+        if (c.at > through) break;
+        if (c.present) present.add(c.id);
+        else present.delete(c.id);
+        if (c.depart) departed.add(c.depart);
+        if (c.arrive) arrived.add(c.arrive);
       }
-    });
-    return { id, commit, present: present.size, gazettes, issues };
-  });
-  const party = (town: string, firm: string | undefined, id: string) =>
-    firm ? (firms.get(town)?.get(firm) ?? firm) : (people.get(id) ?? id);
-  const events: CountyAtlas['arrivals'][number][] = [];
-  for (const town of arrivals.values()) {
-    for (const { journey, ...v } of town.visits) {
-      if (arrivals.get(v.from)?.turnedBack.has(journey)) continue;
-      events.push({
-        ...v,
-        name: people.get(v.resident) ?? v.name,
-        worked: v.kind === 'return' && !!arrivals.get(v.from)?.workedReturns.has(journey),
-      });
-    }
-    for (const { commit, at, order: o } of town.deliveries)
-      events.push({
-        kind: 'goods',
-        commit,
+      return {
+        id,
+        commit: cursor.sequence,
         at,
-        from: o.sellerTown,
-        to: o.buyerTown,
-        seller: party(o.sellerTown, o.sellerEnterpriseId, o.sellerId),
-        buyer: party(o.buyerTown, o.buyerEnterpriseId, o.buyerId),
-        commodity: o.commodity,
-        quantity: o.quantity,
-        cents: o.escrowCents,
-        freight: o.freightCents ?? 0,
-      });
-  }
-  return {
-    schema: 'county-atlas-v1',
-    towns,
-    roads: [...roads.values()],
-    arrivals: events.sort((a, b) => a.at - b.at),
+        present: present.size,
+        gazettes: [...gazettes],
+        issues: [...issues],
+      };
+    };
+    return { refresh, snapshot };
+  });
+  return (): CountyAtlas => {
+    const hour = 3_600_000;
+    const through = Math.floor(Math.min(...readers.map((r) => r.refresh())) / hour) * hour;
+    const departed = new Set<string>(),
+      arrived = new Set<string>();
+    const towns = readers.map((r) => r.snapshot(through, departed, arrived));
+    const inTransit = [...departed].filter((id) => !arrived.has(id)).length;
+    const party = (town: string, firm: string | undefined, id: string) =>
+      firm ? (firms.get(town)?.get(firm) ?? firm) : (people.get(id) ?? id);
+    const events: CountyAtlas['arrivals'][number][] = [];
+    for (const town of arrivals.values()) {
+      for (const { journey, ...v } of town.visits) {
+        if (arrivals.get(v.from)?.turnedBack.has(journey)) continue;
+        events.push({
+          ...v,
+          name: people.get(v.resident) ?? v.name,
+          worked: v.kind === 'return' && !!arrivals.get(v.from)?.workedReturns.has(journey),
+        });
+      }
+      for (const { commit, at, order: o } of town.deliveries)
+        events.push({
+          kind: 'goods',
+          commit,
+          at,
+          from: o.sellerTown,
+          to: o.buyerTown,
+          seller: party(o.sellerTown, o.sellerEnterpriseId, o.sellerId),
+          buyer: party(o.buyerTown, o.buyerEnterpriseId, o.buyerId),
+          commodity: o.commodity,
+          quantity: o.quantity,
+          cents: o.escrowCents,
+          freight: o.freightCents ?? 0,
+        });
+    }
+    return {
+      schema: 'county-atlas-v1',
+      towns,
+      through,
+      inTransit,
+      roads: [...roads.values()],
+      arrivals: events.sort((a, b) => a.at - b.at),
+    };
   };
+}
+
+export function readCountyAtlas(root: string): CountyAtlas {
+  return createCountyReader(root)();
 }

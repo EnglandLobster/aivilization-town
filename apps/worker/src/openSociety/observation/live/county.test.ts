@@ -2,11 +2,19 @@ import { writeCivPresence } from '@aivilization/world';
 import { ObservationHistory } from './history';
 import { observationAtlas } from './document';
 import { createOpenSocietyManifest } from '../../manifest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  renameSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  readFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { countyMembers, readCountyAtlas } from './county';
+import { countyMembers, readCountyAtlas, createCountyReader } from './county';
 
 const trip = {
   actorId: 'lk:1',
@@ -119,4 +127,67 @@ test('an account retained at home grants no local presence during a stay in anot
   expect(atlas.people.some((p) => p.residentId === id)).toBe(false);
   expect(atlas.overview.population).toEqual({ residents: 2, visitors: 0 });
   expect(atlas.resident).toBeUndefined();
+});
+
+test('naturalize, settle, and move back across segmented logs without double-counting', () => {
+  const root = mkdtempSync(join(tmpdir(), 'county-migration-'));
+  try {
+    const town = (id: string) => join(root, 'towns', id);
+    const log = (id: string) => join(town(id), 'journal.jsonl');
+    const [a, b, c] = countyMembers;
+    for (const id of countyMembers) {
+      mkdirSync(town(id), { recursive: true });
+      writeFileSync(
+        join(town(id), 'manifest.json'),
+        JSON.stringify({
+          residents: [],
+          initialWorld: { enterprises: {}, clock: { now: 0 } },
+          townDefinition: {
+            civ: {
+              trade: {
+                federation: { townId: id, civilizationId: 'civilization-2024-g2', routes: [] },
+              },
+            },
+          },
+        }),
+      );
+      writeFileSync(log(id), '');
+    }
+    const snapshot = createCountyReader(root);
+    const count = new Map<string, number>();
+    function add(id: string, ...worldEvents: object[]) {
+      const sequence = (count.get(id) ?? 0) + 1;
+      count.set(id, sequence);
+      appendFileSync(log(id), JSON.stringify({ sequence, worldEvents }) + '\n');
+    }
+    const check = (people: number[], transit: number) => {
+      const doc = snapshot();
+      expect(doc.towns.map((t) => t.present)).toEqual(people);
+      expect(doc.inTransit).toBe(transit);
+      expect(doc).toEqual(readCountyAtlas(root));
+    };
+    const natural = event('NaturalizationRegistered', { residentId: trip.actorId });
+    add(a, natural);
+    check([1, 0, 0], 0);
+    mkdirSync(join(town(a), 'journal-segments'));
+    renameSync(log(a), join(town(a), 'journal-segments', '000000000001-000000000001.jsonl'));
+    const move = { ...trip, mode: 'settle' };
+    const home = { ...back, mode: 'settle', returning: false };
+    const hour = event('SimulationTimeAdvanced', { next: { now: 3600000 } });
+    add(a, hour, event('ResidentDepartedForTown', { journey: move }));
+    add(b, hour);
+    check([1, 0, 0], 0);
+    add(c, hour);
+    check([0, 0, 0], 1);
+    add(b, event('ResidentArrivedFromTown', { journey: move, at: 3600000 }));
+    check([0, 1, 0], 0);
+    add(b, event('ResidentDepartedForTown', { journey: home }));
+    check([0, 0, 0], 1);
+    add(a, event('ResidentArrivedFromTown', { journey: home, at: 3600000 }));
+    check([1, 0, 0], 0);
+    add(a, event('AgentEmigrated', { agentId: trip.actorId }));
+    check([0, 0, 0], 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

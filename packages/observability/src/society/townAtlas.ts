@@ -1,3 +1,4 @@
+import type { AtlasDay } from './atlasDay';
 import type {
   SocietyOverview,
   SocietyPersonFrame,
@@ -354,6 +355,7 @@ export type TownAtlas = {
     readonly journey?: AtlasJourney;
   })[];
   readonly resident?: SocietyResidentCard;
+  readonly activityDay?: AtlasDay;
   readonly keyframes: readonly AtlasMoment[];
   /** Periodic Town Statistics Bulletin layer, when published on this town. */
   readonly townStats?: SocietyTownStatsLayer;

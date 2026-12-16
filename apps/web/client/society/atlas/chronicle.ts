@@ -66,7 +66,14 @@ const site = (id: string): Selection => ({ kind: 'site', id });
  * unnamed residents by recorded relationships, without assigning them fictional names. */
 export function chronicle(data: TownAtlas) {
   const stories: Story[] = [];
-  const names = new Map(data.people.map((p) => [p.residentId, p.displayName ?? p.residentId]));
+  const names = new Map(
+    data.people.map((p) => [
+      p.residentId,
+      p.displayName && !p.displayName.includes('undefined')
+        ? p.displayName
+        : '未知 · ' + p.residentId,
+    ]),
+  );
   for (const frame of data.keyframes)
     for (const fact of frame.facts ?? []) {
       if (fact.kind === 'death') names.set(fact.id, fact.name);

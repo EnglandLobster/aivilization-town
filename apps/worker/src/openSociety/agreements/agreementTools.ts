@@ -29,6 +29,7 @@ import { enterpriseMayOperate, isStateOwnedEnterprise } from '@aivilization/ente
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
+import { validateRoutineSpec } from '../routines/routineTools';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
@@ -427,6 +428,16 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             note: 'A shift names the place by its ID (the part in brackets, e.g. county-noodle-shop).',
             meant: placesMeant(state.world.locations, leg.spec.placeId),
           });
+        if (leg.kind === 'habit')
+          // A habit leg the keeper could not confirm is no offer: refuse it here (the same
+          // completeness rules as routines.set), not after it sits unanswerable in their brief.
+          validateRoutineSpec(
+            state,
+            manifest,
+            leg.from,
+            typeof leg.spec.kind === 'string' ? leg.spec.kind : '',
+            leg.spec,
+          );
       }
       // An offer the other side could not accept is no offer: the world's own capacity check on
       // their answer, asked now, refuses it to the proposer with the reason (live run 7: adults

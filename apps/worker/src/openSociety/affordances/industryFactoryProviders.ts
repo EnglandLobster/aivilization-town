@@ -80,6 +80,41 @@ function workLinesOf(c: AffordanceContext, firm: WorldEnterpriseState): readonly
   return out;
 }
 
+/**
+ * Whether the firm's default active line is an adopted definition that cannot start now (its
+ * inputs are missing or the plan is refused). A plain `world.work` without a recipe resolves that
+ * default line and would be refused, so a workplace menu must not offer a plain work handle for it.
+ */
+export function defaultDefinitionLineUnavailable(
+  c: AffordanceContext,
+  firm: WorldEnterpriseState,
+): boolean {
+  if (
+    !hasIndustry(c, 'factory-lines-v1') ||
+    c.policies.useSpace === undefined ||
+    c.policies.industryFactory === undefined
+  )
+    return false;
+  const line = resolveFactoryLine({ projection: c.state.world, enterprise: firm });
+  if (line === undefined || !line.active || line.kind !== 'definition') return false;
+  const step = proficiencyOf(c.state.world, c.policies, c.actorId, firm.industryTag);
+  const plan = planFactoryStart({
+    projection: c.state.world,
+    enterpriseId: firm.enterpriseId,
+    workerId: c.actorId,
+    line,
+    sessionId: `preview:${line.lineId}`,
+    laborSessionId: 'preview',
+    shiftMs: 4 * HOUR_MS,
+    proficiencyOutput: step?.output ?? 1,
+    workerProficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
+    at: c.state.world.clock.now,
+    space: c.policies.useSpace,
+    factory: c.policies.industryFactory,
+  });
+  return plan.status !== 'planned';
+}
+
 /** The workplace handles for a firm's production lines (seed recipes and adopted definitions). */
 export function factoryLineWorkAffordances(input: {
   readonly c: AffordanceContext;

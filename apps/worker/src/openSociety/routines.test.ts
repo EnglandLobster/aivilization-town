@@ -262,6 +262,20 @@ test('a founding draft never runs; confirming it makes the next window fire', ()
   expect(fired.legs[1]).toMatchObject({ until: at(4, 6) });
 });
 
+test('confirming a founding draft whose shift is already kept is a no-op, not an overlap', () => {
+  const t = town();
+  t.setRoutines(t.a, [
+    routine(t.a, 'work', commute()),
+    routine(t.a, 'draft-shift', commute(), { status: 'draft', origin: 'founding-draft' }),
+  ]);
+  const result = t.tool(t.a, 'routines.confirm', { id: 'draft-shift', expectedRevision: 1 });
+  expect(result.data.already).toBe('same-shift');
+  expect((result.data.routine as ResidentRoutine).id).toBe('work');
+  expect(t.state().residents[t.a]!.routines!.find((r) => r.id === 'draft-shift')?.status).toBe(
+    'draft',
+  );
+});
+
 test('only the owner may write a routine; a foreign ID is not-found without leaking it', () => {
   const t = town();
   const created = t.tool(t.a, 'routines.set', {

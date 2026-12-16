@@ -6,8 +6,9 @@
 import { proficiencyWords } from '../workProficiency';
 import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
-import { employAcceptBlockedReason } from '../agreements/agreementViews';
+import { acceptRefusal, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { agreementAcceptBlockedReason } from '../agreements/agreementViews';
+import { commuteWindowsOverlap } from '../routines/routineSpec';
 import { reviewableFacts } from '../reviews/reviewAdapters';
 import type { Offer } from '@aivilization/commerce';
 import { getSpotPrice, outsideQuote, type OutsidePortV3Terms } from '@aivilization/economy';
@@ -98,6 +99,7 @@ import { servicesProvider } from './servicesProviders';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { demandCallProvider } from './demandCallProviders';
 import {
+  defaultDefinitionLineUnavailable,
   factoryLineSummaries,
   factoryLineWorkAffordances,
   industryFactoryProvider,
@@ -354,7 +356,13 @@ function workAffordances(c: AffordanceContext): Affordance[] {
   const line = (c.policies.firmRecipes ?? []).find(
     (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
   );
-  if (!owner && recipes.length === 0 && ripeCrops.length === 0 && lineHandles.length === 0)
+  if (
+    !owner &&
+    recipes.length === 0 &&
+    ripeCrops.length === 0 &&
+    lineHandles.length === 0 &&
+    !defaultDefinitionLineUnavailable(c, firm)
+  )
     out.push({
       identity: ['work', occupation, firm.enterpriseId],
       snapshot: [],
@@ -987,8 +995,22 @@ const jobs: AffordanceProvider = {
       const out: Affordance[] = [];
       // Founding habit drafts: the opening contract's working hours, to confirm as a habit (a draft
       // never runs on its own; wiring audit P2-5).
-      for (const draft of c.state.residents[c.actorId]?.routines ?? []) {
+      const ownRoutines = c.state.residents[c.actorId]?.routines ?? [];
+      for (const draft of ownRoutines) {
         if (draft.status !== 'draft' || draft.spec.kind !== 'commute-work') continue;
+        // An older draft the resident has already replaced by a live overlapping shift would only
+        // refuse `routine-overlap`; a draft that can no longer be confirmed is not offered.
+        if (
+          ownRoutines.some(
+            (other) =>
+              other.id !== draft.id &&
+              other.status !== 'cancelled' &&
+              other.status !== 'draft' &&
+              other.spec.kind === 'commute-work' &&
+              commuteWindowsOverlap(draft.spec, other.spec),
+          )
+        )
+          continue;
         const spec = draft.spec;
         out.push({
           identity: ['confirm-habit', draft.id],
@@ -2347,11 +2369,16 @@ const organisation: AffordanceProvider = {
             if (units < 1) continue;
             const counter = counters.find((o) => o.commodity === commodity);
             if (counter !== undefined) {
+              const maxShelf = w.residentCommerce.counter?.maxShelf ?? Infinity;
+              const shelf = counter.shelf ?? 0;
+              const room = Math.max(0, maxShelf - shelf);
+              if (room < 1) continue;
+              const restockable = Math.min(units, room);
               out.push({
                 identity: ['restock', counter.id],
-                snapshot: [units, counter.shelf ?? 0],
-                availableQuantity: units,
-                label: `把${e.name}的 ${goodLabelOf(c, commodity)} 补上柜台（店里有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
+                snapshot: [units, shelf],
+                availableQuantity: restockable,
+                label: `把${e.name}的 ${goodLabelOf(c, commodity)} 补上柜台（店里有 ${units}，架上 ${shelf}/${maxShelf}，还能补 ${room}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
                   name: 'offers.restock',
@@ -2762,13 +2789,17 @@ const ownGoods: AffordanceProvider = {
         const units = Math.floor(held);
         if (units < 1) continue;
         const counter = mine.find((o) => o.commodity === commodity);
+        const maxShelf = w.residentCommerce.counter?.maxShelf ?? Infinity;
+        const shelf = counter?.shelf ?? 0;
+        const room = Math.max(0, maxShelf - shelf);
+        if (counter !== undefined && room < 1) continue;
         out.push(
           counter !== undefined
             ? {
                 identity: ['restock-own', counter.id],
-                snapshot: [units, counter.shelf ?? 0],
-                availableQuantity: units,
-                label: `把你自己的 ${goodLabelOf(c, commodity)} 补上这里的柜台（你有 ${units}，架上 ${counter.shelf ?? 0}；数量写补几份）`,
+                snapshot: [units, shelf],
+                availableQuantity: Math.min(units, room),
+                label: `把你自己的 ${goodLabelOf(c, commodity)} 补上这里的柜台（你有 ${units}，架上 ${shelf}/${maxShelf}，还能补 ${room}；数量写补几份）`,
                 needs: 'quantity',
                 call: ({ quantity }) => ({
                   name: 'offers.restock',
@@ -3723,14 +3754,22 @@ export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
     ...s.openAgreements.flatMap((id) => {
       const a = s.agreements[id]!;
       if (a.counterpartyId !== c.actorId || a.status !== 'open') return [];
-      const blocked = employAcceptBlockedReason(c.state, a.legs);
+      if (a.expiresAt <= c.state.world.clock.now) return [];
+      if (acceptRefusal(c.state, c.actorId, a.legs) !== undefined) return [];
+      const blocked = agreementAcceptBlockedReason({
+        state: c.state,
+        manifest: c.manifest,
+        policies: c.policies,
+        actorId: c.actorId,
+        agreement: a,
+      });
       const answers =
         blocked === undefined ? (['accept', 'decline'] as const) : (['decline'] as const);
       return answers.map(
         (answer): Affordance => ({
           identity: ['answer', a.id, answer],
           snapshot: [],
-          label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}${blocked === undefined ? '' : `；${blocked}`}）`,
+          label: `${answer === 'accept' ? '答应' : '拒绝'} ${a.id}（${nameOf(c, a.proposerId)}：${a.text.length > 30 ? `${a.text.slice(0, 29)}…` : a.text}${blocked === undefined ? '' : `；现在先别答应：${blocked}`}）`,
           call: () => ({ name: 'agreements.respond', arguments: { ref: a.id, answer } }),
         }),
       );

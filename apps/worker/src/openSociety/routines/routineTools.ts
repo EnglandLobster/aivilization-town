@@ -229,6 +229,21 @@ function buildSpecFromArgs(
   return built.spec;
 }
 
+/** Validate a routine specification with the rules `routines.set` uses (no state change). */
+export function validateRoutineSpec(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  kind: string,
+  args: Readonly<Record<string, unknown>>,
+): RoutineSpec {
+  const policy = state.routines;
+  if (policy === undefined) throw new ToolRefusal('routines-not-enabled');
+  const spec = buildSpecFromArgs(state, manifest, actorId, args, kind);
+  assertSpec(spec, policy);
+  return spec;
+}
+
 function save(
   resident: ResidentRuntimeState,
   routines: readonly ResidentRoutine[],
@@ -419,6 +434,18 @@ export function executeRoutineTool(
           )
         : existing.spec;
     assertSpec(spec, policy);
+    const kept = routines.find(
+      (routine) => routine.status === 'active' && sameShift(routine.spec, spec),
+    );
+    if (kept !== undefined)
+      return {
+        data: {
+          routine: routineData(kept),
+          already: 'same-shift',
+          note: 'You already keep this shift; nothing was added and it runs as before.',
+        },
+        effects: {},
+      };
     assertNoOverlap(routines, spec, existing.id);
     const next: ResidentRoutine = {
       ...existing,

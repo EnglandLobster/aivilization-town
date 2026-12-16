@@ -6,6 +6,7 @@
  */
 import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
 import {
+  respondToAgreement,
   securityFor,
   type Agreement,
   type AgreementLeg,
@@ -21,7 +22,10 @@ import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
-import { caseJudgeOf, dayLengthOf } from './agreementPolicy';
+import { agreementRulesOf, caseJudgeOf, dayLengthOf } from './agreementPolicy';
+import { settleLegs } from './settlement';
+import { performAgreedAct } from './actPort';
+import { townDefinitionOf } from '../townDefinition';
 import { sameShift } from '../routines/routineSpec';
 
 type Names = (id: string) => string;
@@ -141,6 +145,104 @@ export function employAcceptBlockedReason(
   return undefined;
 }
 
+const acceptReasonText = (reason: string): string => {
+  if (reason.includes('busy with sleep')) return '对方正在睡觉，没法当面交货';
+  if (reason.includes('busy with labor')) return '对方正在上班，没法当面交货';
+  if (reason.includes('busy with travel')) return '对方正在路上，没法当面交货';
+  if (reason.includes('busy with production')) return '对方正在忙生产，没法当面交货';
+  if (reason.includes('co-located')) return '你们不在同一处，没法当面交货';
+  if (reason.startsWith('insufficient '))
+    return `对方手上的货不够（${reason.slice('insufficient '.length)}）`;
+  return reason;
+};
+
+const acceptBlockedFromRefusal = (error: ToolRefusal): string => {
+  const data = error.data ?? {};
+  if (error.reason === 'goods-not-handed-over') {
+    const raw = typeof data.reason === 'string' ? data.reason : '';
+    return raw === '' ? '现在没法当面交货' : acceptReasonText(raw);
+  }
+  if (error.reason === 'routine-overlap') {
+    const other = data.other as { leaveAt?: string; workUntil?: string } | undefined;
+    const hours =
+      other?.leaveAt && other.workUntil ? `（${other.leaveAt}-${other.workUntil}）` : '';
+    return `你已有一份时间重叠的上班习惯${hours}，答应会冲突`;
+  }
+  if (error.reason === 'routine-spec-incomplete') {
+    const missing = Array.isArray(data.missing) ? data.missing.map(String).join('、') : '';
+    return missing === ''
+      ? '这项习惯的条件不全，答应也办不成'
+      : `这项排班的条件不全（缺 ${missing}），答应也办不成`;
+  }
+  if (error.reason === 'routine-limit') {
+    const max = typeof data.maxRoutines === 'number' ? `（最多 ${data.maxRoutines} 条）` : '';
+    return `你的习惯数已到上限${max}，先停用或取消一条再答应`;
+  }
+  if (error.reason === 'habit-limit') {
+    const max = typeof data.maxHabits === 'number' ? `（最多 ${data.maxHabits} 条）` : '';
+    return `你的习惯数已到上限${max}，先停用或取消一条再答应`;
+  }
+  if (error.reason === 'not-enough-money' || error.reason === 'insufficient-balance')
+    return '你手头的钱不够当场付清';
+  const reason = typeof data.reason === 'string' ? data.reason : error.reason;
+  return `现在答应办不成（${acceptReasonText(reason)}）`;
+};
+
+/**
+ * Why accepting this open offer addressed to `actorId` would be refused right now, in the
+ * resident's words — computed with the same pure decision and settlement check that `respond`
+ * runs, so menus and the brief never offer an accept handle that can only fail. `undefined` means
+ * accepting now is possible (settlement commits nothing here).
+ */
+export function agreementAcceptBlockedReason(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly actorId: string;
+  readonly agreement: Agreement;
+}): string | undefined {
+  const { state, manifest, policies, actorId, agreement } = input;
+  const s = state.agreements;
+  if (s === undefined || agreement.counterpartyId !== actorId || agreement.status !== 'open')
+    return undefined;
+  if (agreement.expiresAt <= state.world.clock.now) return '这份提议已经过期';
+  if (acceptRefusal(state, actorId, agreement.legs) !== undefined) return undefined;
+  const employBlocked = employAcceptBlockedReason(state, agreement.legs);
+  if (employBlocked !== undefined) return employBlocked;
+  const definition = townDefinitionOf(manifest);
+  const decision = respondToAgreement({
+    state: s,
+    rules: agreementRulesOf(definition, policies),
+    agreementId: agreement.id,
+    actorId,
+    accept: true,
+    at: state.world.clock.now,
+  });
+  if (!decision.ok) return undefined;
+  if (decision.immediate.length === 0) return undefined;
+  try {
+    settleLegs({
+      state,
+      manifest,
+      legs: decision.immediate,
+      agreementId: agreement.id,
+      proposerId: agreement.proposerId,
+      counterpartyId: agreement.counterpartyId,
+      requestId: `preview:${agreement.id}`,
+      ports: {
+        policies,
+        performAct: (act) => performAgreedAct({ ...act, manifest, definition }),
+      },
+      before: { agreementEvents: decision.events },
+      agreementLegs: agreement.legs,
+    });
+    return undefined;
+  } catch (error) {
+    if (error instanceof ToolRefusal) return acceptBlockedFromRefusal(error);
+    throw error;
+  }
+}
+
 /**
  * Everything waiting for this resident's own answer, oldest first: offers to them, debts due soon
  * or defaulted, deeds owed to them that fell due (to confirm), cases against them or before them.
@@ -148,7 +250,7 @@ export function employAcceptBlockedReason(
 export function pendingRequestLines(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
-  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  policies: WorldCommandPolicies,
   actorId: string,
 ): string[] {
   const s = state.agreements;
@@ -162,6 +264,7 @@ export function pendingRequestLines(
     if (a.counterpartyId !== actorId) continue;
     // What they cannot sign is not theirs to answer (the same check their acceptance meets).
     if (acceptRefusal(state, actorId, a.legs) !== undefined) continue;
+    if (a.status !== 'open' || a.expiresAt <= now) continue;
     // A shift the resident already keeps is said as such: answering it changes nothing.
     const kept = (state.residents[actorId]?.routines ?? []).filter((r) => r.status === 'active');
     const same = a.legs.some(
@@ -170,13 +273,19 @@ export function pendingRequestLines(
         leg.from === actorId &&
         kept.some((routine) => sameShift(routine.spec, leg.spec)),
     );
-    const blocked = employAcceptBlockedReason(state, a.legs);
+    const blocked = agreementAcceptBlockedReason({
+      state,
+      manifest,
+      policies,
+      actorId,
+      agreement: a,
+    });
     lines.push(
       `[${a.id}] ${name(a.proposerId)}提议「${clip(a.text, 50)}」：${a.legs
         .map((leg) => legLine(leg, actorId, name, day))
         .join(
           '；',
-        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（${blocked}，请直接拒绝）`}。${timeText(a.expiresAt, day)}前答复（${blocked === undefined ? '答应/拒绝/还价' : '拒绝'}）`,
+        )}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（现在先别答应：${blocked}）`}。${timeText(a.expiresAt, day)}前答复（${blocked === undefined ? '答应/拒绝/还价' : '拒绝/还价；等能办成再答应'}）`,
     );
   }
   for (const id of s.openObligations) {
@@ -256,7 +365,7 @@ function permitLines(
 export function pendingRequestsFor(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
-  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  policies: WorldCommandPolicies,
   actorId: string,
 ): { readonly lines: readonly string[]; readonly total: number } | undefined {
   const lines = pendingRequestLines(state, manifest, policies, actorId);

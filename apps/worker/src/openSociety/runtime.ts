@@ -64,6 +64,7 @@ import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreeme
 import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
+import { onlineSalesEffects } from './onlineTradeCadence';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
@@ -2330,6 +2331,7 @@ export class OpenSocietyRuntime {
     this.settleSpoilage();
     this.settleDepreciation();
     this.servePassersBy();
+    this.settleOnlineSales();
     this.settleAgreements();
     this.settleServices();
     this.settleDemandCalls();
@@ -2385,6 +2387,15 @@ export class OpenSocietyRuntime {
       nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,
       // passers-by-v1: a meal time, when people on the road stop at the town's counters.
       nextPassersByBoundary(working, this.townDefinition, this.dayLengthMs()) ?? requested,
+      // online-trade-v1: the daily instant outside buyers settle online listings.
+      (this.townDefinition?.gen2?.onlineTrade === undefined
+        ? undefined
+        : nextOnlineSaleBoundary(
+            working.world.onlineTrade,
+            this.townDefinition.gen2.onlineTrade,
+            working.world.clock.now,
+            this.dayLengthMs(),
+          )) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
@@ -2700,6 +2711,7 @@ export class OpenSocietyRuntime {
     this.settleSpoilage();
     this.settleDepreciation();
     this.servePassersBy();
+    this.settleOnlineSales();
     this.settleAgreements();
     this.settleServices();
     this.settleOrderConfirmations();
@@ -3870,6 +3882,29 @@ export class OpenSocietyRuntime {
       at: this.state.world.clock.now,
     });
   }
+  /** online-trade-v1: settle the daily online sale instant due now, one system commit. */
+  private settleOnlineSales(): void {
+    const terms = this.townDefinition?.gen2?.onlineTrade;
+    if (terms === undefined) return;
+    const now = this.state.world.clock.now;
+    const requestId = `online-sales-${now}-${this.state.revision}`;
+    const effects = onlineSalesEffects({
+      state: this.state,
+      definition: this.townDefinition,
+      simulationId: this.manifest.simulationId,
+      seed: this.manifest.seed,
+      requestId,
+      dayMs: this.dayLengthMs(),
+    });
+    const events = effects?.worldEvents ?? [];
+    if (events.length === 0) return;
+    const event = events[0];
+    const at = event !== undefined && event.type === 'OnlineSalesSettled' ? event.payload.at : now;
+    this.systemCommit('system', requestId, 'system.online-sales', effects!, {
+      at,
+      sales: events.length,
+    });
+  }
   private dayLengthMs(): number {
     const calendar = this.manifest.worldPolicies.calendar as
       | { readonly dayLengthMs?: number }
@@ -4914,6 +4949,10 @@ import {
 } from '@aivilization/world';
 import { executeCourtsTool } from './courtsTools';
 import { executeHistoryTool } from './townArchive';
-import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';
+import {
+  nextOnlineSaleBoundary,
+  nextOutsideMarketBoundary,
+  outsideMarketSettledEvent,
+} from '@aivilization/world';
 import { moodSocialByAgent } from './gen2/moodSocial';
 import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';

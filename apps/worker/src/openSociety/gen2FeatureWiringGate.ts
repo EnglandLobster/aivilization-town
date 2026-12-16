@@ -106,6 +106,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/affordanceTools.ts',
   'apps/worker/src/openSociety/affordances/servicesProviders.ts',
   'apps/worker/src/openSociety/affordances/leisureProviders.ts',
+  'apps/worker/src/openSociety/affordances/onlineTradeProviders.ts',
 ]);
 
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
@@ -168,6 +169,26 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: RUNTIME_FILE,
         pattern: /planDefinitionTransferEvents\(/u,
         note: 'Runtime settles definition household transfer schedules on advanceTime',
+      },
+    ],
+  },
+  {
+    feature: 'online-trade-v1',
+    wave: 'g2',
+    summary:
+      'Online shopping, online selling and parcel stations: menus in 网购/职场/此地 call world.online_trade; daily online sales settle through the runtime cadence.',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/onlineTradeProviders.ts',
+        pattern: /name: 'world\.online_trade'/u,
+        note: 'onlineTradeProviders exposes online buy/sell/orders, station setup and courier jobs',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/runtime.ts',
+        pattern: /this\.settleOnlineSales\(\)/u,
+        note: 'runtime settles outside online sales at their daily boundary',
       },
     ],
   },

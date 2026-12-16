@@ -396,6 +396,7 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
       'pay_dividend',
       'set_production_line',
       'outwork',
+      'online_trade',
       'close_enterprise',
       'post_job',
       'deposit',

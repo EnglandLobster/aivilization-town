@@ -295,6 +295,14 @@ export function assertTownDefinition(definition: TownDefinition): void {
       if (!locIds.has(gen2.outwork.gatewayLocationId))
         fail(`gen2:outwork-unknown-gateway:${gen2.outwork.gatewayLocationId}`);
     }
+    if (gen2.onlineTrade !== undefined) {
+      if (definition.w1?.port === undefined) fail('gen2:online-trade-requires-port');
+      if (definition.spatial.layout === 'explicit-areas') {
+        const locIds = new Set(definition.spatial.places.map((p) => p.locationId));
+        if (!locIds.has(gen2.onlineTrade.countyPickupLocationId))
+          fail(`gen2:online-trade-unknown-pickup:${gen2.onlineTrade.countyPickupLocationId}`);
+      }
+    }
   }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));

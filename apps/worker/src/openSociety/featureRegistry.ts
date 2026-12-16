@@ -648,6 +648,7 @@ export const G2_FEATURE_KEYS = [
   'gathering-v1',
   'resident-perception-v1',
   'life-scheduler-v1',
+  'online-trade-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -695,6 +696,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('resident-perception-v1', 'gen2.perception', []),
   // Life-like scheduler: event merging, major interrupts, sleep protection, objective free wake.
   g2('life-scheduler-v1', 'gen2.lifeScheduler', []),
+  // Online shopping, online selling and parcel stations (see gen2.onlineTrade).
+  g2('online-trade-v1', 'gen2.onlineTrade', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

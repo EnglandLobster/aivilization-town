@@ -53,6 +53,7 @@ import {
 } from './providers';
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
 import { outworkPathLines, outworkStatusLines } from './outworkProviders';
+import { onlineTradeStatusLines } from './onlineTradeProviders';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { selfBuildPathLines } from '../housing/selfBuildPath';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
@@ -64,7 +65,7 @@ import { registeredProductTrialLines } from './w3KnowledgeAndFranchiseProviders'
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
     'affordances.look',
-    'Look around: where you are, the complete action lines on offer here with their handles, prices and shortest argument examples, and what waits for your answer. app: one city app instead (市集, 银行, 职场, 政务, 外地, 组织, 广场). Filters narrow the menu by object, category or place; the result gives shown/total and a nextCursor for the next page. In 广场, object naming one public board plus category 最新帖子 reads its latest posts directly with the same visibility and order.',
+    'Look around: where you are, the complete action lines on offer here with their handles, prices and shortest argument examples, and what waits for your answer. app: one city app instead (市集, 银行, 职场, 政务, 外地, 组织, 广场, 网购). Filters narrow the menu by object, category or place; the result gives shown/total and a nextCursor for the next page. In 广场, object naming one public board plus category 最新帖子 reads its latest posts directly with the same visibility and order.',
     false,
     {
       app: choice([...GEN2_APPS]),
@@ -562,6 +563,7 @@ const EMPTY_MENU: Readonly<Record<string, string>> = {
   政务: '眼下没有在投票的提案或选举。',
   外地: '外地市场眼下没有报价。',
   组织: '你没有自己经营的企业。',
+  网购: '网购里眼下没有能买或能卖的东西。',
 };
 
 /** What the resident's own situation means for these menus now: busy until, applications used. */
@@ -576,6 +578,7 @@ export function statusLines(
     return lines;
   }
   if (app === undefined || app === '职场') lines.push(...outworkPathLines(context));
+  lines.push(...onlineTradeStatusLines(context, app));
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);
   const selfBuild =

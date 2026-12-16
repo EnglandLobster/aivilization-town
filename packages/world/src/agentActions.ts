@@ -123,6 +123,7 @@ import {
 } from './handlers/housing';
 import type { ResidencePermitPort } from './residencePermit';
 import { handleAgentOutworkCommand, isAgentOnOutwork, type OutworkTerms } from './outwork';
+import { handleAgentOnlineTradeCommand, type OnlineTradeTerms } from './onlineTrade';
 import { rejectBusyAgentCommand, rejectCommand } from './handlers/shared';
 import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
@@ -219,6 +220,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly ebike?: EbikeTerms;
   /** outwork: out-of-town migrant work destinations, fares and daily wages (town data). */
   readonly outwork?: OutworkTerms;
+  /** online-trade-v1: online shopping, selling and parcel station terms (town data). */
+  readonly onlineTrade?: OnlineTradeTerms;
   /**
    * This town's occupations (town data, not code). Decisions that look an occupation up (public
    * employment, labor and services terms, job applications, firm-join qualification) read it
@@ -509,6 +512,7 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
       input.command.type === 'AgentFundEnterprise' ||
       input.command.type === 'AgentPayDividend' ||
       input.command.type === 'AgentLayoffEnterpriseEmployee' ||
+      input.command.type === 'AgentOnlineTrade' ||
       ((input.command.type === 'AgentImportCommodity' ||
         input.command.type === 'AgentExportCommodity') &&
         hasEnterpriseScope(input.command.payload)));
@@ -1000,6 +1004,20 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         command: input.command as CommandEnvelope<'AgentOutwork', unknown>,
         projection: input.projection,
         ...(input.policies.outwork === undefined ? {} : { terms: input.policies.outwork }),
+        nextSequence: input.nextSequence,
+      });
+    case 'AgentOnlineTrade':
+      return handleAgentOnlineTradeCommand({
+        command: input.command as CommandEnvelope<'AgentOnlineTrade', unknown>,
+        projection: input.projection,
+        ...(input.policies.onlineTrade === undefined ? {} : { terms: input.policies.onlineTrade }),
+        ...(input.outsidePort === undefined
+          ? {}
+          : {
+              portTerms: input.outsidePort.terms,
+              portSeed: input.outsidePort.seed,
+              portUsage: input.outsidePort.usage,
+            }),
         nextSequence: input.nextSequence,
       });
     case 'AgentCloseEnterprise':

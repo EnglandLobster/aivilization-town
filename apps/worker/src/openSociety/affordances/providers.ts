@@ -116,6 +116,7 @@ import {
 } from '../outsidePortV3Commands';
 import { commonsProvider } from './commonsProviders';
 import { outworkProvider } from './outworkProviders';
+import { onlineTradeProvider } from './onlineTradeProviders';
 import {
   firmUtilityOutage,
   fiscalGovernmentProvider,
@@ -2735,7 +2736,7 @@ function foundingHere(c: AffordanceContext): Affordance[] {
     for (const good of Object.keys(recipe.outputs)) goods.add(good);
     trades.set(recipe.industryTag, goods);
   }
-  return [...trades]
+  const openings = [...trades]
     .sort(([a], [b]) => a.localeCompare(b, 'en'))
     .map(([tag, goods]) => ({
       identity: ['found', place, tag],
@@ -2755,6 +2756,30 @@ function foundingHere(c: AffordanceContext): Affordance[] {
         },
       }),
     }));
+  const onlineTerms = c.manifest.townDefinition?.gen2?.onlineTrade;
+  if (
+    onlineTerms !== undefined &&
+    !openings.some((entry) => entry.identity[2] === onlineTerms.stationIndustryTag)
+  )
+    openings.push({
+      identity: ['found', place, onlineTerms.stationIndustryTag],
+      snapshot: [],
+      label: `在${location.name}开一家${onlineTerms.stationBusinessName}（代收代发按件收费，要场地和人手；写本钱，元，至少 ${yuanText(minimum)}，从你账上出；开好后在「网购」里定每件收费、招${onlineTerms.courierOccupationName}）`,
+      needs: 'amount' as const,
+      call: ({ amountCents, newId }: { amountCents: number; newId: string }) => ({
+        name: 'world.found_enterprise',
+        arguments: {
+          enterpriseId: `firm-${newId}`,
+          name: `${nameOf(c, c.actorId)}的${onlineTerms.stationBusinessName}`,
+          occupationName: onlineTerms.stationOccupationName,
+          initialCapital: amountCents / 100,
+          maxEmployees: 5,
+          placeId: place,
+          industryTag: onlineTerms.stationIndustryTag,
+        },
+      }),
+    });
+  return openings;
 }
 
 /**
@@ -4043,6 +4068,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   government,
   fiscalGovernmentProvider,
   outworkProvider,
+  onlineTradeProvider,
   interTownProvider,
   outside,
   organisation,
@@ -4068,7 +4094,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
  * The apps of a generation-2 town: remote places, one provider each. In-person acts (going,
  * working, studying, seeing a doctor, riding) are on place menus only, never in an app.
  */
-export const GEN2_APPS = ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] as const;
+export const GEN2_APPS = ['市集', '银行', '职场', '政务', '外地', '组织', '广场', '网购'] as const;
 
 /** An employee's own firm in the jobs app: where they work and what the firm makes. */
 export function workLines(c: AffordanceContext): string[] {

@@ -9,11 +9,13 @@ import { registerWorldEventApplier } from './applierRegistry';
 import { applyHProjectionEvent } from './hApplier';
 import { applyStandingCropEvent } from './standingCrops';
 import { applyOutworkEvent } from './outwork';
+import { applyOnlineTradeEvent } from './onlineTrade';
 import { applyStateOwnedProjectionEvent } from './stateOwned';
 import { applyPublicOfficeAppointedProjection } from './publicAppointments';
 
 registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
 registerWorldEventApplier(applyOutworkEvent);
+registerWorldEventApplier(applyOnlineTradeEvent);
 registerWorldEventApplier(applyStateOwnedProjectionEvent);
 registerWorldEventApplier(applyPublicOfficeAppointedProjection);

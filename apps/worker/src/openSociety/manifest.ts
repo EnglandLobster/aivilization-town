@@ -350,6 +350,7 @@ export function serializableWorldPolicy(
     proficiency: undefined,
     ebike: undefined,
     outwork: undefined,
+    onlineTrade: undefined,
     currencyUnit: undefined,
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;

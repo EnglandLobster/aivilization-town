@@ -1303,6 +1303,18 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
     case 'FactoryBatchCompleted':
     case 'FactoryBatchInterrupted':
     case 'GoodsSpoiled':
+    case 'OnlineOrderPlaced':
+    case 'OnlineOrderPickedUp':
+    case 'OnlineDeliveryRequested':
+    case 'OnlineDeliveryStarted':
+    case 'OnlineDeliveryCompleted':
+    case 'OnlineOrderReturned':
+    case 'OnlineListingCreated':
+    case 'OnlineListingWithdrawn':
+    case 'OnlineSalesSettled':
+    case 'OnlineStationConfigured':
+    case 'OnlineCourierJoined':
+    case 'OnlineCourierDismissed':
       return true;
     default:
       return false;

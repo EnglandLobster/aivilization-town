@@ -182,18 +182,44 @@ export function committedWorldEventFlows(input: {
 }): BoundaryFlow[] {
   const { event, before, after } = input;
   const payload = payloadOf(event);
+  const order: unknown = payload['order'];
+  const saleCommodity = (transactionId: string): string | undefined => {
+    const sales: unknown = payload['sales'];
+    if (event.type !== 'OnlineSalesSettled' || !Array.isArray(sales)) return undefined;
+    const sale = (sales as readonly unknown[]).find((entry) => {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+      const transaction = (entry as Record<string, unknown>)['transaction'];
+      return (
+        transaction !== null &&
+        typeof transaction === 'object' &&
+        !Array.isArray(transaction) &&
+        (transaction as Record<string, unknown>)['transactionId'] === transactionId
+      );
+    });
+    return sale !== null && typeof sale === 'object' && !Array.isArray(sale)
+      ? stringOf(sale as Record<string, unknown>, 'commodity')
+      : undefined;
+  };
   const commodity =
     event.type === 'TradeExecuted' || event.type === 'ExternalTradeExecuted'
       ? stringOf(payload, 'commodityName')
       : event.type === 'PortTradeSettledV3'
         ? stringOf(payload, 'commodity')
-        : undefined;
-  const flows = accountingTransactions(event.payload).flatMap((transaction) =>
-    boundaryFlowsOfTransaction(transaction, {
+        : event.type === 'OnlineOrderPlaced' &&
+            order !== null &&
+            typeof order === 'object' &&
+            !Array.isArray(order)
+          ? stringOf(order as Record<string, unknown>, 'commodity')
+          : event.type === 'OnlineOrderReturned' || event.type === 'OnlineDeliveryCompleted'
+            ? stringOf(payload, 'commodity')
+            : undefined;
+  const flows = accountingTransactions(event.payload).flatMap((transaction) => {
+    const item = commodity ?? saleCommodity(transaction.transactionId);
+    return boundaryFlowsOfTransaction(transaction, {
       at: event.occurredAt,
-      ...(commodity === undefined ? {} : { commodity }),
-    }),
-  );
+      ...(item === undefined ? {} : { commodity: item }),
+    });
+  });
   // Passive time records upkeep as a map, not as a transaction (the reducer charges it directly).
   if (event.type === 'ResidentTimeSettled') {
     const upkeep = payload.upkeep;

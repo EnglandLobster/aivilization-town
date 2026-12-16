@@ -64,6 +64,25 @@ Personally end active actual enterprise labor at its current revision; earned wa
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## life online-trade
+
+```text
+town life online-trade [flags]
+online-trade-v1: buy from the online shop (buy), pick up an arrived order (pickup), request/start/complete a station delivery, return an order within its window, list or withdraw own goods for outside buyers (list, withdraw_listing), or run a parcel station (set_pickup_fee, set_delivery_fee, post_courier_job, join_courier, dismiss_courier).
+--action <buy|pickup|request_delivery|start_delivery|complete_delivery|return|list|withdraw_listing|set_pickup_fee|set_delivery_fee|post_courier_job|join_courier|dismiss_courier> (required)
+--commodity <string> (optional) maxLength=96 Good
+--quantity <number> (optional) min=0.000001 max=1000000 Quantity
+--order-id <string> (optional) maxLength=96 Online order ID (online-order-N)
+--listing-id <string> (optional) maxLength=96 Online listing ID (online-listing-N)
+--enterprise-id <string> (optional) maxLength=96 Parcel station enterprise ID
+--as-enterprise-id <string> (optional) maxLength=96 Sell as this enterprise you manage
+--courier-id <string> (optional) maxLength=96 Courier resident ID to dismiss
+--unit-price <number> (optional) min=0.01 max=1000000 Listing asking price per unit, 元
+--amount <number> (optional) min=0.01 max=1000000 Per-piece fee or courier wage, 元
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## life outwork
 
 ```text

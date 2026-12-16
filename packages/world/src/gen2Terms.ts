@@ -1,5 +1,6 @@
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
+import { assertOnlineTradeTerms, type OnlineTradeTerms } from './onlineTrade';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
 import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
 import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society';
@@ -581,6 +582,7 @@ export type Gen2Terms = {
   readonly equipment?: EquipmentTerms;
   readonly ebikes?: EbikeTerms;
   readonly outwork?: OutworkTerms;
+  readonly onlineTrade?: OnlineTradeTerms;
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
@@ -630,6 +632,7 @@ export const GEN2_TERM_CLAUSES = [
   'equipment',
   'ebikes',
   'outwork',
+  'onlineTrade',
   'stakes',
   'mood',
   'childhood',
@@ -1007,6 +1010,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (!positiveInteger(e.retailPriceCents)) throw new Error('ebikes:retail-price');
   }
   if (terms.outwork !== undefined) assertOutworkTerms(terms.outwork);
+  if (terms.onlineTrade !== undefined) assertOnlineTradeTerms(terms.onlineTrade);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)

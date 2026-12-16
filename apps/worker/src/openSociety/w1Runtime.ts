@@ -171,6 +171,30 @@ export function applyW1StateEvent(
         ),
       },
     };
+  } else if (event.type === 'OnlineOrderPlaced') {
+    const day = rollPortDayState(next.portDay, event.payload.order.orderedAt);
+    next = {
+      ...next,
+      portDay: {
+        day: day.day,
+        usage: addPortDepthUsage(
+          day.usage,
+          event.payload.order.commodity,
+          'import',
+          event.payload.order.quantity,
+        ),
+      },
+    };
+  } else if (event.type === 'OnlineSalesSettled') {
+    if (event.payload.sales.length > 0) {
+      let day = rollPortDayState(next.portDay, event.payload.at);
+      let usage = day.usage;
+      for (const sale of event.payload.sales) {
+        usage = addPortDepthUsage(usage, sale.commodity, 'export', sale.quantity);
+        day = { ...day, usage };
+      }
+      next = { ...next, portDay: day };
+    }
   } else if (event.type === 'ResidentMaterialsCommitted') {
     const checkpoint = event.payload.events.reduce(
       (latest, fact) =>

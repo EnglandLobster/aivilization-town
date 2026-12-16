@@ -50,6 +50,7 @@ import { GEN2_DEMAND_ACCOUNTS_SERVICE_LOOPS } from './gen2DemandAccountsServiceL
 import { GEN2_INDUSTRY_LOOPS } from './gen2IndustryLoops';
 import { GEN2_EBIKE_LOOPS } from './gen2EbikeLoops';
 import { GEN2_LEISURE_LOOPS } from './gen2LeisureLoops';
+import { GEN2_ONLINE_TRADE_LOOPS } from './gen2OnlineTradeLoops';
 import type { TownConnection } from './townConnection';
 
 export type LoopSeverity = 'P0' | 'P1' | 'P2';
@@ -285,7 +286,7 @@ export class Gen2Harness {
   async lookEverywhere(
     actorId: string,
   ): Promise<readonly (MenuItem & { readonly where: string })[]> {
-    const apps = [undefined, '市集', '银行', '职场', '政务', '外地', '组织'] as const;
+    const apps = [undefined, '市集', '银行', '职场', '政务', '外地', '组织', '网购'] as const;
     const all: (MenuItem & { readonly where: string })[] = [];
     for (const app of apps) {
       const menu = await this.look(actorId, { ...(app === undefined ? {} : { app }), more: true });
@@ -6229,6 +6230,7 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
   ...GEN2_INDUSTRY_LOOPS,
   ...GEN2_EBIKE_LOOPS,
   ...GEN2_LEISURE_LOOPS,
+  ...GEN2_ONLINE_TRADE_LOOPS,
 ];
 
 /** Run the complete (or filtered) deterministic gen2 life & business loop audit. */

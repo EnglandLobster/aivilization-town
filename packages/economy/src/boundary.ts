@@ -65,6 +65,8 @@ export type BoundaryFlow = {
   readonly accountId: string;
   readonly sector: string;
   readonly commodity?: string;
+  /** Optional trading channel kept apart from the town's physical trade (online-purchase/sale). */
+  readonly channel?: 'online';
 };
 
 /** One aggregated line of the report: direction, category and (for goods) commodity. */
@@ -74,6 +76,7 @@ export type BoundaryFlowLine = {
   readonly amount: number;
   readonly count: number;
   readonly commodity?: string;
+  readonly channel?: 'online';
 };
 
 export type BoundaryCategoryTotal = {
@@ -156,6 +159,7 @@ export function classifyBoundaryAccount(input: {
   // Money destroyed on departure or on an ownerless closure is a burn, not a trade.
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
+  if (reason.includes('online-')) return 'goods';
   // Outwork boundary flows: travel fares buy an outside transport service; daily net wages paid
   // by the outside employer (v2) are outside income booked as transfers; v1 brought-home savings
   // are transfers too. A resident sending money home after a v2 wage is already domestic money,
@@ -238,6 +242,7 @@ export function boundaryFlowsOfTransaction(
       reason: transaction.reason,
       ...(context.category === undefined ? {} : { category: context.category }),
     });
+    const channel = transaction.reason.includes('online-') ? ('online' as const) : undefined;
     flows.push({
       at: context.at ?? 0,
       transactionId: transaction.transactionId,
@@ -250,6 +255,7 @@ export function boundaryFlowsOfTransaction(
       ...(context.commodity === undefined || (category !== 'goods' && category !== 'services')
         ? {}
         : { commodity: context.commodity }),
+      ...(channel === undefined ? {} : { channel }),
     });
   }
   return flows;
@@ -299,7 +305,7 @@ export function emptyBoundaryFlowFold(): BoundaryFlowFold {
 }
 
 const lineKey = (flow: BoundaryFlow): string =>
-  `${flow.direction}|${flow.category}|${flow.commodity ?? ''}`;
+  `${flow.direction}|${flow.category}|${flow.commodity ?? ''}${flow.channel === undefined ? '' : `|${flow.channel}`}`;
 
 const categoryTotal = (
   fold: BoundaryFlowFold,
@@ -319,6 +325,7 @@ export function addBoundaryFlow(fold: BoundaryFlowFold, flow: BoundaryFlow): Bou
     amount: (existing?.amount ?? 0) + flow.amount,
     count: (existing?.count ?? 0) + 1,
     ...(flow.commodity === undefined ? {} : { commodity: flow.commodity }),
+    ...(flow.channel === undefined ? {} : { channel: flow.channel }),
   };
   const current = categoryTotal(fold, flow.category);
   const credits = current.credits + (flow.direction === 'in' ? flow.amount : 0);
@@ -421,7 +428,8 @@ export function balanceOfPaymentsReportFromFold(input: {
       (a, b) =>
         categoryOrder.get(a.category)! - categoryOrder.get(b.category)! ||
         directionOrder.get(a.direction)! - directionOrder.get(b.direction)! ||
-        (a.commodity ?? '').localeCompare(b.commodity ?? ''),
+        (a.commodity ?? '').localeCompare(b.commodity ?? '') ||
+        (a.channel ?? '').localeCompare(b.channel ?? ''),
     )
     .map((line) => ({ ...line }));
   return {

@@ -340,6 +340,36 @@ export type AtlasMoment = {
   readonly changes?: readonly AtlasChange[];
 };
 
+/** Read-only online-trade layer for the living map (online orders, listings and parcel stations). */
+export type AtlasOnlineTrade = {
+  readonly stations: readonly {
+    readonly enterpriseId: string;
+    readonly name: string;
+    readonly placeId?: string;
+    readonly pickupFeeCents: number;
+    readonly deliveryFeeCents: number;
+    readonly courierPieceWageCents: number;
+    readonly courierIds: readonly string[];
+  }[];
+  readonly orders: {
+    readonly total: number;
+    readonly inTransit: number;
+    readonly ready: number;
+    readonly pickedUp: number;
+    readonly delivered: number;
+    readonly returned: number;
+  };
+  readonly listings: {
+    readonly active: number;
+    readonly unitsListed: number;
+    readonly salesQuantity: number;
+    readonly salesTotal: number;
+    readonly platformFees: number;
+    readonly shippingFees: number;
+    readonly packagingFees: number;
+  };
+};
+
 export type TownAtlas = {
   readonly schema: 'town-atlas-v1';
   readonly map?: AtlasMap;
@@ -362,4 +392,6 @@ export type TownAtlas = {
   readonly keyframes: readonly AtlasMoment[];
   /** Periodic Town Statistics Bulletin layer, when published on this town. */
   readonly townStats?: SocietyTownStatsLayer;
+  /** Online shopping, listings and parcel stations, when the town has online-trade facts. */
+  readonly onlineTrade?: AtlasOnlineTrade;
 };

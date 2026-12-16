@@ -53,6 +53,7 @@ export const AGENT_ACTION_COMMAND_TYPES = [
   'AgentPayDividend',
   'AgentSetProductionLine',
   'AgentOutwork',
+  'AgentOnlineTrade',
   'AgentGiveResource',
   'AgentImportCommodity',
   'AgentIntervene',

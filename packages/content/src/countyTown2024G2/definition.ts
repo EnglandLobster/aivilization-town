@@ -60,6 +60,7 @@ import { withoutFakeServiceGoods, withoutFakeServiceOpening } from './fakeServic
 import { withG2Commons } from './commons';
 import { withG2GrowthClock } from './growthClock';
 import { COUNTY_G2_OUTWORK } from './outwork';
+import { COUNTY_G2_ONLINE_TRADE } from './onlineTrade';
 import { withG2StandingCrops } from './standingCrops';
 import {
   COUNTY_G2_WATER_ENTERPRISE_ID,
@@ -759,6 +760,7 @@ export function countyTownG2DefinitionFor(
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,
+          onlineTrade: COUNTY_G2_ONLINE_TRADE,
           ...SUBSTRATE_CLAUSES,
         },
       }),
@@ -838,6 +840,7 @@ export function countyTownG2DefinitionFor(
         needs: FISHBOWL_LIVING_NEEDS,
         equipment: g2Equipment(opening),
         outwork: COUNTY_G2_OUTWORK,
+        onlineTrade: COUNTY_G2_ONLINE_TRADE,
         circumstances,
         ...SUBSTRATE_CLAUSES,
       },
@@ -951,6 +954,7 @@ export function countyTownG2DefinitionForOpening(
         needs: G2_LIVING_NEEDS,
         equipment: g2Equipment(opening),
         outwork: COUNTY_G2_OUTWORK,
+        onlineTrade: COUNTY_G2_ONLINE_TRADE,
         ...SUBSTRATE_CLAUSES,
       },
     }),

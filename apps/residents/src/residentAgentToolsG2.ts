@@ -33,7 +33,10 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
     description:
       'Look: menu here (or one app with app) — full lines with [handle], price, shortest example — plus pending answers. object/category/place filter; shown/total/nextCursor page. 广场: object=<board> category=最新帖子 reads its posts.',
     parameters: obj({
-      app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
+      app: {
+        type: 'string',
+        enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场', '网购'],
+      },
       more: { type: 'boolean', description: 'Full first page (~20 lines)' },
       object: s('Kind: good, board, post, job, firm, person', 96),
       category: s('Kind: 买, 卖, 工作, 看帖, 最新帖子', 64),
@@ -55,7 +58,10 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         to: s('Resident ID, when the line asks', 96),
         when: s('第 3 天 18:00, 3 天后, 08:00-16:00', 40),
         text: s('Words, when the line asks', 500),
-        app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场'] },
+        app: {
+          type: 'string',
+          enum: ['市集', '银行', '职场', '政务', '外地', '组织', '广场', '网购'],
+        },
       },
       ['handle'],
     ),

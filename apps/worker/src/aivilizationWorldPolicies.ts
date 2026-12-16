@@ -307,6 +307,10 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     ...(definition.currencyUnit === undefined ? {} : { currencyUnit: definition.currencyUnit }),
     // outwork v2: out-of-town migrant work destinations, fares and daily wages (town data).
     ...(definition.gen2?.outwork === undefined ? {} : { outwork: definition.gen2.outwork }),
+    // online-trade-v1: online shopping, selling and parcel station terms (town data).
+    ...(definition.gen2?.onlineTrade === undefined
+      ? {}
+      : { onlineTrade: definition.gen2.onlineTrade }),
     laborCost: { ...physiology.laborCost },
     criticalThresholds: { ...physiology.criticalThresholds },
     residentialAssignment: residentialAssignmentPolicy(society.housing.assignment),

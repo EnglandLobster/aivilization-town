@@ -29,6 +29,7 @@ const worldRoutes: Readonly<Record<string, string>> = {
   pay_dividend: 'business pay-dividend',
   set_production_line: 'business set-line',
   outwork: 'life outwork',
+  online_trade: 'life online-trade',
   close_enterprise: 'business close',
   post_job: 'business post-job',
   deposit: 'bank deposit',

@@ -154,6 +154,7 @@ import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } f
 import type { WorldWeatherState } from './weather';
 import { cloneTownBulletin, type WorldBulletinState } from './bulletin';
 import type { WorldPetitionState } from './petition';
+import type { OnlineTradeState } from './onlineTrade';
 import { appendWorldTownPulseRecord, type WorldTownPulseRecord } from './townPulse';
 import { cloneSocialMatter, type WorldSocialMatterState } from './matters';
 import type { WorldConflictRecord } from './conflict';
@@ -591,6 +592,8 @@ export type WorldProjection = {
    * terms residents set with `set-logistics`); absent: no shipping.
    */
   readonly residentLogistics?: TownLogisticsState;
+  /** online-trade-v1 (gen2): online orders, listings, parcel stations and couriers. */
+  readonly onlineTrade?: OnlineTradeState;
   /** street-footfall-v1: daily passers-by and visitors per place; absent: no map footfall sidecar. */
   readonly streetFootfall?: StreetFootfallState;
   /** town-courts-v1: cases, rulings and the court's terms; absent: no court. */

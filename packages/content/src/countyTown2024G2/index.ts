@@ -12,6 +12,7 @@ export * from './ebike';
 export * from './standingCrops';
 export * from './stateOwned';
 export * from './outwork';
+export * from './onlineTrade';
 export * from './growthClock';
 export * from './industry';
 export * from './valueLevel';

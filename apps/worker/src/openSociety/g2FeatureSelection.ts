@@ -30,6 +30,7 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2.activities !== undefined) on.add('gathering-v1');
   if (gen2.perception !== undefined) on.add('resident-perception-v1');
   if (gen2.lifeScheduler !== undefined) on.add('life-scheduler-v1');
+  if (gen2.onlineTrade !== undefined) on.add('online-trade-v1');
   return G2_FEATURE_KEYS.filter((key) => on.has(key));
 }
 

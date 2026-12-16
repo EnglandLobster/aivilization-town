@@ -267,6 +267,8 @@ export * from './outwork';
 export * from './leisure';
 export * from './leisureEvents';
 export * from './townRules';
+export * from './onlineTrade';
+export * from './logistics';
 export * from './stateOwned';
 export * from './publicAppointments';
 

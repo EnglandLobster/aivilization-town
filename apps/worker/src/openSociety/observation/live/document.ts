@@ -18,6 +18,7 @@ import type {
   ObservationFactV2,
   ObservationFactV3,
   EnterprisePnlView,
+  AtlasOnlineTrade,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { residentActivityStage } from '../../body/activityStage';
@@ -94,6 +95,54 @@ function personFrame(
   };
 }
 
+function onlineTradeAtlasOf(state: OpenSocietyState): AtlasOnlineTrade | undefined {
+  const online = state.world.onlineTrade;
+  if (online === undefined) return undefined;
+  const now = state.world.clock.now;
+  const orders = Object.values(online.orders);
+  let ready = 0;
+  for (const order of orders)
+    if (order.status === 'in-transit' && now >= order.arrivesAt) ready += 1;
+  const inTransit = orders.filter(
+    (order) => order.status === 'in-transit' && now < order.arrivesAt,
+  ).length;
+  const activeListings = Object.values(online.listings).filter(
+    (listing) => listing.status === 'active' && listing.remaining > 0,
+  );
+  return {
+    stations: Object.values(online.stations)
+      .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
+      .map((station) => {
+        const enterprise = state.world.enterprises[station.enterpriseId];
+        return {
+          enterpriseId: station.enterpriseId,
+          name: enterprise?.name ?? station.enterpriseId,
+          ...(enterprise?.placeId === undefined ? {} : { placeId: enterprise.placeId }),
+          pickupFeeCents: station.pickupFeeCents,
+          deliveryFeeCents: station.deliveryFeeCents,
+          courierPieceWageCents: station.courierPieceWageCents,
+          courierIds: [...(online.couriers[station.enterpriseId] ?? [])],
+        };
+      }),
+    orders: {
+      total: orders.length,
+      inTransit,
+      ready,
+      pickedUp: orders.filter((order) => order.status === 'picked-up').length,
+      delivered: orders.filter((order) => order.status === 'delivered').length,
+      returned: orders.filter((order) => order.status === 'returned').length,
+    },
+    listings: {
+      active: activeListings.length,
+      unitsListed: activeListings.reduce((sum, listing) => sum + listing.remaining, 0),
+      salesQuantity: online.totals.salesQuantity,
+      salesTotal: online.totals.salesTotal,
+      platformFees: online.totals.platformFees,
+      shippingFees: online.totals.shippingFees,
+      packagingFees: online.totals.packagingFees,
+    },
+  };
+}
 /** Frames plus each place's foot traffic. A residence stays out of the concentration metric. */
 function framesWithPlaces(
   keyframes: readonly KeyframeView[],
@@ -687,6 +736,10 @@ export function observationAtlas(
     ...(() => {
       const townStats = townStatsLayerOf(state);
       return townStats === undefined ? {} : { townStats };
+    })(),
+    ...(() => {
+      const onlineTrade = onlineTradeAtlasOf(state);
+      return onlineTrade === undefined ? {} : { onlineTrade };
     })(),
   };
 }

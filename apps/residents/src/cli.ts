@@ -178,6 +178,14 @@ async function main() {
     command !== 'intervene'
   )
     throw new Error('intervention-options-require-intervene');
+  if (
+    (values['compare-root'] !== undefined ||
+      values.residents !== undefined ||
+      values['out-md'] !== undefined ||
+      values['out-json'] !== undefined) &&
+    command !== 'milestone-brief'
+  )
+    throw new Error('milestone-brief-options-require-milestone-brief');
   await entry.run({ values, positionals: positionals.slice(1), root, roots });
 }
 

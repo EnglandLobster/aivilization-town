@@ -41,6 +41,11 @@ export const OPERATOR_OPTIONS = {
   // memory-exam-v2: scenario selection; diversity-report: observation window in days.
   scenario: { type: 'string' },
   days: { type: 'string' },
+  // milestone-brief: baseline town, explicit resident ids, and separate output paths.
+  'compare-root': { type: 'string' },
+  residents: { type: 'string' },
+  'out-md': { type: 'string' },
+  'out-json': { type: 'string' },
   'keep-work': { type: 'boolean' },
   digest: { type: 'boolean' },
   json: { type: 'boolean' },

@@ -13,6 +13,7 @@ import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
 import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
+import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
@@ -62,6 +63,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   ablationBenchCommand,
   memoryExamV2Command,
   diversityReportCommand,
+  milestoneBriefCommand,
   interveneCommand,
   labCommand,
   civCommand,

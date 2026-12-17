@@ -119,7 +119,11 @@ export {
   type HistoryStream,
 } from './openSociety/residentHistory';
 export { snapshotJson } from './openSociety/journalStorage';
-export { initialOpenSocietyState, normalizeOpenSocietyState } from './openSociety/state';
+export {
+  applyOpenSocietyCommit,
+  initialOpenSocietyState,
+  normalizeOpenSocietyState,
+} from './openSociety/state';
 export {
   LEDGER_VERSION,
   emptyLedgerState,

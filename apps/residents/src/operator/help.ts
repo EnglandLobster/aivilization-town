@@ -11,6 +11,7 @@ import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
 import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
+import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
@@ -57,6 +58,7 @@ export const OPERATOR_HELP =
     ...ablationBenchCommand.help,
     ...memoryExamV2Command.help,
     ...diversityReportCommand.help,
+    ...milestoneBriefCommand.help,
     ...interveneCommand.help,
     ...labCommand.help,
     ...experimentCommand.help,

@@ -44,7 +44,7 @@ export type WakeLocalityStats = {
 };
 
 export const WAKE_LOCALITY_DEFAULTS = {
-  hotCohortMultiplier: 1.35,
+  hotCohortMultiplier: 1.5,
   maxDeferrals: 2,
   fairnessLagMs: 30 * 60_000,
   maxConsecutiveHotSteps: 16,
@@ -103,10 +103,25 @@ export function parseWakeLocalityMode(
   throw new Error('invalid-wake-locality');
 }
 
-/** CLI flag wins over `AIVILIZATION_WAKE_LOCALITY`; absent defaults to `mru` only in free mode. */
+/** Positive whole-number hot cohort bound from a CLI/env string; absent/empty means derive default. */
+export function parseWakeLocalityHotCohortSize(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 1)
+    throw new Error('invalid-wake-locality:hotCohortSize');
+  return parsed;
+}
+
+/**
+ * CLI flag wins over `AIVILIZATION_WAKE_LOCALITY`; absent defaults to `mru` only in free mode.
+ * `--wake-locality-hot-cohort-size` wins over
+ * `AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE`; absent derives `ceil(concurrency * 1.5)`.
+ */
 export function resolveWakeLocalityConfig(input: {
   readonly flag?: string | undefined;
   readonly env?: string | undefined;
+  readonly hotCohortSizeFlag?: string | undefined;
+  readonly hotCohortSizeEnv?: string | undefined;
   readonly runMode: string;
   readonly concurrency: number;
   readonly hotCohortSize?: number;
@@ -117,10 +132,15 @@ export function resolveWakeLocalityConfig(input: {
   const fallback: WakeLocalityMode = input.runMode === 'free' ? 'mru' : 'off';
   const given = input.flag !== undefined ? input.flag : input.env;
   const mode = parseWakeLocalityMode(given, fallback);
+  const hotCohortSize =
+    input.hotCohortSize ??
+    parseWakeLocalityHotCohortSize(
+      input.hotCohortSizeFlag !== undefined ? input.hotCohortSizeFlag : input.hotCohortSizeEnv,
+    );
   return wakeLocalityConfig({
     mode,
     concurrency: input.concurrency,
-    ...(input.hotCohortSize === undefined ? {} : { hotCohortSize: input.hotCohortSize }),
+    ...(hotCohortSize === undefined ? {} : { hotCohortSize }),
     ...(input.maxDeferrals === undefined ? {} : { maxDeferrals: input.maxDeferrals }),
     ...(input.fairnessLagMs === undefined ? {} : { fairnessLagMs: input.fairnessLagMs }),
     ...(input.maxConsecutiveHotSteps === undefined

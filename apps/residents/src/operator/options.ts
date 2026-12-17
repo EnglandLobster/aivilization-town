@@ -78,6 +78,8 @@ export const OPERATOR_OPTIONS = {
   'wake-lookahead-minutes': { type: 'string' },
   // Free-mode ready-queue locality ordering (run / civ run): off|mru (default mru in free mode).
   'wake-locality': { type: 'string' },
+  // Free-mode hot cohort bound (run / civ run); default ceil(concurrency * 1.5).
+  'wake-locality-hot-cohort-size': { type: 'string' },
   // brain-providers-v1 (run): a non-model brain behind the agent driver.
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },

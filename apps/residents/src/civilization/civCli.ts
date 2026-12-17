@@ -33,6 +33,8 @@ export const civCommand: OperatorCommand = {
     "          [--wake-lookahead-minutes N] replaces only the members' wake window lookahead in whole minutes;",
     '          run --mode free: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru) orders each',
     "          town's ready queue with the bounded hot cohort while keeping frontier/fairness bounds;",
+    '          [--wake-locality-hot-cohort-size N] (or AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE) sets the hot',
+    '          cohort bound (default ceil(concurrency*1.5));',
     '          run advances every town',
     '          epoch by epoch; status and verify read the ledger and check CV1-CV5; observe is read-only)',
   ],

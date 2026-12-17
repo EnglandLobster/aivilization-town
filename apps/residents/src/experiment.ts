@@ -288,6 +288,7 @@ async function runArm(
     appendFileSync(join(root, 'run.log'), `${JSON.stringify(line)}\n`, { mode: 0o600 });
   const wakeLocality = resolveWakeLocalityConfig({
     env: process.env.AIVILIZATION_WAKE_LOCALITY,
+    hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
     runMode: 'free',
     concurrency: definition.concurrency,
   });

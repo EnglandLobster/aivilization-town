@@ -172,8 +172,9 @@ export const runCommand: OperatorCommand = {
     '          --turns is not applied (--target-opportunities still is)',
     '          free mode: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru in free mode, off',
     '          elsewhere): ready-queue working-set locality reorders residents due at one instant to prefer the',
-    '          bounded hot cohort (default ceil(concurrency*1.35)) with frontier, deferral and overdue fairness',
-    '          bounds; off keeps the town same-instant order exactly as before',
+    '          bounded hot cohort (default ceil(concurrency*1.5); --wake-locality-hot-cohort-size N or',
+    '          AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE overrides it) with frontier, deferral and overdue',
+    '          fairness bounds; off keeps the town same-instant order exactly as before',
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
@@ -201,6 +202,8 @@ export const runCommand: OperatorCommand = {
     const wakeLocality = resolveWakeLocalityConfig({
       flag: values['wake-locality'],
       env: process.env.AIVILIZATION_WAKE_LOCALITY,
+      hotCohortSizeFlag: values['wake-locality-hot-cohort-size'],
+      hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
       runMode: values.mode,
       concurrency: concurrencyBeforeRun,
     });

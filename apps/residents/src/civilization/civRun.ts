@@ -73,6 +73,8 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
   const wakeLocality: WakeLocalityConfig = resolveWakeLocalityConfig({
     flag: values['wake-locality'],
     env: process.env.AIVILIZATION_WAKE_LOCALITY,
+    hotCohortSizeFlag: values['wake-locality-hot-cohort-size'],
+    hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
     runMode: mode,
     concurrency,
   });

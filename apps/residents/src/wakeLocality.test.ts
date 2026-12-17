@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { createTownManifest, OpenSocietyRuntime, TOWN_DEFINITION_V0 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
 import {
+  parseWakeLocalityHotCohortSize,
   parseWakeLocalityMode,
   resolveWakeLocalityConfig,
   WakeLocalityScheduler,
@@ -24,7 +25,7 @@ describe('wakeLocality configuration', () => {
   test('defaults derive the hot cohort from concurrency and stay bounded in free mode only', () => {
     const free = resolveWakeLocalityConfig({ runMode: 'free', concurrency: 40 });
     expect(free.mode).toBe('mru');
-    expect(free.hotCohortSize).toBe(Math.ceil(40 * 1.35));
+    expect(free.hotCohortSize).toBe(Math.ceil(40 * 1.5));
     expect(free.maxDeferrals).toBe(2);
     expect(free.fairnessLagMs).toBe(30 * MINUTE);
     expect(free.maxConsecutiveHotSteps).toBeGreaterThan(0);
@@ -47,6 +48,42 @@ describe('wakeLocality configuration', () => {
     expect(() => wakeLocalityConfig({ mode: 'mru', concurrency: 0 })).toThrow(
       'invalid-wake-locality',
     );
+  });
+
+  test('hotCohortSize is adjustable by flag/env with flag precedence', () => {
+    expect(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 64,
+        hotCohortSizeEnv: '90',
+      }).hotCohortSize,
+    ).toBe(90);
+    expect(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 64,
+        hotCohortSizeFlag: '120',
+        hotCohortSizeEnv: '90',
+      }).hotCohortSize,
+    ).toBe(120);
+    // Explicit numeric input remains available to programmatic callers.
+    expect(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 64,
+        hotCohortSize: 48,
+      }).hotCohortSize,
+    ).toBe(48);
+    expect(() => parseWakeLocalityHotCohortSize('0')).toThrow(
+      'invalid-wake-locality:hotCohortSize',
+    );
+    expect(() => parseWakeLocalityHotCohortSize('1.5')).toThrow(
+      'invalid-wake-locality:hotCohortSize',
+    );
+    expect(() => parseWakeLocalityHotCohortSize('many')).toThrow(
+      'invalid-wake-locality:hotCohortSize',
+    );
+    expect(parseWakeLocalityHotCohortSize('')).toBeUndefined();
   });
 });
 

@@ -5,6 +5,7 @@ import { OPERATOR_HELP } from './operator/help';
 import { OPERATOR_OPTIONS, type OperatorValues } from './operator/options';
 import { operatorCommand } from './operator/registry';
 import { PHASE_B_FLAGS, SAFEGUARD_FLAGS } from './operator/founding';
+import { parseWakeLocalityHotCohortSize } from './wakeLocality';
 
 /**
  * The operator CLI's outer shell: parse every flag once, apply the rules that belong to more than
@@ -121,6 +122,12 @@ async function main() {
     !(command === 'run' || (command === 'civ' && civSubcommand === 'run'))
   )
     throw new Error('wake-locality-option-requires-run');
+  if (
+    values['wake-locality-hot-cohort-size'] !== undefined &&
+    !(command === 'run' || (command === 'civ' && civSubcommand === 'run'))
+  )
+    throw new Error('wake-locality-option-requires-run');
+  parseWakeLocalityHotCohortSize(values['wake-locality-hot-cohort-size']);
   if (values.preset !== undefined && civSubcommand !== 'init')
     throw new Error('preset-option-requires-civ-init');
   if (values.scorecard && civSubcommand !== 'observe')

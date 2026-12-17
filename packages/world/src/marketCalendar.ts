@@ -748,14 +748,16 @@ function festivalOrdinalInYear(festival: MarketCalendarFestival, year: number): 
     if (start === undefined || months === undefined) return undefined;
     let offset = 0;
     for (const entry of months) {
-      if (entry.startsWith('L')) continue;
-      const [monthText, daysText] = entry.split(':');
-      if (Number(monthText) === festival.lunarMonth) {
-        const days = Number(daysText);
+      const leap = entry.startsWith('L');
+      const [monthText, daysText] = (leap ? entry.slice(1) : entry).split(':');
+      const days = Number(daysText);
+      // A leap month still advances the lunar year's offset, even though festivals name the
+      // ordinary month rather than the leap one.
+      if (!leap && Number(monthText) === festival.lunarMonth) {
         if (festival.lunarDay < 1 || festival.lunarDay > days) return undefined;
         return start + offset + festival.lunarDay - 1;
       }
-      offset += Number(daysText);
+      offset += days;
     }
     return undefined;
   }

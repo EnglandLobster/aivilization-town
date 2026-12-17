@@ -65,8 +65,9 @@ export function writeLeisureState(
 export function leisureRulesOf(projection: WorldProjection): LeisureRuleTerms | undefined {
   const value = readTownRule(projection, 'leisure.stakes');
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const mode = value['mode'];
-  const maxStakeCents = value['maxStakeCents'];
+  const record = value as Readonly<Record<string, unknown>>;
+  const mode = record['mode'];
+  const maxStakeCents = record['maxStakeCents'];
   if (
     (mode !== 'allowed' && mode !== 'banned' && mode !== 'capped') ||
     typeof maxStakeCents !== 'number' ||
@@ -391,12 +392,7 @@ export function handleLinkGatheringCommand(input: {
   if (gathering.hostId !== actorId) return rejected('gathering:organizer-required');
   if (gathering.status !== 'scheduled') return rejected('gathering:closed');
   const kind = p.kind;
-  if (
-    kind !== 'agreement' &&
-    kind !== 'service-order' &&
-    kind !== 'transfer' &&
-    kind !== 'other'
-  )
+  if (kind !== 'agreement' && kind !== 'service-order' && kind !== 'transfer' && kind !== 'other')
     return rejected('gathering:link');
   if (!isName(p.recordId)) return rejected('gathering:link');
   const links = gathering.linkedRecords ?? {};
@@ -466,7 +462,12 @@ export function handleCancelGatheringCommand(input: {
     cancelledAt: command.issuedAt,
   };
   events.push(
-    envelope(command, 'GatheringCancelled', { gathering: next }, input.nextSequence + events.length),
+    envelope(
+      command,
+      'GatheringCancelled',
+      { gathering: next },
+      input.nextSequence + events.length,
+    ),
   );
   return { status: 'accepted', events, value: { gathering: next } };
 }

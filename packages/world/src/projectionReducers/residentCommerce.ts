@@ -404,7 +404,12 @@ function applyPassersByServed(
   const state = w.residentCommerce;
   if (state === undefined) throw new Error('passers-by-without-commerce');
   const p = e.payload;
-  if (!Number.isSafeInteger(p.at) || p.at > w.clock.now || p.at <= (state.passersByServedAt ?? -1))
+  if (
+    !Number.isSafeInteger(p.at) ||
+    p.at < 0 ||
+    p.at > w.clock.now ||
+    (state.passersByServedAt !== undefined && p.at < state.passersByServedAt)
+  )
     throw new Error('passers-by-instant');
   const offers: Record<string, Offer> = { ...state.offers };
   const agents = cowRecord('agents', w.agents);

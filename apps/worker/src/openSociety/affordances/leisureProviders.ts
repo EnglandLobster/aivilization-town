@@ -210,6 +210,5 @@ export const leisureProvider: AffordanceProvider = {
       }
       return out;
     },
-
   },
 };

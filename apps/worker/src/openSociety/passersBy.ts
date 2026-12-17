@@ -82,8 +82,8 @@ function offerCounters(
 
 /**
  * The servings of every outside visit since the last one served, up to now: one `PassersByServed`
- * world fact per visit (none when nobody found a counter, the visit time still recorded so the
- * clock and the crowd record advance).
+ * world fact per visit (empty servings when nobody found a counter, the visit time still recorded
+ * so the clock and the crowd record advance).
  */
 export function passersByEffects(input: {
   readonly state: OpenSocietyState;
@@ -165,7 +165,7 @@ export function passersByEffects(input: {
         : {};
     worldEvents.push(
       createEventEnvelope({
-        id: `${input.requestId}:passers-by:${visit.at}`,
+        id: `${input.requestId}:passers-by:${visit.id}`,
         simulationId: input.simulationId,
         type: 'PassersByServed',
         sequence: input.state.worldSequence + 1 + worldEvents.length,

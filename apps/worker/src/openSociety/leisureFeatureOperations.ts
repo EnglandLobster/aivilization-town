@@ -13,6 +13,7 @@ import {
   type AgreementEvent,
   type Obligation,
 } from '@aivilization/agreements';
+import type { Gathering } from '@aivilization/society';
 import { agreementSettlementEvent } from '@aivilization/world';
 import { yuanText } from './units/humanUnits';
 import {
@@ -25,7 +26,6 @@ import {
   leisureRulesOf,
   readLeisureState,
   visibleGatheringsFor,
-  type Gathering,
 } from '@aivilization/world';
 import {
   sequenced,

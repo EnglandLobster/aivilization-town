@@ -16,6 +16,7 @@ import {
   publicParameterRevision,
   PUBLIC_TOWN_RULE_PARAMETER_VERSION,
   TOWN_RULE_SET_VERSION,
+  TOWN_RULES_VERSION,
   type PublicGovernanceState,
   type PublicProposal,
   type PublicTownRuleTerms,
@@ -93,9 +94,7 @@ export function readTownRule(
   if (latest === undefined) return undefined;
   if (isLegacyTownRuleTerms(latest))
     return latest.ruleId === ruleId ? structuredClone(latest.value) : undefined;
-  return Object.hasOwn(latest.values, ruleId)
-    ? structuredClone(latest.values[ruleId]!)
-    : undefined;
+  return Object.hasOwn(latest.values, ruleId) ? structuredClone(latest.values[ruleId]!) : undefined;
 }
 
 export type LegacyTownRuleTerms = PublicTownRuleTerms & {
@@ -145,11 +144,7 @@ function latestTownRuleSet(
   let latest: TownRuleSetTerms | LegacyTownRuleTerms | undefined;
   let latestAt = -1;
   let latestId = '';
-  const consider = (
-    action: { readonly kind: string; readonly terms: unknown },
-    at: number,
-    id: string,
-  ) => {
+  const consider = (action: PublicProposal['action'], at: number, id: string) => {
     if (action.kind !== 'set-town-rule') return;
     if (latest === undefined || at > latestAt || (at === latestAt && id > latestId)) {
       latest = action.terms as TownRuleSetTerms | LegacyTownRuleTerms;

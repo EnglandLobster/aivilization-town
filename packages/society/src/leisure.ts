@@ -355,8 +355,7 @@ export function assertGathering(gathering: Gathering): void {
         raw.kind !== 'other'
       )
         throw new Error('gathering:record-link-kind');
-      if (!isName(raw.linkedBy) || !isTime(raw.at))
-        throw new Error('gathering:record-link');
+      if (!isName(raw.linkedBy) || !isTime(raw.at)) throw new Error('gathering:record-link');
     }
   }
   if (gathering.game !== undefined) {

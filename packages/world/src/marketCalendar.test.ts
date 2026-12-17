@@ -258,11 +258,11 @@ describe('outsider-flow-v1 and town-rules-v1 generic capabilities', () => {
       assertTownRuleSetForRules(
         {
           version: TOWN_RULE_SET_VERSION,
-          values: { ...values, 'leisure.stakes': { mode: null } },
+          values: { ...values, 'leisure.stakes': { mode: null } as never },
         },
         rules,
       ),
-    ).toThrow(/record-value/u);
+    ).toThrow(/invalid-town-rule-set:value:leisure\.stakes/u);
     const cloned = defaultTownRuleValues(rules);
     (cloned['market.days'] as number[]).push(9);
     expect(defaultTownRuleValues(rules)['market.days'] as number[]).toEqual([1, 4, 7]);

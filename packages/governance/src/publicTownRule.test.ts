@@ -51,7 +51,10 @@ describe('set-town-rule action: unified terms and legacy compatibility', () => {
     expect(isPublicParameterKind('set-town-rule')).toBe(true);
     expect(() => assertPublicTownRuleTerms(terms)).not.toThrow();
     expect(() =>
-      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 1, terms: terms as never }, grant),
+      assertPublicAction(
+        { kind: 'set-town-rule', expectedRevision: 1, terms: terms as never },
+        grant,
+      ),
     ).not.toThrow();
   });
 
@@ -72,7 +75,10 @@ describe('set-town-rule action: unified terms and legacy compatibility', () => {
       /invalid-public-town-rule:value/u,
     );
     expect(() =>
-      assertPublicAction({ kind: 'set-town-rule', expectedRevision: 0, terms: terms as never }, grant),
+      assertPublicAction(
+        { kind: 'set-town-rule', expectedRevision: 0, terms: terms as never },
+        grant,
+      ),
     ).toThrow();
     expect(() =>
       assertPublicAction(

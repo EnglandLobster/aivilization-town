@@ -991,7 +991,8 @@ export function createOpenSocietyManifest(input: {
                 ? { sectorTax: true }
                 : {}),
               ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
-              ...(definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined
+              ...(definition.gen2?.townRules !== undefined ||
+              definition.gen2?.activities !== undefined
                 ? { townRules: true }
                 : {}),
             },
@@ -1078,10 +1079,7 @@ export function createOpenSocietyManifest(input: {
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
   }
-  if (
-    definition.gen2?.townRules !== undefined ||
-    definition.gen2?.activities !== undefined
-  ) {
+  if (definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined) {
     const rules = definition.gen2.townRules;
     const entries: { readonly ruleId: string; readonly value: TownRuleValue }[] = [];
     if (rules !== undefined) {
@@ -1099,10 +1097,7 @@ export function createOpenSocietyManifest(input: {
       });
     }
     if (entries.length > 0)
-      world = writeTownRulesState(
-        world,
-        createInitialTownRules(entries, world.clock.now),
-      );
+      world = writeTownRulesState(world, createInitialTownRules(entries, world.clock.now));
   }
   if (definition.gen2?.activities !== undefined) {
     world = writeLeisureState(

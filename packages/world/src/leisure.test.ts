@@ -199,11 +199,7 @@ describe('generic town rules and leisure rule reads', () => {
     };
     expect(decideTownRuleAction(world, proposalFor(legacy), RULES)).toEqual({ accepted: true });
     expect(
-      decideTownRuleAction(
-        world,
-        proposalFor({ ...legacy, ruleId: 'bad id' }),
-        RULES,
-      ),
+      decideTownRuleAction(world, proposalFor({ ...legacy, ruleId: 'bad id' }), RULES),
     ).toEqual({ accepted: false, reason: 'invalid-public-town-rule:id' });
     const updated = writeTownRule(world, legacy, 2_000, 'office:mayor');
     expect(readTownRule(updated, 'leisure.stakes')).toEqual({ mode: 'banned', maxStakeCents: 0 });

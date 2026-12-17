@@ -40,6 +40,7 @@ export type SocietyMarketDay = {
   readonly usualDayCrowd: number;
   readonly marketDayCrowd: number;
   readonly openStalls: number;
+  readonly stallPlaces?: readonly string[];
   readonly nextMarketDay?: {
     readonly dayIndex: number;
     readonly dayNumber: number;

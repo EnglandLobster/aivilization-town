@@ -1,3 +1,6 @@
+import { IncidentIndex } from './incidents';
+import type { AtlasEntry } from '@aivilization/observability';
+import { foundingTemperament } from '../../identity/temperament';
 import { isResidentPresent } from '@aivilization/world';
 import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
 import type {
@@ -131,6 +134,12 @@ export class ObservationHistory {
   readonly currency: string;
   readonly map?: AtlasMap;
   readonly days: DayIndex;
+  readonly incidents = new IncidentIndex();
+  temperament(id: string) {
+    return this.manifest.policy.temperament
+      ? foundingTemperament(this.manifest.seed, id)
+      : undefined;
+  }
   readonly street: StreetIndex;
   private readonly cursor = { sequence: 0 };
   readonly addresses = new AtlasAddresses();
@@ -364,7 +373,9 @@ export class ObservationHistory {
     this.recordSpeech(commit);
     this.recordCounters(commit, next);
     const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
-    const activity = this.days.record(commit, next);
+    const day: AtlasEntry[] = [];
+    const activity = this.days.record(commit, next, (entry) => day.push(entry));
+    const incident = this.incidents.record(commit, next, day);
     this.street.record(commit, next);
     const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
 
@@ -373,7 +384,13 @@ export class ObservationHistory {
     // Keep the final committed prefix of each day available from the daily paper.
     if (changedDay && this.atlasFrames.at(-1)?.commit !== this.revision)
       this.atlasFrames.push({ commit: this.revision, at: this.simulationTime });
-    if (activity || moment || commit.sequence % this.keyframeEveryCommits === 0 || changedDay)
+    if (
+      incident ||
+      activity ||
+      moment ||
+      commit.sequence % this.keyframeEveryCommits === 0 ||
+      changedDay
+    )
       this.atlasFrames.push(moment ?? { commit: commit.sequence, at });
     this.addresses.record(next, this.state);
     this.state = next;

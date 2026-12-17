@@ -108,6 +108,7 @@ export class DayIndex {
       readonly worldEvents?: readonly StreetEvent[];
     },
     state: OpenSocietyState,
+    onEntry?: (entry: AtlasEntry) => void,
   ) {
     const at = state.world.clock.now,
       commit = record.sequence;
@@ -118,6 +119,7 @@ export class DayIndex {
       // Moving out of a recorded building belongs to that building's history too.
       const left = fact.from ? this.parcels.get(fact.from) : undefined;
       const entry: AtlasEntry = { ...fact, at: time, commit, ref, ...(parcel ? { parcel } : {}) };
+      onEntry?.(entry);
       const put = (field: 'resident' | 'parcel', id: string) => {
         const key = JSON.stringify([day, field, id]);
         const bucket = this.buckets.get(key) ?? [];

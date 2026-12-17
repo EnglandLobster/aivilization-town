@@ -1,3 +1,4 @@
+import { decorations, streetLife, parcelRoutes } from './streetLife';
 import { mapInk, type Layer } from './cartography';
 import { landscape } from './landscape';
 import { mappedPlots, rectangle, roadNetwork, type Roads } from './roads';
@@ -70,6 +71,7 @@ export function winterScene(
     sky.groundColor.set('#7970ba').lerp(ice, day);
     sky.intensity = 0.95 + day * 0.72;
     town?.m.setLamps(lamps);
+    life?.setLamps(lamps);
     overlay.dataset.light = day > 0.85 ? 'day' : day > 0.18 ? 'dusk' : 'night';
     return lamps;
   }
@@ -199,7 +201,8 @@ export function winterScene(
     const occupied = new Map<string, number>();
     for (const p of frame.people)
       if (!p.journey) occupied.set(p.locationId, (occupied.get(p.locationId) ?? 0) + 1);
-    function pin(s: Selection, highlight = false, opening = false) {
+    if (layer === 'streets') parcelRoutes(ctx, project, plots, frame, simulated);
+    function pin(s: Selection, highlight = false, opening = false, custom?: string) {
       if (!frame || !town) return;
       const point = anchor(s);
       if (!point) return;
@@ -208,23 +211,25 @@ export function winterScene(
         s.kind === 'person' ? frame.people.find((p) => p.residentId === s.id) : undefined;
       const count = site?.locationId && !opening ? occupied.get(site.locationId) : undefined;
       const inside = person && traffic.indoors.get(person.residentId);
-      const label = person
-        ? news.name(person.residentId) +
-          '  ·  ' +
-          (inside
-            ? inside.site.name + ' · ' + (occupied.get(person.locationId) ?? 1) + ' 人在场'
-            : stageLabel(person.activity.stage))
-        : (site && opening
-            ? site.firms.length
-              ? '新店 · '
-              : site.building?.uses?.length
-                ? '新房 · '
-                : site.kind === 'residence'
+      const label = custom
+        ? custom
+        : person
+          ? news.name(person.residentId) +
+            '  ·  ' +
+            (inside
+              ? inside.site.name + ' · ' + (occupied.get(person.locationId) ?? 1) + ' 人在场'
+              : stageLabel(person.activity.stage))
+          : (site && opening
+              ? site.firms.length
+                ? '新店 · '
+                : site.building?.uses?.length
                   ? '新房 · '
-                  : '新址 · '
-            : '') +
-          (buildingUse(site?.building?.uses) || site?.name || '') +
-          (count ? '  ' + count : '');
+                  : site.kind === 'residence'
+                    ? '新房 · '
+                    : '新址 · '
+              : '') +
+            (buildingUse(site?.building?.uses) || site?.name || '') +
+            (count ? '  ' + count : '');
       if (highlight && person && !inside && person.journey?.mode !== 'ride') {
         const foot = project(point, 0.2);
         ctx.beginPath();
@@ -258,7 +263,13 @@ export function winterScene(
       const w = ctx.measureText(label).width + 22;
       if (pins.some((p) => Math.abs(p.y - y) < 34 && Math.abs(p.x - x) < (w + p.w) / 2 + 6)) return;
       pins.push({ x, y, w, s });
-      ctx.fillStyle = opening ? '#975011' : highlight ? '#006a60' : 'rgba(23,49,67,.88)';
+      ctx.fillStyle = custom
+        ? '#983f2d'
+        : opening
+          ? '#975011'
+          : highlight
+            ? '#006a60'
+            : 'rgba(23,49,67,.88)';
       ctx.shadowBlur = 9;
       ctx.shadowColor = '#12354555';
       ctx.shadowOffsetY = 3;
@@ -326,6 +337,8 @@ export function winterScene(
         ctx.restore();
       }
     }
+    if (layer === 'streets')
+      for (const d of decor) pin({ kind: 'site', id: d.id }, false, false, d.label);
     if (selected && (labels || selected.kind === 'person')) pin(selected, true);
     for (const change of frame.keyframes.at(-1)?.changes ?? []) {
       if (roads && selected?.id === change.id) continue;
@@ -475,9 +488,9 @@ export function winterScene(
     if (person) return { kind: 'person', id: person };
     if (!town) return null;
     ray.setFromCamera(new Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
-    const hit = ray.intersectObject(town.m.group)[0];
+    const hit = ray.intersectObjects(life ? [town.m.group, life.group] : [town.m.group])[0];
     if (!hit) return null;
-    const id = town.m.pick(hit.object, hit.instanceId);
+    const id = town.m.pick(hit.object, hit.instanceId) ?? life?.pick(hit.object, hit.instanceId);
     return id ? { kind: 'site', id } : null;
   }
   function pan(dx: number, dy: number) {
@@ -557,6 +570,9 @@ export function winterScene(
     { ...options, passive: false },
   );
   let signature = '';
+  let life: ReturnType<typeof streetLife> | undefined;
+  let lifeKey = '';
+  let decor: ReturnType<typeof decorations> = [];
   let news: Chronicle;
   return {
     update(
@@ -602,7 +618,13 @@ export function winterScene(
             site.kind,
             site.building?.uses,
             site.building?.status,
-            site.firms.map((f) => [f.name, f.occupation, f.industryTag, f.productionRecipeId]),
+            site.firms.map((f) => [
+              f.name,
+              f.status,
+              f.occupation,
+              f.industryTag,
+              f.productionRecipeId,
+            ]),
           ]),
         ]);
         if (key !== signature) {
@@ -621,6 +643,15 @@ export function winterScene(
             (town.front + town.back) / 2,
             town.size * 0.82,
           );
+        }
+        decor = decorations(data, plots);
+        const nextKey = JSON.stringify(decor);
+        if (nextKey !== lifeKey) {
+          lifeKey = nextKey;
+          life?.dispose();
+          life = decor.length ? streetLife(decor) : undefined;
+          if (life) scene.add(life.group);
+          renderer.shadowMap.needsUpdate = true;
         }
         if (arriving && town && notices) {
           const ids = new Set(notices.map((n) => n.id));
@@ -721,6 +752,7 @@ export function winterScene(
       crowd?.dispose();
       walker?.dispose();
       town?.m.dispose();
+      life?.dispose();
       moon.shadow.dispose();
       air.dispose();
       renderer.dispose();

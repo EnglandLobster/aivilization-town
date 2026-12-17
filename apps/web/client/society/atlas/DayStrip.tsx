@@ -14,6 +14,7 @@ import {
   Undo2,
   MoveRight,
   NotebookText,
+  BookHeart,
   Crosshair,
 } from 'lucide-react';
 import type { AtlasEntry, TownAtlas } from '@aivilization/observability';
@@ -45,6 +46,8 @@ export function DayStrip({
   go,
   days,
   jump,
+  compare,
+  mind,
   more,
   follow,
   toggle,
@@ -59,6 +62,8 @@ export function DayStrip({
   go: (commit: number) => void;
   days: { prev: number; next: number };
   jump: (index: number) => void;
+  compare: (commit: number, other: string) => void;
+  mind: () => void;
   more: () => void;
   follow: boolean;
   toggle: () => void;
@@ -99,6 +104,10 @@ export function DayStrip({
         <span className="ad-here">{here}</span>
         <button aria-pressed={follow} aria-label="跟随居民" title="跟随居民" onClick={toggle}>
           <Crosshair />
+        </button>
+        <button className="ad-mind" title="内心世界" aria-label="内心世界" onClick={mind}>
+          <BookHeart />
+          <span>内心世界</span>
         </button>
         <button title="居民手记" aria-label="居民手记" onClick={more}>
           <NotebookText />
@@ -176,6 +185,11 @@ export function DayStrip({
                 <b>{title}</b>
                 <span>{detail}</span>
               </button>
+              {other && (
+                <button className="ad-other" onClick={() => compare(e.commit, other)}>
+                  对照当时所知
+                </button>
+              )}
               {other && (
                 <button className="ad-other" onClick={() => select(other)}>
                   看{news.name(other)}

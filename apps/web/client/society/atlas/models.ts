@@ -1,3 +1,4 @@
+import { postHouse, cardHouse } from './buildings/social';
 import { worksite, newBuilding } from './buildings/projects';
 import type { AtlasSite } from '@aivilization/observability';
 import type { Miniatures } from './geometry';
@@ -156,6 +157,8 @@ const trades = new Map<string, BuildingModel>([
 // Legacy observations and new buildings may have only a descriptive name and use.
 // Name matching selects illustrative geometry only. It never sets the recorded business.
 const signs: readonly [RegExp, BuildingModel][] = [
+  [/驿站|快递/, postHouse],
+  [/棋牌|麻将/, cardHouse],
   [/银行|bank/i, bank],
   [/供水站|自来水厂/, waterWorks],
   [/政府|市政|town hall/i, townHall],
@@ -204,6 +207,8 @@ export function buildingModel(
   if (site.locationId?.endsWith(':passenger-station')) return passengerStation;
   if (site.locationId?.endsWith(':freight-station')) return freightStation;
   if (site.building?.status === 'under-construction') return worksite;
+  if (site.firms.some((f) => f.industryTag === 'express-station')) return postHouse;
+  if (site.firms.some((f) => /棋牌|麻将/.test(f.name))) return cardHouse;
   if (site.building?.uses?.length) return newBuilding;
   const firm = site.firms[0];
   const production = recipes.get(firm?.productionRecipeId ?? '');

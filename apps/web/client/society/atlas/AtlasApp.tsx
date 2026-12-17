@@ -46,6 +46,7 @@ import { DayStrip } from './DayStrip';
 import { dates } from './day';
 import type { Selection } from './layout';
 import './atlas.css';
+import { Perspectives, TownWire, type Mode } from './Perspectives';
 import './street.css';
 
 export default function AtlasApp() {
@@ -69,6 +70,11 @@ export default function AtlasApp() {
   );
   const [follow, setFollow] = useState(!!focus && focus.kind !== 'goods');
   const [back, remember] = useState<string>();
+  const [lens, setLens] = useState<{
+    frame: TownAtlas;
+    mode: Mode;
+    pair?: { commit: number; other: string };
+  }>();
   const [diary, showDiary] = useState(false);
   const [steps, setSteps] = useState<readonly number[]>();
   const [dayError, setDayError] = useState('');
@@ -142,7 +148,7 @@ export default function AtlasApp() {
     url.searchParams.delete('token');
     history.replaceState(null, '', url);
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') select(null);
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) select(null);
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
@@ -511,6 +517,29 @@ export default function AtlasApp() {
       {fallback ? (
         <p className="at-fallback">此浏览器无法使用 WebGL 2，请用名录查阅记录。</p>
       ) : null}
+      <TownWire
+        data={data}
+        open={() => {
+          stop();
+          setLens({ frame: data, mode: '镇上动态' });
+        }}
+      />
+      {lens && (
+        <Perspectives
+          initial={lens.frame}
+          mode={lens.mode}
+          pair={lens.pair}
+          token={token}
+          town={member?.town.id}
+          person={resident}
+          close={() => setLens(undefined)}
+          locate={(id, c) => {
+            setLens(undefined);
+            select({ kind: 'site', id });
+            lots.jump(c);
+          }}
+        />
+      )}
       <Bulletin
         issues={data.townStats?.bulletins ?? []}
         open={edition === '统计'}
@@ -551,6 +580,14 @@ export default function AtlasApp() {
           error={dayError}
           follow={follow}
           toggle={() => setFollow((v) => !v)}
+          compare={(commit, other) => {
+            stop();
+            setLens({ frame: data, mode: '多方视角', pair: { commit, other } });
+          }}
+          mind={() => {
+            stop();
+            setLens({ frame: data, mode: '内心世界' });
+          }}
           more={() => showDiary(true)}
           close={() => select(null)}
           select={(id) => {

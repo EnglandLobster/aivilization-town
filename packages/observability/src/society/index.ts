@@ -46,3 +46,4 @@ export * from './countyAtlas';
 export * from './atlasDay';
 export * from './atlasStreet';
 export * from './marketDay';
+export * from './perspectives';

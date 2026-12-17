@@ -188,3 +188,50 @@ export async function readLot(
     throw Error('地块记录与提交不符');
   return data;
 }
+
+import type { TownPerspectives } from '@aivilization/observability';
+export async function readPerspectives(
+  token: string,
+  commit: number,
+  ids: string[],
+  signal: AbortSignal,
+  town?: string,
+) {
+  const params = new URLSearchParams({ commit: String(commit) });
+  if (town) params.set('town', town);
+  for (const id of ids) params.append('resident', id);
+  const res = await fetch(
+    (town ? '/api/civ/' : '/observer/v1/') + 'perspectives?' + params.toString(),
+    {
+      method: 'GET',
+      headers: { authorization: 'Bearer ' + token },
+      cache: 'no-store',
+      signal,
+    },
+  );
+  if (!res.ok) throw Error('暂时读不到这个时刻的手记 · HTTP ' + res.status);
+  return parsePerspectives(await res.json(), commit, ids);
+}
+export function parsePerspectives(input: unknown, commit: number, ids: string[]) {
+  const v = input as TownPerspectives;
+  if (
+    v?.schema !== 'town-perspectives-v1' ||
+    v.commit !== commit ||
+    !Number.isSafeInteger(v.at) ||
+    !Array.isArray(v.residents) ||
+    v.residents.length !== ids.length ||
+    [
+      ...v.facts,
+      ...v.residents.flatMap((r) => [
+        ...r.moments,
+        ...r.notes,
+        ...r.evidence,
+        ...r.wakes,
+        ...r.wakes.flatMap((w) => w.lines),
+      ]),
+    ].some((row) => !Number.isSafeInteger(row.commit) || row.commit > commit || row.at > v.at) ||
+    v.residents.some((r, i) => r.id !== ids[i])
+  )
+    throw Error('手记与所选居民或时刻不符。');
+  return v;
+}

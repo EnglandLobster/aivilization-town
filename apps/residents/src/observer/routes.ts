@@ -1,3 +1,4 @@
+import { perspectives, validResidentKey } from '../observation/perspectives';
 import type { TownObserver, ObservationQuery } from '@aivilization/worker/observation';
 
 /** The one prefix the observer credential may read. */
@@ -14,6 +15,7 @@ export const OBSERVER_ROUTES = [
   { method: 'GET', path: '/observer/v1/observation' },
   { method: 'GET', path: '/observer/v1/overview' },
   { method: 'GET', path: '/observer/v1/atlas' },
+  { method: 'GET', path: '/observer/v1/perspectives' },
   { method: 'GET', path: '/observer/v1/day' },
   { method: 'GET', path: '/observer/v1/stats' },
   { method: 'GET', path: '/observer/v1/frame' },
@@ -96,7 +98,12 @@ export function serveObserverRequest(input: {
   // A pinned prefix already in memory is immutable. Scrubbing must not rescan a live journal.
   const atlas = url.pathname === '/observer/v1/atlas';
   const day = url.pathname === '/observer/v1/day';
-  if (!(atlas || day) || query.commit === undefined || query.commit > observer.history.revision)
+  const lens = url.pathname === '/observer/v1/perspectives';
+  if (
+    !(atlas || day || lens) ||
+    query.commit === undefined ||
+    query.commit > observer.history.revision
+  )
     observer.refresh();
   if (query.commit !== undefined && query.commit > observer.status.commits)
     throw new ObserverRequestError(400, 'observer-query-commit-out-of-range');
@@ -114,7 +121,25 @@ export function serveObserverRequest(input: {
       readOnly: true,
       ...observer.status,
     });
-  else if (day) {
+  else if (lens) {
+    const ids = url.searchParams.getAll('resident');
+    if (
+      ids.length < 1 ||
+      ids.length > 3 ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => !validResidentKey(id)) ||
+      url.searchParams.getAll('commit').length > 1 ||
+      url.searchParams.getAll('at').length > 1
+    )
+      throw new ObserverRequestError(400, 'observer-perspectives-invalid');
+    const commit =
+      query.at === undefined
+        ? (query.commit ?? observer.history.revision)
+        : observer.history.commitAt(query.at);
+    const view = perspectives(observer.history, commit, ids);
+    if (view) respond(200, view);
+    else respond(404, { error: 'observer-resident-not-found' });
+  } else if (day) {
     const params = url.searchParams;
     const resident = params.get('resident'),
       parcel = params.get('parcel'),

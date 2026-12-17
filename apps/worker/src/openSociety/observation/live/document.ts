@@ -1,3 +1,4 @@
+import { currentScenes } from './incidents';
 import { isResidentPresent } from '@aivilization/world';
 import type {
   AtlasStreet,
@@ -113,6 +114,23 @@ function onlineTradeAtlasOf(state: OpenSocietyState): AtlasOnlineTrade | undefin
     (listing) => listing.status === 'active' && listing.remaining > 0,
   );
   return {
+    dispatches: orders.flatMap((o) => {
+      const d = o.delivery;
+      return d?.status === 'in-transit' &&
+        d.startedAt !== undefined &&
+        d.arrivesAt !== undefined &&
+        d.courierId
+        ? [
+            {
+              courier: d.courierId,
+              from: o.pickupLocationId,
+              to: d.destinationLocationId,
+              startedAt: d.startedAt,
+              arrivesAt: d.arrivesAt,
+            },
+          ]
+        : [];
+    }),
     stations: Object.values(online.stations)
       .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
       .map((station) => {
@@ -719,6 +737,8 @@ export function observationAtlas(
     });
   return {
     schema: 'town-atlas-v1',
+    incidents: history.incidents.recent(commit, 32),
+    scenes: currentScenes(state, observerDayLengthMs(history.manifest)),
     ...(history.map ? { map: history.map } : {}),
     commit,
     at,

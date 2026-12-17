@@ -39,9 +39,9 @@ export function observationMarketDay(
   if (facts === undefined) return undefined;
   const crowd = marketCrowdAt(world, facts.dayIndex);
   const stalls = readMarketDayState(world)?.stalls ?? {};
-  const openStalls = Object.values(stalls).filter(
+  const active = Object.values(stalls).filter(
     (stall) => stall.openedAt <= at && at < stall.validUntil,
-  ).length;
+  );
   return {
     dayIndex: facts.dayIndex,
     dayNumber: facts.dayNumber,
@@ -52,7 +52,8 @@ export function observationMarketDay(
     stallFeeCents: facts.stallFeeCents,
     usualDayCrowd: facts.usualDayCrowd,
     marketDayCrowd: facts.marketDayCrowd,
-    openStalls,
+    openStalls: active.length,
+    stallPlaces: active.map((s) => s.placeId),
     ...(facts.nextMarketDay === undefined ? {} : { nextMarketDay: facts.nextMarketDay }),
     crowd,
     ...(facts.festival.active[0] === undefined

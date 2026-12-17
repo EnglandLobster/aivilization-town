@@ -17,7 +17,17 @@ export function mappedPlots(map: AtlasMap, sites: readonly AtlasSite[]): Plot[] 
   const places = new Map(map.places.map((p) => [p.locationId, p]));
   const parcels = new Map(map.parcels.map((p) => [p.parcelId, p]));
   const plots: Plot[] = [];
-  for (const site of sites) {
+  const tenants = new Map<string, AtlasSite['firms']>();
+  for (const s of sites) {
+    if (s.locationId && s.id.startsWith('firm:'))
+      tenants.set(s.locationId, [
+        ...(tenants.get(s.locationId) ?? []),
+        ...s.firms.filter((f) => f.status === 'active'),
+      ]);
+  }
+  for (const address of sites) {
+    const extra = address.locationId && tenants.get(address.locationId);
+    const site = extra ? { ...address, firms: [...address.firms, ...extra] } : address;
     // A new tenant belongs to its recorded address. Don't stack another building on the host.
     if (site.id.startsWith('firm:')) continue;
     const parcelId = site.building?.parcel;

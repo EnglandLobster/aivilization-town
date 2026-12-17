@@ -73,7 +73,10 @@ export function serveCivObserverRequest(input: {
     }
     return;
   }
-  if (['/api/civ/atlas', '/api/civ/day'].includes(input.url.pathname) && input.member) {
+  if (
+    ['/api/civ/atlas', '/api/civ/day', '/api/civ/perspectives'].includes(input.url.pathname) &&
+    input.member
+  ) {
     const id = countyMembers.find((t) => t === input.url.searchParams.get('town'));
     if (!id) {
       input.respond(404, { error: 'county-member-unknown' });

@@ -1,3 +1,4 @@
+import type { TownIncident, TownScene } from './perspectives';
 import type { AtlasDay } from './atlasDay';
 import type { SocietyMarketDay } from './marketDay';
 import type { AtlasStreet } from './atlasStreet';
@@ -351,6 +352,13 @@ export type AtlasMoment = {
 
 /** Read-only online-trade layer for the living map (online orders, listings and parcel stations). */
 export type AtlasOnlineTrade = {
+  readonly dispatches?: readonly {
+    courier: string;
+    from: string;
+    to: string;
+    startedAt: number;
+    arrivesAt: number;
+  }[];
   readonly stations: readonly {
     readonly enterpriseId: string;
     readonly name: string;
@@ -405,4 +413,6 @@ export type TownAtlas = {
   readonly onlineTrade?: AtlasOnlineTrade;
   /** market-calendar-v1: lunar date, market-day crowd and festival demand facts. */
   readonly marketDay?: SocietyMarketDay;
+  readonly incidents?: readonly TownIncident[];
+  readonly scenes?: readonly TownScene[];
 };

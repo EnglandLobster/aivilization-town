@@ -31,7 +31,7 @@ import type {
 
 export const MILESTONE_BRIEF_VERSION = 'milestone-brief-v1';
 export const MILESTONE_BRIEF_DISCLAIMER =
-  '本报告是纯只读、零 LLM、零打分的客观档案汇总：只读取已提交的 journal、快照、记忆日志与已落盘回合轨迹，不写回世界状态、居民上下文、记忆或任何规则，不调用模型、不联网，不对居民个体或群体打分、排名或作好坏裁决。轨迹菜单关键词命中只是“曾被展示在这份文本里的菜单行”的近似观测，不等于完整机会数或因果。';
+  '本报告是纯只读、零 LLM、零打分的客观档案汇总：只读取已提交的 journal、快照、记忆日志与已落盘回合轨迹，不写回世界状态、居民上下文、记忆或任何规则，不调用模型、不联网，不对居民个体或群体打分、排名或作好坏裁决。轨迹菜单关键词命中（【此处可做】地点菜单与 look 工具的 app data.menu）只是“曾被展示在这份文本里的菜单行”的近似观测，不等于完整机会数或因果。';
 
 export type MilestoneBriefOptions = {
   readonly root: string;
@@ -96,6 +96,10 @@ export type FunnelRow = {
   readonly seen: {
     readonly menuLines: number;
     readonly turns: number;
+    readonly placeMenuLines: number;
+    readonly placeTurns: number;
+    readonly appMenuLines: number;
+    readonly appTurns: number;
     readonly basis: string;
   };
   readonly attempts: number;
@@ -277,6 +281,7 @@ export type SectionA = {
     readonly ledgerGiftEntries: number | null;
     readonly gatheringsOpened: number;
     readonly gatheringsJoined: number;
+    readonly gatheringsPlayed: number;
     readonly leisureGameHoursEntries: number;
     readonly renqingEnabled: boolean;
   };
@@ -462,7 +467,7 @@ const SEEN_PATTERNS: readonly SeenPattern[] = [
     opportunities: '借贷、还款与定期存款菜单；轨迹菜单关键词命中作近似计数',
     pattern: /贷款|借款|还款|借钱|抵押|定期存款|取款/u,
     dataScope:
-      '轨迹菜单关键词近似 + 已提交借贷/定期存款事件与快照 bank.loans；无借贷事件时明确记 0',
+      '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交借贷/定期存款事件与快照 bank.loans（activeLoansInBank）；快照 agreements 中已接受的个人借贷协议（privateLoanAgreementsAccepted）单列，不与银行贷款混同；无借贷事件时明确记 0',
   },
   {
     id: 'shop',
@@ -500,7 +505,7 @@ const SEEN_PATTERNS: readonly SeenPattern[] = [
     opportunities: '下棋、打牌、棋牌、休闲娱乐与散步锻炼菜单；轨迹菜单关键词命中作近似计数',
     pattern: /下棋|打牌|棋牌|牌局|麻将|休闲|娱乐|散步|锻炼/u,
     dataScope:
-      '轨迹菜单关键词近似 + 已提交 Gathering 事件与快照 leisure.gameHours；未观测到独立棋牌/休闲事件类型时明确记 0',
+      '轨迹菜单关键词近似（place 菜单 + look app data.menu 合并）+ 已提交 GatheringOpened/GatheringJoined/GatheringPlayed 与 AgentActivityTimeCommitted(activity=participation) 事件及快照 leisure.gameHours；免费休闲活动（发起/参加）与带彩牌局结算（gatheringsPlayed/leisureGameHoursEntries）在明细中分列；未观测到则明确记 0',
   },
 ];
 
@@ -913,6 +918,7 @@ type TownScan = {
   householdCareTransfers: number;
   gatheringsOpened: number;
   gatheringsJoined: number;
+  gatheringsPlayed: number;
   activityTimeByActivity: Map<string, number>;
   clinics: number;
 };
@@ -986,6 +992,40 @@ function countLedgerGiftEntries(state: OpenSocietyState): number | null {
   return count;
 }
 
+function isPrivateLoanAgreement(agreement: Record<string, unknown>): boolean {
+  const templateId = textOf(agreement.templateId);
+  if (templateId === 'loan') return true;
+  if (templateId !== '') return false;
+  if (!Array.isArray(agreement.legs) || agreement.legs.length !== 2) return false;
+  const legs = agreement.legs.filter(isObject);
+  if (legs.length !== 2) return false;
+  const [first, second] = legs as [Record<string, unknown>, Record<string, unknown>];
+  if (textOf(first.kind) !== 'pay' || textOf(second.kind) !== 'pay') return false;
+  const amount = intOf(first.amountCents, -1);
+  if (amount <= 0 || amount !== intOf(second.amountCents, -1)) return false;
+  const from = textOf(first.from);
+  const to = textOf(first.to);
+  if (from === '' || to === '' || from === to) return false;
+  if (from !== textOf(second.to) || to !== textOf(second.from)) return false;
+  const firstDue = finiteOf(first.due) !== null;
+  const secondDue = finiteOf(second.due) !== null;
+  return firstDue !== secondDue;
+}
+
+function countPrivateLoanAgreementsAccepted(state: OpenSocietyState): number {
+  const agreements = state.agreements?.agreements;
+  if (agreements === undefined) return 0;
+  let count = 0;
+  for (const agreement of Object.values(agreements))
+    if (
+      isObject(agreement) &&
+      textOf(agreement.status) === 'accepted' &&
+      isPrivateLoanAgreement(agreement)
+    )
+      count += 1;
+  return count;
+}
+
 function scanJournal(
   root: string,
   manifest: OpenSocietyManifest,
@@ -1054,6 +1094,7 @@ function scanJournal(
     householdCareTransfers: 0,
     gatheringsOpened: 0,
     gatheringsJoined: 0,
+    gatheringsPlayed: 0,
     activityTimeByActivity: new Map(),
     clinics: 0,
   };
@@ -1288,6 +1329,9 @@ function scanJournal(
         case 'GatheringJoined':
           scan.gatheringsJoined += 1;
           break;
+        case 'GatheringPlayed':
+          scan.gatheringsPlayed += 1;
+          break;
         case 'AgentActivityTimeCommitted': {
           const activity = textOf(payload.activity) || 'unknown';
           increment(scan.activityTimeByActivity, activity);
@@ -1361,7 +1405,11 @@ type TraceScan = {
   personCards: number;
   readonly distinctPersonCardIds: Set<string>;
   readonly seenLines: Map<string, number>;
+  readonly seenPlaceLines: Map<string, number>;
+  readonly seenAppLines: Map<string, number>;
   readonly seenTurns: Map<string, number>;
+  readonly seenPlaceTurns: Map<string, number>;
+  readonly seenAppTurns: Map<string, number>;
 };
 
 function sectionText(content: string, headingPrefix: string): string | null {
@@ -1405,7 +1453,11 @@ function scanTraces(root: string): TraceScan {
     personCards: 0,
     distinctPersonCardIds: new Set(),
     seenLines: new Map(),
+    seenPlaceLines: new Map(),
+    seenAppLines: new Map(),
     seenTurns: new Map(),
+    seenPlaceTurns: new Map(),
+    seenAppTurns: new Map(),
   };
   const agentRoot = join(root, 'agent');
   if (!existsSync(agentRoot)) return result;
@@ -1442,6 +1494,7 @@ function scanTraces(root: string): TraceScan {
       if (steps > result.maxSteps) result.maxSteps = steps;
       const messages = Array.isArray(trace.messages) ? trace.messages : [];
       let userContent: string | null = null;
+      const appMenuLines: string[] = [];
       for (const message of messages) {
         if (!isObject(message)) continue;
         if (message.role === 'user' && userContent === null && typeof message.content === 'string')
@@ -1460,35 +1513,65 @@ function scanTraces(root: string): TraceScan {
           result.rememberCalls += 1;
           if (message.ok === true) result.rememberOk += 1;
         }
-      }
-      if (userContent === null) continue;
-      const people = sectionText(userContent, '【见到某人】');
-      if (people !== null) {
-        let cardsThisTurn = 0;
-        for (const rawLine of people.split('\n')) {
-          const line = rawLine.trim();
-          if (line === '') continue;
-          const match = /^([^（\n]+?)（([^（）\n]+)）；/u.exec(line);
-          if (match === null) continue;
-          cardsThisTurn += 1;
-          result.distinctPersonCardIds.add(match[2]!.trim());
+        if (capability === 'affordances.look' || tool === 'look') {
+          let output: unknown = message.output;
+          if (typeof output === 'string') {
+            try {
+              output = JSON.parse(output) as unknown;
+            } catch {
+              output = undefined;
+            }
+          }
+          const data = isObject(output) && isObject(output.data) ? output.data : undefined;
+          const menu = data !== undefined && Array.isArray(data.menu) ? data.menu : [];
+          for (const item of menu) {
+            if (typeof item !== 'string') continue;
+            const line = item.trim();
+            if (/^\[[^\]]+\]\s/u.test(line)) appMenuLines.push(line);
+          }
         }
-        if (cardsThisTurn > 0) {
-          result.turnsWithPersonCards += 1;
-          result.personCards += cardsThisTurn;
+      }
+      if (userContent !== null) {
+        const people = sectionText(userContent, '【见到某人】');
+        if (people !== null) {
+          let cardsThisTurn = 0;
+          for (const rawLine of people.split('\n')) {
+            const line = rawLine.trim();
+            if (line === '') continue;
+            const match = /^([^（\n]+?)（([^（）\n]+)）；/u.exec(line);
+            if (match === null) continue;
+            cardsThisTurn += 1;
+            result.distinctPersonCardIds.add(match[2]!.trim());
+          }
+          if (cardsThisTurn > 0) {
+            result.turnsWithPersonCards += 1;
+            result.personCards += cardsThisTurn;
+          }
         }
       }
-      const menu = sectionText(userContent, '【此处可做】');
-      if (menu === null) continue;
-      const menuLines = menu
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => /^\[[^\]]+\]\s/u.test(line));
+      const menu = userContent === null ? null : sectionText(userContent, '【此处可做】');
+      const placeMenuLines =
+        menu === null
+          ? []
+          : menu
+              .split('\n')
+              .map((line) => line.trim())
+              .filter((line) => /^\[[^\]]+\]\s/u.test(line));
       for (const pattern of SEEN_PATTERNS) {
-        let hits = 0;
-        for (const line of menuLines) if (pattern.pattern.test(line)) hits += 1;
-        if (hits > 0) {
-          increment(result.seenLines, pattern.id, hits);
+        let placeHits = 0;
+        for (const line of placeMenuLines) if (pattern.pattern.test(line)) placeHits += 1;
+        let appHits = 0;
+        for (const line of appMenuLines) if (pattern.pattern.test(line)) appHits += 1;
+        if (placeHits > 0) {
+          increment(result.seenPlaceLines, pattern.id, placeHits);
+          increment(result.seenPlaceTurns, pattern.id);
+        }
+        if (appHits > 0) {
+          increment(result.seenAppLines, pattern.id, appHits);
+          increment(result.seenAppTurns, pattern.id);
+        }
+        if (placeHits > 0 || appHits > 0) {
+          increment(result.seenLines, pattern.id, placeHits + appHits);
           increment(result.seenTurns, pattern.id);
         }
       }
@@ -1629,7 +1712,12 @@ function buildFunnels(input: {
   const seen = (id: string): FunnelRow['seen'] => ({
     menuLines: traces.seenLines.get(id) ?? 0,
     turns: traces.seenTurns.get(id) ?? 0,
-    basis: 'turn 轨迹【此处可做】菜单行关键词近似（不是完整机会数）',
+    placeMenuLines: traces.seenPlaceLines.get(id) ?? 0,
+    placeTurns: traces.seenPlaceTurns.get(id) ?? 0,
+    appMenuLines: traces.seenAppLines.get(id) ?? 0,
+    appTurns: traces.seenAppTurns.get(id) ?? 0,
+    basis:
+      'turn 轨迹【此处可做】地点菜单 + look(app) 返回 data.menu 的菜单行关键词近似（place 与 app 合并计 menuLines/turns，turns 按同一 turn 去重；不是完整机会数）',
   });
   const jobRej = rejectionCounts(scan.rejectionRecords, {
     commands: new Set(['AgentApplyJob']),
@@ -1755,6 +1843,7 @@ function buildFunnels(input: {
     failures: loanRej.count,
     breakdown: {
       activeLoansInBank: activeLoans,
+      privateLoanAgreementsAccepted: countPrivateLoanAgreementsAccepted(input.state),
       timedDeposits: count('TimedDepositMade'),
       timedWithdrawals: count('TimedWithdrawalMade'),
       depositInterestPaid: count('TimeWeightedDepositInterestPaid'),
@@ -1871,12 +1960,24 @@ function buildFunnels(input: {
         : '；本档 manifest 未开启 renqing-customs-v1，随礼/活动账本未启用'),
   });
 
+  const participationActivityEvents = scan.activityTimeByActivity.get('participation') ?? 0;
   let leisureActivityEvents = 0;
   for (const [activity, n] of scan.activityTimeByActivity)
-    if (/leisure|play|game|chess|card|棋|牌|休闲|娱乐/iu.test(activity)) leisureActivityEvents += n;
-  let leisureEventSuccesses = leisureActivityEvents;
+    if (
+      activity !== 'participation' &&
+      /leisure|play|game|chess|card|棋|牌|休闲|娱乐/iu.test(activity)
+    )
+      leisureActivityEvents += n;
+  let legacyLeisureEvents = 0;
   for (const type of scan.eventTypes.keys())
-    if (/^(Game|Chess|Card|Leisure)/u.test(type)) leisureEventSuccesses += count(type);
+    if (/^(Game|Chess|Card|Leisure)/u.test(type)) legacyLeisureEvents += count(type);
+  const leisureEventSuccesses =
+    scan.gatheringsOpened +
+    scan.gatheringsJoined +
+    scan.gatheringsPlayed +
+    participationActivityEvents +
+    leisureActivityEvents +
+    legacyLeisureEvents;
   rows.push({
     id: 'leisure',
     title: '棋牌 / 休闲',
@@ -1886,10 +1987,12 @@ function buildFunnels(input: {
     successes: leisureEventSuccesses,
     failures: leisureRej.count,
     breakdown: {
-      leisureActivityEvents,
-      leisureGameHoursEntries: input.leisureGameHoursEntries,
       gatheringsOpened: scan.gatheringsOpened,
       gatheringsJoined: scan.gatheringsJoined,
+      participationActivityEvents,
+      gatheringsPlayed: scan.gatheringsPlayed,
+      leisureGameHoursEntries: input.leisureGameHoursEntries,
+      leisureActivityEvents,
       rejectedActions: leisureRej.count,
     },
     topStallsOrRejections: topEntries({ counts: leisureRej.reasons, source: 'ActionRejected' }),
@@ -2572,6 +2675,7 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
       ledgerGiftEntries,
       gatheringsOpened: scan.gatheringsOpened,
       gatheringsJoined: scan.gatheringsJoined,
+      gatheringsPlayed: scan.gatheringsPlayed,
       leisureGameHoursEntries: Object.keys(gameHours).length,
       renqingEnabled,
     },
@@ -2639,7 +2743,7 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     sectionA,
     sectionB: {
       method:
-        '机会/触发与成功/失败计数只来自已提交 journal worldEvents 与最终快照；seen 为 turn 轨迹【此处可做】菜单行关键词近似；轨迹缺显式记录、机制未开启或事件类型不存在时明确标注为 0/未观测，不补造。',
+        '机会/触发与成功/失败计数只来自已提交 journal worldEvents 与最终快照；seen 为 turn 轨迹【此处可做】地点菜单与 look(app) 返回 data.menu 的菜单行关键词近似（place 与 app 合并计并分别标注）；轨迹缺显式记录、机制未开启或事件类型不存在时明确标注为 0/未观测，不补造。',
       rows,
     },
     sectionC,
@@ -2829,9 +2933,9 @@ function renderSectionAMarkdown(
     const s = b.sectionA.social;
     return `${s.resourceTransfers} / ${s.socialInteractions} / ${s.householdCareTransfers} / ${s.ledgerGiftEntries ?? '无账本'} / renqing=${s.renqingEnabled ? '开' : '关'}`;
   });
-  row('高频社会（聚会发起/参加；休闲 gameHours 条目）', (b) => {
+  row('高频社会（聚会发起/参加/结算；休闲 gameHours 条目）', (b) => {
     const s = b.sectionA.social;
-    return `${s.gatheringsOpened} / ${s.gatheringsJoined}；${s.leisureGameHoursEntries}`;
+    return `${s.gatheringsOpened} / ${s.gatheringsJoined} / ${s.gatheringsPlayed}；${s.leisureGameHoursEntries}`;
   });
   row('记忆 v2（日志文件 / v2 文件 / episode / jot / 转折点 / 整理总/接受/接受率）', (b) => {
     const m = b.sectionA.memory;
@@ -2856,7 +2960,7 @@ function renderSectionAMarkdown(
   );
   lines.push('');
   lines.push(
-    '口径说明：人口死亡优先取事件并核对运行时死亡记录；企业、建筑、订单状态、账本、gameHours 取最终快照；事件计数取已提交 journal 全量 worldEvents；唤醒与记忆工具调用取 agent 轨迹（排除 `-attempt-`），40 步护栏按轨迹 `end=step-limit` 计，`loop-stopped` 单列。金额在 JSON 中为整数分，Markdown 按元展示。',
+    '口径说明：人口死亡优先取事件并核对运行时死亡记录；企业、建筑、订单状态、账本、gameHours 与 agreements 取最终快照；事件计数取已提交 journal 全量 worldEvents；唤醒、记忆工具调用与菜单关键词取 agent 轨迹（排除 `-attempt-`），40 步护栏按轨迹 `end=step-limit` 计，`loop-stopped` 单列。金额在 JSON 中为整数分，Markdown 按元展示。',
   );
   return lines.join('\n');
 }
@@ -2868,7 +2972,7 @@ function renderSectionBMarkdown(
   for (const { label, brief } of towns) {
     lines.push(`### ${label}`, '');
     lines.push(
-      `机会/触发与成功/失败来自已提交 journal 与最终快照；seen 为轨迹【此处可做】菜单行关键词近似，不代表完整机会数，也不构成因果。${mdEscape(brief.sectionB.method)}`,
+      `机会/触发与成功/失败来自已提交 journal 与最终快照；seen 为轨迹【此处可做】地点菜单 + look(app) data.menu 的关键词近似（place 与 app 合并计 menuLines/turns，turns 按同一 turn 去重），不代表完整机会数，也不构成因果。${mdEscape(brief.sectionB.method)}`,
       '',
     );
     lines.push(
@@ -2883,7 +2987,7 @@ function renderSectionBMarkdown(
               .map((item, index) => `${index + 1}. ${item.reason}×${item.count}（${item.source}）`)
               .join('；');
       lines.push(
-        `| ${mdEscape(row.title)} | ${mdEscape(row.opportunities)} | ${row.seen.menuLines}（${row.seen.turns} turns；${mdEscape(row.seen.basis)}） | ${row.attempts} | ${row.successes} | ${row.failures} | ${mdEscape(top)} | ${mdEscape(row.dataScope)}；明细：${mdEscape(countBreakdown(row.breakdown))} |`,
+        `| ${mdEscape(row.title)} | ${mdEscape(row.opportunities)} | ${row.seen.menuLines}（${row.seen.turns} turns；place ${row.seen.placeMenuLines} 行/${row.seen.placeTurns} turns + app ${row.seen.appMenuLines} 行/${row.seen.appTurns} turns；${mdEscape(row.seen.basis)}） | ${row.attempts} | ${row.successes} | ${row.failures} | ${mdEscape(top)} | ${mdEscape(row.dataScope)}；明细：${mdEscape(countBreakdown(row.breakdown))} |`,
       );
     }
     lines.push('');

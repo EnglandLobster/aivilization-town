@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import type { WorldEvent } from '@aivilization/world';
+import {
+  createOpenSocietyManifest,
+  OpenSocietyRuntime,
+  type OpenSocietyManifest,
+} from '@aivilization/worker';
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import {
   buildMilestoneBrief,
@@ -218,5 +223,239 @@ describe('milestone-brief', () => {
     expect(() => buildMilestoneBrief({ root, residents: ['no-such-resident'] })).toThrow(
       'milestone-brief-unknown-resident:no-such-resident',
     );
+  });
+
+  test('seen counts place menus and look app data.menu together with a place/app breakdown', () => {
+    const { root, actorId } = makeTown('app-seen-', 'app-seen', 3);
+    const agentDir = join(root, 'agent', actorId);
+    // A pure app turn without a user menu: the bank app menu arrives as JSON text in data.menu.
+    writeFileSync(
+      join(agentDir, 'turn-test-2.json'),
+      JSON.stringify({
+        turnId: 'test-2',
+        actorId,
+        status: 'completed',
+        end: 'reply',
+        steps: [{}],
+        messages: [
+          {
+            role: 'tool',
+            capability: 'affordances.look',
+            tool: 'look',
+            ok: true,
+            arguments: { app: '银行' },
+            output: JSON.stringify({
+              ok: true,
+              data: {
+                app: '银行',
+                menu: [
+                  '[h1] 向镇银行借钱（写金额）',
+                  '[h2] 向一个人借钱：to=对方 ID',
+                  '[h3] 存钱到镇银行（写金额）',
+                ],
+              },
+            }),
+          },
+        ],
+      }),
+    );
+    // The same turn exposes a place menu and an app menu: lines add up, turns do not double count.
+    writeFileSync(
+      join(agentDir, 'turn-test-3.json'),
+      JSON.stringify({
+        turnId: 'test-3',
+        actorId,
+        status: 'completed',
+        end: 'reply',
+        steps: [{}],
+        messages: [
+          {
+            role: 'user',
+            content: [
+              '【此刻的你】',
+              '时间：Day 1',
+              '【此处可做】',
+              '[m1] 向镇银行借钱（写金额）',
+            ].join('\n'),
+          },
+          {
+            role: 'tool',
+            capability: 'affordances.look',
+            tool: 'look',
+            ok: true,
+            arguments: { app: '银行' },
+            output: {
+              ok: true,
+              data: { app: '银行', menu: ['[h4] 向镇银行借钱（写金额）'] },
+            },
+          },
+        ],
+      }),
+    );
+    const result = buildMilestoneBrief({ root });
+    const loan = result.current.sectionB.rows.find((row) => row.id === 'loan')!;
+    expect(loan.seen.placeMenuLines).toBe(1);
+    expect(loan.seen.placeTurns).toBe(1);
+    expect(loan.seen.appMenuLines).toBe(3);
+    expect(loan.seen.appTurns).toBe(2);
+    expect(loan.seen.menuLines).toBe(4);
+    expect(loan.seen.turns).toBe(2);
+    expect(loan.seen.basis).toContain('place');
+    expect(loan.seen.basis).toContain('app');
+    expect(renderMilestoneBriefMarkdown(result)).toContain('place 1 行/1 turns + app 3 行/2 turns');
+  });
+
+  test('loan lists accepted private-loan agreements beside bank loans; leisure counts Gathering and participation events', () => {
+    const root = tempDir('stats-events-');
+    const base = createOpenSocietyManifest({ count: 3, seed: 'stats-events' });
+    const manifest: OpenSocietyManifest = { ...base, enabledG2Features: ['agreements-v1'] };
+    const actorId = manifest.residents[0]!.id;
+    const guestId = manifest.residents[1]!.id;
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    const at = runtime.state.world.clock.now;
+    const openGathering = {
+      version: 'gathering-v1' as const,
+      gatheringId: 'g-open',
+      hostId: actorId,
+      title: '饭后散步',
+      placeId: 'county-school',
+      startsAt: at,
+      endsAt: at + 7_200_000,
+      visibility: 'public' as const,
+      maxParticipants: 4,
+      attendees: [],
+      status: 'scheduled' as const,
+      openedAt: at,
+    };
+    const playedGathering = {
+      version: 'gathering-v1' as const,
+      gatheringId: 'g-play',
+      hostId: actorId,
+      title: '牌局',
+      placeId: 'county-teahouse',
+      startsAt: at,
+      endsAt: at + 7_200_000,
+      visibility: 'public' as const,
+      maxParticipants: 4,
+      attendees: [
+        { residentId: actorId, joinedAt: at },
+        { residentId: guestId, joinedAt: at },
+      ],
+      status: 'settled' as const,
+      openedAt: at,
+      game: {
+        version: 'cards-chance-skill-v1' as const,
+        stakeCents: 500,
+        minPlayers: 2,
+        maxPlayers: 4,
+        skillEdge: 0.1,
+        practiceHoursPerGame: 1,
+      },
+      result: {
+        version: 'cards-chance-skill-v1' as const,
+        playedAt: at + 7_200_000,
+        winnerId: actorId,
+        stakeCents: 500,
+        players: [
+          { residentId: actorId, score: 10, skillHoursBefore: 0, deltaCents: 500 },
+          { residentId: guestId, score: 2, skillHoursBefore: 0, deltaCents: -500 },
+        ],
+      },
+    };
+    const worldEvents = [
+      {
+        type: 'GatheringOpened',
+        id: 'ev-open',
+        sequence: 1,
+        occurredAt: at,
+        payload: { gathering: openGathering },
+      },
+      {
+        type: 'GatheringJoined',
+        id: 'ev-join',
+        sequence: 2,
+        occurredAt: at,
+        payload: {
+          gathering: {
+            ...openGathering,
+            attendees: [{ residentId: guestId, joinedAt: at }],
+          },
+        },
+      },
+      {
+        type: 'AgentActivityTimeCommitted',
+        id: 'ev-part',
+        sequence: 3,
+        occurredAt: at,
+        payload: {
+          agentId: guestId,
+          activity: 'participation',
+          commandType: 'ResidentParticipate',
+          policyVersion: 'exclusive-agent-activity-time-v2',
+          settlementTiming: 'effects-at-completion',
+          startedAt: at,
+          durationSeconds: 7200,
+          availableAt: at + 7_200_000,
+        },
+      },
+      {
+        type: 'GatheringPlayed',
+        id: 'ev-play',
+        sequence: 4,
+        occurredAt: at + 7_200_000,
+        payload: { gathering: playedGathering },
+      },
+    ] as unknown as WorldEvent[];
+    runtime.journal.commit({
+      actorId,
+      requestId: 'stats-events-1',
+      fingerprint: 'stats-events-1',
+      capability: 'test.stats',
+      result: { ok: true, data: {}, revision: runtime.state.revision, simulationTime: at },
+      effects: {
+        agreementEvents: [
+          {
+            type: 'AgreementChanged',
+            change: 'accepted',
+            agreement: {
+              id: 'A35',
+              proposerId: guestId,
+              counterpartyId: actorId,
+              text: '个人借款 5000 元，30 天后还',
+              legs: [
+                { kind: 'pay', from: guestId, to: actorId, amountCents: 500000 },
+                {
+                  kind: 'pay',
+                  from: actorId,
+                  to: guestId,
+                  amountCents: 500000,
+                  due: at + 30 * 86_400_000,
+                },
+              ],
+              status: 'accepted',
+              proposedAt: at,
+              expiresAt: at + 3_600_000,
+              decidedAt: at,
+            },
+          },
+        ],
+        worldEvents,
+      },
+    });
+    runtime.close();
+    const result = buildMilestoneBrief({ root });
+    const loan = result.current.sectionB.rows.find((row) => row.id === 'loan')!;
+    expect(loan.breakdown.activeLoansInBank).toBe(0);
+    expect(loan.breakdown.privateLoanAgreementsAccepted).toBe(1);
+    const leisure = result.current.sectionB.rows.find((row) => row.id === 'leisure')!;
+    expect(leisure.breakdown.gatheringsOpened).toBe(1);
+    expect(leisure.breakdown.gatheringsJoined).toBe(1);
+    expect(leisure.breakdown.participationActivityEvents).toBe(1);
+    expect(leisure.breakdown.gatheringsPlayed).toBe(1);
+    expect(leisure.breakdown.leisureGameHoursEntries).toBe(2);
+    expect(leisure.successes).toBe(4);
+    expect(leisure.attempts).toBe(4);
+    expect(leisure.failures).toBe(0);
+    expect(result.current.sectionA.social.gatheringsPlayed).toBe(1);
   });
 });

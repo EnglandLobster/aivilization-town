@@ -17,6 +17,11 @@ import {
 import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './residentWakeResult';
 import type { TownConnection } from './townConnection';
 import { WakeBudget, type WakeClass } from './wakeBudget';
+import {
+  WakeLocalityScheduler,
+  type WakeLocalityConfig,
+  type WakeLocalityStats,
+} from './wakeLocality';
 
 /**
  * The one runner that decides who wakes and runs their wakes in a single writer process: `run`
@@ -221,6 +226,8 @@ export type OpportunityRunResult = {
   readonly started: number;
   /** Opportunities in which a resident acted: finished turns that were not handed back. */
   readonly acted: number;
+  /** Locality counters when `wakeLocality` enabled MRU ready-queue ordering; absent when off. */
+  readonly wakeLocality?: WakeLocalityStats;
 };
 
 export type OpportunityRunnerOptions = {
@@ -264,6 +271,13 @@ export type OpportunityRunnerOptions = {
    * anyone acts on it: the migrant light sessions (RFC W4 §7) run here. Absent: nothing runs.
    */
   readonly onNewDay?: (day: number) => Promise<void>;
+  /**
+   * Ready-queue working-set locality (`wakeLocality.ts`): `off` keeps the same-instant order
+   * byte-for-byte; `mru` prefers the bounded hot cohort under fairness bounds. Absent: off.
+   */
+  readonly wakeLocality?: WakeLocalityConfig;
+  /** Reuse one scheduler across successive runs of a town (for example `civ run` epochs). */
+  readonly wakeLocalityScheduler?: WakeLocalityScheduler;
 };
 
 const MAX_ADVANCE_MS = 86_400_000;
@@ -330,6 +344,11 @@ export async function runResidentOpportunities(
   const wakeSignal =
     signal === undefined ? failed.signal : AbortSignal.any([signal, failed.signal]);
   const inFlight = new Map<string, Promise<void>>();
+  const locality =
+    options.wakeLocalityScheduler ??
+    (options.wakeLocality?.mode === 'mru'
+      ? new WakeLocalityScheduler(options.wakeLocality)
+      : undefined);
   let started = 0;
   let acted = 0;
   let paused = false;
@@ -344,6 +363,7 @@ export async function runResidentOpportunities(
     status,
     started,
     acted,
+    ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
   });
   const slots = () => {
     let free = options.concurrency - inFlight.size;
@@ -482,7 +502,10 @@ export async function runResidentOpportunities(
         // The turn stays running if finishing it failed; the next start resumes it.
         fatal ??= { error };
       })
-      .finally(() => inFlight.delete(actorId));
+      .finally(() => {
+        locality?.finished(actorId);
+        inFlight.delete(actorId);
+      });
     inFlight.set(actorId, wake);
   };
 
@@ -532,14 +555,35 @@ export async function runResidentOpportunities(
       ) {
         const free = slots();
         if (free > 0) {
-          const plan = planResidentRound(
-            runtime.state,
-            runtime.manifest.policy,
-            free,
-            new Set(inFlight.keys()),
-          );
-          if (plan.kind === 'round') for (const actorId of plan.actorIds) start(actorId, plan.due);
-          else if (plan.kind === 'advance') {
+          const plan =
+            locality === undefined
+              ? planResidentRound(
+                  runtime.state,
+                  runtime.manifest.policy,
+                  free,
+                  new Set(inFlight.keys()),
+                )
+              : planResidentRound(
+                  runtime.state,
+                  runtime.manifest.policy,
+                  Number.MAX_SAFE_INTEGER,
+                  new Set(inFlight.keys()),
+                );
+          if (plan.kind === 'round') {
+            let actorIds = plan.actorIds;
+            if (locality !== undefined) {
+              const now = runtime.state.world.clock.now;
+              actorIds = locality.rank(
+                actorIds.map((actorId) => ({
+                  actorId,
+                  nextWakeAt: runtime.state.residents[actorId]?.nextWakeAt ?? now,
+                })),
+                now,
+                free,
+              );
+            }
+            for (const actorId of actorIds) start(actorId, plan.due);
+          } else if (plan.kind === 'advance') {
             await advance(plan.deltaMs);
             continue;
           } else if (plan.kind === 'idle') {

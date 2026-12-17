@@ -33,6 +33,13 @@ import { MAX_RUN_CONCURRENCY } from '../experiment';
 import { DEFAULT_PROVIDER_OUTAGE_POLICY, runResidentOpportunities } from '../opportunityRunner';
 import { residentDriverDirectory, resolveResidentDriver } from '../residentDriver';
 import { brainRoutedDriverFactory } from '../brainRouting';
+import {
+  resolveWakeLocalityConfig,
+  WakeLocalityScheduler,
+  wakeLocalitySummary,
+  type WakeLocalityConfig,
+  type WakeLocalityStats,
+} from '../wakeLocality';
 import { startResidentServer } from '../server';
 import { integer, print } from '../operator/command';
 import { openOperatorRuntime } from '../operator/runtime';
@@ -63,12 +70,19 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
         })
       : undefined;
   const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+  const wakeLocality: WakeLocalityConfig = resolveWakeLocalityConfig({
+    flag: values['wake-locality'],
+    env: process.env.AIVILIZATION_WAKE_LOCALITY,
+    runMode: mode,
+    concurrency,
+  });
   const timeout = integer(values.timeout, 1000, 600_000);
   const controller = new AbortController();
   const stop = () => controller.abort('civ-run-stopped');
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   const opened: { runtime: OpenSocietyRuntime; close: () => Promise<void> }[] = [];
+  const wakeSchedulers = new Map<string, WakeLocalityScheduler>();
   const townRootOf = (townId: string) => join(root, civ.towns[townId] ?? `towns/${townId}`);
   try {
     const handles: CivTownHandle[] = [];
@@ -99,6 +113,9 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
       }
       const server = await startResidentServer(runtime, credentials);
       opened.push({ runtime, close: () => server.close() });
+      const scheduler =
+        wakeLocality.mode === 'mru' ? new WakeLocalityScheduler(wakeLocality) : undefined;
+      if (scheduler !== undefined) wakeSchedulers.set(townId, scheduler);
       const drive: CivTownDrive = async (town, untilMs) => {
         const outcome = await runResidentOpportunities({
           runtime: town,
@@ -117,6 +134,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
               maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
             },
           },
+          ...(scheduler === undefined ? {} : { wakeLocalityScheduler: scheduler }),
           signal: controller.signal,
         });
         if (outcome.status !== 'until-reached' && outcome.status !== 'idle')
@@ -124,6 +142,11 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
       };
       handles.push(openSocietyTownHandle({ townId, runtime, drive, onReceived }));
     }
+    if (mode === 'free')
+      print({
+        wakeLocality: wakeLocalitySummary(wakeLocality),
+        towns: townIds,
+      });
     let state = recoverCivCoordinator(ledger.records(), townIds);
     const clock = { startsAt: civ.foundedAt, epochMs: civ.epochMs };
     const until = civ.foundedAt + state.epoch * civ.epochMs + Math.round(hours * 3_600_000);
@@ -142,6 +165,11 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
       });
     }
     print({ status: 'until-reached', epoch: state.epoch, head: ledger.head() });
+    if (wakeSchedulers.size > 0) {
+      const stats: Record<string, WakeLocalityStats> = {};
+      for (const [townId, scheduler] of wakeSchedulers) stats[townId] = scheduler.stats();
+      print({ wakeLocality: { config: wakeLocalitySummary(wakeLocality), towns: stats } });
+    }
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);

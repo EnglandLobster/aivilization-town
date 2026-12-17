@@ -76,6 +76,8 @@ export const OPERATOR_OPTIONS = {
   'wake-steps': { type: 'string' },
   // Gen2 wake window lookahead override in minutes, recorded at founding (default: definition's).
   'wake-lookahead-minutes': { type: 'string' },
+  // Free-mode ready-queue locality ordering (run / civ run): off|mru (default mru in free mode).
+  'wake-locality': { type: 'string' },
   // brain-providers-v1 (run): a non-model brain behind the agent driver.
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },

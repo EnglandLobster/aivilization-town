@@ -10,6 +10,7 @@ export * from './report';
 
 export * from './daemon';
 export * from './opportunityRunner';
+export * from './wakeLocality';
 export * from './replica';
 export * from './authorityEndpoint';
 export * from './residentListener';

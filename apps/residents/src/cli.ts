@@ -114,6 +114,13 @@ async function main() {
     !(values.mode === 'clock' && civSubcommand === 'run')
   )
     throw new Error('invalid-mode');
+  if (values['wake-locality'] !== undefined && !['off', 'mru'].includes(values['wake-locality']))
+    throw new Error('invalid-wake-locality');
+  if (
+    values['wake-locality'] !== undefined &&
+    !(command === 'run' || (command === 'civ' && civSubcommand === 'run'))
+  )
+    throw new Error('wake-locality-option-requires-run');
   if (values.preset !== undefined && civSubcommand !== 'init')
     throw new Error('preset-option-requires-civ-init');
   if (values.scorecard && civSubcommand !== 'observe')

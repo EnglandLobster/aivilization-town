@@ -31,6 +31,8 @@ export const civCommand: OperatorCommand = {
     '          init --preset civilization-2024-g2-v2 founds the 3×100 generation-2 towns with county-g2 town offices;',
     '          init --preset civilization-2024-g2-x10 founds ten 100-person generation-2 towns on a complete route network;',
     "          [--wake-lookahead-minutes N] replaces only the members' wake window lookahead in whole minutes;",
+    '          run --mode free: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru) orders each',
+    "          town's ready queue with the bounded hot cohort while keeping frontier/fairness bounds;",
     '          run advances every town',
     '          epoch by epoch; status and verify read the ledger and check CV1-CV5; observe is read-only)',
   ],

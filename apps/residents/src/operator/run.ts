@@ -28,6 +28,11 @@ import {
 } from '../residentDriver';
 import { residentReport, verifyResidentChain } from '../report';
 import { startResidentServer } from '../server';
+import {
+  resolveWakeLocalityConfig,
+  wakeLocalitySummary,
+  type WakeLocalityStats,
+} from '../wakeLocality';
 import { integer, print, type OperatorCommand } from './command';
 import type { OperatorValues } from './options';
 import { openOperatorRuntime } from './runtime';
@@ -165,6 +170,10 @@ export const runCommand: OperatorCommand = {
     '          free mode, continuous: [--until-ms T | --hours H] every wake that falls due before simulated instant T (or H hours',
     '          from now) runs, scheduled, message and reply wakes alike; the clock moves only between them and stops at T;',
     '          --turns is not applied (--target-opportunities still is)',
+    '          free mode: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru in free mode, off',
+    '          elsewhere): ready-queue working-set locality reorders residents due at one instant to prefer the',
+    '          bounded hot cohort (default ceil(concurrency*1.35)) with frontier, deferral and overdue fairness',
+    '          bounds; off keeps the town same-instant order exactly as before',
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
@@ -188,6 +197,13 @@ export const runCommand: OperatorCommand = {
       brainSeed: values['brain-seed'],
       brainSteps: values['brain-steps'],
     });
+    const concurrencyBeforeRun = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+    const wakeLocality = resolveWakeLocalityConfig({
+      flag: values['wake-locality'],
+      env: process.env.AIVILIZATION_WAKE_LOCALITY,
+      runMode: values.mode,
+      concurrency: concurrencyBeforeRun,
+    });
     // heterogeneous-brain-v1: a model per tier is a run setting, resolved before the town opens.
     const routing = resolveBrainRouting({
       brainTiers: values['brain-tiers'],
@@ -198,6 +214,7 @@ export const runCommand: OperatorCommand = {
       ...describeResidentDriver(resolved),
       ...(resolved.kind === 'opencode' ? { opencode: preflightOpenCode(resolved.executable) } : {}),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
+      ...(values.mode === 'free' ? { wakeLocality: wakeLocalitySummary(wakeLocality) } : {}),
     });
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
@@ -228,10 +245,11 @@ export const runCommand: OperatorCommand = {
     const stop = () => controller.abort('run-stopped');
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
+    let wakeLocalityStats: WakeLocalityStats | undefined;
     try {
       const turnCount = integer(values.turns, 1, 1000);
       const timeout = integer(values.timeout, 1000, 600_000);
-      const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+      const concurrency = concurrencyBeforeRun;
       if (concurrency > 1 && values.mode !== 'free')
         throw new Error('concurrency-is-only-for-free-mode');
       if (values['target-opportunities'] !== undefined && values.mode !== 'free')
@@ -282,6 +300,7 @@ export const runCommand: OperatorCommand = {
         ...(values.mode === 'apps-verification'
           ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
           : {}),
+        ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         signal: controller.signal,
         // W4 §7: a migrant's light session runs once a simulated day on the tier-C model.
         ...(config.kind === 'agent' && runtime.townDefinition.w3?.migrantLabor !== undefined
@@ -306,6 +325,7 @@ export const runCommand: OperatorCommand = {
             mode: values.mode,
           }),
       });
+      wakeLocalityStats = outcome.wakeLocality;
       if (outcome.status === 'stopped') print({ status: 'stopped' });
       if (outcome.status === 'until-reached')
         print({ status: 'until-reached', simulationTime: runtime.state.world.clock.now });
@@ -349,6 +369,7 @@ export const runCommand: OperatorCommand = {
         print({
           report: join(root, 'report.json'),
           observerCommand: `pnpm residents serve --root ${root}`,
+          ...(wakeLocalityStats === undefined ? {} : { wakeLocality: wakeLocalityStats }),
         });
       } finally {
         runtime.close();

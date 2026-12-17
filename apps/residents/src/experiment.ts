@@ -22,6 +22,7 @@ import {
   runResidentOpportunities,
 } from './opportunityRunner';
 import { brainRoutedDriverFactory } from './brainRouting';
+import { resolveWakeLocalityConfig, wakeLocalitySummary } from './wakeLocality';
 import { residentReport } from './report';
 import { startResidentServer } from './server';
 import { openOperatorRuntime } from './operator/runtime';
@@ -285,11 +286,21 @@ async function runArm(
 ): Promise<number> {
   const log = (line: unknown) =>
     appendFileSync(join(root, 'run.log'), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  const wakeLocality = resolveWakeLocalityConfig({
+    env: process.env.AIVILIZATION_WAKE_LOCALITY,
+    runMode: 'free',
+    concurrency: definition.concurrency,
+  });
   const { runtime, credentials } = openOperatorRuntime(root);
   try {
     const server = await startResidentServer(runtime, credentials);
     try {
-      log({ ...describeResidentDriver(driver), mode: 'free', concurrency: definition.concurrency });
+      log({
+        ...describeResidentDriver(driver),
+        mode: 'free',
+        concurrency: definition.concurrency,
+        wakeLocality: wakeLocalitySummary(wakeLocality),
+      });
       const outcome = await runResidentOpportunities({
         runtime,
         endpoint: server.url,
@@ -301,6 +312,7 @@ async function runArm(
           acted: Math.max(0, definition.targetOpportunities - runtime.state.actedOpportunities),
         },
         timeoutMs: definition.timeoutMs,
+        ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
         failure: {
           kind: 'hand-back',
           outage: {
@@ -311,7 +323,12 @@ async function runArm(
         ...(signal === undefined ? {} : { signal }),
         onEvent: log,
       });
-      log({ status: outcome.status, started: outcome.started, acted: outcome.acted });
+      log({
+        status: outcome.status,
+        started: outcome.started,
+        acted: outcome.acted,
+        ...(outcome.wakeLocality === undefined ? {} : { wakeLocality: outcome.wakeLocality }),
+      });
       return outcome.status === 'provider-error' ||
         outcome.status === 'provider-outage' ||
         outcome.status === 'provider-rejected'

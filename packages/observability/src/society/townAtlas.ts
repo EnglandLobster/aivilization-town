@@ -259,6 +259,14 @@ export type AtlasFact =
     }
   | { readonly kind: 'bulletin'; readonly period: number }
   | {
+      readonly kind: 'banquet';
+      readonly id: string;
+      readonly host: string;
+      readonly ceremonyKind: 'wedding' | 'full-month' | 'school' | 'move' | 'birthday' | 'funeral';
+      readonly status: 'planned' | 'held';
+      readonly at: number;
+    }
+  | {
       readonly kind: 'support';
       readonly id: string;
       readonly ward: string;

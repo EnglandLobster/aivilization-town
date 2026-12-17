@@ -99,6 +99,8 @@ import {
 import { w3InstitutionProvider } from './w3InstitutionProviders';
 import { w3CommerceProvider } from './w3CommerceProviders';
 import { servicesProvider } from './servicesProviders';
+import { renqingAnswerAffordances, renqingProvider } from './renqingProviders';
+import { renqingEnabled } from '../renqing/renqingViews';
 import { w3KnowledgeAndFranchiseProvider } from './w3KnowledgeAndFranchiseProviders';
 import { demandCallProvider } from './demandCallProviders';
 import {
@@ -3164,16 +3166,34 @@ const family: AffordanceProvider = {
           (c.state.childhood !== undefined && c.state.lifeCourse?.residents[id]?.brain === 'none')
         )
           continue;
-        out.push({
-          identity: ['family-care', id],
-          snapshot: [],
-          label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上）`,
-          needs: 'amount',
-          call: ({ amountCents }) => ({
-            name: 'household.care',
-            arguments: { patientId: id, amount: amountCents / 100 },
-          }),
-        });
+        out.push(
+          renqingEnabled(c.manifest)
+            ? {
+                identity: ['family-care', id],
+                snapshot: [],
+                label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上，用途家用/看病）`,
+                needs: 'amount',
+                call: ({ amountCents }) => ({
+                  name: 'payments.transfer',
+                  arguments: {
+                    targetId: id,
+                    amount: amountCents / 100,
+                    purpose: 'family',
+                    note: `家用/看病：${id}`,
+                  },
+                }),
+              }
+            : {
+                identity: ['family-care', id],
+                snapshot: [],
+                label: `给家里人 ${nameOf(c, id)}（${id}）垫钱看病或过日子（写金额，元；从你账上付到对方账上）`,
+                needs: 'amount',
+                call: ({ amountCents }) => ({
+                  name: 'household.care',
+                  arguments: { patientId: id, amount: amountCents / 100 },
+                }),
+              },
+        );
       }
     // life-course-v2's birth agreement (wiring audit P0-9: only feature.invoke reached it): partners
     // agree to have a child; the one who carries is the partner who can (the opening's record of
@@ -3887,6 +3907,7 @@ export function answerAffordances(c: AffordanceContext): readonly Affordance[] {
   const s = c.state.agreements;
   if (s === undefined) return [];
   return [
+    ...renqingAnswerAffordances(c),
     ...s.openAgreements.flatMap((id) => {
       const a = s.agreements[id]!;
       if (a.counterpartyId !== c.actorId || a.status !== 'open') return [];
@@ -4083,6 +4104,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   w3InstitutionProvider,
   w3CommerceProvider,
   servicesProvider,
+  renqingProvider,
   w3KnowledgeAndFranchiseProvider,
   demandCallProvider,
   industryFactoryProvider,

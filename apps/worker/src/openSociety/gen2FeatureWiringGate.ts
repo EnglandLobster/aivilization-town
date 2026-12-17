@@ -107,6 +107,7 @@ const ALLOWED_G2_MENU_FILES = new Set([
   'apps/worker/src/openSociety/affordances/servicesProviders.ts',
   'apps/worker/src/openSociety/affordances/leisureProviders.ts',
   'apps/worker/src/openSociety/affordances/onlineTradeProviders.ts',
+  'apps/worker/src/openSociety/affordances/renqingProviders.ts',
 ]);
 
 const ALLOWED_G2_TOOL_FILES = new Set(['apps/residents/src/residentAgentToolsG2.ts']);
@@ -1042,6 +1043,33 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/stakes/residentStakes.ts',
         pattern: /proposalProgress\(/u,
         note: 'A household is asked to vote only in the ballot window or once a petition has its share',
+      },
+    ],
+  },
+
+  {
+    feature: 'renqing-customs-v1',
+    wave: 'g2',
+    summary:
+      '人情往来与红白喜事：办酒（结婚/满月/升学/乔迁/做寿/丧事）、请帖与去不去、随礼与人情账、婚嫁约定、门路与感谢费；服务订单办酒席。',
+    evidence: [
+      {
+        kind: 'g2-menu',
+        file: 'apps/worker/src/openSociety/affordances/renqingProviders.ts',
+        pattern: /renqingProvider/u,
+        note: 'renqingProviders.ts 广场菜单挂出办酒、请帖、订餐馆/请厨师、婚嫁约定、还人情、门路感谢费',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/renqing/renqingViews.ts',
+        pattern: /eligibleOccasions/u,
+        note: 'renqingViews.ts 从已提交事实派生可办酒的人生场合与双方人情账',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/state.ts',
+        pattern: /foldActivityWorldEvents/u,
+        note: 'state.ts 把已提交世界事件折成人生场合并应用活动事实，重放一致',
       },
     ],
   },

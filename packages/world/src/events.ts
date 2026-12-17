@@ -87,7 +87,12 @@ import type { ResidentMaterialsPayload } from './residentMaterials';
 import type { ResidentCommonAccountsPayload } from './residentCommonAccounts';
 import type { LaborPayPolicy } from '@aivilization/society';
 import type { ResidentCommercePayload } from './residentCommerce';
-import type { AmmPool, Inventory, InventoryQuantityResolution } from '@aivilization/economy';
+import type {
+  AccountingTransaction,
+  AmmPool,
+  Inventory,
+  InventoryQuantityResolution,
+} from '@aivilization/economy';
 import type { BankState } from '@aivilization/credit';
 import type { ShortTermMemoryRecord } from '@aivilization/memory';
 import type {
@@ -1400,6 +1405,8 @@ export type ResidentialUpkeepChargedPayload = {
   readonly previousBalance: number;
   readonly nextBalance: number;
   readonly reason: string;
+  /** Balanced agent -> housing-maintenance transfer; absent on old archives. */
+  readonly transactions?: readonly AccountingTransaction[];
 };
 
 export type ResidentialUpkeepArrearsUpdatedPayload = {
@@ -1476,6 +1483,8 @@ export type HouseholdCareTransferredPayload = {
   /** life-course-v2: the ward this payment cared for, when a guardian paid it. */
   readonly wardId?: string;
   readonly careKind?: 'eat' | 'wear' | 'care' | 'schooling';
+  /** Balanced payer -> beneficiary transfer; absent on old archives. */
+  readonly transactions?: readonly AccountingTransaction[];
 };
 
 export type MedicalTreatmentChargedPayload = {

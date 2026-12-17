@@ -1,11 +1,12 @@
 /**
- * `service-orders-v1`: one neutral service-order envelope shared by four closed effect kinds.
+ * `service-orders-v1`: one neutral service-order envelope shared by five closed effect kinds.
  *
  * Service orders do not own the assets they touch. A `transform-state` effect is executed by the
  * owning materials/premises state change, `relocate` by transport/goods movement, `use-right` by the
- * premises/materials right ledger, and `knowledge-access` by knowledge/society facts. Consent,
- * payment obligations and disputes stay in `agreements-v1`; S0 freezes the contract, structural
- * validators and pure decision/evaluator port interfaces without wiring any menu or handler.
+ * premises/materials right ledger, `knowledge-access` by knowledge/society facts, and `catering` by
+ * the host's banquet fact. Consent, payment obligations and disputes stay in `agreements-v1`; S0
+ * freezes the contract, structural validators and pure decision/evaluator port interfaces without
+ * wiring any menu or handler.
  */
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 
@@ -17,6 +18,7 @@ export const SERVICE_EFFECT_KINDS = [
   'relocate',
   'use-right',
   'knowledge-access',
+  'catering',
 ] as const;
 export type ServiceEffectKind = (typeof SERVICE_EFFECT_KINDS)[number];
 
@@ -143,11 +145,25 @@ export type KnowledgeAccessEffect = {
   readonly termMs?: number;
 };
 
+/** `catering`: a restaurant or a cook undertakes to serve a banquet at a given time. */
+export type CateringEffect = {
+  readonly kind: 'catering';
+  readonly service: 'restaurant' | 'cook';
+  /** The activity (`activity-v1`) this order caters for. */
+  readonly activityId: string;
+  /** The window the banquet is served in. */
+  readonly from: number;
+  readonly to: number;
+  readonly venueId?: string;
+  readonly note?: string;
+};
+
 export type ServiceEffect =
   | TransformStateEffect
   | RelocateEffect
   | UseRightEffect
-  | KnowledgeAccessEffect;
+  | KnowledgeAccessEffect
+  | CateringEffect;
 
 export type ServiceAccount = {
   readonly kind: 'enterprise';
@@ -469,6 +485,17 @@ export function assertServiceEffect(effect: ServiceEffect): void {
         (!Number.isSafeInteger(effect.termMs) || effect.termMs <= 0)
       )
         throw new Error('invalid-service-effect:term');
+      return;
+    case 'catering':
+      if (effect.service !== 'restaurant' && effect.service !== 'cook')
+        throw new Error('invalid-service-effect:service');
+      if (!isName(effect.activityId)) throw new Error('invalid-service-effect:activity');
+      if (!isTime(effect.from) || !isTime(effect.to) || effect.to <= effect.from)
+        throw new Error('invalid-service-effect:window');
+      if (effect.venueId !== undefined && !isName(effect.venueId))
+        throw new Error('invalid-service-effect:venue');
+      if (effect.note !== undefined && typeof effect.note !== 'string')
+        throw new Error('invalid-service-effect:note');
       return;
   }
 }

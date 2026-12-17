@@ -36,6 +36,7 @@ export type WorldModuleStatus = {
   readonly owns: 'server-authoritative-command-event-projection';
 };
 
+export * from './accountingFacts';
 export * from './residentCommerce';
 export * from './residentParticipation';
 export * from './residentRestTime';

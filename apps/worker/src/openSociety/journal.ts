@@ -585,8 +585,11 @@ export class OpenSocietyJournal {
    */
   verifyFromGenesis(): JournalVerificationReport {
     let state = initialOpenSocietyState(this.manifest);
-    // This check owns the chain of states it replays (it only compares digests of them).
+    // This check owns the chain of states it replays (it only compares digests of them). It uses
+    // the same engine switches and in-place world-table writes as the opening replay; both produce
+    // the same bytes, and without them a long archive pays the old full-table copy on every commit.
     const lineage = new CommitLineage();
+    if (this.lineage.writesInPlace) lineage.enableWorldInPlace();
     let previous = this.manifestHash;
     const seen = new CommitIndex();
     const snapshots = new Map(listSnapshots(this.rootDir).map((file) => [file.sequence, file]));
@@ -603,7 +606,10 @@ export class OpenSocietyJournal {
       )
         throw new Error('invalid-open-society-journal-hash');
       this.assertCurrentRequest(commit.requestId);
-      state = applyOpenSocietyCommit(state, commit, { lineage });
+      state = applyOpenSocietyCommit(state, commit, {
+        lineage,
+        ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),
+      });
       lineage.accept();
       history.next(commitHistory(commit));
       if (commit.sequence < segment.first || commit.sequence > segment.last)

@@ -272,7 +272,40 @@ export type CommerceState = {
     readonly quantity: number;
   }[];
 };
-/** A receipt both the payer and the payee can read: a direct resident-to-resident payment. */
+/** The closed purpose categories a payment can carry, for statements and receipts. */
+export const PAYMENT_PURPOSES = [
+  'family',
+  'gift',
+  'debt',
+  'goods',
+  'wages',
+  'remittance',
+  'rent',
+  'medical',
+  'fee',
+  'other',
+] as const;
+export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
+
+export const PAYMENT_PURPOSE_LABELS: Readonly<Record<PaymentPurpose, string>> = {
+  family: '家用',
+  gift: '随礼',
+  debt: '还债',
+  goods: '货款',
+  wages: '工钱',
+  remittance: '寄钱',
+  rent: '房租',
+  medical: '看病',
+  fee: '费用',
+  other: '其他',
+};
+
+/**
+ * A receipt both the payer and the payee can read: a direct payment from a resident (or an
+ * enterprise they act for) to a resident, an enterprise (`enterprise:<id>`) or the town public
+ * account (`public`). The accounting transaction is the proof; the receipt carries what a person
+ * wrote about it (note, purpose, optional external ref).
+ */
 export type PaymentReceipt = {
   readonly id: string;
   readonly fromId: string;
@@ -280,6 +313,21 @@ export type PaymentReceipt = {
   readonly amount: number;
   readonly note: string;
   readonly at: number;
+  /** Optional for old records; new transfers carry one of PAYMENT_PURPOSES. */
+  readonly purpose?: PaymentPurpose;
+  /** Optional reference to the activity/agreement/service order this payment belongs to. */
+  readonly ref?: string;
+  /** When a resident pays as an enterprise, who pressed send. */
+  readonly actorId?: string;
+};
+
+/** The payment-party port: residents, enterprises (`enterprise:<id>`) and the public account. */
+export type PaymentPartyPort = {
+  exists(partyId: string): boolean;
+  canonicalId(partyId: string): string;
+  balance(partyId: string): number;
+  accountOf(partyId: string): EconomicAccount;
+  canActAsEnterprise(actorId: string, enterpriseId: string): boolean;
 };
 export type CommerceEvent =
   | {
@@ -378,7 +426,16 @@ export type CommerceCommand =
       amount?: number;
       accept?: boolean;
     }
-  | { type: 'payments.transfer'; targetId: string; amount: number; note: string }
+  | {
+      type: 'payments.transfer';
+      targetId: string;
+      amount: number;
+      note: string;
+      purpose?: PaymentPurpose;
+      ref?: string;
+      /** Pay from this enterprise's account instead of the actor's personal account. */
+      asEnterpriseId?: string;
+    }
   | {
       type: 'payments.request';
       id: string;
@@ -431,6 +488,11 @@ export type CommercePorts = {
    * application. Absent: every command that names an enterprise is refused.
    */
   enterprise?: EnterpriseSellerPort;
+  /**
+   * The generic payment-party port: residents, enterprises and the town public account. Absent
+   * keeps the legacy resident-to-resident payment only.
+   */
+  paymentParty?: PaymentPartyPort;
 };
 /** The enterprise decisions commerce asks the application to make (`enterpriseMayOperate`, ...). */
 export type EnterpriseSellerPort = {
@@ -762,6 +824,12 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
         r.at < 0
       )
         throw new Error('invalid-payment-receipt');
+      if (r.purpose !== undefined && !(PAYMENT_PURPOSES as readonly string[]).includes(r.purpose))
+        throw new Error('invalid-payment-receipt-purpose');
+      if (r.ref !== undefined && (typeof r.ref !== 'string' || r.ref.trim() === ''))
+        throw new Error('invalid-payment-receipt-ref');
+      if (r.actorId !== undefined && (typeof r.actorId !== 'string' || r.actorId.trim() === ''))
+        throw new Error('invalid-payment-receipt-actor');
       if (s.receipts?.[r.id] !== undefined) throw new Error('payment-receipt-duplicate');
       return { ...s, receipts: { ...(s.receipts ?? {}), [r.id]: r } };
     }

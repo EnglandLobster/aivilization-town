@@ -187,6 +187,7 @@ function orderEffectLabel(effect: {
   if (effect.kind === 'relocate') return '货运';
   if (effect.kind === 'use-right') return '租用使用权';
   if (effect.kind === 'knowledge-access') return '知识服务';
+  if (effect.kind === 'catering') return '办酒席';
   return effect.kind;
 }
 
@@ -305,8 +306,9 @@ export const servicesProvider: AffordanceProvider = {
         const canComplete =
           order.status === 'in-progress' ||
           (order.status === 'accepted' &&
-            order.effect.kind === 'transform-state' &&
-            order.effect.change.kind === 'restore-durability');
+            ((order.effect.kind === 'transform-state' &&
+              order.effect.change.kind === 'restore-durability') ||
+              (order.effect.kind === 'catering' && now >= order.effect.from)));
         if (needsStart)
           out.push({
             identity: ['service-start', order.orderId],
@@ -318,7 +320,7 @@ export const servicesProvider: AffordanceProvider = {
           out.push({
             identity: ['service-complete', order.orderId],
             snapshot: [order.status, order.revision],
-            label: `完成服务订单 ${order.orderId}（${label}）：${order.effect.kind === 'transform-state' ? (order.effect.change.kind === 'build' ? '竣工验收并把产权登记给客户' : '把耐久恢复到磨损以内') : order.effect.kind === 'relocate' ? '交付已到点的货物' : '完成授课并交付学习成果'}`,
+            label: `完成服务订单 ${order.orderId}（${label}）：${order.effect.kind === 'transform-state' ? (order.effect.change.kind === 'build' ? '竣工验收并把产权登记给客户' : '把耐久恢复到磨损以内') : order.effect.kind === 'relocate' ? '交付已到点的货物' : order.effect.kind === 'catering' ? '到点开席' : '完成授课并交付学习成果'}`,
             call: () => feature('service.complete', { orderId: order.orderId }),
           });
       }

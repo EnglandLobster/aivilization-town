@@ -8,6 +8,7 @@ import {
 import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
+import { ledgerMoneyViewsFor, type LedgerParty } from '../ledger/ledger';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { earningsWithin } from './earnings';
 import { guardianOfWard, visiblyHungry, wardsWithoutMind } from '../household/wardCare';
@@ -259,12 +260,33 @@ export function settledMoneyLines(
       const firm = state.world.enterprises[entId];
       return firm === undefined ? id : `${firm.name}（${id}）`;
     }
-    if (id === PUBLIC_CREDITOR) return '镇公共账户';
+    if (id === PUBLIC_CREDITOR || id === 'public') return '镇公共账户';
     const display = residentIdentity(state, manifest, id)?.displayName;
     return display === undefined || display === id ? id : `${display}（${id}）`;
   };
   const when = (at: number) => formatTownClock(at, dayLengthMs).label;
   const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
+  if (state.ledger !== undefined) {
+    // Generic ledger receipts: every payment path with an accounting transaction appears for both
+    // sides, from the transaction entry itself, not from a hand-written event per payment kind.
+    const partyName = (party: LedgerParty) => {
+      if (party.kind === 'resident') return name(party.id);
+      if (party.kind === 'enterprise') return name(`enterprise:${party.id}`);
+      if (party.kind === 'public') return '镇公共账户';
+      return party.id;
+    };
+    return ledgerMoneyViewsFor(state, actorId)
+      .filter((entry) => entry.at > now - dayLengthMs)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'))
+      .map((entry) => {
+        const other = partyName(entry.counterparty);
+        const amount = yuan(entry.amountCents);
+        const what = entry.direction === 'out' ? `你付给${other}` : `${other}付给你`;
+        const why = entry.note === undefined || entry.note === '' ? '' : `，备注：${entry.note}`;
+        const ref = entry.ref === undefined ? '' : `，关联 ${entry.ref}`;
+        return `${entry.id}：${what} ${amount}（${entry.purposeLabel}，${when(entry.at)}${why}${ref}）`;
+      });
+  }
   const entries: { readonly at: number; readonly id: string; readonly text: string }[] = [];
   for (const o of Object.values(obligations ?? {})) {
     if (

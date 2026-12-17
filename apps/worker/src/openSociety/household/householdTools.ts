@@ -2,6 +2,7 @@ import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  residentCommerceEvent,
   validateHouseholdCareTransfer,
   enableResidentSuccessionEvent,
   enableResidentSuccessionPersonalCashEvent,
@@ -13,6 +14,7 @@ import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
 import type { OpenSocietyState } from '../types';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { renqingEnabled } from '../renqing/renqingViews';
 import {
   activeKinIdsOf,
   activeKinOf,
@@ -827,27 +829,52 @@ export function executeHouseholdTool(
     }
     if (!(amountCents > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
     const amount = amountCents;
-    const previousBalance = balance;
-    const patientBalance = state.world.agents[patientId]!.balance;
-    const checked = validateHouseholdCareTransfer(previousBalance, patientBalance, amount);
-    if (!checked.ok) throw new ToolRefusal(checked.reason);
-    const worldEvent = createEventEnvelope({
-      id: `${requestId}:care`,
-      simulationId: manifest.simulationId,
-      sequence: state.worldSequence + 1,
-      occurredAt: at,
-      type: 'HouseholdCareTransferred' as const,
-      payload: {
-        payerId: actorId,
-        beneficiaryId: patientId,
-        amount,
-        payerPreviousBalance: previousBalance,
-        payerNextBalance: checked.payerAfter,
-        beneficiaryPreviousBalance: patientBalance,
-        beneficiaryNextBalance: checked.beneficiaryAfter,
-        reason: 'household-care-payment' as const,
-      },
-    });
+    let worldEvents: readonly WorldEvent[];
+    if (renqingEnabled(manifest)) {
+      // New towns replace the balance-only event with an ordinary payment transfer with purpose
+      // `family`, so the ledger and both receipts see it through the same accounting transaction
+      // as every other payment. Old towns keep their historical event and replay bytes.
+      if (state.world.residentCommerce === undefined) throw new ToolRefusal('commerce-not-enabled');
+      const paid = residentCommerceEvent({
+        projection: state.world,
+        actorId,
+        command: {
+          type: 'payments.transfer',
+          targetId: patientId,
+          amount,
+          note: `家用/看病：${patientId}`,
+          purpose: 'family',
+        },
+        requestId: `${requestId}:care`,
+        simulationId: manifest.simulationId,
+        nextSequence: state.worldSequence + 1,
+      });
+      if (!paid.accepted) throw new ToolRefusal(`household-care:${paid.reason}`);
+      worldEvents = paid.events;
+    } else {
+      const patientBalance = state.world.agents[patientId]!.balance;
+      const checked = validateHouseholdCareTransfer(balance, patientBalance, amount);
+      if (!checked.ok) throw new ToolRefusal(checked.reason);
+      worldEvents = [
+        createEventEnvelope({
+          id: `${requestId}:care`,
+          simulationId: manifest.simulationId,
+          sequence: state.worldSequence + 1,
+          occurredAt: at,
+          type: 'HouseholdCareTransferred' as const,
+          payload: {
+            payerId: actorId,
+            beneficiaryId: patientId,
+            amount,
+            payerPreviousBalance: balance,
+            payerNextBalance: checked.payerAfter,
+            beneficiaryPreviousBalance: patientBalance,
+            beneficiaryNextBalance: checked.beneficiaryAfter,
+            reason: 'household-care-payment' as const,
+          },
+        }),
+      ];
+    }
     const payment = {
       id: `${requestId}:care`,
       ...(agreement ? { agreementId: agreement.id } : {}),
@@ -868,7 +895,7 @@ export function executeHouseholdTool(
           ? { agreementId: agreement.id, remainingCap: careRemaining(next, agreement) }
           : {}),
       },
-      effects: { worldEvents: [worldEvent], householdEvents: [event] },
+      effects: { worldEvents, householdEvents: [event] },
     };
   }
 

@@ -24,6 +24,8 @@ import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOpera
 import { isLeisureFeatureOperation, runLeisureFeatureOperation } from './leisureFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
+import { runRenqingFeatureOperation } from './renqing/renqingOperations';
+import { isRenqingFeatureOperation } from './renqing/renqingOperationCatalog';
 import {
   isDemandCallFeatureOperation,
   runDemandCallFeatureOperation,
@@ -341,6 +343,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.placeReads?.length ||
     effects.inPersonStatements?.length ||
     effects.householdEvents?.length ||
+    effects.activityEvents?.length ||
     effects.cityChannels !== undefined ||
     effects.townStatsBulletin !== undefined ||
     effects.effectOrder !== undefined,
@@ -4591,6 +4594,25 @@ export class OpenSocietyRuntime {
             requestId: request.requestId,
             payload,
           }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
+        fingerprint,
+      );
+    }
+    if (isRenqingFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runRenqingFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
         fingerprint,
       );
     }

@@ -62,6 +62,22 @@ import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society
  */
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
+export const RENQING_CUSTOMS_VERSION = 'renqing-customs-v1' as const;
+
+/**
+ * `renqing-customs-v1`: 人情往来与红白喜事. A household may host a banquet on a life occasion
+ * (wedding, full-month, school, moving, milestone birthday, funeral), order a restaurant or cook
+ * through the ordinary service orders, invite whom it chooses, and record every gift and return in
+ * each resident's own favour ledger. The clause fixes only the structural bounds: how many guests
+ * one banquet may invite and the default lead time when a host names no date. Prices and gift
+ * amounts are chosen by residents, never by the engine.
+ */
+export type RenqingTerms = {
+  readonly version: typeof RENQING_CUSTOMS_VERSION;
+  readonly maxInvitees: number;
+  readonly defaultCeremonyLeadMs: number;
+};
+
 /** Who is on each side of a template's legs, relative to the proposal. */
 export type AgreementSide = 'proposer' | 'counterparty';
 
@@ -629,6 +645,7 @@ export type Gen2Terms = {
    * an engine verdict.
    */
   readonly intentions?: { readonly version: 'resident-intentions-v1' };
+  readonly renqing?: RenqingTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -665,6 +682,7 @@ export const GEN2_TERM_CLAUSES = [
   'lifeScheduler',
   'temperament',
   'intentions',
+  'renqing',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -1038,6 +1056,12 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     )
       throw new Error('ebikes:opening-stock');
     if (!positiveInteger(e.retailPriceCents)) throw new Error('ebikes:retail-price');
+  }
+  if (terms.renqing !== undefined) {
+    const r = terms.renqing;
+    if (!isRecord(r) || r.version !== RENQING_CUSTOMS_VERSION) throw new Error('renqing:version');
+    if (!smallCount(r.maxInvitees)) throw new Error('renqing:max-invitees');
+    if (!positiveInteger(r.defaultCeremonyLeadMs)) throw new Error('renqing:default-lead');
   }
   if (terms.outwork !== undefined) assertOutworkTerms(terms.outwork);
   if (terms.onlineTrade !== undefined) assertOnlineTradeTerms(terms.onlineTrade);

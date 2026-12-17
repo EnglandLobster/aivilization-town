@@ -38,7 +38,7 @@ const ORDER: ServiceOrder = {
 };
 
 describe('services S0 contracts', () => {
-  test('the four service effects share one envelope and validate structurally', () => {
+  test('the five service effects share one envelope and validate structurally', () => {
     expect(() => assertServiceEffect(BUILD_EFFECT)).not.toThrow();
     expect(() =>
       assertServiceEffect({
@@ -70,6 +70,24 @@ describe('services S0 contracts', () => {
         sessionDurationMs: 3_600_000,
       }),
     ).not.toThrow();
+    expect(() =>
+      assertServiceEffect({
+        kind: 'catering',
+        service: 'restaurant',
+        activityId: 'A1',
+        from: 10,
+        to: 20,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertServiceEffect({
+        kind: 'catering',
+        service: 'restaurant',
+        activityId: '',
+        from: 10,
+        to: 20,
+      }),
+    ).toThrow(/invalid-service-effect:activity/u);
     expect(() =>
       assertServiceEffect({
         kind: 'knowledge-access',

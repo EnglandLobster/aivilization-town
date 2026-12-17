@@ -440,6 +440,14 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // resident-intentions-v1 (2026-12-16): four-horizon intentions in the resident memory log,
   // surfaced only by person/place/opportunity/time cues; conflicts and shelving are allowed.
   intentions: { version: 'resident-intentions-v1' },
+  // renqing-customs-v1: banquets on life occasions, invitations and the mutual favour ledger.
+  // The bound only fixes how many guests a banquet may hold and the default date lead when the
+  // host names none; gifts, prices and attendance are residents' own choices.
+  renqing: {
+    version: 'renqing-customs-v1',
+    maxInvitees: 40,
+    defaultCeremonyLeadMs: 3 * 86_400_000,
+  },
 };
 
 /**

@@ -10,6 +10,7 @@ import { tool, text } from './capabilitySchema';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
 import { SERVICE_FEATURE_OPERATIONS } from './serviceOperationCatalog';
+import { RENQING_FEATURE_OPERATIONS } from './renqing/renqingOperationCatalog';
 import { DEMAND_CALL_FEATURE_OPERATIONS } from './demandCallOperationCatalog';
 import { INDUSTRY_FACTORY_FEATURE_OPERATIONS } from './industryFactoryOperationCatalog';
 import { W4_FEATURE_OPERATIONS } from './w4OperationCatalog';
@@ -344,6 +345,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ...W3_FEATURE_OPERATIONS,
   ...INDUSTRY_FEATURE_OPERATIONS,
   ...SERVICE_FEATURE_OPERATIONS,
+  ...RENQING_FEATURE_OPERATIONS,
   ...DEMAND_CALL_FEATURE_OPERATIONS,
   ...INDUSTRY_FACTORY_FEATURE_OPERATIONS,
   // W4 (Wave 0 seam): the two block catalogs, listed only where the manifest enabled their keys.

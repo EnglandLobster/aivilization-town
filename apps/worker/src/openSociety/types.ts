@@ -65,7 +65,8 @@ import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
 import type { ReviewFactIndex } from './facts/factIndex';
 import type { HouseholdEvent, HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
-import type { LifeCourseState } from '@aivilization/society';
+import type { ActivityEvent, ActivityState, LifeCourseState } from '@aivilization/society';
+import type { LedgerState } from './ledger/ledger';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
 import type {
@@ -365,6 +366,10 @@ export type OpenSocietyState = {
   readonly childhood?: ChildhoodTerms;
   /** ebike-mobility-v1 (gen2): household electric bikes, shop counter and charging terms. */
   readonly ebikes?: EbikeTerms;
+  /** activity-v1 (gen2): generic activities, invitations and life-event occasions. */
+  readonly activity?: ActivityState;
+  /** ledger-v2 (gen2): generic read-side fold of committed money and goods movements. */
+  readonly ledger?: LedgerState;
   /** affordance-menu-v1 (gen2): the menu terms; present exactly when the town founded with it. */
   readonly affordanceMenu?: AffordanceTerms;
   /**
@@ -480,6 +485,8 @@ export type OpenSocietyEffects = {
   readonly appointments?: AppointmentsState;
   /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
   readonly agreementEvents?: readonly AgreementEvent[];
+  /** activity-v1 (gen2): activity and invitation facts. */
+  readonly activityEvents?: readonly ActivityEvent[];
   /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
   readonly interruptPreferences?: readonly InterruptFilterPreferences[];
   /** town-stats-bulletin-v1 (gen2): one immutable 2-day bulletin published at a period boundary. */

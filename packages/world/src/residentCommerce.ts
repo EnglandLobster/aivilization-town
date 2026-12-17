@@ -20,7 +20,7 @@ import {
   enterpriseMayOperate,
   isEnterpriseOperational,
 } from '@aivilization/enterprise';
-import type { AccountingTransaction } from '@aivilization/economy';
+import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { residentProduct } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
@@ -197,6 +197,55 @@ export function residentCommerceEvent(input: {
             ),
           }
         : {}),
+      // Generic payment parties: residents, enterprises (`enterprise:<id>`) and the town public
+      // account (`public`). Payments do not require the two sides to stand together.
+      paymentParty: {
+        exists: (partyId) => {
+          if (partyId === 'public') return true;
+          if (w.agents[partyId] !== undefined) return true;
+          const prefixed = partyId.startsWith('enterprise:')
+            ? partyId.slice('enterprise:'.length)
+            : undefined;
+          if (prefixed !== undefined)
+            return (
+              w.enterprises[prefixed] !== undefined && w.enterprises[prefixed].status !== 'closed'
+            );
+          return (
+            w.enterprises[partyId] !== undefined && w.enterprises[partyId].status !== 'closed'
+          );
+        },
+        canonicalId: (partyId) => {
+          if (partyId === 'public') return 'public';
+          if (w.agents[partyId] !== undefined) return partyId;
+          if (partyId.startsWith('enterprise:')) return partyId;
+          return w.enterprises[partyId] === undefined ? partyId : `enterprise:${partyId}`;
+        },
+        balance: (partyId) => {
+          if (partyId === 'public') return w.treasury ?? 0;
+          const agent = w.agents[partyId];
+          if (agent !== undefined) return agent.balance;
+          const enterpriseId = partyId.startsWith('enterprise:')
+            ? partyId.slice('enterprise:'.length)
+            : partyId;
+          return w.enterprises[enterpriseId]?.balance ?? 0;
+        },
+        accountOf: (partyId) => {
+          if (partyId === 'public') return economicAccount('treasury', 'public-treasury');
+          if (w.agents[partyId] !== undefined) return economicAccount('agent', partyId);
+          const enterpriseId = partyId.startsWith('enterprise:')
+            ? partyId.slice('enterprise:'.length)
+            : partyId;
+          return economicAccount('enterprise', enterpriseId);
+        },
+        canActAsEnterprise: (actorId, enterpriseId) => {
+          const enterprise = w.enterprises[enterpriseId];
+          return (
+            enterprise !== undefined &&
+            enterprise.status === 'active' &&
+            enterpriseMayOperate(enterprise, actorId, 'trade', input.enterpriseAuthorization)
+          );
+        },
+      },
     },
     input.requestId,
   );
@@ -207,7 +256,9 @@ export function residentCommerceEvent(input: {
       ? !w.agents[account.accountId.slice('agent:'.length)]
       : account.sector === 'enterprise'
         ? !w.enterprises[account.accountId.slice('enterprise:'.length)]
-        : false;
+        : account.sector === 'treasury'
+          ? account.accountId !== 'treasury:public-treasury'
+          : false;
   const endpointMissing = (id: string, kind: 'enterprise' | undefined) =>
     id === 'escrow' ? false : kind === 'enterprise' ? !w.enterprises[id] : !w.agents[id];
   if (

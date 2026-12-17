@@ -1329,11 +1329,29 @@ describe('regional land value and upkeep pricing', () => {
     // land value payload sequence plus per-agent charge sequence identity.
     const byType = (collected: typeof merged.collected, type: string) =>
       collected.filter((event) => event.type === type);
+    // Each carried accounting transaction's id is its event's id; merged and stepped advances
+    // issue different event envelopes by construction, so compare the charge facts and balanced
+    // entries without requiring the carrying event's id to match.
+    const withoutTransactionIds = (payload: unknown) => {
+      const record = payload as { transactions?: unknown } & Record<string, unknown>;
+      if (!Array.isArray(record.transactions)) return payload;
+      return {
+        ...record,
+        transactions: record.transactions.map((transaction) => {
+          const rest = { ...(transaction as Record<string, unknown>) };
+          delete rest['transactionId'];
+          return rest;
+        }),
+      };
+    };
     const chargesByAgent = (collected: typeof merged.collected) => {
       const grouped = new Map<string, unknown[]>();
       for (const event of byType(collected, 'ResidentialUpkeepCharged')) {
         const agentId = (event.payload as { agentId: string }).agentId;
-        grouped.set(agentId, [...(grouped.get(agentId) ?? []), event.payload]);
+        grouped.set(agentId, [
+          ...(grouped.get(agentId) ?? []),
+          withoutTransactionIds(event.payload),
+        ]);
       }
       return grouped;
     };

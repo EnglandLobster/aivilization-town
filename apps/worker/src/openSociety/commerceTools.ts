@@ -251,6 +251,13 @@ export function executeCommerceTool(
         targetId,
         amount: numberArg(args, 'amount'),
         note: stringArg(args, 'note'),
+        ...(typeof args.purpose === 'string' && args.purpose.trim() !== ''
+          ? { purpose: args.purpose.trim() as never }
+          : {}),
+        ...(typeof args.ref === 'string' && args.ref.trim() !== '' ? { ref: args.ref.trim() } : {}),
+        ...(typeof args.asEnterpriseId === 'string' && args.asEnterpriseId.trim() !== ''
+          ? { asEnterpriseId: args.asEnterpriseId.trim() }
+          : {}),
       };
       break;
     }
@@ -382,6 +389,10 @@ export function executeCommerceTool(
                   transferred: true,
                   amount: args.amount,
                   to: args.targetId,
+                  ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
+                  ...(typeof args.asEnterpriseId === 'string'
+                    ? { asEnterpriseId: args.asEnterpriseId }
+                    : {}),
                   ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
                 }
               : after.requests[id];

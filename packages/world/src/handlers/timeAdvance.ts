@@ -1,4 +1,5 @@
 import { assertPhysicalHousingTimeInterval } from '../physicalHousingRest';
+import { residentialUpkeepAccountingTransaction } from '../accountingFacts';
 import { advanceEstateCreditTime } from './estateCreditTime';
 import { publicHousingSource } from '../publicHousing';
 import { publicEmploymentAtCycle, publicRecruitmentPolicy } from '@aivilization/society';
@@ -1116,17 +1117,28 @@ function handleAdvanceSimulationTimeInterval(
           if (decision.status === 'uncharged') {
             continue;
           }
+          const upkeepEvent = makeEvent(input, events.length, 'ResidentialUpkeepCharged', {
+            ...publicHousingSource(input.projection),
+            agentId: agent.agentId,
+            residentialTier: decision.residentialTier,
+            amount: decision.amount,
+            unpaidAmount: decision.unpaidAmount,
+            previousBalance: decision.previousBalance,
+            nextBalance: decision.nextBalance,
+            reason: 'residential-upkeep',
+          });
+          const transaction = residentialUpkeepAccountingTransaction({
+            eventId: upkeepEvent.id,
+            agentId: agent.agentId,
+            amount: decision.amount,
+          });
           events.push(
-            makeEvent(input, events.length, 'ResidentialUpkeepCharged', {
-              ...publicHousingSource(input.projection),
-              agentId: agent.agentId,
-              residentialTier: decision.residentialTier,
-              amount: decision.amount,
-              unpaidAmount: decision.unpaidAmount,
-              previousBalance: decision.previousBalance,
-              nextBalance: decision.nextBalance,
-              reason: 'residential-upkeep',
-            }),
+            transaction === undefined
+              ? upkeepEvent
+              : {
+                  ...upkeepEvent,
+                  payload: { ...upkeepEvent.payload, transactions: [transaction] },
+                },
           );
           balanceByAgent.set(agent.agentId, decision.nextBalance);
 

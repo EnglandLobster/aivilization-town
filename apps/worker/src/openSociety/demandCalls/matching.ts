@@ -233,6 +233,20 @@ function serviceProviderResidents(state: OpenSocietyState, call: DemandCall): Re
       for (const key of Object.keys(registry?.holdings ?? {}))
         if (key.endsWith(`/${artifact.id}`)) add(key.slice(0, -`/${artifact.id}`.length));
     }
+  } else if (effect.kind === 'catering') {
+    if (effect.service === 'restaurant') {
+      for (const firm of Object.values(world.enterprises))
+        if (firm.status === 'active' && firm.industryTag === 'catering') add(firm.enterpriseId);
+    } else {
+      for (const id of Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en')))
+        if (
+          state.residents[id]?.deceased === undefined &&
+          world.agents[id]?.job !== null &&
+          typeof world.agents[id]?.job === 'string' &&
+          world.agents[id].job.includes('厨')
+        )
+          out.add(id);
+    }
   }
   return out;
 }

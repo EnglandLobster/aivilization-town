@@ -1,6 +1,8 @@
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
+  householdCareAccountingTransaction,
   publicHousingSource,
+  residentialUpkeepAccountingTransaction,
   validateHouseholdCareTransfer,
   type WorldEvent,
   type WorldProjection,
@@ -298,7 +300,12 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
           const unpaid = due - paid;
           const tier = agent(share.id)?.residentialTier ?? 1;
           const eventId = `${input.requestId}:cost:${agreement.id}:${period.period}:${share.id}`;
-          if (paid > 0 || due > 0)
+          if (paid > 0 || due > 0) {
+            const transaction = residentialUpkeepAccountingTransaction({
+              eventId,
+              agentId: share.id,
+              amount: paid,
+            });
             worldEvents.push(
               createEventEnvelope({
                 id: eventId,
@@ -315,9 +322,11 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
                   previousBalance,
                   nextBalance: previousBalance - paid,
                   reason: 'household-cost-share',
+                  ...(transaction === undefined ? {} : { transactions: [transaction] }),
                 },
               }),
             );
+          }
           balances.set(share.id, previousBalance - paid);
           if (unpaid > 0) {
             const previousArrears = arrearsOf(share.id);
@@ -380,6 +389,12 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
       const amount = paid;
       const checked = validateHouseholdCareTransfer(previousBalance, beneficiaryPrevious, amount);
       if (!checked.ok) continue;
+      const transaction = householdCareAccountingTransaction({
+        eventId: id,
+        payerId,
+        beneficiaryId: patientId,
+        amount,
+      });
       worldEvents.push(
         createEventEnvelope({
           id,
@@ -396,6 +411,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
             beneficiaryPreviousBalance: beneficiaryPrevious,
             beneficiaryNextBalance: checked.beneficiaryAfter,
             reason: 'household-care-payment' as const,
+            ...(transaction === undefined ? {} : { transactions: [transaction] }),
           },
         }),
       );

@@ -12,7 +12,7 @@
  * the residents who funded it, and any remainder to the account's own sector. Public and external
  * sources (treasury, market maker, outside world, monetary authority) are origins, not traced.
  */
-type TracedTransaction = {
+export type TracedTransaction = {
   readonly transactionId: string;
   readonly reason: string;
   readonly entries: readonly {

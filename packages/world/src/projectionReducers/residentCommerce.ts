@@ -279,6 +279,10 @@ export function applyResidentCommerceProjection(
   const agents = cowRecord('agents', w.agents);
   const enterprises = cowRecord('enterprises', w.enterprises);
   let enterprisesChanged = false;
+  // The public account reads as zero when a town never recorded a treasury slice; a payment into
+  // it must create that slice rather than reject a valid payee.
+  let treasury = w.treasury ?? 0;
+  let treasuryChanged = false;
   let escrowDelta = 0;
   // A firm that buys in this commit (a local wholesale purchase, `buyerAccount`): its cash out is
   // a purchase in its books (进货), a refund to it takes the purchase back; never a sale. Firms
@@ -308,12 +312,19 @@ export function applyResidentCommerceProjection(
           enterprises[id] = applyEnterpriseCommerceCash(
             enterprise,
             entry.amount,
-            buyingFirms.has(id) ? 'purchase' : 'sale',
+            buyingFirms.has(id) || entry.amount < 0 ? 'purchase' : 'sale',
           );
         } catch {
           throw new Error('invalid-commerce-balance');
         }
         enterprisesChanged = true;
+        continue;
+      }
+      if (entry.account.sector === 'treasury') {
+        if (entry.account.accountId !== 'treasury:public-treasury' || treasury + entry.amount < 0)
+          throw new Error('invalid-commerce-balance');
+        treasury += entry.amount;
+        treasuryChanged = true;
         continue;
       }
       if (entry.account.sector !== 'agent' || !entry.account.accountId.startsWith('agent:'))
@@ -376,6 +387,7 @@ export function applyResidentCommerceProjection(
     ...w,
     agents,
     ...(enterprisesChanged ? { enterprises } : {}),
+    ...(treasuryChanged ? { treasury } : {}),
     residentCommerce: state,
     // outside-market-trader-v1: completed orders enter the public price record.
     ...(w.outsideTrader

@@ -5,6 +5,7 @@ import {
   enterpriseSellerRefusal,
   escrowToSellerStock,
   sellerToEscrowStock,
+  PAYMENT_PURPOSES,
   type CommerceCommand,
   type CommerceDecision,
   type CommercePorts,
@@ -212,9 +213,39 @@ export function decideCommerce(
     });
   }
   if (c.type === 'payments.transfer') {
-    if (!p.exists(c.targetId) || c.targetId === a || !positive(c.amount) || !text(c.note))
+    if (!positive(c.amount) || !Number.isSafeInteger(c.amount) || !text(c.note))
       return no('invalid-transfer');
-    if (p.balance(a) < c.amount) return no('insufficient-balance');
+    if (c.purpose !== undefined && !(PAYMENT_PURPOSES as readonly string[]).includes(c.purpose))
+      return no('invalid-purpose');
+    if (c.ref !== undefined && (typeof c.ref !== 'string' || c.ref.trim() === ''))
+      return no('invalid-ref');
+    const party = p.paymentParty;
+    const targetExists = party ? party.exists(c.targetId) : p.exists(c.targetId);
+    if (!targetExists) return no('invalid-transfer');
+    const fromParty = c.asEnterpriseId === undefined ? a : `enterprise:${c.asEnterpriseId}`;
+    if (
+      c.asEnterpriseId !== undefined &&
+      !(
+        party?.canActAsEnterprise(a, c.asEnterpriseId) ??
+        (p.enterprise?.operational(c.asEnterpriseId) === true &&
+          p.enterprise.mayAct(a, c.asEnterpriseId))
+      )
+    )
+      return no('not-authorized-for-enterprise');
+    const canonicalFrom = party ? party.canonicalId(fromParty) : fromParty;
+    const canonicalTo = party ? party.canonicalId(c.targetId) : c.targetId;
+    if (canonicalFrom === canonicalTo) return no('invalid-transfer');
+    const available = party ? party.balance(fromParty) : p.balance(a);
+    if (available < c.amount) return no('insufficient-balance');
+    const transaction = party
+      ? createMoneyTransfer({
+          transactionId,
+          reason: c.type,
+          from: party.accountOf(fromParty),
+          to: party.accountOf(c.targetId),
+          amount: c.amount,
+        })
+      : transfer(a, c.targetId, c.amount);
     return {
       accepted: true,
       events: [
@@ -222,15 +253,18 @@ export function decideCommerce(
           type: 'PaymentReceiptRecorded',
           receipt: {
             id: `${transactionId}:receipt`,
-            fromId: a,
-            toId: c.targetId,
+            fromId: canonicalFrom,
+            toId: canonicalTo,
             amount: c.amount,
             note: c.note,
             at,
+            ...(c.purpose === undefined ? {} : { purpose: c.purpose }),
+            ...(c.ref === undefined ? {} : { ref: c.ref }),
+            ...(c.asEnterpriseId === undefined ? {} : { actorId: a }),
           },
         },
       ],
-      transactions: [transfer(a, c.targetId, c.amount)],
+      transactions: [transaction],
       stockTransfers: [],
     };
   }

@@ -35,6 +35,7 @@ export * from './residence';
 export * from './housingConstruction';
 export * from './serviceQuality';
 export * from './social';
+export * from './activity';
 export * from './skillTiers';
 export * from './skillTier';
 export * from './tax';

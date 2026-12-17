@@ -2,6 +2,7 @@ import { isResidentPresent } from '@aivilization/world';
 import type {
   AtlasStreet,
   TownAtlas,
+  SocietyBanquet,
   SocietyBrainLayer,
   SocietyLedgerLine,
   SocietyMoneyFlowMatrix,
@@ -21,6 +22,7 @@ import type {
   AtlasOnlineTrade,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
+import { banquetExportLine } from '../../renqing/renqingViews';
 import { residentActivityStage } from '../../body/activityStage';
 import {
   buildW1Layer,
@@ -229,6 +231,7 @@ function enterpriseSnapshots(state: OpenSocietyState): W1EnterpriseSnapshot[] {
 
 function overviewOf(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   history: ObservationHistory,
   commit: number,
 ): SocietyOverview {
@@ -238,6 +241,13 @@ function overviewOf(
   const visitors = Object.keys(state.world.agents).filter(
     (agentId) => !Object.hasOwn(state.residents, agentId),
   ).length;
+  const banquets: readonly SocietyBanquet[] | undefined =
+    state.activity === undefined
+      ? undefined
+      : Object.values(state.activity.activities)
+          .sort((a, b) => b.startAt - a.startAt || a.id.localeCompare(b.id, 'en'))
+          .map((activity) => banquetExportLine(state, manifest, activity))
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
   return {
     population: { residents, visitors },
     enterprises: {
@@ -252,6 +262,7 @@ function overviewOf(
     currency: history.currency,
     trades: counters.trades,
     speech: counters.speech,
+    ...(banquets === undefined ? {} : { banquets }),
   };
 }
 
@@ -547,7 +558,7 @@ export function buildObservationDocument(
         })),
       },
     },
-    overview: overviewOf(state, history, commit),
+    overview: overviewOf(state, history.manifest, history, commit),
     frames,
     places,
     moneyFlow,
@@ -598,7 +609,7 @@ export function observationPlaces(
 }
 
 export function observationOverview(history: ObservationHistory, commit: number): SocietyOverview {
-  return overviewOf(history.stateAt(commit), history, commit);
+  return overviewOf(history.stateAt(commit), history.manifest, history, commit);
 }
 
 export function observationResidentCards(
@@ -712,7 +723,7 @@ export function observationAtlas(
     commit,
     at,
     overview: {
-      ...overviewOf(state, history, commit),
+      ...overviewOf(state, history.manifest, history, commit),
       population: {
         residents: people.length,
         visitors:

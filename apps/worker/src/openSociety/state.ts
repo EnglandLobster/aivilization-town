@@ -66,6 +66,9 @@ import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
+import { applyActivityEvent, emptyActivityState } from '@aivilization/society';
+import { foldActivityWorldEvents } from './renqing/renqingState';
+import { emptyLedgerState, foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -164,6 +167,12 @@ export function normalizeOpenSocietyState(
   if (next.w3 === undefined) {
     const w3 = initialW3State(manifest);
     if (w3 !== undefined) next = { ...next, w3 };
+  }
+  // ledger-v1 snapshots stored one flat money/goods record; normalize to the chunked ledger-v2
+  // pages so old snapshots verify equal to a fresh replay without changing any entry semantics.
+  if (next.ledger !== undefined) {
+    const ledger = normalizeLedgerState(next.ledger);
+    if (ledger !== next.ledger) next = { ...next, ledger };
   }
   // A W1 snapshot written before the port's day roll kept a bare `portUsage`: it is the usage of
   // the snapshot's own simulated day, and the next trade's day roll decides from there.
@@ -279,6 +288,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.townDefinition?.gen2?.ebikes === undefined
       ? {}
       : { ebikes: manifest.townDefinition.gen2.ebikes }),
+    ...(manifest.townDefinition?.gen2?.renqing !== undefined &&
+    g2Enabled(manifest, 'renqing-customs-v1')
+      ? { activity: emptyActivityState(), ledger: emptyLedgerState() }
+      : {}),
     ...(g2Enabled(manifest, 'affordance-menu-v1') &&
     manifest.townDefinition?.gen2?.affordances !== undefined
       ? { affordanceMenu: manifest.townDefinition.gen2.affordances }
@@ -689,6 +702,19 @@ function applyUnorderedSocietyEffects(
     if (!households) throw new Error('household-events-without-household-state');
     households = applyHouseholdEvents(households, effects.householdEvents);
   }
+  let activity = state.activity;
+  if (activity !== undefined) {
+    activity = foldActivityWorldEvents(activity, effects.worldEvents, world, households);
+    if (effects.activityEvents?.length) {
+      for (const event of effects.activityEvents) activity = applyActivityEvent(activity, event);
+    }
+  } else if (effects.activityEvents?.length) {
+    throw new Error('activity-events-without-activity-state');
+  }
+  const ledger =
+    state.ledger === undefined
+      ? undefined
+      : foldLedgerWorldEvents(state.ledger, effects.worldEvents);
   // Only active entries stay; every version, archived ones included, is in the history store.
   let cognition = state.cognition;
   if (effects.cognitiveEvents?.length) {
@@ -841,6 +867,8 @@ function applyUnorderedSocietyEffects(
     ...(w2b === undefined ? {} : { w2b }),
     ...(w3 === undefined ? {} : { w3 }),
     ...(agreements === undefined ? {} : { agreements }),
+    ...(activity === state.activity || activity === undefined ? {} : { activity }),
+    ...(ledger === undefined || ledger === state.ledger ? {} : { ledger }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, viewResidents, effects, lineage),

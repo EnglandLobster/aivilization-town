@@ -25,10 +25,13 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town payments transfer [flags]
-Transfer your own money to another resident with balanced accounting.
---target-id <string> (required) maxLength=96 Recipient ID
+Send your own money (or an enterprise’s, with asEnterpriseId when you act for it) to a resident, an enterprise (enterprise:<id> or its id) or the town public account (public). Works from anywhere; the balanced transaction is the receipt both sides see. purpose is one of family|gift|debt|goods|wages|remittance|rent|medical|fee|other; ref optionally links an activity/agreement/service order.
+--target-id <string> (required) maxLength=96 Recipient: resident ID, enterprise:<id>, or public
 --amount <number> (required) min=0.000001 max=1000000 Positive currency amount
 --note <string> (required) maxLength=8000 Original transfer note
+--purpose <family|gift|debt|goods|wages|remittance|rent|medical|fee|other> (optional)
+--ref <string> (optional) maxLength=160 Optional linked activity/agreement/service-order ID
+--as-enterprise-id <string> (optional) maxLength=96 Pay from this enterprise’s account (you must manage it)
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

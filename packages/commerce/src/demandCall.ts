@@ -83,7 +83,12 @@ export type DemandOfferCommitment =
     }
   | {
       readonly kind: 'service';
-      readonly effectKind: 'transform-state' | 'relocate' | 'use-right' | 'knowledge-access';
+      readonly effectKind:
+        | 'transform-state'
+        | 'relocate'
+        | 'use-right'
+        | 'knowledge-access'
+        | 'catering';
       /** Frozen S5 service-effect terms the supplier commits to; validated by the services adapter. */
       readonly effect?: ServiceEffect;
     };
@@ -231,7 +236,7 @@ function assertOfferCommitment(commitment: DemandOfferCommitment, path: string):
   }
   if (commitment.kind === 'service') {
     if (
-      !['transform-state', 'relocate', 'use-right', 'knowledge-access'].includes(
+      !['transform-state', 'relocate', 'use-right', 'knowledge-access', 'catering'].includes(
         String(commitment.effectKind),
       )
     )

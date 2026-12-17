@@ -123,8 +123,17 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'family',
-    plain: '家庭生活：生育、监护、耐用品维修、临时场所预订、睡眠中的叫醒例外',
-    members: ['birth.*', 'guardianship.*', 'durable.*', 'presence.*', 'interrupt.*'],
+    plain:
+      '家庭生活：结婚办事、人情往来、活动与往来流水、生育、监护、耐用品维修、临时场所预订、睡眠中的叫醒例外',
+    members: [
+      'birth.*',
+      'guardianship.*',
+      'durable.*',
+      'presence.*',
+      'interrupt.*',
+      'activity.*',
+      'ledger.*',
+    ],
   },
   {
     key: 'welfare',

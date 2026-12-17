@@ -213,7 +213,8 @@ export function committedWorldEventFlows(input: {
           : event.type === 'OnlineOrderReturned' || event.type === 'OnlineDeliveryCompleted'
             ? stringOf(payload, 'commodity')
             : undefined;
-  const flows = accountingTransactions(event.payload).flatMap((transaction) => {
+  const transactions = accountingTransactions(event.payload);
+  const flows = transactions.flatMap((transaction) => {
     const item = commodity ?? saleCommodity(transaction.transactionId);
     return boundaryFlowsOfTransaction(transaction, {
       at: event.occurredAt,
@@ -221,11 +222,34 @@ export function committedWorldEventFlows(input: {
     });
   });
   // Passive time records upkeep as a map, not as a transaction (the reducer charges it directly).
+  // New settlements also carry merged upkeep transactions for the ledger and observer; only the
+  // remainder not already covered by those entries is reconstructed from the map, so old archives
+  // keep their historical flows and new settlements never count upkeep twice.
   if (event.type === 'ResidentTimeSettled') {
+    const carriedUpkeep = new Map<string, number>();
+    for (const transaction of transactions) {
+      if (
+        transaction.reason !== 'residential-upkeep' &&
+        transaction.reason !== 'household-cost-share'
+      )
+        continue;
+      for (const entry of transaction.entries) {
+        if (
+          entry.account.sector !== 'agent' ||
+          !entry.account.accountId.startsWith('agent:') ||
+          entry.amount >= 0
+        )
+          continue;
+        const id = entry.account.accountId.slice('agent:'.length);
+        carriedUpkeep.set(id, (carriedUpkeep.get(id) ?? 0) + -entry.amount);
+      }
+    }
     const upkeep = payload.upkeep;
     if (upkeep !== null && typeof upkeep === 'object' && !Array.isArray(upkeep))
       for (const [agentId, amount] of Object.entries(upkeep as Record<string, unknown>))
-        if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0)
+        if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0) {
+          const uncovered = amount - (carriedUpkeep.get(agentId) ?? 0);
+          if (uncovered <= EPSILON) continue;
           flows.push(
             boundaryFlowOfAmount({
               at: event.occurredAt,
@@ -233,11 +257,12 @@ export function committedWorldEventFlows(input: {
               reason: 'residential-upkeep',
               direction: 'out',
               category: 'services',
-              amount,
+              amount: uncovered,
               accountId: 'external:housing-maintenance',
               sector: 'external',
             }),
           );
+        }
   }
   // passers-by-v1: outside travellers and seasonal visitors buy meals or lodging at town counters.
   if (event.type === 'PassersByServed' && Array.isArray(payload.servings)) {

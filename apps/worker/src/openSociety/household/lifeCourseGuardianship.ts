@@ -17,11 +17,12 @@ import {
   type LifeCourseState,
   type WardCareKind,
 } from '@aivilization/society';
-import type {
-  GuardianshipPort,
-  ResidentEstateSettledPayload,
-  WorldEvent,
-  WorldProjection,
+import {
+  householdCareAccountingTransaction,
+  type GuardianshipPort,
+  type ResidentEstateSettledPayload,
+  type WorldEvent,
+  type WorldProjection,
 } from '@aivilization/world';
 import { activeKinIdsOf } from './householdRegistry';
 import type { HouseholdRegistryState } from './householdTypes';
@@ -264,6 +265,12 @@ export function wardCarePaymentEvent(input: {
   if (payer === undefined || payee === undefined)
     throw Error(`ward-care-party-missing:${input.plan.payerId}:${input.plan.payeeId}`);
   if (payer.balance < input.plan.cost) throw Error(`ward-care-unfunded:${input.plan.payerId}`);
+  const transaction = householdCareAccountingTransaction({
+    eventId: input.requestId,
+    payerId: input.plan.payerId,
+    beneficiaryId: input.plan.payeeId,
+    amount: input.plan.cost,
+  });
   return createEventEnvelope({
     id: input.requestId,
     simulationId: input.simulationId,
@@ -281,6 +288,7 @@ export function wardCarePaymentEvent(input: {
       reason: 'household-care-payment' as const,
       wardId: input.plan.wardId,
       careKind: input.plan.kind,
+      ...(transaction === undefined ? {} : { transactions: [transaction] }),
     },
   });
 }

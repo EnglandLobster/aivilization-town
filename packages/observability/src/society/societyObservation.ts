@@ -106,6 +106,27 @@ export type SocietyObservationMeta = {
   };
 };
 
+export type SocietyBanquetKind =
+  | 'wedding'
+  | 'full-month'
+  | 'school'
+  | 'move'
+  | 'birthday'
+  | 'funeral';
+
+/** One household banquet visible to the fishbowl (who is hosting, what for and when). */
+export type SocietyBanquet = {
+  readonly ceremonyId: string;
+  readonly hostId: string;
+  readonly hostName?: string;
+  readonly kind: SocietyBanquetKind;
+  readonly kindLabel?: string;
+  readonly at: number;
+  readonly status: 'planned' | 'held';
+  readonly invited: number;
+  readonly attending: number;
+};
+
 export type SocietyOverview = {
   readonly population: { readonly residents: number; readonly visitors: number };
   readonly enterprises: {
@@ -118,6 +139,8 @@ export type SocietyOverview = {
   readonly currency: string;
   readonly trades: { readonly total: number; readonly insideTown: number };
   readonly speech: { readonly inPerson: number; readonly directMessages: number };
+  /** `renqing-customs-v1`: who is hosting a banquet, absent on towns without that clause. */
+  readonly banquets?: readonly SocietyBanquet[];
 };
 
 /** One person on the map at one moment. */

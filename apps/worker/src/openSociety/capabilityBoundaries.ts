@@ -532,6 +532,7 @@ const declarations: readonly Declaration[] = [
     ...authority('world', 'base', [
       'worldEvents',
       'agreementEvents',
+      'activityEvents',
       'interruptPreferences',
       'appointments',
     ]),
@@ -794,7 +795,7 @@ const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityDeclarat
     ...resource('household/economy/services', 'household'),
     effects: ['worldEvents', 'householdEvents'],
     changes:
-      'Only the caller’s own money, voluntarily advanced for a registered family member and clamped to any signed payment-limit cap; the existing medical-treatment transfer records it.',
+      'Only the caller’s own money, voluntarily advanced for a registered family member and clamped to any signed payment-limit cap; it is an ordinary payments.transfer with purpose family (and a household care-payment record).',
     neverImplies:
       'No automatic care, no doctor or diagnosis decision by code, no payment over the cap, and no access to another resident’s account.',
   }),

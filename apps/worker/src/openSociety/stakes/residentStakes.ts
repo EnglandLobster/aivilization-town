@@ -26,6 +26,7 @@ import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
+import { renqingStakeLines } from '../renqing/renqingViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /**
@@ -59,7 +60,9 @@ type Relation =
   | 'court'
   | 'petition'
   | 'town-duty'
-  | 'household';
+  | 'household'
+  | 'renqing'
+  | 'connection';
 export type StakeLine = {
   readonly relation: Relation;
   readonly at?: number;
@@ -554,6 +557,12 @@ export function residentStakes(
     ...(household?.kin.flatMap((k) => k.members) ?? []),
   ])
     if (id !== actorId) parties.add(id);
+  for (const line of renqingStakeLines(state, manifest, actorId))
+    lines.push({
+      relation: line.relation,
+      ...(line.at === undefined ? {} : { at: line.at }),
+      text: line.text,
+    });
   return {
     version: STAKES_VERSION,
     lines: [...duty, ...lines].slice(0, policy.maxLines),

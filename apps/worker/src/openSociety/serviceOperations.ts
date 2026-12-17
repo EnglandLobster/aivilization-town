@@ -62,6 +62,7 @@ import {
 } from '@aivilization/premises';
 import { planTransportTrip } from '@aivilization/materials';
 import { townRepresentativeOf } from './agreements/agreementPolicy';
+import { cateringConfirmRenqingEvents } from './renqing/renqingOperations';
 import { toolTimeSavingBps, toolTimeSavingFactor, type MethodSpec } from '@aivilization/industry';
 import {
   consentGate,
@@ -776,6 +777,15 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   if (customerId === providerId) return refuse('service:with-yourself');
   if (!partyExists(world, customerId)) return refuse('service:unknown-customer');
   if (!partyExists(world, providerId)) return refuse('service:unknown-provider');
+  if (effect.kind === 'catering') {
+    if (effect.from < now) return refuse('service:catering-window-past');
+    if (context.state.activity !== undefined) {
+      const activity = context.state.activity.activities[effect.activityId];
+      if (activity === undefined) return refuse('service:unknown-activity');
+      if (activity.hostId !== customerId) return refuse('service:activity-not-customers');
+      if (activity.status !== 'planned') return refuse('service:activity-already-over');
+    }
+  }
   const settlementValue = p['settlement'];
   const settlement: ServicePaymentTerms['settlement'] =
     settlementValue === 'on-completion' || settlementValue === 'scheduled'
@@ -1012,6 +1022,8 @@ function serviceOrderOperation(context: FeatureOperationContext): FeatureOperati
   } else if (effect.kind === 'knowledge-access' && effect.mode === 'class') {
     if (!artifactHeld(world, providerId, effect.artifact))
       return refuse('service:provider-lacks-artifact');
+    facts.push(orderChangedFact(context, finalOrder, change));
+  } else if (effect.kind === 'catering') {
     facts.push(orderChangedFact(context, finalOrder, change));
   }
   if (facts.length === 0) facts.push(orderChangedFact(context, finalOrder, change));
@@ -1589,6 +1601,27 @@ function serviceCompleteOperation(context: FeatureOperationContext): FeatureOper
     };
   }
 
+  if (effect.kind === 'catering') {
+    if (now < effect.from) return refuse('service:catering-not-ready');
+    const evidence = `${order.orderId}:catering`;
+    const next = transitionOrder(order, 'fulfill', providerAgentId, now, evidence);
+    if (!next.ok) return refuse(next.reason);
+    return {
+      kind: 'commit',
+      capability: 'feature.service-complete',
+      effects: {
+        worldEvents: envelopes(context, [
+          orderChangedFact(context, next.order, 'fulfilled', evidence),
+        ]),
+      },
+      data: {
+        orderId: order.orderId,
+        activityId: effect.activityId,
+        status: next.order.status,
+      },
+    };
+  }
+
   return refuse('service:complete-unsupported-effect');
 }
 
@@ -1599,13 +1632,21 @@ function serviceConfirmOperation(context: FeatureOperationContext): FeatureOpera
   if (order === undefined) return refuse(`service:unknown-order:${p['orderId']}`);
   if (!actsFor(context.state.world, context.actorId, order.customerId))
     return refuse('service:customer-only');
-  const next = transitionOrder(order, 'confirm', context.actorId, nowOf(context));
+  const at = nowOf(context);
+  const next = transitionOrder(order, 'confirm', context.actorId, at);
   if (!next.ok) return refuse(next.reason);
+  const activityEvents = cateringConfirmRenqingEvents(
+    context.state,
+    next.order,
+    context.actorId,
+    at,
+  );
   return {
     kind: 'commit',
     capability: 'feature.service-confirm',
     effects: {
       worldEvents: envelopes(context, [orderChangedFact(context, next.order, 'confirmed')]),
+      ...(activityEvents.length === 0 ? {} : { activityEvents }),
     },
     data: { orderId: order.orderId, status: next.order.status },
   };

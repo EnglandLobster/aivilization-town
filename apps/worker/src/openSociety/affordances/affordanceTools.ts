@@ -823,9 +823,11 @@ export function withAnswerHandles(
     if (mine.length === 0) return line;
     const accept = mine.find((a) => (a.identity as unknown[])[2] === 'accept');
     const decline = mine.find((a) => (a.identity as unknown[])[2] === 'decline');
+    const gift = mine.find((a) => (a.identity as unknown[])[0] === 'renqing-gift');
     const parts: string[] = [];
     if (accept !== undefined) parts.push(`答应 do [${handleOf(accept)}]`);
     if (decline !== undefined) parts.push(`拒绝 do [${handleOf(decline)}]`);
+    if (gift !== undefined) parts.push(`随礼 do [${handleOf(gift)}] amount=…`);
     return parts.length === 0 ? line : `${line} ${parts.join('，')}`;
   });
 }

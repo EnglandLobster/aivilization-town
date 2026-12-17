@@ -143,12 +143,15 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'give',
     description:
-      'Give money (amount in 元) or goods (commodity+quantity, in person) to another resident. to is the exact ID in your dossier or 身边所见 (never a name or yourself). Exactly the amount you owe them pays that debt; other money is a gift. Due debts in 利害账 are paid automatically at due time.',
+      'Send money (amount in 元) to a resident, an enterprise (enterprise:<id> or its id) or the town public account (public), from anywhere; or give goods (commodity+quantity, in person) to another resident. to is the exact ID from your dossier or 身边所见 (never a name or yourself). purpose classifies the payment: family|gift|debt|goods|wages|remittance|rent|medical|fee|other; ref optionally links an activity/agreement/order. Exactly the amount you owe them pays that debt; other money is a transfer. Due debts in 利害账 are paid automatically at due time.',
     parameters: obj(
       {
-        to: s('The other resident’s exact ID from your dossier (never a name or yourself)', 96),
+        to: s('Recipient: resident ID, enterprise:<id>, or public', 96),
         amount: s('e.g. 50 元', 20),
-        commodity: s('A good', 96),
+        purpose: s('family|gift|debt|goods|wages|remittance|rent|medical|fee|other', 24),
+        ref: s('Optional linked activity/agreement/service-order ID', 160),
+        asEnterpriseId: s('Pay from this enterprise’s account (you manage it)', 96),
+        commodity: s('A good (goods are handed over in person)', 96),
         quantity: s('e.g. 2', 20),
         note: s('Why', 300),
       },
@@ -589,7 +592,19 @@ export function g2Call(
       const note = str(args.note) ?? 'a gift';
       const amount = yuanNumber(args.amount);
       if (amount !== undefined)
-        return { name: 'payments.transfer', arguments: { targetId: to, amount, note } };
+        return {
+          name: 'payments.transfer',
+          arguments: {
+            targetId: to,
+            amount,
+            note,
+            ...(str(args.purpose) === undefined ? {} : { purpose: str(args.purpose) }),
+            ...(str(args.ref) === undefined ? {} : { ref: str(args.ref) }),
+            ...(str(args.asEnterpriseId) === undefined
+              ? {}
+              : { asEnterpriseId: str(args.asEnterpriseId) }),
+          },
+        };
       const commodity = str(args.commodity);
       const quantity = yuanNumber(args.quantity);
       if (commodity === undefined || quantity === undefined)

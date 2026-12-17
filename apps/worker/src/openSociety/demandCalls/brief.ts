@@ -69,6 +69,7 @@ export function serviceEffectWords(effect: {
   if (effect.kind === 'use-right') return '租用';
   if (effect.kind === 'relocate') return '找人运货';
   if (effect.kind === 'knowledge-access') return '请人授课';
+  if (effect.kind === 'catering') return '请人办酒席';
   return '请人服务';
 }
 

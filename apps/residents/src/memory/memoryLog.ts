@@ -17,6 +17,7 @@ import {
   type WorkingMemory,
 } from './workingMemory';
 import { detectNature, provenanceOfOwnMemory } from './provenance';
+import { peerFactsOfContext } from './peerFacts';
 
 /**
  * The memory log of one resident (`<resident directory>/memory.jsonl`, memory-continuity-v1): one
@@ -99,6 +100,8 @@ export function knownPeople(context: Readonly<Record<string, unknown>>): Map<str
   const inbox = isObject(context.inbox) ? context.inbox.items : undefined;
   if (Array.isArray(inbox))
     for (const message of inbox.filter(isObject)) add(message.senderId, undefined);
+  const peerFacts = peerFactsOfContext(context);
+  if (peerFacts !== undefined) for (const peer of peerFacts.peers) add(peer.peerId, peer.peerName);
   return names;
 }
 

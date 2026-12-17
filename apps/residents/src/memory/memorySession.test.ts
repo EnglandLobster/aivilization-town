@@ -882,3 +882,115 @@ test('recall splits multi-word/punctuated queries, matches any term by coverage,
   expect(recent.hint).toContain('可再按人、地点或关键词细查');
   expect(readMemoryLog(dir).events).toHaveLength(0);
 });
+
+test('recall({ person }) returns that peer’s compact objective PeerFactLedger facts read-only and cached', () => {
+  const dir = directory();
+  const peerFacts = {
+    version: 'peer-fact-ledger-v1',
+    viewerId: 'r1',
+    peers: [
+      {
+        peerId: 'r3',
+        peerName: '刘三',
+        relationTags: ['雇主', '通讯录'],
+        lastInteractionAt: 130,
+        interactionCount: 4,
+        facts: [
+          {
+            sourceId: 'emp-1',
+            channel: 'employment',
+            occurredAt: 100,
+            learnedAt: 100,
+            invalidatedAt: 120,
+            summary: '你在「小铺」为刘三工作，任伙计，日薪 1 元（已离职）',
+          },
+          {
+            sourceId: 'loan-1',
+            channel: 'credit',
+            occurredAt: 110,
+            learnedAt: 110,
+            summary: '你借给刘三 5 元（状态：已违约）',
+          },
+          {
+            sourceId: 'gift-1',
+            channel: 'ledger-v1',
+            occurredAt: 115,
+            learnedAt: 115,
+            summary: '你向刘三支付 2 元（用途：随礼；关联：activity-wedding）',
+          },
+          {
+            sourceId: 'act-1',
+            channel: 'activity-v1',
+            occurredAt: 130,
+            learnedAt: 130,
+            summary: '刘三邀请你参加结婚「喜宴」（状态：答应赴宴，活动已举办）',
+          },
+        ],
+      },
+    ],
+  };
+  const memory = projectWorkingMemory([]);
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context({ peerFacts }),
+    memory,
+    turnId: 't1',
+  });
+  const byName = session.recall({ person: '刘三' });
+  expect(byName.ok).toBe(true);
+  const parsed = JSON.parse(byName.content) as {
+    ok: boolean;
+    items: unknown[];
+    peerFacts: {
+      peerId: string;
+      peerName: string;
+      relationTags: string[];
+      interactionCount: number;
+      facts: {
+        sourceId: string;
+        channel: string;
+        occurredAt: number;
+        learnedAt: number;
+        invalidatedAt?: number;
+        summary: string;
+      }[];
+    };
+  };
+  expect(parsed.ok).toBe(true);
+  expect(parsed.items).toEqual([]);
+  expect(parsed.peerFacts).toMatchObject({
+    peerId: 'r3',
+    peerName: '刘三',
+    relationTags: ['雇主', '通讯录'],
+    interactionCount: 4,
+  });
+  expect(parsed.peerFacts.facts).toHaveLength(4);
+  expect(parsed.peerFacts.facts.map((fact) => fact.channel)).toEqual([
+    'employment',
+    'credit',
+    'ledger-v1',
+    'activity-v1',
+  ]);
+  expect(parsed.peerFacts.facts[0]).toMatchObject({
+    occurredAt: 100,
+    learnedAt: 100,
+    invalidatedAt: 120,
+  });
+  expect(JSON.stringify(parsed.peerFacts)).not.toMatch(/(?:score|好感|评分|排序)/iu);
+
+  // Same-wake cache and id lookup return the same bytes; a query without person never leaks it.
+  expect(session.recall({ person: '刘三' }).content).toBe(byName.content);
+  expect(session.recall({ person: 'r3' }).content).toBe(byName.content);
+  const withoutPerson = JSON.parse(session.recall({}).content) as Record<string, unknown>;
+  expect(withoutPerson).not.toHaveProperty('peerFacts');
+  expect(JSON.parse(session.recall({ person: '赵六' }).content)).not.toHaveProperty('peerFacts');
+
+  // A context without peerFacts keeps the old response shape byte-for-byte.
+  const oldSession = createResidentMemorySession({
+    directory: directory(),
+    context: context(),
+    memory,
+    turnId: 't1',
+  });
+  expect(JSON.parse(oldSession.recall({ person: '王二' }).content)).not.toHaveProperty('peerFacts');
+});

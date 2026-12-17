@@ -1,11 +1,11 @@
 # 居民记忆系统 v2 / v2.5（`resident-memory-v2`，2026-12-16 / 2026-12-17）
 
-现状：第 0–3 步已实现；2026-12-16 又按 `resident-harness-14.md` 第 5、6、8、13 节补齐来源分级、人际
+现状：第 0–4 步已实现；2026-12-16 又按 `resident-harness-14.md` 第 5、6、8、13 节补齐来源分级、人际
 记忆与情境唤回，并把第 6 步大模型档接进统一接续对话与三级原地软压缩（`unified-compaction-spec.md`）。
 2026-12-17 按 P0-A 缺口做 v2.5 增量补强（§9）：确定性人生骨架与第一人称转折点、双时态与追加式认知修正、
-条件/范围防坍缩、可选「猜测」维度、确定性多信号 `recall`；全部挂在既有 `resident-memory-v2` 开关与
-可选的 `remember`/`recall` 字段下，未重写四块、来源分级、人卡与软压缩。第 4 步的人情接“往来记录”仍等
-该机制合入（当前先用 `stakesFeed`/`townMoney` 已有事实做对照），第 5 步一万人规模尚未做。本机做过
+条件/范围防坍缩、可选「猜测」维度、确定性多信号 `recall`；同日把 P0-B 按人往来事实账本 `PeerFactLedger`
+接入上下文、人卡与按人唤回，闭合「人际关系两本账」（§10）。全部挂在既有 `resident-memory-v2` 开关与
+可选的 `remember`/`recall` 字段下，未重写四块、来源分级、人卡与软压缩。第 5 步一万人规模尚未做。本机做过
 确定性验证（类型检查、单测、脚本闭环）；真模型验收（回放台真模型和连续真跑）待监工在快卡上跑，本地只用
 桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见 `/tmp/opencode/memory-design.md`，
 考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
@@ -78,6 +78,8 @@
   每条保留 `[E#]`/`[J#]` 可追溯；30 个模拟日没有任何往来时只显示该人卡的第一句（避免旧印象覆盖眼前事实）。
   双方看法各自独立，渲染不合成一个“关系分”，也不输出好感度数值。v2.5 可选显示 `猜：…〔来源：自己猜测〕`
   维度（没写不占字数），已失效/被修正的记录带 `（已过时/于 Day X 更正）` 简注，不再冒充当前状态。
+  `resident-memory-v2` 镇另有本次醒来的 `peerFacts` 切片时，人卡还会自动纳入全渠道熟人并单列
+  `往来事实：…`（客观台账，与居民自己的看/猜/未了/听说并列，不折算欠款、不评分；§10）。
 - **【人生脉络】**：v2.5 从已提交事实确定性投影的高显著人生里程碑（入职/离职、企业、迁居、婚变生育、
   重病康复、合同违约/裁决、公职任免、亲友离世），只带最近几条，每条 `[L#]` 锚点；超出或更早的走
   `recall`。日常走路、买卖、记账不入骨架，也不会挤掉里程碑。
@@ -154,7 +156,7 @@
   里给出的镇上事实只作对照，代码不会把数字抄进记忆。
 - 已知限制：小模型或大模型都可能不用 `remember` 或整理写得很空，兜底是经历原文与场景检索；分量阈值是按
   经验定的硬规则，只影响“自动带多久”不影响“记不记、能不能搜”；与“往来记录”（人情线）的完整对接仍在
-  第 4 步（当前只对照 `townMoney` 与 `stakesFeed` 已有文字）；一万人规模与月度归档在第 5 步。
+  已接入第 4 步的 `peerFacts` 切片（§10）；一万人规模与月度归档在第 5 步。
 - 证据边界：本规格的实现证据是确定性单测与脚本闭环（含日志重放逐字节一致、旧镇字节不变），不是真模型
   效果证据。口头承诺存活率、人卡内容、整理耗时与夜里空槽占用要由监工在快卡上用回放台和真跑验收。
 
@@ -231,3 +233,35 @@ tailMessages, keptHeldCalls }`。
 验证：聚焦确定性单测覆盖五项与旧镇/旧档兼容（`lifeSpine.test.ts`、`memoryV25Stability.test.ts`、
 `provenance.test.ts`、`memorySession.test.ts`、`consolidation.test.ts`、`compactionHook.test.ts`、
 `memory.test.ts`、`scenarioRecall.test.ts`、`dossier.test.ts`）；未调真模型。
+
+## 10. 第 4 步：全渠道 `PeerFactLedger` 接入上下文、人卡与按人唤回（2026-12-17）
+
+按 `/tmp/opencode/memory-v2-peer-ledger-wire-spec.md` 把 P0-B 的只读按人事实账本接入 `resident-memory-v2`
+读端，闭合「人际关系两本账」（客观全渠道往来 + 居民自己的看法/猜测/听说），不新增工具、不改世界事件与
+守恒、不写回第二本账。报告见 `/tmp/opencode/memory-v2-step4-peer-ledger-report.md`。
+
+- **上下文按需切片**：`apps/worker/src/openSociety/ledger/peerFactsContext.ts` 的
+  `buildPeerFactsContext(state, manifest, actorId, input?)` 只在 `buildOpenResidentContext` 中
+  `g2Enabled(manifest, 'resident-memory-v2')` 时调用。候选人为本次醒来的唤醒人、在场可见、当面说话双方/
+  旁听对象、未读与近期私信往来、待办对手方、约定/义务/案件、约见、家庭成员与提案、活动邀请与公开活动
+  主办方、近期随礼转账、通讯录、关注/被关注、偶遇回想、雇佣双方（含已关企业/已离职约定）；转换成
+  `buildPeerFactLedger(..., { peerIds, limitPerPeer: 4 })` 后按候选优先级与最近互动取最多 7 人，输出
+  `peerFacts: { version: 'peer-fact-ledger-v1', viewerId, peers }`。候选无任何客观事实时省略该键，未开
+  `resident-memory-v2` 的旧镇/旧档上下文键与字节不变。隐私仍由 `PeerFactLedger` 的单居民边界与双时态
+  （`occurredAt`/`learnedAt`/`invalidatedAt`）保证，耳语旁观者只见“低声说话”。
+- **人卡“两本账”**：`apps/residents/src/memory/peerFacts.ts` 只读解析冻结上下文中的 `peerFacts`（旧上下文
+  或缺字段返回 `undefined`）。`renderDossierV2` 的 `scenePeopleLines` 把人卡候选扩展到 `peerFacts` 中的
+  熟人（无需 `--people` 标签），在原有「看/猜/最近/未了/听说」之外新增「往来事实：…」段，取最近 4 条
+  客观事实（每条截断紧凑，已失效带 `（已过时/于 Day X 更正）`）；按原有 3 张人卡上限与三段 token 预算
+  `min` 收缩，不突破常驻 ≤150 / 场景 ≤300 / 合计 ≤450 token。随礼/帮忙只是客观事实，不折算欠款、不出现
+  好感分或排序分；上下文没有 `peerFacts` 时渲染字节与旧结果一致。
+- **按人唤回**：`memoryLog.ts` 的 `knownPeople` 纳入 `peerFacts` 的姓名/ID；`memorySession.recall({ person })`
+  从同醒冻结快照中按 ID 或姓名匹配该人，命中时在 JSON 结果追加只读 `peerFacts`（含 `relationTags`、
+  `lastInteractionAt`、`interactionCount` 与带双时态/失效时刻的紧凑 `facts`），不发起新世界查询、不写回、
+  沿用同醒缓存；无 `peerFacts` 或未命中时输出形状与旧结果一致。
+- **验证**：新增 `peerFactsContext.test.ts` 覆盖全渠道（含当面/私信/随礼/酒席/家庭/关注/通讯录/偶遇/
+  雇佣离职失效/约定/借贷）、旧镇无键、隐私隔离与人数/条数上界；`scenarioRecall.test.ts` 覆盖无 `--people`
+  自动浮现人卡、同一人“打工+借钱+拖欠+婚宴”客观事实与主观看/猜/未了/听说并存、无好感分/自动清算与旧上下文
+  无 `往来事实`；`memorySession.test.ts` 覆盖 `recall({ person })` 命中/缓存/无键兼容；`memoryV25Stability.test.ts`
+  钉住旧镇上下文无 `peerFacts` 且重放逐字节一致。`pnpm typecheck`、改动文件 eslint 0 error、聚焦单测、
+  快构建 `pnpm --filter @aivilization/residents... build` 与 `verify:loops` 118/118 通过；未调真模型。

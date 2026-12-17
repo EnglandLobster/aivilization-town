@@ -10,8 +10,9 @@ import {
   type Episode,
   type WorkingMemory,
 } from '../memory/workingMemory';
-import { allCitationRefs, isUncertain, provenanceTag } from '../memory/provenance';
+import { allCitationRefs, isUncertain, provenanceTag, staleNote } from '../memory/provenance';
 import { compactLifeSpine, lifeSpineLine, lifeSpineOfContext } from '../memory/lifeSpine';
+import { peerFactsOfContext } from '../memory/peerFacts';
 import { applyTemperamentChanges } from '../memory/temperament';
 import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
@@ -1227,6 +1228,8 @@ function scenePeopleLines(
   const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
   const dayLength = dayLengthOf(context) ?? 86_400_000;
   const cards = new Map(personCardsOf(context).map((card) => [card.id, card]));
+  const peerFacts = peerFactsOfContext(context);
+  const peerFactById = new Map((peerFacts?.peers ?? []).map((peer) => [peer.peerId, peer]));
   const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
   const candidates: ScenePersonCard[] = [];
   const seenIds = new Set<string>();
@@ -1247,6 +1250,11 @@ function scenePeopleLines(
         why: ['here'],
         facts: [],
       });
+  }
+  for (const peer of peerFacts?.peers ?? []) {
+    const existing = cards.get(peer.peerId);
+    if (existing !== undefined) addCandidate(existing);
+    else addCandidate({ id: peer.peerId, name: peer.peerName, why: [], facts: [] });
   }
   for (const card of cards.values()) addCandidate(card);
   // People here come first (the design's "见到谁就带谁"), then whoever woke the resident or is
@@ -1269,6 +1277,11 @@ function scenePeopleLines(
     )
       value += 2;
     if (recentExperienceAbout(memory, context, card.id, card.name) !== undefined) value += 1;
+    const ledgerPeer = peerFactById.get(card.id);
+    if (ledgerPeer !== undefined) {
+      value += 6 + Math.min(ledgerPeer.facts.length, 3);
+      if (ledgerPeer.relationTags.length > 0) value += 2;
+    }
     return value;
   };
   const ranked = candidates
@@ -1348,6 +1361,24 @@ function scenePeopleLines(
     }
     if (facts.length > 0)
       segments.push({ text: `镇上：${cutToTokens(facts.join('；'), 30)}`, min: 10 });
+    const ledgerPeer = peerFactById.get(card.id);
+    if (ledgerPeer !== undefined && ledgerPeer.facts.length > 0) {
+      const recentFacts = [...ledgerPeer.facts]
+        .slice(-4)
+        .reverse()
+        .map((fact) => {
+          const stale =
+            fact.invalidatedAt === undefined
+              ? ''
+              : staleNote({ invalidatedAt: fact.invalidatedAt, dayLengthMs: sceneDayLength });
+          const body = cutToTokens(oneLine(fact.summary), 28);
+          return stale === '' ? body : `${body} ${stale}`;
+        });
+      segments.push({
+        text: `往来事实：${cutToTokens(recentFacts.join('；'), 72)}`,
+        min: 8,
+      });
+    }
     if (shown.length > 0)
       segments.push({
         text: `心事：${cutToTokens(shown.map((line) => stripCitations(line)).join('；'), 30)}`,

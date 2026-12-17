@@ -34,6 +34,7 @@ import {
   type MemoryProvenance,
 } from './provenance';
 import { lifeSpineOfContext } from './lifeSpine';
+import { peerFactsOfContext, peerFactsPeerFor } from './peerFacts';
 
 /**
  * resident-memory-v2's per-wake memory session. The dossier and `recall` read the snapshot frozen
@@ -355,6 +356,7 @@ export function createResidentMemorySession(input: {
   const places = placesInContext(context);
   const nowAt = atOf(context);
   const nowLabel = atLabelOf(context);
+  const peerFacts = peerFactsOfContext(context);
   let nextJotSeq = snapshot.nextJotSeq;
   const remembered = new Map<string, string>();
   const intentionsOn = context.intentionsVersion === RESIDENT_INTENTIONS_VERSION;
@@ -681,6 +683,14 @@ export function createResidentMemorySession(input: {
       ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
     ];
     const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
+    const matchedPeerFacts =
+      personRaw === undefined || peerFacts === undefined
+        ? undefined
+        : peerFactsPeerFor(peerFacts, {
+            raw: personRaw,
+            ids: person?.ids ?? [],
+            names: person?.names ?? [],
+          });
     const place = placeRaw === undefined ? undefined : placeTerms(placeRaw, places);
     const spineAll = lifeSpineOfContext(context);
     const hybrid =
@@ -1158,6 +1168,7 @@ export function createResidentMemorySession(input: {
       returned: items.length,
       ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
       ...(overview ? { hint: '可再按人、地点或关键词细查（person / place / query）' } : {}),
+      ...(matchedPeerFacts === undefined ? {} : { peerFacts: matchedPeerFacts }),
     });
     recallCache.set(cacheKey, content);
     return { capability: 'memory.recall', ok: true, content };

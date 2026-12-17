@@ -1,7 +1,7 @@
 /**
  * resident-memory-v2.5 compatibility: an old town founded without `resident-memory-v2` never
- * gains the v2.5 context keys (`memoryVersion`/`lifeSpine`) and still replays byte-identically
- * after the new life-spine bridge is present.
+ * gains the v2.5 context keys (`memoryVersion`/`lifeSpine`/`peerFacts`) and still replays
+ * byte-identically after the new life-spine and peer-fact bridges are present.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,6 +61,7 @@ test('old town without resident-memory-v2 gains no v2.5 context keys and replays
   const context = runtime.context(actor) as Record<string, unknown>;
   expect(context.memoryVersion).toBeUndefined();
   expect(context.lifeSpine).toBeUndefined();
+  expect(context.peerFacts).toBeUndefined();
 
   // Advance and commit changes; the old town's context keys stay absent and its replay regenerates
   // the exact same state digest and verified commit chain.
@@ -69,6 +70,7 @@ test('old town without resident-memory-v2 gains no v2.5 context keys and replays
   const afterContext = runtime.context(actor) as Record<string, unknown>;
   expect(afterContext.memoryVersion).toBeUndefined();
   expect(afterContext.lifeSpine).toBeUndefined();
+  expect(afterContext.peerFacts).toBeUndefined();
   const live = digest(runtime.state);
   runtime.close();
   runtimes.length = 0;

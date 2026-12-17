@@ -61,6 +61,7 @@ import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { g2Enabled } from './g2FeatureSelection';
 import { foundingTemperament } from './identity/temperament';
 import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
+import { buildPeerFactsContext } from './ledger/peerFactsContext';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -164,6 +165,7 @@ export function buildOpenResidentContext(
   const lifeInbox = state.communication
     ? residentLifeInbox(state, actorId, policy.contextMessages)
     : undefined;
+  const pendingPeople = lifeInbox ? pendingCounterparties(state, actorId, lifeInbox.items) : [];
   const lastTurn = lastFinishedTurn(state, actorId);
   // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
   const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
@@ -246,6 +248,15 @@ export function buildOpenResidentContext(
   const activeTurn =
     resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
   const wakeReason = activeTurn?.reason ?? resident.wakeReason;
+  const wakeCause = wakeCausePerson(state, wakeReason);
+  const peerFactsView = g2Enabled(manifest, 'resident-memory-v2')
+    ? buildPeerFactsContext(state, manifest, actorId, {
+        wakeCause,
+        here: people.map((person) => person.id),
+        unreadSenders: unread.map((message) => message.senderId),
+        pendingCounterparties: pendingPeople,
+      })
+    : undefined;
   const featureEnabled = manifestEnabledFeatures(manifest);
   // gen2: what waits for my answer and what I can do here replace the enabled-operation list (the
   // `town` tree still documents every operation). Each is `{lines, total}`, already human-readable.
@@ -297,6 +308,7 @@ export function buildOpenResidentContext(
     ...(g2Enabled(manifest, 'resident-memory-v2') && lifeSpine !== undefined && lifeSpine.length > 0
       ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
       : {}),
+    ...(peerFactsView === undefined ? {} : { peerFacts: peerFactsView }),
     // resident-temperament-v1: seed-derived natural-language tendencies, separate from objective
     // identity and never a score; old towns keep the exact context keys and bytes they had.
     ...(policy.temperament === undefined
@@ -423,11 +435,9 @@ export function buildOpenResidentContext(
       manifest,
       actorId,
       {
-        cause: wakeCausePerson(state, wakeReason),
+        cause: wakeCause,
         unreadSenders: unread.map((message) => message.senderId),
-        pendingCounterparties: lifeInbox
-          ? pendingCounterparties(state, actorId, lifeInbox.items)
-          : [],
+        pendingCounterparties: pendingPeople,
         here: people.map((person) => person.id),
       },
       policies,
@@ -449,9 +459,7 @@ export function buildOpenResidentContext(
       ? {
           notebook: residentNotebook(state, manifest, actorId, policy.memory, {
             unreadSenders: unread.map((message) => message.senderId),
-            pendingCounterparties: lifeInbox
-              ? pendingCounterparties(state, actorId, lifeInbox.items)
-              : [],
+            pendingCounterparties: pendingPeople,
             here: people.map((person) => person.id),
           }),
         }

@@ -305,3 +305,116 @@ test('person cards show guess/看法 dimensions and stale notes; life spine and 
   const staleCount = text.split('（已过时/于 Day 99 更正）').length - 1;
   expect(staleCount).toBeGreaterThanOrEqual(3);
 });
+
+test('peerFacts surfaces an automatic person card with objective facts beside views, guesses and hearsay; no score or debt settlement', () => {
+  const peerFacts = {
+    version: 'peer-fact-ledger-v1',
+    viewerId: 'r1',
+    peers: [
+      {
+        peerId: 'r3',
+        peerName: '刘三',
+        relationTags: ['雇主', '通讯录'],
+        lastInteractionAt: 93 * day,
+        interactionCount: 4,
+        facts: [
+          {
+            sourceId: 'emp-1',
+            channel: 'employment',
+            occurredAt: 90 * day,
+            learnedAt: 90 * day,
+            invalidatedAt: 95 * day,
+            summary: '你在小铺为刘三工作（已离职）',
+          },
+          {
+            sourceId: 'loan-1',
+            channel: 'credit',
+            occurredAt: 91 * day,
+            learnedAt: 91 * day,
+            summary: '你借给刘三 5 元（已违约）',
+          },
+          {
+            sourceId: 'gift-1',
+            channel: 'ledger-v1',
+            occurredAt: 92 * day,
+            learnedAt: 92 * day,
+            summary: '你向刘三随礼 2 元',
+          },
+          {
+            sourceId: 'act-1',
+            channel: 'activity-v1',
+            occurredAt: 93 * day,
+            learnedAt: 93 * day,
+            summary: '刘三邀你参加婚宴（已举办）',
+          },
+        ],
+      },
+    ],
+  };
+  const blocks = {
+    self: '我是徐桂英。',
+    people: [
+      {
+        id: 'r3',
+        name: '刘三',
+        text: '干活利索，但手头紧。',
+        provenance: 'told' as MemoryProvenance,
+        guess: '可能不会马上还钱',
+      },
+    ],
+    doors: [],
+    worries: [],
+  };
+  const episodes = [
+    ep(1, 'Day 99 · 09:00 醒来。听说刘三欠了别人的钱。', ['r3'], {
+      provenance: 'hearsay' as MemoryProvenance,
+    }),
+  ];
+  const jots = [
+    jot(1, '答应帮刘三照看一天铺子', {
+      people: ['r3'],
+      nature: '承诺',
+      provenance: 'told' as MemoryProvenance,
+    }),
+  ];
+  const ctx = context({
+    simulationTime: now,
+    personCards: [],
+    standing: { ...standing, household: [], householdTotal: 0 },
+    peerFacts,
+  });
+  const rendered = renderDossierV2(ctx, 2_600, {
+    memory: memoryOf(episodes, jots, blocks),
+  });
+  const text = rendered.text;
+  // No personCards or --people tag: the peer from peerFacts becomes a card on its own.
+  expect(text).toContain('【见到某人】');
+  expect(text).toContain('刘三（r3）');
+  // Both books side by side: the resident's own view/guess/hearsay and objective ledger facts.
+  expect(text).toContain('看：干活利索，但手头紧。');
+  expect(text).toContain('猜：可能不会马上还钱');
+  expect(text).toContain('未了：');
+  expect(text).toContain('听说：');
+  expect(text).toContain('往来事实：');
+  expect(text).toContain('已违约');
+  expect(text).toContain('已离职');
+  expect(text).toContain('随礼');
+  expect(text).toContain('婚宴');
+  expect(text).toContain('（已过时/于 Day 96 更正）');
+  // No affinity score, ranking or automatic debt settlement appears.
+  expect(text).not.toMatch(/(?:好感|评分|排序分|score|rank)/iu);
+  expect(text).not.toMatch(/(?:自动清算|抵债|抵扣欠款|已代为还清)/u);
+  // Objective facts stay intact in the frozen context (no mutation by rendering).
+  expect(JSON.stringify((ctx as Record<string, unknown>).peerFacts)).toBe(
+    JSON.stringify(peerFacts),
+  );
+});
+
+test('old dossier context without peerFacts keeps its bytes and adds no 往来事实 line', () => {
+  const ctx = context({ simulationTime: now });
+  const rendered = renderDossierV2(ctx, 2_600, {
+    memory: memoryOf([ep(1, 'Day 99 · 09:00 醒来。在茶馆。')]),
+  });
+  expect(rendered.text).not.toContain('往来事实');
+  expect(rendered.text).not.toContain('peer-fact-ledger-v1');
+});

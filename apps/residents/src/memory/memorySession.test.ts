@@ -830,3 +830,55 @@ test('hybrid recall filters by day window and provenance, ranks anchors, include
   expect(second).toBe(first);
   expect(readMemoryLog(dir).events).toHaveLength(0);
 });
+
+test('recall splits multi-word/punctuated queries, matches any term by coverage, and treats 最近 as overview', () => {
+  const dir = directory();
+  const now = 200_000;
+  const episodes: MemoryEvent[] = [
+    episode(1, now - 50_000, '去北山砍柴。', []),
+    episode(2, now - 40_000, '在合作社帮忙记账。', []),
+    episode(3, now - 30_000, '生产队组织工人去修渠。', []),
+  ];
+  const memory = projectWorkingMemory([
+    ...episodes,
+    jot(1, now - 10_000, '明天要去家具铺找木工。', { when: '明天', people: [] }),
+  ]);
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context(),
+    memory,
+    turnId: 't9',
+  });
+  const parse = (query: string) =>
+    JSON.parse(session.recall({ query }).content) as {
+      ok: boolean;
+      items: Record<string, unknown>[];
+      returned: number;
+      hint?: string;
+    };
+
+  // The real-model query "合作社 工人 生产" must not be treated as one literal substring.
+  const coop = parse('合作社 工人 生产');
+  expect(coop.ok).toBe(true);
+  expect(coop.items.some((item) => item.text === '在合作社帮忙记账。')).toBe(true);
+  expect(coop.items.some((item) => item.text === '生产队组织工人去修渠。')).toBe(true);
+  // Matching more query terms ranks above matching only one.
+  const fullIndex = coop.items.findIndex((item) => item.text === '生产队组织工人去修渠。');
+  const partialIndex = coop.items.findIndex((item) => item.text === '在合作社帮忙记账。');
+  expect(fullIndex).toBeGreaterThanOrEqual(0);
+  expect(partialIndex).toBeGreaterThanOrEqual(0);
+  expect(fullIndex).toBeLessThan(partialIndex);
+
+  // Slash/punctuation separators work the same way.
+  const slashed = parse('合作社/木工');
+  expect(slashed.items.some((item) => item.text === '在合作社帮忙记账。')).toBe(true);
+  expect(slashed.items.some((item) => item.text === '明天要去家具铺找木工。')).toBe(true);
+
+  // Generic recency words fall back to a bounded recent/heavy overview, not literal text matching.
+  const recent = parse('最近');
+  expect(recent.ok).toBe(true);
+  expect(recent.returned).toBeLessThanOrEqual(5);
+  expect(recent.items[0]).toMatchObject({ kind: 'jot', text: '明天要去家具铺找木工。' });
+  expect(recent.hint).toContain('可再按人、地点或关键词细查');
+  expect(readMemoryLog(dir).events).toHaveLength(0);
+});

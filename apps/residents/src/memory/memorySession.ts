@@ -156,11 +156,49 @@ function matchTerms(haystack: string, terms: readonly string[]): boolean {
   return terms.every((term) => lower.includes(term.toLowerCase()));
 }
 
+const GENERIC_TIME_WORDS = new Set([
+  '最近',
+  '近来',
+  '近期',
+  '近日',
+  '最近几天',
+  '这几天',
+  '这几日',
+  '这些天',
+  '今天',
+  '今日',
+  '昨天',
+  '昨日',
+  '前天',
+  '刚才',
+  '刚刚',
+  '之前',
+  '以前',
+  '过去',
+  '以往',
+  '现在',
+  '如今',
+  '目前',
+  'latest',
+  'recent',
+  'recently',
+  'lately',
+]);
+
+const isGenericTimeWord = (word: string): boolean => GENERIC_TIME_WORDS.has(word.toLowerCase());
+
 function queryTerms(value: string): string[] {
-  return value
-    .split(/[\s,，、;；]+/u)
-    .map((word) => word.trim())
-    .filter(Boolean);
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const raw of value.split(/[\s,，、;；/／|｜。.!！?？:：()（）]+/u)) {
+    const word = raw.trim();
+    if (word === '') continue;
+    const key = word.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(word);
+  }
+  return terms;
 }
 
 function personTerms(
@@ -630,11 +668,23 @@ export function createResidentMemorySession(input: {
     const cached = recallCache.get(cacheKey);
     if (cached !== undefined) return { capability: 'memory.recall', ok: true, content: cached };
 
-    const words = query === undefined ? [] : queryTerms(query);
+    const rawQueryWords = query === undefined ? [] : queryTerms(query);
+    // Models often pass natural multi-word queries such as "合作社 工人 生产" or a generic
+    // "最近" want-to-see-recent-things query. Split on whitespace/punctuation, search each
+    // substantive term, and treat a pure recency word as an overview request, never a literal
+    // substring search that would return nothing.
+    const substantiveQueryWords = rawQueryWords.filter((word) => !isGenericTimeWord(word));
+    const genericTimeQuery =
+      query !== undefined && rawQueryWords.length > 0 && substantiveQueryWords.length === 0;
+    const words = [
+      ...substantiveQueryWords,
+      ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
+    ];
     const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
     const place = placeRaw === undefined ? undefined : placeTerms(placeRaw, places);
     const spineAll = lifeSpineOfContext(context);
-    const hybrid = hasNewArgs || browse || spineAll.length > 0;
+    const hybrid =
+      hasNewArgs || browse || genericTimeQuery || spineAll.length > 0 || rawQueryWords.length > 1;
     const includeLifeSpine = includeLifeSpineArg !== false;
     const provenanceFilter =
       provenanceRaw !== undefined &&
@@ -663,7 +713,7 @@ export function createResidentMemorySession(input: {
       if (ids !== undefined && place.ids.some((id) => ids.includes(id))) return true;
       return matchTerms(haystack, place.names);
     };
-    const terms = [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))];
+    const terms = words;
 
     type Entry = RecallEntry & {
       readonly text: string;
@@ -1001,13 +1051,14 @@ export function createResidentMemorySession(input: {
     }
     type Scored = Entry & { readonly order: number; readonly score: number };
     const indexed = entries.map((entry, order) => ({ ...entry, order }));
+    const overview = browse || genericTimeQuery;
     let ordered: Scored[];
     if (!hybrid) {
       ordered = indexed
         .map((entry) => ({ ...entry, score: 0 }))
         .sort((a, b) => b.at - a.at || b.seq - a.seq || a.order - b.order);
     } else {
-      if (browse) {
+      if (overview) {
         // Overview ranking: key life milestones, unfinished worries/active intentions, turning
         // points and heavier memories first; recency is the deterministic tie-breaker. This
         // orders retrieval only and never scores people or importance.
@@ -1029,10 +1080,7 @@ export function createResidentMemorySession(input: {
         const queryAnchors = [...queryRaw.matchAll(/\[?([EJL])(\d+)\]?/giu)].map(
           (match) => `${match[1]!.toUpperCase()}${match[2]}`,
         );
-        const rawQueryTerms = [
-          ...queryTerms(queryRaw),
-          ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
-        ];
+        const rawQueryTerms = words;
         const expandedTerms = new Set<string>();
         for (const term of rawQueryTerms) {
           expandedTerms.add(term.toLowerCase());
@@ -1068,6 +1116,13 @@ export function createResidentMemorySession(input: {
               const idf = Math.log(1 + (indexed.length + 1) / ((df.get(term) ?? 0) + 1));
               lexical += (idf * count * 2.2) / (count + 1.2 * (0.25 + 0.75 * (docLen / 120)));
             }
+            // Reward covering more distinct query terms (term coverage), so a record matching
+            // "合作社" + "工人" outranks one matching only a bigram/one term.
+            let matchedWords = 0;
+            for (const term of rawQueryTerms) {
+              if (term !== '' && haystack.includes(term)) matchedWords++;
+            }
+            if (matchedWords > 0) lexical += matchedWords * 5;
             let score = lexical;
             const exactIds = [
               ...personIds,
@@ -1102,7 +1157,7 @@ export function createResidentMemorySession(input: {
       total: entries.length,
       returned: items.length,
       ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
-      ...(browse ? { hint: '可再按人、地点或关键词细查（person / place / query）' } : {}),
+      ...(overview ? { hint: '可再按人、地点或关键词细查（person / place / query）' } : {}),
     });
     recallCache.set(cacheKey, content);
     return { capability: 'memory.recall', ok: true, content };

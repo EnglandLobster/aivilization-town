@@ -453,20 +453,64 @@ function onlineSellLine(
   ];
 }
 
-/** Status lines for 网购 and 职场; facts only. */
+/** Status lines for 网购, 职场 and the brief's place status; facts only. */
 export function onlineTradeStatusLines(c: AffordanceContext, app: string | undefined): string[] {
   const terms = termsOf(c);
   const w = c.state.world;
   const online = w.onlineTrade;
   if (terms === undefined) return [];
+  const now = w.clock.now;
   const lines: string[] = [];
+  // A factual preview for the wake brief: arrived orders waiting at a pickup point are not
+  // discoverable only by opening 网购, and show where they wait without telling anyone to go.
+  if (app === undefined) {
+    const ready = Object.values(online?.orders ?? {})
+      .filter(
+        (order) =>
+          order.buyerId === c.actorId &&
+          order.status !== 'returned' &&
+          onlineOrderPhase(order, now) === 'ready' &&
+          order.delivery === undefined,
+      )
+      .sort((a, b) => a.arrivesAt - b.arrivesAt || a.id.localeCompare(b.id, 'en'));
+    if (ready.length > 0) {
+      const byPlace = new Map<string, OnlineOrder[]>();
+      for (const order of ready) {
+        const entries = byPlace.get(order.pickupLocationId);
+        if (entries === undefined) byPlace.set(order.pickupLocationId, [order]);
+        else entries.push(order);
+      }
+      const places = [...byPlace.entries()].map(
+        ([locationId, entries]) =>
+          `${placeName(c, locationId)}：${entries
+            .map((order) => `${order.commodity} ×${order.quantity}`)
+            .join('、')}`,
+      );
+      lines.push(
+        `网购到货待取 ${ready.length} 件：${places.join('；')}（订单详情看「网购」，到取件点或驿站看「此地」可取）。`,
+      );
+    }
+  }
   if (app === '网购') {
     const orders = Object.values(online?.orders ?? {})
       .filter((order) => order.buyerId === c.actorId && order.status !== 'returned')
-      .sort((a, b) => b.orderedAt - a.orderedAt || a.id.localeCompare(b.id, 'en'));
-    for (const order of orders.slice(0, 3)) lines.push(orderStatusLine(c, terms, order));
-    if (orders.length > 3)
-      lines.push(`另有 ${orders.length - 3} 笔网购订单（看菜单或用「网购」退换）。`);
+      .sort(
+        (a, b) =>
+          Number(onlineOrderPhase(b, now) === 'ready') -
+            Number(onlineOrderPhase(a, now) === 'ready') ||
+          b.orderedAt - a.orderedAt ||
+          a.id.localeCompare(b.id, 'en'),
+      );
+    // Arrived orders lead and are never cut by newer in-transit ones; any remaining recent
+    // orders fill up to three lines, and anything left over is counted with a true pointer.
+    const ready = orders.filter((order) => onlineOrderPhase(order, now) === 'ready');
+    const others = orders.filter((order) => onlineOrderPhase(order, now) !== 'ready');
+    const shown = [...ready, ...others.slice(0, 3)];
+    for (const order of shown) lines.push(orderStatusLine(c, terms, order));
+    if (orders.length > shown.length)
+      lines.push(
+        `另有 ${orders.length - shown.length} 笔网购订单未展开（已到货待取的都在上方；退换在「网购」里办，取快递到取件点或驿站看「此地」）。`,
+      );
     const stations = activeOnlineStations(w, terms);
     if (stations.length === 0)
       lines.push(

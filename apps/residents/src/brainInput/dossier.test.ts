@@ -53,6 +53,9 @@ import {
   RESIDENT_DOSSIER_TOOLS_G2_V2,
   RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD,
   RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_V2,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT,
+  RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT,
   dossierPrefix,
 } from './dossierPrompt';
 import { plainReference, wakeReasonText } from './plainText';
@@ -740,6 +743,54 @@ test('resident-memory-v2 has its own stable gen2/child prefix and leaves the old
   expect(dossierPrefix(undefined, undefined, 'resident-memory-v2')).toEqual(
     dossierPrefix(undefined),
   );
+});
+
+test('resident-intentions-v1 / resident-temperament-v1 have versioned prefixes and keep the old one unchanged', () => {
+  const base = dossierPrefix('gen2', undefined, 'resident-memory-v2');
+  const intentions = dossierPrefix('gen2', undefined, 'resident-memory-v2', {
+    intentions: true,
+  });
+  const temperament = dossierPrefix('gen2', undefined, 'resident-memory-v2', {
+    temperament: true,
+  });
+  const both = dossierPrefix('gen2', undefined, 'resident-memory-v2', {
+    intentions: true,
+    temperament: true,
+  });
+  expect(intentions.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS);
+  expect(temperament.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT);
+  expect(both.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT);
+  expect(new Set([base.sha256, intentions.sha256, temperament.sha256, both.sha256]).size).toBe(4);
+  // Tool names and count stay the same: only the remember schema gains optional fields.
+  for (const extended of [intentions, temperament, both]) {
+    expect(extended.tools.map((tool) => tool.name)).toEqual(base.tools.map((tool) => tool.name));
+    expect(extended.tools).toHaveLength(base.tools.length);
+  }
+  const rememberIntentions = intentions.tools.find((tool) => tool.name === 'remember')!;
+  const intentionProps = (rememberIntentions.parameters as { properties: Record<string, unknown> })
+    .properties;
+  expect(intentionProps).toHaveProperty('horizon');
+  expect(intentionProps).toHaveProperty('cuePeople');
+  expect(intentionProps).toHaveProperty('cuePlace');
+  expect(intentionProps).toHaveProperty('cueOpportunity');
+  expect(intentionProps).toHaveProperty('cueTime');
+  expect(intentionProps).not.toHaveProperty('temperamentDimension');
+  expect(intentions.system).toContain('four natural horizons');
+  const rememberTemperament = temperament.tools.find((tool) => tool.name === 'remember')!;
+  const temperamentProps = (
+    rememberTemperament.parameters as { properties: Record<string, unknown> }
+  ).properties;
+  expect(temperamentProps).toHaveProperty('temperamentDimension');
+  expect(temperamentProps).toHaveProperty('temperamentWording');
+  expect(temperamentProps).not.toHaveProperty('horizon');
+  expect(temperament.system).toContain('founding temperament');
+  // The code path stays static per combination: same flags and mind give the same prefix.
+  expect(
+    dossierPrefix('gen2', undefined, 'resident-memory-v2', {
+      intentions: true,
+      temperament: true,
+    }).sha256,
+  ).toBe(both.sha256);
 });
 
 test('a section never collapses to only “另有 N 条” because its first line is longer than its share', () => {

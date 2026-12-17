@@ -649,6 +649,8 @@ export const G2_FEATURE_KEYS = [
   'resident-perception-v1',
   'life-scheduler-v1',
   'online-trade-v1',
+  'resident-temperament-v1',
+  'resident-intentions-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -698,6 +700,10 @@ export const G2_FEATURE_REGISTRY = [
   g2('life-scheduler-v1', 'gen2.lifeScheduler', []),
   // Online shopping, online selling and parcel stations (see gen2.onlineTrade).
   g2('online-trade-v1', 'gen2.onlineTrade', []),
+  // Founding temperament: seed-derived natural-language tendencies beside objective identity.
+  g2('resident-temperament-v1', 'gen2.temperament', []),
+  // Multi-horizon intentions stored in the resident's own memory log with cue-based reminders.
+  g2('resident-intentions-v1', 'gen2.intentions', ['resident-memory-v2']),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

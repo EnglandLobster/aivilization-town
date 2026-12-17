@@ -30,12 +30,26 @@ export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v105';
 export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v106';
 /** The catalog version a town records when its founding definition enables `resident-memory-v2`. */
 export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2 = 'open-capabilities-v107';
+/** The catalog version when `resident-intentions-v1` extends the memory tool surface. */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS = 'open-capabilities-v108';
+/** The catalog version when `resident-temperament-v1` extends the memory tool surface. */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT = 'open-capabilities-v109';
+/** The catalog version when both intentions and temperament extend the memory tool surface. */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT =
+  'open-capabilities-v110';
 
 /** The catalog version a town records, from the founding switches that change its tools. */
 export function openCapabilityCatalogVersion(input: {
   readonly residentMemoryV2?: boolean;
+  readonly residentIntentions?: boolean;
+  readonly residentTemperament?: boolean;
   readonly balanceOfPayments?: boolean;
 }): string {
+  if (input.residentIntentions === true && input.residentTemperament === true)
+    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
+  if (input.residentIntentions === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;
+  if (input.residentTemperament === true)
+    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT;
   if (input.residentMemoryV2 === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2;
   if (input.balanceOfPayments === true) return OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
   return OPEN_CAPABILITY_CATALOG_VERSION;

@@ -6,6 +6,11 @@ import {
   RESIDENT_AGENT_TOOLS_G2,
   RESIDENT_AGENT_TOOLS_G2_V2,
 } from '../residentAgentTools';
+import {
+  G2_RESIDENT_TOOLS_V2_INTENTIONS,
+  G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT,
+  G2_RESIDENT_TOOLS_V2_TEMPERAMENT,
+} from '../residentAgentToolsG2';
 import type { ResidentMemoryPolicy } from '../memory/workingMemory';
 import { plainReference, referenceIndex, TOPIC } from './plainText';
 
@@ -323,13 +328,82 @@ export const RESIDENT_DOSSIER_TOOLS_G2_CHILD_V2: readonly ChatTool[] =
   RESIDENT_DOSSIER_TOOLS_G2_V2.filter((tool) => CHILD_TOOLS_V2.has(tool.name));
 
 /**
+ * resident-intentions-v1 / resident-temperament-v1: gen2+memory-v2 prefixes that extend only
+ * `remember`'s optional fields and append the matching guidance to the system message. Each
+ * combination has its own version; towns without either clause stay on the v2/v11 bytes.
+ */
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS = 'resident-dossier-prompt-g2-v15';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT = 'resident-dossier-prompt-g2-v16';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT =
+  'resident-dossier-prompt-g2-v17';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS =
+  'resident-dossier-prompt-g2-child-v12';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_TEMPERAMENT =
+  'resident-dossier-prompt-g2-child-v13';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS_TEMPERAMENT =
+  'resident-dossier-prompt-g2-child-v14';
+
+const INTENTIONS_GUIDANCE = `
+- Your own intentions have four natural horizons: now 当下, short 短期, medium 中期, long 长期. Keep them with remember (text + horizon, plus optional cuePeople/cuePlace/cueOpportunity/cueTime); they may conflict and several can be active at once. Only an intention whose cue matches this wake's people, place, opportunity or time is recalled to you then, never a full todo list; whether to continue, shelve, mark achieved/failed or abandon it is your decision (remember with intentionId or exact text + status). Nothing in the town decides it for you.`;
+
+const TEMPERAMENT_GUIDANCE = `
+- Your founding temperament is a few gentle phrases from the town's seed, shown beside your committed facts as a starting point, never a score or an order. Who you are and what you value are yours to form through experience; after a major experience you may slowly put one dimension in your own words with remember (temperamentDimension + temperamentWording).`;
+
+function autonomyPrefix(input: {
+  readonly mind: 'light' | undefined;
+  readonly intentions: boolean;
+  readonly temperament: boolean;
+}): {
+  readonly version: string;
+  readonly system: string;
+  readonly tools: readonly ChatTool[];
+  readonly sha256: string;
+} {
+  const { mind, intentions, temperament } = input;
+  const child = mind === 'light';
+  const baseSystem = child
+    ? RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_CHILD_V2
+    : RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_V2;
+  const system = `${baseSystem}${intentions ? INTENTIONS_GUIDANCE : ''}${temperament ? TEMPERAMENT_GUIDANCE : ''}`;
+  const extendedRememberTool = (
+    intentions && temperament
+      ? G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT
+      : intentions
+        ? G2_RESIDENT_TOOLS_V2_INTENTIONS
+        : G2_RESIDENT_TOOLS_V2_TEMPERAMENT
+  ).find((tool) => tool.name === 'remember')!;
+  const baseTools = child ? RESIDENT_DOSSIER_TOOLS_G2_CHILD_V2 : RESIDENT_DOSSIER_TOOLS_G2_V2;
+  const tools = baseTools.map((tool) => (tool.name === 'remember' ? extendedRememberTool : tool));
+  const version = child
+    ? intentions && temperament
+      ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS_TEMPERAMENT
+      : intentions
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS
+        : RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_TEMPERAMENT
+    : intentions && temperament
+      ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT
+      : intentions
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS
+        : RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT;
+  return {
+    version,
+    system,
+    tools,
+    sha256: createHash('sha256').update(JSON.stringify({ system, tools })).digest('hex'),
+  };
+}
+
+/**
  * The shared prefix of a dossier resident in a town with this tool set. memory selects the
- * resident-memory-v2 prefix for gen2 (no notebook); unchanged for gen1 and old towns.
+ * resident-memory-v2 prefix for gen2 (no notebook); autonomy selects the versioned extension
+ * for towns that enabled resident-intentions-v1 and/or resident-temperament-v1. Unchanged for
+ * gen1 and old towns.
  */
 export function dossierPrefix(
   toolSet: 'gen2' | undefined,
   mind?: 'light',
   memory?: ResidentMemoryPolicy,
+  autonomy?: { readonly intentions?: boolean; readonly temperament?: boolean },
 ): {
   readonly version: string;
   readonly system: string;
@@ -344,6 +418,9 @@ export function dossierPrefix(
       sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
     };
   if (memory === 'resident-memory-v2') {
+    const intentions = autonomy?.intentions === true;
+    const temperament = autonomy?.temperament === true;
+    if (intentions || temperament) return autonomyPrefix({ mind, intentions, temperament });
     const [version, system, tools] =
       mind === 'light'
         ? [

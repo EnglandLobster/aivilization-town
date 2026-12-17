@@ -247,7 +247,10 @@ import {
   OPEN_SOCIETY_TOOLS_BY_NAME,
   OPEN_CAPABILITY_CATALOG_VERSION,
   OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
+  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS,
+  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2,
+  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
@@ -883,6 +886,12 @@ export class OpenSocietyRuntime {
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
+    const intentions = g2Enabled(this.manifest, 'resident-intentions-v1');
+    const temperament = g2Enabled(this.manifest, 'resident-temperament-v1');
+    if (intentions && temperament)
+      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
+    if (intentions) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;
+    if (temperament) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT;
     if (g2Enabled(this.manifest, 'resident-memory-v2'))
       return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2;
     return this.manifest.balanceOfPaymentsPolicy === undefined

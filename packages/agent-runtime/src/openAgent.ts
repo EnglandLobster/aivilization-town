@@ -101,6 +101,17 @@ export type OpenAgentPolicy = {
    */
   readonly lifeScheduler?: OpenAgentLifeSchedulerPolicy;
   /**
+   * resident-temperament-v1: deterministic natural-language founding tendencies derived from the
+   * town seed; never a score and never a rule for behavior. Absent: no temperament slice.
+   */
+  readonly temperament?: OpenAgentTemperamentPolicy;
+  /**
+   * resident-intentions-v1: four-horizon intentions in the resident memory log, recalled only by
+   * their person/place/opportunity/time cues; conflicts, shelving and abandoning are allowed.
+   * Absent: no intention interface.
+   */
+  readonly intentions?: OpenAgentIntentionsPolicy;
+  /**
    * bank-capital-distribution-v1 (W5 Wave 0 contract): a bank dividend may not exceed retained
    * earnings. A founding-time town policy, not a resident one. Absent: BC3 alone (W4 behaviour).
    */
@@ -196,6 +207,16 @@ export type OpenAgentPerceptionPolicy = {
 export const LIFE_SCHEDULER_POLICY_VERSION = 'life-scheduler-v1';
 export type OpenAgentLifeSchedulerPolicy = {
   readonly version: typeof LIFE_SCHEDULER_POLICY_VERSION;
+};
+/** `resident-temperament-v1`: deterministic natural-language founding tendencies, read-only. */
+export const RESIDENT_TEMPERAMENT_POLICY_VERSION = 'resident-temperament-v1';
+export type OpenAgentTemperamentPolicy = {
+  readonly version: typeof RESIDENT_TEMPERAMENT_POLICY_VERSION;
+};
+/** `resident-intentions-v1`: four-horizon intentions in the memory log, recalled by cues only. */
+export const RESIDENT_INTENTIONS_POLICY_VERSION = 'resident-intentions-v1';
+export type OpenAgentIntentionsPolicy = {
+  readonly version: typeof RESIDENT_INTENTIONS_POLICY_VERSION;
 };
 /**
  * `stakes-feed-v1` (owner-approved 2026-12-12, architecture §5): the signpost layer widened from
@@ -899,7 +920,11 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
     (policy.perception !== undefined &&
       policy.perception.version !== RESIDENT_PERCEPTION_POLICY_VERSION) ||
     (policy.lifeScheduler !== undefined &&
-      policy.lifeScheduler.version !== LIFE_SCHEDULER_POLICY_VERSION)
+      policy.lifeScheduler.version !== LIFE_SCHEDULER_POLICY_VERSION) ||
+    (policy.temperament !== undefined &&
+      policy.temperament.version !== RESIDENT_TEMPERAMENT_POLICY_VERSION) ||
+    (policy.intentions !== undefined &&
+      policy.intentions.version !== RESIDENT_INTENTIONS_POLICY_VERSION)
   )
     throw new Error('invalid-open-agent-policy');
 }

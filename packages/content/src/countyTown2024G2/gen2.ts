@@ -434,6 +434,12 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // life-scheduler-v1 (2026-12-16): ordinary events merge into regular wake windows, major events
   // may interrupt, ordinary events do not wake a sleeping resident, free wakes state facts only.
   lifeScheduler: { version: 'life-scheduler-v1' },
+  // resident-temperament-v1 (2026-12-16): deterministic natural-language founding tendencies
+  // beside objective identity; no score, no behavior formula.
+  temperament: { version: 'resident-temperament-v1' },
+  // resident-intentions-v1 (2026-12-16): four-horizon intentions in the resident memory log,
+  // surfaced only by person/place/opportunity/time cues; conflicts and shelving are allowed.
+  intentions: { version: 'resident-intentions-v1' },
 };
 
 /**

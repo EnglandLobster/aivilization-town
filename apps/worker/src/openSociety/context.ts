@@ -59,6 +59,7 @@ import { appointmentsContext } from './appointments/appointmentContext';
 import { overheardContext } from './nearby/overheard';
 import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { g2Enabled } from './g2FeatureSelection';
+import { foundingTemperament } from './identity/temperament';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -291,6 +292,15 @@ export function buildOpenResidentContext(
     ...(g2Enabled(manifest, 'resident-memory-v2')
       ? { memoryVersion: 'resident-memory-v2' as const }
       : {}),
+    // resident-temperament-v1: seed-derived natural-language tendencies, separate from objective
+    // identity and never a score; old towns keep the exact context keys and bytes they had.
+    ...(policy.temperament === undefined
+      ? {}
+      : { temperament: foundingTemperament(manifest.seed, actorId) }),
+    // resident-intentions-v1: marks the read/write side for the resident's memory session.
+    ...(policy.intentions === undefined
+      ? {}
+      : { intentionsVersion: 'resident-intentions-v1' as const }),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
     ...(placeMenu === undefined ? {} : { placeMenu }),
     ...(appMenus === undefined ? {} : { appMenus }),

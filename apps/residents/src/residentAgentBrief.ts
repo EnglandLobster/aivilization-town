@@ -170,6 +170,44 @@ export function companyLine(social: unknown, now: unknown): string | undefined {
 }
 
 /**
+ * `resident-temperament-v1`: the founding tendencies as gentle words, beside objective identity.
+ * Only strings from the town's seed-derived slice; never a score and never a rule. Old towns have
+ * no `temperament` key and render the exact same brief bytes.
+ */
+export function temperamentOf(context: Readonly<Record<string, unknown>>):
+  | {
+      readonly risk: string;
+      readonly curiosity: string;
+      readonly material: string;
+      readonly competition: string;
+    }
+  | undefined {
+  const temperament = context.temperament;
+  if (
+    !isObject(temperament) ||
+    temperament.version !== 'resident-temperament-v1' ||
+    typeof temperament.risk !== 'string' ||
+    typeof temperament.curiosity !== 'string' ||
+    typeof temperament.material !== 'string' ||
+    typeof temperament.competition !== 'string'
+  )
+    return undefined;
+  return {
+    risk: temperament.risk,
+    curiosity: temperament.curiosity,
+    material: temperament.material,
+    competition: temperament.competition,
+  };
+}
+
+/** One gentle line of founding tendencies; empty without the temperament slice. */
+export function temperamentBrief(context: Readonly<Record<string, unknown>>): string | undefined {
+  const temperament = temperamentOf(context);
+  if (temperament === undefined) return undefined;
+  return `先天气质（开镇时由镇子的种子给你的一点温和倾向，不是评分，也不是要你照做的命令；你可以在重大经历后按自己的感受慢慢调整）：风险——${temperament.risk} 好奇——${temperament.curiosity} 对钱物——${temperament.material} 与人相较——${temperament.competition}`;
+}
+
+/**
  * The identity brief that opens a conversation (about 600–1,000 characters): name and life stage,
  * home, work, roles, schooling, money, how long in town, household and acquaintances by name.
  */
@@ -202,6 +240,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
       : '';
   const debt =
     'debt' in standing && standing.debt !== undefined ? `，欠款 ${money(standing.debt, unit)}` : '';
+  const temperament = temperamentBrief(context);
   return [
     `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
     ...(capacity === undefined ? [] : [capacity]),
@@ -214,6 +253,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     standing.acquaintancesTotal === 0
       ? '开镇记录里没有你认识的人。'
       : `你认识：${people(standing.acquaintances)}${standing.acquaintancesTotal > standing.acquaintances.length ? ` 等 ${standing.acquaintancesTotal} 人` : ''}。`,
+    ...(temperament === undefined ? [] : [temperament]),
     '以上由镇上已提交的事实生成，不是性格描写；你是谁、想要什么，由你自己决定。',
   ].join('\n');
 }

@@ -13,8 +13,12 @@ import {
 import {
   G2_RESIDENT_TOOLS,
   G2_RESIDENT_TOOLS_V2,
+  G2_RESIDENT_TOOLS_V2_INTENTIONS,
+  G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT,
+  G2_RESIDENT_TOOLS_V2_TEMPERAMENT,
   executeG2Tool,
   g2Call,
+  g2ResidentToolsV2With,
 } from './residentAgentToolsG2';
 import { projectWorkingMemory } from './memory/workingMemory';
 import { createResidentMemorySession } from './memory/memorySession';
@@ -81,6 +85,32 @@ describe('generation-2 resident tools', () => {
       (remember.parameters as { properties: { text: { maxLength?: number } } }).properties.text
         .maxLength,
     ).toBe(120);
+  });
+
+  test('intentions/temperament extend remember fields without adding a tool', () => {
+    const baseNames = G2_RESIDENT_TOOLS_V2.map((tool) => tool.name);
+    for (const variant of [
+      G2_RESIDENT_TOOLS_V2_INTENTIONS,
+      G2_RESIDENT_TOOLS_V2_TEMPERAMENT,
+      G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT,
+      g2ResidentToolsV2With({ intentions: true }),
+    ]) {
+      expect(variant.map((tool) => tool.name)).toEqual(baseNames);
+      expect(variant).toHaveLength(G2_RESIDENT_TOOLS_V2.length);
+    }
+    expect(g2ResidentToolsV2With({})).toBe(G2_RESIDENT_TOOLS_V2);
+    const schemaOf = (tool: (typeof G2_RESIDENT_TOOLS_V2)[number]) =>
+      tool.parameters as { properties: Record<string, unknown>; required?: string[] };
+    const baseRemember = G2_RESIDENT_TOOLS_V2.find((tool) => tool.name === 'remember')!;
+    expect(schemaOf(baseRemember).required).toEqual(['text']);
+    expect(schemaOf(baseRemember).properties).not.toHaveProperty('horizon');
+    const extended = G2_RESIDENT_TOOLS_V2_INTENTIONS.find((tool) => tool.name === 'remember')!;
+    expect(schemaOf(extended).properties).toHaveProperty('intentionId');
+    expect(schemaOf(extended).properties).toHaveProperty('status');
+    expect(schemaOf(extended).properties).toHaveProperty('cueOpportunity');
+    const temperament = G2_RESIDENT_TOOLS_V2_TEMPERAMENT.find((tool) => tool.name === 'remember')!;
+    expect(schemaOf(temperament).properties).toHaveProperty('temperamentDimension');
+    expect(schemaOf(temperament).properties).toHaveProperty('temperamentWording');
   });
 
   test('resident-memory-v2 executes remember/recall locally and refuses note with a hint', async () => {

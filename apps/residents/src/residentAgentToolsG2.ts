@@ -274,6 +274,109 @@ export const G2_RESIDENT_TOOLS_V2: readonly ChatTool[] = G2_RESIDENT_TOOLS.flatM
   if (tool.name === 'wait') return [G2_WAIT_V2_TOOL];
   return [tool];
 });
+
+/**
+ * resident-intentions-v1 / resident-temperament-v1 extend `remember` with optional fields only;
+ * no tool is added and tool names stay the same. Old towns keep `G2_RESIDENT_TOOLS_V2` byte for
+ * byte; a town that enabled either clause gets the variant with just its fields.
+ */
+function rememberToolWith(extensions: {
+  readonly intentions?: boolean;
+  readonly temperament?: boolean;
+}): ChatTool {
+  const intentions = extensions.intentions === true;
+  const temperament = extensions.temperament === true;
+  const properties: Record<string, unknown> = {
+    text: s(
+      `${intentions ? 'One sentence (<=120 chars): a jot, or a new intention. ' : 'One sentence to remember (<=120 chars). '}${intentions || temperament ? 'Omit when only updating an existing intention or revising a temperament line.' : ''}`.trim(),
+      120,
+    ),
+    about: s('Optional: person/place/agreement ID or name', 96),
+    when: s('Optional: a time like 明天 8:00, or a cue like 下次见到他', 60),
+    ...(intentions
+      ? {
+          intentionId: s(
+            'Existing intention ref (I1…) to update, shelve, resume, finish or drop',
+            16,
+          ),
+          horizon: {
+            type: 'string',
+            enum: ['now', 'short', 'medium', 'long'],
+            description:
+              'Intention horizon: now 当下, short 短期, medium 中期 or long 长期 (required for a new intention)',
+          },
+          status: {
+            type: 'string',
+            enum: ['active', 'shelved', 'achieved', 'failed', 'abandoned'],
+            description:
+              'Intention state: active 进行中 (default), shelved 搁置, achieved 已实现, failed 未成, abandoned 放弃; use active with intentionId to resume',
+          },
+          cuePeople: s(
+            'Optional: people IDs or names whose presence reminds you of this intention',
+            160,
+          ),
+          cuePlace: s('Optional: a place ID or name that reminds you of this intention', 96),
+          cueOpportunity: s(
+            'Optional: words naming an opportunity (menu line or pending request) that reminds you',
+            120,
+          ),
+          cueTime: s('Optional: a time like 明天 8:00 or a time cue for this intention', 60),
+        }
+      : {}),
+    ...(temperament
+      ? {
+          temperamentDimension: {
+            type: 'string',
+            enum: ['risk', 'curiosity', 'material', 'competition'],
+            description:
+              'After a major experience only: which founding tendency you want to put in your own words (risk, curiosity, material, competition)',
+          },
+          temperamentWording: s(
+            'Your own gentle sentence for that tendency (<=120 chars); no score or number',
+            120,
+          ),
+        }
+      : {}),
+  };
+  const parts = [
+    "Append one sentence (text, <=120 chars) to today's memory for yourself.",
+    'about names a person, place or agreement (ID or name); unresolved words are kept as written.',
+    'when marks it as a worry, and a time like 明天 8:00 also sets a reminder.',
+  ];
+  if (intentions)
+    parts.push(
+      'To keep an intention (now/short/medium/long, several may conflict): give text + horizon (and optional cuePeople/cuePlace/cueOpportunity/cueTime). To shelf, resume, mark achieved/failed or abandon one, give intentionId (or exact text) + status; nothing is decided for you. A cued intention is only recalled when its cue appears.',
+    );
+  if (temperament)
+    parts.push(
+      'To revise one founding tendency after a major experience, give temperamentDimension + temperamentWording in your own words (no numbers); it stays a gentle phrase, never a score.',
+    );
+  parts.push(
+    'Returns only that it was noted; it is not shown back in this wake and is sorted into your memory when you sleep.',
+  );
+  return {
+    name: 'remember',
+    description: parts.join(' '),
+    parameters: obj(properties, []),
+  };
+}
+
+export function g2ResidentToolsV2With(extensions: {
+  readonly intentions?: boolean;
+  readonly temperament?: boolean;
+}): readonly ChatTool[] {
+  if (extensions.intentions !== true && extensions.temperament !== true)
+    return G2_RESIDENT_TOOLS_V2;
+  const remember = rememberToolWith(extensions);
+  return G2_RESIDENT_TOOLS_V2.map((tool) => (tool.name === 'remember' ? remember : tool));
+}
+
+export const G2_RESIDENT_TOOLS_V2_INTENTIONS = g2ResidentToolsV2With({ intentions: true });
+export const G2_RESIDENT_TOOLS_V2_TEMPERAMENT = g2ResidentToolsV2With({ temperament: true });
+export const G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT = g2ResidentToolsV2With({
+  intentions: true,
+  temperament: true,
+});
 export const G2_V2_TOOL_NAMES: ReadonlySet<string> = new Set(
   G2_RESIDENT_TOOLS_V2.map((t) => t.name),
 );

@@ -55,7 +55,7 @@ import {
   type MemoryBudget,
   type ResidentMemoryPolicy,
 } from '../memory/workingMemory';
-import { personCardsOf } from '../residentAgentBrief';
+import { personCardsOf, temperamentOf } from '../residentAgentBrief';
 import { cutToTokens, estimateTokens } from './tokens';
 
 /**
@@ -219,10 +219,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const memoryV2 =
         options.memory === RESIDENT_MEMORY_V2_VERSION ||
         context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
+      const intentionsOn = context.intentionsVersion === 'resident-intentions-v1';
+      const temperamentOn = temperamentOf(context) !== undefined;
       const prefix = dossierPrefix(
         toolSet,
         child === undefined ? undefined : 'light',
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : options.memory,
+        intentionsOn || temperamentOn
+          ? { intentions: intentionsOn, temperament: temperamentOn }
+          : undefined,
       );
       const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;

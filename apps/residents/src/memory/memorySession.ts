@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { standingOf } from '../residentAgentBrief';
+import { standingOf, temperamentOf } from '../residentAgentBrief';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from '../residentAgentTools';
 import type { TownConnection } from '../townConnection';
 import { appendMemoryEvent, townRoster } from './memoryLog';
 import {
+  applyIntentionCall,
+  INTENTION_HORIZON_LABELS,
+  parseIntentionTemperament,
+} from './intentions';
+import {
   JOT_TEXT_CHARS,
   jotWeight,
+  RESIDENT_INTENTIONS_VERSION,
   RESIDENT_MEMORY_V2_VERSION,
+  type Intention,
+  type TemperamentChange,
   type Jot,
   type JotAbout,
   type ResidentMemoryPolicy,
@@ -220,12 +228,138 @@ export function createResidentMemorySession(input: {
   const nowLabel = atLabelOf(context);
   let nextJotSeq = snapshot.nextJotSeq;
   const remembered = new Map<string, string>();
+  const intentionsOn = context.intentionsVersion === RESIDENT_INTENTIONS_VERSION;
+  const temperamentOn = temperamentOf(context) !== undefined;
+  const intentions: Intention[] = [...(snapshot.intentions ?? [])];
+  let nextIntentionSeq = snapshot.nextIntentionSeq ?? 1;
+  const temperamentChanges: TemperamentChange[] = [...(snapshot.temperamentChanges ?? [])];
 
   const remember = async (
     args: Readonly<Record<string, unknown>>,
     connection: TownConnection,
     invoke: ResidentAgentInvoke,
   ): Promise<ResidentAgentToolOutcome> => {
+    const intentionFields = [
+      'intention',
+      'intentionId',
+      'horizon',
+      'status',
+      'cuePeople',
+      'cuePlace',
+      'cueOpportunity',
+      'cueTime',
+      'cues',
+    ];
+    const hasIntentionField = intentionFields.some(
+      (key) => Object.hasOwn(args, key) && args[key] !== undefined,
+    );
+    const temperamentInput =
+      args.temperament !== undefined
+        ? args.temperament
+        : args.temperamentDimension !== undefined || args.temperamentWording !== undefined
+          ? { dimension: args.temperamentDimension, wording: args.temperamentWording }
+          : undefined;
+    const hasTemperamentField = temperamentInput !== undefined;
+    if (intentionsOn && hasIntentionField) {
+      if (temperamentOn && hasTemperamentField)
+        return {
+          capability: 'memory.remember',
+          ok: false,
+          content: JSON.stringify({
+            ok: false,
+            error:
+              'remember: send either one intention change or one temperament revision per call',
+          }),
+        };
+      const key = `intention:${JSON.stringify([
+        args.intentionId ?? args.id ?? '',
+        args.text ?? args.intention ?? '',
+        args.horizon ?? '',
+        args.status ?? '',
+        args.cuePeople ?? '',
+        args.cuePlace ?? '',
+        args.cueOpportunity ?? '',
+        args.cueTime ?? '',
+      ])}`;
+      const prior = remembered.get(key);
+      if (prior !== undefined) return { capability: 'memory.remember', ok: true, content: prior };
+      const result = applyIntentionCall({
+        args,
+        existing: intentions,
+        nextSeq: nextIntentionSeq,
+        at: nowAt,
+        ...(nowLabel === undefined ? {} : { atLabel: nowLabel }),
+        turnId: input.turnId,
+      });
+      if (!result.ok) {
+        const content = JSON.stringify({ ok: false, error: result.error });
+        return { capability: 'memory.remember', ok: false, content };
+      }
+      if (result.changed && result.event !== undefined) {
+        appendMemoryEvent(input.directory, result.event);
+        const index = intentions.findIndex((entry) => entry.id === result.intention.id);
+        if (index === -1) {
+          intentions.push(result.intention);
+          nextIntentionSeq = Math.max(nextIntentionSeq, result.intention.seq + 1);
+        } else intentions[index] = result.intention;
+      }
+      const cueTime = result.intention.cues?.time;
+      if (
+        result.changed &&
+        cueTime !== undefined &&
+        looksLikeTownTime(cueTime) &&
+        result.intention.status === 'active'
+      ) {
+        try {
+          await invoke(
+            {
+              name: 'schedule.remind',
+              arguments: {
+                atTime: cueTime,
+                text: `${INTENTION_HORIZON_LABELS[result.intention.horizon]}：${result.intention.text}（${cueTime}）`,
+              },
+              requestId: randomUUID(),
+            },
+            connection,
+          );
+        } catch {
+          // the intention stays; a reminder can be set again later
+        }
+      }
+      const content = JSON.stringify({
+        ok: true,
+        message: '记下了',
+        ref: result.intention.id,
+      });
+      remembered.set(key, content);
+      return { capability: 'memory.remember', ok: true, content };
+    }
+    if (temperamentOn && hasTemperamentField) {
+      const key = `temperament:${JSON.stringify(temperamentInput)}`;
+      const prior = remembered.get(key);
+      if (prior !== undefined) return { capability: 'memory.remember', ok: true, content: prior };
+      const parsed = parseIntentionTemperament(temperamentInput);
+      if ('error' in parsed) {
+        return {
+          capability: 'memory.remember',
+          ok: false,
+          content: JSON.stringify({ ok: false, error: parsed.error }),
+        };
+      }
+      const change: TemperamentChange = {
+        type: 'temperament',
+        turnId: input.turnId,
+        at: nowAt,
+        ...(nowLabel === undefined ? {} : { atLabel: nowLabel }),
+        dimension: parsed.dimension,
+        wording: parsed.wording,
+      };
+      appendMemoryEvent(input.directory, change);
+      temperamentChanges.push(change);
+      const content = JSON.stringify({ ok: true, message: '记下了' });
+      remembered.set(key, content);
+      return { capability: 'memory.remember', ok: true, content };
+    }
     const raw = typeof args.text === 'string' ? args.text : '';
     const text = clampJotText(raw);
     if (text === '') {
@@ -404,6 +538,63 @@ export function createResidentMemorySession(input: {
           ...(jot.nature === undefined ? {} : { nature: jot.nature }),
           ...(jot.relatedSeqs === undefined ? {} : { relatedSeqs: jot.relatedSeqs }),
         },
+      });
+    }
+    for (const intention of snapshot.intentions ?? []) {
+      const cueTokens = [
+        ...(intention.cues?.people ?? []),
+        ...(intention.cues?.place === undefined ? [] : [intention.cues.place]),
+        ...(intention.cues?.opportunity === undefined ? [] : [intention.cues.opportunity]),
+        ...(intention.cues?.time === undefined ? [] : [intention.cues.time]),
+      ];
+      const expandedTokens = cueTokens.flatMap((token) => {
+        const name = roster.get(token);
+        if (name !== undefined && name !== token) return [token, name];
+        const found = [...roster].filter(([, value]) => value === token).map(([id]) => id);
+        return [token, ...found];
+      });
+      const haystack = [
+        intention.id,
+        intention.text,
+        intention.horizon,
+        intention.status,
+        INTENTION_HORIZON_LABELS[intention.horizon],
+        ...expandedTokens,
+      ].join('\n');
+      const cuePeopleIds = (intention.cues?.people ?? []).flatMap((token) => {
+        if (roster.has(token)) return [token];
+        const found = [...roster].filter(([, value]) => value === token).map(([id]) => id);
+        return found;
+      });
+      if (
+        !matchTerms(haystack, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))])
+      )
+        continue;
+      if (!matchesPerson(cuePeopleIds, haystack)) continue;
+      if (!matchesPlace(undefined, haystack)) continue;
+      entries.push({
+        at: intention.updatedAt,
+        seq: intention.seq,
+        value: {
+          kind: 'intention',
+          ref: intention.id,
+          horizon: intention.horizon,
+          status: intention.status,
+          text: intention.text,
+          ...(intention.cues === undefined ? {} : { cues: intention.cues }),
+        },
+      });
+    }
+    for (const change of snapshot.temperamentChanges ?? []) {
+      const text = `${change.dimension}：${change.wording}`;
+      if (!matchTerms(text, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))]))
+        continue;
+      if (!matchesPerson(undefined, text)) continue;
+      if (!matchesPlace(undefined, text)) continue;
+      entries.push({
+        at: change.at,
+        seq: 0,
+        value: { kind: 'memory', section: '气质', text },
       });
     }
     const consolidation = snapshot.consolidation;

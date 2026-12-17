@@ -53,7 +53,9 @@ export function readMemoryLog(directory: string): {
         (value.type === 'episode' ||
           value.type === 'checkpoint' ||
           value.type === 'jot' ||
-          value.type === 'consolidation')
+          value.type === 'consolidation' ||
+          value.type === 'intention' ||
+          value.type === 'temperament')
       )
         events.push(value as MemoryEvent);
       else skipped++;

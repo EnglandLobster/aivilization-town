@@ -53,6 +53,12 @@ import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society
  * - `memory` (`resident-memory-v2`): the resident memory read/write contract (scenario dossier,
  *   append-only remember/recall, sleep consolidation). A definition without the clause keeps the
  *   old notebook and memory-continuity-v1; old archives replay unchanged.
+ * - `temperament` (`resident-temperament-v1`): deterministic natural-language founding tendencies
+ *   from the town seed, read-only beside objective identity; never a numeric score or a behavior
+ *   rule. The resident may slowly revise one dimension in their own words after major experience.
+ * - `intentions` (`resident-intentions-v1`): four-horizon intentions kept in the resident's own
+ *   memory log with clear cues (people, place, opportunity, time); only cued intentions surface
+ *   on waking, and the resident alone continues, shelves, records failure or abandons them.
  */
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
@@ -610,6 +616,19 @@ export type Gen2Terms = {
    * objective facts without prescribing a task.
    */
   readonly lifeScheduler?: { readonly version: 'life-scheduler-v1' };
+  /**
+   * `resident-temperament-v1`: a resident's founding tendencies (risk, curiosity, material ease,
+   * competitiveness) as gentle natural-language phrases derived only from the town seed and the
+   * resident id. Never a score or a rule; objective identity stays untouched.
+   */
+  readonly temperament?: { readonly version: 'resident-temperament-v1' };
+  /**
+   * `resident-intentions-v1`: multi-horizon intentions (now, short, medium, long) in the same
+   * memory log as wishes and prospective memory. Conflicts, shelving, failure and abandoning are
+   * all allowed; cues (person, place, opportunity, time) decide what is recalled on a wake, never
+   * an engine verdict.
+   */
+  readonly intentions?: { readonly version: 'resident-intentions-v1' };
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -644,6 +663,8 @@ export const GEN2_TERM_CLAUSES = [
   'recurringPayments',
   'perception',
   'lifeScheduler',
+  'temperament',
+  'intentions',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -887,6 +908,15 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.lifeScheduler !== undefined) {
     if (!isRecord(terms.lifeScheduler) || terms.lifeScheduler.version !== 'life-scheduler-v1')
       throw new Error('lifeScheduler:version');
+  }
+  if (terms.temperament !== undefined) {
+    if (!isRecord(terms.temperament) || terms.temperament.version !== 'resident-temperament-v1')
+      throw new Error('temperament:version');
+  }
+  if (terms.intentions !== undefined) {
+    if (!isRecord(terms.intentions) || terms.intentions.version !== 'resident-intentions-v1')
+      throw new Error('intentions:version');
+    if (terms.memory === undefined) throw new Error('intentions:needs-memory');
   }
   const o = terms.opening;
   if (o !== undefined) {

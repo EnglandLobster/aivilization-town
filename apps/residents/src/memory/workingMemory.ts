@@ -185,7 +185,76 @@ export type Consolidation =
       readonly reason: string;
     });
 
-export type MemoryEvent = Episode | Checkpoint | Jot | Consolidation;
+/**
+ * resident-intentions-v1: four natural horizons and the states an intention may take. Several
+ * intentions may conflict and coexist; nothing in the engine resolves a conflict, changes a
+ * status, or scores an intention. The resident alone decides.
+ */
+export const RESIDENT_INTENTIONS_VERSION = 'resident-intentions-v1';
+export const INTENTION_HORIZONS = ['now', 'short', 'medium', 'long'] as const;
+export type IntentionHorizon = (typeof INTENTION_HORIZONS)[number];
+export const INTENTION_STATUSES = ['active', 'shelved', 'achieved', 'failed', 'abandoned'] as const;
+export type IntentionStatus = (typeof INTENTION_STATUSES)[number];
+export type IntentionCues = {
+  /** People ids or names whose presence recalls the intention. */
+  readonly people?: readonly string[];
+  /** A place id or name whose arrival recalls the intention. */
+  readonly place?: string;
+  /** Words naming an opportunity seen in this wake's menu or pending requests. */
+  readonly opportunity?: string;
+  /** A town time or cue phrase; a town time also sets a best-effort reminder. */
+  readonly time?: string;
+};
+export type Intention = {
+  /** I<seq>, stable for the life of the log entry. */
+  readonly id: string;
+  readonly seq: number;
+  readonly text: string;
+  readonly horizon: IntentionHorizon;
+  readonly status: IntentionStatus;
+  readonly cues?: IntentionCues;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+};
+export type IntentionAction =
+  | 'set'
+  | 'revise'
+  | 'shelve'
+  | 'resume'
+  | 'achieve'
+  | 'fail'
+  | 'abandon';
+/** One intention change; the payload carries the whole intention after the change for replay. */
+export type IntentionEvent = {
+  readonly type: 'intention';
+  readonly turnId: string;
+  readonly at: number;
+  readonly atLabel?: string;
+  readonly action: IntentionAction;
+  readonly intention: Intention;
+};
+
+/** resident-temperament-v1: the four natural-language temperament dimensions. */
+export const RESIDENT_TEMPERAMENT_VERSION = 'resident-temperament-v1';
+export const TEMPERAMENT_DIMENSIONS = ['risk', 'curiosity', 'material', 'competition'] as const;
+export type TemperamentDimension = (typeof TEMPERAMENT_DIMENSIONS)[number];
+/** A resident's own slow revision of one temperament phrase (natural language, no score). */
+export type TemperamentChange = {
+  readonly type: 'temperament';
+  readonly turnId: string;
+  readonly at: number;
+  readonly atLabel?: string;
+  readonly dimension: TemperamentDimension;
+  readonly wording: string;
+};
+
+export type MemoryEvent =
+  | Episode
+  | Checkpoint
+  | Jot
+  | Consolidation
+  | IntentionEvent
+  | TemperamentChange;
 
 export const CONSOLIDATION_SELF_CHARS = 300;
 export const CONSOLIDATION_PERSON_CHARS = 150;
@@ -208,12 +277,23 @@ export type WorkingMemory = {
   readonly consolidation: Consolidation | undefined;
   /** When the latest consolidation attempt (accepted or rejected) ran, if any. */
   readonly consolidationAt: number | undefined;
+  /**
+   * resident-intentions-v1: current snapshot of each intention, oldest first. Absent when the log
+   * has no intention events (old archives keep exactly the keys they had).
+   */
+  readonly intentions?: readonly Intention[];
+  readonly nextIntentionSeq?: number;
+  /** resident-temperament-v1: slow revisions in log order. Absent when none exist. */
+  readonly temperamentChanges?: readonly TemperamentChange[];
 };
 
 /** The memory a log holds: the last checkpoint, the episodes and the jots, each turn/seq once. */
 export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMemory {
   const byTurn = new Map<string, Episode>();
   const byJot = new Map<number, Jot>();
+  const intentionsById = new Map<string, Intention>();
+  const temperamentChanges: TemperamentChange[] = [];
+  let hasIntention = false;
   let checkpoint: Checkpoint | undefined;
   let consolidation: Consolidation | undefined;
   let consolidationAt: number | undefined;
@@ -225,10 +305,17 @@ export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMem
     } else if (event.type === 'consolidation') {
       consolidationAt = event.at;
       if (event.accepted) consolidation = event;
+    } else if (event.type === 'intention') {
+      hasIntention = true;
+      if (event.intention !== undefined && typeof event.intention.id === 'string')
+        intentionsById.set(event.intention.id, event.intention);
+    } else if (event.type === 'temperament') {
+      temperamentChanges.push(event);
     } else if (checkpoint === undefined || event.through >= checkpoint.through) checkpoint = event;
   }
   const episodes = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
   const jots = [...byJot.values()].sort((a, b) => a.seq - b.seq);
+  const intentions = [...intentionsById.values()].sort((a, b) => a.seq - b.seq);
   const through = Math.max(
     checkpoint?.through ?? 0,
     consolidation?.accepted === true ? consolidation.through : 0,
@@ -242,6 +329,13 @@ export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMem
     nextJotSeq: (jots.at(-1)?.seq ?? 0) + 1,
     consolidation,
     consolidationAt,
+    ...(hasIntention
+      ? {
+          intentions,
+          nextIntentionSeq: (intentions.at(-1)?.seq ?? 0) + 1,
+        }
+      : {}),
+    ...(temperamentChanges.length === 0 ? {} : { temperamentChanges }),
   };
 }
 

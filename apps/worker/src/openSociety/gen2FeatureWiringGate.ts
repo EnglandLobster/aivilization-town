@@ -930,6 +930,64 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'resident-temperament-v1',
+    wave: 'g2',
+    summary:
+      'Founding temperament: seed-derived natural-language tendencies injected beside objective identity; no scores and no behavior formula.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/identity/temperament.ts',
+        pattern: /export function foundingTemperament/u,
+        note: 'temperament.ts derives gentle natural-language tendencies deterministically from seed + resident id',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /foundingTemperament\(/u,
+        note: 'context.ts injects the temperament slice only when the town enabled resident-temperament-v1',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/residentAgentBrief.ts',
+        pattern: /resident-temperament-v1/u,
+        note: 'residentAgentBrief.ts renders the gentle tendencies separately from committed identity facts',
+      },
+    ],
+  },
+  {
+    feature: 'resident-intentions-v1',
+    wave: 'g2',
+    summary:
+      'Multi-horizon intentions in the resident memory log, recalled only by person/place/opportunity/time cues; conflicts, shelving, failure and abandoning are allowed.',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/context.ts',
+        pattern: /resident-intentions-v1/u,
+        note: 'context.ts marks resident-intentions-v1 towns for the memory session and dossier',
+      },
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /G2_RESIDENT_TOOLS_V2_INTENTIONS/u,
+        note: 'residentAgentToolsG2.ts extends remember with optional intention fields without adding a tool',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/memory/intentions.ts',
+        pattern: /export function applyIntentionCall/u,
+        note: 'intentions.ts keeps the four-horizon state machine and cue matching pure',
+      },
+      {
+        kind: 'runtime-hook',
+        file: DOSSIER_FILE,
+        pattern: /sceneIntentionLines/u,
+        note: 'dossier.ts renders only cued intentions for resident-intentions-v1 towns',
+      },
+    ],
+  },
+  {
     feature: 'town-voice-v1',
     wave: 'g2',
     summary:

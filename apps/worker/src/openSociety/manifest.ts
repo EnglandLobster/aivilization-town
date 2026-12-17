@@ -192,8 +192,12 @@ import {
   type OpenAgentStakesFeedPolicy,
   type OpenAgentPerceptionPolicy,
   type OpenAgentLifeSchedulerPolicy,
+  type OpenAgentTemperamentPolicy,
+  type OpenAgentIntentionsPolicy,
   RESIDENT_PERCEPTION_POLICY_VERSION,
   LIFE_SCHEDULER_POLICY_VERSION,
+  RESIDENT_TEMPERAMENT_POLICY_VERSION,
+  RESIDENT_INTENTIONS_POLICY_VERSION,
   type OpenAgentTieredHistoryPolicy,
   BANK_DISTRIBUTION_POLICY_VERSION,
   BODY_INPUT_TOLERANCE_V2,
@@ -1579,6 +1583,10 @@ export function createOpenSocietyManifest(input: {
     gen2?.perception === undefined ? undefined : { version: RESIDENT_PERCEPTION_POLICY_VERSION };
   const lifeSchedulerPolicy: OpenAgentLifeSchedulerPolicy | undefined =
     gen2?.lifeScheduler === undefined ? undefined : { version: LIFE_SCHEDULER_POLICY_VERSION };
+  const temperamentPolicy: OpenAgentTemperamentPolicy | undefined =
+    gen2?.temperament === undefined ? undefined : { version: RESIDENT_TEMPERAMENT_POLICY_VERSION };
+  const intentionsPolicy: OpenAgentIntentionsPolicy | undefined =
+    gen2?.intentions === undefined ? undefined : { version: RESIDENT_INTENTIONS_POLICY_VERSION };
   const balanceOfPaymentsPolicy = enabledPolicy(
     input.balanceOfPayments,
     BALANCE_OF_PAYMENTS_POLICY,
@@ -1686,6 +1694,8 @@ export function createOpenSocietyManifest(input: {
       ...(stakesFeedPolicy ? { stakesFeed: stakesFeedPolicy } : {}),
       ...(perceptionPolicy ? { perception: perceptionPolicy } : {}),
       ...(lifeSchedulerPolicy ? { lifeScheduler: lifeSchedulerPolicy } : {}),
+      ...(temperamentPolicy ? { temperament: temperamentPolicy } : {}),
+      ...(intentionsPolicy ? { intentions: intentionsPolicy } : {}),
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
@@ -1956,6 +1966,8 @@ export function createOpenSocietyManifest(input: {
       context: 'open-agent-context-v1',
       capabilityCatalog: openCapabilityCatalogVersion({
         residentMemoryV2: enabledG2FeaturesOf(definition).includes('resident-memory-v2'),
+        residentIntentions: enabledG2FeaturesOf(definition).includes('resident-intentions-v1'),
+        residentTemperament: enabledG2FeaturesOf(definition).includes('resident-temperament-v1'),
         balanceOfPayments: balanceOfPaymentsPolicy !== undefined,
       }),
       cognition: cognitionVersion,

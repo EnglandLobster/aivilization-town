@@ -9,6 +9,8 @@ import {
   type WorkingMemory,
 } from '../memory/workingMemory';
 import { citationRefs, isUncertain, provenanceTag } from '../memory/provenance';
+import { applyTemperamentChanges } from '../memory/temperament';
+import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 
@@ -637,6 +639,7 @@ const V2_PROMISE_LINE_TOKENS = 64;
 const V2_PLACE_LINE_TOKENS = 40;
 const V2_WORRY_LINE_TOKENS = 36;
 const V2_RECALL_LINE_TOKENS = 44;
+const V2_INTENTION_LINE_TOKENS = 42;
 
 const firstSentence = (text: string): string => {
   const single = oneLine(text);
@@ -1588,6 +1591,21 @@ function sceneRecallLines(
   return lines;
 }
 
+/**
+ * resident-intentions-v1: only the active intentions whose person/place/opportunity/time cue
+ * matches this wake's own facts. The full set is never listed as a todo list; a resident who
+ * wants another looks it up with recall, and decides alone to continue, shelve or drop it.
+ */
+function sceneIntentionLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+): string[] {
+  if (context.intentionsVersion !== 'resident-intentions-v1') return [];
+  return triggeredIntentions(input.memory?.intentions, context).map((entry) =>
+    cutToTokens(`[${entry.intention.id}] ${intentionLine(entry)}`, V2_INTENTION_LINE_TOKENS),
+  );
+}
+
 type V2Section = { readonly title: string; readonly lines: readonly string[] };
 type FittedV2 = {
   readonly text: string;
@@ -1779,7 +1797,9 @@ export function renderDossierV2(
   budget: number,
   input: DossierV2Input = {},
 ): RenderedPart {
-  const identity = identityBrief(context);
+  const identity = identityBrief(
+    applyTemperamentChanges(context, input.memory?.temperamentChanges),
+  );
   const perception = perceptionLines(context);
   const base = renderPart(
     dedupeSections(
@@ -1876,6 +1896,10 @@ export function renderDossierV2(
       title: '【想起旧事】',
       lines: unique(sceneRecallLines(context, input, sections, placeLines)),
     },
+    {
+      title: '【此刻想起】（线索碰到才提醒；去留由你定）',
+      lines: unique(sceneIntentionLines(context, input)),
+    },
   ].filter((section) => section.lines.length > 0);
   const scene = fitV2Sections(sceneSections, sceneBudget, [
     V2_PEOPLE_LINE_TOKENS,
@@ -1883,6 +1907,7 @@ export function renderDossierV2(
     V2_PLACE_LINE_TOKENS,
     V2_WORRY_LINE_TOKENS,
     V2_RECALL_LINE_TOKENS,
+    V2_INTENTION_LINE_TOKENS,
   ]);
   const memoryParts = [resident, scene].filter((part) => part.text !== '');
   const memoryText = memoryParts.map((part) => part.text).join(sepText);

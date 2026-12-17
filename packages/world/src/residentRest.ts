@@ -56,6 +56,8 @@ export function handleElapsedSleep(input: {
   const state = input.projection.residentRest;
   if (!state) return rejectCommand(input, 'AgentSleep', 'resident-rest-not-enabled');
   const agent = resolveCommandAgent(input.projection, input.command);
+  if (input.projection.transitByAgent?.[agent.agentId] !== undefined)
+    return rejectCommand(input, 'AgentSleep', 'agent-in-transit');
   const parsed = parsePayload(() => assertAgentSleepPayload(input.command.payload));
   if (parsed.status === 'invalid') return rejectCommand(input, 'AgentSleep', parsed.reason);
   const cap = resolveRecoveryMaximum({

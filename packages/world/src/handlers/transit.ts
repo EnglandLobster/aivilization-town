@@ -53,6 +53,8 @@ export function planCrossDistrictRide(input: {
   if (agent === undefined) return { accepted: false, reason: 'transit:unknown-rider' };
   if (input.projection.transitByAgent?.[input.riderId] !== undefined)
     return { accepted: false, reason: 'transit:rider-travelling' };
+  if (input.projection.residentRest?.activeByActor[input.riderId] !== undefined)
+    return { accepted: false, reason: 'transit:rider-resting' };
   const riderDistrict =
     agent.locationId === null ? undefined : plan.placeDistricts[agent.locationId];
   const riderAreaId = Object.entries(plan.areaDistricts).find(
@@ -179,6 +181,7 @@ export function planCrossDistrictDeparture(input: {
       agent !== undefined &&
       agent.locationId === from &&
       input.projection.transitByAgent?.[ride.riderId] === undefined &&
+      input.projection.residentRest?.activeByActor[ride.riderId] === undefined &&
       rideSeconds > 0;
     if (!boards) {
       missed.push(ride.rideId);

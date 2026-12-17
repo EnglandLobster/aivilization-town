@@ -94,6 +94,8 @@ import {
   resolveTownDayPhase,
   SOCIAL_RELATION_DECAY_POLICY_VERSION,
   settlePublicBudget,
+  progressResidentRest,
+  interruptResidentRest,
   resolveRecruitmentCycle,
   type EducationSystemPolicy,
   type EducationLevel,
@@ -287,22 +289,92 @@ function foldedProjection(
     events.reduce((folded, event) => applyWorldEventPrecisely(folded, event), projection),
   );
 }
-function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput): WorldEvent[] {
-  if (input.stochasticIllness !== undefined) {
-    assertValidStochasticIllnessPolicy(input.stochasticIllness);
+/**
+ * Legacy journals (before cross-district boarding refused resting riders) could leave an active
+ * rest session recorded at one place while its actor already had a journey that arrives at
+ * another. The physical-housing evidence rule correctly refuses that overlap, so a resumed journal
+ * closes the stale rest at the clock it is resumed from before time advances; new advances cannot
+ * create the overlap. The interruption is an ordinary `ResidentRestSessionChanged` fact, not a
+ * silent field repair.
+ */
+function repairLegacyRestTravelConflict(input: AdvanceSimulationTimeInput): {
+  readonly events: readonly WorldEvent[];
+  readonly projection: WorldProjection;
+} {
+  if (!input.projection.physicalHousingRest || !input.projection.residentRest) {
+    return { events: [], projection: input.projection };
   }
-  const payload = assertAdvanceSimulationTimePayload(input.command.payload);
+  let projection = input.projection;
+  const events: WorldEvent[] = [];
+  const actorIds = Object.keys(projection.residentRest!.activeByActor).sort();
+  for (const actorId of actorIds) {
+    const id = projection.residentRest!.activeByActor[actorId];
+    if (id === undefined) continue;
+    const session = projection.residentRest!.sessions[id];
+    if (session === undefined || session.status !== 'active') continue;
+    const agent = projection.agents[actorId];
+    const transit = projection.transitByAgent?.[actorId];
+    const conflict =
+      (agent !== undefined && agent.locationId !== session.locationId) ||
+      (transit !== undefined && transit.toLocationId !== session.locationId);
+    if (!conflict) continue;
+    let current = session;
+    if (current.settledAt < projection.clock.now) {
+      const progressed = progressResidentRest(projection.residentRest!, id, projection.clock.now);
+      if (!progressed.accepted) throw Error(progressed.reason);
+      for (const event of progressed.events) {
+        const next = makeEvent(input, events.length, 'ResidentRestSessionChanged', {
+          previousRevision: event.previousRevision,
+          session: event.session,
+        });
+        projection = applyWorldEvent(projection, next);
+        events.push(next);
+      }
+      current = projection.residentRest!.sessions[id]!;
+    }
+    if (current.status !== 'active') continue;
+    const stopped = interruptResidentRest({
+      state: projection.residentRest!,
+      actorId,
+      id,
+      expectedRevision: current.revision,
+      at: projection.clock.now,
+    });
+    if (!stopped.accepted) throw Error(stopped.reason);
+    for (const event of stopped.events) {
+      const next = makeEvent(input, events.length, 'ResidentRestSessionChanged', {
+        previousRevision: event.previousRevision,
+        session: event.session,
+      });
+      projection = applyWorldEvent(projection, next);
+      events.push(next);
+    }
+  }
+  return { events, projection };
+}
+function handleAdvanceSimulationTimeInterval(
+  commandInput: AdvanceSimulationTimeInput,
+): WorldEvent[] {
+  if (commandInput.stochasticIllness !== undefined) {
+    assertValidStochasticIllnessPolicy(commandInput.stochasticIllness);
+  }
+  const payload = assertAdvanceSimulationTimePayload(commandInput.command.payload);
+  const originalProjection = commandInput.projection;
+  const repair = repairLegacyRestTravelConflict(commandInput);
+  const input: AdvanceSimulationTimeInput =
+    repair.events.length === 0 ? commandInput : { ...commandInput, projection: repair.projection };
   const previous = input.projection.clock;
   const next = advanceClock(previous, payload.deltaMs);
   assertPhysicalHousingTimeInterval(input.projection, previous.now, next.now);
-  const events: WorldEvent[] = [
-    makeEvent(input, 0, 'SimulationTimeAdvanced', {
+  const events: WorldEvent[] = [...repair.events];
+  events.push(
+    makeEvent(input, events.length, 'SimulationTimeAdvanced', {
       previous: { ...previous },
       next: { ...next },
       deltaMs: payload.deltaMs,
       socialRelationDecayPolicyVersion: SOCIAL_RELATION_DECAY_POLICY_VERSION,
     }),
-  ];
+  );
   appendCompletedTravelArrivals({ input, events, nextSimulationTime: next.now });
   appendDueBulletinEvents({ input, events, nextSimulationTime: next.now });
   appendPetitionExpiryEvents({ input, events, nextSimulationTime: next.now });
@@ -360,7 +432,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   // precede them in this command (most importantly PublicBudgetSpent). Keeping
   // the command's original projection here lets a later tax payload resurrect
   // a stale treasury value even though replay applies the budget event first.
-  const projectionBeforeEnterprise = foldedProjection(input.projection, events);
+  const projectionBeforeEnterprise = foldedProjection(originalProjection, events);
   if (!input.projection.residentLabor)
     appendEnterpriseLifecycleEvents({
       command: input.command,
@@ -398,7 +470,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   // This is the in-command read model: dividends, enterprise closures, public
   // spending, arrivals, and other earlier facts must affect later charges,
   // credit collection, pensions, and subsidies exactly as replay order does.
-  const preSettlementProjection = foldedProjection(input.projection, events);
+  const preSettlementProjection = foldedProjection(originalProjection, events);
   // Travel arrivals are also emitted above, but residential settlement
   // deliberately segments the interval at each arrivesAt. Keep the interval's
   // starting location/transit view while carrying every other evolved field

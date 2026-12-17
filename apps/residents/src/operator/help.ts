@@ -9,6 +9,8 @@ import { interveneCommand } from './intervene';
 import { replayBenchCommand } from './replayBench';
 import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
+import { memoryExamV2Command } from './memoryExamV2';
+import { diversityReportCommand } from './diversityReport';
 import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
@@ -53,6 +55,8 @@ export const OPERATOR_HELP =
     ...replayBenchCommand.help,
     ...decisionTraceCommand.help,
     ...ablationBenchCommand.help,
+    ...memoryExamV2Command.help,
+    ...diversityReportCommand.help,
     ...interveneCommand.help,
     ...labCommand.help,
     ...experimentCommand.help,

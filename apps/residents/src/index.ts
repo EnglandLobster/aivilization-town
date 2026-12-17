@@ -30,3 +30,5 @@ export * from './gen2LoopAudit';
 export * from './multiTownAcceptance';
 export * from './decisionTrace';
 export * from './ablationBench';
+export * from './memoryExamV2';
+export * from './diversityReport';

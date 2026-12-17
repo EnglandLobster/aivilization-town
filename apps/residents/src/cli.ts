@@ -90,6 +90,8 @@ const OUT_COMMANDS: readonly string[] = [
   'replay-bench',
   'decision-trace',
   'ablation-bench',
+  'memory-exam-v2',
+  'diversity-report',
   'lab',
 ];
 
@@ -143,7 +145,7 @@ async function main() {
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-or-lab',
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-or-lab',
     );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&

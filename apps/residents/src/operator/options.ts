@@ -38,6 +38,9 @@ export const OPERATOR_OPTIONS = {
   // replay-bench: the resident memory policy the current code runs with.
   memory: { type: 'string' },
   'at-ms': { type: 'string' },
+  // memory-exam-v2: scenario selection; diversity-report: observation window in days.
+  scenario: { type: 'string' },
+  days: { type: 'string' },
   'keep-work': { type: 'boolean' },
   digest: { type: 'boolean' },
   json: { type: 'boolean' },

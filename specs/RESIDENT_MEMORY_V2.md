@@ -14,10 +14,10 @@
   记忆日志行为逐字节不变，继续走 `resident-cognition-v2` 笔记本和 `memory-continuity-v1` 六栏检查点。
 - 打开后能力目录记为 `open-capabilities-v107`
   （`OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2`），提示词版本为
-  `resident-dossier-prompt-g2-v14`（儿童 `...-v11`），简报版本 `resident-dossier-v4`。
+  `resident-dossier-prompt-g2-v18`（儿童 `...-v11`），简报版本 `resident-dossier-v4`。
 - 运行设置 `memory` 也可显式选 `resident-memory-v2`（`apps/residents/src/residentDriver.ts`）；实验时
   可用 `off` 或旧策略做对照。开关不开就不改旧档的任何字节。
-- 统一接续主路径（`createResidentAgentDriver`）的提示词版本升为 `resident-agent-prompt-v25`；v2 的
+- 统一接续主路径（`createResidentAgentDriver`）的提示词版本升为 `resident-agent-prompt-v26`；v2 的
   系统提示词如实写“你在这座镇上生活”，不再用假扮框架，并显式按六层组织上下文。`dossier-v1` 只保留
   为旧档回放/分叉的历史兼容模式（冷读默认 8k、上界 16k 不再适用于新镇），CLI 帮助里也已标明。
 

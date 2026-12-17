@@ -1,6 +1,11 @@
 import { isAgentOnOutwork, isResidentPresent } from '@aivilization/world';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import type {
+  OpenSocietyEffects,
+  OpenSocietyManifest,
+  OpenSocietyState,
+  ResidentRuntimeState,
+} from '../types';
 import type { BodyIntent, BodyStopReason } from './bodyTypes';
 import {
   bodyPolicyOf,
@@ -16,6 +21,7 @@ import { residentBusyUntil, isAttentionWake } from '../attention';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../journal';
 import { bookedCityRide } from './cityLines';
+import { handBackHabit, isHabitExceptionReason } from '../routines/habitHandback';
 
 /**
  * The runtime services a body executor needs. It is the same ordinary `invoke` a resident uses,
@@ -368,9 +374,11 @@ function stopReason(error: string): BodyStopReason {
   if (
     error.includes('no-own-stock') ||
     error.includes('out-of-stock') ||
+    error.includes('counter-shelf-empty') ||
     error.includes('holds-these')
   )
     return 'out-of-stock';
+  if (error.includes('offer-unavailable-or-revised')) return 'state-drifted';
   if (
     error.includes('price') ||
     error.includes('min-currency-out') ||
@@ -428,20 +436,43 @@ function commitFinal(
     : Number.POSITIVE_INFINITY;
   const nextWakeAt = Math.min(attention, Math.max(now, busyUntil));
   const wakeReason = kind === 'completed' ? 'body-completed' : `body-stopped:${reason}`;
+  let nextResident: ResidentRuntimeState = {
+    ...resident,
+    nextWakeAt,
+    wakeReason,
+    body: bodyStateWithIntent(resident.body, intent),
+  };
+  // habit-v3: a buy habit stopped by a counter's price, shelf or the account balance does not wait
+  // for the next checkpoint or the end of an activity. The stop, its facts and an immediate wake
+  // are one durable commit, so the resident decides whether to change the habit or act otherwise.
+  const stoppedLeg = intent.legs[intent.leg];
+  const routineOrigin = intent.origin.kind === 'routine' ? intent.origin : undefined;
+  if (
+    kind === 'stopped' &&
+    routineOrigin !== undefined &&
+    ports.state.habitTerms?.version === 'habit-v3' &&
+    ports.state.interrupts !== undefined &&
+    isHabitExceptionReason(reason) &&
+    stoppedLeg?.kind === 'buy-counter'
+  ) {
+    const exact = intent.bound[intent.leg]?.exact ?? {};
+    const good = typeof exact.commodity === 'string' ? exact.commodity : undefined;
+    nextResident = handBackHabit(nextResident, ports.state.interrupts, ports.manifest, {
+      routineId: routineOrigin.routineId,
+      occurrence: routineOrigin.occurrence,
+      reason,
+      at: now,
+      activeTurn: resident.wakeReason === 'turn-active',
+      ...(good === undefined ? {} : { good }),
+      ...(stoppedLeg.supplierId === undefined ? {} : { supplierId: stoppedLeg.supplierId }),
+      facts: intent.stop?.facts ?? {},
+    });
+  }
   ports.commit(
     actorId,
     `${requestId}-final`,
     `body.${kind}`,
-    {
-      residents: [
-        {
-          ...resident,
-          nextWakeAt,
-          wakeReason,
-          body: bodyStateWithIntent(resident.body, intent),
-        },
-      ],
-    },
+    { residents: [nextResident] },
     { intentId: intent.id, status: intent.status, reason },
   );
 }

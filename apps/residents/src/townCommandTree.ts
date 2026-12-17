@@ -11,11 +11,11 @@ import { argumentList, isOptional, READ_GUIDE_TOOL } from './commandForms';
 /**
  * The capability catalog as one command tree for the native agent's `town` tool: area → group →
  * operation, three levels, each with help, read the way a model reads a command-line program
- * (`git --help`, `git remote --help`, `git remote add …`). Areas and groups come from the guide's
- * map of town life (`CLI_GUIDE_AREAS`), operations from the catalog, in catalog order; every
- * capability is at exactly one path. Help is plain text in the conventional layout of command
- * help; nothing is ranked or hidden. A tree grows by one lookup per level, so it keeps working at
- * any catalog size.
+ * (`git --help`, `git remote --help`, `git remote add …`). Areas are the 11 stable action groups
+ * from the guide (`CLI_GUIDE_AREAS`), groups are the concrete command groups, operations come
+ * from the catalog, in catalog order; every capability is at exactly one path. Help is plain text
+ * in the conventional layout of command help; nothing is ranked or hidden. A tree grows by one
+ * lookup per level, so it keeps working at any catalog size.
  */
 
 export type TreeOperation = {
@@ -213,7 +213,8 @@ const TOWN_COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'work production create': 'production create',
   'messages unread': 'messages list',
   'agreements list': 'household agreements',
-  organization: 'organizations',
+  organization: 'manage',
+  organizations: 'manage',
 };
 export function prepareTownCommand(command: string): {
   readonly command: string;

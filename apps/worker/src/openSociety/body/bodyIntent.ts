@@ -220,6 +220,8 @@ function inspect(
       // habit-v2: optional tolerance (the town decides at the step whether it allows one).
       if ('maxUnitPrice' in leg && !isPositive(leg.maxUnitPrice)) invalid('maxUnitPrice');
       if ('orSamePlace' in leg && typeof leg.orSamePlace !== 'boolean') invalid('orSamePlace');
+      if ('supplierId' in leg && leg.supplierId !== undefined && !isId(leg.supplierId))
+        invalid('supplierId');
       break;
     case 'deliver':
       needString('orderId');
@@ -350,7 +352,10 @@ export function resolvePlaceWritten(
   if (raw === '') return undefined;
   const ids = Object.keys(locations).sort((a, b) => a.localeCompare(b, 'en'));
   const label = (id: string) => `${locations[id]?.name ?? id}（${id}）`;
-  if (/\bg2-r\d+\b/iu.test(raw))
+  if (
+    /\bg2-r\d+\b/iu.test(raw) &&
+    !residents.some((person) => person.id.toLowerCase() === raw.toLowerCase())
+  )
     return {
       kind: 'unknown',
       ids: [],

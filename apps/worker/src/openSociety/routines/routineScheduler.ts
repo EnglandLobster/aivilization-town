@@ -11,6 +11,7 @@ import { digest } from '../journal';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { dailyAt, dayIndexAt, parseClockMinutes, routineDayLength } from './routineSpec';
 import { bodyPolicyOf, submitBodyIntent } from '../body/bodyContract';
+import { handBackHabit, isHabitExceptionReason } from './habitHandback';
 
 /**
  * `resident-routines-v1` occurrence compiler and scheduler.
@@ -326,6 +327,7 @@ export function compileOccurrence(
       maxTotal: spec.maxUnitPrice * quantity,
       maxUnitPrice: spec.maxUnitPrice,
       orSamePlace: spec.orSamePlace,
+      ...(spec.supplierId === undefined ? {} : { supplierId: spec.supplierId }),
     });
   } else if (spec.kind === 'watch') {
     return { skipped: 'signal-only' };
@@ -534,13 +536,38 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       occurrence.key,
       occurrence.validUntil,
     );
+    const habitV3 = working.habitTerms?.version === 'habit-v3';
+    const handbackOnException = (
+      base: ResidentRuntimeState,
+      reason: string,
+      facts: Readonly<Record<string, unknown>>,
+    ): ResidentRuntimeState => {
+      const policy = working.interrupts;
+      if (
+        !habitV3 ||
+        routine.spec.kind !== 'buy' ||
+        policy === undefined ||
+        !isHabitExceptionReason(reason)
+      )
+        return base;
+      return handBackHabit(base, policy, ports.manifest, {
+        routineId: routine.id,
+        occurrence: occurrence.key,
+        reason,
+        at: now,
+        good: routine.spec.commodity,
+        ...(routine.spec.supplierId === undefined ? {} : { supplierId: routine.spec.supplierId }),
+        facts,
+      });
+    };
     if ('skipped' in compiled) {
       const reason = compiled.skipped;
       const next = routines.map((entry) =>
         entry.id === routine.id ? withOccurrence(entry, occurrence, 'skipped', now, reason) : entry,
       );
+      const residentNext = handbackOnException({ ...resident, routines: next }, reason, {});
       const effects: OpenSocietyEffects = {
-        residents: [{ ...resident, routines: next }],
+        residents: [residentNext],
         experiences: [skippedExperience(actorId, routine, occurrence, reason, now)],
       };
       ports.commit(
@@ -581,8 +608,13 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       const skipped = routines.map((entry) =>
         entry.id === routine.id ? withOccurrence(entry, occurrence, 'skipped', now, reason) : entry,
       );
+      const residentNext = handbackOnException(
+        { ...resident, routines: skipped },
+        reason,
+        submitted.facts,
+      );
       const effects: OpenSocietyEffects = {
-        residents: [{ ...resident, routines: skipped }],
+        residents: [residentNext],
         experiences: [skippedExperience(actorId, routine, occurrence, reason, now)],
       };
       ports.commit(

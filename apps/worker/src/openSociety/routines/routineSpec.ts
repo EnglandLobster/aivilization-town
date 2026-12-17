@@ -182,6 +182,8 @@ export function routineSpecProblems(
       if (spec.commodity.length === 0) problems.push('commodity');
       if (spec.offerId.length === 0) problems.push('offerId');
       if (spec.placeId.length === 0) problems.push('offerId');
+      if (spec.supplierId !== undefined && spec.supplierId.length === 0)
+        problems.push('supplierId');
       if (!nonNegative(spec.whenBelow)) problems.push('whenBelow');
       if (!positive(spec.upTo) || spec.upTo <= spec.whenBelow) problems.push('upTo');
       if (!positive(spec.maxUnitPrice)) problems.push('maxUnitPrice');
@@ -427,6 +429,7 @@ export function buildRoutineSpec(
       const offerId = optionalString(args, 'offerId');
       const commodity = optionalString(args, 'commodity');
       const placeId = optionalString(args, 'placeId');
+      const supplierId = optionalString(args, 'supplierId');
       const whenBelow = optionalNumber(args, 'whenBelow');
       const upTo = optionalNumber(args, 'upTo');
       const maxUnitPrice = optionalNumber(args, 'maxUnitPrice');
@@ -445,6 +448,7 @@ export function buildRoutineSpec(
           commodity: commodity!,
           offerId: offerId!,
           placeId: placeId!,
+          ...(supplierId === undefined || supplierId === '' ? {} : { supplierId }),
           whenBelow: whenBelow!,
           upTo: upTo!,
           maxUnitPrice: maxUnitPrice!,
@@ -514,6 +518,7 @@ const ROUTINE_SPEC_ARGUMENTS = [
   'upTo',
   'maxUnitPrice',
   'orSamePlace',
+  'supplierId',
 ] as const;
 
 export function suppliesRoutineTerms(args: Readonly<Record<string, unknown>>): boolean {

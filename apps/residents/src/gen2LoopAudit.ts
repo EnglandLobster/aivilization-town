@@ -2201,6 +2201,433 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
     },
   },
   {
+    id: 'consumer.habit-buy-supplier-exception',
+    domain: '普通消费者',
+    title:
+      '用二代 habit 工具指定供应商设补货习惯 → 身体正常自动买日用品 → 涨价超过上限时停下并把事实交还大脑 → 居民改高上限后按新价买成 → 取消习惯不再自动买',
+    role: '超市店主 + 普通居民',
+    customizeDefinition: withoutWardSupport,
+    run: async (h) => {
+      const shop = h.enterprise('supermarket');
+      const owner = shop.ownerAgentId;
+      const arriveOwner = await h.goAndArrive(owner, 'county-supermarket');
+      if (!arriveOwner.ok)
+        return { ok: false, step: '店主到惠民超市', reason: `${arriveOwner.reason}` };
+      const shelve = await h.pickAndDo(owner, {
+        step: '超市上架日用品',
+        app: '组织',
+        more: true,
+        match: /惠民超市.*日用品.*摆上柜台/u,
+        amount: '8 元',
+      });
+      if (!shelve.ok) return { ok: false, step: '超市上架日用品', reason: 'shelve-failed' };
+
+      const buyer = h.findUnemployed(50_000);
+      const heldBefore = h.agent(buyer).inventory['日用品'] ?? 0;
+      const setBuy = await h.g2(buyer, 'habit', {
+        action: 'set',
+        kind: 'buy',
+        food: '日用品',
+        below: heldBefore + 2,
+        upTo: heldBefore + 5,
+        maxPrice: '10 元',
+        supplier: owner,
+      });
+      h.record(
+        '用 habit set kind=buy 指定供应商设置买日用品习惯',
+        setBuy.ok,
+        setBuy.ok ? '成功' : `被拒: ${setBuy.error ?? setBuy.raw}`,
+      );
+      if (!setBuy.ok)
+        return {
+          ok: false,
+          step: '用 habit set kind=buy 指定供应商设置买日用品习惯',
+          reason: setBuy.error ?? 'habit-buy-set-failed',
+        };
+
+      const liveOffer = () =>
+        Object.values(h.runtime.state.world.residentCommerce?.offers ?? {}).find(
+          (offer) =>
+            offer.counter === true &&
+            offer.active &&
+            offer.commodity === '日用品' &&
+            offer.sellerId === owner,
+        );
+      const shelfBefore = liveOffer()?.shelf;
+      const offerId = liveOffer()?.id;
+      const newCounterOrders = (since: ReadonlySet<string>) =>
+        Object.values(h.runtime.state.world.residentCommerce?.orders ?? {}).filter(
+          (order) =>
+            !since.has(order.id) &&
+            order.buyerId === buyer &&
+            order.offerId === offerId &&
+            order.status === 'completed',
+        );
+      const counterPayment = (fromSequence: number, orderId: string) => {
+        const commits = h.runtime.journal.readCommits(
+          fromSequence,
+          h.runtime.state.revision - fromSequence + 1,
+        );
+        for (const commit of commits) {
+          for (const event of commit.worldEvents ?? []) {
+            if (event.type !== 'ResidentCommerceCommitted') continue;
+            const payload = event.payload as unknown as {
+              readonly events?: readonly {
+                readonly type: string;
+                readonly order?: { readonly id?: string };
+              }[];
+              readonly transactions?: readonly {
+                readonly reason: string;
+                readonly entries: readonly {
+                  readonly account: { readonly accountId: string };
+                  readonly amount: number;
+                }[];
+              }[];
+            };
+            if (
+              !(payload.events ?? []).some(
+                (entry) => entry.type === 'OrderChanged' && entry.order?.id === orderId,
+              )
+            )
+              continue;
+            const payment = (payload.transactions ?? []).find(
+              (entry) => entry.reason === 'orders.buy-now',
+            );
+            if (payment !== undefined) return payment;
+          }
+        }
+        return undefined;
+      };
+      const paymentOk = (
+        payment: ReturnType<typeof counterPayment>,
+        orderId: string,
+        amount: number,
+        sellerEnterpriseId: string,
+      ) =>
+        payment !== undefined &&
+        payment.entries.reduce((sum, entry) => sum + entry.amount, 0) === 0 &&
+        payment.entries.some(
+          (entry) => entry.account.accountId === `agent:${buyer}` && entry.amount === -amount,
+        ) &&
+        payment.entries.some(
+          (entry) =>
+            entry.account.accountId === `enterprise:${sellerEnterpriseId}` &&
+            entry.amount === amount,
+        );
+      const sequenceBefore = h.runtime.state.revision;
+      const ordersBefore = new Set(
+        Object.keys(h.runtime.state.world.residentCommerce?.orders ?? {}),
+      );
+      for (let i = 0; i < 24 && newCounterOrders(ordersBefore).length === 0; i += 1)
+        h.advance(HOUR_MS);
+      const bought = (h.agent(buyer).inventory['日用品'] ?? 0) - heldBefore;
+      const orders = newCounterOrders(ordersBefore);
+      const boughtByOrder = orders.reduce((sum, order) => sum + order.quantity, 0);
+      const paid = orders.reduce((sum, order) => sum + order.total, 0);
+      const shelfAfter = liveOffer()?.shelf;
+      const paidOk =
+        orders.length === 1 &&
+        paymentOk(
+          counterPayment(sequenceBefore, orders[0]!.id),
+          orders[0]!.id,
+          paid,
+          'supermarket',
+        );
+      const normalOk =
+        orders.length === 1 &&
+        bought === boughtByOrder &&
+        boughtByOrder > 0 &&
+        paid === boughtByOrder * 800 &&
+        paidOk &&
+        (shelfBefore === undefined ||
+          shelfAfter === undefined ||
+          shelfBefore - shelfAfter === boughtByOrder);
+      h.record(
+        '身体按习惯向指定供应商自动买日用品，钱物守恒',
+        normalOk,
+        `买到 ${boughtByOrder} 份、付 ${paid / 100} 元、成交转账对平=${paidOk}`,
+      );
+      if (!normalOk)
+        return {
+          ok: false,
+          step: '身体按习惯向指定供应商自动买日用品，钱物守恒',
+          reason: 'habit-buy-conservation-failed',
+        };
+
+      const list = await h.g2(buyer, 'habit', { action: 'list' });
+      const routines =
+        (
+          list.parsed?.data as
+            | {
+                readonly routines?: readonly {
+                  readonly id: string;
+                  readonly revision: number;
+                  readonly kind: string;
+                  readonly spec?: { readonly supplierId?: string };
+                }[];
+              }
+            | undefined
+        )?.routines ?? [];
+      const routine = routines.find((entry) => entry.kind === 'buy');
+      if (routine === undefined || routine.spec?.supplierId !== owner)
+        return {
+          ok: false,
+          step: 'habit list 找到指定供应商的买日用品习惯',
+          reason: 'habit-not-listed',
+        };
+      const heldAfterBuy = h.agent(buyer).inventory['日用品'] ?? 0;
+      const modified = await h.g2(buyer, 'habit', {
+        action: 'set',
+        kind: 'buy',
+        food: '日用品',
+        id: routine.id,
+        revision: routine.revision,
+        below: heldAfterBuy + 1,
+        upTo: heldAfterBuy + 2,
+        maxPrice: '10 元',
+      });
+      const changedSpec = (
+        modified.parsed?.data as {
+          readonly routine?: { readonly spec?: { readonly supplierId?: string } };
+        }
+      )?.routine?.spec;
+      const modifyOk = modified.ok && changedSpec?.supplierId === owner;
+      h.record(
+        '居民改习惯阈值时未写供应商，已写明的供应商保持不变',
+        modifyOk,
+        modifyOk ? `供应商=${owner}` : `失败: ${modified.error ?? modified.raw}`,
+      );
+      if (!modifyOk)
+        return { ok: false, step: '居民改习惯阈值时保留供应商', reason: 'habit-modify-failed' };
+
+      const reprice = await h.pickAndDo(owner, {
+        step: '店主把日用品改价为 12 元（超过习惯上限 10 元）',
+        app: '组织',
+        more: true,
+        match: /给惠民超市的 日用品 改价/u,
+        amount: '12 元',
+      });
+      if (!reprice.ok)
+        return { ok: false, step: '店主把日用品改价为 12 元', reason: 'reprice-failed' };
+
+      const exceptionOf = (reason?: string) =>
+        (h.runtime.state.residents[buyer]?.attention?.pending ?? []).find(
+          (signal) =>
+            signal.type === 'habit-exception' &&
+            (reason === undefined || signal.key.endsWith(`:${reason}`)),
+        );
+      for (let i = 0; i < 48 && exceptionOf('price-out-of-bounds') === undefined; i += 1)
+        h.advance(HOUR_MS);
+      const exception = exceptionOf('price-out-of-bounds');
+      const buyerResident = h.runtime.state.residents[buyer];
+      const handbackOk =
+        exception !== undefined &&
+        exception.urgency === 'immediate' &&
+        buyerResident?.wakeReason?.startsWith('interrupt:habit-exception:') === true &&
+        buyerResident.nextWakeAt <= h.runtime.state.world.clock.now;
+      h.record(
+        '涨价超过上限时身体停下并立即把事实交还大脑',
+        handbackOk,
+        exception?.summary ?? '没有 habit-exception 信号',
+      );
+      if (!handbackOk)
+        return { ok: false, step: '涨价超过上限时交还大脑', reason: 'no-price-exception' };
+
+      const listAfterException = await h.g2(buyer, 'habit', { action: 'list' });
+      const current = (
+        listAfterException.parsed?.data as
+          | {
+              readonly routines?: readonly {
+                readonly id: string;
+                readonly revision: number;
+                readonly lastOccurrence?: { readonly outcome?: string; readonly reason?: string };
+              }[];
+            }
+          | undefined
+      )?.routines?.find((entry) => entry.id === routine.id);
+      if (
+        current === undefined ||
+        current.lastOccurrence?.outcome !== 'skipped' ||
+        current.lastOccurrence.reason !== 'price-out-of-bounds'
+      )
+        return { ok: false, step: '习惯记录本次因价格跳过', reason: 'exception-not-recorded' };
+
+      const raised = await h.g2(buyer, 'habit', {
+        action: 'set',
+        kind: 'buy',
+        food: '日用品',
+        id: routine.id,
+        revision: current.revision,
+        maxPrice: '12 元',
+      });
+      const raisedSpec = (
+        raised.parsed?.data as
+          | {
+              readonly routine?: {
+                readonly spec?: {
+                  readonly maxUnitPrice?: number | string;
+                  readonly supplierId?: string;
+                };
+              };
+            }
+          | undefined
+      )?.routine?.spec;
+      const raisedCap = raisedSpec?.maxUnitPrice;
+      const raisedCapIs12 =
+        raisedCap === 1_200 ||
+        (typeof raisedCap === 'string' && /(?:^|\D)12(?:\.0+)?\s*元/u.test(raisedCap));
+      const raisedOk = raised.ok && raisedCapIs12 && raisedSpec?.supplierId === owner;
+      h.record(
+        '居民决定改高最高单价到 12 元，其余条款和供应商保持',
+        raisedOk,
+        raisedOk ? '最高单价 12 元，供应商不变' : `失败: ${raised.error ?? raised.raw}`,
+      );
+      if (!raisedOk) return { ok: false, step: '居民改高最高单价', reason: 'habit-raise-failed' };
+
+      const sequenceBeforeRetry = h.runtime.state.revision;
+      const heldBeforeRetry = h.agent(buyer).inventory['日用品'] ?? 0;
+      const retryOfferId = Object.values(h.runtime.state.world.residentCommerce?.offers ?? {}).find(
+        (offer) =>
+          offer.counter === true &&
+          offer.active &&
+          offer.commodity === '日用品' &&
+          offer.sellerId === owner,
+      )?.id;
+      const retryOrdersSince = (since: ReadonlySet<string>) =>
+        Object.values(h.runtime.state.world.residentCommerce?.orders ?? {}).filter(
+          (order) =>
+            !since.has(order.id) &&
+            order.buyerId === buyer &&
+            order.offerId === retryOfferId &&
+            order.status === 'completed',
+        );
+      const retryOrdersBefore = new Set(
+        Object.keys(h.runtime.state.world.residentCommerce?.orders ?? {}),
+      );
+      for (let i = 0; i < 72 && retryOrdersSince(retryOrdersBefore).length === 0; i += 1)
+        h.advance(HOUR_MS);
+      const boughtRetry = (h.agent(buyer).inventory['日用品'] ?? 0) - heldBeforeRetry;
+      const retryOrders = retryOrdersSince(retryOrdersBefore);
+      const retryQuantity = retryOrders.reduce((sum, order) => sum + order.quantity, 0);
+      const paidRetry = retryOrders.reduce((sum, order) => sum + order.total, 0);
+      const retryPaidOk =
+        retryOrders.length === 1 &&
+        paymentOk(
+          counterPayment(sequenceBeforeRetry, retryOrders[0]!.id),
+          retryOrders[0]!.id,
+          paidRetry,
+          'supermarket',
+        );
+      const retryOk =
+        retryOrders.length === 1 &&
+        retryQuantity > 0 &&
+        paidRetry === retryQuantity * 1_200 &&
+        retryPaidOk &&
+        boughtRetry > 0;
+      h.record(
+        '改高上限后第二天按新价 12 元自动买成，钱物守恒',
+        retryOk,
+        `买到 ${retryQuantity} 份、付 ${paidRetry / 100} 元、成交转账对平=${retryPaidOk}`,
+      );
+      if (!retryOk)
+        return { ok: false, step: '改高上限后按新价买成', reason: 'habit-retry-failed' };
+
+      const listBeforeCancel = await h.g2(buyer, 'habit', { action: 'list' });
+      const latest = (
+        listBeforeCancel.parsed?.data as
+          | { readonly routines?: readonly { readonly id: string; readonly revision: number }[] }
+          | undefined
+      )?.routines?.find((entry) => entry.id === routine.id);
+      if (latest === undefined)
+        return { ok: false, step: '取消前读取习惯版本', reason: 'habit-not-found' };
+      // Arm the threshold above the stock on hand so an active habit would fire on the next
+      // occurrence; cancelling it must then keep the stock and cash untouched.
+      const heldBeforeArm = h.agent(buyer).inventory['日用品'] ?? 0;
+      const armed = await h.g2(buyer, 'habit', {
+        action: 'set',
+        kind: 'buy',
+        food: '日用品',
+        id: latest.id,
+        revision: latest.revision,
+        below: heldBeforeArm + 1,
+        upTo: heldBeforeArm + 2,
+        maxPrice: '12 元',
+      });
+      const armedRoutine = (
+        armed.parsed?.data as
+          | {
+              readonly routine?: {
+                readonly id: string;
+                readonly revision: number;
+                readonly spec?: { readonly supplierId?: string; readonly whenBelow?: number };
+              };
+            }
+          | undefined
+      )?.routine;
+      const armedOk =
+        armed.ok &&
+        armedRoutine?.spec?.supplierId === owner &&
+        (armedRoutine?.spec?.whenBelow ?? 0) > heldBeforeArm;
+      if (!armedOk || armedRoutine === undefined)
+        return {
+          ok: false,
+          step: '取消前把补货阈值抬到现有库存之上',
+          reason: 'habit-arm-failed',
+        };
+      const cancelled = await h.g2(buyer, 'habit', {
+        action: 'cancel',
+        id: armedRoutine.id,
+        revision: armedRoutine.revision,
+      });
+      const cancelledRoutine = h.runtime.state.residents[buyer]?.routines?.find(
+        (entry) => entry.id === routine.id,
+      );
+      const cancelOk = cancelled.ok && cancelledRoutine?.status === 'cancelled';
+      const pendingBeforeCancel = (
+        h.runtime.state.residents[buyer]?.attention?.pending ?? []
+      ).filter((signal) => signal.type === 'habit-exception');
+      const cancelOfferId = Object.values(
+        h.runtime.state.world.residentCommerce?.offers ?? {},
+      ).find(
+        (offer) =>
+          offer.counter === true &&
+          offer.active &&
+          offer.commodity === '日用品' &&
+          offer.sellerId === owner,
+      )?.id;
+      const heldAfterCancel = h.agent(buyer).inventory['日用品'] ?? 0;
+      const ordersBeforeCancel = new Set(
+        Object.keys(h.runtime.state.world.residentCommerce?.orders ?? {}),
+      );
+      h.advanceTo(h.runtime.state.world.clock.now + 25 * HOUR_MS);
+      const heldAfterCancelFinal = h.agent(buyer).inventory['日用品'] ?? 0;
+      const cashAfterCancelFinal = h.agent(buyer).balance;
+      const pendingAfterCancel = (
+        h.runtime.state.residents[buyer]?.attention?.pending ?? []
+      ).filter((signal) => signal.type === 'habit-exception');
+      const noNewOrder = Object.values(h.runtime.state.world.residentCommerce?.orders ?? {}).every(
+        (order) =>
+          ordersBeforeCancel.has(order.id) ||
+          order.buyerId !== buyer ||
+          order.offerId !== cancelOfferId ||
+          order.status !== 'completed',
+      );
+      const noNewException = pendingAfterCancel.length <= pendingBeforeCancel.length;
+      const stockQuiet = heldAfterCancelFinal === heldAfterCancel;
+      const cancelQuiet = cancelOk && noNewOrder && noNewException && stockQuiet;
+      h.record(
+        '居民取消习惯后不再自动买，也不产生新的交还信号',
+        cancelQuiet,
+        cancelQuiet
+          ? `已取消，25 小时内无自动买入（库存=${heldAfterCancelFinal}、余额=${cashAfterCancelFinal / 100}元）`
+          : `取消失败或仍有自动执行: ${cancelled.error ?? cancelled.raw}`,
+      );
+      return cancelQuiet
+        ? { ok: true }
+        : { ok: false, step: '居民取消习惯', reason: 'habit-cancel-failed' };
+    },
+  },
+  {
     id: 'consumer.wear-out-and-replace',
     domain: '普通消费者',
     title:

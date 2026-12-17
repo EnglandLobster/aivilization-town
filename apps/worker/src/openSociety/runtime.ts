@@ -58,7 +58,12 @@ import { supportForWard } from './household/wardSupport';
 import { bodyEatForResident } from './body/bodySurvival';
 import { bodySleepForResident } from './body/bodySleep';
 import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
-import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
+import {
+  HABIT_TOOLS,
+  HABIT_TOOLS_BY_NAME,
+  HABIT_TOOLS_V3,
+  HABIT_TOOLS_V3_BY_NAME,
+} from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
@@ -917,7 +922,11 @@ export class OpenSocietyRuntime {
     const gen2 = [
       ...(g2Enabled(this.manifest, 'agreements-v1') ? AGREEMENT_TOOLS : []),
       ...(g2Enabled(this.manifest, 'affordance-menu-v1') ? AFFORDANCE_TOOLS : []),
-      ...(g2Enabled(this.manifest, 'habit-v2') ? HABIT_TOOLS : []),
+      ...(g2Enabled(this.manifest, 'habit-v3')
+        ? HABIT_TOOLS_V3
+        : g2Enabled(this.manifest, 'habit-v2')
+          ? HABIT_TOOLS
+          : []),
     ];
     return enabled.length > 0
       ? [...OPEN_SOCIETY_TOOLS, ...gen2, featureCommandToolFor(enabled)]
@@ -1423,7 +1432,9 @@ export class OpenSocietyRuntime {
         // gen2: agreements and the affordance menu, refused by name where the town lacks them.
         AGREEMENT_TOOLS_BY_NAME.get(request.name) ??
         AFFORDANCE_TOOLS_BY_NAME.get(request.name) ??
-        HABIT_TOOLS_BY_NAME.get(request.name);
+        (g2Enabled(this.manifest, 'habit-v3') ? HABIT_TOOLS_V3_BY_NAME : HABIT_TOOLS_BY_NAME).get(
+          request.name,
+        );
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       // life-course-v2: what this resident may do in their own name (an infant nothing, a minor
       // everyday things), whoever asks: a wake, a habit, a body step or a menu handle.

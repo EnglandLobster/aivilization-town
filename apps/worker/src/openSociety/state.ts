@@ -221,7 +221,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
           // A generation-2 county town: the opening contract's working hours, as a draft habit the
           // resident may confirm (founding habit drafts, never running unconfirmed).
           ...(() => {
-            if (manifest.policy.routines === undefined || !g2Enabled(manifest, 'habit-v2'))
+            if (
+              manifest.policy.routines === undefined ||
+              (!g2Enabled(manifest, 'habit-v2') && !g2Enabled(manifest, 'habit-v3'))
+            )
               return {};
             const drafts = foundingHabitDrafts(
               manifest.townDefinition,
@@ -265,7 +268,8 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(g2Enabled(manifest, 'agreements-v1')
       ? { agreements: foundingAgreementsState(manifest.townDefinition) }
       : {}),
-    ...(g2Enabled(manifest, 'habit-v2') && manifest.townDefinition?.gen2?.habits !== undefined
+    ...((g2Enabled(manifest, 'habit-v2') || g2Enabled(manifest, 'habit-v3')) &&
+    manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),
     ...(g2Enabled(manifest, 'childhood-v1') &&

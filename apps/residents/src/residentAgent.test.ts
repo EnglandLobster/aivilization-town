@@ -440,7 +440,11 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
       { id: 'extra', name: 'city_observe', arguments: '{"view":"self","actorId":"r2"}' },
       { id: 'town-unknown', name: 'town', arguments: '{"command":"teleport","args":{}}' },
       { id: 'open', name: 'town', arguments: '{"command":"governance"}' },
-      { id: 'search', name: 'town', arguments: '{"command":"self","search":"yourself reminder"}' },
+      {
+        id: 'search',
+        name: 'town',
+        arguments: '{"command":"arrange","search":"yourself reminder"}',
+      },
       { id: 'usage', name: 'town', arguments: '{"command":"governance vote"}' },
       { id: 'refused', name: 'town', arguments: '{"command":"governance vote","args":{"id":"p"}}' },
       { id: 'call', name: 'town', arguments: '{"command":"governance_offices","args":{}}' },
@@ -487,7 +491,7 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
   );
   expect(results.open).toContain('\n  vote(id, expectedRevision: int');
   expect(results.search).toMatch(
-    /^search "yourself reminder" under self: 1 operation\n {2}schedule remind\(/u,
+    /^search "yourself reminder" under arrange: 1 operation\n {2}schedule remind\(/u,
   );
   expect(results.usage).toMatch(/^usage: town \{"command": "governance vote", "args": \{…\}\}/u);
   expect(results.refused).toContain('error: missing-argument:expectedRevision');

@@ -78,6 +78,8 @@ export type BodyLeg =
        */
       readonly maxUnitPrice?: number;
       readonly orSamePlace?: boolean;
+      /** habit-v3 (gen2): buy only from this supplier's counters; absent keeps any seller. */
+      readonly supplierId?: string;
     }
   | { readonly kind: 'deliver'; readonly orderId: string; readonly orderRevision: number }
   | {

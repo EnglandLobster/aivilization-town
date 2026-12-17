@@ -174,7 +174,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'habit',
     description:
-      'Your own habits, run by your body every day until you change them. set: kind sleep (at bedtime, until wake time), eat (when hungry, which food), commute-work (leave at, work until, where) or buy (keep a good in stock at no more than maxPrice). list shows them with their IDs; pause, resume or cancel one by id.',
+      'Your own habits, run by your body every day until you change them. set: kind sleep (at bedtime, until wake time), eat (when hungry, which food), commute-work (leave at, work until, where) or buy (keep a good in stock at no more than maxPrice; supplier buys only from that supplier and stops and wakes you if they sell out, raise the price above maxPrice or you lack the money). To change a habit pass id and revision from list; list shows them with IDs; pause, resume or cancel one by id.',
     parameters: obj(
       {
         action: { type: 'string', enum: ['set', 'list', 'pause', 'resume', 'cancel'] },
@@ -190,7 +190,9 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         },
         upTo: { type: 'number', description: 'buy: buy up to this many' },
         maxPrice: s('buy: the most you pay for one, e.g. 4 元', 20),
+        supplier: s('buy: supplier resident ID or name; buy only from them', 96),
         id: s('pause, resume, cancel or change: the habit ID from list', 96),
+        revision: { type: 'number', description: 'change by id: the habit revision from list' },
       },
       ['action'],
     ),
@@ -403,7 +405,11 @@ function habitSet(args: Readonly<Record<string, unknown>>): Call | { readonly er
   const kind = str(args.kind);
   const id = str(args.id);
   const below = typeof args.below === 'number' ? args.below : undefined;
-  const common = id === undefined ? {} : { id };
+  const revision = typeof args.revision === 'number' ? args.revision : args.expectedRevision;
+  const common = {
+    ...(id === undefined ? {} : { id }),
+    ...(typeof revision === 'number' ? { expectedRevision: revision } : {}),
+  };
   switch (kind) {
     case 'sleep': {
       const at = HHMM(args.at);
@@ -459,16 +465,24 @@ function habitSet(args: Readonly<Record<string, unknown>>): Call | { readonly er
       const maxPrice = yuanNumber(args.maxPrice);
       if (food === undefined || maxPrice === undefined)
         return { error: 'habit buy: food (the good), maxPrice (e.g. 4 元), below and upTo' };
+      const supplier = str(args.supplier) ?? str(args.supplierId);
       return {
         name: 'habits.set',
         arguments: {
           ...common,
           kind: 'buy',
           commodity: food,
-          whenBelow: below ?? 1,
-          upTo: typeof args.upTo === 'number' ? args.upTo : (below ?? 1) + 1,
+          // Changing a habit by id leaves unnamed thresholds to the town, which keeps the
+          // written ones; a new habit defaults to "keep at least one, buy up to two".
+          ...(below === undefined && id !== undefined ? {} : { whenBelow: below ?? 1 }),
+          ...(typeof args.upTo === 'number'
+            ? { upTo: args.upTo }
+            : id === undefined
+              ? { upTo: (below ?? 1) + 1 }
+              : {}),
           maxUnitPrice: maxPrice,
           ...(str(args.place) === undefined ? {} : { placeId: str(args.place) }),
+          ...(supplier === undefined ? {} : { supplierId: supplier }),
           orSamePlace: true,
         },
       };
@@ -622,10 +636,23 @@ export function g2Call(
           return { name: 'routines.list', arguments: {} };
         case 'pause':
         case 'resume':
-        case 'cancel':
-          return str(args.id) === undefined
-            ? { error: `habit: ${String(args.action)} needs id` }
-            : { name: `routines.${String(args.action)}`, arguments: { id: str(args.id) } };
+        case 'cancel': {
+          if (str(args.id) === undefined)
+            return { error: `habit: ${String(args.action)} needs id` };
+          const revision =
+            typeof args.revision === 'number'
+              ? args.revision
+              : typeof args.expectedRevision === 'number'
+                ? args.expectedRevision
+                : undefined;
+          return {
+            name: `routines.${String(args.action)}`,
+            arguments: {
+              id: str(args.id),
+              ...(revision === undefined ? {} : { expectedRevision: revision }),
+            },
+          };
+        }
         default:
           return { error: 'habit: action is set, list, pause, resume or cancel' };
       }

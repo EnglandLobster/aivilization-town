@@ -148,7 +148,7 @@ function routineSummary(spec: RoutineSpec): string {
     case 'watch':
       return `watch ${spec.commodity} ${spec.crosses} ${spec.value} for a ${spec.side} decision`;
     case 'buy':
-      return `keep ${spec.commodity}: below ${spec.whenBelow}, buy up to ${spec.upTo} at no more than ${formatYuan(spec.maxUnitPrice)} a unit${spec.orSamePlace ? ', or another counter of it at the same place' : ''}`;
+      return `keep ${spec.commodity}: below ${spec.whenBelow}, buy up to ${spec.upTo} at no more than ${formatYuan(spec.maxUnitPrice)} a unit${spec.orSamePlace ? ', or another counter of it at the same place' : ''}${spec.supplierId === undefined ? '' : `, only from supplier ${spec.supplierId}`}`;
     case 'open-shop':
       return 'open the shop (reserved extension)';
   }

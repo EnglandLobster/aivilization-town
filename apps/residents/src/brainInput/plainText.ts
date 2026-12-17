@@ -100,6 +100,7 @@ export function wakeReasonText(
     if (second === 'governance-vote')
       return '有与你利害相关的提案或选举即将截止投票（投不投由你定）';
     if (second === 'firm-stockout') return '你名下的店铺有原料或货架用完了（进不进货由你定）';
+    if (second === 'habit-exception') return '你设的买入习惯遇到例外停下了（改不改由你定）';
     if (second === 'event') return '你身上发生了要紧的事';
     return '有事打断了你';
   }

@@ -6,7 +6,7 @@ import {
   parseResidentCommand,
 } from '@aivilization/worker';
 import { RESIDENT_COMMANDS } from './cliCatalog';
-import { groupArea } from './cliGuide';
+import { isGuideCategory } from './cliGuide';
 
 /**
  * How a text names a capability. `command-line`: `town city observe --view self`, for the `town`
@@ -163,7 +163,7 @@ export function functionCommand(line: string): string {
   }
   if (first === 'help') {
     if (argv.length === 1) return `${TOWN_TOOL} {}`;
-    if (argv.length !== 2 || groupArea(second!) === undefined) throw new Error('unknown-help');
+    if (argv.length !== 2 || !isGuideCategory(second!)) throw new Error('unknown-help');
     return townCall({ command: second! });
   }
   if (argv.length === 3 && argv[2] === '--help') {
@@ -265,7 +265,7 @@ export function functionFormText(text: string): string | undefined {
       const takes =
         (group.raw === 'wiki' && /\.md$/u.test(argument.raw)) ||
         (group.raw === 'find' && /^['"]/u.test(argument.raw)) ||
-        (group.raw === 'help' && groupArea(argument.raw) !== undefined);
+        (group.raw === 'help' && isGuideCategory(argument.raw));
       if (takes) end = argument.end;
     }
     try {

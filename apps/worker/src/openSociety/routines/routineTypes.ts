@@ -54,6 +54,8 @@ export type RoutineSpec =
       readonly commodity: string;
       readonly offerId: string;
       readonly placeId: string;
+      /** habit-v3: buy only from this supplier (resolved resident ID). */
+      readonly supplierId?: string;
       readonly whenBelow: number;
       readonly upTo: number;
       readonly maxUnitPrice: number;

@@ -635,6 +635,7 @@ export const G2_FEATURE_KEYS = [
   'recurring-payments-v1',
   'affordance-menu-v1',
   'habit-v2',
+  'habit-v3',
   'human-units-v1',
   'overhearing-v1',
   'stakes-feed-v1',
@@ -676,6 +677,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('recurring-payments-v1', 'gen2.recurringPayments', ['agreements-v1']),
   g2('affordance-menu-v1', 'gen2.affordances', ['human-units-v1']),
   g2('habit-v2', 'gen2.habits', ['human-units-v1']),
+  // habit-v3: supplier-scoped buy habits and immediate handback on an exception.
+  g2('habit-v3', 'gen2.habits', ['habit-v2']),
   g2('human-units-v1', 'gen2.units', []),
   g2('overhearing-v1', 'gen2.overhearing', []),
   g2('stakes-feed-v1', 'gen2.stakesFeed', []),

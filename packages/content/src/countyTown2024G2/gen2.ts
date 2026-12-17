@@ -350,7 +350,7 @@ export const GEN2_CLAUSES: Gen2Terms = {
   recurringPayments: { version: 'recurring-payments-v1' },
   affordances: { version: 'affordance-menu-v1', maxItems: 7 },
   habits: {
-    version: 'habit-v2',
+    version: 'habit-v3',
     maxHabits: 12,
     maxPriceRisePercent: 50,
     maxNearbyWalkMinutes: 20,

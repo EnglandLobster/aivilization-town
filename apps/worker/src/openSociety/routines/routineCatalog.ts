@@ -132,3 +132,31 @@ export const HABIT_TOOLS: readonly OpenToolDefinition[] = [
 export const HABIT_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = new Map(
   HABIT_TOOLS.map((t) => [t.name, t]),
 );
+
+/**
+ * habit-v3 (gen2): the same habit tool, with an optional supplier for buy habits. A buy habit that
+ * names a supplier may only buy from that supplier's counter; a missing counter, sold-out shelf,
+ * price above the written limit or too little money stops the body and hands the decision back.
+ */
+export const HABIT_TOOLS_V3: readonly OpenToolDefinition[] = [
+  tool(
+    'habits.set',
+    'Write or change one of your own habits: a routine (eat, sleep, commute-work, watch) or buy: keep a good in stock, buying up to upTo when you hold less than whenBelow, at no more than maxUnitPrice a unit, from the counter offerId names or (orSamePlace) another counter of the same good at that place; name a supplier (resident ID or name) to buy only from that supplier. Your body runs it until you change it; if the supplier is sold out, raises the price above your limit or you lack the money, it stops at once and wakes you to decide.',
+    true,
+    {
+      id: routineId,
+      expectedRevision,
+      ...terms,
+      kind: choice(['eat', 'sleep', 'commute-work', 'watch', 'buy']),
+      whenBelow: number('buy: when you hold less than this many', 0),
+      upTo: number('buy: buy up to this many', 0),
+      maxUnitPrice: number('buy: the most you pay for one unit, in yuan', 0),
+      orSamePlace: flag('buy: or another counter of the same good at the same place'),
+      supplierId: text('buy: buy only from this supplier (resident ID or name)', 120),
+    },
+    [],
+  ),
+];
+export const HABIT_TOOLS_V3_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = new Map(
+  HABIT_TOOLS_V3.map((t) => [t.name, t]),
+);

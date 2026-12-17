@@ -684,6 +684,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'habit-v3',
+    wave: 'g2',
+    summary:
+      'Supplier-scoped buy habits with immediate handback when a counter is sold out, over the written price, short of stock or the account is short.',
+    evidence: [
+      {
+        kind: 'g2-tool',
+        file: G2_TOOLS_FILE,
+        pattern: /supplier:\s*s\(/u,
+        note: 'Gen2 `habit` tool accepts a supplier for a buy habit and a revision to change it',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/routines/habitHandback.ts',
+        pattern: /export function handBackHabit/u,
+        note: 'Habit exceptions commit an immediate wake and the facts back to the resident',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/routines/routineScheduler.ts',
+        pattern: /handbackOnException\(/u,
+        note: 'Due buy habits hand back on skipped or refused occurrences',
+      },
+    ],
+  },
+  {
     feature: 'human-units-v1',
     wave: 'g2',
     summary: 'Human-readable 元 amounts and 第 N 天 HH:MM times across menus and tools.',

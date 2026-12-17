@@ -11,6 +11,7 @@ import type { ResidentAttentionState } from '../interrupts/interruptTypes';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { soleSettlementWithoutTransit } from '../townSettlements';
 import { walkMsBetween } from '../body/bodyRoute';
+import { residentIdentity } from '../residentIdentity';
 import {
   buildRoutineSpec,
   clockMinutesToDayFraction,
@@ -132,27 +133,72 @@ function assertNoOverlap(
  * may not exceed the definition's cap over today's price (`gen2.habits`). A resident names a good,
  * not a counter's internal id (live run 2: every buy habit set from the habit tool was refused).
  */
+function resolveSupplierId(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  raw: string,
+): string | undefined {
+  const wanted = raw.trim();
+  if (wanted === '') return undefined;
+  if (state.residents[wanted] !== undefined) return wanted;
+  const ids = Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en'));
+  const matched = ids.filter((id) => residentIdentity(state, manifest, id)?.displayName === wanted);
+  if (matched.length > 1)
+    throw new ToolRefusal('habit-supplier-ambiguous', {
+      supplierId: raw,
+      matches: matched,
+    });
+  return matched[0];
+}
+
 function habitBuyArguments(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   actorId: string,
   args: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const terms = state.habitTerms;
   if (terms === undefined) throw new ToolRefusal('routine-kind-not-enabled', { kind: 'buy' });
+  let supplierId: string | undefined;
+  if (args.supplierId !== undefined) {
+    if (terms.version !== 'habit-v3')
+      throw new ToolRefusal('habit-supplier-needs-v3', { supplierId: args.supplierId });
+    if (typeof args.supplierId !== 'string') throw new ToolRefusal('invalid-string:supplierId');
+    supplierId = resolveSupplierId(state, manifest, args.supplierId);
+    if (supplierId === undefined)
+      throw new ToolRefusal('habit-supplier-unknown', { supplierId: args.supplierId });
+  }
   const offers = state.world.residentCommerce?.offers ?? {};
   const offerId = args.offerId;
   const offer =
     typeof offerId === 'string'
       ? offers[offerId]
       : typeof args.commodity === 'string'
-        ? counterFor(state, actorId, args.commodity, args.maxUnitPrice, args.placeId)
+        ? counterFor(
+            state,
+            actorId,
+            args.commodity,
+            args.maxUnitPrice,
+            args.placeId,
+            supplierId,
+            // habit-v3 writes a conditional tolerance: the resident may set a limit below the
+            // current price and let the body stop and hand back on the next occurrence.
+            terms.version === 'habit-v3',
+          )
         : undefined;
   if (offer === undefined || offer.counter !== true || offer.placeId === undefined)
     throw new ToolRefusal('habit-buy-needs-a-counter', {
       ...(typeof offerId === 'string' ? { offerId } : {}),
       ...(typeof args.commodity === 'string' ? { commodity: args.commodity } : {}),
+      ...(supplierId === undefined ? {} : { supplierId }),
       withinWalkMinutes: terms.maxNearbyWalkMinutes,
       note: 'A buy habit uses a counter within this walk of where you are, or the place you name (placeId).',
+    });
+  if (supplierId !== undefined && offer.sellerId !== supplierId)
+    throw new ToolRefusal('habit-supplier-mismatch', {
+      offerId: offer.id,
+      sellerId: offer.sellerId,
+      supplierId,
     });
   const cap = offer.unitPrice * (1 + terms.maxPriceRisePercent / 100);
   if (typeof args.maxUnitPrice === 'number' && args.maxUnitPrice > cap + 1e-9)
@@ -161,7 +207,13 @@ function habitBuyArguments(
       maxPriceRisePercent: terms.maxPriceRisePercent,
       highestAllowed: Math.floor(cap),
     });
-  return { ...args, offerId: offer.id, commodity: offer.commodity, placeId: offer.placeId };
+  return {
+    ...args,
+    offerId: offer.id,
+    commodity: offer.commodity,
+    placeId: offer.placeId,
+    ...(supplierId === undefined ? {} : { supplierId }),
+  };
 }
 
 /** The active counter of a good a buy habit would use, by the order `habitBuyArguments` gives. */
@@ -171,6 +223,8 @@ function counterFor(
   commodity: string,
   maxUnitPrice: unknown,
   placeId: unknown,
+  supplierId?: string,
+  allowAboveMaxPrice = false,
 ) {
   const here = state.world.agents[actorId]?.locationId;
   const within = (price: number) => typeof maxUnitPrice !== 'number' || price <= maxUnitPrice;
@@ -191,6 +245,8 @@ function counterFor(
         o.commodity === commodity &&
         o.placeId !== undefined &&
         o.sellerId !== actorId &&
+        (supplierId === undefined || o.sellerId === supplierId) &&
+        (allowAboveMaxPrice || within(o.unitPrice)) &&
         (typeof placeId !== 'string' || o.placeId === placeId) &&
         near(o.placeId),
     )
@@ -219,7 +275,7 @@ function buildSpecFromArgs(
     (kind === 'sleep' || kind === 'commute-work' || kind === 'buy') &&
     args.travelMode === undefined &&
     soleSettlementWithoutTransit(manifest, state.world);
-  if (kind === 'buy') args = habitBuyArguments(state, actorId, args);
+  if (kind === 'buy') args = habitBuyArguments(state, manifest, actorId, args);
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
     throw new ToolRefusal('routine-spec-incomplete', {
@@ -338,9 +394,47 @@ export function executeRoutineTool(
       if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
       const expected = expectedRevision(args, true)!;
       assertRevision(existing, expected);
+      const kind = kindArg ?? existing.spec.kind;
+      // habit-v3: changing an existing buy habit keeps the written terms the change did not name
+      // (including the supplier), so a resident who only raises the price cap after an exception
+      // does not have to write the threshold, quantity or supplier again. Changing the good,
+      // supplier or place re-selects the counter from the named terms instead of keeping the old
+      // counter ID, which belonged to the old choice. Legacy habit-v2 manifests keep the old
+      // replace-the-whole-spec edit behavior.
+      const mergeBuy =
+        state.habitTerms?.version === 'habit-v3' && kind === 'buy' && existing.spec.kind === 'buy';
+      let changesCounter = true;
+      if (mergeBuy && existing.spec.kind === 'buy') {
+        const same = existing.spec;
+        const supplierChanged = (() => {
+          if (args.supplierId === undefined) return false;
+          if (typeof args.supplierId !== 'string') return true;
+          return resolveSupplierId(state, manifest, args.supplierId) !== same.supplierId;
+        })();
+        changesCounter =
+          (args.commodity !== undefined && args.commodity !== same.commodity) ||
+          (args.placeId !== undefined && args.placeId !== same.placeId) ||
+          (args.offerId !== undefined && args.offerId !== same.offerId) ||
+          supplierChanged;
+      }
+      const withTerms = mergeBuy
+        ? {
+            ...(existing.spec.supplierId === undefined || args.supplierId !== undefined
+              ? {}
+              : { supplierId: existing.spec.supplierId }),
+            commodity: existing.spec.commodity,
+            ...(changesCounter ? {} : { offerId: existing.spec.offerId }),
+            ...(changesCounter ? {} : { placeId: existing.spec.placeId }),
+            whenBelow: existing.spec.whenBelow,
+            upTo: existing.spec.upTo,
+            maxUnitPrice: existing.spec.maxUnitPrice,
+            orSamePlace: existing.spec.orSamePlace,
+            ...args,
+          }
+        : args;
       const spec =
         kindArg !== undefined || suppliesRoutineTerms(args)
-          ? buildSpecFromArgs(state, manifest, actorId, args, kindArg ?? existing.spec.kind)
+          ? buildSpecFromArgs(state, manifest, actorId, withTerms, kind)
           : existing.spec;
       assertSpec(spec, policy);
       assertNoOverlap(routines, spec, existing.id);

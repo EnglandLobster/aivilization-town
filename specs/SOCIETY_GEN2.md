@@ -30,19 +30,19 @@ pnpm residents run --root /path/to/town ...          # 续跑
 `TownDefinition.gen2`（`packages/world/src/gen2Terms.ts`）可选；没有它的定义逐字节不变。带它的定义
 建出第二代镇，每个子条款打开一个版本化契约（建镇时选定，写进 manifest 的 `enabledG2Features`）：
 
-| 子条款          | 契约                       | 轨道 | 内容                                                                                             |
-| --------------- | -------------------------- | ---- | ------------------------------------------------------------------------------------------------ |
-| `agreements`    | `agreements-v1`            | ③    | 约定、义务、担保权利、案件；点名请求端口；模板是定义里的数据（借贷、押货借贷、房产抵押、排班……） |
-| `affordances`   | `affordance-menu-v1`       | ③    | 场所、职位和城市 App 宣告带现价的动作句柄，`do(句柄)` 执行                                       |
-| `habits`        | `habit-v2`                 | ③    | 身体、惯性、常备单合成带居民自写容忍度的习惯                                                     |
-| `units`         | `human-units-v1`           | ③    | 居民边界上的人读单位端口（元、%、时长、"第 N 天 HH:MM"）                                         |
-| `overhearing`   | `overhearing-v1`           | ②    | 当面说话被同处醒着的人听到，耳语只给被点名的人（`RESIDENT_DOSSIER_V1.md`）                       |
-| `stakesFeed`    | `stakes-feed-v1`           | ②    | 利害相关方（按客观关系）自上次醒来的公开事实进路牌                                               |
-| `scheduling`    | `wake-window-v1`           | ①    | 唤醒窗口、开局错峰、同刻排序策略                                                                 |
-| `opening`       | `county-opening-v1`        | ④    | 开局用哪份开局实录（县城 v2 开局或 40 人鱼缸）、规模、种子                                       |
-| `circumstances` | `opening-circumstances-v1` | ④    | 开局处境：有名有姓的欠款（记成义务）与到期日、竞争、参照收入、旧账                               |
-| `stakes`        | `stakes-v1`                | ④    | 利害账（第一人称事实行，`context.stakes`）                                                       |
-| `mood`          | `resident-mood-v3`         | ④    | 心情维度接入欠债、家计、孤立、相对损失（v2 名已被饮食切片占用）                                  |
+| 子条款          | 契约                          | 轨道 | 内容                                                                                                   |
+| --------------- | ----------------------------- | ---- | ------------------------------------------------------------------------------------------------------ |
+| `agreements`    | `agreements-v1`               | ③    | 约定、义务、担保权利、案件；点名请求端口；模板是定义里的数据（借贷、押货借贷、房产抵押、排班……）       |
+| `affordances`   | `affordance-menu-v1`          | ③    | 场所、职位和城市 App 宣告带现价的动作句柄，`do(句柄)` 执行                                             |
+| `habits`        | `habit-v3`（旧档 `habit-v2`） | ③    | 身体、惯性、常备单合成带居民自写容忍度的习惯；可指定供应商，涨价/断货/余额不足停下并立即把事实交还大脑 |
+| `units`         | `human-units-v1`              | ③    | 居民边界上的人读单位端口（元、%、时长、"第 N 天 HH:MM"）                                               |
+| `overhearing`   | `overhearing-v1`              | ②    | 当面说话被同处醒着的人听到，耳语只给被点名的人（`RESIDENT_DOSSIER_V1.md`）                             |
+| `stakesFeed`    | `stakes-feed-v1`              | ②    | 利害相关方（按客观关系）自上次醒来的公开事实进路牌                                                     |
+| `scheduling`    | `wake-window-v1`              | ①    | 唤醒窗口、开局错峰、同刻排序策略                                                                       |
+| `opening`       | `county-opening-v1`           | ④    | 开局用哪份开局实录（县城 v2 开局或 40 人鱼缸）、规模、种子                                             |
+| `circumstances` | `opening-circumstances-v1`    | ④    | 开局处境：有名有姓的欠款（记成义务）与到期日、竞争、参照收入、旧账                                     |
+| `stakes`        | `stakes-v1`                   | ④    | 利害账（第一人称事实行，`context.stakes`）                                                             |
+| `mood`          | `resident-mood-v3`            | ④    | 心情维度接入欠债、家计、孤立、相对损失（v2 名已被饮食切片占用）                                        |
 
 各轨道的子条款在落地前是不透明的记录，落地时在同一个文件里换成有类型的条款。
 

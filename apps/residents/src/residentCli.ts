@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { cliOverview, groupPlain } from './cliGuide';
+import { cliOverview, groupPlain, guideArea } from './cliGuide';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { parseCapabilityFlags } from '@aivilization/worker';
 import {
@@ -282,10 +282,20 @@ export async function runResidentCli(
     if (argv[0] === 'feature') return await featureCli(argv.slice(1), connected(), stdin);
     if (argv.length === 0 || (argv.length === 1 && ['--help', 'help'].includes(argv[0]!)))
       return output(
-        `town — resident CLI\nNavigation: town context | town wiki | town apps | town feature | town find '<keywords>'\n${cliOverview()}\nUse town find to search references, town help <group>, then town <group> <operation> --help.\nOne command per execution; no shell operators. Text is quoted; arrays repeat flags.\n${RESIDENT_COMMANDS.length} documented capabilities; current availability and permission depend on your world. Intentions are yours.`,
+        `town — resident CLI\nNavigation: town context | town wiki | town apps | town feature | town find '<keywords>'\n${cliOverview()}\nUse town find to search references, town help <area or group>, then town <group> <operation> --help.\nOne command per execution; no shell operators. Text is quoted; arrays repeat flags.\n${RESIDENT_COMMANDS.length} documented capabilities; current availability and permission depend on your world. Intentions are yours.`,
       );
     const parts = argv[0] === 'help' ? argv.slice(1) : argv;
     const group = parts[0]!;
+    if (argv[0] === 'help' && parts.length === 1) {
+      const area = guideArea(group);
+      if (area !== undefined)
+        return output(
+          [
+            `${area.key} — ${area.title}`,
+            ...area.groups.map((entry) => `${entry.group}: ${entry.plain}`),
+          ].join('\n'),
+        );
+    }
     if (CLI_GROUPS.includes(group)) errorHelp = `town help ${group}`;
     if (
       CLI_GROUPS.includes(group) &&

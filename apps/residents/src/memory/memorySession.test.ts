@@ -310,13 +310,87 @@ test('recall is read-only, searches episodes, jots and memory blocks, and return
 
   // The recall wrote nothing to the log.
   expect(readMemoryLog(dir).events).toHaveLength(0);
-  // No argument is refused.
-  const missing = session.recall({});
-  expect(missing.ok).toBe(false);
-  expect(JSON.parse(missing.content)).toMatchObject({
-    ok: false,
-    error: 'recall: give query, person, place or about',
+  // Empty recall is a bounded overview, never an error.
+  const overview = session.recall({});
+  expect(overview.ok).toBe(true);
+  const parsed = JSON.parse(overview.content) as {
+    ok: boolean;
+    items: Record<string, unknown>[];
+    returned: number;
+  };
+  expect(parsed.ok).toBe(true);
+  expect(parsed.items.length).toBeLessThanOrEqual(5);
+  expect(parsed.returned).toBe(parsed.items.length);
+  expect(parsed.items[0]).toMatchObject({ kind: 'jot', text: '王二在茶馆托我明天还他工具' });
+});
+
+test('recall {} returns a bounded overview of recent, heavy, unfinished and milestone memories (cached)', () => {
+  const dir = directory();
+  const at = 100_000;
+  const episodes = Array.from({ length: 6 }, (_, index) =>
+    episode(index + 1, at + index * 1_000, `第${index + 1}次散步。`, []),
+  );
+  const consolidation: MemoryEvent = {
+    type: 'consolidation',
+    turnId: 'c1',
+    at: at + 9_000,
+    through: 6,
+    throughJot: 1,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: {
+      self: '我是李四。',
+      people: [],
+      doors: [],
+      worries: ['还王二茶钱 [J1]'],
+    },
+  };
+  const memory = projectWorkingMemory([
+    ...episodes,
+    jot(1, at + 8_000, '明天要还王二茶钱', { when: '明天', people: ['r2'] }),
+    consolidation,
+  ]);
+  const day1At = 10 * 3_600_000;
+  const lifeSpine = [
+    {
+      eventId: 'ev-job',
+      seq: 7,
+      occurredAt: day1At,
+      category: 'employment',
+      text: '被安排做教师',
+      peerIds: [],
+    },
+  ];
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context({ lifeSpine }),
+    memory,
+    turnId: 't9',
   });
+  const first = session.recall({});
+  expect(first.ok).toBe(true);
+  const parsed = JSON.parse(first.content) as {
+    ok: boolean;
+    items: Record<string, unknown>[];
+    returned: number;
+    total: number;
+    hint?: string;
+  };
+  expect(parsed.ok).toBe(true);
+  expect(parsed.items).toHaveLength(5);
+  expect(parsed.returned).toBe(5);
+  expect(parsed.total).toBeGreaterThan(5);
+  expect(parsed.hint).toContain('可再按人、地点或关键词细查');
+  expect(parsed.items[0]).toMatchObject({ kind: 'lifeSpine', ref: 'L7', text: '被安排做教师' });
+  expect(parsed.items[1]).toMatchObject({ kind: 'memory', section: '心事' });
+  expect(parsed.items[2]).toMatchObject({ kind: 'jot', text: '明天要还王二茶钱' });
+  // Same-wake read-only cache returns the same bytes and writes nothing.
+  expect(session.recall({}).content).toBe(first.content);
+  expect(readMemoryLog(dir).events).toHaveLength(0);
 });
 
 test('a new wake sees jots written in the previous wake in its snapshot', async () => {

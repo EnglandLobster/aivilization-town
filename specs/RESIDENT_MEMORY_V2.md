@@ -54,7 +54,8 @@
   - `recall`：只读搜索自己的经历原文、四块记忆、今天的 `remember` 句子与人生骨架里程碑，最多返回 5 条；
     可按 `query`/`person`/`place`/`about` 查，也可选 `fromDay`/`toDay`（或 `fromMs`/`toMs`）、
     `provenance`、`includeLifeSpine`（默认纳入）。结果附 `[E#]`/`[J#]`/`[L#]` 锚点、发生/获知时刻和
-    来源标签。搜不到的不编。
+    来源标签。空参调用 `recall {}` 不报错，确定性返回最近/高权重记忆、未了心事或关键里程碑的前 5 条
+    （带可再按人/地点/关键词细查的提示）；搜不到的不编。
 - 简报里没有可整页改写的“笔记本”，也删掉了催写文案（“自述页：还没写”“你没写过他的页”）和【近来经历】
   原始事件行；自述页改写这一项在新镇结构上为 0。
 - 循环护栏保留：同一次醒来内重复的只读调用合并成一行、`CONVERSATION_FULL`/`NOTEBOOK_ONLY_STEP` 等旧镇
@@ -218,8 +219,10 @@ tailMessages, keptHeldCalls }`。
 5. **混合 `recall`**：`memorySession.recall` 保持原只读缓存与最多 5 条，增加时间窗
    `fromDay`/`toDay`（1-based，`toDay` 为边界上界）或 `fromMs`/`toMs`、`provenance` 过滤、
    `includeLifeSpine`；纯确定性混合打分融合精确实体/人名/地点、词法/BM25-like 覆盖、锚点精确命中
-   （`[E#]`/`[J#]`/`[L#]`）与时间窗，返回附发生/获知时刻与来源标签；不引入向量库或模型调用。根因
-   解决（确定性检索）；未做语义向量召回，同义词/近义表达仍靠词面与实体覆盖。
+   （`[E#]`/`[J#]`/`[L#]`）与时间窗，返回附发生/获知时刻与来源标签；不引入向量库或模型调用。
+   空参 `recall {}` 作为概览请求（真模型高频调用）：按里程碑、未了心事/活跃意图、转折、权重与最近时间
+   确定性排序取前 5 条并附细查提示，同醒只读缓存。根因解决（确定性检索）；未做语义向量召回，同义词/
+   近义表达仍靠词面与实体覆盖。
 
 验证：聚焦确定性单测覆盖五项与旧镇/旧档兼容（`lifeSpine.test.ts`、`memoryV25Stability.test.ts`、
 `provenance.test.ts`、`memorySession.test.ts`、`consolidation.test.ts`、`compactionHook.test.ts`、

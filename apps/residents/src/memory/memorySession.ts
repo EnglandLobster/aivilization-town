@@ -9,6 +9,7 @@ import {
   parseIntentionTemperament,
 } from './intentions';
 import {
+  episodeWeight,
   JOT_TEXT_CHARS,
   jotWeight,
   recordStaleNote,
@@ -593,21 +594,15 @@ export function createResidentMemorySession(input: {
       toDay !== undefined ||
       provenanceRaw !== undefined ||
       includeLifeSpineArg !== undefined;
-    if (
-      !hasNewArgs &&
+    // A model may call recall with no arguments just to look over what it has recently kept.
+    // That is a deterministic overview of the frozen snapshot (bounded to five), not an error;
+    // optional filters still narrow the same snapshot when supplied.
+    const browse =
       query === undefined &&
       personRaw === undefined &&
       placeRaw === undefined &&
-      aboutRaw === undefined
-    )
-      return {
-        capability: 'memory.recall',
-        ok: false,
-        content: JSON.stringify({
-          ok: false,
-          error: 'recall: give query, person, place or about',
-        }),
-      };
+      aboutRaw === undefined &&
+      !hasNewArgs;
     if (
       provenanceRaw !== undefined &&
       !(MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
@@ -639,7 +634,7 @@ export function createResidentMemorySession(input: {
     const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
     const place = placeRaw === undefined ? undefined : placeTerms(placeRaw, places);
     const spineAll = lifeSpineOfContext(context);
-    const hybrid = hasNewArgs || spineAll.length > 0;
+    const hybrid = hasNewArgs || browse || spineAll.length > 0;
     const includeLifeSpine = includeLifeSpineArg !== false;
     const provenanceFilter =
       provenanceRaw !== undefined &&
@@ -678,6 +673,7 @@ export function createResidentMemorySession(input: {
       readonly anchor?: string;
       readonly milestone?: boolean;
       readonly turning?: boolean;
+      readonly weight?: number;
       readonly people?: readonly string[];
       readonly places?: readonly string[];
     };
@@ -733,6 +729,7 @@ export function createResidentMemorySession(input: {
         anchor: `E${episode.seq}`,
         text: episode.text,
         haystack,
+        weight: episodeWeight(episode),
         people: episode.people,
         ...(episode.places === undefined ? {} : { places: episode.places }),
         ...(episode.turningPoint === true ? { turning: true } : {}),
@@ -781,6 +778,7 @@ export function createResidentMemorySession(input: {
         anchor: `J${jot.seq}`,
         text: jot.text,
         haystack,
+        weight: jotWeight(jot),
         ...(jot.people === undefined ? {} : { people: jot.people }),
         ...(jot.places === undefined ? {} : { places: jot.places }),
         ...(jot.turningPoint === true ? { turning: true } : {}),
@@ -1009,68 +1007,93 @@ export function createResidentMemorySession(input: {
         .map((entry) => ({ ...entry, score: 0 }))
         .sort((a, b) => b.at - a.at || b.seq - a.seq || a.order - b.order);
     } else {
-      const queryRaw = query ?? '';
-      const queryAnchors = [...queryRaw.matchAll(/\[?([EJL])(\d+)\]?/giu)].map(
-        (match) => `${match[1]!.toUpperCase()}${match[2]}`,
-      );
-      const rawQueryTerms = [
-        ...queryTerms(queryRaw),
-        ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
-      ];
-      const expandedTerms = new Set<string>();
-      for (const term of rawQueryTerms) {
-        expandedTerms.add(term.toLowerCase());
-        if (term.length > 2)
-          for (let index = 0; index + 2 <= term.length; index++)
-            expandedTerms.add(term.slice(index, index + 2).toLowerCase());
+      if (browse) {
+        // Overview ranking: key life milestones, unfinished worries/active intentions, turning
+        // points and heavier memories first; recency is the deterministic tie-breaker. This
+        // orders retrieval only and never scores people or importance.
+        ordered = indexed
+          .map((entry) => {
+            const kind = entry.value.kind;
+            const section = entry.value.section;
+            let score = (entry.weight ?? 0) * 5;
+            if (entry.milestone === true) score += 40;
+            if (kind === 'intention' && entry.value.status === 'active') score += 30;
+            if (kind === 'memory' && section === '心事') score += 30;
+            if (entry.turning === true) score += 25;
+            if (typeof entry.value.stale === 'string' && entry.value.stale !== '') score -= 4;
+            return { ...entry, score };
+          })
+          .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
+      } else {
+        const queryRaw = query ?? '';
+        const queryAnchors = [...queryRaw.matchAll(/\[?([EJL])(\d+)\]?/giu)].map(
+          (match) => `${match[1]!.toUpperCase()}${match[2]}`,
+        );
+        const rawQueryTerms = [
+          ...queryTerms(queryRaw),
+          ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
+        ];
+        const expandedTerms = new Set<string>();
+        for (const term of rawQueryTerms) {
+          expandedTerms.add(term.toLowerCase());
+          if (term.length > 2)
+            for (let index = 0; index + 2 <= term.length; index++)
+              expandedTerms.add(term.slice(index, index + 2).toLowerCase());
+        }
+        const allTerms = [...expandedTerms].filter((term) => term !== '');
+        const docs = indexed.map((entry) => entry.haystack.toLowerCase());
+        const df = new Map<string, number>();
+        for (const term of allTerms) {
+          let count = 0;
+          for (const doc of docs) if (doc.includes(term)) count++;
+          df.set(term, count);
+        }
+        const personIds = person?.ids ?? [];
+        const personNames = (person?.names ?? []).filter((name) => name !== '');
+        const placeIds = place?.ids ?? [];
+        const placeNames = (place?.names ?? []).filter((name) => name !== '');
+        const dayHit =
+          fromDay !== undefined ||
+          toDay !== undefined ||
+          fromMs !== undefined ||
+          toMs !== undefined;
+        ordered = indexed
+          .map((entry) => {
+            const haystack = entry.haystack.toLowerCase();
+            const docLen = Math.max(1, [...haystack].length);
+            let lexical = 0;
+            for (const term of allTerms) {
+              const count = haystack.split(term).length - 1;
+              if (count === 0) continue;
+              const idf = Math.log(1 + (indexed.length + 1) / ((df.get(term) ?? 0) + 1));
+              lexical += (idf * count * 2.2) / (count + 1.2 * (0.25 + 0.75 * (docLen / 120)));
+            }
+            let score = lexical;
+            const exactIds = [
+              ...personIds,
+              ...placeIds,
+              ...(entry.people ?? []),
+              ...(entry.places ?? []),
+            ];
+            for (const id of exactIds)
+              if (id !== '' && haystack.includes(id.toLowerCase()))
+                score += personIds.includes(id) || placeIds.includes(id) ? 6 : 2;
+            for (const name of [...personNames, ...placeNames])
+              if (haystack.includes(name.toLowerCase())) score += 5;
+            if (entry.anchor !== undefined && queryAnchors.includes(entry.anchor.toUpperCase()))
+              score += 12;
+            if (
+              entry.milestone &&
+              (entry.turning === true || entry.anchor?.startsWith('L') === true)
+            )
+              score += 0.5;
+            if (entry.turning === true) score += 0.25;
+            if (dayHit) score += 0.1;
+            // Recency is only a deterministic tie-breaker, never a judgement of people/importance.
+            return { ...entry, score };
+          })
+          .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
       }
-      const allTerms = [...expandedTerms].filter((term) => term !== '');
-      const docs = indexed.map((entry) => entry.haystack.toLowerCase());
-      const df = new Map<string, number>();
-      for (const term of allTerms) {
-        let count = 0;
-        for (const doc of docs) if (doc.includes(term)) count++;
-        df.set(term, count);
-      }
-      const personIds = person?.ids ?? [];
-      const personNames = (person?.names ?? []).filter((name) => name !== '');
-      const placeIds = place?.ids ?? [];
-      const placeNames = (place?.names ?? []).filter((name) => name !== '');
-      const dayHit =
-        fromDay !== undefined || toDay !== undefined || fromMs !== undefined || toMs !== undefined;
-      ordered = indexed
-        .map((entry) => {
-          const haystack = entry.haystack.toLowerCase();
-          const docLen = Math.max(1, [...haystack].length);
-          let lexical = 0;
-          for (const term of allTerms) {
-            const count = haystack.split(term).length - 1;
-            if (count === 0) continue;
-            const idf = Math.log(1 + (indexed.length + 1) / ((df.get(term) ?? 0) + 1));
-            lexical += (idf * count * 2.2) / (count + 1.2 * (0.25 + 0.75 * (docLen / 120)));
-          }
-          let score = lexical;
-          const exactIds = [
-            ...personIds,
-            ...placeIds,
-            ...(entry.people ?? []),
-            ...(entry.places ?? []),
-          ];
-          for (const id of exactIds)
-            if (id !== '' && haystack.includes(id.toLowerCase()))
-              score += personIds.includes(id) || placeIds.includes(id) ? 6 : 2;
-          for (const name of [...personNames, ...placeNames])
-            if (haystack.includes(name.toLowerCase())) score += 5;
-          if (entry.anchor !== undefined && queryAnchors.includes(entry.anchor.toUpperCase()))
-            score += 12;
-          if (entry.milestone && (entry.turning === true || entry.anchor?.startsWith('L') === true))
-            score += 0.5;
-          if (entry.turning === true) score += 0.25;
-          if (dayHit) score += 0.1;
-          // Recency is only a deterministic tie-breaker, never a judgement of people/importance.
-          return { ...entry, score };
-        })
-        .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
     }
     const items = ordered.slice(0, 5).map((entry) => entry.value);
     const content = JSON.stringify({
@@ -1079,6 +1102,7 @@ export function createResidentMemorySession(input: {
       total: entries.length,
       returned: items.length,
       ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
+      ...(browse ? { hint: '可再按人、地点或关键词细查（person / place / query）' } : {}),
     });
     recallCache.set(cacheKey, content);
     return { capability: 'memory.recall', ok: true, content };

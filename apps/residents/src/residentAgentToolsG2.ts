@@ -238,15 +238,40 @@ export const G2_TOOL_NAMES: ReadonlySet<string> = new Set(G2_RESIDENT_TOOLS.map(
  * `remember` and read-only `recall`, and `wait`'s summary narrowed to one sentence saying where
  * the resident stopped (<=80 chars). No static page write/read/list exists in this table.
  */
+/** resident-memory-v2.5 optional recall/remember fields; names and tool count never change. */
+const REMEMBER_V25_FIELDS: Record<string, unknown> = {
+  turningPoint: { type: 'boolean', description: 'Optional: first-person turning point' },
+  stance: { type: 'string', enum: ['guess'], description: 'Optional: guess marks my own guess' },
+  occurredAt: s('Optional: event time', 24),
+  learnedAt: s('Optional: learned time', 24),
+  validUntil: s('Optional: stale after this time', 24),
+  supersedes: s('Optional: J#/E# or text corrected', 120),
+};
+const RECALL_V25_FIELDS: Record<string, unknown> = {
+  fromDay: { type: 'number', description: 'Optional: earliest day (1-based)' },
+  toDay: { type: 'number', description: 'Optional: day upper bound (exclusive)' },
+  fromMs: { type: 'number', description: 'Optional: earliest sim time (ms)' },
+  toMs: { type: 'number', description: 'Optional: sim time (ms) upper bound' },
+  provenance: {
+    type: 'string',
+    enum: ['witnessed', 'told', 'hearsay', 'guess'],
+    description: 'Optional: only this source grade',
+  },
+  includeLifeSpine: {
+    type: 'boolean',
+    description: 'Optional: include milestones (default true)',
+  },
+};
 const G2_REMEMBER_TOOL: ChatTool = {
   name: 'remember',
   description:
-    "Append one sentence (text, <=120 chars) to today's memory for yourself. about names a person, place or agreement (ID or name); unresolved words are kept as written. when marks it as a worry, and a time like 明天 8:00 also sets a reminder. Returns only that it was noted; it is not shown back in this wake and is sorted into your memory when you sleep.",
+    "Append one sentence (text, <=120 chars) to today's memory for yourself. about names a person, place or agreement (ID or name); unresolved words are kept as written. when marks it as a worry, and a time like 明天 8:00 also sets a reminder. Optional: turningPoint, stance=guess, occurredAt/learnedAt/validUntil, supersedes. Returns only that it was noted; it is not shown back in this wake and is sorted into your memory when you sleep.",
   parameters: obj(
     {
       text: s('One sentence to remember (<=120 chars)', 120),
       about: s('Optional: person/place/agreement ID or name', 96),
       when: s('Optional: a time like 明天 8:00, or a cue like 下次见到他', 60),
+      ...REMEMBER_V25_FIELDS,
     },
     ['text'],
   ),
@@ -254,12 +279,13 @@ const G2_REMEMBER_TOOL: ChatTool = {
 const G2_RECALL_TOOL: ChatTool = {
   name: 'recall',
   description:
-    'Search your own memory: old experiences as you wrote them, your memory blocks and notes from today. Give query words, or person/place/about (ID or name). Read-only; returns at most 5 matching entries.',
+    'Search your own memory: old experiences as you wrote them, your memory blocks, notes from today and life-spine milestones. Give query words, or person/place/about (ID or name); optional fromDay/toDay/fromMs/toMs, provenance, includeLifeSpine. Read-only; returns at most 5 matching entries with anchors, times and source labels.',
   parameters: obj({
     query: s('Words to search in your experiences and memory', 200),
     person: s('Person ID or name', 96),
     place: s('Place ID or name', 96),
     about: s('Agreement/record ID or words', 96),
+    ...RECALL_V25_FIELDS,
   }),
 };
 const G2_WAIT_V2_TOOL: ChatTool = {
@@ -298,6 +324,7 @@ function rememberToolWith(extensions: {
     ),
     about: s('Optional: person/place/agreement ID or name', 96),
     when: s('Optional: a time like 明天 8:00, or a cue like 下次见到他', 60),
+    ...REMEMBER_V25_FIELDS,
     ...(intentions
       ? {
           intentionId: s(
@@ -347,6 +374,7 @@ function rememberToolWith(extensions: {
     "Append one sentence (text, <=120 chars) to today's memory for yourself.",
     'about names a person, place or agreement (ID or name); unresolved words are kept as written.',
     'when marks it as a worry, and a time like 明天 8:00 also sets a reminder.',
+    'Optional: turningPoint, stance=guess, occurredAt/learnedAt/validUntil, supersedes.',
   ];
   if (intentions)
     parts.push(

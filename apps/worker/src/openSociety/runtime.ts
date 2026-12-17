@@ -261,6 +261,7 @@ import {
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
+import { projectLifeSpine, type LifeSpineMilestone, type LifeSpineSourceEvent } from './lifeSpine';
 import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
@@ -467,6 +468,108 @@ export class OpenSocietyRuntime {
     } finally {
       this.engineScope = outer;
     }
+  }
+  private lifeSpineCache:
+    | {
+        readonly count: number;
+        readonly nextSeq: number;
+        readonly events: readonly LifeSpineSourceEvent[];
+      }
+    | undefined;
+  private lifeSpineSources(): readonly LifeSpineSourceEvent[] {
+    const count = this.journal.commitCount;
+    const cache = this.lifeSpineCache;
+    if (cache !== undefined && cache.count === count) return cache.events;
+    const from = cache !== undefined && cache.count < count ? cache.count + 1 : 1;
+    const events: LifeSpineSourceEvent[] =
+      cache !== undefined && cache.count < count ? [...cache.events] : [];
+    let seq = cache !== undefined && cache.count < count ? cache.nextSeq : 1;
+    const num = (value: unknown): number | undefined =>
+      typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    const record = (value: unknown): Record<string, unknown> | undefined =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined;
+    for (let start = from; start <= count; start += 512)
+      for (const commit of this.journal.readCommits(start, 512)) {
+        for (const event of commit.worldEvents ?? []) {
+          events.push({
+            eventId: String(event.id),
+            seq: seq++,
+            occurredAt: event.occurredAt ?? commit.at,
+            type: event.type,
+            payload: record(event.payload) ?? {},
+          });
+        }
+        for (const [index, event] of (commit.householdEvents ?? []).entries()) {
+          const payload = record(event) ?? {};
+          events.push({
+            eventId: `household:${commit.sequence}:${index}`,
+            seq: seq++,
+            occurredAt: num(payload.at) ?? commit.at,
+            type: event.type,
+            payload,
+          });
+        }
+        for (const [index, event] of (commit.agreementEvents ?? []).entries()) {
+          const payload = record(event) ?? {};
+          const obligation = record(payload.obligation);
+          const courtCase = record(payload.case);
+          const agreement = record(payload.agreement);
+          const occurredAt =
+            num(payload.at) ??
+            num(obligation?.defaultedAt) ??
+            num(obligation?.closedAt) ??
+            num(obligation?.createdAt) ??
+            num(courtCase?.ruledAt) ??
+            num(courtCase?.decidedAt) ??
+            num(courtCase?.filedAt) ??
+            num(courtCase?.openedAt) ??
+            num(agreement?.decidedAt) ??
+            num(agreement?.proposedAt) ??
+            commit.at;
+          events.push({
+            eventId: `agreement:${commit.sequence}:${index}`,
+            seq: seq++,
+            occurredAt,
+            type: event.type,
+            payload,
+          });
+        }
+        for (const [index, event] of (commit.collectiveEvents ?? []).entries()) {
+          const payload = record(event) ?? {};
+          events.push({
+            eventId: `collective:${commit.sequence}:${index}`,
+            seq: seq++,
+            occurredAt: commit.at,
+            type: event.type,
+            payload,
+          });
+        }
+        for (const [index, event] of (commit.informationEvents ?? []).entries()) {
+          const payload = record(event) ?? {};
+          const message = record(payload.message);
+          const doc = record(payload.document);
+          events.push({
+            eventId: `information:${commit.sequence}:${index}`,
+            seq: seq++,
+            occurredAt: num(message?.createdAt) ?? num(doc?.createdAt) ?? commit.at,
+            type: event.type,
+            payload,
+          });
+        }
+      }
+    const next = { count, nextSeq: seq, events };
+    this.lifeSpineCache = next;
+    return next.events;
+  }
+  private lifeSpineFor(actorId: string): readonly LifeSpineMilestone[] | undefined {
+    if (!g2Enabled(this.manifest, 'resident-memory-v2')) return undefined;
+    return projectLifeSpine({
+      actorId,
+      events: this.lifeSpineSources(),
+      now: this.state.world.clock.now,
+    });
   }
   constructor(
     rootDir: string,
@@ -883,6 +986,7 @@ export class OpenSocietyRuntime {
       this.policies(),
       (items, lines) => this.rememberMenuTerms(actorId, items, lines),
       this.wakeStepGuardrail,
+      this.lifeSpineFor(actorId),
     );
     // money-cents-v1: the resident reads world amounts in 元.
     return residentMoneyView(

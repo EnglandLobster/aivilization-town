@@ -1,5 +1,5 @@
 import { cutToTokens, estimateTokens } from '../brainInput/tokens';
-import { provenanceTag, type MemoryProvenance } from './provenance';
+import { provenanceTag, staleNote, type MemoryProvenance } from './provenance';
 
 /**
  * memory-continuity-v1: a resident's working memory across wakes, the same for both model tiers
@@ -65,7 +65,22 @@ export type Episode = {
   readonly nature?: string;
   /** resident-memory-v2: related earlier experience seqs (E nos.). */
   readonly relatedSeqs?: readonly number[];
+  /** resident-memory-v2.5: when the fact happened (defaults to `at`). */
+  readonly occurredAt?: number;
+  /** resident-memory-v2.5: when this resident actually learned the fact (defaults to occurredAt/at). */
+  readonly learnedAt?: number;
+  /** resident-memory-v2.5: a time after which the record is no longer current. */
+  readonly validUntil?: number;
+  /** resident-memory-v2.5: the later record that revised/superseded this one (e.g. J4). */
+  readonly supersededBy?: string;
+  /** resident-memory-v2.5: when the revision happened. */
+  readonly revisedAt?: number;
+  /** resident-memory-v2.5: a first-person turning point that consolidation must not erase. */
+  readonly turningPoint?: boolean;
+  /** resident-memory-v2.5: stance marker (guess is also reflected in provenance). */
+  readonly stance?: MemoryStance;
 };
+export type MemoryStance = 'guess';
 export type Checkpoint = {
   readonly type: 'checkpoint';
   /** The last episode this checkpoint folds in. */
@@ -118,6 +133,22 @@ export type Jot = {
   readonly nature?: string;
   /** resident-memory-v2: related earlier experience seqs (E nos.). */
   readonly relatedSeqs?: readonly number[];
+  /** resident-memory-v2.5: when the fact happened (defaults to `at`). */
+  readonly occurredAt?: number;
+  /** resident-memory-v2.5: when this resident actually learned the fact (defaults to occurredAt/at). */
+  readonly learnedAt?: number;
+  /** resident-memory-v2.5: a time after which the record is no longer current. */
+  readonly validUntil?: number;
+  /** resident-memory-v2.5: explicit or natural revision of an earlier record (J#/E# or text). */
+  readonly supersedes?: string;
+  /** resident-memory-v2.5: the later record that revised/superseded this one (e.g. J4). */
+  readonly supersededBy?: string;
+  /** resident-memory-v2.5: when the revision happened. */
+  readonly revisedAt?: number;
+  /** resident-memory-v2.5: a first-person turning point protected from consolidation loss. */
+  readonly turningPoint?: boolean;
+  /** resident-memory-v2.5: stance marker (guess is also reflected in provenance). */
+  readonly stance?: MemoryStance;
 };
 
 export type MemoryWeight = 1 | 2 | 3;
@@ -136,6 +167,14 @@ export type ConsolidationPersonCard = {
   readonly nature?: string;
   /** resident-memory-v2: related experience seqs (E nos.). */
   readonly relatedSeqs?: readonly number[];
+  /** resident-memory-v2.5: optional separate "guess" impression (shown as 猜测, never as fact). */
+  readonly guess?: string;
+  /** resident-memory-v2.5: temporal validity fields for a card. */
+  readonly occurredAt?: number;
+  readonly learnedAt?: number;
+  readonly validUntil?: number;
+  readonly supersededBy?: string;
+  readonly revisedAt?: number;
 };
 
 /** resident-memory-v2's four blocks after one night's consolidation. */
@@ -287,6 +326,122 @@ export type WorkingMemory = {
   readonly temperamentChanges?: readonly TemperamentChange[];
 };
 
+type Superseded = { readonly supersededBy: string; readonly revisedAt: number };
+
+/** Derive stale/superseded markers on old records from append-only `supersedes` links on jots. */
+function applySupersessions(
+  episodes: readonly Episode[],
+  jots: readonly Jot[],
+): { readonly episodes: readonly Episode[]; readonly jots: readonly Jot[] } {
+  const episodeMarks = new Map<number, Superseded>();
+  const jotMarks = new Map<number, Superseded>();
+  const markEpisode = (seq: number, mark: Superseded) => {
+    if (!episodeMarks.has(seq)) episodeMarks.set(seq, mark);
+  };
+  const markJot = (seq: number, mark: Superseded) => {
+    if (!jotMarks.has(seq)) jotMarks.set(seq, mark);
+  };
+  for (const jot of jots) {
+    const raw = jot.supersedes?.trim();
+    if (raw === undefined || raw === '') continue;
+    const ref = raw.replace(/^\s*\[|\]\s*$/gu, '').trim();
+    const by = `J${jot.seq}`;
+    const mark = { supersededBy: by, revisedAt: jot.at };
+    const jRef = /^J(\d+)$/iu.exec(ref);
+    if (jRef !== null) {
+      const target = Number(jRef[1]);
+      if (target !== jot.seq && jots.some((entry) => entry.seq === target)) {
+        markJot(target, mark);
+        continue;
+      }
+    }
+    const eRef = /^E(\d+)$/iu.exec(ref);
+    if (eRef !== null) {
+      const target = Number(eRef[1]);
+      if (episodes.some((entry) => entry.seq === target)) {
+        markEpisode(target, mark);
+        continue;
+      }
+    }
+    if (ref === '') continue;
+    // Natural-language correction: revise the latest earlier record whose text names the target.
+    let foundJot: Jot | undefined;
+    for (const entry of jots) if (entry.seq < jot.seq && entry.text.includes(ref)) foundJot = entry;
+    if (foundJot !== undefined) {
+      markJot(foundJot.seq, mark);
+      continue;
+    }
+    let foundEpisode: Episode | undefined;
+    for (const entry of episodes)
+      if (entry.at <= jot.at && entry.text.includes(ref)) foundEpisode = entry;
+    if (foundEpisode !== undefined) markEpisode(foundEpisode.seq, mark);
+  }
+  const nextEpisodes =
+    episodeMarks.size === 0
+      ? episodes
+      : episodes.map((entry) => {
+          const mark = episodeMarks.get(entry.seq);
+          if (mark === undefined) return entry;
+          return {
+            ...entry,
+            ...(entry.supersededBy === undefined ? { supersededBy: mark.supersededBy } : {}),
+            ...(entry.revisedAt === undefined ? { revisedAt: mark.revisedAt } : {}),
+          };
+        });
+  const nextJots =
+    jotMarks.size === 0
+      ? jots
+      : jots.map((entry) => {
+          const mark = jotMarks.get(entry.seq);
+          if (mark === undefined) return entry;
+          return {
+            ...entry,
+            ...(entry.supersededBy === undefined ? { supersededBy: mark.supersededBy } : {}),
+            ...(entry.revisedAt === undefined ? { revisedAt: mark.revisedAt } : {}),
+          };
+        });
+  return { episodes: nextEpisodes, jots: nextJots };
+}
+
+/** The moment a memory record entered the resident's subjective memory (defaults to when lived). */
+export function recordLearnedAt(record: {
+  readonly learnedAt?: number;
+  readonly occurredAt?: number;
+  readonly at?: number;
+}): number | undefined {
+  // A memory record enters subjective memory when it is lived/written (at) unless an explicit
+  // learnedAt says the resident only heard of it later; occurredAt is when the fact happened.
+  return record.learnedAt ?? record.at ?? record.occurredAt;
+}
+
+/** Whether a record may be seen/recalled at `now` (never before the resident learned it). */
+export function recordVisibleAt(
+  record: { readonly learnedAt?: number; readonly occurredAt?: number; readonly at?: number },
+  now: number | undefined,
+): boolean {
+  if (now === undefined) return true;
+  const learned = recordLearnedAt(record);
+  return learned === undefined || learned <= now;
+}
+
+/** Compact stale annotation for a superseded/expired record, empty while current. */
+export function recordStaleNote(
+  record: {
+    readonly supersededBy?: string;
+    readonly revisedAt?: number;
+    readonly validUntil?: number;
+  },
+  input: { readonly now?: number; readonly dayLengthMs?: number } = {},
+): string {
+  return staleNote({
+    ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
+    ...(record.revisedAt === undefined ? {} : { revisedAt: record.revisedAt }),
+    ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
+    ...(input.now === undefined ? {} : { now: input.now }),
+    ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
+  });
+}
+
 /** The memory a log holds: the last checkpoint, the episodes and the jots, each turn/seq once. */
 export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMemory {
   const byTurn = new Map<string, Episode>();
@@ -313,8 +468,9 @@ export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMem
       temperamentChanges.push(event);
     } else if (checkpoint === undefined || event.through >= checkpoint.through) checkpoint = event;
   }
-  const episodes = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
-  const jots = [...byJot.values()].sort((a, b) => a.seq - b.seq);
+  const episodesBase = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
+  const jotsBase = [...byJot.values()].sort((a, b) => a.seq - b.seq);
+  const { episodes, jots } = applySupersessions(episodesBase, jotsBase);
   const intentions = [...intentionsById.values()].sort((a, b) => a.seq - b.seq);
   const through = Math.max(
     checkpoint?.through ?? 0,
@@ -541,7 +697,11 @@ const ACT_CHARS = 90;
  * One episode as a line: when, what the town accepted (the record anchors, first, so a cut line
  * keeps them), the handoff as written, who was involved.
  */
-export function episodeLine(episode: Episode, nameOf: (id: string) => string = (id) => id) {
+export function episodeLine(
+  episode: Episode,
+  nameOf: (id: string) => string = (id) => id,
+  input: { readonly now?: number; readonly dayLengthMs?: number } = {},
+) {
   const named = (id: string) => {
     const name = episode.names?.[id];
     return name === undefined ? nameOf(id) : `${name}（${id}）`;
@@ -563,6 +723,11 @@ export function episodeLine(episode: Episode, nameOf: (id: string) => string = (
     ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
       ? []
       : [`关联：${episode.relatedSeqs.map((seq) => `[E${seq}]`).join('')}`]),
+    ...(episode.turningPoint === true ? ['〔转折〕'] : []),
+    ...(() => {
+      const note = recordStaleNote(episode, input);
+      return note === '' ? [] : [note];
+    })(),
   ];
   return parts.join('｜');
 }

@@ -20,6 +20,7 @@ import { RESIDENT_AGENT_SYSTEM_PROMPT } from '../residentAgentPrompt';
 import { episodeOf, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import {
   CHECKPOINT_HEADINGS,
+  episodeLine,
   foldRequest,
   memorySections,
   memoryText,
@@ -490,4 +491,56 @@ test('a name the resident wrote keeps the id the town showed it with; a fold che
   expect(parsed.ok && parsed.wrongNames).toEqual([
     '郭丽娟（g2-r20）：g2-r20 是 王海涛，郭丽娟 是 g2-r33',
   ]);
+});
+
+test('old memory archives without v2.5 fields project byte-identically and render the old lines (gap 2/5)', () => {
+  const oldEpisode = {
+    type: 'episode' as const,
+    seq: 1,
+    turnId: 'old-1',
+    at: 32_400_000,
+    atLabel: 'Day 1 · 09:00',
+    end: 'reply',
+    text: '去茶馆和王二聊了茶钱。',
+    acts: ['world.travel place=茶馆'],
+    people: ['r2'],
+    names: { r2: '王二' },
+    sources: ['source-1'],
+    tier: 'dossier' as const,
+    weight: 2 as const,
+    provenance: 'witnessed' as const,
+    places: ['茶馆'],
+  };
+  const oldJot = {
+    type: 'jot' as const,
+    seq: 1,
+    turnId: 'old-1',
+    at: 32_500_000,
+    atLabel: 'Day 1 · 09:10',
+    text: '王二明天还茶钱',
+    about: { kind: 'person' as const, id: 'r2', name: '王二' },
+    people: ['r2'],
+    provenance: 'told' as const,
+  };
+  const events = [oldEpisode, oldJot];
+  const first = projectWorkingMemory(events);
+  const second = projectWorkingMemory(JSON.parse(JSON.stringify(events)) as typeof events);
+  expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  for (const key of [
+    'occurredAt',
+    'learnedAt',
+    'validUntil',
+    'supersededBy',
+    'revisedAt',
+    'turningPoint',
+    'stance',
+  ]) {
+    expect(key in first.episodes[0]!).toBe(false);
+    expect(key in first.jots[0]!).toBe(false);
+  }
+  expect(episodeLine(first.episodes[0]!)).toBe(
+    '[E1] Day 1 · 09:00｜做成：world.travel place=茶馆｜我写的：去茶馆和王二聊了茶钱。｜牵涉：王二（r2）｜〔来源：亲眼见〕｜地点：茶馆',
+  );
+  expect(episodeLine(first.episodes[0]!)).not.toContain('〔转折〕');
+  expect(episodeLine(first.episodes[0]!)).not.toContain('已过时');
 });

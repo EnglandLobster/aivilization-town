@@ -5,15 +5,23 @@
  */
 import { expect, test } from 'vitest';
 import {
+  allCitationRefs,
   citationRefs,
   detectNature,
   detectProvenance,
+  hasScopeQualifier,
   hasUncertaintyMarker,
+  isExplicitCorrection,
+  isTurningPointLine,
   isUncertain,
+  lifeSpineRefs,
   MEMORY_PROVENANCES,
   provenanceOfOwnMemory,
   provenanceTag,
+  scopeQualifiersOf,
+  staleNote,
   wouldUpgradeProvenance,
+  wouldWidenScope,
 } from './provenance';
 import { applyConsolidationReply } from './consolidation';
 import type { ConsolidationBlocks } from './workingMemory';
@@ -126,4 +134,56 @@ test('consolidation forbids fixed favorability numbers and auto-booking favors a
     reason: 'forbidden',
   });
   expect(reply('答应明天去帮王二搬砖')).toMatchObject({ ok: true });
+});
+
+test('scope qualifiers are detected and stripping them widens scope (gap 3)', () => {
+  expect(scopeQualifiersOf('只在茶馆帮忙收钱')).toContain('domain');
+  expect(scopeQualifiersOf('今天我不在时替你进货')).toEqual(
+    expect.arrayContaining(['day-limit', 'precondition']),
+  );
+  expect(scopeQualifiersOf('暂时由我代管账本')).toContain('temporary');
+  expect(scopeQualifiersOf('去年我在粮站干活')).toContain('past');
+  expect(scopeQualifiersOf('截止到月底前还清')).toContain('deadline');
+  expect(hasScopeQualifier('茶馆便宜')).toBe(false);
+
+  expect(wouldWidenScope('只在茶馆帮忙收钱', '茶馆的事都交给我')).toBe(true);
+  expect(wouldWidenScope('今天我不在时替你进货', '授权他随时替我进货')).toBe(true);
+  expect(wouldWidenScope('只在茶馆帮忙收钱', '只在茶馆帮忙收钱')).toBe(false);
+  expect(wouldWidenScope('只在茶馆帮忙收钱', '只在茶馆收钱，晚上不干')).toBe(false);
+  expect(wouldWidenScope('茶馆便宜', '茶馆很便宜')).toBe(false);
+});
+
+test('stale annotations, turning-point lines and [L#] citation anchors (gap 1/2)', () => {
+  const day = 86_400_000;
+  expect(staleNote({})).toBe('');
+  expect(staleNote({ supersededBy: 'J3', now: 5 * day })).toBe('（已过时）');
+  expect(staleNote({ revisedAt: 4 * day, now: 5 * day, dayLengthMs: day })).toBe(
+    '（已过时/于 Day 5 更正）',
+  );
+  expect(staleNote({ invalidatedAt: 2 * day, dayLengthMs: day })).toBe('（已过时/于 Day 3 更正）');
+  expect(staleNote({ validUntil: 5 * day, now: 4 * day, dayLengthMs: day })).toBe('');
+  expect(staleNote({ validUntil: 5 * day, now: 5 * day, dayLengthMs: day })).toBe(
+    '（已过时/于 Day 6 更正）',
+  );
+
+  expect(isTurningPointLine('转折：我决定不再种地，去学手艺 [E4]')).toBe(true);
+  expect(isTurningPointLine('我决定去学手艺〔转折〕[L3]')).toBe(true);
+  expect(isTurningPointLine('转折：我决定不再种地')).toBe(false);
+  expect(isTurningPointLine('我决定去学手艺 [E4]')).toBe(false);
+
+  expect(isExplicitCorrection('后来核实他并没有欠钱')).toBe(true);
+  expect(isExplicitCorrection('我猜他欠钱')).toBe(false);
+  expect(
+    wouldUpgradeProvenance('我猜他欠钱', '后来核实他并没有欠钱〔来源：亲眼见〕', 'guess'),
+  ).toBe(false);
+  expect(wouldUpgradeProvenance('我猜他欠钱', '后来核实他并没有欠钱', 'guess')).toBe(true);
+  expect(
+    wouldUpgradeProvenance('我猜他欠钱', '后来核实他并没有欠钱〔来源：亲口说〕', 'guess'),
+  ).toBe(false);
+  expect(lifeSpineRefs('见 [L7] 和 [L12]')).toEqual([7, 12]);
+  expect(allCitationRefs('见 [E3]、[J2]、[L7]')).toEqual({
+    episodes: [3],
+    jots: [2],
+    lifeSpine: [7],
+  });
 });

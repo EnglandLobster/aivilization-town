@@ -895,3 +895,268 @@ test('each rejection type is retried at most once; a second refusal is logged wi
   expect(memory.consolidation?.accepted).toBe(true);
   expect(memory.consolidationAt).toBe(2_000);
 });
+
+test('scope-widening rewrites are rejected, retried once, and failure keeps the old qualified blocks (gap 3)', async () => {
+  const previous: ConsolidationBlocks = {
+    self: '今天我只在茶馆帮忙收钱。[E1]',
+    people: [],
+    doors: ['仅在茶馆收钱可靠。[E1]'],
+    worries: ['只在今天替王二看铺子。[E1]'],
+  };
+  const widened = [
+    '## 我',
+    '改写：今天我只在茶馆帮忙收钱。[E1] => 我负责茶馆收钱。[E1]',
+    '## 人',
+    '（无）',
+    '## 门道',
+    '改写：仅在茶馆收钱可靠。[E1] => 茶馆收钱都可靠。[E1]',
+    '## 心事',
+    '保留：只在今天替王二看铺子。[E1]',
+  ].join('\n');
+  const renamed = [
+    '## 我',
+    '保留：今天我只在茶馆帮忙收钱。[E1]',
+    '## 人',
+    '（无）',
+    '## 门道',
+    '保留：仅在茶馆收钱可靠。[E1]',
+    '## 心事',
+    '保留：只在今天替王二看铺子。[E1]',
+  ].join('\n');
+
+  const rejected = applyConsolidationReply(widened, {
+    previous,
+    roster,
+    lastSeq: 1,
+    lastJotSeq: 0,
+    material: 'E1',
+  });
+  expect(rejected).toMatchObject({ ok: false, reason: 'scope-widening' });
+
+  const dir = directory();
+  appendMemoryEvent(dir, {
+    type: 'consolidation',
+    turnId: 'seed',
+    at: 1_000,
+    through: 1,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: previous,
+  });
+  const provider = scripted([widened, renamed]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-scope',
+    context: {},
+    memory: loadWorkingMemory(dir),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  expect(String(provider.requests[1]!.messages[1]?.content)).toContain(
+    '不要改写成无条件的永久授权或全领域断言',
+  );
+  const accepted = loadWorkingMemory(dir);
+  expect(accepted.consolidation?.accepted).toBe(true);
+  if (accepted.consolidation?.accepted === true) {
+    expect(accepted.consolidation.retries).toBe(1);
+    expect(accepted.consolidation.blocks.self).toContain('只在茶馆');
+    expect(accepted.consolidation.blocks.doors[0]).toContain('仅在茶馆');
+  }
+
+  // A second widening rejection is logged and the old accepted blocks stay untouched.
+  const dir2 = directory();
+  appendMemoryEvent(dir2, {
+    type: 'consolidation',
+    turnId: 'seed',
+    at: 1_000,
+    through: 1,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: previous,
+  });
+  const provider2 = scripted([widened, widened]);
+  scheduleConsolidation({
+    directory: dir2,
+    client: provider2.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-scope-twice',
+    context: {},
+    memory: loadWorkingMemory(dir2),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider2.requests).toHaveLength(2);
+  const failed = readMemoryLog(dir2).events.at(-1);
+  expect(failed).toMatchObject({
+    type: 'consolidation',
+    accepted: false,
+    reason: 'scope-widening',
+    retries: 1,
+  });
+  const kept = loadWorkingMemory(dir2);
+  expect(kept.consolidation?.accepted).toBe(true);
+  if (kept.consolidation?.accepted === true)
+    expect(kept.consolidation.blocks.self).toBe(previous.self);
+});
+
+test('guess dimension cannot be upgraded to fact, is preserved, and can be overturned with evidence (gap 4)', () => {
+  const previous: ConsolidationBlocks = {
+    self: '我是李四。',
+    people: [
+      {
+        id: 'g2-r2',
+        name: '王二',
+        text: '我猜他可能缺钱。',
+        provenance: 'guess',
+        guess: '可能缺钱。',
+      },
+    ],
+    doors: [],
+    worries: [],
+  };
+  const base = (personLines: string[]) =>
+    [
+      '## 我',
+      '保留：我是李四。',
+      '## 人',
+      '### 王二（g2-r2）',
+      ...personLines,
+      '## 门道',
+      '（无）',
+      '## 心事',
+      '（无）',
+    ].join('\n');
+
+  expect(
+    applyConsolidationReply(base(['改写：我猜他可能缺钱。 => 王二确实缺钱。']), {
+      previous,
+      roster,
+      lastSeq: 1,
+      lastJotSeq: 0,
+      material: 'E1',
+    }),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+  // "核实" without marked new evidence is still an upgrade, not a correction.
+  expect(
+    applyConsolidationReply(base(['改写：我猜他可能缺钱。 => 后来核实他并不缺钱。']), {
+      previous,
+      roster,
+      lastSeq: 1,
+      lastJotSeq: 0,
+      material: 'E1',
+    }),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  const kept = applyConsolidationReply(base(['新增：爱在茶馆坐着。']), {
+    previous,
+    roster,
+    lastSeq: 1,
+    lastJotSeq: 0,
+    material: 'E1',
+  });
+  expect(kept.ok).toBe(true);
+  if (kept.ok) {
+    expect(kept.blocks.people[0]).toMatchObject({
+      provenance: 'guess',
+      guess: '可能缺钱。',
+    });
+    expect(kept.blocks.people[0]?.text).toContain('爱在茶馆坐着');
+  }
+
+  // A new guess line keeps its own 猜测 dimension and forced source tag in rendering.
+  const fresh = applyConsolidationReply(
+    [
+      '## 我',
+      '保留：我是李四。',
+      '## 人',
+      '### 赵六（g2-r3）',
+      '猜测：他可能欠了债。',
+      '## 门道',
+      '（无）',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    { previous, roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+  );
+  expect(fresh.ok).toBe(true);
+  if (fresh.ok) {
+    const card = fresh.blocks.people.find((person) => person.id === 'g2-r3');
+    expect(card).toMatchObject({ guess: '他可能欠了债。', provenance: 'guess' });
+  }
+
+  // Explicit correction with new evidence overturns the guess while keeping the old record.
+  const overturned = applyConsolidationReply(
+    base(['改写：我猜他可能缺钱。 => 后来核实他其实并不缺钱〔来源：亲眼见〕']),
+    {
+      previous,
+      roster,
+      lastSeq: 1,
+      lastJotSeq: 0,
+      material: 'E1',
+      at: 120_600_000,
+      dayLengthMs: 86_400_000,
+    },
+  );
+  expect(overturned.ok).toBe(true);
+  if (overturned.ok) {
+    const card = overturned.blocks.people[0];
+    expect(card?.guess).toBeUndefined();
+    expect(card?.provenance).not.toBe('guess');
+    expect(card?.text).toContain('原以为');
+    expect(card?.text).toContain('Day 2 得知');
+    expect(card?.revisedAt).toBe(120_600_000);
+  }
+});
+
+test('first-person turning points survive consolidation rewrites and forgetting (gap 1)', () => {
+  const previous: ConsolidationBlocks = {
+    self: '转折：我决定离开粮站去学手艺 [E4]',
+    people: [],
+    doors: ['〔转折〕那晚我离开了家 [E5]'],
+    worries: ['转折：我决定自己开铺子 [E6]'],
+  };
+  const result = applyConsolidationReply(
+    [
+      '## 我',
+      '改写：转折：我决定离开粮站去学手艺 [E4] => 我留在镇上打零工。',
+      '## 人',
+      '（无）',
+      '## 门道',
+      '改写：〔转折〕那晚我离开了家 [E5] => 我离开了家。',
+      '## 心事',
+      '淡忘：转折：我决定自己开铺子 [E6] — 不想了',
+    ].join('\n'),
+    { previous, roster, lastSeq: 6, lastJotSeq: 0, material: 'E4 E5 E6' },
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.blocks.self).toContain('转折：我决定离开粮站去学手艺 [E4]');
+  expect(result.blocks.self).toContain('我留在镇上打零工。');
+  expect(result.blocks.doors).toContain('〔转折〕那晚我离开了家 [E5]');
+  expect(result.blocks.worries).toContain('转折：我决定自己开铺子 [E6]');
+});

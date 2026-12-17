@@ -3,12 +3,15 @@ import {
   dailyIncomeOf,
   episodeVisible,
   referencedEpisodeSeqs,
+  recordStaleNote,
+  recordVisibleAt,
   type ConsolidationBlocks,
   type ConsolidationPersonCard,
   type Episode,
   type WorkingMemory,
 } from '../memory/workingMemory';
-import { citationRefs, isUncertain, provenanceTag } from '../memory/provenance';
+import { allCitationRefs, isUncertain, provenanceTag } from '../memory/provenance';
+import { compactLifeSpine, lifeSpineLine, lifeSpineOfContext } from '../memory/lifeSpine';
 import { applyTemperamentChanges } from '../memory/temperament';
 import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
@@ -77,7 +80,7 @@ export function partBudgets(
   budget: DossierBudget,
   prefixTokens: number,
 ): { readonly dossier: number; readonly wake: number } {
-  const left = Math.max(700, Math.floor(budget.coldTokens * 0.95) - prefixTokens);
+  const left = Math.max(0, Math.floor(budget.coldTokens * 0.95) - prefixTokens);
   const dossier = Math.min(budget.dossierTokens, Math.floor(left * 0.63));
   return { dossier, wake: Math.min(budget.wakeTokens, left - dossier) };
 }
@@ -634,6 +637,7 @@ const V2_CHECKPOINT = {
   places: '摸清的门道',
 } as const;
 /** Per-line caps of the scenario sections, so earlier scenes do not crowd out every later one. */
+const V2_LIFE_LINE_TOKENS = 44;
 const V2_PEOPLE_LINE_TOKENS = 190;
 const V2_PROMISE_LINE_TOKENS = 64;
 const V2_PLACE_LINE_TOKENS = 40;
@@ -649,24 +653,28 @@ const firstSentence = (text: string): string => {
 const cutToChars = (text: string, chars: number): string =>
   text.length <= chars ? text : `${text.slice(0, Math.max(0, chars - 1))}…`;
 const stripCitations = (text: string): string =>
-  text.replace(/\s*\[E\d+(?:\s*[,，]\s*E\d+)*\]/gu, '').trim();
-/** Strip episode/jot citations but keep them at the end, so a dossier line stays traceable. */
+  text.replace(/\s*\[(?:[EJL]\d+)(?:\s*[,，]\s*[EJL]\d+)*\]/gu, '').trim();
+/** Strip episode/jot/milestone citations but keep them at the end, so a line stays traceable. */
 const citationSuffix = (text: string): string => {
-  const refs = citationRefs(text);
+  const refs = allCitationRefs(text);
   const tokens = [
     ...refs.episodes.map((seq) => `[E${seq}]`),
     ...refs.jots.map((seq) => `[J${seq}]`),
+    ...refs.lifeSpine.map((seq) => `[L${seq}]`),
   ];
   return tokens.length === 0 ? '' : ` ${[...new Set(tokens)].join('')}`;
 };
-/** Plain text with its episode/jot citations moved to the end so a cut line keeps them. */
+/** Plain text with its episode/jot/milestone citations moved to the end so a cut line keeps them. */
 const TRAILING_SOURCE_TAG = /\s*(〔来源：[^〕]+〕)\s*$/u;
-/** Cut a line to a token budget while never dropping its citations or source tag. */
+const TRAILING_STALE_NOTE = /\s*(（已过时(?:\/于 Day \d+ 更正)?）)\s*$/u;
+/** Cut a line to a token budget while never dropping its citations, source tag or stale note. */
 const cutKeepingCitations = (text: string, tokens: number): string => {
   const refs = citationSuffix(text);
-  const tag = TRAILING_SOURCE_TAG.exec(text)?.[1] ?? '';
-  const body = stripCitations(text).replace(TRAILING_SOURCE_TAG, '').trim();
-  const tail = `${refs}${tag === '' ? '' : ` ${tag}`}`;
+  const stale = TRAILING_STALE_NOTE.exec(text)?.[1] ?? '';
+  const withoutStale = stale === '' ? text : text.replace(TRAILING_STALE_NOTE, '');
+  const tag = TRAILING_SOURCE_TAG.exec(withoutStale)?.[1] ?? '';
+  const body = stripCitations(withoutStale).replace(TRAILING_SOURCE_TAG, '').trim();
+  const tail = `${refs}${tag === '' ? '' : ` ${tag}`}${stale === '' ? '' : ` ${stale}`}`;
   const tailTokens = estimateTokens(tail);
   const bodyBudget = Math.max(1, tokens - tailTokens);
   return `${cutToTokens(body, bodyBudget)}${tail}`;
@@ -761,8 +769,10 @@ function episodeVisibleNow(
   context: Readonly<Record<string, unknown>>,
 ): boolean {
   if (memory === undefined) return true;
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  if (!recordVisibleAt(episode, now)) return false;
   return episodeVisible(episode, {
-    now: typeof context.simulationTime === 'number' ? context.simulationTime : 0,
+    now,
     dayLengthMs: dayLengthOf(context) ?? 86_400_000,
     referenced: referencedEpisodeSeqs(memory),
     ...(dailyIncomeOf(context) === undefined ? {} : { dailyIncome: dailyIncomeOf(context) }),
@@ -781,9 +791,10 @@ function personCardView(
   },
   text: string,
   provenance?: ConsolidationPersonCard['provenance'],
+  stale = '',
 ): string {
   const cleaned = stripCitations(text);
-  const source = `${provenance === undefined ? '' : provenanceTag(provenance)}${citationSuffix(text)}`;
+  const source = `${provenance === undefined ? '' : provenanceTag(provenance)}${citationSuffix(text)}${stale === '' ? '' : ` ${stale}`}`;
   const dayLength = dayLengthOf(context) ?? 86_400_000;
   const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
   let last: number | undefined;
@@ -809,9 +820,8 @@ function personCardView(
         consider(jot.at);
     }
   }
-  if (last !== undefined && now - last > 30 * dayLength)
-    return `${firstSentence(cleaned)}${source === '' ? '' : ` ${source}`}`;
-  return source === '' ? cleaned : `${cleaned} ${source}`;
+  const base = last !== undefined && now - last > 30 * dayLength ? firstSentence(cleaned) : cleaned;
+  return source === '' ? base : `${base} ${source}`;
 }
 
 const DAY_TIME =
@@ -936,6 +946,8 @@ function recentExperienceAbout(
   name: string,
 ): string | undefined {
   const needles = [...(name === '' ? [] : [name]), ...(id === '' ? [] : [id])];
+  const sceneNow = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const sceneDayLength = dayLengthOf(context) ?? 86_400_000;
   if (memory !== undefined) {
     for (const episode of [...memory.episodes].reverse()) {
       if (episode.text.trim() === '' || !episodeVisibleNow(episode, memory, context)) continue;
@@ -948,7 +960,8 @@ function recentExperienceAbout(
         if (sentence !== '') {
           const lineText = `${episode.atLabel ?? ''} ${sentence}`.trim();
           const tag = episode.provenance === undefined ? '' : provenanceTag(episode.provenance);
-          return `${lineText} [E${episode.seq}]${tag === '' ? '' : tag}`;
+          const stale = recordStaleNote(episode, { now: sceneNow, dayLengthMs: sceneDayLength });
+          return `${lineText} [E${episode.seq}]${tag === '' ? '' : tag}${stale === '' ? '' : ` ${stale}`}`;
         }
       }
     }
@@ -1000,7 +1013,11 @@ function sharedExperienceAbout(
   const sentence = sentenceFor(earlier.text, needles, 22);
   if (sentence === '') return undefined;
   const tag = earlier.provenance === undefined ? '' : provenanceTag(earlier.provenance);
-  return `${earlier.atLabel ?? ''} ${sentence} [E${earlier.seq}]${tag}`.trim();
+  const stale = recordStaleNote(earlier, {
+    now: typeof context.simulationTime === 'number' ? context.simulationTime : 0,
+    dayLengthMs: dayLengthOf(context) ?? 86_400_000,
+  });
+  return `${earlier.atLabel ?? ''} ${sentence} [E${earlier.seq}]${tag}${stale === '' ? '' : ` ${stale}`}`.trim();
 }
 
 const UNCERTAIN_TEXT =
@@ -1014,7 +1031,10 @@ function hearsayAbout(
   name: string,
 ): string | undefined {
   if (memory === undefined) return undefined;
+  const sceneNow = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const sceneDayLength = dayLengthOf(context) ?? 86_400_000;
   for (const jot of [...memory.jots].reverse()) {
+    if (!recordVisibleAt(jot, sceneNow)) continue;
     const uncertain = isUncertain(jot.provenance) || UNCERTAIN_TEXT.test(jot.text);
     if (!uncertain) continue;
     const about =
@@ -1024,7 +1044,8 @@ function hearsayAbout(
       (id !== '' && jot.text.includes(id));
     if (!about) continue;
     const tag = provenanceTag(jot.provenance ?? 'hearsay');
-    return `${oneLine(jot.text)} [J${jot.seq}]${tag}`;
+    const stale = recordStaleNote(jot, { now: sceneNow, dayLengthMs: sceneDayLength });
+    return `${oneLine(jot.text)} [J${jot.seq}]${tag}${stale === '' ? '' : ` ${stale}`}`;
   }
   for (const episode of [...memory.episodes].reverse()) {
     if (episode.text.trim() === '' || !episodeVisibleNow(episode, memory, context)) continue;
@@ -1035,7 +1056,8 @@ function hearsayAbout(
     const sentence = sentenceFor(episode.text, needles, 26);
     if (sentence === '') continue;
     const tag = provenanceTag(episode.provenance ?? 'hearsay');
-    return `${sentence} [E${episode.seq}]${tag}`;
+    const stale = recordStaleNote(episode, { now: sceneNow, dayLengthMs: sceneDayLength });
+    return `${sentence} [E${episode.seq}]${tag}${stale === '' ? '' : ` ${stale}`}`;
   }
   return undefined;
 }
@@ -1043,11 +1065,15 @@ function hearsayAbout(
 /** An unfinished favor/help/promise about this person, from my own jots or related worries. */
 function unfinishedFavorAbout(
   memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
   id: string,
   name: string,
 ): string | undefined {
   if (memory === undefined) return undefined;
+  const sceneNow = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const sceneDayLength = dayLengthOf(context) ?? 86_400_000;
   for (const jot of [...memory.jots].reverse()) {
+    if (!recordVisibleAt(jot, sceneNow)) continue;
     const about =
       (jot.people ?? []).includes(id) ||
       jot.about?.id === id ||
@@ -1059,7 +1085,8 @@ function unfinishedFavorAbout(
       /(答应|帮|帮忙|照顾|请客|送礼|随礼|礼物|借|欠|还|人情)/u.test(jot.text);
     if (!favor) continue;
     const tag = provenanceTag(jot.provenance);
-    return `${oneLine(jot.text)} [J${jot.seq}]${tag}`;
+    const stale = recordStaleNote(jot, { now: sceneNow, dayLengthMs: sceneDayLength });
+    return `${oneLine(jot.text)} [J${jot.seq}]${tag}${stale === '' ? '' : ` ${stale}`}`;
   }
   return undefined;
 }
@@ -1177,11 +1204,22 @@ function scenePeopleLines(
   const blocks = consolidationBlocksOf(memory);
   const views = sections.get(V2_CHECKPOINT.views) ?? [];
   const promises = sections.get(V2_CHECKPOINT.promises) ?? [];
+  const sceneNow = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const sceneDayLength = dayLengthOf(context) ?? 86_400_000;
+  const staleOf = (card: ConsolidationPersonCard | undefined): string =>
+    card === undefined ? '' : recordStaleNote(card, { now: sceneNow, dayLengthMs: sceneDayLength });
   const viewFor = (card: ScenePersonCard): string | undefined => {
     if (blocks !== undefined) {
       const written = consolidationPersonOf(memory, card.id, card.name);
       if (written !== undefined)
-        return personCardView(memory, context, card, written.text, written.provenance);
+        return personCardView(
+          memory,
+          context,
+          card,
+          written.text,
+          written.provenance,
+          staleOf(written),
+        );
     }
     return undefined;
   };
@@ -1281,21 +1319,32 @@ function scenePeopleLines(
     for (const line of shown) shownPromises.add(oneLine(line));
     const recent = recentExperienceAbout(memory, context, card.id, card.name);
     const shared = sharedExperienceAbout(memory, context, card.id, card.name);
-    const unfinished = unfinishedFavorAbout(memory, card.id, card.name);
+    const unfinished = unfinishedFavorAbout(memory, context, card.id, card.name);
     const hearsay = hearsayAbout(memory, context, card.id, card.name);
     const segments: { readonly text: string; readonly min: number }[] = [];
+    const writtenCard = consolidationPersonOf(memory, card.id, card.name);
+    const staleNoteText = staleOf(writtenCard);
     if (view !== undefined && view !== '') {
-      const sourceTag = provenanceTag(
-        consolidationPersonOf(memory, card.id, card.name)?.provenance,
-      );
+      const sourceTag = provenanceTag(writtenCard?.provenance);
       const body = stripCitations(view)
         .replace(/〔来源：[^〕]+〕/gu, '')
+        .replace(/（已过时[^）]*）/gu, '')
         .trim();
       const refs = citationSuffix(view);
       segments.push({
-        text: `看：${cutToTokens(body, 34)}${sourceTag === '' ? '' : sourceTag}${refs}`,
+        text: `看：${cutToTokens(body, 34)}${sourceTag === '' ? '' : sourceTag}${refs}${staleNoteText === '' ? '' : ` ${staleNoteText}`}`,
         min: 12,
       });
+    }
+    if (writtenCard?.guess !== undefined && writtenCard.guess.trim() !== '') {
+      const guessBody = stripCitations(oneLine(writtenCard.guess))
+        .replace(/〔来源：[^〕]+〕/gu, '')
+        .trim();
+      if (guessBody !== '')
+        segments.push({
+          text: `猜：${cutToTokens(guessBody, 30)}〔来源：自己猜测〕${staleNoteText === '' ? '' : ` ${staleNoteText}`}`,
+          min: 8,
+        });
     }
     if (facts.length > 0)
       segments.push({ text: `镇上：${cutToTokens(facts.join('；'), 30)}`, min: 10 });
@@ -1504,6 +1553,7 @@ function sceneRecallLines(
 ): string[] {
   const memory = input.memory;
   if (memory === undefined) return [];
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
   const raw: string[] = [];
   const add = (value: unknown) => {
     if (typeof value === 'string' && value.trim() !== '') raw.push(value);
@@ -1570,10 +1620,12 @@ function sceneRecallLines(
     .filter((entry) => entry.score >= 2)
     .sort((a, b) => b.score - a.score || b.index - a.index)
     .slice(0, 2);
+  const dayLength = dayLengthOf(context) ?? 86_400_000;
   for (const { episode } of episodes) {
     const picked = sentenceFor(episode.text, [], 30);
     if (picked === '') continue;
-    const cleaned = `${picked} [E${episode.seq}]${episode.provenance === undefined ? '' : provenanceTag(episode.provenance)}`;
+    const stale = recordStaleNote(episode, { now, dayLengthMs: dayLength });
+    const cleaned = `${picked} [E${episode.seq}]${episode.provenance === undefined ? '' : provenanceTag(episode.provenance)}${stale === '' ? '' : ` ${stale}`}`;
     if (already.has(cleaned)) continue;
     already.add(cleaned);
     lines.push(`想起：${cleaned}`);
@@ -1581,9 +1633,11 @@ function sceneRecallLines(
   // A heard name can bring back a relayed rumor; it stays explicitly a third-person account.
   for (const jot of [...memory.jots].reverse()) {
     if (lines.length >= 3) break;
+    if (!recordVisibleAt(jot, now)) continue;
     if (!isUncertain(jot.provenance)) continue;
     if (scoreOf(jot.text) < 1) continue;
-    const cleaned = `${oneLine(jot.text)} [J${jot.seq}]${provenanceTag(jot.provenance)}`;
+    const stale = recordStaleNote(jot, { now, dayLengthMs: dayLength });
+    const cleaned = `${oneLine(jot.text)} [J${jot.seq}]${provenanceTag(jot.provenance)}${stale === '' ? '' : ` ${stale}`}`;
     if (already.has(cleaned)) continue;
     already.add(cleaned);
     lines.push(`听说：${cleaned}`);
@@ -1878,12 +1932,23 @@ export function renderDossierV2(
     });
   const peopleLines = unique(scenePeopleLines(context, input, sections, shownPromises));
   const placeLines = unique(scenePlaceLines(context, input, sections));
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const dayLength = dayLengthOf(context) ?? 86_400_000;
+  const spine = lifeSpineOfContext(context);
+  const names = personNameMap(context);
+  const lifeLines =
+    spine.length === 0
+      ? []
+      : compactLifeSpine(spine, { now, limit: 3 }).map((milestone) =>
+          lifeSpineLine(milestone, { dayLengthMs: dayLength, nameOf: (id) => names.get(id) ?? id }),
+        );
   const sceneSections: V2Section[] = [
     { title: '【见到某人】', lines: peopleLines },
     {
       title: '【有约要履行】',
       lines: unique(scenePromiseLines(context, input, sections, shownPromises)),
     },
+    ...(lifeLines.length === 0 ? [] : [{ title: '【人生脉络】', lines: unique(lifeLines) }]),
     {
       title: '【到了某地】',
       lines: placeLines,
@@ -1904,6 +1969,7 @@ export function renderDossierV2(
   const scene = fitV2Sections(sceneSections, sceneBudget, [
     V2_PEOPLE_LINE_TOKENS,
     V2_PROMISE_LINE_TOKENS,
+    ...(lifeLines.length === 0 ? [] : [V2_LIFE_LINE_TOKENS]),
     V2_PLACE_LINE_TOKENS,
     V2_WORRY_LINE_TOKENS,
     V2_RECALL_LINE_TOKENS,

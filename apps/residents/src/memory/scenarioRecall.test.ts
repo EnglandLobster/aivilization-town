@@ -233,3 +233,75 @@ test('decision-time recall brings back a similar experience and lesson with cita
   expect(text).toContain('[J2]');
   expect(text).toContain(provenanceTag('hearsay'));
 });
+
+test('person cards show guess/看法 dimensions and stale notes; life spine and recalled old facts mark staleness (gaps 1/2/4)', () => {
+  const revisedAt = 98 * day + 12 * 3_600_000; // Day 99
+  const blocks = {
+    self: '我是徐桂英。',
+    people: [
+      {
+        id: 'r2',
+        name: '王二',
+        text: '嘴上凶，其实讲理。[E3]',
+        provenance: 'hearsay' as MemoryProvenance,
+        guess: '可能缺钱',
+        supersededBy: 'J9',
+        revisedAt,
+      },
+    ],
+    doors: [],
+    worries: [],
+  };
+  const episodes = [
+    ep(3, 'Day 99 · 09:00 醒来。在茶馆跟王二聊茶钱。', ['r2'], {
+      provenance: 'hearsay' as MemoryProvenance,
+      supersededBy: 'J9',
+      revisedAt,
+    }),
+  ];
+  const lifeSpine = [
+    {
+      eventId: 'ev-job',
+      seq: 7,
+      occurredAt: 90 * day,
+      category: 'employment',
+      text: '被安排做教师',
+      peerIds: [],
+    },
+    {
+      eventId: 'ev-left',
+      seq: 8,
+      occurredAt: 91 * day,
+      learnedAt: 91 * day,
+      invalidatedAt: revisedAt,
+      category: 'employment',
+      text: '辞去教师工作',
+      peerIds: [],
+    },
+  ];
+  const text = renderDossierV2(
+    context({
+      simulationTime: now,
+      task: '去茶馆找王二谈茶钱',
+      placeName: '茶馆',
+      lifeSpine,
+    }),
+    2_600,
+    { memory: memoryOf(episodes, [], blocks) },
+  ).text;
+  expect(text).toContain('看：');
+  expect(text).toContain('嘴上凶，其实讲理。');
+  expect(text).toContain(provenanceTag('hearsay'));
+  expect(text).toContain('猜：');
+  expect(text).toContain('可能缺钱〔来源：自己猜测〕');
+  expect(text).toContain('（已过时/于 Day 99 更正）');
+  expect(text).toContain('【人生脉络】');
+  expect(text).toContain('Day 91 被安排做教师 [L7]');
+  expect(text).toContain('Day 92 辞去教师工作 [L8] （已过时/于 Day 99 更正）');
+  expect(text).toContain('【想起旧事】');
+  expect(text).toContain('想起：');
+  expect(text).toContain('[E3]');
+  // The stale episode is annotated wherever the card/recall line appears.
+  const staleCount = text.split('（已过时/于 Day 99 更正）').length - 1;
+  expect(staleCount).toBeGreaterThanOrEqual(3);
+});

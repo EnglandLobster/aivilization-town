@@ -1,11 +1,14 @@
-# 居民记忆系统 v2（`resident-memory-v2`，2026-12-16）
+# 居民记忆系统 v2 / v2.5（`resident-memory-v2`，2026-12-16 / 2026-12-17）
 
 现状：第 0–3 步已实现；2026-12-16 又按 `resident-harness-14.md` 第 5、6、8、13 节补齐来源分级、人际
 记忆与情境唤回，并把第 6 步大模型档接进统一接续对话与三级原地软压缩（`unified-compaction-spec.md`）。
-第 4 步的人情接“往来记录”仍等该机制合入（当前先用 `stakesFeed`/`townMoney` 已有事实做对照），第 5 步
-一万人规模尚未做。本机做过确定性验证（类型检查、单测、脚本闭环）；真模型验收（回放台真模型和连续真跑）
-待监工在快卡上跑，本地只用桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见
-`/tmp/opencode/memory-design.md`，考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
+2026-12-17 按 P0-A 缺口做 v2.5 增量补强（§9）：确定性人生骨架与第一人称转折点、双时态与追加式认知修正、
+条件/范围防坍缩、可选「猜测」维度、确定性多信号 `recall`；全部挂在既有 `resident-memory-v2` 开关与
+可选的 `remember`/`recall` 字段下，未重写四块、来源分级、人卡与软压缩。第 4 步的人情接“往来记录”仍等
+该机制合入（当前先用 `stakesFeed`/`townMoney` 已有事实做对照），第 5 步一万人规模尚未做。本机做过
+确定性验证（类型检查、单测、脚本闭环）；真模型验收（回放台真模型和连续真跑）待监工在快卡上跑，本地只用
+桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见 `/tmp/opencode/memory-design.md`，
+考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
 
 ## 1. 开关与兼容
 
@@ -14,7 +17,10 @@
   记忆日志行为逐字节不变，继续走 `resident-cognition-v2` 笔记本和 `memory-continuity-v1` 六栏检查点。
 - 打开后能力目录记为 `open-capabilities-v107`
   （`OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2`），提示词版本为
-  `resident-dossier-prompt-g2-v18`（儿童 `...-v11`），简报版本 `resident-dossier-v4`。
+  `resident-dossier-prompt-g2-v19`（儿童 `...-v15`；带意图/气质的组合分别为 `g20`–`g22`、
+  儿童 `v16`–`v18`），简报版本 `resident-dossier-v4`。v2.5 只给既有 `remember`/`recall` 加 optional
+  参数，工具名和工具表零增长；不启用 `resident-memory-v2` 的旧镇上下文无 `lifeSpine`、工具表与提示词
+  仍是旧字节，旧 `memory.jsonl` 缺新字段时投影与渲染输出不变。
 - 运行设置 `memory` 也可显式选 `resident-memory-v2`（`apps/residents/src/residentDriver.ts`）；实验时
   可用 `off` 或旧策略做对照。开关不开就不改旧档的任何字节。
 - 统一接续主路径（`createResidentAgentDriver`）的提示词版本升为 `resident-agent-prompt-v26`；v2 的
@@ -43,8 +49,12 @@
 - 工具表由 `note` 换成 `remember` + `recall`（`RESIDENT_AGENT_TOOLS_G2_V2`）：
   - `remember`：追加一句（`text` 必填，`about`/`when` 可选）。当场只回“记下了”，**不会回显到本次醒来**
     （记忆是醒来开始时冻结的快照），下次睡觉才由整理并入四块。`when` 是钟点时间时顺带设定提醒。
-  - `recall`：只读搜索自己的经历原文、四块记忆和今天的 `remember` 句子，最多返回 5 条；可按
-    `query`/`person`/`place`/`about` 查。搜不到的不编。
+    v2.5 增加 optional：`turningPoint`、`stance: 'guess'`、`occurredAt`/`learnedAt`/`validUntil`、
+    `supersedes`（`J#`/`E#` 或文本；自然修正句也会匹配同主体旧记录）。
+  - `recall`：只读搜索自己的经历原文、四块记忆、今天的 `remember` 句子与人生骨架里程碑，最多返回 5 条；
+    可按 `query`/`person`/`place`/`about` 查，也可选 `fromDay`/`toDay`（或 `fromMs`/`toMs`）、
+    `provenance`、`includeLifeSpine`（默认纳入）。结果附 `[E#]`/`[J#]`/`[L#]` 锚点、发生/获知时刻和
+    来源标签。搜不到的不编。
 - 简报里没有可整页改写的“笔记本”，也删掉了催写文案（“自述页：还没写”“你没写过他的页”）和【近来经历】
   原始事件行；自述页改写这一项在新镇结构上为 0。
 - 循环护栏保留：同一次醒来内重复的只读调用合并成一行、`CONVERSATION_FULL`/`NOTEBOOK_ONLY_STEP` 等旧镇
@@ -63,7 +73,11 @@
 - **场景人卡**：眼前或这次牵涉的人，把四块里写他的那张卡、镇上事实和经历原文合并成一行；补上此人相关的
   `共同`（共同经历）、`最近`（最近互动）、`未了`（未了人情/承诺）和 `听说`（带来源标记的转述）短句，
   每条保留 `[E#]`/`[J#]` 可追溯；30 个模拟日没有任何往来时只显示该人卡的第一句（避免旧印象覆盖眼前事实）。
-  双方看法各自独立，渲染不合成一个“关系分”，也不输出好感度数值。
+  双方看法各自独立，渲染不合成一个“关系分”，也不输出好感度数值。v2.5 可选显示 `猜：…〔来源：自己猜测〕`
+  维度（没写不占字数），已失效/被修正的记录带 `（已过时/于 Day X 更正）` 简注，不再冒充当前状态。
+- **【人生脉络】**：v2.5 从已提交事实确定性投影的高显著人生里程碑（入职/离职、企业、迁居、婚变生育、
+  重病康复、合同违约/裁决、公职任免、亲友离世），只带最近几条，每条 `[L#]` 锚点；超出或更早的走
+  `recall`。日常走路、买卖、记账不入骨架，也不会挤掉里程碑。
 - **门道/心事**：只带与所在地、眼前的人和到期线索相关的条目（四块中的“门道”“心事”），“心事”不再每次
   醒来全列成待办清单；24 小时内到期的约定在【有约要履行】里以“临近约定：”提前出现，并附“当初说：”
   原话和 `[E#]`/`[J#]` 出处。
@@ -100,6 +114,11 @@
     自己猜测）；经历与 `remember` 由确定性规则带来源、性质、地点和关联经历，旧档缺失字段不补写。整理时
     把“听说/据说/转述/我猜/可能/大概”改写成没有不确定标记的确定事实会以 `source-upgrade` 拒收；人卡
     保留旧卡已有的 `provenance`/`places`/`nature`/`relatedSeqs`。改写后的转述仍带“听说”或来源标记可收。
+    v2.5 起：只有带明确新证据（亲眼见/亲口说等来源标记）的明确更正才允许推翻旧猜测，否则仍按
+    `source-upgrade`；人卡保留旧猜测文本并清掉 `guess`、记 `revisedAt`，改写采用“原以为…，Day N 得知：…”
+    保留时间差。把人卡/门道/心事里的条件、时限、领域或前提限定剥离改写成无条件永久断言，以
+    `scope-widening` 拒收并复用 `retries: 1`，再次失败保留旧块。带 `〔转折〕`/`转折：` 且有
+    `[E#]`/`[J#]`/`[L#]` 出处的第一人称转折句，睡眠整理不能改写抹掉，也不能被无出处淡忘。
   - 人情与义务分开：含好感度/好感值/亲密度数字，或把帮忙、送礼、随礼、请客自动折成欠款/债权/人情债的
     条目以 `forbidden` 拒收；贷款、房租仍只按镇上合同账本，口头答应写成可履约或失约的心事，人情是否回报
     由居民自己写。`source-upgrade`/`forbidden` 和 `over-limit` 一样最多追问修正一次（`retries: 1`），
@@ -173,3 +192,35 @@ tailMessages, keptHeldCalls }`。
   具体策略。v2 压缩前后都从内存日志磁盘状态刷新，经历和 jot 的来源/地点/性质/关联字段随事件原样投影；
   `consolidationScheduler.ts` 集中管理后台整理队列、每类拒收一次重试和重试上限，`waitForPendingConsolidations`
   仅测试/关闭使用，醒来从不等后台整理。
+
+## 9. v2.5 P0-A 增量补强（2026-12-17）
+
+1. **人生骨架（Life Spine）与转折点**：`apps/worker/src/openSociety/lifeSpine.ts` 从已提交世界/家庭/
+   约定/诉讼等事件确定性投影里程碑（零 LLM、零第二本账），`runtime.ts` 按提交增量缓存并仅在
+   `resident-memory-v2` 打开时注入上下文；`projectLifeSpine` 按 `learnedAt`/`now` 过滤、由后续可见事实
+   写 `invalidatedAt`，日常琐事不入骨架。`remember` 的 `turningPoint` 与 `〔转折〕`/`转折：` +
+   `[E#]`/`[J#]`/`[L#]` 行在 `consolidation.ts` 受保护，`renderDossierV2` 常驻紧凑显示
+   【人生脉络】（溢出由 `recall` 查）。根因解决（只读纯投影 + 领域校验），不写世界账本。
+2. **双时态与追加式认知修正**：`Episode`/`Jot`/`ConsolidationPersonCard` 可选增加
+   `occurredAt`/`learnedAt`/`validUntil`/`supersededBy`/`revisedAt`；旧日志缺字段不补写。
+   `remember` 支持 `occurredAt`/`learnedAt`/`validUntil`/`supersedes` 与自然修正句；`applySupersessions`
+   纯投影把旧记录标 `supersededBy`/`revisedAt`；`recordVisibleAt` 让未到 `learnedAt` 的记录不出现在
+   该居民视图；睡眠整理用“原以为…，Day N 得知：…”保留旧文与时间差；人卡/旧事渲染统一带
+   `（已过时/于 Day X 更正）`，不再当成现行事实。根因解决（追加式事件 + 纯投影）。
+3. **条件/范围限定词保护**：`provenance.ts` 识别 `day-limit`/`temporary`/`precondition`/`domain`/`past`/
+   `deadline` 六类限定词，`wouldWidenScope` 判断改写是否丢掉任一限定类别；`applyConsolidationReply`
+   以 `scope-widening` 拒收并触发既有单次重试，失败保留旧块。根因解决（确定性规则守卫）；限制在于
+   以限定类别存在性判断，不理解同类别内语义是否等价，复杂改写仍可能漏判或误拦。
+4. **可选「猜测」维度**：人卡可选 `guess` 字段与 `remember` 的 `stance: 'guess'`（或猜测措辞）强制
+   `provenance: 'guess'`，渲染强制 `〔来源：自己猜测〕`；`条`只来自居民自己写下的文字，不读取他人
+   私密状态。整理不得把猜测改成确定事实（`source-upgrade`），保留旧猜测并在证据更正（`witnessed`/
+   `told` 标记）时由本人推翻。根因解决（可选分层 + 来源守卫）。
+5. **混合 `recall`**：`memorySession.recall` 保持原只读缓存与最多 5 条，增加时间窗
+   `fromDay`/`toDay`（1-based，`toDay` 为边界上界）或 `fromMs`/`toMs`、`provenance` 过滤、
+   `includeLifeSpine`；纯确定性混合打分融合精确实体/人名/地点、词法/BM25-like 覆盖、锚点精确命中
+   （`[E#]`/`[J#]`/`[L#]`）与时间窗，返回附发生/获知时刻与来源标签；不引入向量库或模型调用。根因
+   解决（确定性检索）；未做语义向量召回，同义词/近义表达仍靠词面与实体覆盖。
+
+验证：聚焦确定性单测覆盖五项与旧镇/旧档兼容（`lifeSpine.test.ts`、`memoryV25Stability.test.ts`、
+`provenance.test.ts`、`memorySession.test.ts`、`consolidation.test.ts`、`compactionHook.test.ts`、
+`memory.test.ts`、`scenarioRecall.test.ts`、`dossier.test.ts`）；未调真模型。

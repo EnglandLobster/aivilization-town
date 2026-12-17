@@ -60,6 +60,7 @@ import { overheardContext } from './nearby/overheard';
 import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { g2Enabled } from './g2FeatureSelection';
 import { foundingTemperament } from './identity/temperament';
+import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -133,6 +134,7 @@ export function buildOpenResidentContext(
   policies: WorldCommandPolicies,
   observeMenu?: MenuObserver,
   wakeStepGuardrail?: number,
+  lifeSpine?: readonly LifeSpineMilestone[],
 ) {
   const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
@@ -291,6 +293,9 @@ export function buildOpenResidentContext(
     // have no such key and keep their dossier bytes unchanged).
     ...(g2Enabled(manifest, 'resident-memory-v2')
       ? { memoryVersion: 'resident-memory-v2' as const }
+      : {}),
+    ...(g2Enabled(manifest, 'resident-memory-v2') && lifeSpine !== undefined && lifeSpine.length > 0
+      ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
       : {}),
     // resident-temperament-v1: seed-derived natural-language tendencies, separate from objective
     // identity and never a score; old towns keep the exact context keys and bytes they had.

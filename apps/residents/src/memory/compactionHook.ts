@@ -16,6 +16,7 @@ import {
 import { consolidationDue } from './consolidation';
 import { scheduleConsolidation } from './consolidationScheduler';
 import { provenanceTag } from './provenance';
+import { compactLifeSpine, lifeSpineLine, lifeSpineOfContext } from './lifeSpine';
 import {
   dailyIncomeOf,
   episodeLine,
@@ -24,6 +25,7 @@ import {
   memorySections,
   memoryText,
   MEMORY_CONTINUITY_VERSION,
+  recordStaleNote,
   referencedEpisodeSeqs,
   RESIDENT_MEMORY_V2_VERSION,
   parseCheckpoint,
@@ -394,12 +396,24 @@ function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
     return 0;
   };
   const sections: MemorySection[] = [];
+  const spine = lifeSpineOfContext(context);
+  if (spine.length > 0) {
+    const lines = compactLifeSpine(spine, { now, limit: 4 }).map((milestone) =>
+      lifeSpineLine(milestone, { dayLengthMs, nameOf }),
+    );
+    if (lines.length > 0)
+      sections.push({
+        title: '【人生脉络】（只读的已发生人生里程碑，可凭 [L编号] 用 recall 查）',
+        lines,
+      });
+  }
   const accepted = state.consolidation?.accepted === true ? state.consolidation : undefined;
   if (accepted !== undefined) {
     const blocks = accepted.blocks;
     const lines: string[] = [];
     if (blocks.self.trim() !== '') lines.push(`我：${blocks.self.trim()}`);
     const people = blocks.people
+      .filter((person) => person.learnedAt === undefined || person.learnedAt <= now)
       .map((person, index) => ({
         person,
         index,
@@ -415,9 +429,14 @@ function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
       .filter((entry) => entry.score > 0 || blocks.people.length <= 3);
     for (const { person } of people) {
       const tag = provenanceTag(person.provenance);
+      const stale = recordStaleNote(person, { now, dayLengthMs });
       lines.push(
-        `人｜${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}${tag === '' ? '' : ` ${tag}`}`,
+        `人｜${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}${tag === '' ? '' : ` ${tag}`}${stale === '' ? '' : ` ${stale}`}`,
       );
+      if (person.guess !== undefined && person.guess.trim() !== '')
+        lines.push(
+          `人｜${person.name}｜猜测：${person.guess.trim()}〔来源：自己猜测〕${stale === '' ? '' : ` ${stale}`}`,
+        );
     }
     const ranked = (entries: readonly string[]) =>
       entries
@@ -440,6 +459,7 @@ function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
   }
   const unconsolidated = state.jots
     .filter((jot) => jot.seq > (accepted?.throughJot ?? 0))
+    .filter((jot) => jot.learnedAt === undefined || jot.learnedAt <= now)
     .map((jot) => ({
       jot,
       score:
@@ -465,24 +485,30 @@ function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
     sections.push({
       title: '【还没整理进四块的 remember】（我自己记下的原话，按此刻相关挑出）',
       lines: jots.map((jot) => {
-        const tag = provenanceTag(jot.provenance);
+        const tag = provenanceTag(jot.stance === 'guess' ? 'guess' : jot.provenance);
         const nature = jot.nature === undefined ? '' : `｜性质：${jot.nature}`;
         const related =
           jot.relatedSeqs === undefined || jot.relatedSeqs.length === 0
             ? ''
             : `｜关联：${jot.relatedSeqs.map((seq) => `[E${seq}]`).join('')}`;
-        return `[J${jot.seq}]${jot.atLabel === undefined ? '' : ` ${jot.atLabel}`}：${jot.text}${nature}${related}${tag === '' ? '' : ` ${tag}`}`;
+        const turning = jot.turningPoint === true ? '〔转折〕' : '';
+        const occurred = jot.occurredAt === undefined ? '' : `｜发生：${jot.occurredAt}`;
+        const learned = jot.learnedAt === undefined ? '' : `｜得知：${jot.learnedAt}`;
+        const stale = recordStaleNote(jot, { now, dayLengthMs });
+        return `[J${jot.seq}]${jot.atLabel === undefined ? '' : ` ${jot.atLabel}`}：${jot.text}${nature}${related}${occurred}${learned}${turning === '' ? '' : ` ${turning}`}${tag === '' ? '' : ` ${tag}`}${stale === '' ? '' : ` ${stale}`}`;
       }),
     });
   const referenced = referencedEpisodeSeqs(state);
   const dailyIncome = dailyIncomeOf(context);
-  const visible = state.episodes.filter((episode) =>
-    episodeVisible(episode, {
-      now,
-      dayLengthMs,
-      referenced,
-      ...(dailyIncome === undefined ? {} : { dailyIncome }),
-    }),
+  const visible = state.episodes.filter(
+    (episode) =>
+      (episode.learnedAt === undefined || episode.learnedAt <= now) &&
+      episodeVisible(episode, {
+        now,
+        dayLengthMs,
+        referenced,
+        ...(dailyIncome === undefined ? {} : { dailyIncome }),
+      }),
   );
   const recentSeqs = new Set(
     visible
@@ -512,7 +538,7 @@ function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
   if (episodes.length > 0)
     sections.push({
       title: '【最近几次醒来】（按此刻相关挑出的经历原文，可凭 [E编号] 用 recall 查）',
-      lines: episodes.map((episode) => episodeLine(episode, nameOf)),
+      lines: episodes.map((episode) => episodeLine(episode, nameOf, { now, dayLengthMs })),
     });
   return memoryText(sections, reading.budget.memoryTokens, reading.budget.episodeTokens);
 }
@@ -534,12 +560,26 @@ const memoryV2Hook: ResidentMemoryHook = {
     const missed = state.episodes.filter(
       (episode) => reading.through !== undefined && episode.seq > reading.through,
     );
+    const clock =
+      reading.context.clock !== null && typeof reading.context.clock === 'object'
+        ? (reading.context.clock as { dayLengthMs?: unknown; nowMs?: unknown })
+        : undefined;
+    const dayLengthMs =
+      typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0
+        ? clock.dayLengthMs
+        : 86_400_000;
+    const now =
+      typeof reading.context.simulationTime === 'number'
+        ? reading.context.simulationTime
+        : typeof clock?.nowMs === 'number'
+          ? clock.nowMs
+          : 0;
     return [
       ...(missed.length === 0
         ? []
         : [
             `LIVED OUTSIDE THIS CONVERSATION since your last wake here (your memory entries, as you wrote them):\n${missed
-              .map((episode) => episodeLine(episode, nameOf))
+              .map((episode) => episodeLine(episode, nameOf, { now, dayLengthMs }))
               .join('\n')}`,
           ]),
       `MEMORY: this wake is E${reading.seq}.`,

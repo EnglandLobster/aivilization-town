@@ -11,6 +11,8 @@ import {
 import {
   JOT_TEXT_CHARS,
   jotWeight,
+  recordStaleNote,
+  recordVisibleAt,
   RESIDENT_INTENTIONS_VERSION,
   RESIDENT_MEMORY_V2_VERSION,
   type Intention,
@@ -20,7 +22,17 @@ import {
   type ResidentMemoryPolicy,
   type WorkingMemory,
 } from './workingMemory';
-import { detectNature, provenanceOfOwnMemory } from './provenance';
+import {
+  detectNature,
+  detectProvenance,
+  isTurningPointLine,
+  MEMORY_PROVENANCES,
+  provenanceOfOwnMemory,
+  provenanceTag,
+  staleNote,
+  type MemoryProvenance,
+} from './provenance';
+import { lifeSpineOfContext } from './lifeSpine';
 
 /**
  * resident-memory-v2's per-wake memory session. The dossier and `recall` read the snapshot frozen
@@ -187,7 +199,7 @@ function placeTerms(
 type RecallEntry = {
   readonly at: number;
   readonly seq: number;
-  readonly value: Record<string, unknown>;
+  value: Record<string, unknown>;
 };
 
 /** Earlier experiences related by person or place (newest first, at most three). */
@@ -210,6 +222,84 @@ function relatedSeqsFor(
     if (samePerson || samePlace || named) out.push(episode.seq);
   }
   return out;
+}
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+/** A natural correction sentence ("原以为…，后来得知他1日已离职") names the same subject. */
+const CORRECTION_TEXT =
+  /(更正|纠正|修正|核实|证实|原以为|之前以为|以前以为|后来得知|后来才知|才知道|其实已经|其实并不|其实并非|并不是|已经结束|不再|已辞职|已离职|已停业|已取消|已还清)/u;
+
+function matchesResolved(
+  about: JotAbout | undefined,
+  personIds: readonly string[],
+  placeIds: readonly string[],
+  text: string,
+  people: readonly string[] | undefined,
+  places: readonly string[] | undefined,
+): boolean {
+  if (about === undefined) return false;
+  if (personIds.length > 0) {
+    if ((people ?? []).some((id) => personIds.includes(id))) return true;
+    if (about.name !== undefined && about.name !== '' && text.includes(about.name)) return true;
+    return false;
+  }
+  if (placeIds.length > 0) {
+    if ((places ?? []).some((id) => placeIds.includes(id))) return true;
+    if (about.name !== undefined && about.name !== '' && text.includes(about.name)) return true;
+    return false;
+  }
+  if (about.id !== undefined && about.id !== '' && text.includes(about.id)) return true;
+  if (about.name !== undefined && about.name !== '' && text.includes(about.name)) return true;
+  return false;
+}
+
+function naturalSupersedesTarget(
+  memory: WorkingMemory,
+  text: string,
+  resolved: JotAbout | undefined,
+  personIds: readonly string[],
+  placeIds: readonly string[],
+  extraNames: readonly string[],
+): string | undefined {
+  // A correction sentence names the same subject as the record it revises.
+  if (!CORRECTION_TEXT.test(text)) return undefined;
+  const subject = new Set<string>([
+    ...personIds,
+    ...placeIds,
+    ...extraNames.filter((name) => name !== ''),
+  ]);
+  if (resolved?.id !== undefined && resolved.id !== '') subject.add(resolved.id);
+  if (resolved?.name !== undefined && resolved.name !== '') subject.add(resolved.name);
+  if (subject.size === 0) return undefined;
+  const names = [...subject];
+  const matches = (
+    haystack: string,
+    hayIds: readonly string[] | undefined,
+    about: JotAbout | undefined,
+  ): boolean => {
+    if (resolved !== undefined)
+      return (
+        matchesResolved(resolved, personIds, placeIds, haystack, hayIds, undefined) ||
+        (about?.id !== undefined && (personIds.includes(about.id) || placeIds.includes(about.id)))
+      );
+    if (about?.id !== undefined && subject.has(about.id)) return true;
+    if (about?.name !== undefined && subject.has(about.name)) return true;
+    if ((hayIds ?? []).some((id) => subject.has(id))) return true;
+    return names.some((name) => haystack.includes(name));
+  };
+  const candidates: { readonly at: number; readonly ref: string }[] = [];
+  for (const episode of memory.episodes) {
+    if (matches(episode.text, episode.people, undefined))
+      candidates.push({ at: episode.at, ref: `E${episode.seq}` });
+  }
+  for (const jot of memory.jots) {
+    if (matches(jot.text, jot.people, jot.about))
+      candidates.push({ at: jot.at, ref: `J${jot.seq}` });
+  }
+  candidates.sort((a, b) => b.at - a.at);
+  return candidates[0]?.ref;
 }
 
 export function createResidentMemorySession(input: {
@@ -371,7 +461,24 @@ export function createResidentMemorySession(input: {
     }
     const aboutRaw = str(args.about);
     const whenRaw = str(args.when);
-    const key = text;
+    const turningPoint = args.turningPoint === true;
+    const stance = str(args.stance) === 'guess' ? ('guess' as const) : undefined;
+    const occurredAt = finiteNumber(args.occurredAt);
+    const learnedAtRaw = finiteNumber(args.learnedAt);
+    const learnedAt = learnedAtRaw ?? (occurredAt === undefined ? undefined : nowAt);
+    const validUntil = finiteNumber(args.validUntil);
+    const supersedesRaw = str(args.supersedes);
+    const key = JSON.stringify([
+      text,
+      aboutRaw ?? '',
+      whenRaw ?? '',
+      turningPoint,
+      stance ?? '',
+      occurredAt ?? '',
+      learnedAt ?? '',
+      validUntil ?? '',
+      supersedesRaw ?? '',
+    ]);
     const prior = remembered.get(key);
     if (prior !== undefined) return { capability: 'memory.remember', ok: true, content: prior };
 
@@ -379,7 +486,25 @@ export function createResidentMemorySession(input: {
       aboutRaw === undefined
         ? { resolved: undefined, personIds: [], placeIds: [] }
         : resolveAbout(aboutRaw, roster, places);
-    const provenance = provenanceOfOwnMemory(text);
+    const provenance: MemoryProvenance = stance === 'guess' ? 'guess' : provenanceOfOwnMemory(text);
+    const namedEntities = [
+      ...[...roster.entries()].flatMap(([id, name]) =>
+        text.includes(id) || text.includes(name) ? [id, name] : [],
+      ),
+      ...places.flatMap((place) =>
+        text.includes(place.id) || text.includes(place.name) ? [place.id, place.name] : [],
+      ),
+    ];
+    const supersedes =
+      supersedesRaw ??
+      naturalSupersedesTarget(
+        snapshot,
+        text,
+        resolved.resolved,
+        resolved.personIds,
+        resolved.placeIds,
+        namedEntities,
+      );
     const nature = detectNature(text);
     const aboutNames =
       resolved.resolved === undefined
@@ -410,6 +535,12 @@ export function createResidentMemorySession(input: {
       provenance,
       ...(nature === undefined ? {} : { nature }),
       ...(relatedSeqs.length === 0 ? {} : { relatedSeqs }),
+      ...(turningPoint ? { turningPoint: true } : {}),
+      ...(stance === undefined ? {} : { stance }),
+      ...(supersedes === undefined ? {} : { supersedes }),
+      ...(occurredAt === undefined ? {} : { occurredAt }),
+      ...(learnedAt === undefined ? {} : { learnedAt }),
+      ...(validUntil === undefined ? {} : { validUntil }),
     };
     appendMemoryEvent(input.directory, jot);
 
@@ -435,12 +566,35 @@ export function createResidentMemorySession(input: {
     return { capability: 'memory.remember', ok: true, content };
   };
 
+  const recallCache = new Map<string, string>();
+  const dayLengthMsOf = (): number => {
+    const clock = isObject(context.clock) ? context.clock : undefined;
+    return typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0
+      ? clock.dayLengthMs
+      : 86_400_000;
+  };
+  const dayLengthMs = dayLengthMsOf();
+
   const recall = (args: Readonly<Record<string, unknown>>): ResidentAgentToolOutcome => {
     const query = str(args.query);
     const personRaw = str(args.person);
     const placeRaw = str(args.place);
     const aboutRaw = str(args.about);
+    const fromMs = finiteNumber(args.fromMs);
+    const toMs = finiteNumber(args.toMs);
+    const fromDay = finiteNumber(args.fromDay);
+    const toDay = finiteNumber(args.toDay);
+    const provenanceRaw = str(args.provenance);
+    const includeLifeSpineArg = args.includeLifeSpine;
+    const hasNewArgs =
+      fromMs !== undefined ||
+      toMs !== undefined ||
+      fromDay !== undefined ||
+      toDay !== undefined ||
+      provenanceRaw !== undefined ||
+      includeLifeSpineArg !== undefined;
     if (
+      !hasNewArgs &&
       query === undefined &&
       personRaw === undefined &&
       placeRaw === undefined &&
@@ -454,9 +608,56 @@ export function createResidentMemorySession(input: {
           error: 'recall: give query, person, place or about',
         }),
       };
+    if (
+      provenanceRaw !== undefined &&
+      !(MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
+    )
+      return {
+        capability: 'memory.recall',
+        ok: false,
+        content: JSON.stringify({
+          ok: false,
+          error: 'recall: provenance must be witnessed, told, hearsay or guess',
+        }),
+      };
+    const cacheKey = JSON.stringify([
+      query ?? '',
+      personRaw ?? '',
+      placeRaw ?? '',
+      aboutRaw ?? '',
+      fromMs ?? '',
+      toMs ?? '',
+      fromDay ?? '',
+      toDay ?? '',
+      provenanceRaw ?? '',
+      includeLifeSpineArg === undefined ? '' : includeLifeSpineArg === true,
+    ]);
+    const cached = recallCache.get(cacheKey);
+    if (cached !== undefined) return { capability: 'memory.recall', ok: true, content: cached };
+
     const words = query === undefined ? [] : queryTerms(query);
     const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
     const place = placeRaw === undefined ? undefined : placeTerms(placeRaw, places);
+    const spineAll = lifeSpineOfContext(context);
+    const hybrid = hasNewArgs || spineAll.length > 0;
+    const includeLifeSpine = includeLifeSpineArg !== false;
+    const provenanceFilter =
+      provenanceRaw !== undefined &&
+      (MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
+        ? (provenanceRaw as MemoryProvenance)
+        : undefined;
+    const fromAt = fromMs ?? (fromDay === undefined ? undefined : (fromDay - 1) * dayLengthMs);
+    const toAt = toMs ?? (toDay === undefined ? undefined : toDay * dayLengthMs);
+    const inWindow = (at: number | undefined): boolean => {
+      if (at === undefined) return fromAt === undefined && toAt === undefined;
+      if (fromAt !== undefined && at < fromAt) return false;
+      if (toAt !== undefined && at >= toAt) return false;
+      return true;
+    };
+    const effectiveProvenance = (
+      value: MemoryProvenance | undefined,
+      text: string,
+    ): MemoryProvenance => value ?? detectProvenance(text) ?? 'witnessed';
     const matchesPerson = (ids: readonly string[] | undefined, haystack: string): boolean => {
       if (person === undefined) return true;
       if (ids !== undefined && person.ids.some((id) => ids.includes(id))) return true;
@@ -467,8 +668,53 @@ export function createResidentMemorySession(input: {
       if (ids !== undefined && place.ids.some((id) => ids.includes(id))) return true;
       return matchTerms(haystack, place.names);
     };
-    const entries: RecallEntry[] = [];
+    const terms = [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))];
+
+    type Entry = RecallEntry & {
+      readonly text: string;
+      readonly haystack: string;
+      readonly provenance: MemoryProvenance;
+      readonly occurredAt?: number;
+      readonly anchor?: string;
+      readonly milestone?: boolean;
+      readonly turning?: boolean;
+      readonly people?: readonly string[];
+      readonly places?: readonly string[];
+    };
+    const entries: Entry[] = [];
+    const rawPush = (
+      entry: Omit<Entry, 'provenance'> & { readonly provenance?: MemoryProvenance | undefined },
+    ) => {
+      const provenance = effectiveProvenance(entry.provenance, entry.text);
+      if (provenanceFilter !== undefined && provenance !== provenanceFilter) return;
+      const occurred = entry.occurredAt ?? entry.at;
+      if (!inWindow(occurred)) return;
+      if (terms.length > 0) {
+        // Legacy recall keeps its exact all-term filter; hybrid retrieval admits partial lexical
+        // coverage and ranks complete/high-coverage matches first with BM25-like scoring.
+        const anchored =
+          entry.anchor === undefined
+            ? entry.haystack
+            : `${entry.haystack}\n${entry.anchor}\n[${entry.anchor}]`;
+        const lower = anchored.toLowerCase();
+        const ok = hybrid
+          ? terms.some((term) => lower.includes(term.toLowerCase()))
+          : matchTerms(entry.haystack, terms);
+        if (!ok) return;
+      }
+      if (!matchesPerson(entry.people, entry.haystack)) return;
+      if (!matchesPlace(entry.places, entry.haystack)) return;
+      entries.push({ ...entry, provenance });
+    };
+
+    const noteFor = (record: {
+      supersededBy?: string;
+      revisedAt?: number;
+      validUntil?: number;
+    }): string => recordStaleNote(record, { now: nowAt, dayLengthMs });
+
     for (const episode of snapshot.episodes) {
+      if (!recordVisibleAt(episode, nowAt)) continue;
       const names = Object.values(episode.names ?? {}).join(' ');
       const haystack = [
         episode.text,
@@ -478,19 +724,24 @@ export function createResidentMemorySession(input: {
         ...(episode.places ?? []),
         ...(episode.nature === undefined ? [] : [episode.nature]),
       ].join('\n');
-      if (
-        !matchTerms(haystack, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))])
-      )
-        continue;
-      if (!matchesPerson(episode.people, haystack)) continue;
-      if (!matchesPlace(undefined, haystack)) continue;
-      entries.push({
+      const stale = noteFor(episode);
+      rawPush({
         at: episode.at,
         seq: episode.seq,
+        occurredAt: episode.occurredAt ?? episode.at,
+        provenance: episode.provenance,
+        anchor: `E${episode.seq}`,
+        text: episode.text,
+        haystack,
+        people: episode.people,
+        ...(episode.places === undefined ? {} : { places: episode.places }),
+        ...(episode.turningPoint === true ? { turning: true } : {}),
         value: {
           kind: 'episode',
           ref: `E${episode.seq}`,
           ...(episode.atLabel === undefined ? {} : { at: episode.atLabel }),
+          ...(episode.occurredAt === undefined ? {} : { occurredAt: episode.occurredAt }),
+          ...(episode.learnedAt === undefined ? {} : { learnedAt: episode.learnedAt }),
           text: episode.text,
           ...(episode.acts.length === 0 ? {} : { acts: episode.acts }),
           ...(episode.people.length === 0 ? {} : { people: episode.people }),
@@ -502,10 +753,13 @@ export function createResidentMemorySession(input: {
           ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
             ? {}
             : { relatedSeqs: episode.relatedSeqs }),
+          ...(episode.turningPoint === true ? { turningPoint: true } : {}),
+          ...(stale === '' ? {} : { stale }),
         },
       });
     }
     for (const jot of snapshot.jots) {
+      if (!recordVisibleAt(jot, nowAt)) continue;
       const aboutText =
         jot.about === undefined
           ? ''
@@ -518,25 +772,35 @@ export function createResidentMemorySession(input: {
         ...(jot.people ?? []),
         ...(jot.places ?? []),
       ].join('\n');
-      if (
-        !matchTerms(haystack, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))])
-      )
-        continue;
-      if (!matchesPerson(jot.people, haystack)) continue;
-      if (!matchesPlace(jot.places, haystack)) continue;
-      entries.push({
+      const stale = noteFor(jot);
+      rawPush({
         at: jot.at,
         seq: jot.seq,
+        occurredAt: jot.occurredAt ?? jot.at,
+        provenance: jot.stance === 'guess' ? 'guess' : jot.provenance,
+        anchor: `J${jot.seq}`,
+        text: jot.text,
+        haystack,
+        ...(jot.people === undefined ? {} : { people: jot.people }),
+        ...(jot.places === undefined ? {} : { places: jot.places }),
+        ...(jot.turningPoint === true ? { turning: true } : {}),
         value: {
           kind: 'jot',
           ref: `J${jot.seq}`,
           ...(jot.atLabel === undefined ? {} : { at: jot.atLabel }),
+          ...(jot.occurredAt === undefined ? {} : { occurredAt: jot.occurredAt }),
+          ...(jot.learnedAt === undefined ? {} : { learnedAt: jot.learnedAt }),
           text: jot.text,
           ...(jot.when === undefined ? {} : { when: jot.when }),
           ...(jot.about === undefined ? {} : { about: jot.about }),
           ...(jot.provenance === undefined ? {} : { provenance: jot.provenance }),
+          ...(jot.stance === undefined ? {} : { stance: jot.stance }),
           ...(jot.nature === undefined ? {} : { nature: jot.nature }),
           ...(jot.relatedSeqs === undefined ? {} : { relatedSeqs: jot.relatedSeqs }),
+          ...(jot.supersedes === undefined ? {} : { supersedes: jot.supersedes }),
+          ...(jot.supersededBy === undefined ? {} : { supersededBy: jot.supersededBy }),
+          ...(jot.turningPoint === true ? { turningPoint: true } : {}),
+          ...(stale === '' ? {} : { stale }),
         },
       });
     }
@@ -566,15 +830,15 @@ export function createResidentMemorySession(input: {
         const found = [...roster].filter(([, value]) => value === token).map(([id]) => id);
         return found;
       });
-      if (
-        !matchTerms(haystack, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))])
-      )
-        continue;
-      if (!matchesPerson(cuePeopleIds, haystack)) continue;
-      if (!matchesPlace(undefined, haystack)) continue;
-      entries.push({
+      rawPush({
         at: intention.updatedAt,
         seq: intention.seq,
+        occurredAt: intention.updatedAt,
+        provenance: 'witnessed',
+        anchor: intention.id,
+        text: intention.text,
+        haystack,
+        people: cuePeopleIds,
         value: {
           kind: 'intention',
           ref: intention.id,
@@ -587,13 +851,14 @@ export function createResidentMemorySession(input: {
     }
     for (const change of snapshot.temperamentChanges ?? []) {
       const text = `${change.dimension}：${change.wording}`;
-      if (!matchTerms(text, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))]))
-        continue;
-      if (!matchesPerson(undefined, text)) continue;
-      if (!matchesPlace(undefined, text)) continue;
-      entries.push({
+      rawPush({
         at: change.at,
         seq: 0,
+        occurredAt: change.at,
+        provenance: 'witnessed',
+        anchor: 'temperament',
+        text,
+        haystack: text,
         value: { kind: 'memory', section: '气质', text },
       });
     }
@@ -602,19 +867,38 @@ export function createResidentMemorySession(input: {
       const pushBlock = (section: string, line: string) => {
         const text = line.replace(/^[-*]\s*/u, '').trim();
         if (text === '') return;
-        if (!matchTerms(text, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))]))
-          return;
-        if (!matchesPerson(undefined, text)) return;
-        if (!matchesPlace(undefined, text)) return;
-        entries.push({
+        const turning = isTurningPointLine(text);
+        const provenance = detectProvenance(text);
+        rawPush({
           at: consolidation.at,
           seq: snapshot.nextSeq,
-          value: { kind: 'memory', section, text },
+          occurredAt: consolidation.at,
+          provenance,
+          anchor: text.match(/\[(?:E|J|L)\d+\]/u)?.[0] ?? section,
+          text,
+          haystack: text,
+          ...(turning ? { turning: true } : {}),
+          value: {
+            kind: 'memory',
+            section,
+            text,
+            ...(provenance === undefined ? {} : { provenance }),
+            ...(turning ? { turningPoint: true } : {}),
+          },
         });
       };
-      pushBlock('我', consolidation.blocks.self);
-      for (const person of consolidation.blocks.people)
-        pushBlock(`人｜${person.name}`, person.text);
+      if (hybrid) {
+        for (const line of consolidation.blocks.self.split('\n')) pushBlock('我', line);
+        for (const person of consolidation.blocks.people) {
+          pushBlock(`人｜${person.name}`, person.text);
+          if (person.guess !== undefined && person.guess.trim() !== '')
+            pushBlock(`人｜${person.name}｜猜测`, person.guess);
+        }
+      } else {
+        pushBlock('我', consolidation.blocks.self);
+        for (const person of consolidation.blocks.people)
+          pushBlock(`人｜${person.name}`, person.text);
+      }
       for (const line of consolidation.blocks.doors) pushBlock('门道', line);
       for (const line of consolidation.blocks.worries) pushBlock('心事', line);
     }
@@ -628,35 +912,176 @@ export function createResidentMemorySession(input: {
           continue;
         }
         if (line === '' || section === undefined) continue;
-        if (!matchTerms(line, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))]))
-          continue;
-        if (!matchesPerson(undefined, line)) continue;
-        if (!matchesPlace(undefined, line)) continue;
-        entries.push({
+        const text = line.replace(/^[-*]\s*/u, '');
+        rawPush({
           at: checkpoint.at,
           seq: snapshot.nextSeq,
+          occurredAt: checkpoint.at,
+          provenance: detectProvenance(text),
+          anchor: text.match(/\[(?:E|J)\d+\]/u)?.[0] ?? section,
+          text,
+          haystack: text,
           value: {
             kind: 'memory',
             ...(section === undefined ? {} : { section }),
-            text: line.replace(/^[-*]\s*/u, ''),
+            text,
           },
         });
       }
     }
-    // Latest first; ties by source order (episode/jot ref).
-    entries.sort((a, b) => b.at - a.at || b.seq - a.seq);
-    const items = entries.slice(0, 5).map((entry) => entry.value);
-    return {
-      capability: 'memory.recall',
+    if (includeLifeSpine && spineAll.length > 0) {
+      const visibleSpine = spineAll.filter(
+        (milestone) => (milestone.learnedAt ?? milestone.occurredAt) <= nowAt,
+      );
+      for (const milestone of visibleSpine) {
+        const peersText = milestone.peerIds.map((id) => `${id} ${roster.get(id) ?? ''}`).join(' ');
+        const haystack = `${milestone.text}\n${milestone.category}\n${peersText}\n${milestone.eventId}`;
+        const stale = staleNote({
+          ...(milestone.invalidatedAt === undefined
+            ? {}
+            : { invalidatedAt: milestone.invalidatedAt }),
+          dayLengthMs,
+        });
+        rawPush({
+          at: milestone.occurredAt,
+          seq: milestone.seq,
+          occurredAt: milestone.occurredAt,
+          provenance: 'witnessed',
+          anchor: `L${milestone.seq}`,
+          text: milestone.text,
+          haystack,
+          milestone: true,
+          people: milestone.peerIds,
+          value: {
+            kind: 'lifeSpine',
+            ref: `L${milestone.seq}`,
+            eventId: milestone.eventId,
+            seq: milestone.seq,
+            category: milestone.category,
+            occurredAt: milestone.occurredAt,
+            ...(milestone.learnedAt === undefined ? {} : { learnedAt: milestone.learnedAt }),
+            ...(milestone.invalidatedAt === undefined
+              ? {}
+              : { invalidatedAt: milestone.invalidatedAt }),
+            text: milestone.text,
+            ...(milestone.peerIds.length === 0 ? {} : { peerIds: milestone.peerIds }),
+            ...(stale === '' ? {} : { stale }),
+          },
+        });
+      }
+    }
+
+    if (hybrid) {
+      const labelValue = (entry: Entry): Record<string, unknown> => {
+        const value = entry.value;
+        if (value.kind === 'episode' || value.kind === 'jot') {
+          const occurredAt =
+            typeof value.occurredAt === 'number'
+              ? value.occurredAt
+              : (entry.occurredAt ?? entry.at);
+          const learnedAt = typeof value.learnedAt === 'number' ? value.learnedAt : entry.at;
+          return {
+            ...value,
+            occurredAt,
+            learnedAt,
+            provenance: entry.provenance,
+            provenanceLabel: provenanceTag(entry.provenance),
+          };
+        }
+        return {
+          ...value,
+          ...(value.kind === 'lifeSpine' &&
+          typeof value.learnedAt !== 'number' &&
+          typeof value.occurredAt === 'number'
+            ? { learnedAt: value.occurredAt }
+            : {}),
+          ...(value.kind === 'lifeSpine' ? { provenance: 'witnessed' } : {}),
+          provenanceLabel: provenanceTag(entry.provenance),
+        };
+      };
+      for (const entry of entries) entry.value = labelValue(entry);
+    }
+    type Scored = Entry & { readonly order: number; readonly score: number };
+    const indexed = entries.map((entry, order) => ({ ...entry, order }));
+    let ordered: Scored[];
+    if (!hybrid) {
+      ordered = indexed
+        .map((entry) => ({ ...entry, score: 0 }))
+        .sort((a, b) => b.at - a.at || b.seq - a.seq || a.order - b.order);
+    } else {
+      const queryRaw = query ?? '';
+      const queryAnchors = [...queryRaw.matchAll(/\[?([EJL])(\d+)\]?/giu)].map(
+        (match) => `${match[1]!.toUpperCase()}${match[2]}`,
+      );
+      const rawQueryTerms = [
+        ...queryTerms(queryRaw),
+        ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
+      ];
+      const expandedTerms = new Set<string>();
+      for (const term of rawQueryTerms) {
+        expandedTerms.add(term.toLowerCase());
+        if (term.length > 2)
+          for (let index = 0; index + 2 <= term.length; index++)
+            expandedTerms.add(term.slice(index, index + 2).toLowerCase());
+      }
+      const allTerms = [...expandedTerms].filter((term) => term !== '');
+      const docs = indexed.map((entry) => entry.haystack.toLowerCase());
+      const df = new Map<string, number>();
+      for (const term of allTerms) {
+        let count = 0;
+        for (const doc of docs) if (doc.includes(term)) count++;
+        df.set(term, count);
+      }
+      const personIds = person?.ids ?? [];
+      const personNames = (person?.names ?? []).filter((name) => name !== '');
+      const placeIds = place?.ids ?? [];
+      const placeNames = (place?.names ?? []).filter((name) => name !== '');
+      const dayHit =
+        fromDay !== undefined || toDay !== undefined || fromMs !== undefined || toMs !== undefined;
+      ordered = indexed
+        .map((entry) => {
+          const haystack = entry.haystack.toLowerCase();
+          const docLen = Math.max(1, [...haystack].length);
+          let lexical = 0;
+          for (const term of allTerms) {
+            const count = haystack.split(term).length - 1;
+            if (count === 0) continue;
+            const idf = Math.log(1 + (indexed.length + 1) / ((df.get(term) ?? 0) + 1));
+            lexical += (idf * count * 2.2) / (count + 1.2 * (0.25 + 0.75 * (docLen / 120)));
+          }
+          let score = lexical;
+          const exactIds = [
+            ...personIds,
+            ...placeIds,
+            ...(entry.people ?? []),
+            ...(entry.places ?? []),
+          ];
+          for (const id of exactIds)
+            if (id !== '' && haystack.includes(id.toLowerCase()))
+              score += personIds.includes(id) || placeIds.includes(id) ? 6 : 2;
+          for (const name of [...personNames, ...placeNames])
+            if (haystack.includes(name.toLowerCase())) score += 5;
+          if (entry.anchor !== undefined && queryAnchors.includes(entry.anchor.toUpperCase()))
+            score += 12;
+          if (entry.milestone && (entry.turning === true || entry.anchor?.startsWith('L') === true))
+            score += 0.5;
+          if (entry.turning === true) score += 0.25;
+          if (dayHit) score += 0.1;
+          // Recency is only a deterministic tie-breaker, never a judgement of people/importance.
+          return { ...entry, score };
+        })
+        .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
+    }
+    const items = ordered.slice(0, 5).map((entry) => entry.value);
+    const content = JSON.stringify({
       ok: true,
-      content: JSON.stringify({
-        ok: true,
-        items,
-        total: entries.length,
-        returned: items.length,
-        ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
-      }),
-    };
+      items,
+      total: entries.length,
+      returned: items.length,
+      ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
+    });
+    recallCache.set(cacheKey, content);
+    return { capability: 'memory.recall', ok: true, content };
   };
 
   return {

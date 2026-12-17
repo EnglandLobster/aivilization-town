@@ -5,11 +5,19 @@ import {
   CONSOLIDATION_WORRIES_MAX,
   episodeLine,
   nameIdMismatches,
+  recordVisibleAt,
   type ConsolidationBlocks,
   type ConsolidationPersonCard,
   type WorkingMemory,
 } from './workingMemory';
-import { detectProvenance, isUncertain, provenanceTag, wouldUpgradeProvenance } from './provenance';
+import {
+  detectProvenance,
+  isTurningPointLine,
+  isUncertain,
+  provenanceTag,
+  wouldUpgradeProvenance,
+  wouldWidenScope,
+} from './provenance';
 
 /**
  * resident-memory-v2 sleep consolidation: one request a night (shared prefix with the wake, so the
@@ -52,6 +60,46 @@ const NAMED_PAIR =
 const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
 const CITATION = /\[E\d+\]|\[[^\]]*\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b[^\]]*\]/u;
 const PROMISE_CARD = /(答应|承诺|约定|说好|保证|欠|托我|托付)/u;
+const CORRECTION_WORDS =
+  /(?:原以为|之前以为|以前以为|后来得知|后来才知|才知道|后来证实|其实已经|其实不是|早就不是|其实并非|并不是|更正|纠正|修正|核实|推翻|新证据|确认不是|确认并非|其实是误传|已经?不再|已离职|已辞职|已辞退|已停业|已破产|已关闭|已搬走|已迁走|已去世|已过世|已还清|已取消|已卸任|已撤职|已解除|已失效|已到期|辞了工|辞职了|不做了|不干了)/u;
+
+/** A deterministic "Day N" label for a correction, preserving the gap from what I used to think. */
+function correctionDayPrefix(at: number | undefined, dayLengthMs: number | undefined): string {
+  if (
+    at === undefined ||
+    dayLengthMs === undefined ||
+    !Number.isFinite(at) ||
+    !Number.isFinite(dayLengthMs) ||
+    dayLengthMs <= 0
+  )
+    return '后来得知';
+  return `Day ${Math.floor(at / dayLengthMs) + 1} 得知`;
+}
+
+/**
+ * Gap 2 (append-only cognitive correction): when a rewrite corrects an invalidated belief, keep the
+ * old record and the time gap instead of erasing it: "原以为…，Day N 得知：…". Repeated corrections
+ * keep the earlier record once and only append the new revision.
+ */
+function preserveCorrection(
+  oldText: string,
+  newText: string,
+  input: { readonly at?: number | undefined; readonly dayLengthMs?: number | undefined },
+): { readonly text: string; readonly corrected: boolean } {
+  const old = oldText.trim();
+  const next = newText.trim();
+  if (old === '' || next === '' || old === next || !CORRECTION_WORDS.test(next))
+    return { text: next, corrected: false };
+  if (next.includes(old)) return { text: next, corrected: true };
+  const oldCore = old.replace(/[。！？!?.]+$/u, '');
+  const oldBelief = /^(?:原以为|之前以为|以前以为)/u.test(oldCore) ? oldCore : `原以为${oldCore}`;
+  if (/^(?:原以为|之前以为|以前以为)/u.test(next) && /Day\s*\d+/u.test(next))
+    return { text: next, corrected: true };
+  return {
+    text: `${oldBelief}，${correctionDayPrefix(input.at, input.dayLengthMs)}：${next}`,
+    corrected: true,
+  };
+}
 const AFFECTION_SCORE = /(好感度|好感值|亲密度|好感分|好感)[^\n。；;]{0,6}[+-]?\d+/u;
 const FAVOR_ACTS = '(?:帮忙|帮过|帮了|帮助|照顾|请客|送礼|随礼|礼物|人情)';
 const FAVOR_DEBT = new RegExp(
@@ -117,14 +165,21 @@ function findPrevious(entries: readonly string[], oldText: string | undefined): 
 function applyList(
   previous: readonly string[],
   lines: readonly ParsedLine[],
-  options: { readonly protectForget?: boolean } = {},
+  options: {
+    readonly protectForget?: boolean;
+    readonly protectTurningPoints?: boolean;
+    readonly at?: number;
+    readonly dayLengthMs?: number;
+  } = {},
 ): {
   readonly result: string[];
   readonly deleted: number;
   readonly retainedProtected: number;
   readonly upgraded?: string;
+  readonly widened?: string;
 } {
   let upgraded: string | undefined;
+  let widened: string | undefined;
   const covered = new Set<number>();
   const deleted = new Set<number>();
   const result: string[] = [];
@@ -149,8 +204,27 @@ function applyList(
     if (line.action === 'rewrite') {
       if (matched >= 0) covered.add(matched);
       if (line.text !== undefined && line.text !== '') {
-        if (matched >= 0 && wouldUpgradeProvenance(previous[matched]!, line.text))
-          upgraded = previous[matched]!;
+        if (matched >= 0) {
+          const old = previous[matched]!;
+          if (wouldWidenScope(old, line.text)) widened = old;
+          if (wouldUpgradeProvenance(old, line.text)) upgraded = old;
+          if (
+            options.protectTurningPoints === true &&
+            isTurningPointLine(old) &&
+            !isTurningPointLine(line.text)
+          ) {
+            retainedProtected++;
+            push(old);
+            continue;
+          }
+          push(
+            preserveCorrection(old, line.text, {
+              ...(options.at === undefined ? {} : { at: options.at }),
+              ...(options.dayLengthMs === undefined ? {} : { dayLengthMs: options.dayLengthMs }),
+            }).text,
+          );
+          continue;
+        }
         push(line.text);
       }
       continue;
@@ -158,10 +232,16 @@ function applyList(
     // 淡忘: a worry (or a promise in a person's card) may only be deleted with a cited source.
     if (matched >= 0) {
       covered.add(matched);
+      const old = previous[matched]!;
+      if (options.protectTurningPoints === true && isTurningPointLine(old)) {
+        retainedProtected++;
+        push(old);
+        continue;
+      }
       if (options.protectForget === true && !CITATION.test(line.raw)) {
         // Without a cited source a worry cannot be forgotten: keep the old line as it was.
         retainedProtected++;
-        push(previous[matched]!);
+        push(old);
         continue;
       }
       deleted.add(matched);
@@ -176,6 +256,7 @@ function applyList(
     deleted: deleted.size,
     retainedProtected,
     ...(upgraded === undefined ? {} : { upgraded }),
+    ...(widened === undefined ? {} : { widened }),
   };
 }
 
@@ -247,6 +328,11 @@ function parseSections(reply: string):
         return { ok: false, missing: [], bad: '人块条目必须在 ### 名字（ID） 之下' };
       continue;
     }
+    // resident-memory-v2.5 gap 4: a person card may carry a separate 猜测/猜 line.
+    if (/^(?:猜测|猜)[：:]/u.test(line)) {
+      current.lines.push(`新增：${line}`);
+      continue;
+    }
     current.lines.push(line);
   }
   flush();
@@ -268,6 +354,7 @@ export type ConsolidationParseResult =
         | 'over-limit'
         | 'loss-limit'
         | 'source-upgrade'
+        | 'scope-widening'
         | 'forbidden';
       readonly message: string;
       readonly missing?: readonly string[];
@@ -352,6 +439,9 @@ export function applyConsolidationReply(
     readonly lastSeq: number;
     readonly lastJotSeq: number;
     readonly material: string;
+    /** The consolidation run's simulated time, for correction time-gap notes. */
+    readonly at?: number;
+    readonly dayLengthMs?: number;
   },
 ): ConsolidationParseResult {
   const parsed = parseSections(reply);
@@ -365,11 +455,27 @@ export function applyConsolidationReply(
     };
   }
   const previous = input.previous ?? { self: '', people: [], doors: [], worries: [] };
-  const upgradeError = (oldText: string, newText: string) =>
+  const upgradeError = (
+    oldText: string,
+    newText: string,
+    oldProvenance?: ConsolidationPersonCard['provenance'],
+  ) =>
     newText.trim() !== '' &&
     oldText.trim() !== '' &&
     newText.trim() !== oldText.trim() &&
-    wouldUpgradeProvenance(oldText, newText);
+    wouldUpgradeProvenance(oldText, newText, oldProvenance);
+  const scopeWideningError = (oldText: string, newText: string) =>
+    newText.trim() !== '' &&
+    oldText.trim() !== '' &&
+    newText.trim() !== oldText.trim() &&
+    wouldWidenScope(oldText, newText);
+  const keepsTurningPoint = (oldText: string, newText: string): boolean => {
+    if (!isTurningPointLine(oldText)) return true;
+    if (isTurningPointLine(newText)) return true;
+    if (!/(?:〔转折〕|转折[：:])/u.test(newText)) return false;
+    const anchors = [...oldText.matchAll(/\[(?:E|J|L)\d+\]/gu)].map((match) => match[0]);
+    return anchors.length === 0 || anchors.some((anchor) => newText.includes(anchor));
+  };
   // New or rewritten claims must not bring back fixed favorability scores or turn favors into debt.
   const allActions = [
     ...parsed.self,
@@ -392,6 +498,17 @@ export function applyConsolidationReply(
         reason: 'source-upgrade',
         message: `不能把转述或猜测改写成确定事实：${line.oldText.slice(0, 40)} => ${line.text.slice(0, 40)}`,
       };
+    if (
+      line.action === 'rewrite' &&
+      line.oldText !== undefined &&
+      line.text !== undefined &&
+      scopeWideningError(line.oldText, line.text)
+    )
+      return {
+        ok: false,
+        reason: 'scope-widening',
+        message: `不能剥离条件或范围限定：${line.oldText.slice(0, 40)} => ${line.text.slice(0, 40)}`,
+      };
   }
 
   // 我: an unmentioned old self stays; 新增 appends to it; 改写 replaces it; 淡忘 is not allowed
@@ -409,23 +526,65 @@ export function applyConsolidationReply(
     } else if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
   }
   if (previous.self !== '' && !rewroteSelf) selfPieces.unshift(previous.self);
-  const self = selfPieces.join('\n').trim();
-  if (self === '') return { ok: false, reason: 'format', message: '我块是空的' };
+  const rawSelfBase = selfPieces.join('\n').trim();
+  if (rawSelfBase === '') return { ok: false, reason: 'format', message: '我块是空的' };
+  const selfCorrection =
+    previous.self !== '' && parsed.self.some((line) => line.action === 'rewrite')
+      ? preserveCorrection(previous.self, rawSelfBase, {
+          ...(input.at === undefined ? {} : { at: input.at }),
+          ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
+        })
+      : { text: rawSelfBase, corrected: false };
+  const selfBase = selfCorrection.text;
   if (
     previous.self !== '' &&
     parsed.self.some((line) => line.action === 'rewrite') &&
-    upgradeError(previous.self, self)
+    scopeWideningError(previous.self, selfBase)
+  )
+    return {
+      ok: false,
+      reason: 'scope-widening',
+      message: '不能剥离条件或范围限定（我块）',
+    };
+  if (
+    previous.self !== '' &&
+    parsed.self.some((line) => line.action === 'rewrite') &&
+    upgradeError(previous.self, selfBase)
   )
     return {
       ok: false,
       reason: 'source-upgrade',
       message: '不能把转述或猜测改写成确定事实（我块）',
     };
+  // First-person turning points with an explicit anchor are protected: an ordinary rewrite
+  // of the self block must not erase them.
+  const protectedTurning = previous.self
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && isTurningPointLine(line))
+    .filter((line) => !selfBase.includes(line));
+  const self = [...protectedTurning, selfBase]
+    .filter((line) => line !== '')
+    .join('\n')
+    .trim();
 
   // 人: old cards mentioned by header are replaced/extended; unmentioned old cards stay.
   const seenPeople = new Set<number>();
   const people: ConsolidationPersonCard[] = [];
   const deletedPeople = new Set<number>();
+  const CORRECTION_CARD = CORRECTION_WORDS;
+  const takeGuess = (piece: string): { readonly view?: string; readonly guess?: string } => {
+    const trimmed = piece.trim();
+    const direct = /^(?:猜测|猜)[：:]\s*(.+)$/u.exec(trimmed);
+    if (direct !== null) return { guess: direct[1]!.trim() };
+    const inline = /^(.*?)(?:｜|\||；|;)\s*(?:猜测|猜)[：:]\s*(.+)$/u.exec(trimmed);
+    if (inline !== null)
+      return {
+        ...(inline[1]!.trim() === '' ? {} : { view: inline[1]!.trim() }),
+        guess: inline[2]!.trim(),
+      };
+    return { view: trimmed };
+  };
   for (const section of parsed.people) {
     const header = parsePersonHeader(section.header, input.roster, previous.people);
     const matched = findPreviousPerson(previous.people, header, section.header);
@@ -435,12 +594,28 @@ export function applyConsolidationReply(
     let deletedCard = false;
     const actions = section.lines;
     if (actions.length === 0) continue;
+    let correctedCard = false;
+    let correctedText: string | undefined;
     for (const line of actions) {
       if (line.action === 'keep') {
         if (oldCard !== undefined) pieces.push(oldCard.text);
         else if (line.text !== undefined && line.text !== '') pieces.push(line.text);
       } else if (line.action === 'rewrite') {
-        if (line.text !== undefined && line.text !== '') pieces.push(line.text);
+        if (line.text !== undefined && line.text !== '') {
+          if (oldCard !== undefined) {
+            const preserved = preserveCorrection(oldCard.text, line.text, {
+              ...(input.at === undefined ? {} : { at: input.at }),
+              ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
+            });
+            if (preserved.corrected) {
+              correctedCard = true;
+              correctedText = line.text;
+            }
+            pieces.push(preserved.text);
+          } else {
+            pieces.push(line.text);
+          }
+        }
       } else if (line.action === 'add') {
         if (line.text !== undefined && line.text !== '') pieces.push(line.text);
       } else if (line.action === 'forget') {
@@ -449,9 +624,10 @@ export function applyConsolidationReply(
     }
     if (deletedCard && pieces.length === 0) {
       const cardPromise = oldCard !== undefined && PROMISE_CARD.test(oldCard.text);
+      const cardTurning = oldCard !== undefined && isTurningPointLine(oldCard.text);
       const cited = actions.some((line) => line.action === 'forget' && CITATION.test(line.raw));
-      if (cardPromise && !cited) {
-        // A promise in a person card cannot be deleted without a cited source: keep the card.
+      if ((cardPromise && !cited) || cardTurning) {
+        // A promise or turning point in a person card cannot be deleted without protection.
         if (oldCard !== undefined) people.push(oldCard);
         continue;
       }
@@ -462,27 +638,89 @@ export function applyConsolidationReply(
       if (!actions.some((line) => line.action === 'keep'))
         // Only 新增 (or 淡忘 + 新增): keep the old card's text and append what is new.
         pieces.unshift(oldCard.text);
-    const text = [
-      ...new Set(pieces.map((piece) => piece.trim()).filter((piece) => piece !== '')),
+    let guess = oldCard?.guess;
+    const correction =
+      correctedCard ||
+      actions.some(
+        (line) =>
+          (line.action === 'rewrite' || line.action === 'add') &&
+          line.text !== undefined &&
+          CORRECTION_CARD.test(line.text),
+      );
+    if (correction) guess = undefined;
+    const viewPieces: string[] = [];
+    for (const piece of pieces) {
+      // An old kept view is not re-parsed for a guess marker; only new model lines are parsed.
+      if (
+        oldCard !== undefined &&
+        piece === oldCard.text &&
+        !actions.some((line) => line.action === 'rewrite' || line.action === 'add')
+      ) {
+        viewPieces.push(piece);
+        continue;
+      }
+      const parsedPiece = takeGuess(piece);
+      if (parsedPiece.view !== undefined && parsedPiece.view !== '')
+        viewPieces.push(parsedPiece.view);
+      if (parsedPiece.guess !== undefined && parsedPiece.guess !== '') guess = parsedPiece.guess;
+    }
+    let text = [
+      ...new Set(viewPieces.map((piece) => piece.trim()).filter((piece) => piece !== '')),
     ].join('；');
-    if (text === '') continue;
-    if (oldCard !== undefined && upgradeError(oldCard.text, text))
+    if (oldCard !== undefined && text !== '' && !keepsTurningPoint(oldCard.text, text))
+      text = `${oldCard.text}；${text}`;
+    if (text === '' && guess === undefined) continue;
+    const oldGuessOnly = oldCard?.provenance === 'guess' && oldCard.guess !== undefined;
+    const upgradeCandidate =
+      oldGuessOnly && correctedCard && correctedText !== undefined ? correctedText : text;
+    if (oldCard !== undefined && scopeWideningError(oldCard.text, upgradeCandidate))
+      return {
+        ok: false,
+        reason: 'scope-widening',
+        message: `不能剥离条件或范围限定：${oldCard.name}`,
+      };
+    if (
+      oldCard !== undefined &&
+      upgradeError(
+        oldCard.text,
+        upgradeCandidate,
+        oldCard.provenance ?? (oldCard.guess === undefined ? undefined : 'guess'),
+      )
+    )
       return {
         ok: false,
         reason: 'source-upgrade',
         message: `不能把转述或猜测的看人改成确定事实：${oldCard.name}`,
       };
     const resolved = parsePersonHeader(section.header, input.roster, previous.people);
-    const detected = detectProvenance(text);
-    const provenance = oldCard?.provenance ?? (isUncertain(detected) ? detected : undefined);
+    // An explicit correction's provenance comes from the corrective sentence, not from the old
+    // guess quoted inside "原以为…".
+    const detected = detectProvenance(
+      oldGuessOnly && correction && correctedText !== undefined ? correctedText : text,
+    );
+    let provenance: ConsolidationPersonCard['provenance'];
+    if (oldCard?.provenance !== undefined && !(oldGuessOnly && correction && guess === undefined))
+      provenance = oldCard.provenance;
+    else if (text === '' && guess !== undefined) provenance = 'guess';
+    else provenance = isUncertain(detected) ? detected : undefined;
     people.push({
       ...(resolved.id === undefined ? {} : { id: resolved.id }),
       name: resolved.name,
       text,
       ...(provenance === undefined ? {} : { provenance }),
+      ...(guess === undefined || guess === '' ? {} : { guess }),
       ...(oldCard?.places === undefined ? {} : { places: oldCard.places }),
       ...(oldCard?.nature === undefined ? {} : { nature: oldCard.nature }),
       ...(oldCard?.relatedSeqs === undefined ? {} : { relatedSeqs: oldCard.relatedSeqs }),
+      ...(oldCard?.occurredAt === undefined ? {} : { occurredAt: oldCard.occurredAt }),
+      ...(oldCard?.learnedAt === undefined ? {} : { learnedAt: oldCard.learnedAt }),
+      ...(oldCard?.validUntil === undefined ? {} : { validUntil: oldCard.validUntil }),
+      ...(oldCard?.supersededBy === undefined ? {} : { supersededBy: oldCard.supersededBy }),
+      ...(correctedCard && input.at !== undefined
+        ? { revisedAt: input.at }
+        : oldCard?.revisedAt === undefined
+          ? {}
+          : { revisedAt: oldCard.revisedAt }),
     });
   }
   for (const [index, card] of previous.people.entries()) {
@@ -490,8 +728,26 @@ export function applyConsolidationReply(
     people.push(card);
   }
 
-  const doors = applyList(previous.doors, parsed.doors);
-  const worries = applyList(previous.worries, parsed.worries, { protectForget: true });
+  const listTime = {
+    ...(input.at === undefined ? {} : { at: input.at }),
+    ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
+  };
+  const doors = applyList(previous.doors, parsed.doors, {
+    protectTurningPoints: true,
+    ...listTime,
+  });
+  const worries = applyList(previous.worries, parsed.worries, {
+    protectForget: true,
+    protectTurningPoints: true,
+    ...listTime,
+  });
+  const widened = doors.widened ?? worries.widened;
+  if (widened !== undefined)
+    return {
+      ok: false,
+      reason: 'scope-widening',
+      message: `不能剥离条件或范围限定：${widened.slice(0, 40)}`,
+    };
   const upgraded = doors.upgraded ?? worries.upgraded;
   if (upgraded !== undefined)
     return {
@@ -542,6 +798,11 @@ export function sourceUpgradeRetryText(message: string): string {
   return `上一次的整理没有收：${message}。请保留原来的来源分级（转述保留“听说/据说/转述”，猜测保留“我猜/可能/大概”或〔来源：第三人转述〕/〔来源：自己猜测〕），不要把传闻或猜测改写成确定事实，重新只输出四块，格式不变。`;
 }
 
+/** The correction message sent once when a consolidation reply stripped a condition/scope qualifier. */
+export function scopeWideningRetryText(message: string): string {
+  return `上一次的整理没有收：${message}。请保留原条里的条件、时限、领域或前提限定（例如仅今天、只这一次、暂时、代管、前提是、只在…上可靠、去年、从前、截止到…），不要改写成无条件的永久授权或全领域断言，重新只输出四块，格式不变。`;
+}
+
 /** The correction message sent once when a consolidation reply scored a person or booked a favor as debt. */
 export function forbiddenRetryText(message: string): string {
   return `上一次的整理没有收：${message}。不要写好感度/好感值/亲密度数字；贷款、房租走合同账本，帮助、随礼和人情的回报由我自己决定，不要自动折成欠款或债权；请按原格式重新只输出四块。`;
@@ -569,8 +830,12 @@ export function consolidationRequest(input: {
     input.memory.consolidation?.accepted === true ? input.memory.consolidation.through : 0;
   const throughJot =
     input.memory.consolidation?.accepted === true ? input.memory.consolidation.throughJot : 0;
-  const pending = input.memory.episodes.filter((episode) => episode.seq > throughEpisode);
-  const jots = input.memory.jots.filter((jot) => jot.seq > throughJot);
+  const pending = input.memory.episodes.filter(
+    (episode) => episode.seq > throughEpisode && recordVisibleAt(episode, input.now),
+  );
+  const jots = input.memory.jots.filter(
+    (jot) => jot.seq > throughJot && recordVisibleAt(jot, input.now),
+  );
 
   // People today's material involves: their old cards go into the request (at most twelve).
   const involved: string[] = [];
@@ -595,7 +860,7 @@ export function consolidationRequest(input: {
       ? ['（今天牵涉到的人里，没有旧人卡）']
       : shownPeopleCards.flatMap((card) => [
           `### ${card.name}${card.id === undefined ? '' : `（${card.id}）`}`,
-          card.text,
+          `${card.text}${card.provenance === undefined ? '' : provenanceTag(card.provenance)}${card.guess === undefined || card.guess === '' ? '' : `｜猜测：${card.guess}${provenanceTag('guess')}`}`,
         ]);
   const oldBlocks = [
     HEADINGS.self,
@@ -630,8 +895,12 @@ export function consolidationRequest(input: {
           ? ''
           : `（关于：${jot.about.kind === 'person' ? '人' : jot.about.kind === 'place' ? '地方' : jot.about.kind === 'agreement' ? '约定' : '事'} ${jot.about.name ?? jot.about.id ?? ''}）`;
       const when = jot.when === undefined ? '' : `（心事线索：${jot.when}）`;
-      const source = jot.provenance === undefined ? '' : provenanceTag(jot.provenance);
-      return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}${source}`;
+      const source =
+        jot.provenance === undefined && jot.stance !== 'guess'
+          ? ''
+          : provenanceTag(jot.provenance ?? 'guess');
+      const turning = jot.turningPoint === true ? '〔转折〕' : '';
+      return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}${turning}${source}`;
     })
     .join('\n');
   const roster = [...input.roster]
@@ -670,6 +939,9 @@ export function consolidationRequest(input: {
     '- 一次淡忘删掉的旧条目不能超过旧条目的一半，超过了整次都不收。',
     '- 门道每条带地点或对象；人卡写你自己的看法和发生过的事，镇上给的数字只作对照。',
     '- 来源分级：重要记忆保留内容、时间、来源、人物、地点、性质和关联经历；亲眼见、亲口说、第三人转述、自己猜测要分清；转述保留“听说/据说/转述”，猜测保留“我猜/可能/大概”，绝不能把传闻或猜测改写成确定事实。旧条目标了来源的，改写必须保留来源标记。',
+    '- 条件与范围：保留原条里的条件、时限、领域或前提限定（例如仅今天、只这一次、暂时、代管、前提是、只在…上可靠、去年、从前、截止到…），不要把有条件的授权或看法改写成无条件的永久授权或全领域断言。',
+    '- 转折点：带〔转折〕和 [E#]/[J#]/[L#] 出处的第一人称转折句原样保留，不要淡忘或抹掉出处。',
+    '- 猜测：猜测放在单独的“猜测：……”人卡行或保留〔来源：自己猜测〕；没有新证据不能改写成确定事实。',
     '- 人情与债权分开：贷款、房租走合同账本，口头答应写进心事（可履约或失约）；受过帮助、婚礼随礼、送礼、请客由我自己决定是否回报，不要自动折算成欠款、债务或人情债。',
     '- 人卡写我对这个人的独立看法、共同经历、最近互动和未了人情，不写好感度、好感值、亲密度之类的数字分数。',
     '- 旧条目没列到的会原样保留；没被新经历推翻的不要改写或淡忘。',

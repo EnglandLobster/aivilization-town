@@ -284,3 +284,128 @@ test('v2 recordWake enriches the episode, links related experiences and returns 
   );
   expect(opening).toContain('MEMORY: this conversation holds your memory through E2.');
 });
+
+test('v2 opening shows life spine, guess dimension, stale/time notes and turning points (gaps 1/2/4/5)', () => {
+  const dir = directory();
+  const blocks: ConsolidationBlocks = {
+    self: '我是李四，在茶馆帮忙。',
+    people: [
+      {
+        id: 'r2',
+        name: '王二',
+        text: '嘴上凶，其实讲理。[E2]',
+        provenance: 'hearsay',
+        guess: '可能缺钱',
+        supersededBy: 'J9',
+        revisedAt: 99 * day + 12 * 3_600_000,
+      },
+    ],
+    doors: [],
+    worries: [],
+  };
+  appendMemoryEvent(dir, {
+    type: 'consolidation',
+    turnId: 'c1',
+    at: now - day,
+    through: 2,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks,
+  });
+  appendMemoryEvent(dir, episode(1, { text: '在茶馆见过王二。', people: ['r2'] }));
+  appendMemoryEvent(dir, {
+    type: 'jot',
+    seq: 5,
+    turnId: 'j5',
+    at: now - 1_000,
+    atLabel: 'Day 101 · 08:50',
+    text: '决定留下学手艺',
+    provenance: 'witnessed',
+    occurredAt: 99 * day,
+    learnedAt: now - 2_000,
+    turningPoint: true,
+    supersededBy: 'J6',
+    revisedAt: 99 * day + 10 * 3_600_000,
+  });
+  appendMemoryEvent(dir, {
+    type: 'jot',
+    seq: 6,
+    turnId: 'j6',
+    at: now - 500,
+    atLabel: 'Day 101 · 08:55',
+    text: '王二可能已经搬走了',
+    stance: 'guess',
+    provenance: 'guess',
+  });
+  const lifeSpine = [
+    {
+      eventId: 'ev-job',
+      seq: 7,
+      occurredAt: 90 * day,
+      category: 'employment',
+      text: '被安排做教师',
+      peerIds: [],
+    },
+    {
+      eventId: 'ev-left',
+      seq: 8,
+      occurredAt: 91 * day,
+      learnedAt: 91 * day,
+      invalidatedAt: 99 * day + 12 * 3_600_000,
+      category: 'employment',
+      text: '辞去教师工作',
+      peerIds: [],
+    },
+  ];
+  const primaryContext = context({ lifeSpine });
+  const hook = memoryHookFor(RESIDENT_MEMORY_V2_VERSION);
+  const memory = loadWorkingMemory(dir);
+  const text = hook.newConversationOpening(memory, {
+    context: primaryContext,
+    budget: LARGE_TIER_MEMORY_BUDGET,
+    seq: 3,
+    through: undefined,
+  });
+  expect(text).toContain('【人生脉络】');
+  expect(text).toContain('[L7] Day 91 被安排做教师');
+  expect(text).toContain('[L8] Day 92 辞去教师工作（已过时/于 Day 100 更正）');
+  expect(text).toContain(
+    '人｜王二（r2）：嘴上凶，其实讲理。[E2] 〔来源：第三人转述〕 （已过时/于 Day 100 更正）',
+  );
+  expect(text).toContain('人｜王二｜猜测：可能缺钱〔来源：自己猜测〕 （已过时/于 Day 100 更正）');
+  expect(text).toContain('[J5] Day 101 · 08:50：决定留下学手艺');
+  expect(text).toContain('｜发生：8553600000');
+  expect(text).toContain(`｜得知：${now - 2_000}`);
+  expect(text).toContain('〔转折〕');
+  expect(text).toContain('（已过时/于 Day 100 更正）');
+  expect(text).toContain('[J6] Day 101 · 08:55：王二可能已经搬走了 〔来源：自己猜测〕');
+
+  // Without a life spine or v2.5 fields the old opening has no new section.
+  const plainDir = directory();
+  appendMemoryEvent(plainDir, {
+    type: 'consolidation',
+    turnId: 'c2',
+    at: now - day,
+    through: 1,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: { self: '我是李四。', people: [], doors: [], worries: [] },
+  });
+  const plain = hook.newConversationOpening(loadWorkingMemory(plainDir), {
+    context: context(),
+    budget: LARGE_TIER_MEMORY_BUDGET,
+    seq: 2,
+    through: undefined,
+  });
+  expect(plain).not.toContain('【人生脉络】');
+});

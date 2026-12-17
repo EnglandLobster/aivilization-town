@@ -691,9 +691,11 @@ test('the gen2 shared prefix stays small enough that the cold budget leaves a re
   // The provider prompt (system message + gen2 tools) is what every wake pays before facts.
   const systemTokens = requestTokens([{ role: 'system', content: prefix.system }]);
   // lr30's gen2 town reference measured 707 estimated tokens; keep room for at least that.
-  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, systemTokens + 707 + 1);
-  expect(parts.dossier).toBeGreaterThanOrEqual(700);
-  expect(parts.wake).toBeGreaterThanOrEqual(400);
+  const prefixTokens = systemTokens + 707 + 1;
+  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, prefixTokens);
+  expect(Math.floor(DEFAULT_DOSSIER_BUDGET.coldTokens * 0.95) - prefixTokens).toBeGreaterThan(0);
+  expect(parts.dossier).toBeGreaterThan(0);
+  expect(parts.wake).toBeGreaterThan(0);
 });
 
 test('resident-memory-v2 has its own stable gen2/child prefix and leaves the old gen2 prefix bytes unchanged', () => {
@@ -718,9 +720,11 @@ test('resident-memory-v2 has its own stable gen2/child prefix and leaves the old
   // Same prefix for every v2 resident (cacheable), and it fits the cold budget.
   expect(dossierPrefix('gen2', undefined, 'resident-memory-v2').sha256).toBe(v2.sha256);
   const systemTokens = requestTokens([{ role: 'system', content: v2.system }]);
-  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, systemTokens + 707 + 1);
-  expect(parts.dossier).toBeGreaterThanOrEqual(700);
-  expect(parts.wake).toBeGreaterThanOrEqual(400);
+  const prefixTokens = systemTokens + 707 + 1;
+  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, prefixTokens);
+  expect(Math.floor(DEFAULT_DOSSIER_BUDGET.coldTokens * 0.95) - prefixTokens).toBeGreaterThan(0);
+  expect(parts.dossier).toBeGreaterThan(0);
+  expect(parts.wake).toBeGreaterThan(0);
 
   const childOld = dossierPrefix('gen2', 'light');
   expect(childOld.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD);

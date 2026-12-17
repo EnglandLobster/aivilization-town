@@ -7,6 +7,7 @@ import {
   consolidationUnknownRefs,
   forbiddenRetryText,
   overLimitRetryText,
+  scopeWideningRetryText,
   sourceUpgradeRetryText,
 } from './consolidation';
 import type { WorkingMemory } from './workingMemory';
@@ -100,6 +101,8 @@ export function scheduleConsolidation(input: {
         lastSeq,
         lastJotSeq,
         material: materialFor(''),
+        at: input.at,
+        dayLengthMs: input.dayLengthMs,
       });
       for (;;) {
         const messages: ChatMessage[] = [
@@ -120,6 +123,8 @@ export function scheduleConsolidation(input: {
           lastSeq,
           lastJotSeq,
           material: materialFor(extra),
+          at: input.at,
+          dayLengthMs: input.dayLengthMs,
         });
         if (!parsed.ok && retries === 0) {
           if (parsed.reason === 'over-limit') {
@@ -130,6 +135,11 @@ export function scheduleConsolidation(input: {
           if (parsed.reason === 'source-upgrade') {
             retries = 1;
             extra = sourceUpgradeRetryText(parsed.message);
+            continue;
+          }
+          if (parsed.reason === 'scope-widening') {
+            retries = 1;
+            extra = scopeWideningRetryText(parsed.message);
             continue;
           }
           if (parsed.reason === 'forbidden') {

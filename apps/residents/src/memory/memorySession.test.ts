@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { createResidentMemorySession } from './memorySession';
-import { loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
+import { appendMemoryEvent, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import { projectWorkingMemory, type MemoryEvent } from './workingMemory';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 
@@ -209,7 +209,13 @@ test('remember is best-effort on the reminder and refuses an empty sentence', as
   expect(readMemoryLog(dir).events).toHaveLength(before);
 });
 
-const episode = (seq: number, at: number, text: string, people: string[] = []): MemoryEvent => ({
+const episode = (
+  seq: number,
+  at: number,
+  text: string,
+  people: string[] = [],
+  extra: Record<string, unknown> = {},
+): MemoryEvent => ({
   type: 'episode',
   seq,
   turnId: `t-${seq}`,
@@ -222,6 +228,7 @@ const episode = (seq: number, at: number, text: string, people: string[] = []): 
   names: people.includes('r2') ? { r2: '王二' } : {},
   sources: [],
   tier: 'dossier',
+  ...extra,
 });
 
 const jot = (
@@ -393,4 +400,359 @@ test('remember records provenance, nature and related experiences, and recall re
   });
   // Hearsay stays hearsay when recalled; it is never rewritten into a fact.
   expect(jots[0]!.provenance).toBe('hearsay');
+});
+
+const DAY = 86_400_000;
+const baseNow = 120_600_000; // Day 2 · 09:30
+
+test('remember records temporal/supersession/turning-point fields and natural correction (gap 2)', async () => {
+  const dir = directory();
+  const seed = episode(1, baseNow - 10_000, '王二欠我茶钱 30 元。', ['r2'], {
+    provenance: 'told',
+  });
+  appendMemoryEvent(dir, seed);
+  const memory = loadWorkingMemory(dir);
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context(),
+    memory,
+    turnId: 't1',
+  });
+  const invoke: ResidentAgentInvoke = () => Promise.resolve({ ok: true, data: {} });
+  const occurredAt = baseNow - 3_600_000;
+  const learnedAt = baseNow;
+  const validUntil = baseNow + DAY;
+  const written = await session.remember(
+    {
+      text: '后来得知王二已经把茶钱还清',
+      about: '王二',
+      occurredAt,
+      learnedAt,
+      validUntil,
+      turningPoint: true,
+    },
+    connection,
+    invoke,
+  );
+  expect(written.ok).toBe(true);
+  const jots = loadWorkingMemory(dir).jots;
+  expect(jots).toHaveLength(1);
+  expect(jots[0]).toMatchObject({
+    text: '后来得知王二已经把茶钱还清',
+    about: { kind: 'person', id: 'r2', name: '王二' },
+    supersedes: 'E1',
+    occurredAt,
+    learnedAt,
+    validUntil,
+    turningPoint: true,
+    provenance: 'witnessed',
+  });
+  const projected = loadWorkingMemory(dir);
+  expect(projected.episodes[0]).toMatchObject({
+    supersededBy: 'J1',
+    revisedAt: baseNow,
+  });
+
+  // Explicit supersedes is stored as given and resolves to the cited jot.
+  const dir2 = directory();
+  appendMemoryEvent(
+    dir2,
+    jot(1, baseNow - 20_000, '王二明天来还钱', {
+      people: ['r2'],
+      about: { kind: 'person', id: 'r2', name: '王二' },
+      provenance: 'told',
+    }),
+  );
+  const seeded = loadWorkingMemory(dir2);
+  const second = createResidentMemorySession({
+    directory: dir2,
+    context: context(),
+    memory: seeded,
+    turnId: 't2',
+  });
+  await second.remember(
+    { text: '王二昨天已经还钱', about: '王二', supersedes: 'J1' },
+    connection,
+    invoke,
+  );
+  const reloaded = loadWorkingMemory(dir2);
+  expect(reloaded.jots[1]).toMatchObject({ supersedes: 'J1' });
+  expect(reloaded.jots[0]).toMatchObject({ supersededBy: 'J2', revisedAt: baseNow });
+});
+
+test('bitemporal facts are invisible until learnedAt and stale records are annotated on recall (gap 2)', () => {
+  const dir = directory();
+  const occurredAt = 10 * 3_600_000; // Day 1 · 10:00
+  const learnedLater = 3 * DAY; // Day 4 · 00:00
+  const memory = projectWorkingMemory([
+    episode(1, occurredAt, '旧事：在茶馆丢了伞。', [], {
+      occurredAt,
+      learnedAt: learnedLater,
+    }),
+    episode(2, occurredAt + 1_000, '王二借了我的茶钱。', ['r2'], {
+      occurredAt: occurredAt + 1_000,
+      learnedAt: occurredAt + 1_000,
+    }),
+    jot(1, baseNow, '后来得知王二已经还清茶钱', {
+      supersedes: 'E2',
+      occurredAt: baseNow - 1_000,
+      learnedAt: baseNow,
+    }),
+  ]);
+
+  const early = createResidentMemorySession({
+    directory: dir,
+    context: context({
+      simulationTime: baseNow,
+      clock: { now: 'Day 2 · 09:30', nowMs: baseNow, dayLengthMs: DAY },
+    }),
+    memory,
+    turnId: 't1',
+  });
+  const earlyDrop = JSON.parse(early.recall({ query: '丢了伞' }).content) as {
+    items: Record<string, unknown>[];
+  };
+  expect(earlyDrop.items).toEqual([]);
+  const earlyCash = JSON.parse(early.recall({ query: '茶钱' }).content) as {
+    items: Record<string, unknown>[];
+  };
+  expect(earlyCash.items.find((item) => item.ref === 'E2')).toMatchObject({
+    stale: '（已过时/于 Day 2 更正）',
+  });
+
+  const later = createResidentMemorySession({
+    directory: dir,
+    context: context({
+      simulationTime: learnedLater,
+      clock: { now: 'Day 4 · 00:00', nowMs: learnedLater, dayLengthMs: DAY },
+    }),
+    memory,
+    turnId: 't2',
+  });
+  const laterDrop = JSON.parse(later.recall({ query: '丢了伞' }).content) as {
+    items: Record<string, unknown>[];
+  };
+  expect(laterDrop.items).toHaveLength(1);
+  expect(laterDrop.items[0]).toMatchObject({ kind: 'episode', ref: 'E1' });
+
+  // A validUntil in the past is annotated stale and never presented as current.
+  const expired = projectWorkingMemory([
+    jot(2, baseNow - 5_000, '茶馆只在今天打折', {
+      validUntil: baseNow,
+      provenance: 'witnessed',
+    }),
+  ]);
+  const expiredSession = createResidentMemorySession({
+    directory: dir,
+    context: context(),
+    memory: expired,
+    turnId: 't3',
+  });
+  const expiredRecall = JSON.parse(expiredSession.recall({ query: '打折' }).content) as {
+    items: Record<string, unknown>[];
+  };
+  expect(expiredRecall.items[0]?.stale).toMatch(/^（已过时/);
+});
+
+test('guess stance is forced, preserved, and the owner can overturn it with a correction (gap 4)', async () => {
+  const dir = directory();
+  const firstGuess = jot(1, baseNow - 20_000, '王二可能缺钱', {
+    people: ['r2'],
+    about: { kind: 'person', id: 'r2', name: '王二' },
+    provenance: 'guess',
+    stance: 'guess',
+  });
+  appendMemoryEvent(dir, firstGuess);
+  const memory = loadWorkingMemory(dir);
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context(),
+    memory,
+    turnId: 't1',
+  });
+  const invoke: ResidentAgentInvoke = () => Promise.resolve({ ok: true, data: {} });
+  await session.remember(
+    { text: '王二手头宽裕', about: '王二', stance: 'guess' },
+    connection,
+    invoke,
+  );
+  const guessed = loadWorkingMemory(dir).jots[1]!;
+  expect(guessed).toMatchObject({
+    text: '王二手头宽裕',
+    provenance: 'guess',
+    stance: 'guess',
+  });
+
+  // The owner corrects the old guess with new evidence; the old guess stays in the log, stale.
+  const dir2 = directory();
+  appendMemoryEvent(
+    dir2,
+    jot(1, baseNow - 20_000, '我猜王二缺钱', {
+      people: ['r2'],
+      about: { kind: 'person', id: 'r2', name: '王二' },
+      provenance: 'guess',
+      stance: 'guess',
+    }),
+  );
+  const guessMemory = loadWorkingMemory(dir2);
+  const owner = createResidentMemorySession({
+    directory: dir2,
+    context: context(),
+    memory: guessMemory,
+    turnId: 't2',
+  });
+  await owner.remember({ text: '后来核实王二其实并不缺钱', about: '王二' }, connection, invoke);
+  const reloaded = loadWorkingMemory(dir2);
+  expect(reloaded.jots[0]).toMatchObject({
+    provenance: 'guess',
+    supersededBy: 'J2',
+    revisedAt: baseNow,
+  });
+  expect(reloaded.jots[1]).toMatchObject({ supersedes: 'J1', provenance: 'witnessed' });
+  const recalled = JSON.parse(
+    createResidentMemorySession({
+      directory: dir2,
+      context: context(),
+      memory: reloaded,
+      turnId: 't3',
+    }).recall({ query: '缺钱', provenance: 'guess' }).content,
+  ) as { items: Record<string, unknown>[] };
+  expect(recalled.items).toHaveLength(1);
+  expect(recalled.items[0]).toMatchObject({
+    ref: 'J1',
+    provenance: 'guess',
+    stale: '（已过时/于 Day 2 更正）',
+  });
+});
+
+test('hybrid recall filters by day window and provenance, ranks anchors, includes life spine, and caches read-only (gap 5)', () => {
+  const dir = directory();
+  const day1At = 10 * 3_600_000; // Day 1 · 10:00
+  const day2At = DAY + 8 * 3_600_000; // Day 2 · 08:00
+  const episodes: MemoryEvent[] = [
+    episode(1, day1At, '在茶馆和王二谈茶钱。', ['r2'], {
+      places: ['county-teahouse'],
+      provenance: 'witnessed',
+    }),
+    episode(2, day2At, '王二在茶馆收工。', ['r2'], {
+      places: ['county-teahouse'],
+      provenance: 'witnessed',
+    }),
+    episode(3, day2At + 1_000, '北山砍柴。', [], { provenance: 'witnessed' }),
+    episode(4, day2At + 2_000, '南河钓鱼。', [], { provenance: 'witnessed' }),
+    episode(5, day2At + 3_000, '西市买布。', [], { provenance: 'witnessed' }),
+    episode(6, day2At + 4_000, '东街扫地。', [], { provenance: 'witnessed' }),
+  ];
+  const memory = projectWorkingMemory([
+    ...episodes,
+    jot(1, day2At + 5_000, '王二可能缺钱', {
+      people: ['r2'],
+      about: { kind: 'person', id: 'r2', name: '王二' },
+      provenance: 'guess',
+      stance: 'guess',
+    }),
+    jot(2, day2At + 6_000, '听说王二在茶馆欠了钱', {
+      people: ['r2'],
+      places: ['county-teahouse'],
+      provenance: 'hearsay',
+    }),
+    jot(3, day2At + 7_000, '转折：我决定留在茶馆 [L7]', {
+      turningPoint: true,
+      provenance: 'witnessed',
+    }),
+  ]);
+  const lifeSpine = [
+    {
+      eventId: 'ev-job',
+      seq: 7,
+      occurredAt: day1At,
+      category: 'employment',
+      text: '被安排做教师',
+      peerIds: [],
+    },
+    {
+      eventId: 'ev-left',
+      seq: 8,
+      occurredAt: day2At,
+      learnedAt: day2At,
+      invalidatedAt: day2At + 10_000,
+      category: 'employment',
+      text: '辞去教师工作',
+      peerIds: [],
+    },
+  ];
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context({ lifeSpine }),
+    memory,
+    turnId: 't1',
+  });
+  const parse = (args: Record<string, unknown>) =>
+    JSON.parse(session.recall(args).content) as {
+      ok: boolean;
+      items: Record<string, unknown>[];
+      total: number;
+      returned: number;
+      more?: number;
+    };
+
+  // Life spine milestones are included by default with anchors, times and provenance labels.
+  const anchor = parse({ query: '[L7]' });
+  expect(anchor.ok).toBe(true);
+  expect(anchor.items.length).toBeGreaterThan(0);
+  expect(anchor.items.some((item) => item.kind === 'lifeSpine' && item.ref === 'L7')).toBe(true);
+  const milestone = parse({ query: '教师' }).items.find(
+    (item) => item.kind === 'lifeSpine' && item.eventId === 'ev-job',
+  );
+  expect(milestone).toMatchObject({
+    kind: 'lifeSpine',
+    provenance: 'witnessed',
+    provenanceLabel: '〔来源：亲眼见〕',
+    occurredAt: day1At,
+    learnedAt: day1At,
+  });
+  expect(
+    parse({ query: '教师', includeLifeSpine: false }).items.some(
+      (item) => item.kind === 'lifeSpine',
+    ),
+  ).toBe(false);
+
+  // Exact anchor match wins over higher lexical overlap.
+  const anchored = parse({ query: '茶钱 王二 [E2]' });
+  expect(anchored.items[0]).toMatchObject({ kind: 'episode', ref: 'E2' });
+
+  // Day window excludes outside days and is bounded to five returned with `more`.
+  const window = parse({ fromDay: 1, toDay: 1, includeLifeSpine: false });
+  expect(window.items.length).toBeGreaterThan(0);
+  expect(window.items.every((item) => item.ref === 'E1' || item.kind === 'memory')).toBe(true);
+  expect(window.items.some((item) => item.ref === 'E2')).toBe(false);
+  const bounded = parse({ includeLifeSpine: true });
+  expect(bounded.returned).toBe(5);
+  expect(bounded.items).toHaveLength(5);
+  expect(bounded.more).toBeGreaterThan(0);
+
+  // Provenance filter and label; every item carries occurred/learned times and a source label.
+  const guesses = parse({ provenance: 'guess' });
+  expect(guesses.items).toHaveLength(1);
+  expect(guesses.items[0]).toMatchObject({
+    kind: 'jot',
+    ref: 'J1',
+    provenance: 'guess',
+    provenanceLabel: '〔来源：自己猜测〕',
+  });
+  for (const item of guesses.items) {
+    expect(typeof item.occurredAt).toBe('number');
+    expect(typeof item.learnedAt).toBe('number');
+    expect(typeof item.provenanceLabel).toBe('string');
+  }
+  expect(parse({ provenance: 'rumor' })).toMatchObject({
+    ok: false,
+    error: 'recall: provenance must be witnessed, told, hearsay or guess',
+  });
+
+  // Same-wake cache: repeated identical recall returns the same bytes and writes nothing.
+  const first = session.recall({ query: '茶馆', provenance: 'hearsay' }).content;
+  const second = session.recall({ query: '茶馆', provenance: 'hearsay' }).content;
+  expect(second).toBe(first);
+  expect(readMemoryLog(dir).events).toHaveLength(0);
 });

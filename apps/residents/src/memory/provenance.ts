@@ -33,16 +33,22 @@ const TOLD =
 const WITNESSED =
   /(亲眼|看见|看到|见到|注意到|发现|瞧见|去了|去过|在场|亲历|亲见|我[做买给拿]|自己[做买给拿])/u;
 
+const TAG_GUESS = /〔来源：自己猜测〕/u;
+const TAG_HEARSAY = /〔来源：第三人转述〕/u;
+const TAG_TOLD = /〔来源：亲口说〕/u;
+const TAG_WITNESSED = /〔来源：亲眼见〕/u;
+
 /**
  * The provenance a fresh sentence carries. Uncertainty markers win over first-hand markers so a
- * mixed sentence ("我亲眼看见他说，但听说后来...") is never upgraded to certainty. Returns
- * undefined when nothing marks the source (old logs and neutral statements stay untagged).
+ * mixed sentence ("我亲眼看见他说，但听说后来...") is never upgraded to certainty. Explicit
+ * provenance tags written by consolidation count as markers too. Returns undefined when nothing
+ * marks the source (old logs and neutral statements stay untagged).
  */
 export function detectProvenance(text: string): MemoryProvenance | undefined {
-  if (GUESS.test(text)) return 'guess';
-  if (HEARSAY.test(text)) return 'hearsay';
-  if (TOLD.test(text)) return 'told';
-  if (WITNESSED.test(text)) return 'witnessed';
+  if (GUESS.test(text) || TAG_GUESS.test(text)) return 'guess';
+  if (HEARSAY.test(text) || TAG_HEARSAY.test(text)) return 'hearsay';
+  if (TOLD.test(text) || TAG_TOLD.test(text)) return 'told';
+  if (WITNESSED.test(text) || TAG_WITNESSED.test(text)) return 'witnessed';
   return undefined;
 }
 
@@ -55,23 +61,141 @@ export function isUncertain(provenance: MemoryProvenance | undefined): boolean {
   return provenance === 'hearsay' || provenance === 'guess';
 }
 
-/** Whether a text still carries an uncertainty marker (听说/据说/猜/可能…). */
+/** Whether a text still carries an uncertainty marker (听说/据说/猜/可能/来源标签…). */
 export function hasUncertaintyMarker(text: string): boolean {
-  return GUESS.test(text) || HEARSAY.test(text);
+  return GUESS.test(text) || HEARSAY.test(text) || TAG_GUESS.test(text) || TAG_HEARSAY.test(text);
+}
+
+const EXPLICIT_CORRECTION =
+  /(?:已)?(?:更正|纠正|修正|核实|推翻|确认并非|确认不是|后来证实|其实是误传|新证据)/u;
+
+/** Whether the resident explicitly overturns/corrects an old impression with new evidence. */
+export function isExplicitCorrection(text: string): boolean {
+  return EXPLICIT_CORRECTION.test(text);
 }
 
 /**
  * True when rewriting `oldText` into `newText` would turn an uncertain memory (third-person
  * relay or my own guess) into a stated fact: the old grade was uncertain and the new text no
  * longer carries any uncertainty marker. Same-grade rewrites and rewrites of certain memories are
- * allowed.
+ * allowed; the owner may explicitly overturn/correct an old guess with marked new evidence.
  */
-export function wouldUpgradeProvenance(oldText: string, newText: string): boolean {
-  const old = detectProvenance(oldText);
+export function wouldUpgradeProvenance(
+  oldText: string,
+  newText: string,
+  oldProvenance?: MemoryProvenance,
+): boolean {
+  const old = oldProvenance ?? detectProvenance(oldText);
   if (!isUncertain(old)) return false;
   const next = detectProvenance(newText);
   if (isUncertain(next)) return false;
-  return !hasUncertaintyMarker(newText);
+  if (hasUncertaintyMarker(newText)) return false;
+  // An explicit correction may overturn a guess only when it carries new first-hand/direct
+  // evidence; "核实" alone is not evidence and must not launder a guess into a fact.
+  if (isExplicitCorrection(newText) && (next === 'witnessed' || next === 'told')) return false;
+  return true;
+}
+
+/** A first-person turning point line: carries a turning marker and an explicit memory anchor. */
+export function isTurningPointLine(text: string): boolean {
+  return /(?:〔转折〕|转折[：:])/u.test(text) && /\[(?:E|J|L)\d+\]/u.test(text);
+}
+
+/**
+ * resident-memory-v2.5 (gap 3): condition/scope qualifier categories. A memory carrying one of
+ * these is bounded in time, place, domain or precondition; sleep consolidation must not strip the
+ * qualifier and turn it into a permanent authorization or universal claim.
+ */
+export type ScopeQualifierKind =
+  | 'day-limit'
+  | 'temporary'
+  | 'precondition'
+  | 'domain'
+  | 'past'
+  | 'deadline';
+
+const SCOPE_QUALIFIERS: readonly { readonly kind: ScopeQualifierKind; readonly pattern: RegExp }[] =
+  [
+    {
+      kind: 'day-limit',
+      pattern:
+        /(?:仅今天|只今天|只这一次|仅这一次|只此一次|这一次|今天|今晚|明天|当天|本周|这次|这一回)/u,
+    },
+    {
+      kind: 'temporary',
+      pattern: /(?:暂时|临时|暂代|代管|代办|暂存|暂借|暂行|暂由|暂托|先由|先替|先帮|短时|一会儿)/u,
+    },
+    {
+      kind: 'precondition',
+      pattern:
+        /(?:前提是|条件是|只要|除非|如果|若是|若|等到|等[^，。；\n]{1,12}再|有空时|方便时|不在时|离开时|外出时|生病时)/u,
+    },
+    {
+      kind: 'domain',
+      pattern:
+        /(?:只在[^，。；\n]{0,24}(?:上|时|中|里|方面|范围|有效|可靠)|仅在[^，。；\n]{0,24}(?:上|时|中|里|有效|可靠)|只对[^，。；\n]{1,12}|只限[^，。；\n]{1,12}|限于[^，。；\n]{1,12}|只用于[^，。；\n]{1,12}|只在|仅在)/u,
+    },
+    {
+      kind: 'past',
+      pattern: /(?:去年|前年|从前|以前|过去|当年|当时|那天|上次|之前|原先|原来)/u,
+    },
+    {
+      kind: 'deadline',
+      pattern: /(?:截止到|截至|到[^，。；\n]{1,12}为止|到期前|月底前|天黑前|今天为止)/u,
+    },
+  ];
+
+export function scopeQualifiersOf(text: string): ScopeQualifierKind[] {
+  return SCOPE_QUALIFIERS.filter((entry) => entry.pattern.test(text)).map((entry) => entry.kind);
+}
+
+export function hasScopeQualifier(text: string): boolean {
+  return scopeQualifiersOf(text).length > 0;
+}
+
+/**
+ * True when rewriting `oldText` into `newText` drops a time/place/domain/condition qualifier the
+ * old memory had (e.g. "今天我不在时替我进货" -> "授权他随时替我进货"). Deterministic and
+ * conservative: every qualifier kind present in the old text must still be present in the new.
+ */
+export function wouldWidenScope(oldText: string, newText: string): boolean {
+  if (oldText.trim() === '' || newText.trim() === '' || oldText.trim() === newText.trim())
+    return false;
+  const oldKinds = scopeQualifiersOf(oldText);
+  if (oldKinds.length === 0) return false;
+  const nextKinds = new Set(scopeQualifiersOf(newText));
+  return oldKinds.some((kind) => !nextKinds.has(kind));
+}
+
+/**
+ * resident-memory-v2.5 (gap 2): a compact stale annotation for an invalidated or superseded
+ * record: "（已过时/于 Day 5 更正）". Never used to present the stale entry as current.
+ */
+export function staleNote(input: {
+  readonly invalidatedAt?: number | undefined;
+  readonly revisedAt?: number | undefined;
+  readonly supersededBy?: string | undefined;
+  readonly validUntil?: number | undefined;
+  readonly now?: number | undefined;
+  readonly dayLengthMs?: number | undefined;
+}): string {
+  const moment = input.invalidatedAt ?? input.revisedAt ?? input.validUntil;
+  const stale =
+    input.supersededBy !== undefined ||
+    input.invalidatedAt !== undefined ||
+    input.revisedAt !== undefined ||
+    (input.validUntil !== undefined && input.now !== undefined && input.validUntil <= input.now);
+  if (!stale) return '';
+  if (
+    moment !== undefined &&
+    Number.isFinite(moment) &&
+    input.dayLengthMs !== undefined &&
+    input.dayLengthMs > 0
+  ) {
+    const day = Math.floor(moment / input.dayLengthMs) + 1;
+    return `（已过时/于 Day ${day} 更正）`;
+  }
+  return '（已过时）';
 }
 
 /** A short deterministic nature label (性质) for an important memory; undefined when ordinary. */
@@ -105,4 +229,20 @@ export function citationRefs(text: string): {
   for (const match of text.matchAll(/\[E(\d+)\]/gu)) episodes.push(Number(match[1]));
   for (const match of text.matchAll(/\[J(\d+)\]/gu)) jots.push(Number(match[1]));
   return { episodes, jots };
+}
+
+/** Life-spine milestone refs (`[L12]`) in a line, kept separate for old citationRefs shape. */
+export function lifeSpineRefs(text: string): number[] {
+  const out: number[] = [];
+  for (const match of text.matchAll(/\[L(\d+)\]/gu)) out.push(Number(match[1]));
+  return out;
+}
+
+/** All memory anchors in a line, including `[L#]` life-spine refs. */
+export function allCitationRefs(text: string): {
+  readonly episodes: number[];
+  readonly jots: number[];
+  readonly lifeSpine: number[];
+} {
+  return { ...citationRefs(text), lifeSpine: lifeSpineRefs(text) };
 }

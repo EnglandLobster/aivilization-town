@@ -22,28 +22,67 @@ const tempDir = (prefix: string) => {
 };
 
 const DAY_MS = 1000;
+const FULL_DAY_MS = 86_400_000;
+const WALL_CLOCK_STARTED_AT = '2026-12-17T12:00:00.000Z';
 const ALICE_REPLY = '您好，今天市场粮食价格稳定，我打算先看看情况。';
 const CAROL_REPLY = '谢谢，我先记录账目。';
 
-function writeTrace(root: string, actorId: string, file: string, atMs: number, content: string) {
+type TraceOptions = {
+  readonly turnId?: string;
+  readonly wallClockStartedAt?: string;
+  readonly topLevelSimulationTime?: number;
+  readonly userSimulationTime?: number | null;
+};
+
+function writeTrace(
+  root: string,
+  actorId: string,
+  file: string,
+  simulationTime: number | null,
+  content: string,
+  options: TraceOptions = {},
+) {
   const dir = join(root, 'agent', actorId);
   mkdirSync(dir, { recursive: true });
+  const turnId = options.turnId ?? file.replace(/\.json$/u, '');
+  const userSimulationTime =
+    options.userSimulationTime === undefined ? simulationTime : options.userSimulationTime;
+  const userContent =
+    userSimulationTime === null
+      ? 'dossier'
+      : `【此刻的你】\n时间：Day ${Math.floor(userSimulationTime / DAY_MS) + 1} · 12:00（simulationTime ${userSimulationTime}）；地点：测试镇`;
   writeFileSync(
     join(dir, file),
     JSON.stringify({
-      turnId: file.replace(/\.json$/u, ''),
+      turnId,
       actorId,
       status: 'completed',
       end: 'reply',
-      startedAt: new Date(atMs).toISOString(),
+      startedAt: options.wallClockStartedAt ?? WALL_CLOCK_STARTED_AT,
+      ...(options.topLevelSimulationTime === undefined
+        ? {}
+        : { simulationTime: options.topLevelSimulationTime }),
       steps: [{}],
       messages: [
         { role: 'system', content: 'system' },
-        { role: 'user', content: 'dossier' },
+        { role: 'user', content: userContent },
         { role: 'assistant', content },
       ],
     }),
   );
+}
+
+function fixtureTurn(id: string, actorId: string, startedAt: number) {
+  return {
+    id,
+    actorId,
+    startedAt,
+    reason: 'fixture',
+    calls: 0,
+    status: 'completed',
+    summary: '',
+    nextWakeAt: startedAt + DAY_MS,
+  };
 }
 
 function makeFixture(prefix: string) {
@@ -67,6 +106,7 @@ function makeFixture(prefix: string) {
       result: { ok: true, data: {}, revision: 0, simulationTime: 100 },
       previousHash: '',
       hash: 'h1',
+      turns: [fixtureTurn('turn-alice-1', 'alice', 100)],
       worldEvents: [
         {
           type: 'ResidentCommerceCommitted',
@@ -195,6 +235,7 @@ function makeFixture(prefix: string) {
       result: { ok: true, data: {}, revision: 1, simulationTime: 900 },
       previousHash: 'h1',
       hash: 'h2',
+      turns: [fixtureTurn('turn-bob-1', 'bob', 200), fixtureTurn('turn-carol-1', 'carol', 300)],
       worldEvents: [
         {
           type: 'ResidentCommerceCommitted',
@@ -229,6 +270,7 @@ function makeFixture(prefix: string) {
       result: { ok: true, data: {}, revision: 2, simulationTime: 1100 },
       previousHash: 'h2',
       hash: 'h3',
+      turns: [fixtureTurn('turn-bob-2', 'bob', 1100)],
       worldEvents: [
         {
           type: 'ResidentCommerceCommitted',
@@ -471,5 +513,101 @@ describe('diversity-report deterministic read-only statistics', () => {
     );
     const notTown = tempDir('not-town-');
     expect(() => exportDiversityReport({ root: notTown })).toThrow('diversity-report-not-a-town');
+  });
+
+  test('attributes replies by simulation time when wall clock is 2026-12-17 but simulation spans Day 1..8', () => {
+    const root = tempDir('sim-clock-');
+    writeFileSync(
+      join(root, 'manifest.json'),
+      JSON.stringify({
+        residents: [{ id: 'alice' }, { id: 'bob' }, { id: 'carol' }],
+        rhythm: { version: 'resident-natural-day-v1', dayLengthMs: FULL_DAY_MS },
+      }),
+    );
+    const hourMs = 3_600_000;
+    const commits = Array.from({ length: 7 }, (_, index) => {
+      const day = index + 1;
+      const dayStart = (day - 1) * FULL_DAY_MS;
+      const at = dayStart + 12 * hourMs;
+      const aliceTurn = `turn-d${day}-alice`;
+      const bobTurn = `turn-d${day}-bob`;
+      return {
+        schemaVersion: 'open-society-journal-v2',
+        sequence: day,
+        actorId: 'alice',
+        requestId: `sim-clock-${day}`,
+        fingerprint: `f${day}`,
+        at,
+        capability: 'fixture.day',
+        result: { ok: true, data: {}, revision: day - 1, simulationTime: at },
+        previousHash: day === 1 ? '' : `h${day - 1}`,
+        hash: `h${day}`,
+        turns: [
+          fixtureTurn(aliceTurn, 'alice', dayStart + 8 * hourMs),
+          fixtureTurn(bobTurn, 'bob', dayStart + 9 * hourMs),
+        ],
+        worldEvents: [],
+      };
+    });
+    writeFileSync(
+      join(root, 'journal.jsonl'),
+      `${commits.map((commit) => JSON.stringify(commit)).join('\n')}\n`,
+    );
+
+    const wallClockDay = Math.floor(Date.parse(WALL_CLOCK_STARTED_AT) / FULL_DAY_MS) + 1;
+    expect(wallClockDay).toBe(20805);
+
+    for (let day = 1; day <= 7; day++) {
+      const dayStart = (day - 1) * FULL_DAY_MS;
+      const stamp = `2026-12-17T12:${String(day).padStart(2, '0')}:00.000Z`;
+      writeTrace(
+        root,
+        'alice',
+        `turn-d${day}-alice.json`,
+        dayStart + 8 * hourMs,
+        day === 7 ? '谢谢，明天集市见。' : ALICE_REPLY,
+        { wallClockStartedAt: stamp },
+      );
+      writeTrace(root, 'bob', `turn-d${day}-bob.json`, dayStart + 9 * hourMs, CAROL_REPLY, {
+        wallClockStartedAt: stamp,
+        // Day 1 mirrors old prompt traces that had no simulationTime in the first user message;
+        // journal turn linkage alone must attribute them to the simulation day.
+        ...(day === 1 ? { userSimulationTime: null } : {}),
+      });
+    }
+    // Turn-record fallback: not linked in journal, simulationTime only on the trace record.
+    writeTrace(root, 'carol', 'turn-d3-carol.json', null, CAROL_REPLY, {
+      wallClockStartedAt: '2026-12-17T12:03:00.000Z',
+      topLevelSimulationTime: 2 * FULL_DAY_MS + 10 * hourMs,
+      userSimulationTime: null,
+    });
+    // First-user-message fallback: unlinked trace whose user dossier renders simulationTime Day 8.
+    writeTrace(
+      root,
+      'alice',
+      'turn-d8-alice.json',
+      7 * FULL_DAY_MS + 8 * hourMs,
+      '谢谢，明天集市见。',
+      {
+        wallClockStartedAt: '2026-12-17T12:08:00.000Z',
+      },
+    );
+    // Orphan trace with only wall-clock startedAt and assistant text must be skipped, never day 20805.
+    writeTrace(root, 'bob', 'turn-orphan-wallclock.json', null, '没有模拟时间的孤立回复。', {
+      wallClockStartedAt: '2026-12-17T12:09:00.000Z',
+      userSimulationTime: null,
+    });
+
+    const result = exportDiversityReport({ root, days: 14, now: () => 5000 });
+    expect(result.dataDays).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(result.dataDays.every((day) => day >= 1 && day <= 8)).toBe(true);
+    expect(result.dataDays).not.toContain(20805);
+    expect(result.toDay).toBe(8);
+    expect(result.fromDay).toBe(1);
+    expect(result.daily.map((day) => day.day)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(result.daily.map((day) => day.echoing.replies)).toEqual([2, 2, 3, 2, 2, 2, 2, 1]);
+    expect(result.aggregate.totalReplies).toBe(16);
+    expect(result.reportMarkdown).not.toContain('第 20805 天');
+    expect(result.reportMarkdown).toContain('墙钟 startedAt 不参与归日');
   });
 });

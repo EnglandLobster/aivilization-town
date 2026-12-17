@@ -391,7 +391,42 @@ function resolveDayLength(manifest: unknown): number {
   return 86_400_000;
 }
 
-function readReplies(root: string, dayLengthMs: number): ReplyRecord[] {
+function simulationTimeFromUserMessage(content: string): number | null {
+  const match = /\bsimulationTime\b\s*[:=]?\s*(\d+)/iu.exec(content);
+  if (match === null) return null;
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * Wake traces have a wall-clock startedAt; simulation day attribution must come from the
+ * committed turn record (journal turns[].startedAt) or an explicit simulationTime rendered into
+ * the trace, never from the wall clock.
+ */
+function simulationTimeOfTrace(
+  trace: Record<string, unknown>,
+  turnId: string,
+  turnSimulationTimes: ReadonlyMap<string, number>,
+): number | null {
+  const fromJournal = turnSimulationTimes.get(turnId);
+  if (fromJournal !== undefined) return fromJournal;
+  const direct = finiteOf(trace.simulationTime);
+  if (direct !== null && direct >= 0) return direct;
+  const messages = Array.isArray(trace.messages) ? trace.messages : [];
+  for (const message of messages) {
+    if (!isObject(message) || message.role !== 'user') continue;
+    return typeof message.content === 'string'
+      ? simulationTimeFromUserMessage(message.content)
+      : null;
+  }
+  return null;
+}
+
+function readReplies(
+  root: string,
+  dayLengthMs: number,
+  turnSimulationTimes: ReadonlyMap<string, number>,
+): ReplyRecord[] {
   const agentDir = join(root, 'agent');
   if (!existsSync(agentDir)) return [];
   const replies: ReplyRecord[] = [];
@@ -413,14 +448,9 @@ function readReplies(root: string, dayLengthMs: number): ReplyRecord[] {
         continue;
       }
       if (!isObject(trace)) continue;
-      const rawAt = trace.startedAt;
-      const at =
-        typeof rawAt === 'number'
-          ? rawAt
-          : typeof rawAt === 'string'
-            ? Date.parse(rawAt)
-            : Number.NaN;
-      if (!Number.isFinite(at)) continue;
+      const turnId = textOf(trace.turnId) || file.replace(/\.json$/u, '');
+      const at = simulationTimeOfTrace(trace, turnId, turnSimulationTimes);
+      if (at === null) continue;
       const messages = Array.isArray(trace.messages) ? trace.messages : [];
       const parts: string[] = [];
       for (const message of messages) {
@@ -709,7 +739,7 @@ function renderDiversityMarkdown(result: Omit<DiversityReportResult, 'reportMark
   lines.push('## 口径与限制');
   lines.push('');
   lines.push(
-    '- 统计对象只有已提交 journal 事实与已落盘 turn-*.json 助手回复；工具调用、系统提示、未落盘内容不进入统计，缺少 startedAt 或内容的轨迹会被跳过并在下一次读取时同样跳过（确定性）。',
+    '- 统计对象只有已提交 journal 事实与已落盘 turn-*.json 助手回复；回复按模拟时间归日（优先 journal 中该 turnId 的已提交模拟时间，其次轨迹顶层 simulationTime 或首条 user 消息里的 simulationTime；墙钟 startedAt 不参与归日），工具调用、系统提示、未落盘内容不进入统计，缺少可归属模拟时间或助手内容的轨迹会被跳过并在下一次读取时同样跳过（确定性）。',
   );
   lines.push(
     '- 词袋/ n-gram 重叠仅作相邻唤醒用语的客观相似度观测，不能证明模仿、因果或群体趋同；礼貌用语占比与不同回复占比只是模板化风险的观察指标，不构成对任何居民的评价或打分。',
@@ -928,8 +958,18 @@ export function exportDiversityReport(options: DiversityReportOptions): Diversit
     }
   };
 
+  const turnSimulationTimes = new Map<string, number>();
   forEachCommittedRecord(root, (commit: OpenSocietyCommit) => {
     const timestamp = typeof commit.at === 'number' && Number.isFinite(commit.at) ? commit.at : 0;
+    for (const turn of commit.turns ?? []) {
+      const turnId = textOf(turn.id);
+      if (turnId === '') continue;
+      const rawStarted = finiteOf(turn.startedAt);
+      const startedAt = rawStarted !== null && rawStarted >= 0 ? rawStarted : timestamp;
+      const existing = turnSimulationTimes.get(turnId);
+      if (existing === undefined || startedAt < existing)
+        turnSimulationTimes.set(turnId, startedAt);
+    }
     const commitDay = dayOf(timestamp);
     const accForCommit = accumulatorOf(commitDay);
     for (const worldEvent of commit.worldEvents ?? []) {
@@ -940,7 +980,7 @@ export function exportDiversityReport(options: DiversityReportOptions): Diversit
     }
   });
 
-  const allReplies = readReplies(root, dayLengthMs);
+  const allReplies = readReplies(root, dayLengthMs, turnSimulationTimes);
   for (const reply of allReplies) residentIds.add(reply.actorId);
   const sortedResidents = [...residentIds].sort((a, b) => a.localeCompare(b));
   const dataDays = new Set<number>([

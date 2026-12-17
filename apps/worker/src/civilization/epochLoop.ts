@@ -12,9 +12,17 @@
  *    one `system` commit each), then advances the town to `T + E`;
  * 2. at the barrier, reads every town's committed outbox after its cursor and appends the envelopes
  *    to the ledger in `(sentAt, fromTown, channelSeq)` order — each must be delivered after `T + E`
- *    (CF1 makes that so; otherwise `civ:delivery-overrun`, CV5b);
+ *    (CF1 makes that so; otherwise `civ:delivery-overrun`, CV5b); envelopes due exactly at `T + E`
+ *    are delivered at that boundary before the checkpoint (see below);
  * 3. writes the epoch checkpoint (each town's world sequence, chain head, outbox cursor and
  *    population; the civilization custody) after CV1–CV3 hold, and stops the run on any failure.
+ *
+ * A free-mode resident wake due at `T` runs at the start of epoch `(T, T + E]` while the town's
+ * clock is still `T`, after the opening sweep. The minimum latency E makes an envelope it sends due
+ * at exactly `T + E`, the closing boundary of this epoch. Every envelope due at `T + E` is therefore
+ * delivered after every town has run its epoch (and after late opening-boundary sends are read),
+ * in delivery order, before the barrier sweep and checkpoint. Only an envelope due before `T + E`
+ * is an overrun.
  *
  * Every kind's latency is at least E (CF1), so nothing sent in an epoch arrives in it: towns are
  * independent within an epoch and need no rollback (D2). Recovery restarts at the last checkpoint:
@@ -24,6 +32,7 @@
 import {
   assertCivEnvelope,
   canonicalJsonDigest,
+  compareCivDelivery,
   EMPTY_CIV_CUSTODY,
   type CivCustodySnapshot,
   type CivEnvelope,
@@ -179,6 +188,9 @@ export async function runCivEpoch(input: {
     towns.map(async (town) => {
       let received = 0;
       for (const envelope of deliveriesFor(pending, town.townId, window)) {
+        // Closing-boundary deliveries wait until every town has run and late opening-boundary sends
+        // are known, so they can all be delivered in one `(deliverAt, fromTown, channelSeq)` order.
+        if (envelope.deliverAt === window.to) continue;
         await town.runUntil(envelope.deliverAt);
         const [receipt] = town.receive([envelope]);
         if (receipt?.ok === true) received += 1;
@@ -196,8 +208,42 @@ export async function runCivEpoch(input: {
     if (run.status === 'rejected') throw run.reason;
     delivered += run.value;
   }
-  // Barrier: every town's committed outbox after its cursor, each due after this epoch (CV5b).
-  sentCount += ledger.appendEnvelopes(collectOutboxes(towns, cursors, window.to)).length;
+  // Closing-boundary deliveries: envelopes already in the ledger due at `T + E`, plus acts
+  // committed at exactly `T` while the epoch ran (after the opening sweep) whose minimum latency
+  // puts them due at this boundary. They are delivered now, at their exact `deliverAt`; anything
+  // due earlier is a genuine overrun.
+  const boundaryDue = new Map<string, CivEnvelope>();
+  for (const envelope of pending)
+    if (envelope.deliverAt === window.to) boundaryDue.set(envelope.envelopeId, envelope);
+  for (const town of towns)
+    for (const entry of town.committedOutbox(cursors[town.townId] ?? 0)) {
+      const envelope = entry.envelope;
+      if (envelope.fromTown !== town.townId)
+        throw new Error(`civ:outbox-foreign:${envelope.envelopeId}`);
+      if (envelope.deliverAt < window.to)
+        throw new Error(`civ:delivery-overrun:${envelope.envelopeId}`);
+      if (envelope.deliverAt === window.to) boundaryDue.set(envelope.envelopeId, envelope);
+    }
+  const boundaryHandled = new Set<string>();
+  for (const town of towns) {
+    const due = [...boundaryDue.values()]
+      .filter((envelope) => envelope.toTown === town.townId)
+      .sort(compareCivDelivery);
+    for (const envelope of due) {
+      const [receipt] = town.receive([envelope]);
+      boundaryHandled.add(envelope.envelopeId);
+      if (receipt?.ok === true) delivered += 1;
+      else if (!receipt?.reason?.startsWith('civ-envelope-duplicate'))
+        throw new Error(`civ:receipt-refused:${envelope.envelopeId}:${receipt?.reason ?? 'none'}`);
+    }
+  }
+  // Barrier: every town's committed outbox after its cursor, each due after this epoch (CV5b),
+  // accepting an envelope due exactly at `T + E` only if it was delivered above. Receipts at the
+  // boundary may have committed replies; they belong to this epoch's ledger too, as in the
+  // ordinary in-loop delivery path.
+  sentCount += ledger.appendEnvelopes(
+    collectOutboxes(towns, cursors, window.to, boundaryHandled),
+  ).length;
   const readings = towns.map((town) => town.reading());
   const failures = civConservationFailuresAt(readings, ledger.records(), window.to);
   if (failures.length > 0)
@@ -222,11 +268,16 @@ export async function runCivEpoch(input: {
   };
 }
 
-/** Read every town's outbox after its cursor (advancing it); each must be due after `after`. */
+/**
+ * Read every town's outbox after its cursor (advancing it); each must be due after `after`. An
+ * envelope due exactly at `after` is allowed only when listed in `boundaryDelivered` (already
+ * delivered at this boundary); the opening sweep passes no such set.
+ */
 function collectOutboxes(
   towns: readonly CivTownHandle[],
   cursors: Record<string, number>,
   after: number,
+  boundaryDelivered?: ReadonlySet<string>,
 ): CivEnvelope[] {
   const sent: CivEnvelope[] = [];
   for (const town of towns)
@@ -235,7 +286,10 @@ function collectOutboxes(
       const envelope = entry.envelope;
       if (envelope.fromTown !== town.townId)
         throw new Error(`civ:outbox-foreign:${envelope.envelopeId}`);
-      if (envelope.deliverAt <= after)
+      if (
+        envelope.deliverAt < after ||
+        (envelope.deliverAt === after && !boundaryDelivered?.has(envelope.envelopeId))
+      )
         throw new Error(`civ:delivery-overrun:${envelope.envelopeId}`);
       sent.push(envelope);
     }

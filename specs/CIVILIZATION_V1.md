@@ -21,13 +21,18 @@ names, the 16 event types, the 9 envelope kinds and the founding checks CF1–CF
 Per epoch `(T, T+E]` (E = `epochMs`, 1 h in civ-v5), every town at once (CF1 makes them independent within an epoch; since 2026-12-12, before that one after another), readings and the ledger in ascending town id:
 
 0. **Opening sweep**: read every town's committed outbox after its cursor. An act committed at
-   exactly `T` after the last barrier is due no earlier than `T+E`, so it is delivered this epoch.
-1. **Deliveries**: for each envelope with `deliverAt ∈ (T, T+E]`, in `(deliverAt, fromTown,
+   exactly `T` before the epoch opens is due no earlier than `T+E`, so it is delivered this epoch.
+   A free-mode wake due at `T` can commit at `T` after this sweep, while the clock is still `T`; its
+   minimum-latency send is due at the closing boundary `T+E` and handled there.
+1. **Deliveries**: for each envelope with `deliverAt ∈ (T, T+E)`, in `(deliverAt, fromTown,
 channelSeq)` order: `runUntil(deliverAt)`, then `receive` (one `system` commit). Then
-   `runUntil(T+E)`.
+   `runUntil(T+E)`. Envelopes due at exactly `T+E` — already in the ledger or committed late at `T`
+   during the epoch — are delivered after every town reaches `T+E`, in delivery order, before the
+   barrier sweep.
 2. **Barrier**: sweep the outboxes again; every envelope must be due after `T+E`
-   (`civ:delivery-overrun`, CV5b). Append to the ledger in `(sentAt, fromTown, channelSeq)` order,
-   idempotently by envelope id.
+   (`civ:delivery-overrun`, CV5b), except the closing-boundary `T+E` envelopes just delivered.
+   Append to the ledger in `(sentAt, fromTown, channelSeq)` order, idempotently by envelope id.
+   Boundary receipts' replies committed at `T+E` are swept with them, as in the ordinary path.
 3. **Checkpoint**: CV1–CV3 over the towns' readings and the ledger's custody; a failure throws
    `civ:conservation:<invariant>:<detail>` and no checkpoint is written. Otherwise one `epoch`
    record: each town's world sequence, chain head, outbox cursor, present population; the custody.

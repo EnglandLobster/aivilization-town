@@ -130,6 +130,19 @@ export {
   ledgerMoneyViewsFor,
   normalizeLedgerState,
 } from './openSociety/ledger/ledger';
+export {
+  DEFAULT_PEER_FACT_LIMIT,
+  PEER_FACT_CHANNELS,
+  PEER_FACT_LEDGER_VERSION,
+  buildPeerFactLedger,
+} from './openSociety/ledger/peerFactLedger';
+export type {
+  PeerFact,
+  PeerFactChannel,
+  PeerFactLedger,
+  PeerFactLedgerOptions,
+  PeerFactSummary,
+} from './openSociety/ledger/peerFactLedger';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
 /** The town-definition seam interfaces found, verify and export towns through. */

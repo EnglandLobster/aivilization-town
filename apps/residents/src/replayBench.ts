@@ -152,6 +152,7 @@ export type ReplayBenchResult = {
   readonly comparedSamples: number;
   readonly elapsedMs: number;
   readonly model: string;
+  readonly modelBackend: 'stub' | 'real';
   readonly samples: readonly ReplayWakeResult[];
   readonly reportMarkdown: string;
 };
@@ -998,7 +999,9 @@ export function renderReplayBenchReport(result: Omit<ReplayBenchResult, 'reportM
   );
   lines.push('');
   lines.push(
-    '> 口径：桩模型固定回放旧档案里模型每步的原始回答（同一串工具调用），在新代码分叉出来的世界副本上重新执行；它检验“同样回答在新代码下会不会被拒/步数/收尾/提示词长度怎么变”，不代表新模型看过新简报后会改选什么。',
+    result.modelBackend === 'real'
+      ? '> 口径：真模型在新代码分叉出来的世界副本上，按当前简报、菜单和工具表对每个醒来重新决策；每一步都是本次真模型的新回答，旧档案只提供醒来起点和旧结果作对照。它检验“真模型看过新代码后会不会被拒/步数/收尾/提示词长度怎么变”。'
+      : '> 口径：桩模型固定回放旧档案里模型每步的原始回答（同一串工具调用），在新代码分叉出来的世界副本上重新执行；它检验“同样回答在新代码下会不会被拒/步数/收尾/提示词长度怎么变”，不代表新模型看过新简报后会改选什么。',
   );
   lines.push('');
   lines.push('## 怎么看');
@@ -1223,12 +1226,21 @@ export function renderReplayBenchReport(result: Omit<ReplayBenchResult, 'reportM
   lines.push('');
   lines.push('## 限制');
   lines.push('');
-  lines.push(
-    '- 桩模型只回放旧回答，不根据新简报/新菜单改变下一句话。旧菜单上被隐藏的动作，如果旧回答仍拿旧句柄去 `do`，在当前代码里会得到 `handle-not-here`；真实模型看过新菜单后通常不会再点这个旧句柄，所以桩模型的被拒次数是“同回答”口径，不是新真跑预测。',
-  );
-  lines.push(
-    '- 只读取档案复制件，不碰运行单元；本地不调真模型。真模型模式用同一套 `AIVILIZATION_LLM_*` 环境变量与网关池，由监工在快卡上跑。',
-  );
+  if (result.modelBackend === 'real') {
+    lines.push(
+      '- 真模型每个醒来重新决策，受模型采样随机性、网关负载和当时上下文影响；同一醒来的结果不保证逐次复现，被拒/步数变化不是确定性因果归因。',
+    );
+    lines.push(
+      '- 只读取档案复制件，不碰运行单元；真模型模式在临时世界副本上按同一套 `AIVILIZATION_LLM_*` 环境变量与网关池重新请求模型，不改变运行中的镇。',
+    );
+  } else {
+    lines.push(
+      '- 桩模型只回放旧回答，不根据新简报/新菜单改变下一句话。旧菜单上被隐藏的动作，如果旧回答仍拿旧句柄去 `do`，在当前代码里会得到 `handle-not-here`；真实模型看过新菜单后通常不会再点这个旧句柄，所以桩模型的被拒次数是“同回答”口径，不是新真跑预测。',
+    );
+    lines.push(
+      '- 只读取档案复制件，不碰运行单元；本地不调真模型。真模型模式用同一套 `AIVILIZATION_LLM_*` 环境变量与网关池，由监工在快卡上跑。',
+    );
+  }
   lines.push('- 记忆截断按醒来起点前的 `memory.jsonl` 最后一条事件切齐；历史库用档案原本的前缀。');
   return `${lines.join('\n')}\n`;
 }
@@ -1386,6 +1398,8 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
   if (options.keepWork !== true) rmSync(workRoot, { recursive: true, force: true });
   const elapsedMs = (options.now ?? Date.now)() - started;
   const comparedSamples = results.filter((r) => r.error === null && r.newEnd !== null).length;
+  const modelBackend: ReplayBenchResult['modelBackend'] =
+    options.model.kind === 'stub' ? 'stub' : 'real';
   const modelLabel =
     options.model.kind === 'stub' ? '桩模型（回放旧档原始回答）' : `真模型 ${options.model.model}`;
   const partial: Omit<ReplayBenchResult, 'reportMarkdown'> = {
@@ -1397,6 +1411,7 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
     comparedSamples,
     elapsedMs,
     model: modelLabel,
+    modelBackend,
     samples: results,
   };
   const reportMarkdown = renderReplayBenchReport(partial);

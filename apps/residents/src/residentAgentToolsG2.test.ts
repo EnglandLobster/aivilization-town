@@ -8,6 +8,7 @@ import {
   RESIDENT_AGENT_TOOLS_G2_V2,
   executeResidentAgentTool,
   residentAgentToolsFor,
+  toolCallCapability,
   RESIDENT_AGENT_TOOLS,
 } from './residentAgentTools';
 import {
@@ -514,4 +515,77 @@ test('a mechanism group with an unknown operation lists its operations and relat
   expect(org.ok).toBe(true);
   expect(org.content).toContain('"app":"政务"');
   expect(calls).toContain('affordances.look');
+});
+
+test('town and org Chinese paths match the English routes', async () => {
+  const connection = { endpoint: 'http://town.test', token: 't' };
+  const calls: string[] = [];
+  const invoke = ((request: { name: string }) => {
+    calls.push(request.name);
+    if (request.name === 'feature.invoke')
+      return Promise.resolve({
+        ok: true,
+        data: {
+          operations: [
+            { name: 'ledger.statement', group: 'enterprise', description: 'Read the ledger.' },
+          ],
+        },
+      });
+    if (request.name === 'affordances.look')
+      return Promise.resolve({ ok: true, data: { app: '政务', menu: [] } });
+    return Promise.resolve({ ok: true, data: {} });
+  }) as never;
+  const run = (name: string, command: string) =>
+    executeResidentAgentTool({ name, arguments: JSON.stringify({ command }) }, connection, invoke, {
+      toolSet: 'gen2',
+    });
+  for (const [command, heading] of [
+    ['看', 'see — 看'],
+    ['问', 'ask — 问'],
+    ['做', 'do — 做'],
+    ['组织', 'manage — 管理'],
+  ] as const) {
+    const result = await run('town', command);
+    expect(result.ok).toBe(true);
+    expect(result.content).toContain(heading);
+  }
+  for (const command of ['政务 投票', '政务 vote', '组织 governance vote', '政务投票']) {
+    const result = await run('town', command);
+    expect(result.ok).toBe(true);
+    expect(result.content).toContain('usage: town {"command": "governance vote"');
+  }
+  const org = await run('org', '政务 投票');
+  expect(org.ok).toBe(true);
+  expect(org.content).toContain('usage: town {"command": "governance vote"');
+  const enterprise = await run('org', '组织 企业');
+  expect(enterprise.ok).toBe(true);
+  expect(enterprise.content).toContain('ledger.statement');
+  // The bare app-menu contract for `org 组织` / `org 政务` is unchanged.
+  const menu = await run('org', '政务');
+  expect(menu.ok).toBe(true);
+  const orgMenu = await run('org', '组织');
+  expect(orgMenu.ok).toBe(true);
+  expect(calls).toContain('affordances.look');
+  // Help and refusals tell the model that Chinese paths are legal parameters too.
+  const help = await run('town', 'help');
+  expect(help.ok).toBe(true);
+  expect(help.content).toContain('Chinese titles and everyday aliases');
+  const unknown = await run('town', '不存在');
+  expect(unknown.ok).toBe(false);
+  expect(unknown.content).toContain('Chinese titles and everyday aliases');
+  const badShape = await executeResidentAgentTool(
+    { name: 'town', arguments: JSON.stringify({ command: '看', args: 'not-an-object' }) },
+    connection,
+    invoke,
+    { toolSet: 'gen2' },
+  );
+  expect(badShape.ok).toBe(false);
+  expect(badShape.content).toContain('中文标题与常见别名');
+  // Capability detection uses the same normalized path as execution.
+  expect(toolCallCapability('town', JSON.stringify({ command: '看 city observe' }))).toEqual(
+    toolCallCapability('town', JSON.stringify({ command: 'see city observe' })),
+  );
+  expect(toolCallCapability('town', JSON.stringify({ command: '政务 vote' }))).toEqual(
+    toolCallCapability('town', JSON.stringify({ command: 'governance vote' })),
+  );
 });

@@ -63,6 +63,349 @@ const groupNamed = (name: string) => GROUPS.find((group) => group.name === loose
 const operationIn = (group: TreeGroup, name: string) =>
   group.operations.find((operation) => loose(operation.name) === loose(name));
 
+/**
+ * Chinese command aliases, normalized to the existing English tree before anything resolves a
+ * path. A Chinese alias means exactly the route its English key names: `看 city` and
+ * `see city` reach the same node, help and refusal; English paths and the tool table stay
+ * unchanged. The 11 area titles are the first table; the rest are everyday synonyms models
+ * write for those areas and for the concrete groups and operations underneath them.
+ */
+const AREA_ALIASES: Readonly<Record<string, string>> = {
+  看: 'see',
+  查看: 'see',
+  观察: 'see',
+  看看: 'see',
+  瞧: 'see',
+  查: 'see',
+  查询: 'see',
+  查阅: 'see',
+  问: 'ask',
+  询问: 'ask',
+  咨询: 'ask',
+  请问: 'ask',
+  打听: 'ask',
+  说: 'say',
+  讲: 'say',
+  谈: 'say',
+  聊: 'say',
+  说话: 'say',
+  聊天: 'say',
+  交谈: 'say',
+  去: 'go',
+  走: 'go',
+  前往: 'go',
+  出发: 'go',
+  做: 'do',
+  办: 'do',
+  干: 'do',
+  办理: 'do',
+  做事: 'do',
+  行动: 'do',
+  交易: 'trade',
+  买卖: 'trade',
+  贸易: 'trade',
+  约定: 'agree',
+  协议: 'agree',
+  商定: 'agree',
+  管理: 'manage',
+  管: 'manage',
+  回忆: 'recall',
+  记忆: 'recall',
+  回想: 'recall',
+  安排: 'arrange',
+  计划: 'arrange',
+  休息: 'rest',
+  生活: 'rest',
+};
+
+/** Chinese names of concrete groups, mapped to their existing English group key. */
+const GROUP_ALIASES: Readonly<Record<string, string>> = {
+  城市: 'city',
+  城市状态: 'city',
+  自己: 'city',
+  状态: 'city',
+  规则: 'rules',
+  世界规则: 'rules',
+  来源: 'sources',
+  原料: 'sources',
+  历史: 'history',
+  大事: 'history',
+  关注: 'follow',
+  文件: 'files',
+  文档: 'files',
+  帖子: 'files',
+  空间: 'spaces',
+  评语: 'reviews',
+  评价: 'reviews',
+  消息: 'messages',
+  私信: 'messages',
+  群: 'groups',
+  群聊: 'groups',
+  社群: 'groups',
+  附近: 'nearby',
+  身边: 'nearby',
+  出行: 'travel',
+  旅行: 'travel',
+  公交: 'transit',
+  交通: 'transit',
+  班车: 'transit',
+  商业: 'business',
+  生意: 'business',
+  工作: 'business',
+  公司: 'business',
+  生产: 'production',
+  制作: 'production',
+  加工: 'production',
+  采集: 'production',
+  库存: 'stocks',
+  仓储: 'stocks',
+  存货: 'stocks',
+  材料: 'materials',
+  物料: 'materials',
+  教育: 'education',
+  学习: 'education',
+  考试: 'education',
+  住房: 'housing',
+  住处: 'housing',
+  居住: 'housing',
+  空地: 'sites',
+  地块: 'sites',
+  建房空地: 'sites',
+  建造: 'construction',
+  施工: 'construction',
+  建设: 'construction',
+  盖房: 'construction',
+  房产: 'premises',
+  店面: 'premises',
+  店铺: 'premises',
+  市场: 'market',
+  市集: 'market',
+  报价: 'offers',
+  要约: 'offers',
+  挂单: 'offers',
+  订单: 'orders',
+  下单: 'orders',
+  包裹: 'parcels',
+  寄件: 'parcels',
+  银行: 'bank',
+  支付: 'payments',
+  转账: 'payments',
+  付款: 'payments',
+  押金: 'deposits',
+  保证金: 'deposits',
+  提议: 'proposals',
+  履约: 'commitments',
+  承诺: 'commitments',
+  家庭: 'household',
+  亲属: 'household',
+  集体: 'collectives',
+  合作社: 'collectives',
+  资金: 'funds',
+  基金: 'funds',
+  委托人: 'principals',
+  资源: 'resources',
+  治理: 'governance',
+  政务: 'governance',
+  公: 'governance',
+  公共: 'governance',
+  政府: 'governance',
+  法院: 'courts',
+  诉讼: 'courts',
+  登记表: 'registers',
+  记录: 'records',
+  流程: 'programs',
+  程序: 'programs',
+  授权: 'mandates',
+  通知: 'notifications',
+  屏蔽: 'blocks',
+  认知: 'cognition',
+  本子: 'cognition',
+  笔记: 'cognition',
+  身体: 'body',
+  习惯: 'routines',
+  日常: 'routines',
+  例行: 'routines',
+  日程: 'schedule',
+  生活: 'life',
+  记忆: 'memory',
+  职场: 'business',
+  账目: 'bank',
+  账本: 'bank',
+  账务: 'bank',
+  外地: 'market',
+  利害: 'city',
+  利害账: 'city',
+  // Keyed by a mechanism group's short Chinese name; the full titles (`企业组织` etc.) are
+  // already understood by `mechanismGroupOf`.
+  企业: 'enterprise',
+};
+
+/** Whole or leading phrases that name an existing operation path (never a new command). */
+const PHRASE_ALIASES: Readonly<Record<string, string>> = {
+  投票: 'governance vote',
+  政务投票: 'governance vote',
+  治理投票: 'governance vote',
+  选举: 'governance offices',
+  竞选: 'governance stand',
+  开工盖房: 'construction create',
+  盖房: 'construction create',
+  我的组织: 'city mine',
+  查看未读消息: 'messages list',
+  未读消息: 'messages list',
+  银行账户: 'bank',
+  '银行 账户': 'bank',
+  '公共 法院': 'courts',
+  '公共事务 法院': 'courts',
+  '政务 法院': 'courts',
+  '司法 法院': 'courts',
+  '司法 案件': 'courts cases',
+  '司法 案件查阅': 'courts cases',
+  '组织 menu': 'manage',
+  '组织 菜单': 'manage',
+};
+
+/** Everyday Chinese operation names that mean the same as an English operation when it exists. */
+const GENERIC_OPERATION_ALIASES: Readonly<Record<string, string>> = {
+  列表: 'list',
+  清单: 'list',
+  查看: 'read',
+  查阅: 'read',
+  阅读: 'read',
+  读取: 'read',
+  创建: 'create',
+  新建: 'create',
+  更新: 'update',
+  修改: 'update',
+  删除: 'delete',
+  关闭: 'close',
+  取消: 'cancel',
+  发送: 'send',
+  发出: 'send',
+  接受: 'accept',
+  同意: 'accept',
+  拒绝: 'reject',
+  加入: 'join',
+  离开: 'leave',
+};
+
+/** Chinese operation names inside one concrete group. */
+const OPERATION_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  governance: {
+    投票: 'vote',
+    提案: 'propose',
+    选举: 'offices',
+    竞选: 'stand',
+    列表: 'list',
+    查阅: 'read',
+    阅读: 'read',
+    状态: 'status',
+    关闭: 'close',
+    撤回: 'withdraw',
+    执行: 'execute',
+    异议: 'object',
+    反对: 'objections',
+    候选人: 'offices',
+    竞选公职: 'stand',
+    投票结果: 'votes',
+  },
+  courts: {
+    案件: 'cases',
+    案件查阅: 'cases',
+    查询案件: 'cases',
+    起诉: 'file',
+    应诉: 'answer',
+    答辩: 'answer',
+    裁决: 'rule',
+    查阅: 'read',
+  },
+  proposals: { 提案: 'create', 提议: 'create', 列表: 'list' },
+  construction: { 开工盖房: 'create', 盖房: 'create' },
+  business: { 工作: 'work', 招人: 'post-job', 开公司: 'found' },
+  bank: {
+    存款: 'deposit',
+    存钱: 'deposit',
+    取款: 'withdraw',
+    取钱: 'withdraw',
+    借款: 'borrow',
+    还贷: 'repay-loan',
+  },
+};
+
+const ROOT_ALIASES: Readonly<Record<string, string>> = {
+  ...GROUP_ALIASES,
+  ...AREA_ALIASES,
+  组织: 'manage',
+  organization: 'manage',
+  organizations: 'manage',
+};
+
+const PHRASE_ENTRIES = Object.entries(PHRASE_ALIASES)
+  .map(([key, value]) => [key.split(' '), value.split(' ')] as const)
+  .sort((a, b) => b[0].length - a[0].length);
+
+/** Applies a whole-path phrase at the front of the words (longest key first). */
+function phraseAliased(words: readonly string[]): string[] {
+  for (const [keyWords, valueWords] of PHRASE_ENTRIES) {
+    if (
+      keyWords.length <= words.length &&
+      keyWords.every((word, index) => words[index]!.toLowerCase() === word)
+    )
+      return [...valueWords, ...words.slice(keyWords.length)];
+  }
+  return [...words];
+}
+
+const aliasAt = (table: Readonly<Record<string, string>>, word: string | undefined) =>
+  word === undefined ? undefined : (table[word] ?? table[word.toLowerCase()]);
+
+/**
+ * Normalizes Chinese area, group and operation aliases in the path words of a command to their
+ * canonical English tree path. Only the command path is read: flags and positional IDs stay
+ * untouched, and already-English paths pass through unchanged.
+ */
+export function normalizeTownPathWords(words: readonly string[]): string[] {
+  let start = 0;
+  while (words[start]?.toLowerCase() === 'town') start++;
+  if (start >= words.length) return [...words];
+  let path = phraseAliased(words.slice(start));
+  // `org` is the generation-2 tool name, and models also write a command inside it with `组织`
+  // in front (`组织 政务 vote`, `组织 企业`). Bare `组织` is still the manage area below.
+  if (path.length > 1 && ['org', '组织'].includes(path[0]!.toLowerCase()))
+    path = phraseAliased(path.slice(1));
+  if (path.length === 0) return [...words];
+  const first = aliasAt(ROOT_ALIASES, path[0]);
+  if (first !== undefined) path = [...first.split(' '), ...path.slice(1)];
+  path = phraseAliased(path);
+  const area = areaNamed(path[0] ?? '');
+  if (area !== undefined && path[1] !== undefined) {
+    const groupAlias = aliasAt(GROUP_ALIASES, path[1]);
+    if (groupAlias !== undefined) path[1] = groupAlias;
+  }
+  const groupAt =
+    area !== undefined
+      ? groupNamed(path[1] ?? '') !== undefined
+        ? 1
+        : -1
+      : groupNamed(path[0] ?? '') !== undefined
+        ? 0
+        : -1;
+  const group = groupAt < 0 ? undefined : groupNamed(path[groupAt] ?? '');
+  const operationAt = groupAt + 1;
+  const operationWord = group === undefined ? undefined : path[operationAt];
+  const operationAlias =
+    group === undefined || operationWord === undefined
+      ? undefined
+      : (OPERATION_ALIASES[group.name]?.[operationWord] ??
+        GENERIC_OPERATION_ALIASES[operationWord]);
+  if (
+    group !== undefined &&
+    operationAlias !== undefined &&
+    operationIn(group, operationAlias) !== undefined
+  )
+    path[operationAt] = operationAlias;
+  return [...words.slice(0, start), ...path];
+}
+
 const byCapability = new Map(OPERATIONS.map((operation) => [operation.definition.name, operation]));
 const byFunction = new Map(
   OPERATIONS.map((operation) => [
@@ -136,7 +479,7 @@ const HELP_WORDS = new Set(['help', '--help', '-h']);
  * dropped.
  */
 function resolve(words: readonly string[]): Resolved {
-  const queue = [...words];
+  const queue = normalizeTownPathWords(words);
   while (queue[0]?.toLowerCase() === 'town') queue.shift();
   const first = queue.shift();
   if (first === undefined) return { kind: 'root' };
@@ -189,7 +532,7 @@ export function parseTownCommand(command: string): ParsedCommand {
     help = true;
     return false;
   });
-  const resolved = resolve(path);
+  const resolved = resolve(normalizeTownPathWords(path));
   return resolved.kind === 'operation'
     ? { ...resolved, rest: [...resolved.rest, ...flags], help }
     : { ...resolved, help };
@@ -264,6 +607,11 @@ export function prepareTownCommand(command: string): {
       .join(' ')
       .replace(/\s+/gu, ' ')
       .trim();
+  const baseWords = base.split(/\s+/u).filter(Boolean);
+  const flagAt = baseWords.findIndex((token) => token.startsWith('-'));
+  const head = flagAt < 0 ? baseWords : baseWords.slice(0, flagAt);
+  const tail = flagAt < 0 ? [] : baseWords.slice(flagAt);
+  base = [...normalizeTownPathWords(head), ...tail].join(' ').trim();
   return { command: base, inlineArgs };
 }
 
@@ -344,6 +692,7 @@ export function townHelp(options: TownHelpOptions) {
       ),
       '',
       'An area lists its groups, a group its operations with their arguments, an operation its usage; with "args" an operation runs. search finds operations anywhere, or under a path.',
+      'Chinese titles and everyday aliases reach the same nodes as their English keys: 看/查→see, 问→ask, 说/谈→say, 去/走→go, 做/办→do, 交易→trade, 约定→agree, 管理/管→manage, 回忆→recall, 安排→arrange, 休息→rest; 政务/治理/公共→governance, 组织→manage. For example town {"command": "看"} or town {"command": "政务 vote"} work like town {"command": "see"} or town {"command": "governance vote"}.',
       "Your town reference lists this town's own mechanism groups (banking, justice, civic…), if it has any: they are groups of this tree too. mine lists the roles you hold.",
     ].join('\n');
   }

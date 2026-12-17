@@ -499,7 +499,7 @@ async function runTown(
       );
     lines.push(
       '',
-      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
+      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；分类/组可写英文键或中文标题与常见别名（看/问/做/组织/政务…）；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
     );
     return text(false, lines.join('\n'));
   };
@@ -670,7 +670,7 @@ async function runTown(
       );
     lines.push(
       '',
-      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
+      '正确写法：town/org {"command": "<area或组> <operation>", "args": {…}}；分类/组可写英文键或中文标题与常见别名（看/问/做/组织/政务…）；醒来简报或 look 的 [handle] 行可直接 do {"handle": "…"}。',
       '',
       townTreeHelp.usage(operation),
     );

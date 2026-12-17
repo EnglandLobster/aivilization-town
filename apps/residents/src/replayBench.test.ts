@@ -7,6 +7,7 @@ import { forkTownAt } from './forkAt';
 import {
   classifyIdentity,
   loadArchiveWakeSamples,
+  renderReplayBenchReport,
   runReplayBench,
   scenarioOf,
   selectReplaySamples,
@@ -143,6 +144,19 @@ describe('archive replay and fork-at', () => {
     });
     expect(result.selectedSamples).toBe(1);
     expect(result.comparedSamples).toBe(1);
+    expect(result.modelBackend).toBe('stub');
+    const { reportMarkdown: stubReport, ...partial } = result;
+    expect(stubReport).toContain('桩模型固定回放旧档案');
+    expect(stubReport).toContain('桩模型只回放旧回答');
+    const realReport = renderReplayBenchReport({
+      ...partial,
+      model: '真模型 test-model',
+      modelBackend: 'real',
+    });
+    expect(realReport).toContain('真模型在新代码分叉出来的世界副本上');
+    expect(realReport).not.toContain('桩模型固定回放');
+    expect(realReport).not.toContain('桩模型只回放旧回答');
+    expect(realReport).toContain('真模型每个醒来重新决策');
     const wake = result.samples[0]!;
     expect(wake.error).toBeNull();
     expect(wake.oldEnd).toBe('reply');

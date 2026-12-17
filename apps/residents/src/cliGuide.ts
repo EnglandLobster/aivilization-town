@@ -214,7 +214,7 @@ export function cliOverview(): string {
     (area) => `${area.key} ${area.title}: ${area.groups.map((g) => g.group).join(', ')}`,
   ).join('\n');
   const everyday = EVERYDAY_COMMANDS.map((c) => `town ${c.route} — ${c.plain}`).join('\n');
-  return `Groups by the 11 stable action areas (town help <area or group>; what each is for: town wiki capabilities.md):\n${areas}\nEveryday commands (flags: town <group> <operation> --help):\n${everyday}`;
+  return `Groups by the 11 stable action areas (town help <area or group>; what each is for: town wiki capabilities.md):\n${areas}\nChinese titles (看、问、说、去、做、交易、约定、管理、回忆、安排、休息) and everyday aliases (查→see、走→go、管→manage、政务/治理→governance、组织→manage) are accepted wherever an area or group key is expected; English keys stay equivalent.\nEveryday commands (flags: town <group> <operation> --help):\n${everyday}`;
 }
 /**
  * The Skill capability index: every group with a plain line, by action area. Commands are marked
@@ -226,5 +226,5 @@ export function capabilityIndexPage(): string {
       `## ${area.title}（${area.key}）\n\n${area.groups.map((g) => `- [${g.group}](commands/${g.group}.md)：${g.plain}。\`⟦town help ${g.group}⟧\``).join('\n')}`,
   ).join('\n\n');
   const everyday = EVERYDAY_COMMANDS.map((c) => `- \`⟦town ${c.route}⟧\`：${c.plain}`).join('\n');
-  return `# 能力索引\n\n按 11 类稳定行动分组（看、问、说、去、做、交易、约定、管理、回忆、安排、休息；第一级英文键 see、ask、say、go、do、trade、agree、manage、recall、arrange、rest）排列，计划、提醒与条件习惯都在「安排」。每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`⟦town <分类> <操作> --help‖=town {"command": "分类 操作"}⟧\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
+  return `# 能力索引\n\n按 11 类稳定行动分组（看、问、说、去、做、交易、约定、管理、回忆、安排、休息；第一级英文键 see、ask、say、go、do、trade、agree、manage、recall、arrange、rest）排列，计划、提醒与条件习惯都在「安排」。每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n中文标题和常见中文别名（如 看、问、做、组织、政务、治理、投票）可以直接作为命令的分类或操作，与英文键等价；例如 \`town 看\`、\`town 政务 vote\`、\`town 组织\`。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`⟦town <分类> <操作> --help‖=town {"command": "分类 操作"}⟧\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
 }

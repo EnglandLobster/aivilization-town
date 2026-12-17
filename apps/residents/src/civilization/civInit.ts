@@ -12,6 +12,7 @@
 import {
   assertCivilizationRootFree,
   CIVILIZATION_2024_G2_V2_ID,
+  CIVILIZATION_2024_G2_X10_ID,
   COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
@@ -53,7 +54,11 @@ export function civMemberManifest(
     definition,
     // The original `civilization-2024-g2` wiring passed this bundle as ignored values; the
     // versioned preset now hands it to the manifest builder as real founding inputs.
-    g2 && civilizationId === CIVILIZATION_2024_G2_V2_ID ? COUNTY_G2_PUBLIC_OFFICES : undefined,
+    g2 &&
+      (civilizationId === CIVILIZATION_2024_G2_V2_ID ||
+        civilizationId === CIVILIZATION_2024_G2_X10_ID)
+      ? COUNTY_G2_PUBLIC_OFFICES
+      : undefined,
   );
 }
 

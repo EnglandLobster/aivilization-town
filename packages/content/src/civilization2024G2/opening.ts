@@ -37,15 +37,19 @@ import { withoutFakeServiceOpening } from '../countyTown2024G2/fakeServices';
 import { withStreetRentDefaults } from '../countyTown2024G2/map';
 import { withG2StateOwnedOpening } from '../countyTown2024G2/stateOwned';
 import { withG2ValueLevelOpening } from '../countyTown2024G2/valueLevel';
-import { CIV_G2_TOWN_BLUEPRINTS, type FirmBlueprint } from './blueprints';
+import { civG2BlueprintFor, type FirmBlueprint } from './blueprints';
 import {
   CIV_G2_TOWN_SIZE,
   CIV_G2_TOWNS,
+  CIV_G2_TOWN_IDS,
+  CIV_G2_X10_TOWNS,
+  CIV_G2_X10_TOWN_IDS,
   civG2Prefix,
   namespacedId,
+  type CivG2CoreTownId,
   type CivG2TownId,
 } from './namespace';
-import { CIVILIZATION_2024_G2_ID } from './namespace';
+import { CIVILIZATION_2024_G2_ID, CIVILIZATION_2024_G2_X10_ID } from './namespace';
 
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
@@ -356,7 +360,7 @@ export function civG2TownOpening(
   seed: string = 'civ-g2-default',
 ): CountyV2Opening {
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('civ-g2-seed-required');
-  const blueprint = CIV_G2_TOWN_BLUEPRINTS[townId];
+  const blueprint = civG2BlueprintFor(townId);
   const people = generatePeople(townId, seed);
   const rng = createSeededRandom(`${CIVILIZATION_2024_G2_ID}:${townId}:${seed}:opening`);
   const homes = homeAssignment(`${townId}:${seed}`);
@@ -881,20 +885,23 @@ export function civG2TownOpening(
   );
 }
 
-/** The opening of a `civilization-2024-g2[-v2]/<town>` member definition, or undefined. */
 export function civG2OpeningOfDefinition(definition: {
   readonly id: string;
   readonly founding: { readonly population: unknown };
   readonly gen2?: { readonly opening?: { readonly size?: unknown; readonly seed?: unknown } };
 }): CountyV2Opening | undefined {
-  const match =
-    /^(?:civilization-2024-g2|civilization-2024-g2-v2)\/(lingkou|hewan|chengguan)(?::n(\d+):(.+))?$/u.exec(
-      definition.id,
-    );
+  const match = /^(civilization-2024-g2(?:-v2|-x10)?)\/([^/:]+)(?::n(\d+):(.+))?$/u.exec(
+    definition.id,
+  );
   if (match === null) return undefined;
-  const townId = match[1] as CivG2TownId;
-  const size = match[2] === undefined ? CIV_G2_TOWN_SIZE : Number(match[2]);
-  const seed = match[3] ?? definition.gen2?.opening?.seed;
+  const civilizationId = match[1]!;
+  const rawTownId = match[2]!;
+  const allowedTownIds: readonly string[] =
+    civilizationId === CIVILIZATION_2024_G2_X10_ID ? CIV_G2_X10_TOWN_IDS : CIV_G2_TOWN_IDS;
+  if (!allowedTownIds.includes(rawTownId)) return undefined;
+  const townId = rawTownId as CivG2TownId;
+  const size = match[3] === undefined ? CIV_G2_TOWN_SIZE : Number(match[3]);
+  const seed = match[4] ?? definition.gen2?.opening?.seed;
   if (typeof seed !== 'string' || seed.length === 0) return undefined;
   if (size !== CIV_G2_TOWN_SIZE) return undefined;
   const opening = civG2TownOpening(townId, seed);
@@ -920,7 +927,12 @@ export function civG2OpeningOfDefinition(definition: {
   return opening;
 }
 
-export const CIV_G2_TOWN_OPENINGS: Readonly<Record<CivG2TownId, CountyV2Opening>> =
+export const CIV_G2_TOWN_OPENINGS: Readonly<Record<CivG2CoreTownId, CountyV2Opening>> =
   Object.fromEntries(
     CIV_G2_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
+  ) as Readonly<Record<CivG2CoreTownId, CountyV2Opening>>;
+
+export const CIV_G2_X10_TOWN_OPENINGS: Readonly<Record<CivG2TownId, CountyV2Opening>> =
+  Object.fromEntries(
+    CIV_G2_X10_TOWNS.map(({ townId }) => [townId, civG2TownOpening(townId)]),
   ) as Readonly<Record<CivG2TownId, CountyV2Opening>>;

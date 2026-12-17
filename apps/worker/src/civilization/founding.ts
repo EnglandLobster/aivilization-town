@@ -16,10 +16,12 @@ import {
 import {
   civilization2024G2,
   civilization2024G2V2,
+  civilization2024G2X10,
   CIV_G2_DEFAULT_SEED,
   CIV_G2_TOWN_SIZE,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
+  CIVILIZATION_2024_G2_X10_ID,
 } from '@aivilization/content/civilization2024G2';
 import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '@aivilization/content/countyTown2024V2';
 import {
@@ -35,12 +37,13 @@ import {
   type CivilizationManifest,
 } from './civManifest';
 
-export { CIVILIZATION_2024_G2_V2_ID };
+export { CIVILIZATION_2024_G2_V2_ID, CIVILIZATION_2024_G2_X10_ID };
 
 export const CIV_PRESETS = [
   CIVILIZATION_2024_V5_ID,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
+  CIVILIZATION_2024_G2_X10_ID,
 ] as const;
 /** Member sizes the civ-v5 preset supports (its members derive from the county opening). */
 export const CIV_V5_MEMBER_SIZES: readonly number[] = [150, 300];
@@ -56,13 +59,20 @@ export function civilizationPreset(
   name: string,
   options: { readonly count?: number; readonly seed?: string } = {},
 ): CivilizationPreset {
-  if (name === CIVILIZATION_2024_G2_ID || name === CIVILIZATION_2024_G2_V2_ID) {
+  if (
+    name === CIVILIZATION_2024_G2_ID ||
+    name === CIVILIZATION_2024_G2_V2_ID ||
+    name === CIVILIZATION_2024_G2_X10_ID
+  ) {
     const count = options.count ?? CIV_G2_TOWN_SIZE;
     if (count !== CIV_G2_TOWN_SIZE) throw new Error(`civ-g2-unsupported-size:${count}`);
+    const seed = options.seed ?? CIV_G2_DEFAULT_SEED;
     const { definition, towns } =
-      name === CIVILIZATION_2024_G2_V2_ID
-        ? civilization2024G2V2(options.seed ?? CIV_G2_DEFAULT_SEED)
-        : civilization2024G2(options.seed ?? CIV_G2_DEFAULT_SEED);
+      name === CIVILIZATION_2024_G2_X10_ID
+        ? civilization2024G2X10(seed)
+        : name === CIVILIZATION_2024_G2_V2_ID
+          ? civilization2024G2V2(seed)
+          : civilization2024G2(seed);
     const failures = civilizationFoundingFailures(definition, Object.values(towns));
     if (failures.length > 0) throw new Error(`civ-founding-refused:${failures.join(',')}`);
     return { definition, digest: civilizationDefinitionDigest(definition), towns };

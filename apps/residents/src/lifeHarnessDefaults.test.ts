@@ -75,6 +75,16 @@ test('civilization-2024-g2-v2 members carry the county-g2 town-office bundle; th
   } as OperatorValues);
   expect(old.initialWorld.publicGovernance?.authority.offices).toBeUndefined();
   expect(old.provenance.publicOffices).toBeUndefined();
+
+  const x10 = civMemberManifest('civilization-2024-g2-x10', 'shiqiao', definition!, {
+    root: ['.'],
+    seed: 's1',
+  } as OperatorValues);
+  expect(x10.provenance.publicOffices).toBeDefined();
+  expect(x10.provenance.credit).toBeDefined();
+  expect(
+    x10.initialWorld.publicGovernance?.authority.offices?.offices.map((office) => office.id),
+  ).toEqual(['mayor', 'judge']);
 });
 
 test('the dossier says who can be messaged and whom one met lately', () => {

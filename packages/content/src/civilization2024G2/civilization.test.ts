@@ -4,7 +4,10 @@ import { applyCountyV2Founding } from '../countyTown2024V2';
 import {
   civilization2024G2,
   civilization2024G2V2,
+  civilization2024G2X10,
   CIV_G2_TOWN_IDS,
+  CIV_G2_X10_ROUTES,
+  CIV_G2_X10_TOWN_IDS,
   civG2OpeningOfDefinition,
   civG2TownOpening,
 } from './index';
@@ -82,6 +85,53 @@ describe('civilization-2024-g2 opening and definitions', () => {
       expect(v2Town.w3?.landGrant?.parcels?.length).toBeGreaterThan(0);
       expect(v2Town.w3?.transit?.lines?.length).toBeGreaterThan(0);
     }
+  });
+
+  test('x10 adds seven towns on a complete 45-line network while keeping the core preset unchanged', () => {
+    const core = civilization2024G2('civ-g2-test');
+    const x10 = civilization2024G2X10('civ-g2-test');
+    expect(x10.definition.id).toBe('civilization-2024-g2-x10');
+    expect(Object.keys(x10.towns)).toHaveLength(10);
+    expect(Object.keys(x10.towns)).toEqual([...CIV_G2_X10_TOWN_IDS]);
+    expect(x10.definition.towns).toHaveLength(10);
+    expect(x10.definition.routes).toHaveLength(45);
+    expect(CIV_G2_X10_ROUTES).toHaveLength(45);
+    expect(new Set(CIV_G2_X10_ROUTES.map((route) => route.routeId)).size).toBe(45);
+    expect(civilizationFoundingFailures(x10.definition, Object.values(x10.towns))).toEqual([]);
+    expect(x10.definition.routes.slice(0, 3)).toEqual(core.definition.routes);
+    for (const route of CIV_G2_X10_ROUTES) expect(route.distanceKm).toBeGreaterThan(40);
+
+    const allIds = new Set<string>();
+    for (const townId of CIV_G2_X10_TOWN_IDS) {
+      const town = x10.towns[townId];
+      expect(town.id.startsWith(`civilization-2024-g2-x10/${townId}`)).toBe(true);
+      expect(town.civ?.trade?.federation?.townId).toBe(townId);
+      expect(town.civ?.trade?.federation?.routes).toHaveLength(9);
+      expect(civG2OpeningOfDefinition(town)).toEqual(civG2TownOpening(townId, 'civ-g2-test'));
+      const opening = civG2TownOpening(townId, 'civ-g2-test');
+      expect(opening.residents).toHaveLength(100);
+      expect(opening.households).toHaveLength(16);
+      for (const resident of opening.residents) {
+        expect(allIds.has(resident.id), `duplicate resident ${resident.id}`).toBe(false);
+        allIds.add(resident.id);
+      }
+      for (const enterprise of opening.enterprises) expect(enterprise.cash).toBeGreaterThan(0);
+    }
+    for (const townId of CIV_G2_TOWN_IDS) {
+      const oldTown = core.towns[townId];
+      const x10Town = x10.towns[townId];
+      expect(civG2OpeningOfDefinition(x10Town)).toEqual(civG2OpeningOfDefinition(oldTown));
+      // The original three towns keep their opening bytes; only the preset id/prefix differs.
+      expect(civG2TownOpening(townId, 'civ-g2-test')).toEqual(civG2OpeningOfDefinition(oldTown));
+    }
+    // Added towns reuse an archetype with their own name rebound onto firms.
+    expect(x10.towns.shiqiao.gen2?.opening?.size).toBe(100);
+    expect(x10.towns.shiqiao.gen2?.opening?.generator).toBe('civ-g2-towns-v1');
+    expect(
+      civG2TownOpening('shiqiao', 'civ-g2-test').enterprises.some((enterprise) =>
+        enterprise.name.startsWith('石桥'),
+      ),
+    ).toBe(true);
   });
 
   test('each town endowment differs while the seed only changes the people, not the firms', () => {

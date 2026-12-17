@@ -4,7 +4,7 @@
  * local trades open and how many hands they start with is the town's endowment. No cross-town
  * contract, price or preference is preset.
  */
-import type { CivG2TownId } from './namespace';
+import { civG2TownName, type CivG2CoreTownId, type CivG2TownId } from './namespace';
 
 export type FirmBlueprint = {
   readonly templateId: string;
@@ -34,6 +34,7 @@ export type PublicPostBlueprint = {
 
 export type TownBlueprint = {
   readonly townId: CivG2TownId;
+  readonly archetype?: CivG2CoreTownId;
   readonly name: string;
   readonly firms: readonly FirmBlueprint[];
   readonly publicEmployers: readonly PublicPostBlueprint[];
@@ -121,7 +122,7 @@ const shoeWorks: NonNullable<FirmBlueprint['custom']> = {
   line: 'make-shoes',
 };
 
-export const CIV_G2_TOWN_BLUEPRINTS: Readonly<Record<CivG2TownId, TownBlueprint>> = {
+export const CIV_G2_TOWN_BLUEPRINTS: Readonly<Record<CivG2CoreTownId, TownBlueprint>> = {
   // 岭口：取土烧砖、砂石、林木、农业原料；生活服务只有小卖部、面馆、豆腐坊、磨坊。
   lingkou: {
     townId: 'lingkou',
@@ -210,3 +211,43 @@ export const CIV_G2_TOWN_BLUEPRINTS: Readonly<Record<CivG2TownId, TownBlueprint>
     bankReserves: 100 * 240_000,
   },
 };
+
+/** Which core town's endowment each member town uses in the ten-town preset. */
+export const CIV_G2_TOWN_ARCHETYPES: Readonly<Record<CivG2TownId, CivG2CoreTownId>> = {
+  lingkou: 'lingkou',
+  hewan: 'hewan',
+  chengguan: 'chengguan',
+  shiqiao: 'lingkou',
+  nanpo: 'lingkou',
+  dongdu: 'hewan',
+  beigang: 'hewan',
+  yunxi: 'lingkou',
+  xinzhen: 'chengguan',
+  fengqiao: 'chengguan',
+};
+
+function rebindFirmName(firmName: string, from: string, to: string): string {
+  return firmName.startsWith(from) ? `${to}${firmName.slice(from.length)}` : firmName;
+}
+
+/**
+ * The endowment blueprint of a member town. The three core towns return their published blueprint
+ * unchanged, so old preset definitions keep the same bytes; an added ten-town member reuses its
+ * archetype's firms and public posts with every firm name rebound to its own town name.
+ */
+export function civG2BlueprintFor(townId: CivG2TownId): TownBlueprint {
+  const archetype = CIV_G2_TOWN_ARCHETYPES[townId];
+  const base = CIV_G2_TOWN_BLUEPRINTS[archetype];
+  if (base.townId === townId) return base;
+  const name = civG2TownName(townId);
+  return {
+    ...base,
+    townId,
+    archetype,
+    name,
+    firms: base.firms.map((firm) => ({
+      ...firm,
+      name: rebindFirmName(firm.name, base.name, name),
+    })),
+  };
+}

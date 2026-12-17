@@ -24,10 +24,13 @@ import {
   CIV_G2_TOWN_IDS,
   CIV_G2_TOWN_SIZE,
   CIV_G2_TOWNS,
+  CIV_G2_X10_TOWNS,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_2024_G2_V2_ID,
+  CIVILIZATION_2024_G2_X10_ID,
   civG2Prefix,
   namespacedId,
+  type CivG2CoreTownId,
   type CivG2TownId,
 } from './namespace';
 import { civG2TownOpening } from './opening';
@@ -69,8 +72,37 @@ export const CIV_G2_ROUTES: readonly InterTownRouteTerms[] = [
   route('lingkou-chengguan', ['chengguan', 'lingkou'], 90),
 ];
 
-export function civG2RoutesOf(townId: string): readonly InterTownRouteTerms[] {
-  return CIV_G2_ROUTES.filter((entry) => entry.towns.includes(townId));
+/**
+ * The complete graph over the ten member towns: the three core lines keep their published terms,
+ * and every added pair gets a unique route 45–134 km long (so CF1 latencies are at least an epoch).
+ */
+export const CIV_G2_X10_ROUTES: readonly InterTownRouteTerms[] = (() => {
+  const existingRoute = (left: string, right: string): InterTownRouteTerms | undefined =>
+    CIV_G2_ROUTES.find(
+      (entry) =>
+        (entry.towns[0] === left && entry.towns[1] === right) ||
+        (entry.towns[0] === right && entry.towns[1] === left),
+    );
+  // The core lines come first, in their published order, so the shared prefix stays byte-stable.
+  const routes: InterTownRouteTerms[] = [...CIV_G2_ROUTES];
+  for (let leftIndex = 0; leftIndex < CIV_G2_X10_TOWNS.length; leftIndex += 1)
+    for (let rightIndex = leftIndex + 1; rightIndex < CIV_G2_X10_TOWNS.length; rightIndex += 1) {
+      const a = CIV_G2_X10_TOWNS[leftIndex]!.townId;
+      const b = CIV_G2_X10_TOWNS[rightIndex]!.townId;
+      if (existingRoute(a, b) !== undefined) continue;
+      const [left, right] = a < b ? [a, b] : [b, a];
+      const distanceKm = 45 + ((leftIndex * 7 + rightIndex * 13) % 90);
+      routes.push(route(`${left}-${right}`, [left, right], distanceKm));
+    }
+  return routes;
+})();
+
+export function civG2RoutesOf(
+  townId: string,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
+): readonly InterTownRouteTerms[] {
+  const routes = civilizationId === CIVILIZATION_2024_G2_X10_ID ? CIV_G2_X10_ROUTES : CIV_G2_ROUTES;
+  return routes.filter((entry) => entry.towns.includes(townId));
 }
 
 export function civG2FederationTerms(
@@ -88,7 +120,7 @@ export function civG2FederationTerms(
     startsAt: CIV_G2_STARTS_AT,
     passengerStationId: namespacedId(prefix, 'passenger-station'),
     freightStationId: namespacedId(prefix, 'freight-station'),
-    routes: civG2RoutesOf(townId),
+    routes: civG2RoutesOf(townId, civilizationId),
   };
 }
 
@@ -222,7 +254,7 @@ export function civG2TownDefinitionFor(
 export function civG2MemberDefinitions(
   seed: string = CIV_G2_DEFAULT_SEED,
   civilizationId: string = CIVILIZATION_2024_G2_ID,
-): Readonly<Record<CivG2TownId, TownDefinition>> {
+): Readonly<Record<CivG2CoreTownId, TownDefinition>> {
   return {
     lingkou: civG2TownDefinitionFor('lingkou', seed, civilizationId),
     hewan: civG2TownDefinitionFor('hewan', seed, civilizationId),
@@ -230,9 +262,23 @@ export function civG2MemberDefinitions(
   };
 }
 
-export function civilization2024G2Definition(
-  members: Readonly<Record<CivG2TownId, TownDefinition>>,
-  civilizationId: string = CIVILIZATION_2024_G2_ID,
+export function civG2X10MemberDefinitions(
+  seed: string = CIV_G2_DEFAULT_SEED,
+  civilizationId: string = CIVILIZATION_2024_G2_X10_ID,
+): Readonly<Record<CivG2TownId, TownDefinition>> {
+  return Object.fromEntries(
+    CIV_G2_X10_TOWNS.map(({ townId }) => [
+      townId,
+      civG2TownDefinitionFor(townId, seed, civilizationId),
+    ]),
+  ) as Record<CivG2TownId, TownDefinition>;
+}
+
+function civilizationDefinitionOf(
+  members: Readonly<Record<string, TownDefinition>>,
+  towns: readonly { readonly townId: string; readonly namespacePrefix: string }[],
+  routes: readonly InterTownRouteTerms[],
+  civilizationId: string,
 ): CivilizationDefinition {
   return {
     version: CIVILIZATION_DEFINITION_VERSION,
@@ -240,19 +286,26 @@ export function civilization2024G2Definition(
     epochMs: CIV_G2_EPOCH_MS,
     dayLengthMs: CIV_G2_DAY_MS,
     startsAt: CIV_G2_STARTS_AT,
-    towns: CIV_G2_TOWNS.map((town) => ({
+    towns: towns.map((town) => ({
       townId: town.townId,
       namespacePrefix: town.namespacePrefix,
-      definitionId: members[town.townId].id,
-      definitionDigest: townDefinitionDigest(members[town.townId]),
+      definitionId: members[town.townId]!.id,
+      definitionDigest: townDefinitionDigest(members[town.townId]!),
     })),
-    routes: CIV_G2_ROUTES,
+    routes,
   };
+}
+
+export function civilization2024G2Definition(
+  members: Readonly<Record<CivG2CoreTownId, TownDefinition>>,
+  civilizationId: string = CIVILIZATION_2024_G2_ID,
+): CivilizationDefinition {
+  return civilizationDefinitionOf(members, CIV_G2_TOWNS, CIV_G2_ROUTES, civilizationId);
 }
 
 export function civilization2024G2(seed: string = CIV_G2_DEFAULT_SEED): {
   readonly definition: CivilizationDefinition;
-  readonly towns: Readonly<Record<CivG2TownId, TownDefinition>>;
+  readonly towns: Readonly<Record<CivG2CoreTownId, TownDefinition>>;
 } {
   const towns = civG2MemberDefinitions(seed);
   return { definition: civilization2024G2Definition(towns), towns };
@@ -265,11 +318,32 @@ export function civilization2024G2(seed: string = CIV_G2_DEFAULT_SEED): {
  */
 export function civilization2024G2V2(seed: string = CIV_G2_DEFAULT_SEED): {
   readonly definition: CivilizationDefinition;
-  readonly towns: Readonly<Record<CivG2TownId, TownDefinition>>;
+  readonly towns: Readonly<Record<CivG2CoreTownId, TownDefinition>>;
 } {
   const towns = civG2MemberDefinitions(seed, CIVILIZATION_2024_G2_V2_ID);
   return {
     definition: civilization2024G2Definition(towns, CIVILIZATION_2024_G2_V2_ID),
+    towns,
+  };
+}
+
+/**
+ * `civilization-2024-g2-x10`: ten 100-person member towns — the three core towns plus seven
+ * granted the same archetype endowments under unique town ids, names and namespace prefixes — on
+ * a complete 45-line network. Every route keeps CF1 latencies at least one epoch.
+ */
+export function civilization2024G2X10(seed: string = CIV_G2_DEFAULT_SEED): {
+  readonly definition: CivilizationDefinition;
+  readonly towns: Readonly<Record<CivG2TownId, TownDefinition>>;
+} {
+  const towns = civG2X10MemberDefinitions(seed, CIVILIZATION_2024_G2_X10_ID);
+  return {
+    definition: civilizationDefinitionOf(
+      towns,
+      CIV_G2_X10_TOWNS,
+      CIV_G2_X10_ROUTES,
+      CIVILIZATION_2024_G2_X10_ID,
+    ),
     towns,
   };
 }

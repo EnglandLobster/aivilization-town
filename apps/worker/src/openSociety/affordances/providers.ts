@@ -4083,6 +4083,7 @@ const answers: AffordanceProvider = { id: 'answers', here: answerAffordances };
 
 export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   counters,
+  leisureProvider,
   body,
   workplace,
   commonsProvider,
@@ -4100,6 +4101,7 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   onlineTradeProvider,
   interTownProvider,
   outside,
+  w3LandAndBuildProvider,
   organisation,
   utilityAndEnvironmentProvider,
   insuranceProvider,
@@ -4108,7 +4110,6 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   family,
   housing,
   migrantWork,
-  w3LandAndBuildProvider,
   w3InstitutionProvider,
   w3CommerceProvider,
   servicesProvider,
@@ -4116,7 +4117,6 @@ export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   w3KnowledgeAndFranchiseProvider,
   demandCallProvider,
   industryFactoryProvider,
-  leisureProvider,
   answers,
   square,
 ];

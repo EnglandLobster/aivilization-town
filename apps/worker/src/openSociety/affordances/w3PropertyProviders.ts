@@ -34,7 +34,7 @@ import {
   type AffordanceContext,
   type AffordanceProvider,
 } from './affordances';
-import { materialCostFacts, sourcingFactsText } from './sourcing';
+import { compactSourcingFacts, materialCostFacts } from './sourcing';
 
 const feature = (operation: string, payload: Readonly<Record<string, unknown>>) => ({
   name: 'feature.invoke',
@@ -222,7 +222,7 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
           out.push({
             identity: ['w3-permit-apply-build', parcel.parcelId],
             snapshot: [parcel.use, maxArea],
-            label: `申请建房开发许可（地块 ${parcel.parcelId}，${parcel.areaSqm}㎡，${USE_LABEL[parcel.use]}，上限 ${maxArea}㎡）：quantity=建筑面积(㎡，默认 ${defaultArea})`,
+            label: `申请建房开发许可（地块 ${parcel.parcelId}，${parcel.areaSqm}㎡，${USE_LABEL[parcel.use]}，上限 ${maxArea}㎡）：quantity=建筑面积(㎡，默认 ${defaultArea}，可自填 ${Math.min(40, maxArea)}–${maxArea}㎡)`,
             call: ({ quantity }) => {
               const area = quantity === 1 ? defaultArea : Math.min(quantity, maxArea);
               const floors = Math.max(1, Math.ceil(area / Math.max(1, parcel.areaSqm)));
@@ -240,7 +240,7 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
             out.push({
               identity: ['w3-permit-apply-change-use', parcel.parcelId],
               snapshot: [permitTerms.changeOfUseFee, maxArea],
-              label: `申请变更用途并开发许可（地块 ${parcel.parcelId}，改用途费 ${yuanText(permitTerms.changeOfUseFee)}）：quantity=建筑面积(㎡)，text=目标用途（住宅/商业/综合/工业）`,
+              label: `申请变更用途并开发许可（地块 ${parcel.parcelId}，改用途费 ${yuanText(permitTerms.changeOfUseFee)}）：quantity=建筑面积(㎡，默认 ${defaultArea}，可自填 ${Math.min(40, maxArea)}–${maxArea}㎡)，text=目标用途（住宅/商业/综合/工业）`,
               asks: ['text'],
               call: ({ quantity, text }) => {
                 const use = PARSE_USE[(text ?? '').trim()] ?? ((text ?? '').trim() as LandUseClass);
@@ -391,13 +391,13 @@ export const w3LandAndBuildProvider: AffordanceProvider = {
             .filter(([, lack]) => lack > 1e-9);
           const short = shortEntries.map(([k, lack]) => `${k}×${lack}`).join('、');
           const facts = shortEntries
-            .map(([good, lack]) => `${good}×${lack}（${sourcingFactsText(c, good)}）`)
+            .map(([good, lack]) => `${good}×${lack}（${compactSourcingFacts(c, good)}）`)
             .join('；');
           const buildSets = buildMaterialSets(materials, agent.inventory);
           out.push({
             identity: ['w3-build-start-short', permit.permitId, spec.specId],
             snapshot: [area, short],
-            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${facts}；每份料本：${materialCostFacts(c, materials)}；现有库存够做 ${buildSets} 份`,
+            label: `开工盖房（地块 ${permit.parcelId}，${USE_LABEL[permit.use]} ${area}㎡，规格 ${spec.specId}）：建材还不够，还缺 ${facts}；合计料本：${materialCostFacts(c, materials, { compact: true })}；现有库存够做 ${buildSets} 份`,
             call: () => {
               throw new ToolRefusal('construction-materials-short', {
                 short,

@@ -37,29 +37,89 @@ export type TreeArea = {
   readonly groups: readonly TreeGroup[];
 };
 
-export const TOWN_TREE: readonly TreeArea[] = CLI_GUIDE_AREAS.map((area) => ({
-  key: area.key,
-  title: area.title,
-  groups: area.groups.map((group) => ({
-    name: group.group,
-    plain: group.plain,
-    area: area.key,
-    operations: RESIDENT_COMMANDS.filter(
-      (command) => command.route.split(' ')[0] === group.group,
-    ).map((command) => ({
-      name: command.route.split(' ')[1]!,
-      path: command.route,
-      definition: command.definition,
-    })),
-  })),
-}));
-const GROUPS = TOWN_TREE.flatMap((area) => area.groups);
-const OPERATIONS = GROUPS.flatMap((group) => group.operations);
-
 /** `apply_exam`, `Apply-Exam` and `apply-exam` are one name. */
 const loose = (name: string) => name.toLowerCase().replace(/_/gu, '-');
-const areaNamed = (name: string) => TOWN_TREE.find((area) => area.key === loose(name));
-const groupNamed = (name: string) => GROUPS.find((group) => group.name === loose(name));
+
+type TreeCommand = { readonly route: string; readonly definition: OpenToolDefinition };
+
+function buildTownTree(commands: readonly TreeCommand[]): readonly TreeArea[] {
+  return CLI_GUIDE_AREAS.map((area) => ({
+    key: area.key,
+    title: area.title,
+    groups: area.groups.map((group) => ({
+      name: group.group,
+      plain: group.plain,
+      area: area.key,
+      operations: commands
+        .filter((command) => command.route.split(' ')[0] === group.group)
+        .map((command) => ({
+          name: command.route.split(' ')[1]!,
+          path: command.route,
+          definition: command.definition,
+        })),
+    })),
+  }));
+}
+
+/** The legacy capability that gen-2 material-backed towns replace with permits and construction. */
+const LEGACY_HOUSING_BUILD = 'world.build_housing';
+
+type TownTreeIndex = {
+  readonly tree: readonly TreeArea[];
+  readonly groups: readonly TreeGroup[];
+  readonly operations: readonly TreeOperation[];
+  readonly areaNamed: (name: string) => TreeArea | undefined;
+  readonly groupNamed: (name: string) => TreeGroup | undefined;
+  readonly byCapability: ReadonlyMap<string, TreeOperation>;
+  readonly byFunction: ReadonlyMap<string, TreeOperation>;
+  readonly byUniqueName: ReadonlyMap<string, TreeOperation>;
+};
+
+function indexTree(tree: readonly TreeArea[]): TownTreeIndex {
+  const groups = tree.flatMap((area) => area.groups);
+  const operations = groups.flatMap((group) => group.operations);
+  const areaNamed = (name: string) => tree.find((area) => area.key === loose(name));
+  const groupNamed = (name: string) => groups.find((group) => group.name === loose(name));
+  const byCapability = new Map(
+    operations.map((operation) => [operation.definition.name, operation]),
+  );
+  const byFunction = new Map(
+    operations.map((operation) => [
+      loose(capabilityFunctionName(operation.definition.name)),
+      operation,
+    ]),
+  );
+  const counts = new Map<string, TreeOperation[]>();
+  for (const operation of operations)
+    counts.set(loose(operation.name), [...(counts.get(loose(operation.name)) ?? []), operation]);
+  const taken = new Set([...tree.map((area) => area.key), ...groups.map((group) => group.name)]);
+  const byUniqueName = new Map(
+    [...counts]
+      .filter(([name, matches]) => matches.length === 1 && !taken.has(name))
+      .map(([name, matches]) => [name, matches[0]!]),
+  );
+  return {
+    tree,
+    groups,
+    operations,
+    areaNamed,
+    groupNamed,
+    byCapability,
+    byFunction,
+    byUniqueName,
+  };
+}
+
+export const TOWN_TREE: readonly TreeArea[] = buildTownTree(RESIDENT_COMMANDS);
+/** Gen-2 tree: no `housing build`, which is dead where permits replace stock housing. */
+export const TOWN_TREE_G2: readonly TreeArea[] = buildTownTree(
+  RESIDENT_COMMANDS.filter((command) => command.definition.name !== LEGACY_HOUSING_BUILD),
+);
+
+const DEFAULT_INDEX = indexTree(TOWN_TREE);
+const GEN2_INDEX = indexTree(TOWN_TREE_G2);
+const treeIndexOf = (gen2: boolean) => (gen2 ? GEN2_INDEX : DEFAULT_INDEX);
+
 const operationIn = (group: TreeGroup, name: string) =>
   group.operations.find((operation) => loose(operation.name) === loose(name));
 
@@ -363,7 +423,8 @@ const aliasAt = (table: Readonly<Record<string, string>>, word: string | undefin
  * canonical English tree path. Only the command path is read: flags and positional IDs stay
  * untouched, and already-English paths pass through unchanged.
  */
-export function normalizeTownPathWords(words: readonly string[]): string[] {
+export function normalizeTownPathWords(words: readonly string[], gen2 = false): string[] {
+  const index = treeIndexOf(gen2);
   let start = 0;
   while (words[start]?.toLowerCase() === 'town') start++;
   if (start >= words.length) return [...words];
@@ -376,20 +437,20 @@ export function normalizeTownPathWords(words: readonly string[]): string[] {
   const first = aliasAt(ROOT_ALIASES, path[0]);
   if (first !== undefined) path = [...first.split(' '), ...path.slice(1)];
   path = phraseAliased(path);
-  const area = areaNamed(path[0] ?? '');
+  const area = index.areaNamed(path[0] ?? '');
   if (area !== undefined && path[1] !== undefined) {
     const groupAlias = aliasAt(GROUP_ALIASES, path[1]);
     if (groupAlias !== undefined) path[1] = groupAlias;
   }
   const groupAt =
     area !== undefined
-      ? groupNamed(path[1] ?? '') !== undefined
+      ? index.groupNamed(path[1] ?? '') !== undefined
         ? 1
         : -1
-      : groupNamed(path[0] ?? '') !== undefined
+      : index.groupNamed(path[0] ?? '') !== undefined
         ? 0
         : -1;
-  const group = groupAt < 0 ? undefined : groupNamed(path[groupAt] ?? '');
+  const group = groupAt < 0 ? undefined : index.groupNamed(path[groupAt] ?? '');
   const operationAt = groupAt + 1;
   const operationWord = group === undefined ? undefined : path[operationAt];
   const operationAlias =
@@ -406,48 +467,26 @@ export function normalizeTownPathWords(words: readonly string[]): string[] {
   return [...words.slice(0, start), ...path];
 }
 
-const byCapability = new Map(OPERATIONS.map((operation) => [operation.definition.name, operation]));
-const byFunction = new Map(
-  OPERATIONS.map((operation) => [
-    loose(capabilityFunctionName(operation.definition.name)),
-    operation,
-  ]),
-);
-/**
- * An operation's own name where no other operation and no area or group has it (`mine`,
- * `apply-job`): a bare word reaches it. A name shared by several (`list`) reaches none.
- */
-const byUniqueName: ReadonlyMap<string, TreeOperation> = (() => {
-  const counts = new Map<string, TreeOperation[]>();
-  for (const operation of OPERATIONS)
-    counts.set(loose(operation.name), [...(counts.get(loose(operation.name)) ?? []), operation]);
-  const taken = new Set([
-    ...TOWN_TREE.map((area) => area.key),
-    ...GROUPS.map((group) => group.name),
-  ]);
-  return new Map(
-    [...counts]
-      .filter(([name, operations]) => operations.length === 1 && !taken.has(name))
-      .map(([name, operations]) => [name, operations[0]!]),
-  );
-})();
 /**
  * An operation by any one-word name a model writes for it: capability name (`world.observe`),
  * function name (`city_observe`, also with `_` for `-`), or `group.operation`.
  */
-export function operationNamed(name: string): TreeOperation | undefined {
+export function operationNamed(name: string, gen2 = false): TreeOperation | undefined {
+  const index = treeIndexOf(gen2);
   const exact =
-    byCapability.get(name) ?? byFunction.get(loose(name)) ?? byUniqueName.get(loose(name));
+    index.byCapability.get(name) ??
+    index.byFunction.get(loose(name)) ??
+    index.byUniqueName.get(loose(name));
   if (exact !== undefined) return exact;
   const [group, operation, ...rest] = name.split('.');
-  const found = group === undefined ? undefined : groupNamed(group);
+  const found = group === undefined ? undefined : index.groupNamed(group);
   return found === undefined || operation === undefined || rest.length > 0
     ? undefined
     : operationIn(found, operation);
 }
 /** An operation by its path (`orders review`), with `town` or the area in front if written. */
-export function operationAtPath(path: string): TreeOperation | undefined {
-  const resolved = resolve(path.trim().split(/\s+/u).filter(Boolean));
+export function operationAtPath(path: string, gen2 = false): TreeOperation | undefined {
+  const resolved = resolve(path.trim().split(/\s+/u).filter(Boolean), treeIndexOf(gen2));
   return resolved.kind === 'operation' && resolved.rest.length === 0
     ? resolved.operation
     : undefined;
@@ -478,13 +517,14 @@ const HELP_WORDS = new Set(['help', '--help', '-h']);
  * operation (`orders_review`, `world.observe`); an area in front is optional; `town` in front is
  * dropped.
  */
-function resolve(words: readonly string[]): Resolved {
-  const queue = normalizeTownPathWords(words);
+function resolve(words: readonly string[], index: TownTreeIndex): Resolved {
+  const gen2 = index === GEN2_INDEX;
+  const queue = normalizeTownPathWords(words, gen2);
   while (queue[0]?.toLowerCase() === 'town') queue.shift();
   const first = queue.shift();
   if (first === undefined) return { kind: 'root' };
   const fromGroup = (word: string, at: Exclude<TreeNode, { kind: 'operation' }>): Resolved => {
-    const group = groupNamed(word);
+    const group = index.groupNamed(word);
     if (group !== undefined) {
       const next = queue.shift();
       if (next === undefined) return { kind: 'group', group };
@@ -493,11 +533,11 @@ function resolve(words: readonly string[]): Resolved {
         ? { kind: 'not-found', at: { kind: 'group', group }, word: next }
         : { kind: 'operation', operation, rest: queue };
     }
-    const operation = operationNamed(word);
+    const operation = operationNamed(word, gen2);
     if (operation !== undefined) return { kind: 'operation', operation, rest: queue };
     return { kind: 'not-found', at, word };
   };
-  const area = areaNamed(first);
+  const area = index.areaNamed(first);
   if (area === undefined) return fromGroup(first, { kind: 'root' });
   const next = queue.shift();
   return next === undefined ? { kind: 'area', area } : fromGroup(next, { kind: 'area', area });
@@ -513,7 +553,7 @@ type ParsedCommand =
  * path is the words before the first one that starts with `-`. Help is any of `help`, `--help`
  * or `-h`, anywhere in the path or as a flag.
  */
-export function parseTownCommand(command: string): ParsedCommand {
+export function parseTownCommand(command: string, gen2 = false): ParsedCommand {
   let argv: string[];
   try {
     argv = parseResidentCommand(`town ${command}`);
@@ -532,7 +572,8 @@ export function parseTownCommand(command: string): ParsedCommand {
     help = true;
     return false;
   });
-  const resolved = resolve(normalizeTownPathWords(path));
+  const index = treeIndexOf(gen2);
+  const resolved = resolve(normalizeTownPathWords(path, gen2), index);
   return resolved.kind === 'operation'
     ? { ...resolved, rest: [...resolved.rest, ...flags], help }
     : { ...resolved, help };
@@ -559,7 +600,10 @@ const TOWN_COMMAND_ALIASES: Readonly<Record<string, string>> = {
   organization: 'manage',
   organizations: 'manage',
 };
-export function prepareTownCommand(command: string): {
+export function prepareTownCommand(
+  command: string,
+  gen2 = false,
+): {
   readonly command: string;
   readonly inlineArgs: Readonly<Record<string, unknown>>;
 } {
@@ -611,7 +655,7 @@ export function prepareTownCommand(command: string): {
   const flagAt = baseWords.findIndex((token) => token.startsWith('-'));
   const head = flagAt < 0 ? baseWords : baseWords.slice(0, flagAt);
   const tail = flagAt < 0 ? [] : baseWords.slice(flagAt);
-  base = [...normalizeTownPathWords(head), ...tail].join(' ').trim();
+  base = [...normalizeTownPathWords(head, gen2), ...tail].join(' ').trim();
   return { command: base, inlineArgs };
 }
 
@@ -647,6 +691,8 @@ type TownHelpOptions = {
   readonly argumentText: (text: string) => string;
   /** Guide pages that link a group's command page, by group. */
   readonly guidePages: (group: string) => readonly string[];
+  /** Gen-2 tree: omits the legacy `housing build` replaced by material-backed construction. */
+  readonly gen2?: boolean;
 };
 
 /** An area whose operations are this few lists them in full, saving the group step. */
@@ -661,6 +707,7 @@ const indent = (lines: readonly string[]) => lines.map((line) => `  ${line}`);
 const column = (names: readonly string[]) => Math.max(...names.map((name) => name.length)) + 2;
 
 export function townHelp(options: TownHelpOptions) {
+  const index = treeIndexOf(options.gen2 === true);
   const directName = (operation: TreeOperation) =>
     options.direct.has(operation.definition.name)
       ? capabilityFunctionName(operation.definition.name)
@@ -678,14 +725,14 @@ export function townHelp(options: TownHelpOptions) {
     );
 
   function root(): string {
-    const width = column(TOWN_TREE.map((area) => area.key));
+    const width = column(index.tree.map((area) => area.key));
     return [
       USAGE,
       '       town {"search": "words"}',
       '',
       'areas:',
       ...indent(
-        TOWN_TREE.map(
+        index.tree.map(
           (area) =>
             `${area.key.padEnd(width)}${area.title} — ${area.groups.map((group) => group.name).join(', ')}`,
         ),
@@ -821,15 +868,18 @@ export function townHelp(options: TownHelpOptions) {
       at.kind === 'root'
         ? [
             [
-              ...TOWN_TREE.map((entry) => entry.key),
-              ...GROUPS.map((entry) => entry.name),
-              ...OPERATIONS.map((entry) => entry.name),
+              ...index.tree.map((entry) => entry.key),
+              ...index.groups.map((entry) => entry.name),
+              ...index.operations.map((entry) => entry.name),
               ...mechanisms,
             ],
             'no area, group or operation',
           ]
         : at.kind === 'area'
-          ? [[...GROUPS.map((entry) => entry.name), ...mechanisms], `${at.area.key} has no group`]
+          ? [
+              [...index.groups.map((entry) => entry.name), ...mechanisms],
+              `${at.area.key} has no group`,
+            ]
           : [
               [...at.group.operations.map((operation) => operation.name), ...mechanisms],
               `${at.group.name} has no operation`,
@@ -846,7 +896,11 @@ export function townHelp(options: TownHelpOptions) {
   function search(words: string, under: Exclude<TreeNode, { kind: 'operation' }>): string {
     const terms = words.toLowerCase().split(/\s+/u).filter(Boolean);
     const groups =
-      under.kind === 'root' ? GROUPS : under.kind === 'area' ? under.area.groups : [under.group];
+      under.kind === 'root'
+        ? index.groups
+        : under.kind === 'area'
+          ? under.area.groups
+          : [under.group];
     const matching = groups.flatMap((entry) =>
       entry.operations.filter((operation) => {
         const text =

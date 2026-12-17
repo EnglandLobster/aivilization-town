@@ -31,6 +31,7 @@ import {
   prepareTownCommand,
   townHelp,
   TOWN_TREE,
+  TOWN_TREE_G2,
   type TreeNode,
   type TreeOperation,
 } from './townCommandTree';
@@ -119,8 +120,11 @@ const definitions = new Map(
  * A capability by function name (`production_start`, also with `_` for `-`), capability name,
  * CLI route or tree path (`town` or the area in front allowed).
  */
-export function residentAgentCapability(name: string): OpenToolDefinition | undefined {
-  return (operationNamed(name.trim()) ?? operationAtPath(name))?.definition;
+export function residentAgentCapability(
+  name: string,
+  gen2 = false,
+): OpenToolDefinition | undefined {
+  return (operationNamed(name.trim(), gen2) ?? operationAtPath(name, gen2))?.definition;
 }
 
 /** Text the catalog writes in command-line form, as the native agent reads it. */
@@ -226,6 +230,7 @@ export const townTreeHelpG2 = townHelp({
   describe,
   argumentText: functionText,
   guidePages: guidePagesOf,
+  gen2: true,
 });
 
 /**
@@ -346,13 +351,14 @@ const commandOf = (value: unknown): string | undefined =>
 export function toolCallCapability(
   name: string,
   rawArguments: string,
+  gen2 = false,
 ): OpenToolDefinition | undefined {
   if (name === READ_GUIDE_TOOL) return undefined;
-  if (name !== TOWN_TOOL) return residentAgentCapability(name);
+  if (name !== TOWN_TOOL) return residentAgentCapability(name, gen2);
   const args = parseArguments(rawArguments);
   const command = isObject(args) ? commandOf(args.command) : undefined;
   if (command === undefined) return undefined;
-  const parsed = parseTownCommand(command);
+  const parsed = parseTownCommand(command, gen2);
   return parsed.kind === 'operation' ? parsed.operation.definition : undefined;
 }
 
@@ -446,7 +452,7 @@ export async function executeResidentAgentTool(
     });
   }
   // A capability's function name runs it, in the tools array or not.
-  const definition = residentAgentCapability(call.name);
+  const definition = residentAgentCapability(call.name, options.toolSet === 'gen2');
   if (definition === undefined)
     return refusal(`unknown-tool:${call.name}`, {
       help: 'town {} lists the areas; town {"search": "words"} finds an operation',
@@ -523,7 +529,7 @@ async function runTown(
       'town: "command" must be a string, e.g. "orders review".',
       commandForGuidance(),
     );
-  const prepared = prepareTownCommand(rawCommand);
+  const prepared = prepareTownCommand(rawCommand, gen2);
   const mergedArgs: Record<string, unknown> | undefined =
     Object.keys(prepared.inlineArgs).length === 0 && rawArgs === undefined
       ? undefined
@@ -593,7 +599,7 @@ async function runTown(
       connection,
       invoke,
     );
-  const parsed = parseTownCommand(command);
+  const parsed = parseTownCommand(command, gen2);
   if (parsed.kind === 'unreadable')
     return text(
       false,
@@ -618,6 +624,7 @@ async function runTown(
     const related = relatedOperationPaths(
       parsed.word,
       'error' in listing ? undefined : listing,
+      gen2,
     ).slice(0, 4);
     return text(
       false,
@@ -627,7 +634,9 @@ async function runTown(
   const search = input.search?.trim() ?? '';
   if (search !== '') {
     const under: Exclude<TreeNode, { kind: 'operation' }> =
-      parsed.kind === 'operation' ? { kind: 'group', group: groupOf(parsed.operation) } : parsed;
+      parsed.kind === 'operation'
+        ? { kind: 'group', group: groupOf(parsed.operation, gen2) }
+        : parsed;
     return text(true, townTreeHelp.search(search, under));
   }
   if (parsed.kind !== 'operation') {
@@ -729,8 +738,10 @@ async function runTown(
   );
 }
 
-const groupOf = (operation: TreeOperation) =>
-  TOWN_TREE.flatMap((area) => area.groups).find((group) => group.operations.includes(operation))!;
+const groupOf = (operation: TreeOperation, gen2 = false) =>
+  (gen2 ? TOWN_TREE_G2 : TOWN_TREE)
+    .flatMap((area) => area.groups)
+    .find((group) => group.operations.includes(operation))!;
 
 async function runCapability(
   definition: OpenToolDefinition,
@@ -912,19 +923,21 @@ function townRefusalHint(error: string, capability?: string): string | undefined
 }
 
 /** Operation paths and enabled mechanism operations whose name or description holds the word. */
-function relatedOperationPaths(word: string, listing?: FeatureListing): string[] {
+function relatedOperationPaths(word: string, listing?: FeatureListing, gen2 = false): string[] {
   const target = loose(word);
   if (target.length < 2) return [];
-  const staticMatches = TOWN_TREE.flatMap((area) => area.groups).flatMap((group) =>
-    group.operations
-      .filter(
-        (operation) =>
-          loose(operation.path).includes(target) ||
-          loose(operation.name).includes(target) ||
-          (operation.definition.description ?? '').toLowerCase().includes(target),
-      )
-      .map((operation) => operation.path),
-  );
+  const staticMatches = (gen2 ? TOWN_TREE_G2 : TOWN_TREE)
+    .flatMap((area) => area.groups)
+    .flatMap((group) =>
+      group.operations
+        .filter(
+          (operation) =>
+            loose(operation.path).includes(target) ||
+            loose(operation.name).includes(target) ||
+            (operation.definition.description ?? '').toLowerCase().includes(target),
+        )
+        .map((operation) => operation.path),
+    );
   const featureMatches = (listing?.operations ?? [])
     .filter(
       (entry) =>

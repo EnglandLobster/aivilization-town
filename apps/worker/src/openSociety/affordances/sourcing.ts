@@ -324,7 +324,7 @@ export function localLowestCounterPriceCents(
 export function materialCostFacts(
   c: AffordanceContext,
   materials: Readonly<Record<string, number>>,
-  options: { readonly asEnterpriseId?: string } = {},
+  options: { readonly asEnterpriseId?: string; readonly compact?: boolean } = {},
 ): string {
   const entries = Object.entries(materials).filter(([, qty]) => qty > 0);
   if (entries.length === 0) return '本地最低价 无 / 外地落地价 无';
@@ -342,22 +342,25 @@ export function materialCostFacts(
   }
   const column = (label: string, total: number, missing: readonly string[]) =>
     missing.length === entries.length
-      ? `${label} 无报价（缺 ${missing.join('、')}）`
+      ? options.compact
+        ? `${label} 缺 ${missing.length} 种`
+        : `${label} 无报价（缺 ${missing.join('、')}）`
       : missing.length > 0
-        ? `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.join('、')} 报价）`
+        ? options.compact
+          ? `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.length} 种）`
+          : `${label} 约 ${yuanText(Math.round(total))}（缺 ${missing.join('、')} 报价）`
         : `${label} 约 ${yuanText(Math.round(total))}`;
-  return `${column('本地最低价', localTotal, localMissing)} / ${column('外地落地价', outsideTotal, outsideMissing)}`;
+  return options.compact
+    ? `${column('本地', localTotal, localMissing)} / ${column('外地', outsideTotal, outsideMissing)}`
+    : `${column('本地最低价', localTotal, localMissing)} / ${column('外地落地价', outsideTotal, outsideMissing)}`;
 }
 
-/** Cheapest active local counters (up to `limit`) as facts with their callable handles. */
-export function localCounterFacts(
+function activeLocalCounterOffers(
   c: AffordanceContext,
   commodity: string,
-  options: { readonly asEnterpriseId?: string; readonly limit?: number } = {},
-): string {
-  const w = c.state.world;
-  const here = placeOf(c);
-  const offers = Object.values(w.residentCommerce?.offers ?? {})
+  options: { readonly asEnterpriseId?: string },
+) {
+  return Object.values(c.state.world.residentCommerce?.offers ?? {})
     .filter(
       (o) =>
         o.active &&
@@ -372,8 +375,18 @@ export function localCounterFacts(
           o.sellerAccount.id === options.asEnterpriseId
         ),
     )
-    .sort((a, b) => a.unitPrice - b.unitPrice || b.at - a.at || a.id.localeCompare(b.id, 'en'))
-    .slice(0, options.limit ?? 3);
+    .sort((a, b) => a.unitPrice - b.unitPrice || b.at - a.at || a.id.localeCompare(b.id, 'en'));
+}
+
+/** Cheapest active local counters (up to `limit`) as facts with their callable handles. */
+export function localCounterFacts(
+  c: AffordanceContext,
+  commodity: string,
+  options: { readonly asEnterpriseId?: string; readonly limit?: number } = {},
+): string {
+  const w = c.state.world;
+  const here = placeOf(c);
+  const offers = activeLocalCounterOffers(c, commodity, options).slice(0, options.limit ?? 3);
   if (offers.length === 0) return '本地无柜台';
   return `本地 ${offers
     .map((o) => {
@@ -445,4 +458,67 @@ export function sourcingFactsText(
   options: { readonly asEnterpriseId?: string; readonly limit?: number } = {},
 ): string {
   return `${localCounterFacts(c, commodity, options)}；${outsideSourcingFact(c, commodity, options)}`;
+}
+
+/**
+ * Compact one-good sourcing facts for a shortage row: the cheapest local counter and the outside
+ * quote with their (up to two) handles and unit prices, without repeating account, warehouse or
+ * full travel templates per line. Handles still resolve through the ordinary purchase actions.
+ */
+export function compactSourcingFacts(
+  c: AffordanceContext,
+  commodity: string,
+  options: { readonly asEnterpriseId?: string } = {},
+): string {
+  const w = c.state.world;
+  const here = placeOf(c);
+  const offer = activeLocalCounterOffers(c, commodity, options)[0];
+  let local: string;
+  if (offer === undefined) local = '本地无';
+  else {
+    const placeId = offer.placeId!;
+    const placeName = w.locations[placeId]?.name ?? placeId;
+    const atHere = placeId === here;
+    const identity = atHere
+      ? options.asEnterpriseId === undefined
+        ? ['counter', offer.id]
+        : ['counter-for', offer.id, options.asEnterpriseId]
+      : ['counter-elsewhere', offer.id];
+    const handle = handleOf({ identity, snapshot: [] });
+    local = `本地 [${handle}] ${placeName} ${yuanText(Math.round(offer.unitPrice))}`;
+  }
+  const ask = outsideAskCents(c, commodity);
+  let outside: string;
+  if (ask === undefined) outside = '外地无';
+  else {
+    const portTerms = outsidePortV3TermsOf(c.manifest);
+    const quote =
+      portTerms === undefined
+        ? undefined
+        : outsidePortV3DisplayQuote({
+            terms: portTerms,
+            seed: outsidePortV3SeedOf(c.manifest),
+            state: c.state,
+            commodity,
+            direction: 'import',
+          });
+    if (portTerms !== undefined && quote === undefined) outside = '外地无';
+    else if (quote !== undefined && quote.remaining < 1)
+      outside = `外地额度用完（约${yuanText(ask)}）`;
+    else if (options.asEnterpriseId !== undefined) {
+      const maxQty = enterpriseOutsideMaxBuyQty(c, options.asEnterpriseId, commodity, ask);
+      if (maxQty < 1) outside = `外地约${yuanText(ask)}（额度或现金不足1份）`;
+      else {
+        const handle = handleOf({
+          identity: ['outside-buy-for', options.asEnterpriseId, commodity],
+          snapshot: [],
+        });
+        outside = `外地 [${handle}] 约${yuanText(ask)}`;
+      }
+    } else {
+      const handle = handleOf({ identity: ['outside-buy', commodity], snapshot: [] });
+      outside = `外地 [${handle}] 约${yuanText(ask)}`;
+    }
+  }
+  return `${local}；${outside}`;
 }

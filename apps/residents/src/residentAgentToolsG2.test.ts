@@ -589,3 +589,15 @@ test('town and org Chinese paths match the English routes', async () => {
     toolCallCapability('town', JSON.stringify({ command: 'governance vote' })),
   );
 });
+
+test('gen2 town tree drops the legacy housing build command while gen1 keeps it', () => {
+  expect(
+    toolCallCapability('town', JSON.stringify({ command: 'housing build' }), true),
+  ).toBeUndefined();
+  expect(
+    toolCallCapability('town', JSON.stringify({ command: 'org build' }), true),
+  ).toBeUndefined();
+  expect(toolCallCapability('town', JSON.stringify({ command: 'housing build' }))?.name).toBe(
+    'world.build_housing',
+  );
+});

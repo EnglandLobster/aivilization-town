@@ -968,6 +968,16 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         `${migrant} 回镇（${terms.gatewayLocationId}），此地菜单 ${inTownMenu.items.length} 项，给家人 1 元货币守恒`,
       );
 
+      // Opening an immediate activity makes the host an attendee, so leave it first to free the
+      // time for the trip back to the outside job.
+      const leftActivity = await h.pickAndDo(migrant, {
+        step: '办完活动先退出，释放回外地继续打工的时间',
+        more: true,
+        match: /^退出活动「回镇探亲叙旧」/u,
+      });
+      if (!leftActivity.ok)
+        return { ok: false, step: '核对退出活动释放时间', reason: 'leave-failed' };
+
       // 6. From the 外地 menu, return to work: pay the fare again, resume the 3 remaining days.
       const balanceBeforeReturnToWork = h.agent(migrant).balance;
       const supplyBeforeReturnToWork = h.moneySupply();

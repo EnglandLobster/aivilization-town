@@ -15,6 +15,7 @@ import {
   isAgentOnOutwork,
   isOutworkV2Record,
   readOutworkByAgent,
+  readW4BankingState,
   useSpaceDefinitionsMatching,
   wasteStockLedgerOf,
   type TownDefinition,
@@ -516,7 +517,7 @@ export function lookAround(input: {
               ? total === 0
                 ? '没有符合筛选的菜单项；去掉筛选或换关键词再看。'
                 : '这一页没有更多了；从头看请不传 cursor。'
-              : EMPTY_MENU[app ?? '此地'],
+              : emptyMenuText(app, context),
           }
         : {}),
       apps: [...GEN2_APPS],
@@ -569,6 +570,23 @@ const EMPTY_MENU: Readonly<Record<string, string>> = {
   组织: '你没有自己经营的企业。',
   网购: '网购里眼下没有能买或能卖的东西。',
 };
+
+/** Why the bank app is empty for this resident: away, minor, no business, or no bank at all. */
+export function emptyMenuText(
+  app: string | undefined,
+  context: { readonly state: OpenSocietyState; readonly actorId: string },
+): string {
+  if (app !== '银行') return EMPTY_MENU[app ?? '此地']!;
+  if (isAgentOnOutwork(context.state.world, context.actorId))
+    return '你眼下在外地务工，不能办理镇上的银行业务。';
+  if (legalCapacityOf(context.state, context.actorId) !== 'full')
+    return '你未成年，眼下不能办理银行业务。';
+  const commercial = Object.values(readW4BankingState(context.state.world)?.banks ?? {}).some(
+    (bank) => bank.status === 'active',
+  );
+  if (context.state.world.bank !== undefined || commercial) return '银行眼下没有你能办理的业务。';
+  return EMPTY_MENU['银行']!;
+}
 
 /** What the resident's own situation means for these menus now: busy until, applications used. */
 export function statusLines(

@@ -300,6 +300,8 @@ describe('leisure runtime: standing hourly venue and card settlement', () => {
       expect(opened.ok, opened.error).toBe(true);
       const gathering = Object.values(readLeisureState(runtime.state.world)?.gatherings ?? {})[0]!;
       expect(gathering.game?.stakeCents).toBe(500);
+      // An immediate activity starts with its host already attending.
+      expect(gathering.attendees.map((attendee) => attendee.residentId)).toContain(host);
 
       // Stake above the initial capped rule is refused.
       const tooHigh = feature(
@@ -317,7 +319,7 @@ describe('leisure runtime: standing hourly venue and card settlement', () => {
       expect(tooHigh.ok).toBe(false);
       expect(String(tooHigh.error)).toContain('leisure:stake-above-cap');
 
-      for (const [index, id] of players.entries()) {
+      for (const [index, id] of players.slice(1).entries()) {
         const joined = feature(
           runtime,
           id,
@@ -452,4 +454,71 @@ describe('leisure runtime: standing hourly venue and card settlement', () => {
       runtime.close();
     }
   }, 180_000);
+
+  test('a card table settles automatically at endsAt and credits practice hours', () => {
+    const runtime = makeRuntime();
+    try {
+      const [host, guest] = adults(runtime);
+      expect(host).toBeDefined();
+      expect(guest).toBeDefined();
+      const placeId = 'county-market';
+      moveTo(runtime, host!, placeId);
+      moveTo(runtime, guest!, placeId);
+      ensureFunds(runtime, host!, 2_000);
+      ensureFunds(runtime, guest!, 2_000);
+      const startedAt = runtime.state.world.clock.now;
+      const opened = feature(
+        runtime,
+        host!,
+        'activity.open',
+        {
+          title: '傍晚牌局',
+          placeId,
+          durationMs: 2 * HOUR,
+          game: { stakeCents: 500 },
+        },
+        'auto-open',
+      );
+      expect(opened.ok, opened.error).toBe(true);
+      const gathering = Object.values(readLeisureState(runtime.state.world)?.gatherings ?? {})[0]!;
+      expect(gathering.attendees.map((attendee) => attendee.residentId)).toEqual([host]);
+      const joined = feature(
+        runtime,
+        guest!,
+        'activity.join',
+        { gatheringId: gathering.gatheringId },
+        'auto-join',
+      );
+      expect(joined.ok, joined.error).toBe(true);
+      const balancesBefore = {
+        [host!]: runtime.state.world.agents[host!]!.balance,
+        [guest!]: runtime.state.world.agents[guest!]!.balance,
+      };
+      const supplyBefore = runtime.state.world.moneySupply;
+      expect(runtime.state.world.activityTimeByAgent[host!]?.availableAt).toBe(gathering.endsAt);
+      expect(runtime.state.world.activityTimeByAgent[guest!]?.availableAt).toBe(gathering.endsAt);
+
+      const advanced = runtime.advanceTime(gathering.endsAt - startedAt, 'auto-advance-to-end');
+      expect(advanced.ok, advanced.error).toBe(true);
+      expect(runtime.state.world.clock.now).toBe(gathering.endsAt);
+      const settled = readLeisureState(runtime.state.world)?.gatherings[gathering.gatheringId];
+      expect(settled?.status).toBe('settled');
+      expect(settled?.result?.playedAt).toBe(gathering.endsAt);
+      expect(settled?.result?.players).toHaveLength(2);
+      const result = settled!.result!;
+      expect(result.players.reduce((sum, player) => sum + player.deltaCents, 0)).toBe(0);
+      for (const player of result.players) {
+        const before = balancesBefore[player.residentId as keyof typeof balancesBefore]!;
+        expect(runtime.state.world.agents[player.residentId]!.balance - before).toBe(
+          player.deltaCents,
+        );
+      }
+      expect(runtime.state.world.moneySupply).toBe(supplyBefore);
+      const gameHours = readLeisureState(runtime.state.world)?.gameHours ?? {};
+      expect(gameHours[host!]).toBe(1);
+      expect(gameHours[guest!]).toBe(1);
+    } finally {
+      runtime.close();
+    }
+  }, 90_000);
 });

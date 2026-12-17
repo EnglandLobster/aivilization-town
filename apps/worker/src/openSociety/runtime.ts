@@ -21,7 +21,12 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
-import { isLeisureFeatureOperation, runLeisureFeatureOperation } from './leisureFeatureOperations';
+import {
+  dueGatheringSettlements,
+  isLeisureFeatureOperation,
+  nextGatheringSettlementBoundary,
+  runLeisureFeatureOperation,
+} from './leisureFeatureOperations';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
 import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
 import { runRenqingFeatureOperation } from './renqing/renqingOperations';
@@ -1023,9 +1028,19 @@ export class OpenSocietyRuntime {
     this.reference = { inputs, value };
     return value;
   }
+  /** Material-backed housing replaced the legacy stock `housing build` command. */
+  private get hidesLegacyHousingBuild(): boolean {
+    return (
+      (this.manifest.enabledW3Features?.includes('development-permit-v1') ?? false) ||
+      (this.manifest.enabledW1Features?.includes('premises-capacity-v2') ?? false)
+    );
+  }
   /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
     const enabled = manifestEnabledFeatures(this.manifest);
+    const base = this.hidesLegacyHousingBuild
+      ? OPEN_SOCIETY_TOOLS.filter((tool) => tool.name !== 'world.build_housing')
+      : OPEN_SOCIETY_TOOLS;
     const gen2 = [
       ...(g2Enabled(this.manifest, 'agreements-v1') ? AGREEMENT_TOOLS : []),
       ...(g2Enabled(this.manifest, 'affordance-menu-v1') ? AFFORDANCE_TOOLS : []),
@@ -1035,9 +1050,7 @@ export class OpenSocietyRuntime {
           ? HABIT_TOOLS
           : []),
     ];
-    return enabled.length > 0
-      ? [...OPEN_SOCIETY_TOOLS, ...gen2, featureCommandToolFor(enabled)]
-      : OPEN_SOCIETY_TOOLS;
+    return enabled.length > 0 ? [...base, ...gen2, featureCommandToolFor(enabled)] : base;
   }
   discover(query = '') {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -1543,6 +1556,8 @@ export class OpenSocietyRuntime {
           request.name,
         );
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
+      if (definition.name === 'world.build_housing' && this.hidesLegacyHousingBuild)
+        throw new ToolRefusal('unknown-capability');
       // life-course-v2: what this resident may do in their own name (an infant nothing, a minor
       // everyday things), whoever asks: a wake, a habit, a body step or a menu handle.
       const incapable = capacityRefusal(
@@ -2533,6 +2548,8 @@ export class OpenSocietyRuntime {
       ) ?? requested,
       // appointments-v1: a departure, a start without an answer, or a start plus grace.
       nextAppointmentBoundary(working, this.manifest) ?? requested,
+      // gathering-v1: a card table settles at its end instant.
+      nextGatheringSettlementBoundary(working.world) ?? requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -2548,6 +2565,24 @@ export class OpenSocietyRuntime {
       for (const event of batch.worldEvents ?? []) events.push(event);
       working = apply(working, batch);
     };
+    const settleDueGatherings = () => {
+      if (!manifestEnabledFeatures(this.manifest).includes('gathering-v1')) return;
+      if (this.townDefinition.gen2?.activities === undefined) return;
+      for (const due of dueGatheringSettlements(working.world)) {
+        const outcome = runLeisureFeatureOperation('activity.play', {
+          state: working,
+          manifest: this.manifest,
+          definition: this.townDefinition,
+          actorId: due.actorId,
+          requestId: `leisure-settle-${due.gatheringId}-${working.world.clock.now}`,
+          payload: { gatheringId: due.gatheringId },
+        });
+        // A table with too few present players stays scheduled for a later manual settlement;
+        // the advance itself must still reach its requested instant.
+        if (outcome.kind === 'commit') appendEffects(outcome.effects);
+      }
+    };
+    settleDueGatherings();
     while (working.world.clock.now < target) {
       // The instant this iteration's cadences have already settled; W1 checkpoints enumerate the
       // boundaries in `(stepFrom, now]` so a step that jumps over one still runs it, once.
@@ -2582,6 +2617,8 @@ export class OpenSocietyRuntime {
           undefined,
           this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
         ) ?? target,
+        // gathering-v1: a card table settles exactly when its window ends.
+        nextGatheringSettlementBoundary(working.world) ?? target,
       );
       const due = programRunsDueAt(working.coordination, until);
       if (
@@ -2705,6 +2742,7 @@ export class OpenSocietyRuntime {
       appendEffects({ collectiveEvents: dueCollectives });
       const dueEffects = executeDuePrograms(working, this.manifest);
       appendEffects(dueEffects);
+      settleDueGatherings();
       if (until <= this.state.world.clock.now) throw new Error('advance-clock-stalled');
     }
     const advanceEffects = mergeProgramEffectsInOrder(initialEffects, batches);

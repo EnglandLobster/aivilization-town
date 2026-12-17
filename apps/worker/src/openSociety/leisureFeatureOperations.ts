@@ -14,7 +14,7 @@ import {
   type Obligation,
 } from '@aivilization/agreements';
 import type { Gathering } from '@aivilization/society';
-import { agreementSettlementEvent } from '@aivilization/world';
+import { agreementSettlementEvent, applyWorldEvent } from '@aivilization/world';
 import { yuanText } from './units/humanUnits';
 import {
   handleCancelGatheringCommand,
@@ -138,10 +138,32 @@ function activityOpen(context: FeatureOperationContext): FeatureOperationOutcome
     nextSequence: context.state.worldSequence + 1,
   });
   if (handled.status !== 'accepted') return refuse(handled.reason);
+  // An immediate activity starts with its host already attending: the host is here and idle,
+  // and opening an event is taking part in it, not standing outside an empty shell.
+  const opened = handled.value.gathering;
+  const now = context.state.world.clock.now;
+  let events = handled.events;
+  let gathering = opened;
+  if (opened.startsAt <= now) {
+    const afterOpen = handled.events.reduce(
+      (projection, event) => applyWorldEvent(projection, event),
+      context.state.world,
+    );
+    const joined = handleJoinGatheringCommand({
+      command: command(context, { gatheringId: opened.gatheringId }),
+      projection: afterOpen,
+      terms,
+      nextSequence: context.state.worldSequence + events.length + 1,
+    });
+    if (joined.status === 'accepted') {
+      events = [...events, ...joined.events];
+      gathering = joined.value.gathering;
+    }
+  }
   return commit(
     'feature.activity-open',
-    { worldEvents: sequenced(context, handled.events) },
-    { gathering: handled.value.gathering },
+    { worldEvents: sequenced(context, events) },
+    { gathering },
   );
 }
 
@@ -325,6 +347,50 @@ function activityPlay(context: FeatureOperationContext): FeatureOperationOutcome
       rule: leisureRulesOf(context.state.world),
     },
   );
+}
+
+/** The next instant a scheduled card table reaches its end and should settle. */
+export function nextGatheringSettlementBoundary(
+  world: FeatureOperationContext['state']['world'],
+): number | undefined {
+  const leisure = readLeisureState(world);
+  if (leisure === undefined) return undefined;
+  const now = world.clock.now;
+  let next: number | undefined;
+  for (const gathering of Object.values(leisure.gatherings)) {
+    if (gathering.status !== 'scheduled' || gathering.game === undefined) continue;
+    if (gathering.endsAt <= now) continue;
+    if (next === undefined || gathering.endsAt < next) next = gathering.endsAt;
+  }
+  return next;
+}
+
+/** Card tables whose end instant has arrived, with the first present attendee to settle them. */
+export function dueGatheringSettlements(
+  world: FeatureOperationContext['state']['world'],
+): readonly { readonly gatheringId: string; readonly actorId: string }[] {
+  const leisure = readLeisureState(world);
+  if (leisure === undefined) return [];
+  const now = world.clock.now;
+  const due: { readonly gatheringId: string; readonly actorId: string }[] = [];
+  for (const gathering of Object.values(leisure.gatherings).sort(
+    (left, right) =>
+      left.endsAt - right.endsAt || left.gatheringId.localeCompare(right.gatheringId, 'en'),
+  )) {
+    if (gathering.status !== 'scheduled' || gathering.game === undefined) continue;
+    if (gathering.endsAt > now || gathering.startsAt > now) continue;
+    const actorId = gathering.attendees.find((attendee) => {
+      if (attendee.leftAt !== undefined) return false;
+      const agent = world.agents[attendee.residentId];
+      return (
+        agent !== undefined &&
+        agent.locationId === gathering.placeId &&
+        world.transitByAgent?.[attendee.residentId] === undefined
+      );
+    })?.residentId;
+    if (actorId !== undefined) due.push({ gatheringId: gathering.gatheringId, actorId });
+  }
+  return due;
 }
 
 function activityLink(context: FeatureOperationContext): FeatureOperationOutcome {

@@ -333,6 +333,33 @@ describe('affordance handles', () => {
     }
   }, 60_000);
 
+  test('a county-g2 town hides the replaced world.build_housing from discovery and calls', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gen2-menu-'));
+    roots.push(dir);
+    const runtime = new OpenSocietyRuntime(
+      dir,
+      createTownManifest({ profile: 'county-g2', count: 150 }),
+    );
+    try {
+      const discovered = runtime.discover('build_housing').tools.map((tool) => tool.name);
+      expect(discovered).not.toContain('world.build_housing');
+      const actor = Object.keys(runtime.state.residents)
+        .sort()
+        .find((id) => legalCapacityOf(runtime.state, id) === 'full')!;
+      runtime.beginTurn(actor);
+      const refused = runtime.invoke(actor, {
+        name: 'world.build_housing',
+        arguments: {},
+        requestId: 'legacy-build',
+      });
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toBe('unknown-capability');
+      runtime.finishTurn(actor, { summary: 'legacy-build' });
+    } finally {
+      runtime.close();
+    }
+  }, 60_000);
+
   test('a bank-app handle deposits through the town bank in a county-g2 town', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gen2-menu-'));
     roots.push(dir);

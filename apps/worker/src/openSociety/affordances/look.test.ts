@@ -3,10 +3,18 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { newPropertyRecord, propertyParcelKey } from '@aivilization/premises';
+import {
+  w3PropertyStateOf,
+  writeOutworkByAgent,
+  writeW3PropertyProjection,
+  writeW4BankingState,
+} from '@aivilization/world';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { hasMindToWake, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { yuanText } from '../units/humanUnits';
+import { emptyMenuText } from './affordanceTools';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -26,6 +34,120 @@ const fresh = () => {
 };
 let seq = 0;
 const id = (prefix: string) => `${prefix}-${++seq}`;
+
+describe('breakpoint visibility and empty-menu facts', () => {
+  test('a teahouse visitor sees leisure actions on the first page', () => {
+    const runtime = fresh();
+    const actor = Object.keys(runtime.state.world.agents)
+      .sort()
+      .find((candidate) => legalCapacityOf(runtime.state, candidate) === 'full')!;
+    (runtime.state.world.agents as unknown as Record<string, { locationId: string | null }>)[
+      actor
+    ]!.locationId = 'county-teahouse';
+    runtime.beginTurn(actor);
+    const looked = runtime.invoke(actor, {
+      name: 'affordances.look',
+      arguments: {},
+      requestId: id('teahouse-look'),
+    });
+    expect(looked.ok, looked.error).toBe(true);
+    const menu = (looked.data as { menu: string[] }).menu;
+    expect(menu.some((line) => line.includes('在这里办免费活动'))).toBe(true);
+    expect(menu.some((line) => line.includes('在这里组一桌牌局'))).toBe(true);
+    runtime.finishTurn(actor, { summary: 'teahouse' });
+  });
+
+  test('an empty bank app names the reason instead of claiming the town has no bank', () => {
+    const runtime = fresh();
+    const minor = Object.keys(runtime.state.residents)
+      .sort()
+      .find(
+        (candidate) =>
+          legalCapacityOf(runtime.state, candidate) !== 'full' &&
+          hasMindToWake(runtime.state, candidate),
+      )!;
+    expect(minor).toBeDefined();
+    runtime.beginTurn(minor);
+    const looked = runtime.invoke(minor, {
+      name: 'affordances.look',
+      arguments: { app: '银行' },
+      requestId: id('bank-minor'),
+    });
+    expect(looked.ok, looked.error).toBe(true);
+    const data = looked.data as { menu: string[]; empty?: string };
+    expect(data.menu).toHaveLength(0);
+    expect(data.empty).toContain('未成年');
+    expect(data.empty).not.toContain('镇上没有银行');
+    runtime.finishTurn(minor, { summary: 'bank-minor' });
+  });
+
+  test('the empty bank text separates outwork, an active bank and a town with no bank', () => {
+    const runtime = fresh();
+    const actor = Object.keys(runtime.state.world.agents)
+      .sort()
+      .find((candidate) => legalCapacityOf(runtime.state, candidate) === 'full')!;
+    expect(actor).toBeDefined();
+    const noBankRecord = { ...runtime.state.world } as Record<string, unknown>;
+    delete noBankRecord.bank;
+    const noBank = noBankRecord as typeof runtime.state.world;
+    const context = (world: typeof runtime.state.world) => ({
+      state: { ...runtime.state, world },
+      actorId: actor,
+    });
+    const away = writeOutworkByAgent(noBank, {
+      [actor]: { agentId: actor, phase: 'working' } as never,
+    });
+    expect(emptyMenuText('银行', context(away))).toContain('外地务工');
+    const withBank = writeW4BankingState(noBank, {
+      banks: { 'county-bank': { status: 'active' } as never },
+      facilities: {},
+      insurance: {},
+      resolutions: {},
+    });
+    expect(emptyMenuText('银行', context(withBank))).toContain('没有你能办理的业务');
+    expect(emptyMenuText('银行', context(noBank))).toBe('镇上没有银行。');
+  });
+
+  test('a permit application line states the editable floor area range', () => {
+    const runtime = fresh();
+    const actor = Object.keys(runtime.state.world.agents)
+      .sort()
+      .find((candidate) => legalCapacityOf(runtime.state, candidate) === 'full')!;
+    const record = newPropertyRecord({
+      parcelId: 'parcel-grant-west-1',
+      rightKind: 'use-right',
+      holderId: actor,
+      at: 0,
+    });
+    const before = w3PropertyStateOf(runtime.state.world);
+    const world = writeW3PropertyProjection(runtime.state.world, {
+      ...before,
+      property: {
+        records: { ...(before.property?.records ?? {}), [record.propertyId]: record },
+        byParcel: {
+          ...(before.property?.byParcel ?? {}),
+          [propertyParcelKey(record.parcelId, record.rightKind)]: record.propertyId,
+        },
+        lastPrice: before.property?.lastPrice ?? {},
+      },
+    });
+    (runtime.state as unknown as { world: typeof world }).world = world;
+    runtime.beginTurn(actor);
+    const looked = runtime.invoke(actor, {
+      name: 'affordances.look',
+      arguments: { app: '政务', more: true },
+      requestId: id('permit-apply-area'),
+    });
+    expect(looked.ok, looked.error).toBe(true);
+    const line = (looked.data as { menu: string[] }).menu.find((entry) =>
+      entry.includes('申请建房开发许可（地块 parcel-grant-west-1'),
+    );
+    expect(line).toBeDefined();
+    expect(line).toContain('quantity=建筑面积');
+    expect(line).toContain('可自填');
+    runtime.finishTurn(actor, { summary: 'permit-area' });
+  });
+});
 
 describe('look paging and filters', () => {
   test('long menus return complete pages with shown/total/nextCursor and lose no line', () => {

@@ -133,7 +133,8 @@ export const leisureProvider: AffordanceProvider = {
           (gathering) =>
             gathering.placeId === placeId &&
             gathering.status !== 'cancelled' &&
-            gathering.endsAt > now,
+            (gathering.endsAt > now ||
+              (gathering.status === 'scheduled' && gathering.game !== undefined)),
         )
         .slice(0, 4);
       for (const gathering of gatherings) {

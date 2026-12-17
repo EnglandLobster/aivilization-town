@@ -447,10 +447,16 @@ export const GEN2_LEISURE_LOOPS: readonly Gen2LoopDefinition[] = [
       if (game === undefined || game.game?.stakeCents !== 500)
         return { ok: false, step: '核对牌局', reason: 'game-missing' };
       const gatheringId = game.gatheringId;
+      if (
+        !game.attendees.some(
+          (attendee) => attendee.residentId === host && attendee.leftAt === undefined,
+        )
+      )
+        return { ok: false, step: '庄家自动入场', reason: 'host-not-auto-joined' };
 
-      for (const player of players) {
+      for (const player of players.filter((id) => id !== host)) {
         const joined = await h.pickAndDo(player, {
-          step: `${player === host ? '庄家' : player} 加入牌局`,
+          step: `${player} 加入牌局`,
           more: true,
           match: /^参加活动「安庆麻将」/u,
         });

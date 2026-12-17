@@ -209,7 +209,6 @@ describe('sourcing facts and menu relevance', () => {
       expect(line).toBeDefined();
       expect(line).toContain('本地');
       expect(line).toContain('外地');
-      expect(line).toContain('从你现在的位置');
       const outsideHandle = /外地 \[(h[0-9a-z]{6})\]/u.exec(line!)?.[1];
       expect(outsideHandle).toBeDefined();
       const localHandle = /本地 \[(h[0-9a-z]{6})\]/u.exec(line!)?.[1];
@@ -228,6 +227,60 @@ describe('sourcing facts and menu relevance', () => {
       });
       expect(local.ok, local.error).toBe(true);
       runtime.finishTurn(buyer, { summary: 'shortage-handles' });
+    } finally {
+      runtime.close();
+    }
+  }, 60_000);
+
+  test('a shop owner sees the compact shortage row on the first organization page beside shop items', () => {
+    const runtime = makeRuntime();
+    try {
+      const owner = Object.values(runtime.state.world.enterprises)
+        .map((enterprise) => String(enterprise.ownerAgentId))
+        .find((id) => legalCapacityOf(runtime.state, id) === 'full');
+      expect(owner).toBeDefined();
+      const actor = owner!;
+      const agent = runtime.state.world.agents[actor] as unknown as {
+        locationId: string | null;
+        inventory: Record<string, number>;
+      };
+      agent.locationId = 'county-home-1';
+      agent.inventory = {};
+      const permits = w3PropertyStateOf(runtime.state.world).permits ?? {};
+      const world = writeW3PropertyProjection(runtime.state.world, {
+        ...w3PropertyStateOf(runtime.state.world),
+        permits: {
+          ...permits,
+          'permit-short-owner': {
+            version: 'development-permit-v1',
+            permitId: 'permit-short-owner',
+            parcelId: 'parcel-grant-west-1',
+            applicantId: actor,
+            workKind: 'new-build',
+            use: 'residential',
+            floorAreaSqm: 100,
+            heightM: 6,
+            status: 'granted',
+            authorityId: 'mayor',
+            decidedAt: 0,
+          },
+        },
+      });
+      (runtime.state as unknown as { world: typeof world }).world = world;
+      runtime.beginTurn(actor);
+      const look = runtime.invoke(actor, {
+        name: 'affordances.look',
+        arguments: { app: '组织', more: true },
+        requestId: 'short-owner-look',
+      });
+      expect(look.ok, look.error).toBe(true);
+      const data = look.data as { menu: string[]; shown: number };
+      expect(data.shown).toBeGreaterThan(1);
+      const line = data.menu.find((entry) => entry.includes('建材还不够，还缺'));
+      expect(line).toBeDefined();
+      expect(line!.length).toBeLessThan(350);
+      expect(data.menu.some((entry) => entry.startsWith('[') && entry !== line)).toBe(true);
+      runtime.finishTurn(actor, { summary: 'shortage-owner' });
     } finally {
       runtime.close();
     }

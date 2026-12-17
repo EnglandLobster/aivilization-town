@@ -188,13 +188,13 @@ function capabilityOf(
     const args = parsed(call.arguments);
     if (!isObject(args)) return undefined;
     if (call.name === 'org')
-      return toolCallCapability('town', JSON.stringify({ command: args.command }));
+      return toolCallCapability('town', JSON.stringify({ command: args.command }), true);
     const made = g2Call(call.name, args);
     if ('error' in made) return undefined;
-    const definition = residentAgentCapability(capabilityFunctionName(made.name));
+    const definition = residentAgentCapability(capabilityFunctionName(made.name), true);
     return { name: made.name, mutates: definition?.mutates ?? made.name !== 'affordances.look' };
   }
-  return toolCallCapability(call.name, call.arguments);
+  return toolCallCapability(call.name, call.arguments, gen2);
 }
 
 /** Readable place names this wake's context mentions (standing, travel, appointments). */

@@ -45,6 +45,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     compactTokens: 160_000,
     hardLimitTokens: 220_000,
     softCompactTokens: 120_000,
+    softCompactLowTokens: 60_000,
     tailTokens: 12_000,
     toolSoftCompactChars: 260,
   });
@@ -56,6 +57,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
       AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
       AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
       AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '60000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '24000',
       AIVILIZATION_RESIDENT_TAIL_TOKENS: '8000',
       AIVILIZATION_RESIDENT_TOOL_SOFT_COMPACT_CHARS: '400',
     },
@@ -65,6 +67,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     compactTokens: 80_000,
     hardLimitTokens: 110_000,
     softCompactTokens: 60_000,
+    softCompactLowTokens: 24_000,
     tailTokens: 8_000,
     toolSoftCompactChars: 400,
   });
@@ -73,6 +76,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     compactTokens: 80_000,
     hardLimitTokens: 110_000,
     softCompactTokens: 60_000,
+    softCompactLowTokens: 24_000,
     tailTokens: 8_000,
     toolSoftCompactChars: 400,
   });
@@ -124,7 +128,18 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
   expect(describeResidentDriver(customRatio)).toMatchObject({
     compactTokens: 100_000,
     softCompactTokens: 75_000,
+    softCompactLowTokens: 37_500,
   });
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      {
+        ...base,
+        AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '60000',
+        AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '70000',
+      },
+    ),
+  ).toThrow(/SOFT_COMPACT_LOW_TOKENS/u);
   expect(() =>
     resolveResidentDriver(
       { model: 'qwen', endpoint: 'http://a.test/v1' },

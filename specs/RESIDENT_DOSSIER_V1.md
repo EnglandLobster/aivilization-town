@@ -8,8 +8,10 @@
 2026-12-16 起所有档位默认走同一套参数化管线：接续对话 + 原地三级软压缩（`continuing-v1`，`residentAgent.ts` /
 `softCompaction.ts`）。阈值全部由配置/环境变量给出，不再写死 8k/16k，默认适配大上下文模型（1M 窗：1 级水位
 120k = 75% × compactTokens，2 级 `COMPACT_TOKENS` 160k，3 级硬上限 `HARD_LIMIT_TOKENS` 220k，保留近原样尾部
-`TAIL_TOKENS` 12k；128k 窗部署例：上下文 128k、compact 80k、hard 110k）。1 级在请求过水位时把较早的臃肿工具
-结果原地软压缩（字符阈值 `TOOL_SOFT_COMPACT_CHARS`，默认 260）；2 级到 `COMPACT_TOKENS` 时先写笔记本/刷新记忆
+`TAIL_TOKENS` 12k；128k 窗部署例：上下文 128k、compact 80k、hard 110k）。1 级水位以下每个请求只追加（跨醒来的动态
+信息全部在末尾 user 消息），消息前缀逐字节稳定；请求到达水位时把较早的臃肿工具结果**一次批量**原地软压缩到低水位
+（`SOFT_COMPACT_LOW_TOKENS`，默认 50% × 软水位；字符阈值 `TOOL_SOFT_COMPACT_CHARS`，默认 260），之后继续只追加，
+不再每步/每次醒来改一条旧结果破坏整段 KV 前缀；2 级到 `COMPACT_TOKENS` 时先写笔记本/刷新记忆
 或交接，折叠较早回合、保留 `TAIL_TOKENS` 内的近原样尾部，并在**同一对话**中继续；3 级硬上限与供应商上下文溢出
 仍作安全兜底。静态系统提示与工具表跨居民/记忆开关逐字节不变，居民动态内容只放后面的消息；开场按六层生活中心
 组织（共享前缀 → 身份背景 → 长期记忆/近期摘要 → 接续记录 → 相关人物场景 → 最新事件），超大工具结果到达即带
@@ -18,15 +20,16 @@
 `dossier-v1` 保留为**历史兼容模式**：仅用于旧档（如 lr32 的 `dossier-v1` 档案）的只读回放、`replay-bench` 与
 `fork-at`，其档案/提示词/行为和字节完全不变。新镇和默认驱动走统一接续对话路径，不启用 `dossier-v1`。
 
-| 读法            | 给谁                     | 一次醒来读什么                                                                                       |
-| --------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `continuing-v1` | 所有模型档（默认）       | 一段接续对话：静态前缀 + 镇参考 + 开场全量上下文，以后每次醒来追加差异；到达阈值后原地软压缩并继续 |
-| `dossier-v1`    | 历史兼容（旧档回放/分叉） | 一组有界请求：共享前缀 + 档案 + 醒来段 + 这次醒来自己的步骤；醒来结束全部丢弃                        |
+| 读法            | 给谁                      | 一次醒来读什么                                                                                     |
+| --------------- | ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `continuing-v1` | 所有模型档（默认）        | 一段接续对话：静态前缀 + 镇参考 + 开场全量上下文，以后每次醒来追加差异；到达阈值后原地软压缩并继续 |
+| `dossier-v1`    | 历史兼容（旧档回放/分叉） | 一组有界请求：共享前缀 + 档案 + 醒来段 + 这次醒来自己的步骤；醒来结束全部丢弃                      |
 
 - 选择：运行设置，不进世界状态。`AIVILIZATION_RESIDENT_PROMPT_POLICY=dossier-v1` 仅让旧档回放按有界档案走；档位文件
   （`--brain-tiers FILE`）仍可读旧档的 `"promptPolicies"`，但新镇默认 `continuing-v1`。
 - 阈值环境变量（前缀 `AIVILIZATION_RESIDENT_`）：`CONTEXT_WINDOW_TOKENS`（默认 1000000）、`COMPACT_TOKENS`
   （默认 160000）、`HARD_LIMIT_TOKENS`（默认 220000）、`SOFT_COMPACT_TOKENS`（默认 75% × COMPACT_TOKENS）、
+  `SOFT_COMPACT_LOW_TOKENS`（默认 50% × SOFT_COMPACT_TOKENS）、
   `TAIL_TOKENS`（默认 12000）、`TOOL_SOFT_COMPACT_CHARS`（默认 260）；约束为
   `soft ≤ compact < hard ≤ contextWindow`。这些参数需要 `continuing-v1`（`dossier-v1` 是历史兼容，拒绝混用）。
 - 旧的 `DossierBudget`（`DossierBudget`，环境变量前缀 `AIVILIZATION_RESIDENT_`）仍只服务历史兼容 `dossier-v1`：

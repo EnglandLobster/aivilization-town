@@ -89,11 +89,15 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * prompt (and tools), the town reference and the full bounded context; every later wake appends
  * one message (the time, why they woke, and a structural diff of the context they were last given).
  * The static prefix stays byte-identical for the provider's prompt cache. The unified three-level
- * soft compaction pipeline applies to every model tier, tuned only by parameters: level 1 shortens
- * older bulky tool results in place at the soft watermark; level 2 at the compaction threshold
- * flushes memory/handoff, folds earlier turns, keeps the newest turns within `tailTokens` nearly
- * verbatim and continues the SAME conversation from refreshed context; level 3 is the hard-limit
- * and provider-overflow guardrail (falling back to reopening a new conversation with the handoff).
+ * soft compaction pipeline applies to every model tier, tuned only by parameters: below the soft
+ * watermark every request only appends (all cross-wake dynamic facts are in the trailing wake
+ * user message), so the message prefix stays byte-stable across steps and wakes; at the soft
+ * watermark level 1 shortens older bulky tool results in ONE batch down to a lower watermark, so
+ * the next requests append again until the soft watermark is crossed another time; level 2 at the
+ * compaction threshold flushes memory/handoff, folds earlier turns, keeps the newest turns within
+ * `tailTokens` nearly verbatim and continues the SAME conversation from refreshed context; level 3
+ * is the hard-limit and provider-overflow guardrail (falling back to reopening a new conversation
+ * with the handoff).
  * `dossier-v1` remains only as a historical-compatibility mode for old archives. The conversation
  * is a private file per resident (`residentConversation.ts`),
  * saved after each completed tool step; a cut-off wake keeps its opening and completed steps, drops
@@ -125,6 +129,12 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000;
 export const DEFAULT_TAIL_TOKENS = 12_000;
 /** Level-1 tool-result soft-compaction watermark, below the level-2 compaction threshold. */
 export const DEFAULT_SOFT_COMPACT_RATIO = 0.75;
+/**
+ * When level 1 triggers at its watermark it batch-compacts down to this fraction of the watermark.
+ * The headroom is what keeps the following requests append-only (and their prefix cached) instead
+ * of rewriting one more old tool result on every step/wake.
+ */
+export const DEFAULT_SOFT_COMPACT_LOW_RATIO = 0.5;
 /** What the fresh opening of a compacted conversation says about the in-place fold. */
 const COMPACTION_IN_PLACE_NOTE =
   "EARLIER CONVERSATION COMPACTED IN PLACE: older tool results were shortened and earlier turns were folded into the refreshed context and memory above. The most recent turns of this same conversation follow verbatim; continue from here. Your notebook, memory and the town's records remain; use memory_search / memory_read (or the town's queries) for the original authorized records when you need details.";
@@ -159,6 +169,12 @@ export type ResidentAgentDriverOptions = {
   readonly contextWindowTokens?: number;
   /** Level-1 in-place tool-result compaction watermark in prompt tokens (default 75% of compactTokens). */
   readonly softCompactTokens?: number;
+  /**
+   * Low watermark level 1 batch-compacts down to when the request reaches `softCompactTokens`
+   * (default 50% of `softCompactTokens`); requests stay append-only until the soft watermark is
+   * crossed again.
+   */
+  readonly softCompactLowTokens?: number;
   /** Near-verbatim conversation tail kept across an in-place compaction, in tokens (default 12,000). */
   readonly tailTokens?: number;
   /** A tool result longer than this many characters is softly compacted in place (default 260). */
@@ -274,6 +290,8 @@ function wakeStart(input: {
     };
   }
   const held = heldRecordSources(continued.messages, continued.heldCalls);
+  // Every cross-wake dynamic fact (time, reason, status, diff, reference changes, memory suffix,
+  // notes) lives in this one new trailing user message and never touches earlier messages.
   // A reference not read when the conversation opened arrives here whole, as new lines.
   const changed =
     reference !== undefined && reference.digest !== continued.lastReference?.digest
@@ -345,6 +363,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     Math.max(1, Math.floor(compactTokens * DEFAULT_SOFT_COMPACT_RATIO));
   if (softCompactTokens > compactTokens)
     throw new Error('softCompactTokens must not exceed compactTokens');
+  const softCompactLowTokens =
+    options.softCompactLowTokens ??
+    Math.max(1, Math.floor(softCompactTokens * DEFAULT_SOFT_COMPACT_LOW_RATIO));
+  if (softCompactLowTokens > softCompactTokens)
+    throw new Error('softCompactLowTokens must not exceed softCompactTokens');
   const tailTokens = options.tailTokens ?? options.memoryBudget?.tailTokens ?? DEFAULT_TAIL_TOKENS;
   const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
@@ -549,15 +572,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             ...(toolSet === undefined ? {} : { toolSet }),
             ...(memorySession === undefined ? {} : { memory: memorySession }),
             ...(compactionPrompt === undefined ? {} : { closingPrompt: compactionPrompt }),
-            // Level 1: before a request crosses the soft-compaction watermark, bulky earlier tool
-            // results are shortened in place, oldest first; system prefix, opening and newest
-            // step stay untouched. The wake loop's messages are mutated so the compaction is
-            // saved with the conversation and holds for later requests.
+            // Level 1: only when a request reaches the soft-compaction watermark, older bulky
+            // tool results are shortened in place, oldest first, in ONE batch down to the low
+            // watermark; system prefix, opening and newest step stay untouched. Below the
+            // watermark this never mutates the messages, so every request is an append-only
+            // extension of the last one and its byte prefix stays cacheable. The wake loop's
+            // messages are mutated so the compaction is saved with the conversation.
             fit: (current) => {
               if (estimateRequestTokens(current, toolsStatic) >= softCompactTokens) {
                 const result = softCompactOldToolResults(current, {
                   thresholdChars: toolSoftCompactChars,
-                  tokenBudget: softCompactTokens,
+                  tokenBudget: softCompactLowTokens,
                   tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
                 });
                 softCompactedToolResults += result.compacted;

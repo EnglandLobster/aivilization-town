@@ -16,12 +16,17 @@ import type {
   ChatCompletionRequest,
   ChatMessage,
 } from '@aivilization/llm';
-import { createResidentAgentDriver, loadResidentConversation } from './residentAgent';
+import {
+  createResidentAgentDriver,
+  DEFAULT_SOFT_COMPACT_LOW_RATIO,
+  loadResidentConversation,
+} from './residentAgent';
 import { saveResidentConversation } from './residentConversation';
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
 import type { ResidentMemoryHook } from './memory/compactionHook';
 import type { WorkingMemory } from './memory/workingMemory';
-import { SOFT_COMPACTED_SUFFIX } from './softCompaction';
+import { estimateRequestTokens, SOFT_COMPACTED_SUFFIX } from './softCompaction';
+import { estimateTokens } from './brainInput/tokens';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -106,6 +111,16 @@ const wakeOf = (turnId: string, ctx: Record<string, unknown>) => ({
 });
 const toolMessagesOf = (messages: readonly ChatMessage[]) =>
   messages.filter((m): m is Extract<ChatMessage, { role: 'tool' }> => m.role === 'tool');
+/** Indices of requests that do not begin with the previous request's exact message bytes. */
+function prefixBreaks(requests: readonly Sent[]): number[] {
+  const breaks: number[] = [];
+  for (let i = 1; i < requests.length; i++) {
+    const before = requests[i - 1]!.messages;
+    const now = requests[i]!.messages.slice(0, before.length);
+    if (JSON.stringify(now) !== JSON.stringify(before)) breaks.push(i);
+  }
+  return breaks;
+}
 
 test('level 1: older bulky tool results are softly compacted in place at the configured watermark and char threshold; system/opening/newest step stay untouched and no extra town calls happen', async () => {
   const big = 'x'.repeat(400);
@@ -176,6 +191,74 @@ test('level 1: older bulky tool results are softly compacted in place at the con
       SOFT_COMPACTED_SUFFIX,
     ),
   ).toBe(false);
+});
+
+test('level 1 hysteresis: below the soft watermark requests only append; crossing it batch-compacts once down to the low watermark, and the next requests and wake keep the exact byte prefix', async () => {
+  const probe = scripted([say('probe')]);
+  const probeDir = directory();
+  await createResidentAgentDriver({
+    connection,
+    client: probe.client,
+    model: 'm',
+    directory: probeDir,
+    townReference: false,
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+  }).run(wakeOf('turn-probe', context()));
+  const first = probe.requests[0]!;
+  const baseTokens = estimateRequestTokens(first.messages, first.tools);
+  const big = 'x'.repeat(20_000);
+  const sample = JSON.stringify(okResult({ here: 'market', id: 'record-1', big }));
+  const resultCost = 4 + estimateTokens(sample);
+  const softCompactTokens = baseTokens + 5 * resultCost;
+  const lowWatermark = Math.max(1, Math.floor(softCompactTokens * DEFAULT_SOFT_COMPACT_LOW_RATIO));
+
+  const dir = directory();
+  const steps: Step[] = [
+    ...Array.from({ length: 5 }, () => say(null, [call('city_observe', { view: 'self' })])),
+    say('完成。'),
+    say(null, [call('city_observe', { view: 'self' })]),
+    say('第二段。'),
+  ];
+  const provider = scripted(steps, 10);
+  let invocations = 0;
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    townReference: false,
+    invoke: () => {
+      invocations++;
+      return Promise.resolve(okResult({ here: 'market', id: `record-${invocations}`, big }));
+    },
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+    softCompactTokens,
+  });
+  await driver.run(wakeOf('turn-1', context()));
+  await driver.run(wakeOf('turn-2', context({ simulationTime: 2_000 })));
+
+  const requests = provider.requests;
+  const compactedCount = (messages: readonly ChatMessage[]) =>
+    toolMessagesOf(messages).filter((m) => m.content.endsWith(SOFT_COMPACTED_SUFFIX)).length;
+  const trigger = requests.findIndex((request) => compactedCount(request.messages) > 0);
+  expect(trigger).toBeGreaterThan(0);
+  // One batch at the watermark, not one old result per request: at the trigger request more
+  // than one old result is shortened and the request estimate is back at the low watermark.
+  expect(compactedCount(requests[trigger]!.messages)).toBeGreaterThan(1);
+  expect(
+    estimateRequestTokens(requests[trigger]!.messages, requests[trigger]!.tools),
+  ).toBeLessThanOrEqual(lowWatermark);
+  // Before the trigger every request is an append-only extension (no break); the single batch
+  // trigger is the only break in the whole run, including the next wake. No further step or
+  // wake rewrites an earlier message.
+  expect(prefixBreaks(requests)).toEqual([trigger]);
+  const saved = loadResidentConversation(dir)!;
+  const lastRequest = requests.at(-1)!.messages;
+  expect(saved.messages.slice(0, lastRequest.length)).toEqual(lastRequest);
 });
 
 test('immediate compaction: an oversized tool result is compacted on arrival with its record references kept, without waiting for a watermark', async () => {
@@ -404,6 +487,68 @@ test('resident-memory-v2 adapter: flush before compaction, reload disk memory af
   await driver.run(wakeOf('turn-2', context({ simulationTime: 2_000 })));
   const wakeMessage = String(provider.requests[3]!.messages.at(-1)?.content);
   expect(wakeMessage).toContain('CONT E2 through 1');
+});
+
+test('prefix byte stability across wakes: dynamic wake facts and reference changes are appended only in the trailing user message', async () => {
+  const dir = directory();
+  const referenceText = (tax: number) =>
+    `TOWN REFERENCE (town-reference-v1)\nTAX ${tax}%\nPLACES: market.`;
+  const texts = [referenceText(1), referenceText(2), referenceText(2)];
+  let reads = 0;
+  const provider = scripted(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('第一段。'),
+      say('第二段。'),
+      say('第三段。'),
+    ],
+    10,
+  );
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    invoke: () => Promise.resolve(okResult({ here: 'market', id: 'rec', fine: true })),
+    loadTownReference: () => {
+      const text = texts[Math.min(reads++, texts.length - 1)]!;
+      return Promise.resolve({
+        version: 'town-reference-v1',
+        digest: `digest-${text}`,
+        text,
+      });
+    },
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+    softCompactTokens: 9_000_000,
+  });
+  await driver.run(wakeOf('turn-1', context({ self: { balance: 1 } })));
+  await driver.run(wakeOf('turn-2', context({ simulationTime: 2_000, self: { balance: 2 } })));
+  await driver.run(wakeOf('turn-3', context({ simulationTime: 3_000, self: { balance: 2 } })));
+  const requests = provider.requests;
+  expect(prefixBreaks(requests)).toEqual([]);
+  // Every request after the first begins with the previous request's exact serialized bytes.
+  for (let i = 1; i < requests.length; i++)
+    expect(JSON.stringify(requests[i]!.messages.slice(0, requests[i - 1]!.messages.length))).toBe(
+      JSON.stringify(requests[i - 1]!.messages),
+    );
+  // The second wake's dynamic facts (changed balance, changed reference lines) appear only in
+  // its trailing user message; no earlier message was touched to insert them.
+  const wake2 = requests.find((request) =>
+    String(request.messages.at(-1)?.content).includes('simulationTime 2000'),
+  )!;
+  const beforeWake2 = wake2.messages.slice(0, -1);
+  expect(JSON.stringify(beforeWake2)).not.toContain('self.balance 2');
+  expect(JSON.stringify(beforeWake2)).not.toContain('TAX 2%');
+  const wake2Text = String(wake2.messages.at(-1)?.content);
+  expect(wake2Text).toContain('self.balance 2');
+  expect(wake2Text).toContain('- TAX 1%\n+ TAX 2%');
+  // The static system prompt and tools stay byte-identical from the first request to the last.
+  expect(JSON.stringify(requests.at(-1)!.messages[0])).toBe(
+    JSON.stringify(requests[0]!.messages[0]),
+  );
+  expect(JSON.stringify(requests.at(-1)!.tools)).toBe(JSON.stringify(requests[0]!.tools));
 });
 
 test('historical compatibility: a saved conversation marked compactNext still opens a new conversation with reason compaction', async () => {

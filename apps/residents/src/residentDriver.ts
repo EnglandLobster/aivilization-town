@@ -17,6 +17,7 @@ import {
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   DEFAULT_HARD_LIMIT_TOKENS,
+  DEFAULT_SOFT_COMPACT_LOW_RATIO,
   DEFAULT_SOFT_COMPACT_RATIO,
   DEFAULT_TAIL_TOKENS,
   REASONING_ACROSS_WAKES,
@@ -66,6 +67,8 @@ export type ResidentDriverConfig =
       readonly contextWindowTokens?: number;
       /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
       readonly softCompactTokens?: number;
+      /** Level-1 batch-compaction low watermark; default 50% of softCompactTokens. */
+      readonly softCompactLowTokens?: number;
       /** Near-verbatim conversation tail kept across an in-place compaction, in tokens. */
       readonly tailTokens?: number;
       /** Tool results longer than this many characters are softly compacted in place. */
@@ -231,6 +234,10 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS,
     'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
   );
+  const softCompactLowTokens = positive(
+    env.AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS,
+    'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS',
+  );
   const tailTokens = positive(
     env.AIVILIZATION_RESIDENT_TAIL_TOKENS,
     'AIVILIZATION_RESIDENT_TAIL_TOKENS',
@@ -260,6 +267,7 @@ export function resolveResidentDriver(
   if (
     (contextWindowTokens !== undefined ||
       softCompactTokens !== undefined ||
+      softCompactLowTokens !== undefined ||
       tailTokens !== undefined ||
       toolSoftCompactChars !== undefined) &&
     promptPolicy === 'dossier-v1'
@@ -281,6 +289,12 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS must not exceed AIVILIZATION_RESIDENT_COMPACT_TOKENS',
     );
+  const effectiveSoft =
+    softCompactTokens ?? Math.max(1, Math.floor(effectiveCompact * DEFAULT_SOFT_COMPACT_RATIO));
+  if (softCompactLowTokens !== undefined && softCompactLowTokens > effectiveSoft)
+    throw new Error(
+      'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
+    );
   return {
     kind,
     model: model!,
@@ -289,6 +303,7 @@ export function resolveResidentDriver(
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
     ...(softCompactTokens === undefined ? {} : { softCompactTokens }),
+    ...(softCompactLowTokens === undefined ? {} : { softCompactLowTokens }),
     ...(tailTokens === undefined ? {} : { tailTokens }),
     ...(toolSoftCompactChars === undefined ? {} : { toolSoftCompactChars }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
@@ -493,6 +508,20 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
               (config.compactTokens ?? DEFAULT_COMPACT_TOKENS) * DEFAULT_SOFT_COMPACT_RATIO,
             ),
           ),
+        softCompactLowTokens:
+          config.softCompactLowTokens ??
+          Math.max(
+            1,
+            Math.floor(
+              (config.softCompactTokens ??
+                Math.max(
+                  1,
+                  Math.floor(
+                    (config.compactTokens ?? DEFAULT_COMPACT_TOKENS) * DEFAULT_SOFT_COMPACT_RATIO,
+                  ),
+                )) * DEFAULT_SOFT_COMPACT_LOW_RATIO,
+            ),
+          ),
         tailTokens: config.tailTokens ?? DEFAULT_TAIL_TOKENS,
         toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
         reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
@@ -551,6 +580,9 @@ export function createResidentDriver(
       ...(config.softCompactTokens === undefined
         ? {}
         : { softCompactTokens: config.softCompactTokens }),
+      ...(config.softCompactLowTokens === undefined
+        ? {}
+        : { softCompactLowTokens: config.softCompactLowTokens }),
       ...(config.tailTokens === undefined ? {} : { tailTokens: config.tailTokens }),
       ...(config.toolSoftCompactChars === undefined
         ? {}

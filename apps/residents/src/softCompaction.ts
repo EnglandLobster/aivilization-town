@@ -118,7 +118,8 @@ export function estimateRequestTokens(messages: readonly ChatMessage[], tools: u
 /**
  * Level 1: shorten bulky tool results of earlier steps in place, oldest first, leaving the system
  * prefix, the opening and the newest assistant step untouched. `messages` is mutated in place.
- * When `tokenBudget` is given, stops as soon as the request estimate is back under it.
+ * Called once per crossing of the soft watermark with the low-watermark `tokenBudget`; stops as
+ * soon as the request estimate is back at or under it, so the following requests append only.
  */
 export function softCompactOldToolResults(
   messages: ChatMessage[],

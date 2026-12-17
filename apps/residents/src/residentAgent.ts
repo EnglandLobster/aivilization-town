@@ -19,8 +19,11 @@ import {
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
   RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  residentAgentGen2Opening,
+  residentAgentGen2Wake,
   residentAgentUserMessage,
   residentAgentWakeMessage,
+  type ResidentAgentGen2Memory,
 } from './residentAgentPrompt';
 import { estimateTokens } from './brainInput/tokens';
 import { memoryHookFor, type ResidentMemoryHook } from './memory/compactionHook';
@@ -58,14 +61,15 @@ import {
   CONTEXT_OVERFLOW_REOPENED_NOTE,
   CONVERSATION_UNREADABLE_NOTE,
   conversationAfterCutOff,
-  conversationOpenReason,
   cutOffNote,
   inFlightConversation,
   pendingCutOff,
+  planConversation,
   readResidentConversation,
   RESIDENT_CONVERSATION_VERSION,
   saveResidentConversation,
   type ConversationKey,
+  type ConversationOpenReason,
   type ResidentConversation,
   type TownReferenceText,
   withoutReasoning,
@@ -253,13 +257,15 @@ function wakeStart(input: {
   readonly task: string | undefined;
   /** memory-continuity-v1: what a new conversation opens with, and what a later wake adds. */
   readonly memory?: { readonly opening: string; readonly wake: string };
+  /** Gen2 continuing-v1: clean bounded Chinese opening/wake instead of raw reference and JSON. */
+  readonly gen2?: { readonly memory?: ResidentAgentGen2Memory };
   readonly system: string;
 }): {
   readonly messages: ChatMessage[];
   readonly opening: string | undefined;
   readonly deliveredCards: Readonly<Record<string, string>>;
 } {
-  const { continued, context, reference, notes, task, memory } = input;
+  const { continued, context, reference, notes, task, memory, gen2 } = input;
   const cards = personCardsOf(context);
   const shown = continued?.deliveredCards ?? {};
   const deliveredCards = {
@@ -269,14 +275,25 @@ function wakeStart(input: {
   if (continued === undefined) {
     // With memory, layer 3 (long-term memory and recent summary) sits between identity and the
     // bounded current scene; the last handoff is memory's newest entry, not a context field.
-    const userMessage =
-      memory === undefined
-        ? residentAgentUserMessage(context, task)
-        : residentAgentUserMessage(withoutHandoff(context), task, memory.opening);
+    // Gen2 opens with the clean bounded Chinese dossier/wake brief: the static rules are in the
+    // shared gen2 system prompt and the full town reference is omitted from personal messages.
     const opening =
-      notes.length === 0
-        ? userMessage
-        : `${userMessage}\n\n${notes.map((n) => `NOTE: ${n}`).join('\n')}`;
+      gen2 !== undefined
+        ? residentAgentGen2Opening({
+            context,
+            ...(task === undefined ? {} : { task }),
+            notes,
+            ...(gen2.memory === undefined ? {} : { memory: gen2.memory }),
+          })
+        : (() => {
+            const userMessage =
+              memory === undefined
+                ? residentAgentUserMessage(context, task)
+                : residentAgentUserMessage(withoutHandoff(context), task, memory.opening);
+            return notes.length === 0
+              ? userMessage
+              : `${userMessage}\n\n${notes.map((n) => `NOTE: ${n}`).join('\n')}`;
+          })();
     return {
       opening,
       deliveredCards,
@@ -284,52 +301,70 @@ function wakeStart(input: {
         { role: 'system', content: input.system },
         {
           role: 'user',
-          content: reference === undefined ? opening : `${reference.text}\n\n${opening}`,
+          content:
+            gen2 !== undefined
+              ? opening
+              : reference === undefined
+                ? opening
+                : `${reference.text}\n\n${opening}`,
         },
       ],
     };
   }
-  const held = heldRecordSources(continued.messages, continued.heldCalls);
   // Every cross-wake dynamic fact (time, reason, status, diff, reference changes, memory suffix,
   // notes) lives in this one new trailing user message and never touches earlier messages.
   // A reference not read when the conversation opened arrives here whole, as new lines.
-  const changed =
-    reference !== undefined && reference.digest !== continued.lastReference?.digest
-      ? reference
-      : undefined;
   const changes = standingChanges(continued.lastContext, context);
-  const header = statusHeader(context);
-  const fresh = cards.filter((card) => shown[card.id] !== cardDigest(card));
-  const people = personCardsText(fresh, cards.length - fresh.length);
-  const reply = replyWakeOf(context);
-  const wakeMessage = residentAgentWakeMessage({
-    simulationTime: context.simulationTime,
-    revision: context.revision,
-    wakeReason: context.wakeReason,
-    ...(header === undefined ? {} : { header }),
-    standingChanges: changes,
-    ...(people === undefined ? {} : { people }),
-    ...(reply === undefined ? {} : { reply }),
-    ...(typeof context.previousWakeNote === 'string' && context.previousWakeNote !== ''
-      ? { previousWakeNote: context.previousWakeNote }
-      : {}),
-    ...(context.clock === undefined ? {} : { clock: context.clock }),
-    // Records of calls whose results the conversation holds are left out of both sides, so the
-    // diff (still checked exact on what it covers) neither adds nor removes them.
-    changes: renderContextDiff(
-      diffContext(
-        withoutHeldRecords(continued.lastContext, held),
-        withoutHeldRecords(context, held),
-        NOT_DIFFED,
+  let wakeMessage: string;
+  if (gen2 !== undefined) {
+    wakeMessage = residentAgentGen2Wake({
+      context,
+      ...(task === undefined ? {} : { task }),
+      notes,
+      standingChanges: changes,
+      ...(gen2.memory === undefined ? {} : { memory: gen2.memory }),
+    });
+  } else {
+    const held = heldRecordSources(continued.messages, continued.heldCalls);
+    const changed =
+      reference !== undefined && reference.digest !== continued.lastReference?.digest
+        ? reference
+        : undefined;
+    const header = statusHeader(context);
+    const fresh = cards.filter((card) => shown[card.id] !== cardDigest(card));
+    const people = personCardsText(fresh, cards.length - fresh.length);
+    const reply = replyWakeOf(context);
+    wakeMessage = residentAgentWakeMessage({
+      simulationTime: context.simulationTime,
+      revision: context.revision,
+      wakeReason: context.wakeReason,
+      ...(header === undefined ? {} : { header }),
+      standingChanges: changes,
+      ...(people === undefined ? {} : { people }),
+      ...(reply === undefined ? {} : { reply }),
+      ...(typeof context.previousWakeNote === 'string' && context.previousWakeNote !== ''
+        ? { previousWakeNote: context.previousWakeNote }
+        : {}),
+      ...(context.clock === undefined ? {} : { clock: context.clock }),
+      // Records of calls whose results the conversation holds are left out of both sides, so the
+      // diff (still checked exact on what it covers) neither adds nor removes them.
+      changes: renderContextDiff(
+        diffContext(
+          withoutHeldRecords(continued.lastContext, held),
+          withoutHeldRecords(context, held),
+          NOT_DIFFED,
+        ),
       ),
-    ),
-    heldRecords: newHeldRecords(continued.lastContext, context, held),
-    ...(changed === undefined
-      ? {}
-      : { referenceChanges: referenceChanges(continued.lastReference?.text ?? '', changed.text) }),
-    notes,
-    ...(task === undefined ? {} : { task }),
-  });
+      heldRecords: newHeldRecords(continued.lastContext, context, held),
+      ...(changed === undefined
+        ? {}
+        : {
+            referenceChanges: referenceChanges(continued.lastReference?.text ?? '', changed.text),
+          }),
+      notes,
+      ...(task === undefined ? {} : { task }),
+    });
+  }
   return {
     opening: undefined,
     deliveredCards,
@@ -337,7 +372,12 @@ function wakeStart(input: {
       ...continued.messages,
       {
         role: 'user',
-        content: memory === undefined ? wakeMessage : `${wakeMessage}\n${memory.wake}`,
+        content:
+          gen2 !== undefined
+            ? wakeMessage
+            : memory === undefined
+              ? wakeMessage
+              : `${wakeMessage}\n${memory.wake}`,
       },
     ],
   };
@@ -414,7 +454,23 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
-      const memory = memoryHook?.load(options.directory);
+      const plan = planConversation(saved, key, {
+        contextWindowTokens,
+        hardLimitTokens,
+        softCompactTokens,
+      });
+      let openReason: ConversationOpenReason | undefined =
+        quarantined === undefined ? plan.openReason : 'unreadable';
+      let continued = quarantined === undefined ? plan.continued : undefined;
+      let modelSwitchTrace = plan.modelSwitch;
+      let memory = memoryHook?.load(options.directory);
+      // A forced model-switch reset reloads the latest append-only persistent memory from disk
+      // before opening anew; the previous wake's handoff is already in the context and memory.
+      if (quarantined === undefined && plan.resetReason !== undefined && memoryHook !== undefined) {
+        memory = memoryHook.load(options.directory);
+        if (modelSwitchTrace !== undefined)
+          modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
+      }
       const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
       const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
       const toolsStatic = residentAgentToolsFor(
@@ -433,9 +489,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           { code: 'AIVILIZATION_CONVERSATION_QUARANTINED' },
         );
       const interrupted = pendingCutOff(saved);
-      let openReason =
-        quarantined === undefined ? conversationOpenReason(saved, key) : 'unreadable';
-      let continued = openReason === undefined ? saved : undefined;
       // The saved conversation, when the provider found it too large before this wake's first
       // step; the wake then runs in a new conversation.
       let overflowed: { readonly id: string; readonly error: string | undefined } | undefined;
@@ -445,6 +498,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let deliveredCards: Readonly<Record<string, string>> = {};
       let startIndex = 0;
       let softCompactedToolResults = 0;
+      let softCompactNextTokens = softCompactTokens;
       saveResidentConversation(
         options.directory,
         inFlightConversation(saved, key, input.turnId, interrupted),
@@ -482,6 +536,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               memoryThrough:
                 kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
             }),
+        // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
+        // watermark; absent (old files) means trigger at softCompactTokens.
+        ...(softCompactNextTokens > softCompactTokens ? { softCompactNextTokens } : {}),
       });
       // Completed tool steps of this wake within the first `end` messages.
       const stepsUpTo = (end: number) =>
@@ -500,8 +557,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       for (;;) {
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
+        softCompactNextTokens = continued?.softCompactNextTokens ?? softCompactTokens;
         notes = [
           ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
+          ...(plan.resetNote === undefined || continued !== undefined ? [] : [plan.resetNote]),
           ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
           ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
         ];
@@ -515,12 +574,33 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 through: continued?.memoryThrough,
               };
         const memoryMessagesForWake =
-          memory === undefined || memoryHook === undefined || reading === undefined
+          toolSet === 'gen2' ||
+          memory === undefined ||
+          memoryHook === undefined ||
+          reading === undefined
             ? undefined
             : {
                 opening: memoryHook.newConversationOpening(memory, reading),
                 wake: memoryHook.continuedWakeSuffix(memory, reading),
               };
+        const gen2MemoryState: ResidentAgentGen2Memory = {
+          ...(memory === undefined ? {} : { memory }),
+          ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
+          ...(reading === undefined
+            ? {}
+            : {
+                seq: reading.seq,
+                ...(reading.through === undefined ? {} : { through: reading.through }),
+              }),
+        };
+        const gen2 =
+          toolSet === 'gen2'
+            ? {
+                ...(memory === undefined && memoryHook === undefined
+                  ? {}
+                  : { memory: gen2MemoryState }),
+              }
+            : undefined;
         const compactionPrompt =
           memory === undefined || memoryHook === undefined || reading === undefined
             ? undefined
@@ -533,6 +613,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           task: options.task,
           system,
           ...(memoryMessagesForWake === undefined ? {} : { memory: memoryMessagesForWake }),
+          ...(gen2 === undefined ? {} : { gen2 }),
         }));
         startIndex = continued === undefined ? 0 : continued.messages.length;
         const memorySession =
@@ -579,13 +660,24 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             // extension of the last one and its byte prefix stays cacheable. The wake loop's
             // messages are mutated so the compaction is saved with the conversation.
             fit: (current) => {
-              if (estimateRequestTokens(current, toolsStatic) >= softCompactTokens) {
+              const estimate = estimateRequestTokens(current, toolsStatic);
+              if (estimate >= softCompactNextTokens) {
                 const result = softCompactOldToolResults(current, {
                   thresholdChars: toolSoftCompactChars,
                   tokenBudget: softCompactLowTokens,
                   tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
                 });
                 softCompactedToolResults += result.compacted;
+                const after = estimateRequestTokens(current, toolsStatic);
+                const headroom = Math.max(1, softCompactTokens - softCompactLowTokens);
+                // A normal batch that reached the low watermark resets to the soft watermark.
+                // If the uncompactable floor is still above the soft watermark (or no candidate
+                // could be compacted), wait for one headroom of new content before another
+                // batch, so a newly produced single result is not rewritten every step.
+                softCompactNextTokens =
+                  after > softCompactTokens || result.compacted === 0
+                    ? after + headroom
+                    : softCompactTokens;
               }
               return current;
             },
@@ -668,8 +760,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         startIndex,
         tools: wake.tools,
         openedWith:
-          continued === undefined && reference !== undefined && opening !== undefined
-            ? { reference, opening }
+          continued === undefined && opening !== undefined
+            ? toolSet === 'gen2'
+              ? { opening }
+              : reference === undefined
+                ? null
+                : { reference, opening }
             : null,
       });
       // memory-continuity-v1 / adapter: the wake becomes an episode; a closing reply is the new
@@ -748,19 +844,53 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               ? context.previousHandoff
               : undefined;
         const refreshedMemory =
-          state !== undefined && memoryHook !== undefined && readingForCompaction !== undefined
+          toolSet !== 'gen2' &&
+          state !== undefined &&
+          memoryHook !== undefined &&
+          readingForCompaction !== undefined
             ? memoryHook.compactionOpening(state, readingForCompaction)
             : undefined;
-        const openingParts = [
-          residentAgentUserMessage(withoutHandoff(context), options.task, refreshedMemory),
-          COMPACTION_IN_PLACE_NOTE,
-        ];
-        if (memoryHook === undefined && handoffBefore !== undefined)
-          openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
-        if (notes.length > 0) openingParts.push(notes.map((note) => `NOTE: ${note}`).join('\n'));
-        const openingText = openingParts.join('\n\n');
+        let openingText: string;
+        if (toolSet === 'gen2') {
+          const compactedGen2Memory: ResidentAgentGen2Memory = {
+            ...(state === undefined ? {} : { memory: state }),
+            ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
+            ...(readingForCompaction === undefined
+              ? {}
+              : {
+                  seq: readingForCompaction.seq,
+                  ...(readingForCompaction.through === undefined
+                    ? {}
+                    : { through: readingForCompaction.through }),
+                }),
+          };
+          const openingParts = [
+            residentAgentGen2Opening({
+              context,
+              ...(options.task === undefined ? {} : { task: options.task }),
+              notes,
+              memory: compactedGen2Memory,
+              compacted: true,
+            }),
+            COMPACTION_IN_PLACE_NOTE,
+          ];
+          if (memoryHook === undefined && handoffBefore !== undefined)
+            openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
+          openingText = openingParts.join('\n\n');
+        } else {
+          const openingParts = [
+            residentAgentUserMessage(withoutHandoff(context), options.task, refreshedMemory),
+            COMPACTION_IN_PLACE_NOTE,
+          ];
+          if (memoryHook === undefined && handoffBefore !== undefined)
+            openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
+          if (notes.length > 0) openingParts.push(notes.map((note) => `NOTE: ${note}`).join('\n'));
+          openingText = openingParts.join('\n\n');
+        }
         const compactedOpening =
-          reference === undefined ? openingText : `${reference.text}\n\n${openingText}`;
+          toolSet === 'gen2' || reference === undefined
+            ? openingText
+            : `${reference.text}\n\n${openingText}`;
         const tailOffset = 2;
         const remappedCalls: HeldCall[] = [];
         for (const call of [...(continued?.heldCalls ?? []), ...wake.heldCalls]) {
@@ -779,6 +909,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const compactedSizeTokens = estimateRequestTokens(keptForFile, toolsStatic);
         const memoryThroughForConversation =
           memoryEpisodeSeq ?? (memory === undefined ? undefined : memory.nextSeq);
+        const compactedHeadroom = Math.max(1, softCompactTokens - softCompactLowTokens);
         const compactedConversation: ResidentConversation = {
           version: RESIDENT_CONVERSATION_VERSION,
           id: conversationId,
@@ -794,6 +925,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(memoryThroughForConversation === undefined
             ? {}
             : { memoryThrough: memoryThroughForConversation }),
+          // The refreshed opening + verbatim tail can still sit above the soft watermark (the
+          // static reference/tools alone may); wait one headroom before re-running level 1.
+          ...(compactedSizeTokens > softCompactTokens
+            ? { softCompactNextTokens: compactedSizeTokens + compactedHeadroom }
+            : {}),
         };
         saveResidentConversation(options.directory, compactedConversation);
         compactionTrace = {
@@ -887,6 +1023,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           sizeTokens,
           compactNext,
           ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
+          ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
           ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
           ...(handoff === undefined ? {} : { handoff }),
           ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),

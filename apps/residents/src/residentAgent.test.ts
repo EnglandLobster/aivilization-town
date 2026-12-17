@@ -1920,3 +1920,253 @@ test('near the step guardrail the wake states the fact and asks for the handoff 
   expect(notice).toContain('schedule_wait');
   expect(t.trace()).toMatchObject({ end: 'waiting' });
 });
+
+test('model switch: a compatible standard chat history and shared memory continue, provider-private reasoning is stripped, and one model-switch trace event is recorded', async () => {
+  const directory = join(tempDir(), 'agent', 'r1');
+  const firstProvider = scripted([
+    { role: 'assistant', content: '第一段。', reasoningContent: 'model-a-private-reasoning' },
+  ]);
+  const first = await createResidentAgentDriver({
+    connection,
+    client: firstProvider.client,
+    model: 'model-a',
+    directory,
+    townReference: false,
+    memory: 'memory-continuity-v1',
+  }).run({
+    actorId: 'r1',
+    turnId: 'turn-1',
+    context: context(),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(first.summary).toBe('第一段。');
+  const savedA = loadResidentConversation(directory)!;
+  expect(savedA).toMatchObject({ id: 'conversation-turn-1', model: 'model-a', wakes: 1 });
+  expect(
+    savedA.messages.some(
+      (message) =>
+        message.role === 'assistant' && message.reasoningContent === 'model-a-private-reasoning',
+    ),
+  ).toBe(true);
+
+  const secondProvider = scripted([say('第二段。'), say('第三段。')]);
+  const runOnB = (turnId: string, simulationTime: number, previousHandoff?: string) =>
+    createResidentAgentDriver({
+      connection,
+      client: secondProvider.client,
+      model: 'model-b',
+      directory,
+      townReference: false,
+      memory: 'memory-continuity-v1',
+    }).run({
+      actorId: 'r1',
+      turnId,
+      context: context(40, {
+        simulationTime,
+        ...(previousHandoff === undefined ? {} : { previousHandoff }),
+      }),
+      signal: new AbortController().signal,
+      invoke: () => Promise.reject(new Error('unused')),
+    });
+  const second = await runOnB('turn-2', 2_000, first.summary);
+  const continuedRequest = secondProvider.requests[0]!;
+  expect(continuedRequest.messages[0]).toEqual({
+    role: 'system',
+    content: RESIDENT_AGENT_SYSTEM_PROMPT,
+  });
+  expect(
+    continuedRequest.messages.some(
+      (message) => message.role === 'assistant' && message.content === '第一段。',
+    ),
+  ).toBe(true);
+  expect(
+    continuedRequest.messages.some(
+      (message) => message.role === 'assistant' && message.reasoningContent !== undefined,
+    ),
+  ).toBe(false);
+  expect(String(continuedRequest.messages.at(-1)?.content)).toContain('MEMORY: this wake is E2.');
+  const savedB = loadResidentConversation(directory)!;
+  expect(savedB).toMatchObject({ id: 'conversation-turn-1', model: 'model-b', wakes: 2 });
+  expect(
+    savedB.messages.some(
+      (message) => message.role === 'assistant' && message.content === '第一段。',
+    ),
+  ).toBe(true);
+  const trace2 = JSON.parse(readFileSync(join(directory, 'turn-2.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect(trace2).toMatchObject({
+    model: 'model-b',
+    conversation: {
+      id: 'conversation-turn-1',
+      opened: null,
+      modelSwitch: {
+        event: 'model-switch',
+        from: 'model-a',
+        to: 'model-b',
+        action: 'continued',
+        strippedProviderPrivateFields: true,
+      },
+    },
+    memory: { through: 1 },
+  });
+  const trace1 = JSON.parse(readFileSync(join(directory, 'turn-1.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect((trace1.conversation as Record<string, unknown>).modelSwitch).toBeUndefined();
+
+  await runOnB('turn-3', 3_000, second.summary);
+  const trace3 = JSON.parse(readFileSync(join(directory, 'turn-3.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect((trace3.conversation as Record<string, unknown>).modelSwitch).toBeUndefined();
+});
+
+test('model switch window shrink: the old conversation is handed off into persistent memory and a new conversation opens with it', async () => {
+  const directory = join(tempDir(), 'agent', 'r1');
+  const firstProvider = scripted([say('第一次的交接：我要去市场进货。')], 900);
+  const first = await createResidentAgentDriver({
+    connection,
+    client: firstProvider.client,
+    model: 'large-model',
+    directory,
+    townReference: false,
+    memory: 'memory-continuity-v1',
+    compactTokens: 100_000,
+    hardLimitTokens: 110_000,
+    contextWindowTokens: 120_000,
+  }).run({
+    actorId: 'r1',
+    turnId: 'turn-1',
+    context: context(),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(first.summary).toBe('第一次的交接：我要去市场进货。');
+  expect(loadResidentConversation(directory)!.sizeTokens).toBeGreaterThanOrEqual(900);
+
+  const secondProvider = scripted([say('新窗口继续。')]);
+  const second = await createResidentAgentDriver({
+    connection,
+    client: secondProvider.client,
+    model: 'small-model',
+    directory,
+    townReference: false,
+    memory: 'memory-continuity-v1',
+    compactTokens: 800,
+    hardLimitTokens: 900,
+    contextWindowTokens: 1_000,
+  }).run({
+    actorId: 'r1',
+    turnId: 'turn-2',
+    context: context(40, {
+      simulationTime: 2_000,
+      previousHandoff: first.summary,
+    }),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(second).toMatchObject({ status: 'completed', summary: '新窗口继续。' });
+  const opening = secondProvider.requests[0]!;
+  expect(opening.messages).toHaveLength(2);
+  const openingText = String(opening.messages[1]?.content);
+  expect(openingText).toContain(
+    'NOTE: your previous conversation was opened with another model and is larger than the new model',
+  );
+  expect(openingText).toContain('第一次的交接：我要去市场进货。');
+  expect(openingText).toContain('MEMORY: this wake is E2.');
+  const saved = loadResidentConversation(directory)!;
+  expect(saved).toMatchObject({
+    id: 'conversation-turn-2',
+    model: 'small-model',
+    wakes: 1,
+    compactNext: false,
+  });
+  const trace = JSON.parse(readFileSync(join(directory, 'turn-2.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect(trace).toMatchObject({
+    conversation: {
+      id: 'conversation-turn-2',
+      opened: 'model-changed',
+      startIndex: 0,
+      modelSwitch: {
+        event: 'model-switch',
+        from: 'large-model',
+        to: 'small-model',
+        action: 'reopened',
+        reason: 'window-shrink',
+        persistentMemoryReloaded: true,
+      },
+    },
+  });
+});
+
+test('model switch protocol mismatch: a non-standard saved message format resets safely with the handoff preserved', async () => {
+  const directory = join(tempDir(), 'agent', 'r1');
+  const firstProvider = scripted([say('旧模型交接。')]);
+  await createResidentAgentDriver({
+    connection,
+    client: firstProvider.client,
+    model: 'model-a',
+    directory,
+    townReference: false,
+  }).run({
+    actorId: 'r1',
+    turnId: 'turn-1',
+    context: context(),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  const saved = loadResidentConversation(directory)!;
+  writeFileSync(
+    residentConversationPath(directory),
+    JSON.stringify({
+      ...saved,
+      messages: [...saved.messages, { role: 'developer', content: 'provider-specific-message' }],
+    }),
+  );
+  const secondProvider = scripted([say('重新开场。')]);
+  const result = await createResidentAgentDriver({
+    connection,
+    client: secondProvider.client,
+    model: 'model-b',
+    directory,
+    townReference: false,
+  }).run({
+    actorId: 'r1',
+    turnId: 'turn-2',
+    context: context(40, { simulationTime: 2_000, previousHandoff: '旧模型交接。' }),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(result).toMatchObject({ status: 'completed', summary: '重新开场。' });
+  const opening = secondProvider.requests[0]!;
+  expect(opening.messages).toHaveLength(2);
+  expect(String(opening.messages[1]?.content)).toContain(
+    'NOTE: your previous conversation was opened with another model and is not in the standard cross-model chat format',
+  );
+  expect(String(opening.messages[1]?.content)).toContain('"previousHandoff":"旧模型交接。"');
+  const trace = JSON.parse(readFileSync(join(directory, 'turn-2.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect(trace).toMatchObject({
+    conversation: {
+      id: 'conversation-turn-2',
+      opened: 'model-changed',
+      modelSwitch: {
+        event: 'model-switch',
+        from: 'model-a',
+        to: 'model-b',
+        action: 'reopened',
+        reason: 'protocol-incompatible',
+      },
+    },
+  });
+});

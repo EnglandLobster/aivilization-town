@@ -1,4 +1,11 @@
 import { createHash } from 'node:crypto';
+import { renderDossierV2, renderWake } from './brainInput/dossier';
+import { cutToTokens } from './brainInput/tokens';
+import {
+  RESIDENT_MEMORY_V2_VERSION,
+  todayJotTexts,
+  type WorkingMemory,
+} from './memory/workingMemory';
 import { identityBrief, personCardsOf, personCardsText, statusHeader } from './residentAgentBrief';
 import { RESIDENT_AGENT_TOOLS, toolAreas } from './residentAgentTools';
 
@@ -222,4 +229,168 @@ export function residentAgentWakeMessage(input: {
       : []),
     ...(input.task === undefined ? [] : [input.task]),
   ].join('\n');
+}
+
+/**
+ * Gen2 (`toolSet === 'gen2'`) continuing-v1 briefs: the generation-2 resident already has the
+ * shared static rules in the system prompt and inspects places, menus, recipes and offices on
+ * demand with the gen2 tools. A new conversation therefore opens with the clean, bounded Chinese
+ * dossier and wake brief (handles included) instead of an 18k-character town reference and a raw
+ * JSON dump of the whole context; a later wake appends a compact Chinese update instead of a raw
+ * JSON diff. Non-gen2 towns keep the original opening and wake message bytes unchanged.
+ */
+const GEN2_OPENING_DOSSIER_TOKENS = 2_400;
+const GEN2_OPENING_WAKE_TOKENS = 1_000;
+const GEN2_WAKE_TOKENS = 1_000;
+const GEN2_MEMORY_DOSSIER_TOKENS = 2_400;
+const GEN2_WAKE_PERCEPTION_TOKENS = 260;
+const GEN2_MEMORY_BLOCK =
+  /^【(?:我|上次停在|今天记下的|见到某人|有约要履行|到了某地|心事到点|想起旧事|此刻想起)】/u;
+
+export type ResidentAgentGen2Memory = {
+  readonly memory?: WorkingMemory;
+  readonly policy?: string;
+  readonly seq?: number;
+  readonly through?: number;
+};
+
+function gen2ClockOf(context: Readonly<Record<string, unknown>>) {
+  const clock = context.clock;
+  const now =
+    clock !== null &&
+    typeof clock === 'object' &&
+    typeof (clock as { nowMs?: unknown }).nowMs === 'number'
+      ? (clock as { nowMs: number }).nowMs
+      : undefined;
+  const dayLengthMs =
+    clock !== null &&
+    typeof clock === 'object' &&
+    typeof (clock as { dayLengthMs?: unknown }).dayLengthMs === 'number' &&
+    (clock as { dayLengthMs: number }).dayLengthMs > 0
+      ? (clock as { dayLengthMs: number }).dayLengthMs
+      : 86_400_000;
+  const at =
+    typeof context.simulationTime === 'number'
+      ? context.simulationTime
+      : now !== undefined
+        ? now
+        : 0;
+  return { at, dayLengthMs };
+}
+
+function gen2TodayJots(
+  context: Readonly<Record<string, unknown>>,
+  memory: WorkingMemory | undefined,
+): readonly string[] | undefined {
+  if (memory === undefined) return undefined;
+  return todayJotTexts(memory, gen2ClockOf(context));
+}
+
+/** Scenario-relevant memory blocks and current perception from the clean dossier. */
+function gen2DossierParts(
+  context: Readonly<Record<string, unknown>>,
+  memory: WorkingMemory | undefined,
+): { readonly memory: string; readonly perception: string } {
+  const todayJots = gen2TodayJots(context, memory);
+  const dossier = renderDossierV2(context, GEN2_MEMORY_DOSSIER_TOKENS, {
+    ...(memory === undefined ? {} : { memory }),
+    ...(todayJots === undefined ? {} : { todayJots }),
+  });
+  const blocks = dossier.text.split('\n\n');
+  const memoryText = blocks.filter((block) => GEN2_MEMORY_BLOCK.test(block)).join('\n\n');
+  const perception = blocks.find((block) => block.startsWith('【此刻感知】'));
+  return {
+    memory: memoryText,
+    perception:
+      perception === undefined ? '' : cutToTokens(perception, GEN2_WAKE_PERCEPTION_TOKENS),
+  };
+}
+
+function gen2MemoryNote(
+  input: ResidentAgentGen2Memory | undefined,
+  mode: 'opening' | 'wake' | 'compacted',
+): string | undefined {
+  const memory = input?.memory;
+  if (memory === undefined) return undefined;
+  const latest = memory.episodes.at(-1)?.seq ?? 0;
+  const seq = input?.seq ?? memory.nextSeq;
+  const v2 = input?.policy === RESIDENT_MEMORY_V2_VERSION;
+  const how = v2
+    ? 'remember 记下原话，经历与四块（我、人、门道、心事）按此刻场景列在上方；原文用 recall 查。'
+    : '相关记忆按此刻场景列在上方；需要原文可查询记忆。';
+  if (mode === 'opening') return `【记忆】本次醒来是 E${seq}；${how}记忆是你自己的，不是镇上记录。`;
+  if (mode === 'compacted')
+    return `【记忆】记忆已从磁盘刷新，本对话保留到 E${latest}${seq === undefined ? '' : `；下一次醒来是 E${seq}`}。${how}记忆是你自己的，不是镇上记录。`;
+  const through = input?.through;
+  const missed =
+    through === undefined
+      ? []
+      : memory.episodes
+          .filter((episode) => episode.seq > through)
+          .slice(-4)
+          .map(
+            (episode) =>
+              `[E${episode.seq}]${episode.atLabel === undefined ? '' : ` ${episode.atLabel}`}：${cutToTokens(episode.text.replace(/\s*\n+\s*/gu, ' / ').trim(), 80)}`,
+          );
+  return [
+    `【记忆】本次醒来是 E${seq}；${how}记忆是你自己的，不是镇上记录。`,
+    ...(missed.length === 0 ? [] : [`【你不在本对话时活的经历】\n${missed.join('\n')}`]),
+  ].join('\n\n');
+}
+
+/** Gen2 new-conversation (and level-2 compacted) opening: clean bounded Chinese dossier + wake. */
+export function residentAgentGen2Opening(input: {
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly task?: string;
+  readonly notes?: readonly string[];
+  readonly memory?: ResidentAgentGen2Memory;
+  /** `compacted` says the memory was reloaded after level-2 compaction in place. */
+  readonly compacted?: boolean;
+}): string {
+  const context = input.context;
+  const memory = input.memory?.memory;
+  const todayJots = gen2TodayJots(context, memory);
+  const dossier = renderDossierV2(context, GEN2_OPENING_DOSSIER_TOKENS, {
+    ...(memory === undefined ? {} : { memory }),
+    ...(todayJots === undefined ? {} : { todayJots }),
+  });
+  const wake = renderWake(context, GEN2_OPENING_WAKE_TOKENS);
+  const note = gen2MemoryNote(input.memory, input.compacted === true ? 'compacted' : 'opening');
+  return [
+    dossier.text,
+    wake.text,
+    ...(note === undefined ? [] : [note]),
+    ...(input.notes ?? []).map((entry) => `NOTE: ${entry}`),
+    input.task ?? FREE_ACTIVITY_TASK,
+  ]
+    .filter((part) => part.trim() !== '')
+    .join('\n\n');
+}
+
+/** Gen2 continued-wake update: bounded Chinese status, perception, wake, handles and memory. */
+export function residentAgentGen2Wake(input: {
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly task?: string;
+  readonly notes?: readonly string[];
+  readonly standingChanges?: readonly string[];
+  readonly memory?: ResidentAgentGen2Memory;
+}): string {
+  const context = input.context;
+  const header = statusHeader(context);
+  const wake = renderWake(context, GEN2_WAKE_TOKENS);
+  const parts = gen2DossierParts(context, input.memory?.memory);
+  const standing = input.standingChanges ?? [];
+  const note = gen2MemoryNote(input.memory, 'wake');
+  return [
+    ...(header === undefined ? [] : [`【此刻的你】\n${header}`]),
+    ...(standing.length === 0 ? [] : [`【身份、工作或家里的变化】\n${standing.join('\n')}`]),
+    wake.text,
+    ...(parts.perception === '' ? [] : [parts.perception]),
+    ...(parts.memory.trim() === '' ? [] : [parts.memory]),
+    ...(note === undefined ? [] : [note]),
+    ...(input.notes ?? []).map((entry) => `NOTE: ${entry}`),
+    ...(input.task === undefined ? [] : [input.task]),
+  ]
+    .filter((part) => part.trim() !== '')
+    .join('\n\n');
 }

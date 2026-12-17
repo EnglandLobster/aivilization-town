@@ -36,8 +36,8 @@ export function traceMessages(input: {
   readonly messages: readonly ChatMessage[];
   readonly startIndex: number;
   readonly tools: ReadonlyMap<number, ToolTrace>;
-  /** The opening without the reference, when this wake opened a conversation with one. */
-  readonly openedWith: { readonly reference: TownReferenceText; readonly opening: string } | null;
+  /** The opening (and reference when one led it), when this wake opened a conversation. */
+  readonly openedWith: { readonly reference?: TownReferenceText; readonly opening: string } | null;
 }) {
   return input.messages.slice(input.startIndex).map((message, offset) => {
     const index = input.startIndex + offset;
@@ -45,7 +45,9 @@ export function traceMessages(input: {
     if (index === 1 && input.openedWith !== null)
       return {
         role: 'user',
-        townReference: input.openedWith.reference.digest,
+        ...(input.openedWith.reference === undefined
+          ? {}
+          : { townReference: input.openedWith.reference.digest }),
         content: input.openedWith.opening,
       };
     if (message.role === 'tool') {

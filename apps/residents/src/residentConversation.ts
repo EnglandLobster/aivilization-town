@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChatMessage } from '@aivilization/llm';
+import type { ChatAssistantMessage, ChatMessage } from '@aivilization/llm';
 import type { HeldCall } from './conversationRecords';
 import { replaceFileDurably } from './durableFile';
 
@@ -57,6 +57,11 @@ export type ResidentConversation = {
   readonly interrupted?: ConversationCutOff;
   /** memory-continuity-v1: the last memory entry (E<seq>) this conversation holds. */
   readonly memoryThrough?: number;
+  /**
+   * Level-1 batch compaction's next trigger in prompt tokens when the uncompactable floor stayed
+   * above the soft watermark. Absent: trigger at `softCompactTokens` (all older files).
+   */
+  readonly softCompactNextTokens?: number;
 };
 export type ConversationCutOff = {
   readonly turnId: string;
@@ -73,7 +78,7 @@ export type ConversationKey = {
   readonly model: string;
   readonly townReference: 'on' | 'off';
 };
-type ConversationOpenReason =
+export type ConversationOpenReason =
   | 'first'
   | 'compaction'
   /** The provider found the saved conversation larger than the model's context. */
@@ -81,6 +86,7 @@ type ConversationOpenReason =
   /** The saved conversation file could not be read and was moved aside. */
   | 'unreadable'
   | 'prompt-changed'
+  /** A model change forced a safe reopen: incompatible protocol or smaller window. */
   | 'model-changed'
   | 'reference-setting-changed';
 
@@ -179,9 +185,203 @@ export function conversationOpenReason(
   if (saved.compactNext) return 'compaction';
   if (saved.driverVersion !== key.driverVersion || saved.promptSha256 !== key.promptSha256)
     return 'prompt-changed';
-  if (saved.model !== key.model) return 'model-changed';
+  // A different model is not by itself a reason to discard the standard OpenAI message history;
+  // planConversation checks protocol compatibility and the new model's window before continuing.
   if (saved.townReference !== key.townReference) return 'reference-setting-changed';
   return undefined;
+}
+
+/** Context-window limits of the driver a wake is about to run on. */
+export type ConversationLimits = {
+  readonly hardLimitTokens: number;
+  readonly contextWindowTokens: number;
+  /** Level-1 trigger the new driver starts from; a model switch drops the old debounce. */
+  readonly softCompactTokens: number;
+};
+/** One trace-level record of a model switch, written once on the wake that crosses models. */
+export type ModelSwitchTrace = {
+  readonly event: 'model-switch';
+  readonly from: string;
+  readonly to: string;
+  readonly action: 'continued' | 'reopened';
+  readonly reason?: string;
+  readonly strippedProviderPrivateFields: boolean;
+  readonly persistentMemoryReloaded?: boolean;
+};
+export type ConversationPlan = {
+  readonly openReason?: ConversationOpenReason;
+  readonly continued?: ResidentConversation;
+  readonly modelSwitch?: ModelSwitchTrace;
+  readonly resetReason?: 'protocol-incompatible' | 'window-shrink';
+  readonly resetNote?: string;
+};
+
+const STANDARD_MESSAGE_KEYS: Readonly<Record<ChatMessage['role'], ReadonlySet<string>>> = {
+  system: new Set(['role', 'content']),
+  user: new Set(['role', 'content']),
+  tool: new Set(['role', 'content', 'toolCallId']),
+  assistant: new Set(['role', 'content', 'toolCalls', 'reasoningContent']),
+};
+
+/**
+ * Rebuilds saved messages in the standardized OpenAI chat format (system/user/assistant/tool with
+ * tool_calls and tool_call_id), dropping any provider-private keys. Returns undefined when a
+ * message cannot be expressed in that format, so a model switch can reset safely instead of
+ * sending an incompatible history. `stripProviderPrivateFields` also removes reasoningContent,
+ * which belongs to the previous provider (e.g. DeepSeek thinking mode) and is not portable.
+ */
+export function standardizeConversationMessages(
+  messages: readonly unknown[],
+  options: { readonly stripProviderPrivateFields?: boolean } = {},
+):
+  | { readonly messages: ChatMessage[]; readonly strippedProviderPrivateFields: boolean }
+  | undefined {
+  const strip = options.stripProviderPrivateFields === true;
+  let stripped = false;
+  const out: ChatMessage[] = [];
+  for (const raw of messages) {
+    if (!isRecord(raw)) return undefined;
+    const role = raw.role;
+    if (role !== 'system' && role !== 'user' && role !== 'tool' && role !== 'assistant')
+      return undefined;
+    if (Object.keys(raw).some((key) => !STANDARD_MESSAGE_KEYS[role].has(key))) stripped = true;
+    if (role === 'system' || role === 'user') {
+      if (typeof raw.content !== 'string') return undefined;
+      out.push({ role, content: raw.content });
+      continue;
+    }
+    if (role === 'tool') {
+      if (typeof raw.toolCallId !== 'string' || typeof raw.content !== 'string') return undefined;
+      out.push({ role: 'tool', toolCallId: raw.toolCallId, content: raw.content });
+      continue;
+    }
+    if (role === 'assistant') {
+      if (raw.content !== null && typeof raw.content !== 'string') return undefined;
+      let toolCalls: ChatAssistantMessage['toolCalls'];
+      if (raw.toolCalls !== undefined) {
+        if (!Array.isArray(raw.toolCalls)) return undefined;
+        const calls: { readonly id: string; readonly name: string; readonly arguments: string }[] =
+          [];
+        for (const call of raw.toolCalls) {
+          if (
+            !isRecord(call) ||
+            typeof call.id !== 'string' ||
+            typeof call.name !== 'string' ||
+            typeof call.arguments !== 'string'
+          )
+            return undefined;
+          if (
+            Object.keys(call).some((key) => key !== 'id' && key !== 'name' && key !== 'arguments')
+          )
+            stripped = true;
+          calls.push({ id: call.id, name: call.name, arguments: call.arguments });
+        }
+        toolCalls = calls;
+      }
+      const reasoning = raw.reasoningContent;
+      if (reasoning !== undefined && typeof reasoning !== 'string') stripped = true;
+      const message: ChatAssistantMessage = {
+        role: 'assistant',
+        content: raw.content,
+        ...(toolCalls === undefined ? {} : { toolCalls }),
+        ...(!strip && typeof reasoning === 'string' ? { reasoningContent: reasoning } : {}),
+      };
+      if (strip && typeof reasoning === 'string') stripped = true;
+      out.push(message);
+      continue;
+    }
+    return undefined;
+  }
+  return { messages: out, strippedProviderPrivateFields: stripped };
+}
+
+export const MODEL_SWITCH_WINDOW_REOPENED_NOTE =
+  "your previous conversation was opened with another model and is larger than the new model's hard limit or context window, so it was handed off and this wake opens a new one with the full context, your latest persistent memory and your last handoff (previousHandoff). The earlier conversation is not in this prompt; your notebook and the town's records remain.";
+export const MODEL_SWITCH_PROTOCOL_REOPENED_NOTE =
+  "your previous conversation was opened with another model and is not in the standard cross-model chat format, so it was handed off and this wake opens a new one with the full context, your latest persistent memory and your last handoff (previousHandoff). The earlier conversation is not in this prompt; your notebook and the town's records remain.";
+
+/**
+ * What the next wake does with the saved conversation: continue it (the standard cross-model
+ * message history survives a compatible model change, with provider-private fields stripped),
+ * open a new one for the existing reasons, or safely reopen after a model switch whose protocol
+ * or window cannot hold it. A reset always says why so the caller can carry the handoff/memory.
+ */
+export function planConversation(
+  saved: ResidentConversation | undefined,
+  key: ConversationKey,
+  limits: ConversationLimits,
+): ConversationPlan {
+  const switching =
+    saved !== undefined && saved.model !== key.model
+      ? { from: saved.model, to: key.model }
+      : undefined;
+  const baseReason = conversationOpenReason(saved, key);
+  if (baseReason !== undefined) {
+    return {
+      openReason: baseReason,
+      ...(switching === undefined
+        ? {}
+        : {
+            modelSwitch: {
+              event: 'model-switch' as const,
+              ...switching,
+              action: 'reopened' as const,
+              reason: baseReason,
+              strippedProviderPrivateFields: false,
+            },
+          }),
+    };
+  }
+  if (saved === undefined) return {};
+  if (switching === undefined) return { continued: saved };
+  const standardized = standardizeConversationMessages(saved.messages, {
+    stripProviderPrivateFields: true,
+  });
+  if (standardized === undefined) {
+    return {
+      openReason: 'model-changed',
+      resetReason: 'protocol-incompatible',
+      resetNote: MODEL_SWITCH_PROTOCOL_REOPENED_NOTE,
+      modelSwitch: {
+        event: 'model-switch',
+        ...switching,
+        action: 'reopened',
+        reason: 'protocol-incompatible',
+        strippedProviderPrivateFields: false,
+      },
+    };
+  }
+  const sizeTokens = saved.sizeTokens ?? 0;
+  if (sizeTokens >= limits.hardLimitTokens || sizeTokens >= limits.contextWindowTokens) {
+    return {
+      openReason: 'model-changed',
+      resetReason: 'window-shrink',
+      resetNote: MODEL_SWITCH_WINDOW_REOPENED_NOTE,
+      modelSwitch: {
+        event: 'model-switch',
+        ...switching,
+        action: 'reopened',
+        reason: 'window-shrink',
+        strippedProviderPrivateFields: standardized.strippedProviderPrivateFields,
+      },
+    };
+  }
+  return {
+    continued: {
+      ...saved,
+      model: key.model,
+      messages: standardized.messages,
+      // The old model's level-1 debounce threshold is not the new model's; start from its
+      // configured soft watermark.
+      softCompactNextTokens: limits.softCompactTokens,
+    },
+    modelSwitch: {
+      event: 'model-switch',
+      ...switching,
+      action: 'continued',
+      strippedProviderPrivateFields: standardized.strippedProviderPrivateFields,
+    },
+  };
 }
 
 /**

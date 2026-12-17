@@ -22,9 +22,12 @@ import {
   loadResidentConversation,
 } from './residentAgent';
 import { saveResidentConversation } from './residentConversation';
-import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
+import {
+  RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+} from './residentAgentPrompt';
 import type { ResidentMemoryHook } from './memory/compactionHook';
-import type { WorkingMemory } from './memory/workingMemory';
+import type { Episode, Jot, WorkingMemory } from './memory/workingMemory';
 import { estimateRequestTokens, SOFT_COMPACTED_SUFFIX } from './softCompaction';
 import { estimateTokens } from './brainInput/tokens';
 
@@ -610,4 +613,533 @@ test('prefix cache: system prompt and tools are byte-identical across towns, res
   expect(new Set(firsts.map((item) => item.tools)).size).toBe(1);
   expect(firsts.every((item) => item.system !== null)).toBe(true);
   for (const item of firsts) expect(item.user).toMatch(/^TOWN REFERENCE/u);
+});
+
+test('level 1 edge: uncompactable content above the soft watermark with no compactable tool results rewrites nothing and keeps the exact prefix', async () => {
+  const dir = directory();
+  const provider = scripted(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'market' })]),
+      say('done'),
+    ],
+    10,
+  );
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    townReference: false,
+    invoke: () => Promise.resolve(okResult({ here: 'market', id: 'record-1', fine: true })),
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+    softCompactTokens: 1,
+    softCompactLowTokens: 1,
+    toolSoftCompactChars: 10_000,
+  });
+  await driver.run(wakeOf('turn-1', context({ huge: 'x'.repeat(4_000) })));
+  expect(prefixBreaks(provider.requests)).toEqual([]);
+  for (const request of provider.requests) {
+    for (const tool of toolMessagesOf(request.messages))
+      expect(tool.content.endsWith(SOFT_COMPACTED_SUFFIX)).toBe(false);
+  }
+  const trace = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as {
+    conversation?: { softCompactedToolResults?: number };
+  };
+  expect(trace.conversation?.softCompactedToolResults).toBeUndefined();
+});
+
+test('level 1 debounce: when the uncompactable floor stays above the soft watermark, a newly produced result is not rewritten on every following step', async () => {
+  const baseContext = context({ huge: 'x'.repeat(12_000) });
+  const probe = scripted([say('probe')]);
+  const probeDir = directory();
+  await createResidentAgentDriver({
+    connection,
+    client: probe.client,
+    model: 'm',
+    directory: probeDir,
+    townReference: false,
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+  }).run(wakeOf('turn-probe', baseContext));
+  const first = probe.requests[0]!;
+  const baseTokens = estimateRequestTokens(first.messages, first.tools);
+  const big = 'x'.repeat(2_000);
+  const sampleContent = JSON.stringify(okResult({ here: 'market', id: 'record-1', big }));
+  const resultCost = 4 + estimateTokens(sampleContent);
+  // The floor (base context) is above the soft watermark, and one result is smaller than the
+  // headroom (soft - low) while two results exceed it.
+  const softCompactTokens = Math.min(baseTokens - 1, Math.floor(resultCost * 3));
+  expect(softCompactTokens).toBeGreaterThan(0);
+
+  const dir = directory();
+  const provider = scripted(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('完成。'),
+      say(null, [call('city_observe', { view: 'market' })]),
+      say('第二次完成。'),
+    ],
+    10,
+  );
+  let invocations = 0;
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    townReference: false,
+    invoke: () => {
+      invocations++;
+      return Promise.resolve(okResult({ here: 'market', id: `record-${invocations}`, big }));
+    },
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+    softCompactTokens,
+    toolSoftCompactChars: 100,
+  });
+  await driver.run(wakeOf('turn-1', baseContext));
+
+  const breaks = prefixBreaks(provider.requests);
+  expect(breaks.length).toBeGreaterThan(0);
+  // A batch never follows another on the very next request: the newly produced single result
+  // waits for one headroom of growth instead of being rewritten every step.
+  for (let i = 1; i < breaks.length; i++) expect(breaks[i]! - breaks[i - 1]!).toBeGreaterThan(1);
+  const saved = loadResidentConversation(dir)!;
+  expect(saved.softCompactNextTokens).toBeGreaterThan(softCompactTokens);
+  // A later compaction pass still shortens more than one old result in the same batch.
+  const compactedInRequests = provider.requests.map(
+    (request) =>
+      toolMessagesOf(request.messages).filter((m) => m.content.endsWith(SOFT_COMPACTED_SUFFIX))
+        .length,
+  );
+  expect(Math.max(...compactedInRequests)).toBeGreaterThan(1);
+
+  // The debounce is persisted with the conversation: the next wake starts above the old soft
+  // watermark but below its new trigger, so a newly produced result is not rewritten again.
+  const requestCountBeforeWake2 = provider.requests.length;
+  await driver.run(wakeOf('turn-2', { ...baseContext, simulationTime: 2_000 }));
+  expect(prefixBreaks(provider.requests)).toEqual(breaks);
+  const trace2 = JSON.parse(readFileSync(join(dir, 'turn-2.json'), 'utf8')) as {
+    conversation?: { softCompactedToolResults?: number };
+  };
+  expect(trace2.conversation?.softCompactedToolResults).toBeUndefined();
+  expect(provider.requests.length).toBeGreaterThan(requestCountBeforeWake2);
+});
+
+const gen2Standing = () => ({
+  version: 'resident-standing-v1',
+  name: '徐桂英',
+  now: 'Day 2 · 09:30',
+  day: 2,
+  place: { id: 'county-teahouse', name: '茶馆' },
+  residence: { id: 'county-home-5', name: '南巷五号院' },
+  body: { energy: 80, satiety: 70, health: 100 },
+  balance: 120,
+  job: null,
+  roles: [],
+  rolesTotal: 0,
+  household: [{ id: 'r2', name: '王二', relation: '邻居' }],
+  householdTotal: 1,
+  educationScore: 50,
+  inTownSince: 'founding',
+  acquaintances: [],
+  acquaintancesTotal: 0,
+  provenance: 'world-fact',
+});
+
+const gen2Context = (extra: Record<string, unknown> = {}) => ({
+  identity: {
+    id: 'ctv2-r010',
+    displayName: '徐桂英',
+    background: '南巷长大。',
+    provenance: 'initial-background',
+  },
+  toolSet: 'gen2',
+  wakeReason: 'free-activity',
+  simulationTime: 120_600_000,
+  revision: 12,
+  clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+  budget: { maxCallsPerTurn: 40, usedCalls: 0 },
+  standing: gen2Standing(),
+  cognition: { items: [], total: 0 },
+  memories: { items: [], total: 0 },
+  perception: {
+    attention: {
+      items: [
+        { text: '身体：饱腹 70，精力 80，健康 100', critical: true },
+        { text: '茶馆里有人提到明天涨价。' },
+      ],
+      total: 2,
+    },
+  },
+  notebook: { selfPage: { statement: '我是徐桂英，9 岁，住在南巷五号院。' } },
+  previousHandoff: 'Day 2 · 09:30。去茶馆找王二说清楚茶钱。另外把工钱算清。',
+  personCards: [
+    {
+      id: 'r2',
+      name: '王二',
+      why: ['here'],
+      facts: [{ at: 'Day 2 · 09:00', kind: 'message', fact: '王二给你发了消息：周三还钱' }],
+      met: { count: 3, lastAt: 'Day 2 · 09:00', lastPlace: '茶馆' },
+      reach: 'message',
+    },
+  ],
+  stakes: {
+    version: 'stake-relations-v1',
+    lines: [{ text: '你答应 王二（r2） 还 30 元，Day 2 · 18:00 到期（义务 o1）' }],
+  },
+  appointments: {
+    items: [
+      {
+        id: 'a1',
+        kind: 'meet',
+        organizer: '王二',
+        placeId: '茶馆',
+        startAt: 136_800_000,
+        start: 'Day 2 · 14:00',
+        note: '谈茶钱',
+        replies: [],
+      },
+    ],
+  },
+  reminders: [
+    { id: 'rm1', ownerId: 'ctv2-r010', at: 120_500_000, text: '下午去茶馆', done: false },
+  ],
+  placeMenu: {
+    lines: [
+      '[hbuytea1] 买 茶，每份 3 元（例 quantity=1 份）',
+      '[hwork001] 去 茶馆柜台 打工 2 小时',
+      '这里的茶今天很便宜，可以多买一点。',
+    ],
+    total: 3,
+  },
+  pendingRequests: {
+    lines: [
+      '[A82] 刘大勇（ctv2-r061）提议「申请宅基地 parcel-grant-west-3，宅基地分配费 500 元」：第 5 天 06:45前答复（答应/拒绝/还价） 答应 do [hkviziz]，拒绝 do [heuqqqq]',
+    ],
+    total: 1,
+  },
+  inbox: {
+    items: [{ id: 'msg-1', senderId: 'r2', preview: '周三还钱，别忘了。', sentAt: 120_500_000 }],
+    total: 1,
+  },
+  overheard: {
+    version: 'overhearing-v1',
+    items: [{ at: 120_500_000, text: '王二 对 张三 说：「明天涨价」' }],
+    total: 1,
+  },
+  ...extra,
+});
+
+const gen2Episode = (seq: number, text: string, people: readonly string[] = []): Episode => ({
+  type: 'episode',
+  seq,
+  turnId: `t-${seq}`,
+  at: 120_000_000 + seq * 1_000,
+  atLabel: `Day 2 · 09:${String(seq).padStart(2, '0')}`,
+  end: 'reply',
+  text,
+  acts: [],
+  people,
+  sources: [],
+  tier: 'continuing',
+});
+
+const gen2Memory = (): WorkingMemory => ({
+  checkpoint: {
+    type: 'checkpoint',
+    through: 2,
+    turnId: 'checkpoint',
+    at: 120_300_000,
+    text: [
+      '## 在做的事和打算',
+      '- 把茶钱还清。[E41]',
+      '## 欠账与说好的事',
+      '- Day 2 · 09:00 前交房租。[E2]',
+      '## 对人的看法',
+      '- 王二（r2）：嘴上凶，其实讲理。[E1]',
+      '## 摸清的门道',
+      '- 茶馆（county-teahouse）：下午茶便宜，三杯 2 元。[E1]',
+    ].join('\n'),
+    unknownRefs: [],
+    promptVersion: 'test',
+  },
+  episodes: [
+    gen2Episode(1, 'Day 2 · 08:00 醒来。在茶馆和王二（r2）聊了茶钱。', ['r2']),
+    gen2Episode(2, 'Day 2 · 09:00 醒来。房东催房租。'),
+    gen2Episode(29, 'Day 2 · 09:20 醒来。去茶馆找王二。', ['r2']),
+  ],
+  pending: [],
+  nextSeq: 30,
+  jots: [
+    {
+      type: 'jot',
+      seq: 1,
+      turnId: 't-29',
+      at: 120_500_000,
+      atLabel: 'Day 2 · 09:15',
+      text: '今天要还茶钱，别忘了。',
+      when: '今天',
+      weight: 3,
+      provenance: 'witnessed',
+      nature: 'promise',
+      people: ['r2'],
+    } satisfies Jot,
+  ],
+  nextJotSeq: 2,
+  consolidation: {
+    type: 'consolidation',
+    turnId: 'sleep-1',
+    at: 86_400_000,
+    atLabel: 'Day 2 · 00:00',
+    through: 2,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'm',
+    promptVersion: 'test',
+    unknownRefs: [],
+    accepted: true,
+    blocks: {
+      self: '我是徐桂英，9 岁，住在南巷五号院，想把茶钱还清。',
+      people: [{ id: 'r2', name: '王二', text: '嘴上凶，其实讲理。', provenance: 'witnessed' }],
+      doors: ['茶馆（county-teahouse）：下午茶便宜，三杯 2 元。'],
+      worries: [
+        'Day 2 · 09:00 前交房租。',
+        'Day 2 · 18:00 前交茶钱。',
+        '我答应 王二（r2） 还 30 元，待兑现。',
+      ],
+    },
+  },
+  consolidationAt: 86_400_000,
+});
+
+function gen2MemoryHook(initial: WorkingMemory) {
+  let state = initial;
+  const recordCalls: Parameters<ResidentMemoryHook['recordWake']>[0][] = [];
+  const hook: ResidentMemoryHook = {
+    policy: 'resident-memory-v2',
+    load: () => state,
+    newConversationOpening: () => {
+      throw new Error('gen2 must not call the legacy memory opening');
+    },
+    continuedWakeSuffix: () => {
+      throw new Error('gen2 must not call the legacy memory wake suffix');
+    },
+    compactionPrompt: () => 'FLUSH MEMORY',
+    recordWake: (input) => {
+      recordCalls.push(input);
+      const episodeSeq = state.nextSeq;
+      state = { ...state, nextSeq: episodeSeq + 1 };
+      return {
+        trace: {
+          policy: 'resident-memory-v2',
+          episode: episodeSeq,
+          checkpoint: { kept: true, unknownRefs: [] },
+        },
+        state,
+        episodeSeq,
+      };
+    },
+    compactionOpening: () => {
+      throw new Error('gen2 must not call the legacy memory compaction opening');
+    },
+  };
+  return { hook, recordCalls };
+}
+
+test('gen2 continuing-v1: opening and later wake are bounded Chinese briefs with handles, not the town reference or raw JSON', async () => {
+  const dir = directory();
+  const referenceText = `TOWN REFERENCE (town-reference-v1)\n${'PLACES: 茶馆 county-teahouse. RECIPES: 茶.\n'.repeat(400)}`;
+  const provider = scripted([say('第一段交接。'), say('第二段交接。')], 50);
+  const { hook } = gen2MemoryHook(gen2Memory());
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    memoryHook: hook,
+    loadTownReference: () =>
+      Promise.resolve({
+        version: 'town-reference-v1',
+        digest: 'gen2-ref-digest',
+        text: referenceText,
+      }),
+    invoke: () => Promise.resolve(okResult({ done: true })),
+    compactTokens: 10_000_000,
+    hardLimitTokens: 11_000_000,
+    contextWindowTokens: 12_000_000,
+  });
+  const first = await driver.run(wakeOf('turn-1', gen2Context()));
+  expect(first.status).toBe('completed');
+  await driver.run(
+    wakeOf(
+      'turn-2',
+      gen2Context({
+        simulationTime: 121_000_000,
+        clock: { now: 'Day 2 · 09:50', nowMs: 121_000_000, dayLengthMs: 86_400_000 },
+      }),
+    ),
+  );
+
+  const firstRequest = provider.requests[0]!;
+  expect(firstRequest.messages[0]).toEqual({
+    role: 'system',
+    content: RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  });
+  expect(firstRequest.messages).toHaveLength(2);
+  const opening = String(firstRequest.messages[1]?.content);
+  expect(opening).not.toContain('TOWN REFERENCE');
+  expect(opening).not.toContain('CURRENT AUTHENTICATED CONTEXT');
+  expect(opening).not.toContain('WHAT CHANGED IN YOUR CONTEXT');
+  expect(opening).not.toContain('"identity"');
+  expect(opening.length).toBeLessThanOrEqual(6_000);
+  expect(estimateTokens(opening)).toBeLessThanOrEqual(3_600);
+  // Clean bounded Chinese brief: identity, perception, stakes, memory scenario blocks, wake
+  // reason and menu/pending decision handles.
+  expect(opening).toContain('【我是谁】');
+  expect(opening).toContain('徐桂英');
+  expect(opening).toContain('【此刻感知】');
+  expect(opening).toContain('【我的利害账】');
+  expect(opening).toContain('【我】');
+  expect(opening).toContain('【上次停在】');
+  expect(opening).toContain('【今天记下的】');
+  expect(opening).toContain('今天要还茶钱，别忘了。');
+  expect(opening).toContain('【见到某人】');
+  expect(opening).toContain('王二（r2）');
+  expect(opening).toContain('【有约要履行】');
+  expect(opening).toContain('【到了某地】');
+  expect(opening).toContain('【心事到点】');
+  expect(opening).toContain('【想起旧事】');
+  expect(opening).toContain('【为什么醒】');
+  expect(opening).toContain('【记忆】本次醒来是 E30');
+  expect(opening).toContain('[hbuytea1]');
+  expect(opening).toContain('[A82]');
+  expect(opening).toContain('[hkviziz]');
+  expect(opening).toContain('[heuqqqq]');
+  expect(opening).toContain('周三还钱，别忘了。');
+  expect(opening).toContain('【未读私信】');
+
+  const secondRequest = provider.requests[1]!;
+  expect(secondRequest.messages.slice(0, 3)).toEqual([
+    firstRequest.messages[0]!,
+    firstRequest.messages[1]!,
+    { role: 'assistant', content: '第一段交接。' },
+  ]);
+  const wake = String(secondRequest.messages.at(-1)?.content);
+  expect(secondRequest.messages).toHaveLength(4);
+  expect(wake).not.toContain('TOWN REFERENCE');
+  expect(wake).not.toContain('CURRENT AUTHENTICATED CONTEXT');
+  expect(wake).not.toContain('WAKE: simulationTime');
+  expect(wake).not.toContain('WHAT CHANGED IN YOUR CONTEXT');
+  expect(wake).not.toContain('"identity"');
+  expect(wake.length).toBeLessThanOrEqual(4_000);
+  expect(estimateTokens(wake)).toBeLessThanOrEqual(3_000);
+  // Compact bounded Chinese update: status, wake, perception, menu handles, memory scenario blocks.
+  expect(wake).toContain('【此刻的你】');
+  expect(wake).toContain('【为什么醒】');
+  expect(wake).toContain('[hbuytea1]');
+  expect(wake).toContain('[A82]');
+  expect(wake).toContain('[hkviziz]');
+  expect(wake).toContain('【此刻感知】');
+  expect(wake).toContain('【我】');
+  expect(wake).toContain('【上次停在】');
+  expect(wake).toContain('【今天记下的】');
+  expect(wake).toContain('【见到某人】');
+  expect(wake).toContain('【心事到点】');
+  expect(wake).toContain('【记忆】本次醒来是 E31');
+  const trace = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  expect(JSON.stringify(trace.messages)).not.toContain('TOWN REFERENCE');
+  expect(JSON.stringify(trace.messages)).not.toContain('CURRENT AUTHENTICATED CONTEXT');
+});
+
+test('gen2 continuing-v1 level 2: compaction opens with the slim gen2 brief and afterTokens stays far below the soft watermark', async () => {
+  const dir = directory();
+  const steps: Step[] = [
+    ...Array.from({ length: 5 }, (_, index) =>
+      say(null, [call('look', { object: 'good', limit: index + 1 })]),
+    ),
+    say('收尾。'),
+    say('交接：继续。'),
+  ];
+  // The provider reports a prompt above the threshold while the messages stay small; this
+  // exercises threshold compaction with a realistic 8k–10k token tail.
+  const provider = scripted(steps, 50_000);
+  const { hook, recordCalls } = gen2MemoryHook(gen2Memory());
+  let lookCalls = 0;
+  const driver = createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    townReference: false,
+    memoryHook: hook,
+    invoke: () => {
+      lookCalls++;
+      return Promise.resolve(
+        okResult({
+          id: `rec-${lookCalls}`,
+          note: '茶馆里的见闻。'.repeat(350),
+        }),
+      );
+    },
+    compactTokens: 48_000,
+    hardLimitTokens: 64_000,
+    contextWindowTokens: 64_000,
+    softCompactTokens: 36_000,
+    softCompactLowTokens: 18_000,
+    tailTokens: 10_000,
+    toolSoftCompactChars: 1_000_000,
+  });
+  const result = await driver.run(wakeOf('turn-1', gen2Context()));
+  expect(result.status).toBe('completed');
+  expect(lookCalls).toBe(5);
+  expect(recordCalls).toHaveLength(1);
+
+  const saved = loadResidentConversation(dir)!;
+  const trace = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as {
+    conversation: {
+      compaction?: {
+        reason?: string;
+        tailTokens?: number;
+        afterTokens?: number;
+        afterMessages?: number;
+        tailMessages?: number;
+      };
+    };
+  };
+  const compaction = trace.conversation.compaction!;
+  expect(compaction.reason).toBe('threshold');
+  expect(compaction.tailTokens).toBe(10_000);
+  // The compacted opening is the slim gen2 brief (no reference, no raw JSON), plus the
+  // in-place note and refreshed memory; the tail stays within tailTokens.
+  const opening = String(saved.messages[1]?.content);
+  expect(saved.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT_G2 });
+  expect(opening).toContain('【我是谁】');
+  expect(opening).toContain('【记忆】记忆已从磁盘刷新');
+  expect(opening).toContain('[hbuytea1]');
+  expect(opening).toContain('[A82]');
+  expect(opening).toContain('EARLIER CONVERSATION COMPACTED IN PLACE');
+  expect(opening).not.toContain('TOWN REFERENCE');
+  expect(opening).not.toContain('CURRENT AUTHENTICATED CONTEXT');
+  expect(opening).not.toContain('INITIAL MEMORY');
+  expect(opening.length).toBeLessThanOrEqual(6_000);
+  // After level-2 compaction the refreshed opening plus the 10k-token tail sits around
+  // 16k tokens, far below the 36k soft watermark (measured 15.6k in this fixture).
+  expect(compaction.afterTokens!).toBeLessThan(36_000);
+  expect(compaction.afterTokens!).toBeGreaterThan(12_000);
+  expect(compaction.afterTokens!).toBeLessThan(24_000);
+  expect(compaction.afterMessages).toBeGreaterThan(3);
+  expect(toolMessagesOf(saved.messages).length).toBeGreaterThan(1);
 });

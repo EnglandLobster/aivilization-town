@@ -139,6 +139,30 @@ export const DEFAULT_SOFT_COMPACT_RATIO = 0.75;
  * of rewriting one more old tool result on every step/wake.
  */
 export const DEFAULT_SOFT_COMPACT_LOW_RATIO = 0.5;
+/** How level-1 historical tool-result rewriting behaves for a pair of configured thresholds. */
+export const SOFT_COMPACT_L1_MODES = ['on', 'off', 'hard-limit-only'] as const;
+export type SoftCompactL1Mode = (typeof SOFT_COMPACT_L1_MODES)[number];
+/**
+ * `off`: level 1 is disabled (`softCompactTokens === 0`); `hard-limit-only`: `softCompactTokens >=
+ * compactTokens`, so level 1 never runs before level 2 and only the hard-limit guardrail may
+ * shorten history as an emergency; `on`: the default hysteresis below level 2.
+ */
+export function softCompactLevel1Mode(
+  softCompactTokens: number,
+  compactTokens: number,
+): SoftCompactL1Mode {
+  if (softCompactTokens === 0) return 'off';
+  if (softCompactTokens >= compactTokens) return 'hard-limit-only';
+  return 'on';
+}
+export function defaultSoftCompactTokens(compactTokens: number): number {
+  return Math.max(1, Math.floor(compactTokens * DEFAULT_SOFT_COMPACT_RATIO));
+}
+export function defaultSoftCompactLowTokens(softCompactTokens: number): number {
+  return softCompactTokens === 0
+    ? 0
+    : Math.max(1, Math.floor(softCompactTokens * DEFAULT_SOFT_COMPACT_LOW_RATIO));
+}
 /** What the fresh opening of a compacted conversation says about the in-place fold. */
 const COMPACTION_IN_PLACE_NOTE =
   "EARLIER CONVERSATION COMPACTED IN PLACE: older tool results were shortened and earlier turns were folded into the refreshed context and memory above. The most recent turns of this same conversation follow verbatim; continue from here. Your notebook, memory and the town's records remain; use memory_search / memory_read (or the town's queries) for the original authorized records when you need details.";
@@ -398,16 +422,18 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     throw new Error('compactTokens must be below hardLimitTokens');
   if (hardLimitTokens > contextWindowTokens)
     throw new Error('hardLimitTokens must not exceed contextWindowTokens');
-  const softCompactTokens =
-    options.softCompactTokens ??
-    Math.max(1, Math.floor(compactTokens * DEFAULT_SOFT_COMPACT_RATIO));
-  if (softCompactTokens > compactTokens)
-    throw new Error('softCompactTokens must not exceed compactTokens');
+  const softCompactTokens = options.softCompactTokens ?? defaultSoftCompactTokens(compactTokens);
+  if (!Number.isSafeInteger(softCompactTokens) || softCompactTokens < 0)
+    throw new Error('softCompactTokens must be a non-negative integer');
   const softCompactLowTokens =
-    options.softCompactLowTokens ??
-    Math.max(1, Math.floor(softCompactTokens * DEFAULT_SOFT_COMPACT_LOW_RATIO));
-  if (softCompactLowTokens > softCompactTokens)
+    options.softCompactLowTokens ?? defaultSoftCompactLowTokens(softCompactTokens);
+  if (!Number.isSafeInteger(softCompactLowTokens) || softCompactLowTokens < 0)
+    throw new Error('softCompactLowTokens must be a non-negative integer');
+  // With level 1 off (`softCompactTokens === 0`) an explicit low watermark may still be kept as
+  // the emergency target at the hard limit; otherwise it must not exceed the soft watermark.
+  if (softCompactTokens > 0 && softCompactLowTokens > softCompactTokens)
     throw new Error('softCompactLowTokens must not exceed softCompactTokens');
+  const softCompactL1 = softCompactLevel1Mode(softCompactTokens, compactTokens);
   const tailTokens = options.tailTokens ?? options.memoryBudget?.tailTokens ?? DEFAULT_TAIL_TOKENS;
   const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
@@ -537,8 +563,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
             }),
         // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
-        // watermark; absent (old files) means trigger at softCompactTokens.
-        ...(softCompactNextTokens > softCompactTokens ? { softCompactNextTokens } : {}),
+        // watermark; absent (old files) means trigger at softCompactTokens. Modes with level 1
+        // off never persist or resume a debounce threshold.
+        ...(softCompactL1 === 'on' && softCompactNextTokens > softCompactTokens
+          ? { softCompactNextTokens }
+          : {}),
       });
       // Completed tool steps of this wake within the first `end` messages.
       const stepsUpTo = (end: number) =>
@@ -557,7 +586,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       for (;;) {
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
-        softCompactNextTokens = continued?.softCompactNextTokens ?? softCompactTokens;
+        softCompactNextTokens =
+          softCompactL1 === 'on'
+            ? (continued?.softCompactNextTokens ?? softCompactTokens)
+            : softCompactTokens;
         notes = [
           ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
           ...(plan.resetNote === undefined || continued !== undefined ? [] : [plan.resetNote]),
@@ -661,6 +693,22 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             // messages are mutated so the compaction is saved with the conversation.
             fit: (current) => {
               const estimate = estimateRequestTokens(current, toolsStatic);
+              if (softCompactL1 !== 'on') {
+                // Level 1 is disabled (`softCompactTokens === 0`) or reserved until after level 2
+                // (`softCompactTokens >= compactTokens`). Normal requests stay strictly
+                // append-only even when their estimate passes the compact threshold, letting the
+                // wake loop's level-2 compaction fold the conversation at its own boundary.
+                // Only an emergency at the hard limit compacts older tool results in place.
+                if (estimate >= hardLimitTokens) {
+                  const result = softCompactOldToolResults(current, {
+                    thresholdChars: toolSoftCompactChars,
+                    tokenBudget: softCompactLowTokens,
+                    tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
+                  });
+                  softCompactedToolResults += result.compacted;
+                }
+                return current;
+              }
               if (estimate >= softCompactNextTokens) {
                 const result = softCompactOldToolResults(current, {
                   thresholdChars: toolSoftCompactChars,
@@ -927,7 +975,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : { memoryThrough: memoryThroughForConversation }),
           // The refreshed opening + verbatim tail can still sit above the soft watermark (the
           // static reference/tools alone may); wait one headroom before re-running level 1.
-          ...(compactedSizeTokens > softCompactTokens
+          ...(softCompactL1 === 'on' && compactedSizeTokens > softCompactTokens
             ? { softCompactNextTokens: compactedSizeTokens + compactedHeadroom }
             : {}),
         };
@@ -1022,6 +1070,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           reasoningAcrossWakes,
           sizeTokens,
           compactNext,
+          softCompactTokens,
+          softCompactLowTokens,
+          softCompactL1,
           ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
           ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
           ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),

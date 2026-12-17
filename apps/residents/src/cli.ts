@@ -128,6 +128,18 @@ async function main() {
   )
     throw new Error('wake-locality-option-requires-run');
   parseWakeLocalityHotCohortSize(values['wake-locality-hot-cohort-size']);
+  if (
+    (values['soft-compact-tokens'] !== undefined ||
+      values['soft-compact-low-tokens'] !== undefined) &&
+    !(
+      command === 'run' ||
+      (command === 'civ' && civSubcommand === 'run') ||
+      command === 'memory-exam-v2' ||
+      command === 'replay-bench' ||
+      command === 'ablation-bench'
+    )
+  )
+    throw new Error('soft-compact-option-requires-run');
   if (values.preset !== undefined && civSubcommand !== 'init')
     throw new Error('preset-option-requires-civ-init');
   if (values.scorecard && civSubcommand !== 'observe')

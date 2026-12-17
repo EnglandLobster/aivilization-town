@@ -173,7 +173,10 @@
   路径下超大结果先 `softCompactToolResult(..., { preserveReferences: true })` 保留 `ok/error/next`、
   地点、约定/记录 id 和嵌套引用锚点，压缩后仍超上限才截断。请求估算达到 `softCompactTokens`（默认
   `compactTokens` 的 75%）时，把较早轮次的冗长工具结果原地缩短，系统前缀、开场和最近一步不动；结果记录
-  `softCompactedToolResults`。历史 `dossier-v1` 路径用不带新引用选项的旧调用保持旧字节。
+  `softCompactedToolResults`。`softCompactTokens = 0`（`--soft-compact-tokens 0` 或环境变量 0）关闭 1 级，
+  到 2 级前严格只追加；`softCompactTokens ≥ compactTokens` 时 1 级也不在 2 级前触发，只有逼近 `hardLimitTokens`
+  才作为紧急保底压缩。启动日志与 trace 记录生效的 `softCompactTokens` / `softCompactLowTokens` 及
+  `softCompactL1`（`on` / `off` / `hard-limit-only`）。历史 `dossier-v1` 路径用不带新引用选项的旧调用保持旧字节。
 - **二级（达到 `compactTokens`）**：先走 notebook-only 一步（若无 v2 记忆钩子）并让居民写交接/整理记忆
   （v1 调 `compactionPrompt` 的整理请求，v2 无额外 fold，只写标准交接并记录本醒经历）；随后从磁盘重载
   记忆，用 `<user>` 新开场替换旧开场（含刷新后的完整上下文、记忆、`EARLIER CONVERSATION COMPACTED IN
@@ -187,7 +190,8 @@ tailMessages, keptHeldCalls }`。
   notebook）后原地压缩；压缩收尾请求失败、provider 报 context-overflow 或请求被拒时清掉 `compaction`
   并置 `compactNext: true`，下一醒按旧兜底重开新对话（保留已完成步与交接），单次超窗不崩、不丢已提交
   步数。上下文窗口参数 `contextWindowTokens` 默认 1,000,000，并校验
-  `softCompactTokens ≤ compactTokens < hardLimitTokens ≤ contextWindowTokens`。
+  `compactTokens < hardLimitTokens ≤ contextWindowTokens`（`softCompactTokens` 可为 `0` 或 `≥ compactTokens`，
+  此时 1 级在 2 级前关闭，仅硬上限紧急保底可压缩历史）。
 - **参数（`AIVILIZATION_RESIDENT_*` 环境变量 / driver 选项）**：`CONTEXT_WINDOW_TOKENS=1_000_000`、
   `COMPACT_TOKENS=160_000`、`HARD_LIMIT_TOKENS=220_000`、`TAIL_TOKENS=12_000`、
   `SOFT_COMPACT_TOKENS` 缺省为 `floor(compactTokens × 0.75)`、`TOOL_SOFT_COMPACT_CHARS=260`；部署可

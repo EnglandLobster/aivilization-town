@@ -31,7 +31,10 @@
   （默认 160000）、`HARD_LIMIT_TOKENS`（默认 220000）、`SOFT_COMPACT_TOKENS`（默认 75% × COMPACT_TOKENS）、
   `SOFT_COMPACT_LOW_TOKENS`（默认 50% × SOFT_COMPACT_TOKENS）、
   `TAIL_TOKENS`（默认 12000）、`TOOL_SOFT_COMPACT_CHARS`（默认 260）；约束为
-  `soft ≤ compact < hard ≤ contextWindow`。这些参数需要 `continuing-v1`（`dossier-v1` 是历史兼容，拒绝混用）。
+  `compact < hard ≤ contextWindow`。`SOFT_COMPACT_TOKENS=0` 关闭 1 级历史工具结果改写（到 2 级前严格只追加）；
+  `SOFT_COMPACT_TOKENS ≥ COMPACT_TOKENS` 时 1 级也不在 2 级前触发，只有逼近硬上限才紧急保底。两者也可经
+  `--soft-compact-tokens` / `--soft-compact-low-tokens` 或 driver 选项配置。这些参数需要 `continuing-v1`
+  （`dossier-v1` 是历史兼容，拒绝混用）。
 - 旧的 `DossierBudget`（`DossierBudget`，环境变量前缀 `AIVILIZATION_RESIDENT_`）仍只服务历史兼容 `dossier-v1`：
   一次醒来的第一个请求是冷读，按 `COLD_TOKENS`（默认 8000）装；之后的请求只追加，最多到 `REQUEST_TOKENS`
   （默认 16000），超过时一次性把较早的结果让掉、回到冷预算，再继续只追加。档案和醒来段分前缀剩下的部分

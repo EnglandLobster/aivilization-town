@@ -19,6 +19,7 @@ import type {
 import {
   createResidentAgentDriver,
   DEFAULT_SOFT_COMPACT_LOW_RATIO,
+  defaultSoftCompactLowTokens,
   loadResidentConversation,
 } from './residentAgent';
 import { saveResidentConversation } from './residentConversation';
@@ -51,7 +52,10 @@ type Step =
       usage: { promptTokens: number; cachedPromptTokens: number; completionTokens: number };
       attempts: number;
     }>);
-function scripted(steps: Step[], promptTokens = 10) {
+function scripted(
+  steps: Step[],
+  promptTokens: number | ((request: ChatCompletionRequest, index: number) => number) = 10,
+) {
   const requests: Sent[] = [];
   const client: ChatCompletionClient = {
     url: 'https://llm.example.test/v1/chat/completions',
@@ -59,6 +63,7 @@ function scripted(steps: Step[], promptTokens = 10) {
       const { signal, ...sent } = request;
       void signal;
       requests.push(structuredClone(sent));
+      const index = requests.length;
       const step = steps.shift();
       if (step === undefined) throw new Error('script exhausted');
       if (step instanceof Error) throw step;
@@ -67,7 +72,12 @@ function scripted(steps: Step[], promptTokens = 10) {
         model: 'm',
         message: step,
         finishReason: step.toolCalls ? 'tool_calls' : 'stop',
-        usage: { promptTokens, cachedPromptTokens: 0, completionTokens: 10 },
+        usage: {
+          promptTokens:
+            typeof promptTokens === 'function' ? promptTokens(request, index) : promptTokens,
+          cachedPromptTokens: 0,
+          completionTokens: 10,
+        },
         attempts: 1,
       };
     },
@@ -1143,3 +1153,206 @@ test('gen2 continuing-v1 level 2: compaction opens with the slim gen2 brief and 
   expect(compaction.afterMessages).toBeGreaterThan(3);
   expect(toolMessagesOf(saved.messages).length).toBeGreaterThan(1);
 });
+
+for (const variant of [
+  {
+    name: 'softCompactTokens=0 disables level 1',
+    softOf: () => 0,
+    mode: 'off',
+  },
+  {
+    name: 'softCompactTokens=compactTokens keeps level 1 off until level 2',
+    softOf: (compact: number) => compact,
+    mode: 'hard-limit-only',
+  },
+] as const) {
+  test(`strict append-only before level 2 (${variant.name}): multi-step tool calls stay byte-identical until level 2 resets`, async () => {
+    const probe = scripted([say('probe')]);
+    await createResidentAgentDriver({
+      connection,
+      client: probe.client,
+      model: 'm',
+      directory: directory(),
+      townReference: false,
+      compactTokens: 10_000_000,
+      hardLimitTokens: 11_000_000,
+      contextWindowTokens: 12_000_000,
+    }).run(wakeOf('turn-probe', context()));
+    const first = probe.requests[0]!;
+    const baseTokens = estimateRequestTokens(first.messages, first.tools);
+    const big = 'x'.repeat(2_000);
+    const sample = JSON.stringify(okResult({ here: 'market', id: 'record-1', big }));
+    const resultCost = 4 + estimateTokens(sample);
+    const compactTokens = baseTokens + 4 * resultCost;
+    const hardLimitTokens = baseTokens + 8 * resultCost;
+    const contextWindowTokens = hardLimitTokens + 10_000;
+    const softCompactTokens = variant.softOf(compactTokens);
+    const expectedLow = defaultSoftCompactLowTokens(softCompactTokens);
+
+    const dir = directory();
+    const provider = scripted(
+      [
+        // Wake 1: two tool steps and a reply, still below the level-2 threshold.
+        say(null, [call('city_observe', { view: 'self' })]),
+        say(null, [call('city_observe', { view: 'market' })]),
+        say('第一段完成。'),
+        // Wake 2: two more tool steps cross compactTokens; level 2 runs at the wake boundary.
+        say(null, [call('city_observe', { view: 'self' })]),
+        say(null, [call('city_observe', { view: 'market' })]),
+        say('第二段完成。'),
+        say(''), // wake 2's notebook-only step before the closing prompt
+        say('交接。'), // wake 2's level-2 closing reply
+        // Wake 3 opens from the compacted conversation.
+        say('压缩后继续。'),
+      ],
+      (request) => estimateRequestTokens(request.messages, request.tools),
+    );
+    let invocations = 0;
+    const driver = createResidentAgentDriver({
+      connection,
+      client: provider.client,
+      model: 'm',
+      directory: dir,
+      townReference: false,
+      invoke: () => {
+        invocations++;
+        return Promise.resolve(okResult({ here: 'market', id: `record-${invocations}`, big }));
+      },
+      compactTokens,
+      hardLimitTokens,
+      contextWindowTokens,
+      softCompactTokens,
+      tailTokens: 100,
+      toolSoftCompactChars: 50,
+    });
+    await driver.run(wakeOf('turn-1', context()));
+    const trace1 = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as {
+      conversation: {
+        softCompactTokens?: number;
+        softCompactLowTokens?: number;
+        softCompactL1?: string;
+        compaction?: unknown;
+        softCompactedToolResults?: number;
+      };
+    };
+    expect(trace1.conversation).toMatchObject({
+      softCompactTokens,
+      softCompactLowTokens: expectedLow,
+      softCompactL1: variant.mode,
+    });
+    expect(trace1.conversation.compaction).toBeUndefined();
+    expect(trace1.conversation.softCompactedToolResults).toBeUndefined();
+
+    await driver.run(wakeOf('turn-2', context({ simulationTime: 2_000 })));
+    const trace2 = JSON.parse(readFileSync(join(dir, 'turn-2.json'), 'utf8')) as {
+      conversation: {
+        softCompactTokens?: number;
+        softCompactLowTokens?: number;
+        softCompactL1?: string;
+        compaction?: { reason?: string };
+        softCompactedToolResults?: number;
+      };
+    };
+    expect(trace2.conversation).toMatchObject({
+      softCompactTokens,
+      softCompactLowTokens: expectedLow,
+      softCompactL1: variant.mode,
+      compaction: { reason: 'threshold' },
+    });
+    expect(trace2.conversation.softCompactedToolResults).toBeUndefined();
+
+    await driver.run(wakeOf('turn-3', context({ simulationTime: 3_000 })));
+    const requests = provider.requests;
+    expect(requests).toHaveLength(9);
+    // Requests 0..7 are wake 1, wake 2, wake 2's notebook-only step and its level-2 closing
+    // request: strictly append-only, no in-place tool-result rewrite, exact byte prefix across
+    // every step and wake.
+    for (let i = 0; i < 8; i++)
+      for (const tool of toolMessagesOf(requests[i]!.messages))
+        expect(tool.content.endsWith(SOFT_COMPACTED_SUFFIX)).toBe(false);
+    expect(prefixBreaks(requests.slice(0, 8))).toEqual([]);
+    // The next wake's first request begins from the level-2 compacted opening (the expected
+    // prefix reset at the compaction boundary).
+    expect(String(requests[8]!.messages[1]?.content)).toContain(
+      'EARLIER CONVERSATION COMPACTED IN PLACE',
+    );
+    expect(prefixBreaks(requests)).toEqual([8]);
+  });
+
+  test(`hard-limit guardrail still works as emergency (${variant.name})`, async () => {
+    const probe = scripted([say('probe')]);
+    await createResidentAgentDriver({
+      connection,
+      client: probe.client,
+      model: 'm',
+      directory: directory(),
+      townReference: false,
+      compactTokens: 10_000_000,
+      hardLimitTokens: 11_000_000,
+      contextWindowTokens: 12_000_000,
+    }).run(wakeOf('turn-probe', context()));
+    const first = probe.requests[0]!;
+    const baseTokens = estimateRequestTokens(first.messages, first.tools);
+    const big = 'x'.repeat(2_000);
+    const sample = JSON.stringify(okResult({ here: 'market', id: 'record-1', big }));
+    const resultCost = 4 + estimateTokens(sample);
+    const compactTokens = baseTokens + 2 * resultCost;
+    const hardLimitTokens = baseTokens + Math.floor(2.5 * resultCost);
+    const contextWindowTokens = hardLimitTokens + 10_000;
+    const softCompactTokens = variant.softOf(compactTokens);
+    const expectedLow = defaultSoftCompactLowTokens(softCompactTokens);
+
+    const dir = directory();
+    const provider = scripted(
+      [
+        say(null, [call('city_observe', { view: 'self' })]),
+        say(null, [call('city_observe', { view: 'self' })]),
+        say(null, [call('city_observe', { view: 'self' })]),
+        say(''), // notebook-only step
+        say('交接。'), // closing reply at the hard limit
+      ],
+      (request) => estimateRequestTokens(request.messages, request.tools),
+    );
+    let invocations = 0;
+    const driver = createResidentAgentDriver({
+      connection,
+      client: provider.client,
+      model: 'm',
+      directory: dir,
+      townReference: false,
+      invoke: () => {
+        invocations++;
+        return Promise.resolve(okResult({ here: 'market', id: `record-${invocations}`, big }));
+      },
+      compactTokens,
+      hardLimitTokens,
+      contextWindowTokens,
+      softCompactTokens,
+      toolSoftCompactChars: 50,
+    });
+    const result = await driver.run(wakeOf('turn-1', context({ marker: 'hard-limit-emergency' })));
+    expect(result.status).toBe('completed');
+    const trace = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as {
+      conversation: {
+        softCompactTokens?: number;
+        softCompactLowTokens?: number;
+        softCompactL1?: string;
+        softCompactedToolResults?: number;
+        compaction?: { reason?: string };
+      };
+    };
+    expect(trace.conversation).toMatchObject({
+      softCompactTokens,
+      softCompactLowTokens: expectedLow,
+      softCompactL1: variant.mode,
+      compaction: { reason: 'hard-limit' },
+    });
+    expect(trace.conversation.softCompactedToolResults ?? 0).toBeGreaterThan(0);
+    const closing = provider.requests.at(-1)!;
+    expect(closing.toolChoice).toBe('none');
+    expect(String(closing.messages.at(-1)?.content)).toMatch(/^CONVERSATION FULL/u);
+    const closingTools = toolMessagesOf(closing.messages);
+    expect(closingTools.some((tool) => tool.content.endsWith(SOFT_COMPACTED_SUFFIX))).toBe(true);
+    expect(closingTools.at(-1)!.content.endsWith(SOFT_COMPACTED_SUFFIX)).toBe(false);
+  });
+}

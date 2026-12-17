@@ -31,7 +31,11 @@ import {
 } from '@aivilization/worker';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
 import { DEFAULT_PROVIDER_OUTAGE_POLICY, runResidentOpportunities } from '../opportunityRunner';
-import { residentDriverDirectory, resolveResidentDriver } from '../residentDriver';
+import {
+  describeResidentDriver,
+  residentDriverDirectory,
+  resolveResidentDriver,
+} from '../residentDriver';
 import { brainRoutedDriverFactory } from '../brainRouting';
 import {
   resolveWakeLocalityConfig,
@@ -67,6 +71,8 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           endpoint: values.endpoint,
           opencode: values.opencode,
           townReference: values['town-reference'],
+          softCompactTokens: values['soft-compact-tokens'],
+          softCompactLowTokens: values['soft-compact-low-tokens'],
         })
       : undefined;
   const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
@@ -146,6 +152,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
     }
     if (mode === 'free')
       print({
+        ...(config === undefined ? {} : { driver: describeResidentDriver(config) }),
         wakeLocality: wakeLocalitySummary(wakeLocality),
         towns: townIds,
       });

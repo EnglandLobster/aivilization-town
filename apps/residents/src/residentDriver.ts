@@ -17,11 +17,12 @@ import {
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   DEFAULT_HARD_LIMIT_TOKENS,
-  DEFAULT_SOFT_COMPACT_LOW_RATIO,
-  DEFAULT_SOFT_COMPACT_RATIO,
   DEFAULT_TAIL_TOKENS,
+  defaultSoftCompactLowTokens,
+  defaultSoftCompactTokens,
   REASONING_ACROSS_WAKES,
   RESIDENT_AGENT_DRIVER_VERSION,
+  softCompactLevel1Mode,
   type ReasoningAcrossWakes,
 } from './residentAgent';
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
@@ -124,6 +125,13 @@ const positive = (value: string | undefined, name: string) => {
     throw new Error(`${name} must be a positive integer`);
   return parsed;
 };
+const nonNegative = (value: string | undefined, name: string) => {
+  if (value === undefined || value === '') return undefined;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error(`${name} must be a non-negative integer`);
+  return parsed;
+};
 /**
  * A generation-2 town's default memory is chosen by its founding switch: `resident-memory-v2`
  * towns default to `resident-memory-v2`; older generation-2 towns keep `memory-continuity-v1`
@@ -159,6 +167,10 @@ export function resolveResidentDriver(
     readonly brainSeed?: string | undefined;
     /** A mean acts per wake, or a JSON histogram (`[0, 12, 30]`); the brain's default otherwise. */
     readonly brainSteps?: string | undefined;
+    /** Level-1 soft-compaction watermark; `0` disables level 1. Else AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS. */
+    readonly softCompactTokens?: string | undefined;
+    /** Level-1 batch low watermark; else AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS. */
+    readonly softCompactLowTokens?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
@@ -230,14 +242,20 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS,
     'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
   );
-  const softCompactTokens = positive(
-    env.AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS,
-    'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
-  );
-  const softCompactLowTokens = positive(
-    env.AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS,
-    'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS',
-  );
+  const softCompactTokens =
+    input.softCompactTokens !== undefined
+      ? nonNegative(input.softCompactTokens, '--soft-compact-tokens')
+      : nonNegative(
+          env.AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS,
+          'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
+        );
+  const softCompactLowTokens =
+    input.softCompactLowTokens !== undefined
+      ? nonNegative(input.softCompactLowTokens, '--soft-compact-low-tokens')
+      : nonNegative(
+          env.AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS,
+          'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS',
+        );
   const tailTokens = positive(
     env.AIVILIZATION_RESIDENT_TAIL_TOKENS,
     'AIVILIZATION_RESIDENT_TAIL_TOKENS',
@@ -285,13 +303,15 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS must not exceed AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
     );
-  if (softCompactTokens !== undefined && softCompactTokens > effectiveCompact)
-    throw new Error(
-      'AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS must not exceed AIVILIZATION_RESIDENT_COMPACT_TOKENS',
-    );
-  const effectiveSoft =
-    softCompactTokens ?? Math.max(1, Math.floor(effectiveCompact * DEFAULT_SOFT_COMPACT_RATIO));
-  if (softCompactLowTokens !== undefined && softCompactLowTokens > effectiveSoft)
+  // softCompactTokens >= compactTokens is valid: level 1 then stays off until level 2, only
+  // running as an emergency at hardLimitTokens. softCompactTokens === 0 disables level 1 and
+  // still accepts an explicit low watermark as that emergency target.
+  const effectiveSoft = softCompactTokens ?? defaultSoftCompactTokens(effectiveCompact);
+  if (
+    effectiveSoft > 0 &&
+    softCompactLowTokens !== undefined &&
+    softCompactLowTokens > effectiveSoft
+  )
     throw new Error(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
     );
@@ -489,57 +509,41 @@ export function residentDriverDirectory(root: string, kind: ResidentDriverKind, 
 }
 /** What a run, the daemon or a civilization run prints and records about the driver (no secrets). */
 export function describeResidentDriver(config: ResidentDriverConfig) {
-  return config.kind === 'agent'
-    ? {
-        driver: config.kind,
-        model: config.model,
-        endpointHost: new URL(config.client.url).host,
-        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-        promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
-        townReference: config.townReference === false ? 'off' : 'on',
-        compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
-        hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
-        contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
-        softCompactTokens:
-          config.softCompactTokens ??
-          Math.max(
-            1,
-            Math.floor(
-              (config.compactTokens ?? DEFAULT_COMPACT_TOKENS) * DEFAULT_SOFT_COMPACT_RATIO,
-            ),
-          ),
-        softCompactLowTokens:
-          config.softCompactLowTokens ??
-          Math.max(
-            1,
-            Math.floor(
-              (config.softCompactTokens ??
-                Math.max(
-                  1,
-                  Math.floor(
-                    (config.compactTokens ?? DEFAULT_COMPACT_TOKENS) * DEFAULT_SOFT_COMPACT_RATIO,
-                  ),
-                )) * DEFAULT_SOFT_COMPACT_LOW_RATIO,
-            ),
-          ),
-        tailTokens: config.tailTokens ?? DEFAULT_TAIL_TOKENS,
-        toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
-        reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
-        promptPolicy: config.promptPolicy ?? 'continuing-v1',
-        ...(config.promptPolicy === 'dossier-v1'
-          ? {
-              dossierPromptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
-              dossierBudget: config.dossierBudget ?? DEFAULT_DOSSIER_BUDGET,
-            }
-          : {}),
-        ...(config.memory === undefined ? {} : { memory: config.memory }),
-        ...(config.brain === undefined
-          ? {}
-          : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
-        ...(config.endpoints === undefined ? {} : { endpoints: config.endpoints }),
-        ...(config.extraBody === undefined ? {} : { extraBody: config.extraBody }),
-      }
-    : { driver: config.kind, model: config.model };
+  if (config.kind !== 'agent') return { driver: config.kind, model: config.model };
+  const compactTokens = config.compactTokens ?? DEFAULT_COMPACT_TOKENS;
+  const softCompactTokens = config.softCompactTokens ?? defaultSoftCompactTokens(compactTokens);
+  const softCompactLowTokens =
+    config.softCompactLowTokens ?? defaultSoftCompactLowTokens(softCompactTokens);
+  return {
+    driver: config.kind,
+    model: config.model,
+    endpointHost: new URL(config.client.url).host,
+    driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+    promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
+    townReference: config.townReference === false ? 'off' : 'on',
+    compactTokens,
+    hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
+    contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
+    softCompactTokens,
+    softCompactLowTokens,
+    softCompactL1: softCompactLevel1Mode(softCompactTokens, compactTokens),
+    tailTokens: config.tailTokens ?? DEFAULT_TAIL_TOKENS,
+    toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
+    reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
+    promptPolicy: config.promptPolicy ?? 'continuing-v1',
+    ...(config.promptPolicy === 'dossier-v1'
+      ? {
+          dossierPromptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+          dossierBudget: config.dossierBudget ?? DEFAULT_DOSSIER_BUDGET,
+        }
+      : {}),
+    ...(config.memory === undefined ? {} : { memory: config.memory }),
+    ...(config.brain === undefined
+      ? {}
+      : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
+    ...(config.endpoints === undefined ? {} : { endpoints: config.endpoints }),
+    ...(config.extraBody === undefined ? {} : { extraBody: config.extraBody }),
+  };
 }
 export function createResidentDriver(
   config: ResidentDriverConfig,

@@ -46,6 +46,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     hardLimitTokens: 220_000,
     softCompactTokens: 120_000,
     softCompactLowTokens: 60_000,
+    softCompactL1: 'on',
     tailTokens: 12_000,
     toolSoftCompactChars: 260,
   });
@@ -106,17 +107,68 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
       },
     ),
   ).toThrow(/CONTEXT_WINDOW_TOKENS/u);
+  // softCompactTokens >= compactTokens is valid: level 1 stays off before level 2 and only
+  // the hard limit can trigger emergency compaction.
+  const atCompact = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '80000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '40000',
+    },
+  );
+  expect(describeResidentDriver(atCompact)).toMatchObject({
+    compactTokens: 80_000,
+    softCompactTokens: 80_000,
+    softCompactLowTokens: 40_000,
+    softCompactL1: 'hard-limit-only',
+  });
+  const aboveCompact = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '90000',
+    },
+  );
+  expect(describeResidentDriver(aboveCompact)).toMatchObject({
+    softCompactTokens: 90_000,
+    softCompactLowTokens: 45_000,
+    softCompactL1: 'hard-limit-only',
+  });
+  // softCompactTokens = 0 (flag or env) disables level 1 explicitly, with low watermark 0 by
+  // default; an explicit low watermark remains accepted as the hard-limit emergency target.
+  const off = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1', softCompactTokens: '0' },
+    { ...base, AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '60000' },
+  );
+  expect(describeResidentDriver(off)).toMatchObject({
+    softCompactTokens: 0,
+    softCompactLowTokens: 0,
+    softCompactL1: 'off',
+  });
+  const offEnv = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '0',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '16000',
+    },
+  );
+  expect(describeResidentDriver(offEnv)).toMatchObject({
+    softCompactTokens: 0,
+    softCompactLowTokens: 16_000,
+    softCompactL1: 'off',
+  });
   expect(() =>
     resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://a.test/v1' },
-      {
-        ...base,
-        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '80000',
-        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '110000',
-        AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '90000',
-      },
+      { model: 'qwen', endpoint: 'http://a.test/v1', softCompactTokens: '-1' },
+      base,
     ),
-  ).toThrow(/SOFT_COMPACT_TOKENS/u);
+  ).toThrow(/non-negative integer/u);
   const customRatio = resolveResidentDriver(
     { model: 'qwen', endpoint: 'http://a.test/v1' },
     {

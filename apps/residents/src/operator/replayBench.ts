@@ -46,6 +46,8 @@ export const replayBenchCommand: OperatorCommand = {
         model: values.model,
         endpoint: values.endpoint,
         townReference: values['town-reference'],
+        softCompactTokens: values['soft-compact-tokens'],
+        softCompactLowTokens: values['soft-compact-low-tokens'],
       });
       if (resolved.kind !== 'agent') throw new Error('replay-bench-real-needs-agent-driver');
       model = {

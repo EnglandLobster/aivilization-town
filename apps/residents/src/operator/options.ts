@@ -150,6 +150,9 @@ export const OPERATOR_OPTIONS = {
   'brain-routing': { type: 'string' },
   endpoint: { type: 'string' },
   'town-reference': { type: 'string' },
+  // Level-1 resident tool-result soft compaction watermark (0 disables level 1) and low watermark.
+  'soft-compact-tokens': { type: 'string' },
+  'soft-compact-low-tokens': { type: 'string' },
   turns: { type: 'string', default: '4' },
   'target-opportunities': { type: 'string' },
   // Continuous free run: every wake due before the instant runs; --turns is not applied.

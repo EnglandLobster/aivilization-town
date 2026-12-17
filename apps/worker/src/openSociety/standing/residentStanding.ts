@@ -61,7 +61,6 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   'set-commons-rules': '公地采集规则',
   'set-town-rule': '镇规条目',
   'set-state-owned': '国营企业规则',
-  'set-town-rule': '镇规条目',
   'control-resource': '公共资源',
   'set-immigration': '移民上限',
   'set-relief': '救济',

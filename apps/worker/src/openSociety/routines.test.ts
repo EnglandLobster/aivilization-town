@@ -119,6 +119,7 @@ function town() {
     readonly effects: OpenSocietyEffects;
     readonly data: unknown;
   }[] = [];
+  const fireFingerprints = new Map<string, string>();
   const applied: OpenSocietyEffects[] = [];
   const apply = (effects: OpenSocietyEffects) => {
     applied.push(effects);
@@ -158,6 +159,13 @@ function town() {
         throw new Error('the routine scheduler must not execute intents');
       },
       commit: (actorId, requestId, capability, effects, data) => {
+        // Mirror the journal's idempotency check: one request id cannot name two different facts.
+        const key = JSON.stringify([actorId, requestId]);
+        const fingerprint = digest({ capability, effects });
+        const previous = fireFingerprints.get(key);
+        if (previous !== undefined && previous !== fingerprint)
+          throw new Error('request-id-conflict');
+        fireFingerprints.set(key, fingerprint);
         commits.push({ actorId, requestId, capability, effects, data });
         apply(effects);
         return { capability };
@@ -730,6 +738,74 @@ test('occurrence keys are day-scoped and a deferred occurrence may be retried', 
     at(5, 0),
   );
   expect('skipped' in compiled).toBe(false);
+});
+
+test('a routine revised later does not revive an older missed window over a newer deferral', () => {
+  const t = town();
+  t.setRoutines(t.a, [routine(t.a, 'work', commute({ workUntil: '16:00' }))]);
+  t.setBody(t.a, { intent: intent(at(5, 8)) });
+
+  t.fire(at(5, 8));
+  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.deferred']);
+  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence).toMatchObject({
+    key: 'day-5',
+    outcome: 'deferred',
+    at: at(5, 8),
+  });
+
+  // The resident moves the shift later during the day (live-run-35): the new window is not due
+  // yet, so a naive pass reports yesterday's missed window and overwrites today's deferral.
+  const current = t.state().residents[t.a]!.routines![0]!;
+  t.setRoutines(t.a, [
+    { ...current, revision: 2, spec: commute({ leaveAt: '09:00', workUntil: '16:00' }) },
+  ]);
+  t.fire(at(5, 8) + 25 * 60_000);
+  expect(t.commits()).toHaveLength(1);
+  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence).toMatchObject({
+    key: 'day-5',
+    outcome: 'deferred',
+    at: at(5, 8),
+  });
+
+  // Still busy when the revised window opens: the already recorded deferral stands, no conflict.
+  t.fire(at(5, 9));
+  expect(t.commits()).toHaveLength(1);
+  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence?.key).toBe('day-5');
+  expect(t.replay().residents[t.a]!.routines).toEqual(t.state().residents[t.a]!.routines);
+});
+
+test('a retry after an overwritten lastOccurrence gets a fresh request id and replay matches', () => {
+  const t = town();
+  const now = at(5, 9);
+  // State from a town that already deferred day-5 at its old 08:00 window, then overwrote its
+  // lastOccurrence with day-4's window-passed outcome before the retry at 09:00.
+  t.setRoutines(t.a, [
+    routine(t.a, 'work', commute({ leaveAt: '09:00', workUntil: '16:00' }), {
+      revision: 2,
+      lastOccurrence: {
+        key: 'day-4',
+        outcome: 'skipped',
+        reason: 'window-passed',
+        at: now - 15 * 60_000,
+      },
+    }),
+  ]);
+  t.setBody(t.a, { intent: intent(now) });
+  const historicalDeferredId = `routine-${digest([t.a, 'work', 'day-5', 'deferred']).slice(0, 32)}`;
+
+  t.fire(now);
+  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.deferred']);
+  expect(t.commits()[0]!.requestId).not.toBe(historicalDeferredId);
+  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence).toMatchObject({
+    key: 'day-5',
+    outcome: 'deferred',
+    at: now,
+  });
+  expect(t.replay().residents[t.a]!.routines).toEqual(t.state().residents[t.a]!.routines);
+
+  // Once recorded again, later busy passes keep the one deferral for this occurrence.
+  t.fire(now + 60_000);
+  expect(t.commits()).toHaveLength(1);
 });
 
 test('a routine written after its window opened waits for the next occurrence', () => {

@@ -96,8 +96,21 @@ export function ownedFoodSource(
   return undefined;
 }
 
+function occurrenceDay(key: string): number | undefined {
+  if (!/^day-\d+$/u.test(key)) return undefined;
+  const day = Number(key.slice(4));
+  return Number.isSafeInteger(day) ? day : undefined;
+}
+
 function consumed(routine: ResidentRoutine, key: string): boolean {
-  return routine.lastOccurrence?.key === key && routine.lastOccurrence.outcome !== 'deferred';
+  const last = routine.lastOccurrence;
+  if (last === undefined) return false;
+  if (last.key === key) return last.outcome !== 'deferred';
+  const lastDay = occurrenceDay(last.key);
+  const day = occurrenceDay(key);
+  // A later day was already recorded, so an older day's occurrence belongs to the past even if a
+  // terms change made it visible again. Reviving it would overwrite the newer lastOccurrence.
+  return lastDay !== undefined && day !== undefined && day < lastDay;
 }
 
 /**
@@ -372,11 +385,14 @@ export function compileOccurrence(
 
 function occurrenceRequestId(
   actorId: string,
-  routineId: string,
+  routine: ResidentRoutine,
   key: string,
   outcome: string,
+  at: number,
 ): string {
-  return `routine-${digest([actorId, routineId, key, outcome]).slice(0, 32)}`;
+  // The effects carry `at` (and the routine revision); distinct facts for the same occurrence
+  // outcome must not share one idempotency key or the journal rejects the retry as a conflict.
+  return `routine-${digest([actorId, routine.id, routine.revision, key, outcome, at]).slice(0, 32)}`;
 }
 
 function withOccurrence(
@@ -501,7 +517,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       };
       ports.commit(
         actorId,
-        occurrenceRequestId(actorId, routine.id, occurrence.key, 'skipped'),
+        occurrenceRequestId(actorId, routine, occurrence.key, 'skipped', now),
         'routine.skipped',
         effects,
         { routineId: routine.id, occurrence: occurrence.key, reason: 'window-passed' },
@@ -520,7 +536,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       const effects: OpenSocietyEffects = { residents: [{ ...resident, routines: next }] };
       ports.commit(
         actorId,
-        occurrenceRequestId(actorId, routine.id, occurrence.key, 'deferred'),
+        occurrenceRequestId(actorId, routine, occurrence.key, 'deferred', now),
         'routine.deferred',
         effects,
         { routineId: routine.id, occurrence: occurrence.key, reason: 'busy' },
@@ -572,7 +588,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       };
       ports.commit(
         actorId,
-        occurrenceRequestId(actorId, routine.id, occurrence.key, `skipped-${reason}`),
+        occurrenceRequestId(actorId, routine, occurrence.key, `skipped-${reason}`, now),
         'routine.skipped',
         effects,
         { routineId: routine.id, occurrence: occurrence.key, reason },
@@ -619,7 +635,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       };
       ports.commit(
         actorId,
-        occurrenceRequestId(actorId, routine.id, occurrence.key, `skipped-${reason}`),
+        occurrenceRequestId(actorId, routine, occurrence.key, `skipped-${reason}`, now),
         'routine.skipped',
         effects,
         { routineId: routine.id, occurrence: occurrence.key, reason },

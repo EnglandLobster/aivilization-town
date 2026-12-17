@@ -114,6 +114,20 @@ describe('boundary flows', () => {
     expect(
       classifyBoundaryAccount({
         sector: 'external',
+        accountId: 'external:outwork-transport',
+        reason: 'outwork-homebound-fare',
+      }),
+    ).toBe('services');
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
+        accountId: 'external:outwork-transport',
+        reason: 'outwork-return-to-work-fare',
+      }),
+    ).toBe('services');
+    expect(
+      classifyBoundaryAccount({
+        sector: 'external',
         accountId: 'external:outwork-employer',
         reason: 'outwork-wage',
       }),

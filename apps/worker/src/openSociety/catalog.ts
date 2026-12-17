@@ -552,9 +552,9 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'outwork',
     'AgentOutwork',
-    'outwork: leave town temporarily for outside migrant work (depart), or return early (return). outwork-v2 pays daily net wages straight into your own account and money is sent home by ordinary transfer; outwork-v1 towns also accept remit.',
+    'outwork: leave town temporarily for outside migrant work (depart); outwork-v2 pays daily net wages straight into your own account and money is sent home by ordinary transfer, and adds temporary home leave (leave), return to the outside job (return-to-work), or stay in town (stay). Old outwork-v1 towns keep early return (return) and remit.',
     {
-      action: choice(['depart', 'remit', 'return']),
+      action: choice(['depart', 'remit', 'return', 'leave', 'return-to-work', 'stay']),
       destinationId: text('Outwork destination ID (for depart)', 96),
       days: integer('Number of working days to stay outside (for depart)', 365),
       recipientId: text('Town resident ID to remit to (for remit)', 96),

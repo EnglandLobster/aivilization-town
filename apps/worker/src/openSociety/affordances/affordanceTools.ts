@@ -12,6 +12,8 @@ import {
   clinicStaffOnDuty,
   firmRecipeUnitsInStock,
   industryUseSpaceConfigOf,
+  isAgentOnOutwork,
+  isOutworkV2Record,
   readOutworkByAgent,
   useSpaceDefinitionsMatching,
   wasteStockLedgerOf,
@@ -52,7 +54,7 @@ import {
   workLines,
 } from './providers';
 import { environmentLines, govLines, insuranceLines, utilityLines } from './fiscalProviders';
-import { outworkPathLines, outworkStatusLines } from './outworkProviders';
+import { outworkFamilyLines, outworkPathLines, outworkStatusLines } from './outworkProviders';
 import { onlineTradeStatusLines } from './onlineTradeProviders';
 import { marketDayLines } from './marketDayProviders';
 import { townRuleLines } from './townRulesProviders';
@@ -443,7 +445,7 @@ export function lookAround(input: {
   const waitingFull = pending === undefined ? undefined : withAnswerHandles(context, pending.lines);
   const outwork = readOutworkByAgent(state.world)?.[actorId];
   const here =
-    outwork !== undefined
+    outwork !== undefined && outwork.phase !== 'on-leave'
       ? `外地·${outwork.destinationName}`
       : place === null || place === undefined
         ? null
@@ -575,13 +577,22 @@ export function statusLines(
 ): string[] {
   const lines: string[] = [];
   const outworkNotes = outworkStatusLines(context);
-  if (outworkNotes.length > 0) {
+  if (isAgentOnOutwork(context.state.world, context.actorId)) {
+    // Away at the outside job: own work status, and for outwork-v2 the basic household facts and
+    // town calendar (including festival facts) stay visible; in-town actions stay closed.
     lines.push(...outworkNotes);
+    const record = readOutworkByAgent(context.state.world)?.[context.actorId];
+    if (record !== undefined && isOutworkV2Record(record)) {
+      lines.push(...outworkFamilyLines(context));
+      lines.push(...marketDayLines(context));
+    }
     return lines;
   }
+  lines.push(...outworkNotes);
   if (app === undefined || app === '职场') lines.push(...outworkPathLines(context));
   lines.push(...onlineTradeStatusLines(context, app));
   lines.push(...marketDayLines(context));
+  lines.push(...outworkFamilyLines(context));
   if (app === '政务') lines.push(...townRuleLines(context));
   const day = context.policies.calendar?.dayLengthMs ?? 86_400_000;
   const townTimeText = (ms: number) => timeText(ms, day);

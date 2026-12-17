@@ -8,9 +8,15 @@
  *   net wages are already in the resident's own account and sending money home is an ordinary
  *   transfer (`give` / `payments.transfer`). Old `outwork-v1` towns keep their remittance handles.
  */
-import { isOutworkV2Record, OUTWORK_V1_VERSION, readOutworkByAgent } from '@aivilization/world';
+import {
+  isAgentOnOutwork,
+  isOutworkV2Record,
+  OUTWORK_V1_VERSION,
+  readOutworkByAgent,
+} from '@aivilization/world';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { activeKinIdsOf } from '../household/householdRegistry';
+import { ledgerMoneyViewsFor } from '../ledger/ledger';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { timeText, yuanText } from '../units/humanUnits';
 import {
@@ -56,9 +62,33 @@ export const outworkProvider: AffordanceProvider = {
 
       const active = readOutworkByAgent(w)?.[me];
       if (active !== undefined) {
-        if (active.phase !== 'working') return [];
         const out: Affordance[] = [];
         const v2 = isOutworkV2Record(active);
+        if (active.phase === 'on-leave') {
+          const remainingDays = Math.max(0, active.stayDays - active.settledDays);
+          if (agent.balance >= active.oneWayFareCents) {
+            out.push({
+              identity: ['outwork-return-to-work'],
+              snapshot: [active.oneWayFareCents, active.settledDays],
+              label: `动身回外地「${active.destinationName}」继续打工（回程 ${Math.round(active.oneWayTravelMs / HOUR_MS)} 小时，路费 ${yuanText(active.oneWayFareCents)} 从你的账户扣，回来继续剩下的 ${remainingDays} 天）`,
+              call: () => ({
+                name: 'world.outwork',
+                arguments: { action: 'return-to-work' },
+              }),
+            });
+          }
+          out.push({
+            identity: ['outwork-stay'],
+            snapshot: [active.settledDays],
+            label: `留在镇上不再回外地「${active.destinationName}」（结束这次外地打工，不扣路费）`,
+            call: () => ({
+              name: 'world.outwork',
+              arguments: { action: 'stay' },
+            }),
+          });
+          return out;
+        }
+        if (active.phase !== 'working') return [];
         if (!v2) {
           const available = active.outsideBalanceCents ?? 0;
           const fee = active.remitFeeCents ?? 0;
@@ -109,9 +139,18 @@ export const outworkProvider: AffordanceProvider = {
           }
         } else if (agent.balance >= active.oneWayFareCents) {
           out.push({
+            identity: ['outwork-leave'],
+            snapshot: [active.oneWayFareCents],
+            label: `临时回家探亲（单程 ${Math.round(active.oneWayTravelMs / HOUR_MS)} 小时，路费 ${yuanText(active.oneWayFareCents)} 从你的账户扣，外地工位保留；回镇后可回外地继续或留在镇上）`,
+            call: () => ({
+              name: 'world.outwork',
+              arguments: { action: 'leave' },
+            }),
+          });
+          out.push({
             identity: ['outwork-return'],
             snapshot: [active.oneWayFareCents],
-            label: `提前动身回镇（回程 ${Math.round(active.oneWayTravelMs / HOUR_MS)} 小时，路费 ${yuanText(active.oneWayFareCents)} 从你的账户扣）`,
+            label: `提前动身回镇（回程 ${Math.round(active.oneWayTravelMs / HOUR_MS)} 小时，路费 ${yuanText(active.oneWayFareCents)} 从你的账户扣，结束这次外地打工）`,
             call: () => ({
               name: 'world.outwork',
               arguments: { action: 'return' },
@@ -198,6 +237,8 @@ export function outworkPathLines(c: AffordanceContext): string[] {
   ];
 }
 
+const DAY_MS = 86_400_000;
+
 export function outworkStatusLines(c: AffordanceContext): string[] {
   const rec = readOutworkByAgent(c.state.world)?.[c.actorId];
   if (rec === undefined) return [];
@@ -212,10 +253,27 @@ export function outworkStatusLines(c: AffordanceContext): string[] {
   if (rec.phase === 'working') {
     if (v2)
       return [
-        `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱，工钱按日直接进你的账户，计划 ${townTimeText(rec.plannedReturnDepartAt)} 动身回镇）。离镇期间不在镇上活动；打开「外地」可提前回镇，给他人转钱用普通转账（give）。`,
+        `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱，工钱按日直接进你的账户，计划 ${townTimeText(rec.plannedReturnDepartAt)} 动身回镇）。离镇期间不在镇上活动；打开「外地」可临时回家探亲或提前回镇，给他人转钱用普通转账（give）。`,
       ];
     return [
       `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱，外地手头余钱 ${yuanText(rec.outsideBalanceCents ?? 0)}，累计已汇回家 ${yuanText(rec.totalRemittedCents ?? 0)}，计划 ${townTimeText(rec.plannedReturnDepartAt)} 动身回镇）。离镇期间不在镇上活动；打开「外地」可往家汇钱或提前回镇。`,
+    ];
+  }
+  if (rec.phase === 'homeward') {
+    return [
+      `你正从外地「${rec.destinationName}」坐车回镇探亲（外地工位保留），预计 ${townTimeText(rec.arrivesHomeAt ?? rec.departedAt + rec.oneWayTravelMs)} 到镇口。`,
+    ];
+  }
+  if (rec.phase === 'on-leave') {
+    const remainingDays = Math.max(0, rec.stayDays - rec.settledDays);
+    return [
+      `你正在镇上临时探亲（外地「${rec.destinationName}」的工位保留，已结 ${rec.settledDays}/${rec.stayDays} 天工钱，还剩 ${remainingDays} 天没干）。打开「外地」可选择动身回去上工，或留在镇上不再回外地。`,
+    ];
+  }
+  if (rec.phase === 'returning-to-work') {
+    const remainingDays = Math.max(0, rec.stayDays - rec.settledDays);
+    return [
+      `你正从镇上坐车回外地「${rec.destinationName}」继续打工（还剩 ${remainingDays} 天），预计 ${townTimeText(rec.returnsToWorkAt ?? rec.returnsAt ?? rec.plannedReturnDepartAt)} 到岗。`,
     ];
   }
   if (v2)
@@ -225,4 +283,102 @@ export function outworkStatusLines(c: AffordanceContext): string[] {
   return [
     `你正从外地「${rec.destinationName}」坐车回镇，预计 ${townTimeText(rec.returnsAt ?? rec.plannedReturnDepartAt + rec.oneWayTravelMs)} 回到镇口，随身带回 ${yuanText(rec.outsideBalanceCents ?? 0)}。`,
   ];
+}
+
+function shortText(text: string, limit: number): string {
+  const flat = text.replace(/\s+/gu, ' ').trim();
+  return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`;
+}
+
+/**
+ * Pure facts each side of an out-of-town work relationship can see without it becoming a second
+ * book: a resident physically away sees where their household kin are in town; kin in town see
+ * which household member has an open outside job, how long they have been out, its current phase,
+ * and recent committed money/messages from them. Derived only from committed records, ledger and
+ * messages; returns nothing at all when no household member has an outside work record.
+ */
+export function outworkFamilyLines(c: AffordanceContext): string[] {
+  const w = c.state.world;
+  const records = readOutworkByAgent(w);
+  if (records === undefined) return [];
+  const me = c.actorId;
+  if (isAgentOnOutwork(w, me) && !isOutworkV2Record(records[me]!)) return [];
+  const day = c.policies.calendar?.dayLengthMs ?? DAY_MS;
+  const townTimeText = (ms: number) => timeText(ms, day);
+
+  if (isAgentOnOutwork(w, me)) {
+    const members = householdMembersOf(c);
+    if (members.length === 0) return [];
+    const parts = members.map((id) => {
+      const agent = w.agents[id];
+      const name = nameOf(c, id);
+      if (agent === undefined) return `${name}（${id}）`;
+      if (isAgentOnOutwork(w, id)) {
+        const other = records[id];
+        return `${name}（${id}）在外地${other === undefined ? '' : `「${other.destinationName}」`}打工`;
+      }
+      const travelling = w.transitByAgent?.[id] !== undefined;
+      const place =
+        agent.locationId === null
+          ? '镇上'
+          : (w.locations[agent.locationId]?.name ?? agent.locationId);
+      return `${name}（${id}）在${place}${travelling ? '（路上）' : ''}`;
+    });
+    return [`你离家在外，家里亲人的情况：${parts.join('；')}。`];
+  }
+
+  const lines: string[] = [];
+  for (const id of householdMembersOf(c)) {
+    const rec = records[id];
+    if (rec === undefined || !isOutworkV2Record(rec)) continue;
+    const who = `${nameOf(c, id)}（${id}）`;
+    const daysOut = Math.max(0, Math.floor((w.clock.now - rec.departedAt) / DAY_MS));
+    if (rec.phase === 'departing') {
+      lines.push(
+        `家人在外打工：${who}已离家 ${daysOut} 天，正在去外地「${rec.destinationName}」的路上（计划干 ${rec.stayDays} 天）。`,
+      );
+    } else if (rec.phase === 'working') {
+      lines.push(
+        `家人在外打工：${who}已离家 ${daysOut} 天，正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱，计划 ${townTimeText(rec.plannedReturnDepartAt)} 动身回镇）。`,
+      );
+    } else if (rec.phase === 'homeward') {
+      lines.push(
+        `家人在外打工：${who}已离家 ${daysOut} 天，正从外地「${rec.destinationName}」坐车回镇探亲，预计 ${townTimeText(rec.arrivesHomeAt ?? rec.departedAt + rec.oneWayTravelMs)} 到镇口。`,
+      );
+    } else if (rec.phase === 'on-leave') {
+      lines.push(
+        `家人在外打工：${who}在外地「${rec.destinationName}」打工已 ${daysOut} 天，目前回镇上临时探亲（外地工位保留）。`,
+      );
+    } else if (rec.phase === 'returning-to-work') {
+      lines.push(
+        `家人在外打工：${who}在外地「${rec.destinationName}」打工已 ${daysOut} 天，正从镇上坐车回外地继续打工，预计 ${townTimeText(rec.returnsToWorkAt ?? rec.plannedReturnDepartAt)} 到岗。`,
+      );
+    } else {
+      lines.push(
+        `家人在外打工：${who}已离家 ${daysOut} 天，正从外地「${rec.destinationName}」坐车回镇，预计 ${townTimeText(rec.returnsAt ?? rec.plannedReturnDepartAt + rec.oneWayTravelMs)} 到镇口。`,
+      );
+    }
+
+    const incomingMoney = ledgerMoneyViewsFor(c.state, me, { withPartyId: id })
+      .filter(
+        (view) =>
+          view.direction === 'in' &&
+          view.counterparty.kind === 'resident' &&
+          view.counterparty.id === id,
+      )
+      .slice(-3);
+    for (const view of incomingMoney)
+      lines.push(
+        `最近收到${who}寄来的钱 ${yuanText(view.amountCents)}（${view.purposeLabel}${view.note === undefined ? '' : `，${shortText(view.note, 40)}`}，${townTimeText(view.at)}）。`,
+      );
+    const letters = Object.values(c.state.information.messages)
+      .filter((message) => message.senderId === id && message.recipientId === me)
+      .sort((a, b) => a.sentAt - b.sentAt || a.id.localeCompare(b.id, 'en'))
+      .slice(-3);
+    for (const message of letters)
+      lines.push(
+        `最近收到${who}的消息（${townTimeText(message.sentAt)}）：${shortText(message.content, 80)}`,
+      );
+  }
+  return lines;
 }

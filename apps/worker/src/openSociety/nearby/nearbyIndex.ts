@@ -131,12 +131,15 @@ export function derivePresenceAfter(input: {
       case 'AgentDied':
       case 'AgentOwnershipDeparted':
       case 'ResidentOutworkDeparted':
+      case 'ResidentOutworkHomeLeaveStarted':
+      case 'ResidentOutworkReturnToWorkStarted':
         departed.add(event.payload.agentId);
         break;
       case 'AgentOwnershipArrived':
         arrivals.set(event.payload.agentId, world.clock.now);
         break;
       case 'ResidentOutworkReturned':
+      case 'ResidentOutworkArrivedHome':
         arrivals.set(event.payload.agentId, event.payload.at);
         break;
       default:

@@ -77,7 +77,16 @@ export type OutworkTerms = {
   readonly destinations: readonly OutworkDestination[];
 };
 
-export type OutworkPhase = 'departing' | 'working' | 'returning';
+export type OutworkPhase =
+  | 'departing'
+  | 'working'
+  | 'returning'
+  /** outwork-v2 only: on the way home for a temporary visit (outside job kept). */
+  | 'homeward'
+  /** outwork-v2 only: staying in town temporarily; outside job record kept open. */
+  | 'on-leave'
+  /** outwork-v2 only: on the way back to the outside job after the visit. */
+  | 'returning-to-work';
 
 export type OutworkRecord = {
   readonly agentId: AgentId;
@@ -90,6 +99,19 @@ export type OutworkRecord = {
   readonly plannedReturnDepartAt: number;
   readonly returningAt?: number;
   readonly returnsAt?: number;
+  /** outwork-v2 temporary home leave: when the visit's trip home started and arrives. */
+  readonly homeLeaveStartedAt?: number;
+  readonly arrivesHomeAt?: number;
+  /** outwork-v2: trip back to the outside job after a temporary visit. */
+  readonly returnToWorkStartedAt?: number;
+  readonly returnsToWorkAt?: number;
+  /**
+   * outwork-v2: start of the current working segment and days already settled before it. Absent
+   * on the first segment (old records and initial departure), where the first segment starts at
+   * `arrivedOutsideAt` with zero settled days.
+   */
+  readonly workSegmentStartedAt?: number;
+  readonly settledDaysBeforeSegment?: number;
   readonly stayDays: number;
   readonly oneWayTravelMs: number;
   readonly oneWayFareCents: number;
@@ -124,6 +146,15 @@ export type AgentOutworkPayload =
     }
   | {
       readonly action: 'return';
+    }
+  | {
+      readonly action: 'leave';
+    }
+  | {
+      readonly action: 'return-to-work';
+    }
+  | {
+      readonly action: 'stay';
     };
 
 export type ResidentOutworkDepartedPayload = {
@@ -181,6 +212,42 @@ export type ResidentOutworkReturnedPayload = {
   /** outwork-v1 only: savings brought home; absent in outwork-v2. */
   readonly broughtHomeCents?: number;
   readonly transaction?: AccountingTransaction;
+  readonly at: number;
+};
+
+export type ResidentOutworkHomeLeaveStartedPayload = {
+  readonly agentId: AgentId;
+  readonly homeLeaveStartedAt: number;
+  readonly arrivesHomeAt: number;
+  readonly fareCents: number;
+  readonly transaction?: AccountingTransaction;
+  readonly at: number;
+};
+
+export type ResidentOutworkArrivedHomePayload = {
+  readonly agentId: AgentId;
+  readonly gatewayLocationId: string;
+  readonly at: number;
+};
+
+export type ResidentOutworkReturnToWorkStartedPayload = {
+  readonly agentId: AgentId;
+  readonly returnToWorkStartedAt: number;
+  readonly returnsToWorkAt: number;
+  readonly fareCents: number;
+  readonly transaction?: AccountingTransaction;
+  readonly at: number;
+};
+
+export type ResidentOutworkReturnedToWorkPayload = {
+  readonly agentId: AgentId;
+  readonly destinationId: string;
+  readonly at: number;
+};
+
+export type ResidentOutworkStayedHomePayload = {
+  readonly agentId: AgentId;
+  readonly gatewayLocationId: string;
   readonly at: number;
 };
 
@@ -262,11 +329,22 @@ export function assertAgentOutworkPayload(payload: unknown): AgentOutworkPayload
     return { action: 'remit', recipientId: raw.recipientId.trim(), amount: raw.amount };
   }
   if (raw.action === 'return') return { action: 'return' };
-  throw new Error('AgentOutwork action must be depart, remit, or return');
+  if (raw.action === 'leave') return { action: 'leave' };
+  if (raw.action === 'return-to-work') return { action: 'return-to-work' };
+  if (raw.action === 'stay') return { action: 'stay' };
+  throw new Error(
+    'AgentOutwork action must be depart, remit, return, leave, return-to-work, or stay',
+  );
 }
 
+/**
+ * True while the resident is physically away (leaving, working, coming back, or travelling to and
+ * from a temporary visit). An `on-leave` resident is physically in town and acts normally; their
+ * outside work record stays open until they either return to work or stay.
+ */
 export function isAgentOnOutwork(projection: WorldProjection, actorId: string): boolean {
-  return readOutworkByAgent(projection)?.[actorId] !== undefined;
+  const record = readOutworkByAgent(projection)?.[actorId];
+  return record !== undefined && record.phase !== 'on-leave';
 }
 
 export function handleAgentOutworkCommand(input: {
@@ -403,6 +481,100 @@ export function handleAgentOutworkCommand(input: {
           feeCents,
           outsideBalanceCents: nextOutsideBalance,
           transaction,
+          at: now,
+        },
+      }),
+    ];
+  }
+
+  if (parsed.action === 'leave') {
+    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
+    if (existing === undefined) return reject('not currently away on outwork');
+    if (existing.phase !== 'working')
+      return reject('can only start home leave while working at the outside destination');
+    const fareCents = existing.oneWayFareCents;
+    if (agent.balance < fareCents) return reject('insufficient funds for home leave fare');
+    const transaction =
+      fareCents > 0
+        ? createMoneyTransfer({
+            transactionId: `${input.command.id}:outwork-fare-home`,
+            reason: 'outwork-homebound-fare',
+            from: economicAccount('agent', actorId),
+            to: economicAccount('external', 'outwork-transport'),
+            amount: fareCents,
+          })
+        : undefined;
+    return [
+      createEventEnvelope({
+        id: `${input.command.id}:event:0`,
+        simulationId: input.command.simulationId,
+        commandId: input.command.id,
+        type: 'ResidentOutworkHomeLeaveStarted',
+        occurredAt: now,
+        sequence: input.nextSequence,
+        payload: {
+          agentId: actorId,
+          homeLeaveStartedAt: now,
+          arrivesHomeAt: now + existing.oneWayTravelMs,
+          fareCents,
+          ...(transaction === undefined ? {} : { transaction }),
+          at: now,
+        },
+      }),
+    ];
+  }
+
+  if (parsed.action === 'return-to-work') {
+    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
+    if (existing === undefined) return reject('not currently on home leave');
+    if (existing.phase !== 'on-leave') return reject('can only return to work while on home leave');
+    const fareCents = existing.oneWayFareCents;
+    if (agent.balance < fareCents) return reject('insufficient funds for return-to-work fare');
+    const transaction =
+      fareCents > 0
+        ? createMoneyTransfer({
+            transactionId: `${input.command.id}:outwork-fare-return-to-work`,
+            reason: 'outwork-return-to-work-fare',
+            from: economicAccount('agent', actorId),
+            to: economicAccount('external', 'outwork-transport'),
+            amount: fareCents,
+          })
+        : undefined;
+    return [
+      createEventEnvelope({
+        id: `${input.command.id}:event:0`,
+        simulationId: input.command.simulationId,
+        commandId: input.command.id,
+        type: 'ResidentOutworkReturnToWorkStarted',
+        occurredAt: now,
+        sequence: input.nextSequence,
+        payload: {
+          agentId: actorId,
+          returnToWorkStartedAt: now,
+          returnsToWorkAt: now + existing.oneWayTravelMs,
+          fareCents,
+          ...(transaction === undefined ? {} : { transaction }),
+          at: now,
+        },
+      }),
+    ];
+  }
+
+  if (parsed.action === 'stay') {
+    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
+    if (existing === undefined) return reject('not currently on home leave');
+    if (existing.phase !== 'on-leave') return reject('can only stay in town while on home leave');
+    return [
+      createEventEnvelope({
+        id: `${input.command.id}:event:0`,
+        simulationId: input.command.simulationId,
+        commandId: input.command.id,
+        type: 'ResidentOutworkStayedHome',
+        occurredAt: now,
+        sequence: input.nextSequence,
+        payload: {
+          agentId: actorId,
+          gatewayLocationId: existing.gatewayLocationId,
           at: now,
         },
       }),
@@ -718,6 +890,133 @@ export function applyOutworkEvent(
         nextOutwork,
       );
     }
+    case 'ResidentOutworkHomeLeaveStarted': {
+      const { agentId, homeLeaveStartedAt, arrivesHomeAt, fareCents, transaction } = event.payload;
+      const outwork = readOutworkByAgent(projection);
+      const existing = outwork?.[agentId];
+      const agent = projection.agents[agentId];
+      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
+        return projection;
+      const moneySupplyDelta =
+        transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
+      return writeOutworkByAgent(
+        {
+          ...projection,
+          agents:
+            fareCents > 0
+              ? {
+                  ...projection.agents,
+                  [agentId]: { ...agent, balance: agent.balance - fareCents },
+                }
+              : projection.agents,
+          moneySupply: projection.moneySupply + moneySupplyDelta,
+        },
+        {
+          ...outwork,
+          [agentId]: {
+            ...existing,
+            phase: 'homeward',
+            homeLeaveStartedAt,
+            arrivesHomeAt,
+          },
+        },
+      );
+    }
+    case 'ResidentOutworkArrivedHome': {
+      const { agentId, gatewayLocationId, at } = event.payload;
+      const outwork = readOutworkByAgent(projection);
+      const existing = outwork?.[agentId];
+      const agent = projection.agents[agentId];
+      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
+        return projection;
+      return writeOutworkByAgent(
+        {
+          ...projection,
+          agents: {
+            ...projection.agents,
+            [agentId]: { ...agent, locationId: asLocationId(gatewayLocationId) },
+          },
+        },
+        {
+          ...outwork,
+          [agentId]: {
+            ...existing,
+            phase: 'on-leave',
+            arrivesHomeAt: existing.arrivesHomeAt ?? at,
+          },
+        },
+      );
+    }
+    case 'ResidentOutworkReturnToWorkStarted': {
+      const { agentId, returnToWorkStartedAt, returnsToWorkAt, fareCents, transaction } =
+        event.payload;
+      const outwork = readOutworkByAgent(projection);
+      const existing = outwork?.[agentId];
+      const agent = projection.agents[agentId];
+      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
+        return projection;
+      const moneySupplyDelta =
+        transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
+      return writeOutworkByAgent(
+        {
+          ...projection,
+          agents:
+            fareCents > 0
+              ? {
+                  ...projection.agents,
+                  [agentId]: { ...agent, balance: agent.balance - fareCents },
+                }
+              : projection.agents,
+          moneySupply: projection.moneySupply + moneySupplyDelta,
+        },
+        {
+          ...outwork,
+          [agentId]: {
+            ...existing,
+            phase: 'returning-to-work',
+            returnToWorkStartedAt,
+            returnsToWorkAt,
+          },
+        },
+      );
+    }
+    case 'ResidentOutworkReturnedToWork': {
+      const { agentId, at } = event.payload;
+      const outwork = readOutworkByAgent(projection);
+      const existing = outwork?.[agentId];
+      if (existing === undefined || !isOutworkV2Record(existing)) return projection;
+      const remainingDays = Math.max(0, existing.stayDays - existing.settledDays);
+      return writeOutworkByAgent(projection, {
+        ...outwork,
+        [agentId]: {
+          ...existing,
+          phase: 'working',
+          workSegmentStartedAt: at,
+          settledDaysBeforeSegment: existing.settledDays,
+          plannedReturnDepartAt: at + remainingDays * DAY_MS,
+        },
+      });
+    }
+    case 'ResidentOutworkStayedHome': {
+      const { agentId, gatewayLocationId } = event.payload;
+      const agent = projection.agents[agentId];
+      if (agent === undefined) return projection;
+      const outwork = readOutworkByAgent(projection);
+      const existing = outwork?.[agentId];
+      if (existing === undefined || !isOutworkV2Record(existing)) return projection;
+      const nextOutwork = { ...outwork };
+      delete nextOutwork[agentId];
+      return writeOutworkByAgent(
+        {
+          ...projection,
+          agents: {
+            ...projection.agents,
+            [agentId]: { ...agent, locationId: asLocationId(gatewayLocationId) },
+          },
+        },
+        nextOutwork,
+      );
+    }
     default:
       return undefined;
   }
@@ -745,6 +1044,18 @@ export type OutworkCadenceFact =
   | {
       readonly type: 'ResidentOutworkReturned';
       readonly payload: ResidentOutworkReturnedPayload;
+      readonly at: number;
+      readonly key: string;
+    }
+  | {
+      readonly type: 'ResidentOutworkArrivedHome';
+      readonly payload: ResidentOutworkArrivedHomePayload;
+      readonly at: number;
+      readonly key: string;
+    }
+  | {
+      readonly type: 'ResidentOutworkReturnedToWork';
+      readonly payload: ResidentOutworkReturnedToWorkPayload;
       readonly at: number;
       readonly key: string;
     };
@@ -776,7 +1087,14 @@ export function outworkCadenceFacts(
   for (;;) {
     let nextAt = Infinity;
     let nextAgentId = '';
-    let nextKind: 'arrive' | 'wage' | 'start-return' | 'returned' | undefined;
+    let nextKind:
+      | 'arrive'
+      | 'wage'
+      | 'start-return'
+      | 'returned'
+      | 'arrive-home'
+      | 'returned-to-work'
+      | undefined;
 
     for (const [agentId, rec] of records) {
       if (!balances.has(agentId)) continue;
@@ -788,7 +1106,9 @@ export function outworkCadenceFacts(
         candidateKind = 'arrive';
       } else if (rec.phase === 'working') {
         if (rec.settledDays < rec.stayDays) {
-          candidateAt = rec.arrivedOutsideAt + (rec.settledDays + 1) * DAY_MS;
+          const segmentStart = rec.workSegmentStartedAt ?? rec.arrivedOutsideAt;
+          const baseSettled = rec.settledDaysBeforeSegment ?? 0;
+          candidateAt = segmentStart + (rec.settledDays - baseSettled + 1) * DAY_MS;
           candidateKind = 'wage';
         } else {
           candidateAt = rec.plannedReturnDepartAt;
@@ -797,6 +1117,20 @@ export function outworkCadenceFacts(
       } else if (rec.phase === 'returning' && rec.returnsAt !== undefined) {
         candidateAt = rec.returnsAt;
         candidateKind = 'returned';
+      } else if (
+        rec.phase === 'homeward' &&
+        rec.arrivesHomeAt !== undefined &&
+        isOutworkV2Record(rec)
+      ) {
+        candidateAt = rec.arrivesHomeAt;
+        candidateKind = 'arrive-home';
+      } else if (
+        rec.phase === 'returning-to-work' &&
+        rec.returnsToWorkAt !== undefined &&
+        isOutworkV2Record(rec)
+      ) {
+        candidateAt = rec.returnsToWorkAt;
+        candidateKind = 'returned-to-work';
       }
 
       if (
@@ -955,6 +1289,33 @@ export function outworkCadenceFacts(
           outsideBalanceCents: nextOutsideBalance,
         });
       }
+    } else if (nextKind === 'arrive-home') {
+      facts.push({
+        type: 'ResidentOutworkArrivedHome',
+        payload: {
+          agentId: rec.agentId,
+          gatewayLocationId: rec.gatewayLocationId,
+          at: nextAt,
+        },
+        at: nextAt,
+        key: `outwork:${rec.agentId}:arrived-home:${nextAt}`,
+      });
+      records.set(nextAgentId, { ...rec, phase: 'on-leave' });
+    } else if (nextKind === 'returned-to-work') {
+      const remainingDays = Math.max(0, rec.stayDays - rec.settledDays);
+      facts.push({
+        type: 'ResidentOutworkReturnedToWork',
+        payload: { agentId: rec.agentId, destinationId: rec.destinationId, at: nextAt },
+        at: nextAt,
+        key: `outwork:${rec.agentId}:returned-to-work:${nextAt}`,
+      });
+      records.set(nextAgentId, {
+        ...rec,
+        phase: 'working',
+        workSegmentStartedAt: nextAt,
+        settledDaysBeforeSegment: rec.settledDays,
+        plannedReturnDepartAt: nextAt + remainingDays * DAY_MS,
+      });
     } else if (isOutworkV2Record(rec)) {
       const key = `outwork:${rec.agentId}:returned:${nextAt}`;
       facts.push({

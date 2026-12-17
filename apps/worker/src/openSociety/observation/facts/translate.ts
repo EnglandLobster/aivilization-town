@@ -292,6 +292,20 @@ const IGNORED_WORLD_EVENTS = new Set([
   // has no neutral agreement-settlement fact family.
   'ResidentAgreementSettled',
   'ResidentEstateSettled',
+  // Out-of-town work facts move money only through their balanced accounting transactions (fares,
+  // wages, v1 remittances/savings), already read into the money-flow matrix; phases and travel are
+  // internal to the resident's outside job and have no separate observation family yet.
+  'ResidentOutworkDeparted',
+  'ResidentOutworkArrivedOutside',
+  'ResidentOutworkWageSettled',
+  'ResidentOutworkRemitted',
+  'ResidentOutworkReturnStarted',
+  'ResidentOutworkReturned',
+  'ResidentOutworkHomeLeaveStarted',
+  'ResidentOutworkArrivedHome',
+  'ResidentOutworkReturnToWorkStarted',
+  'ResidentOutworkReturnedToWork',
+  'ResidentOutworkStayedHome',
   // A gift moves goods, not money or a trade; no observation fact family covers it yet.
   'ResourceTransferred',
   'ResidentIllnessChanged',

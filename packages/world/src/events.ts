@@ -1,9 +1,14 @@
 import type {
+  ResidentOutworkArrivedHomePayload,
   ResidentOutworkArrivedOutsidePayload,
   ResidentOutworkDepartedPayload,
+  ResidentOutworkHomeLeaveStartedPayload,
   ResidentOutworkRemittedPayload,
   ResidentOutworkReturnedPayload,
+  ResidentOutworkReturnedToWorkPayload,
   ResidentOutworkReturnStartedPayload,
+  ResidentOutworkReturnToWorkStartedPayload,
+  ResidentOutworkStayedHomePayload,
   ResidentOutworkWageSettledPayload,
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
@@ -2254,6 +2259,11 @@ export type WorldEventPayloadByType = {
   readonly ResidentOutworkRemitted: ResidentOutworkRemittedPayload;
   readonly ResidentOutworkReturnStarted: ResidentOutworkReturnStartedPayload;
   readonly ResidentOutworkReturned: ResidentOutworkReturnedPayload;
+  readonly ResidentOutworkHomeLeaveStarted: ResidentOutworkHomeLeaveStartedPayload;
+  readonly ResidentOutworkArrivedHome: ResidentOutworkArrivedHomePayload;
+  readonly ResidentOutworkReturnToWorkStarted: ResidentOutworkReturnToWorkStartedPayload;
+  readonly ResidentOutworkReturnedToWork: ResidentOutworkReturnedToWorkPayload;
+  readonly ResidentOutworkStayedHome: ResidentOutworkStayedHomePayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;

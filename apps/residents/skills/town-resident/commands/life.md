@@ -87,8 +87,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town life outwork [flags]
-outwork: leave town temporarily for outside migrant work (depart), or return early (return). outwork-v2 pays daily net wages straight into your own account and money is sent home by ordinary transfer; outwork-v1 towns also accept remit.
---action <depart|remit|return> (required)
+outwork: leave town temporarily for outside migrant work (depart); outwork-v2 pays daily net wages straight into your own account and money is sent home by ordinary transfer, and adds temporary home leave (leave), return to the outside job (return-to-work), or stay in town (stay). Old outwork-v1 towns keep early return (return) and remit.
+--action <depart|remit|return|leave|return-to-work|stay> (required)
 --destination-id <string> (optional) maxLength=96 Outwork destination ID (for depart)
 --days <integer> (optional) min=0 max=365 Number of working days to stay outside (for depart)
 --recipient-id <string> (optional) maxLength=96 Town resident ID to remit to (for remit)

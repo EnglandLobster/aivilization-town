@@ -13,10 +13,12 @@ import type { WorldEvent } from './events';
 import {
   applyOutworkEvent,
   assertOutworkTerms,
+  isAgentOnOutwork,
   OUTWORK_V1_VERSION,
   OUTWORK_VERSION,
   outworkCadenceFacts,
   readOutworkByAgent,
+  writeOutworkByAgent,
   type OutworkTerms,
 } from './outwork';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
@@ -361,6 +363,208 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(returned.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 - 3_500);
     expect(returned.agents['worker']!.locationId).toBe('county-gate');
     expect(returned.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 - 3_500);
+  });
+
+  test('temporary home leave keeps the outside job, pauses wages, pays real fares, and can return to work', () => {
+    const start = makeWorld();
+    const { next: departed } = dispatch(
+      start,
+      'worker',
+      'AgentOutwork',
+      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
+      1,
+      V2_TERMS,
+    );
+    const { next: atLeaveTime } = settleCadence(departed, 0, 3 * DAY_MS);
+    const beforeLeave = readOutworkByAgent(atLeaveTime)?.['worker'];
+    expect(beforeLeave?.settledDays).toBe(2);
+    expect(atLeaveTime.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000);
+
+    const leaveAt = 3 * DAY_MS;
+    const leave = dispatch(
+      { ...atLeaveTime, clock: { ...atLeaveTime.clock, now: leaveAt } },
+      'worker',
+      'AgentOutwork',
+      { action: 'leave' },
+      2,
+      V2_TERMS,
+    );
+    expect(leave.events[0]?.type).toBe('ResidentOutworkHomeLeaveStarted');
+    const leaving = readOutworkByAgent(leave.next)?.['worker'];
+    expect(leaving?.phase).toBe('homeward');
+    expect(leaving?.arrivesHomeAt).toBe(leaveAt + 4 * HOUR_MS);
+    expect(leave.next.agents['worker']!.balance).toBe(80_500 - 3_500);
+    expect(leave.next.moneySupply).toBe(150_000 - 3_500 + 34_000 - 3_500);
+
+    // Homeward travel has no wages; arrival puts the resident physically back in town with the
+    // outside job record still open, and wages stay paused while on leave.
+    const homeSingle = settleCadence(leave.next, leaveAt, leaveAt + 2 * DAY_MS);
+    expect(homeSingle.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkArrivedHome']);
+    expect(homeSingle.next.agents['worker']!.locationId).toBe('county-gate');
+    const onLeave = readOutworkByAgent(homeSingle.next)?.['worker'];
+    expect(onLeave?.phase).toBe('on-leave');
+    expect(onLeave?.settledDays).toBe(2);
+    expect(isAgentOnOutwork(homeSingle.next, 'worker')).toBe(false);
+    expect(homeSingle.next.agents['worker']!.balance).toBe(77_000);
+
+    let segmentedWorld = leave.next;
+    const segmentedFacts: ReturnType<typeof outworkCadenceFacts>[number][] = [];
+    for (let t = leaveAt; t < leaveAt + 2 * DAY_MS; t += HOUR_MS) {
+      const step = settleCadence(segmentedWorld, t, Math.min(t + HOUR_MS, leaveAt + 2 * DAY_MS));
+      segmentedFacts.push(...step.facts);
+      segmentedWorld = step.next;
+    }
+    expect(segmentedFacts).toEqual(homeSingle.facts);
+    expect(segmentedWorld).toEqual(homeSingle.next);
+
+    // Return to work pays the outbound fare again and resumes exactly the remaining days on a new
+    // work segment starting at arrival.
+    const returnAt = leaveAt + 2 * DAY_MS;
+    const back = dispatch(
+      { ...homeSingle.next, clock: { ...homeSingle.next.clock, now: returnAt } },
+      'worker',
+      'AgentOutwork',
+      { action: 'return-to-work' },
+      3,
+      V2_TERMS,
+    );
+    expect(back.events[0]?.type).toBe('ResidentOutworkReturnToWorkStarted');
+    expect(readOutworkByAgent(back.next)?.['worker']?.phase).toBe('returning-to-work');
+    expect(back.next.agents['worker']!.balance).toBe(77_000 - 3_500);
+
+    const arrivedWork = settleCadence(back.next, returnAt, returnAt + 5 * HOUR_MS);
+    expect(arrivedWork.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkReturnedToWork']);
+    const resumed = readOutworkByAgent(arrivedWork.next)?.['worker'];
+    expect(resumed?.phase).toBe('working');
+    expect(resumed?.workSegmentStartedAt).toBe(returnAt + 4 * HOUR_MS);
+    expect(resumed?.settledDaysBeforeSegment).toBe(2);
+    expect(resumed?.plannedReturnDepartAt).toBe(returnAt + 4 * HOUR_MS + 3 * DAY_MS);
+
+    // From resumed arrival to full return: compare one jump with hourly segmentation; 3 remaining
+    // wages accrue, then the planned return fare is charged and the record closes in town.
+    const resumeAt = returnAt + 5 * HOUR_MS;
+    const endAt = resumeAt + 3 * DAY_MS + 5 * HOUR_MS;
+    const single = settleCadence(arrivedWork.next, resumeAt, endAt);
+    let hourlyWorld = arrivedWork.next;
+    const hourlyFacts: ReturnType<typeof outworkCadenceFacts>[number][] = [];
+    for (let t = resumeAt; t < endAt; t += HOUR_MS) {
+      const step = settleCadence(hourlyWorld, t, Math.min(t + HOUR_MS, endAt));
+      hourlyFacts.push(...step.facts);
+      hourlyWorld = step.next;
+    }
+    expect(hourlyFacts).toEqual(single.facts);
+    expect(hourlyWorld).toEqual(single.next);
+    expect(single.facts.filter((fact) => fact.type === 'ResidentOutworkWageSettled')).toHaveLength(
+      3,
+    );
+    expect(readOutworkByAgent(single.next)?.['worker']).toBeUndefined();
+    expect(single.next.agents['worker']!.locationId).toBe('county-gate');
+    // 5 wages * 17_000 - 4 fares * 3_500 = 85_000 - 14_000 = 71_000.
+    expect(single.next.agents['worker']!.balance).toBe(50_000 + 71_000);
+    expect(single.next.moneySupply).toBe(150_000 + 71_000);
+  });
+
+  test('staying in town after home leave ends the outside job record without a fare', () => {
+    const start = makeWorld();
+    const { next: departed } = dispatch(
+      start,
+      'worker',
+      'AgentOutwork',
+      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
+      1,
+      V2_TERMS,
+    );
+    const { next: working } = settleCadence(departed, 0, 3 * DAY_MS);
+    const { next: leaving } = dispatch(
+      { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
+      'worker',
+      'AgentOutwork',
+      { action: 'leave' },
+      2,
+      V2_TERMS,
+    );
+    const { next: home } = settleCadence(leaving, 3 * DAY_MS, 3 * DAY_MS + 4 * HOUR_MS);
+    const balanceBeforeStay = home.agents['worker']!.balance;
+    const supplyBeforeStay = home.moneySupply;
+    const stay = dispatch(
+      { ...home, clock: { ...home.clock, now: 3 * DAY_MS + 5 * HOUR_MS } },
+      'worker',
+      'AgentOutwork',
+      { action: 'stay' },
+      3,
+      V2_TERMS,
+    );
+    expect(stay.events[0]?.type).toBe('ResidentOutworkStayedHome');
+    expect(readOutworkByAgent(stay.next)?.['worker']).toBeUndefined();
+    expect(isAgentOnOutwork(stay.next, 'worker')).toBe(false);
+    expect(stay.next.agents['worker']!.balance).toBe(balanceBeforeStay);
+    expect(stay.next.moneySupply).toBe(supplyBeforeStay);
+    expect(stay.next.agents['worker']!.locationId).toBe('county-gate');
+
+    // No further wages or fares accrue after staying.
+    const later = settleCadence(stay.next, 3 * DAY_MS + 5 * HOUR_MS, 12 * DAY_MS);
+    expect(later.facts).toEqual([]);
+    expect(later.next.agents['worker']!.balance).toBe(balanceBeforeStay);
+  });
+
+  test('v1 and non-working phases reject temporary home leave actions', () => {
+    const v1 = makeWorld();
+    const v1Leave = dispatch(v1, 'worker', 'AgentOutwork', { action: 'leave' }, 1, V1_TERMS);
+    expect(v1Leave.events[0]?.type).toBe('ActionRejected');
+    const v1Stay = dispatch(v1, 'worker', 'AgentOutwork', { action: 'stay' }, 1, V1_TERMS);
+    expect(v1Stay.events[0]?.type).toBe('ActionRejected');
+
+    const start = makeWorld();
+    const { next: departed } = dispatch(
+      start,
+      'worker',
+      'AgentOutwork',
+      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
+      1,
+      V2_TERMS,
+    );
+    const leaveWhileDeparting = dispatch(
+      departed,
+      'worker',
+      'AgentOutwork',
+      { action: 'leave' },
+      2,
+      V2_TERMS,
+    );
+    expect(leaveWhileDeparting.events[0]?.type).toBe('ActionRejected');
+    const returnToWorkWhileWorking = dispatch(
+      departed,
+      'worker',
+      'AgentOutwork',
+      { action: 'return-to-work' },
+      2,
+      V2_TERMS,
+    );
+    expect(returnToWorkWhileWorking.events[0]?.type).toBe('ActionRejected');
+
+    // A worker who cannot afford the homebound fare is refused.
+    const broke = writeOutworkByAgent(
+      {
+        ...departed,
+        agents: {
+          ...departed.agents,
+          worker: { ...departed.agents['worker']!, balance: 100 },
+        },
+      },
+      {
+        ...(readOutworkByAgent(departed) ?? {}),
+        worker: { ...readOutworkByAgent(departed)!['worker']!, phase: 'working' },
+      },
+    );
+    const noFare = dispatch(
+      { ...broke, clock: { ...broke.clock, now: DAY_MS } },
+      'worker',
+      'AgentOutwork',
+      { action: 'leave' },
+      3,
+      V2_TERMS,
+    );
+    expect(noFare.events[0]?.type).toBe('ActionRejected');
   });
 
   test('terms validation distinguishes v1 remittance fee from v2 without it', () => {

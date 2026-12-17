@@ -7,6 +7,7 @@
  */
 import {
   OUTWORK_VERSION,
+  readLeisureState,
   readOutworkByAgent,
   readStandingCrops,
   readW2bProjection,
@@ -702,6 +703,363 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
         bop.unclassified.count === 0;
       h.record(
         '整趟外出打工钱账守恒、对外收支对平且无未分类流水',
+        balanced,
+        `国内账户合计=${domesticMoney / 100}元 货币总量=${h.moneySupply() / 100}元 对外残差=${bop.reconciliation.residual} 未分类=${bop.unclassified.count}`,
+      );
+      const replay = h.replayIsExact();
+      h.record('重放一致', replay, String(replay));
+      return balanced && replay
+        ? { ok: true }
+        : {
+            ok: false,
+            step: '核对钱账守恒/对外收支对平与重放一致',
+            reason: `balanced=${String(balanced)}, replay=${String(replay)}`,
+          };
+    },
+  },
+  {
+    id: 'outwork.seasonal-homecoming-and-remittance',
+    domain: '劳动力',
+    title:
+      '在外地打工的居民节前用普通转账寄钱并捎信回家 → 离家在外的本人和留守家人都能在简报看到对方客观近况、寄钱/来信事实与节令历法 → 从「外地」菜单花路费临时回家探亲（工位保留）→ 回镇后恢复正常镇内菜单与日常往来 → 从「外地」菜单选择回去上工，结清余下工钱后按期回镇，钱账守恒、对外收支对平、重放一致',
+    role: '在外地打工的成年居民 + 同户家人',
+    run: async (h) => {
+      const state = () => h.runtime.state;
+      const agreements = state().agreements;
+      const hasOpenDebt = (id: string) =>
+        Object.values(agreements?.obligations ?? {}).some(
+          (obligation) => obligation.debtorId === id && obligation.status === 'open',
+        );
+      const owners = new Set(
+        Object.values(state().world.enterprises).map((firm) => firm.ownerAgentId),
+      );
+      const adultUnemployed = Object.values(state().world.agents)
+        .filter(
+          (agent) =>
+            agent.job === null &&
+            agent.balance >= 3_500 &&
+            state().lifeCourse?.residents[agent.agentId]?.stage === 'adult' &&
+            !hasOpenDebt(agent.agentId) &&
+            !owners.has(agent.agentId),
+        )
+        .sort((a, b) => a.agentId.localeCompare(b.agentId));
+      const relatedIdsOf = (actorId: string): string[] => {
+        const households = state().households;
+        if (households === undefined) return [];
+        const related = new Set<string>();
+        for (const kin of Object.values(households.kin))
+          if (kin.status === 'active' && kin.memberIds.includes(actorId))
+            for (const id of kin.memberIds) if (id !== actorId) related.add(id);
+        for (const partnership of Object.values(households.partnerships))
+          if (partnership.status === 'active' && partnership.memberIds.includes(actorId))
+            for (const id of partnership.memberIds) if (id !== actorId) related.add(id);
+        return [...related].sort();
+      };
+      const hasContact = (from: string, to: string) =>
+        h.contactEntries().some((entry) => entry.ownerId === from && entry.contactId === to);
+      let migrant: string | undefined;
+      let familyMember: string | undefined;
+      for (const candidate of adultUnemployed) {
+        const kin = relatedIdsOf(candidate.agentId).find(
+          (id) =>
+            state().world.agents[id] !== undefined &&
+            state().residents[id]?.deceased === undefined &&
+            state().lifeCourse?.residents[id]?.stage !== 'infant' &&
+            hasContact(candidate.agentId, id),
+        );
+        if (kin !== undefined) {
+          migrant = candidate.agentId;
+          familyMember = kin;
+          break;
+        }
+      }
+      if (migrant === undefined || familyMember === undefined)
+        return { ok: false, step: '寻找失业成年居民与同户家人', reason: 'no-migrant-family' };
+
+      const terms = h.runtime.manifest.townDefinition?.gen2?.outwork;
+      const dest = terms?.destinations.find((entry) => entry.id === 'prefecture-factory');
+      if (terms === undefined || dest === undefined)
+        return { ok: false, step: '读取外出务工条款', reason: 'no-outwork-terms' };
+      if (terms.version !== OUTWORK_VERSION)
+        return { ok: false, step: '读取外出务工条款', reason: 'expected-outwork-v2' };
+      const netDaily = dest.dailyWageCents - dest.dailyLivingCostCents;
+      const stayDays = 5;
+      const migrantStartBalance = h.agent(migrant).balance;
+      const supplyBeforeDepart = h.moneySupply();
+
+      // 1. Depart through the 外地 menu for 5 days, paying the real outbound fare.
+      const depart = await h.pickAndDo(migrant, {
+        step: '居民在「外地」菜单决定去地级市电子厂打工 5 天',
+        app: '外地',
+        more: true,
+        match: /^去外地打工：地级市电子厂/u,
+        quantity: String(stayDays),
+      });
+      if (!depart.ok) return { ok: false, step: '动身去外地打工', reason: 'depart-failed' };
+      const departed = readOutworkByAgent(state().world)?.[migrant];
+      if (
+        departed?.phase !== 'departing' ||
+        departed.stayDays !== stayDays ||
+        h.moneySupply() !== supplyBeforeDepart - dest.oneWayFareCents
+      )
+        return { ok: false, step: '核对出镇路费与货币流出', reason: 'depart-fare-mismatch' };
+
+      // 2. Three days later: arrived and two daily net wages paid straight into the account.
+      const startNow = state().world.clock.now;
+      advanceUntil(h, startNow + 3 * DAY_MS);
+      const working = readOutworkByAgent(state().world)?.[migrant];
+      if (
+        working?.phase !== 'working' ||
+        working.settledDays !== 2 ||
+        h.agent(migrant).balance !== migrantStartBalance - dest.oneWayFareCents + 2 * netDaily
+      )
+        return {
+          ok: false,
+          step: '核对外地到达与按日净工资进账户',
+          reason: `phase=${String(working?.phase)}, settledDays=${String(working?.settledDays)}`,
+        };
+
+      // 3. Both sides see objective facts: the away migrant sees festival calendar and basic
+      // household status; the 外地 menu offers temporary home leave plus early return, no remit.
+      const awayMenu = await h.look(migrant, { app: '外地', more: true });
+      const hasLeave = awayMenu.items.some((item) => /^临时回家探亲/u.test(item.label));
+      const hasReturn = awayMenu.items.some((item) => /^提前动身回镇/u.test(item.label));
+      const remitHandles = awayMenu.items.filter((item) => /汇钱|汇款|remit/iu.test(item.label));
+      const awayWake = await h.look(migrant, { more: true });
+      const awaySeesCalendar = /今天农历|节令：/u.test(awayWake.raw);
+      const awaySeesFamily = awayWake.raw.includes('你离家在外，家里亲人的情况：');
+      if (
+        !awayMenu.ok ||
+        !hasLeave ||
+        !hasReturn ||
+        remitHandles.length > 0 ||
+        !awaySeesCalendar ||
+        !awaySeesFamily
+      )
+        return {
+          ok: false,
+          step: '核对在外地看到的探亲菜单、节令与家人近况',
+          reason: `leave=${String(hasLeave)}, return=${String(hasReturn)}, remit=${remitHandles.length}, calendar=${String(awaySeesCalendar)}, family=${String(awaySeesFamily)}`,
+        };
+      h.record(
+        '在外地菜单可临时回家探亲或提前回镇，简报可见节令与留守家人近况',
+        true,
+        `菜单 ${awayMenu.items.length} 项；无专门汇款入口；简报含节令与家人近况`,
+      );
+
+      // 4. Ordinary transfer remittance and a letter home; family sees committed facts.
+      const familyBalanceBefore = h.agent(familyMember).balance;
+      const supplyBeforeRemit = h.moneySupply();
+      const give = await h.g2(migrant, 'give', {
+        to: familyMember,
+        amount: '50 元',
+        note: '打工寄钱回家',
+      });
+      const letter = await h.g2(migrant, 'say', {
+        to: familyMember,
+        text: '节前我回来探亲',
+      });
+      const familyWake = await h.look(familyMember, { more: true });
+      const familySeesWork =
+        familyWake.raw.includes('家人在外打工：') &&
+        familyWake.raw.includes(migrant) &&
+        familyWake.raw.includes('已离家') &&
+        familyWake.raw.includes(dest.name);
+      const familySeesRemit =
+        familyWake.raw.includes('最近收到') &&
+        familyWake.raw.includes('50') &&
+        familyWake.raw.includes('打工寄钱回家');
+      const familySeesLetter =
+        familyWake.raw.includes('最近收到') && familyWake.raw.includes('节前我回来探亲');
+      const familySeesCalendar = /今天农历|节令：/u.test(familyWake.raw);
+      if (
+        !give.ok ||
+        !letter.ok ||
+        h.agent(familyMember).balance - familyBalanceBefore !== 5_000 ||
+        h.moneySupply() !== supplyBeforeRemit ||
+        !familySeesWork ||
+        !familySeesRemit ||
+        !familySeesLetter ||
+        !familySeesCalendar
+      )
+        return {
+          ok: false,
+          step: '核对寄钱捎信守恒与留守家人看到的客观事实',
+          reason: `give=${String(give.ok)}, letter=${String(letter.ok)}, work=${String(familySeesWork)}, remit=${String(familySeesRemit)}, letterFact=${String(familySeesLetter)}, calendar=${String(familySeesCalendar)}`,
+        };
+      h.record(
+        '在外地用普通转账寄 50 元并捎信回家，镇内货币守恒；留守家人简报看到打工、寄钱、来信与节令事实',
+        true,
+        `家人 +50 元，货币总量不变；家人简报含家人在外打工/最近收到/节令`,
+      );
+
+      // 5. Start temporary home leave from the 外地 menu: pay homebound fare, arrive in town with
+      // the outside job record paused and kept open.
+      const balanceBeforeLeave = h.agent(migrant).balance;
+      const supplyBeforeLeave = h.moneySupply();
+      const leave = await h.pickAndDo(migrant, {
+        step: `居民在「外地」菜单临时回家探亲`,
+        app: '外地',
+        more: true,
+        match: /^临时回家探亲/u,
+      });
+      const leaving = readOutworkByAgent(state().world)?.[migrant];
+      if (
+        !leave.ok ||
+        leaving?.phase !== 'homeward' ||
+        h.agent(migrant).balance !== balanceBeforeLeave - dest.oneWayFareCents ||
+        h.moneySupply() !== supplyBeforeLeave - dest.oneWayFareCents
+      )
+        return {
+          ok: false,
+          step: '核对探亲路费实扣与保留外地工位',
+          reason: `phase=${String(leaving?.phase)}, balanceDelta=${h.agent(migrant).balance - balanceBeforeLeave}`,
+        };
+      advanceUntil(h, state().world.clock.now + 5 * 3_600_000);
+      const onLeave = readOutworkByAgent(state().world)?.[migrant];
+      const inTownMenu = await h.look(migrant, { more: true });
+      if (
+        onLeave?.phase !== 'on-leave' ||
+        h.agent(migrant).locationId !== terms.gatewayLocationId ||
+        inTownMenu.items.length === 0 ||
+        !inTownMenu.raw.includes('你正在镇上临时探亲') ||
+        inTownMenu.raw.includes('"here":"外地·')
+      )
+        return {
+          ok: false,
+          step: '核对回镇后恢复镇内菜单且外地工位仍保留',
+          reason: `phase=${String(onLeave?.phase)}, loc=${String(h.agent(migrant).locationId)}, items=${inTownMenu.items.length}`,
+        };
+
+      // Reuse normal in-town social life while on leave: open a gathering from the local menu.
+      const activity = await h.pickAndDo(migrant, {
+        step: '回镇探亲期间从本地菜单办一场免费活动',
+        more: true,
+        match: /^在这里办免费活动/u,
+        text: '回镇探亲叙旧',
+      });
+      const openedGathering = Object.values(readLeisureState(state().world)?.gatherings ?? {}).some(
+        (gathering) => gathering.hostId === migrant && gathering.title === '回镇探亲叙旧',
+      );
+      if (!activity.ok || !openedGathering)
+        return {
+          ok: false,
+          step: '核对回镇后能复用镇内活动菜单',
+          reason: `activity=${String(activity.ok)}, gathering=${String(openedGathering)}`,
+        };
+
+      // Reuse an ordinary in-town payment to family while on leave; money stays domestic.
+      const supplyBeforeTownGive = h.moneySupply();
+      const familyBeforeTownGive = h.agent(familyMember).balance;
+      const townGive = await h.g2(migrant, 'give', {
+        to: familyMember,
+        amount: '1 元',
+        note: '回镇一起赶节',
+      });
+      if (
+        !townGive.ok ||
+        h.agent(familyMember).balance - familyBeforeTownGive !== 100 ||
+        h.moneySupply() !== supplyBeforeTownGive
+      )
+        return { ok: false, step: '核对回镇后普通家庭往来', reason: 'town-give-failed' };
+      h.record(
+        '回镇后恢复正常镇内菜单与普通家庭往来，外地工位保留',
+        true,
+        `${migrant} 回镇（${terms.gatewayLocationId}），此地菜单 ${inTownMenu.items.length} 项，给家人 1 元货币守恒`,
+      );
+
+      // 6. From the 外地 menu, return to work: pay the fare again, resume the 3 remaining days.
+      const balanceBeforeReturnToWork = h.agent(migrant).balance;
+      const supplyBeforeReturnToWork = h.moneySupply();
+      const returnToWork = await h.pickAndDo(migrant, {
+        step: '居民在「外地」菜单动身回外地继续打工',
+        app: '外地',
+        more: true,
+        match: /^动身回外地「地级市电子厂」继续打工/u,
+      });
+      const returningToWork = readOutworkByAgent(state().world)?.[migrant];
+      if (
+        !returnToWork.ok ||
+        returningToWork?.phase !== 'returning-to-work' ||
+        h.agent(migrant).balance !== balanceBeforeReturnToWork - dest.oneWayFareCents ||
+        h.moneySupply() !== supplyBeforeReturnToWork - dest.oneWayFareCents
+      )
+        return {
+          ok: false,
+          step: '核对回去上工路费实扣',
+          reason: `phase=${String(returningToWork?.phase)}, balanceDelta=${h.agent(migrant).balance - balanceBeforeReturnToWork}`,
+        };
+      advanceUntil(h, state().world.clock.now + 5 * 3_600_000);
+      const resumed = readOutworkByAgent(state().world)?.[migrant];
+      if (
+        resumed?.phase !== 'working' ||
+        resumed.settledDays !== 2 ||
+        resumed.settledDaysBeforeSegment !== 2 ||
+        resumed.workSegmentStartedAt !== resumed.returnsToWorkAt
+      )
+        return {
+          ok: false,
+          step: '核对回到外地后按剩余天数续上工作段',
+          reason: `phase=${String(resumed?.phase)}, settled=${String(resumed?.settledDays)}, base=${String(resumed?.settledDaysBeforeSegment)}`,
+        };
+
+      // 7. Finish the remaining 3 days and planned return; check accounts, BoP, replay.
+      advanceUntil(h, resumed.plannedReturnDepartAt + dest.oneWayTravelMs + 3_600_000);
+      const afterFinish = readOutworkByAgent(state().world)?.[migrant];
+      const expectedBalanceDelta = stayDays * netDaily - 4 * dest.oneWayFareCents - 5_100;
+      if (
+        afterFinish !== undefined ||
+        h.agent(migrant).locationId !== terms.gatewayLocationId ||
+        h.agent(migrant).balance - migrantStartBalance !== expectedBalanceDelta
+      )
+        return {
+          ok: false,
+          step: '核对探亲回岗后按期回镇与账户收支',
+          reason: `stillAway=${String(afterFinish !== undefined)}, balanceDelta=${h.agent(migrant).balance - migrantStartBalance}, expected=${expectedBalanceDelta}`,
+        };
+      const events = h.runtime.journal
+        .readCommits(1, h.runtime.journal.commitCount)
+        .flatMap((commit) => commit.worldEvents ?? []);
+      const wageEvents = events.filter(
+        (event) => event.type === 'ResidentOutworkWageSettled' && event.payload.agentId === migrant,
+      );
+      const eventTypes = new Set<string>(events.map((event) => event.type));
+      const expectedEventTypes = [
+        'ResidentOutworkHomeLeaveStarted',
+        'ResidentOutworkArrivedHome',
+        'ResidentOutworkReturnToWorkStarted',
+        'ResidentOutworkReturnedToWork',
+      ];
+      if (
+        wageEvents.length !== stayDays ||
+        expectedEventTypes.some((type) => !eventTypes.has(type))
+      )
+        return {
+          ok: false,
+          step: '核对按日结薪总数与探亲/回岗事件',
+          reason: `wageEvents=${wageEvents.length}, missing=${expectedEventTypes.filter((type) => !eventTypes.has(type)).join(',')}`,
+        };
+
+      const composition = createEconomicCompositionPayload({
+        projection: state().world,
+        recordedAt: state().world.clock.now,
+      }).composition;
+      const domesticMoney =
+        composition.agents +
+        composition.enterprises +
+        composition.treasury +
+        composition.bank +
+        (composition.collectives ?? 0) +
+        (composition.estates ?? 0) +
+        (composition.publicServices ?? 0);
+      const bop = balanceOfPaymentsOfTown(h.dir);
+      const balanced =
+        domesticMoney === h.moneySupply() &&
+        bop.reconciliation.reconciled &&
+        bop.reconciliation.residual === 0 &&
+        bop.unclassified.count === 0;
+      h.record(
+        '探亲往返与寄钱全程钱账守恒、对外收支对平且无未分类流水',
         balanced,
         `国内账户合计=${domesticMoney / 100}元 货币总量=${h.moneySupply() / 100}元 对外残差=${bop.reconciliation.residual} 未分类=${bop.unclassified.count}`,
       );

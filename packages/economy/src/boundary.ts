@@ -164,7 +164,13 @@ export function classifyBoundaryAccount(input: {
   // by the outside employer (v2) are outside income booked as transfers; v1 brought-home savings
   // are transfers too. A resident sending money home after a v2 wage is already domestic money,
   // so that ordinary transfer produces no boundary flow.
-  if (reason === 'outwork-outbound-fare' || reason === 'outwork-return-fare') return 'services';
+  if (
+    reason === 'outwork-outbound-fare' ||
+    reason === 'outwork-return-fare' ||
+    reason === 'outwork-homebound-fare' ||
+    reason === 'outwork-return-to-work-fare'
+  )
+    return 'services';
   if (reason === 'outwork-wage' || reason === 'outwork-savings-brought-home') return 'transfers';
   // W4.F: the outside lender of last resort and the deposit-insurance fund are financial-account
   // counterparties (BoP v4). The closed set has no financial line, so they are booked as transfers

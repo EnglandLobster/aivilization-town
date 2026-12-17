@@ -7,6 +7,8 @@ import { forkCommand } from './fork';
 import { forkAtCommand } from './forkAt';
 import { interveneCommand } from './intervene';
 import { replayBenchCommand } from './replayBench';
+import { decisionTraceCommand } from './decisionTrace';
+import { ablationBenchCommand } from './ablationBench';
 import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
@@ -49,6 +51,8 @@ export const OPERATOR_HELP =
     ...forkCommand.help,
     ...forkAtCommand.help,
     ...replayBenchCommand.help,
+    ...decisionTraceCommand.help,
+    ...ablationBenchCommand.help,
     ...interveneCommand.help,
     ...labCommand.help,
     ...experimentCommand.help,

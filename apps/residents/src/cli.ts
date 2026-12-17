@@ -88,6 +88,8 @@ const OUT_COMMANDS: readonly string[] = [
   'fork',
   'fork-at',
   'replay-bench',
+  'decision-trace',
+  'ablation-bench',
   'lab',
 ];
 
@@ -140,7 +142,9 @@ async function main() {
   if (!!values['tls-key'] !== !!values['tls-cert']) throw Error('tls-key-and-cert-required');
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
-    throw new Error('out-option-requires-vitality-diagnostics-scorecard-fork-or-lab');
+    throw new Error(
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-or-lab',
+    );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&
     command !== 'intervene'

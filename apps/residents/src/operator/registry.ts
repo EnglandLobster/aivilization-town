@@ -9,6 +9,8 @@ import { forkCommand } from './fork';
 import { forkAtCommand } from './forkAt';
 import { interveneCommand } from './intervene';
 import { replayBenchCommand } from './replayBench';
+import { decisionTraceCommand } from './decisionTrace';
+import { ablationBenchCommand } from './ablationBench';
 import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
@@ -54,6 +56,8 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   forkCommand,
   forkAtCommand,
   replayBenchCommand,
+  decisionTraceCommand,
+  ablationBenchCommand,
   interveneCommand,
   labCommand,
   civCommand,

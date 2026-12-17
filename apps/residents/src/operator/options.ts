@@ -21,9 +21,20 @@ export const OPERATOR_OPTIONS = {
   count: { type: 'string' },
   definition: { type: 'string' },
   seed: { type: 'string' },
-  // replay-bench: sample count and model interface; fork-at: the simulated instant to fork at.
+  // replay-bench: sample count and model interface; fork-at/ablation-bench: the simulated instant.
   samples: { type: 'string', default: '300' },
   'model-backend': { type: 'string', default: 'stub' },
+  // decision-trace: simulated time range; ablation-bench: one-variable condition and repeat pairing.
+  'from-ms': { type: 'string' },
+  'to-ms': { type: 'string' },
+  condition: { type: 'string' },
+  commodity: { type: 'string' },
+  'shock-ratio': { type: 'string' },
+  experience: { type: 'string' },
+  'related-actor': { type: 'string' },
+  relation: { type: 'string' },
+  repeats: { type: 'string' },
+  'ablation-seed': { type: 'string' },
   // replay-bench: the resident memory policy the current code runs with.
   memory: { type: 'string' },
   'at-ms': { type: 'string' },

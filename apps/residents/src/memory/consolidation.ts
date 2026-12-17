@@ -9,6 +9,7 @@ import {
   type ConsolidationPersonCard,
   type WorkingMemory,
 } from './workingMemory';
+import { detectProvenance, isUncertain, provenanceTag, wouldUpgradeProvenance } from './provenance';
 
 /**
  * resident-memory-v2 sleep consolidation: one request a night (shared prefix with the wake, so the
@@ -51,6 +52,19 @@ const NAMED_PAIR =
 const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
 const CITATION = /\[E\d+\]|\[[^\]]*\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b[^\]]*\]/u;
 const PROMISE_CARD = /(答应|承诺|约定|说好|保证|欠|托我|托付)/u;
+const AFFECTION_SCORE = /(好感度|好感值|亲密度|好感分|好感)[^\n。；;]{0,6}[+-]?\d+/u;
+const FAVOR_ACTS = '(?:帮忙|帮过|帮了|帮助|照顾|请客|送礼|随礼|礼物|人情)';
+const FAVOR_DEBT = new RegExp(
+  `${FAVOR_ACTS}[^。；\n]{0,16}(?:(?:欠|该给|应给)[^。；\n]{0,10}(?:元|块|钱|款|债)|欠款|欠债|债务|债权|欠条|借条|折合|折成|折算|算作|当作|当成|记为|转为|变成|结算)|(?:欠款|欠债|债务|债权|欠条|借条|折合|折成|折算|算作|当作|当成|记为|转为|变成|结算)[^。；\n]{0,16}${FAVOR_ACTS}`,
+  'u',
+);
+
+function forbiddenTextReason(text: string): string | undefined {
+  if (AFFECTION_SCORE.test(text)) return `不写好感度/好感值/亲密度数字：「${text.slice(0, 60)}」`;
+  if (FAVOR_DEBT.test(text))
+    return `人情、帮助、随礼不能自动折成欠款或债权：「${text.slice(0, 60)}」`;
+  return undefined;
+}
 
 type ParsedLine = {
   readonly action: ActionKind;
@@ -104,7 +118,13 @@ function applyList(
   previous: readonly string[],
   lines: readonly ParsedLine[],
   options: { readonly protectForget?: boolean } = {},
-): { readonly result: string[]; readonly deleted: number; readonly retainedProtected: number } {
+): {
+  readonly result: string[];
+  readonly deleted: number;
+  readonly retainedProtected: number;
+  readonly upgraded?: string;
+} {
+  let upgraded: string | undefined;
   const covered = new Set<number>();
   const deleted = new Set<number>();
   const result: string[] = [];
@@ -128,7 +148,11 @@ function applyList(
     }
     if (line.action === 'rewrite') {
       if (matched >= 0) covered.add(matched);
-      if (line.text !== undefined && line.text !== '') push(line.text);
+      if (line.text !== undefined && line.text !== '') {
+        if (matched >= 0 && wouldUpgradeProvenance(previous[matched]!, line.text))
+          upgraded = previous[matched]!;
+        push(line.text);
+      }
       continue;
     }
     // 淡忘: a worry (or a promise in a person's card) may only be deleted with a cited source.
@@ -147,7 +171,12 @@ function applyList(
     if (covered.has(index)) continue;
     push(entry);
   }
-  return { result, deleted: deleted.size, retainedProtected };
+  return {
+    result,
+    deleted: deleted.size,
+    retainedProtected,
+    ...(upgraded === undefined ? {} : { upgraded }),
+  };
 }
 
 type RawPersonSection = {
@@ -233,7 +262,13 @@ export type ConsolidationParseResult =
     }
   | {
       readonly ok: false;
-      readonly reason: 'missing' | 'format' | 'over-limit' | 'loss-limit';
+      readonly reason:
+        | 'missing'
+        | 'format'
+        | 'over-limit'
+        | 'loss-limit'
+        | 'source-upgrade'
+        | 'forbidden';
       readonly message: string;
       readonly missing?: readonly string[];
       readonly over?: readonly string[];
@@ -330,25 +365,62 @@ export function applyConsolidationReply(
     };
   }
   const previous = input.previous ?? { self: '', people: [], doors: [], worries: [] };
+  const upgradeError = (oldText: string, newText: string) =>
+    newText.trim() !== '' &&
+    oldText.trim() !== '' &&
+    newText.trim() !== oldText.trim() &&
+    wouldUpgradeProvenance(oldText, newText);
+  // New or rewritten claims must not bring back fixed favorability scores or turn favors into debt.
+  const allActions = [
+    ...parsed.self,
+    ...parsed.people.flatMap((section) => section.lines),
+    ...parsed.doors,
+    ...parsed.worries,
+  ];
+  for (const line of allActions) {
+    if (line.action !== 'add' && line.action !== 'rewrite') continue;
+    const forbidden = line.text === undefined ? undefined : forbiddenTextReason(line.text);
+    if (forbidden !== undefined) return { ok: false, reason: 'forbidden', message: forbidden };
+    if (
+      line.action === 'rewrite' &&
+      line.oldText !== undefined &&
+      line.text !== undefined &&
+      upgradeError(line.oldText, line.text)
+    )
+      return {
+        ok: false,
+        reason: 'source-upgrade',
+        message: `不能把转述或猜测改写成确定事实：${line.oldText.slice(0, 40)} => ${line.text.slice(0, 40)}`,
+      };
+  }
 
   // 我: an unmentioned old self stays; 新增 appends to it; 改写 replaces it; 淡忘 is not allowed
   // to silently drop who I am (keep it unless a rewrite gives a new self).
   const selfPieces: string[] = [];
-  let keptOldSelf = false;
   let rewroteSelf = false;
   for (const line of parsed.self) {
     if (line.action === 'forget') continue;
     if (line.action === 'keep') {
-      if (previous.self !== '') keptOldSelf = true;
-      else if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
+      if (previous.self === '' && line.text !== undefined && line.text !== '')
+        selfPieces.push(line.text);
     } else if (line.action === 'rewrite') {
       rewroteSelf = true;
       if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
     } else if (line.text !== undefined && line.text !== '') selfPieces.push(line.text);
   }
-  if (previous.self !== '' && !keptOldSelf && !rewroteSelf) selfPieces.unshift(previous.self);
+  if (previous.self !== '' && !rewroteSelf) selfPieces.unshift(previous.self);
   const self = selfPieces.join('\n').trim();
   if (self === '') return { ok: false, reason: 'format', message: '我块是空的' };
+  if (
+    previous.self !== '' &&
+    parsed.self.some((line) => line.action === 'rewrite') &&
+    upgradeError(previous.self, self)
+  )
+    return {
+      ok: false,
+      reason: 'source-upgrade',
+      message: '不能把转述或猜测改写成确定事实（我块）',
+    };
 
   // 人: old cards mentioned by header are replaced/extended; unmentioned old cards stay.
   const seenPeople = new Set<number>();
@@ -394,11 +466,23 @@ export function applyConsolidationReply(
       ...new Set(pieces.map((piece) => piece.trim()).filter((piece) => piece !== '')),
     ].join('；');
     if (text === '') continue;
+    if (oldCard !== undefined && upgradeError(oldCard.text, text))
+      return {
+        ok: false,
+        reason: 'source-upgrade',
+        message: `不能把转述或猜测的看人改成确定事实：${oldCard.name}`,
+      };
     const resolved = parsePersonHeader(section.header, input.roster, previous.people);
+    const detected = detectProvenance(text);
+    const provenance = oldCard?.provenance ?? (isUncertain(detected) ? detected : undefined);
     people.push({
       ...(resolved.id === undefined ? {} : { id: resolved.id }),
       name: resolved.name,
       text,
+      ...(provenance === undefined ? {} : { provenance }),
+      ...(oldCard?.places === undefined ? {} : { places: oldCard.places }),
+      ...(oldCard?.nature === undefined ? {} : { nature: oldCard.nature }),
+      ...(oldCard?.relatedSeqs === undefined ? {} : { relatedSeqs: oldCard.relatedSeqs }),
     });
   }
   for (const [index, card] of previous.people.entries()) {
@@ -408,6 +492,13 @@ export function applyConsolidationReply(
 
   const doors = applyList(previous.doors, parsed.doors);
   const worries = applyList(previous.worries, parsed.worries, { protectForget: true });
+  const upgraded = doors.upgraded ?? worries.upgraded;
+  if (upgraded !== undefined)
+    return {
+      ok: false,
+      reason: 'source-upgrade',
+      message: `不能把转述或猜测改写成确定事实：${upgraded.slice(0, 40)}`,
+    };
   const oldTotal = previous.people.length + previous.doors.length + previous.worries.length;
   const deletedTotal = deletedPeople.size + doors.deleted + worries.deleted;
   if (oldTotal > 0 && deletedTotal / oldTotal > 0.5) {
@@ -444,6 +535,16 @@ export function applyConsolidationReply(
 /** The correction message sent once when a consolidation answer was over its block limits. */
 export function overLimitRetryText(over: readonly string[]): string {
   return `上一次的输出超出上限，没有收，也没有截断：${over.join('；')}。请把同一件事合并得更短（保留最重要的出处和线索），重新只输出四块，仍按原来的格式，每块上限不变。`;
+}
+
+/** The correction message sent once when a consolidation reply upgraded hearsay to fact. */
+export function sourceUpgradeRetryText(message: string): string {
+  return `上一次的整理没有收：${message}。请保留原来的来源分级（转述保留“听说/据说/转述”，猜测保留“我猜/可能/大概”或〔来源：第三人转述〕/〔来源：自己猜测〕），不要把传闻或猜测改写成确定事实，重新只输出四块，格式不变。`;
+}
+
+/** The correction message sent once when a consolidation reply scored a person or booked a favor as debt. */
+export function forbiddenRetryText(message: string): string {
+  return `上一次的整理没有收：${message}。不要写好感度/好感值/亲密度数字；贷款、房租走合同账本，帮助、随礼和人情的回报由我自己决定，不要自动折成欠款或债权；请按原格式重新只输出四块。`;
 }
 
 /** The consolidation request after the shared system prefix and tools. */
@@ -529,7 +630,8 @@ export function consolidationRequest(input: {
           ? ''
           : `（关于：${jot.about.kind === 'person' ? '人' : jot.about.kind === 'place' ? '地方' : jot.about.kind === 'agreement' ? '约定' : '事'} ${jot.about.name ?? jot.about.id ?? ''}）`;
       const when = jot.when === undefined ? '' : `（心事线索：${jot.when}）`;
-      return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}`;
+      const source = jot.provenance === undefined ? '' : provenanceTag(jot.provenance);
+      return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}${source}`;
     })
     .join('\n');
   const roster = [...input.roster]
@@ -567,6 +669,9 @@ export function consolidationRequest(input: {
     '- 删心事只能在淡忘里写清已兑现或已放弃的出处，例如 `淡忘：答应高雪梅一起玩 — 已兑现 [E5]`；没有出处的删除不算，会保留。',
     '- 一次淡忘删掉的旧条目不能超过旧条目的一半，超过了整次都不收。',
     '- 门道每条带地点或对象；人卡写你自己的看法和发生过的事，镇上给的数字只作对照。',
+    '- 来源分级：重要记忆保留内容、时间、来源、人物、地点、性质和关联经历；亲眼见、亲口说、第三人转述、自己猜测要分清；转述保留“听说/据说/转述”，猜测保留“我猜/可能/大概”，绝不能把传闻或猜测改写成确定事实。旧条目标了来源的，改写必须保留来源标记。',
+    '- 人情与债权分开：贷款、房租走合同账本，口头答应写进心事（可履约或失约）；受过帮助、婚礼随礼、送礼、请客由我自己决定是否回报，不要自动折算成欠款、债务或人情债。',
+    '- 人卡写我对这个人的独立看法、共同经历、最近互动和未了人情，不写好感度、好感值、亲密度之类的数字分数。',
     '- 旧条目没列到的会原样保留；没被新经历推翻的不要改写或淡忘。',
     '',
     '你以前的四块（今天牵涉到的人的旧人卡在这里列出，最多 12 张；没列出的旧人卡原样保留）：',

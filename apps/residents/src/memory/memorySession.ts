@@ -12,6 +12,7 @@ import {
   type ResidentMemoryPolicy,
   type WorkingMemory,
 } from './workingMemory';
+import { detectNature, provenanceOfOwnMemory } from './provenance';
 
 /**
  * resident-memory-v2's per-wake memory session. The dossier and `recall` read the snapshot frozen
@@ -181,6 +182,28 @@ type RecallEntry = {
   readonly value: Record<string, unknown>;
 };
 
+/** Earlier experiences related by person or place (newest first, at most three). */
+function relatedSeqsFor(
+  memory: WorkingMemory,
+  people: readonly string[],
+  places: readonly string[],
+  names: readonly string[],
+): number[] {
+  const out: number[] = [];
+  for (const episode of [...memory.episodes].reverse()) {
+    if (out.length >= 3) break;
+    const text = `${episode.text}\n${episode.acts.join('\n')}`;
+    const samePerson = episode.people.some((id) => people.includes(id));
+    const samePlace = (episode.places ?? []).some((place) => places.includes(place));
+    const named =
+      names.some((name) => name !== '' && text.includes(name)) ||
+      (episode.names !== undefined &&
+        Object.values(episode.names).some((name) => names.includes(name)));
+    if (samePerson || samePlace || named) out.push(episode.seq);
+  }
+  return out;
+}
+
 export function createResidentMemorySession(input: {
   readonly directory: string;
   readonly context: Readonly<Record<string, unknown>>;
@@ -222,6 +245,22 @@ export function createResidentMemorySession(input: {
       aboutRaw === undefined
         ? { resolved: undefined, personIds: [], placeIds: [] }
         : resolveAbout(aboutRaw, roster, places);
+    const provenance = provenanceOfOwnMemory(text);
+    const nature = detectNature(text);
+    const aboutNames =
+      resolved.resolved === undefined
+        ? []
+        : [
+            ...(resolved.resolved.name === undefined ? [] : [resolved.resolved.name]),
+            ...resolved.personIds.map((id) => roster.get(id) ?? ''),
+          ].filter((name) => name !== '');
+    const namedPlaces = resolved.placeIds
+      .map((id) => places.find((place) => place.id === id)?.name ?? id)
+      .filter((name) => name !== '');
+    const relatedSeqs = relatedSeqsFor(snapshot, resolved.personIds, resolved.placeIds, [
+      ...aboutNames,
+      ...namedPlaces,
+    ]);
     const jot: Jot = {
       type: 'jot',
       seq: nextJotSeq++,
@@ -234,6 +273,9 @@ export function createResidentMemorySession(input: {
       ...(resolved.personIds.length === 0 ? {} : { people: resolved.personIds }),
       ...(resolved.placeIds.length === 0 ? {} : { places: resolved.placeIds }),
       weight: jotWeight({ when: whenRaw, weight: undefined }),
+      provenance,
+      ...(nature === undefined ? {} : { nature }),
+      ...(relatedSeqs.length === 0 ? {} : { relatedSeqs }),
     };
     appendMemoryEvent(input.directory, jot);
 
@@ -294,7 +336,14 @@ export function createResidentMemorySession(input: {
     const entries: RecallEntry[] = [];
     for (const episode of snapshot.episodes) {
       const names = Object.values(episode.names ?? {}).join(' ');
-      const haystack = [episode.text, ...episode.acts, ...episode.people, names].join('\n');
+      const haystack = [
+        episode.text,
+        ...episode.acts,
+        ...episode.people,
+        names,
+        ...(episode.places ?? []),
+        ...(episode.nature === undefined ? [] : [episode.nature]),
+      ].join('\n');
       if (
         !matchTerms(haystack, [...words, ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw))])
       )
@@ -311,6 +360,14 @@ export function createResidentMemorySession(input: {
           text: episode.text,
           ...(episode.acts.length === 0 ? {} : { acts: episode.acts }),
           ...(episode.people.length === 0 ? {} : { people: episode.people }),
+          ...(episode.provenance === undefined ? {} : { provenance: episode.provenance }),
+          ...(episode.places === undefined || episode.places.length === 0
+            ? {}
+            : { places: episode.places }),
+          ...(episode.nature === undefined ? {} : { nature: episode.nature }),
+          ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
+            ? {}
+            : { relatedSeqs: episode.relatedSeqs }),
         },
       });
     }
@@ -323,6 +380,7 @@ export function createResidentMemorySession(input: {
         jot.text,
         jot.when ?? '',
         aboutText,
+        jot.nature ?? '',
         ...(jot.people ?? []),
         ...(jot.places ?? []),
       ].join('\n');
@@ -342,6 +400,9 @@ export function createResidentMemorySession(input: {
           text: jot.text,
           ...(jot.when === undefined ? {} : { when: jot.when }),
           ...(jot.about === undefined ? {} : { about: jot.about }),
+          ...(jot.provenance === undefined ? {} : { provenance: jot.provenance }),
+          ...(jot.nature === undefined ? {} : { nature: jot.nature }),
+          ...(jot.relatedSeqs === undefined ? {} : { relatedSeqs: jot.relatedSeqs }),
         },
       });
     }

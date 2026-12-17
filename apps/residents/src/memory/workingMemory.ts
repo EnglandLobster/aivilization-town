@@ -1,4 +1,5 @@
 import { cutToTokens, estimateTokens } from '../brainInput/tokens';
+import { provenanceTag, type MemoryProvenance } from './provenance';
 
 /**
  * memory-continuity-v1: a resident's working memory across wakes, the same for both model tiers
@@ -56,6 +57,14 @@ export type Episode = {
   readonly tier: 'continuing' | 'dossier';
   /** Deterministic weight of the wake (3 heavy, 2 medium, 1 light); v2 forgetting reads it. */
   readonly weight?: MemoryWeight;
+  /** resident-memory-v2: where the handoff came from (first-hand / told / relayed / guess). */
+  readonly provenance?: MemoryProvenance;
+  /** resident-memory-v2: places involved in this wake, as names/ids. */
+  readonly places?: readonly string[];
+  /** resident-memory-v2: what kind of experience it was (promise / favor / ...). */
+  readonly nature?: string;
+  /** resident-memory-v2: related earlier experience seqs (E nos.). */
+  readonly relatedSeqs?: readonly number[];
 };
 export type Checkpoint = {
   readonly type: 'checkpoint';
@@ -103,6 +112,12 @@ export type Jot = {
   readonly places?: readonly string[];
   /** Deterministic weight (3 when `when` is set, else 2); v2 forgetting reads it. */
   readonly weight?: MemoryWeight;
+  /** resident-memory-v2: where the remembered sentence came from. */
+  readonly provenance?: MemoryProvenance;
+  /** resident-memory-v2: what kind of memory it is (promise / favor / ...). */
+  readonly nature?: string;
+  /** resident-memory-v2: related earlier experience seqs (E nos.). */
+  readonly relatedSeqs?: readonly number[];
 };
 
 export type MemoryWeight = 1 | 2 | 3;
@@ -113,6 +128,14 @@ export type ConsolidationPersonCard = {
   readonly name: string;
   /** My view of them, at most `CONSOLIDATION_PERSON_CHARS` characters. */
   readonly text: string;
+  /** resident-memory-v2: origin of uncertain impressions (hearsay / guess). */
+  readonly provenance?: MemoryProvenance;
+  /** resident-memory-v2: places tied to this person. */
+  readonly places?: readonly string[];
+  /** resident-memory-v2: nature of the shared history / unfinished favor. */
+  readonly nature?: string;
+  /** resident-memory-v2: related experience seqs (E nos.). */
+  readonly relatedSeqs?: readonly number[];
 };
 
 /** resident-memory-v2's four blocks after one night's consolidation. */
@@ -438,6 +461,14 @@ export function episodeLine(episode: Episode, nameOf: (id: string) => string = (
     ...(acts.length === 0 ? [] : [`做成：${acts.join('；')}${more > 0 ? `；另 ${more} 项` : ''}`]),
     episode.text === '' ? '（没写交接）' : `我写的：${oneLine(episode.text)}`,
     ...(episode.people.length === 0 ? [] : [`牵涉：${episode.people.map(named).join('、')}`]),
+    ...(episode.provenance === undefined ? [] : [provenanceTag(episode.provenance)]),
+    ...(episode.nature === undefined ? [] : [`性质：${episode.nature}`]),
+    ...(episode.places === undefined || episode.places.length === 0
+      ? []
+      : [`地点：${episode.places.join('、')}`]),
+    ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
+      ? []
+      : [`关联：${episode.relatedSeqs.map((seq) => `[E${seq}]`).join('')}`]),
   ];
   return parts.join('｜');
 }

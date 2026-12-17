@@ -1,9 +1,11 @@
 # 居民记忆系统 v2（`resident-memory-v2`，2026-12-16）
 
-现状：第 0–3 步已实现并在本机做过确定性验证（类型检查、单测、脚本闭环）；第 4 步等“往来记录”合入，
-第 5 步规模、第 6 步大模型档对齐尚未做。真模型验收（回放台真模型和连续真跑）待监工在快卡上跑，本地只
-用桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见 `/tmp/opencode/memory-design.md`，
-考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
+现状：第 0–3 步已实现；2026-12-16 又按 `resident-harness-14.md` 第 5、6、8、13 节补齐来源分级、人际
+记忆与情境唤回，并把第 6 步大模型档接进统一接续对话与三级原地软压缩（`unified-compaction-spec.md`）。
+第 4 步的人情接“往来记录”仍等该机制合入（当前先用 `stakesFeed`/`townMoney` 已有事实做对照），第 5 步
+一万人规模尚未做。本机做过确定性验证（类型检查、单测、脚本闭环）；真模型验收（回放台真模型和连续真跑）
+待监工在快卡上跑，本地只用桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见
+`/tmp/opencode/memory-design.md`，考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
 
 ## 1. 开关与兼容
 
@@ -15,6 +17,9 @@
   `resident-dossier-prompt-g2-v14`（儿童 `...-v11`），简报版本 `resident-dossier-v4`。
 - 运行设置 `memory` 也可显式选 `resident-memory-v2`（`apps/residents/src/residentDriver.ts`）；实验时
   可用 `off` 或旧策略做对照。开关不开就不改旧档的任何字节。
+- 统一接续主路径（`createResidentAgentDriver`）的提示词版本升为 `resident-agent-prompt-v25`；v2 的
+  系统提示词如实写“你在这座镇上生活”，不再用假扮框架，并显式按六层组织上下文。`dossier-v1` 只保留
+  为旧档回放/分叉的历史兼容模式（冷读默认 8k、上界 16k 不再适用于新镇），CLI 帮助里也已标明。
 
 ## 2. 记忆的四种东西
 
@@ -55,10 +60,15 @@
 - **【我】**：优先取四块里的“我”，旧档没有时退回自述页前 120 字；不催写、不把整页塞进来。
 - **【上次停在】**：上次交接一句话；和记忆去重。
 - **【今天记下的】**：当天尚未整理的 `remember` 原句（最多 3 条）。
-- **场景人卡**：眼前或这次牵涉的人，把四块里写他的那张卡、镇上事实和经历原文合并成一行；30 个模拟日
-  没有任何往来时只显示该人卡的第一句（避免旧印象覆盖眼前事实）。
+- **场景人卡**：眼前或这次牵涉的人，把四块里写他的那张卡、镇上事实和经历原文合并成一行；补上此人相关的
+  `共同`（共同经历）、`最近`（最近互动）、`未了`（未了人情/承诺）和 `听说`（带来源标记的转述）短句，
+  每条保留 `[E#]`/`[J#]` 可追溯；30 个模拟日没有任何往来时只显示该人卡的第一句（避免旧印象覆盖眼前事实）。
+  双方看法各自独立，渲染不合成一个“关系分”，也不输出好感度数值。
 - **门道/心事**：只带与所在地、眼前的人和到期线索相关的条目（四块中的“门道”“心事”），“心事”不再每次
-  醒来全列成待办清单。
+  醒来全列成待办清单；24 小时内到期的约定在【有约要履行】里以“临近约定：”提前出现，并附“当初说：”
+  原话和 `[E#]`/`[J#]` 出处。
+- **【想起旧事】**：决策前按当前任务、所在/要去地点、人物名字和地名做词面与时间匹配，带出相似经历、
+  相关经验（门道）和听到名字联想到的传闻；全部是确定性检索，不额外调用模型，每条保留来源标记与编号。
 
 旧镇仍走原有笔记本/检查点渲染，字节不变。
 
@@ -86,6 +96,14 @@
     驱动给模型追加一次“合并得更短”的提示重试一次（`retries: 1`），再不行记 `accepted: false`，旧块保留。
   - 引用与名字：引用不存在的 `[E编号]`/`[J编号]`/记录 id 仍接受但计入 `unknownRefs`；`名字（ID）`与名册
     矛盾的计入 `wrongNames`（同时保留原回复 `raw` 供观察者核对）。
+  - 来源保护：重要记忆的来源分四级（`witnessed` 亲眼见、`told` 亲口说、`hearsay` 第三人转述、`guess`
+    自己猜测）；经历与 `remember` 由确定性规则带来源、性质、地点和关联经历，旧档缺失字段不补写。整理时
+    把“听说/据说/转述/我猜/可能/大概”改写成没有不确定标记的确定事实会以 `source-upgrade` 拒收；人卡
+    保留旧卡已有的 `provenance`/`places`/`nature`/`relatedSeqs`。改写后的转述仍带“听说”或来源标记可收。
+  - 人情与义务分开：含好感度/好感值/亲密度数字，或把帮忙、送礼、随礼、请客自动折成欠款/债权/人情债的
+    条目以 `forbidden` 拒收；贷款、房租仍只按镇上合同账本，口头答应写成可履约或失约的心事，人情是否回报
+    由居民自己写。`source-upgrade`/`forbidden` 和 `over-limit` 一样最多追问修正一次（`retries: 1`），
+    再不行记 `accepted: false` 保留旧块。
 - **落盘**：接受时写 `consolidation` 事件（带 `through`/`throughJot` 水位、`raw`、`requestSha256`、模型、
   提示词版本、`unknownRefs`、`wrongNames`、`retries` 和最终四块）；拒绝也写事件（`accepted: false`、
   `reason`），因此重试节奏和可观察性都有据可查。后台失败不破坏本次醒来和旧块。
@@ -112,8 +130,46 @@
   尚未接入，列为未做。
 - 文字不创造事实：四块、jot、经历、交接都不改变钱、产权、库存、身体或位置；身份只来自 token。整理请求
   里给出的镇上事实只作对照，代码不会把数字抄进记忆。
-- 已知限制：小模型可能不用 `remember` 或整理写得很空，兜底是经历原文与场景检索；分量阈值是按经验定的硬
-  规则，只影响“自动带多久”不影响“记不记、能不能搜”；只覆盖小模型档 `dossier-v1`，大模型档
-  `continuing-v1` 对齐在第 6 步；与“往来记录”（人情线）的对接在第 4 步；一万人规模与月度归档在第 5 步。
+- 已知限制：小模型或大模型都可能不用 `remember` 或整理写得很空，兜底是经历原文与场景检索；分量阈值是按
+  经验定的硬规则，只影响“自动带多久”不影响“记不记、能不能搜”；与“往来记录”（人情线）的完整对接仍在
+  第 4 步（当前只对照 `townMoney` 与 `stakesFeed` 已有文字）；一万人规模与月度归档在第 5 步。
 - 证据边界：本规格的实现证据是确定性单测与脚本闭环（含日志重放逐字节一致、旧镇字节不变），不是真模型
   效果证据。口头承诺存活率、人卡内容、整理耗时与夜里空槽占用要由监工在快卡上用回放台和真跑验收。
+
+## 8. 统一接续对话与三级原地软压缩（2026-12-16）
+
+- **唯一主路径**：所有模型档默认走 `createResidentAgentDriver` 的接续对话与原地软压缩；不再按大小模型分
+  两套架构，只靠窗口与阈值参数适配。`dossier-v1` 仅作旧档（lr32 等）只读回放/分叉的历史兼容模式，
+  CLI 与环境变量说明已标注；混用新软压缩参数会报错。
+- **六层上下文**：静态系统提示与工具定义（逐字节共享前缀）→ 镇参考 → 身份/背景 → 长期记忆与近期摘要
+  （v2 走 `ResidentMemoryHook`，按相关性/临近日期筛四块、未整理 jot 和经历，带来源标签与编号）→ 持续
+  对话与行动记录 → 当前场景相关人物与联想/最新事件与工具结果。大窗口下也不全量倾倒记忆，仍按本次醒来
+  的话题、人物、地点与到期时间筛选。
+- **一级（工具结果）**：单个工具结果超过 `maxToolOutputChars` 时立即原样与服务阈值内的结果保留；在统一
+  路径下超大结果先 `softCompactToolResult(..., { preserveReferences: true })` 保留 `ok/error/next`、
+  地点、约定/记录 id 和嵌套引用锚点，压缩后仍超上限才截断。请求估算达到 `softCompactTokens`（默认
+  `compactTokens` 的 75%）时，把较早轮次的冗长工具结果原地缩短，系统前缀、开场和最近一步不动；结果记录
+  `softCompactedToolResults`。历史 `dossier-v1` 路径用不带新引用选项的旧调用保持旧字节。
+- **二级（达到 `compactTokens`）**：先走 notebook-only 一步（若无 v2 记忆钩子）并让居民写交接/整理记忆
+  （v1 调 `compactionPrompt` 的整理请求，v2 无额外 fold，只写标准交接并记录本醒经历）；随后从磁盘重载
+  记忆，用 `<user>` 新开场替换旧开场（含刷新后的完整上下文、记忆、`EARLIER CONVERSATION COMPACTED IN
+PLACE` 说明；无记忆钩子且有交接时附 `YOUR HANDOFF BEFORE THIS COMPACTION`），再用
+  `selectVerbatimTail` 保留 `tailTokens`（默认 12,000）内最新完整“助手调用 + 工具答复”单元，绝不留下
+  孤立工具结果；单个最新单元超大时按其内容裁到尾巴预算内。同一 `conversationId` 继续，`memoryThrough`、
+  `heldCalls`（按尾巴下标重映射）、人物卡投递状态与上次上下文保留，trace 记录
+  `conversation.compaction = { reason, beforeMessages, beforeTokens, afterMessages, afterTokens, tailTokens,
+tailMessages, keptHeldCalls }`。
+- **三级（硬上限与 overflow）**：达到 `hardLimitTokens` 当步安全收尾（v2 无 notebook 一步，v1 仍按需
+  notebook）后原地压缩；压缩收尾请求失败、provider 报 context-overflow 或请求被拒时清掉 `compaction`
+  并置 `compactNext: true`，下一醒按旧兜底重开新对话（保留已完成步与交接），单次超窗不崩、不丢已提交
+  步数。上下文窗口参数 `contextWindowTokens` 默认 1,000,000，并校验
+  `softCompactTokens ≤ compactTokens < hardLimitTokens ≤ contextWindowTokens`。
+- **参数（`AIVILIZATION_RESIDENT_*` 环境变量 / driver 选项）**：`CONTEXT_WINDOW_TOKENS=1_000_000`、
+  `COMPACT_TOKENS=160_000`、`HARD_LIMIT_TOKENS=220_000`、`TAIL_TOKENS=12_000`、
+  `SOFT_COMPACT_TOKENS` 缺省为 `floor(compactTokens × 0.75)`、`TOOL_SOFT_COMPACT_CHARS=260`；部署可
+  按 128k/1M 窗自由配，不改代码。
+- **记忆适配器**：`memory/compactionHook.ts` 定义 `ResidentMemoryHook` 并由 `memoryHookFor(policy)` 注册
+  `memory-continuity-v1` 与 `resident-memory-v2`；统一循环、尾巴选择、held call 重映射和 trace 不感知
+  具体策略。v2 压缩前后都从内存日志磁盘状态刷新，经历和 jot 的来源/地点/性质/关联字段随事件原样投影；
+  `consolidationScheduler.ts` 集中管理后台整理队列、每类拒收一次重试和重试上限，`waitForPendingConsolidations`
+  仅测试/关闭使用，醒来从不等后台整理。

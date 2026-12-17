@@ -1,0 +1,129 @@
+/**
+ * resident-memory-v2 (resident-harness-14 §5.2/§5.4): deterministic provenance grading, nature
+ * labels, uncertainty checks, citation extraction and the guard that never turns hearsay or a
+ * guess into a stated fact (including through repeated consolidation rewrites).
+ */
+import { expect, test } from 'vitest';
+import {
+  citationRefs,
+  detectNature,
+  detectProvenance,
+  hasUncertaintyMarker,
+  isUncertain,
+  MEMORY_PROVENANCES,
+  provenanceOfOwnMemory,
+  provenanceTag,
+  wouldUpgradeProvenance,
+} from './provenance';
+import { applyConsolidationReply } from './consolidation';
+import type { ConsolidationBlocks } from './workingMemory';
+
+test('four provenance grades stay distinct; uncertainty markers win over first-hand words', () => {
+  expect(MEMORY_PROVENANCES).toEqual(['witnessed', 'told', 'hearsay', 'guess']);
+  expect(provenanceTag('witnessed')).toBe('〔来源：亲眼见〕');
+  expect(provenanceTag('told')).toBe('〔来源：亲口说〕');
+  expect(provenanceTag('hearsay')).toBe('〔来源：第三人转述〕');
+  expect(provenanceTag('guess')).toBe('〔来源：自己猜测〕');
+  expect(provenanceTag(undefined)).toBe('');
+
+  expect(detectProvenance('亲眼看见茶馆关门了')).toBe('witnessed');
+  expect(detectProvenance('张三亲口跟我说他明天还钱')).toBe('told');
+  expect(detectProvenance('听说张三欠了钱')).toBe('hearsay');
+  expect(detectProvenance('据老王说张三欠了钱')).toBe('hearsay');
+  expect(detectProvenance('我猜张三可能欠了钱')).toBe('guess');
+  expect(detectProvenance('我亲眼看见他说，但听说后来反悔了')).toBe('hearsay');
+  expect(detectProvenance('今天天气不错')).toBeUndefined();
+  // The resident's own unmarked memory defaults to witnessed; markers still decide.
+  expect(provenanceOfOwnMemory('今天天气不错')).toBe('witnessed');
+  expect(provenanceOfOwnMemory('听说张三欠钱')).toBe('hearsay');
+  expect(isUncertain('hearsay')).toBe(true);
+  expect(isUncertain('guess')).toBe(true);
+  expect(isUncertain('witnessed')).toBe(false);
+  expect(isUncertain(undefined)).toBe(false);
+});
+
+test('wouldUpgradeProvenance rejects turning hearsay/guess into fact, allows tagged rewrites', () => {
+  expect(wouldUpgradeProvenance('听说张三欠钱', '张三欠钱')).toBe(true);
+  expect(wouldUpgradeProvenance('我猜张三会来', '张三会来')).toBe(true);
+  expect(wouldUpgradeProvenance('听说张三欠钱', '听说张三欠了钱')).toBe(false);
+  expect(wouldUpgradeProvenance('听说张三欠钱', '张三欠钱〔来源：第三人转述〕')).toBe(false);
+  expect(wouldUpgradeProvenance('亲眼看见关门', '茶馆今天关门了')).toBe(false);
+  expect(hasUncertaintyMarker('据说有事')).toBe(true);
+  expect(hasUncertaintyMarker('他答应还钱')).toBe(false);
+  expect(detectNature('答应明天去帮忙')).toBe('承诺');
+  expect(detectNature('给王二送了礼')).toBe('往来');
+  expect(detectNature('听说他要结婚')).toBe('见闻');
+  expect(detectNature('第一次认识他')).toBe('相识');
+  expect(detectNature('和他吵了一架')).toBe('冲突');
+  expect(detectNature('今天去店里')).toBeUndefined();
+  expect(citationRefs('回复了 [E3] 和 [E7]，记在 [J2]')).toEqual({
+    episodes: [3, 7],
+    jots: [2],
+  });
+});
+
+test('consolidation rejects source upgrades and keeps provenance through repeated rewrites', () => {
+  const old: ConsolidationBlocks = {
+    self: '我是李四。',
+    people: [
+      {
+        id: 'g2-r2',
+        name: '王二',
+        text: '听说王二欠了钱〔来源：第三人转述〕',
+        provenance: 'hearsay',
+      },
+    ],
+    doors: ['听说茶馆要关门〔来源：第三人转述〕'],
+    worries: ['听说王二明天要走〔来源：第三人转述〕'],
+  };
+  const roster = new Map([['g2-r2', '王二']]);
+  const upgrade = applyConsolidationReply(
+    [
+      '## 我',
+      '保留：我是李四。',
+      '## 人',
+      '### 王二（g2-r2）',
+      '改写：王二欠了钱〔来源：第三人转述〕 => 王二欠了钱。',
+      '## 门道',
+      '保留：听说茶馆要关门〔来源：第三人转述〕',
+      '## 心事',
+      '保留：听说王二明天要走〔来源：第三人转述〕',
+    ].join('\n'),
+    { previous: old, roster, lastSeq: 2, lastJotSeq: 0, material: 'E1 E2' },
+  );
+  expect(upgrade).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  const kept = applyConsolidationReply(
+    [
+      '## 我',
+      '保留：我是李四。',
+      '## 人',
+      '### 王二（g2-r2）',
+      '改写：听说王二欠了钱〔来源：第三人转述〕 => 听说王二欠了钱，还没核实〔来源：第三人转述〕',
+      '## 门道',
+      '保留：听说茶馆要关门〔来源：第三人转述〕',
+      '## 心事',
+      '保留：听说王二明天要走〔来源：第三人转述〕',
+    ].join('\n'),
+    { previous: old, roster, lastSeq: 2, lastJotSeq: 0, material: 'E1 E2' },
+  );
+  expect(kept.ok).toBe(true);
+  if (!kept.ok) return;
+  expect(kept.blocks.people[0]?.provenance).toBe('hearsay');
+  expect(kept.blocks.people[0]?.text).toContain('听说');
+});
+
+test('consolidation forbids fixed favorability numbers and auto-booking favors as debt', () => {
+  const roster = new Map<string, string>();
+  const reply = (line: string) =>
+    applyConsolidationReply(
+      `## 我\n新增：我是李四。\n## 人\n（无）\n## 门道\n新增：茶馆便宜。\n## 心事\n新增：${line}`,
+      { roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+    );
+  expect(reply('王二对我的好感度 +10')).toMatchObject({ ok: false, reason: 'forbidden' });
+  expect(reply('我帮了王二的忙，折合欠我100元')).toMatchObject({
+    ok: false,
+    reason: 'forbidden',
+  });
+  expect(reply('答应明天去帮王二搬砖')).toMatchObject({ ok: true });
+});

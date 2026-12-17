@@ -23,6 +23,7 @@ import {
   consolidationUnknownRefs,
   overLimitRetryText,
 } from './consolidation';
+import { scheduleConsolidation } from './consolidationScheduler';
 import { appendMemoryEvent, loadWorkingMemory, readMemoryLog } from './memoryLog';
 import {
   CONSOLIDATION_DOORS_MAX,
@@ -703,4 +704,194 @@ test('an over-limit consolidation answer is asked to merge once, then kept or re
     expect(memory.consolidation.retries).toBe(1);
     expect(memory.consolidation.blocks.self).toContain('面包店');
   }
+});
+
+test('a source-upgrade rejection is asked to keep provenance once, then accepted with retries=1', async () => {
+  const dir = directory();
+  const previous: ConsolidationBlocks = {
+    self: '我是李四。',
+    people: [{ id: 'g2-r2', name: '王二', text: '听说他手头紧。[E1]', provenance: 'hearsay' }],
+    doors: [],
+    worries: [],
+  };
+  const seeded: Consolidation = {
+    type: 'consolidation',
+    turnId: 'seed',
+    at: 1_000,
+    through: 1,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: previous,
+  };
+  appendMemoryEvent(dir, seeded);
+  const bad = [
+    '## 我',
+    '（无）',
+    '## 人',
+    '### 王二（g2-r2）',
+    '改写：听说他手头紧。[E1] => 他手头紧。[E1]',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const good = [
+    '## 我',
+    '（无）',
+    '## 人',
+    '### 王二（g2-r2）',
+    '改写：听说他手头紧。[E1] => 听说他手头紧，还在找活。[E1]',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const provider = scripted([bad, good]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-source',
+    context: {},
+    memory: loadWorkingMemory(dir),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  expect(String(provider.requests[1]!.messages[1]?.content)).toContain('保留原来的来源分级');
+  const memory = loadWorkingMemory(dir);
+  expect(memory.consolidation?.accepted).toBe(true);
+  if (memory.consolidation?.accepted === true) {
+    expect(memory.consolidation.retries).toBe(1);
+    expect(memory.consolidation.blocks.people[0]?.text).toContain('听说他手头紧');
+    expect(memory.consolidation.blocks.people[0]?.provenance).toBe('hearsay');
+  }
+});
+
+test('a forbidden rejection is asked once to drop favorability scores and favors-as-debt', async () => {
+  const dir = directory();
+  const bad = [
+    '## 我',
+    '（无）',
+    '## 人',
+    '### 王二（g2-r2）',
+    '新增：对他好感度 +10，还帮我送礼折成欠款 50 元。',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const good = [
+    '## 我',
+    '新增：我是李四。[E1]',
+    '## 人',
+    '### 王二（g2-r2）',
+    '新增：爱在茶馆坐着。[E1]',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const provider = scripted([bad, good]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-forbidden',
+    context: {},
+    memory: projectWorkingMemory([]),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  const retryText = String(provider.requests[1]!.messages[1]?.content);
+  expect(retryText).toContain('不要写好感度/好感值/亲密度数字');
+  expect(retryText).toContain('不要自动折成欠款或债权');
+  const memory = loadWorkingMemory(dir);
+  expect(memory.consolidation?.accepted).toBe(true);
+  if (memory.consolidation?.accepted === true) {
+    expect(memory.consolidation.retries).toBe(1);
+    expect(memory.consolidation.blocks.people[0]?.text).toBe('爱在茶馆坐着。[E1]');
+  }
+});
+
+test('each rejection type is retried at most once; a second refusal is logged without old blocks lost', async () => {
+  const dir = directory();
+  const previous: ConsolidationBlocks = {
+    self: '我是李四。',
+    people: [],
+    doors: [],
+    worries: [],
+  };
+  appendMemoryEvent(dir, {
+    type: 'consolidation',
+    turnId: 'seed',
+    at: 1_000,
+    through: 0,
+    throughJot: 0,
+    raw: '',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true,
+    blocks: previous,
+  });
+  const bad = [
+    '## 我',
+    '（无）',
+    '## 人',
+    '（无）',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '新增：好感度 99。',
+  ].join('\n');
+  const provider = scripted([bad, bad]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-forbidden-twice',
+    context: {},
+    memory: loadWorkingMemory(dir),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  // The rejected attempt is logged with its reason and retry count; the last accepted blocks
+  // stay the projected blocks, and consolidationAt records the latest attempt.
+  const lastEvent = readMemoryLog(dir).events.at(-1);
+  expect(lastEvent).toMatchObject({
+    type: 'consolidation',
+    accepted: false,
+    reason: 'forbidden',
+    retries: 1,
+  });
+  const memory = loadWorkingMemory(dir);
+  expect(memory.consolidation?.accepted).toBe(true);
+  expect(memory.consolidationAt).toBe(2_000);
 });

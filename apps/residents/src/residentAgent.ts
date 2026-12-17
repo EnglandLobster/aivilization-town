@@ -682,11 +682,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         });
         memoryAfter = recorded.state;
         memoryEpisodeSeq = recorded.episodeSeq;
+        const { policy, episode, checkpoint, ...extraTrace } = recorded.trace;
         memoryTrace = {
-          ...recorded.trace,
+          policy,
+          episode,
           ...(continued === undefined
             ? { openingMemoryTokens: estimateTokens(opening ?? '') }
             : { through: continued.memoryThrough ?? null }),
+          ...(checkpoint === undefined ? {} : { checkpoint }),
+          ...extraTrace,
         };
       };
       let compactionTrace: Record<string, unknown> | undefined;

@@ -5,7 +5,9 @@ import {
   applyConsolidationReply,
   consolidationRequest,
   consolidationUnknownRefs,
+  forbiddenRetryText,
   overLimitRetryText,
+  sourceUpgradeRetryText,
 } from './consolidation';
 import type { WorkingMemory } from './workingMemory';
 
@@ -119,10 +121,22 @@ export function scheduleConsolidation(input: {
           lastJotSeq,
           material: materialFor(extra),
         });
-        if (!parsed.ok && parsed.reason === 'over-limit' && retries === 0) {
-          retries = 1;
-          extra = overLimitRetryText(parsed.over ?? []);
-          continue;
+        if (!parsed.ok && retries === 0) {
+          if (parsed.reason === 'over-limit') {
+            retries = 1;
+            extra = overLimitRetryText(parsed.over ?? []);
+            continue;
+          }
+          if (parsed.reason === 'source-upgrade') {
+            retries = 1;
+            extra = sourceUpgradeRetryText(parsed.message);
+            continue;
+          }
+          if (parsed.reason === 'forbidden') {
+            retries = 1;
+            extra = forbiddenRetryText(parsed.message);
+            continue;
+          }
         }
         break;
       }
@@ -167,7 +181,7 @@ export function scheduleConsolidation(input: {
       consolidatingDirectories.delete(input.directory);
     }
   };
-  const promise = run().finally(() => {
+  const promise: Promise<void> = run().finally(() => {
     pendingConsolidations.delete(promise);
   });
   pendingConsolidations.add(promise);

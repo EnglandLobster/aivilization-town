@@ -1,5 +1,9 @@
 # 居民记忆的连续性：从交接硬切换到滚动软压缩（`memory-continuity-v1`，2026-12-12）
 
+> 2026-12-16 起：`memory-continuity-v1` 作为记忆策略通过 `memory/compactionHook.ts` 的适配器接入统一接续
+> 对话与原地三级软压缩（`unified-compaction-spec.md`，参数见 `operator/run.ts` 帮助）；`resident-memory-v2`
+> 是二代新镇默认策略。`dossier-v1` 保留仅作旧档历史兼容；旧策略/旧档的重放字节不变。
+
 主人的要求：上下文满了写一份交接、硬切换到新对话，交接没写全的东西就没了，信息是跳跃的；应该像常见的
 Coding Agent 那样压缩前文后接着走（软切换）。调研对比（opencode、Hermes Agent、OpenClaw、Codex CLI、Claude
 Code）和 48h 真跑的离线重放在报告 `/tmp/opencode/resident-memory-soft-compaction-report.md`。状态见
@@ -53,7 +57,7 @@ Code）和 48h 真跑的离线重放在报告 `/tmp/opencode/resident-memory-sof
   `COMPACT_TOKENS` 原地软压缩：同一对话把开头换成当前完整上下文 + 从磁盘重载刷新后的 MY MEMORY（通过
   `memoryHook.compactionOpening`）+ 折叠说明，后面接 `TAIL_TOKENS` 内的近原样尾部，对话 ID 不变；之后每次醒来
   只在末尾追加差异和本次编号。在别处（如历史 `dossier-v1` 回放）醒来过的经历，下次回到这段对话时原文补上
-  （"LIVED OUTSIDE THIS CONVERSATION"）。
+  （"LIVED OUTSIDE THIS CONVERSATION"）。仅当压缩收尾失败、provider overflow 或请求被拒时才按旧兜底重开新对话。
 - 历史兼容小模型档（`dossier-v1`）：档案里的【上次醒来时你留给自己的交接】换成【我的记忆】（最多占档案的 30%，排在最后，整份档案超预算
   时最先让出），【近来经历】的份额从 10% 降到 6%（经历条目里已有他做成的事）。其他栏位不动；醒来段（待你回应、
   此处可做、利害账等）不动。
@@ -84,8 +88,8 @@ Code）和 48h 真跑的离线重放在报告 `/tmp/opencode/resident-memory-sof
 
 `apps/residents/src/memory/compactionHook.ts` 的 `ResidentMemoryHook`（`load`、`newConversationOpening`、
 `continuedWakeSuffix`、`compactionPrompt`、`recordWake`、`compactionOpening`）是统一原地软压缩管线的记忆钩子；
-`memoryHookFor` 目前只注册 `memory-continuity-v1`。`resident-memory-v2` 实现同一接口后即可接入，不改 wake 循环、
-压缩流程和轨迹格式。
+`memoryHookFor` 注册 `memory-continuity-v1` 与 `resident-memory-v2`（二代新镇默认，见 `RESIDENT_MEMORY_V2.md`
+第 5、8 节）。新策略实现同一接口即可接入，不改 wake 循环、压缩流程和轨迹格式。
 
 ## 7. 没做的
 

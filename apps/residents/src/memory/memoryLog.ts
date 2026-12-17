@@ -16,6 +16,7 @@ import {
   projectWorkingMemory,
   type WorkingMemory,
 } from './workingMemory';
+import { detectNature, provenanceOfOwnMemory } from './provenance';
 
 /**
  * The memory log of one resident (`<resident directory>/memory.jsonl`, memory-continuity-v1): one
@@ -191,6 +192,43 @@ function capabilityOf(
   return toolCallCapability(call.name, call.arguments);
 }
 
+/** Readable place names this wake's context mentions (standing, travel, appointments). */
+export function contextPlaceNames(context: Readonly<Record<string, unknown>>): string[] {
+  const names = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.trim() !== '') names.add(value.trim());
+  };
+  const standing = isObject(context.standing) ? context.standing : undefined;
+  for (const key of ['place', 'residence'] as const) {
+    const place = standing !== undefined && isObject(standing[key]) ? standing[key] : undefined;
+    if (place !== undefined) {
+      add(place.name);
+      add(place.id);
+    }
+  }
+  const action = isObject(context.action) ? context.action : undefined;
+  const travel = action !== undefined && isObject(action.travel) ? action.travel : undefined;
+  if (travel !== undefined) {
+    add(travel.toLocationName);
+    add(travel.toLocationId);
+    add(travel.destinationId);
+  }
+  const place = isObject(context.place) ? context.place : undefined;
+  if (place !== undefined) {
+    add(place.name);
+    add(place.id);
+  }
+  add(context.placeName);
+  add(context.placeId);
+  const appointments = isObject(context.appointments) ? context.appointments.items : undefined;
+  if (Array.isArray(appointments))
+    for (const item of appointments.filter(isObject)) {
+      add(item.placeName);
+      add(item.placeId);
+    }
+  return [...names];
+}
+
 /**
  * The episode of one wake, from its own messages (`wake`, the wake's part of the conversation or
  * request) and what it handed off. Acts are the calls the town accepted that change something,
@@ -206,6 +244,8 @@ export function episodeOf(input: {
   /** This wake's held calls, with `message` indices into `wake`. */
   readonly heldCalls: readonly HeldCall[];
   readonly tier: Episode['tier'];
+  /** resident-memory-v2: record provenance, nature and place cues on the episode. */
+  readonly enrich?: boolean;
 }): Episode {
   const { context, wake } = input;
   const known = townRoster(context);
@@ -263,6 +303,18 @@ export function episodeOf(input: {
     sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
     tier: input.tier,
     weight: episodeWeight({ acts, text: handoff, weight: undefined }, dailyIncomeOf(context)),
+    ...(input.enrich === true
+      ? (() => {
+          const provenance = provenanceOfOwnMemory(handoff);
+          const nature = detectNature(handoff, acts);
+          const places = contextPlaceNames(context).slice(0, 6);
+          return {
+            provenance,
+            ...(nature === undefined ? {} : { nature }),
+            ...(places.length === 0 ? {} : { places }),
+          };
+        })()
+      : {}),
   };
 }
 

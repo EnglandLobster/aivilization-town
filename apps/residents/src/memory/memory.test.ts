@@ -112,7 +112,7 @@ const wakeOf = (turnId: string, ctx: Record<string, unknown>) => ({
   signal: new AbortController().signal,
   invoke: () => Promise.reject(new Error('unused')),
 });
-const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
+const connection = { endpoint: 'http://127.0.0.1:1', token: 'resident-secret-token' };
 const textOf = (request: Sent | undefined, index: number) =>
   String(request?.messages[index]?.content ?? '');
 

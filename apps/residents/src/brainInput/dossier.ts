@@ -4,8 +4,11 @@ import {
   episodeVisible,
   referencedEpisodeSeqs,
   type ConsolidationBlocks,
+  type ConsolidationPersonCard,
+  type Episode,
   type WorkingMemory,
 } from '../memory/workingMemory';
+import { citationRefs, isUncertain, provenanceTag } from '../memory/provenance';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 
@@ -629,10 +632,11 @@ const V2_CHECKPOINT = {
   places: '摸清的门道',
 } as const;
 /** Per-line caps of the scenario sections, so earlier scenes do not crowd out every later one. */
-const V2_PEOPLE_LINE_TOKENS = 86;
-const V2_PROMISE_LINE_TOKENS = 42;
+const V2_PEOPLE_LINE_TOKENS = 190;
+const V2_PROMISE_LINE_TOKENS = 64;
 const V2_PLACE_LINE_TOKENS = 40;
 const V2_WORRY_LINE_TOKENS = 36;
+const V2_RECALL_LINE_TOKENS = 44;
 
 const firstSentence = (text: string): string => {
   const single = oneLine(text);
@@ -643,6 +647,27 @@ const cutToChars = (text: string, chars: number): string =>
   text.length <= chars ? text : `${text.slice(0, Math.max(0, chars - 1))}…`;
 const stripCitations = (text: string): string =>
   text.replace(/\s*\[E\d+(?:\s*[,，]\s*E\d+)*\]/gu, '').trim();
+/** Strip episode/jot citations but keep them at the end, so a dossier line stays traceable. */
+const citationSuffix = (text: string): string => {
+  const refs = citationRefs(text);
+  const tokens = [
+    ...refs.episodes.map((seq) => `[E${seq}]`),
+    ...refs.jots.map((seq) => `[J${seq}]`),
+  ];
+  return tokens.length === 0 ? '' : ` ${[...new Set(tokens)].join('')}`;
+};
+/** Plain text with its episode/jot citations moved to the end so a cut line keeps them. */
+const TRAILING_SOURCE_TAG = /\s*(〔来源：[^〕]+〕)\s*$/u;
+/** Cut a line to a token budget while never dropping its citations or source tag. */
+const cutKeepingCitations = (text: string, tokens: number): string => {
+  const refs = citationSuffix(text);
+  const tag = TRAILING_SOURCE_TAG.exec(text)?.[1] ?? '';
+  const body = stripCitations(text).replace(TRAILING_SOURCE_TAG, '').trim();
+  const tail = `${refs}${tag === '' ? '' : ` ${tag}`}`;
+  const tailTokens = estimateTokens(tail);
+  const bodyBudget = Math.max(1, tokens - tailTokens);
+  return `${cutToTokens(body, bodyBudget)}${tail}`;
+};
 /** Drop a leading town-clock paragraph ("Day 3 17:30 结束。" / "第3天 17:30后醒来。"). */
 const stripClockLead = (text: string): string =>
   text
@@ -666,7 +691,7 @@ function checkpointSections(memory: WorkingMemory | undefined): Map<string, stri
         V2_CHECKPOINT.views,
         consolidation.people.map(
           (person) =>
-            `${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}`,
+            `${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}${person.provenance === undefined ? '' : provenanceTag(person.provenance)}`,
         ),
       ],
       [V2_CHECKPOINT.places, [...consolidation.doors]],
@@ -689,6 +714,21 @@ function checkpointSections(memory: WorkingMemory | undefined): Map<string, stri
     map.get(heading)!.push(cleaned);
   }
   return map;
+}
+
+function consolidationPersonOf(
+  memory: WorkingMemory | undefined,
+  id: string,
+  name: string,
+): ConsolidationPersonCard | undefined {
+  const blocks = consolidationBlocksOf(memory);
+  if (blocks === undefined) return undefined;
+  return blocks.people.find(
+    (person) =>
+      (person.id !== undefined && person.id === id) ||
+      (name !== '' && person.name === name) ||
+      (id !== '' && person.name === id),
+  );
 }
 
 function selfStatementOf(context: Readonly<Record<string, unknown>>): string | undefined {
@@ -737,8 +777,10 @@ function personCardView(
     readonly facts: readonly { readonly at: string | number; readonly fact: string }[];
   },
   text: string,
+  provenance?: ConsolidationPersonCard['provenance'],
 ): string {
   const cleaned = stripCitations(text);
+  const source = `${provenance === undefined ? '' : provenanceTag(provenance)}${citationSuffix(text)}`;
   const dayLength = dayLengthOf(context) ?? 86_400_000;
   const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
   let last: number | undefined;
@@ -764,8 +806,9 @@ function personCardView(
         consider(jot.at);
     }
   }
-  if (last !== undefined && now - last > 30 * dayLength) return firstSentence(cleaned);
-  return cleaned;
+  if (last !== undefined && now - last > 30 * dayLength)
+    return `${firstSentence(cleaned)}${source === '' ? '' : ` ${source}`}`;
+  return source === '' ? cleaned : `${cleaned} ${source}`;
 }
 
 const DAY_TIME =
@@ -856,7 +899,8 @@ function episodeQuoteForLine(
     )
       continue;
     const picked = sentenceFor(episode.text, needles, 34);
-    if (picked !== '') return picked;
+    if (picked !== '')
+      return `${picked}（[E${episode.seq}]${episode.provenance === undefined ? '' : provenanceTag(episode.provenance)}）`;
   }
   return undefined;
 }
@@ -875,7 +919,8 @@ function sourceQuoteFor(
     const haystack = `${episode.text}\n${episode.acts.join('\n')}`;
     if (!needles.some((needle) => haystack.includes(needle))) continue;
     const picked = sentenceFor(episode.text, needles, 34);
-    if (picked !== '') return picked;
+    if (picked !== '')
+      return `${picked}（[E${episode.seq}]${episode.provenance === undefined ? '' : provenanceTag(episode.provenance)}）`;
   }
   return undefined;
 }
@@ -897,7 +942,11 @@ function recentExperienceAbout(
         (name !== '' && episode.text.includes(name))
       ) {
         const sentence = sentenceFor(episode.text, needles, 24);
-        if (sentence !== '') return `${episode.atLabel ?? ''} ${sentence}`.trim();
+        if (sentence !== '') {
+          const lineText = `${episode.atLabel ?? ''} ${sentence}`.trim();
+          const tag = episode.provenance === undefined ? '' : provenanceTag(episode.provenance);
+          return `${lineText} [E${episode.seq}]${tag === '' ? '' : tag}`;
+        }
       }
     }
   }
@@ -909,6 +958,105 @@ function recentExperienceAbout(
       const sentence = sentenceFor(summary, needles, 24);
       if (sentence !== '') return `${txt(entry.atLabel ?? '')} ${sentence}`.trim();
     }
+  }
+  return undefined;
+}
+
+function personEpisodes(
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+  id: string,
+  name: string,
+): Episode[] {
+  if (memory === undefined) return [];
+  return memory.episodes
+    .filter(
+      (episode) =>
+        episode.text.trim() !== '' &&
+        episodeVisibleNow(episode, memory, context) &&
+        (episode.people.includes(id) ||
+          episode.people.includes(name) ||
+          episode.text.includes(id) ||
+          (name !== '' && episode.text.includes(name))),
+    )
+    .slice()
+    .sort((a, b) => b.seq - a.seq);
+}
+
+/** A prior shared experience with this person, other than the newest one, with its source. */
+function sharedExperienceAbout(
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+  id: string,
+  name: string,
+): string | undefined {
+  const episodes = personEpisodes(memory, context, id, name);
+  const earlier = episodes[1];
+  if (earlier === undefined) return undefined;
+  const needles = [...(name === '' ? [] : [name]), ...(id === '' ? [] : [id])];
+  const sentence = sentenceFor(earlier.text, needles, 22);
+  if (sentence === '') return undefined;
+  const tag = earlier.provenance === undefined ? '' : provenanceTag(earlier.provenance);
+  return `${earlier.atLabel ?? ''} ${sentence} [E${earlier.seq}]${tag}`.trim();
+}
+
+const UNCERTAIN_TEXT =
+  /(听说|据说|传闻|传言|转述|转告|有人[说讲称]|别人[说讲称]|我猜|猜测|估计|大概|也许|可能)/u;
+
+/** What I have heard about this person (third-person relay or my own guess), never stated as fact. */
+function hearsayAbout(
+  memory: WorkingMemory | undefined,
+  context: Readonly<Record<string, unknown>>,
+  id: string,
+  name: string,
+): string | undefined {
+  if (memory === undefined) return undefined;
+  for (const jot of [...memory.jots].reverse()) {
+    const uncertain = isUncertain(jot.provenance) || UNCERTAIN_TEXT.test(jot.text);
+    if (!uncertain) continue;
+    const about =
+      (jot.people ?? []).includes(id) ||
+      jot.about?.id === id ||
+      (name !== '' && (jot.text.includes(name) || jot.about?.name === name)) ||
+      (id !== '' && jot.text.includes(id));
+    if (!about) continue;
+    const tag = provenanceTag(jot.provenance ?? 'hearsay');
+    return `${oneLine(jot.text)} [J${jot.seq}]${tag}`;
+  }
+  for (const episode of [...memory.episodes].reverse()) {
+    if (episode.text.trim() === '' || !episodeVisibleNow(episode, memory, context)) continue;
+    const uncertain = isUncertain(episode.provenance) || UNCERTAIN_TEXT.test(episode.text);
+    if (!uncertain) continue;
+    if (!mentionsIn(episode.text, id, name) && !episode.people.includes(id)) continue;
+    const needles = [...(name === '' ? [] : [name]), ...(id === '' ? [] : [id])];
+    const sentence = sentenceFor(episode.text, needles, 26);
+    if (sentence === '') continue;
+    const tag = provenanceTag(episode.provenance ?? 'hearsay');
+    return `${sentence} [E${episode.seq}]${tag}`;
+  }
+  return undefined;
+}
+
+/** An unfinished favor/help/promise about this person, from my own jots or related worries. */
+function unfinishedFavorAbout(
+  memory: WorkingMemory | undefined,
+  id: string,
+  name: string,
+): string | undefined {
+  if (memory === undefined) return undefined;
+  for (const jot of [...memory.jots].reverse()) {
+    const about =
+      (jot.people ?? []).includes(id) ||
+      jot.about?.id === id ||
+      (name !== '' && (jot.text.includes(name) || jot.about?.name === name));
+    if (!about) continue;
+    const favor =
+      jot.nature === '承诺' ||
+      jot.nature === '往来' ||
+      /(答应|帮|帮忙|照顾|请客|送礼|随礼|礼物|借|欠|还|人情)/u.test(jot.text);
+    if (!favor) continue;
+    const tag = provenanceTag(jot.provenance);
+    return `${oneLine(jot.text)} [J${jot.seq}]${tag}`;
   }
   return undefined;
 }
@@ -1028,17 +1176,15 @@ function scenePeopleLines(
   const promises = sections.get(V2_CHECKPOINT.promises) ?? [];
   const viewFor = (card: ScenePersonCard): string | undefined => {
     if (blocks !== undefined) {
-      const written = blocks.people.find(
-        (person) =>
-          (person.id !== undefined && person.id === card.id) ||
-          (card.name !== '' && person.name === card.name) ||
-          (card.id !== '' && person.name === card.id),
-      );
-      if (written !== undefined) return personCardView(memory, context, card, written.text);
+      const written = consolidationPersonOf(memory, card.id, card.name);
+      if (written !== undefined)
+        return personCardView(memory, context, card, written.text, written.provenance);
     }
     return undefined;
   };
   const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
+  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
+  const dayLength = dayLengthOf(context) ?? 86_400_000;
   const cards = new Map(personCardsOf(context).map((card) => [card.id, card]));
   const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
   const candidates: ScenePersonCard[] = [];
@@ -1122,13 +1268,32 @@ function scenePeopleLines(
         .slice(0, 1),
     ];
     if (recorded.length > 0) facts.push(`往来：${stripCitations(recorded.join('；'))}`);
-    const related = promises.filter((line) => mentionsIn(line, card.id, card.name));
+    const related = promises.filter((line) => {
+      if (!mentionsIn(line, card.id, card.name)) return false;
+      const dueAt = clockTimeIn(line, context);
+      // A promise due within the next simulated day is promoted to 【有约要履行】 below.
+      return dueAt === undefined || dueAt <= now || dueAt > now + dayLength;
+    });
     const shown = related.slice(0, 2);
     for (const line of shown) shownPromises.add(oneLine(line));
     const recent = recentExperienceAbout(memory, context, card.id, card.name);
+    const shared = sharedExperienceAbout(memory, context, card.id, card.name);
+    const unfinished = unfinishedFavorAbout(memory, card.id, card.name);
+    const hearsay = hearsayAbout(memory, context, card.id, card.name);
     const segments: { readonly text: string; readonly min: number }[] = [];
-    if (view !== undefined && view !== '')
-      segments.push({ text: `看：${cutToTokens(view, 34)}`, min: 12 });
+    if (view !== undefined && view !== '') {
+      const sourceTag = provenanceTag(
+        consolidationPersonOf(memory, card.id, card.name)?.provenance,
+      );
+      const body = stripCitations(view)
+        .replace(/〔来源：[^〕]+〕/gu, '')
+        .trim();
+      const refs = citationSuffix(view);
+      segments.push({
+        text: `看：${cutToTokens(body, 34)}${sourceTag === '' ? '' : sourceTag}${refs}`,
+        min: 12,
+      });
+    }
     if (facts.length > 0)
       segments.push({ text: `镇上：${cutToTokens(facts.join('；'), 30)}`, min: 10 });
     if (shown.length > 0)
@@ -1136,7 +1301,14 @@ function scenePeopleLines(
         text: `心事：${cutToTokens(shown.map((line) => stripCitations(line)).join('；'), 30)}`,
         min: 14,
       });
-    if (recent !== undefined) segments.push({ text: `最近：${cutToTokens(recent, 22)}`, min: 0 });
+    if (recent !== undefined)
+      segments.push({ text: `最近：${cutKeepingCitations(recent, 22)}`, min: 8 });
+    if (shared !== undefined)
+      segments.push({ text: `共同：${cutKeepingCitations(shared, 26)}`, min: 8 });
+    if (unfinished !== undefined)
+      segments.push({ text: `未了：${cutKeepingCitations(unfinished, 24)}`, min: 8 });
+    if (hearsay !== undefined)
+      segments.push({ text: `听说：${cutKeepingCitations(hearsay, 24)}`, min: 8 });
     return fitPeopleCard(card, segments, V2_PEOPLE_LINE_TOKENS);
   });
 }
@@ -1170,7 +1342,9 @@ function scenePromiseLines(
       bits.push(`心事：${stripCitations(oneLine(related))}`);
       source = episodeQuoteForLine(related, context, input.memory);
     }
-    source ??= sourceQuoteFor(text, context, input.memory);
+    // Official stakes and appointments already carry their town record id; only a linked
+    // checkpoint promise quotes the resident's own episode here, keeping the bounded scene
+    // focused on the words that explain a promise rather than repeating a generic trace.
     if (source !== undefined) bits.push(`当初说：「${source}」`);
     lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
   }
@@ -1184,12 +1358,6 @@ function scenePromiseLines(
     const bits = [
       `约见${txt(appointment.start)}，${txt(appointment.organizer)}发起，在${txt(appointment.placeId)}${note === undefined ? '' : `：${oneLine(note)}`}`,
     ];
-    const source = sourceQuoteFor(
-      `${txt(appointment.organizer)} ${txt(appointment.placeId)} ${note ?? ''}`,
-      context,
-      input.memory,
-    );
-    if (source !== undefined) bits.push(`当初说：「${source}」`);
     lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
   }
   const reminders = Array.isArray(context.reminders) ? list(context.reminders) : [];
@@ -1201,13 +1369,20 @@ function scenePromiseLines(
     lines.push(cutToTokens(`提醒到点：${text}`, V2_PROMISE_LINE_TOKENS));
   }
   // Step 1 has no structured worries yet: the checkpoint's promised lines stand in as the
-  // resident's worries. Lines already on a person's card are not repeated; a line tied to an
-  // explicit clock time waits for "心事到点".
+  // resident's worries. Lines already on a person's card are not repeated; a promise tied to an
+  // explicit clock time rises before it is due (within the next 24 simulated hours), already-due
+  // ones wait for "心事到点" and far-off ones stay out until their day approaches.
   for (const promise of promises) {
     const line = oneLine(promise);
     if (shownPromises.has(line)) continue;
-    if (clockTimeIn(line, context) !== undefined) continue;
-    const bits = [`心事：${stripCitations(line)}`];
+    const dueAt = clockTimeIn(line, context);
+    if (dueAt !== undefined && dueAt <= now) continue;
+    if (dueAt !== undefined && dueAt > now + dayLength) continue;
+    const labelled =
+      dueAt === undefined
+        ? `心事：${cutToTokens(stripCitations(line), 36)}`
+        : `临近约定：${stripCitations(line)}${citationSuffix(line)}`;
+    const bits = [labelled];
     const source =
       episodeQuoteForLine(promise, context, input.memory) ??
       sourceQuoteFor(promise, context, input.memory);
@@ -1249,7 +1424,7 @@ function scenePlaceLines(
   const lines: string[] = [];
   const placesLines = (sections.get(V2_CHECKPOINT.places) ?? []).filter(matchesPlace);
   for (const line of placesLines.slice(0, 3))
-    lines.push(cutToTokens(stripCitations(line), V2_PLACE_LINE_TOKENS));
+    lines.push(cutKeepingCitations(line, V2_PLACE_LINE_TOKENS));
   let found = false;
   if (input.memory !== undefined) {
     for (const episode of [...input.memory.episodes].reverse()) {
@@ -1261,7 +1436,10 @@ function scenePlaceLines(
         continue;
       const picked = sentenceFor(episode.text, [], 34);
       if (picked === '') continue;
-      lines.push(cutToTokens(`上次来这里：${picked}`, V2_PLACE_LINE_TOKENS));
+      const tag = episode.provenance === undefined ? '' : provenanceTag(episode.provenance);
+      lines.push(
+        cutToTokens(`上次来这里：${picked} [E${episode.seq}]${tag}`, V2_PLACE_LINE_TOKENS),
+      );
       found = true;
       break;
     }
@@ -1298,12 +1476,114 @@ function sceneWorryLines(
     if (shownPromises.has(line)) continue;
     const at = clockTimeIn(line, context);
     if (at === undefined || at > now) continue;
-    const bits = [`心事到点：${stripCitations(line)}`];
+    const cite = citationSuffix(line);
+    const bits = [`心事到点：${stripCitations(line)}${cite}`];
     const source =
       episodeQuoteForLine(promise, context, input.memory) ??
       sourceQuoteFor(promise, context, input.memory);
     if (source !== undefined) bits.push(`当初说：「${source}」`);
     lines.push(cutToTokens(bits.join('；'), V2_WORRY_LINE_TOKENS));
+  }
+  return lines;
+}
+
+/**
+ * Scenario recall (resident-harness-14 §5.5, deterministic, no model call): when this wake is
+ * about a decision or a familiar place/person, bring back the similar earlier experience (with
+ * its [E#] citation and provenance) and the relevant lesson from 门道. Reached memories still
+ * point at the log for `recall`. Nothing here creates facts or changes the world.
+ */
+function sceneRecallLines(
+  context: Readonly<Record<string, unknown>>,
+  input: DossierV2Input,
+  sections: ReadonlyMap<string, readonly string[]>,
+  shownPlaceLines: readonly string[] = [],
+): string[] {
+  const memory = input.memory;
+  if (memory === undefined) return [];
+  const raw: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.trim() !== '') raw.push(value);
+  };
+  add(context.wakeReason);
+  add(context.previousHandoff);
+  add(context.task);
+  const action = isObject(context.action) ? context.action : undefined;
+  if (action !== undefined) add(JSON.stringify(action));
+  for (const line of isObject(context.stakes) ? list(context.stakes.lines) : [])
+    add(txt(line.text));
+  for (const person of isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : []) {
+    add(txt(person.name));
+    add(txt(person.id));
+  }
+  for (const message of isObject(context.inbox) ? list(context.inbox.items) : [])
+    add(txt(message.preview));
+  for (const line of sections.get(V2_CHECKPOINT.places) ?? []) add(stripCitations(line));
+  const text = raw.join('\n');
+  if (text.trim() === '') return [];
+  const terms = new Set<string>();
+  for (const match of text.matchAll(/[\p{Script=Han}]{2,}/gu)) {
+    const run = match[0];
+    if (run.length <= 6) terms.add(run);
+    for (let index = 0; index + 1 < run.length && terms.size < 120; index++)
+      terms.add(run.slice(index, index + 2));
+  }
+  for (const place of [txt(context.placeName), txt(context.placeId)])
+    if (place !== undefined && place.length >= 2) terms.add(place);
+  const scoreOf = (haystack: string) => {
+    let score = 0;
+    for (const term of terms) if (haystack.includes(term)) score += 1;
+    return score;
+  };
+  const already = new Set<string>();
+  // A lesson already shown in 【到了某地】 is not repeated in 【想起旧事】 in the same wake.
+  for (const line of shownPlaceLines) already.add(oneLine(stripCitations(line)));
+  const lines: string[] = [];
+  const doors = (sections.get(V2_CHECKPOINT.places) ?? [])
+    .map((line, index) => ({ line, index, score: scoreOf(stripCitations(line)) }))
+    .filter((entry) => entry.score >= 2)
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  for (const entry of doors) {
+    const cleaned = oneLine(stripCitations(entry.line));
+    if (cleaned === '' || already.has(cleaned)) continue;
+    already.add(cleaned);
+    lines.push(`经验：${cleaned}`);
+    if (lines.length >= 1) break;
+  }
+  const episodes = memory.episodes
+    .filter((episode) => episode.text.trim() !== '' && episodeVisibleNow(episode, memory, context))
+    .map((episode, index) => ({
+      episode,
+      index,
+      score:
+        scoreOf(
+          `${episode.text}\n${episode.acts.join('\n')}\n${(episode.places ?? []).join(' ')}`,
+        ) +
+        ((episode.provenance === 'hearsay' || episode.provenance === 'guess') &&
+        episode.people.some((id) => text.includes(id) || mentionsIn(text, id, undefined))
+          ? 2
+          : 0),
+    }))
+    .filter((entry) => entry.score >= 2)
+    .sort((a, b) => b.score - a.score || b.index - a.index)
+    .slice(0, 2);
+  for (const { episode } of episodes) {
+    const picked = sentenceFor(episode.text, [], 30);
+    if (picked === '') continue;
+    const cleaned = `${picked} [E${episode.seq}]${episode.provenance === undefined ? '' : provenanceTag(episode.provenance)}`;
+    if (already.has(cleaned)) continue;
+    already.add(cleaned);
+    lines.push(`想起：${cleaned}`);
+  }
+  // A heard name can bring back a relayed rumor; it stays explicitly a third-person account.
+  for (const jot of [...memory.jots].reverse()) {
+    if (lines.length >= 3) break;
+    if (!isUncertain(jot.provenance)) continue;
+    if (scoreOf(jot.text) < 1) continue;
+    const cleaned = `${oneLine(jot.text)} [J${jot.seq}]${provenanceTag(jot.provenance)}`;
+    if (already.has(cleaned)) continue;
+    already.add(cleaned);
+    lines.push(`听说：${cleaned}`);
   }
   return lines;
 }
@@ -1329,7 +1609,7 @@ function fitV2Sections(
 ): FittedV2 {
   const prepared = sections.map((section, index) => ({
     title: section.title,
-    lines: section.lines.map((line) => cutToTokens(line, maxLineTokens[index] ?? 80)),
+    lines: section.lines.map((line) => cutKeepingCitations(line, maxLineTokens[index] ?? 80)),
   }));
   const totalCandidates = prepared.reduce((sum, section) => sum + section.lines.length, 0);
   const noticeText = (cut: number) => `（另有 ${cut} 条，用 recall 查）`;
@@ -1577,6 +1857,7 @@ export function renderDossierV2(
       return true;
     });
   const peopleLines = unique(scenePeopleLines(context, input, sections, shownPromises));
+  const placeLines = unique(scenePlaceLines(context, input, sections));
   const sceneSections: V2Section[] = [
     { title: '【见到某人】', lines: peopleLines },
     {
@@ -1585,11 +1866,15 @@ export function renderDossierV2(
     },
     {
       title: '【到了某地】',
-      lines: unique(scenePlaceLines(context, input, sections)),
+      lines: placeLines,
     },
     {
       title: '【心事到点】',
       lines: unique(sceneWorryLines(context, input, sections, shownPromises)),
+    },
+    {
+      title: '【想起旧事】',
+      lines: unique(sceneRecallLines(context, input, sections, placeLines)),
     },
   ].filter((section) => section.lines.length > 0);
   const scene = fitV2Sections(sceneSections, sceneBudget, [
@@ -1597,6 +1882,7 @@ export function renderDossierV2(
     V2_PROMISE_LINE_TOKENS,
     V2_PLACE_LINE_TOKENS,
     V2_WORRY_LINE_TOKENS,
+    V2_RECALL_LINE_TOKENS,
   ]);
   const memoryParts = [resident, scene].filter((part) => part.text !== '');
   const memoryText = memoryParts.map((part) => part.text).join(sepText);

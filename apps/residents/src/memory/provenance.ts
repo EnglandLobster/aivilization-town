@@ -1,0 +1,108 @@
+/**
+ * resident-memory-v2 provenance grading (resident-harness-14 §5.2): an important memory keeps not
+ * only its content, time, people and place but also where it came from. Four grades are kept
+ * strictly distinct: what I saw with my own eyes, what someone said to me in person, what a third
+ * person relayed (hearsay), and my own guess. Consolidation and repeated soft compaction must never
+ * turn hearsay or a guess into a certain fact.
+ *
+ * Everything here is deterministic (no model call): a marker detector for new experiences and
+ * remembered sentences, and a guard used by consolidation validation and the dossier to keep
+ * uncertain labels intact.
+ */
+export const MEMORY_PROVENANCES = ['witnessed', 'told', 'hearsay', 'guess'] as const;
+export type MemoryProvenance = (typeof MEMORY_PROVENANCES)[number];
+
+export const PROVENANCE_LABEL: Readonly<Record<MemoryProvenance, string>> = {
+  witnessed: '亲眼见',
+  told: '亲口说',
+  hearsay: '第三人转述',
+  guess: '自己猜测',
+};
+
+/** The label a memory line / dossier shows: 〔来源：第三人转述〕. */
+export function provenanceTag(provenance: MemoryProvenance | undefined): string {
+  return provenance === undefined ? '' : `〔来源：${PROVENANCE_LABEL[provenance]}〕`;
+}
+
+const GUESS =
+  /(我猜|猜的|猜测|估计|大概|也许|可能|说不定|好像|似乎|恐怕|应该是|保不齐|没准|我怀疑|怀疑)/u;
+const HEARSAY =
+  /(听说|据说|传闻|传言|风闻|转述|转告|有人[说讲称]|别人[说讲称]|大家都?[说讲称]|据[^\s，。；]{1,10}[说讲称]|听[^\s，。；]{1,10}[说讲称])/u;
+const TOLD =
+  /(亲口|告诉|跟我说|对我说|当面[说讲]|说[：:「“"]|说[^\s，。；]{0,8}(?:欠|会|要|明|后|走|去|来|不|能|肯|答应)|答应|承诺|约定|说好|通知|叮嘱|嘱咐|叫[我你]|问我)/u;
+const WITNESSED =
+  /(亲眼|看见|看到|见到|注意到|发现|瞧见|去了|去过|在场|亲历|亲见|我[做买给拿]|自己[做买给拿])/u;
+
+/**
+ * The provenance a fresh sentence carries. Uncertainty markers win over first-hand markers so a
+ * mixed sentence ("我亲眼看见他说，但听说后来...") is never upgraded to certainty. Returns
+ * undefined when nothing marks the source (old logs and neutral statements stay untagged).
+ */
+export function detectProvenance(text: string): MemoryProvenance | undefined {
+  if (GUESS.test(text)) return 'guess';
+  if (HEARSAY.test(text)) return 'hearsay';
+  if (TOLD.test(text)) return 'told';
+  if (WITNESSED.test(text)) return 'witnessed';
+  return undefined;
+}
+
+/** Provenance for a sentence the resident wrote/lived themselves: detected marker, else first-hand. */
+export function provenanceOfOwnMemory(text: string): MemoryProvenance {
+  return detectProvenance(text) ?? 'witnessed';
+}
+
+export function isUncertain(provenance: MemoryProvenance | undefined): boolean {
+  return provenance === 'hearsay' || provenance === 'guess';
+}
+
+/** Whether a text still carries an uncertainty marker (听说/据说/猜/可能…). */
+export function hasUncertaintyMarker(text: string): boolean {
+  return GUESS.test(text) || HEARSAY.test(text);
+}
+
+/**
+ * True when rewriting `oldText` into `newText` would turn an uncertain memory (third-person
+ * relay or my own guess) into a stated fact: the old grade was uncertain and the new text no
+ * longer carries any uncertainty marker. Same-grade rewrites and rewrites of certain memories are
+ * allowed.
+ */
+export function wouldUpgradeProvenance(oldText: string, newText: string): boolean {
+  const old = detectProvenance(oldText);
+  if (!isUncertain(old)) return false;
+  const next = detectProvenance(newText);
+  if (isUncertain(next)) return false;
+  return !hasUncertaintyMarker(newText);
+}
+
+/** A short deterministic nature label (性质) for an important memory; undefined when ordinary. */
+export function detectNature(text: string, acts: readonly string[] = []): string | undefined {
+  const joined = `${text}\n${acts.join('\n')}`;
+  if (HEARSAY.test(text)) return '见闻';
+  if (
+    /(答应|承诺|约定|说好|约好|约见|到期|兑现|失约|违约)/u.test(text) ||
+    /(agreement|agree|contract|promise|breach)/iu.test(joined)
+  )
+    return '承诺';
+  if (
+    /(送礼|送[^。；\n]{0,3}礼|随礼|礼物|礼金|份子|帮忙|帮过|帮了|帮助|照顾|请客|借|还钱|欠|赠|买|卖|付款|收款|交易|元|工钱)/u.test(
+      text,
+    ) ||
+    /(give|trade|buy|sell|transfer|pay|help|borrow|return)/iu.test(joined)
+  )
+    return '往来';
+  if (/(认识|第一次|头一回|新邻居|相识)/u.test(text)) return '相识';
+  if (/(吵|打架|冲突|拒绝|被辞|开除|绝交|被拒)/u.test(text)) return '冲突';
+  return undefined;
+}
+
+/** The cited episode or jot refs (`[E3]`, `[J2]`) in a line, as plain tokens. */
+export function citationRefs(text: string): {
+  readonly episodes: number[];
+  readonly jots: number[];
+} {
+  const episodes: number[] = [];
+  const jots: number[] = [];
+  for (const match of text.matchAll(/\[E(\d+)\]/gu)) episodes.push(Number(match[1]));
+  for (const match of text.matchAll(/\[J(\d+)\]/gu)) jots.push(Number(match[1]));
+  return { episodes, jots };
+}

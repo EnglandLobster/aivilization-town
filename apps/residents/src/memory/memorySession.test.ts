@@ -343,3 +343,54 @@ test('a new wake sees jots written in the previous wake in its snapshot', async 
   );
   expect(loadWorkingMemory(dir).jots.map((j) => j.seq)).toEqual([1, 2]);
 });
+
+test('remember records provenance, nature and related experiences, and recall returns them', async () => {
+  const dir = directory();
+  const memory = projectWorkingMemory([episode(1, 100_000, '在茶馆和王二聊过茶钱。', ['r2'])]);
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: context(),
+    memory,
+    turnId: 't1',
+  });
+  const invoke: ResidentAgentInvoke = () => Promise.resolve({ ok: true, data: {} });
+
+  await session.remember({ text: '听说茶馆后巷闹鬼', about: '茶馆' }, connection, invoke);
+  await session.remember({ text: '答应帮王二照看一天铺子', about: '王二' }, connection, invoke);
+  await session.remember({ text: '我觉得王二可能缺钱', about: '王二' }, connection, invoke);
+
+  const jots = loadWorkingMemory(dir).jots;
+  expect(jots[0]).toMatchObject({
+    provenance: 'hearsay',
+    nature: '见闻',
+    places: ['county-teahouse'],
+    relatedSeqs: [1],
+  });
+  expect(jots[1]).toMatchObject({
+    provenance: 'told',
+    nature: '承诺',
+    people: ['r2'],
+    relatedSeqs: [1],
+  });
+  expect(jots[2]).toMatchObject({ provenance: 'guess' });
+
+  // The wake's own session snapshot stays frozen; a later wake recalls what was written.
+  const recalled = JSON.parse(
+    createResidentMemorySession({
+      directory: dir,
+      context: context(),
+      memory: loadWorkingMemory(dir),
+      turnId: 't2',
+    }).recall({ person: '王二' }).content,
+  ) as {
+    items: Record<string, unknown>[];
+  };
+  const jotItems = recalled.items.filter((item) => item.kind === 'jot');
+  expect(jotItems[0]).toMatchObject({
+    text: '我觉得王二可能缺钱',
+    provenance: 'guess',
+    relatedSeqs: [1],
+  });
+  // Hearsay stays hearsay when recalled; it is never rewritten into a fact.
+  expect(jots[0]!.provenance).toBe('hearsay');
+});

@@ -5,6 +5,7 @@ import { personCardsOf } from '../residentAgentBrief';
 import { estimateTokens } from '../brainInput/tokens';
 import {
   appendMemoryEvent,
+  contextPlaceNames,
   episodeOf,
   knownPeople,
   loadWorkingMemory,
@@ -14,15 +15,21 @@ import {
 } from './memoryLog';
 import { consolidationDue } from './consolidation';
 import { scheduleConsolidation } from './consolidationScheduler';
+import { provenanceTag } from './provenance';
 import {
+  dailyIncomeOf,
   episodeLine,
+  episodeVisible,
   foldRequest,
   memorySections,
   memoryText,
   MEMORY_CONTINUITY_VERSION,
+  referencedEpisodeSeqs,
   RESIDENT_MEMORY_V2_VERSION,
   parseCheckpoint,
   rosterOf,
+  type Episode,
+  type Jot,
   type MemoryBudget,
   type MemorySection,
   type WorkingMemory,
@@ -80,6 +87,8 @@ export type MemoryWakeResult = {
     readonly policy: string;
     readonly episode: number;
     readonly checkpoint?: Record<string, unknown>;
+    readonly pending?: number;
+    readonly consolidation?: { readonly scheduled: true; readonly sleeping: boolean };
   };
   /** The state reloaded from disk after this wake's episode/checkpoint were appended. */
   readonly state: WorkingMemory;
@@ -262,47 +271,248 @@ function clockOf(context: Readonly<Record<string, unknown>>) {
   return { at, dayLengthMs };
 }
 
+const contextTextOf = (context: Readonly<Record<string, unknown>>): string => {
+  const parts: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.trim() !== '') parts.push(value);
+  };
+  for (const key of ['wakeReason', 'previousHandoff', 'previousWakeNote', 'task'])
+    add(context[key]);
+  const blockLines = (value: unknown, key: string) => {
+    if (value === null || typeof value !== 'object') return;
+    const list = (value as Record<string, unknown>)[key];
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (typeof item === 'string') add(item);
+      else if (item !== null && typeof item === 'object')
+        for (const field of ['text', 'summary', 'note', 'fact', 'preview'])
+          add((item as Record<string, unknown>)[field]);
+    }
+  };
+  blockLines(context.stakes, 'lines');
+  blockLines(context.appointments, 'items');
+  blockLines(context.reminders, 'items');
+  blockLines(context.personCards, 'items');
+  blockLines(context.personCards, 'lines');
+  if (Array.isArray(context.personCards)) {
+    for (const card of context.personCards) {
+      if (card === null || typeof card !== 'object') continue;
+      const record = card as Record<string, unknown>;
+      add(record.name);
+      add(record.id);
+      const facts = record.facts;
+      if (Array.isArray(facts))
+        for (const fact of facts)
+          if (fact !== null && typeof fact === 'object')
+            add((fact as Record<string, unknown>).fact);
+    }
+  }
+  blockLines(context.nearbyPeople, 'items');
+  blockLines(context.inbox, 'items');
+  blockLines(context.memories, 'items');
+  return parts.join('\n');
+};
+
+function contextTerms(context: Readonly<Record<string, unknown>>, contextText: string) {
+  const people = townRoster(context);
+  const names = new Set<string>();
+  const ids = new Set<string>();
+  for (const [id, name] of people) {
+    if (contextText.includes(name) || contextText.includes(id)) {
+      ids.add(id);
+      if (name !== id && name.length >= 2) names.add(name);
+    }
+  }
+  // People explicitly listed in this wake's context (nearby, cards, stakes) count as relevant.
+  const nearby = knownPeople(context);
+  for (const [id, name] of nearby) {
+    if (!ids.has(id)) continue;
+    if (name !== id && name.length >= 2) names.add(name);
+  }
+  const places = contextPlaceNames(context);
+  const keywords = new Set<string>();
+  for (const match of contextText.matchAll(/[\p{Script=Han}]{2,}/gu)) {
+    const run = match[0];
+    if (run.length <= 8) keywords.add(run);
+    for (let index = 0; index + 2 <= run.length && keywords.size < 80; index++)
+      keywords.add(run.slice(index, index + 2));
+  }
+  return { ids, names, places, keywords };
+}
+
+function lineRelevance(
+  text: string,
+  people: readonly string[],
+  places: readonly string[],
+  terms: ReturnType<typeof contextTerms>,
+): number {
+  let score = 0;
+  for (const id of people) if (terms.ids.has(id)) score += 4;
+  if (people.some((id) => terms.ids.has(id))) score += 2;
+  for (const name of terms.names) if (text.includes(name)) score += 3;
+  if (places.some((place) => terms.places.includes(place))) score += 3;
+  for (const place of terms.places) if (place.length >= 2 && text.includes(place)) score += 2;
+  for (const keyword of terms.keywords) if (text.includes(keyword)) score += 1;
+  return score;
+}
+
 /**
  * resident-memory-v2's memory view for the unified continuing conversation: the four consolidated
- * blocks, the not-yet-consolidated `remember` sentences and the recent experiences as written,
- * bounded by the same memory budget. Facts stay in the town's records.
+ * blocks, the not-yet-consolidated `remember` sentences and the visible experiences as written,
+ * filtered by what this wake is about (even a large window only sees relevant lines), labelled
+ * with provenance and citable `[E#]`/`[J#]` refs, bounded by the same memory budget. Facts stay
+ * in the town's records.
  */
 function memoryV2Text(state: WorkingMemory, reading: MemoryReading): string {
   const nameOf = rosterNameOf(reading.context);
+  const context = reading.context;
+  const contextText = contextTextOf(context);
+  const terms = contextTerms(context, contextText);
+  const dayLengthMs =
+    context.clock !== null &&
+    typeof context.clock === 'object' &&
+    typeof (context.clock as { dayLengthMs?: unknown }).dayLengthMs === 'number' &&
+    (context.clock as { dayLengthMs: number }).dayLengthMs > 0
+      ? (context.clock as { dayLengthMs: number }).dayLengthMs
+      : 86_400_000;
+  const now =
+    typeof context.simulationTime === 'number'
+      ? context.simulationTime
+      : context.clock !== null &&
+          typeof context.clock === 'object' &&
+          typeof (context.clock as { nowMs?: unknown }).nowMs === 'number'
+        ? (context.clock as { nowMs: number }).nowMs
+        : 0;
+  const upcoming = (text: string) => {
+    if (/(到期|到点|今天|明天|今晚|明早|明晚)/u.test(text)) return 3;
+    const match = /(?:Day\s*|第\s*)(\d+)/u.exec(text);
+    if (match !== null) {
+      const day = Number(match[1]);
+      const currentDay = Math.floor(now / dayLengthMs) + 1;
+      if (day >= currentDay && day <= currentDay + 2) return 3;
+    }
+    return 0;
+  };
   const sections: MemorySection[] = [];
   const accepted = state.consolidation?.accepted === true ? state.consolidation : undefined;
   if (accepted !== undefined) {
     const blocks = accepted.blocks;
-    const lines = [
-      ...(blocks.self.trim() === '' ? [] : [`我：${blocks.self.trim()}`]),
-      ...blocks.people.map(
-        (person) =>
-          `人｜${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}`,
-      ),
-      ...blocks.doors.map((line) => `门道：${line}`),
-      ...blocks.worries.map((line) => `心事：${line}`),
-    ];
+    const lines: string[] = [];
+    if (blocks.self.trim() !== '') lines.push(`我：${blocks.self.trim()}`);
+    const people = blocks.people
+      .map((person, index) => ({
+        person,
+        index,
+        score: lineRelevance(
+          `${person.name} ${person.id ?? ''} ${person.text}`,
+          person.id === undefined ? [] : [person.id],
+          person.places ?? [],
+          terms,
+        ),
+      }))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, 6)
+      .filter((entry) => entry.score > 0 || blocks.people.length <= 3);
+    for (const { person } of people) {
+      const tag = provenanceTag(person.provenance);
+      lines.push(
+        `人｜${person.name}${person.id === undefined ? '' : `（${person.id}）`}：${person.text}${tag === '' ? '' : ` ${tag}`}`,
+      );
+    }
+    const ranked = (entries: readonly string[]) =>
+      entries
+        .map((line, index) => ({
+          line,
+          index,
+          score: lineRelevance(line, [], [], terms) + upcoming(line),
+        }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || a.index - b.index)
+        .slice(0, 6)
+        .map((entry) => entry.line);
+    for (const line of ranked(blocks.doors)) lines.push(`门道：${line}`);
+    for (const line of ranked(blocks.worries)) lines.push(`心事：${line}`);
     if (lines.length > 0)
       sections.push({
-        title: `【我整理过的记忆】（我自己的四块，截至 E${accepted.through}；不是镇上的记录）`,
+        title: `【我整理过的记忆】（我自己的四块，按此刻相关挑出，截至 E${accepted.through}；不是镇上的记录）`,
         lines,
       });
   }
-  const unconsolidatedJots = state.jots
+  const unconsolidated = state.jots
     .filter((jot) => jot.seq > (accepted?.throughJot ?? 0))
-    .slice(-12);
-  if (unconsolidatedJots.length > 0)
+    .map((jot) => ({
+      jot,
+      score:
+        lineRelevance(
+          `${jot.text} ${jot.when ?? ''} ${jot.about?.name ?? ''}`,
+          [
+            ...(jot.people ?? []),
+            ...(jot.about?.kind === 'person' && jot.about.id !== undefined ? [jot.about.id] : []),
+          ],
+          jot.places ?? [],
+          terms,
+        ) + upcoming(`${jot.text} ${jot.when ?? ''}`),
+    }))
+    .sort((a, b) => b.jot.seq - a.jot.seq);
+  const jots: Jot[] = [
+    ...unconsolidated.filter((entry) => entry.score > 0).slice(0, 8),
+    ...unconsolidated.slice(0, 3),
+  ]
+    .map((entry) => entry.jot)
+    .filter((jot, index, all) => all.findIndex((other) => other.seq === jot.seq) === index)
+    .sort((a, b) => a.seq - b.seq);
+  if (jots.length > 0)
     sections.push({
-      title: '【还没整理进四块的 remember】（我自己记下的原话）',
-      lines: unconsolidatedJots.map(
-        (jot) => `J${jot.seq}${jot.atLabel === undefined ? '' : ` ${jot.atLabel}`}：${jot.text}`,
-      ),
+      title: '【还没整理进四块的 remember】（我自己记下的原话，按此刻相关挑出）',
+      lines: jots.map((jot) => {
+        const tag = provenanceTag(jot.provenance);
+        const nature = jot.nature === undefined ? '' : `｜性质：${jot.nature}`;
+        const related =
+          jot.relatedSeqs === undefined || jot.relatedSeqs.length === 0
+            ? ''
+            : `｜关联：${jot.relatedSeqs.map((seq) => `[E${seq}]`).join('')}`;
+        return `[J${jot.seq}]${jot.atLabel === undefined ? '' : ` ${jot.atLabel}`}：${jot.text}${nature}${related}${tag === '' ? '' : ` ${tag}`}`;
+      }),
     });
-  const recent = [...state.pending].reverse().slice(0, 12);
-  if (recent.length > 0)
+  const referenced = referencedEpisodeSeqs(state);
+  const dailyIncome = dailyIncomeOf(context);
+  const visible = state.episodes.filter((episode) =>
+    episodeVisible(episode, {
+      now,
+      dayLengthMs,
+      referenced,
+      ...(dailyIncome === undefined ? {} : { dailyIncome }),
+    }),
+  );
+  const recentSeqs = new Set(
+    visible
+      .slice()
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, 4)
+      .map((episode) => episode.seq),
+  );
+  const episodes: Episode[] = visible
+    .map((episode) => ({
+      episode,
+      score:
+        lineRelevance(
+          `${episode.text} ${episode.acts.join(' ')} ${episode.people.map(nameOf).join(' ')}`,
+          episode.people,
+          episode.places ?? [],
+          terms,
+        ) +
+        (recentSeqs.has(episode.seq) ? 2 : 0) +
+        (episode.provenance === 'hearsay' || episode.provenance === 'guess' ? 1 : 0),
+    }))
+    .filter((entry) => entry.score > 0 || recentSeqs.has(entry.episode.seq))
+    .sort((a, b) => b.episode.seq - a.episode.seq)
+    .slice(0, 8)
+    .map((entry) => entry.episode)
+    .sort((a, b) => a.seq - b.seq);
+  if (episodes.length > 0)
     sections.push({
-      title: '【最近几次醒来】（新→旧，当时我写的原话和做成的事）',
-      lines: recent.map((episode) => episodeLine(episode, nameOf)),
+      title: '【最近几次醒来】（按此刻相关挑出的经历原文，可凭 [E编号] 用 recall 查）',
+      lines: episodes.map((episode) => episodeLine(episode, nameOf)),
     });
   return memoryText(sections, reading.budget.memoryTokens, reading.budget.episodeTokens);
 }
@@ -344,7 +554,7 @@ const memoryV2Hook: ResidentMemoryHook = {
   recordWake(input) {
     const ownEnd = input.closingAt ?? input.messages.length;
     const completed = input.status === 'completed';
-    const episode = episodeOf({
+    const baseEpisode = episodeOf({
       seq: input.current.nextSeq,
       turnId: input.turnId,
       context: input.context,
@@ -355,7 +565,21 @@ const memoryV2Hook: ResidentMemoryHook = {
         .filter((call) => call.message < ownEnd)
         .map((call) => ({ ...call, message: call.message - input.startIndex })),
       tier: 'continuing',
+      enrich: true,
     });
+    const relatedSeqs: number[] = [];
+    const placeNames = baseEpisode.places ?? [];
+    for (const earlier of [...input.current.episodes].reverse()) {
+      if (relatedSeqs.length >= 3) break;
+      if (
+        earlier.people.some((id) => baseEpisode.people.includes(id)) ||
+        (earlier.places ?? []).some((place) => placeNames.includes(place)) ||
+        (earlier.people.length > 0 && earlier.people.some((id) => baseEpisode.text.includes(id)))
+      )
+        relatedSeqs.push(earlier.seq);
+    }
+    const episode: Episode =
+      relatedSeqs.length === 0 ? baseEpisode : { ...baseEpisode, relatedSeqs };
     appendMemoryEvent(input.directory, episode);
     // Reload from disk so the jots `remember` wrote during this wake are included.
     const state = loadWorkingMemory(input.directory);

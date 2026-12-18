@@ -14,6 +14,7 @@ import { readAtlas, readPerspectives } from './source';
 import './perspectives.css';
 
 import { calendar } from './calendar';
+import { nameless, placeName } from './labels';
 export function TownWire({ data, open }: { data: TownAtlas; open: () => void }) {
   const latest = data.incidents?.[0];
   const orders = data.onlineTrade?.orders;
@@ -92,7 +93,7 @@ function Incidents({
   data: TownAtlas;
   choose: PickIncident;
 }) {
-  const names = new Map(data.people.map((p) => [p.residentId, p.displayName ?? p.residentId]));
+  const names = new Map(data.people.map((p) => [p.residentId, p.displayName ?? nameless()]));
   for (const s of data.sites)
     for (const f of s.firms) if (!names.has(f.id)) names.set(f.id, f.name);
   return (
@@ -109,7 +110,7 @@ function Incidents({
               .map(
                 (id, j) =>
                   (r.topic === '案件' ? (['原告 ', '被告 ', '裁决人 '][j] ?? '') : '') +
-                  (names.get(id) ?? id),
+                  (names.get(id) ?? nameless()),
               )
               .join('、')}{' '}
             {r.location && data.sites.find((s) => s.locationId === r.location)?.name}
@@ -243,7 +244,7 @@ function Almanac({
         )}
         {o?.dispatches?.map((r, i) => (
           <p key={i}>
-            {data.people.find((p) => p.residentId === r.courier)?.displayName ?? r.courier} · 派送中
+            {data.people.find((p) => p.residentId === r.courier)?.displayName ?? '快递员'} · 派送中
             → {data.sites.find((s) => s.locationId === r.to)?.name ?? r.to}
           </p>
         ))}
@@ -430,7 +431,7 @@ export function Perspectives({
                   disabled={ids.includes(p.residentId) && id !== p.residentId}
                   value={p.residentId}
                 >
-                  {p.displayName ?? p.residentId}
+                  {p.displayName ?? nameless()}
                 </option>
               ))}
             </select>
@@ -461,7 +462,7 @@ export function Perspectives({
               <small>
                 {current &&
                   [
-                    place(current.locationId)?.name ?? current.locationId,
+                    place(current.locationId)?.name ?? placeName(frame, current.locationId),
                     stageLabel(current.activity.stage),
                     current.office,
                     current.lifeStage === 'child' ? '儿童' : undefined,
@@ -497,7 +498,8 @@ export function Perspectives({
                   return (
                     here && (
                       <p key={p.id}>
-                        {p.name} · {place(here.locationId)?.name ?? here.locationId} ·{' '}
+                        {p.name} ·{' '}
+                        {place(here.locationId)?.name ?? placeName(frame, here.locationId)} ·{' '}
                         {stageLabel(here.activity.stage)}
                       </p>
                     )

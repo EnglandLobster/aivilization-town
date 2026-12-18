@@ -3225,6 +3225,9 @@ export class OpenSocietyRuntime {
       const pregnancy = checkpoint.state.pregnancies[due.pregnancyId];
       if (pregnancy === undefined) continue;
       const newbornId = birthResidentId(due.pregnancyId);
+      // A newborn is known by family until named: 「罗秀兰家的孩子」, never by the record id.
+      const parent = residentIdentity(this.state, this.manifest, due.partnerIds[0])?.displayName;
+      const newbornName = parent ? parent + '家的孩子' : '新生儿';
       const birth = completeBirth({
         pregnancy,
         nowMs: at,
@@ -3254,7 +3257,7 @@ export class OpenSocietyRuntime {
           guardianId: birth.registration.guardianId,
           newResident: {
             residentId: newbornId,
-            displayName: newbornId,
+            displayName: newbornName,
             householdId: due.householdId,
             // Born at home: a child with no place cannot be fed, found or cared for.
             locationId: home,
@@ -3282,7 +3285,7 @@ export class OpenSocietyRuntime {
       // The identity an opening infant has: a dependent, whose acquaintances are their family.
       newIdentities.push({
         id: newbornId,
-        displayName: newbornId,
+        displayName: newbornName,
         background: 'dependent',
         acquaintances: [...due.partnerIds],
       });

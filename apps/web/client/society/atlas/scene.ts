@@ -24,6 +24,7 @@ import { layout, type Plot, type Point, type Selection } from './layout';
 import { townscape, villagers } from './scenery';
 import { winterAir } from './atmosphere';
 import { stageLabel } from '../logic/stage';
+import { parcelName } from './labels';
 
 export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels' | 'core';
 
@@ -159,7 +160,7 @@ export function winterScene(
       return lot
         ? {
             ...rectangle(lot),
-            site: { id, slot: -1, name: lot.parcelId, kind: 'parcel', firms: [] },
+            site: { id, slot: -1, name: parcelName(frame?.map, id), kind: 'parcel', firms: [] },
           }
         : undefined;
     }

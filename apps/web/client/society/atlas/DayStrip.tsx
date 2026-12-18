@@ -22,6 +22,7 @@ import { simClock } from '../logic/format';
 import { partner, describe } from './day';
 import type { Chronicle } from './chronicle';
 import './day.css';
+import { placeName } from './labels';
 
 const symbols = {
   depart: Footprints,
@@ -75,7 +76,7 @@ export function DayStrip({
   const entries = day?.entries ?? [];
   const previous =
     day?.previousCommit ?? entries.filter((e) => e.commit < data.commit).at(-1)?.commit;
-  const address = (id: string) => data.sites.find((p) => p.id === 'place:' + id)?.name ?? id;
+  const address = (id: string) => placeName(data, id);
   const person = data.people.find((p) => p.residentId === id);
   const here = person?.journey
     ? address(person.journey.from) + ' → ' + address(person.journey.to)
@@ -100,7 +101,7 @@ export function DayStrip({
             {news.name(back)}
           </button>
         )}
-        <strong title={id}>{news.name(id)}</strong>
+        <strong>{news.name(id)}</strong>
         <span className="ad-here">{here}</span>
         <button aria-pressed={follow} aria-label="跟随居民" title="跟随居民" onClick={toggle}>
           <Crosshair />

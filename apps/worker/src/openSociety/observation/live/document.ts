@@ -1,4 +1,5 @@
 import { currentScenes } from './incidents';
+import { observedResidentName } from '@aivilization/observability';
 import { isResidentPresent } from '@aivilization/world';
 import type {
   AtlasStreet,
@@ -61,9 +62,14 @@ function residentIdsOf(state: OpenSocietyState): string[] {
 
 function displayNames(manifest: OpenSocietyManifest, state: OpenSocietyState): Map<string, string> {
   const names = new Map<string, string>();
-  for (const resident of manifest.residents) names.set(resident.id, resident.displayName);
+  const add = (id: string, recorded: string | undefined) => {
+    const name = observedResidentName(recorded, id);
+    if (name === undefined) names.delete(id);
+    else names.set(id, name);
+  };
+  for (const resident of manifest.residents) add(resident.id, resident.displayName);
   for (const [id, resident] of Object.entries(state.arrivedResidents ?? {}))
-    names.set(id, resident.displayName);
+    add(id, resident.displayName);
   return names;
 }
 
@@ -753,7 +759,7 @@ export function observationAtlas(
     },
     keyframes,
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
-    sites: history.addresses.sites(state, keyframes),
+    sites: history.addresses.sites(state, keyframes, history.map),
     people,
     ...(residentId
       ? { activityDay: history.day({ resident: residentId }, undefined, commit) }

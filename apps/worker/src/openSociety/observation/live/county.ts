@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import type {
-  CountyAtlas,
-  CountyTown,
-  CountyVisit,
-  TownStatsBulletin,
+import {
+  observedResidentName,
+  type CountyAtlas,
+  type CountyTown,
+  type CountyVisit,
+  type TownStatsBulletin,
 } from '@aivilization/observability';
 import { isResidentPresent, type WorldEvent } from '@aivilization/world';
 import {
@@ -72,7 +73,7 @@ class CountyArrivals {
           kind,
           journey: j.journeyId,
           resident: j.actorId,
-          name: j.person?.displayName ?? j.actorId,
+          name: observedResidentName(j.person?.displayName, j.actorId) ?? '一位居民',
           from: j.fromTown,
           to: j.toTown,
           at,
@@ -120,7 +121,10 @@ export function createCountyReader(root: string) {
       const [from, to] = r.towns;
       roads.set(r.routeId, { from, to, km: r.distanceKm });
     }
-    for (const r of manifest.residents) people.set(r.id, r.displayName);
+    for (const r of manifest.residents) {
+      const name = observedResidentName(r.displayName, r.id);
+      if (name !== undefined) people.set(r.id, name);
+    }
     const names: Names = new Map(
       Object.entries(manifest.initialWorld.enterprises).map(([key, e]) => [key, e.name]),
     );
@@ -246,7 +250,7 @@ export function createCountyReader(root: string) {
     const towns = readers.map((r) => r.snapshot(through, departed, arrived));
     const inTransit = [...departed].filter((id) => !arrived.has(id)).length;
     const party = (town: string, firm: string | undefined, id: string) =>
-      firm ? (firms.get(town)?.get(firm) ?? firm) : (people.get(id) ?? id);
+      firm ? (firms.get(town)?.get(firm) ?? '一家企业') : (people.get(id) ?? '一位居民');
     const events: CountyAtlas['arrivals'][number][] = [];
     for (const town of arrivals.values()) {
       for (const { journey, ...v } of town.visits) {

@@ -15,6 +15,7 @@ import {
   scopeTitle,
   type StreetLayer,
 } from './street';
+import { placeName } from './labels';
 
 type Props = {
   data: TownAtlas;
@@ -63,8 +64,7 @@ export function StreetPanel({ data, news, layer, select, visit, close }: Props) 
   );
 }
 
-const place = (data: TownAtlas) => (id: string) =>
-  data.sites.find((s) => s.locationId === id && s.id.startsWith('place:'))?.name ?? id;
+const place = (data: TownAtlas) => (id: string) => placeName(data, id);
 const siteOf = (data: TownAtlas, location: string) =>
   data.sites.find((s) => s.locationId === location && !s.id.startsWith('firm:'));
 

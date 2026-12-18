@@ -1,5 +1,5 @@
 import { IncidentIndex } from './incidents';
-import type { AtlasEntry } from '@aivilization/observability';
+import { observedResidentName, type AtlasEntry } from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
 import { isResidentPresent } from '@aivilization/world';
 import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
@@ -179,7 +179,12 @@ export class ObservationHistory {
     const spatial = manifest.townDefinition?.spatial;
     if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1')
       this.map = exportCountyG2Map(spatial);
-    this.foundingNames = new Map(manifest.residents.map((r) => [r.id, r.displayName]));
+    this.foundingNames = new Map(
+      manifest.residents.flatMap((r) => {
+        const name = observedResidentName(r.displayName, r.id);
+        return name === undefined ? [] : [[r.id, name] as const];
+      }),
+    );
     this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);
     this.dayLength = observerDayLengthMs(manifest);
@@ -377,7 +382,14 @@ export class ObservationHistory {
     const activity = this.days.record(commit, next, (entry) => day.push(entry));
     const incident = this.incidents.record(commit, next, day);
     this.street.record(commit, next);
-    const moment = atlasMoment(this.state, next, commit.sequence, facts, commit.worldEvents);
+    const moment = atlasMoment(
+      this.state,
+      next,
+      commit.sequence,
+      facts,
+      commit.worldEvents,
+      this.map,
+    );
 
     const changedDay =
       Math.floor(this.simulationTime / this.dayLength) !== Math.floor(at / this.dayLength);

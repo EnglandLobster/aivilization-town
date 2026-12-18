@@ -4,6 +4,7 @@ import { Bus, Footprints, HousePlus, Store, UserPlus, History } from 'lucide-rea
 import type { Selection } from './layout';
 import { journeyFraction } from './travel';
 import { simClock } from '../logic/format';
+import { placeName } from './labels';
 
 export function StreetNotes({
   data,
@@ -25,7 +26,7 @@ export function StreetNotes({
   const id = target?.kind === 'person' ? target.id : undefined;
   const person = id ? data.people.find((p) => p.residentId === id) : moving[0];
   const trip = person?.journey;
-  const names = (id: string) => data.sites.find((p) => p.id === 'place:' + id)?.name ?? id;
+  const names = (id: string) => placeName(data, id);
   const previous = id
     ? data.keyframes.map((f) => f.departures?.includes(id) ?? false).lastIndexOf(true)
     : -1;

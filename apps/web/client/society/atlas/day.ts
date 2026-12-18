@@ -73,7 +73,7 @@ export function describe(
     default:
       return label(
         { grant: '取得土地', permit: '获批建设', build: '开工', complete: '竣工' }[e.kind],
-        e.parcel ?? '未知',
+        e.parcel ? place('parcel:' + e.parcel) : '未知',
       );
   }
 }

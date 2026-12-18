@@ -1,5 +1,6 @@
 import type { AtlasFact, TownAtlas } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
+import { firmName, nameless, parcelName, placeName } from './labels';
 import type { Selection } from './layout';
 
 export const growth = ['出生', '去世', '新来', '新房', '新店'] as const;
@@ -58,6 +59,14 @@ const services: Record<string, string> = {
   'knowledge-access': '授课',
   'use-right': '出租',
 };
+const assetKinds: Record<string, string> = {
+  'durable-batch': '一批耐用品',
+  building: '一栋房子',
+  property: '一处房产',
+  equipment: '一台设备',
+  room: '一间房',
+  space: '一处场地',
+};
 const causes = { 'old-age': '年老', illness: '疾病', starvation: '饥饿', exhaustion: '体力耗尽' };
 const person = (id: string): Selection => ({ kind: 'person', id });
 const site = (id: string): Selection => ({ kind: 'site', id });
@@ -66,25 +75,25 @@ const site = (id: string): Selection => ({ kind: 'site', id });
  * unnamed residents by recorded relationships, without assigning them fictional names. */
 export function chronicle(data: TownAtlas) {
   const stories: Story[] = [];
-  const names = new Map(
-    data.people.map((p) => [
-      p.residentId,
-      p.displayName && !p.displayName.includes('undefined')
-        ? p.displayName
-        : '未知 · ' + p.residentId,
-    ]),
-  );
+  const names = new Map<string, string>();
+  for (const p of data.people) if (p.displayName) names.set(p.residentId, p.displayName);
+  // A migrant cohort serial is not a name: the record gives their trade only.
+  const trades = new Map<string, string | undefined>();
   for (const frame of data.keyframes)
     for (const fact of frame.facts ?? []) {
-      if (fact.kind === 'death') names.set(fact.id, fact.name);
+      if (fact.kind === 'death' && fact.name !== fact.id) names.set(fact.id, fact.name);
+      if (fact.kind === 'migrant') trades.set(fact.id, fact.occupation);
     }
   const roles = new Map<string, string[]>();
   const badge = (id: string, label: string) => roles.set(id, [...(roles.get(id) ?? []), label]);
-  const name = (id: string) => names.get(id) ?? id;
   const firms = new Map(
     data.sites.flatMap((s) => s.firms.map((f) => [f.id, { firm: f, site: s }] as const)),
   );
-  const address = (id: string) => data.sites.find((s) => s.id === 'place:' + id)?.name ?? id;
+  const name = (id: string, unnamed = nameless(trades.get(id))) =>
+    names.get(id) ?? firms.get(id)?.firm.name ?? unnamed;
+  const firm = (id: string) => firms.get(id)?.firm.name ?? firmName(data, id);
+  const address = (id: string) => placeName(data, id);
+  const lot = (id: string) => parcelName(data.map, id);
   const money = (n: number) => formatAmount(n, data.overview.currency);
   const additions = new Set<string>();
   const pregnancies = new Map<string, string>();
@@ -157,9 +166,9 @@ export function chronicle(data: TownAtlas) {
       const who = person(id);
       switch (fact.kind) {
         case 'birth': {
-          const parents = fact.parents.map(name);
+          const parents = fact.parents.map((p) => name(p));
           if (fact.pregnancyId) pregnancies.delete(fact.pregnancyId);
-          if (name(id) === id) names.set(id, parents.length ? parents[0] + '家的孩子' : '新生儿');
+          if (!names.has(id)) names.set(id, parents.length ? parents[0] + '家的孩子' : '新生儿');
           badge(id, simClock(at).day === today ? '今天出生' : `第 ${simClock(at).day + 1} 天出生`);
           add(
             '出生',
@@ -177,10 +186,6 @@ export function chronicle(data: TownAtlas) {
           add('去世', name(id) + '因' + causes[fact.cause] + '去世了。', who);
           break;
         case 'migrant':
-          if (name(id) === id) {
-            const suffix = id.split('-').at(-1);
-            names.set(id, (fact.occupation ?? '务工者') + '（' + (suffix || id) + '）');
-          }
           add('务工', name(id) + '来到镇上务工。', who);
           break;
         case 'hired':
@@ -216,7 +221,7 @@ export function chronicle(data: TownAtlas) {
         case 'support':
           add(
             '抚养',
-            `${name(id)}为${name(fact.ward)}${fact.paid ? '支付' : '欠下'}抚养费 ${money(fact.amount)}。`,
+            `${name(id)}为${name(fact.ward, '孩子')}${fact.paid ? '支付' : '欠下'}抚养费 ${money(fact.amount)}。`,
             who,
             fact.ward,
           );
@@ -293,16 +298,15 @@ export function chronicle(data: TownAtlas) {
             break;
           }
           const action = {
-            grant: '拿到了地块',
-            permit: '拿到了开发许可，地块为',
-            construction: '开工建设，地块为',
+            grant: '拿到了',
+            permit: '拿到了开发许可，地块在',
+            construction: '开工建设，地块在',
           }[fact.kind];
           add(
             '建设',
             name(id) +
               action +
-              ' ' +
-              fact.parcel +
+              lot(fact.parcel) +
               (fact.price !== undefined ? '，地价 ' + money(fact.price) : '') +
               '。',
             firms.has(id) ? site(firms.get(id)!.site.id) : who,
@@ -335,7 +339,7 @@ export function chronicle(data: TownAtlas) {
                 : '做成了';
           add(
             '工艺',
-            `${name(id)}${inputs ? '用' + inputs : ''}试做「${fact.displayName || fact.methodId}」，${outcome}。`,
+            `${name(id)}${inputs ? '用' + inputs : ''}试做「${fact.displayName || '新工艺'}」，${outcome}。`,
             who,
           );
           break;
@@ -350,7 +354,7 @@ export function chronicle(data: TownAtlas) {
               trial.outcome === 'success'
                 ? name(id) + '试做成功，登记了新产品'
                 : trial
-                  ? `${name(trial.id)}试做的「${trial.displayName || trial.methodId}」由${name(id)}登记，取名`
+                  ? `${name(trial.id)}试做的「${trial.displayName || '新工艺'}」由${name(id)}登记，取名`
                   : `${name(id)}登记了新产品`;
             add(
               '工艺',
@@ -387,7 +391,7 @@ export function chronicle(data: TownAtlas) {
           product.sales++;
           add(
             '工艺',
-            `${buyer?.firm.name ?? fact.firm ?? name(id)}买了${name(product.author)}登记的「${product.label}」 × ${fact.quantity}。`,
+            `${fact.firm ? firm(fact.firm) : name(id)}买了${name(product.author)}登记的「${product.label}」 × ${fact.quantity}。`,
             buyer ? site(buyer.site.id) : who,
             product.author,
           );
@@ -406,7 +410,9 @@ export function chronicle(data: TownAtlas) {
             fact.locationId !== undefined
               ? address(fact.locationId)
               : fact.assetId !== undefined
-                ? fact.assetId
+                ? fact.assetKind === 'parcel'
+                  ? lot(fact.assetId)
+                  : (assetKinds[fact.assetKind ?? ''] ?? '一处场地')
                 : '场地';
           const placeLink = fact.locationId === undefined ? [] : ['place:' + fact.locationId];
           switch (fact.change) {
@@ -434,7 +440,7 @@ export function chronicle(data: TownAtlas) {
                           : (serviceSteps[fact.status ?? ''] ?? '有了新进展');
               add(
                 '服务',
-                `${name(customer ?? id)}与${name(provider ?? fact.orderId ?? id)}的一笔${service ?? ''}服务订单${action}${fact.amountCents === undefined ? '' : `，金额 ${money(fact.amountCents)}`}。`,
+                `${name(customer ?? id)}与${name(provider ?? id)}的一笔${service ?? ''}服务订单${action}${fact.amountCents === undefined ? '' : `，金额 ${money(fact.amountCents)}`}。`,
                 person(customer ?? id),
                 ...relatedPeople,
               );
@@ -443,7 +449,7 @@ export function chronicle(data: TownAtlas) {
             case 'use-right-granted':
               add(
                 '服务',
-                `${name(customer ?? id)}从${name(provider ?? fact.orderId ?? id)}租到了${assetName}的使用权${fact.to === undefined ? '' : `，租到第 ${simClock(fact.to).day + 1} 天`}。`,
+                `${name(customer ?? id)}从${name(provider ?? id)}租到了${assetName}的使用权${fact.to === undefined ? '' : `，租到第 ${simClock(fact.to).day + 1} 天`}。`,
                 person(customer ?? id),
                 ...relatedPeople,
                 ...placeLink,
@@ -495,7 +501,7 @@ export function chronicle(data: TownAtlas) {
             case 'equipment-restored':
               add(
                 '服务',
-                `设备 ${fact.assetId ?? id} 被修好了${fact.quantity === undefined ? '' : `，恢复 ${fact.quantity} 耐久`}。`,
+                `${name(provider ?? id)}修好了一台设备${fact.quantity === undefined ? '' : `，恢复 ${fact.quantity} 耐久`}。`,
                 who,
                 ...relatedPeople,
               );
@@ -503,7 +509,7 @@ export function chronicle(data: TownAtlas) {
             case 'equipment-worn':
               add(
                 '服务',
-                `设备 ${fact.assetId ?? id} 在施工/服务中磨损了${fact.quantity === undefined ? '' : ` ${fact.quantity} 耐久`}。`,
+                `一台设备在施工/服务中磨损了${fact.quantity === undefined ? '' : ` ${fact.quantity} 耐久`}。`,
                 who,
                 ...relatedPeople,
               );
@@ -531,7 +537,7 @@ export function chronicle(data: TownAtlas) {
                       Object.entries(s.quotas)
                         .map(([job, n]) => `，${job}每轮 ${n} 人`)
                         .join('')
-                    : `${firms.get(s.firm)?.firm.name ?? s.firm}的${s.commodity}价范围为每单位 ${money(s.min)} 至 ${money(s.max)}`;
+                    : `${firm(s.firm)}的${s.commodity}价范围为每单位 ${money(s.min)} 至 ${money(s.max)}`;
           const afterReport = bulletin && fact.title === '镇长';
           if (afterReport && s.kind === 'bank') intervened = true;
           add(
@@ -641,7 +647,7 @@ export function chronicle(data: TownAtlas) {
   const highlights = [...leads, ...daily.filter((s) => !leads.includes(s)).reverse()].slice(0, 5);
   return {
     roles,
-    name,
+    name: (id: string) => name(id),
     inventoryLabel,
     counts,
     bills,

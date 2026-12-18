@@ -75,7 +75,7 @@ test('the bulletin separates todays headlines from cumulative growth and cuts be
   expect(news.highlights.find((s) => s.topic === '新来')).toMatchObject({
     commit: 3,
     target: { kind: 'person', id: 'worker-02' },
-    text: '泥瓦匠（02）在镇上住了 3 天，正式入籍了。',
+    text: '一位外地泥瓦匠在镇上住了 3 天，正式入籍了。',
   });
   expect(news.highlights.find((s) => s.topic === '新房')?.target).toEqual({
     kind: 'site',
@@ -276,4 +276,49 @@ test('a bank notice is attributed after publication in commit order, without cla
   expect(news.stories[2]?.text).not.toContain('生效');
   expect(news.stories[3]?.text).toContain('生效');
   expect(news.stories[3]?.text).toContain('0.50%');
+});
+
+test('the daily paper names lots by block and side and unnamed people by what they are, never by id', () => {
+  const lot = (parcelId: string, x: number) => ({
+    parcelId,
+    block: '老巷',
+    use: 'residential',
+    areaSqm: 200,
+    x,
+    y: 0,
+    widthM: 10,
+    heightM: 20,
+  });
+  const news = chronicle({
+    ...town,
+    map: {
+      version: 'town-road-network-v1',
+      mapId: 'm',
+      bounds: { widthM: 500, heightM: 500 },
+      blocks: [{ blockId: '老巷', name: '老巷', kind: 'street' }],
+      places: [],
+      roadNodes: [],
+      roadSegments: [],
+      placeAccess: [],
+      parcels: [lot('parcel-grant-west-1', 0), lot('parcel-grant-west-2', 300)],
+      landUses: [],
+      transitLines: [],
+    },
+    keyframes: [
+      {
+        commit: 1,
+        at: 1,
+        facts: [
+          { kind: 'migrant', id: 'cohort-0004', occupation: '泥瓦匠' },
+          { kind: 'hired', id: 'cohort-0004', employer: 'a', wage: 8000 },
+          { kind: 'grant', id: 'a', parcel: 'parcel-grant-west-2', price: 50000 },
+          { kind: 'support', id: 'a', ward: 'born-x', paid: true, amount: 400 },
+        ],
+      },
+    ],
+  });
+  const text = news.stories.map((s) => s.text).join('\n');
+  expect(text).toContain('一位外地泥瓦匠来到镇上务工');
+  expect(text).toContain('小王拿到了老巷东头的宅基地');
+  expect(text).not.toMatch(/parcel-|cohort-|born-|0004/u);
 });

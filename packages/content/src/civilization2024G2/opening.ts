@@ -223,8 +223,24 @@ function generatePeople(townId: CivG2TownId, seed: string): readonly PersonDraft
   const prefix = civG2Prefix(townId);
   const rng = createSeededRandom(`${CIVILIZATION_2024_G2_ID}:${townId}:${seed}:people`);
   const surnames = shuffled(SURNAMES, rng);
-  const maleNames = shuffled(MALE_NAMES, rng);
-  const femaleNames = shuffled(FEMALE_NAMES, rng);
+  const pools = { male: shuffled(MALE_NAMES, rng), female: shuffled(FEMALE_NAMES, rng) };
+  // A town of 100 outnumbers each 25-name pool. Once a pool runs dry it is reshuffled from its own
+  // stream (the names drawn before, and every other draw, stay as they were), skipping any given
+  // name that would repeat a full name already in town.
+  const refill = createSeededRandom(`${CIVILIZATION_2024_G2_ID}:${townId}:${seed}:given-names`);
+  const taken = new Set<string>();
+  const givenName = (gender: 'female' | 'male', surname: string) => {
+    const pool = pools[gender];
+    let index = pool.findIndex((given) => !taken.has(surname + given));
+    if (index < 0) {
+      pool.push(...shuffled(gender === 'male' ? MALE_NAMES : FEMALE_NAMES, refill));
+      index = pool.findIndex((given) => !taken.has(surname + given));
+    }
+    if (index < 0) throw new Error(`civ-g2-given-names-exhausted:${surname}`);
+    const [given] = pool.splice(index, 1);
+    taken.add(surname + given!);
+    return given!;
+  };
   const people: PersonDraft[] = [];
   let serial = 0;
   for (let household = 0; household < 16; household += 1) {
@@ -238,7 +254,7 @@ function generatePeople(townId: CivG2TownId, seed: string): readonly PersonDraft
       ownSurname = surname,
     ): PersonDraft => {
       serial += 1;
-      const given = (gender === 'male' ? maleNames : femaleNames).shift()!;
+      const given = givenName(gender, ownSurname);
       return {
         id: namespacedId(prefix, `r${pad(serial, 3)}`),
         householdId,

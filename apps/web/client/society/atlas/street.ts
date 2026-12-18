@@ -8,6 +8,7 @@ import type {
 } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
 import { nameOf } from './county/model';
+import { firmName, nameless } from './labels';
 
 export type StreetLayer = AtlasStreet['layer'];
 export const streetLayers = ['homes', 'shops', 'money'] as const;
@@ -69,7 +70,7 @@ export type Names = {
 };
 export function namesOf(data: TownAtlas, name: (id: string) => string): Names {
   const firms = new Map(data.sites.flatMap((s) => s.firms).map((f) => [f.id, f.name]));
-  return { name, firm: (id) => firms.get(id) ?? id };
+  return { name, firm: (id) => firms.get(id) ?? firmName(data, id) };
 }
 
 export function partyName(p: AtlasParty, names: Names): string {
@@ -78,8 +79,11 @@ export function partyName(p: AtlasParty, names: Names): string {
       return names.name(p.id);
     case 'firm':
       return names.firm(p.id);
-    case 'migrant':
-      return '外来务工 ' + p.id.split('-').at(-1);
+    case 'migrant': {
+      // The chronicle names a migrant by trade when it saw them arrive; the serial is not a name.
+      const known = names.name(p.id);
+      return known === nameless() ? '外来务工者' : known;
+    }
     case 'public':
       return p.id.startsWith('treasury')
         ? '镇财政'

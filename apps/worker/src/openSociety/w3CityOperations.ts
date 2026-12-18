@@ -889,7 +889,8 @@ function naturalizationClaim(context: FeatureOperationContext): FeatureOperation
       arrivals: [
         {
           id: residentId,
-          displayName: residentId,
+          // The cohort records a trade, not a name; a resident id is never a name.
+          displayName: occupation === undefined ? '新落户居民' : '新落户的' + occupation,
           background:
             occupation === undefined
               ? 'Came to town as a migrant worker and registered as a resident.'

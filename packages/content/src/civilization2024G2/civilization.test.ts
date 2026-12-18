@@ -56,6 +56,10 @@ describe('civilization-2024-g2 opening and definitions', () => {
         expect(allIds.has(resident.id), `duplicate resident ${resident.id}`).toBe(false);
         allIds.add(resident.id);
       }
+      // Every resident has a real given name, unique within the town (100 people > a name pool).
+      const names = opening.residents.map((resident) => resident.displayName);
+      expect(names.filter((name) => !/^\p{Script=Han}{2,4}$/u.test(name))).toEqual([]);
+      expect(new Set(names).size).toBe(names.length);
       for (const stationId of [
         town.civ!.trade!.federation!.passengerStationId,
         town.civ!.trade!.federation!.freightStationId,
@@ -115,6 +119,10 @@ describe('civilization-2024-g2 opening and definitions', () => {
         expect(allIds.has(resident.id), `duplicate resident ${resident.id}`).toBe(false);
         allIds.add(resident.id);
       }
+      // Every resident has a real given name, unique within the town (100 people > a name pool).
+      const names = opening.residents.map((resident) => resident.displayName);
+      expect(names.filter((name) => !/^\p{Script=Han}{2,4}$/u.test(name))).toEqual([]);
+      expect(new Set(names).size).toBe(names.length);
       for (const enterprise of opening.enterprises) expect(enterprise.cash).toBeGreaterThan(0);
     }
     for (const townId of CIV_G2_TOWN_IDS) {

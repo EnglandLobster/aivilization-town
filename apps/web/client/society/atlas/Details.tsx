@@ -8,6 +8,7 @@ import { stageLabel, factLabel } from '../logic/stage';
 import { buildingUse, type Chronicle } from './chronicle';
 import type { Selection } from './layout';
 import { LotHistory, type LotReader } from './LotHistory';
+import { parcelName, placeName } from './labels';
 
 /** Reading a lot's history and moving the map to one of its records. */
 export type Lots = {
@@ -34,7 +35,7 @@ const kinds: Record<string, string> = {
   social: '公共空间',
 };
 const address = (data: TownAtlas, id: string) =>
-  id === 'unknown' ? '地点未记录' : (data.sites.find((s) => s.id === 'place:' + id)?.name ?? id);
+  id === 'unknown' ? '地点未记录' : placeName(data, id);
 const ownership = (firm: AtlasSite['firms'][number]) =>
   firm.ownership === 'state-owned' ? '国营' : firm.ownership === 'private' ? '私营' : '';
 function Portfolio({ news, id }: { news: Chronicle; id: string }) {
@@ -309,7 +310,7 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
               ? '施工中'
               : site.building.status}
           {site.building.floors && ' · ' + site.building.floors + ' 层'}
-          {site.building.parcel && ' · 地块 ' + site.building.parcel}
+          {site.building.parcel && ' · ' + parcelName(data.map, site.building.parcel)}
         </p>
       ) : null}
       {site.building?.parcel && (
@@ -474,7 +475,6 @@ function Diary({
               : '历史记录'}
         </small>
         <h2>{name}</h2>
-        <p>{id}</p>
         <Portfolio news={news} id={id} />
         <Milestones news={news} id={id} />
       </>
@@ -484,7 +484,7 @@ function Diary({
     <>
       <small className="at-kicker">
         <Users />
-        居民手记 · {id}
+        居民手记
       </small>
       <header>
         <h2>{name}</h2>
@@ -639,7 +639,7 @@ function ParcelView({ data, news, select, id, lots }: Props & { id: string; lots
     <>
       <small className="at-kicker">
         <MapPin />
-        地块 · {id}
+        地块 · {parcelName(data.map, id)}
       </small>
       <h2>
         {!b

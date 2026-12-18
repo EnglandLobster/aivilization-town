@@ -5,7 +5,11 @@ import {
   type ConstructionCompletedPayload,
   type WorldEvent,
 } from '@aivilization/world';
-import type { AtlasFact } from '@aivilization/observability';
+import {
+  observedResidentName,
+  repairRecordedNames,
+  type AtlasFact,
+} from '@aivilization/observability';
 import { proposalProgress } from '../../gen2/townVoice';
 import type {
   OpenSocietyCommit,
@@ -305,7 +309,10 @@ export function atlasFacts(
             kind: 'death',
             id: agentId,
             cause,
-            name: names.get(agentId) ?? before.arrivedResidents?.[agentId]?.displayName ?? agentId,
+            name:
+              names.get(agentId) ??
+              observedResidentName(before.arrivedResidents?.[agentId]?.displayName, agentId) ??
+              '一位居民',
           });
         break;
       }
@@ -392,7 +399,7 @@ export function atlasFacts(
         facts.push({
           kind: 'trial',
           trialId: event.payload.trialId,
-          displayName: event.payload.displayName,
+          displayName: repairRecordedNames(event.payload.displayName),
           inputs: event.payload.lineage.parentDefinitionIds,
           id: event.payload.actorId,
           definitionId: event.payload.definitionId,
@@ -407,7 +414,7 @@ export function atlasFacts(
           kind: 'product',
           id: event.payload.record.registrantId,
           definitionId: event.payload.record.definitionId,
-          displayName: event.payload.record.displayName,
+          displayName: repairRecordedNames(event.payload.record.displayName),
           change: 'registered',
           ...(event.payload.record.definition.sourceTrialFactId
             ? { trialId: event.payload.record.definition.sourceTrialFactId }
@@ -429,7 +436,7 @@ export function atlasFacts(
           kind: 'product',
           id: event.payload.by,
           definitionId: event.payload.definitionId,
-          displayName: event.payload.displayName,
+          displayName: repairRecordedNames(event.payload.displayName),
           change: 'relabeled',
         });
         break;

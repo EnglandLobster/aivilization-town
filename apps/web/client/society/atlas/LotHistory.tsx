@@ -4,6 +4,7 @@ import type { AtlasDay, AtlasEntry, TownAtlas } from '@aivilization/observabilit
 import { simClock } from '../logic/format';
 import type { Chronicle } from './chronicle';
 import { lotLabel } from './street';
+import { placeName } from './labels';
 
 export type LotSubject = { readonly parcel: string } | { readonly location: string };
 /** Reads up to the loaded replay's last commit; rows after the shown moment are marked. */
@@ -96,8 +97,7 @@ export function LotHistory({
   }
   const position = milestones.filter((e) => e.commit <= data.commit).length - 1;
   const here = (location?: string) => !!location && places.has(location);
-  const place = (id: string) =>
-    data.sites.find((s) => s.locationId === id && s.id.startsWith('place:'))?.name ?? id;
+  const place = (id: string) => placeName(data, id);
   const living = residentsByRecord(
     doc.entries.filter((e) => e.commit <= data.commit),
     places,

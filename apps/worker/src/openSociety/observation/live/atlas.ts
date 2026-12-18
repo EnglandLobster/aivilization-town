@@ -1,10 +1,13 @@
-import type {
-  AtlasFirm,
-  AtlasFact,
-  AtlasSite,
-  AtlasMoment,
-  AtlasChange,
-  AtlasJourney,
+import {
+  observedResidentName,
+  onParcel,
+  type AtlasFirm,
+  type AtlasFact,
+  type AtlasMap,
+  type AtlasSite,
+  type AtlasMoment,
+  type AtlasChange,
+  type AtlasJourney,
 } from '@aivilization/observability';
 import { CITY_RIDE_REASON } from '../../body/cityLines';
 import {
@@ -53,7 +56,7 @@ export class AtlasAddresses {
     if (!this.slots.has(id)) this.slots.set(id, this.slots.size);
   }
 
-  sites(state: OpenSocietyState, frames: readonly AtlasMoment[] = []): AtlasSite[] {
+  sites(state: OpenSocietyState, frames: readonly AtlasMoment[] = [], map?: AtlasMap): AtlasSite[] {
     const sites: AtlasSite[] = [];
     const sessions = new Map<string, { workers: string[]; completed: number }>();
     const lineKey = (firm: string, line: string) => JSON.stringify([firm, line]);
@@ -158,7 +161,7 @@ export class AtlasAddresses {
       sites.push({
         id,
         slot: this.slots.get(id)!,
-        name: '在建工地（' + project.parcelId + '）',
+        name: onParcel(map, project.parcelId, '工地'),
         kind: 'construction',
         firms: [],
         building: {
@@ -208,7 +211,7 @@ export class AtlasAddresses {
         sites.push({
           id,
           slot: this.slots.get(id)!,
-          name: change?.name ?? b.buildingId,
+          name: change?.name ?? onParcel(map, b.parcelId, home ? '住宅' : '建筑'),
           kind: home ? 'residence' : 'production',
           firms: [],
           building,
@@ -275,6 +278,7 @@ export function atlasMoment(
   commit: number,
   facts: readonly AtlasFact[] = [],
   events: readonly StreetEvent[] = [],
+  map?: AtlasMap,
 ): AtlasMoment | undefined {
   const world = state.world,
     before = previous.world;
@@ -298,7 +302,7 @@ export function atlasMoment(
       ...(open?.principalId ? { principal: open.principalId } : {}),
       residential,
       id: location ? 'place:' + location.locationId : 'stock:' + buildingId,
-      name: location?.name ?? (residential ? '新住宅' : '新建筑') + '（' + parcelId + '）',
+      name: location?.name ?? onParcel(map, parcelId, residential ? '新住宅' : '新建筑'),
       ...(location ? { locationId: location.locationId } : {}),
       ...(project ? { owner: open?.builderId ?? project.builderId } : {}),
     });
@@ -347,7 +351,7 @@ export function atlasMoment(
         changes.push({
           kind: 'resident',
           id,
-          name: person.displayName,
+          name: observedResidentName(person.displayName, id) ?? '一位新居民',
           ...(agent.locationId ? { locationId: agent.locationId } : {}),
         });
     }

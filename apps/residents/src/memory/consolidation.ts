@@ -5,9 +5,17 @@ import {
   CONSOLIDATION_WORRIES_MAX,
   episodeLine,
   nameIdMismatches,
+  nextConsolidationEntryId,
+  normalizeConsolidationEntryStamps,
+  recordLearnedAt,
   recordVisibleAt,
+  type ConsolidationBlockKind,
   type ConsolidationBlocks,
+  type ConsolidationEntryStamp,
+  type ConsolidationEntryStamps,
   type ConsolidationPersonCard,
+  type Episode,
+  type Jot,
   type WorkingMemory,
 } from './workingMemory';
 import {
@@ -53,12 +61,20 @@ const ACTION_LABEL: Readonly<Record<string, ActionKind>> = {
   新增: 'add',
   淡忘: 'forget',
 };
-const ACTION_LINE = /^(保留|改写|新增|淡忘)\s*[：:]\s*(.*)$/u;
+const ACTION_LINE = /^(保留|改写|新增|淡忘)(?:\s*[：:]\s*|\s+(?=(?:我|人|门|心)\d+))(.*)$/u;
+const SHORT_ENTRY_ID = /^((?:我|人|门|心))(\d+)\s*(.*)$/u;
 const PERSON_HEADER = /^###\s+(.+)$/u;
 const NAMED_PAIR =
   /^([\p{Script=Han}\p{L} ·]{1,20})\s*[（(]\s*([a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+)\s*[）)]\s*$/u;
 const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
-const CITATION = /\[E\d+\]|\[[^\]]*\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b[^\]]*\]/u;
+const CITATION =
+  /\[E\d+\]|\[J\d+\]|〔(?:随手记|经历)\d+〕|\[[^\]]*\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b[^\]]*\]/u;
+const ENTRY_KIND_OF_PREFIX: Readonly<Record<string, ConsolidationBlockKind>> = {
+  我: 'self',
+  人: 'people',
+  门: 'doors',
+  心: 'worries',
+};
 const PROMISE_CARD = /(答应|承诺|约定|说好|保证|欠|托我|托付)/u;
 const CORRECTION_WORDS =
   /(?:原以为|之前以为|以前以为|后来得知|后来才知|才知道|后来证实|其实已经|其实不是|早就不是|其实并非|并不是|更正|纠正|修正|核实|推翻|新证据|确认不是|确认并非|其实是误传|已经?不再|已离职|已辞职|已辞退|已停业|已破产|已关闭|已搬走|已迁走|已去世|已过世|已还清|已取消|已卸任|已撤职|已解除|已失效|已到期|辞了工|辞职了|不做了|不干了)/u;
@@ -122,24 +138,49 @@ type ParsedLine = {
   readonly text?: string;
   /** The raw content after the action label (used for citations on 淡忘). */
   readonly raw: string;
+  /** New-style short entry id (e.g. 人7) the operation addresses, when given. */
+  readonly targetId?: string;
+  /** Block the short id prefix names; checked against the section it appears in. */
+  readonly targetKind?: ConsolidationBlockKind;
 };
 
 function parseActionLine(line: string): ParsedLine | undefined {
   const match = ACTION_LINE.exec(line.trim());
   if (match === null) return undefined;
   const action = ACTION_LABEL[match[1]!]!;
-  const raw = match[2]!.trim();
-  if (action === 'keep') return { action, text: raw, raw };
-  if (action === 'add') return { action, text: raw, raw };
+  let raw = match[2]!.trim();
+  let targetId: string | undefined;
+  let targetKind: ConsolidationBlockKind | undefined;
+  const bracketed = /^\[([我人门心])(\d+)\s+v\d+\]\s*/u.exec(raw);
+  if (bracketed !== null) {
+    targetId = `${bracketed[1]!}${bracketed[2]!}`;
+    targetKind = ENTRY_KIND_OF_PREFIX[bracketed[1]!];
+    raw = raw.slice(bracketed[0].length).trim();
+  }
+  const short = SHORT_ENTRY_ID.exec(raw);
+  if (short !== null) {
+    targetId = `${short[1]!}${short[2]!}`;
+    targetKind = ENTRY_KIND_OF_PREFIX[short[1]!];
+    raw = short[3]!.trim();
+  }
+  const withTarget = (parsed: Omit<ParsedLine, 'targetId' | 'targetKind'>): ParsedLine => ({
+    ...parsed,
+    ...(targetId === undefined ? {} : { targetId }),
+    ...(targetKind === undefined ? {} : { targetKind }),
+  });
+  if (action === 'keep') return withTarget({ action, text: raw, raw });
+  if (action === 'add') return withTarget({ action, text: raw, raw });
   if (action === 'rewrite') {
     const arrow = /^(.*?)\s*(?:=>|→)\s*(.*)$/u.exec(raw);
-    if (arrow !== null) return { action, oldText: arrow[1]!.trim(), text: arrow[2]!.trim(), raw };
-    return { action, text: raw, raw };
+    if (arrow !== null)
+      return withTarget({ action, oldText: arrow[1]!.trim(), text: arrow[2]!.trim(), raw });
+    return withTarget({ action, text: raw, raw });
   }
   // 淡忘：<old> — <reason>. The old text is everything before the dash; the reason keeps citations.
   const dash = /^(.*?)\s*(?:—|--|｜|\|)\s*(.*)$/u.exec(raw);
-  if (dash !== null) return { action, oldText: dash[1]!.trim(), text: dash[2]!.trim(), raw };
-  return { action, oldText: raw, raw };
+  if (dash !== null)
+    return withTarget({ action, oldText: dash[1]!.trim(), text: dash[2]!.trim(), raw });
+  return withTarget({ action, oldText: raw, raw });
 }
 
 const normalize = (text: string) =>
@@ -170,9 +211,12 @@ function applyList(
     readonly protectTurningPoints?: boolean;
     readonly at?: number;
     readonly dayLengthMs?: number;
+    readonly kind?: ConsolidationBlockKind;
+    readonly previousStamps?: readonly ConsolidationEntryStamp[];
   } = {},
 ): {
   readonly result: string[];
+  readonly stamps: ConsolidationEntryStamp[];
   readonly deleted: number;
   readonly retainedProtected: number;
   readonly upgraded?: string;
@@ -183,21 +227,49 @@ function applyList(
   const covered = new Set<number>();
   const deleted = new Set<number>();
   const result: string[] = [];
+  const stamps: ConsolidationEntryStamp[] = [];
+  const usedIds = new Set<string>((options.previousStamps ?? []).map((stamp) => stamp.id));
   let retainedProtected = 0;
-  const push = (text: string) => {
+  const kind = options.kind ?? 'doors';
+  const baseStamps = options.previousStamps ?? [];
+  const oldStamp = (index: number): ConsolidationEntryStamp =>
+    baseStamps[index] ?? {
+      id: nextConsolidationEntryId(kind, [...baseStamps, ...stamps]),
+      version: 1,
+    };
+  const newStamp = (): ConsolidationEntryStamp => {
+    let stamp = { id: nextConsolidationEntryId(kind, [...baseStamps, ...stamps]), version: 1 };
+    while (usedIds.has(stamp.id))
+      stamp = {
+        id: nextConsolidationEntryId(kind, [...baseStamps, ...stamps, stamp]),
+        version: 1,
+      };
+    usedIds.add(stamp.id);
+    return stamp;
+  };
+  const push = (text: string, stamp?: ConsolidationEntryStamp) => {
     const cleaned = text.trim();
-    if (cleaned !== '' && !result.includes(cleaned)) result.push(cleaned);
+    if (cleaned === '' || result.includes(cleaned)) return;
+    result.push(cleaned);
+    stamps.push(stamp ?? newStamp());
+  };
+  const matchIndex = (line: ParsedLine): number => {
+    if (line.targetId !== undefined) {
+      if (line.targetKind !== undefined && line.targetKind !== kind) return -1;
+      return baseStamps.findIndex((stamp) => stamp.id === line.targetId);
+    }
+    return findPrevious(previous, line.oldText);
   };
   for (const line of lines) {
     if (line.action === 'add') {
       if (line.text !== undefined && line.text !== '') push(line.text);
       continue;
     }
-    const matched = findPrevious(previous, line.oldText);
+    const matched = matchIndex(line);
     if (line.action === 'keep') {
       if (matched >= 0) {
         covered.add(matched);
-        push(previous[matched]!);
+        push(previous[matched]!, oldStamp(matched));
       } else if (line.text !== undefined && line.text !== '') push(line.text);
       continue;
     }
@@ -214,14 +286,16 @@ function applyList(
             !isTurningPointLine(line.text)
           ) {
             retainedProtected++;
-            push(old);
+            push(old, oldStamp(matched));
             continue;
           }
+          const oldId = oldStamp(matched);
           push(
             preserveCorrection(old, line.text, {
               ...(options.at === undefined ? {} : { at: options.at }),
               ...(options.dayLengthMs === undefined ? {} : { dayLengthMs: options.dayLengthMs }),
             }).text,
+            { id: oldId.id, version: oldId.version + 1 },
           );
           continue;
         }
@@ -235,13 +309,13 @@ function applyList(
       const old = previous[matched]!;
       if (options.protectTurningPoints === true && isTurningPointLine(old)) {
         retainedProtected++;
-        push(old);
+        push(old, oldStamp(matched));
         continue;
       }
       if (options.protectForget === true && !CITATION.test(line.raw)) {
         // Without a cited source a worry cannot be forgotten: keep the old line as it was.
         retainedProtected++;
-        push(old);
+        push(old, oldStamp(matched));
         continue;
       }
       deleted.add(matched);
@@ -249,10 +323,11 @@ function applyList(
   }
   for (const [index, entry] of previous.entries()) {
     if (covered.has(index)) continue;
-    push(entry);
+    push(entry, oldStamp(index));
   }
   return {
     result,
+    stamps,
     deleted: deleted.size,
     retainedProtected,
     ...(upgraded === undefined ? {} : { upgraded }),
@@ -343,6 +418,7 @@ export type ConsolidationParseResult =
   | {
       readonly ok: true;
       readonly blocks: ConsolidationBlocks;
+      readonly entryStamps: ConsolidationEntryStamps;
       readonly unknownRefs: readonly string[];
       readonly wrongNames: readonly string[];
     }
@@ -355,10 +431,12 @@ export type ConsolidationParseResult =
         | 'loss-limit'
         | 'source-upgrade'
         | 'scope-widening'
-        | 'forbidden';
+        | 'forbidden'
+        | 'citation';
       readonly message: string;
       readonly missing?: readonly string[];
       readonly over?: readonly string[];
+      readonly unknownRefs?: readonly string[];
     };
 
 function checkLimits(blocks: ConsolidationBlocks): string[] {
@@ -383,12 +461,15 @@ function parsePersonHeader(
   roster: ReadonlyMap<string, string>,
   previousPeople: readonly ConsolidationPersonCard[],
 ): { readonly id?: string; readonly name: string } {
-  const pair = NAMED_PAIR.exec(header);
+  const cleanHeader = header
+    .replace(/\s*(?:〔[我人门心]\d+\s+v\d+〕|\[[我人门心]\d+\s+v\d+\])\s*/gu, ' ')
+    .trim();
+  const pair = NAMED_PAIR.exec(cleanHeader);
   if (pair !== null) {
     const id = pair[2]!;
     return { id, name: roster.get(id) ?? pair[1]!.trim() };
   }
-  const name = header.trim();
+  const name = cleanHeader;
   for (const [id, known] of roster) if (known === name) return { id, name: known };
   const old = previousPeople.find((person) => person.name === name);
   return old?.id === undefined ? { name } : { id: old.id, name: old.name };
@@ -410,20 +491,198 @@ function findPreviousPerson(
   return -1;
 }
 
+export type ConsolidationCitationScope = {
+  readonly lastSeq: number;
+  readonly lastJotSeq: number;
+  readonly material: string;
+  /** Full own log when available, so learnedAt and ownership can be checked precisely. */
+  readonly episodes?: readonly Episode[];
+  readonly jots?: readonly Jot[];
+  readonly now?: number;
+  readonly at?: number;
+  /** Own record ids seen in receipts/sources (beyond the rendered material). */
+  readonly ownRefs?: readonly string[];
+  readonly previousBlocks?: ConsolidationBlocks;
+};
+
+/** Every citation token in a reply: [E#], [J#], 〔随手记#〕, 〔经历#〕 and bracketed record ids. */
+function citedEpisodeSeqs(text: string): number[] {
+  const out: number[] = [];
+  for (const match of text.matchAll(/\[E(\d+)\]|〔经历(\d+)〕/gu)) {
+    const value = Number(match[1] ?? match[2]);
+    if (Number.isFinite(value)) out.push(value);
+  }
+  return out;
+}
+
+function citedJotSeqs(text: string): number[] {
+  const out: number[] = [];
+  for (const match of text.matchAll(/\[J(\d+)\]|〔随手记(\d+)〕/gu)) {
+    const value = Number(match[1] ?? match[2]);
+    if (Number.isFinite(value)) out.push(value);
+  }
+  return out;
+}
+
+function citedRecordIds(text: string): string[] {
+  const out = new Set<string>();
+  for (const bracket of text.matchAll(/[\u005B〔]([^\u005D〕]*)[\u005D〕]/gu))
+    for (const id of bracket[1]!.matchAll(RECORD_ID)) out.add(id[0]);
+  return [...out];
+}
+
+function ownRecordRefs(input: {
+  readonly episodes?: readonly Episode[];
+  readonly jots?: readonly Jot[];
+}): Set<string> {
+  const refs = new Set<string>();
+  for (const episode of input.episodes ?? []) {
+    refs.add(`E${episode.seq}`);
+    for (const source of episode.sources) refs.add(source);
+    for (const id of citedRecordIds(`${episode.text}\n${episode.acts.join('\n')}`)) refs.add(id);
+  }
+  for (const jot of input.jots ?? []) {
+    refs.add(`J${jot.seq}`);
+    for (const id of citedRecordIds(jot.text)) refs.add(id);
+  }
+  return refs;
+}
+
+function citationProblems(reply: string, input: ConsolidationCitationScope): string[] {
+  const problems = new Set<string>();
+  const cutoff = input.now ?? input.at;
+  const own = ownRecordRefs(input);
+  const existingRefs = new Set<string>([
+    ...own,
+    ...(input.episodes === undefined ? [] : input.episodes.map((episode) => `E${episode.seq}`)),
+    ...(input.jots === undefined ? [] : input.jots.map((jot) => `J${jot.seq}`)),
+  ]);
+  const episodeBySeq = new Map((input.episodes ?? []).map((episode) => [episode.seq, episode]));
+  const jotBySeq = new Map((input.jots ?? []).map((jot) => [jot.seq, jot]));
+  for (const seq of citedEpisodeSeqs(reply)) {
+    if (seq < 1 || seq > input.lastSeq) {
+      problems.add(`E${seq} 越过了整理读到的材料`);
+      continue;
+    }
+    if (input.episodes !== undefined) {
+      const episode = episodeBySeq.get(seq);
+      if (episode === undefined) {
+        problems.add(`E${seq} 不是本人的经历`);
+        continue;
+      }
+      const learnedAt = recordLearnedAt(episode);
+      if (cutoff !== undefined && learnedAt !== undefined && learnedAt > cutoff)
+        problems.add(`E${seq} 获知于 ${learnedAt}，晚于整理时刻 ${cutoff}`);
+      continue;
+    }
+    if (!input.material.includes(`E${seq}`) && !existingRefs.has(`E${seq}`))
+      problems.add(`E${seq} 不在本次材料里`);
+  }
+  for (const seq of citedJotSeqs(reply)) {
+    if (seq < 1 || seq > input.lastJotSeq) {
+      problems.add(`J${seq} 越过了整理读到的材料`);
+      continue;
+    }
+    if (input.jots !== undefined) {
+      const jot = jotBySeq.get(seq);
+      if (jot === undefined) {
+        problems.add(`J${seq} 不是本人的随手记`);
+        continue;
+      }
+      const learnedAt = recordLearnedAt(jot);
+      if (cutoff !== undefined && learnedAt !== undefined && learnedAt > cutoff)
+        problems.add(`J${seq} 获知于 ${learnedAt}，晚于整理时刻 ${cutoff}`);
+      continue;
+    }
+    if (!input.material.includes(`J${seq}`) && !existingRefs.has(`J${seq}`))
+      problems.add(`J${seq} 不在本次材料里`);
+  }
+  const recorded = ownRecordRefs({
+    ...(input.episodes === undefined ? {} : { episodes: input.episodes }),
+    ...(input.jots === undefined ? {} : { jots: input.jots }),
+  });
+  for (const id of citedRecordIds(reply)) {
+    if (!input.material.includes(id) && !recorded.has(id) && !(input.ownRefs ?? []).includes(id))
+      problems.add(`${id} 不是本人的记录`);
+  }
+  return [...problems].sort();
+}
+
 export function consolidationUnknownRefs(
   reply: string,
   input: { readonly lastSeq: number; readonly lastJotSeq: number; readonly material: string },
 ): string[] {
   const unknown = new Set<string>();
-  for (const match of reply.matchAll(/\[E(\d+)\]/gu))
-    if (Number(match[1]) < 1 || Number(match[1]) > input.lastSeq) unknown.add(`E${match[1]}`);
-  for (const match of reply.matchAll(/\[J(\d+)\]/gu))
-    if (Number(match[1]) < 1 || Number(match[1]) > input.lastJotSeq) unknown.add(`J${match[1]}`);
-  for (const bracket of reply.matchAll(/\[([^\]]*)\]/gu))
+  for (const match of reply.matchAll(/\[E(\d+)\]|〔经历(\d+)〕/gu)) {
+    const seq = Number(match[1] ?? match[2]);
+    if (seq < 1 || seq > input.lastSeq) unknown.add(`E${seq}`);
+  }
+  for (const match of reply.matchAll(/\[J(\d+)\]|〔随手记(\d+)〕/gu)) {
+    const seq = Number(match[1] ?? match[2]);
+    if (seq < 1 || seq > input.lastJotSeq) unknown.add(`J${seq}`);
+  }
+  for (const bracket of reply.matchAll(/[\u005B〔]([^\u005D〕]*)[\u005D〕]/gu))
     for (const id of bracket[1]!.matchAll(RECORD_ID))
       if (!input.material.includes(id[0])) unknown.add(id[0]);
   return [...unknown].sort();
 }
+
+export const CONSOLIDATION_BATCH_EPISODES = 40;
+export const CONSOLIDATION_BATCH_JOTS = 60;
+
+export type ConsolidationBatch = {
+  readonly episodes: readonly Episode[];
+  readonly jots: readonly Jot[];
+  /** Watermark through which this batch actually processed (never past skipped material). */
+  readonly through: number;
+  readonly throughJot: number;
+  /** Earlier unprocessed records that remain for the next batches. */
+  readonly remainingEpisodes: number;
+  readonly remainingJots: number;
+};
+
+/**
+ * Pick the earliest contiguous unprocessed batch and report the watermark it actually reaches.
+ * Earlier material is never skipped in favor of a later slice, and an invisible earlier record
+ * stops the batch instead of letting later material jump over it.
+ */
+export function selectConsolidationBatch(memory: WorkingMemory, now: number): ConsolidationBatch {
+  const previousThrough =
+    memory.consolidation?.accepted === true ? memory.consolidation.through : 0;
+  const previousThroughJot =
+    memory.consolidation?.accepted === true ? memory.consolidation.throughJot : 0;
+  const pendingEpisodes = memory.episodes
+    .filter((episode) => episode.seq > previousThrough)
+    .sort((a, b) => a.seq - b.seq);
+  const pendingJots = memory.jots
+    .filter((jot) => jot.seq > previousThroughJot)
+    .sort((a, b) => a.seq - b.seq);
+  const episodes: Episode[] = [];
+  for (const episode of pendingEpisodes) {
+    if (episodes.length >= CONSOLIDATION_BATCH_EPISODES) break;
+    if (!recordVisibleAt(episode, now)) break;
+    episodes.push(episode);
+  }
+  const jots: Jot[] = [];
+  for (const jot of pendingJots) {
+    if (jots.length >= CONSOLIDATION_BATCH_JOTS) break;
+    if (!recordVisibleAt(jot, now)) break;
+    jots.push(jot);
+  }
+  const through = episodes.at(-1)?.seq ?? previousThrough;
+  const throughJot = jots.at(-1)?.seq ?? previousThroughJot;
+  return {
+    episodes,
+    jots,
+    through,
+    throughJot,
+    remainingEpisodes: pendingEpisodes.filter((episode) => episode.seq > through).length,
+    remainingJots: pendingJots.filter((jot) => jot.seq > throughJot).length,
+  };
+}
+
+/** Short alias used by callers/tests. */
+export const consolidationBatch = selectConsolidationBatch;
 
 /**
  * Parse one consolidation reply and apply its diff to the previous blocks. The four headings must
@@ -435,13 +694,21 @@ export function applyConsolidationReply(
   reply: string,
   input: {
     readonly previous?: ConsolidationBlocks;
+    readonly previousStamps?: ConsolidationEntryStamps;
     readonly roster: ReadonlyMap<string, string>;
     readonly lastSeq: number;
     readonly lastJotSeq: number;
     readonly material: string;
-    /** The consolidation run's simulated time, for correction time-gap notes. */
+    /** Full own log when available; enforces own-record and learnedAt citation checks. */
+    readonly episodes?: readonly Episode[];
+    readonly jots?: readonly Jot[];
+    /** The consolidation run's simulated time, for correction time-gap notes and learnedAt. */
     readonly at?: number;
     readonly dayLengthMs?: number;
+    /** Explicit read instant when different from `at`. */
+    readonly now?: number;
+    /** Own record ids seen in receipts/sources, beyond the rendered material. */
+    readonly ownRefs?: readonly string[];
   },
 ): ConsolidationParseResult {
   const parsed = parseSections(reply);
@@ -455,6 +722,56 @@ export function applyConsolidationReply(
     };
   }
   const previous = input.previous ?? { self: '', people: [], doors: [], worries: [] };
+  const previousStamps = normalizeConsolidationEntryStamps(previous, input.previousStamps);
+  // Citations are checked by the program: own records only, never beyond learnedAt, and only
+  // against records the batch actually reached.
+  const problems = citationProblems(reply, {
+    lastSeq: input.lastSeq,
+    lastJotSeq: input.lastJotSeq,
+    material: input.material,
+    ...(input.episodes === undefined ? {} : { episodes: input.episodes }),
+    ...(input.jots === undefined ? {} : { jots: input.jots }),
+    ...(input.now === undefined ? {} : { now: input.now }),
+    ...(input.at === undefined ? {} : { at: input.at }),
+    ...(input.ownRefs === undefined ? {} : { ownRefs: input.ownRefs }),
+    previousBlocks: previous,
+  });
+  if (problems.length > 0)
+    return {
+      ok: false,
+      reason: 'citation',
+      message: `引用核对没有通过：${problems.slice(0, 4).join('；')}`,
+      unknownRefs: consolidationUnknownRefs(reply, input),
+    };
+  // Short-id edits must address an existing, still-current entry in the right block.
+  const checkTargets = (
+    lines: readonly ParsedLine[],
+    kind: ConsolidationBlockKind,
+    stamps: readonly ConsolidationEntryStamp[],
+  ): string | undefined => {
+    for (const line of lines) {
+      if (line.targetId === undefined) continue;
+      if (line.targetKind !== undefined && line.targetKind !== kind)
+        return `短编号 ${line.targetId} 不属于这一块`;
+      const found = stamps.find((stamp) => stamp.id === line.targetId);
+      if (found === undefined) return `短编号 ${line.targetId} 已经不存在或不是当前版本`;
+    }
+    return undefined;
+  };
+  const selfTargetError = checkTargets(parsed.self, 'self', previousStamps.self);
+  if (selfTargetError !== undefined)
+    return { ok: false, reason: 'citation', message: `引用核对没有通过：${selfTargetError}` };
+  for (const section of parsed.people) {
+    const linesError = checkTargets(section.lines, 'people', previousStamps.people);
+    if (linesError !== undefined)
+      return { ok: false, reason: 'citation', message: `引用核对没有通过：${linesError}` };
+  }
+  const doorTargetError = checkTargets(parsed.doors, 'doors', previousStamps.doors);
+  if (doorTargetError !== undefined)
+    return { ok: false, reason: 'citation', message: `引用核对没有通过：${doorTargetError}` };
+  const worryTargetError = checkTargets(parsed.worries, 'worries', previousStamps.worries);
+  if (worryTargetError !== undefined)
+    return { ok: false, reason: 'citation', message: `引用核对没有通过：${worryTargetError}` };
   const upgradeError = (
     oldText: string,
     newText: string,
@@ -513,9 +830,16 @@ export function applyConsolidationReply(
 
   // 我: an unmentioned old self stays; 新增 appends to it; 改写 replaces it; 淡忘 is not allowed
   // to silently drop who I am (keep it unless a rewrite gives a new self).
+  const previousSelfStamp = previousStamps.self[0];
   const selfPieces: string[] = [];
   let rewroteSelf = false;
   for (const line of parsed.self) {
+    if (line.targetId !== undefined && previousSelfStamp?.id !== line.targetId)
+      return {
+        ok: false,
+        reason: 'citation',
+        message: `引用核对没有通过：短编号 ${line.targetId} 不是当前的我`,
+      };
     if (line.action === 'forget') continue;
     if (line.action === 'keep') {
       if (previous.self === '' && line.text !== undefined && line.text !== '')
@@ -567,10 +891,18 @@ export function applyConsolidationReply(
     .filter((line) => line !== '')
     .join('\n')
     .trim();
+  const selfStamp: ConsolidationEntryStamp =
+    previousSelfStamp === undefined
+      ? { id: nextConsolidationEntryId('self', []), version: 1 }
+      : {
+          id: previousSelfStamp.id,
+          version: previousSelfStamp.version + (self === previous.self ? 0 : 1),
+        };
 
   // 人: old cards mentioned by header are replaced/extended; unmentioned old cards stay.
   const seenPeople = new Set<number>();
   const people: ConsolidationPersonCard[] = [];
+  const peopleStamps: ConsolidationEntryStamp[] = [];
   const deletedPeople = new Set<number>();
   const CORRECTION_CARD = CORRECTION_WORDS;
   const takeGuess = (piece: string): { readonly view?: string; readonly guess?: string } => {
@@ -585,11 +917,22 @@ export function applyConsolidationReply(
       };
     return { view: trimmed };
   };
+  const nextPeopleStamp = (): ConsolidationEntryStamp => ({
+    id: nextConsolidationEntryId('people', [...previousStamps.people, ...peopleStamps]),
+    version: 1,
+  });
   for (const section of parsed.people) {
     const header = parsePersonHeader(section.header, input.roster, previous.people);
-    const matched = findPreviousPerson(previous.people, header, section.header);
+    const targetId = section.lines.find((line) => line.targetId !== undefined)?.targetId;
+    const byTarget =
+      targetId === undefined
+        ? -1
+        : previousStamps.people.findIndex((stamp) => stamp.id === targetId);
+    const matched =
+      byTarget >= 0 ? byTarget : findPreviousPerson(previous.people, header, section.header);
     if (matched >= 0) seenPeople.add(matched);
     const oldCard = matched >= 0 ? previous.people[matched] : undefined;
+    const oldStamp = matched >= 0 ? previousStamps.people[matched] : undefined;
     const pieces: string[] = [];
     let deletedCard = false;
     const actions = section.lines;
@@ -628,7 +971,10 @@ export function applyConsolidationReply(
       const cited = actions.some((line) => line.action === 'forget' && CITATION.test(line.raw));
       if ((cardPromise && !cited) || cardTurning) {
         // A promise or turning point in a person card cannot be deleted without protection.
-        if (oldCard !== undefined) people.push(oldCard);
+        if (oldCard !== undefined) {
+          people.push(oldCard);
+          peopleStamps.push(oldStamp ?? nextPeopleStamp());
+        }
         continue;
       }
       if (matched >= 0) deletedPeople.add(matched);
@@ -703,6 +1049,21 @@ export function applyConsolidationReply(
       provenance = oldCard.provenance;
     else if (text === '' && guess !== undefined) provenance = 'guess';
     else provenance = isUncertain(detected) ? detected : undefined;
+    const cardStamp: ConsolidationEntryStamp =
+      oldStamp === undefined
+        ? nextPeopleStamp()
+        : {
+            id: oldStamp.id,
+            version:
+              oldCard !== undefined &&
+              oldCard.text === text &&
+              oldCard.guess === guess &&
+              oldCard.provenance === provenance &&
+              oldCard.name === resolved.name
+                ? oldStamp.version
+                : oldStamp.version + 1,
+          };
+    peopleStamps.push(cardStamp);
     people.push({
       ...(resolved.id === undefined ? {} : { id: resolved.id }),
       name: resolved.name,
@@ -726,6 +1087,7 @@ export function applyConsolidationReply(
   for (const [index, card] of previous.people.entries()) {
     if (seenPeople.has(index) || deletedPeople.has(index)) continue;
     people.push(card);
+    peopleStamps.push(previousStamps.people[index] ?? nextPeopleStamp());
   }
 
   const listTime = {
@@ -734,11 +1096,15 @@ export function applyConsolidationReply(
   };
   const doors = applyList(previous.doors, parsed.doors, {
     protectTurningPoints: true,
+    kind: 'doors',
+    previousStamps: previousStamps.doors,
     ...listTime,
   });
   const worries = applyList(previous.worries, parsed.worries, {
     protectForget: true,
     protectTurningPoints: true,
+    kind: 'worries',
+    previousStamps: previousStamps.worries,
     ...listTime,
   });
   const widened = doors.widened ?? worries.widened;
@@ -783,6 +1149,12 @@ export function applyConsolidationReply(
   return {
     ok: true,
     blocks,
+    entryStamps: {
+      self: [selfStamp],
+      people: peopleStamps,
+      doors: doors.stamps,
+      worries: worries.stamps,
+    },
     unknownRefs: consolidationUnknownRefs(reply, input),
     wrongNames: nameIdMismatches(reply, input.roster),
   };
@@ -808,6 +1180,11 @@ export function forbiddenRetryText(message: string): string {
   return `上一次的整理没有收：${message}。不要写好感度/好感值/亲密度数字；贷款、房租走合同账本，帮助、随礼和人情的回报由我自己决定，不要自动折成欠款或债权；请按原格式重新只输出四块。`;
 }
 
+/** The correction message sent once when a reply cites an unknown/future/deleted target. */
+export function citationRetryText(message: string): string {
+  return `上一次的整理没有收：${message}。只能引用自己已经获知的经历/随手记或本人看到过的记录，短编号只能指向当前有效的旧条目；请按原格式重新只输出四块。`;
+}
+
 /** The consolidation request after the shared system prefix and tools. */
 export function consolidationRequest(input: {
   readonly memory: WorkingMemory;
@@ -826,16 +1203,15 @@ export function consolidationRequest(input: {
     input.memory.consolidation?.accepted === true
       ? input.memory.consolidation.blocks
       : { self: '', people: [], doors: [], worries: [] };
-  const throughEpisode =
-    input.memory.consolidation?.accepted === true ? input.memory.consolidation.through : 0;
-  const throughJot =
-    input.memory.consolidation?.accepted === true ? input.memory.consolidation.throughJot : 0;
-  const pending = input.memory.episodes.filter(
-    (episode) => episode.seq > throughEpisode && recordVisibleAt(episode, input.now),
+  const previousStamps = normalizeConsolidationEntryStamps(
+    previous,
+    input.memory.consolidation?.accepted === true
+      ? input.memory.consolidation.entryStamps
+      : undefined,
   );
-  const jots = input.memory.jots.filter(
-    (jot) => jot.seq > throughJot && recordVisibleAt(jot, input.now),
-  );
+  const batch = selectConsolidationBatch(input.memory, input.now);
+  const pending = batch.episodes;
+  const jots = batch.jots;
 
   // People today's material involves: their old cards go into the request (at most twelve).
   const involved: string[] = [];
@@ -855,16 +1231,25 @@ export function consolidationRequest(input: {
   );
   const shownPeopleCards = involvedCards.slice(0, 12);
 
+  const personStampOf = (card: ConsolidationPersonCard): ConsolidationEntryStamp | undefined => {
+    const index = previous.people.indexOf(card);
+    return index < 0 ? undefined : previousStamps.people[index];
+  };
   const oldPeopleLines =
     shownPeopleCards.length === 0
       ? ['（今天牵涉到的人里，没有旧人卡）']
-      : shownPeopleCards.flatMap((card) => [
-          `### ${card.name}${card.id === undefined ? '' : `（${card.id}）`}`,
-          `${card.text}${card.provenance === undefined ? '' : provenanceTag(card.provenance)}${card.guess === undefined || card.guess === '' ? '' : `｜猜测：${card.guess}${provenanceTag('guess')}`}`,
-        ]);
+      : shownPeopleCards.flatMap((card) => {
+          const stamp = personStampOf(card);
+          return [
+            `### ${card.name}${card.id === undefined ? '' : `（${card.id}）`}${stamp === undefined ? '' : `〔${stamp.id} v${stamp.version}〕`}`,
+            `${card.text}${card.provenance === undefined ? '' : provenanceTag(card.provenance)}${card.guess === undefined || card.guess === '' ? '' : `｜猜测：${card.guess}${provenanceTag('guess')}`}`,
+          ];
+        });
   const oldBlocks = [
     HEADINGS.self,
-    previous.self === '' ? '（还没有）' : previous.self,
+    previous.self === ''
+      ? '（还没有）'
+      : `[${previousStamps.self[0]?.id ?? '我1'} v${previousStamps.self[0]?.version ?? 1}] ${previous.self}`,
     '',
     HEADINGS.people,
     ...oldPeopleLines,
@@ -875,20 +1260,24 @@ export function consolidationRequest(input: {
       : []),
     '',
     HEADINGS.doors,
-    ...(previous.doors.length === 0 ? ['（还没有）'] : previous.doors.map((line) => `- ${line}`)),
+    ...(previous.doors.length === 0
+      ? ['（还没有）']
+      : previous.doors.map((line, index) => {
+          const stamp = previousStamps.doors[index];
+          return `- ${stamp === undefined ? '' : `[${stamp.id} v${stamp.version}] `}${line}`;
+        })),
     '',
     HEADINGS.worries,
     ...(previous.worries.length === 0
       ? ['（还没有）']
-      : previous.worries.map((line) => `- ${line}`)),
+      : previous.worries.map((line, index) => {
+          const stamp = previousStamps.worries[index];
+          return `- ${stamp === undefined ? '' : `[${stamp.id} v${stamp.version}] `}${line}`;
+        })),
   ].join('\n');
 
-  const episodeLines = pending
-    .slice(-40)
-    .map((episode) => episodeLine(episode, nameOf))
-    .join('\n');
+  const episodeLines = pending.map((episode) => episodeLine(episode, nameOf)).join('\n');
   const jotLines = jots
-    .slice(-60)
     .map((jot) => {
       const about =
         jot.about === undefined
@@ -932,7 +1321,8 @@ export function consolidationRequest(input: {
     '',
     '规则：',
     `- 上限：我不超过 ${CONSOLIDATION_SELF_CHARS} 字；每人一张人卡不超过 ${CONSOLIDATION_PERSON_CHARS} 字；门道不超过 ${CONSOLIDATION_DOORS_MAX} 条；心事不超过 ${CONSOLIDATION_WORRIES_MAX} 条。超了不收、不截断，会让你再合并一次。`,
-    '- 每条新增或改写都要写出处：[E编号]（下面列出的经历）、镇上记录的 id（方括号），或照抄 remember 的原话；不要编不存在的出处。',
+    '- 旧条目前的〔我1 v1〕/[门1 v1] 或人卡标题后的〔人1 v1〕是短编号和版本。改写/淡忘可写成 `改写 人7 <旧原文> => <新内容>`（或照旧只写旧原文）；短编号必须指向下面仍列出的旧条目，不能指已删或不存在的人/条。',
+    '- 每条新增或改写都要写出处：[E编号]/[J编号]（下面列出的经历/随手记）、镇上记录的 id（方括号），或照抄 remember 的原话；不要编不存在的出处，也不能引用未列出、晚于此刻才知道的记录。',
     '- 人名和 ID 照下面的名册写，名字和 ID 要对上；名册里没有的人只写名字，不要猜 ID。',
     '- 心事每条写清是什么、什么线索会提醒你（见到谁、到哪儿、什么时候），并写出来源；口头答应别人的事尤其要留着。',
     '- 删心事只能在淡忘里写清已兑现或已放弃的出处，例如 `淡忘：答应高雪梅一起玩 — 已兑现 [E5]`；没有出处的删除不算，会保留。',

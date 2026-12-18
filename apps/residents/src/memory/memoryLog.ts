@@ -262,12 +262,19 @@ export function episodeOf(input: {
 }): Episode {
   const { context, wake } = input;
   const known = townRoster(context);
-  const people = new Set(personCardsOf(context).map((card) => card.id));
-  // The people the resident's own words name, by the names the town showed this wake: the
-  // episode keeps their ids with them, so no later fold pairs a name with someone else's id.
+  const people = new Set<string>();
+  // Only explicit evidence creates an episode-person relation: names the resident wrote in the
+  // handoff (unique among the names seen this wake; duplicate names stay ambiguous and are not
+  // guessed) and ids explicitly passed in accepted tool arguments/receipts below. The whole wake's
+  // context person cards or town roster never imply that every segment involved everyone.
   const handoff = input.handoff.trim().slice(0, EPISODE_TEXT_CHARS);
-  for (const [id, name] of known)
-    if (name !== id && name.length >= 2 && handoff.includes(name)) people.add(id);
+  const idsByName = new Map<string, string[]>();
+  for (const [id, name] of known) {
+    if (name === id || name.length < 2) continue;
+    idsByName.set(name, [...(idsByName.get(name) ?? []), id]);
+  }
+  for (const [name, ids] of idsByName)
+    if (ids.length === 1 && handoff.includes(name)) people.add(ids[0]!);
   const answers = new Map<string, string>();
   for (const message of wake)
     if (message.role === 'tool') answers.set(message.toolCallId, message.content ?? '');

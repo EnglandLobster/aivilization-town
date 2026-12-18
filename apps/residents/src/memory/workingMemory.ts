@@ -210,14 +210,116 @@ type ConsolidationBase = {
 };
 
 /**
+ * Stable short identity and revision of one old recognition entry. Old archives have no stamps;
+ * readers normalize them to sequential `我1` / `人1` / `门1` / `心1` entries at version 1, so the
+ * historical bytes and interpretation stay unchanged.
+ */
+export type ConsolidationEntryStamp = {
+  readonly id: string;
+  readonly version: number;
+};
+
+export type ConsolidationEntryStamps = {
+  readonly self: readonly ConsolidationEntryStamp[];
+  readonly people: readonly ConsolidationEntryStamp[];
+  readonly doors: readonly ConsolidationEntryStamp[];
+  readonly worries: readonly ConsolidationEntryStamp[];
+};
+
+export const CONSOLIDATION_ENTRY_PREFIXES = {
+  self: '我',
+  people: '人',
+  doors: '门',
+  worries: '心',
+} as const;
+
+export type ConsolidationBlockKind = keyof typeof CONSOLIDATION_ENTRY_PREFIXES;
+
+const stampList = (
+  prefix: string,
+  count: number,
+  provided: readonly ConsolidationEntryStamp[] | undefined,
+): ConsolidationEntryStamp[] => {
+  const out: ConsolidationEntryStamp[] = [];
+  const used = new Set<string>();
+  const fallback = () => {
+    let number = 1;
+    while (used.has(`${prefix}${number}`)) number++;
+    return { id: `${prefix}${number}`, version: 1 };
+  };
+  for (let index = 0; index < count; index++) {
+    const candidate = provided?.[index];
+    if (
+      candidate !== undefined &&
+      typeof candidate.id === 'string' &&
+      candidate.id.startsWith(prefix) &&
+      Number.isInteger(candidate.version) &&
+      candidate.version >= 1 &&
+      !used.has(candidate.id)
+    ) {
+      out.push({ id: candidate.id, version: candidate.version });
+      used.add(candidate.id);
+      continue;
+    }
+    const next = fallback();
+    out.push(next);
+    used.add(next.id);
+  }
+  return out;
+};
+
+/**
+ * Stable short ids and versions of the four blocks. New logs store them on the accepted
+ * consolidation event; old archives have none and are normalized deterministically to sequential
+ * version-1 entries without rewriting the historical event.
+ */
+export function normalizeConsolidationEntryStamps(
+  blocks: ConsolidationBlocks,
+  stamps?: ConsolidationEntryStamps,
+): ConsolidationEntryStamps {
+  return {
+    self: stampList(CONSOLIDATION_ENTRY_PREFIXES.self, blocks.self === '' ? 0 : 1, stamps?.self),
+    people: stampList(CONSOLIDATION_ENTRY_PREFIXES.people, blocks.people.length, stamps?.people),
+    doors: stampList(CONSOLIDATION_ENTRY_PREFIXES.doors, blocks.doors.length, stamps?.doors),
+    worries: stampList(
+      CONSOLIDATION_ENTRY_PREFIXES.worries,
+      blocks.worries.length,
+      stamps?.worries,
+    ),
+  };
+}
+
+export function consolidationEntryStamps(
+  consolidation: Consolidation | undefined,
+): ConsolidationEntryStamps | undefined {
+  if (consolidation === undefined || !consolidation.accepted) return undefined;
+  return normalizeConsolidationEntryStamps(consolidation.blocks, consolidation.entryStamps);
+}
+
+export function nextConsolidationEntryId(
+  kind: ConsolidationBlockKind,
+  stamps: readonly ConsolidationEntryStamp[],
+): string {
+  const prefix = CONSOLIDATION_ENTRY_PREFIXES[kind];
+  let max = 0;
+  for (const stamp of stamps) {
+    const match = /^([^\d]+)(\d+)$/u.exec(stamp.id);
+    if (match !== null && match[1] === prefix) max = Math.max(max, Number(match[2]));
+  }
+  return `${prefix}${max + 1}`;
+}
+
+/**
  * One sleep consolidation in the log. An accepted one replaces the four blocks in the pure
  * projection; a rejected one keeps the old blocks and goes into the log marked `accepted: false`
  * (the raw reply and reason stay visible, and the next trigger does not fire on every wake).
+ * `entryStamps` is optional so old logs keep exactly their keys.
  */
 export type Consolidation =
   | (ConsolidationBase & {
       readonly accepted: true;
       readonly blocks: ConsolidationBlocks;
+      readonly entryStamps?: ConsolidationEntryStamps;
     })
   | (ConsolidationBase & {
       readonly accepted: false;

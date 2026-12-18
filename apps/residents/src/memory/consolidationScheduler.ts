@@ -3,14 +3,16 @@ import type { ChatCompletionClient, ChatMessage, ChatTool } from '@aivilization/
 import { appendMemoryEvent } from './memoryLog';
 import {
   applyConsolidationReply,
+  citationRetryText,
   consolidationRequest,
   consolidationUnknownRefs,
   forbiddenRetryText,
   overLimitRetryText,
   scopeWideningRetryText,
+  selectConsolidationBatch,
   sourceUpgradeRetryText,
 } from './consolidation';
-import type { WorkingMemory } from './workingMemory';
+import { normalizeConsolidationEntryStamps, type WorkingMemory } from './workingMemory';
 
 /** The settlements of this resident's money obligations (context `townMoney.lines`). */
 function townMoneyLines(context: Readonly<Record<string, unknown>>): readonly string[] {
@@ -90,10 +92,20 @@ export function scheduleConsolidation(input: {
         townChanges: townChangeLines(input.context),
       });
       const requestSha256 = createHash('sha256').update(request).digest('hex');
-      const lastSeq = memory.episodes.at(-1)?.seq ?? 0;
-      const lastJotSeq = memory.jots.at(-1)?.seq ?? 0;
+      // The watermark records the contiguous batch actually given to the model, never the latest
+      // overall seq (which would skip earlier material).
+      const batch = selectConsolidationBatch(memory, input.at);
+      const lastSeq = batch.through;
+      const lastJotSeq = batch.throughJot;
       const previous =
         memory.consolidation?.accepted === true ? memory.consolidation.blocks : undefined;
+      const previousStamps =
+        memory.consolidation?.accepted === true
+          ? normalizeConsolidationEntryStamps(
+              memory.consolidation.blocks,
+              memory.consolidation.entryStamps,
+            )
+          : undefined;
       const materialFor = (extra: string) =>
         `${previous === undefined ? '' : JSON.stringify(previous)}\n${request}${extra === '' ? '' : `\n${extra}`}`;
       let extra = '';
@@ -101,11 +113,15 @@ export function scheduleConsolidation(input: {
       let retries = 0;
       let parsed = applyConsolidationReply('', {
         ...(previous === undefined ? {} : { previous }),
+        ...(previousStamps === undefined ? {} : { previousStamps }),
         roster: input.roster,
+        episodes: memory.episodes,
+        jots: memory.jots,
         lastSeq,
         lastJotSeq,
         material: materialFor(''),
         at: input.at,
+        now: input.at,
         dayLengthMs: input.dayLengthMs,
       });
       for (;;) {
@@ -126,11 +142,15 @@ export function scheduleConsolidation(input: {
         reply = response.message.content ?? '';
         parsed = applyConsolidationReply(reply, {
           ...(previous === undefined ? {} : { previous }),
+          ...(previousStamps === undefined ? {} : { previousStamps }),
           roster: input.roster,
+          episodes: memory.episodes,
+          jots: memory.jots,
           lastSeq,
           lastJotSeq,
           material: materialFor(extra),
           at: input.at,
+          now: input.at,
           dayLengthMs: input.dayLengthMs,
         });
         if (!parsed.ok && retries === 0) {
@@ -152,6 +172,11 @@ export function scheduleConsolidation(input: {
           if (parsed.reason === 'forbidden') {
             retries = 1;
             extra = forbiddenRetryText(parsed.message);
+            continue;
+          }
+          if (parsed.reason === 'citation') {
+            retries = 1;
+            extra = citationRetryText(parsed.message);
             continue;
           }
         }
@@ -183,6 +208,7 @@ export function scheduleConsolidation(input: {
           ...base,
           accepted: true,
           blocks: parsed.blocks,
+          entryStamps: parsed.entryStamps,
           ...(parsed.wrongNames.length === 0 ? {} : { wrongNames: parsed.wrongNames }),
         });
       } else {

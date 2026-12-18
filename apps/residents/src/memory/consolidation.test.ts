@@ -18,10 +18,13 @@ import {
 } from '../brainInput/dossierDriver';
 import {
   applyConsolidationReply,
+  CONSOLIDATION_BATCH_EPISODES,
+  CONSOLIDATION_BATCH_JOTS,
   consolidationDue,
   consolidationRequest,
   consolidationUnknownRefs,
   overLimitRetryText,
+  selectConsolidationBatch,
 } from './consolidation';
 import { scheduleConsolidation } from './consolidationScheduler';
 import { appendMemoryEvent, loadWorkingMemory, readMemoryLog } from './memoryLog';
@@ -32,6 +35,7 @@ import {
   episodeVisible,
   episodeWeight,
   jotWeight,
+  normalizeConsolidationEntryStamps,
   projectWorkingMemory,
   referencedEpisodeSeqs,
   WEIGHT_FORGET_DAYS,
@@ -73,6 +77,8 @@ const REPLY = [
   '保留：答应高雪梅一起玩｜线索：见到高雪梅。[E1]',
   '新增：明天去卫生院看病。[E2]',
 ].join('\n');
+
+const REPLY1 = REPLY.replaceAll('[E2]', '[E1]');
 
 const previousBlocks: ConsolidationBlocks = {
   self: '我是李四，种地。',
@@ -250,7 +256,7 @@ test('deleting more than half of old entries is refused as a whole', () => {
   ).toMatchObject({ ok: false, reason: 'loss-limit' });
 });
 
-test('unknown citations and wrong name/id pairs are accepted but counted', () => {
+test('unknown citations are rejected while wrong name/id pairs stay counted', () => {
   const reply = [
     '## 我',
     '新增：我记得 [E9] 和 [J4] 和 [msg-deadbeef]。',
@@ -268,16 +274,31 @@ test('unknown citations and wrong name/id pairs are accepted but counted', () =>
     lastJotSeq: 0,
     material: 'E1',
   });
-  expect(parsed.ok).toBe(true);
-  if (!parsed.ok) return;
-  expect(parsed.unknownRefs).toEqual(['E9', 'J4', 'msg-deadbeef']);
-  expect(parsed.wrongNames).toHaveLength(1);
-  expect(parsed.wrongNames[0]).toContain('王二（g2-r3）');
+  expect(parsed).toMatchObject({ ok: false, reason: 'citation' });
   expect(consolidationUnknownRefs(reply, { lastSeq: 1, lastJotSeq: 0, material: 'E1' })).toEqual([
     'E9',
     'J4',
     'msg-deadbeef',
   ]);
+
+  const named = applyConsolidationReply(
+    [
+      '## 我',
+      '新增：是我。[E1]',
+      '## 人',
+      '### 王二（g2-r3）',
+      '新增：一起喝过茶。[E1]',
+      '## 门道',
+      '（无）',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    { roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+  );
+  expect(named.ok).toBe(true);
+  if (!named.ok) return;
+  expect(named.wrongNames).toHaveLength(1);
+  expect(named.wrongNames[0]).toContain('王二（g2-r3）');
 });
 
 const episode = (seq: number, extra: Partial<Episode> = {}): Episode => ({
@@ -289,7 +310,7 @@ const episode = (seq: number, extra: Partial<Episode> = {}): Episode => ({
   end: 'reply',
   text: `今天做了第 ${seq} 件事。`,
   acts: [],
-  people: seq === 50 ? Array.from({ length: 14 }, (_, i) => `r${i + 1}`) : ['r1'],
+  people: seq === 40 ? Array.from({ length: 14 }, (_, i) => `r${i + 1}`) : ['r1'],
   sources: [],
   tier: 'dossier',
   ...extra,
@@ -362,10 +383,16 @@ test('the consolidation request carries old blocks, bounded material, roster and
   expect(request).toContain('旧的我');
   expect(request).toContain('旧门道');
   expect(request).toContain('旧心事');
-  expect(request).toContain('[E50]');
-  expect(request).not.toContain('[E10]');
-  expect(request).toContain('记下第 70 句');
-  expect(request).not.toContain('记下第 10 句');
+  // Earliest contiguous batch, never the trailing slice: E1..E40 and J1..J60 are included,
+  // later material waits for the next batch instead of being treated as already processed.
+  expect(request).toContain('[E1]');
+  expect(request).toContain('[E40]');
+  expect(request).not.toContain('[E41]');
+  expect(request).not.toContain('[E50]');
+  expect(request).toContain('记下第 1 句');
+  expect(request).toContain('记下第 60 句');
+  expect(request).not.toContain('记下第 61 句');
+  expect(request).not.toContain('记下第 70 句');
   // At most 12 old person cards (12 involved ids; cards beyond 12 are omitted and noted as kept).
   expect(request).toContain('旧卡12');
   expect(request).not.toContain('旧卡13');
@@ -558,7 +585,7 @@ const sleepCall: ChatAssistantMessage = {
 
 test('sleep schedules consolidation in the background on the shared prefix, polluting neither wake nor usage', async () => {
   const dir = directory();
-  const provider = scripted([sleepCall, '去睡了。', REPLY]);
+  const provider = scripted([sleepCall, '去睡了。', REPLY1]);
   const driver = createDossierResidentDriver({
     connection: { endpoint: 'http://127.0.0.1:1', token: 'test-token' },
     client: provider.client,
@@ -728,7 +755,7 @@ test('an over-limit consolidation answer is asked to merge once, then kept or re
     '## 心事',
     '（无）',
   ].join('\n');
-  const provider = scripted([sleepCall, '去睡了。', overReply, REPLY]);
+  const provider = scripted([sleepCall, '去睡了。', overReply, REPLY1]);
   const driver = createDossierResidentDriver({
     connection: { endpoint: 'http://127.0.0.1:1', token: 'test-token' },
     client: provider.client,
@@ -809,6 +836,7 @@ test('a source-upgrade rejection is asked to keep provenance once, then accepted
     accepted: true,
     blocks: previous,
   };
+  appendMemoryEvent(dir, episode(1));
   appendMemoryEvent(dir, seeded);
   const bad = [
     '## 我',
@@ -894,7 +922,7 @@ test('a forbidden rejection is asked once to drop favorability scores and favors
     promptVersion: 'p',
     turnId: 'turn-forbidden',
     context: {},
-    memory: projectWorkingMemory([]),
+    memory: projectWorkingMemory([episode(1)]),
     at: 2_000,
     dayLengthMs: 86_400_000,
     nameOf: (id) => roster.get(id) ?? id,
@@ -1015,6 +1043,7 @@ test('scope-widening rewrites are rejected, retried once, and failure keeps the 
   expect(rejected).toMatchObject({ ok: false, reason: 'scope-widening' });
 
   const dir = directory();
+  appendMemoryEvent(dir, episode(1));
   appendMemoryEvent(dir, {
     type: 'consolidation',
     turnId: 'seed',
@@ -1060,6 +1089,7 @@ test('scope-widening rewrites are rejected, retried once, and failure keeps the 
 
   // A second widening rejection is logged and the old accepted blocks stay untouched.
   const dir2 = directory();
+  appendMemoryEvent(dir2, episode(1));
   appendMemoryEvent(dir2, {
     type: 'consolidation',
     turnId: 'seed',
@@ -1240,4 +1270,306 @@ test('first-person turning points survive consolidation rewrites and forgetting 
   expect(result.blocks.self).toContain('我留在镇上打零工。');
   expect(result.blocks.doors).toContain('〔转折〕那晚我离开了家 [E5]');
   expect(result.blocks.worries).toContain('转折：我决定自己开铺子 [E6]');
+});
+
+test('consolidation batch is the earliest contiguous unprocessed batch and watermark records it exactly', async () => {
+  const events = [
+    ...Array.from({ length: 50 }, (_, i) => episode(i + 1)),
+    ...Array.from({ length: 70 }, (_, i) => jot(i + 1)),
+  ];
+  const memory = projectWorkingMemory(events);
+  const batch = selectConsolidationBatch(memory, 1_000_000);
+  expect(batch.episodes.map((entry) => entry.seq)).toEqual(
+    Array.from({ length: CONSOLIDATION_BATCH_EPISODES }, (_, i) => i + 1),
+  );
+  expect(batch.jots.map((entry) => entry.seq)).toEqual(
+    Array.from({ length: CONSOLIDATION_BATCH_JOTS }, (_, i) => i + 1),
+  );
+  expect(batch.through).toBe(CONSOLIDATION_BATCH_EPISODES);
+  expect(batch.throughJot).toBe(CONSOLIDATION_BATCH_JOTS);
+  expect(batch.remainingEpisodes).toBe(50 - CONSOLIDATION_BATCH_EPISODES);
+  expect(batch.remainingJots).toBe(70 - CONSOLIDATION_BATCH_JOTS);
+
+  // The scheduler persists the batch watermark, not the latest overall seq.
+  const dir = directory();
+  const reply = [
+    '## 我',
+    '新增：我记得第一批。[E1]',
+    '## 人',
+    '（无）',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const provider = scripted([reply]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-batch',
+    context: {},
+    memory,
+    at: 1_000_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => id,
+    roster: new Map(),
+  });
+  await waitForPendingConsolidations();
+  const accepted = loadWorkingMemory(dir).consolidation;
+  expect(accepted?.accepted).toBe(true);
+  if (accepted?.accepted === true) {
+    expect(accepted.through).toBe(CONSOLIDATION_BATCH_EPISODES);
+    expect(accepted.throughJot).toBe(CONSOLIDATION_BATCH_JOTS);
+    expect(accepted.entryStamps?.self[0]).toEqual({ id: '我1', version: 1 });
+  }
+  // The next batch starts at E41/J61 and does not skip E41..E50 or J61..J70.
+  const after = projectWorkingMemory([
+    ...events,
+    {
+      type: 'consolidation',
+      turnId: 'turn-batch',
+      at: 1_000_000,
+      through: CONSOLIDATION_BATCH_EPISODES,
+      throughJot: CONSOLIDATION_BATCH_JOTS,
+      raw: reply,
+      requestSha256: 'sha',
+      model: 'small',
+      promptVersion: 'p',
+      unknownRefs: [],
+      accepted: true,
+      blocks: {
+        self: '我记得第一批。[E1]',
+        people: [],
+        doors: [],
+        worries: [],
+      },
+    },
+  ]);
+  const next = selectConsolidationBatch(after, 2_000_000);
+  expect(next.episodes.map((entry) => entry.seq)).toEqual([41, 42, 43, 44, 45, 46, 47, 48, 49, 50]);
+  expect(next.jots.map((entry) => entry.seq)).toEqual([61, 62, 63, 64, 65, 66, 67, 68, 69, 70]);
+  expect(next.through).toBe(50);
+  expect(next.throughJot).toBe(70);
+  expect(next.remainingEpisodes).toBe(0);
+  expect(next.remainingJots).toBe(0);
+});
+
+test('an invisible earlier record stops the batch instead of letting later material jump over it', () => {
+  const events = [
+    episode(1),
+    episode(2, { learnedAt: 50_000 }),
+    episode(3),
+    jot(1),
+    jot(2, { learnedAt: 50_000 }),
+    jot(3),
+  ];
+  const memory = projectWorkingMemory(events);
+  const early = selectConsolidationBatch(memory, 1_000);
+  expect(early.episodes.map((entry) => entry.seq)).toEqual([1]);
+  expect(early.jots.map((entry) => entry.seq)).toEqual([1]);
+  expect(early.through).toBe(1);
+  expect(early.throughJot).toBe(1);
+  const later = selectConsolidationBatch(memory, 100_000);
+  expect(later.episodes.map((entry) => entry.seq)).toEqual([1, 2, 3]);
+  expect(later.jots.map((entry) => entry.seq)).toEqual([1, 2, 3]);
+});
+
+test('consolidation citations must be own records learned in time and short ids must target current entries', () => {
+  const own = [
+    episode(1, { at: 1_000, learnedAt: 1_000 }),
+    episode(2, { at: 5_000, learnedAt: 5_000 }),
+  ];
+  const base = [
+    '## 我',
+    '新增：我记得第二件事。[E2]',
+    '## 人',
+    '（无）',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const future = applyConsolidationReply(base, {
+    roster,
+    episodes: own,
+    jots: [],
+    lastSeq: 2,
+    lastJotSeq: 0,
+    material: 'E1 E2',
+    at: 3_000,
+    now: 3_000,
+  });
+  expect(future).toMatchObject({ ok: false, reason: 'citation' });
+  const known = applyConsolidationReply(base, {
+    roster,
+    episodes: own,
+    jots: [],
+    lastSeq: 2,
+    lastJotSeq: 0,
+    material: 'E1 E2',
+    at: 6_000,
+    now: 6_000,
+  });
+  expect(known.ok).toBe(true);
+
+  const notOwn = applyConsolidationReply(base, {
+    roster,
+    episodes: [episode(1, { at: 1_000, learnedAt: 1_000 })],
+    jots: [],
+    lastSeq: 2,
+    lastJotSeq: 0,
+    material: 'E1 E2',
+    at: 6_000,
+    now: 6_000,
+  });
+  expect(notOwn).toMatchObject({ ok: false, reason: 'citation' });
+
+  const previous: ConsolidationBlocks = {
+    self: '我是李四。[E1]',
+    people: [{ id: 'r2', name: '王二', text: '爱喝茶。[E1]' }],
+    doors: ['茶馆便宜。[E1]'],
+    worries: ['等王二还钱。[E1]'],
+  };
+  const missingTarget = applyConsolidationReply(
+    [
+      '## 我',
+      '（无）',
+      '## 人',
+      '### 王二（g2-r2）',
+      '改写 人9 爱喝茶。[E1] => 不爱喝茶。[E1]',
+      '## 门道',
+      '（无）',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    { previous, roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+  );
+  expect(missingTarget).toMatchObject({ ok: false, reason: 'citation' });
+
+  const stamped = applyConsolidationReply(
+    [
+      '## 我',
+      '改写 我1 我是李四。[E1] => 我是李四，在学木工。[E1]',
+      '## 人',
+      '### 王二（g2-r2）〔人1 v1〕',
+      '改写 人1 爱喝茶。[E1] => 爱喝酒。[E1]',
+      '## 门道',
+      '改写 门1 茶馆便宜。[E1] => 茶馆很便宜。[E1]',
+      '新增：菜场早上新鲜。[E1]',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    { previous, roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+  );
+  expect(stamped.ok).toBe(true);
+  if (!stamped.ok) return;
+  expect(stamped.blocks.people[0]?.text).toBe('爱喝酒。[E1]');
+  expect(stamped.blocks.doors).toEqual(['茶馆很便宜。[E1]', '菜场早上新鲜。[E1]']);
+  expect(stamped.entryStamps).toEqual({
+    self: [{ id: '我1', version: 2 }],
+    people: [{ id: '人1', version: 2 }],
+    doors: [
+      { id: '门1', version: 2 },
+      { id: '门2', version: 1 },
+    ],
+    worries: [{ id: '心1', version: 1 }],
+  });
+
+  // A target deleted/absent from the current version cannot be revised later.
+  const deleted = applyConsolidationReply(
+    [
+      '## 我',
+      '（无）',
+      '## 人',
+      '（无）',
+      '## 门道',
+      '淡忘 门1 茶馆便宜。[E1] — 关门了 [E1]',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    { previous, roster, lastSeq: 1, lastJotSeq: 0, material: 'E1' },
+  );
+  expect(deleted.ok).toBe(true);
+  if (!deleted.ok) return;
+  const staleEdit = applyConsolidationReply(
+    [
+      '## 我',
+      '（无）',
+      '## 人',
+      '（无）',
+      '## 门道',
+      '改写 门1 茶馆便宜。[E1] => 茶馆又便宜了。[E1]',
+      '## 心事',
+      '（无）',
+    ].join('\n'),
+    {
+      previous: deleted.blocks,
+      previousStamps: deleted.entryStamps,
+      roster,
+      lastSeq: 1,
+      lastJotSeq: 0,
+      material: 'E1',
+    },
+  );
+  expect(staleEdit).toMatchObject({ ok: false, reason: 'citation' });
+});
+
+test('old archives without entry stamps stay byte-identical and normalize deterministically', () => {
+  const oldEvent = {
+    type: 'consolidation' as const,
+    turnId: 'old',
+    at: 1_000,
+    through: 1,
+    throughJot: 0,
+    raw: 'old raw',
+    requestSha256: 'sha',
+    model: 'small',
+    promptVersion: 'p',
+    unknownRefs: [],
+    accepted: true as const,
+    blocks: {
+      self: '旧我。[E1]',
+      people: [{ id: 'r2', name: '王二', text: '旧人卡。[E1]' }],
+      doors: ['旧门道。[E1]'],
+      worries: ['旧心事。[E1]'],
+    },
+  };
+  const bytes = JSON.stringify(oldEvent);
+  const memory = projectWorkingMemory([episode(1), oldEvent]);
+  expect(JSON.stringify(oldEvent)).toBe(bytes);
+  expect(memory.consolidation).toEqual(oldEvent);
+  if (memory.consolidation?.accepted !== true) return;
+  expect(
+    normalizeConsolidationEntryStamps(
+      memory.consolidation.blocks,
+      memory.consolidation.entryStamps,
+    ),
+  ).toEqual({
+    self: [{ id: '我1', version: 1 }],
+    people: [{ id: '人1', version: 1 }],
+    doors: [{ id: '门1', version: 1 }],
+    worries: [{ id: '心1', version: 1 }],
+  });
+});
+
+test('late consolidation replays with the watermark next wake actually read', () => {
+  const events = [
+    episode(1),
+    episode(2),
+    episode(3),
+    episode(4),
+    episode(5),
+    accepted({ self: '整理到第三件。[E3]', people: [], doors: [], worries: [] }, 3),
+  ];
+  const memory = projectWorkingMemory(events);
+  expect(memory.pending.map((entry) => entry.seq)).toEqual([4, 5]);
+  const batch = selectConsolidationBatch(memory, 10_000);
+  // Earlier unprocessed E4/E5 are replayed, never skipped by a watermark past them.
+  expect(batch.episodes.map((entry) => entry.seq)).toEqual([4, 5]);
+  expect(batch.through).toBe(5);
+  if (memory.consolidation?.accepted === true) expect(memory.consolidation.through).toBe(3);
 });

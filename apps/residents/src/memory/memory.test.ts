@@ -544,3 +544,75 @@ test('old memory archives without v2.5 fields project byte-identically and rende
   expect(episodeLine(first.episodes[0]!)).not.toContain('〔转折〕');
   expect(episodeLine(first.episodes[0]!)).not.toContain('已过时');
 });
+
+test('an episode only records people with explicit evidence, never the whole wake context set', () => {
+  const lived = context({
+    toolSet: 'gen2',
+    personCards: [
+      { id: 'r2', name: '王二', why: ['here'], facts: [] },
+      { id: 'r3', name: '赵六', why: ['here'], facts: [] },
+    ],
+    standing: {
+      version: 'resident-standing-v1',
+      name: '李四',
+      now: 'Day 1 · 09:00',
+      day: 1,
+      place: null,
+      residence: null,
+      body: { energy: 80, satiety: 70, health: 100 },
+      balance: 0,
+      job: null,
+      roles: [],
+      rolesTotal: 0,
+      household: [{ id: 'r4', name: '孙七', relation: '邻居' }],
+      householdTotal: 1,
+      educationScore: 50,
+      inTownSince: 'founding',
+      acquaintances: [],
+      acquaintancesTotal: 0,
+      provenance: 'world-fact',
+    },
+  });
+  const absent = episodeOf({
+    seq: 1,
+    turnId: 'turn-quiet',
+    context: lived,
+    end: 'reply',
+    handoff: '今天只是散了散步。',
+    wake: [],
+    heldCalls: [],
+    tier: 'dossier',
+  });
+  expect(absent.people).toEqual([]);
+  expect(absent.names).toBeUndefined();
+
+  const explicit = episodeOf({
+    seq: 2,
+    turnId: 'turn-explicit',
+    context: lived,
+    end: 'waiting',
+    handoff: '托王二去问赵六。',
+    wake: [
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [
+          {
+            id: 'call-1',
+            name: 'propose',
+            arguments: '{"template":"loan","to":"r3","amount":"1 元"}',
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        toolCallId: 'call-1',
+        content: '{"ok":true,"data":{"id":"agreement-0a1b2c3d"}}',
+      },
+    ],
+    heldCalls: [],
+    tier: 'dossier',
+  });
+  expect(explicit.people).toEqual(['r2', 'r3']);
+  expect(explicit.people).not.toContain('r4');
+});

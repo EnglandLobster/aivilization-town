@@ -1,4 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import {
+  MEMORY_WAKE_SNAPSHOT_VERSION,
+  queryMemoryGraph,
+  type MemoryGraph,
+  type MemoryGraphCandidate,
+  type MemoryGraphQuery,
+  type MemoryGraphQueryResult,
+  type MemoryLookupBasis,
+  type MemoryWakeSnapshot,
+} from '@aivilization/memory';
 import { standingOf, temperamentOf } from '../residentAgentBrief';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from '../residentAgentTools';
 import type { TownConnection } from '../townConnection';
@@ -54,6 +64,22 @@ export type ResidentMemorySession = {
   ): Promise<ResidentAgentToolOutcome>;
   recall(args: Readonly<Record<string, unknown>>): ResidentAgentToolOutcome;
 };
+
+/**
+ * Result of dereferencing a graph candidate's `lookupBasis` for active recall. `full` returns the
+ * original text only when the resident actually received it; `learned-only` / `summary-only` says
+ * explicitly that only the summary remains.
+ */
+export type ResidentRecallDetailResolution =
+  | { readonly access: 'full'; readonly originalText: string }
+  | { readonly access: 'learned-only' | 'summary-only'; readonly reason?: string };
+
+/** Optional original-detail port for graph lookup bases that live outside the private snapshot. */
+export type ResidentRecallDetailLookup = (input: {
+  readonly candidate: MemoryGraphCandidate;
+  readonly lookupBasis: MemoryLookupBasis;
+  readonly snapshot: MemoryWakeSnapshot;
+}) => ResidentRecallDetailResolution | undefined;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -272,6 +298,220 @@ const finiteNumber = (value: unknown): number | undefined =>
 const CORRECTION_TEXT =
   /(更正|纠正|修正|核实|证实|原以为|之前以为|以前以为|后来得知|后来才知|才知道|其实已经|其实并不|其实并非|并不是|已经结束|不再|已辞职|已离职|已停业|已取消|已还清)/u;
 
+/** Active-recall cue words that ask for correction history rather than a literal keyword. */
+const CORRECTION_QUERY_TEXT =
+  /(?:更正|纠正|修正|核实|证实|改口|说错|原以为|之前以为|以前以为|后来得知|后来才知|才知道|其实已经|其实并不|其实并非|并不是|已经结束|不再|已辞职|已离职|已停业|已取消|已还清|旧版本|correction|corrected|superseded)/iu;
+
+/** Stable source-type order shared with the phase-1 graph contract implementation. */
+const GRAPH_SOURCE_TYPE_ORDER: readonly string[] = [
+  'authorized-world-fact',
+  'experience',
+  'own-note',
+  'heard',
+  'message',
+  'encounter',
+  'life-node',
+  'peer-fact',
+  'consolidation',
+  'intention',
+  'temperament',
+  'perception',
+  'world-projection',
+];
+
+function derivedWakeSnapshot(input: {
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly memory: WorkingMemory;
+  readonly turnId: string;
+  readonly wakeSnapshot?: MemoryWakeSnapshot | undefined;
+}): MemoryWakeSnapshot {
+  if (input.wakeSnapshot !== undefined) return input.wakeSnapshot;
+  const context = input.context;
+  const memory = input.memory;
+  const identity = isObject(context.identity) ? context.identity : undefined;
+  const town = isObject(context.town) ? context.town : undefined;
+  const townId = str(context.townId) ?? str(town?.id) ?? str(identity?.townId) ?? '';
+  const residentId = str(identity?.id) ?? str(context.residentId) ?? str(context.actorId) ?? '';
+  const simTime = atOf(context);
+  const worldCommitSequence =
+    finiteNumber(context.worldCommitSequence) ?? finiteNumber(context.revision) ?? 0;
+  const intentSeq = (memory.intentions ?? []).reduce(
+    (max, intention) => Math.max(max, intention.seq),
+    0,
+  );
+  const privateSequence =
+    finiteNumber(context.memoryPrivateSequence) ??
+    finiteNumber(context.privateSequence) ??
+    Math.max(
+      0,
+      memory.nextSeq - 1,
+      memory.nextJotSeq - 1,
+      intentSeq,
+      memory.temperamentChanges?.length ?? 0,
+    );
+  const policyVersion =
+    str(context.memoryPolicyVersion) ?? str(context.memoryVersion) ?? RESIDENT_MEMORY_V2_VERSION;
+  return {
+    version: MEMORY_WAKE_SNAPSHOT_VERSION,
+    townId,
+    residentId,
+    simTime,
+    worldCommitSequence,
+    privateSequence,
+    policyVersion,
+    wakeId: input.turnId,
+  };
+}
+
+function lookupRefOfBasis(basis: MemoryLookupBasis, fallback: string): string {
+  if (basis.kind === 'authorized-fact-detail' || basis.kind === 'world-record')
+    return basis.originalRef;
+  if (basis.kind === 'source-fragment') {
+    // Production source-fragments carry a stable E#/J#/L# sourceId and the writing turn id as
+    // originalRef; active recall keeps the familiar anchor as `ref` while dereference can use both.
+    const anchor = (value: string | undefined): string | undefined => {
+      const clean = value?.trim().replace(/^\s*\[|\]\s*$/gu, '');
+      return clean !== undefined && /^[EJL]\d+$/iu.test(clean) ? clean.toUpperCase() : undefined;
+    };
+    return (
+      anchor(basis.originalRef) ?? anchor(basis.sourceId) ?? basis.originalRef ?? basis.sourceId
+    );
+  }
+  return fallback;
+}
+
+function legacyKindOfSourceType(sourceType: string): string {
+  if (sourceType === 'experience') return 'episode';
+  if (sourceType === 'own-note') return 'jot';
+  if (sourceType === 'life-node') return 'lifeSpine';
+  if (sourceType === 'consolidation' || sourceType === 'temperament') return 'memory';
+  return sourceType;
+}
+
+function candidateLegacyProvenance(candidate: MemoryGraphCandidate): MemoryProvenance {
+  if (candidate.nature === 'hearsay') return 'hearsay';
+  if (candidate.nature === 'inference') return detectProvenance(candidate.summary) ?? 'guess';
+  if (candidate.nature === 'world-fact') return 'witnessed';
+  // The graph's `firsthand` nature folds legacy witnessed/told; the summary carries the marker.
+  return detectProvenance(candidate.summary) ?? 'witnessed';
+}
+
+/** Exact source-fragment metadata for a returned candidate (used only to label/hide stale rows). */
+function sourceFragmentSupersession(
+  memory: WorkingMemory,
+  basis: MemoryLookupBasis,
+): { readonly supersededBy?: string; readonly revisedAt?: number } | undefined {
+  if (basis.kind !== 'source-fragment') return undefined;
+  for (const raw of [basis.sourceId, basis.originalRef]) {
+    if (raw === undefined || raw.trim() === '') continue;
+    const ref = raw.trim().replace(/^\s*\[|\]\s*$/gu, '');
+    const match = /^([EJ])(\d+)$/iu.exec(ref);
+    if (match === null) continue;
+    const seq = Number(match[2]);
+    const record =
+      match[1]!.toUpperCase() === 'E'
+        ? memory.episodes.find((entry) => entry.seq === seq)
+        : memory.jots.find((entry) => entry.seq === seq);
+    if (record === undefined) continue;
+    return {
+      ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
+      ...(record.revisedAt === undefined ? {} : { revisedAt: record.revisedAt }),
+    };
+  }
+  return undefined;
+}
+
+function compareGraphCandidates(a: MemoryGraphCandidate, b: MemoryGraphCandidate): number {
+  const order = (type: string): number => {
+    const index = GRAPH_SOURCE_TYPE_ORDER.indexOf(type);
+    return index < 0 ? GRAPH_SOURCE_TYPE_ORDER.length : index;
+  };
+  return (
+    b.occurredAt - a.occurredAt ||
+    order(a.sourceKey.sourceType) - order(b.sourceKey.sourceType) ||
+    a.sourceKey.sourceId.localeCompare(b.sourceKey.sourceId) ||
+    a.sourceKey.fragmentPosition - b.sourceKey.fragmentPosition ||
+    a.sourceKey.townId.localeCompare(b.sourceKey.townId) ||
+    a.sourceKey.residentId.localeCompare(b.sourceKey.residentId)
+  );
+}
+
+function candidateIdentity(candidate: MemoryGraphCandidate): string {
+  const key = candidate.sourceKey;
+  return [
+    key.townId,
+    key.residentId,
+    key.sourceType,
+    key.sourceId,
+    String(key.fragmentPosition),
+  ].join('|');
+}
+
+/** Exact original fragment dereference for a graph candidate that points at the private log. */
+function originalFragmentText(
+  memory: WorkingMemory,
+  context: Readonly<Record<string, unknown>>,
+  basis: MemoryLookupBasis,
+  nowAt: number,
+): string | undefined {
+  if (basis.kind !== 'source-fragment') return undefined;
+  const refs = [basis.originalRef, basis.sourceId].filter(
+    (value): value is string => value !== undefined && value.trim() !== '',
+  );
+  for (const raw of refs) {
+    const ref = raw.trim().replace(/^\s*\[|\]\s*$/gu, '');
+    const match = /^([EJL])(\d+)$/iu.exec(ref);
+    if (match === null) continue;
+    const prefix = match[1]!.toUpperCase();
+    const seq = Number(match[2]);
+    if (prefix === 'E') {
+      const episode = memory.episodes.find((entry) => entry.seq === seq);
+      if (episode === undefined || !recordVisibleAt(episode, nowAt)) continue;
+      const text = episode.text.trim() !== '' ? episode.text : episode.acts.join('；');
+      if (text.trim() !== '') return text;
+    }
+    if (prefix === 'J') {
+      const jot = memory.jots.find((entry) => entry.seq === seq);
+      if (jot === undefined || !recordVisibleAt(jot, nowAt)) continue;
+      if (jot.text.trim() !== '') return jot.text;
+    }
+    if (prefix === 'L') {
+      const milestone = lifeSpineOfContext(context).find((entry) => entry.seq === seq);
+      if (
+        milestone !== undefined &&
+        (milestone.learnedAt ?? milestone.occurredAt) <= nowAt &&
+        milestone.text.trim() !== ''
+      )
+        return milestone.text;
+    }
+  }
+  return undefined;
+}
+
+/** Display label for exact E/J dereference, keeping legacy recall's `at` wording when known. */
+function originalFragmentAtLabel(
+  memory: WorkingMemory,
+  basis: MemoryLookupBasis,
+  nowAt: number,
+): string | undefined {
+  if (basis.kind !== 'source-fragment') return undefined;
+  for (const raw of [basis.originalRef, basis.sourceId]) {
+    if (raw === undefined || raw.trim() === '') continue;
+    const ref = raw.trim().replace(/^\s*\[|\]\s*$/gu, '');
+    const match = /^([EJ])(\d+)$/iu.exec(ref);
+    if (match === null) continue;
+    const prefix = match[1]!.toUpperCase();
+    const seq = Number(match[2]);
+    const record =
+      prefix === 'E'
+        ? memory.episodes.find((entry) => entry.seq === seq)
+        : memory.jots.find((entry) => entry.seq === seq);
+    if (record === undefined || !recordVisibleAt(record, nowAt)) continue;
+    if (record.atLabel !== undefined && record.atLabel.trim() !== '') return record.atLabel;
+  }
+  return undefined;
+}
+
 function matchesResolved(
   about: JotAbout | undefined,
   personIds: readonly string[],
@@ -350,11 +590,32 @@ export function createResidentMemorySession(input: {
   readonly turnId: string;
   /** `resident-associative-recall-v1`: enables the extended experience lookup fields. */
   readonly associativeRecall?: boolean;
+  /**
+   * `resident-experience-graph` (phase 1): route active `recall` through the shared `MemoryGraph`
+   * voluntary port instead of scanning the frozen snapshot. Default off keeps the legacy path
+   * byte-identical; spontaneous surfacing is a separate switch and is not needed here.
+   */
+  readonly experienceGraph?: boolean;
+  /** Shared graph port used when `experienceGraph` is on (absent means the empty no-op graph). */
+  readonly memoryGraph?: MemoryGraph;
+  /** Frozen wake coordinates for graph queries; derived from context/memory when omitted. */
+  readonly wakeSnapshot?: MemoryWakeSnapshot;
+  /** Optional original-detail resolver for lookup bases outside the private snapshot. */
+  readonly recallDetailLookup?: ResidentRecallDetailLookup;
 }): ResidentMemorySession {
   // Freeze both the context-derived rosters and the memory at wake start: nothing written during
   // this wake changes what this wake sees.
   const context = input.context;
   const snapshot = input.memory;
+  const graphRecallOn = input.experienceGraph === true;
+  const graphWakeSnapshot = graphRecallOn
+    ? derivedWakeSnapshot({
+        context,
+        memory: snapshot,
+        turnId: input.turnId,
+        ...(input.wakeSnapshot === undefined ? {} : { wakeSnapshot: input.wakeSnapshot }),
+      })
+    : undefined;
   const roster = townRoster(context);
   const places = placesInContext(context);
   const nowAt = atOf(context);
@@ -619,7 +880,363 @@ export function createResidentMemorySession(input: {
   };
   const dayLengthMs = dayLengthMsOf();
 
+  const recallViaGraph = (
+    args: Readonly<Record<string, unknown>>,
+    graphSnapshot: MemoryWakeSnapshot,
+  ): ResidentAgentToolOutcome => {
+    const query = str(args.query);
+    const personRaw = str(args.person);
+    const placeRaw = str(args.place);
+    const aboutRaw = str(args.about);
+    // `resident-experience-graph` owns the extended active lookup fields even when the separate
+    // spontaneous-surfacing switch (`associativeRecall`) is off.
+    const goodsRaw = str(args.goods);
+    const categoryRaw = str(args.category);
+    const subcategoryRaw = str(args.subcategory);
+    const experienceRaw = str(args.experience);
+    const timeRaw = str(args.time);
+    const activityRaw = str(args.activity);
+    const extendedArgs =
+      goodsRaw !== undefined ||
+      categoryRaw !== undefined ||
+      subcategoryRaw !== undefined ||
+      experienceRaw !== undefined ||
+      timeRaw !== undefined ||
+      activityRaw !== undefined;
+    const fromMs = finiteNumber(args.fromMs);
+    const toMs = finiteNumber(args.toMs);
+    const fromDay = finiteNumber(args.fromDay);
+    const toDay = finiteNumber(args.toDay);
+    const provenanceRaw = str(args.provenance);
+    const includeLifeSpineArg = args.includeLifeSpine;
+    const includeLifeSpine = includeLifeSpineArg !== false;
+    const refRaw = str(args.ref) ?? str(args.reference);
+    const correctionFlag =
+      args.correction === true || args.corrections === true || args.includeCorrections === true;
+    const correctionRequested =
+      correctionFlag || (query !== undefined && CORRECTION_QUERY_TEXT.test(query));
+    // The contract has no separate ref field: a direct original-reference lookup compiles to
+    // `about` (the existing record/agreement reference lookup) and keeps `text` for words.
+    const aboutQuery = aboutRaw ?? refRaw;
+    const hasNewArgs =
+      fromMs !== undefined ||
+      toMs !== undefined ||
+      fromDay !== undefined ||
+      toDay !== undefined ||
+      provenanceRaw !== undefined ||
+      includeLifeSpineArg !== undefined ||
+      extendedArgs ||
+      refRaw !== undefined ||
+      correctionFlag;
+    if (
+      provenanceRaw !== undefined &&
+      !(MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
+    )
+      return {
+        capability: 'memory.recall',
+        ok: false,
+        content: JSON.stringify({
+          ok: false,
+          error: 'recall: provenance must be witnessed, told, hearsay or guess',
+        }),
+      };
+
+    const rawQueryWords = query === undefined ? [] : queryTerms(query);
+    const substantiveQueryWords = rawQueryWords.filter((word) => !isGenericTimeWord(word));
+    const genericTimeQuery =
+      query !== undefined && rawQueryWords.length > 0 && substantiveQueryWords.length === 0;
+    const browse =
+      query === undefined &&
+      personRaw === undefined &&
+      placeRaw === undefined &&
+      aboutRaw === undefined &&
+      !extendedArgs &&
+      !hasNewArgs;
+    const overview = (browse || genericTimeQuery) && !correctionRequested;
+    const textParts = overview ? [] : [...substantiveQueryWords];
+    if (
+      !overview &&
+      refRaw !== undefined &&
+      aboutRaw !== undefined &&
+      !textParts.some((term) => term.toLowerCase() === refRaw.toLowerCase())
+    )
+      textParts.push(refRaw);
+    // Correction cues widen historical visibility through graph `provenance: 'correction'`;
+    // they are not subject keywords to AND/OR against record text.
+    const queryTermsForGraph = correctionRequested
+      ? textParts.filter((term) => !CORRECTION_QUERY_TEXT.test(term))
+      : textParts;
+    const fromAt = fromMs ?? (fromDay === undefined ? undefined : (fromDay - 1) * dayLengthMs);
+    const toAt = toMs ?? (toDay === undefined ? undefined : toDay * dayLengthMs);
+    const offsetRaw = finiteNumber(args.offset);
+    const offset =
+      offsetRaw !== undefined && Number.isInteger(offsetRaw) && offsetRaw > 0 ? offsetRaw : 0;
+    const limitRaw = finiteNumber(args.limit);
+    const DEFAULT_GRAPH_PAGE = 5;
+    const limit =
+      limitRaw !== undefined && Number.isInteger(limitRaw) && limitRaw > 0
+        ? limitRaw
+        : DEFAULT_GRAPH_PAGE;
+    // Active recall's legacy upper bounds are exclusive (`at < toAt`); the production graph
+    // compares `toMs` inclusively (`occurredAt <= toMs`). For integer simulation instants,
+    // `ceil(toAt) - 1` is the exact largest accepted millisecond. Day arguments are converted
+    // here with the wake clock's day length, so a town's calendar policy is not bypassed.
+    const graphToMs = toAt === undefined ? undefined : Math.ceil(toAt) - 1;
+    const graphProvenance = correctionRequested
+      ? 'correction'
+      : provenanceRaw === 'witnessed'
+        ? 'firsthand'
+        : provenanceRaw;
+
+    const baseRequest = {
+      snapshot: graphSnapshot,
+      lane: 'voluntary' as const,
+      ...(personRaw === undefined ? {} : { person: personRaw }),
+      ...(placeRaw === undefined ? {} : { place: placeRaw }),
+      ...(aboutQuery === undefined ? {} : { about: aboutQuery }),
+      ...(goodsRaw === undefined ? {} : { goods: goodsRaw }),
+      ...(categoryRaw === undefined ? {} : { category: categoryRaw }),
+      ...(subcategoryRaw === undefined ? {} : { subcategory: subcategoryRaw }),
+      ...(experienceRaw === undefined ? {} : { experience: experienceRaw }),
+      ...(timeRaw === undefined ? {} : { time: timeRaw }),
+      ...(activityRaw === undefined ? {} : { activity: activityRaw }),
+      ...(graphProvenance === undefined ? {} : { provenance: graphProvenance }),
+      ...(fromAt === undefined ? {} : { fromMs: fromAt }),
+      ...(graphToMs === undefined ? {} : { toMs: graphToMs }),
+    };
+    const graph = input.memoryGraph;
+
+    const detailFor = (
+      candidate: MemoryGraphCandidate,
+    ):
+      | { readonly access: 'full'; readonly text: string }
+      | { readonly access: 'summary-only'; readonly note: string } => {
+      const basis = candidate.lookupBasis;
+      const exact = originalFragmentText(snapshot, context, basis, graphSnapshot.simTime);
+      if (exact !== undefined) return { access: 'full', text: exact };
+      if (basis.kind !== 'none') {
+        const resolved = input.recallDetailLookup?.({
+          candidate,
+          lookupBasis: basis,
+          snapshot: graphSnapshot,
+        });
+        if (resolved?.access === 'full' && resolved.originalText.trim() !== '')
+          return { access: 'full', text: resolved.originalText };
+        if (resolved !== undefined && resolved.access !== 'full') {
+          const reason = resolved.reason;
+          const note = reason === undefined || reason === '' ? '只剩摘要' : `只剩摘要（${reason}）`;
+          return { access: 'summary-only', note };
+        }
+      }
+      if (basis.kind === 'none') {
+        const reason = basis.reason.trim();
+        return {
+          access: 'summary-only',
+          note: reason === '' ? '只剩摘要' : `只剩摘要（${reason}）`,
+        };
+      }
+      if (basis.kind === 'source-fragment')
+        return { access: 'summary-only', note: '只剩摘要（原始片段不可用）' };
+      if (basis.kind === 'authorized-fact-detail' || basis.kind === 'world-record')
+        return { access: 'summary-only', note: '只剩摘要（当时没有收到原文）' };
+      return { access: 'summary-only', note: '只剩摘要' };
+    };
+
+    const mapCandidate = (candidate: MemoryGraphCandidate): Record<string, unknown> => {
+      const basis = candidate.lookupBasis;
+      const sourceKey = candidate.sourceKey;
+      const detail = detailFor(candidate);
+      const atLabel = originalFragmentAtLabel(snapshot, basis, graphSnapshot.simTime);
+      const provenance = candidateLegacyProvenance(candidate);
+      const cueSuperseded =
+        candidate.cue?.kind === 'correction' &&
+        candidate.cue.value !== undefined &&
+        /superseded|过时|旧版本/iu.test(candidate.cue.value)
+          ? candidate.cue.value
+          : undefined;
+      const fragmentMeta = sourceFragmentSupersession(snapshot, basis);
+      const supersededCue = cueSuperseded ?? fragmentMeta?.supersededBy;
+      const stale =
+        supersededCue !== undefined ||
+        fragmentMeta?.revisedAt !== undefined ||
+        (candidate.validUntil !== undefined && candidate.validUntil <= graphSnapshot.simTime)
+          ? staleNote({
+              ...(supersededCue === undefined ? {} : { supersededBy: supersededCue }),
+              ...(fragmentMeta?.revisedAt === undefined
+                ? {}
+                : { revisedAt: fragmentMeta.revisedAt }),
+              ...(candidate.validUntil === undefined ? {} : { validUntil: candidate.validUntil }),
+              now: graphSnapshot.simTime,
+              dayLengthMs,
+            })
+          : '';
+      return {
+        kind: legacyKindOfSourceType(sourceKey.sourceType),
+        ref: lookupRefOfBasis(basis, sourceKey.sourceId),
+        sourceType: sourceKey.sourceType,
+        sourceKey,
+        role: candidate.role,
+        nature: candidate.nature,
+        summary: candidate.summary,
+        text: detail.access === 'full' ? detail.text : candidate.summary,
+        at: atLabel ?? candidate.occurredAt,
+        ...(atLabel === undefined ? {} : { atLabel }),
+        occurredAt: candidate.occurredAt,
+        learnedAt: candidate.learnedAt ?? candidate.occurredAt,
+        ...(candidate.validFrom === undefined ? {} : { validFrom: candidate.validFrom }),
+        ...(candidate.validUntil === undefined ? {} : { validUntil: candidate.validUntil }),
+        provenance,
+        provenanceLabel: provenanceTag(provenance),
+        ...(stale === '' ? {} : { stale }),
+        lookupBasis: basis,
+        detailAccess: detail.access,
+        ...(detail.access === 'full' ? { originalText: detail.text } : { detailNote: detail.note }),
+        ...(candidate.cue === undefined ? {} : { cue: candidate.cue }),
+        ...(candidate.familiarity === undefined ? {} : { familiarity: candidate.familiarity }),
+      };
+    };
+
+    const matchesAdapterFilters = (candidate: MemoryGraphCandidate): boolean => {
+      if (fromAt !== undefined && candidate.occurredAt < fromAt) return false;
+      if (toAt !== undefined && candidate.occurredAt >= toAt) return false;
+      if (provenanceRaw !== undefined && candidateLegacyProvenance(candidate) !== provenanceRaw)
+        return false;
+      if (!includeLifeSpine && candidate.sourceKey.sourceType === 'life-node') return false;
+      if (correctionRequested && queryTermsForGraph.length === 0) {
+        const meta = sourceFragmentSupersession(snapshot, candidate.lookupBasis);
+        const isCorrection =
+          candidate.cue?.kind === 'correction' ||
+          CORRECTION_QUERY_TEXT.test(candidate.summary) ||
+          meta?.supersededBy !== undefined;
+        if (!isCorrection) return false;
+      }
+      return true;
+    };
+
+    const fetchGraphPages = (request: MemoryGraphQuery): MemoryGraphCandidate[] => {
+      const all: MemoryGraphCandidate[] = [];
+      let cursor = 0;
+      const seen = new Set<string>();
+      for (let guard = 0; guard < 100_000; guard++) {
+        const chunk: MemoryGraphQueryResult = queryMemoryGraph(graph, {
+          ...request,
+          offset: cursor,
+          limit: 200,
+        });
+        for (const candidate of chunk.items) {
+          const identity = candidateIdentity(candidate);
+          if (seen.has(identity)) continue;
+          seen.add(identity);
+          all.push(candidate);
+        }
+        if (chunk.remaining <= 0 || chunk.items.length === 0) break;
+        const next = chunk.nextOffset ?? cursor + chunk.items.length;
+        if (next <= cursor) break;
+        cursor = next;
+      }
+      return all;
+    };
+
+    const pageFromFullSet = (
+      all: readonly MemoryGraphCandidate[],
+    ): {
+      readonly pageCandidates: readonly MemoryGraphCandidate[];
+      readonly total: number;
+      readonly remaining: number;
+      readonly nextOffset: number | undefined;
+    } => {
+      const sorted = [...all].sort(compareGraphCandidates);
+      const page = sorted.slice(offset, offset + limit);
+      const left = Math.max(0, sorted.length - offset - page.length);
+      return {
+        pageCandidates: page,
+        total: sorted.length,
+        remaining: left,
+        nextOffset: left > 0 && page.length > 0 ? offset + page.length : undefined,
+      };
+    };
+
+    // The production graph requires every token in `text` (AND). Legacy active recall splits
+    // Chinese multi-word queries and admits partial coverage (any substantive term), so compile
+    // each term as its own graph query, then merge/dedupe in the graph's stable order. The same
+    // read-only full-set path handles adapter-side provenance/day filtering and life-spine
+    // exclusion, all without touching the raw log.
+    const needsFullFetch =
+      queryTermsForGraph.length > 1 ||
+      !includeLifeSpine ||
+      provenanceRaw !== undefined ||
+      (correctionRequested && queryTermsForGraph.length === 0);
+
+    let pageCandidates: readonly MemoryGraphCandidate[];
+    let total: number;
+    let remaining: number;
+    let nextOffset: number | undefined;
+    if (needsFullFetch) {
+      const merged: MemoryGraphCandidate[] = [];
+      const seen = new Set<string>();
+      const terms: readonly (string | undefined)[] =
+        queryTermsForGraph.length === 0 ? [undefined] : queryTermsForGraph;
+      for (const term of terms) {
+        const candidates = fetchGraphPages({
+          ...baseRequest,
+          ...(term === undefined ? {} : { text: term }),
+        });
+        for (const candidate of candidates) {
+          if (!matchesAdapterFilters(candidate)) continue;
+          const identity = candidateIdentity(candidate);
+          if (seen.has(identity)) continue;
+          seen.add(identity);
+          merged.push(candidate);
+        }
+      }
+      const paged = pageFromFullSet(merged);
+      pageCandidates = paged.pageCandidates;
+      total = paged.total;
+      remaining = paged.remaining;
+      nextOffset = paged.nextOffset;
+    } else {
+      const request: MemoryGraphQuery = {
+        ...baseRequest,
+        ...(queryTermsForGraph[0] === undefined ? {} : { text: queryTermsForGraph[0] }),
+        offset,
+        limit,
+      };
+      const result = queryMemoryGraph(graph, request);
+      pageCandidates = result.items;
+      remaining = Math.max(0, result.remaining);
+      total = offset + pageCandidates.length + remaining;
+      const graphNext = result.nextOffset;
+      nextOffset =
+        remaining > 0 && pageCandidates.length > 0
+          ? graphNext !== undefined && graphNext > offset
+            ? graphNext
+            : offset + pageCandidates.length
+          : undefined;
+    }
+    const items = pageCandidates.map(mapCandidate);
+    const hint = overview
+      ? extendedArgs
+        ? '可再按人、地点、商品、时间、活动或关键词细查（person / place / goods / time / activity / query）'
+        : '可再按人、地点或关键词细查（person / place / query）'
+      : undefined;
+    const content = JSON.stringify({
+      ok: true,
+      items,
+      total,
+      returned: items.length,
+      ...(remaining > 0 ? { more: remaining } : {}),
+      remaining,
+      ...(nextOffset === undefined ? {} : { nextOffset }),
+      offset,
+      limit,
+      ...(hint === undefined ? {} : { hint }),
+    });
+    return { capability: 'memory.recall', ok: true, content };
+  };
+
   const recall = (args: Readonly<Record<string, unknown>>): ResidentAgentToolOutcome => {
+    if (graphRecallOn && graphWakeSnapshot !== undefined)
+      return recallViaGraph(args, graphWakeSnapshot);
     const query = str(args.query);
     const personRaw = str(args.person);
     const placeRaw = str(args.place);

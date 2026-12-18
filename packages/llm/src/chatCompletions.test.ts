@@ -6,6 +6,7 @@ import {
   endedAtOutputLimit,
   type ChatCompletionRequest,
 } from './chatCompletions';
+import { createModelGateway, type ModelGateway } from './modelGateway';
 
 type Call = { url: string; init: RequestInit };
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -313,6 +314,73 @@ describe('chat completions client', () => {
     setTimeout(() => controller.abort(new Error('turn-timeout')), 20);
     await expect(pending).rejects.toThrow('turn-timeout');
     expect(calls).toHaveLength(1);
+  });
+
+  test('an abort right after a gateway slot is acquired sends nothing and returns the slot', async () => {
+    const controller = new AbortController();
+    const real = createModelGateway({ maxConcurrent: 1 });
+    const gateway: ModelGateway = {
+      ...real,
+      acquire: async (admission, signal) => {
+        const lease = await real.acquire(admission, signal);
+        controller.abort('run-stopped');
+        return lease;
+      },
+    };
+    let calls = 0;
+    const instance = createChatCompletionClient({
+      endpoint: 'https://llm.example.test/v1',
+      gateway,
+      fetch: () => {
+        calls++;
+        return Promise.resolve(reply({ content: 'late' }));
+      },
+    });
+    await expect(instance.complete({ ...request, signal: controller.signal })).rejects.toBe(
+      'run-stopped',
+    );
+    expect(calls).toBe(0);
+    expect(real.snapshot().inFlight).toBe(0);
+  });
+
+  test('an abort while waiting for a hedge sends no second request and releases the first slot', async () => {
+    const controller = new AbortController();
+    const real = createModelGateway({
+      maxConcurrent: 2,
+      hedge: { quantile: 0.5, minSamples: 2 },
+    });
+    for (let i = 0; i < 2; i++)
+      (await real.acquire()).release({ latencyMs: 20, overloaded: false });
+    const gateway: ModelGateway = {
+      ...real,
+      hedgeAfterMs: () => {
+        controller.abort('run-stopped');
+        return 1;
+      },
+    };
+    let calls = 0;
+    const instance = createChatCompletionClient({
+      endpoint: 'https://llm.example.test/v1',
+      gateway,
+      fetch: (_url, init) => {
+        calls++;
+        if (calls === 1)
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => setTimeout(() => reject(new Error('aborted')), 5),
+              { once: true },
+            );
+          });
+        return Promise.resolve(reply({ content: 'hedged' }));
+      },
+    });
+    await expect(instance.complete({ ...request, signal: controller.signal })).rejects.toBe(
+      'run-stopped',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toBe(1);
+    expect(real.snapshot().inFlight).toBe(0);
   });
 
   test('a configured session header carries the request session ID; without either it is not sent', async () => {

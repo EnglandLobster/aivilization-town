@@ -634,6 +634,87 @@ test('sleep schedules consolidation in the background on the shared prefix, poll
   expect(trace.memory?.consolidation).toEqual({ scheduled: true, sleeping: true });
 });
 
+test('a stopped background consolidation sends no retry or new request and leaves the log untouched', async () => {
+  const tooLong = '长'.repeat(CONSOLIDATION_SELF_CHARS + 1);
+  const overReply = [
+    '## 我',
+    `新增：${tooLong}`,
+    '## 人',
+    '（无）',
+    '## 门道',
+    '（无）',
+    '## 心事',
+    '（无）',
+  ].join('\n');
+  const dir = directory();
+  const controller = new AbortController();
+  const seenSignals: (AbortSignal | undefined)[] = [];
+  let requests = 0;
+  const client: ChatCompletionClient = {
+    url: 'https://llm.example.test/v1/chat/completions',
+    complete: (request) => {
+      requests++;
+      seenSignals.push(request.signal);
+      controller.abort('run-stopped');
+      return Promise.resolve({
+        model: 'small',
+        message: { role: 'assistant', content: overReply },
+        finishReason: 'stop',
+        attempts: 1,
+      });
+    },
+  };
+  scheduleConsolidation({
+    directory: dir,
+    client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-stopped',
+    context: {},
+    memory: loadWorkingMemory(dir),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => id,
+    roster,
+    signal: controller.signal,
+  });
+  await waitForPendingConsolidations();
+  expect(requests).toBe(1);
+  expect(seenSignals[0]).toBe(controller.signal);
+  expect(readMemoryLog(dir).events).toHaveLength(0);
+
+  // A signal already aborted before scheduling sends nothing either.
+  const dir2 = directory();
+  let calls = 0;
+  scheduleConsolidation({
+    directory: dir2,
+    client: {
+      url: 'https://llm.example.test/v1/chat/completions',
+      complete: () => {
+        calls++;
+        return Promise.reject(new Error('must-not-request'));
+      },
+    },
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [],
+    promptVersion: 'p',
+    turnId: 'turn-stopped-before',
+    context: {},
+    memory: loadWorkingMemory(dir2),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => id,
+    roster,
+    signal: controller.signal,
+  });
+  await waitForPendingConsolidations();
+  expect(calls).toBe(0);
+  expect(readMemoryLog(dir2).events).toHaveLength(0);
+});
+
 test('an over-limit consolidation answer is asked to merge once, then kept or rejected without touching old blocks', async () => {
   const dir = directory();
   const tooLong = '长'.repeat(CONSOLIDATION_SELF_CHARS + 1);

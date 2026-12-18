@@ -272,6 +272,9 @@ export function createChatCompletionClient(
         let overloaded = false;
         let settled = false;
         try {
+          // A caller abort that arrived after the slot was taken or while scheduling the send
+          // sends no request and gives the slot back untouched.
+          request.signal?.throwIfAborted();
           const signals = [
             abort,
             ...(config.timeoutMs === undefined ? [] : [AbortSignal.timeout(config.timeoutMs)]),
@@ -343,6 +346,11 @@ export function createChatCompletionClient(
       const attemptOnce = async (): Promise<Sent> => {
         const gateway = config.gateway;
         const lease = await gateway?.acquire(request.admission, request.signal);
+        const signal = request.signal;
+        if (signal !== undefined && signal.aborted) {
+          lease?.release();
+          signal.throwIfAborted();
+        }
         const controllers: AbortController[] = [];
         const start = (held: GatewayLease | undefined) => {
           const controller = new AbortController();
@@ -364,6 +372,9 @@ export function createChatCompletionClient(
         try {
           const first = await Promise.race([primary, due]);
           if (first !== 'hedge') return first;
+          // The stop may have arrived while the hedge timer was pending: do not start a second
+          // request for an already-aborted call.
+          request.signal?.throwIfAborted();
           const extra = gateway.tryAcquireHedge();
           if (extra === undefined) return await primary;
           const sends = [primary, start(extra)];

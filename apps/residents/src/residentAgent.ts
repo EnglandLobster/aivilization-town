@@ -884,6 +884,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             system,
             tools: toolsStatic,
             promptVersion,
+            signal: input.signal,
           },
         });
         memoryAfter = recorded.state;

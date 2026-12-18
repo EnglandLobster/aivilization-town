@@ -469,6 +469,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             dayLengthMs,
             nameOf,
             roster: rosterOf(after, townRoster(context)),
+            signal: input.signal,
           });
         }
         if (

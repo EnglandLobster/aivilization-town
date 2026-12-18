@@ -582,7 +582,14 @@ export async function runResidentOpportunities(
                 free,
               );
             }
-            for (const actorId of actorIds) start(actorId, plan.due);
+            // A batch of due residents runs as separate turns, each committing a journal entry and
+            // building its context synchronously. Yield between starts so a pending stop signal is
+            // handled before the next wake, and never begin another turn once the run stopped.
+            for (const actorId of actorIds) {
+              await yieldToEventLoop();
+              if (stopped()) break;
+              start(actorId, plan.due);
+            }
           } else if (plan.kind === 'advance') {
             await advance(plan.deltaMs);
             continue;

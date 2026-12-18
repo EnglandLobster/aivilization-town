@@ -14,6 +14,7 @@ import {
   describeBrainRouting,
   resolveBrainRouting,
 } from '../brainRouting';
+import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import { runMigrantLightSessions } from '../migrantSessions';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
@@ -226,16 +227,34 @@ export const runCommand: OperatorCommand = {
     });
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
-    const { runtime, credentials } = openOperatorRuntime(
-      root,
-      undefined,
-      wakeStepGuardrail === undefined ? undefined : { wakeStepGuardrail },
-    );
+    const controller = new AbortController();
+    const stop = () => controller.abort('run-stopped');
+    const removeStop = () => {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    };
+    // Registered before the town opens: a stop during startup leaves the journal consistent and
+    // the run starts no wake or model request.
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    let opened: ReturnType<typeof openOperatorRuntime>;
+    try {
+      opened = openOperatorRuntime(
+        root,
+        undefined,
+        wakeStepGuardrail === undefined ? undefined : { wakeStepGuardrail },
+      );
+    } catch (error) {
+      removeStop();
+      throw error;
+    }
+    const { runtime, credentials } = opened;
     // A generation-2 town runs with memory-continuity-v1 unless the run says otherwise.
     const config = withTownMemoryDefault(resolved, runtime.manifest);
     if (routing !== undefined) {
       if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
         runtime.close();
+        removeStop();
         throw new Error('--brain-tiers needs a town founded with heterogeneous-brain-v1');
       }
       // The run's own record (AC7), beside the report; never town data.
@@ -247,12 +266,9 @@ export const runCommand: OperatorCommand = {
     }
     const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
       runtime.close();
+      removeStop();
       throw error;
     });
-    const controller = new AbortController();
-    const stop = () => controller.abort('run-stopped');
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
     let wakeLocalityStats: WakeLocalityStats | undefined;
     try {
       const turnCount = integer(values.turns, 1, 1000);
@@ -344,10 +360,12 @@ export const runCommand: OperatorCommand = {
       )
         process.exitCode = 1;
     } finally {
-      process.off('SIGINT', stop);
-      process.off('SIGTERM', stop);
+      removeStop();
       try {
         await server.close();
+        // A stopped run aborts background consolidations through the same signal; wait for them
+        // to settle before the report and runtime close.
+        await waitForPendingConsolidations();
         mkdirSync(root, { recursive: true, mode: 0o700 });
         const report = residentReport(runtime);
         if (values.mode === 'verification' || values.mode === 'apps-verification') {

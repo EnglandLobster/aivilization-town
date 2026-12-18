@@ -81,6 +81,8 @@ export type MemoryWakeRecord = {
     readonly system: string;
     readonly tools: readonly ChatTool[];
     readonly promptVersion: string;
+    /** The wake/run signal; a stop aborts background work instead of starting or retrying it. */
+    readonly signal?: AbortSignal;
   };
 };
 
@@ -659,6 +661,7 @@ const memoryV2Hook: ResidentMemoryHook = {
         dayLengthMs,
         nameOf,
         roster: rosterOf(state, people),
+        ...(background.signal === undefined ? {} : { signal: background.signal }),
       });
     }
     return { trace, state, episodeSeq: episode.seq };

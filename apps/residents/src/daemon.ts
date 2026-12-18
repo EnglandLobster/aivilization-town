@@ -1,6 +1,7 @@
 import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
 import type { BrainLayerProvider, MoneyFlowProvider } from './observer/live';
 import { loadResidentCredentials } from './credentials';
+import { waitForPendingConsolidations } from './memory/consolidationScheduler';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   MAX_RESIDENT_CONCURRENCY,
@@ -180,6 +181,7 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
           try {
             await server.close();
           } finally {
+            await waitForPendingConsolidations();
             runtime.close();
           }
         }

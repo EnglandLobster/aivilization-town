@@ -72,11 +72,15 @@ export function scheduleConsolidation(input: {
   readonly dayLengthMs: number;
   readonly nameOf: (id: string) => string;
   readonly roster: ReadonlyMap<string, string>;
+  /** The run/wake signal: once aborted, no further request, retry or log entry. */
+  readonly signal?: AbortSignal;
 }): void {
+  if (input.signal?.aborted) return;
   if (consolidatingDirectories.has(input.directory)) return;
   consolidatingDirectories.add(input.directory);
   const run = async (): Promise<void> => {
     try {
+      input.signal?.throwIfAborted();
       const memory = input.memory;
       const request = consolidationRequest({
         memory,
@@ -105,6 +109,7 @@ export function scheduleConsolidation(input: {
         dayLengthMs: input.dayLengthMs,
       });
       for (;;) {
+        input.signal?.throwIfAborted();
         const messages: ChatMessage[] = [
           { role: 'system', content: input.system },
           { role: 'user', content: extra === '' ? request : `${request}\n\n${extra}` },
@@ -115,7 +120,9 @@ export function scheduleConsolidation(input: {
           tools: [...input.tools],
           toolChoice: 'none',
           admission: { priority: 'background' },
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
         });
+        input.signal?.throwIfAborted();
         reply = response.message.content ?? '';
         parsed = applyConsolidationReply(reply, {
           ...(previous === undefined ? {} : { previous }),
@@ -150,6 +157,7 @@ export function scheduleConsolidation(input: {
         }
         break;
       }
+      input.signal?.throwIfAborted();
       const base = {
         type: 'consolidation' as const,
         turnId: input.turnId,
@@ -185,8 +193,8 @@ export function scheduleConsolidation(input: {
         });
       }
     } catch {
-      // A failed background consolidation is not the wake's failure: old blocks stay and the next
-      // sleep or 24-hour trigger tries again. The log is untouched.
+      // A failed or stopped background consolidation is not the wake's failure: old blocks stay
+      // and the next sleep or 24-hour trigger tries again. The log is untouched.
     } finally {
       consolidatingDirectories.delete(input.directory);
     }

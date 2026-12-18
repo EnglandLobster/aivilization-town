@@ -994,3 +994,114 @@ test('recall({ person }) returns that peer’s compact objective PeerFactLedger 
   });
   expect(JSON.parse(oldSession.recall({ person: '王二' }).content)).not.toHaveProperty('peerFacts');
 });
+
+test('resident-associative-recall extended recall finds goods/category/time/activity only when gated', () => {
+  const dir = directory();
+  const memory = projectWorkingMemory([
+    episode(1, 100_000, '冬天圣诞节下雪，走路去白鹭咖啡馆，第一次喝黄油拿铁。', [], {
+      places: ['bai-lu'],
+    }),
+    episode(2, 110_000, '在集市买了大米和蔬菜。', [], { places: ['market'] }),
+  ]);
+  const associativeContext = context({
+    associativeRecall: {
+      version: 'resident-associative-recall-v1',
+      variant: 'facts',
+      scene: {
+        at: 120_600_000,
+        place: { id: 'bai-lu', name: '白鹭咖啡馆' },
+        weather: 'snowy',
+        activity: 'walking',
+      },
+      goodsCatalog: [{ name: '黄油拿铁', category: 'food', subcategory: 'meal' }],
+    },
+  });
+  const on = createResidentMemorySession({
+    directory: dir,
+    context: associativeContext,
+    memory,
+    turnId: 't-on',
+    associativeRecall: true,
+  });
+  const refs = (args: Record<string, unknown>) => {
+    const parsed = JSON.parse(on.recall(args).content) as {
+      items: { ref?: string }[];
+    };
+    return parsed.items.map((item) => item.ref);
+  };
+  expect(refs({ goods: '黄油拿铁' })).toContain('E1');
+  expect(refs({ category: '食物' })).toContain('E1');
+  expect(refs({ subcategory: 'meal' })).toContain('E1');
+  expect(refs({ time: '冬天' })).toContain('E1');
+  expect(refs({ activity: '走路' })).toContain('E1');
+  expect(refs({ goods: '黄油拿铁' })).not.toContain('E2');
+  // The extended args include place-qualified metadata and a hint on empty/overview calls only
+  // through the gated variant; the read-only log stays untouched.
+  expect(readMemoryLog(dir).events).toHaveLength(0);
+
+  const off = createResidentMemorySession({
+    directory: dir,
+    context: associativeContext,
+    memory,
+    turnId: 't-off',
+  });
+  const plain = JSON.parse(off.recall({ goods: '黄油拿铁' }).content) as {
+    items: unknown[];
+  };
+  // Switch off: the old recall path ignores the new fields and falls back to its old overview.
+  expect(plain.items.length).toBeLessThanOrEqual(5);
+  expect(plain.items.length).toBeGreaterThan(0);
+});
+
+test('scenario 8: a resident actively queries a debt through recall (not only spontaneous snippets)', () => {
+  const dir = directory();
+  const debt = jot(1, 260_000, '我欠王二 30 元茶钱，约定明天还。', {
+    when: '明天 8:00',
+    people: ['r2'],
+    about: { kind: 'person', id: 'r2', name: '王二' },
+  });
+  const memory = projectWorkingMemory([
+    episode(1, 100_000, '在茶馆和王二喝茶，茶钱先说欠着。', ['r2'], {
+      places: ['county-teahouse'],
+    }),
+    debt,
+  ]);
+  const associativeContext = context({
+    stakes: {
+      version: 'stake-relations-v1',
+      lines: [{ text: '你欠 王二（r2） 30 元：茶钱' }],
+    },
+    associativeRecall: {
+      version: 'resident-associative-recall-v1',
+      variant: 'facts',
+      scene: {
+        at: 120_600_000,
+        place: { id: 'county-teahouse', name: '茶馆' },
+        people: ['r2'],
+        attention: {
+          activityStage: 'walking',
+          items: [{ kind: 'other', text: '王二提醒茶钱' }],
+        },
+      },
+    },
+  });
+  const session = createResidentMemorySession({
+    directory: dir,
+    context: associativeContext,
+    memory,
+    turnId: 't-debt',
+    associativeRecall: true,
+  });
+  const byPerson = JSON.parse(session.recall({ person: '王二', query: '欠' }).content) as {
+    ok: boolean;
+    items: { kind: string; text: string; ref?: string }[];
+  };
+  expect(byPerson.ok).toBe(true);
+  expect(byPerson.items.some((item) => item.text.includes('欠王二 30 元'))).toBe(true);
+  const byAbout = JSON.parse(session.recall({ about: '茶钱' }).content) as {
+    items: { text: string }[];
+  };
+  expect(byAbout.items.some((item) => item.text.includes('茶钱'))).toBe(true);
+  // Active query is read-only: it writes nothing back to memory or a trace.
+  expect(readMemoryLog(dir).events).toHaveLength(0);
+});

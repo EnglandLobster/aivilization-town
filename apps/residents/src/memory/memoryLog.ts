@@ -32,20 +32,14 @@ export function memoryLogPath(directory: string) {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function readMemoryLog(directory: string): {
+/** Parse memory-log lines into valid events; a torn line is skipped and counted. */
+export function parseMemoryLines(lines: readonly string[]): {
   readonly events: MemoryEvent[];
   readonly skipped: number;
 } {
-  let text: string;
-  try {
-    text = readFileSync(memoryLogPath(directory), 'utf8');
-  } catch (caught) {
-    if ((caught as NodeJS.ErrnoException).code === 'ENOENT') return { events: [], skipped: 0 };
-    throw caught;
-  }
   const events: MemoryEvent[] = [];
   let skipped = 0;
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     if (line.trim() === '') continue;
     try {
       const value: unknown = JSON.parse(line);
@@ -65,6 +59,20 @@ export function readMemoryLog(directory: string): {
     }
   }
   return { events, skipped };
+}
+
+export function readMemoryLog(directory: string): {
+  readonly events: MemoryEvent[];
+  readonly skipped: number;
+} {
+  let text: string;
+  try {
+    text = readFileSync(memoryLogPath(directory), 'utf8');
+  } catch (caught) {
+    if ((caught as NodeJS.ErrnoException).code === 'ENOENT') return { events: [], skipped: 0 };
+    throw caught;
+  }
+  return parseMemoryLines(text.split('\n'));
 }
 
 export function loadWorkingMemory(directory: string): WorkingMemory {

@@ -10,6 +10,8 @@
  * Rendering and recall always filter by `learnedAt`/`occurredAt <= now`.
  */
 
+import type { OpenSocietyCommit } from './types';
+
 export const LIFE_SPINE_CATEGORIES = [
   'employment',
   'enterprise',
@@ -713,6 +715,93 @@ function keysMatch(openKey: string, closeKey: string): boolean {
  * `invalidatedAt` only once that later fact itself has been learned, so an unlearned event never
  * leaks early.
  */
+
+/**
+ * The neutral source events one committed record contributes to the life spine, numbered from
+ * `firstSeq`. Shared by the runtime projection and read-only offline recomputation so both read
+ * the same committed facts with the same ids/times.
+ */
+export function lifeSpineSourceEventsOfCommit(
+  commit: OpenSocietyCommit,
+  firstSeq: number,
+): readonly LifeSpineSourceEvent[] {
+  const events: LifeSpineSourceEvent[] = [];
+  let seq = firstSeq;
+  const num = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  for (const event of commit.worldEvents ?? []) {
+    events.push({
+      eventId: String(event.id),
+      seq: seq++,
+      occurredAt: event.occurredAt ?? commit.at,
+      type: event.type,
+      payload: record(event.payload) ?? {},
+    });
+  }
+  for (const [index, event] of (commit.householdEvents ?? []).entries()) {
+    const payload = record(event) ?? {};
+    events.push({
+      eventId: `household:${commit.sequence}:${index}`,
+      seq: seq++,
+      occurredAt: num(payload.at) ?? commit.at,
+      type: event.type,
+      payload,
+    });
+  }
+  for (const [index, event] of (commit.agreementEvents ?? []).entries()) {
+    const payload = record(event) ?? {};
+    const obligation = record(payload.obligation);
+    const courtCase = record(payload.case);
+    const agreement = record(payload.agreement);
+    const occurredAt =
+      num(payload.at) ??
+      num(obligation?.defaultedAt) ??
+      num(obligation?.closedAt) ??
+      num(obligation?.createdAt) ??
+      num(courtCase?.ruledAt) ??
+      num(courtCase?.decidedAt) ??
+      num(courtCase?.filedAt) ??
+      num(courtCase?.openedAt) ??
+      num(agreement?.decidedAt) ??
+      num(agreement?.proposedAt) ??
+      commit.at;
+    events.push({
+      eventId: `agreement:${commit.sequence}:${index}`,
+      seq: seq++,
+      occurredAt,
+      type: event.type,
+      payload,
+    });
+  }
+  for (const [index, event] of (commit.collectiveEvents ?? []).entries()) {
+    const payload = record(event) ?? {};
+    events.push({
+      eventId: `collective:${commit.sequence}:${index}`,
+      seq: seq++,
+      occurredAt: commit.at,
+      type: event.type,
+      payload,
+    });
+  }
+  for (const [index, event] of (commit.informationEvents ?? []).entries()) {
+    const payload = record(event) ?? {};
+    const message = record(payload.message);
+    const doc = record(payload.document);
+    events.push({
+      eventId: `information:${commit.sequence}:${index}`,
+      seq: seq++,
+      occurredAt: num(message?.createdAt) ?? num(doc?.createdAt) ?? commit.at,
+      type: event.type,
+      payload,
+    });
+  }
+  return events;
+}
+
 export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
   const sorted = [...input.events].sort(
     (a, b) =>

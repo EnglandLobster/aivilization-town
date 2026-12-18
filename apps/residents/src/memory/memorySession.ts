@@ -35,6 +35,7 @@ import {
 } from './provenance';
 import { lifeSpineOfContext } from './lifeSpine';
 import { peerFactsOfContext, peerFactsPeerFor } from './peerFacts';
+import { associativeRecallMetadataTerms } from './associativeRecall';
 
 /**
  * resident-memory-v2's per-wake memory session. The dossier and `recall` read the snapshot frozen
@@ -347,6 +348,8 @@ export function createResidentMemorySession(input: {
   readonly context: Readonly<Record<string, unknown>>;
   readonly memory: WorkingMemory;
   readonly turnId: string;
+  /** `resident-associative-recall-v1`: enables the extended experience lookup fields. */
+  readonly associativeRecall?: boolean;
 }): ResidentMemorySession {
   // Freeze both the context-derived rosters and the memory at wake start: nothing written during
   // this wake changes what this wake sees.
@@ -621,6 +624,25 @@ export function createResidentMemorySession(input: {
     const personRaw = str(args.person);
     const placeRaw = str(args.place);
     const aboutRaw = str(args.about);
+    // Memory P1: place/goods/time/activity lookup reuses the existing recall tool name and
+    // result shape. Category/subcategory/experience/product are separate optional terms, never
+    // merged into a single "all goods" bucket; time/activity are plain terms matched against the
+    // resident's own experiences and metadata. Only the gated associative variant accepts them;
+    // with the switch off the old tool schema and behavior stay byte-identical.
+    const extendedOn = input.associativeRecall === true;
+    const goodsRaw = extendedOn ? str(args.goods) : undefined;
+    const categoryRaw = extendedOn ? str(args.category) : undefined;
+    const subcategoryRaw = extendedOn ? str(args.subcategory) : undefined;
+    const experienceRaw = extendedOn ? str(args.experience) : undefined;
+    const timeRaw = extendedOn ? str(args.time) : undefined;
+    const activityRaw = extendedOn ? str(args.activity) : undefined;
+    const extendedArgs =
+      goodsRaw !== undefined ||
+      categoryRaw !== undefined ||
+      subcategoryRaw !== undefined ||
+      experienceRaw !== undefined ||
+      timeRaw !== undefined ||
+      activityRaw !== undefined;
     const fromMs = finiteNumber(args.fromMs);
     const toMs = finiteNumber(args.toMs);
     const fromDay = finiteNumber(args.fromDay);
@@ -633,7 +655,8 @@ export function createResidentMemorySession(input: {
       fromDay !== undefined ||
       toDay !== undefined ||
       provenanceRaw !== undefined ||
-      includeLifeSpineArg !== undefined;
+      includeLifeSpineArg !== undefined ||
+      (extendedOn && extendedArgs);
     // A model may call recall with no arguments just to look over what it has recently kept.
     // That is a deterministic overview of the frozen snapshot (bounded to five), not an error;
     // optional filters still narrow the same snapshot when supplied.
@@ -642,6 +665,7 @@ export function createResidentMemorySession(input: {
       personRaw === undefined &&
       placeRaw === undefined &&
       aboutRaw === undefined &&
+      !extendedArgs &&
       !hasNewArgs;
     if (
       provenanceRaw !== undefined &&
@@ -660,6 +684,12 @@ export function createResidentMemorySession(input: {
       personRaw ?? '',
       placeRaw ?? '',
       aboutRaw ?? '',
+      goodsRaw ?? '',
+      categoryRaw ?? '',
+      subcategoryRaw ?? '',
+      experienceRaw ?? '',
+      timeRaw ?? '',
+      activityRaw ?? '',
       fromMs ?? '',
       toMs ?? '',
       fromDay ?? '',
@@ -678,10 +708,30 @@ export function createResidentMemorySession(input: {
     const substantiveQueryWords = rawQueryWords.filter((word) => !isGenericTimeWord(word));
     const genericTimeQuery =
       query !== undefined && rawQueryWords.length > 0 && substantiveQueryWords.length === 0;
+    const extendedRawTerms = [
+      ...(goodsRaw === undefined ? [] : queryTerms(goodsRaw)),
+      ...(categoryRaw === undefined ? [] : queryTerms(categoryRaw)),
+      ...(subcategoryRaw === undefined ? [] : queryTerms(subcategoryRaw)),
+      ...(experienceRaw === undefined ? [] : queryTerms(experienceRaw)),
+      ...(timeRaw === undefined ? [] : queryTerms(timeRaw)),
+      ...(activityRaw === undefined ? [] : queryTerms(activityRaw)),
+    ];
+    // Gated extended recall: expand goods/time/activity query words through the same pure
+    // metadata helper the associative index uses (season/weather/activity aliases and the town's
+    // goods category/subcategory taxonomy). With the switch off this list is empty and old
+    // search terms/bytes are unchanged.
+    const extendedMetadataTerms = extendedOn
+      ? associativeRecallMetadataTerms(extendedRawTerms.join(' '), context)
+      : [];
     const words = [
       ...substantiveQueryWords,
       ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
+      ...extendedRawTerms,
+      ...extendedMetadataTerms,
     ];
+    const extraWords = [...extendedRawTerms, ...extendedMetadataTerms].map((word) =>
+      word.toLowerCase(),
+    );
     const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
     const matchedPeerFacts =
       personRaw === undefined || peerFacts === undefined
@@ -745,22 +795,28 @@ export function createResidentMemorySession(input: {
       if (provenanceFilter !== undefined && provenance !== provenanceFilter) return;
       const occurred = entry.occurredAt ?? entry.at;
       if (!inWindow(occurred)) return;
+      // Extended recall enriches the entry's searchable text with metadata derived from its
+      // own words (season/weather/activity aliases and goods taxonomy), never altering what a
+      // legacy recall with the switch off sees.
+      const metadata = extendedOn
+        ? associativeRecallMetadataTerms(`${entry.haystack}\n${entry.text}`, context)
+        : [];
+      const haystack =
+        metadata.length === 0 ? entry.haystack : `${entry.haystack}\n${metadata.join(' ')}`;
       if (terms.length > 0) {
         // Legacy recall keeps its exact all-term filter; hybrid retrieval admits partial lexical
         // coverage and ranks complete/high-coverage matches first with BM25-like scoring.
         const anchored =
-          entry.anchor === undefined
-            ? entry.haystack
-            : `${entry.haystack}\n${entry.anchor}\n[${entry.anchor}]`;
+          entry.anchor === undefined ? haystack : `${haystack}\n${entry.anchor}\n[${entry.anchor}]`;
         const lower = anchored.toLowerCase();
         const ok = hybrid
           ? terms.some((term) => lower.includes(term.toLowerCase()))
-          : matchTerms(entry.haystack, terms);
+          : matchTerms(haystack, terms);
         if (!ok) return;
       }
-      if (!matchesPerson(entry.people, entry.haystack)) return;
-      if (!matchesPlace(entry.places, entry.haystack)) return;
-      entries.push({ ...entry, provenance });
+      if (!matchesPerson(entry.people, haystack)) return;
+      if (!matchesPlace(entry.places, haystack)) return;
+      entries.push({ ...entry, haystack, provenance });
     };
 
     const noteFor = (record: {
@@ -1154,6 +1210,12 @@ export function createResidentMemorySession(input: {
               score += 0.5;
             if (entry.turning === true) score += 0.25;
             if (dayHit) score += 0.1;
+            if (extraWords.length > 0) {
+              const extraHits = extraWords.filter((word) =>
+                haystack.includes(word.toLowerCase()),
+              ).length;
+              score += extraHits * 4;
+            }
             // Recency is only a deterministic tie-breaker, never a judgement of people/importance.
             return { ...entry, score };
           })
@@ -1167,7 +1229,14 @@ export function createResidentMemorySession(input: {
       total: entries.length,
       returned: items.length,
       ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
-      ...(overview ? { hint: '可再按人、地点或关键词细查（person / place / query）' } : {}),
+      ...(overview
+        ? {
+            hint:
+              extendedOn && extendedArgs
+                ? '可再按人、地点、商品、时间、活动或关键词细查（person / place / goods / time / activity / query）'
+                : '可再按人、地点或关键词细查（person / place / query）',
+          }
+        : {}),
       ...(matchedPeerFacts === undefined ? {} : { peerFacts: matchedPeerFacts }),
     });
     recallCache.set(cacheKey, content);

@@ -54,7 +54,9 @@ describe('generation-2 behavioral boundary', () => {
     expect(g2.w1!.land.leases.every((lease) => lease.use !== 'residence')).toBe(true);
 
     expect(enabledG2FeaturesOf(g2)).toEqual(
-      G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
+      G2_FEATURE_KEYS.filter(
+        (key) => key !== 'opening-circumstances-v1' && key !== 'resident-associative-recall',
+      ),
     );
     expect(enabledG2FeaturesOf(COUNTY_TOWN_2024_V3_DEFINITION)).toEqual([]);
     expect(lifeCourseV2PolicyOf(g2)?.aging.version).toBe('life-course-aging-v2');
@@ -90,10 +92,14 @@ describe('generation-2 behavioral boundary', () => {
   test('the county-g2 profile founds with its g2 keys and wake window; county-v3 enables none', () => {
     const g2 = createTownManifest({ profile: 'county-g2', count: 150 });
     expect(g2.enabledG2Features).toEqual(
-      G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
+      G2_FEATURE_KEYS.filter(
+        (key) => key !== 'opening-circumstances-v1' && key !== 'resident-associative-recall',
+      ),
     );
     const fishbowl = createTownManifest({ profile: 'county-g2', count: 40 });
-    expect(fishbowl.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
+    expect(fishbowl.enabledG2Features).toEqual(
+      G2_FEATURE_KEYS.filter((key) => key !== 'resident-associative-recall'),
+    );
     expect(g2.policy.wakeWindow?.version).toBe('wake-window-v1');
     expect(fishbowl.policy.wakeWindow?.version).toBe('wake-window-v1');
     expect(g2.townDefinition?.id).toBe('county-town-2024-g2');

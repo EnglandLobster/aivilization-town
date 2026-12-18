@@ -16,15 +16,23 @@ import {
 } from './conversationRecords';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE,
   RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE,
   RESIDENT_AGENT_SYSTEM_PROMPT,
   RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
   residentAgentUserMessage,
   residentAgentWakeMessage,
   type ResidentAgentGen2Memory,
 } from './residentAgentPrompt';
+import {
+  associativeSliceOf,
+  planAssociativeRecallForWake,
+  withAssociativeShown,
+} from './memory/associativeRecall';
 import { estimateTokens } from './brainInput/tokens';
 import { memoryHookFor, type ResidentMemoryHook } from './memory/compactionHook';
 import { createResidentMemorySession } from './memory/memorySession';
@@ -179,6 +187,7 @@ const NOT_DIFFED = new Set([
   'standing',
   'personCards',
   'replyWake',
+  'associativeRecall',
 ]);
 
 export type ResidentAgentDriverOptions = {
@@ -442,16 +451,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   const memoryHook =
     options.memoryHook ??
     (options.memory === undefined ? undefined : memoryHookFor(options.memory));
+  const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
   const memoryBudget = options.memoryBudget ?? LARGE_TIER_MEMORY_BUDGET;
-  // The system prompt is the same with or without memory (it is the pinned, shared prefix).
-  const promptVersion = RESIDENT_AGENT_PROMPT_VERSION;
-  const promptSha256 = RESIDENT_AGENT_PROMPT_SHA256;
-  const key: ConversationKey = {
-    driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-    promptSha256,
-    model: options.model,
-    townReference: referenceSetting,
-  };
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
@@ -460,6 +461,23 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         input.context,
         'function',
       );
+      const associativeOn =
+        memoryV2 && context.toolSet === 'gen2' && associativeSliceOf(context) !== undefined;
+      // The system prompt is the same with or without memory (it is the pinned, shared prefix).
+      // `resident-associative-recall-v1` selects its own versioned gen2 prefix and tool variant;
+      // with the switch off the original bytes and conversation key are unchanged.
+      const promptVersion = associativeOn
+        ? RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE
+        : RESIDENT_AGENT_PROMPT_VERSION;
+      const promptSha256 = associativeOn
+        ? RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE
+        : RESIDENT_AGENT_PROMPT_SHA256;
+      const key: ConversationKey = {
+        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+        promptSha256,
+        model: options.model,
+        townReference: referenceSetting,
+      };
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number'
@@ -498,13 +516,28 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
       }
       const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
-      const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
       const toolsStatic = residentAgentToolsFor(
         toolSet,
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
+        associativeOn,
       );
       const system =
-        context.toolSet === 'gen2' ? RESIDENT_AGENT_SYSTEM_PROMPT_G2 : RESIDENT_AGENT_SYSTEM_PROMPT;
+        context.toolSet === 'gen2'
+          ? associativeOn
+            ? RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE
+            : RESIDENT_AGENT_SYSTEM_PROMPT_G2
+          : RESIDENT_AGENT_SYSTEM_PROMPT;
+      const associativeRecall =
+        !associativeOn || memory === undefined
+          ? undefined
+          : planAssociativeRecallForWake({
+              context,
+              memory,
+              actorId: input.actorId,
+              turnId: input.turnId,
+              directory: options.directory,
+            });
+      const renderContext = withAssociativeShown(context, associativeRecall);
       if (quarantined !== undefined)
         process.emitWarning(
           JSON.stringify({
@@ -639,7 +672,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : memoryHook.compactionPrompt(memory, reading);
         ({ messages, opening, deliveredCards } = wakeStart({
           continued,
-          context,
+          context: renderContext,
           reference,
           notes,
           task: options.task,
@@ -655,6 +688,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 context,
                 memory,
                 turnId: input.turnId,
+                associativeRecall: associativeOn,
               })
             : undefined;
         wake = await runResidentAgentWake(
@@ -807,6 +841,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         messages,
         startIndex,
         tools: wake.tools,
+        ...(associativeOn ? { promptVersion } : {}),
         openedWith:
           continued === undefined && opening !== undefined
             ? toolSet === 'gen2'
@@ -914,7 +949,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           };
           const openingParts = [
             residentAgentGen2Opening({
-              context,
+              context: renderContext,
               ...(options.task === undefined ? {} : { task: options.task }),
               notes,
               memory: compactedGen2Memory,
@@ -1036,59 +1071,65 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 digest: reference.digest,
                 chars: reference.text.length,
               };
-      writeResidentAgentTrace(options.directory, options.connection.token, input.turnId, {
-        driver: 'agent',
-        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-        promptVersion,
-        promptSha256,
-        transport: RESIDENT_CLI_VERSION,
-        skillVersion: residentSkillVersionForContext(context),
-        townReference,
-        model: options.model,
-        endpointHost: new URL(options.client.url).host,
-        actorId: input.actorId,
-        turnId: input.turnId,
-        mode: options.task === undefined ? 'free' : 'verification',
-        startedAt: new Date(started).toISOString(),
-        elapsedMs: now() - started,
-        ...(input.budget === undefined
-          ? {}
-          : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
-        status,
-        end,
-        ...(error === undefined ? {} : { error }),
-        conversation: {
-          id: conversationId,
-          startIndex,
-          opened: openReason ?? null,
-          // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
-          // its opening and completed steps, dropping the rest, or nothing before its first.
-          kept: keptLength > startIndex,
-          ...(status === 'completed' && !overflow
+      writeResidentAgentTrace(
+        options.directory,
+        options.connection.token,
+        input.turnId,
+        {
+          driver: 'agent',
+          driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+          promptVersion,
+          promptSha256,
+          transport: RESIDENT_CLI_VERSION,
+          skillVersion: residentSkillVersionForContext(context),
+          townReference,
+          model: options.model,
+          endpointHost: new URL(options.client.url).host,
+          actorId: input.actorId,
+          turnId: input.turnId,
+          mode: options.task === undefined ? 'free' : 'verification',
+          startedAt: new Date(started).toISOString(),
+          elapsedMs: now() - started,
+          ...(input.budget === undefined
             ? {}
-            : { droppedMessages: messages.length - keptLength }),
-          reasoningAcrossWakes,
-          sizeTokens,
-          compactNext,
-          softCompactTokens,
-          softCompactLowTokens,
-          softCompactL1,
-          ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
-          ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
-          ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
-          ...(handoff === undefined ? {} : { handoff }),
-          ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
-          // The conversation this wake began in, which the provider found too large.
-          ...(overflowed === undefined ? {} : { overflowed }),
-          // The saved conversation file that could not be read, and where it was moved.
-          ...(quarantined === undefined ? {} : { quarantined }),
+            : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
+          status,
+          end,
+          ...(error === undefined ? {} : { error }),
+          conversation: {
+            id: conversationId,
+            startIndex,
+            opened: openReason ?? null,
+            // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
+            // its opening and completed steps, dropping the rest, or nothing before its first.
+            kept: keptLength > startIndex,
+            ...(status === 'completed' && !overflow
+              ? {}
+              : { droppedMessages: messages.length - keptLength }),
+            reasoningAcrossWakes,
+            sizeTokens,
+            compactNext,
+            softCompactTokens,
+            softCompactLowTokens,
+            softCompactL1,
+            ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
+            ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
+            ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
+            ...(handoff === undefined ? {} : { handoff }),
+            ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
+            // The conversation this wake began in, which the provider found too large.
+            ...(overflowed === undefined ? {} : { overflowed }),
+            // The saved conversation file that could not be read, and where it was moved.
+            ...(quarantined === undefined ? {} : { quarantined }),
+          },
+          usage: { ...usage, townCommands: commands },
+          ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
+          wakeGuardrail: maxSteps,
+          steps: wake.steps,
+          messages: wakeTraceMessages,
         },
-        usage: { ...usage, townCommands: commands },
-        ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
-        wakeGuardrail: maxSteps,
-        steps: wake.steps,
-        messages: wakeTraceMessages,
-      });
+        associativeOn ? { sha256: promptSha256, system, tools: toolsStatic } : undefined,
+      );
       return {
         status,
         summary: (summary || 'No textual handoff.').slice(-4000),

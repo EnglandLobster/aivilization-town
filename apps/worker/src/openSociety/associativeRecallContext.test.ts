@@ -1,0 +1,177 @@
+/**
+ * `resident-associative-recall-v1` context slice (memory P1): only the gated county-g2 manifest
+ * receives the bounded scene slice; old towns keep exact context keys and encounter-recall's
+ * self fragments; when the switch is on those fragments are folded into `associativeRecall`
+ * instead of duplicated in `self.encounterRecall`.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import type { WorldCommandPolicies } from '@aivilization/world';
+import { buildOpenResidentContext } from './context';
+import { openWorldPolicies } from './manifest';
+import { OpenSocietyRuntime, effectiveManifestWithOverrides } from './runtime';
+import { createTownManifest } from './runProfile';
+import type { OpenSocietyState } from './types';
+
+const clean: (() => void)[] = [];
+afterEach(() => {
+  for (const close of clean.reverse()) close();
+  clean.length = 0;
+});
+
+function fixture(variant: 'facts' | 'thought' = 'facts') {
+  const root = mkdtempSync(join(tmpdir(), 'associative-context-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const offManifest = createTownManifest({ profile: 'county-g2', count: 40, seed: 'assoc-ctx' });
+  const onManifest = effectiveManifestWithOverrides(offManifest, {
+    associativeRecall: { variant },
+  });
+  // Open the stored (off) manifest; the associative feature is woven only in memory.
+  const runtime = new OpenSocietyRuntime(root, offManifest);
+  clean.push(() => runtime.close());
+  const actorId = offManifest.residents[0]!.id;
+  const peerId = offManifest.residents[1]!.id;
+  const base = runtime.state;
+  const placeId = base.world.agents[actorId]!.locationId;
+  const now = 105 * 86_400_000;
+  const world = {
+    ...base.world,
+    clock: { ...base.world.clock, now },
+    weather: { current: 'snowy' as const, since: now - 3_600_000 },
+    agents: {
+      ...base.world.agents,
+      [actorId]: { ...base.world.agents[actorId]!, locationId: placeId },
+      [peerId]: { ...base.world.agents[peerId]!, locationId: placeId },
+    },
+  };
+  const state = {
+    ...base,
+    world,
+    w2b: {
+      ...(base.w2b ?? {}),
+      families: {
+        ...(base.w2b?.families ?? {}),
+        encounters: {
+          sightings: {
+            [actorId]: {
+              [peerId]: { metCount: 3, lastSeenAt: now - 60_000, lastPlaceId: placeId },
+            },
+          },
+        },
+      },
+    },
+  } as unknown as OpenSocietyState;
+  const basePolicies = openWorldPolicies(
+    onManifest.seed,
+    world,
+    onManifest.rhythm,
+    onManifest.canonicalPolicyContinuation,
+    onManifest.townDefinition,
+  );
+  const policies: WorldCommandPolicies =
+    onManifest.policy.mood === undefined
+      ? basePolicies
+      : { ...basePolicies, mood: onManifest.policy.mood };
+  return { state, policies, offManifest, onManifest, actorId, peerId, placeId, now };
+}
+
+describe('associativeRecall context slice', () => {
+  test('county-g2 stays default-off; passing the switch on produces the bounded slice', () => {
+    const t = fixture('thought');
+    expect(t.offManifest.enabledG2Features ?? []).not.toContain('resident-associative-recall');
+    const off = buildOpenResidentContext(
+      t.state,
+      t.offManifest,
+      t.actorId,
+      t.policies,
+      undefined,
+      40,
+    ) as Record<string, unknown>;
+    const on = buildOpenResidentContext(
+      t.state,
+      t.onManifest,
+      t.actorId,
+      t.policies,
+      undefined,
+      40,
+    ) as Record<string, unknown>;
+    expect('associativeRecall' in off).toBe(false);
+    const selfOff = off.self as Record<string, unknown>;
+    expect(Array.isArray(selfOff.encounterRecall)).toBe(true);
+    const slice = on.associativeRecall as {
+      version: string;
+      variant: string;
+      seed: string;
+      scene: Record<string, unknown>;
+      goodsCatalog: unknown[];
+      encounters: { feature?: string; values: Record<string, unknown> }[];
+    };
+    expect(slice.version).toBe('resident-associative-recall-v1');
+    expect(slice.variant).toBe('thought');
+    expect(slice.seed).toBe(t.onManifest.seed);
+    expect(slice.scene.at).toBe(t.now);
+    expect(slice.scene.weather).toBe('snowy');
+    expect(typeof slice.scene.season).toBe('string');
+    expect(['春', '夏', '秋', '冬']).toContain(slice.scene.season);
+    expect(slice.scene.date).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    expect(slice.scene.place).toMatchObject({ id: t.placeId });
+    expect(slice.scene.people).toContain(t.peerId);
+    expect(typeof slice.scene.activity).toBe('string');
+    const attention = slice.scene.attention as
+      | { activityStage?: unknown; items?: unknown }
+      | undefined;
+    expect(attention).toMatchObject({ activityStage: slice.scene.activity });
+    expect(Array.isArray(attention?.items)).toBe(true);
+    expect(Array.isArray(slice.goodsCatalog)).toBe(true);
+    const onSelf = on.self as Record<string, unknown>;
+    expect('encounterRecall' in onSelf).toBe(false);
+    expect(slice.encounters).toHaveLength(1);
+    expect(slice.encounters[0]).toMatchObject({
+      feature: 'encounter-recall-v1',
+      values: { otherId: t.peerId, metCount: 3 },
+    });
+    // Selecting the associative feature does not change any other necessary context key.
+    const offRest = { ...off };
+    const onRest = { ...on };
+    delete offRest.associativeRecall;
+    delete offRest.self;
+    delete onRest.associativeRecall;
+    delete onRest.self;
+    expect(Object.keys(onRest).sort()).toEqual(Object.keys(offRest).sort());
+    expect(onRest.standing).toEqual(offRest.standing);
+    expect(onRest.pendingRequests).toEqual(offRest.pendingRequests);
+  });
+
+  test('runtime feature override keeps the stored manifest untouched and gates context', () => {
+    const t = fixture('facts');
+    const root = mkdtempSync(join(tmpdir(), 'associative-context-runtime-'));
+    clean.push(() => rmSync(root, { recursive: true, force: true }));
+    const offRuntime = new OpenSocietyRuntime(root, t.offManifest);
+    expect(offRuntime.manifest.enabledG2Features ?? []).not.toContain(
+      'resident-associative-recall',
+    );
+    const storedFeatures = offRuntime.journal.manifest.enabledG2Features ?? [];
+    offRuntime.close();
+    const onRuntime = new OpenSocietyRuntime(root, undefined, undefined, {
+      associativeRecall: { variant: 'thought' },
+    });
+    try {
+      expect(onRuntime.manifest.enabledG2Features).toContain('resident-associative-recall');
+      expect(onRuntime.manifest.townDefinition?.gen2?.associativeRecall).toEqual({
+        version: 'resident-associative-recall-v1',
+        variant: 'thought',
+      });
+      // The journal's stored manifest keeps its original bytes and feature list.
+      expect(onRuntime.journal.manifest.enabledG2Features ?? []).not.toContain(
+        'resident-associative-recall',
+      );
+      expect(onRuntime.journal.manifest.enabledG2Features ?? []).toEqual(storedFeatures);
+      const context = onRuntime.context(t.actorId) as Record<string, unknown>;
+      expect(context.associativeRecall).toBeDefined();
+    } finally {
+      onRuntime.close();
+    }
+  });
+});

@@ -68,7 +68,7 @@ export type {
   OutsidePortV3Policy,
 } from './openSociety/boundary/outsidePortV3';
 export * from './openSociety/runtime';
-export { buildOpenResidentContext } from './openSociety/context';
+export { buildOpenResidentContext, buildAssociativeRecallContext } from './openSociety/context';
 export * from './openSociety/lifeSpine';
 export { resolvePlaceWritten, placesMeant } from './openSociety/body/bodyIntent';
 export type { WrittenPlaceMatch, PlaceResident } from './openSociety/body/bodyIntent';

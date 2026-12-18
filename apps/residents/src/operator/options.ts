@@ -37,6 +37,8 @@ export const OPERATOR_OPTIONS = {
   'ablation-seed': { type: 'string' },
   // replay-bench: the resident memory policy the current code runs with.
   memory: { type: 'string' },
+  // associative-compare/associative-recompute: wording variant (facts | thought).
+  variant: { type: 'string' },
   'at-ms': { type: 'string' },
   // memory-exam-v2: scenario selection; diversity-report: observation window in days.
   scenario: { type: 'string' },

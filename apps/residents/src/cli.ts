@@ -93,6 +93,8 @@ const OUT_COMMANDS: readonly string[] = [
   'ablation-bench',
   'memory-exam-v2',
   'diversity-report',
+  'associative-recompute',
+  'associative-compare',
   'lab',
 ];
 
@@ -160,7 +162,15 @@ async function main() {
   const allowed = (key: string) =>
     civSubcommand === 'init' &&
     (key === 'count' || key === 'seed' || key === 'wake-lookahead-minutes');
-  if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key) && !allowed(key)))
+  // Offline sampling commands reuse the `--seed` flag for their deterministic sample/backtest seed;
+  // it is not a town-shape option there (the archived manifest keeps its own founding seed).
+  const samplingSeedCommand = command === 'replay-bench' || command === 'associative-compare';
+  if (
+    command !== 'init' &&
+    INIT_ONLY_OPTIONS.some(
+      (key) => commandValue(key) && !allowed(key) && !(key === 'seed' && samplingSeedCommand),
+    )
+  )
     throw new Error('town-shape-options-require-init');
   if (
     (values.host || values['advertise-host'] || values['tls-key'] || values['tls-cert']) &&
@@ -171,7 +181,7 @@ async function main() {
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-or-lab',
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-associative-recompute-associative-compare-or-lab',
     );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&

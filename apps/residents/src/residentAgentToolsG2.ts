@@ -288,6 +288,29 @@ const G2_RECALL_TOOL: ChatTool = {
     ...RECALL_V25_FIELDS,
   }),
 };
+/**
+ * `resident-associative-recall-v1`: the extended read-only recall variant. Names and tool count
+ * stay identical; only optional lookup fields for place/goods/time/activity are added. Base
+ * `G2_RECALL_TOOL` and `G2_RESIDENT_TOOLS_V2` remain byte-identical when the switch is off.
+ */
+const G2_RECALL_TOOL_ASSOCIATIVE: ChatTool = {
+  ...G2_RECALL_TOOL,
+  description:
+    'Search your own memory: old experiences as you wrote them, your memory blocks, notes from today and life-spine milestones. Give query words, or person/place/about, or goods/category/subcategory/experience/time/activity (ID or name); optional fromDay/toDay/fromMs/toMs, provenance, includeLifeSpine. Read-only; returns at most 5 matching entries with anchors, times and source labels.',
+  parameters: obj({
+    query: s('Words to search in your experiences and memory', 200),
+    person: s('Person ID or name', 96),
+    place: s('Place ID or name', 96),
+    about: s('Agreement/record ID or words', 96),
+    goods: s('Optional: goods/product or thing to look for', 96),
+    category: s('Optional: goods category', 64),
+    subcategory: s('Optional: goods subcategory', 64),
+    experience: s('Optional: one particular experience with a thing or place', 96),
+    time: s('Optional: season, festival, weather or date words', 96),
+    activity: s('Optional: activity words, e.g. 走路、上班、吃饭', 64),
+    ...RECALL_V25_FIELDS,
+  }),
+};
 const G2_WAIT_V2_TOOL: ChatTool = {
   name: 'wait',
   description:
@@ -397,11 +420,27 @@ function rememberToolWith(extensions: {
 export function g2ResidentToolsV2With(extensions: {
   readonly intentions?: boolean;
   readonly temperament?: boolean;
+  readonly associativeRecall?: boolean;
 }): readonly ChatTool[] {
-  if (extensions.intentions !== true && extensions.temperament !== true)
+  if (
+    extensions.intentions !== true &&
+    extensions.temperament !== true &&
+    extensions.associativeRecall !== true
+  )
     return G2_RESIDENT_TOOLS_V2;
-  const remember = rememberToolWith(extensions);
-  return G2_RESIDENT_TOOLS_V2.map((tool) => (tool.name === 'remember' ? remember : tool));
+  const remember =
+    extensions.intentions === true || extensions.temperament === true
+      ? rememberToolWith(extensions)
+      : undefined;
+  const recall =
+    extensions.associativeRecall === true ? G2_RECALL_TOOL_ASSOCIATIVE : G2_RECALL_TOOL;
+  return G2_RESIDENT_TOOLS_V2.map((tool) =>
+    tool.name === 'remember' && remember !== undefined
+      ? remember
+      : tool.name === 'recall'
+        ? recall
+        : tool,
+  );
 }
 
 export const G2_RESIDENT_TOOLS_V2_INTENTIONS = g2ResidentToolsV2With({ intentions: true });
@@ -409,6 +448,9 @@ export const G2_RESIDENT_TOOLS_V2_TEMPERAMENT = g2ResidentToolsV2With({ temperam
 export const G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT = g2ResidentToolsV2With({
   intentions: true,
   temperament: true,
+});
+export const G2_RESIDENT_TOOLS_V2_ASSOCIATIVE = g2ResidentToolsV2With({
+  associativeRecall: true,
 });
 export const G2_V2_TOOL_NAMES: ReadonlySet<string> = new Set(
   G2_RESIDENT_TOOLS_V2.map((t) => t.name),

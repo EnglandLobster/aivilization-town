@@ -17,6 +17,7 @@ import {
   executeG2Tool,
   G2_RESIDENT_TOOLS,
   G2_RESIDENT_TOOLS_V2,
+  G2_RESIDENT_TOOLS_V2_ASSOCIATIVE,
   G2_TOOL_NAMES,
 } from './residentAgentToolsG2';
 import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
@@ -285,14 +286,22 @@ export const RESIDENT_AGENT_TOOLS_G2_V2: readonly ChatTool[] = [
   ...G2_RESIDENT_TOOLS_V2,
   TOWN_TREE_TOOL,
 ];
+/** Generation 2 with resident-memory-v2 and the gated associative recall variant. */
+export const RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE: readonly ChatTool[] = [
+  ...G2_RESIDENT_TOOLS_V2_ASSOCIATIVE,
+  TOWN_TREE_TOOL,
+];
 /** The tools of a town's tool set (its context says `toolSet: "gen2"`). */
 export const residentAgentToolsFor = (
   toolSet: 'gen2' | undefined,
   memory?: ResidentMemoryPolicy,
+  associativeRecall = false,
 ): readonly ChatTool[] =>
   toolSet === 'gen2'
     ? memory === 'resident-memory-v2'
-      ? RESIDENT_AGENT_TOOLS_G2_V2
+      ? associativeRecall
+        ? RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE
+        : RESIDENT_AGENT_TOOLS_G2_V2
       : RESIDENT_AGENT_TOOLS_G2
     : RESIDENT_AGENT_TOOLS;
 

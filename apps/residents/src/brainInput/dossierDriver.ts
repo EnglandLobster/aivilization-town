@@ -38,6 +38,11 @@ import {
   townRoster,
 } from '../memory/memoryLog';
 import { createResidentMemorySession } from '../memory/memorySession';
+import {
+  associativeSliceOf,
+  planAssociativeRecallForWake,
+  withAssociativeShown,
+} from '../memory/associativeRecall';
 import { consolidationDue } from '../memory/consolidation';
 import { scheduleConsolidation } from '../memory/consolidationScheduler';
 import {
@@ -221,12 +226,18 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
       const intentionsOn = context.intentionsVersion === 'resident-intentions-v1';
       const temperamentOn = temperamentOf(context) !== undefined;
+      const associativeOn =
+        toolSet === 'gen2' && memoryV2 && associativeSliceOf(context) !== undefined;
       const prefix = dossierPrefix(
         toolSet,
         child === undefined ? undefined : 'light',
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : options.memory,
-        intentionsOn || temperamentOn
-          ? { intentions: intentionsOn, temperament: temperamentOn }
+        intentionsOn || temperamentOn || associativeOn
+          ? {
+              intentions: intentionsOn,
+              temperament: temperamentOn,
+              associativeRecall: associativeOn,
+            }
           : undefined,
       );
       const system = prefix.system;
@@ -266,8 +277,20 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               context,
               memory,
               turnId: input.turnId,
+              associativeRecall: associativeOn,
             })
           : undefined;
+      const associativeRecall =
+        associativeOn && memory !== undefined
+          ? planAssociativeRecallForWake({
+              context,
+              memory,
+              actorId: input.actorId,
+              turnId: input.turnId,
+              directory: options.directory,
+            })
+          : undefined;
+      const renderContext = withAssociativeShown(context, associativeRecall);
       const people = townRoster(context);
       const nameOf = (id: string) => {
         const name = people.get(id);
@@ -304,14 +327,14 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           ? (clock as { dayLengthMs: number }).dayLengthMs
           : 86_400_000;
       const dossier = memoryV2
-        ? renderDossierV2(context, parts.dossier, {
+        ? renderDossierV2(renderContext, parts.dossier, {
             ...(memory === undefined ? {} : { memory }),
             ...(memory === undefined
               ? {}
               : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
           })
         : renderDossier(context, parts.dossier, memoryLines);
-      const wakePart = renderWake(context, parts.wake);
+      const wakePart = renderWake(renderContext, parts.wake);
       const user = [
         ...(facts === undefined ? [] : [facts]),
         dossier.text,

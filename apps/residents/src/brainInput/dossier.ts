@@ -17,6 +17,7 @@ import { applyTemperamentChanges } from '../memory/temperament';
 import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
+import { ASSOCIATIVE_RECALL_SECTION_TITLE } from '../associativeRecallText';
 
 /**
  * resident-dossier-v1: the bounded dossier a small-model resident wakes with, rendered as plain
@@ -402,6 +403,17 @@ function perceptionLines(context: Readonly<Record<string, unknown>>): LineItem[]
     attention !== undefined && typeof attention.total === 'number' ? attention.total : lines.length;
   if (total > lines.length) lines.push(`（另有 ${total - lines.length} 条感知未列出）`);
   return lines;
+}
+
+/**
+ * `resident-associative-recall-v1`: the single optional recalled line for this wake, already
+ * rendered by the planner (own fact + provenance, or a familiarity line). It has its own column
+ * separated from necessary facts and is never the last line; absent when nothing surfaced.
+ */
+function associativeLines(context: Readonly<Record<string, unknown>>): LineItem[] {
+  const slice = isObject(context.associativeRecall) ? context.associativeRecall : undefined;
+  const shown = slice === undefined ? undefined : str(slice.shown);
+  return shown === undefined ? [] : [oneLine(shown)];
 }
 
 /** `stakes-v1`: my objective relations, one line each, as the town folds them. */
@@ -2240,6 +2252,7 @@ export function renderWake(
   ];
   const menu = slotLines(context.placeMenu);
   const pending = slotLines(context.pendingRequests);
+  const recalled = associativeLines(context);
   if (!isG2(context))
     return renderPart(
       [
@@ -2255,6 +2268,15 @@ export function renderWake(
           lines: heardLines(context),
           share: 0.25,
         },
+        ...(recalled.length === 0
+          ? []
+          : [
+              {
+                title: ASSOCIATIVE_RECALL_SECTION_TITLE,
+                lines: recalled,
+                share: 0.08,
+              },
+            ]),
         { title: '【身边所见】', lines: hereLines(context, nameOf), share: 0.12 },
         {
           title: '【此处可做】',
@@ -2315,6 +2337,15 @@ export function renderWake(
         lines: heardLines(context),
         share: 0.2,
       },
+      ...(recalled.length === 0
+        ? []
+        : [
+            {
+              title: ASSOCIATIVE_RECALL_SECTION_TITLE,
+              lines: recalled,
+              share: 0.08,
+            },
+          ]),
       { title: '【身边所见】', lines: hereLines(context, nameOf), share: 0.15 },
       {
         title: '【和你利害相关的新事】（自上次醒来，新→旧）',

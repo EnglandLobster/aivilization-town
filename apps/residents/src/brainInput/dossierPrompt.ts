@@ -7,11 +7,13 @@ import {
   RESIDENT_AGENT_TOOLS_G2_V2,
 } from '../residentAgentTools';
 import {
+  g2ResidentToolsV2With,
   G2_RESIDENT_TOOLS_V2_INTENTIONS,
   G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT,
   G2_RESIDENT_TOOLS_V2_TEMPERAMENT,
 } from '../residentAgentToolsG2';
 import type { ResidentMemoryPolicy } from '../memory/workingMemory';
+import { ASSOCIATIVE_RECALL_GUIDANCE } from '../associativeRecallText';
 import { plainReference, referenceIndex, TOPIC } from './plainText';
 
 /**
@@ -342,6 +344,21 @@ export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_TEMPERAMENT =
   'resident-dossier-prompt-g2-child-v17';
 export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS_TEMPERAMENT =
   'resident-dossier-prompt-g2-child-v18';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE = 'resident-dossier-prompt-g2-v23';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_INTENTIONS =
+  'resident-dossier-prompt-g2-v24';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_TEMPERAMENT =
+  'resident-dossier-prompt-g2-v25';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_INTENTIONS_TEMPERAMENT =
+  'resident-dossier-prompt-g2-v26';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE =
+  'resident-dossier-prompt-g2-child-v19';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_INTENTIONS =
+  'resident-dossier-prompt-g2-child-v20';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_TEMPERAMENT =
+  'resident-dossier-prompt-g2-child-v21';
+export const RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_INTENTIONS_TEMPERAMENT =
+  'resident-dossier-prompt-g2-child-v22';
 
 const INTENTIONS_GUIDANCE = `
 - Your own intentions have four natural horizons: now 当下, short 短期, medium 中期, long 长期. Keep them with remember (text + horizon, plus optional cuePeople/cuePlace/cueOpportunity/cueTime); they may conflict and several can be active at once. Only an intention whose cue matches this wake's people, place, opportunity or time is recalled to you then, never a full todo list; whether to continue, shelve, mark achieved/failed or abandon it is your decision (remember with intentionId or exact text + status). Nothing in the town decides it for you.`;
@@ -353,38 +370,63 @@ function autonomyPrefix(input: {
   readonly mind: 'light' | undefined;
   readonly intentions: boolean;
   readonly temperament: boolean;
+  readonly associativeRecall: boolean;
 }): {
   readonly version: string;
   readonly system: string;
   readonly tools: readonly ChatTool[];
   readonly sha256: string;
 } {
-  const { mind, intentions, temperament } = input;
+  const { mind, intentions, temperament, associativeRecall } = input;
   const child = mind === 'light';
   const baseSystem = child
     ? RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_CHILD_V2
     : RESIDENT_DOSSIER_SYSTEM_PROMPT_G2_V2;
-  const system = `${baseSystem}${intentions ? INTENTIONS_GUIDANCE : ''}${temperament ? TEMPERAMENT_GUIDANCE : ''}`;
-  const extendedRememberTool = (
-    intentions && temperament
+  const system = `${baseSystem}${intentions ? INTENTIONS_GUIDANCE : ''}${temperament ? TEMPERAMENT_GUIDANCE : ''}${associativeRecall ? `\n${ASSOCIATIVE_RECALL_GUIDANCE}` : ''}`;
+  const extendedSet = associativeRecall
+    ? g2ResidentToolsV2With({ intentions, temperament, associativeRecall: true })
+    : intentions && temperament
       ? G2_RESIDENT_TOOLS_V2_INTENTIONS_TEMPERAMENT
       : intentions
         ? G2_RESIDENT_TOOLS_V2_INTENTIONS
-        : G2_RESIDENT_TOOLS_V2_TEMPERAMENT
-  ).find((tool) => tool.name === 'remember')!;
+        : G2_RESIDENT_TOOLS_V2_TEMPERAMENT;
+  const extendedRememberTool = extendedSet.find((tool) => tool.name === 'remember')!;
+  const extendedRecallTool = extendedSet.find((tool) => tool.name === 'recall');
   const baseTools = child ? RESIDENT_DOSSIER_TOOLS_G2_CHILD_V2 : RESIDENT_DOSSIER_TOOLS_G2_V2;
-  const tools = baseTools.map((tool) => (tool.name === 'remember' ? extendedRememberTool : tool));
+  const tools = baseTools.map((tool) =>
+    tool.name === 'remember'
+      ? extendedRememberTool
+      : associativeRecall && tool.name === 'recall' && extendedRecallTool !== undefined
+        ? extendedRecallTool
+        : tool,
+  );
   const version = child
-    ? intentions && temperament
-      ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS_TEMPERAMENT
-      : intentions
-        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS
-        : RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_TEMPERAMENT
-    : intentions && temperament
-      ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT
-      : intentions
-        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS
-        : RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT;
+    ? associativeRecall
+      ? intentions && temperament
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_INTENTIONS_TEMPERAMENT
+        : intentions
+          ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_INTENTIONS
+          : temperament
+            ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE_TEMPERAMENT
+            : RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_ASSOCIATIVE
+      : intentions && temperament
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS_TEMPERAMENT
+        : intentions
+          ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_INTENTIONS
+          : RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD_TEMPERAMENT
+    : associativeRecall
+      ? intentions && temperament
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_INTENTIONS_TEMPERAMENT
+        : intentions
+          ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_INTENTIONS
+          : temperament
+            ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE_TEMPERAMENT
+            : RESIDENT_DOSSIER_PROMPT_VERSION_G2_ASSOCIATIVE
+      : intentions && temperament
+        ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT
+        : intentions
+          ? RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS
+          : RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT;
   return {
     version,
     system,
@@ -403,7 +445,11 @@ export function dossierPrefix(
   toolSet: 'gen2' | undefined,
   mind?: 'light',
   memory?: ResidentMemoryPolicy,
-  autonomy?: { readonly intentions?: boolean; readonly temperament?: boolean },
+  autonomy?: {
+    readonly intentions?: boolean;
+    readonly temperament?: boolean;
+    readonly associativeRecall?: boolean;
+  },
 ): {
   readonly version: string;
   readonly system: string;
@@ -420,7 +466,9 @@ export function dossierPrefix(
   if (memory === 'resident-memory-v2') {
     const intentions = autonomy?.intentions === true;
     const temperament = autonomy?.temperament === true;
-    if (intentions || temperament) return autonomyPrefix({ mind, intentions, temperament });
+    const associativeRecall = autonomy?.associativeRecall === true;
+    if (intentions || temperament || associativeRecall)
+      return autonomyPrefix({ mind, intentions, temperament, associativeRecall });
     const [version, system, tools] =
       mind === 'light'
         ? [

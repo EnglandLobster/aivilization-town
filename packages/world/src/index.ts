@@ -282,6 +282,7 @@ export * from './handlers/industry';
 export * from './serviceEvents';
 export * from './serviceProjection';
 
+export * from './associativeRecall';
 export * from './goodsAccounts';
 export * from './demandCallEvents';
 export * from './demandCallProjection';

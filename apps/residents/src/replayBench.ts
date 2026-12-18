@@ -25,6 +25,7 @@ import {
   digest,
   snapshotJson,
   wakeClassOf,
+  type AssociativeRecallOverride,
   type OpenSocietyManifest,
   type ResidentTurn,
   type TownReference,
@@ -32,6 +33,7 @@ import {
 import { createDossierResidentDriver } from './brainInput/dossierDriver';
 import type { DossierBudget } from './brainInput/dossier';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
+import { readAssociativeTraces } from './memory/associativeRecall';
 import { runResidentWake } from './opportunityRunner';
 import type { TownConnection } from './townConnection';
 
@@ -97,6 +99,10 @@ export type ReplayBenchOptions = {
   readonly now?: () => number;
   /** The memory policy the new code runs with; old archives replay as memory-continuity-v1. */
   readonly memory?: ResidentMemoryPolicy;
+  /** Memory P1: weave the associative switch/variant into the forked runtime without editing the archive manifest. */
+  readonly associativeRecall?: AssociativeRecallOverride;
+  /** Optional per-wake details for the on/off comparison command (not part of the report). */
+  readonly onWake?: (details: ReplayWakeDetails) => void;
 };
 
 export type ReplayCapture = {
@@ -392,7 +398,7 @@ export function selectReplaySamples(
   return [...selected.values()];
 }
 
-function createReplayScratch(archiveRoot: string, workRoot: string): string {
+export function createReplayScratch(archiveRoot: string, workRoot: string): string {
   const dir = join(workRoot, 'replay-town');
   mkdirSync(dir, { recursive: true });
   symlinkSync(join(archiveRoot, 'manifest.json'), join(dir, 'manifest.json'));
@@ -436,7 +442,7 @@ function copyPrefixSync(source: string, target: string, bytes: number): void {
   }
 }
 
-type MemoryCache = Map<string, readonly string[]>;
+export type MemoryCache = Map<string, readonly string[]>;
 
 function memoryLinesOf(
   archiveRoot: string,
@@ -455,7 +461,7 @@ function memoryLinesOf(
   return lines;
 }
 
-function memoryBeforeTurn(
+export function memoryBeforeTurn(
   archiveRoot: string,
   actorId: string,
   turnId: string,
@@ -482,7 +488,7 @@ function memoryBeforeTurn(
   });
 }
 
-type OldTraceShape = {
+export type OldTraceShape = {
   readonly user: string;
   readonly end: string;
   readonly promptVersion: string | null;
@@ -519,7 +525,7 @@ function failureCodeOf(message: Record<string, unknown>): string | undefined {
   return `${tool}:${error}`;
 }
 
-function readOldTrace(traceFile: string): OldTraceShape {
+export function readOldTrace(traceFile: string): OldTraceShape {
   const trace = JSON.parse(readFileSync(traceFile, 'utf8')) as Record<string, unknown>;
   const messages = Array.isArray(trace.messages) ? trace.messages : [];
   const user = userMessageOf(trace);
@@ -614,7 +620,7 @@ function stubClientFor(
   return { client, state };
 }
 
-type NewTraceShape = {
+export type NewTraceShape = {
   readonly end: string;
   readonly steps: number;
   readonly rejects: number;
@@ -623,15 +629,42 @@ type NewTraceShape = {
   readonly userChars: number;
   readonly promptVersion: string | null;
   readonly model: string | null;
+  readonly assistants: readonly ChatAssistantMessage[];
 };
 
-function readNewTrace(traceFile: string): NewTraceShape {
+export type ReplayWakeDetails = {
+  readonly sample: ArchiveWakeSample;
+  readonly old: OldTraceShape;
+  readonly newTrace: NewTraceShape;
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly associativeTrace: Record<string, unknown> | null;
+};
+
+export function readNewTrace(traceFile: string): NewTraceShape {
   const trace = JSON.parse(readFileSync(traceFile, 'utf8')) as Record<string, unknown>;
   const messages: unknown[] = Array.isArray(trace.messages) ? trace.messages : [];
   let rejects = 0;
   const failures: string[] = [];
+  const assistants: ChatAssistantMessage[] = [];
   for (const item of messages) {
-    if (!isObject(item) || item.role !== 'tool' || item.ok !== false) continue;
+    if (!isObject(item)) continue;
+    if (item.role === 'assistant') {
+      const calls = Array.isArray(item.toolCalls)
+        ? item.toolCalls.filter(isObject).map((call) => ({
+            id: textOf(call.id),
+            name: textOf(call.name),
+            arguments: textOf(call.arguments),
+          }))
+        : [];
+      const content = typeof item.content === 'string' ? item.content : null;
+      assistants.push({
+        role: 'assistant',
+        content,
+        ...(calls.length > 0 ? { toolCalls: calls } : {}),
+      });
+      continue;
+    }
+    if (item.role !== 'tool' || item.ok !== false) continue;
     rejects++;
     const code = failureCodeOf(item);
     if (code !== undefined) failures.push(code);
@@ -652,6 +685,7 @@ function readNewTrace(traceFile: string): NewTraceShape {
     userChars: user.length,
     promptVersion: typeof trace.promptVersion === 'string' ? trace.promptVersion : null,
     model: typeof trace.model === 'string' ? trace.model : null,
+    assistants,
   };
 }
 
@@ -725,7 +759,7 @@ function materializeJournalPrefix(input: {
   else writeFileSync(activePath, Buffer.alloc(0));
 }
 
-function materializeForkTown(input: {
+export function materializeForkTown(input: {
   readonly archiveRoot: string;
   readonly forkRoot: string;
   readonly sample: ArchiveWakeSample;
@@ -783,7 +817,7 @@ function materializeForkTown(input: {
     writeFileSync(join(agentDir, 'memory.jsonl'), `${memoryLines.join('\n')}\n`, { mode: 0o600 });
 }
 
-function counterfactualRunOptions(input: {
+export function counterfactualRunOptions(input: {
   readonly runtime: OpenSocietyRuntime;
   readonly actorId: string;
 }): {
@@ -807,8 +841,21 @@ async function replayOneWake(input: {
   readonly timeoutMs: number;
   readonly memoryCache: MemoryCache;
   readonly memory: ResidentMemoryPolicy;
+  readonly associativeRecall?: AssociativeRecallOverride;
+  readonly onWake?: (details: ReplayWakeDetails) => void;
 }): Promise<ReplayWakeResult> {
-  const { archiveRoot, workRoot, sample, capture, model, timeoutMs, memoryCache, memory } = input;
+  const {
+    archiveRoot,
+    workRoot,
+    sample,
+    capture,
+    model,
+    timeoutMs,
+    memoryCache,
+    memory,
+    associativeRecall,
+    onWake,
+  } = input;
   const old = readOldTrace(sample.traceFile);
   const base: ReplayWakeResult = {
     turnId: sample.turnId,
@@ -854,7 +901,10 @@ async function replayOneWake(input: {
     const tw1 = Date.now();
     let runtime: OpenSocietyRuntime;
     try {
-      runtime = new OpenSocietyRuntime(forkRoot);
+      runtime =
+        associativeRecall === undefined
+          ? new OpenSocietyRuntime(forkRoot)
+          : new OpenSocietyRuntime(forkRoot, undefined, undefined, { associativeRecall });
     } catch (error) {
       return {
         ...base,
@@ -884,11 +934,12 @@ async function replayOneWake(input: {
         loadTownReference: options.loadTownReference,
         memory,
       });
+      const wakeContext = runtime.context(actorId);
       const outcome = await runResidentWake({
         driver,
         actorId,
         turnId: sample.turnId,
-        context: runtime.context(actorId),
+        context: wakeContext,
         timeoutMs,
         wakeClass: wakeClassOf(
           turn ??
@@ -911,6 +962,16 @@ async function replayOneWake(input: {
         };
       }
       const fresh = readNewTrace(traceFile);
+      if (onWake !== undefined) {
+        const traces = readAssociativeTraces(directory);
+        onWake({
+          sample,
+          old,
+          newTrace: fresh,
+          context: wakeContext,
+          associativeTrace: traces[traces.length - 1] ?? null,
+        });
+      }
       if (process.env.REPLAY_BENCH_TIMING === '1')
         process.stderr.write(
           `wake ${sample.turnId} materialize=${tw1 - tw0}ms open=${tw2 - tw1}ms run=${Date.now() - tw2}ms\n`,
@@ -1359,6 +1420,10 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
         timeoutMs,
         memoryCache,
         memory: options.memory ?? 'memory-continuity-v1',
+        ...(options.associativeRecall === undefined
+          ? {}
+          : { associativeRecall: options.associativeRecall }),
+        ...(options.onWake === undefined ? {} : { onWake: options.onWake }),
       });
       results.push(outcome);
     } catch (error) {

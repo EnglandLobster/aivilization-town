@@ -655,6 +655,7 @@ export const G2_FEATURE_KEYS = [
   'resident-temperament-v1',
   'resident-intentions-v1',
   'renqing-customs-v1',
+  'resident-associative-recall',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -714,6 +715,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('resident-intentions-v1', 'gen2.intentions', ['resident-memory-v2']),
   // 人情往来与红白喜事: banquets on life occasions, invitations, catering orders and the favour ledger.
   g2('renqing-customs-v1', 'gen2.renqing', ['agreements-v1']),
+  // Memory P1: default-off low-frequency voluntary associative recall over a rebuildable index.
+  g2('resident-associative-recall', 'gen2.associativeRecall', ['resident-memory-v2']),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

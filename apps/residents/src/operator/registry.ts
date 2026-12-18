@@ -13,6 +13,8 @@ import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
 import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
+import { associativeRecomputeCommand } from './associativeRecompute';
+import { associativeCompareCommand } from './associativeCompare';
 import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { initCommand } from './init';
@@ -63,6 +65,8 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   ablationBenchCommand,
   memoryExamV2Command,
   diversityReportCommand,
+  associativeRecomputeCommand,
+  associativeCompareCommand,
   milestoneBriefCommand,
   interveneCommand,
   labCommand,

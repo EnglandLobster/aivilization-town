@@ -269,3 +269,57 @@ tailMessages, keptHeldCalls }`。
   无 `往来事实`；`memorySession.test.ts` 覆盖 `recall({ person })` 命中/缓存/无键兼容；`memoryV25Stability.test.ts`
   钉住旧镇上下文无 `peerFacts` 且重放逐字节一致。`pnpm typecheck`、改动文件 eslint 0 error、聚焦单测、
   快构建 `pnpm --filter @aivilization/residents... build` 与 `verify:loops` 118/118 通过；未调真模型。
+
+## 11. 经历串联（记忆 P1）：`resident-associative-recall-v1`（2026-12-18）
+
+按 `/tmp/opencode/associative-memory-p1-spec.md`、`/tmp/opencode/associative-memory-p1-addendum.md` 与主人提案
+实现可重建的只读经历索引、1–2 跳有界联想、低频自愿闪回与扩展 `recall`；报告见
+`/tmp/opencode/associative-memory-p1-report.md`。新开关 `resident-associative-recall`（定义条款
+`gen2.associativeRecall`，`version: 'resident-associative-recall-v1'`，可选 `variant: 'facts' | 'thought'`，
+依赖 `resident-memory-v2`）**在二代新镇默认关闭**；`county-g2` 定义不写该条款，旧镇/旧档上下文、提示词与
+工具字节不变。未调真模型，以下只证明机制与确定性/离线档案行为。
+
+- **只读索引与证据**：`packages/world/src/associativeRecall.ts` 是纯领域决策模块，只保留经历指针与线索标签，
+  不复制正文，不写回新经历，不出提示句或建议；可按已提交记忆日志与人生骨架重建。六项确定性因子：
+  线索稀有度（distinctiveness，家族内计数取倒数）、独立共现（同 category/subcategory 只算一个商品家族，
+  不重复计分）、习惯化（同一线索签名重复出现衰减）、跨醒近期抑制（近 8 次醒来已展示的条目不再重播）、
+  注意力竞争（复用 `residentPerception.ts` 的注意力排序与 `residentActivityStage`，忙时阈值提高）、
+  当前关切（居民自己的目标/意向措辞）。居民自己标为转折点或情绪的经历只作为可选线索标签，代码不计算痛苦、
+  重要性或情感强度；没有消费倾向权重，不规定怀旧、难过或联系谁。
+- **上下文切片**：`apps/worker/src/openSociety/context.ts` 的 `buildAssociativeRecallContext` 只在开关打开时
+  输出有界 `associativeRecall` 片段：`version`、`variant`、`seed`、当前场景（地点、在场人、天气来自
+  `state.world.weather`/感知、活动阶段、注意力项、节令/节气/日期来自既有 `marketCalendarScheduleOf` /
+  `marketDayFactsAt`、当前柜台商品、刚听到的事件文本、待办数）与定义商品目录分类。开关打开时
+  `self.encounterRecall` 不再单独输出，偶遇片段折入该索引作为 `person` 线索家族，共用习惯化与跨醒抑制；
+  关闭时保持旧 `self.encounterRecall` 字节。
+- **深度与输出**：L0 不显示；L1 仅在熟悉地点/人物给一行熟悉提示；L2 每次醒来最多一条非必要片段，放在
+  `【脑子里闪过】` 独立栏、位于当前情境/感知之前、非最后一行，不修改固定前缀。固定前缀只用居民自己的
+  口吻解释一次：偶尔的脑海闪回是自然念头，不是请求或提醒，通常很快过去，是否在意由居民自己决定
+  （不写“请忽略”或“你应该行动”）。两种写法变体 `facts` / `thought` 均带出处，供将来真模型对照；
+  L3 是居民主动调用的 `recall` 扩展（地点、商品、类别、具体经历、时间、活动等字段），只在开关打开时出现，
+  基础工具与未开启路径零增长。
+- **只读轨迹**：每次规划可写一条独立只读轨迹 `associative-trace.jsonl`（档案目录、非 canonical journal），
+  记录线索、各因子与抑制原因、展示内容/深度/写法；离线重算在内存传 `priorTraces` 且 `writeTrace: false`，
+  不改源档案。
+- **离线重算与对照命令**：`associative-recompute --root ARCHIVE` 只读重算旧档案，报告空回/重复率、线索来源
+  分布、忙闲差异、必要信息遗漏、跨居民泄漏、额外醒来、输入字符增量、固定前缀字节与稳定性及耗时，并在
+  前后校验源档案指纹（变化即抛 `associative-recompute-source-archive-changed`）。
+  `associative-compare --root ARCHIVE` 用同一档案样本与种子跑开/关两档，输出多样性报告的“回声/趋同”指标与
+  偏离手头事务比例、回复变化数及明细；真实模型对照只有调用方提供真实 `ReplayBenchModel` 时才运行，本次
+  未运行任何真实模型，开启建议须待真实模型同种子对照后再定。
+- **离线档案实测（`facts` 写法，仅确定性重算）**：在 `/home/dev/town-run-archives/live-run-39-full/town`
+  上重建 2712 次醒来，耗时 805435ms，源档案 3018 个文件指纹前后不变
+  （`0c837517…a9106166f`）；L0=1785（空白率 0.658）、L1=699、L2=228（出现任一条 0.342），跨醒窗口内
+  重播 0，历史重复出现同一片段率 0.262；忙/急 567 次出现率 0.076、宽松 805 次出现率 0.471、中间 1340 次
+  出现率 0.377；必要信息遗漏 0、跨居民泄露 0、额外唤醒 0；出现片段时共增 38048 字（每次出现平均 +41.0
+  字，按全部醒来平均 +14.03 字）；固定前缀关闭 `resident-agent-prompt-v26` / 开启
+  `resident-agent-prompt-v27` 净增 987 字节且跨醒稳定、片段入前缀/落末行违规均为 0。
+- **验证**：`pnpm typecheck` 通过；聚焦 Vitest 15 文件 180 测试通过；改动文件 ESLint/Prettier 0 error；
+  快构建 `pnpm --filter @aivilization/residents... build` 通过；`verify:loops --concurrency 4
+--timeout-ms 600000` 119/119 通过；`associative-compare --samples 2 --model-backend stub` 只读冒烟通过且
+  源指纹不变。未联网、未改模型、未改档案、未调真模型。
+- **已知限制**：离线确定性重算不等于真模型会想起或采取行动；场景变化门控目前只在首次醒来或场景签名变化时
+  进入自由窗口（`idle`/`sleeping`），忙碌时多数醒来主动静默；条目上的情绪/转折标签依赖居民自己写入，且
+  商品匹配依赖文本中的商品名或柜台摘要；`associative-compare` 的偏离手头事务比例目前是确定性词面代理，
+  语义判断须待真模型同种子开/关对照；`thought` 写法已由单测覆盖但未单独跑完整旧档重算。以上均为确定性
+  单测/离线档案证据，不能替代真实运行。

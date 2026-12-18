@@ -25,7 +25,13 @@ import { asAgentId } from '@aivilization/sim-core';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
 import { controllerVisibleTo } from './resourceControlAccess';
 import type { WorldCommandPolicies } from '@aivilization/world';
-import { allStationOccupancy, placeFacilities, townFacilitiesOn } from '@aivilization/world';
+import {
+  allStationOccupancy,
+  marketCalendarScheduleOf,
+  marketDayFactsAt,
+  placeFacilities,
+  townFacilitiesOn,
+} from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
@@ -48,7 +54,11 @@ import { routinesContext } from './routines/routineSignals';
 import { residentInterruptContext } from './interrupts/interruptContext';
 import { townClock, withTimeLabels } from './readableTime';
 import { nearbyContext } from './nearby/nearbyIndex';
-import { residentPerceptionContext } from './perception/residentPerception';
+import {
+  residentPerceptionContext,
+  type ResidentPerception,
+} from './perception/residentPerception';
+import { residentActivityStage } from './body/activityStage';
 import { followContext } from './follow/followIndex';
 import { householdContext } from './household/householdContext';
 import { reviewsContext } from './reviews/reviewPorts';
@@ -128,6 +138,142 @@ function visiblePeople(state: OpenSocietyState, manifest: OpenSocietyManifest, a
       job: other.job,
     }));
 }
+/**
+ * `resident-associative-recall-v1` (memory P1): the bounded, read-only scene slice sent to a
+ * resident's wake. It reuses the existing perception attention ranking / activity stage and
+ * `state.world.weather`, the existing market calendar for season/festival/date, and the resident's
+ * own encounter-recall fragments. It is built only when the switch is on; old towns get no key.
+ */
+export function buildAssociativeRecallContext(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: WorldCommandPolicies,
+  actorId: string,
+  options: {
+    readonly perception?: ResidentPerception | undefined;
+    readonly selfFragments?: ReturnType<typeof residentSelfContextFragments>;
+  } = {},
+) {
+  const perception = options.perception ?? residentPerceptionContext(state, manifest, actorId);
+  const agent = state.world.agents[actorId];
+  const locationId =
+    perception?.here.place?.id ??
+    (state.world.transitByAgent?.[actorId] === undefined
+      ? (agent?.locationId ?? undefined)
+      : undefined);
+  const placeName =
+    perception?.here.place?.name ??
+    (locationId === undefined
+      ? undefined
+      : (state.world.locations[locationId]?.name ?? locationId));
+  const activityStage =
+    perception?.body.activityStage ?? residentActivityStage(state, actorId).stage;
+  const weatherKind = perception?.weather?.kind ?? state.world.weather?.current;
+  const herePeople =
+    perception?.here.people.map((person) => person.id) ??
+    visiblePeople(state, manifest, actorId).map((person) => person.id);
+  const dayLengthMs = policies.calendar?.dayLengthMs ?? manifest.rhythm?.dayLengthMs ?? 86_400_000;
+  const schedule = marketCalendarScheduleOf(manifest.townDefinition, state.world);
+  const facts =
+    schedule === undefined
+      ? undefined
+      : marketDayFactsAt(schedule, state.world.clock.now, dayLengthMs);
+  const solarMonth = facts === undefined ? undefined : Number(facts.solarDate.slice(5, 7));
+  const season =
+    solarMonth === undefined || !Number.isFinite(solarMonth)
+      ? undefined
+      : solarMonth >= 3 && solarMonth <= 5
+        ? '春'
+        : solarMonth >= 6 && solarMonth <= 8
+          ? '夏'
+          : solarMonth >= 9 && solarMonth <= 11
+            ? '秋'
+            : '冬';
+  const activeFestival = facts?.festival.active.find((item) => item.phase === 'day');
+  const terms = manifest.townDefinition?.gen2?.associativeRecall;
+  // Goods taxonomy from the town definition: category/subcategory stay separate from a shop's
+  // product and from one particular experience.
+  const goodsCatalog = (manifest.townDefinition?.economy.goods.goods ?? [])
+    .map((entry) => ({
+      name: entry.name,
+      ...(entry.priceCategory === undefined ? {} : { category: entry.priceCategory }),
+      ...(entry.role === undefined ? {} : { subcategory: entry.role }),
+    }))
+    .filter((entry) => entry.name !== '');
+  const catalogByName = new Map(goodsCatalog.map((entry) => [entry.name, entry]));
+  // Public counter summaries are `${seller} sells ${commodity} at ${price}`; the product cue is
+  // qualified by the place in the pure index, so the same product at another shop differs.
+  const goods = (perception?.here.counters ?? [])
+    .map((summary) => summary.match(/(?: sells|卖) (.+?) (?:at|价)/u)?.[1])
+    .filter((product): product is string => product !== undefined && product !== '')
+    .map((product) => {
+      const taxonomy = catalogByName.get(product);
+      return {
+        product,
+        ...(taxonomy?.category === undefined ? {} : { category: taxonomy.category }),
+        ...(taxonomy?.subcategory === undefined ? {} : { subcategory: taxonomy.subcategory }),
+        ...(locationId === undefined ? {} : { place: locationId }),
+      };
+    });
+  const pendingNow =
+    state.agreements === undefined
+      ? undefined
+      : pendingRequestsFor(state, manifest, policies, actorId);
+  const pendingCount = pendingNow === undefined ? 0 : (pendingNow.total ?? pendingNow.lines.length);
+  const selfFragments = options.selfFragments ?? residentSelfContextFragments(state, actorId);
+  const items = (perception?.attention.items ?? []).map((item) => ({
+    kind: item.kind,
+    text: item.text,
+    ...(item.critical === true ? { critical: true as const } : {}),
+  }));
+  // A just-heard item (message, appointment, business/other notice) can name a place, person or
+  // product; that name is a shared-entity cue, never a combined narrative.
+  const eventText = items
+    .filter(
+      (item) =>
+        item.kind === 'message' ||
+        item.kind === 'appointment' ||
+        item.kind === 'business' ||
+        item.kind === 'family' ||
+        item.kind === 'other',
+    )
+    .map((item) => item.text.trim())
+    .filter((text) => text !== '')
+    .join('；');
+  return {
+    version: 'resident-associative-recall-v1' as const,
+    variant: terms?.variant ?? 'facts',
+    seed: manifest.seed,
+    scene: {
+      at: state.world.clock.now,
+      ...(weatherKind === undefined ? {} : { weather: weatherKind }),
+      ...(locationId === undefined
+        ? {}
+        : {
+            place: {
+              id: locationId,
+              name: placeName ?? locationId,
+            },
+          }),
+      people: herePeople,
+      activity: activityStage,
+      attention: {
+        activityStage,
+        items,
+        ...(items.some((item) => item.critical === true) ? { critical: true } : {}),
+      },
+      ...(season === undefined ? {} : { season }),
+      ...(activeFestival === undefined ? {} : { festival: activeFestival.name }),
+      ...(facts === undefined ? {} : { date: facts.solarDate }),
+      ...(eventText === '' ? {} : { event: eventText }),
+      ...(goods.length === 0 ? {} : { goods }),
+      pendingRequests: pendingCount,
+    },
+    ...(goodsCatalog.length === 0 ? {} : { goodsCatalog }),
+    encounters: selfFragments,
+  } as const;
+}
+
 export function buildOpenResidentContext(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -240,10 +386,20 @@ export function buildOpenResidentContext(
       ? undefined
       : stakesFeed(state, manifest, actorId, stakesView, sinceLastWake, policy.stakesFeed);
   const selfFragments = residentSelfContextFragments(state, actorId);
+  const associativeOn = g2Enabled(manifest, 'resident-associative-recall');
+  // memory P1: when the associative switch is on, encounter-recall's self fragments are folded
+  // into the shared associative index/gating (one "person" cue family) instead of being shown
+  // separately; old towns without the switch keep the exact self block and bytes they had.
+  const associativeRecallView = associativeOn
+    ? buildAssociativeRecallContext(state, manifest, policies, actorId, {
+        ...(perceptionView === undefined ? {} : { perception: perceptionView }),
+        selfFragments,
+      })
+    : undefined;
   const self = {
     ...residentPresentSelf(state, actorId, policies),
     // `encounter-recall-v1`: the resident's own bounded memory, shown only in its own self block.
-    ...(selfFragments.length === 0 ? {} : { encounterRecall: selfFragments }),
+    ...(selfFragments.length === 0 || associativeOn ? {} : { encounterRecall: selfFragments }),
   };
   const activeTurn =
     resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
@@ -308,6 +464,7 @@ export function buildOpenResidentContext(
     ...(g2Enabled(manifest, 'resident-memory-v2') && lifeSpine !== undefined && lifeSpine.length > 0
       ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
       : {}),
+    ...(associativeRecallView === undefined ? {} : { associativeRecall: associativeRecallView }),
     ...(peerFactsView === undefined ? {} : { peerFacts: peerFactsView }),
     // resident-temperament-v1: seed-derived natural-language tendencies, separate from objective
     // identity and never a score; old towns keep the exact context keys and bytes they had.

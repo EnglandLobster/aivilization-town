@@ -7,7 +7,12 @@ import {
   type WorkingMemory,
 } from './memory/workingMemory';
 import { identityBrief, personCardsOf, personCardsText, statusHeader } from './residentAgentBrief';
-import { RESIDENT_AGENT_TOOLS, toolAreas } from './residentAgentTools';
+import {
+  RESIDENT_AGENT_TOOLS,
+  RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
+  toolAreas,
+} from './residentAgentTools';
+import { ASSOCIATIVE_RECALL_GUIDANCE } from './associativeRecallText';
 
 export { toolAreas };
 
@@ -27,6 +32,8 @@ export { toolAreas };
  * version.
  */
 export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v26';
+/** The version used when `resident-associative-recall-v1` is enabled on a gen2 town. */
+export const RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE = 'resident-agent-prompt-v27';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
@@ -93,9 +100,23 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT_G2 = `${RESIDENT_AGENT_SYSTEM_PROMPT.s
 - Results are compact JSON; check ok. Never claim an action without a successful result. When you have done what you set out to do, end the wake with wait and its summary for your next self, or reply without a tool call; your final reply is a brief factual handoff in Chinese.
 `;
 
+/**
+ * `resident-associative-recall-v1`: the gen2 fixed prefix gains the natural-thought note once;
+ * everything else (system prompt and tools except the gated recall variant) is identical.
+ */
+export const RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE = `${RESIDENT_AGENT_SYSTEM_PROMPT_G2}# 脑子里闪过的往事\n${ASSOCIATIVE_RECALL_GUIDANCE}\n`;
+
 /** Digest of everything in the cacheable static prefix: the system prompt and the tools. */
 export const RESIDENT_AGENT_PROMPT_SHA256 = createHash('sha256')
   .update(JSON.stringify({ system: RESIDENT_AGENT_SYSTEM_PROMPT, tools: RESIDENT_AGENT_TOOLS }))
+  .digest('hex');
+export const RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE = createHash('sha256')
+  .update(
+    JSON.stringify({
+      system: RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
+      tools: RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
+    }),
+  )
   .digest('hex');
 
 /**
@@ -114,6 +135,7 @@ export const STATED_IN_WORDS = [
   'personCards',
   'wakeReason',
   'previousWakeNote',
+  'associativeRecall',
 ] as const;
 
 /**

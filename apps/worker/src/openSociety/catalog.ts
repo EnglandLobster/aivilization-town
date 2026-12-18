@@ -37,14 +37,19 @@ export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT = 'open-capabi
 /** The catalog version when both intentions and temperament extend the memory tool surface. */
 export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT =
   'open-capabilities-v110';
+/** The catalog version when `resident-associative-recall` extends the recall surface. */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL = 'open-capabilities-v111';
 
 /** The catalog version a town records, from the founding switches that change its tools. */
 export function openCapabilityCatalogVersion(input: {
   readonly residentMemoryV2?: boolean;
   readonly residentIntentions?: boolean;
   readonly residentTemperament?: boolean;
+  readonly residentAssociativeRecall?: boolean;
   readonly balanceOfPayments?: boolean;
 }): string {
+  if (input.residentAssociativeRecall === true)
+    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
   if (input.residentIntentions === true && input.residentTemperament === true)
     return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
   if (input.residentIntentions === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;

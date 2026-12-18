@@ -262,11 +262,17 @@ import {
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2,
+  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
-import { projectLifeSpine, type LifeSpineMilestone, type LifeSpineSourceEvent } from './lifeSpine';
+import {
+  lifeSpineSourceEventsOfCommit,
+  projectLifeSpine,
+  type LifeSpineMilestone,
+  type LifeSpineSourceEvent,
+} from './lifeSpine';
 import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
@@ -354,6 +360,70 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.townStatsBulletin !== undefined ||
     effects.effectOrder !== undefined,
   );
+}
+
+export type AssociativeRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
+
+/**
+ * Memory P1 replay/counterfactual hook: weave `resident-associative-recall-v1` (or its two wording
+ * variants) into an in-memory effective manifest without rewriting the archive manifest. The
+ * journal keeps its original manifest bytes and hash chain; the runtime/context/wake see the
+ * woven features. Fails closed when the town has no gen2 definition to carry the clause.
+ */
+export function effectiveManifestWithOverrides(
+  manifest: OpenSocietyManifest,
+  override: { readonly associativeRecall?: AssociativeRecallOverride } | undefined,
+): OpenSocietyManifest {
+  const choice = override?.associativeRecall;
+  if (choice === undefined) return manifest;
+  const on = choice !== false;
+  const variant = typeof choice === 'object' && choice !== null ? choice.variant : undefined;
+  const enabled = manifest.enabledG2Features ?? [];
+  const alreadyOn = enabled.includes('resident-associative-recall');
+  const currentTerms = manifest.townDefinition?.gen2?.associativeRecall;
+  if (!on && !alreadyOn && currentTerms === undefined) return manifest;
+  if (on && manifest.townDefinition?.gen2 === undefined)
+    throw new Error('associative-override-needs-gen2-definition');
+  if (on && manifest.townDefinition?.gen2?.memory === undefined)
+    throw new Error('associative-override-needs-resident-memory-v2');
+  const nextEnabled = on
+    ? alreadyOn
+      ? enabled
+      : [...enabled, 'resident-associative-recall' as const]
+    : enabled.filter((key) => key !== 'resident-associative-recall');
+  const townDefinition =
+    manifest.townDefinition === undefined
+      ? undefined
+      : (() => {
+          const gen2 = manifest.townDefinition.gen2;
+          if (gen2 === undefined) return manifest.townDefinition;
+          if (!on) {
+            const rest = { ...gen2 };
+            delete rest.associativeRecall;
+            return { ...manifest.townDefinition, gen2: rest };
+          }
+          const preservedVariant =
+            variant ??
+            (currentTerms?.version === 'resident-associative-recall-v1'
+              ? currentTerms.variant
+              : undefined);
+          const nextTerms = {
+            version: 'resident-associative-recall-v1' as const,
+            ...(preservedVariant === undefined ? {} : { variant: preservedVariant }),
+          };
+          return {
+            ...manifest.townDefinition,
+            gen2: { ...gen2, associativeRecall: nextTerms },
+          };
+        })();
+  const rest = { ...manifest };
+  delete rest.enabledG2Features;
+  delete rest.townDefinition;
+  return {
+    ...rest,
+    ...(nextEnabled.length === 0 ? {} : { enabledG2Features: nextEnabled }),
+    ...(townDefinition === undefined ? {} : { townDefinition }),
+  };
 }
 
 export class OpenSocietyRuntime {
@@ -489,80 +559,11 @@ export class OpenSocietyRuntime {
     const events: LifeSpineSourceEvent[] =
       cache !== undefined && cache.count < count ? [...cache.events] : [];
     let seq = cache !== undefined && cache.count < count ? cache.nextSeq : 1;
-    const num = (value: unknown): number | undefined =>
-      typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-    const record = (value: unknown): Record<string, unknown> | undefined =>
-      value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : undefined;
     for (let start = from; start <= count; start += 512)
       for (const commit of this.journal.readCommits(start, 512)) {
-        for (const event of commit.worldEvents ?? []) {
-          events.push({
-            eventId: String(event.id),
-            seq: seq++,
-            occurredAt: event.occurredAt ?? commit.at,
-            type: event.type,
-            payload: record(event.payload) ?? {},
-          });
-        }
-        for (const [index, event] of (commit.householdEvents ?? []).entries()) {
-          const payload = record(event) ?? {};
-          events.push({
-            eventId: `household:${commit.sequence}:${index}`,
-            seq: seq++,
-            occurredAt: num(payload.at) ?? commit.at,
-            type: event.type,
-            payload,
-          });
-        }
-        for (const [index, event] of (commit.agreementEvents ?? []).entries()) {
-          const payload = record(event) ?? {};
-          const obligation = record(payload.obligation);
-          const courtCase = record(payload.case);
-          const agreement = record(payload.agreement);
-          const occurredAt =
-            num(payload.at) ??
-            num(obligation?.defaultedAt) ??
-            num(obligation?.closedAt) ??
-            num(obligation?.createdAt) ??
-            num(courtCase?.ruledAt) ??
-            num(courtCase?.decidedAt) ??
-            num(courtCase?.filedAt) ??
-            num(courtCase?.openedAt) ??
-            num(agreement?.decidedAt) ??
-            num(agreement?.proposedAt) ??
-            commit.at;
-          events.push({
-            eventId: `agreement:${commit.sequence}:${index}`,
-            seq: seq++,
-            occurredAt,
-            type: event.type,
-            payload,
-          });
-        }
-        for (const [index, event] of (commit.collectiveEvents ?? []).entries()) {
-          const payload = record(event) ?? {};
-          events.push({
-            eventId: `collective:${commit.sequence}:${index}`,
-            seq: seq++,
-            occurredAt: commit.at,
-            type: event.type,
-            payload,
-          });
-        }
-        for (const [index, event] of (commit.informationEvents ?? []).entries()) {
-          const payload = record(event) ?? {};
-          const message = record(payload.message);
-          const doc = record(payload.document);
-          events.push({
-            eventId: `information:${commit.sequence}:${index}`,
-            seq: seq++,
-            occurredAt: num(message?.createdAt) ?? num(doc?.createdAt) ?? commit.at,
-            type: event.type,
-            payload,
-          });
-        }
+        const added = lifeSpineSourceEventsOfCommit(commit, seq);
+        events.push(...added);
+        seq += added.length;
       }
     const next = { count, nextSeq: seq, events };
     this.lifeSpineCache = next;
@@ -580,14 +581,21 @@ export class OpenSocietyRuntime {
     rootDir: string,
     manifest?: OpenSocietyManifest,
     storage?: OpenSocietyJournalStorage,
-    options: { readonly wakeStepGuardrail?: number } = {},
+    options: {
+      readonly wakeStepGuardrail?: number;
+      /** Memory P1: replay/counterfactual override of the associative switch and wording variant. */
+      readonly associativeRecall?: AssociativeRecallOverride;
+    } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
+    const storedManifest = this.journal.manifest;
+    this.effectiveManifest = storedManifest;
     try {
-      this.townDefinition = verifiedTownDefinition(this.manifest);
+      this.effectiveManifest = effectiveManifestWithOverrides(storedManifest, options);
+      this.townDefinition = verifiedTownDefinition(storedManifest);
       const envGuardrail = process.env.AIVILIZATION_RESIDENT_WAKE_STEPS;
       const fromEnv =
         envGuardrail === undefined || envGuardrail === ''
@@ -604,24 +612,24 @@ export class OpenSocietyRuntime {
         throw new Error('invalid-wake-step-guardrail');
       this.wakeStepGuardrail = guardrail;
       if (
-        this.manifest.canonicalPolicyContinuation &&
-        this.manifest.provenance.worldPolicyAdapter !== 'canonical-policy-continuation-v1'
+        storedManifest.canonicalPolicyContinuation &&
+        storedManifest.provenance.worldPolicyAdapter !== 'canonical-policy-continuation-v1'
       )
         throw new Error('canonical-policy-adapter-provenance-mismatch');
       if (
         digest(
           serializableWorldPolicy(
-            this.manifest.seed,
-            this.manifest.initialWorld,
-            this.manifest.rhythm,
-            this.manifest.canonicalPolicyContinuation,
+            storedManifest.seed,
+            storedManifest.initialWorld,
+            storedManifest.rhythm,
+            storedManifest.canonicalPolicyContinuation,
             this.townDefinition,
           ),
-        ) !== digest(this.manifest.worldPolicies)
+        ) !== digest(storedManifest.worldPolicies)
       ) {
         throw new Error('world-policy-version-mismatch');
       }
-      assertTownConsistency(this.state.world, this.manifest, this.policies(), this.townDefinition);
+      assertTownConsistency(this.state.world, storedManifest, this.policies(), this.townDefinition);
       if (
         !['resident-cognition-v1', 'resident-cognition-v2'].includes(this.manifest.cognitionVersion)
       )
@@ -643,8 +651,10 @@ export class OpenSocietyRuntime {
       throw error;
     }
   }
+  /** The in-memory effective manifest (same as the journal's unless a replay override wove a feature). */
+  private effectiveManifest: OpenSocietyManifest;
   get manifest() {
-    return this.journal.manifest;
+    return this.effectiveManifest;
   }
   get state() {
     return this.journal.state;
@@ -1003,6 +1013,8 @@ export class OpenSocietyRuntime {
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
+    if (g2Enabled(this.manifest, 'resident-associative-recall'))
+      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
     const intentions = g2Enabled(this.manifest, 'resident-intentions-v1');
     const temperament = g2Enabled(this.manifest, 'resident-temperament-v1');
     if (intentions && temperament)

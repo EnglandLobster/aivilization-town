@@ -27,6 +27,33 @@ Phase 1 uses these contracts only for shadow computation and comparison. No prom
 table or existing archive byte changes; old towns keep the legacy `resident-associative-recall`
 meaning (experience graph + extended recall + spontaneous surfacing together).
 
+## Frozen old-archive fixture (`lr38-14d`)
+
+All lanes share one read-only snapshot:
+`/tmp/opencode/memarch-p1-snapshots/lr38-14d` (2.6 GiB, copied from live run 38 at 7.77
+simulated days; the live archive was never touched). The machine-readable fixture record is
+`specs/data/memory-arch/lr38-14d.fixture.json`:
+
+- 10,155 files, fingerprint `9f206f833c71d92e6b1d54b8660ad7186e9031ca55a1b23d56def841ed38c253`
+  (sha256 over sorted `[relativePath, sha256(fileBytes)]`, root `writer.lock` excluded; same
+  algorithm as `townFileDigests` + `listingDigest`).
+- 150 residents, 34 journal segments, 9,835 `turn.started`, max journal sequence 82,193.
+- Manifest has no `resident-associative-recall`, `resident-experience-graph` or
+  `resident-spontaneous-recall` key.
+- Two real cutpoints are frozen with lane D's fixtures: Day 3 08:00 (`turn-25628-ctv2-r149`,
+  seq 25,628, sim 201,600,000: resignation at seq 48,476 not yet known) and Day 5 14:30
+  (`turn-49290-ctv2-r149`, seq 49,290, sim 397,800,000: leave and speech committed).
+
+Verify without writing:
+
+```bash
+node apps/residents/scripts/verify-memory-arch-fixture.mjs --json
+node apps/residents/scripts/audit-memory-arch.mjs --archive /tmp/opencode/memarch-p1-snapshots/lr38-14d
+```
+
+Never point tools at `/home/dev/town-run-archives`; write scratch/fork output only under
+`/tmp/opencode` and re-verify the fixture digest before and after.
+
 ## Switch split (phase 1, default off)
 
 - `resident-experience-graph` (definition clause `gen2.experienceGraph`): rebuildable experience

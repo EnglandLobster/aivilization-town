@@ -1,0 +1,92 @@
+{
+  "schema": "memory-arch-old-archive-fixture-v1",
+  "id": "lr38-14d",
+  "frozenAt": "2026-12-18",
+  "purpose": "Shared read-only old-archive fixture for memory architecture phase 1: lanes A/B/C/D and integration acceptance read this exact snapshot, never the live archive.",
+  "snapshot": {
+    "root": "/tmp/opencode/memarch-p1-snapshots/lr38-14d",
+    "archiveKind": "open-society town snapshot",
+    "readOnly": true,
+    "snapshotSource": "read-only copy of live run 38 at 7.77 simulated days; live /home/dev/town-run-archives was not touched",
+    "schemas": [
+      "manifest.json",
+      "journal.jsonl",
+      "journal-segments/ (34 segments)",
+      "journal-snapshots/",
+      "agent/<residentId>/turn-*.json",
+      "resident-history.jsonl",
+      "report.json",
+      "report.md"
+    ]
+  },
+  "fingerprint": {
+    "algorithm": "sha256 of JSON.stringify(sorted [[relativePath, sha256(fileBytes)], ...]), excluding root writer.lock",
+    "fileCount": 10155,
+    "digest": "9f206f833c71d92e6b1d54b8660ad7186e9031ca55a1b23d56def841ed38c253",
+    "exclude": ["writer.lock"],
+    "verifiedBeforeAfter": true
+  },
+  "manifest": {
+    "townDefinitionId": "county-town-2024-g2",
+    "seed": "open-residents-v1",
+    "residentCount": 150,
+    "enabledG2Features": [
+      "agreements-v1",
+      "recurring-payments-v1",
+      "market-calendar-v1",
+      "town-rules-v1",
+      "affordance-menu-v1",
+      "habit-v2",
+      "habit-v3",
+      "human-units-v1",
+      "overhearing-v1",
+      "stakes-feed-v1",
+      "stakes-v1",
+      "resident-mood-v3",
+      "wake-window-v1",
+      "childhood-v1",
+      "life-course-aging-v2",
+      "resident-memory-v2",
+      "gathering-v1",
+      "resident-perception-v1",
+      "life-scheduler-v1",
+      "online-trade-v1",
+      "resident-temperament-v1",
+      "resident-intentions-v1"
+    ],
+    "note": "No resident-associative-recall, resident-experience-graph or resident-spontaneous-recall key: old archive bytes stay unchanged."
+  },
+  "coverage": {
+    "journalSegments": 34,
+    "turnStarted": 9835,
+    "simulatedTimeRangeMs": [0, 681300000],
+    "maxJournalSequence": 82193
+  },
+  "cutpoints": [
+    {
+      "id": "late-resignation-day3",
+      "actorId": "ctv2-r149",
+      "turnId": "turn-25628-ctv2-r149",
+      "sequence": 25628,
+      "simTime": 201600000,
+      "note": "Day 3 08:00: r097 resignation (seq 48476) and public speech (seq 48540) are later and must not be known. Fixture: apps/residents/test-fixtures/memory-arch/scenarios/10-late-resignation-day3.json."
+    },
+    {
+      "id": "late-resignation-day5",
+      "actorId": "ctv2-r149",
+      "turnId": "turn-49290-ctv2-r149",
+      "sequence": 49290,
+      "simTime": 397800000,
+      "note": "Day 5 14:30: leave and speech are committed; the known resignation may appear. Fixture: apps/residents/test-fixtures/memory-arch/scenarios/11-late-resignation-day5.json."
+    }
+  ],
+  "usage": {
+    "verify": "node apps/residents/scripts/verify-memory-arch-fixture.mjs",
+    "audit": "node apps/residents/scripts/audit-memory-arch.mjs --archive /tmp/opencode/memarch-p1-snapshots/lr38-14d",
+    "rules": [
+      "Read-only: never chmod, append, repair or rewrite any file in the snapshot.",
+      "Never point tests or tools at the live /home/dev/town-run-archives path.",
+      "If a tool needs a writable scratch directory, symlink or fork into /tmp/opencode and verify the fixture digest before and after."
+    ]
+  }
+}

@@ -37,6 +37,51 @@ test('one server by default, several from AIVILIZATION_LLM_ENDPOINTS; each its o
   ).toThrow(/JSON array/);
 });
 
+test('brain providers use the same resident run settings (compaction, memory, prompt policy) as model runs', () => {
+  const brain = resolveResidentDriver(
+    { brain: 'heuristic-v1', brainSeed: 'preflight' },
+    {
+      AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '131072',
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '32000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '42000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: '24000',
+      AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '12000',
+      AIVILIZATION_RESIDENT_TAIL_TOKENS: '8000',
+      AIVILIZATION_RESIDENT_MEMORY: 'resident-memory-v2',
+      AIVILIZATION_RESIDENT_PROMPT_POLICY: 'continuing-v1',
+    },
+  );
+  expect(brain).toMatchObject({
+    kind: 'agent',
+    model: 'brain:heuristic-v1',
+    contextWindowTokens: 131_072,
+    compactTokens: 32_000,
+    hardLimitTokens: 42_000,
+    softCompactTokens: 24_000,
+    softCompactLowTokens: 12_000,
+    tailTokens: 8_000,
+    memory: 'resident-memory-v2',
+  });
+  expect(describeResidentDriver(brain)).toMatchObject({
+    model: 'brain:heuristic-v1',
+    promptPolicy: 'continuing-v1',
+    compactTokens: 32_000,
+    hardLimitTokens: 42_000,
+    softCompactTokens: 24_000,
+    softCompactLowTokens: 12_000,
+    brain: { version: 'brain-providers-v1', kind: 'heuristic-v1', seed: 'preflight' },
+  });
+  expect(() =>
+    resolveResidentDriver(
+      { brain: 'heuristic-v1' },
+      {
+        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '42000',
+        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '42000',
+      },
+    ),
+  ).toThrow(/must be below/u);
+});
+
 test('unified soft-compaction parameters: modern large-context defaults, 128k/1M deployment tuning, and validation', () => {
   const defaults = resolveResidentDriver({ model: 'qwen', endpoint: 'http://a.test/v1' }, base);
   expect(describeResidentDriver(defaults)).toMatchObject({

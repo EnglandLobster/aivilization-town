@@ -76,19 +76,30 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const num = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+const MONEY_TEXT =
+  /^\s*[¥￥]?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:元钱|元|块|人民币|yuan|CNY)?\s*(?:整)?\s*$/iu;
+
+/**
+ * A number or a `human-units-v1` money text ("44515.65 元", "¥1,200") as a number. Gen2 tool
+ * results show money as text; gen1 keeps numbers.
+ */
+export function moneyAmount(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const match = MONEY_TEXT.exec(value);
+  if (match === null) return undefined;
+  const amount = Number(match[1]!.replace(/,/gu, ''));
+  return Number.isFinite(amount) ? amount : undefined;
+}
 
 /** The newest self observation in the conversation (`city_observe {"view":"self"}`'s data). */
 export function latestSelf(messages: readonly ChatMessage[]): SelfState | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {
     const result = toolResult(messages[index]);
     const data = result?.data;
-    if (
-      !isRecord(data) ||
-      typeof data.agentId !== 'string' ||
-      typeof data.balance !== 'number' ||
-      !isRecord(data.physiology)
-    )
-      continue;
+    if (!isRecord(data) || !isRecord(data.physiology)) continue;
+    const cash = moneyAmount(data.balance);
+    if (typeof data.agentId !== 'string' || cash === undefined) continue;
     const physiology = data.physiology;
     const inventory = isRecord(data.inventory)
       ? Object.fromEntries(
@@ -99,7 +110,7 @@ export function latestSelf(messages: readonly ChatMessage[]): SelfState | undefi
       : {};
     return {
       actorId: data.agentId,
-      cash: data.balance,
+      cash,
       energy: num(physiology.energy, 100),
       satiety: num(physiology.satiety, 100),
       health: num(physiology.health, 100),

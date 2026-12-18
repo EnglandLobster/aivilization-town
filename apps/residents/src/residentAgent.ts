@@ -16,14 +16,9 @@ import {
 } from './conversationRecords';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
-  RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE,
-  RESIDENT_AGENT_PROMPT_VERSION,
-  RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE,
-  RESIDENT_AGENT_SYSTEM_PROMPT,
-  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
-  RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
+  residentAgentStaticPrompt,
   residentAgentUserMessage,
   residentAgentWakeMessage,
   type ResidentAgentGen2Memory,
@@ -51,7 +46,7 @@ import {
   standingChanges,
   statusHeader,
 } from './residentAgentBrief';
-import { residentAgentToolsFor, type ResidentAgentInvoke } from './residentAgentTools';
+import type { ResidentAgentInvoke } from './residentAgentTools';
 import {
   DEFAULT_TOOL_SOFT_COMPACT_CHARS,
   estimateRequestTokens,
@@ -453,6 +448,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     (options.memory === undefined ? undefined : memoryHookFor(options.memory));
   const memoryV2 = memoryHook?.policy === RESIDENT_MEMORY_V2_VERSION;
   const memoryBudget = options.memoryBudget ?? LARGE_TIER_MEMORY_BUDGET;
+  // The system prompt is the same with or without memory (it is the pinned, shared prefix).
+  // New generation-2 conversations record their own static prompt hash below; the key here keeps
+  // the historical generation-1 hash as the base and migrates old generation-2 continuations.
+  const key: ConversationKey = {
+    driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+    promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
+    model: options.model,
+    townReference: referenceSetting,
+  };
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
@@ -463,21 +467,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       );
       const associativeOn =
         memoryV2 && context.toolSet === 'gen2' && associativeSliceOf(context) !== undefined;
-      // The system prompt is the same with or without memory (it is the pinned, shared prefix).
-      // `resident-associative-recall-v1` selects its own versioned gen2 prefix and tool variant;
-      // with the switch off the original bytes and conversation key are unchanged.
-      const promptVersion = associativeOn
-        ? RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE
-        : RESIDENT_AGENT_PROMPT_VERSION;
-      const promptSha256 = associativeOn
-        ? RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE
-        : RESIDENT_AGENT_PROMPT_SHA256;
-      const key: ConversationKey = {
-        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-        promptSha256,
-        model: options.model,
-        townReference: referenceSetting,
-      };
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number'
@@ -498,11 +487,36 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
-      const plan = planConversation(saved, key, {
+      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
+      const promptStatic = residentAgentStaticPrompt(
+        toolSet,
+        memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
+        associativeOn,
+      );
+      const toolsStatic = promptStatic.tools;
+      const system = promptStatic.system;
+      // The trace names the actual static prefix used this wake, not just the generation-1 one.
+      const promptVersion = promptStatic.version;
+      const promptSha256 = promptStatic.sha256;
+      // The conversation key keeps its historical generation-1 hash for a continuation opened by
+      // an earlier build of the same generation-2 town, so an upgrade does not reopen every
+      // resident's conversation; new conversations record the static prompt hash below.
+      const conversationKey: ConversationKey = {
+        ...key,
+        promptSha256,
+      };
+      const savedConversation =
+        saved !== undefined &&
+        saved.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256 &&
+        promptSha256 !== RESIDENT_AGENT_PROMPT_SHA256
+          ? { ...saved, promptSha256 }
+          : saved;
+      const plan = planConversation(savedConversation, conversationKey, {
         contextWindowTokens,
         hardLimitTokens,
         softCompactTokens,
       });
+
       let openReason: ConversationOpenReason | undefined =
         quarantined === undefined ? plan.openReason : 'unreadable';
       let continued = quarantined === undefined ? plan.continued : undefined;
@@ -515,18 +529,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         if (modelSwitchTrace !== undefined)
           modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
       }
-      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
-      const toolsStatic = residentAgentToolsFor(
-        toolSet,
-        memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
-        associativeOn,
-      );
-      const system =
-        context.toolSet === 'gen2'
-          ? associativeOn
-            ? RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE
-            : RESIDENT_AGENT_SYSTEM_PROMPT_G2
-          : RESIDENT_AGENT_SYSTEM_PROMPT;
       const associativeRecall =
         !associativeOn || memory === undefined
           ? undefined
@@ -547,7 +549,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           }),
           { code: 'AIVILIZATION_CONVERSATION_QUARANTINED' },
         );
-      const interrupted = pendingCutOff(saved);
+      const interrupted = pendingCutOff(savedConversation);
       // The saved conversation, when the provider found it too large before this wake's first
       // step; the wake then runs in a new conversation.
       let overflowed: { readonly id: string; readonly error: string | undefined } | undefined;
@@ -560,7 +562,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let softCompactNextTokens = softCompactTokens;
       saveResidentConversation(
         options.directory,
-        inFlightConversation(saved, key, input.turnId, interrupted),
+        inFlightConversation(savedConversation, conversationKey, input.turnId, interrupted),
       );
       // The conversation holding `kept`, this wake's messages or a prefix of them: this wake's
       // context is the one the next diff is taken against, since its opening message is kept.
@@ -575,7 +577,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       ): ResidentConversation => ({
         version: RESIDENT_CONVERSATION_VERSION,
         id: conversationId,
-        ...key,
+        ...conversationKey,
         messages: reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept,
         lastContext: context,
         // What the resident now holds: this wake's reference, else the one they had.
@@ -841,7 +843,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         messages,
         startIndex,
         tools: wake.tools,
-        ...(associativeOn ? { promptVersion } : {}),
+        promptVersion,
         openedWith:
           continued === undefined && opening !== undefined
             ? toolSet === 'gen2'
@@ -996,7 +998,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const compactedConversation: ResidentConversation = {
           version: RESIDENT_CONVERSATION_VERSION,
           id: conversationId,
-          ...key,
+          ...conversationKey,
           messages: keptForFile,
           lastContext: context,
           lastReference: reference ?? continued?.lastReference ?? null,
@@ -1034,7 +1036,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
           saveResidentConversation(
             options.directory,
-            conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
+            conversationAfterCutOff(savedConversation, conversationKey, cutOff, {
+              ...cutOffKept,
+              compactNext: true,
+            }),
           );
         } else if (status === 'provider-error') {
           summary =
@@ -1045,8 +1050,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           saveResidentConversation(
             options.directory,
             conversationAfterCutOff(
-              saved !== undefined && closed ? { ...saved, compactNext: true } : saved,
-              key,
+              savedConversation !== undefined && closed
+                ? { ...savedConversation, compactNext: true }
+                : savedConversation,
+              conversationKey,
               cutOff,
               cutOffKept !== undefined && closed
                 ? { ...cutOffKept, compactNext: true }
@@ -1128,7 +1135,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           steps: wake.steps,
           messages: wakeTraceMessages,
         },
-        associativeOn ? { sha256: promptSha256, system, tools: toolsStatic } : undefined,
+        {
+          sha256: promptSha256,
+          system,
+          tools: toolsStatic,
+        },
       );
       return {
         status,

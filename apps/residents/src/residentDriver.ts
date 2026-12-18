@@ -187,34 +187,44 @@ export function resolveResidentDriver(
   }
   if (kind !== 'agent') throw new Error(`unknown driver ${kind}; expected agent or opencode`);
   if (input.opencode !== undefined) throw new Error('--opencode requires --driver opencode');
-  if (input.brain !== undefined) {
-    if (!isBrainKind(input.brain))
-      throw new Error(`unknown brain ${input.brain}; expected ${BRAIN_KINDS.join(', ')}`);
-    if (input.endpoint !== undefined || input.model !== undefined)
-      throw new Error('--brain replaces the model: no --endpoint or --model');
-    const steps = parseStepsPerWake(input.brainSteps);
-    const brain: BrainConfig = {
-      kind: input.brain,
-      seed: input.brainSeed ?? 'brain-v1',
-      ...(steps === undefined ? {} : { stepsPerWake: steps }),
-    };
-    const client = createBrainClient(brain);
-    return { kind, model: `brain:${brain.kind}`, client, brain: client.brain };
-  }
-  if (input.brainSeed !== undefined || input.brainSteps !== undefined)
-    throw new Error('--brain-seed and --brain-steps need --brain');
-  const model = input.model ?? env.AIVILIZATION_LLM_MODEL;
-  const endpoints = endpointsFromEnvironment(input.endpoint, env);
-  const apiKey = env.AIVILIZATION_LLM_API_KEY;
-  const missing = [
-    model ? undefined : '--model (or AIVILIZATION_LLM_MODEL)',
-    endpoints.length > 0
+  const brainClient =
+    input.brain === undefined
       ? undefined
-      : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
-    apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY',
-  ].filter((item) => item !== undefined);
-  if (missing.length > 0)
-    throw new Error(`the agent driver needs ${missing.join(', ')}; or choose --driver opencode`);
+      : (() => {
+          if (!isBrainKind(input.brain))
+            throw new Error(`unknown brain ${input.brain}; expected ${BRAIN_KINDS.join(', ')}`);
+          if (input.endpoint !== undefined || input.model !== undefined)
+            throw new Error('--brain replaces the model: no --endpoint or --model');
+          const steps = parseStepsPerWake(input.brainSteps);
+          const brain: BrainConfig = {
+            kind: input.brain,
+            seed: input.brainSeed ?? 'brain-v1',
+            ...(steps === undefined ? {} : { stepsPerWake: steps }),
+          };
+          return createBrainClient(brain);
+        })();
+  if (
+    brainClient === undefined &&
+    (input.brainSeed !== undefined || input.brainSteps !== undefined)
+  )
+    throw new Error('--brain-seed and --brain-steps need --brain');
+  const model =
+    brainClient === undefined
+      ? (input.model ?? env.AIVILIZATION_LLM_MODEL)
+      : `brain:${brainClient.brain.kind}`;
+  const endpoints = brainClient === undefined ? endpointsFromEnvironment(input.endpoint, env) : [];
+  const apiKey = env.AIVILIZATION_LLM_API_KEY;
+  if (brainClient === undefined) {
+    const missing = [
+      model ? undefined : '--model (or AIVILIZATION_LLM_MODEL)',
+      endpoints.length > 0
+        ? undefined
+        : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
+      apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY',
+    ].filter((item) => item !== undefined);
+    if (missing.length > 0)
+      throw new Error(`the agent driver needs ${missing.join(', ')}; or choose --driver opencode`);
+  }
   const reference = input.townReference ?? env.AIVILIZATION_TOWN_REFERENCE ?? 'on';
   if (reference !== 'on' && reference !== 'off')
     throw new Error('--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off');
@@ -315,8 +325,8 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
     );
-  return {
-    kind,
+  const common = {
+    kind: 'agent' as const,
     model: model!,
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
@@ -331,6 +341,11 @@ export function resolveResidentDriver(
     ...(dossierBudget === undefined ? {} : { dossierBudget }),
     ...(memory === undefined ? {} : { memory: memory as ResidentMemoryPolicy }),
     ...(extraBody === undefined ? {} : { extraBody }),
+  };
+  if (brainClient !== undefined)
+    return { ...common, client: brainClient, brain: brainClient.brain };
+  return {
+    ...common,
     ...(() => {
       // One client and one gateway (its own slots and AIMD) per server; a conversation stays on
       // one server, and new wakes leave a server that is full or failing (model-endpoints-v1).

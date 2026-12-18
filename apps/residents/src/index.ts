@@ -7,9 +7,11 @@ export * from './cliCatalog';
 export * from './residentSkill';
 export * from './openCode';
 export * from './report';
+export * from './civilization/migrationHandoff';
 
 export * from './daemon';
 export * from './opportunityRunner';
+export { runMigrantLightSessions } from './migrantSessions';
 export * from './wakeLocality';
 export * from './replica';
 export * from './authorityEndpoint';

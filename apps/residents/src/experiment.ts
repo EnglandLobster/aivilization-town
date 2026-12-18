@@ -23,7 +23,7 @@ import {
 } from './opportunityRunner';
 import { brainRoutedDriverFactory } from './brainRouting';
 import { resolveWakeLocalityConfig, wakeLocalitySummary } from './wakeLocality';
-import { residentReport } from './report';
+import { residentReport, writeResidentReportJson } from './report';
 import { startResidentServer } from './server';
 import { openOperatorRuntime } from './operator/runtime';
 
@@ -337,7 +337,7 @@ async function runArm(
         : 0;
     } finally {
       await server.close();
-      writeFileSync(join(root, 'report.json'), JSON.stringify(residentReport(runtime), null, 2), {
+      writeResidentReportJson(join(root, 'report.json'), residentReport(runtime), {
         mode: 0o600,
       });
     }

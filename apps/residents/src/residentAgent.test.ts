@@ -30,8 +30,11 @@ import {
 } from './residentAgent';
 import { completedPrefix } from './residentConversation';
 import {
+  RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  residentAgentStaticPrompt,
   residentAgentUserMessage,
 } from './residentAgentPrompt';
 import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
@@ -244,6 +247,33 @@ test('a typed call runs as the resident through the town API; the compact result
     ...second!.messages,
     say('我看过了自己的状态。'),
   ]);
+});
+
+test('a generation-2 wake traces its own static prompt and stores that prompt and tools beside the trace', async () => {
+  const t = driverWith([say('看过了。')]);
+  const result = await t.run(new AbortController().signal, 40, { toolSet: 'gen2' });
+  expect(result).toMatchObject({ status: 'completed', summary: '看过了。' });
+  const expected = residentAgentStaticPrompt('gen2');
+  expect(t.provider.requests[0]!.messages[0]).toEqual({
+    role: 'system',
+    content: RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+  });
+  expect(t.trace()).toMatchObject({
+    promptVersion: expected.version,
+    promptSha256: expected.sha256,
+  });
+  expect(expected.sha256).not.toBe(RESIDENT_AGENT_PROMPT_SHA256);
+  expect((t.trace().messages as { role: string; promptVersion?: string }[])[0]).toMatchObject({
+    role: 'system',
+    promptVersion: expected.version,
+  });
+  const agentRoot = join(t.directory, '..');
+  expect(
+    readFileSync(join(agentRoot, `system-prompt-${expected.sha256.slice(0, 16)}.txt`), 'utf8'),
+  ).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2);
+  expect(
+    JSON.parse(readFileSync(join(agentRoot, `tools-${expected.sha256.slice(0, 16)}.json`), 'utf8')),
+  ).toEqual(expected.tools);
 });
 
 test('a successful schedule_wait ends the wake; its summary is the handoff, before any text in the same reply', async () => {

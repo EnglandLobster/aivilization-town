@@ -4,11 +4,14 @@ import { cutToTokens } from './brainInput/tokens';
 import {
   RESIDENT_MEMORY_V2_VERSION,
   todayJotTexts,
+  type ResidentMemoryPolicy,
   type WorkingMemory,
 } from './memory/workingMemory';
 import { identityBrief, personCardsOf, personCardsText, statusHeader } from './residentAgentBrief';
 import {
   RESIDENT_AGENT_TOOLS,
+  RESIDENT_AGENT_TOOLS_G2,
+  RESIDENT_AGENT_TOOLS_G2_V2,
   RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
   toolAreas,
 } from './residentAgentTools';
@@ -106,18 +109,69 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT_G2 = `${RESIDENT_AGENT_SYSTEM_PROMPT.s
  */
 export const RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE = `${RESIDENT_AGENT_SYSTEM_PROMPT_G2}# 脑子里闪过的往事\n${ASSOCIATIVE_RECALL_GUIDANCE}\n`;
 
+const staticPromptSha256 = (system: string, tools: readonly unknown[]) =>
+  createHash('sha256').update(JSON.stringify({ system, tools })).digest('hex');
+
 /** Digest of everything in the cacheable static prefix: the system prompt and the tools. */
-export const RESIDENT_AGENT_PROMPT_SHA256 = createHash('sha256')
-  .update(JSON.stringify({ system: RESIDENT_AGENT_SYSTEM_PROMPT, tools: RESIDENT_AGENT_TOOLS }))
-  .digest('hex');
-export const RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE = createHash('sha256')
-  .update(
-    JSON.stringify({
-      system: RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
-      tools: RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
-    }),
-  )
-  .digest('hex');
+export const RESIDENT_AGENT_PROMPT_SHA256 = staticPromptSha256(
+  RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_TOOLS,
+);
+export const RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE = staticPromptSha256(
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
+  RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
+);
+
+/** The generation-2 static prompt version; changing any byte of the prefix needs a new version. */
+export const RESIDENT_AGENT_PROMPT_VERSION_G2 = 'resident-agent-prompt-v26-g2';
+
+/** Generation-2 static prompts differ by tool set and the gated associative recall variant. */
+export function residentAgentStaticPrompt(
+  toolSet: 'gen2' | undefined,
+  memory?: ResidentMemoryPolicy,
+  associativeRecall = false,
+): {
+  readonly version: string;
+  readonly sha256: string;
+  readonly system: string;
+  readonly tools: readonly unknown[];
+} {
+  if (toolSet !== 'gen2')
+    return {
+      version: RESIDENT_AGENT_PROMPT_VERSION,
+      sha256: RESIDENT_AGENT_PROMPT_SHA256,
+      system: RESIDENT_AGENT_SYSTEM_PROMPT,
+      tools: RESIDENT_AGENT_TOOLS,
+    };
+  if (memory === RESIDENT_MEMORY_V2_VERSION) {
+    if (associativeRecall)
+      return {
+        version: RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE,
+        sha256: RESIDENT_AGENT_PROMPT_SHA256_ASSOCIATIVE,
+        system: RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
+        tools: RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
+      };
+    const version = `${RESIDENT_AGENT_PROMPT_VERSION_G2}+resident-memory-v2`;
+    return {
+      version,
+      sha256: staticPromptSha256(RESIDENT_AGENT_SYSTEM_PROMPT_G2, RESIDENT_AGENT_TOOLS_G2_V2),
+      system: RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+      tools: RESIDENT_AGENT_TOOLS_G2_V2,
+    };
+  }
+  return {
+    version: RESIDENT_AGENT_PROMPT_VERSION_G2,
+    sha256: staticPromptSha256(RESIDENT_AGENT_SYSTEM_PROMPT_G2, RESIDENT_AGENT_TOOLS_G2),
+    system: RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+    tools: RESIDENT_AGENT_TOOLS_G2,
+  };
+}
+
+/** The static prefix of a generation-2 run with resident-memory-v2. */
+export const RESIDENT_AGENT_PROMPT_SHA256_G2_V2 = residentAgentStaticPrompt(
+  'gen2',
+  RESIDENT_MEMORY_V2_VERSION,
+).sha256;
 
 /**
  * memory-continuity-v1 (a run setting, default off) leaves the system prompt as it is: the first

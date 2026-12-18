@@ -35,6 +35,8 @@ import {
   describeResidentDriver,
   residentDriverDirectory,
   resolveResidentDriver,
+  withTownMemoryDefault,
+  type ResidentDriverConfig,
 } from '../residentDriver';
 import { brainRoutedDriverFactory } from '../brainRouting';
 import {
@@ -63,7 +65,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
     path: paths.ledger,
   });
   const townIds = Object.keys(civ.towns).sort();
-  const config =
+  const resolvedConfig =
     mode === 'free'
       ? resolveResidentDriver({
           driver: values.driver,
@@ -71,6 +73,9 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           endpoint: values.endpoint,
           opencode: values.opencode,
           townReference: values['town-reference'],
+          brain: values.brain,
+          brainSeed: values['brain-seed'],
+          brainSteps: values['brain-steps'],
           softCompactTokens: values['soft-compact-tokens'],
           softCompactLowTokens: values['soft-compact-low-tokens'],
         })
@@ -91,6 +96,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
   process.once('SIGTERM', stop);
   const opened: { runtime: OpenSocietyRuntime; close: () => Promise<void> }[] = [];
   const wakeSchedulers = new Map<string, WakeLocalityScheduler>();
+  let describedConfig: ResidentDriverConfig | undefined;
   const townRootOf = (townId: string) => join(root, civ.towns[townId] ?? `towns/${townId}`);
   try {
     const handles: CivTownHandle[] = [];
@@ -114,11 +120,14 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           }),
         );
       };
-      if (config === undefined) {
+      if (resolvedConfig === undefined) {
         opened.push({ runtime, close: () => Promise.resolve() });
         handles.push(openSocietyTownHandle({ townId, runtime, onReceived }));
         continue;
       }
+      // A generation-2 town runs with its manifest's memory policy unless the run says otherwise.
+      const config = withTownMemoryDefault(resolvedConfig, runtime.manifest);
+      describedConfig ??= config;
       const server = await startResidentServer(runtime, credentials);
       opened.push({ runtime, close: () => server.close() });
       const scheduler =
@@ -152,7 +161,9 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
     }
     if (mode === 'free')
       print({
-        ...(config === undefined ? {} : { driver: describeResidentDriver(config) }),
+        ...(describedConfig === undefined
+          ? {}
+          : { driver: describeResidentDriver(describedConfig) }),
         wakeLocality: wakeLocalitySummary(wakeLocality),
         towns: townIds,
       });

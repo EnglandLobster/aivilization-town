@@ -26,7 +26,7 @@ import {
   resolveResidentDriver,
   withTownMemoryDefault,
 } from '../residentDriver';
-import { residentReport, verifyResidentChain } from '../report';
+import { residentReport, verifyResidentChain, writeResidentReportJson } from '../report';
 import { startResidentServer } from '../server';
 import {
   resolveWakeLocalityConfig,
@@ -361,7 +361,7 @@ export const runCommand: OperatorCommand = {
           print(verification);
           if (!verification.passed) process.exitCode = 1;
         }
-        writeFileSync(join(root, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
+        writeResidentReportJson(join(root, 'report.json'), report, { mode: 0o600 });
         writeFileSync(
           join(root, 'report.md'),
           `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${config.model} (driver ${config.kind})\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +

@@ -38,7 +38,7 @@ export function traceMessages(input: {
   readonly tools: ReadonlyMap<number, ToolTrace>;
   /** The opening (and reference when one led it), when this wake opened a conversation. */
   readonly openedWith: { readonly reference?: TownReferenceText; readonly opening: string } | null;
-  /** The pinned gen2 prompt version actually used, when it differs from the default prefix. */
+  /** The static prompt version of this wake; defaults to the generation-1 prompt. */
   readonly promptVersion?: string;
 }) {
   return input.messages.slice(input.startIndex).map((message, offset) => {

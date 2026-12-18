@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@aivilization/llm';
-import { latestSelf, latestTime, toolResult, type SelfState } from './perception';
+import { latestSelf, latestTime, moneyAmount, toolResult, type SelfState } from './perception';
 import { OBSERVE_SELF, type BrainInput, type BrainReply } from './zeroIntelligence';
 
 /**
@@ -16,6 +16,7 @@ const HUNGRY = 45;
 /** Staple foods the heuristic tries to buy before it has eaten anything (a scripted floor). */
 const STAPLES = ['大米', '挂面', '面粉', '豆腐', '蔬菜', '鸡蛋', '猪肉'];
 const TIRED = 30;
+const PATIENT_HEALTH = 60;
 
 const call = (name: string, args: Record<string, unknown>): BrainReply => ({
   kind: 'call',
@@ -66,12 +67,13 @@ function openingsRead(messages: readonly ChatMessage[]): readonly Opening[] {
     if (Array.isArray(value)) value.forEach(walk);
     else if (value !== null && typeof value === 'object') {
       const record = value as Record<string, unknown>;
+      const wage = moneyAmount(record.wageOffer);
       if (
         typeof record.occupationName === 'string' &&
-        typeof record.wageOffer === 'number' &&
+        wage !== undefined &&
         (typeof record.openSlots !== 'number' || record.openSlots > 0)
       )
-        add(record.occupationName, record.wageOffer);
+        add(record.occupationName, wage);
       Object.values(record).forEach(walk);
     }
   };
@@ -184,6 +186,25 @@ function readPostingsToday(messages: readonly ChatMessage[], now: number): boole
   return false;
 }
 
+/**
+ * The clinic the latest wake brief pointed an ill resident to ("你病了：去 镇卫生院（county-clinic）
+ * 看病..."). Gen2 place menus name the place and its location id; a resident at or near the clinic
+ * can travel there, then see the doctor.
+ */
+function clinicOffered(messages: readonly ChatMessage[]): 'here' | string | undefined {
+  const message = [...messages].reverse().find((entry) => entry.role === 'user');
+  if (message === undefined || typeof message.content !== 'string') return undefined;
+  if (/在这里看病[，,]/u.test(message.content)) return 'here';
+  const lines = /你病了[：:]?\s*去\s*[^（(\n]{1,40}[（(]([A-Za-z0-9_-]+)[）)]\s*看病[^\n]*/gu;
+  let first: string | undefined;
+  for (const match of message.content.matchAll(lines)) {
+    first ??= match[1];
+    // One clinic on the menu can be closed while another has a doctor or nurse on duty.
+    if (!/没有医生护士在班/u.test(match[0])) return match[1];
+  }
+  return first;
+}
+
 const hourOf = (now: number) => Math.floor((now % DAY) / HOUR);
 const nextHour = (now: number, hour: number) => {
   const dayStart = now - (now % DAY);
@@ -213,6 +234,16 @@ function act(input: BrainInput, self: SelfState, now: number): BrainReply | unde
     );
     if (good !== undefined && tried.size < 3)
       return call('market_trade', { commodityName: good, quantity: 1, side: 'buy' });
+  }
+  const clinic = clinicOffered(messages);
+  if (clinic !== undefined && (clinic !== 'here' || self.health < PATIENT_HEALTH)) {
+    if (clinic !== 'here' && self.locationId !== clinic) {
+      if (!done.includes('travel_go'))
+        return call('travel_go', { targetLocationId: clinic, reason: '看病' });
+      // Travel takes simulated time; wake after the walk/ride rather than retrying on stale location.
+      return wait(now + 2 * 60 * 60_000, 'heuristic-v1');
+    }
+    if (!done.includes('life_doctor')) return call('life_doctor', { durationSeconds: 3600 });
   }
   if ((self.energy < TIRED || hour >= 22 || hour < 6) && !done.includes('life_sleep')) {
     const seconds = Math.max(1800, Math.min(28_800, Math.round((nextHour(now, 6) - now) / 1000)));

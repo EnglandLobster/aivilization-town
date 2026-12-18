@@ -16,6 +16,8 @@ import { ELIDED_RESULT, softCompactToolResult } from '../softCompaction';
 import type { TownConnection } from '../townConnection';
 import {
   DEFAULT_DOSSIER_BUDGET,
+  DOSSIER_ESTIMATE_MARGIN,
+  dossierBudgetForPrefix,
   partBudgets,
   renderDossier,
   renderDossierV2,
@@ -80,8 +82,6 @@ export const RESIDENT_PROMPT_POLICIES = ['continuing-v1', 'dossier-v1'] as const
 export type ResidentPromptPolicy = (typeof RESIDENT_PROMPT_POLICIES)[number];
 
 export { ELIDED_RESULT, softCompactToolResult } from '../softCompaction';
-/** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
-const ESTIMATE_MARGIN = 0.95;
 /** Per-message framing a chat template adds, in tokens. */
 const MESSAGE_OVERHEAD = 4;
 
@@ -189,10 +189,8 @@ export type DossierDriverOptions = {
 };
 
 export function createDossierResidentDriver(options: DossierDriverOptions): ResidentDriver {
-  const budget = options.budget ?? DEFAULT_DOSSIER_BUDGET;
+  const configuredBudget = options.budget ?? DEFAULT_DOSSIER_BUDGET;
   const now = options.now ?? Date.now;
-  const cap = Math.floor(budget.requestTokens * ESTIMATE_MARGIN);
-  const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
   const memoryBudget = options.memoryBudget ?? SMALL_TIER_MEMORY_BUDGET;
   return {
     id: `agent:${options.model}`,
@@ -259,7 +257,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       // A child's small wake carries no town reference: their menus say where things are.
       const facts =
         child === undefined
-          ? dossierReference(reference?.text, budget.reference, toolSet)
+          ? dossierReference(reference?.text, configuredBudget.reference, toolSet)
           : undefined;
       const prefixToolsTokens = Math.max(toolsTokens, estimateTokens(JSON.stringify(prefix.tools)));
       const estimateRequest = (messages: readonly ChatMessage[]) =>
@@ -267,6 +265,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const prefixTokens =
         estimateRequest([{ role: 'system', content: system }]) +
         (facts === undefined ? 0 : estimateTokens(facts) + 1);
+      // resident-memory-v2 pays more shared prefix (v2 tools, extended feature tools, gen2
+      // reference); lift the historical 8k cold floor so the configured dossier/wake caps fit
+      // instead of collapsing to zero and hiding identity and memory from the wake.
+      const budget =
+        memoryV2 && child === undefined
+          ? dossierBudgetForPrefix(configuredBudget, prefixTokens)
+          : configuredBudget;
+      const cap = Math.floor(budget.requestTokens * DOSSIER_ESTIMATE_MARGIN);
+      const lowWater = Math.min(cap, Math.floor(budget.coldTokens * DOSSIER_ESTIMATE_MARGIN));
       const parts = child ?? partBudgets(budget, prefixTokens);
       const memoryOn = options.memory !== undefined;
       const memory = memoryOn || memoryV2 ? loadWorkingMemory(options.directory) : undefined;

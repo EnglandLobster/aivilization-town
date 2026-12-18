@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient } from '@aivilization/llm';
-import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  createOpenSocietyManifest,
+  createTownManifest,
+  effectiveManifestWithOverrides,
+  OpenSocietyRuntime,
+  townDefinitionReference,
+} from '@aivilization/worker';
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import {
   MEMORY_EXAM_DISCLAIMER,
@@ -38,6 +44,31 @@ function sourceTown(input: { readonly prefix: string; readonly enterpriseSellers
   const atMs = runtime.state.world.clock.now;
   runtime.close();
   return { root, manifest, actorId, relatedActorId, atMs };
+}
+
+function enrichedGen2Town(prefix: string) {
+  const root = tempDir(prefix);
+  const base = createTownManifest({ profile: 'county-g2', count: 40, seed: prefix });
+  const overridden = effectiveManifestWithOverrides(base, {
+    associativeRecall: { variant: 'facts' },
+  });
+  const definition = overridden.townDefinition!;
+  const manifest = {
+    ...overridden,
+    provenance: {
+      ...overridden.provenance,
+      townDefinition: townDefinitionReference(definition),
+    },
+  };
+  const runtime = new OpenSocietyRuntime(root, manifest);
+  const actorId = manifest.residents[0]!.id;
+  const relatedActorId = manifest.residents[1]!.id;
+  const name = manifest.residents[0]!.displayName;
+  runtime.beginTurn(actorId);
+  runtime.finishTurn(actorId, { summary: '准备记忆考卷。', status: 'completed' });
+  const atMs = runtime.state.world.clock.now;
+  runtime.close();
+  return { root, manifest, actorId, relatedActorId, atMs, name };
 }
 
 const noToolClient: ChatCompletionClient = {
@@ -185,6 +216,39 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     expect(repeat.treatment.recall.recallKind).toBe('memory-section');
     expect(result.reportMarkdown).toContain('双时态参考');
     expect(result.reportMarkdown).toContain('调取了某条记忆不能证明因果');
+  });
+
+  test('an enriched county-g2 memory-v2 town shows identity and treatment memory without overflowing the wake', async () => {
+    const source = enrichedGen2Town('exam-enriched-');
+    const before = listingDigest(townFileDigests(source.root));
+    const result = await runMemoryExamV2({
+      archiveRoot: source.root,
+      actorId: source.actorId,
+      relatedActorId: source.relatedActorId,
+      atMs: source.atMs,
+      scenario: 'friend-unemployed',
+      repeats: 1,
+      seed: 'exam-enriched-seed',
+      model: { kind: 'real', client: noToolClient, model: 'offline-exam-test' },
+      memory: 'resident-memory-v2',
+      timeoutMs: 30_000,
+    });
+    expect(listingDigest(townFileDigests(source.root))).toBe(before);
+    const scenario = result.scenarios[0]!;
+    expect(scenario.scenario).toBe('friend-unemployed');
+    const repeat = scenario.repeatsResults[0]!;
+    expect(repeat.baseline.recall.clueInContext).toBe(false);
+    expect(repeat.baseline.recall.recallKind).toBe('none');
+    expect(repeat.treatment.recall.clueInContext).toBe(true);
+    expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
+    for (const arm of [repeat.baseline, repeat.treatment]) {
+      expect(arm.error).toBeNull();
+      expect(arm.dossierExcerpt).toContain('【我是谁】');
+      expect(arm.dossierExcerpt).not.toContain('【我是谁】\n（另有');
+      expect(arm.dossierExcerpt).toContain(source.name);
+    }
+    expect(repeat.baseline.dossierExcerpt).not.toContain(scenario.memoryText);
+    expect(repeat.treatment.dossierExcerpt).toContain(scenario.memoryText);
   });
 
   test('rejects invalid options without touching the archive', async () => {

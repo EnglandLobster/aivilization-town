@@ -17,6 +17,8 @@ import type {
 import { resolveResidentDriver, createResidentDriver } from '../residentDriver';
 import {
   DEFAULT_DOSSIER_BUDGET,
+  DOSSIER_ESTIMATE_MARGIN,
+  dossierBudgetForPrefix,
   MEMORY_V2_RESIDENT_TOKENS,
   MEMORY_V2_SCENE_TOKENS,
   MEMORY_V2_TOTAL_TOKENS,
@@ -57,6 +59,7 @@ import {
   RESIDENT_DOSSIER_PROMPT_VERSION_G2_INTENTIONS_TEMPERAMENT,
   RESIDENT_DOSSIER_PROMPT_VERSION_G2_TEMPERAMENT,
   dossierPrefix,
+  dossierReference,
 } from './dossierPrompt';
 import { plainReference, wakeReasonText } from './plainText';
 
@@ -686,14 +689,31 @@ test('the previous handoff is shown bounded with memory and never sends the mode
   expect(rendered.text).toContain('我的记忆');
 });
 
+const toolsWeightOf = (prefix: { readonly tools: readonly ChatTool[] }) =>
+  Math.max(
+    estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS)),
+    estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS_G2)),
+    estimateTokens(JSON.stringify(prefix.tools)),
+  );
+
+const prefixEstimate = (
+  prefix: { readonly system: string; readonly tools: readonly ChatTool[] },
+  facts: string | undefined,
+) =>
+  toolsWeightOf(prefix) +
+  4 +
+  estimateTokens(prefix.system) +
+  (facts === undefined ? 0 : estimateTokens(facts) + 1);
+
 test('the gen2 shared prefix stays small enough that the cold budget leaves a real dossier and wake', () => {
   const prefix = dossierPrefix('gen2');
   // The provider prompt (system message + gen2 tools) is what every wake pays before facts.
-  const systemTokens = requestTokens([{ role: 'system', content: prefix.system }]);
   // lr30's gen2 town reference measured 707 estimated tokens; keep room for at least that.
-  const prefixTokens = systemTokens + 707 + 1;
+  const prefixTokens = prefixEstimate(prefix, '地'.repeat(707));
   const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, prefixTokens);
-  expect(Math.floor(DEFAULT_DOSSIER_BUDGET.coldTokens * 0.95) - prefixTokens).toBeGreaterThan(0);
+  expect(
+    Math.floor(DEFAULT_DOSSIER_BUDGET.coldTokens * DOSSIER_ESTIMATE_MARGIN) - prefixTokens,
+  ).toBeGreaterThan(0);
   expect(parts.dossier).toBeGreaterThan(0);
   expect(parts.wake).toBeGreaterThan(0);
 });
@@ -719,12 +739,16 @@ test('resident-memory-v2 has its own stable gen2/child prefix and leaves the old
   expect(names).not.toContain('note');
   // Same prefix for every v2 resident (cacheable), and it fits the cold budget.
   expect(dossierPrefix('gen2', undefined, 'resident-memory-v2').sha256).toBe(v2.sha256);
-  const systemTokens = requestTokens([{ role: 'system', content: v2.system }]);
-  const prefixTokens = systemTokens + 707 + 1;
-  const parts = partBudgets(DEFAULT_DOSSIER_BUDGET, prefixTokens);
-  expect(Math.floor(DEFAULT_DOSSIER_BUDGET.coldTokens * 0.95) - prefixTokens).toBeGreaterThan(0);
+  const prefixTokens = prefixEstimate(v2, '地'.repeat(707));
+  const effective = dossierBudgetForPrefix(DEFAULT_DOSSIER_BUDGET, prefixTokens);
+  const parts = partBudgets(effective, prefixTokens);
+  expect(Math.floor(effective.coldTokens * DOSSIER_ESTIMATE_MARGIN) - prefixTokens).toBeGreaterThan(
+    0,
+  );
   expect(parts.dossier).toBeGreaterThan(0);
   expect(parts.wake).toBeGreaterThan(0);
+  expect(parts.dossier).toBe(DEFAULT_DOSSIER_BUDGET.dossierTokens);
+  expect(parts.wake).toBe(DEFAULT_DOSSIER_BUDGET.wakeTokens);
 
   const childOld = dossierPrefix('gen2', 'light');
   expect(childOld.version).toBe(RESIDENT_DOSSIER_PROMPT_VERSION_G2_CHILD);
@@ -795,6 +819,28 @@ test('resident-intentions-v1 / resident-temperament-v1 have versioned prefixes a
       temperament: true,
     }).sha256,
   ).toBe(both.sha256);
+});
+
+test('a memory-v2 gen2 prefix with every extension still lands the configured dossier and wake shares', () => {
+  const prefix = dossierPrefix('gen2', undefined, 'resident-memory-v2', {
+    intentions: true,
+    temperament: true,
+    associativeRecall: true,
+  });
+  // A full-style town reference (places, tax and rarer operations) is paid before the dossier.
+  const reference = [
+    'TOWN REFERENCE (town-reference-v1)',
+    'PLACES:',
+    ...Array.from({ length: 80 }, (_, index) => `county-place-${index} place-${index} 10`),
+    '',
+    `TAX: county tax rules ${'rate '.repeat(60)}`,
+  ].join('\n');
+  const facts = dossierReference(reference, 'index', 'gen2');
+  const prefixTokens = prefixEstimate(prefix, facts);
+  const effective = dossierBudgetForPrefix(DEFAULT_DOSSIER_BUDGET, prefixTokens);
+  const parts = partBudgets(effective, prefixTokens);
+  expect(parts.dossier).toBe(DEFAULT_DOSSIER_BUDGET.dossierTokens);
+  expect(parts.wake).toBe(DEFAULT_DOSSIER_BUDGET.wakeTokens);
 });
 
 test('a section never collapses to only “另有 N 条” because its first line is longer than its share', () => {

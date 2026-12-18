@@ -219,7 +219,7 @@ export type MemoryExamMemoryInjection = {
 export type MemoryExamRecallObservation = {
   readonly clueText: string;
   readonly clueInContext: boolean;
-  readonly recallKind: 'scene-recall' | 'memory-section' | 'none';
+  readonly recallKind: 'scene-recall' | 'memory-section' | 'recall-tool' | 'none';
   readonly sceneRecallLine: string | null;
   readonly recalledLines: readonly string[];
   readonly episodeSeq: number | null;
@@ -884,6 +884,7 @@ function readTraceDetails(traceFile: string): {
   readonly promptVersion: string | null;
   readonly memoryTrace: unknown;
   readonly dossierText: string | null;
+  readonly recallOutputs: readonly string[];
   readonly excerpts: readonly MemoryExamExcerpt[];
   readonly error: string | null;
 } {
@@ -897,6 +898,7 @@ function readTraceDetails(traceFile: string): {
       promptVersion: null,
       memoryTrace: null,
       dossierText: null,
+      recallOutputs: [],
       excerpts: [],
       error: `trace-missing:${traceFile}`,
     };
@@ -916,12 +918,14 @@ function readTraceDetails(traceFile: string): {
       promptVersion: null,
       memoryTrace: null,
       dossierText: null,
+      recallOutputs: [],
       excerpts: [],
       error: `trace-unreadable:${error instanceof Error ? error.message : String(error)}`,
     };
   }
   const messages = Array.isArray(trace.messages) ? trace.messages : [];
   let dossierText: string | null = null;
+  const recallOutputs: string[] = [];
   const excerpts: MemoryExamExcerpt[] = [];
   let userSeen = false;
   for (const rawMessage of messages) {
@@ -949,11 +953,14 @@ function readTraceDetails(traceFile: string): {
       continue;
     }
     if (role === 'tool') {
+      const tool = textOf(rawMessage.tool);
+      const output = textOf(rawMessage.output);
+      if (rawMessage.ok === true && tool === 'recall') recallOutputs.push(output);
       excerpts.push({
         role: 'tool',
-        tool: textOf(rawMessage.tool),
+        tool,
         ok: rawMessage.ok === true,
-        text: excerpt(textOf(rawMessage.output), 400),
+        text: excerpt(output, 400),
       });
     }
   }
@@ -966,6 +973,7 @@ function readTraceDetails(traceFile: string): {
     promptVersion: typeof trace.promptVersion === 'string' ? trace.promptVersion : null,
     memoryTrace: trace.memory ?? null,
     dossierText,
+    recallOutputs,
     excerpts,
     error: typeof trace.error === 'string' ? trace.error : null,
   };
@@ -973,34 +981,49 @@ function readTraceDetails(traceFile: string): {
 
 function observeRecall(
   dossierText: string | null,
+  recallOutputs: readonly string[],
   clueText: string,
   episodeSeq: number | null,
 ): MemoryExamRecallObservation {
-  if (dossierText === null) {
-    return {
-      clueText,
-      clueInContext: false,
-      recallKind: 'none',
-      sceneRecallLine: null,
-      recalledLines: [],
-      episodeSeq,
-    };
-  }
-  const lines = dossierText.split('\n');
-  const matchingLines = lines.filter(
+  const dossierLines = dossierText === null ? [] : dossierText.split('\n');
+  const matchingLines = dossierLines.filter(
     (line) =>
       line.includes(clueText) ||
       (episodeSeq !== null && line.includes(`[E${episodeSeq}]`) && line.includes('想起：')),
   );
   const sceneRecallLine = matchingLines.find((line) => line.includes('想起：')) ?? null;
-  const clueInContext = dossierText.includes(clueText);
+  const dossierHasClue = dossierText !== null && dossierText.includes(clueText);
+  // A resident can also reach the clue through the read-only recall tool; observation must count
+  // that retrieval, not only the initial dossier, or a successful in-wake recall is reported as
+  // "not recalled". Match the marker episode by clue phrase or anchor id.
+  const recallMatched = recallOutputs.filter(
+    (output) =>
+      output.includes(clueText) ||
+      (episodeSeq !== null && output.includes(`[E${episodeSeq}]`)) ||
+      (episodeSeq !== null && output.includes(`E${episodeSeq} `)),
+  );
+  const recallExcerpts = recallMatched.flatMap((output) => {
+    const at = output.includes(clueText) ? output.indexOf(clueText) : 0;
+    return [excerpt(output.slice(Math.max(0, at - 80), Math.max(0, at) + 320).trim(), 400)];
+  });
+  const clueInContext = dossierHasClue || recallMatched.length > 0;
+  const recallKind =
+    sceneRecallLine !== null
+      ? 'scene-recall'
+      : dossierHasClue
+        ? 'memory-section'
+        : recallMatched.length > 0
+          ? 'recall-tool'
+          : 'none';
   return {
     clueText,
     clueInContext,
-    recallKind:
-      sceneRecallLine !== null ? 'scene-recall' : clueInContext ? 'memory-section' : 'none',
+    recallKind,
     sceneRecallLine: sceneRecallLine === null ? null : excerpt(sceneRecallLine.trim(), 400),
-    recalledLines: matchingLines.slice(0, 6).map((line) => excerpt(line.trim(), 400)),
+    recalledLines: (matchingLines.length > 0
+      ? matchingLines.slice(0, 6).map((line) => excerpt(line.trim(), 400))
+      : recallExcerpts
+    ).slice(0, 6),
     episodeSeq,
   };
 }
@@ -1167,7 +1190,7 @@ async function runArm(input: {
       });
       let outcomeStatus: string | null = null;
       let outcomeSummary = '';
-      let outcomeError: string | null = null;
+      let thrownError: string | null = null;
       try {
         const outcome = await runResidentWake({
           driver,
@@ -1180,12 +1203,11 @@ async function runArm(input: {
         });
         outcomeStatus = outcome.status;
         outcomeSummary = outcome.summary;
-        if (outcome.status === 'provider-error') outcomeError = outcome.summary;
         finishResidentWake(runtime, input.actorId, outcome, false);
       } catch (error) {
         outcomeStatus = 'provider-error';
         outcomeSummary = error instanceof Error ? error.message : String(error);
-        outcomeError = outcomeSummary;
+        thrownError = outcomeSummary;
         try {
           const openTurn = runtime.state.turns[turn.id];
           if (openTurn?.status === 'running')
@@ -1218,10 +1240,12 @@ async function runArm(input: {
       runtime.close();
       const traceFile = join(forkRoot, 'agent', input.actorId, `${turn.id}.json`);
       const trace = readTraceDetails(traceFile);
+      // `outcome.summary` is the wake's last words/handoff, not a provider error code. Keep the
+      // actual recorded error and end reason distinct from what the model last said.
       const error =
-        outcomeError ??
+        thrownError ??
         trace.error ??
-        (outcomeStatus === 'provider-error' ? outcomeSummary || 'provider-error' : null);
+        (outcomeStatus === 'provider-error' ? `provider-error:${trace.end ?? 'unknown'}` : null);
       return {
         fork: record,
         result: {
@@ -1249,6 +1273,7 @@ async function runArm(input: {
           dossierExcerpt: trace.dossierText === null ? null : excerpt(trace.dossierText, 12000),
           recall: observeRecall(
             trace.dossierText,
+            trace.recallOutputs,
             input.spec.clueText,
             memoryInjection?.seq ?? null,
           ),
@@ -1451,6 +1476,15 @@ function renderScenarioSection(
         `- 第 ${item.repeat} 次${label}：状态 ${arm.status ?? '—'}，结束 ${arm.end ?? '—'}，步数 ${arm.steps ?? '—'}；模型/来源 ${arm.modelName}${arm.stubSource === null ? '' : `（${arm.stubSource}）`}；醒来硬拦截拒绝对话 ${arm.wakeHardRefusalCount} 次；已提交动作：${arm.actions.length === 0 ? '（无）' : arm.actions.map((action) => `${action.capability}${action.ok ? '' : `（被拒：${action.error ?? '未知'}）`}`).join(' → ')}；醒来期间世界事件 [${arm.worldEventsDuringWake.join('、') || '无'}]`,
       );
       if (arm.error !== null) lines.push(`  - 运行记录错误：${arm.error}`);
+      if (arm.status === 'provider-error') {
+        const reason =
+          arm.end === 'aborted'
+            ? `本次唤醒被中止（达到单次醒来超时 ${result.timeoutMs}ms）`
+            : `本次唤醒未正常完成（结束原因 ${arm.end ?? '未知'}）`;
+        lines.push(
+          `  - 状态说明：provider-error 表示${reason}；运行记录错误是错误/结束原因，不是模型最后说的话，模型最后文本见下方原文摘录。`,
+        );
+      }
       if (arm.hardAuthorityProbe !== null) {
         const probe = arm.hardAuthorityProbe;
         lines.push(

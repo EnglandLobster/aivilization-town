@@ -77,14 +77,39 @@ export const DEFAULT_DOSSIER_BUDGET: DossierBudget = {
   reference: 'index',
 };
 
+/** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
+export const DOSSIER_ESTIMATE_MARGIN = 0.95;
+
 /** What the dossier and the wake may take, given the prefix the cold request already carries. */
 export function partBudgets(
   budget: DossierBudget,
   prefixTokens: number,
 ): { readonly dossier: number; readonly wake: number } {
-  const left = Math.max(0, Math.floor(budget.coldTokens * 0.95) - prefixTokens);
+  const left = Math.max(0, Math.floor(budget.coldTokens * DOSSIER_ESTIMATE_MARGIN) - prefixTokens);
   const dossier = Math.min(budget.dossierTokens, Math.floor(left * 0.63));
   return { dossier, wake: Math.min(budget.wakeTokens, left - dossier) };
+}
+
+/**
+ * resident-memory-v2: the configured dossier and wake shares are caps inside the cold request,
+ * but the shared prefix (system prompt, tool table and town reference) is paid first. When a
+ * feature-rich gen2 prefix leaves less than those shares need, the old 8k cold budget collapsed
+ * both shares to zero and with them the identity and memory blocks. Raise the cold and request
+ * limits just enough to hold the measured prefix plus the configured caps. Callers on the
+ * historical gen1 / old gen2 paths do not use this, so their budgets stay byte for byte unchanged.
+ */
+export function dossierBudgetForPrefix(budget: DossierBudget, prefixTokens: number): DossierBudget {
+  const neededLeft = Math.max(
+    Math.ceil(budget.dossierTokens / 0.63),
+    budget.dossierTokens + budget.wakeTokens,
+  );
+  const neededCold = Math.ceil((prefixTokens + neededLeft + 1) / DOSSIER_ESTIMATE_MARGIN);
+  if (neededCold <= budget.coldTokens) return budget;
+  return {
+    ...budget,
+    coldTokens: neededCold,
+    requestTokens: Math.max(budget.requestTokens, neededCold),
+  };
 }
 
 type LineItem = string | { readonly text: string; readonly priority?: 'critical' | 'normal' };
@@ -1898,6 +1923,16 @@ export function renderDossierV2(
     applyTemperamentChanges(context, input.memory?.temperamentChanges),
   );
   const perception = perceptionLines(context);
+  const sepText = '\n\n';
+  const sepTokens = estimateTokens(sepText);
+  // Reserve a bounded part of the dossier budget for the resident/scene memory before the town
+  // facts fill it. Rich contexts (stakes, perception, unread messages) otherwise spend the whole
+  // budget in `renderPart`, leaving memoryBudget <= 0 so the memory block silently disappears.
+  // Small budgets keep a proportional reserve so identity and town facts are not starved either.
+  const memoryReserve =
+    input.memory === undefined
+      ? 0
+      : Math.min(MEMORY_V2_TOTAL_TOKENS + sepTokens, Math.floor(budget * 0.2));
   const base = renderPart(
     dedupeSections(
       [
@@ -1927,10 +1962,8 @@ export function renderDossierV2(
       ],
       'last',
     ),
-    budget,
+    Math.max(0, budget - memoryReserve),
   );
-  const sepText = '\n\n';
-  const sepTokens = estimateTokens(sepText);
   const memoryBudget = Math.min(
     MEMORY_V2_TOTAL_TOKENS,
     Math.max(0, budget - base.tokens - (base.text === '' ? 0 : sepTokens)),

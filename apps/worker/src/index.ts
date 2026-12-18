@@ -137,18 +137,65 @@ export {
   normalizeLedgerState,
 } from './openSociety/ledger/ledger';
 export {
-  DEFAULT_PEER_FACT_LIMIT,
   PEER_FACT_CHANNELS,
   PEER_FACT_LEDGER_VERSION,
   buildPeerFactLedger,
+  collectPeerFacts,
+  isCreditObligation,
 } from './openSociety/ledger/peerFactLedger';
 export type {
+  CollectedPeerFact,
   PeerFact,
   PeerFactChannel,
   PeerFactLedger,
   PeerFactLedgerOptions,
   PeerFactSummary,
 } from './openSociety/ledger/peerFactLedger';
+export {
+  AUTHORIZED_FACT_PROJECTION_VERSION,
+  NECESSARY_FACTS_VERSION,
+  authorizedFactRef,
+  permissionScopeKey,
+} from './openSociety/ledger/authorizedFactTypes';
+export type {
+  AuthorizedFact,
+  AuthorizedFactChannel,
+  AuthorizedFactDetail,
+  AuthorizedFactProjection,
+  AuthorizedFactProjectionOptions,
+  AuthorizedFactRole,
+  AuthorizedFactSource,
+  AuthorizedFactsPresentation,
+  AuthorizedFactsPresentationLimits,
+  FactPermissionScope,
+  NecessaryDecisionType,
+  NecessaryFactCategory,
+  NecessaryFactItem,
+  NecessaryFactsInput,
+  NecessaryFactsResult,
+  SupplementalFactChannel,
+} from './openSociety/ledger/authorizedFactTypes';
+export {
+  applyAuthorizedFactsPresentation,
+  buildAuthorizedFactProjection,
+  dayLengthOfManifest,
+  isPermissionScopeAllowed,
+  lookupAuthorizedFactDetail,
+} from './openSociety/ledger/authorizedFacts';
+export { queryNecessaryFacts } from './openSociety/ledger/necessaryFacts';
+export {
+  loadReadOnlyOpenSocietyState,
+  queryAuthorizedFactDetailReadOnly,
+  queryAuthorizedFactsReadOnly,
+  queryNecessaryFactsReadOnly,
+} from './openSociety/ledger/readOnlyAuthorizedFacts';
+export type {
+  ReadOnlyAuthorizedFactDetailQuery,
+  ReadOnlyAuthorizedFactsQuery,
+  ReadOnlyNecessaryFactsQuery,
+  ReadOnlyStateAtCommit,
+  ReadOnlyStateQuery,
+} from './openSociety/ledger/readOnlyAuthorizedFacts';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
 /** The town-definition seam interfaces found, verify and export towns through. */

@@ -5,7 +5,6 @@ import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { emptyLedgerState, foldLedgerWorldEvents } from './ledger';
 import {
   buildPeerFactLedger,
-  DEFAULT_PEER_FACT_LIMIT,
   PEER_FACT_CHANNELS,
   type PeerFactLedger,
   type PeerFactSummary,
@@ -911,7 +910,9 @@ describe('buildPeerFactLedger', () => {
   test('bounds facts with limitPerPeer and filters with peerIds without changing totals', () => {
     const state = makeState();
     const full = buildPeerFactLedger(state, manifest, 'alice');
-    expect(DEFAULT_PEER_FACT_LIMIT).toBe(24);
+    // No default per-peer cap: the complete authorised history is returned unless a caller
+    // explicitly asks for a presentation limit.
+    expect(full.peers.some((peer) => peer.facts.length > 4)).toBe(true);
     expect(full.peers.map((peer) => peer.peerId)).toEqual(
       [...full.peers.map((peer) => peer.peerId)].sort(),
     );

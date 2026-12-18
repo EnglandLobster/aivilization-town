@@ -2,6 +2,7 @@ import type { OpenSocietyGen2State } from './gen2/earnings';
 import type { TownStatsState } from './gen2/townStats';
 import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
+import type { AgreementEventHistoryState } from './agreementEventHistory';
 import type {
   AffordanceTerms,
   ChildhoodTerms,
@@ -360,6 +361,12 @@ export type OpenSocietyState = {
    * founded with the key. Two-party acts, loans, appointments and promises all live here.
    */
   readonly agreements?: AgreementsState;
+  /**
+   * agreements-v1 (gen2): compact raw-event history of agreement/obligation/case changes, so the
+   * memory read side can surface changes instead of only the latest record. Absent on old states
+   * and in towns that never committed an agreement event.
+   */
+  readonly agreementEventHistory?: AgreementEventHistoryState;
   /** habit-v2 (gen2): the definition's tolerance caps a habit or body intent may write. */
   readonly habitTerms?: HabitTerms;
   /** childhood-v1 (gen2): how children are cared for, think and may work. */

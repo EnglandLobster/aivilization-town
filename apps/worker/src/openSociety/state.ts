@@ -1,4 +1,5 @@
 import { applyAgreementEvents } from '@aivilization/agreements';
+import { appendAgreementEventHistory } from './agreementEventHistory';
 import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
 import { g2Enabled } from './g2FeatureSelection';
@@ -788,9 +789,15 @@ function applyUnorderedSocietyEffects(
   }
   // agreements-v1 (gen2): each event carries its record whole; replay folds the same events.
   let agreements = state.agreements;
+  let agreementEventHistory = state.agreementEventHistory;
   if (effects.agreementEvents?.length) {
     if (agreements === undefined) throw Error('agreement-events-require-agreements');
     agreements = applyAgreementEvents(agreements, effects.agreementEvents);
+    agreementEventHistory = appendAgreementEventHistory(
+      agreementEventHistory,
+      effects.agreementEvents,
+      world.clock.now,
+    );
   }
   // interrupt-filter-v1: a resident's edit replaces their whole list with a newer revision.
   let interruptPreferences = state.interruptPreferences;
@@ -867,6 +874,9 @@ function applyUnorderedSocietyEffects(
     ...(w2b === undefined ? {} : { w2b }),
     ...(w3 === undefined ? {} : { w3 }),
     ...(agreements === undefined ? {} : { agreements }),
+    ...(agreementEventHistory === undefined || agreementEventHistory === state.agreementEventHistory
+      ? {}
+      : { agreementEventHistory }),
     ...(activity === state.activity || activity === undefined ? {} : { activity }),
     ...(ledger === undefined || ledger === state.ledger ? {} : { ledger }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),

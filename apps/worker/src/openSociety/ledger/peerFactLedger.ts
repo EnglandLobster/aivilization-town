@@ -25,6 +25,7 @@ import {
   type LedgerMoneyView,
   type LedgerParty,
 } from './ledger';
+import type { AuthorizedFactRole, FactPermissionScope } from './authorizedFactTypes';
 
 export const PEER_FACT_LEDGER_VERSION = 'peer-fact-ledger-v1' as const;
 
@@ -75,13 +76,25 @@ export type PeerFactLedger = {
 };
 
 export type PeerFactLedgerOptions = {
-  /** Maximum facts returned per peer; defaults to a small bounded window. */
+  /**
+   * Optional presentation limit per peer. Absent means the complete authorised history; callers
+   * that need a bounded brief (such as `buildPeerFactsContext`) pass their own explicit limit.
+   */
   readonly limitPerPeer?: number;
   /** Only include these peers (unknown/self IDs are ignored). */
   readonly peerIds?: readonly string[];
 };
 
-export const DEFAULT_PEER_FACT_LIMIT = 24;
+/** One peer fact together with the provenance needed for a full authorised fact. */
+export type CollectedPeerFact = {
+  readonly peerId: string;
+  readonly fact: PeerFact;
+  readonly role: AuthorizedFactRole;
+  readonly recordKind: string;
+  readonly fullSummary: string;
+  readonly originalText?: string;
+  readonly permissionScope?: FactPermissionScope;
+};
 
 const TAG_ORDER = ['伴侣', '亲戚', '雇主', '员工', '同事', '同户', '通讯录'] as const;
 const TOWN_BANK_PEER_ID = 'town-bank';
@@ -106,8 +119,33 @@ const clip = (text: string, max = 80): string => {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-type FactAdder = (peerId: string, fact: PeerFact) => void;
+type FactMeta = {
+  readonly role: AuthorizedFactRole;
+  readonly recordKind?: string;
+  readonly fullSummary?: string;
+  readonly originalText?: string;
+  readonly permissionScope?: FactPermissionScope;
+};
+type FactAdder = (peerId: string, fact: PeerFact, meta: FactMeta) => void;
 type TagAdder = (peerId: string, tag: string) => void;
+
+const DEFAULT_RECORD_KIND: Readonly<Record<PeerFactChannel, string>> = {
+  'ledger-v1': 'ledger-entry',
+  order: 'order',
+  credit: 'bank-loan',
+  employment: 'employment-roster',
+  agreement: 'agreement',
+  'court-ruling': 'case-ruling',
+  review: 'review',
+  'message-inbox': 'message',
+  'message-sent': 'message',
+  inPerson: 'in-person-statement',
+  encounterRecall: 'encounter',
+  household: 'household-link',
+  follow: 'follow',
+  'contact-book': 'contact',
+  'activity-v1': 'activity',
+};
 
 function ownerOfEnterprise(state: OpenSocietyState, enterpriseId: string): string | undefined {
   const id = enterpriseId.startsWith('enterprise:')
@@ -174,14 +212,16 @@ function ledgerMoneySummary(
   viewerIsPayer: boolean,
   peerName: string,
   view: LedgerMoneyView,
+  clippedText = true,
 ): string {
   const amount = yuanText(view.amountCents);
+  const trim = (text: string, max: number): string => (clippedText ? clip(text, max) : text);
   const details = [
     `用途：${view.purposeLabel}`,
     ...(view.note === undefined || view.note.trim() === '' || view.note.trim() === view.purposeLabel
       ? []
-      : [`备注：${clip(view.note, 40)}`]),
-    ...(view.ref === undefined || view.ref.trim() === '' ? [] : [`关联：${clip(view.ref, 40)}`]),
+      : [`备注：${trim(view.note, 40)}`]),
+    ...(view.ref === undefined || view.ref.trim() === '' ? [] : [`关联：${trim(view.ref, 40)}`]),
   ].join('；');
   return viewerIsPayer
     ? `你向${peerName}支付 ${amount}（${details}）`
@@ -203,13 +243,22 @@ function addLedgerChannel(
     const peerId = peerFromLedgerParty(state, viewerId, view.counterparty);
     if (peerId === undefined) continue;
     const peerName = displayNameOf(state, manifest, peerId);
-    addFact(peerId, {
-      sourceId: ledgerMoneySourceId(view),
-      channel: 'ledger-v1',
-      occurredAt: view.at,
-      learnedAt: view.at,
-      summary: ledgerMoneySummary(view.direction === 'out', peerName, view),
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: ledgerMoneySourceId(view),
+        channel: 'ledger-v1',
+        occurredAt: view.at,
+        learnedAt: view.at,
+        summary: ledgerMoneySummary(view.direction === 'out', peerName, view),
+      },
+      {
+        role: view.direction === 'out' ? 'payer' : 'payee',
+        recordKind: 'ledger-money-entry',
+        fullSummary: ledgerMoneySummary(view.direction === 'out', peerName, view, false),
+        ...(view.note === undefined || view.note.trim() === '' ? {} : { originalText: view.note }),
+      },
+    );
   }
   for (const view of ledgerGoodsViewsFor(state, viewerId)) {
     const peerId = peerFromLedgerParty(state, viewerId, view.counterparty);
@@ -217,17 +266,31 @@ function addLedgerChannel(
     const peerName = displayNameOf(state, manifest, peerId);
     const note =
       view.note === undefined || view.note.trim() === '' ? '' : `（备注：${clip(view.note, 40)}）`;
+    const fullNote =
+      view.note === undefined || view.note.trim() === '' ? '' : `（备注：${view.note}）`;
     const what = `${view.quantity} ${view.commodity}`;
-    addFact(peerId, {
-      sourceId: view.id,
-      channel: 'ledger-v1',
-      occurredAt: view.at,
-      learnedAt: view.at,
-      summary:
-        view.direction === 'out'
-          ? `你交给${peerName} ${what}${note}`
-          : `${peerName}交给你 ${what}${note}`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: view.id,
+        channel: 'ledger-v1',
+        occurredAt: view.at,
+        learnedAt: view.at,
+        summary:
+          view.direction === 'out'
+            ? `你交给${peerName} ${what}${note}`
+            : `${peerName}交给你 ${what}${note}`,
+      },
+      {
+        role: view.direction === 'out' ? 'giver' : 'receiver',
+        recordKind: 'ledger-goods-entry',
+        fullSummary:
+          view.direction === 'out'
+            ? `你交给${peerName} ${what}${fullNote}`
+            : `${peerName}交给你 ${what}${fullNote}`,
+        ...(view.note === undefined || view.note.trim() === '' ? {} : { originalText: view.note }),
+      },
+    );
   }
 }
 
@@ -308,16 +371,24 @@ function addOrderChannel(
     const what = `${order.commodity} ${order.quantity}`;
     const price = yuanText(order.total);
     const invalidatedAt = orderInvalidatedAt(order);
-    addFact(peerId, {
-      sourceId: order.id,
-      channel: 'order',
-      occurredAt: order.at,
-      learnedAt: order.at,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary: side.isBuyer
-        ? `你向${peerName}下单购买${what}（${price}，状态：${status}）`
-        : `${peerName}向你下单购买${what}（${price}，状态：${status}）`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: order.id,
+        channel: 'order',
+        occurredAt: order.at,
+        learnedAt: order.at,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary: side.isBuyer
+          ? `你向${peerName}下单购买${what}（${price}，状态：${status}）`
+          : `${peerName}向你下单购买${what}（${price}，状态：${status}）`,
+      },
+      {
+        role: side.isBuyer ? 'buyer' : 'seller',
+        recordKind: 'order',
+        ...(order.terms.trim() === '' ? {} : { originalText: order.terms }),
+      },
+    );
   }
 }
 
@@ -333,7 +404,7 @@ function openingObligationKind(
   return obligations.find((obligation) => obligation.contractId === sourceId)?.kind;
 }
 
-function isCreditObligation(
+export function isCreditObligation(
   obligation: Obligation,
   agreements: Readonly<Record<string, Agreement>>,
   manifest: OpenSocietyManifest,
@@ -368,13 +439,17 @@ const OBLIGATION_STATUS_LABELS: Readonly<Record<Obligation['status'], string>> =
   discharged: '已解除',
 };
 
-function obligationWhat(state: OpenSocietyState, obligation: Obligation): string {
+function obligationWhat(
+  state: OpenSocietyState,
+  obligation: Obligation,
+  clippedText = true,
+): string {
   const content = obligation.content;
   if (content.kind === 'money') return yuanText(content.amountCents);
   if (content.kind === 'goods') return `${content.commodity} ${content.quantity}`;
   if (content.kind === 'wages')
     return `${state.world.enterprises[content.enterpriseId]?.name ?? content.enterpriseId} 的工钱`;
-  return `「${clip(content.text, 50)}」`;
+  return `「${clippedText ? clip(content.text, 50) : content.text}」`;
 }
 
 function caseRemedySummary(
@@ -430,14 +505,24 @@ function addAgreementChannel(
         ? agreement.decidedAt
         : undefined;
     const verb = viewerProposed ? `你向${peerName}提出约定` : `${peerName}向你提出约定`;
-    addFact(peerId, {
-      sourceId: agreement.id,
-      channel: 'agreement',
-      occurredAt: agreement.proposedAt,
-      learnedAt: agreement.proposedAt,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary: `${verb}：${clip(agreement.text, 60)}（状态：${AGREEMENT_STATUS_LABELS[agreement.status]}）`,
-    });
+    const statusLabel = AGREEMENT_STATUS_LABELS[agreement.status];
+    addFact(
+      peerId,
+      {
+        sourceId: agreement.id,
+        channel: 'agreement',
+        occurredAt: agreement.proposedAt,
+        learnedAt: agreement.proposedAt,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary: `${verb}：${clip(agreement.text, 60)}（状态：${statusLabel}）`,
+      },
+      {
+        role: viewerProposed ? 'proposer' : 'counterparty',
+        recordKind: 'agreement',
+        fullSummary: `${verb}：${agreement.text}（状态：${statusLabel}）`,
+        originalText: agreement.text,
+      },
+    );
   }
 
   for (const obligation of Object.values(s.obligations)) {
@@ -448,7 +533,6 @@ function addAgreementChannel(
     const peerId = residentPeerOf(state, manifest, viewerId, otherPartyId);
     if (peerId === undefined) continue;
     const peerName = displayNameOf(state, manifest, peerId);
-    const what = obligationWhat(state, obligation);
     const status = OBLIGATION_STATUS_LABELS[obligation.status];
     const credit = isCreditObligation(obligation, s.agreements, manifest);
     const invalidatedAt =
@@ -457,24 +541,32 @@ function addAgreementChannel(
         : (obligation.closedAt ?? obligation.defaultedAt ?? undefined);
     const defaulted =
       obligation.defaultedAt === undefined || obligation.status === 'defaulted' ? '' : '，曾违约';
-    let summary: string;
-    if (credit) {
-      summary = viewerCreditor
-        ? `你借给${peerName} ${what}（状态：${status}${defaulted}）`
-        : `你向${peerName}借入 ${what}（状态：${status}${defaulted}）`;
-    } else {
-      summary = viewerDebtor
-        ? `你应向${peerName}履行 ${what}（状态：${status}${defaulted}）`
-        : `${peerName}应向你履行 ${what}（状态：${status}${defaulted}）`;
-    }
-    addFact(peerId, {
-      sourceId: obligation.id,
-      channel: credit ? 'credit' : 'agreement',
-      occurredAt: obligation.createdAt,
-      learnedAt: obligation.createdAt,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary,
-    });
+    const obligationLine = (what: string): string =>
+      credit
+        ? viewerCreditor
+          ? `你借给${peerName} ${what}（状态：${status}${defaulted}）`
+          : `你向${peerName}借入 ${what}（状态：${status}${defaulted}）`
+        : viewerDebtor
+          ? `你应向${peerName}履行 ${what}（状态：${status}${defaulted}）`
+          : `${peerName}应向你履行 ${what}（状态：${status}${defaulted}）`;
+    const fullWhat = obligationWhat(state, obligation, false);
+    addFact(
+      peerId,
+      {
+        sourceId: obligation.id,
+        channel: credit ? 'credit' : 'agreement',
+        occurredAt: obligation.createdAt,
+        learnedAt: obligation.createdAt,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary: obligationLine(obligationWhat(state, obligation)),
+      },
+      {
+        role: viewerCreditor ? 'creditor' : 'debtor',
+        recordKind: 'obligation',
+        fullSummary: obligationLine(fullWhat),
+        ...(obligation.content.kind === 'deed' ? { originalText: obligation.content.text } : {}),
+      },
+    );
   }
 
   for (const c of Object.values(s.cases)) {
@@ -495,15 +587,33 @@ function addAgreementChannel(
       ruling === undefined
         ? ''
         : `；裁决：${clip(ruling.text, 60)}${remedies === '' ? '' : `；救济：${clip(remedies, 80)}`}`;
+    const fullOutcome =
+      ruling === undefined
+        ? ''
+        : `；裁决：${ruling.text}${remedies === '' ? '' : `；救济：${remedies}`}`;
+    const viewerRole: AuthorizedFactRole = viewerIsFiler
+      ? 'filer'
+      : viewerIsRespondent
+        ? 'respondent'
+        : 'judge';
 
-    const factsForPeer = (peerId: string, peerName: string, desc: string) => {
-      addFact(peerId, {
-        sourceId: c.id,
-        channel: 'court-ruling',
-        occurredAt: when,
-        learnedAt: when,
-        summary: `${desc}（${status}）${outcome}`,
-      });
+    const factsForPeer = (peerId: string, desc: string, fullDesc: string) => {
+      addFact(
+        peerId,
+        {
+          sourceId: c.id,
+          channel: 'court-ruling',
+          occurredAt: when,
+          learnedAt: when,
+          summary: `${desc}（${status}）${outcome}`,
+        },
+        {
+          role: viewerRole,
+          recordKind: 'case-ruling',
+          fullSummary: `${fullDesc}（${status}）${fullOutcome}`,
+          ...(c.ruling === undefined ? {} : { originalText: c.ruling.text }),
+        },
+      );
     };
 
     if (viewerIsFiler || viewerIsRespondent) {
@@ -513,10 +623,10 @@ function addAgreementChannel(
         const peerName = displayNameOf(state, manifest, peerId);
         factsForPeer(
           peerId,
-          peerName,
           viewerIsFiler
             ? `你就「${clip(c.claim, 50)}」起诉${peerName}`
             : `${peerName}就「${clip(c.claim, 50)}」起诉你`,
+          viewerIsFiler ? `你就「${c.claim}」起诉${peerName}` : `${peerName}就「${c.claim}」起诉你`,
         );
       }
     } else {
@@ -530,8 +640,8 @@ function addAgreementChannel(
             : displayNameOf(state, manifest, respondentId);
         factsForPeer(
           filerId,
-          filerName,
           `你审理${filerName}与${respondentName}的案件「${clip(c.claim, 50)}」`,
+          `你审理${filerName}与${respondentName}的案件「${c.claim}」`,
         );
       }
       if (respondentId !== undefined && respondentId !== filerId) {
@@ -540,8 +650,8 @@ function addAgreementChannel(
           filerId === undefined ? c.filerId : displayNameOf(state, manifest, filerId);
         factsForPeer(
           respondentId,
-          respondentName,
           `你审理${filerName}与${respondentName}的案件「${clip(c.claim, 50)}」`,
+          `你审理${filerName}与${respondentName}的案件「${c.claim}」`,
         );
       }
     }
@@ -565,14 +675,19 @@ function addBankLoanChannel(state: OpenSocietyState, viewerId: string, addFact: 
       loan.missedPayments > 0 && loan.status !== 'repaid' ? `，逾期 ${loan.missedPayments} 次` : '';
     const invalidatedAt =
       loan.status === 'active' ? undefined : Math.max(loan.issuedAt, loan.lastAccrualAt);
-    addFact(TOWN_BANK_PEER_ID, {
-      sourceId: loan.loanId,
-      channel: 'credit',
-      occurredAt: loan.issuedAt,
-      learnedAt: loan.issuedAt,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary: `你在镇银行的借款（剩余本金 ${yuanText(loan.principal)}，状态：${status}${overdue}）`,
-    });
+    const summary = `你在镇银行的借款（剩余本金 ${yuanText(loan.principal)}，状态：${status}${overdue}）`;
+    addFact(
+      TOWN_BANK_PEER_ID,
+      {
+        sourceId: loan.loanId,
+        channel: 'credit',
+        occurredAt: loan.issuedAt,
+        learnedAt: loan.issuedAt,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary,
+      },
+      { role: 'debtor', recordKind: 'bank-loan', fullSummary: summary },
+    );
   }
 }
 
@@ -616,18 +731,32 @@ function addEmploymentChannel(
       const endAt = endCandidates.length === 0 ? undefined : Math.min(...endCandidates);
       const invalidatedAt = active ? undefined : endAt;
       const status = active ? '在职' : '已离职';
-      const summary =
-        leg.from === viewerId
-          ? `你在「${firmName}」雇佣${peerName}任${clip(leg.occupation, 30)}，日薪 ${yuanText(leg.dailyCents)}（${status}）`
-          : `你在「${firmName}」为${peerName}工作，任${clip(leg.occupation, 30)}，日薪 ${yuanText(leg.dailyCents)}（${status}）`;
-      addFact(peerId, {
-        sourceId: `agreement:${agreement.id}:leg:${index}`,
-        channel: 'employment',
-        occurredAt,
-        learnedAt: occurredAt,
-        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-        summary,
-      });
+      const viewerEmployer = leg.from === viewerId;
+      const summary = viewerEmployer
+        ? `你在「${firmName}」雇佣${peerName}任${clip(leg.occupation, 30)}，日薪 ${yuanText(leg.dailyCents)}（${status}）`
+        : `你在「${firmName}」为${peerName}工作，任${clip(leg.occupation, 30)}，日薪 ${yuanText(leg.dailyCents)}（${status}）`;
+      const fullSummary = viewerEmployer
+        ? `你在「${firmName}」雇佣${peerName}任${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（${status}）`
+        : `你在「${firmName}」为${peerName}工作，任${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（${status}）`;
+      addFact(
+        peerId,
+        {
+          sourceId: `agreement:${agreement.id}:leg:${index}`,
+          channel: 'employment',
+          occurredAt,
+          learnedAt: occurredAt,
+          ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+          summary,
+        },
+        {
+          role: viewerEmployer ? 'employer' : 'employee',
+          recordKind: 'employment-contract',
+          fullSummary,
+          ...(viewerEmployer
+            ? { permissionScope: { kind: 'enterprise', id: leg.enterpriseId } }
+            : {}),
+        },
+      );
       covered.add(employmentKey(leg.enterpriseId, leg.from, leg.to));
       if (active) addTag(peerId, leg.from === viewerId ? '员工' : '雇主');
     }
@@ -649,14 +778,23 @@ function addEmploymentChannel(
         if (covered.has(key)) continue;
         covered.add(key);
         const peerName = displayNameOf(state, manifest, employeeId);
-        addFact(employeeId, {
-          sourceId: `employment:${enterpriseId}:${ownerId}:${employeeId}`,
-          channel: 'employment',
-          occurredAt: firm.foundedAt,
-          learnedAt: firm.foundedAt,
-          ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
-          summary: `你在「${firmName}」雇佣${peerName}，任${clip(firm.occupationName, 30)}（${status}）`,
-        });
+        addFact(
+          employeeId,
+          {
+            sourceId: `employment:${enterpriseId}:${ownerId}:${employeeId}`,
+            channel: 'employment',
+            occurredAt: firm.foundedAt,
+            learnedAt: firm.foundedAt,
+            ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
+            summary: `你在「${firmName}」雇佣${peerName}，任${clip(firm.occupationName, 30)}（${status}）`,
+          },
+          {
+            role: 'employer',
+            recordKind: 'employment-roster',
+            fullSummary: `你在「${firmName}」雇佣${peerName}，任${firm.occupationName}（${status}）`,
+            permissionScope: { kind: 'enterprise', id: enterpriseId },
+          },
+        );
         if (operating) addTag(employeeId, '员工');
       }
       continue;
@@ -668,14 +806,22 @@ function addEmploymentChannel(
       if (!covered.has(key)) {
         covered.add(key);
         const ownerName = displayNameOf(state, manifest, ownerId);
-        addFact(ownerId, {
-          sourceId: `employment:${enterpriseId}:${ownerId}:${viewerId}`,
-          channel: 'employment',
-          occurredAt: firm.foundedAt,
-          learnedAt: firm.foundedAt,
-          ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
-          summary: `你在「${firmName}」为${ownerName}工作，任${clip(firm.occupationName, 30)}（${status}）`,
-        });
+        addFact(
+          ownerId,
+          {
+            sourceId: `employment:${enterpriseId}:${ownerId}:${viewerId}`,
+            channel: 'employment',
+            occurredAt: firm.foundedAt,
+            learnedAt: firm.foundedAt,
+            ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
+            summary: `你在「${firmName}」为${ownerName}工作，任${clip(firm.occupationName, 30)}（${status}）`,
+          },
+          {
+            role: 'employee',
+            recordKind: 'employment-roster',
+            fullSummary: `你在「${firmName}」为${ownerName}工作，任${firm.occupationName}（${status}）`,
+          },
+        );
         if (operating) addTag(ownerId, '雇主');
       }
     }
@@ -687,14 +833,18 @@ function addEmploymentChannel(
       if (covered.has(key)) continue;
       covered.add(key);
       const peerName = displayNameOf(state, manifest, employeeId);
-      addFact(employeeId, {
-        sourceId: `employment:${enterpriseId}:${a}:${b}`,
-        channel: 'employment',
-        occurredAt: firm.foundedAt,
-        learnedAt: firm.foundedAt,
-        ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
-        summary: `你与${peerName}在「${firmName}」同为员工（${status}）`,
-      });
+      addFact(
+        employeeId,
+        {
+          sourceId: `employment:${enterpriseId}:${a}:${b}`,
+          channel: 'employment',
+          occurredAt: firm.foundedAt,
+          learnedAt: firm.foundedAt,
+          ...(endAt === undefined ? {} : { invalidatedAt: endAt }),
+          summary: `你与${peerName}在「${firmName}」同为员工（${status}）`,
+        },
+        { role: 'colleague', recordKind: 'employment-roster' },
+      );
       if (operating) addTag(employeeId, '同事');
     }
   }
@@ -722,14 +872,20 @@ function addHouseholdChannel(
     if (peerId === undefined) continue;
     const peerName = displayNameOf(state, manifest, peerId);
     const ended = partnership.status === 'ended';
-    addFact(peerId, {
-      sourceId: partnership.id,
-      channel: 'household',
-      occurredAt: partnership.since,
-      learnedAt: partnership.since,
-      ...(ended && partnership.endedAt !== undefined ? { invalidatedAt: partnership.endedAt } : {}),
-      summary: ended ? `你与${peerName}登记为伴侣，关系已结束` : `你与${peerName}登记为伴侣`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: partnership.id,
+        channel: 'household',
+        occurredAt: partnership.since,
+        learnedAt: partnership.since,
+        ...(ended && partnership.endedAt !== undefined
+          ? { invalidatedAt: partnership.endedAt }
+          : {}),
+        summary: ended ? `你与${peerName}登记为伴侣，关系已结束` : `你与${peerName}登记为伴侣`,
+      },
+      { role: 'member', recordKind: 'household-partnership' },
+    );
     if (!ended) addTag(peerId, '伴侣');
   }
 
@@ -739,14 +895,18 @@ function addHouseholdChannel(
       if (peerId === viewerId) continue;
       const peerName = displayNameOf(state, manifest, peerId);
       const ended = kin.status === 'ended';
-      addFact(peerId, {
-        sourceId: kin.id,
-        channel: 'household',
-        occurredAt: kin.registeredAt,
-        learnedAt: kin.registeredAt,
-        ...(ended && kin.endedAt !== undefined ? { invalidatedAt: kin.endedAt } : {}),
-        summary: ended ? `你与${peerName}登记为亲属，关系已结束` : `你与${peerName}登记为亲属`,
-      });
+      addFact(
+        peerId,
+        {
+          sourceId: kin.id,
+          channel: 'household',
+          occurredAt: kin.registeredAt,
+          learnedAt: kin.registeredAt,
+          ...(ended && kin.endedAt !== undefined ? { invalidatedAt: kin.endedAt } : {}),
+          summary: ended ? `你与${peerName}登记为亲属，关系已结束` : `你与${peerName}登记为亲属`,
+        },
+        { role: 'member', recordKind: 'household-kin' },
+      );
       if (!ended) addTag(peerId, '亲戚');
     }
   }
@@ -762,16 +922,20 @@ function addHouseholdChannel(
     for (const peerId of agreement.memberIds) {
       if (peerId === viewerId) continue;
       const peerName = displayNameOf(state, manifest, peerId);
-      addFact(peerId, {
-        sourceId: agreement.id,
-        channel: 'agreement',
-        occurredAt: agreement.signedAt,
-        learnedAt: agreement.signedAt,
-        ...(endedAt === undefined ? {} : { invalidatedAt: endedAt }),
-        summary: `你与${peerName}签订家庭${label}约定（状态：${
-          agreement.status === 'active' ? '生效中' : '已结束'
-        }）`,
-      });
+      addFact(
+        peerId,
+        {
+          sourceId: agreement.id,
+          channel: 'agreement',
+          occurredAt: agreement.signedAt,
+          learnedAt: agreement.signedAt,
+          ...(endedAt === undefined ? {} : { invalidatedAt: endedAt }),
+          summary: `你与${peerName}签订家庭${label}约定（状态：${
+            agreement.status === 'active' ? '生效中' : '已结束'
+          }）`,
+        },
+        { role: 'member', recordKind: 'household-agreement' },
+      );
     }
   }
 }
@@ -789,15 +953,26 @@ function addReviewChannel(
     const peerId = viewerIsAuthor ? review.subjectId : review.authorId;
     if (peerId === viewerId) continue;
     const peerName = displayNameOf(state, manifest, peerId);
-    addFact(peerId, {
-      sourceId: review.id,
-      channel: 'review',
-      occurredAt: review.at,
-      learnedAt: review.at,
-      summary: viewerIsAuthor
-        ? `你评价了${peerName}：${clip(review.text, 80)}`
-        : `${peerName}评价了你：${clip(review.text, 80)}`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: review.id,
+        channel: 'review',
+        occurredAt: review.at,
+        learnedAt: review.at,
+        summary: viewerIsAuthor
+          ? `你评价了${peerName}：${clip(review.text, 80)}`
+          : `${peerName}评价了你：${clip(review.text, 80)}`,
+      },
+      {
+        role: viewerIsAuthor ? 'author' : 'subject',
+        recordKind: 'review',
+        fullSummary: viewerIsAuthor
+          ? `你评价了${peerName}：${review.text}`
+          : `${peerName}评价了你：${review.text}`,
+        originalText: review.text,
+      },
+    );
   }
   for (const review of Object.values(state.world.residentCommerce?.market?.reviews ?? {})) {
     const viewerIsReviewer = review.reviewerId === viewerId;
@@ -809,15 +984,26 @@ function addReviewChannel(
     if (peerId === undefined) continue;
     const peerName = displayNameOf(state, manifest, peerId);
     const subject = review.kind === 'service' ? '服务' : '商品';
-    addFact(peerId, {
-      sourceId: review.id,
-      channel: 'review',
-      occurredAt: review.at,
-      learnedAt: review.at,
-      summary: viewerIsReviewer
-        ? `你评价了${peerName}的${subject}：${clip(review.content, 80)}`
-        : `${peerName}评价了你的${subject}：${clip(review.content, 80)}`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: review.id,
+        channel: 'review',
+        occurredAt: review.at,
+        learnedAt: review.at,
+        summary: viewerIsReviewer
+          ? `你评价了${peerName}的${subject}：${clip(review.content, 80)}`
+          : `${peerName}评价了你的${subject}：${clip(review.content, 80)}`,
+      },
+      {
+        role: viewerIsReviewer ? 'author' : 'subject',
+        recordKind: 'market-review',
+        fullSummary: viewerIsReviewer
+          ? `你评价了${peerName}的${subject}：${review.content}`
+          : `${peerName}评价了你的${subject}：${review.content}`,
+        originalText: review.content,
+      },
+    );
   }
 }
 
@@ -833,15 +1019,29 @@ function addMessageChannel(
     const peerId = viewerIsSender ? message.recipientId : message.senderId;
     if (peerId === viewerId) continue;
     const peerName = displayNameOf(state, manifest, peerId);
-    addFact(peerId, {
-      sourceId: message.id,
-      channel: viewerIsSender ? 'message-sent' : 'message-inbox',
-      occurredAt: message.sentAt,
-      learnedAt: message.sentAt,
-      summary: viewerIsSender
-        ? `你向${peerName}发送私信：${clip(message.content, 80)}`
-        : `${peerName}向你发送私信：${clip(message.content, 80)}`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: message.id,
+        channel: viewerIsSender ? 'message-sent' : 'message-inbox',
+        occurredAt: message.sentAt,
+        learnedAt: message.sentAt,
+        summary: viewerIsSender
+          ? `你向${peerName}发送私信：${clip(message.content, 80)}`
+          : `${peerName}向你发送私信：${clip(message.content, 80)}`,
+      },
+      {
+        role: viewerIsSender ? 'sender' : 'recipient',
+        recordKind: 'message',
+        fullSummary: viewerIsSender
+          ? `你向${peerName}发送私信：${message.content}`
+          : `${peerName}向你发送私信：${message.content}`,
+        originalText: message.content,
+        ...(message.mandateId === undefined
+          ? {}
+          : { permissionScope: { kind: 'mandate', id: message.mandateId } }),
+      },
+    );
   }
 }
 
@@ -864,15 +1064,26 @@ function addInPersonChannel(
       for (const recipientId of statement.recipientIds) {
         if (recipientId === viewerId) continue;
         const peerName = displayNameOf(state, manifest, recipientId);
-        addFact(recipientId, {
-          sourceId: statement.id,
-          channel: 'inPerson',
-          occurredAt: statement.at,
-          learnedAt: statement.at,
-          summary: statement.whisper
-            ? `你当面对${peerName}低声说：${clip(statement.content, 80)}`
-            : `你当面对${peerName}说：${clip(statement.content, 80)}`,
-        });
+        addFact(
+          recipientId,
+          {
+            sourceId: statement.id,
+            channel: 'inPerson',
+            occurredAt: statement.at,
+            learnedAt: statement.at,
+            summary: statement.whisper
+              ? `你当面对${peerName}低声说：${clip(statement.content, 80)}`
+              : `你当面对${peerName}说：${clip(statement.content, 80)}`,
+          },
+          {
+            role: 'speaker',
+            recordKind: 'in-person-statement',
+            fullSummary: statement.whisper
+              ? `你当面对${peerName}低声说：${statement.content}`
+              : `你当面对${peerName}说：${statement.content}`,
+            originalText: statement.content,
+          },
+        );
       }
       continue;
     }
@@ -881,15 +1092,26 @@ function addInPersonChannel(
       const speakerId = statement.speakerId;
       if (speakerId === viewerId) continue;
       const speakerName = displayNameOf(state, manifest, speakerId);
-      addFact(speakerId, {
-        sourceId: statement.id,
-        channel: 'inPerson',
-        occurredAt: statement.at,
-        learnedAt: statement.at,
-        summary: statement.whisper
-          ? `${speakerName}对你低声说：${clip(statement.content, 80)}`
-          : `${speakerName}当面对你说：${clip(statement.content, 80)}`,
-      });
+      addFact(
+        speakerId,
+        {
+          sourceId: statement.id,
+          channel: 'inPerson',
+          occurredAt: statement.at,
+          learnedAt: statement.at,
+          summary: statement.whisper
+            ? `${speakerName}对你低声说：${clip(statement.content, 80)}`
+            : `${speakerName}当面对你说：${clip(statement.content, 80)}`,
+        },
+        {
+          role: 'addressee',
+          recordKind: 'in-person-statement',
+          fullSummary: statement.whisper
+            ? `${speakerName}对你低声说：${statement.content}`
+            : `${speakerName}当面对你说：${statement.content}`,
+          originalText: statement.content,
+        },
+      );
       continue;
     }
 
@@ -897,15 +1119,28 @@ function addInPersonChannel(
     const speakerId = statement.speakerId;
     if (speakerId === viewerId) continue;
     const speakerName = displayNameOf(state, manifest, speakerId);
-    addFact(speakerId, {
-      sourceId: statement.id,
-      channel: 'inPerson',
-      occurredAt: statement.at,
-      learnedAt: statement.at,
-      summary: statement.whisper
-        ? `你看见${speakerName}低声说话，没有听见内容`
-        : `你听见${speakerName}当众说：${clip(statement.content, 80)}`,
-    });
+    const summary = statement.whisper
+      ? `你看见${speakerName}低声说话，没有听见内容`
+      : `你听见${speakerName}当众说：${clip(statement.content, 80)}`;
+    addFact(
+      speakerId,
+      {
+        sourceId: statement.id,
+        channel: 'inPerson',
+        occurredAt: statement.at,
+        learnedAt: statement.at,
+        summary,
+      },
+      {
+        role: 'bystander',
+        recordKind: 'in-person-statement',
+        fullSummary: statement.whisper
+          ? `你看见${speakerName}低声说话，没有听见内容`
+          : `你听见${speakerName}当众说：${statement.content}`,
+        // A whisper's bystander learned only that it was said; the text is never attached.
+        ...(statement.whisper ? {} : { originalText: statement.content }),
+      },
+    );
   }
 }
 
@@ -928,13 +1163,17 @@ function addEncounterChannel(
       lastPlaceId === undefined
         ? ''
         : `，最近在${state.world.locations[lastPlaceId]?.name ?? lastPlaceId}`;
-    addFact(otherId, {
-      sourceId: `encounter:${viewerId}:${otherId}`,
-      channel: 'encounterRecall',
-      occurredAt: lastSeenAt,
-      learnedAt: lastSeenAt,
-      summary: `你与${displayNameOf(state, manifest, otherId)}同地偶遇记录：共 ${metCount} 次${placeName}`,
-    });
+    addFact(
+      otherId,
+      {
+        sourceId: `encounter:${viewerId}:${otherId}`,
+        channel: 'encounterRecall',
+        occurredAt: lastSeenAt,
+        learnedAt: lastSeenAt,
+        summary: `你与${displayNameOf(state, manifest, otherId)}同地偶遇记录：共 ${metCount} 次${placeName}`,
+      },
+      { role: 'observer', recordKind: 'encounter' },
+    );
   }
 }
 
@@ -952,24 +1191,32 @@ function addFollowChannel(
     if (subjectId === viewerId) {
       for (const followerId of followers) {
         if (followerId === viewerId) continue;
-        addFact(followerId, {
-          sourceId: `follow:${followerId}:${subjectId}`,
-          channel: 'follow',
-          occurredAt: 0,
-          learnedAt: 0,
-          summary: `${displayNameOf(state, manifest, followerId)}关注了你`,
-        });
+        addFact(
+          followerId,
+          {
+            sourceId: `follow:${followerId}:${subjectId}`,
+            channel: 'follow',
+            occurredAt: 0,
+            learnedAt: 0,
+            summary: `${displayNameOf(state, manifest, followerId)}关注了你`,
+          },
+          { role: 'subject', recordKind: 'follow' },
+        );
       }
       continue;
     }
     if (!followers.includes(viewerId)) continue;
-    addFact(subjectId, {
-      sourceId: `follow:${viewerId}:${subjectId}`,
-      channel: 'follow',
-      occurredAt: 0,
-      learnedAt: 0,
-      summary: `你关注了${displayNameOf(state, manifest, subjectId)}`,
-    });
+    addFact(
+      subjectId,
+      {
+        sourceId: `follow:${viewerId}:${subjectId}`,
+        channel: 'follow',
+        occurredAt: 0,
+        learnedAt: 0,
+        summary: `你关注了${displayNameOf(state, manifest, subjectId)}`,
+      },
+      { role: 'follower', recordKind: 'follow' },
+    );
   }
 }
 
@@ -987,13 +1234,17 @@ function addContactChannel(
     const peerId = entry.contactId;
     if (peerId === viewerId || typeof peerId !== 'string') continue;
     const peerName = displayNameOf(state, manifest, peerId);
-    addFact(peerId, {
-      sourceId: `contact:${viewerId}:${peerId}`,
-      channel: 'contact-book',
-      occurredAt: entry.addedAt,
-      learnedAt: entry.addedAt,
-      summary: `你将${peerName}加入通讯录（来源：${entry.source}）`,
-    });
+    addFact(
+      peerId,
+      {
+        sourceId: `contact:${viewerId}:${peerId}`,
+        channel: 'contact-book',
+        occurredAt: entry.addedAt,
+        learnedAt: entry.addedAt,
+        summary: `你将${peerName}加入通讯录（来源：${entry.source}）`,
+      },
+      { role: 'owner', recordKind: 'contact' },
+    );
     addTag(peerId, '通讯录');
   }
 }
@@ -1040,16 +1291,31 @@ function addActivityChannel(
         : item.status === 'held'
           ? `${INVITATION_STATUS_LABELS[invitation.status] ?? invitation.status}，活动已举办`
           : (INVITATION_STATUS_LABELS[invitation.status] ?? invitation.status);
-    addFact(peerId, {
-      sourceId: invitation.id,
-      channel: 'activity-v1',
-      occurredAt: invitation.invitedAt,
-      learnedAt: invitation.invitedAt,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary: viewerIsHost
-        ? `你邀请${peerName}参加${kind}${title}（状态：${status}）`
-        : `${peerName}邀请你参加${kind}${title}（状态：${status}）`,
-    });
+    const fullTitle =
+      item.title === undefined || item.title.trim() === '' ? '' : `「${item.title}」`;
+    addFact(
+      peerId,
+      {
+        sourceId: invitation.id,
+        channel: 'activity-v1',
+        occurredAt: invitation.invitedAt,
+        learnedAt: invitation.invitedAt,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary: viewerIsHost
+          ? `你邀请${peerName}参加${kind}${title}（状态：${status}）`
+          : `${peerName}邀请你参加${kind}${title}（状态：${status}）`,
+      },
+      {
+        role: viewerIsHost ? 'host' : 'guest',
+        recordKind: 'activity-invitation',
+        fullSummary: viewerIsHost
+          ? `你邀请${peerName}参加${kind}${fullTitle}（状态：${status}）`
+          : `${peerName}邀请你参加${kind}${fullTitle}（状态：${status}）`,
+        ...(item.title === undefined || item.title.trim() === ''
+          ? {}
+          : { originalText: item.title }),
+      },
+    );
   }
 
   for (const item of Object.values(activity.activities)) {
@@ -1071,32 +1337,44 @@ function addActivityChannel(
         : item.status === 'held'
           ? item.endAt
           : undefined;
-    addFact(peerId, {
-      sourceId: item.id,
-      channel: 'activity-v1',
-      occurredAt,
-      learnedAt: item.createdAt,
-      ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
-      summary: `${hostName}的公开${kind}活动${title}（状态：${status}）`,
-    });
+    const fullTitle =
+      item.title === undefined || item.title.trim() === '' ? '' : `「${item.title}」`;
+    addFact(
+      peerId,
+      {
+        sourceId: item.id,
+        channel: 'activity-v1',
+        occurredAt,
+        learnedAt: item.createdAt,
+        ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
+        summary: `${hostName}的公开${kind}活动${title}（状态：${status}）`,
+      },
+      {
+        role: 'observer',
+        recordKind: 'activity',
+        fullSummary: `${hostName}的公开${kind}活动${fullTitle}（状态：${status}）`,
+        ...(item.title === undefined || item.title.trim() === ''
+          ? {}
+          : { originalText: item.title }),
+      },
+    );
   }
 }
 
-/**
- * Build the viewer's peer fact ledger from committed state only. Deterministic: same state and
- * manifest always yield byte-identical facts, sorted by peerId then occurredAt/sourceId/channel.
- * Output per peer is bounded by `limitPerPeer` (default `DEFAULT_PEER_FACT_LIMIT`).
- */
-export function buildPeerFactLedger(
+type PeerFactCollection = {
+  readonly factsByPeer: Map<string, Map<string, CollectedPeerFact>>;
+  readonly tagsByPeer: Map<string, Set<string>>;
+};
+
+function collectPeerFactState(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   viewerId: string,
-  options: PeerFactLedgerOptions = {},
-): PeerFactLedger {
-  const factsByPeer = new Map<string, Map<string, PeerFact>>();
+): PeerFactCollection {
+  const factsByPeer = new Map<string, Map<string, CollectedPeerFact>>();
   const tagsByPeer = new Map<string, Set<string>>();
 
-  const addFact: FactAdder = (peerId, fact) => {
+  const addFact: FactAdder = (peerId, fact, meta) => {
     if (typeof peerId !== 'string' || peerId.length === 0 || peerId === viewerId) return;
     const key = `${fact.channel}\u0000${fact.sourceId}`;
     let facts = factsByPeer.get(peerId);
@@ -1105,7 +1383,15 @@ export function buildPeerFactLedger(
       factsByPeer.set(peerId, facts);
     }
     if (facts.has(key)) return;
-    facts.set(key, fact);
+    facts.set(key, {
+      peerId,
+      fact,
+      role: meta.role,
+      recordKind: meta.recordKind ?? DEFAULT_RECORD_KIND[fact.channel],
+      fullSummary: meta.fullSummary ?? fact.summary,
+      ...(meta.originalText === undefined ? {} : { originalText: meta.originalText }),
+      ...(meta.permissionScope === undefined ? {} : { permissionScope: meta.permissionScope }),
+    });
   };
   const addTag: TagAdder = (peerId, tag) => {
     if (peerId === viewerId) return;
@@ -1131,10 +1417,52 @@ export function buildPeerFactLedger(
   addContactChannel(state, viewerId, manifest, addFact, addTag);
   addActivityChannel(state, viewerId, manifest, addFact);
 
+  return { factsByPeer, tagsByPeer };
+}
+
+const comparePeerFact = (a: PeerFact, b: PeerFact): number =>
+  a.occurredAt - b.occurredAt ||
+  a.sourceId.localeCompare(b.sourceId, 'en') ||
+  a.channel.localeCompare(b.channel, 'en');
+
+/**
+ * The complete authorised peer facts for one viewer, before any presentation truncation. Sorted
+ * by peerId, then occurredAt/sourceId/channel. Deterministic and read-only.
+ */
+export function collectPeerFacts(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  viewerId: string,
+): readonly CollectedPeerFact[] {
+  const { factsByPeer } = collectPeerFactState(state, manifest, viewerId);
+  const collected: CollectedPeerFact[] = [];
+  for (const [peerId, factMap] of factsByPeer) {
+    const sorted = [...factMap.values()].sort((a, b) => comparePeerFact(a.fact, b.fact));
+    collected.push(...sorted.map((entry) => ({ ...entry, peerId })));
+  }
+  collected.sort(
+    (a, b) => a.peerId.localeCompare(b.peerId, 'en') || comparePeerFact(a.fact, b.fact),
+  );
+  return collected;
+}
+
+/**
+ * Build the viewer's peer fact ledger from committed state only. Deterministic: same state and
+ * manifest always yield byte-identical facts, sorted by peerId then occurredAt/sourceId/channel.
+ * Without `limitPerPeer` every authorised fact is returned; an explicit `limitPerPeer` is a
+ * presentation choice applied after generation and never affects the underlying history.
+ */
+export function buildPeerFactLedger(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  viewerId: string,
+  options: PeerFactLedgerOptions = {},
+): PeerFactLedger {
+  const { factsByPeer, tagsByPeer } = collectPeerFactState(state, manifest, viewerId);
   const limitRaw = options.limitPerPeer;
   const limit =
     limitRaw === undefined || !Number.isFinite(limitRaw)
-      ? DEFAULT_PEER_FACT_LIMIT
+      ? undefined
       : Math.max(0, Math.floor(limitRaw));
   const peerFilter = options.peerIds === undefined ? undefined : new Set(options.peerIds);
   const viewerHomeRaw = state.world.agents[viewerId]?.residenceLocationId;
@@ -1144,13 +1472,13 @@ export function buildPeerFactLedger(
   const peers: PeerFactSummary[] = [];
   for (const [peerId, factMap] of factsByPeer) {
     if (peerFilter !== undefined && !peerFilter.has(peerId)) continue;
-    const allFacts = [...factMap.values()].sort(
-      (a, b) =>
-        a.occurredAt - b.occurredAt ||
-        a.sourceId.localeCompare(b.sourceId, 'en') ||
-        a.channel.localeCompare(b.channel, 'en'),
-    );
-    const facts = limit === 0 ? [] : allFacts.slice(Math.max(0, allFacts.length - limit));
+    const allFacts = [...factMap.values()].map((entry) => entry.fact).sort(comparePeerFact);
+    const facts =
+      limit === undefined
+        ? allFacts
+        : limit === 0
+          ? []
+          : allFacts.slice(Math.max(0, allFacts.length - limit));
     const tags = new Set(tagsByPeer.get(peerId) ?? []);
     const peerHomeRaw = state.world.agents[peerId]?.residenceLocationId;
     const peerHome = typeof peerHomeRaw === 'string' && peerHomeRaw.length > 0 ? peerHomeRaw : null;

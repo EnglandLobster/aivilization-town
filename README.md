@@ -13,7 +13,8 @@ debts fall due, public money can run out, and unemployment is a result, not a ta
   against committed facts, on a live street map with a timeline you can scrub.
 - **A harness stress test.** Real-model runs use a small open model (Qwen4-35B-A3B) on purpose. The
   harness has to let a small model live through a multi-day town, so it cannot lean on model
-  strength.
+  strength. One such run took a 150-resident town through 7.7 simulated days and about 9,600
+  resident wakes, with two births and ten newcomers admitted, and money balanced to the cent.
 - **A simulation backend.** It is event-sourced, replays deterministically, keeps every amount in
   integer cents, and is defined by data: the same code runs a 40-person street or a ten-town region.
 
@@ -120,8 +121,8 @@ context; ESLint boundaries and canary tests enforce this.
 
 Status in a `county-g2` town: **on** = on by default; **switch** = available behind a founding flag
 or preset, off in `county-g2`; **off (ROI)** = deliberately not built, or turned off because it
-would not change a meaningful decision; **gap** = switch on but registered in the wiring gate as
-not yet reachable from menus or tools. Sources: the `county-g2` definition
+would not change a meaningful decision. Switches that are on but not yet wired are listed under
+[Known gaps](#known-gaps), not here. Sources: the `county-g2` definition
 (`packages/content/src/countyTown2024G2/`), the wiring gate
 (`apps/worker/src/openSociety/gen2FeatureWiringGate.ts`) and `specs/SOCIETY_STATUS.md`.
 
@@ -174,7 +175,6 @@ not yet reachable from menus or tools. Sources: the `county-g2` definition
 | Utilities                         | State-owned power and water, metering, billing, unpaid bills as obligations, rationing that stops production | on        |
 | Waste and pollution               | Eating and production make waste; pollution fields diffuse and affect health; public or paid collection      | on        |
 | Custom venues and franchises      | Covered by generic hourly venue services                                                                     | off (ROI) |
-| Quality attribute batches         | Quality grades and consumption experience                                                                    | gap       |
 
 ### Finance (金融)
 
@@ -211,7 +211,6 @@ not yet reachable from menus or tools. Sources: the `county-g2` definition
 | Constitutional measures                                         | Votes and decisions on constitutional measures                                                                  | on     |
 | Public statistics                                               | Monthly macro statistics published to everyone                                                                  | on     |
 | District administration, tiered public services, tax collection | The `metro-v4` institutions                                                                                     | switch |
-| Public attestations                                             | Public attestations by residents                                                                                | gap    |
 
 ### Justice (司法)
 
@@ -233,7 +232,6 @@ not yet reachable from menus or tools. Sources: the `county-g2` definition
 | Renqing customs (人情往来)                                     | Banquets for weddings, births, school, moving, birthdays and funerals; invitations; gift money and a favour ledger; marriage agreements | on        |
 | Recent encounters                                              | Who one has met lately, and where                                                                                                       | on        |
 | Typed appointments, group chats, following, paid subscriptions | Speech and agreements already cover these                                                                                               | off (ROI) |
-| Presence services                                              | Reserved in-person services                                                                                                             | gap       |
 
 ### Daily life and leisure (日常生活与休闲)
 
@@ -257,12 +255,11 @@ not yet reachable from menus or tools. Sources: the `county-g2` definition
 
 ### Observation and the fishbowl (观察与鱼缸)
 
-| Mechanism              | What it does                                                                                                                            | Status |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Society observer       | Read-only `society-observe`: live map and foot traffic, timeline scrub, five-sector money flow, brain layer, resident cards, town atlas | on     |
-| Day atlas              | Every resident's or parcel's day as committed entries with commit-exact scrubbing ([`specs/ATLAS_DAY.md`](specs/ATLAS_DAY.md))          | on     |
-| Observer isolation     | Separate observer token; no write route; analysis never reaches residents                                                               | on     |
-| Monthly society report | Observer report from `@aivilization/observability`                                                                                      | gap    |
+| Mechanism          | What it does                                                                                                                            | Status |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Society observer   | Read-only `society-observe`: live map and foot traffic, timeline scrub, five-sector money flow, brain layer, resident cards, town atlas | on     |
+| Day atlas          | Every resident's or parcel's day as committed entries with commit-exact scrubbing ([`specs/ATLAS_DAY.md`](specs/ATLAS_DAY.md))          | on     |
+| Observer isolation | Separate observer token; no write route; analysis never reaches residents                                                               | on     |
 
 ### Operations and tools (运行与工具)
 
@@ -273,9 +270,20 @@ not yet reachable from menus or tools. Sources: the `county-g2` definition
 | Journal tools | `verify-journal`, `recover-journal`, `replicate` (read replica)                                                                                                                                       | on     |
 | Lab           | `fork`, `fork-at`, `replay-bench`, `ablation-bench`, `memory-exam-v2`, `decision-trace`, `diversity-report`, `milestone-brief`, `scorecard`, `vitality`, `metrics`, `diagnostics`, `lab`, `intervene` | on     |
 
-Also registered as gaps: `skill-tiers-v1` (W1 skill tiers) and `definition-audit-v3` (not called by
-the founding gate). The gap table, the ROI table and the reasons for each are in
-`gen2FeatureWiringGate.ts`.
+### Known gaps
+
+These switches are on in `county-g2` but are not wired yet. The wiring gate registers them as known
+gaps: residents cannot reach them from menus or tools, so they have no effect in a run.
+
+- `skill-tiers-v1`: W1 skill tiers; generation-2 work never builds them.
+- `attribute-space-v1`: quality attribute batches and consumption experience; no production caller.
+- `definition-audit-v3`: the attribute-space audit runs only in tests and calibration, not when a
+  town is founded.
+- `presence-service-v2`: reserved in-person services; not in any generation-2 menu.
+- `attestations-v1`: public attestations; not in any generation-2 menu or tool.
+- `society-report-v1`: the monthly observer report; no production caller.
+
+The reasons, and the table of mechanisms deferred by ROI, are in `gen2FeatureWiringGate.ts`.
 
 ## Quick start
 

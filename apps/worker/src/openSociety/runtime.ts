@@ -3140,19 +3140,39 @@ export class OpenSocietyRuntime {
   private settleBodySurvival(): void {
     if (this.state.childhood === undefined) return;
     const at = this.state.world.clock.now;
+    const requestId = `body-meals:${at}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
     const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
+    // One commit per settlement instant: each resident's meal still runs on the state the
+    // previous one left, through the ordinary world commands, and all their events are applied
+    // together. A town of dozens of residents otherwise appends one journal line, hash chain and
+    // replay per resident per boundary for what is one passive survival settlement.
+    let working = this.state;
+    const worldEvents: WorldEvent[] = [];
+    const meals: {
+      readonly residentId: string;
+      readonly outcome: string;
+      readonly commodity?: string;
+      readonly portions?: number;
+      readonly offerId?: string;
+      readonly sellerId?: string;
+      readonly sellerEnterpriseId?: string;
+    }[] = [];
     for (const residentId of ids) {
-      const requestId = `body-meal:${at}:${residentId}`;
-      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      if (this.journal.lookup('system', `body-meal:${at}:${residentId}`) !== undefined) continue;
       const meal = bodyEatForResident({
-        state: this.state,
+        state: working,
         manifest: this.manifest,
         policies: this.policies(),
         residentId,
-        requestId,
+        requestId: `body-meal:${at}:${residentId}`,
       });
-      if (meal === undefined || (meal.effects.worldEvents ?? []).length === 0) continue;
-      this.systemCommit('system', requestId, 'body.daily-meal', meal.effects, {
+      const events = meal?.effects.worldEvents ?? [];
+      if (meal === undefined || events.length === 0) continue;
+      // bodyEatForResident already applied its own effects while choosing the meal.
+      working = meal.state;
+      for (const event of events) worldEvents.push(event);
+      meals.push({
         residentId,
         outcome: meal.outcome,
         ...(meal.commodity === undefined ? {} : { commodity: meal.commodity }),
@@ -3164,6 +3184,14 @@ export class OpenSocietyRuntime {
           : { sellerEnterpriseId: meal.sellerEnterpriseId }),
       });
     }
+    if (meals.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'body.daily-meal',
+      { worldEvents },
+      meals.length === 1 ? meals[0]! : { residents: meals },
+    );
   }
   /**
    * Body-layer sleep (the sleep side of `settleBodySurvival`): a child without a mind sleeps at
@@ -3173,24 +3201,41 @@ export class OpenSocietyRuntime {
   private settleBodySleep(): void {
     if (this.state.childhood === undefined) return;
     const at = this.state.world.clock.now;
+    const requestId = `body-sleeps:${at}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
     const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
+    // One commit per settlement instant, as for meals: each resident keeps the same ordinary
+    // AgentSleep command and request id, while the journal write is shared.
+    let working = this.state;
+    const worldEvents: WorldEvent[] = [];
+    const sleeps: {
+      readonly residentId: string;
+      readonly outcome: 'slept';
+      readonly seconds: number;
+    }[] = [];
     for (const residentId of ids) {
-      const requestId = `body-sleep:${at}:${residentId}`;
-      if (this.journal.lookup('system', requestId) !== undefined) continue;
+      if (this.journal.lookup('system', `body-sleep:${at}:${residentId}`) !== undefined) continue;
       const slept = bodySleepForResident({
-        state: this.state,
+        state: working,
         manifest: this.manifest,
         policies: this.policies(),
         residentId,
-        requestId,
+        requestId: `body-sleep:${at}:${residentId}`,
       });
-      if (slept === undefined || (slept.effects.worldEvents ?? []).length === 0) continue;
-      this.systemCommit('system', requestId, 'body.sleep', slept.effects, {
-        residentId,
-        outcome: slept.outcome,
-        seconds: slept.seconds,
-      });
+      const events = slept?.effects.worldEvents ?? [];
+      if (slept === undefined || events.length === 0) continue;
+      working = applyOpenSocietyEffects(working, slept.effects);
+      for (const event of events) worldEvents.push(event);
+      sleeps.push({ residentId, outcome: slept.outcome, seconds: slept.seconds });
     }
+    if (sleeps.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'body.sleep',
+      { worldEvents },
+      sleeps.length === 1 ? sleeps[0]! : { residents: sleeps },
+    );
   }
   /**
    * `life-course-v2`: advance the age laws at this instant and post Track V's pension for a

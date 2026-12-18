@@ -100,6 +100,8 @@ export function bodyEatForResident(input: {
   | {
       readonly outcome: BodyMealOutcome;
       readonly effects: OpenSocietyEffects;
+      /** The state after these effects; callers settling several residents reuse it in order. */
+      readonly state: OpenSocietyState;
       readonly commodity?: string;
       readonly portions?: number;
       readonly offerId?: string;
@@ -224,11 +226,11 @@ export function bodyEatForResident(input: {
     }
   }
 
-  if (chosen === undefined) return { outcome: 'no-food', effects: {} };
+  if (chosen === undefined) return { outcome: 'no-food', effects: {}, state: run.state };
 
   const available = run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
   const portions = available >= 1 ? Math.min(neededFor(chosen), Math.floor(available)) : available;
-  if (!(portions > 0)) return { outcome: 'no-food', effects: run.effects };
+  if (!(portions > 0)) return { outcome: 'no-food', effects: run.effects, state: run.state };
 
   const ate = dispatch(run, {
     manifest: input.manifest,
@@ -242,6 +244,7 @@ export function bodyEatForResident(input: {
     ? {
         outcome,
         effects: run.effects,
+        state: run.state,
         commodity: chosen,
         portions,
         ...(boughtOfferId === undefined ? {} : { offerId: boughtOfferId }),
@@ -250,5 +253,5 @@ export function bodyEatForResident(input: {
           ? {}
           : { sellerEnterpriseId: boughtSellerEnterpriseId }),
       }
-    : { outcome: 'no-food', effects: run.effects };
+    : { outcome: 'no-food', effects: run.effects, state: run.state };
 }

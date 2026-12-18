@@ -4299,11 +4299,18 @@ export const GEN2_LOOP_DEFINITIONS: readonly Gen2LoopDefinition[] = [
         h.advance(HOUR_MS);
         trace.push(Math.round(h.agent(adult).physiology.energy));
       }
-      const slept = h.runtime.journal.commits.some(
-        (c) =>
-          c.capability === 'body.sleep' &&
-          (c.result as { data?: { residentId?: string } }).data?.residentId === adult,
-      );
+      const slept = h.runtime.journal.commits.some((c) => {
+        if (c.capability !== 'body.sleep') return false;
+        const data = (
+          c.result as {
+            data?: { residentId?: string; residents?: readonly { residentId?: string }[] };
+          }
+        ).data;
+        return (
+          data?.residentId === adult ||
+          data?.residents?.some((resident) => resident.residentId === adult) === true
+        );
+      });
       const body = h.agent(adult).physiology;
       // Sleep recovers less than its nominal rate (sleep quality), and the floor puts the body to
       // bed only when it is nearly out: rested enough is clear of the exhaustion line (20).

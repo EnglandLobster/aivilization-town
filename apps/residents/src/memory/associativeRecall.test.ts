@@ -3,11 +3,12 @@
  * experience index from the resident's own memory + bounded scene slice, renders at most one
  * optional line in two wording variants, records one trace, and never mutates memory.
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  associativeRecallModeOf,
   associativeSliceOf,
   planAssociativeRecallForWake,
   readAssociativeTraces,
@@ -208,6 +209,129 @@ describe('associative recall adapter', () => {
     const shownSlice = shown.associativeRecall as Record<string, unknown>;
     expect(shownSlice.shown).toBe(plan?.shown);
     expect(withAssociativeShown(plain, undefined)).toBe(plain);
+  });
+
+  test('split mode: graph-only keeps active recall but plans no spontaneous flash', () => {
+    const base = context('facts');
+    const raw = base.associativeRecall as Record<string, unknown>;
+    const graphOnly = {
+      ...base,
+      associativeRecall: { ...raw, spontaneousRecall: false as const },
+    };
+    expect(associativeRecallModeOf(base)).toEqual({
+      graph: true,
+      spontaneous: true,
+      strategy: 'legacy',
+    });
+    expect(associativeRecallModeOf(graphOnly)).toEqual({
+      graph: true,
+      spontaneous: false,
+      strategy: 'legacy',
+    });
+    const split = {
+      ...base,
+      associativeRecall: { ...raw, experienceGraph: true as const },
+    };
+    expect(associativeRecallModeOf(split)).toEqual({
+      graph: true,
+      spontaneous: true,
+      strategy: 'split',
+    });
+    const splitOnly = {
+      ...base,
+      associativeRecall: {
+        ...raw,
+        experienceGraph: true as const,
+        spontaneousRecall: false as const,
+      },
+    };
+    expect(associativeRecallModeOf(splitOnly)).toEqual({
+      graph: true,
+      spontaneous: false,
+      strategy: 'split',
+    });
+    const withoutSlice = { ...base };
+    delete withoutSlice.associativeRecall;
+    expect(associativeRecallModeOf(withoutSlice)).toEqual({
+      graph: false,
+      spontaneous: false,
+      strategy: 'off',
+    });
+    expect(associativeSliceOf(graphOnly)?.spontaneousRecall).toBe(false);
+    expect(associativeSliceOf(split)?.experienceGraph).toBe(true);
+
+    const dir = directory();
+    expect(
+      planAssociativeRecallForWake({
+        context: graphOnly,
+        memory: memory(),
+        actorId: 'r1',
+        turnId: 'turn-graph-only',
+        directory: dir,
+      }),
+    ).toBeUndefined();
+    expect(readAssociativeTraces(dir)).toEqual([]);
+    const planned = planAssociativeRecallForWake({
+      context: base,
+      memory: memory(),
+      actorId: 'r1',
+      turnId: 'turn-legacy',
+      directory: dir,
+    });
+    expect(planned?.shown).toBeDefined();
+  });
+
+  test('split strategy keeps compact state in the wake record and ignores/deletes diagnostics', () => {
+    const base = context('facts');
+    const raw = base.associativeRecall as Record<string, unknown>;
+    const split = {
+      ...base,
+      associativeRecall: { ...raw, experienceGraph: true as const },
+    };
+    const dir = directory();
+    const first = planAssociativeRecallForWake({
+      context: split,
+      memory: memory(),
+      actorId: 'r1',
+      turnId: 'turn-split-1',
+      directory: dir,
+    });
+    expect(first?.plan.depth).toBe('L2');
+    expect(first?.state).toBeDefined();
+    expect(first?.state?.lastSceneSignature).toBeTruthy();
+    expect(first?.state?.lastDepth).toBe('L2');
+
+    // The diagnostics trace is written for readers but never read as state: a forged prior trace
+    // with a different depth/signature cannot alter the next split-planning decision.
+    const traceBefore = readAssociativeTraces(dir);
+    expect(traceBefore).toHaveLength(1);
+    const forged = { ...traceBefore[0], depth: 'L0', sceneSignature: 'forged-scene' };
+    rmSync(join(dir, 'associative-trace.jsonl'));
+    writeFileSync(join(dir, 'associative-trace.jsonl'), `${JSON.stringify(forged)}\n`);
+    // Compare identical priorState where the diagnostics trace is forged against a clean directory.
+    const cleanDir = directory();
+    const prior = first!.state!;
+    const next = planAssociativeRecallForWake({
+      context: split,
+      memory: memory(),
+      actorId: 'r1',
+      turnId: 'turn-split-2',
+      directory: dir,
+      priorState: prior,
+    });
+    const nextClean = planAssociativeRecallForWake({
+      context: split,
+      memory: memory(),
+      actorId: 'r1',
+      turnId: 'turn-split-2',
+      directory: cleanDir,
+      priorState: prior,
+    });
+    expect(next?.plan).toEqual(nextClean?.plan);
+    expect(next?.shown).toEqual(nextClean?.shown);
+    // Same scene, next wake: no scene change, so nothing repeats even though the diagnostics
+    // trace file was deleted between the two wakes.
+    expect(next?.plan.depth).toBe('L0');
   });
 
   test('encounter-recall fragments are folded as person entries with the same experience index', () => {

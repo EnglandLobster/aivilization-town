@@ -40,6 +40,8 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2.intentions !== undefined) on.add('resident-intentions-v1');
   if (gen2.renqing !== undefined) on.add('renqing-customs-v1');
   if (gen2.associativeRecall !== undefined) on.add('resident-associative-recall');
+  if (gen2.experienceGraph !== undefined) on.add('resident-experience-graph');
+  if (gen2.spontaneousRecall !== undefined) on.add('resident-spontaneous-recall');
   return G2_FEATURE_KEYS.filter((key) => on.has(key));
 }
 

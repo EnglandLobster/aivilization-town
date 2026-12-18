@@ -70,6 +70,8 @@ export const GEN2_TERMS_VERSION = 'gen2-v1';
 
 export const RENQING_CUSTOMS_VERSION = 'renqing-customs-v1' as const;
 export const ASSOCIATIVE_RECALL_TERMS_VERSION = 'resident-associative-recall-v1' as const;
+export const EXPERIENCE_GRAPH_TERMS_VERSION = 'resident-experience-graph-v1' as const;
+export const SPONTANEOUS_RECALL_TERMS_VERSION = 'resident-spontaneous-recall-v1' as const;
 
 /**
  * `resident-associative-recall-v1` (memory P1): a rebuildable read-only multi-entry experience
@@ -80,6 +82,26 @@ export const ASSOCIATIVE_RECALL_TERMS_VERSION = 'resident-associative-recall-v1'
  */
 export type AssociativeRecallTerms = {
   readonly version: typeof ASSOCIATIVE_RECALL_TERMS_VERSION;
+  readonly variant?: 'facts' | 'thought';
+};
+
+/**
+ * `resident-experience-graph-v1` (memory architecture rework phase 1): the rebuildable private
+ * experience graph and the extended active `recall` lookup fields (L3, used when the resident
+ * calls recall). It needs `resident-memory-v2`. Spontaneous surfacing is a separate clause
+ * (`spontaneousRecall`) so the graph can be on while spontaneous recall stays off.
+ */
+export type ExperienceGraphTerms = {
+  readonly version: typeof EXPERIENCE_GRAPH_TERMS_VERSION;
+};
+
+/**
+ * `resident-spontaneous-recall-v1`: low-frequency natural-wake surfacing (L1 familiarity / L2
+ * snippet) over the experience graph; requires `experienceGraph`. Toggling it never changes the
+ * resident's shared prompt prefix or tool table.
+ */
+export type SpontaneousRecallTerms = {
+  readonly version: typeof SPONTANEOUS_RECALL_TERMS_VERSION;
   readonly variant?: 'facts' | 'thought';
 };
 
@@ -674,6 +696,13 @@ export type Gen2Terms = {
    * a rebuildable multi-entry experience index; requires `resident-memory-v2`.
    */
   readonly associativeRecall?: AssociativeRecallTerms;
+  /** `resident-experience-graph-v1`: private experience graph + extended active recall (L3). */
+  readonly experienceGraph?: ExperienceGraphTerms;
+  /**
+   * `resident-spontaneous-recall-v1`: natural-wake familiarity/snippet over the experience graph;
+   * requires `experienceGraph`. Toggling it does not change the prompt prefix or tool table.
+   */
+  readonly spontaneousRecall?: SpontaneousRecallTerms;
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -714,6 +743,8 @@ export const GEN2_TERM_CLAUSES = [
   'intentions',
   'renqing',
   'associativeRecall',
+  'experienceGraph',
+  'spontaneousRecall',
 ] as const satisfies readonly (keyof Gen2Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -1103,6 +1134,22 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (a.variant !== undefined && a.variant !== 'facts' && a.variant !== 'thought')
       throw new Error('associativeRecall:variant');
     if (terms.memory === undefined) throw new Error('associativeRecall:needs-memory');
+  }
+  if (terms.experienceGraph !== undefined) {
+    const g = terms.experienceGraph;
+    if (!isRecord(g) || g.version !== EXPERIENCE_GRAPH_TERMS_VERSION)
+      throw new Error('experienceGraph:version');
+    if (terms.memory === undefined) throw new Error('experienceGraph:needs-memory');
+  }
+  if (terms.spontaneousRecall !== undefined) {
+    const s = terms.spontaneousRecall;
+    if (!isRecord(s) || s.version !== SPONTANEOUS_RECALL_TERMS_VERSION)
+      throw new Error('spontaneousRecall:version');
+    if (s.variant !== undefined && s.variant !== 'facts' && s.variant !== 'thought')
+      throw new Error('spontaneousRecall:variant');
+    if (terms.memory === undefined) throw new Error('spontaneousRecall:needs-memory');
+    if (terms.experienceGraph === undefined)
+      throw new Error('spontaneousRecall:needs-experience-graph');
   }
   if (terms.outwork !== undefined) assertOutworkTerms(terms.outwork);
   if (terms.onlineTrade !== undefined) assertOnlineTradeTerms(terms.onlineTrade);

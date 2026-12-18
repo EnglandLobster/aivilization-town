@@ -13,7 +13,7 @@ import { buildOpenResidentContext } from './context';
 import { openWorldPolicies } from './manifest';
 import { OpenSocietyRuntime, effectiveManifestWithOverrides } from './runtime';
 import { createTownManifest } from './runProfile';
-import type { OpenSocietyState } from './types';
+import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -147,6 +147,144 @@ describe('associativeRecall context slice', () => {
     expect(Object.keys(onRest).sort()).toEqual(Object.keys(offRest).sort());
     expect(onRest.standing).toEqual(offRest.standing);
     expect(onRest.pendingRequests).toEqual(offRest.pendingRequests);
+  });
+
+  test('split switches stay default-off; graph-only marks spontaneous off while legacy keeps old shape', () => {
+    const t = fixture('facts');
+    expect(t.offManifest.enabledG2Features ?? []).not.toContain('resident-associative-recall');
+    expect(t.offManifest.enabledG2Features ?? []).not.toContain('resident-experience-graph');
+    expect(t.offManifest.enabledG2Features ?? []).not.toContain('resident-spontaneous-recall');
+    expect(t.offManifest.townDefinition?.gen2?.associativeRecall).toBeUndefined();
+    expect(t.offManifest.townDefinition?.gen2?.experienceGraph).toBeUndefined();
+    expect(t.offManifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
+
+    const sliceOf = (manifest: OpenSocietyManifest) =>
+      buildOpenResidentContext(t.state, manifest, t.actorId, t.policies, undefined, 40) as Record<
+        string,
+        unknown
+      >;
+
+    // Legacy switch keeps its original meaning (graph + spontaneous) and old slice byte shape.
+    const legacy = effectiveManifestWithOverrides(t.offManifest, {
+      associativeRecall: { variant: 'facts' },
+    });
+    expect(legacy.enabledG2Features).toContain('resident-associative-recall');
+    expect(legacy.enabledG2Features ?? []).not.toContain('resident-experience-graph');
+    expect(legacy.enabledG2Features ?? []).not.toContain('resident-spontaneous-recall');
+    expect(legacy.townDefinition?.gen2?.associativeRecall).toEqual({
+      version: 'resident-associative-recall-v1',
+      variant: 'facts',
+    });
+    const legacyContext = sliceOf(legacy);
+    const legacySlice = legacyContext.associativeRecall as Record<string, unknown>;
+    expect('spontaneousRecall' in legacySlice).toBe(false);
+    expect('experienceGraph' in legacySlice).toBe(false);
+    expect('encounterRecall' in (legacyContext.self as Record<string, unknown>)).toBe(false);
+
+    // Graph-only: graph + extended recall on, spontaneous off via an explicit marker.
+    const graphOnly = effectiveManifestWithOverrides(t.offManifest, {
+      associativeRecall: false,
+      experienceGraph: true,
+      spontaneousRecall: false,
+    });
+    expect(graphOnly.enabledG2Features).toContain('resident-experience-graph');
+    expect(graphOnly.enabledG2Features ?? []).not.toContain('resident-associative-recall');
+    expect(graphOnly.enabledG2Features ?? []).not.toContain('resident-spontaneous-recall');
+    expect(graphOnly.townDefinition?.gen2?.experienceGraph).toEqual({
+      version: 'resident-experience-graph-v1',
+    });
+    expect(graphOnly.townDefinition?.gen2?.associativeRecall).toBeUndefined();
+    expect(graphOnly.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
+    const graphOnlyContext = sliceOf(graphOnly);
+    const graphOnlySlice = graphOnlyContext.associativeRecall as Record<string, unknown>;
+    expect(graphOnlySlice.experienceGraph).toBe(true);
+    expect(graphOnlySlice.spontaneousRecall).toBe(false);
+    expect('encounterRecall' in (graphOnlyContext.self as Record<string, unknown>)).toBe(false);
+    expect((graphOnlySlice.encounters as unknown[]).length).toBe(1);
+
+    // Graph + spontaneous: spontaneous marker omitted (absence means on); the split graph marker
+    // stays so the planner never reads/restores state from the diagnostics trace.
+    const graphSpontaneous = effectiveManifestWithOverrides(t.offManifest, {
+      associativeRecall: false,
+      experienceGraph: true,
+      spontaneousRecall: { variant: 'facts' },
+    });
+    expect(graphSpontaneous.enabledG2Features).toContain('resident-experience-graph');
+    expect(graphSpontaneous.enabledG2Features).toContain('resident-spontaneous-recall');
+    expect(graphSpontaneous.enabledG2Features ?? []).not.toContain('resident-associative-recall');
+    expect(graphSpontaneous.townDefinition?.gen2?.spontaneousRecall).toEqual({
+      version: 'resident-spontaneous-recall-v1',
+      variant: 'facts',
+    });
+    const graphSpontaneousSlice = sliceOf(graphSpontaneous).associativeRecall as Record<
+      string,
+      unknown
+    >;
+    expect('spontaneousRecall' in graphSpontaneousSlice).toBe(false);
+    expect(graphSpontaneousSlice.experienceGraph).toBe(true);
+    const { spontaneousRecall: _marker, ...graphOnlyBase } = graphOnlySlice;
+    void _marker;
+    expect(graphSpontaneousSlice).toEqual(graphOnlyBase);
+
+    const thought = effectiveManifestWithOverrides(t.offManifest, {
+      associativeRecall: false,
+      experienceGraph: true,
+      spontaneousRecall: { variant: 'thought' },
+    });
+    expect((sliceOf(thought).associativeRecall as Record<string, unknown>).variant).toBe('thought');
+
+    // Spontaneous recall without the graph fails closed.
+    expect(() =>
+      effectiveManifestWithOverrides(t.offManifest, {
+        associativeRecall: false,
+        experienceGraph: false,
+        spontaneousRecall: true,
+      }),
+    ).toThrow('spontaneous-recall-needs-experience-graph');
+    expect(() =>
+      effectiveManifestWithOverrides(t.offManifest, { spontaneousRecall: true }),
+    ).toThrow('spontaneous-recall-needs-experience-graph');
+  });
+
+  test('split runtime overrides leave the stored manifest untouched', () => {
+    const t = fixture('facts');
+    const root = mkdtempSync(join(tmpdir(), 'split-context-runtime-'));
+    clean.push(() => rmSync(root, { recursive: true, force: true }));
+    const storedBefore = t.offManifest;
+    const first = new OpenSocietyRuntime(root, storedBefore, undefined, {
+      experienceGraph: true,
+      spontaneousRecall: false,
+    });
+    try {
+      expect(first.manifest.enabledG2Features).toContain('resident-experience-graph');
+      expect(first.manifest.enabledG2Features ?? []).not.toContain('resident-spontaneous-recall');
+      expect(first.journal.manifest.enabledG2Features ?? []).not.toContain(
+        'resident-experience-graph',
+      );
+      expect(first.journal.manifest.townDefinition?.gen2?.experienceGraph).toBeUndefined();
+      const context = first.context(t.actorId) as Record<string, unknown>;
+      const slice = context.associativeRecall as Record<string, unknown>;
+      expect(slice.spontaneousRecall).toBe(false);
+    } finally {
+      first.close();
+    }
+    const second = new OpenSocietyRuntime(root, undefined, undefined, {
+      experienceGraph: true,
+      spontaneousRecall: { variant: 'thought' },
+    });
+    try {
+      expect(second.manifest.enabledG2Features).toContain('resident-spontaneous-recall');
+      expect(second.journal.manifest.enabledG2Features ?? []).not.toContain(
+        'resident-experience-graph',
+      );
+      expect(second.journal.manifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
+      const slice = (second.context(t.actorId) as Record<string, unknown>)
+        .associativeRecall as Record<string, unknown>;
+      expect('spontaneousRecall' in slice).toBe(false);
+      expect(slice.variant).toBe('thought');
+    } finally {
+      second.close();
+    }
   });
 
   test('runtime feature override keeps the stored manifest untouched and gates context', () => {

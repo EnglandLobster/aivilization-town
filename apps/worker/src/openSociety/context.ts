@@ -152,6 +152,10 @@ export function buildAssociativeRecallContext(
   options: {
     readonly perception?: ResidentPerception | undefined;
     readonly selfFragments?: ReturnType<typeof residentSelfContextFragments>;
+    /** `true` in a split graph town (new strategy); omitted for the legacy switch bytes. */
+    readonly experienceGraph?: boolean;
+    /** `false` in a split graph-only town: the slice is present for active recall, not flashes. */
+    readonly spontaneousRecall?: boolean;
   } = {},
 ) {
   const perception = options.perception ?? residentPerceptionContext(state, manifest, actorId);
@@ -190,7 +194,9 @@ export function buildAssociativeRecallContext(
             ? '秋'
             : '冬';
   const activeFestival = facts?.festival.active.find((item) => item.phase === 'day');
-  const terms = manifest.townDefinition?.gen2?.associativeRecall;
+  const legacyTerms = manifest.townDefinition?.gen2?.associativeRecall;
+  const spontaneousTerms = manifest.townDefinition?.gen2?.spontaneousRecall;
+  const variant = legacyTerms?.variant ?? spontaneousTerms?.variant ?? 'facts';
   // Goods taxonomy from the town definition: category/subcategory stay separate from a shop's
   // product and from one particular experience.
   const goodsCatalog = (manifest.townDefinition?.economy.goods.goods ?? [])
@@ -250,8 +256,10 @@ export function buildAssociativeRecallContext(
     .join('；');
   return {
     version: 'resident-associative-recall-v1' as const,
-    variant: terms?.variant ?? 'facts',
+    variant,
     seed: manifest.seed,
+    ...(options.experienceGraph === true ? { experienceGraph: true as const } : {}),
+    ...(options.spontaneousRecall === false ? { spontaneousRecall: false as const } : {}),
     scene: {
       at: state.world.clock.now,
       ...(weatherKind === undefined ? {} : { weather: weatherKind }),
@@ -394,14 +402,23 @@ export function buildOpenResidentContext(
       ? undefined
       : stakesFeed(state, manifest, actorId, stakesView, sinceLastWake, policy.stakesFeed);
   const selfFragments = residentSelfContextFragments(state, actorId);
-  const associativeOn = g2Enabled(manifest, 'resident-associative-recall');
-  // memory P1: when the associative switch is on, encounter-recall's self fragments are folded
-  // into the shared associative index/gating (one "person" cue family) instead of being shown
-  // separately; old towns without the switch keep the exact self block and bytes they had.
+  const legacyAssociativeOn = g2Enabled(manifest, 'resident-associative-recall');
+  const experienceGraphOn = g2Enabled(manifest, 'resident-experience-graph');
+  const associativeOn = legacyAssociativeOn || experienceGraphOn;
+  // Legacy switch means both graph and spontaneous on; new split keeps them independent
+  // (spontaneous depends on the graph). The legacy clause's omission of the new field keeps
+  // old archive/wake bytes identical.
+  const spontaneousRecallOn =
+    associativeOn && (legacyAssociativeOn || g2Enabled(manifest, 'resident-spontaneous-recall'));
+  // memory P1: when the experience graph switch is on (legacy or new), encounter-recall's self
+  // fragments are folded into the shared associative index/gating (one "person" cue family)
+  // instead of being shown separately; old towns without the switch keep exact self bytes.
   const associativeRecallView = associativeOn
     ? buildAssociativeRecallContext(state, manifest, policies, actorId, {
         ...(perceptionView === undefined ? {} : { perception: perceptionView }),
         selfFragments,
+        ...(experienceGraphOn ? { experienceGraph: true } : {}),
+        ...(spontaneousRecallOn ? {} : { spontaneousRecall: false }),
       })
     : undefined;
   const self = {

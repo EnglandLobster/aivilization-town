@@ -15,7 +15,7 @@ import {
   readSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { ChatAssistantMessage, ChatCompletionClient } from '@aivilization/llm';
@@ -26,7 +26,9 @@ import {
   snapshotJson,
   wakeClassOf,
   type AssociativeRecallOverride,
+  type MemoryArchitectureOverride,
   type OpenSocietyManifest,
+  type SpontaneousRecallOverride,
   type ResidentTurn,
   type TownReference,
 } from '@aivilization/worker';
@@ -101,6 +103,9 @@ export type ReplayBenchOptions = {
   readonly memory?: ResidentMemoryPolicy;
   /** Memory P1: weave the associative switch/variant into the forked runtime without editing the archive manifest. */
   readonly associativeRecall?: AssociativeRecallOverride;
+  /** Memory architecture phase 1: split graph/spontaneous overrides (in-memory only). */
+  readonly experienceGraph?: boolean;
+  readonly spontaneousRecall?: SpontaneousRecallOverride;
   /** Optional per-wake details for the on/off comparison command (not part of the report). */
   readonly onWake?: (details: ReplayWakeDetails) => void;
 };
@@ -627,9 +632,19 @@ export type NewTraceShape = {
   readonly failures: readonly string[];
   readonly firstRequestTokens: number | null;
   readonly userChars: number;
+  readonly userMessage: string;
   readonly promptVersion: string | null;
+  readonly promptSha256: string | null;
   readonly model: string | null;
   readonly assistants: readonly ChatAssistantMessage[];
+};
+
+export type ReplayPromptSummary = {
+  readonly version: string | null;
+  readonly sha256: string | null;
+  readonly systemBytes: number | null;
+  readonly toolsBytes: number | null;
+  readonly totalBytes: number | null;
 };
 
 export type ReplayWakeDetails = {
@@ -638,6 +653,8 @@ export type ReplayWakeDetails = {
   readonly newTrace: NewTraceShape;
   readonly context: Readonly<Record<string, unknown>>;
   readonly associativeTrace: Record<string, unknown> | null;
+  /** Actual shared prompt/tool prefix bytes written to the trace directory. */
+  readonly prompt: ReplayPromptSummary | null;
 };
 
 export function readNewTrace(traceFile: string): NewTraceShape {
@@ -683,9 +700,50 @@ export function readNewTrace(traceFile: string): NewTraceShape {
     firstRequestTokens:
       typeof requests[0] === 'number' && Number.isFinite(requests[0]) ? requests[0] : null,
     userChars: user.length,
+    userMessage: user,
     promptVersion: typeof trace.promptVersion === 'string' ? trace.promptVersion : null,
+    promptSha256: typeof trace.promptSha256 === 'string' ? trace.promptSha256 : null,
     model: typeof trace.model === 'string' ? trace.model : null,
     assistants,
+  };
+}
+
+function readPromptSummary(
+  directory: string,
+  traceFile: string,
+  fresh: NewTraceShape,
+): ReplayPromptSummary | null {
+  const sha256 = fresh.promptSha256;
+  if (sha256 === null) return null;
+  // writeResidentAgentTrace stores the static prompt and tools once per hash beside the
+  // residents' directories (`agent/system-prompt-<sha>.txt`, `agent/tools-<sha>.json`).
+  const promptDir = dirname(directory);
+  const systemFile = join(promptDir, `system-prompt-${sha256.slice(0, 16)}.txt`);
+  const toolsFile = join(promptDir, `tools-${sha256.slice(0, 16)}.json`);
+  if (!existsSync(systemFile) || !existsSync(toolsFile)) {
+    // Fall back to the trace's own shared prefix digest metadata when files were cleaned up.
+    try {
+      const trace = JSON.parse(readFileSync(traceFile, 'utf8')) as Record<string, unknown>;
+      const shared = isObject(trace.sharedPrefix) ? trace.sharedPrefix : undefined;
+      return {
+        version: fresh.promptVersion,
+        sha256: typeof shared?.sha256 === 'string' ? shared.sha256 : sha256,
+        systemBytes: null,
+        toolsBytes: null,
+        totalBytes: null,
+      };
+    } catch {
+      return null;
+    }
+  }
+  const systemBytes = statSync(systemFile).size;
+  const toolsBytes = statSync(toolsFile).size;
+  return {
+    version: fresh.promptVersion,
+    sha256,
+    systemBytes,
+    toolsBytes,
+    totalBytes: systemBytes + toolsBytes,
   };
 }
 
@@ -842,6 +900,8 @@ async function replayOneWake(input: {
   readonly memoryCache: MemoryCache;
   readonly memory: ResidentMemoryPolicy;
   readonly associativeRecall?: AssociativeRecallOverride;
+  readonly experienceGraph?: boolean;
+  readonly spontaneousRecall?: SpontaneousRecallOverride;
   readonly onWake?: (details: ReplayWakeDetails) => void;
 }): Promise<ReplayWakeResult> {
   const {
@@ -854,6 +914,8 @@ async function replayOneWake(input: {
     memoryCache,
     memory,
     associativeRecall,
+    experienceGraph,
+    spontaneousRecall,
     onWake,
   } = input;
   const old = readOldTrace(sample.traceFile);
@@ -901,10 +963,20 @@ async function replayOneWake(input: {
     const tw1 = Date.now();
     let runtime: OpenSocietyRuntime;
     try {
+      const memoryOverride: MemoryArchitectureOverride | undefined =
+        associativeRecall === undefined &&
+        experienceGraph === undefined &&
+        spontaneousRecall === undefined
+          ? undefined
+          : {
+              ...(associativeRecall === undefined ? {} : { associativeRecall }),
+              ...(experienceGraph === undefined ? {} : { experienceGraph }),
+              ...(spontaneousRecall === undefined ? {} : { spontaneousRecall }),
+            };
       runtime =
-        associativeRecall === undefined
+        memoryOverride === undefined
           ? new OpenSocietyRuntime(forkRoot)
-          : new OpenSocietyRuntime(forkRoot, undefined, undefined, { associativeRecall });
+          : new OpenSocietyRuntime(forkRoot, undefined, undefined, memoryOverride);
     } catch (error) {
       return {
         ...base,
@@ -970,6 +1042,7 @@ async function replayOneWake(input: {
           newTrace: fresh,
           context: wakeContext,
           associativeTrace: traces[traces.length - 1] ?? null,
+          prompt: readPromptSummary(directory, traceFile, fresh),
         });
       }
       if (process.env.REPLAY_BENCH_TIMING === '1')
@@ -1423,6 +1496,12 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
         ...(options.associativeRecall === undefined
           ? {}
           : { associativeRecall: options.associativeRecall }),
+        ...(options.experienceGraph === undefined
+          ? {}
+          : { experienceGraph: options.experienceGraph }),
+        ...(options.spontaneousRecall === undefined
+          ? {}
+          : { spontaneousRecall: options.spontaneousRecall }),
         ...(options.onWake === undefined ? {} : { onWake: options.onWake }),
       });
       results.push(outcome);

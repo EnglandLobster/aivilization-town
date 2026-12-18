@@ -39,6 +39,11 @@ export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT =
   'open-capabilities-v110';
 /** The catalog version when `resident-associative-recall` extends the recall surface. */
 export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL = 'open-capabilities-v111';
+/**
+ * The catalog version when `resident-experience-graph` extends the recall surface (same extended
+ * recall tool fields as the legacy switch; spontaneous recall does not change the tool table).
+ */
+export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH = 'open-capabilities-v112';
 
 /** The catalog version a town records, from the founding switches that change its tools. */
 export function openCapabilityCatalogVersion(input: {
@@ -46,10 +51,13 @@ export function openCapabilityCatalogVersion(input: {
   readonly residentIntentions?: boolean;
   readonly residentTemperament?: boolean;
   readonly residentAssociativeRecall?: boolean;
+  readonly residentExperienceGraph?: boolean;
   readonly balanceOfPayments?: boolean;
 }): string {
   if (input.residentAssociativeRecall === true)
     return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
+  if (input.residentExperienceGraph === true)
+    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
   if (input.residentIntentions === true && input.residentTemperament === true)
     return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
   if (input.residentIntentions === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;

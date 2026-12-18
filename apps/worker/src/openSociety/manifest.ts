@@ -1981,6 +1981,9 @@ export function createOpenSocietyManifest(input: {
         residentAssociativeRecall: enabledG2FeaturesOf(definition).includes(
           'resident-associative-recall',
         ),
+        residentExperienceGraph: enabledG2FeaturesOf(definition).includes(
+          'resident-experience-graph',
+        ),
         balanceOfPayments: balanceOfPaymentsPolicy !== undefined,
       }),
       cognition: cognitionVersion,

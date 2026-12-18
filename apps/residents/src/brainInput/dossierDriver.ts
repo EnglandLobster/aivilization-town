@@ -41,8 +41,11 @@ import {
 } from '../memory/memoryLog';
 import { createResidentMemorySession } from '../memory/memorySession';
 import {
-  associativeSliceOf,
+  associativeRecallModeOf,
+  clearAssociativeRecallState,
   planAssociativeRecallForWake,
+  readAssociativeRecallState,
+  saveAssociativeRecallState,
   withAssociativeShown,
 } from '../memory/associativeRecall';
 import { consolidationDue } from '../memory/consolidation';
@@ -224,8 +227,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         context.memoryVersion === RESIDENT_MEMORY_V2_VERSION;
       const intentionsOn = context.intentionsVersion === 'resident-intentions-v1';
       const temperamentOn = temperamentOf(context) !== undefined;
-      const associativeOn =
-        toolSet === 'gen2' && memoryV2 && associativeSliceOf(context) !== undefined;
+      const associativeMode = associativeRecallModeOf(context);
+      const associativeOn = toolSet === 'gen2' && memoryV2 && associativeMode.graph;
+      const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
       const prefix = dossierPrefix(
         toolSet,
         child === undefined ? undefined : 'light',
@@ -287,16 +291,26 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               associativeRecall: associativeOn,
             })
           : undefined;
+      const priorRecallState =
+        associativeMode.strategy === 'split'
+          ? readAssociativeRecallState(options.directory)
+          : undefined;
       const associativeRecall =
-        associativeOn && memory !== undefined
+        spontaneousRecallOn && memory !== undefined
           ? planAssociativeRecallForWake({
               context,
               memory,
               actorId: input.actorId,
               turnId: input.turnId,
               directory: options.directory,
+              ...(priorRecallState === undefined ? {} : { priorState: priorRecallState }),
             })
           : undefined;
+      if (associativeMode.strategy === 'split') {
+        if (associativeRecall?.state !== undefined)
+          saveAssociativeRecallState(options.directory, associativeRecall.state);
+        else clearAssociativeRecallState(options.directory);
+      }
       const renderContext = withAssociativeShown(context, associativeRecall);
       const people = townRoster(context);
       const nameOf = (id: string) => {

@@ -95,6 +95,7 @@ const OUT_COMMANDS: readonly string[] = [
   'diversity-report',
   'associative-recompute',
   'associative-compare',
+  'memory-arch-compare',
   'lab',
 ];
 
@@ -164,7 +165,10 @@ async function main() {
     (key === 'count' || key === 'seed' || key === 'wake-lookahead-minutes');
   // Offline sampling commands reuse the `--seed` flag for their deterministic sample/backtest seed;
   // it is not a town-shape option there (the archived manifest keeps its own founding seed).
-  const samplingSeedCommand = command === 'replay-bench' || command === 'associative-compare';
+  const samplingSeedCommand =
+    command === 'replay-bench' ||
+    command === 'associative-compare' ||
+    command === 'memory-arch-compare';
   if (
     command !== 'init' &&
     INIT_ONLY_OPTIONS.some(
@@ -181,7 +185,7 @@ async function main() {
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-associative-recompute-associative-compare-or-lab',
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-associative-recompute-associative-compare-memory-arch-compare-or-lab',
     );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&

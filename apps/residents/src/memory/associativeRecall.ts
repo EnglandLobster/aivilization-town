@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   associativeHistoryOfTraces,
@@ -12,6 +12,7 @@ import {
   type AssociativeShownRecord,
 } from '@aivilization/world';
 import { ASSOCIATIVE_RECALL_VERSION } from '@aivilization/world';
+import { replaceFileDurably } from '../durableFile';
 import { townRoster } from './memoryLog';
 import { recordVisibleAt, type Episode, type WorkingMemory } from './workingMemory';
 import {
@@ -52,6 +53,18 @@ export type AssociativeRecallContextSlice = {
     readonly feature?: string;
     readonly values?: Readonly<Record<string, string | number>>;
   }[];
+  /**
+   * Present only in a split graph town (`resident-experience-graph` on): the planner keeps its
+   * compact activation state with the resident's wake record and never reads the read-only
+   * diagnostics trace. Omitted for the legacy switch, keeping old slice/context bytes identical.
+   */
+  readonly experienceGraph?: true;
+  /**
+   * Present only in a split graph-only town (`resident-experience-graph` on,
+   * `resident-spontaneous-recall` off). Omitted for the legacy switch and graph+spontaneous so
+   * old slice/context bytes stay identical; absent means spontaneous surfacing is allowed.
+   */
+  readonly spontaneousRecall?: false;
 };
 
 export type AssociativeWakeRecall = {
@@ -59,9 +72,91 @@ export type AssociativeWakeRecall = {
   readonly plan: AssociativePlan;
   readonly shown?: string;
   readonly trace: Record<string, unknown>;
+  /** Split-strategy activation state to save with the resident's existing wake record. */
+  readonly state?: AssociativeRecallState;
 };
 
 export const ASSOCIATIVE_TRACE_FILE = 'associative-trace.jsonl';
+/** Compact activation state for the bounded dossier driver, which has no conversation record. */
+export const ASSOCIATIVE_RECALL_STATE_FILE = 'associative-recall-state.json';
+
+/** Bounded activation state saved only for the split graph+spontaneous strategy. */
+export const ASSOCIATIVE_RECALL_STATE_VERSION = 'resident-associative-recall-state-v1' as const;
+export const ASSOCIATIVE_RECALL_STATE_RECENT_WAKES = 8;
+
+export type AssociativeRecallState = {
+  readonly version: typeof ASSOCIATIVE_RECALL_STATE_VERSION;
+  readonly lastSceneSignature: string;
+  readonly lastDepth: 'L0' | 'L1' | 'L2' | 'L3';
+  /** Last few wakes' activation records (bounded to the cross-wake window). */
+  readonly recent: readonly AssociativeShownRecord[];
+  /** Places whose familiarity line was already shown, so the first recognition stays unique. */
+  readonly familiarPlaces: readonly string[];
+};
+
+export function parseAssociativeRecallState(value: unknown): AssociativeRecallState | undefined {
+  if (!isObject(value) || value.version !== ASSOCIATIVE_RECALL_STATE_VERSION) return undefined;
+  const lastSceneSignature = str(value.lastSceneSignature);
+  const lastDepth = value.lastDepth;
+  if (
+    lastSceneSignature === undefined ||
+    (lastDepth !== 'L0' && lastDepth !== 'L1' && lastDepth !== 'L2' && lastDepth !== 'L3')
+  )
+    return undefined;
+  const recent: AssociativeShownRecord[] = [];
+  if (Array.isArray(value.recent)) {
+    for (const item of value.recent.filter(isObject)) {
+      const depth = item.depth;
+      if (depth !== 'L0' && depth !== 'L1' && depth !== 'L2' && depth !== 'L3') continue;
+      const turnId = str(item.turnId);
+      const at = num(item.at);
+      const entryId = str(item.entryId);
+      const cueSignature = str(item.cueSignature);
+      const family = str(item.family);
+      const place = str(item.place);
+      recent.push({
+        ...(turnId === undefined ? {} : { turnId }),
+        ...(at === undefined ? {} : { at }),
+        depth,
+        ...(entryId === undefined ? {} : { entryId }),
+        ...(cueSignature === undefined ? {} : { cueSignature }),
+        ...(family === undefined ? {} : { family }),
+        ...(place === undefined ? {} : { place }),
+      });
+    }
+  }
+  const familiarPlaces = Array.isArray(value.familiarPlaces)
+    ? value.familiarPlaces.filter(
+        (item): item is string => typeof item === 'string' && item.trim() !== '',
+      )
+    : [];
+  return {
+    version: ASSOCIATIVE_RECALL_STATE_VERSION,
+    lastSceneSignature,
+    lastDepth,
+    recent: recent.slice(-ASSOCIATIVE_RECALL_STATE_RECENT_WAKES),
+    familiarPlaces,
+  };
+}
+
+export function readAssociativeRecallState(directory: string): AssociativeRecallState | undefined {
+  const path = join(directory, ASSOCIATIVE_RECALL_STATE_FILE);
+  if (!existsSync(path)) return undefined;
+  try {
+    return parseAssociativeRecallState(JSON.parse(readFileSync(path, 'utf8')));
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveAssociativeRecallState(directory: string, state: AssociativeRecallState): void {
+  mkdirSync(directory, { recursive: true });
+  replaceFileDurably(join(directory, ASSOCIATIVE_RECALL_STATE_FILE), JSON.stringify(state));
+}
+
+export function clearAssociativeRecallState(directory: string): void {
+  rmSync(join(directory, ASSOCIATIVE_RECALL_STATE_FILE), { force: true });
+}
 
 const parsePlace = (
   value: unknown,
@@ -222,6 +317,28 @@ export function associativeSliceOf(
     scene,
     ...(goodsCatalog === undefined || goodsCatalog.length === 0 ? {} : { goodsCatalog }),
     ...(encounters === undefined ? {} : { encounters }),
+    ...(raw.experienceGraph === true ? { experienceGraph: true as const } : {}),
+    ...(raw.spontaneousRecall === false ? { spontaneousRecall: false as const } : {}),
+  };
+}
+
+/**
+ * The two split switches as seen by the resident driver from the wake context: the graph switch
+ * enables the extended active `recall` fields (L3) and prompt/tool extension; the spontaneous
+ * switch only allows L1/L2 natural-wake surfacing. The legacy switch sends a slice without the
+ * `experienceGraph`/`spontaneousRecall` fields, so it keeps both on and its old trace-backed
+ * activation behavior; split slices carry `experienceGraph: true`.
+ */
+export function associativeRecallModeOf(context: Readonly<Record<string, unknown>>): {
+  readonly graph: boolean;
+  readonly spontaneous: boolean;
+  readonly strategy: 'legacy' | 'split' | 'off';
+} {
+  const slice = associativeSliceOf(context);
+  return {
+    graph: slice !== undefined,
+    spontaneous: slice !== undefined && slice.spontaneousRecall !== false,
+    strategy: slice === undefined ? 'off' : slice.experienceGraph === true ? 'split' : 'legacy',
   };
 }
 
@@ -567,8 +684,13 @@ export type PlanWakeInput = {
   readonly writeTrace?: boolean;
   /** Override the seed (tests/future on-off same-seed comparison). */
   readonly seed?: string | number;
-  /** Read-only prior traces from an in-memory replay (offline recomputation, no directory writes). */
+  /** Read-only prior traces from an in-memory replay (legacy offline recomputation, no writes). */
   readonly priorTraces?: readonly Readonly<Record<string, unknown>>[];
+  /**
+   * Split strategy only: the compact activation state carried by the resident's saved wake
+   * record (`conversation.json`). The split strategy never reads the diagnostics trace file.
+   */
+  readonly priorState?: AssociativeRecallState;
 };
 
 /** Plan one natural wake's associative recall, returning the optional line and writing one trace. */
@@ -576,15 +698,49 @@ export function planAssociativeRecallForWake(
   input: PlanWakeInput,
 ): AssociativeWakeRecall | undefined {
   const slice = associativeSliceOf(input.context);
-  if (slice === undefined) return undefined;
-  const traces =
-    input.priorTraces !== undefined
-      ? input.priorTraces
-      : input.directory === undefined
-        ? []
-        : readAssociativeTraces(input.directory);
-  const history = associativeHistoryOfTraces(traces);
-  const lastTrace = traces[traces.length - 1];
+  // Split graph-only towns can actively query the graph but do not surface flashes; no trace
+  // is written for a disabled spontaneous path.
+  if (slice === undefined || slice.spontaneousRecall === false) return undefined;
+  const split = slice.experienceGraph === true;
+  let traces: readonly Readonly<Record<string, unknown>>[] = [];
+  let history: AssociativeShownRecord[];
+  let lastSignature: string | undefined;
+  let lastWasBlank: boolean;
+  if (split) {
+    // New strategy: diagnostics file is write-only/read-only observation, never state. The
+    // compact state comes from the resident's existing wake record, with familiar places
+    // synthesized as prior L1 records so the first-recognition signal stays quiet.
+    const prior = input.priorState;
+    const recent = prior?.recent ?? [];
+    const seenPlaces = new Set(
+      recent
+        .filter((record) => record.depth === 'L1' && record.family === 'place')
+        .map((record) => record.entryId),
+    );
+    const familiar: AssociativeShownRecord[] = (prior?.familiarPlaces ?? [])
+      .filter((place) => !seenPlaces.has(place))
+      .map((place) => ({
+        depth: 'L1' as const,
+        family: 'place',
+        entryId: place,
+        place,
+      }));
+    history = [...familiar, ...recent];
+    lastSignature = prior?.lastSceneSignature;
+    lastWasBlank = prior === undefined || prior.lastDepth === 'L0';
+  } else {
+    traces =
+      input.priorTraces !== undefined
+        ? input.priorTraces
+        : input.directory === undefined
+          ? []
+          : readAssociativeTraces(input.directory);
+    history = associativeHistoryOfTraces(traces);
+    const lastTrace = traces[traces.length - 1];
+    lastSignature =
+      typeof lastTrace?.sceneSignature === 'string' ? lastTrace.sceneSignature : undefined;
+    lastWasBlank = lastTrace === undefined || lastTrace.depth === 'L0';
+  }
   const roster = townRoster(input.context);
   const entries = entriesFromMemory(
     input.memory,
@@ -598,14 +754,11 @@ export function planAssociativeRecallForWake(
   const concerns = [...(slice.scene.concerns ?? []), ...concernsOf(input.context, input.memory)];
   const effectiveSeed = input.seed ?? slice.seed ?? 'associative-recall-v1';
   const sceneSignature = associativeSceneSignature(slice.scene);
-  const lastSignature =
-    typeof lastTrace?.sceneSignature === 'string' ? lastTrace.sceneSignature : undefined;
   const sceneChanged = lastSignature === undefined || lastSignature !== sceneSignature;
   const stage = slice.scene.attention?.activityStage ?? slice.scene.activity;
   // Existing idle / rest / pre-sleep windows only; walking/riding are looser attention but not a
   // trigger by themselves. Do not repeat a free-window recall on two consecutive unchanged wakes.
   const freeStage = stage === 'idle' || stage === 'sleeping';
-  const lastWasBlank = lastTrace === undefined || lastTrace.depth === 'L0';
   const freeWindow = freeStage && lastWasBlank;
   const plan = planAssociativeRecall({
     scene: slice.scene,
@@ -633,11 +786,40 @@ export function planAssociativeRecallForWake(
   };
   if (input.writeTrace !== false && input.directory !== undefined)
     appendAssociativeTrace(input.directory, trace);
+  let state: AssociativeRecallState | undefined;
+  if (split) {
+    const prior = input.priorState;
+    const record: AssociativeShownRecord = {
+      turnId: input.turnId,
+      at: slice.scene.at,
+      depth: plan.depth,
+      ...(plan.entryId === undefined ? {} : { entryId: plan.entryId }),
+      ...(plan.cueSignature === undefined ? {} : { cueSignature: plan.cueSignature }),
+      ...(plan.depth === 'L1' && plan.familiarity !== undefined ? { family: 'place' } : {}),
+    };
+    const familiarPlaces = [...(prior?.familiarPlaces ?? [])];
+    if (
+      plan.depth === 'L1' &&
+      plan.familiarity !== undefined &&
+      plan.entryId !== undefined &&
+      !familiarPlaces.includes(plan.entryId)
+    )
+      familiarPlaces.push(plan.entryId);
+    const recent = [...(prior?.recent ?? []), record].slice(-ASSOCIATIVE_RECALL_STATE_RECENT_WAKES);
+    state = {
+      version: ASSOCIATIVE_RECALL_STATE_VERSION,
+      lastSceneSignature: sceneSignature,
+      lastDepth: plan.depth,
+      recent,
+      familiarPlaces,
+    };
+  }
   return {
     slice,
     plan,
     ...(shown === undefined ? {} : { shown }),
     trace,
+    ...(state === undefined ? {} : { state }),
   };
 }
 

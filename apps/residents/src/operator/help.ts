@@ -13,6 +13,7 @@ import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
 import { associativeRecomputeCommand } from './associativeRecompute';
 import { associativeCompareCommand } from './associativeCompare';
+import { memoryArchCompareCommand } from './memoryArchCompare';
 import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
@@ -62,6 +63,7 @@ export const OPERATOR_HELP =
     ...diversityReportCommand.help,
     ...associativeRecomputeCommand.help,
     ...associativeCompareCommand.help,
+    ...memoryArchCompareCommand.help,
     ...milestoneBriefCommand.help,
     ...interveneCommand.help,
     ...labCommand.help,

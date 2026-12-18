@@ -656,6 +656,8 @@ export const G2_FEATURE_KEYS = [
   'resident-intentions-v1',
   'renqing-customs-v1',
   'resident-associative-recall',
+  'resident-experience-graph',
+  'resident-spontaneous-recall',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -717,6 +719,14 @@ export const G2_FEATURE_REGISTRY = [
   g2('renqing-customs-v1', 'gen2.renqing', ['agreements-v1']),
   // Memory P1: default-off low-frequency voluntary associative recall over a rebuildable index.
   g2('resident-associative-recall', 'gen2.associativeRecall', ['resident-memory-v2']),
+  // Memory architecture phase 1: private experience graph + extended active recall fields (L3).
+  g2('resident-experience-graph', 'gen2.experienceGraph', ['resident-memory-v2']),
+  // Spontaneous natural-wake surfacing (L1/L2); depends on the experience graph. Toggling it
+  // never changes the resident prompt prefix or tool table.
+  g2('resident-spontaneous-recall', 'gen2.spontaneousRecall', [
+    'resident-memory-v2',
+    'resident-experience-graph',
+  ]),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

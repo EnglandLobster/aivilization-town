@@ -24,7 +24,8 @@ import {
   type ResidentAgentGen2Memory,
 } from './residentAgentPrompt';
 import {
-  associativeSliceOf,
+  associativeRecallModeOf,
+  parseAssociativeRecallState,
   planAssociativeRecallForWake,
   withAssociativeShown,
 } from './memory/associativeRecall';
@@ -465,8 +466,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         input.context,
         'function',
       );
-      const associativeOn =
-        memoryV2 && context.toolSet === 'gen2' && associativeSliceOf(context) !== undefined;
+      const associativeMode = associativeRecallModeOf(context);
+      const associativeOn = memoryV2 && context.toolSet === 'gen2' && associativeMode.graph;
+      const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number'
@@ -529,8 +531,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         if (modelSwitchTrace !== undefined)
           modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
       }
+      const priorRecallState =
+        associativeMode.strategy === 'split'
+          ? parseAssociativeRecallState(saved?.associativeRecallState)
+          : undefined;
       const associativeRecall =
-        !associativeOn || memory === undefined
+        !spontaneousRecallOn || memory === undefined
           ? undefined
           : planAssociativeRecallForWake({
               context,
@@ -538,7 +544,21 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               actorId: input.actorId,
               turnId: input.turnId,
               directory: options.directory,
+              ...(priorRecallState === undefined ? {} : { priorState: priorRecallState }),
             });
+      const recallStateForSave =
+        associativeMode.strategy === 'split' ? associativeRecall?.state : undefined;
+      const withRecallState = (conversation: ResidentConversation): ResidentConversation => {
+        // Graph-only/off/legacy saves never keep split activation state; split saves replace it
+        // with this wake's compact state (or drop it when spontaneous surfacing did not run).
+        if (associativeMode.strategy !== 'split' || recallStateForSave === undefined) {
+          if (conversation.associativeRecallState === undefined) return conversation;
+          const { associativeRecallState: _drop, ...rest } = conversation;
+          void _drop;
+          return rest;
+        }
+        return { ...conversation, associativeRecallState: recallStateForSave };
+      };
       const renderContext = withAssociativeShown(context, associativeRecall);
       if (quarantined !== undefined)
         process.emitWarning(
@@ -562,7 +582,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let softCompactNextTokens = softCompactTokens;
       saveResidentConversation(
         options.directory,
-        inFlightConversation(savedConversation, conversationKey, input.turnId, interrupted),
+        withRecallState(
+          inFlightConversation(savedConversation, conversationKey, input.turnId, interrupted),
+        ),
       );
       // The conversation holding `kept`, this wake's messages or a prefix of them: this wake's
       // context is the one the next diff is taken against, since its opening message is kept.
@@ -597,6 +619,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               memoryThrough:
                 kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
             }),
+        ...(recallStateForSave === undefined ? {} : { associativeRecallState: recallStateForSave }),
         // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
         // watermark; absent (old files) means trigger at softCompactTokens. Modes with level 1
         // off never persist or resume a debounce threshold.
@@ -770,10 +793,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             onStep: (step) => {
               const kept = keptConversation(step.completeAt, step.sizeTokens, step.heldCalls);
               if (kept !== undefined)
-                saveResidentConversation(options.directory, {
-                  ...kept,
-                  inFlight: { turnId: input.turnId, keptSteps: stepsUpTo(step.completeAt) },
-                });
+                saveResidentConversation(
+                  options.directory,
+                  withRecallState({
+                    ...kept,
+                    inFlight: { turnId: input.turnId, keptSteps: stepsUpTo(step.completeAt) },
+                  }),
+                );
             },
           },
           messages,
@@ -1016,8 +1042,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(softCompactL1 === 'on' && compactedSizeTokens > softCompactTokens
             ? { softCompactNextTokens: compactedSizeTokens + compactedHeadroom }
             : {}),
+          ...(recallStateForSave === undefined
+            ? {}
+            : { associativeRecallState: recallStateForSave }),
         };
-        saveResidentConversation(options.directory, compactedConversation);
+        saveResidentConversation(options.directory, withRecallState(compactedConversation));
         compactionTrace = {
           reason: compaction,
           beforeMessages: messages.length,
@@ -1037,10 +1066,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
           saveResidentConversation(
             options.directory,
-            conversationAfterCutOff(savedConversation, conversationKey, cutOff, {
-              ...cutOffKept,
-              compactNext: true,
-            }),
+            withRecallState(
+              conversationAfterCutOff(savedConversation, conversationKey, cutOff, {
+                ...cutOffKept,
+                compactNext: true,
+              }),
+            ),
           );
         } else if (status === 'provider-error') {
           summary =
@@ -1050,21 +1081,23 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           const closed = overflowed !== undefined || compactNext;
           saveResidentConversation(
             options.directory,
-            conversationAfterCutOff(
-              savedConversation !== undefined && closed
-                ? { ...savedConversation, compactNext: true }
-                : savedConversation,
-              conversationKey,
-              cutOff,
-              cutOffKept !== undefined && closed
-                ? { ...cutOffKept, compactNext: true }
-                : cutOffKept,
+            withRecallState(
+              conversationAfterCutOff(
+                savedConversation !== undefined && closed
+                  ? { ...savedConversation, compactNext: true }
+                  : savedConversation,
+                conversationKey,
+                cutOff,
+                cutOffKept !== undefined && closed
+                  ? { ...cutOffKept, compactNext: true }
+                  : cutOffKept,
+              ),
             ),
           );
         } else
           saveResidentConversation(
             options.directory,
-            holding(messages, sizeTokens, compactNext, wake.heldCalls),
+            withRecallState(holding(messages, sizeTokens, compactNext, wake.heldCalls)),
           );
         recordMemory();
       }

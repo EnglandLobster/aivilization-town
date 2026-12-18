@@ -15,6 +15,7 @@ import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
 import { associativeRecomputeCommand } from './associativeRecompute';
 import { associativeCompareCommand } from './associativeCompare';
+import { memoryArchCompareCommand } from './memoryArchCompare';
 import { milestoneBriefCommand } from './milestoneBrief';
 import { labCommand } from './lab';
 import { initCommand } from './init';
@@ -67,6 +68,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   diversityReportCommand,
   associativeRecomputeCommand,
   associativeCompareCommand,
+  memoryArchCompareCommand,
   milestoneBriefCommand,
   interveneCommand,
   labCommand,

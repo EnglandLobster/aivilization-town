@@ -55,7 +55,11 @@ describe('generation-2 behavioral boundary', () => {
 
     expect(enabledG2FeaturesOf(g2)).toEqual(
       G2_FEATURE_KEYS.filter(
-        (key) => key !== 'opening-circumstances-v1' && key !== 'resident-associative-recall',
+        (key) =>
+          key !== 'opening-circumstances-v1' &&
+          key !== 'resident-associative-recall' &&
+          key !== 'resident-experience-graph' &&
+          key !== 'resident-spontaneous-recall',
       ),
     );
     expect(enabledG2FeaturesOf(COUNTY_TOWN_2024_V3_DEFINITION)).toEqual([]);
@@ -89,16 +93,90 @@ describe('generation-2 behavioral boundary', () => {
     expect(() => assertTownDefinition(bad(broken))).toThrow(/unknown-parameter:amount:\$nope/u);
   });
 
+  test('split memory switches validate: both need memory, spontaneous needs the graph', () => {
+    const bad = (gen2: unknown) => ({ ...COUNTY_TOWN_2024_G2_DEFINITION, gen2 }) as TownDefinition;
+    const { memory: _memory, intentions: _intentions, ...withoutMemory } = GEN2_CLAUSES;
+    void _memory;
+    void _intentions;
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...withoutMemory,
+          experienceGraph: { version: 'resident-experience-graph-v1' },
+        }),
+      ),
+    ).toThrow(/gen2:experienceGraph:needs-memory/u);
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...withoutMemory,
+          spontaneousRecall: { version: 'resident-spontaneous-recall-v1' },
+        }),
+      ),
+    ).toThrow(/gen2:spontaneousRecall:needs-memory/u);
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...GEN2_CLAUSES,
+          spontaneousRecall: { version: 'resident-spontaneous-recall-v1' },
+        }),
+      ),
+    ).toThrow(/gen2:spontaneousRecall:needs-experience-graph/u);
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...GEN2_CLAUSES,
+          experienceGraph: { version: 'resident-experience-graph-v2' },
+        }),
+      ),
+    ).toThrow(/gen2:experienceGraph:version/u);
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...GEN2_CLAUSES,
+          experienceGraph: { version: 'resident-experience-graph-v1' },
+          spontaneousRecall: { version: 'resident-spontaneous-recall-v1', variant: 'other' },
+        }),
+      ),
+    ).toThrow(/gen2:spontaneousRecall:variant/u);
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...GEN2_CLAUSES,
+          experienceGraph: { version: 'resident-experience-graph-v1' },
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertTownDefinition(
+        bad({
+          ...GEN2_CLAUSES,
+          experienceGraph: { version: 'resident-experience-graph-v1' },
+          spontaneousRecall: { version: 'resident-spontaneous-recall-v1', variant: 'thought' },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
   test('the county-g2 profile founds with its g2 keys and wake window; county-v3 enables none', () => {
     const g2 = createTownManifest({ profile: 'county-g2', count: 150 });
     expect(g2.enabledG2Features).toEqual(
       G2_FEATURE_KEYS.filter(
-        (key) => key !== 'opening-circumstances-v1' && key !== 'resident-associative-recall',
+        (key) =>
+          key !== 'opening-circumstances-v1' &&
+          key !== 'resident-associative-recall' &&
+          key !== 'resident-experience-graph' &&
+          key !== 'resident-spontaneous-recall',
       ),
     );
     const fishbowl = createTownManifest({ profile: 'county-g2', count: 40 });
     expect(fishbowl.enabledG2Features).toEqual(
-      G2_FEATURE_KEYS.filter((key) => key !== 'resident-associative-recall'),
+      G2_FEATURE_KEYS.filter(
+        (key) =>
+          key !== 'resident-associative-recall' &&
+          key !== 'resident-experience-graph' &&
+          key !== 'resident-spontaneous-recall',
+      ),
     );
     expect(g2.policy.wakeWindow?.version).toBe('wake-window-v1');
     expect(fishbowl.policy.wakeWindow?.version).toBe('wake-window-v1');

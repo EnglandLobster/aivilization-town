@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ChatAssistantMessage, ChatMessage } from '@aivilization/llm';
 import type { HeldCall } from './conversationRecords';
 import { replaceFileDurably } from './durableFile';
+import type { AssociativeRecallState } from './memory/associativeRecall';
 
 /**
  * The store of a native resident's continuing conversation (`agent/<id>/conversation.json`): load,
@@ -62,6 +63,12 @@ export type ResidentConversation = {
    * above the soft watermark. Absent: trigger at `softCompactTokens` (all older files).
    */
   readonly softCompactNextTokens?: number;
+  /**
+   * Memory architecture phase 1: compact activation state kept only by the split
+   * graph+spontaneous strategy with its existing wake record. Absent for old archives, the legacy
+   * switch, and graph-only towns; the read-only diagnostics trace is never used as state.
+   */
+  readonly associativeRecallState?: AssociativeRecallState;
 };
 export type ConversationCutOff = {
   readonly turnId: string;

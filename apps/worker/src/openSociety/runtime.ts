@@ -263,6 +263,7 @@ import {
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL,
+  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH,
   OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
@@ -363,19 +364,21 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
 }
 
 export type AssociativeRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
+export type SpontaneousRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
 
-/**
- * Memory P1 replay/counterfactual hook: weave `resident-associative-recall-v1` (or its two wording
- * variants) into an in-memory effective manifest without rewriting the archive manifest. The
- * journal keeps its original manifest bytes and hash chain; the runtime/context/wake see the
- * woven features. Fails closed when the town has no gen2 definition to carry the clause.
- */
-export function effectiveManifestWithOverrides(
+/** Replay/counterfactual overrides for the legacy switch and the phase-1 split switches. */
+export type MemoryArchitectureOverride = {
+  readonly associativeRecall?: AssociativeRecallOverride;
+  /** `resident-experience-graph`: graph + extended active recall fields (default unchanged). */
+  readonly experienceGraph?: boolean;
+  /** `resident-spontaneous-recall`: L1/L2 natural-wake surfacing; requires the graph switch. */
+  readonly spontaneousRecall?: SpontaneousRecallOverride;
+};
+
+function applyLegacyAssociativeOverride(
   manifest: OpenSocietyManifest,
-  override: { readonly associativeRecall?: AssociativeRecallOverride } | undefined,
+  choice: AssociativeRecallOverride,
 ): OpenSocietyManifest {
-  const choice = override?.associativeRecall;
-  if (choice === undefined) return manifest;
   const on = choice !== false;
   const variant = typeof choice === 'object' && choice !== null ? choice.variant : undefined;
   const enabled = manifest.enabledG2Features ?? [];
@@ -424,6 +427,149 @@ export function effectiveManifestWithOverrides(
     ...(nextEnabled.length === 0 ? {} : { enabledG2Features: nextEnabled }),
     ...(townDefinition === undefined ? {} : { townDefinition }),
   };
+}
+
+function applySplitRecallOverrides(
+  manifest: OpenSocietyManifest,
+  override: Pick<MemoryArchitectureOverride, 'experienceGraph' | 'spontaneousRecall'>,
+): OpenSocietyManifest {
+  const graphChoice = override.experienceGraph;
+  const spontChoice = override.spontaneousRecall;
+  if (graphChoice === undefined && spontChoice === undefined) return manifest;
+  const enabled = manifest.enabledG2Features ?? [];
+  const gen2 = manifest.townDefinition?.gen2;
+  const keyLegacy = 'resident-associative-recall' as const;
+  const keyGraph = 'resident-experience-graph' as const;
+  const keySpont = 'resident-spontaneous-recall' as const;
+  const legacyOn = enabled.includes(keyLegacy) || gen2?.associativeRecall !== undefined;
+  const currentGraph =
+    legacyOn || enabled.includes(keyGraph) || gen2?.experienceGraph !== undefined;
+  const currentSpont =
+    legacyOn || enabled.includes(keySpont) || gen2?.spontaneousRecall !== undefined;
+  const graphOn = graphChoice === undefined ? currentGraph : graphChoice;
+  const spontRequestedOn =
+    typeof spontChoice === 'object' && spontChoice !== null ? true : spontChoice;
+  if (spontRequestedOn === true && !graphOn)
+    throw new Error('spontaneous-recall-needs-experience-graph');
+  const spontOn = spontRequestedOn === undefined ? currentSpont : spontRequestedOn;
+  const variant =
+    typeof spontChoice === 'object' && spontChoice !== null ? spontChoice.variant : undefined;
+  // A legacy manifest with both switches already on can keep its legacy clause unless a split
+  // override actually changes one of the two switches or the wording variant.
+  const keepLegacyClause =
+    legacyOn &&
+    graphOn &&
+    spontOn &&
+    graphOn === currentGraph &&
+    spontOn === currentSpont &&
+    variant === undefined;
+  const wantLegacy = legacyOn && keepLegacyClause;
+  const wantGraphClause = graphOn && !keepLegacyClause;
+  const wantSpontClause = graphOn && spontOn && !keepLegacyClause;
+  const sameEnabled = (key: typeof keyLegacy | typeof keyGraph | typeof keySpont, on: boolean) =>
+    enabled.includes(key) === on;
+  const legacyClauseOk =
+    gen2?.associativeRecall !== undefined &&
+    (variant === undefined || gen2.associativeRecall.variant === variant);
+  const graphClauseOk = gen2?.experienceGraph !== undefined;
+  const currentSpontClause = gen2?.spontaneousRecall;
+  const preservedVariant =
+    variant ??
+    (currentSpontClause?.version === 'resident-spontaneous-recall-v1'
+      ? currentSpontClause.variant
+      : gen2?.associativeRecall?.version === 'resident-associative-recall-v1'
+        ? gen2.associativeRecall.variant
+        : undefined);
+  const spontClauseOk =
+    currentSpontClause !== undefined && currentSpontClause.variant === preservedVariant;
+  const needsClauseChanges =
+    (!wantLegacy && legacyOn) ||
+    (wantLegacy && !legacyClauseOk) ||
+    (!wantGraphClause && gen2?.experienceGraph !== undefined) ||
+    (wantGraphClause && !graphClauseOk) ||
+    (!wantSpontClause && currentSpontClause !== undefined) ||
+    (wantSpontClause && !spontClauseOk);
+  if (
+    sameEnabled(keyLegacy, wantLegacy) &&
+    sameEnabled(keyGraph, wantGraphClause) &&
+    sameEnabled(keySpont, wantSpontClause) &&
+    !needsClauseChanges
+  )
+    return manifest;
+  if (
+    (wantLegacy || wantGraphClause || wantSpontClause) &&
+    manifest.townDefinition?.gen2 === undefined
+  )
+    throw new Error('experience-graph-override-needs-gen2-definition');
+  if (
+    (wantLegacy || wantGraphClause || wantSpontClause) &&
+    manifest.townDefinition?.gen2?.memory === undefined
+  )
+    throw new Error('experience-graph-override-needs-resident-memory-v2');
+  let nextEnabled = [...enabled];
+  const setKey = (key: typeof keyLegacy | typeof keyGraph | typeof keySpont, on: boolean) => {
+    if (on && !nextEnabled.includes(key)) nextEnabled = [...nextEnabled, key];
+    if (!on) nextEnabled = nextEnabled.filter((entry) => entry !== key);
+  };
+  setKey(keyLegacy, wantLegacy);
+  setKey(keyGraph, wantGraphClause);
+  setKey(keySpont, wantSpontClause);
+  const townDefinition =
+    manifest.townDefinition === undefined
+      ? undefined
+      : (() => {
+          const baseGen2 = manifest.townDefinition.gen2;
+          if (baseGen2 === undefined) return manifest.townDefinition;
+          const nextGen2 = { ...baseGen2 };
+          if (!wantLegacy) delete nextGen2.associativeRecall;
+          else {
+            const current = nextGen2.associativeRecall;
+            const preserved = variant ?? current?.variant;
+            nextGen2.associativeRecall = {
+              version: 'resident-associative-recall-v1',
+              ...(preserved === undefined ? {} : { variant: preserved }),
+            };
+          }
+          if (!wantGraphClause) delete nextGen2.experienceGraph;
+          else if (nextGen2.experienceGraph === undefined)
+            nextGen2.experienceGraph = { version: 'resident-experience-graph-v1' };
+          if (!wantSpontClause) delete nextGen2.spontaneousRecall;
+          else {
+            nextGen2.spontaneousRecall = {
+              version: 'resident-spontaneous-recall-v1',
+              ...(preservedVariant === undefined ? {} : { variant: preservedVariant }),
+            };
+          }
+          return { ...manifest.townDefinition, gen2: nextGen2 };
+        })();
+  const rest = { ...manifest };
+  delete rest.enabledG2Features;
+  delete rest.townDefinition;
+  return {
+    ...rest,
+    ...(nextEnabled.length === 0 ? {} : { enabledG2Features: nextEnabled }),
+    ...(townDefinition === undefined ? {} : { townDefinition }),
+  };
+}
+
+/**
+ * Memory replay/counterfactual hook: weave `resident-associative-recall-v1` (legacy, both graph
+ * and spontaneous) or the phase-1 split switches (`resident-experience-graph`,
+ * `resident-spontaneous-recall`) into an in-memory effective manifest without rewriting the
+ * archive manifest. The journal keeps its original manifest bytes and hash chain; the
+ * runtime/context/wake see the woven features. Fails closed when the town has no gen2 definition
+ * to carry the clause or when spontaneous recall is requested without the experience graph.
+ */
+export function effectiveManifestWithOverrides(
+  manifest: OpenSocietyManifest,
+  override: MemoryArchitectureOverride | undefined,
+): OpenSocietyManifest {
+  if (override === undefined) return manifest;
+  const withLegacy =
+    override.associativeRecall === undefined
+      ? manifest
+      : applyLegacyAssociativeOverride(manifest, override.associativeRecall);
+  return applySplitRecallOverrides(withLegacy, override);
 }
 
 export class OpenSocietyRuntime {
@@ -585,6 +731,9 @@ export class OpenSocietyRuntime {
       readonly wakeStepGuardrail?: number;
       /** Memory P1: replay/counterfactual override of the associative switch and wording variant. */
       readonly associativeRecall?: AssociativeRecallOverride;
+      /** Memory architecture phase 1: split graph/spontaneous overrides (default unchanged). */
+      readonly experienceGraph?: boolean;
+      readonly spontaneousRecall?: SpontaneousRecallOverride;
     } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
@@ -1015,6 +1164,8 @@ export class OpenSocietyRuntime {
   private get capabilityCatalogVersion(): string {
     if (g2Enabled(this.manifest, 'resident-associative-recall'))
       return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
+    if (g2Enabled(this.manifest, 'resident-experience-graph'))
+      return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
     const intentions = g2Enabled(this.manifest, 'resident-intentions-v1');
     const temperament = g2Enabled(this.manifest, 'resident-temperament-v1');
     if (intentions && temperament)

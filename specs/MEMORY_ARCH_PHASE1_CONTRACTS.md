@@ -23,9 +23,13 @@ depend on that package already, so no new edge is added.
 - `NOOP_NECESSARY_FACTS` / `NoopNecessaryFactsEntry`: returns an empty `necessary-facts-v1`
   result carrying the viewer, decision type, commit sequence and simulated time.
 
-Phase 1 uses these contracts only for shadow computation and comparison. No prompt, brief, tool
-table or existing archive byte changes; old towns keep the legacy `resident-associative-recall`
-meaning (experience graph + extended recall + spontaneous surfacing together).
+Phase 1 uses these contracts only for shadow computation and replay comparison; no new prompt
+text, brief format or tool schema is introduced. Baseline towns (both new switches off),
+`county-g2` defaults and old archives keep every byte unchanged; old towns keep the legacy
+`resident-associative-recall` meaning (experience graph + extended recall + spontaneous surfacing
+together). When the split graph switch is explicitly enabled it reuses the existing associative
+prompt/tool extension (v27), and toggling spontaneous recall never changes that prefix or tool
+table.
 
 ## Frozen old-archive fixture (`lr38-14d`)
 
@@ -56,12 +60,39 @@ Never point tools at `/home/dev/town-run-archives`; write scratch/fork output on
 
 ## Switch split (phase 1, default off)
 
-- `resident-experience-graph` (definition clause `gen2.experienceGraph`): rebuildable experience
-  graph plus the extended active `recall` lookup fields (place, goods, category, subcategory,
-  specific experience, time, activity) — L3 only, used when the resident calls `recall`.
-- `resident-spontaneous-recall` (definition clause `gen2.spontaneousRecall`, depends on
+- `resident-experience-graph` (definition clause `gen2.experienceGraph`, version
+  `resident-experience-graph-v1`): rebuildable experience graph plus the extended active `recall`
+  lookup fields (place, goods, category, subcategory, specific experience, time, activity) — L3
+  only, used when the resident calls `recall`. It also owns the shared associative prompt/tool
+  extension when on; catalog version `open-capabilities-v112`.
+- `resident-spontaneous-recall` (definition clause `gen2.spontaneousRecall`, version
+  `resident-spontaneous-recall-v1`, optional `variant: 'facts' | 'thought'`, depends on
   `resident-experience-graph`): low-frequency spontaneous surfacing (L1 familiarity / L2 snippet,
-  `【脑子里闪过】`). Enabling it without the graph is rejected by definition validation.
-- `resident-associative-recall` (`gen2.associativeRecall`) keeps its original meaning: both on.
-  Old archives and `county-g2` defaults stay byte-identical; enabling both new switches is
-  equivalent to the legacy clause for new towns.
+  `【脑子里闪过】`). Enabling it without the graph is rejected by definition validation
+  (`spontaneousRecall:needs-experience-graph`). Toggling it never changes the shared prompt prefix
+  or tool table.
+- `resident-associative-recall` (`gen2.associativeRecall`) keeps its original meaning: both on and
+  the original context slice shape (`spontaneousRecall` marker omitted). Old archives and
+  `county-g2` defaults stay byte-identical; both new switches default off.
+- A split graph-only town sends `spontaneousRecall: false` in the `associativeRecall` context
+  slice only. Absence means spontaneous surfacing is allowed, keeping legacy slice bytes unchanged.
+  Split graph slices carry `experienceGraph: true` (omitted by the legacy switch, keeping its old
+  context bytes); `associativeRecallModeOf(context)` returns `{ graph, spontaneous, strategy }`.
+  No diagnostics trace is written when spontaneous surfacing is off.
+- For the split strategy (slice marker `experienceGraph: true` + spontaneous on), the planner
+  keeps a compact activation state (`lastSceneSignature`, `lastDepth`, bounded recent wake keys,
+  familiar-place keys) in the resident's existing `conversation.json` wake record and never reads
+  `associative-trace.jsonl` as state: deleting or forging the diagnostics trace does not change the
+  next decision. The bounded `dossier-v1` driver has no conversation file and stores the same
+  compact state in `associative-recall-state.json`. The legacy `resident-associative-recall` keeps
+  its original trace-backed cooldown behavior and old bytes. Graph-only writes no state and no
+  trace, and drops any stale split state from the wake record/state file so a later spontaneous
+  switch starts clean.
+- Runtime overrides (`effectiveManifestWithOverrides`, `OpenSocietyRuntime` options) accept both
+  the legacy `associativeRecall` field and `experienceGraph` / `spontaneousRecall` without
+  rewriting the stored archive manifest. Spontaneous-without-graph overrides fail with
+  `spontaneous-recall-needs-experience-graph`; missing gen2/memory definitions fail closed.
+- `memory-arch-compare` (operator command, `memory-arch-compare-v1`) replays the same sampled
+  archive wakes four times (off, graph-only, graph+spontaneous `facts`, graph+spontaneous
+  `thought`) on read-only copies, verifies the source archive digest before/after, and reports
+  actual system-prompt/tool file byte deltas plus wake/reply changes.

@@ -328,6 +328,24 @@ test('migrant and family see pure facts, home leave costs a fare, and return-to-
   );
   expect(inTownLetter.ok, inTownLetter.error).toBe(true);
 
+  // Opening an immediate activity puts the host in it until they leave, so leave the activity
+  // first to free the time for the trip back to the outside job.
+  const leavingMenu = look(runtime, migrant, { more: true });
+  const leaveLine = (leavingMenu.menu ?? []).find((line) =>
+    line.includes('退出活动「回镇探亲叙旧」'),
+  );
+  expect(leaveLine).toBeDefined();
+  const leaveHandle = /^\[(h[0-9a-z]{6})\]/u.exec(leaveLine!)?.[1];
+  expect(leaveHandle).toBeDefined();
+  const leaveActivity = call(
+    runtime,
+    migrant,
+    'affordances.do',
+    { handle: leaveHandle },
+    'homecoming-town-activity-leave',
+  );
+  expect(leaveActivity.ok, leaveActivity.error).toBe(true);
+
   // Return to work pays the fare again and resumes only the three remaining days.
   const beforeReturnBalance = runtime.state.world.agents[migrant]!.balance;
   const beforeReturnSupply = runtime.state.world.moneySupply;

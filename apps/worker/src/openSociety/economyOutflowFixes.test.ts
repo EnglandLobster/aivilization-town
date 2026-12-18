@@ -57,8 +57,12 @@ describe('economy outflow fixes', () => {
   test('daily superior-grant transfers post at the day boundary in the 150-resident town', () => {
     const { runtime } = fresh();
     const treasuryBefore = runtime.state.world.treasury ?? 0;
+    const residentsBefore = Object.keys(runtime.state.world.agents).length;
+    const grantRule = runtime.townDefinition.w1?.transfers?.rules.find(
+      (rule) => rule.ruleId === 'superior-grant-daily-v2',
+    );
+    expect(grantRule?.perCapita).toBeGreaterThan(0);
     advanceTo(runtime, DAY_MS);
-    const eligible = Object.keys(runtime.state.world.agents).length;
     const postings = runtime.journal.commits
       .flatMap((commit) => commit.worldEvents ?? [])
       .filter(
@@ -67,12 +71,16 @@ describe('economy outflow fixes', () => {
           event.payload.ruleId === 'superior-grant-daily-v2',
       );
     expect(postings).toHaveLength(1);
-    expect(postings[0]!.payload).toMatchObject({
+    const posting = postings[0]!;
+    expect(posting.payload).toMatchObject({
       kind: 'superior-grant',
       period: 'daily:1',
-      amount: 2_510 * eligible,
+      // Births due at the same instant are settled after the boundary transfer is computed, so the
+      // daily posting pays the per-capita rate for the residents present at the boundary itself.
+      amount: grantRule!.perCapita! * residentsBefore,
       accountId: 'treasury:public-treasury',
     });
+    expect(posting.occurredAt).toBe(DAY_MS);
     expect(runtime.state.world.treasury ?? 0).toBeGreaterThan(treasuryBefore);
   });
 
@@ -132,12 +140,18 @@ describe('economy outflow fixes', () => {
       (entry) => entry.fromId === payer && entry.toId === payee && entry.amount === 500,
     );
     expect(receipt).toBeDefined();
-    expect(settledMoneyLines(runtime.state, manifest, payer!)).toContainEqual(
-      expect.stringContaining('收据'),
-    );
-    expect(settledMoneyLines(runtime.state, manifest, payee!)).toContainEqual(
-      expect.stringContaining('付给你'),
-    );
+    const payerLines = settledMoneyLines(runtime.state, manifest, payer!);
+    expect(
+      payerLines.some(
+        (line) => line.includes(payee!) && line.includes('还款') && /5(?:[.,]0+)?\s*元/u.test(line),
+      ),
+    ).toBe(true);
+    const payeeLines = settledMoneyLines(runtime.state, manifest, payee!);
+    expect(
+      payeeLines.some(
+        (line) => line.includes(payer!) && line.includes('还款') && /5(?:[.,]0+)?\s*元/u.test(line),
+      ),
+    ).toBe(true);
 
     // Simulate the clock's auto-settlement of a money obligation at the current instant.
     const now = runtime.state.world.clock.now;

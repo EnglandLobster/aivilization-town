@@ -52,8 +52,8 @@ pnpm --filter @aivilization/server start -- --help         # profiles, modes, po
 ```
 
 State lives under `.aivilization/runtime/` unless `--root-dir`. The paper-evidence and operational
-CLIs fail closed unless their source run is stopped and manifest-bound; read their section of
-`README.md` before invoking them.
+CLIs fail closed unless their source run is stopped and manifest-bound; read
+`apps/server/README.md` before invoking them.
 
 Open-resident society (`apps/residents`, `pnpm residents …`): `AIVILIZATION_LLM_ENDPOINT`,
 `AIVILIZATION_LLM_API_KEY`, `AIVILIZATION_LLM_MODEL` (or `--endpoint`/`--model`).

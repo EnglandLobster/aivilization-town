@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { ChatTool } from '@aivilization/llm';
 import { renderDossierV2, renderWake } from './brainInput/dossier';
 import { cutToTokens } from './brainInput/tokens';
 import {
@@ -134,7 +135,7 @@ export function residentAgentStaticPrompt(
   readonly version: string;
   readonly sha256: string;
   readonly system: string;
-  readonly tools: readonly unknown[];
+  readonly tools: readonly ChatTool[];
 } {
   if (toolSet !== 'gen2')
     return {

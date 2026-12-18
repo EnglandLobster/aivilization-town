@@ -123,7 +123,7 @@ Options:
   --out-dir DIR                  Output directory (default: .local/long-run-preflight)
   --keep-data                    Keep raw town/civilization data after a passing scenario
   --resume                       Continue an existing scenario data root and daily samples to --days
-  --rss-abort-mb N               Abort a child above this RSS (default: 8192)
+  --rss-abort-mb N               Abort a child above this RSS (default: 12288)
   --max-wall-seconds N           Per-scenario wall limit (default: 7200 single, 14400 triple)
   --stall-seconds N              Abort when child heartbeat is stale during init/run (default: 240)
   --work-stall-seconds N         Abort when a running child makes no progress (default: 300)
@@ -157,7 +157,7 @@ function parseArgs(argv) {
     outDir: join(REPO_ROOT, '.local', 'long-run-preflight'),
     keepData: false,
     resume: false,
-    rssAbortMb: 8192,
+    rssAbortMb: 12288,
     maxWallSeconds: undefined,
     stallSeconds: 240,
     workStallSeconds: 300,

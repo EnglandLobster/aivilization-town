@@ -5,6 +5,7 @@ export * from './intentionRepository';
 export * from './intentions';
 export * from './llmReflectionSynthesizer';
 export * from './llmSocialModelSynthesizer';
+export * from './memoryArch';
 export * from './profile';
 export * from './profileRepository';
 export * from './records';

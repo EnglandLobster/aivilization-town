@@ -1,0 +1,71 @@
+{
+  "id": "12-unread-truncation-routes",
+  "title": "Unread preview truncated with messages-read route vs bare overflow notice",
+  "scenario": "unread-overflow-routes",
+  "names": {
+    "res-actor": "周宁",
+    "res-a": "甲",
+    "res-b": "乙"
+  },
+  "wake": {
+    "turnId": "turn-unread-routes",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": ["msg-long", "msg-omitted"]
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.message",
+      "informationEvents": [
+        {
+          "type": "MessageSent",
+          "message": {
+            "id": "msg-long",
+            "senderId": "res-a",
+            "recipientId": "res-actor",
+            "sentAt": 1000,
+            "content": "这是一封很长的私信，开头已经显示，但后面还有关键信息没有显示出来，需要读全文才能知道。"
+          }
+        },
+        {
+          "type": "MessageSent",
+          "message": {
+            "id": "msg-omitted",
+            "senderId": "res-b",
+            "recipientId": "res-actor",
+            "sentAt": 1001,
+            "content": "第二封私信完全没显示。"
+          }
+        }
+      ]
+    }
+  ],
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n你在店里。\n【未读私信】\n未读私信（甲）：「这是一封很长的私信，开头已经显示，但后面还有…」，未完，town {\"command\": \"messages read\"} 读全文\n（另有 1 条）\n【眼前的人和事】\n你可以回复私信。"
+      }
+    ]
+  },
+  "handAnnotations": {},
+  "expected": {
+    "items": {
+      "message:msg-long": "explicit-overflow",
+      "message:msg-omitted": "silent-omission"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "Truncated preview has an explicit messages read route, so it is explicit overflow even though the prefix is shown. The other message only has a route-less “另有 1 条” notice, so it is counted as silent omission."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

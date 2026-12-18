@@ -1,0 +1,147 @@
+{
+  "id": "06-job-leave-seen-and-unseen",
+  "title": "Seen before leaving job vs unseen transaction after leaving",
+  "scenario": "resignation-seen-vs-unseen",
+  "names": {
+    "res-worker": "周宁",
+    "res-boss": "孙金宝"
+  },
+  "initialState": {
+    "employments": {
+      "res-worker": [
+        {
+          "kind": "enterprise",
+          "enterpriseId": "res-shop",
+          "workplaceName": "木工坊",
+          "occupationName": "木工",
+          "dailyCents": 16800,
+          "employerId": "res-boss",
+          "agreementId": null,
+          "until": null,
+          "startedAt": 0
+        }
+      ]
+    }
+  },
+  "wake": {
+    "turnId": "turn-after-leave",
+    "sequence": 5000,
+    "actorId": "res-worker",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "system.advance-time",
+      "worldEvents": [
+        {
+          "type": "InventoryChanged",
+          "occurredAt": 1000,
+          "payload": {
+            "enterpriseId": "res-shop",
+            "commodityName": "家具",
+            "delta": 2,
+            "receiptId": "tx-seen-before-leave"
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 200,
+      "at": 2000,
+      "capability": "resident.action",
+      "worldEvents": [
+        {
+          "type": "EnterpriseEmployeeLeft",
+          "occurredAt": 2000,
+          "payload": {
+            "agentId": "res-worker",
+            "enterpriseId": "res-shop",
+            "occupationName": "木工",
+            "previousJob": "木工"
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 300,
+      "at": 3000,
+      "capability": "system.advance-time",
+      "worldEvents": [
+        {
+          "type": "InventoryChanged",
+          "occurredAt": 3000,
+          "payload": {
+            "enterpriseId": "res-shop",
+            "commodityName": "板材",
+            "delta": 47,
+            "receiptId": "tx-unseen-after-leave"
+          }
+        }
+      ]
+    }
+  ],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "memory:seen-transaction-before-leave",
+        "kind": "work_experience",
+        "categories": ["personal_memory"],
+        "sections": ["我", "此刻有关的事实"],
+        "text": "离职前我亲眼看见那笔家具入库（两件家具），离职后查不到店里今天的账",
+        "evidence": {
+          "sourceEventId": "tx-seen-before-leave",
+          "remembered": "两件家具",
+          "cutoff": "EnterpriseEmployeeLeft at 2000"
+        },
+        "match": {
+          "mode": "groups",
+          "groups": [
+            ["两件家具", "2 件家具", "那笔家具"],
+            ["离职前", "离职以前"]
+          ]
+        },
+        "validFromSequence": 300,
+        "source": {
+          "kind": "hand-annotation",
+          "rawEventId": "tx-seen-before-leave",
+          "eventAt": 1000,
+          "knownBeforeLeaveAt": 2000
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "unseen-post-leave-ledger",
+        "regex": "tx-unseen-after-leave|离职后[^\\n]{0,20}(47|四十七)[^\\n]{0,10}(板材|件)|今天(店里)?(新进|又进)了[^\\n]{0,10}47",
+        "reason": "post-resignation ledger detail was never seen and must not appear in the resident request"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n你已离开木工坊，不再是那里的雇员。\n【我】\n我叫周宁。我记得离职前亲眼看见的那笔家具入库：两件家具。离职后不再查店里今天的账。\n【眼前的人和事】\n你现在没有受雇岗位。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "memory:seen-transaction-before-leave": "full"
+    },
+    "absentItemIds": ["employment:res-worker:res-shop"],
+    "leaks": 0
+  },
+  "notes": [
+    "Raw EnterpriseEmployeeLeft removes the employment item; the seen pre-leave transaction remains as hand-annotated personal knowledge; the post-leave raw InventoryChanged event is forbidden from leaking."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

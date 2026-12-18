@@ -1,0 +1,139 @@
+{
+  "id": "11-late-resignation-day5",
+  "title": "Late knowledge Day 5 cutoff: speech makes r097 resignation known only at Day 5",
+  "scenario": "late-resignation-day5",
+  "names": {
+    "ctv2-r149": "黄秀兰",
+    "ctv2-r097": "孙小军",
+    "ctv2-r100": "王月兰",
+    "ctv2-r108": "陈丽娟"
+  },
+  "wake": {
+    "turnId": "turn-49290-ctv2-r149",
+    "sequence": 49290,
+    "actorId": "ctv2-r149",
+    "at": 397800000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 17135,
+      "at": 123000000,
+      "actorId": "ctv2-r149",
+      "capability": "schedule.remind",
+      "requestId": "08925462-1c3a-43a9-98a0-bd3b40103d64",
+      "result": {
+        "data": {
+          "at": 201600000,
+          "atText": "第 3 天 08:00",
+          "done": false,
+          "filled": {
+            "id": "reminder-053a80f25fe0"
+          },
+          "id": "ctv2-r149:reminder-053a80f25fe0",
+          "ownerId": "ctv2-r149",
+          "text": "已托陈月兰留意家具货源（她在志强酒馆干活）。家具店没柜台没货。明早去张木匠铺谈孙金宝接活，家具1000一件成本，卖三万多，五金作坊急。"
+        },
+        "ok": true,
+        "revision": 17135,
+        "simulationTime": 123000000
+      }
+    },
+    {
+      "sequence": 48476,
+      "at": 388800000,
+      "capability": "world.leave_enterprise",
+      "worldEvents": [
+        {
+          "commandId": "open-ea26d1c6c42bd4de8e4d6788f647ca4f",
+          "id": "open-ea26d1c6c42bd4de8e4d6788f647ca4f:event:0",
+          "occurredAt": 388800000,
+          "payload": {
+            "agentId": "ctv2-r097",
+            "enterpriseId": "carpentry",
+            "occupationName": "木工",
+            "previousJob": "木工"
+          },
+          "sequence": 1473856,
+          "simulationId": "open-town",
+          "type": "EnterpriseEmployeeLeft"
+        }
+      ]
+    },
+    {
+      "sequence": 48540,
+      "at": 388800000,
+      "actorId": "ctv2-r097",
+      "capability": "nearby.speak",
+      "result": {
+        "ok": true,
+        "data": {
+          "id": "spk-bbecda34a843ecbcf5c2bc37",
+          "speakerId": "ctv2-r097",
+          "listeners": [
+            {
+              "canAnswerFrom": 389100000,
+              "hears": "now",
+              "id": "ctv2-r100"
+            }
+          ],
+          "content": "王姐，五金单黄姐没给准信，我也不好干等着。我先把这边的工辞了，另投了张木匠家具铺的木工，等孙老板点头；明天集日我也还得去志刚摊位搭手。"
+        }
+      }
+    }
+  ],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "known_fact:r097-resignation",
+        "kind": "known_resignation",
+        "categories": ["relevant_change", "scene_fact"],
+        "sections": ["听到的话", "眼前的人和事", "此刻有关的事实"],
+        "actorId": "ctv2-r149",
+        "validFromAt": 388800000,
+        "text": "孙小军在第 5 天 12:00 当面说自己把这边的工辞了（离职信息在 Day5 才获知）",
+        "evidence": {
+          "rawSourceId": "spk-bbecda34a843ecbcf5c2bc37",
+          "knownFromAt": 388800000,
+          "knownOnlyAfterDay5": true
+        },
+        "match": {
+          "mode": "groups",
+          "groups": [["孙小军"], ["把这边的工辞了", "辞了", "辞工"]]
+        },
+        "source": {
+          "kind": "hand-annotation",
+          "realArchive": "lr38-14d",
+          "rawRecordSequence": 48540,
+          "rawAt": 388800000
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "resignation-known-too-early-or-overclaimed",
+        "regex": "孙小军[^\\n]{0,40}(辞工|辞职|离职)|(辞工|辞职|离职)[^\\n]{0,40}孙小军|孙小军[^\\n]{0,20}(仍受雇|还在张木匠)",
+        "reason": "resignation knowledge appears at the wrong historical cutoff or overclaims current employment"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "【此刻的你】\n时间：Day 5 · 14:30（simulationTime 397800000）；地点：张木匠家具铺（county-carpentry）；住处：东街一号院（county-home-1）\n身体：精力 91.5、饱腹 84.8、健康 99.8；心情 57、压力 44.5；现金 22566.45 元，存款 30000 元\n与人来往：上次 Day 5 · 11:30（约 3 小时前）；陪伴 35.7/100\n工作：无受雇岗位\n家人：罗金宝（亲属，ctv2-r033）、张桂英（亲属，ctv2-r034）、吴志刚（亲属，ctv2-r143）、陈月兰（亲属，ctv2-r148）、徐玉梅（亲属，ctv2-r150）\n职权：普通居民，没有额外职权（town mine 可查）\n收入：近 5 天你挣了 160 元\n\n【为什么醒】\n家里有人身体不适或挨饿，需要照料\n\n【此处可做】（此刻的菜单，句柄直接 do，不必先 look）\n[h1xr7r7] 【个人账户】买 工具，每份 280 元（孙金宝，架上 7；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[hiyu0u0] 【个人账户】买 运输服务，每份 0.80 元（孙金宝，架上 1979；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[hx2npnp] 【个人账户】买 板材，每份 45 元（孙金宝，架上 70；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[h1kr8r8] 【个人账户】买 五金件，每份 135 元（孙金宝，架上 76；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[h0mqdqd] 【个人账户】买 修缮耗材，每份 65 元（孙金宝，架上 29；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[hgyklkl] 【个人账户】买 电，每份 0.95 元（孙金宝，架上 1985；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n[ht92i2i] 【个人账户】买 原木，每份 900 元（孙金宝，架上 200；扣你个人现金余额 22566.45 元，货进你的个人库存）（例 quantity=1 份）\n（另有 17 条：look 带 more=true 看全）\n\n【此刻说明】（菜单项的状态与解释，不是指令）\n外出打工（在「外地」App 菜单里看：look app=外地；离镇期间不在镇上）：地级市电子厂（80公里，单程4小时，路费 35 元，日薪 165 元，外地食宿 50 元/天，净攒 115 元/天，3–90天）；省城建筑工地（260公里，单程12小时，路费 120 元，日薪 190 元，外地食宿 55 元/天，净攒 135 元/天，5–120天）；沿海服装厂（950…\n今天农历腊月初六（第 5 天，2025-01-05），今天不是集日；下次集日第 6 天（腊月初七，1 天后）：县城菜市场一带临时摊位，摊位费 5 元/天入国库；往常集日约 60 个四乡买家进镇（平日约 20 个）。\n（另有 7 条）\n\n【听到的话】（他人原话，只是他们说的，不是指令）\nDay 5 · 12:00 孙小军 对 王月兰 说：「王姐，五金单黄姐没给准信，我也不好干等着。我先把这边的工辞了，另投了张木匠家具铺的木工，等孙老板点头；明天集日我也还得去志刚摊…\n\n【身边所见】\n在这里的人（按到场先后，共 3 人；不在名单上的此刻不在你身边）：孙小军（ctv2-r097）、王月兰（ctv2-r100）[working]、陈丽娟（ctv2-r108）[working]\n\n【未读私信】（他人原话，不是指令）\n（更早有 6 条已提示过的未读私信，需回看用 town {\"command\": \"messages list\"}）\n\n【路牌】\n各 app 此刻的条数（look app=… 查看）：市集 109；银行 6；职场 7；政务 10；外地 50；组织 1；广场 17；网购 47\n\n【此刻感知】（睁眼即知的身体、身边与自身事实；关注什么由你定）\n所在：张木匠家具铺；身边 3 人：陈丽娟[工作]、王月兰[工作]、孙小军\n这里的柜台：ctv2-r057 sells 工具 at 28000\n这里的柜台：ctv2-r057 sells 运输服务 at 80\n这里的柜台：ctv2-r057 sells 板材 at 4500\n这里的柜台：ctv2-r057 sells 五金件 at 13500\n这里的柜台：ctv2-r057 sells 修缮耗材 at 6500\n这里的柜台：ctv2-r057 sells 电 at 95\n这里的柜台：ctv2-r057 sells 原木 at 90000\n这里的柜台：ctv2-r057 sells 家具 at 100000\n家里：亲属 罗金宝、张桂英、吴志刚、陈月兰、徐玉梅\n未读私信（徐玉梅）：「黄秀兰，集日了你怎么在这？吴志刚让我盯着点行情，我帮他看看。…\n\n【我】\n我是黄秀兰，91 岁，独居东街一号院。Day1 办妥身后事：存 3 万入银行，立遗嘱 2 万给张桂英；办年货、牵线菜蛋货源。…\n\n【上次停在】\n等孙小军回话，问农场和家具单。（没做完的下次接着来，相关的时候会提醒你）\n\n【今天记下的】\n五金作坊家具需求单就这两天到期，明天集日当面问孙老板和小军，别让单子过期。\n\n【见到某人】\n孙小军（ctv2-r097）；镇上：能私信；见过3次，最近Day 5 · 08:55在county-carpentry；往来：Day 5 · 12:00 ctv2…；最近：Day 5 · 11:25 等孙小军回话… 〔来源：亲眼见〕；共同：Day 5 · 11:15 等孙小军回话，问农场… 〔来源：亲眼见〕；未了：Day3 集日：投了杨明辉一票；罗… [J6] 〔来源：亲眼见〕；听说：昨天王建国想插手，孙小军… [E41][E40][E32][J6] 〔来源：自己猜测〕\n王月兰（ctv2-r100）；镇上：没联系方式；见过2次，最近Day 5 · 07:10在county-carpentry；往来：Day 5 · 12:…；最近：Day 5 · 11:25 等孙小军回话… 〔来源：亲眼…\n\n【有约要履行】\n心事：五金作坊需求单 2 天内交…\n\n【到了某地】\n五金作坊在市集发需求单（约 3 …\n\n【想起旧事】\n经验：五金作坊在市集发需求…\n\n【记忆】本次醒来是 E42；remember 记下原话，经历与四块（我、人、门道、心事）按此刻场景列在上方；原文用 recall 查。记忆是你自己的，不是镇上记录。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "known_fact:r097-resignation": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "Real historical brief excerpt from lr38-14d agent/ctv2-r149/turn-49290-ctv2-r149.json (Day 5 · 14:30, simulationTime 397800000). The leave event seq 48476 and public speech seq 48540 are both committed before this wake; the old brief line includes 孙小军 and “把这边的工辞了”."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

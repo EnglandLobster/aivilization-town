@@ -1,0 +1,81 @@
+{
+  "id": "08-late-sleep-consolidation",
+  "title": "Late sleep consolidation revision is included with its batch watermark",
+  "scenario": "late-sleep-consolidation",
+  "names": {
+    "res-actor": "周宁",
+    "res-supplier": "陈师傅"
+  },
+  "wake": {
+    "turnId": "turn-late-consolidation",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "memory:sleep-consolidation-batch-3",
+        "kind": "sleep_consolidation",
+        "categories": ["personal_memory_update"],
+        "sections": ["我", "脑子里闪过", "此刻有关的事实"],
+        "text": "睡眠整理（晚到，批次水位 3）：改写对陈师傅的看法——上次迟交两天，但那次货已经补齐",
+        "evidence": {
+          "batchWatermark": 3,
+          "revisionId": "cons-rev-3",
+          "acceptedAt": 4200,
+          "lateArrival": true,
+          "scope": "改写 人7〔随手记18〕我担心他又晚送，但那次货已经补齐"
+        },
+        "match": {
+          "mode": "groups",
+          "groups": [
+            ["改写"],
+            ["陈师傅", "他"],
+            ["已经补齐", "补齐"],
+            ["批次水位 3", "水位3", "水位 3"]
+          ]
+        },
+        "validFromSequence": 0,
+        "source": {
+          "kind": "hand-annotation",
+          "privateLogWatermark": 3,
+          "acceptedAt": 4200,
+          "note": "late consolidation accepted before this wake; batches before watermark 3 already processed, no skipped-batch replay"
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "skipped-consolidation-batch",
+        "regex": "批次水位 5|跳过(了)?(前面|上一)批",
+        "reason": "late consolidation may not jump over the contiguous unprocessed watermark"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n周二 08:00，面包店。陈师傅上次迟交两天，那次货已经补齐。\n【我】\n我叫周宁。昨晚睡眠整理（晚到，改写，批次水位 3）：改写对陈师傅的旧看法——那次货已经补齐。\n【脑子里闪过】\n〔睡眠整理批次水位 3〕改写 人7〔随手记18〕我担心他又晚送，但那次货已经补齐。\n【眼前的人和事】\n陈师傅今天来送货。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "memory:sleep-consolidation-batch-3": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "Hand-annotated private-log sample: consolidation revision accepted late before the wake is visible; it cites the accepted revision and contiguous batch watermark 3 without replaying a later skipped batch."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

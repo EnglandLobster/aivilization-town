@@ -1,0 +1,216 @@
+{
+  "id": "02-fifth-breach-and-remedy",
+  "title": "Fifth breach and later remedy stay together; earlier four are explicit overflow via recall",
+  "scenario": "fifth-breach-remedy",
+  "names": {
+    "res-actor": "周宁",
+    "res-supplier": "陈师傅"
+  },
+  "wake": {
+    "turnId": "turn-fifth-breach",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 101,
+      "at": 1001,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "defaulted",
+          "obligation": {
+            "id": "O1",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2001,
+            "graceUntil": 3001,
+            "status": "defaulted",
+            "content": {
+              "kind": "money",
+              "amountCents": 60000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 102,
+      "at": 1002,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "defaulted",
+          "obligation": {
+            "id": "O2",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2002,
+            "graceUntil": 3002,
+            "status": "defaulted",
+            "content": {
+              "kind": "money",
+              "amountCents": 70000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 103,
+      "at": 1003,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "defaulted",
+          "obligation": {
+            "id": "O3",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2003,
+            "graceUntil": 3003,
+            "status": "defaulted",
+            "content": {
+              "kind": "money",
+              "amountCents": 80000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 104,
+      "at": 1004,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "defaulted",
+          "obligation": {
+            "id": "O4",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2004,
+            "graceUntil": 3004,
+            "status": "defaulted",
+            "content": {
+              "kind": "money",
+              "amountCents": 90000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 105,
+      "at": 1005,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "defaulted",
+          "obligation": {
+            "id": "O5",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2005,
+            "graceUntil": 3005,
+            "status": "defaulted",
+            "content": {
+              "kind": "money",
+              "amountCents": 80000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A5"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 200,
+      "at": 4000,
+      "capability": "system.advance-time",
+      "agreementEvents": [
+        {
+          "type": "ObligationChanged",
+          "change": "fulfilled",
+          "obligation": {
+            "id": "O5",
+            "debtorId": "res-actor",
+            "creditorId": "res-supplier",
+            "createdAt": 500,
+            "dueAt": 2005,
+            "graceUntil": 3005,
+            "status": "fulfilled",
+            "closedAt": 4000,
+            "content": {
+              "kind": "money",
+              "amountCents": 80000
+            },
+            "source": {
+              "kind": "agreement",
+              "id": "A5"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n陈师傅（res-supplier）的第五笔约定 O5（约定 A5）曾违约，迟交两天；3 月 4 日已补齐（800 元）。违约和补救在同一行。\n（还有 4 条，用 recall 查〔违约与补救〕）\n【我】\n我叫周宁。\n【眼前的人和事】\n陈师傅提议再订一笔货，你可以签约或回应。"
+      }
+    ]
+  },
+  "handAnnotations": {},
+  "expected": {
+    "items": {
+      "obligation:O1": "explicit-overflow",
+      "obligation:O2": "explicit-overflow",
+      "obligation:O3": "explicit-overflow",
+      "obligation:O4": "explicit-overflow",
+      "obligation:O5": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "O5 keeps breach and remedy in one item; removing the remedy keywords from the request makes O5 silent rather than splitting it into a separate breach item.",
+    "Explicit overflow is counted separately from full delivery, even though the four earlier breaches are reachable via recall."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

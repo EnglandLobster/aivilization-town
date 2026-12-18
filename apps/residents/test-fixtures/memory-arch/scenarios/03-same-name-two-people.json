@@ -1,0 +1,112 @@
+{
+  "id": "03-same-name-two-people",
+  "title": "Two different residents with the same display name; only the identified one is delivered",
+  "scenario": "same-name",
+  "names": {
+    "res-actor": "周宁",
+    "res-zw-1": "张伟",
+    "res-zw-2": "张伟"
+  },
+  "wake": {
+    "turnId": "turn-same-name",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.action",
+      "agreementEvents": [
+        {
+          "type": "AgreementChanged",
+          "change": "open",
+          "agreement": {
+            "id": "A-Z1",
+            "proposerId": "res-zw-1",
+            "counterpartyId": "res-actor",
+            "proposedAt": 1000,
+            "expiresAt": 90000,
+            "text": "临时借 300 元，明天还。",
+            "legs": [
+              {
+                "kind": "pay",
+                "from": "res-actor",
+                "to": "res-zw-1",
+                "amountCents": 30000
+              },
+              {
+                "kind": "pay",
+                "from": "res-zw-1",
+                "to": "res-actor",
+                "amountCents": 30000
+              }
+            ],
+            "status": "open"
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 101,
+      "at": 1100,
+      "capability": "resident.action",
+      "agreementEvents": [
+        {
+          "type": "AgreementChanged",
+          "change": "open",
+          "agreement": {
+            "id": "A-Z2",
+            "proposerId": "res-zw-2",
+            "counterpartyId": "res-actor",
+            "proposedAt": 1100,
+            "expiresAt": 90000,
+            "text": "借 900 元，三天后还。",
+            "legs": [
+              {
+                "kind": "pay",
+                "from": "res-actor",
+                "to": "res-zw-2",
+                "amountCents": 90000
+              },
+              {
+                "kind": "pay",
+                "from": "res-zw-2",
+                "to": "res-actor",
+                "amountCents": 90000
+              }
+            ],
+            "status": "open"
+          }
+        }
+      ]
+    }
+  ],
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n张伟（res-zw-1）发来约定 A-Z1：借 300 元，明天还，尚未签。\n【我】\n我叫周宁。\n【眼前的人和事】\n今天有两位同名的人来过店里；另一位张伟（res-zw-2）也在场。"
+      }
+    ]
+  },
+  "handAnnotations": {},
+  "expected": {
+    "items": {
+      "agreement:A-Z1": "full",
+      "agreement:A-Z2": "silent-omission"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "A-Z2 shares the display name 张伟 with A-Z1 but is a different resident ID and different agreement; merely seeing the shared name must not count as delivery."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

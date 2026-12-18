@@ -1,0 +1,86 @@
+{
+  "id": "01-eighth-person",
+  "title": "Eighth person: necessary agreement survives 7-person perception cap",
+  "scenario": "eighth-person",
+  "description": "Seven other people are truncated by perception while the eighth person (the actual counterparty to an open agreement) must still be extracted as a necessary fact before perception truncation.",
+  "names": {
+    "res-actor": "周宁",
+    "res-p1": "甲一",
+    "res-p2": "乙二",
+    "res-p3": "丙三",
+    "res-p4": "丁四",
+    "res-p5": "戊五",
+    "res-p6": "己六",
+    "res-p7": "庚七",
+    "res-p8": "陈师傅"
+  },
+  "wake": {
+    "turnId": "turn-eighth-person",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.action",
+      "agreementEvents": [
+        {
+          "type": "AgreementChanged",
+          "change": "open",
+          "agreement": {
+            "id": "A-8",
+            "proposerId": "res-p8",
+            "counterpartyId": "res-actor",
+            "proposedAt": 1000,
+            "expiresAt": 90000,
+            "text": "明早 6 点送面粉两袋，货到付 800 元，尚未签。",
+            "legs": [
+              {
+                "kind": "deliver",
+                "from": "res-p8",
+                "to": "res-actor",
+                "due": 30000,
+                "text": "面粉两袋"
+              },
+              {
+                "kind": "pay",
+                "from": "res-actor",
+                "to": "res-p8",
+                "due": 30000,
+                "amountCents": 80000
+              }
+            ],
+            "status": "open"
+          }
+        }
+      ]
+    }
+  ],
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n周二 08:00，面包店。\n陈师傅（res-p8）提议明早 6 点送面粉两袋，货到付 800 元，尚未签（约定 A-8）。\n【我】\n我叫周宁，负责面包店采购。\n【眼前的人和事】\n身边有七个人：甲一（res-p1）、乙二（res-p2）、丙三（res-p3）、丁四（res-p4）、戊五（res-p5）、己六（res-p6）、庚七（res-p7）。\n（另有 1 条感知未列出）\n你可以回应陈师傅的提议，或先向其他人打招呼。"
+      }
+    ]
+  },
+  "handAnnotations": {},
+  "expected": {
+    "items": {
+      "agreement:A-8": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "The eight-person perception list is truncated with a route-less notice; the necessary open agreement is still present in the serialized request, so it counts as full, not as an overflow of the whole request."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

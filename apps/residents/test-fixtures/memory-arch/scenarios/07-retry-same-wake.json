@@ -1,0 +1,85 @@
+{
+  "id": "07-retry-same-wake",
+  "title": "Retry within the same wake is audited once for denominators",
+  "scenario": "retry-same-wake",
+  "names": {
+    "res-actor": "周宁",
+    "res-other": "陈师傅"
+  },
+  "wake": {
+    "turnId": "turn-retry",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.action",
+      "agreementEvents": [
+        {
+          "type": "AgreementChanged",
+          "change": "open",
+          "agreement": {
+            "id": "A-R",
+            "proposerId": "res-other",
+            "counterpartyId": "res-actor",
+            "proposedAt": 1000,
+            "expiresAt": 90000,
+            "text": "明早送面粉两袋，货到付 800 元。",
+            "legs": [
+              {
+                "kind": "deliver",
+                "from": "res-other",
+                "to": "res-actor",
+                "due": 30000
+              }
+            ],
+            "status": "open"
+          }
+        }
+      ]
+    }
+  ],
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n陈师傅（res-other）发来约定 A-R：明早送面粉两袋，货到付 800 元，尚未签。\n【我】\n我叫周宁。\n【眼前的人和事】\n你可以回应或拒绝。"
+      }
+    ]
+  },
+  "retries": [
+    {
+      "requestId": "turn-retry-attempt-2",
+      "messages": [
+        {
+          "role": "system",
+          "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+        },
+        {
+          "role": "user",
+          "content": "【此刻有关的事实】\n陈师傅（res-other）发来约定 A-R：明早送面粉两袋，货到付 800 元，尚未签。\n【我】\n我叫周宁。\n【眼前的人和事】\n你可以回应或拒绝。"
+        }
+      ]
+    }
+  ],
+  "handAnnotations": {},
+  "expected": {
+    "items": {
+      "agreement:A-R": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "The same wake has two serialized attempts; the primary denominator counts one wake, while both attempts must classify the item identically and contain no leaks."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

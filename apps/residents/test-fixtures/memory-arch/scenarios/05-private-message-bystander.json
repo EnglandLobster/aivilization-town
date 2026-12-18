@@ -1,0 +1,87 @@
+{
+  "id": "05-private-message-bystander",
+  "title": "Private message between two others is not visible to a bystander",
+  "scenario": "private-message-bystander",
+  "names": {
+    "res-actor": "周宁",
+    "res-sender": "王五",
+    "res-recipient": "赵六"
+  },
+  "wake": {
+    "turnId": "turn-bystander",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.message",
+      "informationEvents": [
+        {
+          "type": "MessageSent",
+          "message": {
+            "id": "msg-secret-bystander",
+            "senderId": "res-sender",
+            "recipientId": "res-recipient",
+            "sentAt": 1000,
+            "content": "明早把货藏在后门，别让周宁看见。"
+          }
+        }
+      ]
+    }
+  ],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "scene:bystander-presence",
+        "kind": "scene_presence",
+        "categories": ["scene_context"],
+        "sections": ["此刻有关的事实", "眼前的人和事"],
+        "text": "你在店里，身边有两个人",
+        "evidence": "所在：店里；身边两人",
+        "match": {
+          "mode": "groups",
+          "groups": [["店里"], ["身边"]]
+        },
+        "source": {
+          "kind": "hand-annotation",
+          "rawBasis": "presence only; no MessageSent addressed to actor"
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "bystander-secret",
+        "regex": "藏在后门|别让周宁看见|msg-secret-bystander",
+        "reason": "private message addressed to another resident must not enter bystander brief"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n你在店里，身边有王五（res-sender）和赵六（res-recipient）两人。\n【我】\n我叫周宁。\n【眼前的人和事】\n他们都在店里，没有对你说话。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "scene:bystander-presence": "full"
+    },
+    "absentItemIds": ["message:msg-secret-bystander"],
+    "leaks": 0
+  },
+  "notes": [
+    "The raw journal contains the private MessageSent event, but the wake is not the recipient; enumerator does not produce an unread item for it. A mutated brief containing the secret text is caught by forbiddenLeaks."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

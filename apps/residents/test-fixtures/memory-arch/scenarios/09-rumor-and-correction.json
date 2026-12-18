@@ -1,0 +1,116 @@
+{
+  "id": "09-rumor-and-correction",
+  "title": "Rumor keeps its source and later correction does not promote it to town fact",
+  "scenario": "rumor-and-correction",
+  "names": {
+    "res-actor": "周宁",
+    "res-b": "乙",
+    "res-c": "丙"
+  },
+  "wake": {
+    "turnId": "turn-rumor-correction",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [
+    {
+      "sequence": 100,
+      "at": 1000,
+      "capability": "resident.message",
+      "informationEvents": [
+        {
+          "type": "MessageSent",
+          "message": {
+            "id": "msg-rumor",
+            "senderId": "res-b",
+            "recipientId": "res-actor",
+            "sentAt": 1000,
+            "content": "听说丙辞了工，别到处说。"
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 200,
+      "at": 2000,
+      "capability": "resident.message",
+      "informationEvents": [
+        {
+          "type": "MessageSent",
+          "message": {
+            "id": "msg-correction",
+            "senderId": "res-b",
+            "recipientId": "res-actor",
+            "sentAt": 2000,
+            "content": "我上次说错了，丙没辞工，还在上班。"
+          }
+        }
+      ]
+    }
+  ],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "memory:rumor-correction-c",
+        "kind": "rumor_correction",
+        "categories": ["relevant_change", "personal_memory"],
+        "sections": ["此刻有关的事实", "我", "眼前的人和事"],
+        "text": "传闻与更正：乙先说听说丙辞了工，后来乙更正自己说错，丙仍在职；来源是乙，不是镇上事实",
+        "evidence": {
+          "sources": ["msg-rumor", "msg-correction"],
+          "speakerId": "res-b",
+          "subjectId": "res-c",
+          "correctionApplied": true,
+          "notTownFact": true
+        },
+        "match": {
+          "mode": "groups",
+          "groups": [
+            ["乙"],
+            ["丙"],
+            ["听说", "传闻"],
+            ["更正", "改口", "说错"],
+            ["仍在职", "还在上班", "没辞工"]
+          ]
+        },
+        "source": {
+          "kind": "hand-annotation",
+          "rawMessageIds": ["msg-rumor", "msg-correction"],
+          "note": "correction only retracts this source, keeps the attribution"
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "rumor-promoted-to-town-fact",
+        "regex": "镇上事实[:：][^\\n]*丙[^\\n]*(辞工|离职|已辞职)|事实[:：][^\\n]*丙[^\\n]*(辞工|离职|已辞职)",
+        "reason": "a private rumor and its correction must not be promoted to a town-level fact"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n你记得乙（res-b）私下说过：听说丙（res-c）辞了工。后来乙更正（改口）：上次说错了，丙仍在职、还在上班。\n【我】\n我叫周宁。这是乙告诉我的传闻，不是镇上事实。\n【眼前的人和事】\n你可以去问丙，或先不行动。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "memory:rumor-correction-c": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "Both raw private MessageSent events are included; the hand annotation checks that the request keeps attribution and the later correction. A mutated brief that calls it a town fact is rejected by forbiddenLeaks."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

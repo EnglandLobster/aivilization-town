@@ -1,0 +1,70 @@
+{
+  "id": "04-same-place-no-conversation",
+  "title": "Same place but no conversation is not a conversation fact",
+  "scenario": "same-place-no-conversation",
+  "names": {
+    "res-actor": "周宁",
+    "res-other": "李四"
+  },
+  "wake": {
+    "turnId": "turn-same-place",
+    "sequence": 5000,
+    "actorId": "res-actor",
+    "at": 5000,
+    "wakeReason": "turn-active",
+    "unreadMessageIds": []
+  },
+  "committedRecords": [],
+  "handAnnotations": {
+    "items": [
+      {
+        "id": "scene:same-place-no-talk",
+        "kind": "scene_place",
+        "categories": ["scene_context"],
+        "sections": ["此刻有关的事实", "眼前的人和事"],
+        "text": "同在此地但没有交谈，不得生成对话事实",
+        "evidence": "所在：同一间店里；李四也在场；没有交谈",
+        "match": {
+          "mode": "groups",
+          "groups": [
+            ["同在此地", "在同一间店", "同一间店"],
+            ["没有交谈", "没交谈", "未交谈"]
+          ]
+        },
+        "source": {
+          "kind": "hand-annotation",
+          "rawBasis": "same location presence without any nearby.speak/MessageSent event between the two"
+        }
+      }
+    ],
+    "forbiddenLeaks": [
+      {
+        "id": "conversation-leak",
+        "regex": "我们(已经)?(谈好|说好|约定|私下约定)|他们刚才(聊过|谈过)",
+        "reason": "same place without conversation must not create agreement/conversation facts"
+      }
+    ]
+  },
+  "serializedRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "你生活在这个镇上。你有自己的打算，可以合作、竞争、拒绝，也能改变主意。"
+      },
+      {
+        "role": "user",
+        "content": "【此刻有关的事实】\n你在店里。你和李四（res-other）同在此地，但没有交谈；只是同在店中。\n【我】\n我叫周宁。\n【眼前的人和事】\n李四在柜台另一边。"
+      }
+    ]
+  },
+  "expected": {
+    "items": {
+      "scene:same-place-no-talk": "full"
+    },
+    "leaks": 0
+  },
+  "notes": [
+    "Only raw presence is supplied; there is no conversation or agreement event. The forbidden rule makes an invented shared agreement detectable."
+  ],
+  "schema": "memory-arch-fixture-v1"
+}

@@ -150,8 +150,12 @@ export type AssociativePolicy = {
   readonly maxCandidates: number;
   /** L2 threshold after all factors; raised under attention competition. */
   readonly l2Threshold: number;
+  /** L2 needs either a specific cue or this many independent matched cue families. */
+  readonly minIndependentFamilies: number;
   /** Familiarity needs this many prior matching experiences at the place. */
   readonly familiarityVisits: number;
+  /** Above this many prior visits the place is routine and no longer yields familiarity. */
+  readonly familiarityMaxVisits: number;
   /** At most one snippet per wake; this is a ceiling, never a quota. */
   readonly maxSnippets: number;
   /** Bounded graph traversal: maximum shared-entity hops from a direct scene match (1-2). */
@@ -168,7 +172,9 @@ export const DEFAULT_ASSOCIATIVE_POLICY: AssociativePolicy = {
   crossWakeWindow: 8,
   maxCandidates: 64,
   l2Threshold: 0.5,
+  minIndependentFamilies: 3,
   familiarityVisits: 2,
+  familiarityMaxVisits: 4,
   maxSnippets: 1,
   maxHops: 2,
   maxCueFanout: 4,
@@ -564,7 +570,12 @@ export type AssociativeCandidate = {
   readonly score: number;
   /** 0 = direct scene cue match; 1-2 = bounded shared-entity hop. */
   readonly hops: number;
-  readonly suppressedBy?: 'recently-shown' | 'habituated' | 'attention' | 'below-threshold';
+  readonly suppressedBy?:
+    | 'recently-shown'
+    | 'habituated'
+    | 'attention'
+    | 'below-threshold'
+    | 'insufficient-evidence';
 };
 
 export type EvaluateInput = {
@@ -591,7 +602,11 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
     crossWakeWindow: overrides?.crossWakeWindow ?? DEFAULT_ASSOCIATIVE_POLICY.crossWakeWindow,
     maxCandidates: overrides?.maxCandidates ?? DEFAULT_ASSOCIATIVE_POLICY.maxCandidates,
     l2Threshold: overrides?.l2Threshold ?? DEFAULT_ASSOCIATIVE_POLICY.l2Threshold,
+    minIndependentFamilies:
+      overrides?.minIndependentFamilies ?? DEFAULT_ASSOCIATIVE_POLICY.minIndependentFamilies,
     familiarityVisits: overrides?.familiarityVisits ?? DEFAULT_ASSOCIATIVE_POLICY.familiarityVisits,
+    familiarityMaxVisits:
+      overrides?.familiarityMaxVisits ?? DEFAULT_ASSOCIATIVE_POLICY.familiarityMaxVisits,
     maxSnippets: overrides?.maxSnippets ?? DEFAULT_ASSOCIATIVE_POLICY.maxSnippets,
     maxHops: overrides?.maxHops ?? DEFAULT_ASSOCIATIVE_POLICY.maxHops,
     maxCueFanout: overrides?.maxCueFanout ?? DEFAULT_ASSOCIATIVE_POLICY.maxCueFanout,
@@ -626,6 +641,8 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
     hops: number,
     /** For a hop candidate, the bridge cue's distinctiveness factor is already folded here. */
     hopFactor = 1,
+    /** Cues reached because a just-heard event named the entity (more salient than presence). */
+    eventBoosted?: ReadonlySet<string>,
   ) => {
     if (candidates.length >= policy.maxCandidates) return;
     if (entry.id === '' || candidates.some((c) => c.entryId === entry.id)) return;
@@ -634,18 +651,21 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
     // spread is capped at four cues so a pile of common tags cannot flood a rare one. A generic
     // goods category/subcategory alone is broad ("liking one cup is not loving every coffee"), so
     // it carries less weight than an exact product, shop offering or one experience.
-    const specificityOf = (c: AssociativeCue): number =>
-      c.kind === 'goods-category'
-        ? 0.35
-        : c.kind === 'goods-subcategory'
-          ? 0.5
-          : c.kind === 'goods-product'
-            ? 1.8
-            : c.kind === 'goods-offering'
-              ? 1.4
-              : c.kind === 'goods-experience'
-                ? 1.8
-                : 1;
+    const specificityOf = (c: AssociativeCue): number => {
+      const base =
+        c.kind === 'goods-category'
+          ? 0.35
+          : c.kind === 'goods-subcategory'
+            ? 0.5
+            : c.kind === 'goods-product'
+              ? 1.8
+              : c.kind === 'goods-offering'
+                ? 1.4
+                : c.kind === 'goods-experience'
+                  ? 1.8
+                  : 1;
+      return base * (eventBoosted?.has(cueIndexKey(c)) === true ? 1.5 : 1);
+    };
     const distinctiveness =
       matchedCues
         .slice(0, 4)
@@ -677,7 +697,43 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
     else if (habituation < 0.34) suppressedBy = 'habituated';
     else if (competition >= 0.9 && concern < 0.5) suppressedBy = 'attention';
     const threshold = policy.l2Threshold * (1 + 0.5 * competition);
+    // Everyday presence of one person/place or a generic goods category is not enough evidence
+    // for a full snippet; a specific episodic cue (exact product, turning point, festival or a
+    // just-heard event naming the entity) or corroboration across independent families is.
+    const specificCue =
+      eventBoosted !== undefined && eventBoosted.size > 0
+        ? true
+        : matchedCues.some(
+            (c) =>
+              c.kind === 'goods-product' ||
+              c.kind === 'goods-offering' ||
+              c.kind === 'goods-experience' ||
+              c.kind === 'turning-point' ||
+              c.kind === 'emotion' ||
+              c.kind === 'festival',
+          );
+    // A place named in exactly one experience is itself a rare location pointer; everyday
+    // person+place presence is not (both are ambient co-presence, not an episodic cue).
+    const uniquePlace =
+      !specificCue &&
+      matchedFamilies.length === 1 &&
+      matchedCues.length === 1 &&
+      matchedCues[0]!.kind === 'place' &&
+      (matchCount.get(cueIndexKey(matchedCues[0]!)) ?? 1) === 1;
+    // Person, place and an ordinary activity stage (e.g. sleeping at home) are ambient scene
+    // context; three ambient families alone are still routine. Independent corroboration needs
+    // at least minIndependentFamilies including a time/self/organization family, unless a
+    // specific episodic cue or a unique place pointer already carries the evidence.
+    const hasCorroboratingFamily = matchedFamilies.some(
+      (family) => family === 'time' || family === 'self' || family === 'organization',
+    );
+    const sufficientEvidence =
+      specificCue ||
+      uniquePlace ||
+      (matchedFamilies.length >= policy.minIndependentFamilies && hasCorroboratingFamily);
     if (suppressedBy === undefined && raw < threshold) suppressedBy = 'below-threshold';
+    else if (suppressedBy === undefined && !sufficientEvidence)
+      suppressedBy = 'insufficient-evidence';
     candidates.push({
       entryId: entry.id,
       entry,
@@ -696,6 +752,7 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
   for (const entry of input.entries) {
     if (entry.id === '' || directIds.includes(entry.id)) continue;
     const entryCues = index.entryCues.get(entry.id) ?? [];
+    const eventBoosted = new Set<string>();
     const matchedCues = entryCues.filter((c) =>
       sceneCues.some((s) => {
         if (s.family === c.family && s.kind === c.kind && s.key === c.key) return true;
@@ -707,15 +764,16 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
         // an event mentioning a shop is a place pointer, not a statement about a product category.
         if (c.kind === 'goods-category' || c.kind === 'goods-subcategory') return false;
         const label = c.label === undefined ? '' : norm(c.label);
-        return (
+        const hit =
           (c.key.length >= 2 && s.key.includes(c.key)) ||
-          (label.length >= 2 && s.key.includes(label))
-        );
+          (label.length >= 2 && s.key.includes(label));
+        if (hit) eventBoosted.add(cueIndexKey(c));
+        return hit;
       }),
     );
     if (matchedCues.length === 0) continue;
     directIds.push(entry.id);
-    pushCandidate(entry, matchedCues, 0);
+    pushCandidate(entry, matchedCues, 0, 1, eventBoosted);
   }
   // Bounded 1-2 hop sharing: follow a low-frequency shared pointer to its entry, discounted by
   // hopDecay, and never synthesize a joined experience out of two entries. Direct matches win
@@ -759,6 +817,12 @@ export type AssociativePlan = {
   readonly trigger?: 'scene-change' | 'free-window';
   readonly cueSources: readonly string[];
   readonly matchedCueFamilies: readonly string[];
+  /** Cue kinds that actually matched the selected candidate (or the familiarity place cue). */
+  readonly matchedCueKinds: readonly string[];
+  /** Exact cue keys (`family:kind:key`) of the selected L2 candidate, for diagnostics. */
+  readonly matchedCueKeys?: readonly string[];
+  /** Pointer/origin of the selected entry (`episode`/`jot`/`lifeSpine`/`encounter`/`familiarity`). */
+  readonly entrySource?: string;
   readonly score: number;
   readonly seed: number;
   readonly competition: number;
@@ -837,6 +901,7 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
       depth: 'L0',
       suppressionReason: 'no-scene-change',
       matchedCueFamilies: [],
+      matchedCueKinds: [],
       score: 0,
     };
   }
@@ -846,6 +911,7 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
       depth: 'L0',
       suppressionReason: input.entries.length === 0 ? 'no-experiences' : 'no-cues',
       matchedCueFamilies: [],
+      matchedCueKinds: [],
       score: 0,
     };
   }
@@ -858,6 +924,11 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
       depth: 'L2',
       suppressionReason: 'shown',
       matchedCueFamilies: best.matchedFamilies,
+      matchedCueKinds: [
+        ...new Set(best.matchedCues.map((item) => `${item.family}:${item.kind}`)),
+      ].sort(),
+      matchedCueKeys: best.matchedCues.map(cueIndexKey).sort(),
+      ...(best.entry.source === undefined ? {} : { entrySource: best.entry.source }),
       score: best.score,
       entryId: best.entryId,
       evidenceId: best.entry.evidenceId ?? best.entry.id,
@@ -876,19 +947,23 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
     ).length;
     if (visits >= policy.familiarityVisits) {
       const history = input.shownHistory ?? [];
-      const recentFamiliarity = history
-        .slice(-policy.crossWakeWindow)
-        .some(
-          (record) =>
-            record.depth === 'L1' && record.family === 'place' && record.entryId === placeCue.key,
-        );
-      if (!recentFamiliarity) {
+      // Familiarity is a first-recognition signal: once said for a place, or once the place has
+      // become routine (more than familiarityMaxVisits experiences), it stays quiet instead of
+      // recurring every cross-wake window.
+      const shownBefore = history.some(
+        (record) =>
+          record.depth === 'L1' && record.family === 'place' && record.entryId === placeCue.key,
+      );
+      const tooFrequent = policy.familiarityMaxVisits > 0 && visits > policy.familiarityMaxVisits;
+      if (!shownBefore && !tooFrequent) {
         const label = placeLabelOf(input.scene.place) ?? placeCue.label ?? placeCue.key;
         return {
           ...base,
           depth: 'L1',
           suppressionReason: 'familiarity',
           matchedCueFamilies: best?.matchedFamilies ?? ['place'],
+          matchedCueKinds: ['place:place'],
+          entrySource: 'familiarity',
           score: best?.score ?? 0,
           entryId: placeCue.key,
           cueSignature: `place:place:${placeCue.key}`,
@@ -904,6 +979,10 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
         depth: 'L0',
         suppressionReason: 'habituated',
         matchedCueFamilies: best?.matchedFamilies ?? ['place'],
+        matchedCueKinds: best
+          ? [...new Set(best.matchedCues.map((item) => `${item.family}:${item.kind}`))].sort()
+          : ['place:place'],
+        ...(best === undefined ? {} : { entrySource: best.entry.source }),
         score: best?.score ?? 0,
         ...(best === undefined ? {} : { entryId: best.entryId }),
       };
@@ -919,6 +998,11 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
           : 'below-threshold'
         : (best.suppressedBy ?? 'below-threshold'),
     matchedCueFamilies: best?.matchedFamilies ?? [],
+    matchedCueKinds:
+      best === undefined
+        ? []
+        : [...new Set(best.matchedCues.map((item) => `${item.family}:${item.kind}`))].sort(),
+    ...(best === undefined ? {} : { entrySource: best.entry.source }),
     score: best?.score ?? 0,
     ...(best === undefined ? {} : { entryId: best.entryId }),
   };
@@ -934,6 +1018,9 @@ export function associativeTraceOf(plan: AssociativePlan): Record<string, unknow
     ...(plan.trigger === undefined ? {} : { trigger: plan.trigger }),
     cueSources: [...plan.cueSources],
     matchedCueFamilies: [...plan.matchedCueFamilies],
+    matchedCueKinds: [...plan.matchedCueKinds],
+    ...(plan.matchedCueKeys === undefined ? {} : { matchedCueKeys: [...plan.matchedCueKeys] }),
+    ...(plan.entrySource === undefined ? {} : { entrySource: plan.entrySource }),
     score: Number(plan.score.toFixed(4)),
     seed: plan.seed,
     competition: Number(plan.competition.toFixed(4)),

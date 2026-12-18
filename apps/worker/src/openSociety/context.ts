@@ -229,14 +229,22 @@ export function buildAssociativeRecallContext(
   // A just-heard item (message, appointment, business/other notice) can name a place, person or
   // product; that name is a shared-entity cue, never a combined narrative.
   const eventText = items
-    .filter(
-      (item) =>
+    .filter((item) => {
+      const text = item.text.trim();
+      // Same baseline distinction as attentionCompetitionOf: the always-present household
+      // membership ("家里：...") and rolling earnings ("收入：...") rows are background facts,
+      // not a just-heard event that should put names into the scene event text every wake.
+      if (item.kind === 'family' && text.startsWith('家里：') && !text.includes('待你回应'))
+        return false;
+      if (item.kind === 'business' && text.startsWith('收入：')) return false;
+      return (
         item.kind === 'message' ||
         item.kind === 'appointment' ||
         item.kind === 'business' ||
         item.kind === 'family' ||
-        item.kind === 'other',
-    )
+        item.kind === 'other'
+      );
+    })
     .map((item) => item.text.trim())
     .filter((text) => text !== '')
     .join('；');

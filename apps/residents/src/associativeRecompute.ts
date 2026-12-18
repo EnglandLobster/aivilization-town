@@ -40,6 +40,29 @@ import {
 
 export const ASSOCIATIVE_RECOMPUTE_VERSION = 'associative-recompute-v1';
 
+export type AssociativeDayMetrics = {
+  readonly day: number;
+  readonly wakes: number;
+  readonly l0: number;
+  readonly l1: number;
+  readonly l2: number;
+  readonly shownRate: number;
+  readonly l1Rate: number;
+  readonly l2Rate: number;
+  readonly busyWakes: number;
+  readonly busyShownRate: number;
+  readonly looseWakes: number;
+  readonly looseShownRate: number;
+  readonly middleWakes: number;
+  readonly middleShownRate: number;
+};
+
+export type AssociativeShownCueCount = {
+  readonly l1: number;
+  readonly l2: number;
+  readonly total: number;
+};
+
 export type AssociativeRecomputeOptions = {
   readonly archiveRoot: string;
   /** Wording variant to measure; `facts` is the default. */
@@ -71,6 +94,27 @@ export type AssociativeRecomputeResult = {
   readonly duplicateShownRate: number;
   readonly cueSourceCounts: Readonly<Record<string, number>>;
   readonly matchedCueFamilyCounts: Readonly<Record<string, number>>;
+  /** Shown-only breakdown by matched cue kind (`family:kind`), e.g. `place:place`. */
+  readonly shownByCueKind: Readonly<Record<string, AssociativeShownCueCount>>;
+  /** Shown-only breakdown by the entry pointer that surfaced (episode/jot/lifeSpine/encounter or familiarity-place). */
+  readonly shownByEntrySource: Readonly<Record<string, AssociativeShownCueCount>>;
+  /** Most frequent shown cue values (`family:kind:key`), for spotting high-frequency places/people/goods. */
+  readonly topShownCueValues: readonly {
+    readonly cue: string;
+    readonly l1: number;
+    readonly l2: number;
+    readonly total: number;
+  }[];
+  /** Wakes grouped by the plan's suppression/result reason. */
+  readonly suppressionReasonCounts: Readonly<Record<string, number>>;
+  /** L1 familiarity shown, grouped by prior visit count (`visits`), to find frequent-place L1. */
+  readonly familiarityVisitsCounts: Readonly<Record<string, number>>;
+  /** L2 shown, grouped by score band, to tune the threshold with data rather than a guess. */
+  readonly l2ScoreBuckets: Readonly<Record<string, number>>;
+  /** L2 shown, grouped by the sorted set of matched cue kinds (`place:place+person:person`). */
+  readonly l2CueKindCombos: Readonly<Record<string, number>>;
+  /** Per-day wakes, depth mix, overall/busy/loose show rates (archive day label). */
+  readonly perDay: readonly AssociativeDayMetrics[];
   readonly busyWakes: number;
   readonly busyShownRate: number;
   readonly looseWakes: number;
@@ -189,6 +233,18 @@ function renderRecomputeReport(result: Omit<AssociativeRecomputeResult, 'reportM
   lines.push(
     `- 重复：跨醒窗口内重播已示片段=${result.repeatWithinWindow}（重复率 ${fmt(result.repeatRate)}）；历史上重复出现同一片段=${result.duplicateShownRate === 0 ? 0 : fmt(result.duplicateShownRate)}。`,
   );
+  if (result.perDay.length > 0) {
+    lines.push('');
+    lines.push('### 按天出现率');
+    lines.push('');
+    lines.push('| 天 | 醒来 | L0 | L1 | L2 | 出现率 | L2率 | 忙时出现率 | 宽松出现率 |');
+    lines.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    for (const day of result.perDay) {
+      lines.push(
+        `| ${day.day} | ${day.wakes} | ${day.l0} | ${day.l1} | ${day.l2} | ${fmt(day.shownRate)} | ${fmt(day.l2Rate)} | ${day.busyWakes === 0 ? '—' : fmt(day.busyShownRate)} | ${day.looseWakes === 0 ? '—' : fmt(day.looseShownRate)} |`,
+      );
+    }
+  }
   lines.push('');
   lines.push('## 线索来源分布');
   lines.push('');
@@ -202,7 +258,58 @@ function renderRecomputeReport(result: Omit<AssociativeRecomputeResult, 'reportM
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
   );
   lines.push(
-    `- 浮现/熟悉感匹配到的线索族：${matched.length === 0 ? '（无）' : matched.map(([key, count]) => `${key}×${count}`).join('、')}`,
+    `- 出现候选的线索族（含被抑制候选）：${matched.length === 0 ? '（无）' : matched.map(([key, count]) => `${key}×${count}`).join('、')}`,
+  );
+  lines.push('');
+  lines.push('### 实际出现（L1/L2）的线索入口与条目来源');
+  lines.push('');
+  const shownKinds = Object.entries(result.shownByCueKind).sort(
+    (a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]),
+  );
+  lines.push(
+    `- 按线索类型拆（同一条可命中多个线索）：${shownKinds.length === 0 ? '（无）' : shownKinds.map(([key, c]) => `${key}总${c.total}（L1 ${c.l1} / L2 ${c.l2}）`).join('、')}`,
+  );
+  const shownSources = Object.entries(result.shownByEntrySource).sort(
+    (a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]),
+  );
+  lines.push(
+    `- 按入口条目拆：${shownSources.length === 0 ? '（无）' : shownSources.map(([key, c]) => `${key}总${c.total}（L1 ${c.l1} / L2 ${c.l2}）`).join('、')}`,
+  );
+  if (result.topShownCueValues.length > 0) {
+    lines.push(
+      `- 高频出现线索值（前 ${result.topShownCueValues.length}）：${result.topShownCueValues.map((entry) => `${entry.cue}×${entry.total}（L1 ${entry.l1} / L2 ${entry.l2}）`).join('、')}`,
+    );
+  }
+  const suppressed = Object.entries(result.suppressionReasonCounts).sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+  );
+  lines.push(
+    `- 抑制/结果原因：${suppressed.length === 0 ? '（无）' : suppressed.map(([key, count]) => `${key}×${count}`).join('、')}`,
+  );
+  const visitBuckets = Object.entries(result.familiarityVisitsCounts).sort(
+    (a, b) => Number(a[0]) - Number(b[0]) || a[0].localeCompare(b[0], 'en'),
+  );
+  lines.push(
+    `- L1 熟悉感出现时的历史到访条数：${visitBuckets.length === 0 ? '（无）' : visitBuckets.map(([key, count]) => `${key}次×${count}`).join('、')}`,
+  );
+  const l2Scores = Object.entries(result.l2ScoreBuckets).sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'),
+  );
+  lines.push(
+    `- L2 片段分数分布：${l2Scores.length === 0 ? '（无）' : l2Scores.map(([key, count]) => `${key}×${count}`).join('、')}`,
+  );
+  const combos = Object.entries(result.l2CueKindCombos).sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'),
+  );
+  lines.push(
+    `- L2 匹配线索组合（前 15）：${
+      combos.length === 0
+        ? '（无）'
+        : combos
+            .slice(0, 15)
+            .map(([key, count]) => `${key}×${count}`)
+            .join('、')
+    }`,
   );
   lines.push('');
   lines.push('## 忙闲差别（沿用现有感知注意力竞争值）');
@@ -301,8 +408,40 @@ export function recomputeAssociativeRecall(
   let duplicateShownCount = 0;
   const cueSourceCounts: Record<string, number> = {};
   const matchedCueFamilyCounts: Record<string, number> = {};
+  const shownByCueKind: Record<string, { l1: number; l2: number; total: number }> = {};
+  const shownByEntrySource: Record<string, { l1: number; l2: number; total: number }> = {};
+  const shownCueValueCounts: Record<string, { l1: number; l2: number; total: number }> = {};
+  const suppressionReasonCounts: Record<string, number> = {};
+  const familiarityVisitsCounts: Record<string, number> = {};
+  const l2ScoreBuckets: Record<string, number> = {};
+  const l2CueKindCombos: Record<string, number> = {};
+  type MutableDay = {
+    day: number;
+    wakes: number;
+    l0: number;
+    l1: number;
+    l2: number;
+    busyWakes: number;
+    busyShown: number;
+    looseWakes: number;
+    looseShown: number;
+    middleWakes: number;
+    middleShown: number;
+  };
+  const perDayMap = new Map<number, MutableDay>();
   const groupWakes = { busy: 0, loose: 0, middle: 0 };
   const groupShown = { busy: 0, loose: 0, middle: 0 };
+  const bumpShown = (
+    counts: Record<string, { l1: number; l2: number; total: number }>,
+    key: string,
+    depth: string,
+  ) => {
+    const current = counts[key] ?? { l1: 0, l2: 0, total: 0 };
+    if (depth === 'L1') current.l1++;
+    else if (depth === 'L2') current.l2++;
+    current.total++;
+    counts[key] = current;
+  };
   let necessaryInfoMisses = 0;
   let crossResidentLeaks = 0;
   let wakeCharsAddedTotal = 0;
@@ -437,16 +576,95 @@ export function recomputeAssociativeRecall(
           else if (depth === 'L1') l1++;
           else if (depth === 'L2') l2++;
           const shown = depth === 'L1' || depth === 'L2';
-          if (shown) {
-            shownWakes++;
-            const group = stageGroup(
-              typeof trace.competition === 'number' ? trace.competition : 0.45,
-            );
-            groupShown[group]++;
-          }
           const group = stageGroup(
             typeof trace.competition === 'number' ? trace.competition : 0.45,
           );
+          const dayKey = sample.day;
+          const day =
+            perDayMap.get(dayKey) ??
+            ({
+              day: dayKey,
+              wakes: 0,
+              l0: 0,
+              l1: 0,
+              l2: 0,
+              busyWakes: 0,
+              busyShown: 0,
+              looseWakes: 0,
+              looseShown: 0,
+              middleWakes: 0,
+              middleShown: 0,
+            } satisfies MutableDay);
+          day.wakes++;
+          if (depth === 'L0') day.l0++;
+          else if (depth === 'L1') day.l1++;
+          else if (depth === 'L2') day.l2++;
+          if (group === 'busy') {
+            day.busyWakes++;
+            if (shown) day.busyShown++;
+          } else if (group === 'loose') {
+            day.looseWakes++;
+            if (shown) day.looseShown++;
+          } else {
+            day.middleWakes++;
+            if (shown) day.middleShown++;
+          }
+          perDayMap.set(dayKey, day);
+          const suppressionReason =
+            typeof trace.suppressionReason === 'string' ? trace.suppressionReason : 'unknown';
+          suppressionReasonCounts[suppressionReason] =
+            (suppressionReasonCounts[suppressionReason] ?? 0) + 1;
+          if (shown) {
+            shownWakes++;
+            groupShown[group]++;
+            if (Array.isArray(trace.matchedCueKinds)) {
+              for (const cueKind of trace.matchedCueKinds)
+                if (typeof cueKind === 'string' && cueKind !== '')
+                  bumpShown(shownByCueKind, cueKind, depth);
+            }
+            if (typeof trace.entrySource === 'string' && trace.entrySource !== '')
+              bumpShown(shownByEntrySource, trace.entrySource, depth);
+            if (Array.isArray(trace.matchedCueKeys)) {
+              for (const key of trace.matchedCueKeys)
+                if (typeof key === 'string' && key !== '')
+                  bumpShown(shownCueValueCounts, key, depth);
+            } else if (typeof trace.cueSignature === 'string') {
+              // Legacy traces without matchedCueKeys: familiarity signatures have no `|` inside
+              // a key, but a goods-offering key can, so this fallback is only for old records.
+              for (const key of trace.cueSignature.split('|'))
+                if (key !== '') bumpShown(shownCueValueCounts, key, depth);
+            }
+            if (depth === 'L1' && isObject(trace.familiarity)) {
+              const visits = trace.familiarity.visits;
+              if (typeof visits === 'number') {
+                const key = String(visits);
+                familiarityVisitsCounts[key] = (familiarityVisitsCounts[key] ?? 0) + 1;
+              }
+            }
+            if (depth === 'L2') {
+              const score = typeof trace.score === 'number' ? trace.score : 0;
+              const band =
+                score < 0.5
+                  ? '<0.5'
+                  : score < 0.75
+                    ? '0.5-0.75'
+                    : score < 1
+                      ? '0.75-1'
+                      : score < 1.5
+                        ? '1-1.5'
+                        : score < 2
+                          ? '1.5-2'
+                          : '2+';
+              l2ScoreBuckets[band] = (l2ScoreBuckets[band] ?? 0) + 1;
+              if (Array.isArray(trace.matchedCueKinds)) {
+                const combo = trace.matchedCueKinds
+                  .filter((kind): kind is string => typeof kind === 'string')
+                  .sort()
+                  .join('+');
+                l2CueKindCombos[combo] = (l2CueKindCombos[combo] ?? 0) + 1;
+              }
+            }
+          }
           groupWakes[group]++;
           if (Array.isArray(trace.cueSources))
             for (const cue of trace.cueSources)
@@ -523,6 +741,33 @@ export function recomputeAssociativeRecall(
   const duplicateShownRate = percent(duplicateShownCount, shownCount);
   const fixedPrefixBytesAdded =
     Buffer.byteLength(promptOnSerialized) - Buffer.byteLength(promptOffSerialized);
+  const topShownCueValues = Object.entries(shownCueValueCounts)
+    .map(([cue, count]) => ({
+      cue,
+      l1: count.l1,
+      l2: count.l2,
+      total: count.total,
+    }))
+    .sort((a, b) => b.total - a.total || a.cue.localeCompare(b.cue, 'en'))
+    .slice(0, 25);
+  const perDay: AssociativeDayMetrics[] = [...perDayMap.values()]
+    .sort((a, b) => a.day - b.day)
+    .map((day) => ({
+      day: day.day,
+      wakes: day.wakes,
+      l0: day.l0,
+      l1: day.l1,
+      l2: day.l2,
+      shownRate: percent(day.l1 + day.l2, day.wakes),
+      l1Rate: percent(day.l1, day.wakes),
+      l2Rate: percent(day.l2, day.wakes),
+      busyWakes: day.busyWakes,
+      busyShownRate: percent(day.busyShown, day.busyWakes),
+      looseWakes: day.looseWakes,
+      looseShownRate: percent(day.looseShown, day.looseWakes),
+      middleWakes: day.middleWakes,
+      middleShownRate: percent(day.middleShown, day.middleWakes),
+    }));
   const partial: Omit<AssociativeRecomputeResult, 'reportMarkdown'> = {
     version: ASSOCIATIVE_RECOMPUTE_VERSION,
     archiveRoot,
@@ -547,6 +792,14 @@ export function recomputeAssociativeRecall(
     duplicateShownRate,
     cueSourceCounts,
     matchedCueFamilyCounts,
+    shownByCueKind,
+    shownByEntrySource,
+    topShownCueValues,
+    suppressionReasonCounts,
+    familiarityVisitsCounts,
+    l2ScoreBuckets,
+    l2CueKindCombos,
+    perDay,
     busyWakes: groupWakes.busy,
     busyShownRate: percent(groupShown.busy, groupWakes.busy),
     looseWakes: groupWakes.loose,

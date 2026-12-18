@@ -125,6 +125,11 @@ describe('associativeRecall context slice', () => {
     expect(attention).toMatchObject({ activityStage: slice.scene.activity });
     expect(Array.isArray(attention?.items)).toBe(true);
     expect(Array.isArray(slice.goodsCatalog)).toBe(true);
+    // Baseline household/income rows are not "just heard" events in the scene event text.
+    const event = slice.scene.event;
+    if (typeof event === 'string') {
+      expect(event).not.toMatch(/(^|；)(家里：|收入：)/u);
+    }
     const onSelf = on.self as Record<string, unknown>;
     expect('encounterRecall' in onSelf).toBe(false);
     expect(slice.encounters).toHaveLength(1);

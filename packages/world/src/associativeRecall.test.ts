@@ -380,6 +380,113 @@ describe('multi-entry associative index and snippet wording', () => {
     expect(l1.familiarity?.text).toContain('以前来过');
   });
 
+  test('L1 familiarity stays quiet at routine places and never recurs at the same place', () => {
+    const visits = (count: number): AssociativeEntry[] =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `V${index + 1}`,
+        at: (index + 1) * DAY,
+        text: `去白鹿咖啡馆坐了坐，第 ${index + 1} 次`,
+        place: shop,
+        evidenceId: `V${index + 1}`,
+      }));
+    const sceneAt = (): AssociativeScene => ({
+      at: 190 * DAY,
+      place: shop,
+      people: [],
+      activity: 'idle',
+      goods: [],
+      attention: { activityStage: 'idle', items: [] },
+    });
+    const routine = planAssociativeRecall({
+      scene: sceneAt(),
+      entries: visits(5),
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'routine',
+      sceneChanged: true,
+    });
+    expect(routine.depth).toBe('L0');
+    expect(routine.suppressionReason).toBe('habituated');
+    const first = planAssociativeRecall({
+      scene: sceneAt(),
+      entries: visits(3),
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'first-l1',
+      sceneChanged: true,
+    });
+    expect(first.depth).toBe('L1');
+    const later = planAssociativeRecall({
+      scene: sceneAt(),
+      entries: visits(3),
+      shownHistory: associativeHistoryOfTraces([associativeTraceOf(first)]),
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'later-l1',
+      sceneChanged: true,
+      freeWindow: true,
+    });
+    expect(later.depth).toBe('L0');
+    expect(later.suppressionReason).toBe('habituated');
+  });
+
+  test('everyday person+place alone is insufficient evidence; corroboration or a specific cue is enough', () => {
+    const home = { id: 'county-home-5', name: '南巷五号院' };
+    const daily: AssociativeEntry = {
+      id: 'D1',
+      at: DAY,
+      text: '在家和邻居一起吃饭。',
+      people: ['r2'],
+      place: home,
+      evidenceId: 'D1',
+    };
+    const sceneAt = (extra: Partial<Omit<AssociativeScene, 'at'>> = {}): AssociativeScene => ({
+      at: 190 * DAY,
+      place: home,
+      people: ['r2'],
+      activity: 'idle',
+      goods: [],
+      attention: { activityStage: 'idle', items: [] },
+      ...extra,
+    });
+    const alone = planAssociativeRecall({
+      scene: sceneAt(),
+      entries: [daily],
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'alone',
+      sceneChanged: true,
+    });
+    expect(alone.depth).toBe('L0');
+    expect(alone.suppressionReason).toBe('insufficient-evidence');
+    // A routine activity stage (sleeping at home with a household member) is still ambient
+    // context, not enough corroboration for a full snippet.
+    const sleeping = planAssociativeRecall({
+      scene: sceneAt({
+        activity: 'sleeping',
+        attention: { activityStage: 'sleeping', items: [] },
+      }),
+      entries: [{ ...daily, activity: 'sleeping' }],
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'sleeping',
+      sceneChanged: true,
+    });
+    expect(sleeping.depth).toBe('L0');
+    expect(sleeping.suppressionReason).toBe('insufficient-evidence');
+    const festivalEntry: AssociativeEntry = { ...daily, festival: '春节' };
+    const corroborated = planAssociativeRecall({
+      scene: sceneAt({ festival: '春节' }),
+      entries: [festivalEntry],
+      seed: 'town-seed',
+      actorId: 'r2',
+      turnId: 'festival',
+      sceneChanged: true,
+    });
+    expect(corroborated.depth).toBe('L2');
+    expect(corroborated.entryId).toBe('D1');
+  });
+
   test('bounded 1-2 hop lookup follows rare shared nodes and never spreads through a hub', () => {
     const hub: AssociativeEntry[] = Array.from({ length: 6 }, (_, index) => ({
       id: `H${index + 1}`,

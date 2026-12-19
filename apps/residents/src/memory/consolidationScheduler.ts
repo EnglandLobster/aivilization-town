@@ -11,6 +11,7 @@ import {
   scopeWideningRetryText,
   selectConsolidationBatch,
   sourceUpgradeRetryText,
+  toolCallRetryText,
 } from './consolidation';
 import { normalizeConsolidationEntryStamps, type WorkingMemory } from './workingMemory';
 
@@ -134,26 +135,38 @@ export function scheduleConsolidation(input: {
           model: input.model,
           messages,
           tools: [...input.tools],
-          toolChoice: 'none',
           admission: { priority: 'background' },
           ...(input.signal === undefined ? {} : { signal: input.signal }),
         });
         input.signal?.throwIfAborted();
+        const toolCalls = response.message.toolCalls ?? [];
         reply = response.message.content ?? '';
-        parsed = applyConsolidationReply(reply, {
-          ...(previous === undefined ? {} : { previous }),
-          ...(previousStamps === undefined ? {} : { previousStamps }),
-          roster: input.roster,
-          episodes: memory.episodes,
-          jots: memory.jots,
-          lastSeq,
-          lastJotSeq,
-          material: materialFor(extra),
-          at: input.at,
-          now: input.at,
-          dayLengthMs: input.dayLengthMs,
-        });
+        parsed =
+          toolCalls.length > 0
+            ? {
+                ok: false,
+                reason: 'format',
+                message: '整理回答里调用了工具；这一步只用文字按四块格式回答，不调用任何工具。',
+              }
+            : applyConsolidationReply(reply, {
+                ...(previous === undefined ? {} : { previous }),
+                ...(previousStamps === undefined ? {} : { previousStamps }),
+                roster: input.roster,
+                episodes: memory.episodes,
+                jots: memory.jots,
+                lastSeq,
+                lastJotSeq,
+                material: materialFor(extra),
+                at: input.at,
+                now: input.at,
+                dayLengthMs: input.dayLengthMs,
+              });
         if (!parsed.ok && retries === 0) {
+          if (toolCalls.length > 0) {
+            retries = 1;
+            extra = toolCallRetryText();
+            continue;
+          }
           if (parsed.reason === 'over-limit') {
             retries = 1;
             extra = overLimitRetryText(parsed.over ?? []);

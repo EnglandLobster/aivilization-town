@@ -35,7 +35,11 @@ export type ChatCompletionRequest = {
   readonly model: string;
   readonly messages: readonly ChatMessage[];
   readonly tools: readonly ChatTool[];
-  readonly toolChoice?: 'auto' | 'none';
+  /**
+   * Kept for callers that say it explicitly; `auto` is the only value. Never send `none`: the
+   * engine clears the tools block on `none`, collapsing the shared prefix cache for the request.
+   */
+  readonly toolChoice?: 'auto';
   readonly signal?: AbortSignal;
   /**
    * A stable ID of the conversation this request continues. Sent in the client's session header
@@ -500,7 +504,9 @@ function requestBody(request: ChatCompletionRequest) {
               parameters: tool.parameters,
             },
           })),
-          tool_choice: request.toolChoice ?? 'auto',
+          // Always `auto`, even if an old caller passes the removed `none` through an untyped
+          // boundary: `none` clears the tools block at the engine and breaks the shared prefix.
+          tool_choice: 'auto',
         }),
   };
 }

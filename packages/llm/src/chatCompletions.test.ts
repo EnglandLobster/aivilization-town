@@ -134,13 +134,23 @@ describe('chat completions client', () => {
           { prompt_tokens: 10, completion_tokens: 2, prompt_cache_hit_tokens: 8 },
         ),
     ]);
-    const result = await instance.complete({ ...request, toolChoice: 'none' });
+    const result = await instance.complete({ ...request, toolChoice: 'auto' });
     expect(result.message).toEqual({
       role: 'assistant',
       content: 'done',
       reasoningContent: 'thought',
     });
     expect(result.usage?.cachedPromptTokens).toBe(8);
+  });
+
+  test('never sends tool_choice none even if an old caller passes it through an untyped boundary', async () => {
+    const { instance, calls } = client([() => reply({ content: 'done' })]);
+    await instance.complete({
+      ...request,
+      toolChoice: 'none' as unknown as 'auto',
+    });
+    const body = JSON.parse(calls[0]!.init.body as string) as { tool_choice?: string };
+    expect(body.tool_choice).toBe('auto');
   });
 
   test('retries 429, 5xx, network errors and unreadable bodies with jittered backoff, then succeeds', async () => {

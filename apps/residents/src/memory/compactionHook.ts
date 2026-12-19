@@ -108,7 +108,8 @@ export interface ResidentMemoryHook {
   continuedWakeSuffix(state: WorkingMemory, reading: MemoryReading): string;
   /**
    * Level 2 before compaction: the prompt asking the resident to flush/organize memory (one
-   * completion with no tools); undefined when the policy needs no extra request.
+   * text-only completion on the shared tools prefix); undefined when the policy needs no extra
+   * request.
    */
   compactionPrompt(state: WorkingMemory, reading: MemoryReading): string | undefined;
   /** Append this wake's episode and optional closing checkpoint; reload state from disk. */

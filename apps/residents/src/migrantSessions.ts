@@ -14,9 +14,13 @@
  *
  * Without a model the runner makes no session: the code never decides for a migrant (AC4).
  */
-import type { ChatCompletionClient } from '@aivilization/llm';
+import type { ChatCompletionClient, ChatTool } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
+import { dossierPrefix } from './brainInput/dossierPrompt';
+import { residentAgentToolsFor } from './residentAgentTools';
+import type { ResidentPromptPolicy } from './brainInput/dossierDriver';
+import type { ResidentMemoryPolicy } from './memory/workingMemory';
 
 const MIGRANT_SESSION_OPERATIONS = [
   'migrant.consider',
@@ -42,7 +46,7 @@ type MigrantSessionOutcome = {
 
 const SYSTEM = [
   'You are deciding for one person who might come to work in this town, or who already works here as a migrant.',
-  'You see only their own brief. Choose at most one of their own operations and answer with one JSON object:',
+  'You see only their own brief. Choose at most one of their own operations and answer with one JSON object as plain text only; do not call any tools:',
   '{"operation": "<one of the listed operations>", "payload": {…}} or {"operation": "none"}.',
   'For migrant.consider the payload is {"decision": "come"} or {"decision": "stay-away"}.',
   'The brief lists every open offer addressed to this person in offers. Any one of them (work or a room) is accepted by its "accept" operation and payload exactly as written; if several room offers are open, choose the one you want.',
@@ -55,7 +59,7 @@ const SYSTEM = [
 const HOUSING_SYSTEM = [
   'This is the housing step of the daily session for a migrant worker who is already in town and still has no room.',
   'You see only their own brief. The brief lists every still-open room offer addressed to them in offers; each has from, text, accept.operation, accept.payload, affordable and counterOfferWith.',
-  'Choose at most one operation and answer with one JSON object: {"operation": "migrant.rent", "payload": …} or {"operation": "none"}.',
+  'Choose at most one operation and answer with one JSON object as plain text only; do not call any tools: {"operation": "migrant.rent", "payload": …} or {"operation": "none"}.',
   "To accept a room offer, answer with that offer's accept.operation and accept.payload exactly as written. Accept only an offer whose affordable is true and whose rent you think is worth paying.",
   'To counter one offer, call migrant.rent with its counterOfferWith.payload plus your own monthlyRent in yuan, within walletBalance.',
   'If none is acceptable, answer {"operation": "none"}.',
@@ -105,11 +109,40 @@ export async function runMigrantLightSessions(input: {
   readonly routingId?: string;
   readonly day: number;
   readonly signal?: AbortSignal;
+  /**
+   * The run's resident memory policy; `null` turns the town's default off, omitted derives it
+   * from the manifest. Used only to pick the same tools prefix as the ordinary resident wake.
+   */
+  readonly memory?: ResidentMemoryPolicy | null;
+  /** The run's prompt policy; `dossier-v1` uses the dossier prefix's tools. */
+  readonly promptPolicy?: ResidentPromptPolicy;
 }): Promise<readonly MigrantSessionOutcome[]> {
   const { runtime, client } = input;
   const cohort = runtime.townDefinition.w3?.migrantLabor;
   if (cohort === undefined || client === undefined) return [];
   const modelClient = client;
+  // Keep the tools block byte-identical to the town's ordinary resident wake so the shared prefix
+  // cache still holds. This light session does not execute any tool call: its decision is parsed
+  // from the text answer only.
+  const features = runtime.manifest.enabledG2Features ?? [];
+  const toolSet = features.length > 0 ? ('gen2' as const) : undefined;
+  const memory =
+    input.memory === null
+      ? undefined
+      : (input.memory ??
+        (features.includes('resident-memory-v2') ? ('resident-memory-v2' as const) : undefined));
+  const associativeOn =
+    toolSet === 'gen2' &&
+    memory === 'resident-memory-v2' &&
+    features.includes('resident-associative-recall');
+  const tools: readonly ChatTool[] =
+    input.promptPolicy === 'dossier-v1'
+      ? dossierPrefix(toolSet, undefined, memory, {
+          intentions: features.includes('resident-intentions-v1'),
+          temperament: features.includes('resident-temperament-v1'),
+          associativeRecall: associativeOn,
+        }).tools
+      : residentAgentToolsFor(toolSet, memory, associativeOn);
   const outcomes: MigrantSessionOutcome[] = [];
   // Today's candidates, and every migrant already in town (before, a migrant had one session, on
   // the day they were a candidate, so no one in town could ever take an offer of work or a room).
@@ -149,8 +182,7 @@ export async function runMigrantLightSessions(input: {
   }) => {
     const answer = await modelClient.complete({
       model: input.model,
-      tools: [],
-      toolChoice: 'none',
+      tools,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       messages: [
         { role: 'system', content: input_.system },

@@ -35,6 +35,7 @@ import {
 import { createDossierResidentDriver } from './brainInput/dossierDriver';
 import type { DossierBudget } from './brainInput/dossier';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
+import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 import { readAssociativeTraces } from './memory/associativeRecall';
 import { runResidentWake } from './opportunityRunner';
 import type { TownConnection } from './townConnection';
@@ -590,11 +591,7 @@ function stubClientFor(
   const client: ChatCompletionClient = {
     url: 'http://stub.invalid/v1/chat/completions',
     complete: (request) => {
-      const isFold =
-        request.toolChoice === 'none' &&
-        request.messages.length === 2 &&
-        request.messages.every((m) => m.role === 'system' || m.role === 'user') &&
-        !request.messages.some((m) => m.role === 'assistant');
+      const isFold = isBackgroundMemoryRequest(request);
       if (isFold) {
         if (trace.foldReply !== null) {
           return Promise.resolve({

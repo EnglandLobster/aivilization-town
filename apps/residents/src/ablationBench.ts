@@ -20,6 +20,7 @@ import type { DossierBudget } from './brainInput/dossier';
 import { createBrainClient, type StepsPerWake } from './brains';
 import { forkTownAt, type ForkAtCodeInfo, type ForkAtRecord } from './forkAt';
 import { appendMemoryEvent, loadWorkingMemory } from './memory/memoryLog';
+import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 import {
   RESIDENT_MEMORY_POLICIES,
   type Episode,
@@ -268,12 +269,7 @@ function traceFilesOf(forkRoot: string, actorId: string): string[] {
 }
 
 function isFoldRequest(request: Parameters<ChatCompletionClient['complete']>[0]): boolean {
-  return (
-    request.toolChoice === 'none' &&
-    request.messages.length === 2 &&
-    request.messages.every((message) => message.role === 'system' || message.role === 'user') &&
-    !request.messages.some((message) => message.role === 'assistant')
-  );
+  return isBackgroundMemoryRequest(request);
 }
 
 type StubState = { used: number; exhausted: boolean };

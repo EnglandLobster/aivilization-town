@@ -305,7 +305,7 @@ test('a successful schedule_wait ends the wake; its summary is the handoff, befo
   expect(refusedWait.provider.requests).toHaveLength(2);
 });
 
-test('a town call-cap refusal stops acting and asks once, without tools, for the handoff', async () => {
+test('a town call-cap refusal stops acting and asks once, with the shared tools, for the handoff', async () => {
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' }), call('memory_search')]),
@@ -317,7 +317,8 @@ test('a town call-cap refusal stops acting and asks once, without tools, for the
   expect(result).toMatchObject({ status: 'completed', summary: '预算用完了，下次继续。' });
   expect(t.calls.runs).toHaveLength(1);
   const closing = t.provider.requests[1]!;
-  expect(closing.toolChoice).toBe('none');
+  expect(closing.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
   expect(toolErrors(closing.messages).map(([, error]) => error)).toEqual([
     'turn-budget-exhausted',
     'not-run-wake-ended',
@@ -338,7 +339,10 @@ test('a reply with several calls hits the shared guardrail, then asks for the ha
   const result = await t.run(undefined, 2);
   expect(result).toMatchObject({ status: 'completed', summary: '预算用完了，先交接。' });
   expect(t.calls.runs).toHaveLength(2);
-  expect(t.provider.requests.map((request) => request.toolChoice)).toEqual([undefined, 'none']);
+  expect(t.provider.requests.map((request) => request.toolChoice)).toEqual([undefined, undefined]);
+  expect(JSON.stringify(t.provider.requests[1]!.tools)).toBe(
+    JSON.stringify(t.provider.requests[0]!.tools),
+  );
   expect(t.trace()).toMatchObject({ end: 'step-limit' });
 });
 
@@ -349,12 +353,82 @@ test('steps are capped at the policy maxCallsPerTurn, then one closing completio
     say(null, [call('read_guide')]), // closing: tool calls are answered as not run
   ]);
   const result = await t.run(undefined, 2);
-  expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, 'none']);
+  expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, undefined]);
+  expect(JSON.stringify(t.provider.requests[2]!.tools)).toBe(
+    JSON.stringify(t.provider.requests[0]!.tools),
+  );
   expect(result).toMatchObject({ status: 'completed' });
   expect(t.trace()).toMatchObject({ end: 'step-limit' });
   expect(toolErrors(loadResidentConversation(t.directory)!.messages).at(-1)![1]).toBe(
     'not-run-wake-ended',
   );
+});
+
+test('a tool call in the WAKE ENDED closing reply is ignored and its text is the handoff', async () => {
+  const t = driverWith([
+    say(null, [call('city_observe', { view: 'self' })]),
+    say('交接：先停在这里，不执行别的动作。', [call('city_observe', { view: 'self' })]),
+  ]);
+  const result = await t.run(undefined, 1);
+  expect(result).toMatchObject({
+    status: 'completed',
+    summary: '交接：先停在这里，不执行别的动作。',
+  });
+  expect(t.calls.runs).toHaveLength(1);
+  const closing = t.provider.requests[1]!;
+  expect(closing.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
+  expect(last(closing)).toContain('WAKE ENDED (step-limit)');
+  expect(last(closing)).toMatch(/do not call any tools/iu);
+  expect(toolErrors(loadResidentConversation(t.directory)!.messages).at(-1)![1]).toBe(
+    'not-run-wake-ended',
+  );
+});
+
+test('a tool call in the notebook-only step does not run and the closing step still keeps the shared tools', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(null, [call('city_observe', { view: 'self' })]), // notebook-only: must not run
+      say('交接：先停在这里。'),
+    ],
+    () => okResult({ done: true }),
+    { compactTokens: 50, hardLimitTokens: 100 },
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({ status: 'completed', summary: '交接：先停在这里。' });
+  expect(t.calls.runs).toHaveLength(1);
+  for (const request of t.provider.requests) {
+    expect(request.toolChoice).toBeUndefined();
+    expect(JSON.stringify(request.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
+  }
+  expect(last(t.provider.requests[1]!)).toMatch(/^CONVERSATION CLOSING/);
+  expect(last(t.provider.requests[1]!)).toMatch(/do not call any other tools/iu);
+  expect(last(t.provider.requests[2]!)).toMatch(/^CONVERSATION FULL/);
+  expect(last(t.provider.requests[2]!)).toMatch(/do not call any tools/iu);
+  expect(toolErrors(t.provider.requests[2]!.messages).map(([, error]) => error)).toContain(
+    'not-run-notebook-only-step',
+  );
+});
+
+test('a tool call in the CONVERSATION FULL closing reply is ignored and its text is the handoff', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say(''), // notebook-only step
+      say('交接：这次对话到此为止。', [call('city_observe', { view: 'self' })]),
+    ],
+    () => okResult({ done: true }),
+    { compactTokens: 50, hardLimitTokens: 100 },
+  );
+  const result = await t.run();
+  expect(result).toMatchObject({ status: 'completed', summary: '交接：这次对话到此为止。' });
+  expect(t.calls.runs).toHaveLength(1);
+  const closing = t.provider.requests[2]!;
+  expect(closing.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
+  expect(last(closing)).toMatch(/^CONVERSATION FULL/);
+  expect(last(closing)).toMatch(/do not call any tools/iu);
 });
 
 test('identical failing calls in a row stop the wake by the loop guardrail and ask for the handoff', async () => {
@@ -380,8 +454,11 @@ test('identical failing calls in a row stop the wake by the loop guardrail and a
     undefined,
     undefined,
     undefined,
-    'none',
+    undefined,
   ]);
+  expect(JSON.stringify(t.provider.requests[3]!.tools)).toBe(
+    JSON.stringify(t.provider.requests[0]!.tools),
+  );
   expect(last(t.provider.requests[3]!)).toContain('WAKE ENDED (loop-stopped)');
   expect(t.trace()).toMatchObject({ end: 'loop-stopped' });
 });
@@ -847,7 +924,7 @@ test('unified compaction: past the threshold the conversation is compacted in pl
       say(null, [call('city_observe', { view: 'self' })]),
       say('看过了。'),
       say(''), // the notebook-only step
-      say('交接：我在攒钱开面包店，等 r2 回信。'),
+      say('交接：我在攒钱开面包店，等 r2 回信。', [call('city_observe', { view: 'market' })]),
       say('新的一段。'),
       say(''), // next wake's notebook-only step
       say('交接二。'),
@@ -856,10 +933,13 @@ test('unified compaction: past the threshold the conversation is compacted in pl
     { compactTokens: 100 },
   );
   const first = await t.run();
-  // The closing completion: no tools, after the soft-compaction notice.
+  // The closing completion: same tools, after the soft-compaction notice.
   const closingRequest = t.provider.requests[3]!;
-  expect(closingRequest.toolChoice).toBe('none');
+  expect(closingRequest.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closingRequest.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
   expect(last(closingRequest)).toMatch(/^CONVERSATION COMPACTING/);
+  expect(last(closingRequest)).toMatch(/do not call any tools/iu);
+  expect(t.calls.runs).toHaveLength(1);
   expect(first.summary).toBe('交接：我在攒钱开面包店，等 r2 回信。');
   expect(t.trace(1)).toMatchObject({
     end: 'reply',
@@ -903,7 +983,8 @@ test('a wake that reaches the hard limit is closed at once and compacted in plac
   );
   const result = await t.run();
   const closing = t.provider.requests[2]!;
-  expect(closing.toolChoice).toBe('none');
+  expect(closing.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
   expect(last(closing)).toMatch(/^CONVERSATION FULL/);
   expect(t.calls.runs).toHaveLength(1);
   expect(result.status).toBe('completed');
@@ -1678,7 +1759,10 @@ test('a step that ends past the soft deadline closes the wake with a handoff; th
   budget.close();
   expect(result.status).toBe('completed');
   // The first step ends before the deadline, the second after it: one closing completion.
-  expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, 'none']);
+  expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, undefined]);
+  expect(JSON.stringify(t.provider.requests[2]!.tools)).toBe(
+    JSON.stringify(t.provider.requests[0]!.tools),
+  );
   expect(t.calls.runs).toHaveLength(2);
   expect(last(t.provider.requests[2]!)).toMatch(
     /^WAKE ENDED \(time-limit\): this wake has used most of its time/,
@@ -1877,7 +1961,8 @@ test('tool results count toward the size at once: a step with a large result rea
   // The provider reports 100 prompt tokens: without the step's result the wake would go on.
   const result = await t.run();
   const closing = t.provider.requests[2]!;
-  expect(closing.toolChoice).toBe('none');
+  expect(closing.toolChoice).toBeUndefined();
+  expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(t.provider.requests[0]!.tools));
   expect(last(closing)).toMatch(/^CONVERSATION FULL/);
   expect(result).toMatchObject({ status: 'completed', summary: '交接。' });
   expect(t.trace()).toMatchObject({

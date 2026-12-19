@@ -337,6 +337,10 @@ export const runCommand: OperatorCommand = {
                   ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
                   day,
                   signal: controller.signal,
+                  memory: config.memory ?? null,
+                  ...(config.promptPolicy === undefined
+                    ? {}
+                    : { promptPolicy: config.promptPolicy }),
                 });
                 if (outcomes.length > 0) print({ migrantSessions: day, outcomes });
               },

@@ -15,6 +15,7 @@ import {
 } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
 import { runMigrantLightSessions } from './migrantSessions';
+import { residentAgentToolsFor } from './residentAgentTools';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -111,7 +112,8 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
           offers?: readonly { accept: { operation: string; payload: unknown } }[];
         };
         const target = brief.candidate?.visitorId === visitor;
-        let content = '{"operation":"none"}';
+        let content: string | null = '{"operation":"none"}';
+        let toolCalls: ChatAssistantMessage['toolCalls'];
         if (target) {
           targetCalls += 1;
           targetRequests.push(request);
@@ -123,8 +125,30 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
                 payload: room.accept.payload,
               });
           }
+          // A tool call in a migrant light session must be ignored: no world action runs.
+          toolCalls =
+            targetCalls === 1
+              ? [
+                  {
+                    id: 'migrant-tool-1',
+                    name: 'give',
+                    arguments: JSON.stringify({ recipientId: visitor, money: 1000 }),
+                  },
+                ]
+              : [
+                  {
+                    id: `migrant-tool-${targetCalls}`,
+                    name: 'wait',
+                    arguments: JSON.stringify({ summary: 'should not execute' }),
+                  },
+                ];
+          if (targetCalls === 1) content = null;
         }
-        const message: ChatAssistantMessage = { role: 'assistant', content };
+        const message: ChatAssistantMessage = {
+          role: 'assistant',
+          content,
+          ...(toolCalls === undefined ? {} : { toolCalls }),
+        };
         return Promise.resolve({
           model: 'mock-c',
           message,
@@ -156,6 +180,18 @@ test('in-town migrant sees every open room offer and gets one extra housing chan
           outcome.visitorId === visitor && outcome.operation === 'migrant.rent' && outcome.ok,
       ),
     ).toBe(true);
+    const features = manifest.enabledG2Features ?? [];
+    const expectedTools = residentAgentToolsFor(
+      features.length > 0 ? 'gen2' : undefined,
+      features.includes('resident-memory-v2') ? 'resident-memory-v2' : undefined,
+      features.includes('resident-memory-v2') && features.includes('resident-associative-recall'),
+    );
+    expect(targetRequests.length).toBeGreaterThan(0);
+    for (const request of targetRequests) {
+      expect(request.toolChoice).toBeUndefined();
+      expect(JSON.stringify(request.tools)).toBe(JSON.stringify(expectedTools));
+      expect(request.messages[0]?.content).toMatch(/do not call any tools/iu);
+    }
     const housing = readW3CityProjection(runtime.state.world)?.migrants?.[visitor]?.housing;
     expect(housing).toBeDefined();
     expect(landlords.map((landlord) => landlord.id)).toContain(housing!.landlordId);

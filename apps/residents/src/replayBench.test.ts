@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { forkTownAt } from './forkAt';
+import { CHECKPOINT_HEADINGS } from './memory/workingMemory';
 import {
   classifyIdentity,
   loadArchiveWakeSamples,
@@ -164,6 +165,73 @@ describe('archive replay and fork-at', () => {
     expect(wake.newSteps).toBeGreaterThanOrEqual(1);
     expect(wake.newPromptVersion).not.toBe('old-prompt');
     expect(readFileSync(join(root, 'journal.jsonl'), 'utf8')).toContain(actorId);
+  });
+
+  test('replay-bench replays an old archived fold reply although new requests send no tool_choice none', async () => {
+    const root = tempDir('replay-bench-old-fold-');
+    const manifest = createOpenSocietyManifest({ count: 1 });
+    const actorId = manifest.residents[0]!.id;
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    const turn = runtime.beginTurn(actorId);
+    runtime.close();
+    const agentDir = join(root, 'agent', actorId);
+    mkdirSync(agentDir, { recursive: true });
+    const foldReply = [
+      CHECKPOINT_HEADINGS[0],
+      '- 旧经历 [E1]',
+      CHECKPOINT_HEADINGS[1],
+      '（无）',
+      CHECKPOINT_HEADINGS[2],
+      '（无）',
+      CHECKPOINT_HEADINGS[3],
+      '（无）',
+      CHECKPOINT_HEADINGS[4],
+      '- 旧经过 [E1]',
+      CHECKPOINT_HEADINGS[5],
+      '（无）',
+    ].join('\n');
+    const episodes = Array.from({ length: 7 }, (_, index) => ({
+      type: 'episode',
+      seq: index + 1,
+      turnId: `old-turn-${index + 1}`,
+      at: -1 - index,
+      end: 'reply',
+      text: `旧交接 ${index + 1}`,
+      acts: [],
+      people: [],
+      sources: [],
+      tier: 'dossier',
+    }));
+    writeFileSync(
+      join(agentDir, 'memory.jsonl'),
+      `${episodes.map((episode) => JSON.stringify(episode)).join('\n')}\n`,
+    );
+    writeFileSync(
+      join(agentDir, `${turn.id}.json`),
+      JSON.stringify({
+        turnId: turn.id,
+        end: 'reply',
+        model: 'old-stub',
+        promptVersion: 'old-prompt',
+        requests: [100],
+        steps: [{}],
+        memory: { fold: { reply: foldReply, kept: true } },
+        messages: [
+          { role: 'user', content: '【我是谁】\n你叫测试居民。今天是第 1 天。' },
+          { role: 'assistant', content: '今天就先这样。' },
+        ],
+      }),
+    );
+    const result = await runReplayBench({
+      archiveRoot: root,
+      samples: 1,
+      seed: 'seed-old-fold',
+      model: { kind: 'stub' },
+    });
+    const wake = result.samples[0]!;
+    expect(wake.error).toBeNull();
+    expect(wake.stubExhausted).toBe(false);
+    expect(wake.stubMessagesUsed).toBe(1);
   });
 
   test('replay-bench runs new code under resident-memory-v2 when asked', async () => {

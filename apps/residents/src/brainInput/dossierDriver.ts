@@ -579,7 +579,6 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
                 { role: 'user', content: request },
               ],
               tools: prefix.tools,
-              toolChoice: 'none',
               signal: input.signal,
               ...(input.budget === undefined ? {} : { admission: input.budget }),
             });

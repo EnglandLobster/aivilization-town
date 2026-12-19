@@ -11,6 +11,7 @@ import {
   townDefinitionReference,
 } from '@aivilization/worker';
 import { listingDigest, townFileDigests } from './counterfactualFork';
+import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 import {
   MEMORY_EXAM_DISCLAIMER,
   MEMORY_EXAM_SCENARIOS,
@@ -74,7 +75,7 @@ function enrichedGen2Town(prefix: string) {
 const noToolClient: ChatCompletionClient = {
   url: 'http://offline.invalid/v1/chat/completions',
   complete: (request) => {
-    const fold = request.toolChoice === 'none';
+    const fold = isBackgroundMemoryRequest(request);
     return Promise.resolve({
       model: 'offline-exam-test',
       message: {

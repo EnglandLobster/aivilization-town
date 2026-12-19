@@ -1185,6 +1185,11 @@ export function citationRetryText(message: string): string {
   return `上一次的整理没有收：${message}。只能引用自己已经获知的经历/随手记或本人看到过的记录，短编号只能指向当前有效的旧条目；请按原格式重新只输出四块。`;
 }
 
+/** The correction message sent once when a consolidation reply called a tool instead of writing text. */
+export function toolCallRetryText(): string {
+  return '上一次的整理调用了工具，没有收。这一步只用文字按原来的四块格式回答，不要调用任何工具；请重新只输出整理结果。';
+}
+
 /** The consolidation request after the shared system prefix and tools. */
 export function consolidationRequest(input: {
   readonly memory: WorkingMemory;
@@ -1306,7 +1311,7 @@ export function consolidationRequest(input: {
   return [
     '睡眠整理：你刚睡下（或一天过去了）。把今天新发生的经历和今天记下的句子，整理进你自己的四块记忆：我、人、门道、心事。这是你自己的记忆，不是镇上的记录；镇上的事实下面只作对照，不准把数字抄进记忆。',
     '',
-    '输出格式：只输出下面四块，四块都要有，每块标题单独一行；不要调用工具，不要写别的话，不要解释。每块里每条一行，用这四种开头：',
+    '输出格式：只用文字回答，不要调用任何工具；只输出下面四块，四块都要有，每块标题单独一行，不要写别的话，不要解释。每块里每条一行，用这四种开头：',
     '- `保留：<旧条目原文>`（照抄旧的，不改）',
     '- `改写：<旧条目原文> => <新内容>`（旧条目换成新内容）',
     '- `新增：<新内容>`',

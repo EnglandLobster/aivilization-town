@@ -465,9 +465,14 @@ test('resident-memory-v2 adapter: flush before compaction, reload disk memory af
     memoryHook: hook,
   });
   await driver.run(wakeOf('turn-1', context()));
-  // The flush request asked the adapter's compaction prompt with no tools, after the notebook.
-  expect(provider.requests[2]!.toolChoice).toBe('none');
-  expect(String(provider.requests[2]!.messages.at(-1)?.content)).toBe('FLUSH MEMORY');
+  // The flush request asked the adapter's compaction prompt with the same tools, after the notebook.
+  expect(provider.requests[2]!.toolChoice).toBeUndefined();
+  expect(JSON.stringify(provider.requests[2]!.tools)).toBe(
+    JSON.stringify(provider.requests[0]!.tools),
+  );
+  expect(String(provider.requests[2]!.messages.at(-1)?.content)).toMatch(
+    /^FLUSH MEMORY\n\nReply with text only; do not call any tools\.$/u,
+  );
   expect(recordCalls).toHaveLength(1);
   expect(recordCalls[0]).toMatchObject({ closingText: 'FLUSH REPLY', startIndex: 0 });
   const saved = loadResidentConversation(dir)!;
@@ -1349,7 +1354,8 @@ for (const variant of [
     });
     expect(trace.conversation.softCompactedToolResults ?? 0).toBeGreaterThan(0);
     const closing = provider.requests.at(-1)!;
-    expect(closing.toolChoice).toBe('none');
+    expect(closing.toolChoice).toBeUndefined();
+    expect(JSON.stringify(closing.tools)).toBe(JSON.stringify(provider.requests[0]!.tools));
     expect(String(closing.messages.at(-1)?.content)).toMatch(/^CONVERSATION FULL/u);
     const closingTools = toolMessagesOf(closing.messages);
     expect(closingTools.some((tool) => tool.content.endsWith(SOFT_COMPACTED_SUFFIX))).toBe(true);

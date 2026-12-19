@@ -642,7 +642,8 @@ test('sleep schedules consolidation in the background on the shared prefix, poll
   const wakeSystem = provider.requests[0]!.messages[0]!;
   const background = provider.requests[2]!;
   expect(background.messages[0]).toEqual(wakeSystem);
-  expect(background.toolChoice).toBe('none');
+  expect(background.toolChoice).toBeUndefined();
+  expect(JSON.stringify(background.tools)).toBe(JSON.stringify(provider.requests[0]!.tools));
   expect(background.admission).toEqual({ priority: 'background' });
   expect(String(background.messages[1]?.content)).toMatch(/^睡眠整理/u);
 
@@ -740,6 +741,95 @@ test('a stopped background consolidation sends no retry or new request and leave
   await waitForPendingConsolidations();
   expect(calls).toBe(0);
   expect(readMemoryLog(dir2).events).toHaveLength(0);
+});
+
+test('a consolidation reply that calls a tool is asked once to answer in text, then kept', async () => {
+  const dir = directory();
+  const toolCall: ChatAssistantMessage = {
+    role: 'assistant',
+    content: null,
+    toolCalls: [{ id: 'consolidate-call-1', name: 'remember', arguments: '{}' }],
+  };
+  const provider = scripted([toolCall, REPLY1]);
+  const tools = [
+    {
+      name: 'remember',
+      description: 'remember one sentence',
+      parameters: { type: 'object', properties: {} },
+    },
+  ];
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools,
+    promptVersion: 'p',
+    turnId: 'turn-tool-retry',
+    context: {},
+    memory: projectWorkingMemory([episode(1)]),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  for (const request of provider.requests) {
+    expect(request.toolChoice).toBeUndefined();
+    expect(JSON.stringify(request.tools)).toBe(JSON.stringify(tools));
+  }
+  const retryText = String(provider.requests[1]!.messages[1]?.content);
+  expect(retryText).toContain('只用文字');
+  expect(retryText).toContain('不要调用任何工具');
+  const memory = loadWorkingMemory(dir);
+  expect(memory.consolidation?.accepted).toBe(true);
+  if (memory.consolidation?.accepted === true) {
+    expect(memory.consolidation.retries).toBe(1);
+    expect(memory.consolidation.blocks.self).toContain('面包店');
+  }
+});
+
+test('a consolidation reply that calls a tool twice is rejected as a format error and keeps old blocks', async () => {
+  const dir = directory();
+  appendMemoryEvent(dir, episode(1));
+  appendMemoryEvent(dir, accepted({ self: '旧的我', people: [], doors: [], worries: [] }, 1));
+  const toolCall: ChatAssistantMessage = {
+    role: 'assistant',
+    content: null,
+    toolCalls: [{ id: 'consolidate-call-2', name: 'remember', arguments: '{}' }],
+  };
+  const provider = scripted([toolCall, toolCall]);
+  scheduleConsolidation({
+    directory: dir,
+    client: provider.client,
+    model: 'small',
+    system: 'SYSTEM',
+    tools: [{ name: 'remember', description: 'x', parameters: { type: 'object', properties: {} } }],
+    promptVersion: 'p',
+    turnId: 'turn-tool-reject',
+    context: {},
+    memory: loadWorkingMemory(dir),
+    at: 2_000,
+    dayLengthMs: 86_400_000,
+    nameOf: (id) => roster.get(id) ?? id,
+    roster,
+  });
+  await waitForPendingConsolidations();
+  expect(provider.requests).toHaveLength(2);
+  const events = readMemoryLog(dir).events;
+  const last = events.at(-1);
+  expect(last).toMatchObject({
+    type: 'consolidation',
+    accepted: false,
+    reason: 'format',
+    retries: 1,
+  });
+  const memory = loadWorkingMemory(dir);
+  expect(memory.consolidation?.accepted).toBe(true);
+  if (memory.consolidation?.accepted === true) {
+    expect(memory.consolidation.blocks.self).toBe('旧的我');
+  }
 });
 
 test('an over-limit consolidation answer is asked to merge once, then kept or rejected without touching old blocks', async () => {

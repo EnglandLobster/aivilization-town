@@ -4,7 +4,7 @@ import type { GatewayPriority, ModelAdmission } from '@aivilization/llm';
  * Share of a wake's time budget after which the driver is asked to close the wake with a handoff.
  * At 80% of the default 180 s, 36 s remain for the step in progress and the closing completion:
  * in the 2026-12-01 run a completion took 3.7 s at the median and 24 s at p99 (38 s at most), and
- * a closing completion without tools at most 12 s. The budget's end stays the hard abort.
+ * a closing completion at most 12 s. The budget's end stays the hard abort.
  */
 export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
 

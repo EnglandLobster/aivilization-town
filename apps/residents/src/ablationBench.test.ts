@@ -15,6 +15,7 @@ import {
   type AblationCondition,
 } from './ablationBench';
 import { listingDigest, townFileDigests } from './counterfactualFork';
+import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 
 const cleanup: string[] = [];
 const rememberWork = (root: string | null) => {
@@ -56,7 +57,7 @@ function sourceTown(input: {
 const noToolClient: ChatCompletionClient = {
   url: 'http://offline.invalid/v1/chat/completions',
   complete: (request) => {
-    const fold = request.toolChoice === 'none';
+    const fold = isBackgroundMemoryRequest(request);
     return Promise.resolve({
       model: 'offline-test',
       message: {

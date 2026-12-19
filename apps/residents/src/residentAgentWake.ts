@@ -27,8 +27,8 @@ import type { ResidentMemorySession } from './memory/memorySession';
  * One wake of the native resident: completions and tool execution over a message list that
  * already ends with the wake's user message, until the resident replies, waits, or a guardrail
  * (the one step guardrail, the repeated-failure guardrail, the hard size limit, or the soft
- * deadline passed at the end of a step) closes the wake with one completion without tools that
- * asks for the handoff. In the unified pipeline (`softCompact`) reaching `compactTokens` or
+ * deadline passed at the end of a step) closes the wake with one text-only completion that keeps
+ * the same tools prefix and asks for the handoff in the user message. In the unified pipeline (`softCompact`) reaching `compactTokens` or
  * `hardLimitTokens` reports `compaction` for the caller to compact the SAME conversation in place
  * after its memory/handoff flush; absent it, the historical behavior sets `compactNext` and the
  * next conversation opens with the handoff. A provider answer that the conversation exceeds the
@@ -59,18 +59,23 @@ export const DEFAULT_WAKE_STEP_GUARDRAIL = 40;
 /** Identical failing tool calls in a row within one wake before the loop guardrail stops it. */
 export const REPEATED_FAILURE_GUARDRAIL = 3;
 const CONVERSATION_FULL =
-  'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
+  'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 const CONVERSATION_FULL_V2 =
-  'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your memory and the town records remain. No more tools can run now. Reply in Chinese with your handoff: where you stopped, what you intend and owe, and what you are waiting for.';
+  'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your memory and the town records remain. No more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with your handoff: where you stopped, what you intend and owe, and what you are waiting for.';
 /**
  * Unified pipeline (soft compaction in place): at the compaction threshold the same conversation
  * continues after this reply; earlier turns are folded and the recent tail stays nearly verbatim.
  */
 const SOFT_COMPACTION_PROMPT =
-  'CONVERSATION COMPACTING: this conversation reached its compaction threshold and is softly compacted in place after this reply. Your notebook and memory remain; older turns are folded and the most recent turns stay nearly verbatim, then you continue in this same conversation. No more tools can run now. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
+  'CONVERSATION COMPACTING: this conversation reached its compaction threshold and is softly compacted in place after this reply. Your notebook and memory remain; older turns are folded and the most recent turns stay nearly verbatim, then you continue in this same conversation. No more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
 /** Level 3 hard-limit guardrail in the unified pipeline: close this wake safely, then compact. */
 const HARD_LIMIT_COMPACTION_PROMPT =
-  'CONVERSATION FULL: this conversation reached its hard size limit and is softly compacted in place after this reply. Your notebook and memory remain; no more tools can run now. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
+  'CONVERSATION FULL: this conversation reached its hard size limit and is softly compacted in place after this reply. Your notebook and memory remain; no more tools can run now. Reply with text only; do not call any tools. Reply in Chinese with a brief handoff: what you are doing, intend and owe, whom you are waiting for, and the record ids you may need.';
+/** Every closing/handoff user message tells the model to answer in text, never with a tool call. */
+const textOnlyClosingPrompt = (prompt: string): string =>
+  /do not call (?:any )?tools?|不调用(?:任何)?工具|不要调用(?:任何)?工具/iu.test(prompt)
+    ? prompt
+    : `${prompt}\n\nReply with text only; do not call any tools.`;
 
 /**
  * resident-harness-v2: before a conversation closes, one step in which only the notebook can be
@@ -79,7 +84,7 @@ const HARD_LIMIT_COMPACTION_PROMPT =
  * as not run.
  */
 export const NOTEBOOK_ONLY_STEP =
-  'CONVERSATION CLOSING: before your handoff, one step in which only cognition_update runs (your notebook, e.g. a person-<id> page about someone you met). Everything else will not run. Write what you want to keep, or reply without a tool call.';
+  'CONVERSATION CLOSING: before your handoff, one step in which only cognition_update runs (your notebook, e.g. a person-<id> page about someone you met). Do not call any other tools; everything else will not run. Write what you want to keep, or reply with text only and no tool call.';
 const NOT_RUN_NOTEBOOK_ONLY = JSON.stringify({
   ok: false,
   error: 'not-run-notebook-only-step',
@@ -197,11 +202,12 @@ export type LoopStop = {
 
 /** The message that closes a wake at a limit before its handoff. */
 function wakeEnded(limit: 'step-limit' | 'loop-stopped' | 'time-limit', loop?: LoopStop): string {
+  const textOnly = 'Reply with text only; do not call any tools.';
   if (limit === 'time-limit')
-    return 'WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. Reply with your brief handoff.';
+    return `WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. ${textOnly} Reply with your brief handoff.`;
   if (limit === 'loop-stopped')
-    return `WAKE ENDED (loop-stopped): the same tool (${loop?.tool ?? 'tool'}) failed ${loop?.attempts ?? REPEATED_FAILURE_GUARDRAIL} times in a row with identical arguments, so the loop guardrail stopped this wake. No more tools can run now. Reply with your brief handoff.`;
-  return 'WAKE ENDED (step-limit): the wake step guardrail was reached, so no more tools can run now. Reply with your brief handoff.';
+    return `WAKE ENDED (loop-stopped): the same tool (${loop?.tool ?? 'tool'}) failed ${loop?.attempts ?? REPEATED_FAILURE_GUARDRAIL} times in a row with identical arguments, so the loop guardrail stopped this wake. No more tools can run now. ${textOnly} Reply with your brief handoff.`;
+  return `WAKE ENDED (step-limit): the wake step guardrail was reached, so no more tools can run now. ${textOnly} Reply with your brief handoff.`;
 }
 
 export type WakeEnd =
@@ -660,8 +666,8 @@ export async function runResidentAgentWake(
     answered = request.requestId;
     return result;
   };
-  // After the step guardrail, loop guardrail, soft deadline or hard size limit, one completion
-  // without tools asks for the handoff.
+  // After the step guardrail, loop guardrail, soft deadline or hard size limit, one closing
+  // completion keeps the same tools prefix and asks for the handoff in its user message.
   let closing: 'step-limit' | 'loop-stopped' | 'time-limit' | 'conversation-full' | undefined;
   let lastLoopFailure:
     | {
@@ -684,7 +690,7 @@ export async function runResidentAgentWake(
     for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
   const delivered = new Set<string>();
-  const complete = async (toolChoice: 'none' | undefined) => {
+  const complete = async () => {
     const sent = input.fit?.(messages) ?? messages;
     for (const line of deliveredMenuLines(sent)) delivered.add(line);
     const from = input.now();
@@ -694,7 +700,6 @@ export async function runResidentAgentWake(
         model: input.model,
         messages: sent,
         tools: offered,
-        ...(toolChoice ? { toolChoice } : {}),
         signal: input.signal,
         ...(input.admission === undefined ? {} : { admission: input.admission }),
         ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
@@ -725,7 +730,7 @@ export async function runResidentAgentWake(
     const before = messages.length;
     messages.push({ role: 'user', content: NOTEBOOK_ONLY_STEP });
     try {
-      const { message, cut } = await complete(undefined);
+      const { message, cut } = await complete();
       for (const call of message.toolCalls ?? []) {
         if (cut || toolCallCapability(call.name, call.arguments)?.name !== 'cognition.update') {
           append({ role: 'tool', toolCallId: call.id, content: NOT_RUN_NOTEBOOK_ONLY });
@@ -760,7 +765,7 @@ export async function runResidentAgentWake(
   try {
     for (let step = 1; ; step++) {
       const before = lastText;
-      const { message, text, cut } = await complete(closing ? 'none' : undefined);
+      const { message, text, cut } = await complete();
       // The model's calls in this reply saw exactly what this request carried: a sibling call's
       // result is not in this snapshot, and neither is a line cut before reaching the model.
       const seenNow = [...delivered];
@@ -896,7 +901,10 @@ export async function runResidentAgentWake(
         else compactNext = true;
         closingAt = messages.length;
         if (!memoryV2) await notebookStep();
-        messages.push({ role: 'user', content: closingPrompt('hard-limit') });
+        messages.push({
+          role: 'user',
+          content: textOnlyClosingPrompt(closingPrompt('hard-limit')),
+        });
       } else if (stop === 'loop-stopped' || stop === 'step-limit' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
         messages.push({ role: 'user', content: wakeEnded(closing, loopStop) });
@@ -929,9 +937,9 @@ export async function runResidentAgentWake(
       const before = messages.length;
       closingAt = before;
       if (!memoryV2) await notebookStep();
-      messages.push({ role: 'user', content: closingPrompt('threshold') });
+      messages.push({ role: 'user', content: textOnlyClosingPrompt(closingPrompt('threshold')) });
       try {
-        const { message, text } = await complete('none');
+        const { message, text } = await complete();
         answerUnrun(message.toolCalls ?? []);
         if (input.softCompact === true || input.closingPrompt !== undefined) closingText = text;
         if (input.closingPrompt === undefined && text) summary = text;

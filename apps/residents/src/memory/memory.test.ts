@@ -208,7 +208,8 @@ test('large tier: compaction updates the memory checkpoint in place and the next
   const first = await driver().run(wakeOf('turn-1', context()));
   // The fold request takes the handoff's place; the wake's own handoff stays its summary.
   const fold = provider.requests[3]!;
-  expect(fold.toolChoice).toBe('none');
+  expect(fold.toolChoice).toBeUndefined();
+  expect(JSON.stringify(fold.tools)).toBe(JSON.stringify(provider.requests[0]!.tools));
   expect(String(fold.messages.at(-1)?.content)).toMatch(/^整理记忆/u);
   expect(first.summary).toBe('交接：答应明天还 r2 30 元。');
   const memory = loadWorkingMemory(dir);
@@ -283,10 +284,11 @@ test('small tier: the dossier reads the memory, and a fold runs on the same shar
     '[E1] Day 1 · 09:00｜做成：messages_send recipientId=r2 content=明天还你30元 → msg-abc12345｜我写的：交接一',
   );
   expect(dossier2).not.toContain('【上次醒来时你留给自己的交接】');
-  // Two entries wait: the fold follows, on the wake's own system message, without tools.
+  // Two entries wait: the fold follows, on the wake's own system message and tools, asking for text.
   const fold = provider.requests[3]!;
   expect(fold.messages[0]).toEqual(provider.requests[2]!.messages[0]);
-  expect(fold.toolChoice).toBe('none');
+  expect(fold.toolChoice).toBeUndefined();
+  expect(JSON.stringify(fold.tools)).toBe(JSON.stringify(provider.requests[0]!.tools));
   expect(textOf(fold, 1)).toMatch(/^整理记忆/u);
   expect(textOf(fold, 1)).toContain('[E2]');
   expect(second.usage).toMatchObject({ completions: 2 });
@@ -294,6 +296,62 @@ test('small tier: the dossier reads the memory, and a fold runs on the same shar
   const dossier3 = textOf(provider.requests[4], 1);
   expect(dossier3).toContain('答应明天还 r2 30 元');
   expect(loadWorkingMemory(dir).pending.map((e) => e.seq)).toEqual([3]);
+});
+
+test('a legacy fold that calls a tool ignores the call and still uses its text; no action runs', async () => {
+  const dir = directory();
+  const foldCall = {
+    role: 'assistant' as const,
+    content: null,
+    toolCalls: [
+      {
+        id: 'fold-tool-1',
+        name: 'messages_send',
+        arguments: JSON.stringify({ recipientId: 'r2', content: '这一步不该发出' }),
+      },
+    ],
+  };
+  const provider = scripted([
+    '交接一',
+    foldCall,
+    '交接二',
+    {
+      role: 'assistant' as const,
+      content: CHECKPOINT,
+      toolCalls: [{ ...foldCall.toolCalls[0]!, id: 'fold-tool-2' }],
+    },
+  ]);
+  const driver = createDossierResidentDriver({
+    connection,
+    client: provider.client,
+    model: 'small',
+    directory: dir,
+    invoke,
+    loadTownReference: () => Promise.reject(new Error('no reference')),
+    memory: 'memory-continuity-v1',
+    memoryBudget: { ...SMALL_TIER_MEMORY_BUDGET, foldEpisodes: 1 },
+  });
+  await driver.run(wakeOf('turn-1', context()));
+  const second = await driver.run(wakeOf('turn-2', context()));
+  expect(provider.requests).toHaveLength(4);
+  for (const request of [provider.requests[1]!, provider.requests[3]!]) {
+    expect(request.toolChoice).toBeUndefined();
+    expect(JSON.stringify(request.tools)).toBe(JSON.stringify(provider.requests[0]!.tools));
+    expect(textOf(request, 1)).toMatch(/^整理记忆/u);
+    expect(textOf(request, 1)).toContain('只用文字回答，不要调用任何工具');
+  }
+  const firstFoldTrace = JSON.parse(readFileSync(join(dir, 'turn-1.json'), 'utf8')) as {
+    memory?: { fold?: { kept?: boolean } };
+  };
+  expect(firstFoldTrace.memory?.fold?.kept).toBe(false);
+  const secondFoldTrace = JSON.parse(readFileSync(join(dir, 'turn-2.json'), 'utf8')) as {
+    memory?: { fold?: { kept?: boolean } };
+  };
+  expect(secondFoldTrace.memory?.fold?.kept).toBe(true);
+  const memory = loadWorkingMemory(dir);
+  expect(memory.checkpoint?.text).toContain(CHECKPOINT_HEADINGS[0]);
+  expect(memory.episodes.every((episode) => episode.acts.length === 0)).toBe(true);
+  expect(second.usage).toMatchObject({ completions: 2 });
 });
 
 test('one memory across tiers: a continued conversation is told what was lived outside it', async () => {

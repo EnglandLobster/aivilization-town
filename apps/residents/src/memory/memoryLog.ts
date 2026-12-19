@@ -7,6 +7,11 @@ import { capabilityFunctionName } from '@aivilization/worker';
 import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
 import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
 import {
+  AI_NATIVE_MUTATING_TOOLS,
+  AI_NATIVE_TOOL_NAMES,
+  AI_NATIVE_TOOL_SET,
+} from '../residentAgentToolsAiNative';
+import {
   dailyIncomeOf,
   EPISODE_TEXT_CHARS,
   episodeWeight,
@@ -187,8 +192,18 @@ const NOT_ACTS = /^(schedule\.wait|cognition\.|memory\.)/u;
  */
 function capabilityOf(
   call: { readonly name: string; readonly arguments: string },
-  gen2: boolean,
+  toolSet: boolean | 'gen2' | 'ai-native',
 ): { readonly name: string; readonly mutates: boolean } | undefined {
+  if (toolSet === AI_NATIVE_TOOL_SET && AI_NATIVE_TOOL_NAMES.has(call.name)) {
+    if (call.name === 'remember' || call.name === 'recall')
+      return { name: `memory.${call.name}`, mutates: false };
+    if (call.name === 'wait') return { name: 'schedule.wait', mutates: false };
+    return {
+      name: `ai.${call.name}`,
+      mutates: AI_NATIVE_MUTATING_TOOLS.has(call.name),
+    };
+  }
+  const gen2 = toolSet === true || toolSet === 'gen2';
   // resident-memory-v2: remember/recall are the resident's own memory, never town acts.
   if (gen2 && (call.name === 'remember' || call.name === 'recall'))
     return { name: `memory.${call.name}`, mutates: false };
@@ -282,7 +297,10 @@ export function episodeOf(input: {
   for (const message of wake) {
     if (message.role !== 'assistant') continue;
     for (const call of message.toolCalls ?? []) {
-      const capability = capabilityOf(call, context.toolSet === 'gen2');
+      const capability = capabilityOf(
+        call,
+        context.toolSet === AI_NATIVE_TOOL_SET ? AI_NATIVE_TOOL_SET : context.toolSet === 'gen2',
+      );
       const answer = parsed(answers.get(call.id) ?? '');
       if (!capability?.mutates || !isObject(answer) || answer.ok !== true) continue;
       const args = parsed(call.arguments);
@@ -349,6 +367,15 @@ export function wentToSleep(wake: readonly ChatMessage[]): boolean {
       message.role === 'assistant' &&
       (message.toolCalls ?? []).some((call) => {
         if (!accepted.has(call.id)) return false;
+        const ai = capabilityOf(call, AI_NATIVE_TOOL_SET);
+        if (ai?.name === 'ai.live' || ai?.name === 'ai.habit') {
+          const args = parsed(call.arguments);
+          if (isObject(args)) {
+            if (ai.name === 'ai.live' && args.act === 'sleep') return true;
+            if (ai.name === 'ai.habit' && args.action === 'set' && args.kind === 'sleep')
+              return true;
+          }
+        }
         const name = capabilityOf(call, true)?.name;
         return name === 'world.sleep' || (name === 'body.plan' && /sleep/iu.test(call.arguments));
       }),

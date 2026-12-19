@@ -62,10 +62,27 @@ const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
     '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做，也可以去店里打工；签约、申请公岗、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
 };
 
+/** Map a legacy town-tree role entry string to the closest AI-Native tool entry. */
+function aiNativeRoleEntry(entry: string): string {
+  const lower = entry.toLowerCase();
+  if (/(?:property|housing|land|permit|build|construction)/u.test(lower)) return 'property';
+  if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank';
+  if (/(?:enterprise|business|firm|shop|market|labor|production|commerce)/u.test(lower))
+    return 'business';
+  if (/(?:gov|court|case|civic|fiscal|tax|budget|elect|justice|rules)/u.test(lower)) return 'gov';
+  return 'query({topic:"gov"})';
+}
+
 /** One role as a line: what you are, since when, what you govern, where its operations are. */
-export function roleLine(role: StandingRole): string {
+export function roleLine(role: StandingRole, aiNative = false): string {
   const since = role.sinceDay === undefined ? '' : `（第 ${role.sinceDay} 天起）`;
   const powers = role.powers.length === 0 ? '' : `你管：${role.powers.join('、')}。`;
+  if (aiNative) {
+    const mapped = [...new Set(role.entries.map(aiNativeRoleEntry))];
+    const entries =
+      mapped.length === 0 ? '入口：query({topic:"gov"})' : `入口：${mapped.join('、')}`;
+    return `你是${role.title}${since}。${powers}${entries}`;
+  }
   const entries =
     role.entries.length === 0
       ? '入口：town mine'
@@ -73,10 +90,20 @@ export function roleLine(role: StandingRole): string {
   return `你是${role.title}${since}。${powers}${entries}`;
 }
 
-function roleLines(standing: ResidentStanding): string[] {
-  if (standing.rolesTotal === 0) return ['职权：普通居民，没有额外职权（town mine 可查）'];
+function roleLines(standing: ResidentStanding, aiNative = false): string[] {
+  if (standing.rolesTotal === 0)
+    return [
+      aiNative
+        ? '职权：普通居民，没有额外职权（可随时用 query({topic:"gov"}) 查看）'
+        : '职权：普通居民，没有额外职权（town mine 可查）',
+    ];
   const more = standing.rolesTotal - standing.roles.length;
-  return [...standing.roles.map(roleLine), ...(more > 0 ? [`另有 ${more} 项职权：town mine`] : [])];
+  return [
+    ...standing.roles.map((role) => roleLine(role, aiNative)),
+    ...(more > 0
+      ? [aiNative ? `另有 ${more} 项职权：query({topic:"gov"})` : `另有 ${more} 项职权：town mine`]
+      : []),
+  ];
 }
 
 function jobText(standing: ResidentStanding): string {
@@ -95,7 +122,10 @@ const people = (
  * The status header (3–6 lines plus one per role, at most five roles): the full state, every wake.
  * `mood` is the resident's own mood slice when the town has one.
  */
-export function statusHeader(context: Readonly<Record<string, unknown>>): string | undefined {
+export function statusHeader(
+  context: Readonly<Record<string, unknown>>,
+  aiNative = context.toolSet === 'ai-native',
+): string | undefined {
   const standing = standingOf(context);
   if (standing === undefined) return undefined;
   const unit = unitOf(context);
@@ -129,7 +159,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
       : [
           `家人：${people(standing.household)}${standing.householdTotal > standing.household.length ? ` 等 ${standing.householdTotal} 人` : ''}`,
         ]),
-    ...roleLines(standing),
+    ...roleLines(standing, aiNative),
     ...stakesLinesOf(context),
   ].join('\n');
 }
@@ -265,6 +295,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
 export function standingChanges(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
+  aiNative = after.toolSet === 'ai-native',
 ): string[] {
   const old = standingOf(before);
   const now = standingOf(after);
@@ -276,7 +307,7 @@ export function standingChanges(
   for (const [id, role] of newRoles)
     if (!oldRoles.has(id))
       lines.push(
-        `+ 新职权${role.sinceDay === undefined ? '' : `（自第 ${role.sinceDay} 天起）`}：${roleLine(role)}`,
+        `+ 新职权${role.sinceDay === undefined ? '' : `（自第 ${role.sinceDay} 天起）`}：${roleLine(role, aiNative)}`,
       );
   for (const [id, role] of oldRoles) if (!newRoles.has(id)) lines.push(`- 不再担任：${role.title}`);
   if (jobText(old) !== jobText(now))

@@ -50,6 +50,12 @@ const CANDIDATES: ReadonlySet<string> = new Set([
   'feature.invoke',
   'affordances.do',
   'city.act',
+  'ai.propose',
+  'ai.respond',
+  'ai.pay',
+  'ai.business',
+  'ai.property',
+  'ai.bank',
 ]);
 
 /** POST /memory/action-check for the connection's own resident. */

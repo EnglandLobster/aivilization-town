@@ -20,6 +20,24 @@ import {
   G2_RESIDENT_TOOLS_V2_ASSOCIATIVE,
   G2_TOOL_NAMES,
 } from './residentAgentToolsG2';
+import {
+  AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_TOOL_NAMES,
+  AI_NATIVE_TOOL_SET,
+  executeAiNativeTool,
+  RESIDENT_TOOL_SET_ENV,
+  resolveResidentToolSet,
+  type ResidentToolSet,
+} from './residentAgentToolsAiNative';
+
+export {
+  AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_TOOL_NAMES,
+  AI_NATIVE_TOOL_SET,
+  RESIDENT_TOOL_SET_ENV,
+  resolveResidentToolSet,
+  type ResidentToolSet,
+};
 import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
 import type { ResidentMemorySession } from './memory/memorySession';
 import { menuHandleAddendum } from './menuHandleHints';
@@ -291,19 +309,21 @@ export const RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE: readonly ChatTool[] = [
   ...G2_RESIDENT_TOOLS_V2_ASSOCIATIVE,
   TOWN_TREE_TOOL,
 ];
-/** The tools of a town's tool set (its context says `toolSet: "gen2"`). */
+/** The tools of a town's tool set (`toolSet: "ai-native"` | `"gen2"` | legacy). */
 export const residentAgentToolsFor = (
-  toolSet: 'gen2' | undefined,
+  toolSet: ResidentToolSet,
   memory?: ResidentMemoryPolicy,
   associativeRecall = false,
 ): readonly ChatTool[] =>
-  toolSet === 'gen2'
-    ? memory === 'resident-memory-v2'
-      ? associativeRecall
-        ? RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE
-        : RESIDENT_AGENT_TOOLS_G2_V2
-      : RESIDENT_AGENT_TOOLS_G2
-    : RESIDENT_AGENT_TOOLS;
+  toolSet === AI_NATIVE_TOOL_SET
+    ? AI_NATIVE_RESIDENT_TOOLS
+    : toolSet === 'gen2'
+      ? memory === 'resident-memory-v2'
+        ? associativeRecall
+          ? RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE
+          : RESIDENT_AGENT_TOOLS_G2_V2
+        : RESIDENT_AGENT_TOOLS_G2
+      : RESIDENT_AGENT_TOOLS;
 
 /** Posts one capability call to the town as the connection's resident. */
 export type ResidentAgentInvoke = (
@@ -383,7 +403,7 @@ export async function executeResidentAgentTool(
   invoke: ResidentAgentInvoke = invokeTown,
   options: {
     readonly balanceOfPayments?: boolean;
-    readonly toolSet?: 'gen2';
+    readonly toolSet?: ResidentToolSet;
     /** Complete menu lines the model was actually sent before this call (gen2 do consent). */
     readonly seenLines?: readonly string[];
     /** resident-memory-v2: the per-wake frozen memory session (remember/recall). */
@@ -393,6 +413,8 @@ export async function executeResidentAgentTool(
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
+  if (options.toolSet === AI_NATIVE_TOOL_SET)
+    return executeAiNativeTool(call.name, args, connection, invoke, options.memory);
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
   if (call.name === TOWN_TOOL)
     return runTown(args, connection, invoke, tree, options.seenLines, options.toolSet === 'gen2');

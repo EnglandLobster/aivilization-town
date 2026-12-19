@@ -13,6 +13,7 @@ import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
 import { softCompactToolResult } from './softCompaction';
 import {
+  AI_NATIVE_TOOL_SET,
   executeResidentAgentTool,
   invokeTown,
   residentAgentCapability,
@@ -20,6 +21,7 @@ import {
   toolCallCapability,
   type ResidentAgentInvoke,
   type ResidentAgentToolOutcome,
+  type ResidentToolSet,
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 import type { ResidentMemorySession } from './memory/memorySession';
@@ -283,8 +285,8 @@ type WakeInput = {
    * Absent: the messages as they are (a continuing conversation never rewrites them).
    */
   readonly fit?: (messages: ChatMessage[]) => readonly ChatMessage[];
-  /** gen2: the town's tool set (its context's `toolSet`). */
-  readonly toolSet?: 'gen2';
+  /** Tool set: `'ai-native'` | `'gen2'` | legacy (its context's `toolSet`). */
+  readonly toolSet?: ResidentToolSet;
   /**
    * Unified pipeline: past `compactTokens` or at `hardLimitTokens`, ask for the handoff/fold and
    * report `compaction` so the caller compacts this conversation in place; do not close it
@@ -433,15 +435,15 @@ const scalarText = (value: unknown): string | undefined => {
 export function successfulCallKey(name: string, rawArguments: string): string | undefined {
   const args = parsedObject(rawArguments);
   if (args === undefined) return undefined;
-  if (name === 'give') {
+  if (name === 'give' || name === 'pay') {
     const to = scalarText(args.to);
     if (to === undefined) return undefined;
-    const amount = numericText(args.amount);
-    if (amount !== undefined) return `give|${to}|money|${amount}`;
+    const amount = numericText(name === 'pay' ? args.amountYuan : args.amount);
+    if (amount !== undefined) return `${name}|${to}|money|${amount}`;
     const commodity = scalarText(args.commodity);
     const quantity = numericText(args.quantity);
     if (commodity !== undefined && quantity !== undefined)
-      return `give|${to}|goods|${commodity}|${quantity}`;
+      return `${name}|${to}|goods|${commodity}|${quantity}`;
     return undefined;
   }
   if (name === 'do') {
@@ -462,6 +464,7 @@ export function successfulCallKey(name: string, rawArguments: string): string | 
 }
 /** Capabilities with a built-in read-only meaning for tools the static tree does not name. */
 const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
+  'ai.query',
   'affordances.look',
   'cognition.list',
   'memory.search',
@@ -578,9 +581,9 @@ function guardrailNotice(
   commands: number,
   maxSteps: number,
   remaining: number,
-  toolSet: 'gen2' | undefined,
+  toolSet: ResidentToolSet,
 ): string {
-  const waitTool = toolSet === 'gen2' ? 'wait' : 'schedule_wait';
+  const waitTool = toolSet === 'gen2' || toolSet === AI_NATIVE_TOOL_SET ? 'wait' : 'schedule_wait';
   return `STEP GUARDRAIL NOTICE（护栏事实通知，不是预算，也不按次数罚你）：这次醒来已到第 ${step} 步（已发起 ${commands} 次工具调用），步数/调用护栏上限是 ${maxSteps}；按当前用量再走 ${remaining} 步/次护栏会结束这次醒来，之后不能再调用工具。请把还没做完和下次醒来要知道的事写进交接（summary），并用 ${waitTool}（带 summary）结束这次醒来；没做完的事下次醒来可以继续。`;
 }
 
@@ -644,6 +647,7 @@ export async function runResidentAgentWake(
   // Tool results with their full output by message index, for the trace.
   const tools = new Map<number, ToolTrace>();
   const memoryV2 = input.memory?.policy === 'resident-memory-v2';
+  const aiNative = input.toolSet === AI_NATIVE_TOOL_SET;
   const offered = input.tools ?? residentAgentToolsFor(input.toolSet, input.memory?.policy);
   const capped = cappedAt(
     input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS,
@@ -684,7 +688,7 @@ export async function runResidentAgentWake(
         : reason === 'hard-limit'
           ? HARD_LIMIT_COMPACTION_PROMPT
           : CONVERSATION_FULL
-      : memoryV2
+      : memoryV2 || aiNative
         ? CONVERSATION_FULL_V2
         : CONVERSATION_FULL);
   let closingText: string | undefined;
@@ -737,7 +741,7 @@ export async function runResidentAgentWake(
         recovered === undefined
           ? (input.fit?.(messages) ?? messages)
           : [...recovered, ...messages.slice(resumeAt)];
-      for (const line of deliveredMenuLines(sent)) delivered.add(line);
+      if (!aiNative) for (const line of deliveredMenuLines(sent)) delivered.add(line);
       gate?.observeRequest(sent);
       const from = input.now();
       const measurement = {
@@ -1021,7 +1025,7 @@ export async function runResidentAgentWake(
         if (input.softCompact === true) compaction = 'hard-limit';
         else compactNext = true;
         closingAt = messages.length;
-        if (!memoryV2) await notebookStep();
+        if (!memoryV2 && !aiNative) await notebookStep();
         messages.push({
           role: 'user',
           content: textOnlyClosingPrompt(closingPrompt('hard-limit')),
@@ -1061,7 +1065,7 @@ export async function runResidentAgentWake(
       if (!deterministic) {
         const before = messages.length;
         closingAt = before;
-        if (!memoryV2) await notebookStep();
+        if (!memoryV2 && !aiNative) await notebookStep();
         messages.push({ role: 'user', content: textOnlyClosingPrompt(closingPrompt('threshold')) });
         try {
           const { message, text } = await complete();

@@ -10,8 +10,9 @@
  *   (`generate-electricity`) remains available in the `energy` recipe table if the appointed
  *   manager explicitly chooses to switch it on.
  * - `water-works` (镇供水站, water): state-owned water supply utility at `county-water`, staffed
- *   by a town-appointed resident manager so town water supply has a real operating enterprise and
- *   continuous supply backstop alongside electricity.
+ *   by a town-appointed resident manager and an opening operator (when available), running the
+ *   conserved `supply-water` production line (`电` + `柴油` + labor -> `水`) alongside the utility
+ *   supply backstop.
  * - Public schools (`public-school`, `public-middle`, `public-vocational`), clinic (`public-clinic`),
  *   sanitation (`public-sanitation`), government (`public-office`), and public transit
  *   (`publicTransit`) are already public town institutions outside private ownership.
@@ -29,6 +30,7 @@ import {
   countyV2OccupationWage,
   type CountyV2Enterprise,
   type CountyV2Opening,
+  type CountyV2ProcessRecipe,
   type CountyV2UtilityConnection,
 } from '../countyTown2024V2';
 import { deepFreeze } from '../deepFreeze';
@@ -36,6 +38,43 @@ import { deepFreeze } from '../deepFreeze';
 export const COUNTY_G2_WATER_LOCATION = 'county-water';
 export const COUNTY_G2_WATER_ENTERPRISE_ID = 'water-works';
 export const COUNTY_G2_POWER_ENTERPRISE_ID = 'power-station';
+export const COUNTY_G2_WATER_RECIPE_ID = 'supply-water';
+
+/**
+ * Conserved county-g2 water supply recipe (10 tonnes/batch): pumping and treatment draw grid
+ * electricity plus backup pump/treatment diesel and skilled labour — never free water.
+ * Wholesale reference value: 10 × 320 = 3,200 cents; inputs: 8 × 75 + 0.2 × 760 = 752 cents;
+ * labour (0.5h skilled @ 2,100 cents/h) = 1,050 cents; positive gross margin at county prices.
+ */
+export const COUNTY_G2_WATER_RECIPE: CountyV2ProcessRecipe = deepFreeze({
+  version: 'production-process-v2',
+  id: COUNTY_G2_WATER_RECIPE_ID,
+  inputs: { 电: 8, 柴油: 0.2 },
+  outputs: { 水: 10 },
+  byproducts: {},
+  skillRequirements: [{ tier: 'skilled', workMs: 30 * 60_000 }],
+  siteCapacity: { semantics: 'time-slot', slots: 1, msPerSlot: 30 * 60_000 },
+  tools: [],
+  industryTag: 'public-service',
+});
+
+/** Add the conserved `supply-water` recipe to a generation-2 town's production catalog (idempotent). */
+export function withG2WaterRecipe(definition: TownDefinition): TownDefinition {
+  const w1 = definition.w1;
+  if (w1 === undefined) return definition;
+  if (w1.production.recipes.some((recipe) => recipe.id === COUNTY_G2_WATER_RECIPE_ID))
+    return definition;
+  return {
+    ...definition,
+    w1: {
+      ...w1,
+      production: {
+        ...w1.production,
+        recipes: [...w1.production.recipes, COUNTY_G2_WATER_RECIPE],
+      },
+    },
+  };
+}
 
 const EAST_DISTRICT = 'district-east-industrial-logistics';
 const DAY_MS = 86_400_000;
@@ -91,14 +130,16 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
     };
   });
 
-  // Pick a deterministic unassigned working-age adult to manage `water-works`.
-  const waterManager = opening.residents.find(
+  // Pick deterministic unassigned working-age adults to manage and staff `water-works`.
+  const unassignedAdults = opening.residents.filter(
     (resident) =>
       resident.lifeStage === 'adult' &&
       !resident.retired &&
       resident.employerId === null &&
       resident.job === null,
   );
+  const waterManager = unassignedAdults[0];
+  const waterWorker = unassignedAdults[1];
   const householdIds = new Set(opening.households.map((h) => h.householdId));
   // Every household in county-g2 receives metered power and water supplied by the state-owned
   // stations (replacing v2's partial 18% flat-rate electric connections).
@@ -128,8 +169,14 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
 
   const waterCash = 4_000_000;
   const waterFixedCapital = 16_000_000;
-  const waterInventory: Readonly<Record<string, number>> = { 水: 1_500, 电: 200, 工具: 6 };
+  const waterInventory: Readonly<Record<string, number>> = {
+    水: 1_500,
+    电: 200,
+    柴油: 40,
+    工具: 6,
+  };
   const waterInventoryValue = countyV2InventoryValue(waterInventory);
+  const waterEmployeeIds = waterWorker === undefined ? [] : [waterWorker.id];
   const waterEnterprise: CountyV2Enterprise = {
     id: COUNTY_G2_WATER_ENTERPRISE_ID,
     name: '镇供水站',
@@ -139,28 +186,39 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
     ownerId: waterManager.id,
     partnerIds: [],
     placeId: COUNTY_G2_WATER_LOCATION,
-    employeeIds: [],
+    employeeIds: waterEmployeeIds,
     cash: waterCash,
     fixedCapitalValue: waterFixedCapital,
     monthlyRent: 0,
     inventory: waterInventory,
     buildings: [],
+    productionRecipeId: COUNTY_G2_WATER_RECIPE_ID,
     ownership: 'state-owned',
     note: '国营镇供水站（归镇所有，保障全镇不断水；管事人不得注销，亏空由镇财政按规兜底）',
   };
 
   const enterprises = [...updatedEnterprises, waterEnterprise];
-  const residents = opening.residents.map((resident) =>
-    resident.id === waterManager.id
-      ? {
-          ...resident,
-          job: '五金工',
-          employerId: COUNTY_G2_WATER_ENTERPRISE_ID,
-          employerKind: 'self' as const,
-          locationId: resident.residenceLocationId,
-        }
-      : resident,
-  );
+  const residents = opening.residents.map((resident) => {
+    if (resident.id === waterManager.id) {
+      return {
+        ...resident,
+        job: '五金工',
+        employerId: COUNTY_G2_WATER_ENTERPRISE_ID,
+        employerKind: 'self' as const,
+        locationId: resident.residenceLocationId,
+      };
+    }
+    if (waterWorker !== undefined && resident.id === waterWorker.id) {
+      return {
+        ...resident,
+        job: '五金工',
+        employerId: COUNTY_G2_WATER_ENTERPRISE_ID,
+        employerKind: 'private' as const,
+        locationId: resident.residenceLocationId,
+      };
+    }
+    return resident;
+  });
   const waterWage = countyV2OccupationWage('五金工');
   const employmentContracts = [
     ...opening.employmentContracts,
@@ -177,6 +235,23 @@ export function withG2StateOwnedOpening(opening: CountyV2Opening): CountyV2Openi
       shift: 'day' as const,
       termMs: 365 * DAY_MS,
     },
+    ...(waterWorker === undefined
+      ? []
+      : [
+          {
+            contractId: `ctv2-emp-${COUNTY_G2_WATER_ENTERPRISE_ID}-${waterWorker.id}`,
+            employerId: COUNTY_G2_WATER_ENTERPRISE_ID,
+            employerKind: 'private' as const,
+            industryTag: 'public-service',
+            workplaceId: COUNTY_G2_WATER_LOCATION,
+            employeeId: waterWorker.id,
+            occupationName: '五金工',
+            dailyWage: waterWage,
+            weeklyHours: 40,
+            shift: 'day' as const,
+            termMs: 365 * DAY_MS,
+          },
+        ]),
   ];
   const foundingFacts = [
     ...opening.foundingFacts,

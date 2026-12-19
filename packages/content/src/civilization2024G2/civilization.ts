@@ -17,6 +17,7 @@ import {
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { countyTownG2DefinitionForOpening } from '../countyTown2024G2/definition';
+import { buildG2OpeningTenancies } from '../countyTown2024G2/tenure';
 import {
   CIV_G2_DAY_MS,
   CIV_G2_EPOCH_MS,
@@ -232,6 +233,7 @@ export function civG2TownDefinitionFor(
     id: civG2TownDefinitionId(townId, seed, civilizationId),
     seed,
     generator: 'civ-g2-towns-v1',
+    tenancies: buildG2OpeningTenancies(opening, seed),
   });
   const federation = civG2FederationTerms(townId, civilizationId);
   const stationDefinition = withStations(base, townId, civilizationId);

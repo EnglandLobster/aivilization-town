@@ -357,7 +357,9 @@ export const GEN2_INDUSTRY_LOOPS: readonly Gen2LoopDefinition[] = [
         (batch) => (batch.coordinates['cap.assemble'] ?? 0) >= 0.45,
       );
       const toolBatch =
-        usableToolBatches.find((batch) => batch.batchId === trialBatchId) ??
+        usableToolBatches.find(
+          (batch) => batch.batchId === trialBatchId || batch.batchId.startsWith(`${trialBatchId}:`),
+        ) ??
         usableToolBatches.sort((left, right) => left.batchId.localeCompare(right.batchId, 'en'))[0];
       const saleOk =
         toolBatch !== undefined &&

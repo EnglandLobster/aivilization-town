@@ -30,9 +30,13 @@ import {
   townV2LifeFeatures,
 } from '@aivilization/worker';
 import {
+  createInitialLeisureState,
+  createInitialTownRules,
   practiceHoursOf,
   propertyRegistryOf,
   readAgentLaborCapacity,
+  writeLeisureState,
+  writeTownRulesState,
   readW3CityProjection,
   serviceStateOf,
   TOWN_PARTY,
@@ -186,10 +190,71 @@ export class Gen2Harness {
         : {
             ...baseManifest,
             townDefinition: customDef,
+            enabledG2Features: [
+              ...new Set([
+                ...(baseManifest.enabledG2Features ?? []),
+                ...(customDef.gen2?.activities !== undefined ? (['gathering-v1'] as const) : []),
+                ...(customDef.gen2?.renqing !== undefined ? (['renqing-customs-v1'] as const) : []),
+              ]),
+            ],
+            enabledW2bFeatures: [
+              ...new Set([
+                ...(baseManifest.enabledW2bFeatures ?? []),
+                ...(customDef.w2b?.commerce?.bundles !== undefined
+                  ? (['bundles-v1'] as const)
+                  : []),
+              ]),
+            ],
+            enabledW3Features: [
+              ...new Set([
+                ...(baseManifest.enabledW3Features ?? []),
+                ...(customDef.w3?.constitution !== undefined
+                  ? (['constitution-grammar-v1'] as const)
+                  : []),
+                ...(customDef.w3?.publicDebt !== undefined ? (['public-debt-v1'] as const) : []),
+                ...(customDef.w3?.patents !== undefined ? (['patents-v1'] as const) : []),
+              ]),
+            ],
             provenance: {
               ...baseManifest.provenance,
               townDefinition: townDefinitionReference(customDef),
             },
+            ...(customDef.gen2?.activities !== undefined
+              ? {
+                  initialWorld: writeLeisureState(
+                    writeTownRulesState(
+                      baseManifest.initialWorld,
+                      createInitialTownRules(
+                        [
+                          ...(customDef.gen2.townRules?.rules ?? []).map((rule) => ({
+                            ruleId: rule.key,
+                            value: structuredClone(rule.defaultValue),
+                          })),
+                          ...((customDef.gen2.townRules?.rules ?? []).some(
+                            (rule) => rule.key === 'leisure.stakes',
+                          )
+                            ? []
+                            : [
+                                {
+                                  ruleId: 'leisure.stakes',
+                                  value: {
+                                    mode: customDef.gen2.activities.game.initialRules.mode,
+                                    maxStakeCents:
+                                      customDef.gen2.activities.game.initialRules.maxStakeCents,
+                                  },
+                                },
+                              ]),
+                        ],
+                        baseManifest.initialWorld.clock.now,
+                      ),
+                    ),
+                    createInitialLeisureState(
+                      customDef.gen2.activities,
+                      baseManifest.initialWorld.clock.now,
+                    ),
+                  ),
+                }
+              : {}),
           };
     this.runtime = new OpenSocietyRuntime(this.dir, manifest);
   }

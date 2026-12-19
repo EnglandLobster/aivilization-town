@@ -592,34 +592,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
-    feature: 'constitution-grammar-v1',
-    wave: 'w3',
-    summary:
-      'Constitutional measure voting and decision (`constitution.vote`/`constitution.decide`) wired into gen2 政务 menu.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
-        pattern: /feature\('constitution\.(?:vote|decide)'/u,
-        note: 'w3InstitutionProviders exposes constitution.vote and constitution.decide in gen2 政务 menu',
-      },
-    ],
-  },
-  {
-    feature: 'public-debt-v1',
-    wave: 'w3',
-    summary:
-      'Public debt proposal, issuance, outside placement, and bond subscription (`debt.*`) wired into gen2 政务 and 银行 menus.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: 'apps/worker/src/openSociety/affordances/w3InstitutionProviders.ts',
-        pattern: /feature\('debt\.(?:propose|issue|subscribe|place-outside)'/u,
-        note: 'w3InstitutionProviders exposes debt.* handles in gen2 政务 and 银行 menus',
-      },
-    ],
-  },
-  {
     feature: 'development-permit-v1',
     wave: 'w3',
     summary:
@@ -1101,33 +1073,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
 
-  {
-    feature: 'renqing-customs-v1',
-    wave: 'g2',
-    summary:
-      '人情往来与红白喜事：办酒（结婚/满月/升学/乔迁/做寿/丧事）、请帖与去不去、随礼与人情账、婚嫁约定、门路与感谢费；服务订单办酒席。',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: 'apps/worker/src/openSociety/affordances/renqingProviders.ts',
-        pattern: /renqingProvider/u,
-        note: 'renqingProviders.ts 广场菜单挂出办酒、请帖、订餐馆/请厨师、婚嫁约定、还人情、门路感谢费',
-      },
-      {
-        kind: 'runtime-hook',
-        file: 'apps/worker/src/openSociety/renqing/renqingViews.ts',
-        pattern: /eligibleOccasions/u,
-        note: 'renqingViews.ts 从已提交事实派生可办酒的人生场合与双方人情账',
-      },
-      {
-        kind: 'runtime-hook',
-        file: 'apps/worker/src/openSociety/state.ts',
-        pattern: /foldActivityWorldEvents/u,
-        note: 'state.ts 把已提交世界事件折成人生场合并应用活动事实，重放一致',
-      },
-    ],
-  },
-
   // ---- Social Lab ----
   {
     feature: 'social-need-v1',
@@ -1171,26 +1116,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
-    feature: 'bundles-v1',
-    wave: 'w2b',
-    summary:
-      'Bundles and prepaid use-cards (publish, buy, redeem, seller refund) in 组织/市集 Apps plus daily PrepaidCardExpired cadence.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_COMMERCE_PROVIDERS_FILE,
-        pattern: /feature\('(?:bundle|card)\.(?:publish|buy|redeem|refund)'/u,
-        note: '组织 and 市集 Apps expose bundle and prepaid-card handles',
-      },
-      {
-        kind: 'cadence',
-        file: PROPERTY_CADENCES_FILE,
-        pattern: /prepaidCardExpiryFacts\(/u,
-        note: 'advanceBlockIICadences automatically expires overdue prepaid cards via expirePrepaidCard',
-      },
-    ],
-  },
-  {
     feature: 'private-carriage-v1',
     wave: 'w3',
     summary:
@@ -1201,32 +1126,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/affordances/servicesProviders.ts',
         pattern: /托运 \$\{commodity\}/u,
         note: '市集 App books a service-order relocate with the carrier vehicle and fuel',
-      },
-    ],
-  },
-  {
-    feature: 'gathering-v1',
-    wave: 'g2',
-    summary:
-      'Free social activities and small-stake card tables at places, with linked paying records, cancellation, deterministic results and town rule setters.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: 'apps/worker/src/openSociety/affordances/leisureProviders.ts',
-        pattern: /feature\('activity\.(?:open|join|play)'/u,
-        note: 'leisureProviders.ts exposes activity.open/join/leave/play in 此地 and 广场 menus',
-      },
-      {
-        kind: 'g2-menu',
-        file: 'apps/worker/src/openSociety/affordances/townRulesProviders.ts',
-        pattern: /leisure\.stakes/u,
-        note: 'townRulesProviders exposes the town rule controls including leisure.stakes',
-      },
-      {
-        kind: 'runtime-hook',
-        file: 'apps/worker/src/openSociety/runtime.ts',
-        pattern: /runLeisureFeatureOperation\(/u,
-        note: 'Runtime dispatches gathering-v1 feature operations including link/cancel/read',
       },
     ],
   },
@@ -1242,26 +1141,6 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
         file: 'apps/worker/src/openSociety/affordances/servicesProviders.ts',
         pattern: /讲授产品工艺/u,
         note: '组织 App exposes the teacher service-order class handle over held product definitions',
-      },
-    ],
-  },
-  {
-    feature: 'patents-v1',
-    wave: 'w3',
-    summary:
-      'Patents file, license, expire on cadence, and detect unlicensed runs via infringingRuns to file court suits.',
-    evidence: [
-      {
-        kind: 'g2-menu',
-        file: W3_KNOWLEDGE_PROVIDERS_FILE,
-        pattern: /infringingRuns\(/u,
-        note: '组织 App exposes patent.file, patent.license and live infringingRuns court-suit handles',
-      },
-      {
-        kind: 'cadence',
-        file: PROPERTY_CADENCES_FILE,
-        pattern: /patentExpiryFacts\(/u,
-        note: 'advanceBlockIICadences moves expired patents into the public domain',
       },
     ],
   },
@@ -1843,6 +1722,42 @@ export const DEFERRED_BY_ROI_GEN2_FEATURES: readonly {
     auditRef: 'line4-leisure',
     summary:
       '随 custom-venue-v1 退出二代：加盟招牌要挂在自营场所、提成按场所预约营收算，二代没有 custom-venue 门店；旧 V3 定义与档案保留业态模板、加盟协议、挂牌撤牌与提成。',
+  },
+  {
+    feature: 'renqing-customs-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：人情红白喜事专账在 3.4 天内将快照从 11.8MB 膨胀至 46.5MB，且属低频旁支；普通送礼转账用通用 transfer/pay 即可。底层代码与历史档案保留。',
+  },
+  {
+    feature: 'gathering-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：广场舞与棋牌精细计时专有聚会属低频休闲旁支，无核心生计/经营/置业强依赖；普通见面聊天走通用说话/约见即可。底层代码与历史档案保留。',
+  },
+  {
+    feature: 'bundles-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：套餐与预付次卡属商业促销旁支，无核心生计/经营闭环强依赖；常规买卖走柜台/订单即可。底层代码保留，显式开启该开关的测试镇仍验证。',
+  },
+  {
+    feature: 'constitution-grammar-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：复杂修宪文法已由简化镇民意（town-voice-v1 镇长/法官选举与联名撤换）替代核心治理需求。底层代码与旧 V3 定义保留。',
+  },
+  {
+    feature: 'public-debt-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：镇公债与付息流程属低频宏观债务旁支，不影响核心生计、经营扩产与置业博弈。底层代码保留，显式开启该开关的测试镇仍验证。',
+  },
+  {
+    feature: 'patents-v1',
+    auditRef: 'slim-base-2026-12-19',
+    summary:
+      '按 ROI 先 off：专利申请与许可在小县城开局属低频旁支，产品试做与定义仍由 product-registry-v1 承担。底层代码保留，显式开启该开关的测试镇仍验证。',
   },
 ];
 

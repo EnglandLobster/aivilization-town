@@ -3,9 +3,50 @@
  * with face-to-face talk/overhearing and contacts, and a small-stake card table whose losses
  * settle through agreements, default, court and the town's own stake rule.
  */
-import { leisureRulesOf, readLeisureState, serviceStateOf } from '@aivilization/world';
+import { COUNTY_G2_ACTIVITIES_TERMS } from '@aivilization/content/countyTown2024G2';
+import {
+  leisureRulesOf,
+  readLeisureState,
+  serviceStateOf,
+  type TownDefinition,
+} from '@aivilization/world';
 import type { Gen2Harness, Gen2LoopDefinition } from './gen2LoopAudit';
 import { advanceUntil, electOffice, ensureFundsViaGive } from './gen2W3Loops';
+
+function withGathering(def: TownDefinition): TownDefinition {
+  const existingRules = def.gen2?.townRules?.rules ?? [];
+  const hasStakesRule = existingRules.some((rule) => rule.key === 'leisure.stakes');
+  return {
+    ...def,
+    gen2: {
+      ...def.gen2!,
+      activities: COUNTY_G2_ACTIVITIES_TERMS,
+      ...(def.gen2?.townRules === undefined || hasStakesRule
+        ? {}
+        : {
+            townRules: {
+              ...def.gen2.townRules,
+              rules: [
+                ...existingRules,
+                {
+                  key: 'leisure.stakes',
+                  label: '牌局输赢规则',
+                  description:
+                    '带输赢牌局的规矩：mode 为 allowed（不限额）、capped（每人每局最多输 maxStakeCents 分）或 banned（禁止带输赢牌局）。',
+                  kind: 'record',
+                  defaultValue: {
+                    mode: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.mode,
+                    maxStakeCents: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.maxStakeCents,
+                  },
+                  bounds: { keys: ['mode', 'maxStakeCents'] },
+                  changeBy: 'mayor',
+                },
+              ],
+            },
+          }),
+    },
+  };
+}
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -195,6 +236,7 @@ export const GEN2_LEISURE_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '晚饭后在集市广场办免费广场舞 → 两位居民依次来加入并占用时间 → 当面说话旁听、交换联系方式认识 → 提前退出释放时间',
     role: '广场舞发起人 + 参加者 + 旁听居民',
+    customizeDefinition: withGathering,
     run: async (h) => {
       const adults = h.adultIds();
       const known = new Set(
@@ -359,6 +401,7 @@ export const GEN2_LEISURE_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '饭馆开按时场地并组一桌麻将（每人输赢 5 元）→ 四人到场加入并结算：赢家收钱、钱不够的记欠账 → 欠账违约告到法庭 → 镇长限额、再禁赌，菜单和引擎按镇上规矩执行，重放一致',
     role: '场地老板 + 三个牌友 + 镇长 + 法官',
+    customizeDefinition: withGathering,
     run: async (h) => {
       const adults = h.adultIds();
       const restaurant = h.enterprise('restaurant');

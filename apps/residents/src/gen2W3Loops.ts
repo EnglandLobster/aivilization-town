@@ -5,6 +5,8 @@
  * `do`, `go`, `say`, `propose`, `respond`, `give`, `appeal`, `habit`, `note`, `wait`) — plus
  * `migrantInvoke` for a migrant's own light session — and asserts money and material conservation.
  */
+import { COUNTY_V2B_BUNDLE_TERMS } from '@aivilization/content/countyTown2024V2b';
+import { COUNTY_V3_W3 } from '@aivilization/content/countyTown2024V3';
 import {
   builtStockLedgerOf,
   commerceFreedomStateOf,
@@ -1459,18 +1461,18 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
           bounds: { ...def.w3!.higherLaw!.bounds!, minimumNoticeDays: 1 },
         },
         constitution: {
-          ...def.w3!.constitution!,
+          ...COUNTY_V3_W3.constitution,
           minimumNoticeDays: 1,
-          ...(def.w3!.constitution!.openingComponents === undefined
+          ...(COUNTY_V3_W3.constitution.openingComponents === undefined
             ? {}
             : {
-                openingComponents: def.w3!.constitution!.openingComponents.map((comp) =>
+                openingComponents: COUNTY_V3_W3.constitution.openingComponents.map((comp) =>
                   comp.kind === 'procedure' ? { ...comp, publicNoticeDays: 1 } : comp,
                 ),
               }),
         },
         publicDebt: {
-          ...def.w3!.publicDebt!,
+          ...COUNTY_V3_W3.publicDebt,
           couponPeriodDays: 1,
         },
       },
@@ -1867,6 +1869,16 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '商户发布套餐与预付次卡（3 次/2 天有效）→ 顾客购套餐、买次卡并核销 1 次 → 另一顾客买卡后由商户按余次退款 → 时间推进越过有效期触发定时过期（expirePrepaidCard）且钱物守恒',
     role: '商户企业主 + 两名顾客',
+    customizeDefinition: (def) => ({
+      ...def,
+      w2b: {
+        ...def.w2b!,
+        commerce: {
+          ...def.w2b?.commerce,
+          bundles: COUNTY_V2B_BUNDLE_TERMS,
+        },
+      },
+    }),
     run: async (h) => {
       const firm = Object.values(h.runtime.state.world.enterprises)
         .filter((e) => e.status === 'active' && Object.values(e.inventory).some((q) => q >= 5))
@@ -2220,6 +2232,13 @@ export const GEN2_W3_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '买原料和工具 → 组织 App 直接列出「你现在就能试的做法」→ 起名字试做（真扣料、占工时、可失败，失败也扣料）→ 登记内容寻址产品定义（名字只是标签）→ 用产品定义申请专利 → 用服务订单开课讲授产品工艺 → 钱货守恒',
     role: '试做居民 + 受教者',
+    customizeDefinition: (def) => ({
+      ...def,
+      w3: {
+        ...def.w3!,
+        patents: COUNTY_V3_W3.patents,
+      },
+    }),
     run: async (h) => {
       const adults = h.adultIds();
       const inventor = adults[1]!;

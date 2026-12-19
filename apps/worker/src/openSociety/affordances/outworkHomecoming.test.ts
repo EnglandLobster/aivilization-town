@@ -215,7 +215,11 @@ test('migrant and family see pure facts, home leave costs a fare, and return-to-
   const familyChannels = new Set(
     familyLedger.peers.find((peer) => peer.peerId === migrant)?.facts.map((fact) => fact.channel),
   );
-  expect(familyChannels.has('ledger-v1')).toBe(true);
+  // When the optional `ledger-v1` index (`renqing-customs-v1`) is on, PeerFactLedger includes it;
+  // when it is off by ROI, the outwork family brief reads committed `PaymentReceiptRecorded` directly.
+  if (runtime.state.ledger !== undefined) {
+    expect(familyChannels.has('ledger-v1')).toBe(true);
+  }
   expect(familyChannels.has('household')).toBe(true);
   expect(familyChannels.has('message-inbox')).toBe(true);
 
@@ -294,28 +298,31 @@ test('migrant and family see pure facts, home leave costs a fare, and return-to-
       (line) => line.includes('回镇上临时探亲') && line.includes('外地工位保留'),
     ),
   ).toBe(true);
-  // Normal in-town social life is reusable while on leave: open a gathering from the local menu
-  // and send a DM to family as usual.
-  const activityLine = (inTown.menu ?? []).find((line) => line.includes('在这里办免费活动'));
-  expect(activityLine).toBeDefined();
-  const activityHandle = /^\[(h[0-9a-z]{6})\]/u.exec(activityLine!)?.[1];
-  expect(activityHandle).toBeDefined();
-  const activity = call(
-    runtime,
-    migrant,
-    'affordances.do',
-    {
-      handle: activityHandle,
-      text: '回镇探亲叙旧',
-    },
-    'homecoming-town-activity',
-  );
-  expect(activity.ok, activity.error).toBe(true);
-  expect(
-    Object.values(readLeisureState(runtime.state.world)?.gatherings ?? {}).some(
-      (gathering) => gathering.hostId === migrant && gathering.title === '回镇探亲叙旧',
-    ),
-  ).toBe(true);
+  // Normal in-town social life is reusable while on leave: verify the local menu is active
+  // (and open a gathering when optional `gathering-v1` is enabled) and send a DM to family.
+  expect((inTown.menu ?? []).length).toBeGreaterThan(0);
+  if (runtime.manifest.townDefinition?.gen2?.activities !== undefined) {
+    const activityLine = (inTown.menu ?? []).find((line) => line.includes('在这里办免费活动'));
+    expect(activityLine).toBeDefined();
+    const activityHandle = /^\[(h[0-9a-z]{6})\]/u.exec(activityLine!)?.[1];
+    expect(activityHandle).toBeDefined();
+    const activity = call(
+      runtime,
+      migrant,
+      'affordances.do',
+      {
+        handle: activityHandle,
+        text: '回镇探亲叙旧',
+      },
+      'homecoming-town-activity',
+    );
+    expect(activity.ok, activity.error).toBe(true);
+    expect(
+      Object.values(readLeisureState(runtime.state.world)?.gatherings ?? {}).some(
+        (gathering) => gathering.hostId === migrant && gathering.title === '回镇探亲叙旧',
+      ),
+    ).toBe(true);
+  }
   const inTownLetter = call(
     runtime,
     migrant,
@@ -329,22 +336,24 @@ test('migrant and family see pure facts, home leave costs a fare, and return-to-
   expect(inTownLetter.ok, inTownLetter.error).toBe(true);
 
   // Opening an immediate activity puts the host in it until they leave, so leave the activity
-  // first to free the time for the trip back to the outside job.
-  const leavingMenu = look(runtime, migrant, { more: true });
-  const leaveLine = (leavingMenu.menu ?? []).find((line) =>
-    line.includes('退出活动「回镇探亲叙旧」'),
-  );
-  expect(leaveLine).toBeDefined();
-  const leaveHandle = /^\[(h[0-9a-z]{6})\]/u.exec(leaveLine!)?.[1];
-  expect(leaveHandle).toBeDefined();
-  const leaveActivity = call(
-    runtime,
-    migrant,
-    'affordances.do',
-    { handle: leaveHandle },
-    'homecoming-town-activity-leave',
-  );
-  expect(leaveActivity.ok, leaveActivity.error).toBe(true);
+  // first to free the time for the trip back to the outside job (when `gathering-v1` is enabled).
+  if (runtime.manifest.townDefinition?.gen2?.activities !== undefined) {
+    const leavingMenu = look(runtime, migrant, { more: true });
+    const leaveLine = (leavingMenu.menu ?? []).find((line) =>
+      line.includes('退出活动「回镇探亲叙旧」'),
+    );
+    expect(leaveLine).toBeDefined();
+    const leaveHandle = /^\[(h[0-9a-z]{6})\]/u.exec(leaveLine!)?.[1];
+    expect(leaveHandle).toBeDefined();
+    const leaveActivity = call(
+      runtime,
+      migrant,
+      'affordances.do',
+      { handle: leaveHandle },
+      'homecoming-town-activity-leave',
+    );
+    expect(leaveActivity.ok, leaveActivity.error).toBe(true);
+  }
 
   // Return to work pays the fare again and resumes only the three remaining days.
   const beforeReturnBalance = runtime.state.world.agents[migrant]!.balance;

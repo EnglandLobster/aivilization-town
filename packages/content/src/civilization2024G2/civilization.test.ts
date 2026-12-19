@@ -32,9 +32,30 @@ describe('civilization-2024-g2 opening and definitions', () => {
         'power-station',
         'water-works',
       ]);
+      expect(town.gen2?.renqing).toBeUndefined();
+      expect(town.gen2?.activities).toBeUndefined();
+      expect(town.w2b?.commerce?.customVenue).toBeUndefined();
+      expect(town.w2b?.commerce?.bundles).toBeUndefined();
+      expect(town.w3?.constitution).toBeUndefined();
+      expect(town.w3?.publicDebt).toBeUndefined();
+      expect(town.w3?.patents).toBeUndefined();
+      expect(town.gen2?.tenure?.tenancies.length).toBeGreaterThan(0);
+      for (const tenancy of town.gen2?.tenure?.tenancies ?? []) {
+        expect(tenancy.landlordId).not.toBe(tenancy.tenantId);
+        expect(tenancy.monthlyRent).toBeGreaterThanOrEqual(30_000);
+        expect(tenancy.monthlyRent).toBeLessThanOrEqual(60_000);
+      }
+      expect(town.w1?.production.recipes.some((recipe) => recipe.id === 'supply-water')).toBe(true);
       expect(civG2OpeningOfDefinition(town)).toEqual(civG2TownOpening(townId, 'civ-g2-test'));
 
       const opening = civG2TownOpening(townId, 'civ-g2-test');
+      const waterWorks = opening.enterprises.find((e) => e.id === 'water-works');
+      expect(waterWorks?.productionRecipeId).toBe('supply-water');
+      expect(waterWorks?.employeeIds.length).toBeGreaterThanOrEqual(1);
+      const adults = opening.residents.filter((r) => r.lifeStage === 'adult' && !r.retired);
+      const unemployed = adults.filter((r) => r.job === null);
+      expect(unemployed.length / adults.length).toBeGreaterThanOrEqual(0.1);
+      expect(unemployed.length / adults.length).toBeLessThanOrEqual(0.15);
       expect(opening.n).toBe(100);
       expect(opening.residents).toHaveLength(100);
       expect(opening.households).toHaveLength(16);

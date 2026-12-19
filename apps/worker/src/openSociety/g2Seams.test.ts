@@ -44,7 +44,14 @@ describe('generation-2 behavioral boundary', () => {
 
     // Dead gen-1 switches and ROI-deferred features stay omitted.
     expect(g2.w2b?.information?.['condition-sources-v2']).toBeUndefined();
+    expect(g2.w2b?.commerce?.customVenue).toBeUndefined();
+    expect(g2.w2b?.commerce?.bundles).toBeUndefined();
     expect(g2.w3?.subscriptions).toBeUndefined();
+    expect(g2.w3?.constitution).toBeUndefined();
+    expect(g2.w3?.publicDebt).toBeUndefined();
+    expect(g2.w3?.patents).toBeUndefined();
+    expect(g2.gen2?.renqing).toBeUndefined();
+    expect(g2.gen2?.activities).toBeUndefined();
 
     // Core gen2 mechanisms mounted in definition data.
     expect(g2.gen2).toMatchObject({ ...GEN2_CLAUSES, scheduling: GEN2_SCALE_SCHEDULING });
@@ -57,6 +64,8 @@ describe('generation-2 behavioral boundary', () => {
       G2_FEATURE_KEYS.filter(
         (key) =>
           key !== 'opening-circumstances-v1' &&
+          key !== 'gathering-v1' &&
+          key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
           key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',
@@ -164,6 +173,8 @@ describe('generation-2 behavioral boundary', () => {
       G2_FEATURE_KEYS.filter(
         (key) =>
           key !== 'opening-circumstances-v1' &&
+          key !== 'gathering-v1' &&
+          key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
           key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',
@@ -173,6 +184,8 @@ describe('generation-2 behavioral boundary', () => {
     expect(fishbowl.enabledG2Features).toEqual(
       G2_FEATURE_KEYS.filter(
         (key) =>
+          key !== 'gathering-v1' &&
+          key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
           key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',

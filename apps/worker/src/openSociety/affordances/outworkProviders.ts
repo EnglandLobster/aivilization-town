@@ -359,14 +359,31 @@ export function outworkFamilyLines(c: AffordanceContext): string[] {
       );
     }
 
-    const incomingMoney = ledgerMoneyViewsFor(c.state, me, { withPartyId: id })
-      .filter(
-        (view) =>
-          view.direction === 'in' &&
-          view.counterparty.kind === 'resident' &&
-          view.counterparty.id === id,
-      )
-      .slice(-3);
+    const incomingMoney =
+      c.state.ledger !== undefined
+        ? ledgerMoneyViewsFor(c.state, me, { withPartyId: id })
+            .filter(
+              (view) =>
+                view.direction === 'in' &&
+                view.counterparty.kind === 'resident' &&
+                view.counterparty.id === id,
+            )
+            .slice(-3)
+        : Object.values(c.state.world.residentCommerce?.receipts ?? {})
+            .filter((receipt) => receipt.fromId === id && receipt.toId === me)
+            .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'))
+            .slice(-3)
+            .map((receipt) => ({
+              amountCents: receipt.amount,
+              purposeLabel:
+                receipt.purpose === 'gift'
+                  ? '随礼'
+                  : receipt.purpose === 'family'
+                    ? '家用'
+                    : '转账',
+              ...(receipt.note.length === 0 ? {} : { note: receipt.note }),
+              at: receipt.at,
+            }));
     for (const view of incomingMoney)
       lines.push(
         `最近收到${who}寄来的钱 ${yuanText(view.amountCents)}（${view.purposeLabel}${view.note === undefined ? '' : `，${shortText(view.note, 40)}`}，${townTimeText(view.at)}）。`,

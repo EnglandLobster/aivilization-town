@@ -21,3 +21,4 @@ export * from './transfers';
 export * from './timber';
 export * from './marketCalendar';
 export * from './townRules';
+export * from './leisure';

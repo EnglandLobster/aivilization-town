@@ -35,6 +35,7 @@ import {
 import { withG2EbikeOpening } from '../countyTown2024G2/ebike';
 import { withoutFakeServiceOpening } from '../countyTown2024G2/fakeServices';
 import { withStreetRentDefaults } from '../countyTown2024G2/map';
+import { applyG2OpeningTierCash } from '../countyTown2024G2/opening';
 import { withG2StateOwnedOpening } from '../countyTown2024G2/stateOwned';
 import { withG2ValueLevelOpening } from '../countyTown2024G2/valueLevel';
 import { civG2BlueprintFor, type FirmBlueprint } from './blueprints';
@@ -465,7 +466,7 @@ export function civG2TownOpening(
       (sum, assignment) => sum + assignment.dailyWage * 5,
       0,
     );
-    const cash = Math.max(Math.round(data.cash * 0.55), data.monthlyRent + weeklyWages + 200_000);
+    const cash = Math.max(Math.round(data.cash * 0.45), data.monthlyRent + weeklyWages + 150_000);
     const enterprise: CountyV2Enterprise = {
       id: blueprintFirm.templateId,
       name: blueprintFirm.name,
@@ -881,7 +882,8 @@ export function civG2TownOpening(
     openingBalanceSheet,
   };
   // The state-owned utilities are attached through the one g2 helper: the power station becomes
-  // state-owned distribution and the water works is founded with an unassigned adult as manager.
+  // state-owned distribution and the water works is founded with an unassigned adult as manager
+  // plus an opening operator.
   const stateOwned = withG2StateOwnedOpening({
     ...baseOpening,
     residents: residents.map((resident) =>
@@ -890,11 +892,16 @@ export function civG2TownOpening(
         : resident,
     ),
   });
+  // Calibrate three-tier county-town cash AFTER state-owned utility and e-bike shop staffing so
+  // every owner, homeowner wage earner, tenant/starting youth, and unemployed adult stays exact.
   return deepFreeze(
     withG2ValueLevelOpening(
       withoutFakeServiceOpening(
         withStreetRentDefaults(
-          withG2EbikeOpening(stateOwned, `${CIVILIZATION_2024_G2_ID}:${townId}:${seed}`),
+          applyG2OpeningTierCash(
+            withG2EbikeOpening(stateOwned, `${CIVILIZATION_2024_G2_ID}:${townId}:${seed}`),
+            seed,
+          ),
         ),
       ),
     ),

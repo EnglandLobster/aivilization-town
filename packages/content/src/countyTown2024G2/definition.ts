@@ -32,7 +32,7 @@ import {
 import { countyTownV2bDefinitionOf } from '../countyTown2024V2b';
 import { countyTownV3DefinitionOf } from '../countyTown2024V3';
 import { fishbowlCircumstances, fishbowlTenancies } from './circumstances';
-import { withOpeningTenure } from './tenure';
+import { buildG2OpeningTenancies, withOpeningTenure } from './tenure';
 import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
 import {
   countyFishbowlOpening,
@@ -68,15 +68,16 @@ import {
   COUNTY_G2_WATER_ENTERPRISE_ID,
   withG2StateOwned,
   withG2StateOwnedOpening,
+  withG2WaterRecipe,
 } from './stateOwned';
 import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } from './map';
-import { g2HomeCapacity, withG2OpeningTune } from './opening';
+import { applyG2OpeningTierCash, g2HomeCapacity, withG2OpeningTune } from './opening';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
 import { withG2Transfers } from './transfers';
 import { withG2TimberOpening } from './timber';
 import { withG2EbikeGoods, withG2EbikeOpening, COUNTY_G2_EBIKE_TERMS } from './ebike';
-import { COUNTY_G2_ACTIVITIES_TERMS, COUNTY_G2_VENUE_TABLES_TERMS } from './leisure';
+import { COUNTY_G2_VENUE_TABLES_TERMS } from './leisure';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
 export const COUNTY_G2_CANONICAL_SIZE = 150;
@@ -349,8 +350,10 @@ function withoutRentInRecipes(definition: TownDefinition): TownDefinition {
  */
 function g2Economy(definition: TownDefinition): TownDefinition {
   return withoutDeferredByRoi(
-    withG2ValueLevel(
-      withTransportableTrade(withLabourTimes(withoutRentInRecipes(withG2EbikeGoods(definition)))),
+    withG2WaterRecipe(
+      withG2ValueLevel(
+        withTransportableTrade(withLabourTimes(withoutRentInRecipes(withG2EbikeGoods(definition)))),
+      ),
     ),
   );
 }
@@ -491,7 +494,9 @@ export function countyG2Opening(
   const withTimber = withG2TimberOpening(stateOwned);
   return withG2ValueLevelOpening(
     withoutFakeServiceOpening(
-      withStreetRentDefaults(withG2EbikeOpening(withG2OpeningTune(withTimber, seed), seed)),
+      withStreetRentDefaults(
+        applyG2OpeningTierCash(withG2EbikeOpening(withG2OpeningTune(withTimber, seed), seed), seed),
+      ),
     ),
   );
 }
@@ -582,8 +587,9 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
   const { craftMastery: _mastery, researchTrials: _researchTrials, ...rest } = w2b;
   void _mastery;
   void _researchTrials;
-  const { customVenue: _customVenue, ...commerceRest } = rest.commerce ?? {};
+  const { customVenue: _customVenue, bundles: _bundles, ...commerceRest } = rest.commerce ?? {};
   void _customVenue;
+  void _bundles;
   const commerce =
     rest.commerce === undefined
       ? undefined
@@ -606,16 +612,24 @@ function g2W3(w3: TownDefinition['w3']): TownDefinition['w3'] {
   if (w3 === undefined) return w3;
   // Franchise signs and royalties read custom-venue outlets/bookings, which county-g2 no longer
   // opens (custom-venue-v1 is off; hourly venue service is composed from service-orders-v1).
-  // Historical V3 definitions keep `franchise` unchanged.
+  // By ROI (2026-12-19): public-debt-v1, constitution-grammar-v1, and patents-v1 are also off by
+  // default in county-g2 and civilization-2024-g2-v2 (town-voice-v1 handles local elections/recall
+  // and product-registry-v1 covers product definitions). Historical V3 definitions keep them.
   const {
     composite: _composite,
     subscriptions: _subscriptions,
     franchise: _franchise,
+    constitution: _constitution,
+    publicDebt: _publicDebt,
+    patents: _patents,
     ...rest
   } = w3;
   void _composite;
   void _subscriptions;
   void _franchise;
+  void _constitution;
+  void _publicDebt;
+  void _patents;
   return rest;
 }
 
@@ -760,7 +774,6 @@ export function countyTownG2DefinitionFor(
           passersBy: g2PassersBy({ noon: 0, dusk: 0 }),
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
           townRules: COUNTY_G2_TOWN_RULES,
-          activities: COUNTY_G2_ACTIVITIES_TERMS,
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,
@@ -775,7 +788,11 @@ export function countyTownG2DefinitionFor(
       withG2StateOwned(
         withG2GrowthClock(
           withG2StandingCrops(
-            withOpeningTenure(withDurablesInUse(clean, opening), opening, []),
+            withOpeningTenure(
+              withDurablesInUse(clean, opening),
+              opening,
+              buildG2OpeningTenancies(opening, seed),
+            ),
             opening,
           ),
         ),
@@ -833,7 +850,6 @@ export function countyTownG2DefinitionFor(
       gen2: {
         ...GEN2_CLAUSES,
         ebikes: COUNTY_G2_EBIKE_TERMS,
-        activities: COUNTY_G2_ACTIVITIES_TERMS,
         opening: {
           version: 'county-opening-v1',
           generator: 'county-fishbowl-v1',
@@ -948,7 +964,6 @@ export function countyTownG2DefinitionForOpening(
       gen2: {
         ...GEN2_CLAUSES,
         ebikes: COUNTY_G2_EBIKE_TERMS,
-        activities: COUNTY_G2_ACTIVITIES_TERMS,
         scheduling: GEN2_SCALE_SCHEDULING,
         opening: {
           version: 'county-opening-v1',

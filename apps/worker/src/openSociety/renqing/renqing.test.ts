@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { applyActivityEvent, type ActivityEvent } from '@aivilization/society';
 import type { WorldEvent } from '@aivilization/world';
+import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { applyOpenSocietyEffects, initialOpenSocietyState } from '../state';
 import { foldActivityWorldEvents } from './renqingState';
@@ -9,12 +10,28 @@ import { atlasFacts } from '../observation/live/atlasFacts';
 import { emptyLedgerState, foldLedgerWorldEvents } from '../ledger/ledger';
 
 function manifest() {
-  return createTownManifest({
+  const base = createTownManifest({
     profile: 'county-g2',
     count: 40,
     seed: 'renqing-test',
     ...townV2LifeFeatures(1),
   });
+  const baseDef = countyTownG2DefinitionFor(40, 'renqing-test');
+  return {
+    ...base,
+    townDefinition: {
+      ...baseDef,
+      gen2: {
+        ...baseDef.gen2!,
+        renqing: {
+          version: 'renqing-customs-v1' as const,
+          maxInvitees: 40,
+          defaultCeremonyLeadMs: 3 * 86_400_000,
+        },
+      },
+    },
+    enabledG2Features: [...(base.enabledG2Features ?? []), 'renqing-customs-v1' as const],
+  };
 }
 
 describe('renqing-customs-v1 worker wiring', () => {

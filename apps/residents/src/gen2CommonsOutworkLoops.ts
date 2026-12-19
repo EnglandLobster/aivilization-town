@@ -931,22 +931,25 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
           reason: `phase=${String(onLeave?.phase)}, loc=${String(h.agent(migrant).locationId)}, items=${inTownMenu.items.length}`,
         };
 
-      // Reuse normal in-town social life while on leave: open a gathering from the local menu.
-      const activity = await h.pickAndDo(migrant, {
-        step: '回镇探亲期间从本地菜单办一场免费活动',
-        more: true,
-        match: /^在这里办免费活动/u,
-        text: '回镇探亲叙旧',
-      });
-      const openedGathering = Object.values(readLeisureState(state().world)?.gatherings ?? {}).some(
-        (gathering) => gathering.hostId === migrant && gathering.title === '回镇探亲叙旧',
-      );
-      if (!activity.ok || !openedGathering)
-        return {
-          ok: false,
-          step: '核对回镇后能复用镇内活动菜单',
-          reason: `activity=${String(activity.ok)}, gathering=${String(openedGathering)}`,
-        };
+      // Reuse normal in-town social life while on leave (opening a gathering when optional
+      // `gathering-v1` is enabled; the ordinary domestic transfer below always runs).
+      if (h.runtime.manifest.townDefinition?.gen2?.activities !== undefined) {
+        const activity = await h.pickAndDo(migrant, {
+          step: '回镇探亲期间从本地菜单办一场免费活动',
+          more: true,
+          match: /^在这里办免费活动/u,
+          text: '回镇探亲叙旧',
+        });
+        const openedGathering = Object.values(
+          readLeisureState(state().world)?.gatherings ?? {},
+        ).some((gathering) => gathering.hostId === migrant && gathering.title === '回镇探亲叙旧');
+        if (!activity.ok || !openedGathering)
+          return {
+            ok: false,
+            step: '核对回镇后能复用镇内活动菜单',
+            reason: `activity=${String(activity.ok)}, gathering=${String(openedGathering)}`,
+          };
+      }
 
       // Reuse an ordinary in-town payment to family while on leave; money stays domestic.
       const supplyBeforeTownGive = h.moneySupply();
@@ -969,14 +972,16 @@ export const GEN2_COMMONS_OUTWORK_LOOPS: readonly Gen2LoopDefinition[] = [
       );
 
       // Opening an immediate activity makes the host an attendee, so leave it first to free the
-      // time for the trip back to the outside job.
-      const leftActivity = await h.pickAndDo(migrant, {
-        step: '办完活动先退出，释放回外地继续打工的时间',
-        more: true,
-        match: /^退出活动「回镇探亲叙旧」/u,
-      });
-      if (!leftActivity.ok)
-        return { ok: false, step: '核对退出活动释放时间', reason: 'leave-failed' };
+      // time for the trip back to the outside job (when `gathering-v1` is enabled).
+      if (h.runtime.manifest.townDefinition?.gen2?.activities !== undefined) {
+        const leftActivity = await h.pickAndDo(migrant, {
+          step: '办完活动先退出，释放回外地继续打工的时间',
+          more: true,
+          match: /^退出活动「回镇探亲叙旧」/u,
+        });
+        if (!leftActivity.ok)
+          return { ok: false, step: '核对退出活动释放时间', reason: 'leave-failed' };
+      }
 
       // 6. From the 外地 menu, return to work: pay the fare again, resume the 3 remaining days.
       const balanceBeforeReturnToWork = h.agent(migrant).balance;

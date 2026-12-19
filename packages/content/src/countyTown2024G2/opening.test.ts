@@ -56,23 +56,19 @@ describe('county-g2 opening tune', () => {
       const founded = applyCountyV2Founding(opening);
       expect(founded.enterprises.size).toBe(opening.enterprises.length);
       expect(founded.privateEmployeeCount).toBe(
-        opening.enterprises
-          .filter((enterprise) => enterprise.ownership !== 'state-owned')
-          .reduce((sum, enterprise) => sum + enterprise.employeeIds.length, 0),
+        opening.enterprises.reduce((sum, enterprise) => sum + enterprise.employeeIds.length, 0),
       );
 
-      // Household deposits: at the sample county's per-capita level (about 3.5–5 万元), with
-      // real differences between poor and better-off residents and no extreme fortunes.
+      // Household deposits: calibrated to three county-town tiers (owners 15k–35k, homeowner
+      // workers 3k–9k, tenants / job-seekers 0.6k–2.5k), with real gap and no 40k-median greenhouse.
       const balances = opening.residents.map((resident) => resident.balance).sort((a, b) => a - b);
       const median = balances[Math.floor(balances.length / 2)]!;
       const p90 = balances[Math.floor(balances.length * 0.9)]!;
-      const mean = balances.reduce((sum, balance) => sum + balance, 0) / balances.length;
-      expect(mean).toBeGreaterThan(3_000_000);
-      expect(mean).toBeLessThan(5_500_000);
-      expect(median).toBeGreaterThan(0);
-      expect(p90).toBeGreaterThan(median * 1.5);
-      expect(balances[balances.length - 1]!).toBeLessThan(20_000_000);
-      expect(balances[0]!).toBeLessThan(median / 3);
+      expect(median).toBeGreaterThanOrEqual(200_000);
+      expect(median).toBeLessThanOrEqual(1_000_000);
+      expect(p90).toBeGreaterThan(median * 2);
+      expect(balances[balances.length - 1]!).toBeLessThanOrEqual(3_500_000);
+      expect(balances[0]!).toBeLessThan(100_000);
 
       // Opening balance sheet matches the people and firms it describes.
       const householdCash = opening.residents.reduce((sum, resident) => sum + resident.balance, 0);
@@ -89,8 +85,35 @@ describe('county-g2 opening tune', () => {
           ?.cash,
       ).toBe(enterpriseCash);
 
-      // Some adults without work have real savings to start a trade or rent a room.
-      expect(unemployed.some((resident) => resident.balance >= 800_000)).toBe(true);
+      // Unemployed working-age adults carry realistic starter cash (600–2,500 yuan), not 8,000+ buffers.
+      expect(
+        unemployed.every((resident) => resident.balance >= 60_000 && resident.balance <= 250_000),
+      ).toBe(true);
+      if (size === 150) {
+        const rate = unemployed.length / adults.length;
+        expect(rate).toBeGreaterThanOrEqual(0.1);
+        expect(rate).toBeLessThanOrEqual(0.15);
+      }
+
+      // Water-works opens staffed with the conserved `supply-water` production line.
+      const waterWorks = opening.enterprises.find((enterprise) => enterprise.id === 'water-works');
+      expect(waterWorks?.productionRecipeId).toBe('supply-water');
+      expect(waterWorks?.employeeIds.length).toBeGreaterThanOrEqual(1);
+      expect(waterWorks?.inventory['柴油']).toBeGreaterThan(0);
+
+      // Real tenancies exist for ~30–35% of working-age adults, at 300–600 yuan/month.
+      const definition = countyTownG2DefinitionFor(size, DEFAULT_SEED);
+      const tenancies = definition.gen2?.tenure?.tenancies ?? [];
+      expect(tenancies.length).toBeGreaterThan(0);
+      for (const tenancy of tenancies) {
+        expect(tenancy.landlordId).not.toBe(tenancy.tenantId);
+        expect(tenancy.monthlyRent).toBeGreaterThanOrEqual(30_000);
+        expect(tenancy.monthlyRent).toBeLessThanOrEqual(60_000);
+        expect(
+          definition.gen2?.tenure?.titles.find((title) => title.parcelId === tenancy.parcelId)
+            ?.holderId,
+        ).toBe(tenancy.landlordId);
+      }
     });
   }
 

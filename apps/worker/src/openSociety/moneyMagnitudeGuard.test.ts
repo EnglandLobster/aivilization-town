@@ -428,7 +428,9 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
           1_000,
         );
       }
-      expectRealisticYuan(`${tag}.patents.filingFee`, def.w3!.patents!.filingFee, 20, 2_000);
+      if (def.w3?.patents !== undefined) {
+        expectRealisticYuan(`${tag}.patents.filingFee`, def.w3.patents.filingFee, 20, 2_000);
+      }
       expectRealisticYuan(`${tag}.insurance.fixedFee`, def.w2b!.insurance!.fixedFee, 10, 1_000);
       expectRealisticYuan(
         `${tag}.insurance.defaultDeductible`,

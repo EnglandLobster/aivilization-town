@@ -27,6 +27,7 @@
  */
 import { createSeededRandom } from '@aivilization/sim-core';
 import { deepFreeze } from '../deepFreeze';
+import { g2OpeningTenantHouseholds } from './tenure';
 import {
   COUNTY_V2_ENTERPRISE_TEMPLATES,
   COUNTY_V2_RESIDENCE_LOCATIONS,
@@ -74,8 +75,11 @@ export const G2_PRIVATE_STAFFING_AT_150: Readonly<Record<string, number>> = deep
   vocational: 1,
 });
 
-/** Working capital carried per opening employee: roughly two months of a county hand's wage. */
-export const HIRING_BUFFER_CENTS_PER_EMPLOYEE = 800_000;
+/** Working capital carried per opening employee: roughly two to three weeks of a county hand's wage. */
+export const HIRING_BUFFER_CENTS_PER_EMPLOYEE = 300_000;
+
+/** Target share of working-age adults kept without a fixed opening job (10–15% range). */
+export const G2_TARGET_UNEMPLOYED_ADULT_SHARE = 0.12;
 
 /**
  * Beds in each residence at opening: 20 for the 150 band (8 homes, 160 beds, 94% taken) and 40
@@ -138,6 +142,69 @@ function within(rng: { nextFloat(): number }, lowCents: number, highCents: numbe
   return wholeYuan(lowCents + rng.nextFloat() * (highCents - lowCents));
 }
 
+/**
+ * Assign three-tier county-town opening cash AFTER every enterprise (including state-owned
+ * utilities and the e-bike appliance shop) has been founded and staffed, so owners, homeowner
+ * wage earners, tenant/starting youth, and unemployed adults stay exact with zero stale owners.
+ */
+export function applyG2OpeningTierCash(opening: CountyV2Opening, seed: string): CountyV2Opening {
+  const rng = createSeededRandom(`${seed}:g2-tier-cash:${opening.n}`);
+  const tenantHouseholds = g2OpeningTenantHouseholds(opening, seed);
+  const ownerByResident = new Map<string, CountyV2Enterprise>();
+  for (const enterprise of opening.enterprises) ownerByResident.set(enterprise.ownerId, enterprise);
+  const balances = new Map<string, number>();
+  for (const resident of [...opening.residents].sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
+    const owner = ownerByResident.get(resident.id);
+    const isTenant = tenantHouseholds.has(resident.householdId);
+    let balance: number;
+    if (resident.ageDays < 18 * 365) {
+      balance = within(rng, 10_000, 60_000);
+    } else if (owner !== undefined) {
+      balance =
+        owner.ownership === 'state-owned'
+          ? within(rng, 1_200_000, 2_200_000)
+          : within(rng, 1_500_000, 3_500_000);
+    } else if (resident.retired || resident.ageDays >= 60 * 365) {
+      balance = isTenant ? within(rng, 150_000, 350_000) : within(rng, 400_000, 1_200_000);
+    } else if (isTenant || resident.job === null) {
+      balance = within(rng, 60_000, 250_000);
+    } else {
+      balance = within(rng, 300_000, 900_000);
+    }
+    balances.set(resident.id, balance);
+  }
+  const residents = opening.residents.map((resident) => ({
+    ...resident,
+    balance: balances.get(resident.id) ?? resident.balance,
+  }));
+  const householdCash = residents.reduce((sum, resident) => sum + resident.balance, 0);
+  const foundingFacts: CountyV2FoundingFact[] = opening.foundingFacts.map((fact) =>
+    fact.kind === 'resident-founded'
+      ? {
+          ...fact,
+          detail: {
+            ...fact.detail,
+            balance: balances.get(fact.subject) ?? fact.detail['balance'],
+          },
+        }
+      : fact,
+  );
+  const openingBalanceSheet = {
+    ...opening.openingBalanceSheet,
+    accounts: opening.openingBalanceSheet.accounts.map((account) =>
+      account.sector === 'household'
+        ? { ...account, cash: householdCash, deposits: Math.round(householdCash * 0.35) }
+        : account,
+    ),
+  };
+  return deepFreeze({
+    ...opening,
+    residents,
+    foundingFacts,
+    openingBalanceSheet,
+  });
+}
+
 /** Attach the opening's private hands and working capital, then set household cash by station. */
 export function withG2OpeningTune(opening: CountyV2Opening, seed: string): CountyV2Opening {
   const scale = opening.n / 150;
@@ -157,6 +224,12 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
       .map((resident) => resident.id),
     rng,
   );
+  // Reserve ~12% of working-age adults unassigned so the opening retains real job-seeking pressure.
+  const totalWorkingAdults = opening.residents.filter(
+    (resident) => resident.lifeStage === 'adult' && !resident.retired,
+  ).length;
+  const reserveUnemployed = Math.round(totalWorkingAdults * G2_TARGET_UNEMPLOYED_ADULT_SHARE);
+  const maxAssignable = Math.max(0, pool.length - reserveUnemployed);
   let cursor = 0;
   const assignments = new Map<string, { enterpriseId: string; occupationName: string }>();
   const addedContracts: CountyV2EmploymentContract[] = [];
@@ -170,7 +243,7 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
     const existing = enterprise.employeeIds.length;
     const needed = Math.max(0, target - existing);
     const added: string[] = [];
-    for (let slot = 0; slot < needed && cursor < pool.length; slot += 1) {
+    for (let slot = 0; slot < needed && cursor < maxAssignable; slot += 1) {
       const employeeId = pool[cursor]!;
       cursor += 1;
       added.push(employeeId);
@@ -295,52 +368,49 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
     relatedIds: [...(related.get(resident.id) ?? [])].sort((a, b) => a.localeCompare(b, 'en')),
   }));
 
-  // Household cash by station: a proprietor's purse, a wage earner's few months of pay, an elder's
-  // savings, a person without work's thinner purse, a child's pocket money.
+  // Household cash by three-tier county-town station (single source of truth for tenant households):
+  // 1. Propertied owners / proprietors: 15,000–35,000 yuan, own home (0 rent).
+  // 2. Ordinary homeowner wage earners: 3,000–9,000 yuan, own home (0 rent).
+  // 3. Tenant adults / starting youth & job-seekers: 600–2,500 yuan, real monthly rent lease.
+  // Minors keep pocket money (100–600 yuan); retired elders keep modest savings (4,000–12,000 own,
+  // 1,500–3,500 tenant).
+  const interimOpening: CountyV2Opening = {
+    ...opening,
+    households,
+    residents,
+    enterprises: staffedEnterprises,
+    employmentContracts,
+  };
+  const tenantHouseholds = g2OpeningTenantHouseholds(interimOpening, seed);
   const ownerByResident = new Map<string, CountyV2Enterprise>();
   for (const enterprise of staffedEnterprises) ownerByResident.set(enterprise.ownerId, enterprise);
   const balances = new Map<string, number>();
   for (const resident of [...residents].sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
     const owner = ownerByResident.get(resident.id);
+    const isTenant = tenantHouseholds.has(resident.householdId);
     let balance: number;
     if (resident.ageDays < 18 * 365) {
-      // A student's allowance: enough for a term's food and pocket money, never a household purse.
-      balance = within(rng, 100_000, 500_000);
+      balance = within(rng, 10_000, 60_000);
     } else if (resident.retired || resident.ageDays >= 60 * 365) {
-      balance = within(rng, 4_000_000, 9_000_000);
+      balance = isTenant ? within(rng, 150_000, 350_000) : within(rng, 400_000, 1_200_000);
     } else if (owner !== undefined) {
       balance =
         owner.ownership === 'state-owned'
-          ? within(rng, 3_500_000, 7_000_000)
-          : within(rng, 4_000_000, 13_000_000);
-    } else if (resident.job !== null) {
+          ? within(rng, 1_200_000, 2_200_000)
+          : within(rng, 1_500_000, 3_500_000);
+    } else if (isTenant || resident.job === null) {
+      balance = within(rng, 60_000, 250_000);
+    } else {
       const dailyWage =
         contractByEmployee.get(resident.id)?.dailyWage ??
         countyV2OccupationWage(resident.job) ??
         12_000;
-      // A town wage earner's deposits: five to ten months of pay (county snapshot: per-capita
-      // household deposits about 3.5–5 万元, savings rate 24–32%).
-      balance = wholeYuan(dailyWage * (150 + rng.nextFloat() * 150));
-    } else {
-      balance = within(rng, 1_000_000, 4_500_000);
+      void dailyWage;
+      balance = within(rng, 300_000, 900_000);
     }
     balances.set(resident.id, balance);
   }
-  const joblessAdults = residents.filter(
-    (resident) =>
-      resident.lifeStage === 'adult' &&
-      !resident.retired &&
-      resident.job === null &&
-      resident.employerId === null,
-  );
-  if (joblessAdults.length > 0) {
-    const best = [...joblessAdults].sort(
-      (left, right) =>
-        (balances.get(right.id) ?? 0) - (balances.get(left.id) ?? 0) ||
-        left.id.localeCompare(right.id, 'en'),
-    )[0]!;
-    if ((balances.get(best.id) ?? 0) < 800_000) balances.set(best.id, 800_000);
-  }
+  // Keep every resident funded for the opening weeks without resetting the realistic starter tier.
   residents = residents.map((resident) => ({
     ...resident,
     balance: balances.get(resident.id) ?? resident.balance,

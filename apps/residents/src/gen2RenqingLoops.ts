@@ -16,6 +16,17 @@ export const GEN2_RENQING_LOOPS: readonly Gen2LoopDefinition[] = [
     title:
       '两个单身成年人用约定谈婚嫁（彩礼/婚房/酒席）→ 对方答应 → 登记成伴侣 → 广场菜单办结婚酒 → 订餐馆办酒席（服务订单）→ 发请帖 → 客人答应赴宴并随礼 → 主家还人情 → 餐馆完席、主家确认 → 酒席办完、人情账平、货币守恒',
     role: '两个单身成年居民 + 餐馆老板',
+    customizeDefinition: (def) => ({
+      ...def,
+      gen2: {
+        ...def.gen2!,
+        renqing: {
+          version: 'renqing-customs-v1',
+          maxInvitees: 40,
+          defaultCeremonyLeadMs: 3 * 86_400_000,
+        },
+      },
+    }),
     run: async (h) => {
       const state = () => h.runtime.state;
       const giftEntries = () =>

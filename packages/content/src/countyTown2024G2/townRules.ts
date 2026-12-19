@@ -7,7 +7,6 @@
  */
 import type { TownRulesTerms } from '@aivilization/world';
 import { TOWN_RULES_VERSION } from '@aivilization/world';
-import { COUNTY_G2_ACTIVITIES_TERMS } from './leisure';
 
 export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
   version: TOWN_RULES_VERSION,
@@ -59,20 +58,6 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
       kind: 'integer',
       defaultValue: 30_000,
       bounds: { min: 10_000, max: 100_000 },
-      changeBy: 'mayor',
-    },
-
-    {
-      key: 'leisure.stakes',
-      label: '牌局输赢规则',
-      description:
-        '带输赢牌局的规矩：mode 为 allowed（不限额）、capped（每人每局最多输 maxStakeCents 分）或 banned（禁止带输赢牌局）。',
-      kind: 'record',
-      defaultValue: {
-        mode: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.mode,
-        maxStakeCents: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.maxStakeCents,
-      },
-      bounds: { keys: ['mode', 'maxStakeCents'] },
       changeBy: 'mayor',
     },
   ],

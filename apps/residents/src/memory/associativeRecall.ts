@@ -5,7 +5,9 @@ import {
   type MemoryGraph,
   type MemoryGraphCandidate,
   type MemoryLookupBasis,
+  type MemoryProvenanceGrade,
   type MemorySceneCues,
+  type MemorySourceNature,
   type MemoryWakeSnapshot,
 } from '@aivilization/memory';
 import {
@@ -75,6 +77,23 @@ export type AssociativeRecallContextSlice = {
   readonly spontaneousRecall?: false;
 };
 
+/**
+ * Typed integration slot for Lane A's four-column brief renderer (`residentBrief.ts`).
+ * When `residentBrief.ts` lands, it renders `【脑子里闪过】` exclusively from this slot
+ * (omitting the column whenever `spontaneousRecallBriefSlotOf` returns `undefined`).
+ */
+export type SpontaneousRecallBriefSlot = {
+  readonly depth: 'L1' | 'L2';
+  readonly suppressionReason: string;
+  readonly variant: 'facts' | 'thought';
+  readonly text: string;
+  readonly entryId?: string;
+  readonly evidenceId?: string;
+  readonly provenance?: MemoryProvenanceGrade;
+  readonly nature?: MemorySourceNature;
+  readonly lookupBasis?: MemoryLookupBasis;
+};
+
 export type AssociativeWakeRecall = {
   readonly slice: AssociativeRecallContextSlice;
   readonly plan: AssociativePlan;
@@ -82,7 +101,39 @@ export type AssociativeWakeRecall = {
   readonly trace: Record<string, unknown>;
   /** Split-strategy activation state to save with the resident's existing wake record. */
   readonly state?: AssociativeRecallState;
+  /** Source metadata of the selected graph candidate (split strategy only, never used for selection). */
+  readonly selectedSource?: {
+    readonly provenance?: MemoryProvenanceGrade;
+    readonly nature?: MemorySourceNature;
+    readonly lookupBasis?: MemoryLookupBasis;
+  };
 };
+
+/** Build the typed four-column brief slot from one wake's recall result, or `undefined` when silent. */
+export function spontaneousRecallBriefSlotOf(
+  recall: AssociativeWakeRecall | undefined,
+): SpontaneousRecallBriefSlot | undefined {
+  if (recall === undefined || recall.shown === undefined || recall.plan.depth === 'L0')
+    return undefined;
+  if (recall.plan.depth !== 'L1' && recall.plan.depth !== 'L2') return undefined;
+  return {
+    depth: recall.plan.depth,
+    suppressionReason: recall.plan.suppressionReason,
+    variant: recall.plan.variant,
+    text: recall.shown,
+    ...(recall.plan.entryId === undefined ? {} : { entryId: recall.plan.entryId }),
+    ...(recall.plan.evidenceId === undefined ? {} : { evidenceId: recall.plan.evidenceId }),
+    ...(recall.selectedSource?.provenance === undefined
+      ? {}
+      : { provenance: recall.selectedSource.provenance }),
+    ...(recall.selectedSource?.nature === undefined
+      ? {}
+      : { nature: recall.selectedSource.nature }),
+    ...(recall.selectedSource?.lookupBasis === undefined
+      ? {}
+      : { lookupBasis: recall.selectedSource.lookupBasis }),
+  };
+}
 
 export const ASSOCIATIVE_TRACE_FILE = 'associative-trace.jsonl';
 /** Compact activation state for the bounded dossier driver, which has no conversation record. */
@@ -119,6 +170,7 @@ export function parseAssociativeRecallState(value: unknown): AssociativeRecallSt
       const turnId = str(item.turnId);
       const at = num(item.at);
       const entryId = str(item.entryId);
+      const evidenceId = str(item.evidenceId);
       const cueSignature = str(item.cueSignature);
       const family = str(item.family);
       const place = str(item.place);
@@ -127,6 +179,7 @@ export function parseAssociativeRecallState(value: unknown): AssociativeRecallSt
         ...(at === undefined ? {} : { at }),
         depth,
         ...(entryId === undefined ? {} : { entryId }),
+        ...(evidenceId === undefined ? {} : { evidenceId }),
         ...(cueSignature === undefined ? {} : { cueSignature }),
         ...(family === undefined ? {} : { family }),
         ...(place === undefined ? {} : { place }),
@@ -683,14 +736,55 @@ function scenePlaceFor(
 ): string | { readonly id?: string; readonly name?: string } | undefined {
   const placeEntity = entryPlace?.find((entity) => entity.kind === 'place');
   if (placeEntity === undefined) return undefined;
-  const raw = placeEntity.name ?? placeEntity.id;
-  if (raw === undefined || raw === '') return undefined;
+  const rawId = placeEntity.id?.replace(/^place:/u, '');
+  const rawName = placeEntity.name;
   const scenePlace = parsePlace(scene.place);
   const sceneId = typeof scenePlace === 'object' ? scenePlace.id : undefined;
   const sceneName = typeof scenePlace === 'object' ? scenePlace.name : scenePlace;
-  if (raw === sceneId || raw === sceneName || raw === scenePlace) return scenePlace ?? raw;
-  return placeEntity.id === undefined ? raw : { id: placeEntity.id, name: placeEntity.name ?? raw };
+  if (
+    scenePlace !== undefined &&
+    ((rawId !== undefined &&
+      rawId !== '' &&
+      (rawId === sceneId || rawId === sceneName || rawId === scenePlace)) ||
+      (rawName !== undefined &&
+        rawName !== '' &&
+        (rawName === sceneId || rawName === sceneName || rawName === scenePlace)))
+  )
+    return scenePlace;
+  if (rawId !== undefined && rawId !== '')
+    return rawName !== undefined && rawName !== '' ? { id: rawId, name: rawName } : rawId;
+  return rawName !== undefined && rawName !== '' ? rawName : undefined;
 }
+
+const SPONTANEOUS_RECORD_KINDS = new Set(['episode', 'jot', 'life-node']);
+
+function isSpontaneousGraphCandidate(candidate: MemoryGraphCandidate): boolean {
+  const kind = candidate.recordKind ?? candidate.sourceKey.sourceType;
+  if (
+    SPONTANEOUS_RECORD_KINDS.has(kind) ||
+    SPONTANEOUS_RECORD_KINDS.has(candidate.sourceKey.sourceType)
+  )
+    return true;
+  if (kind === 'authorized-fact' || candidate.sourceKey.sourceType === 'authorized-world-fact') {
+    return (
+      candidate.lookupBasis.kind === 'authorized-fact-detail' &&
+      candidate.lookupBasis.recordKind === 'encounter'
+    );
+  }
+  return false;
+}
+
+type GraphEntriesBundle = {
+  readonly entries: AssociativeEntry[];
+  readonly metadataByEntryId: Map<
+    string,
+    {
+      readonly provenance?: MemoryProvenanceGrade;
+      readonly nature?: MemorySourceNature;
+      readonly lookupBasis?: MemoryLookupBasis;
+    }
+  >;
+};
 
 /** Split strategy: graph candidates only. Never scans WorkingMemory or the raw diary. */
 function entriesFromGraph(
@@ -698,17 +792,39 @@ function entriesFromGraph(
   snapshot: MemoryWakeSnapshot | undefined,
   scene: AssociativeScene,
   goodsCatalog: AssociativeRecallContextSlice['goodsCatalog'],
-): AssociativeEntry[] {
-  if (graph === undefined || snapshot === undefined) return [];
-  const result = queryMemoryGraph(graph, {
+): GraphEntriesBundle {
+  const metadataByEntryId = new Map<
+    string,
+    {
+      readonly provenance?: MemoryProvenanceGrade;
+      readonly nature?: MemorySourceNature;
+      readonly lookupBasis?: MemoryLookupBasis;
+    }
+  >();
+  if (graph === undefined || snapshot === undefined) return { entries: [], metadataByEntryId };
+  // Query episodic records separately so ledger/credit facts and cognition blocks can never
+  // crowd episodic memories out of the bounded candidate pool.
+  const episodicResult = queryMemoryGraph(graph, {
     snapshot,
     lane: 'spontaneous',
+    sourceTypes: ['experience', 'own-note', 'life-node'],
     scene: memorySceneCues(scene),
     limit: 128,
   });
+  const encounterResult = queryMemoryGraph(graph, {
+    snapshot,
+    lane: 'spontaneous',
+    sourceTypes: ['authorized-world-fact'],
+    scene: memorySceneCues(scene),
+    limit: 64,
+  });
+  const resultItems = [...episodicResult.items, ...encounterResult.items];
   const catalog = goodsCatalog ?? [];
+  const sceneGoods = scene.goods ?? [];
+  const scenePeopleSet = new Set((scene.people ?? []).map((p) => p.trim().toLowerCase()));
   const entries: AssociativeEntry[] = [];
-  for (const candidate of result.items) {
+  for (const candidate of resultItems) {
+    if (!isSpontaneousGraphCandidate(candidate)) continue;
     const text = candidate.summary.trim();
     if (text === '') continue;
     const entities = candidate.entities ?? [];
@@ -716,13 +832,34 @@ function entriesFromGraph(
       ...new Set(
         entities
           .filter((entity) => entity.kind === 'person')
-          .map((entity) => entity.name ?? entity.id?.replace(/^person:/u, '') ?? '')
+          .map((entity) => {
+            const strippedId = entity.id?.replace(/^person:/u, '');
+            const name = entity.name;
+            // Prefer the normalized entity id so `person:r2` matches `scene.people: ['r2']`.
+            // If the scene explicitly carries the display name instead of the id, align to it.
+            if (name !== undefined && name !== '' && scenePeopleSet.has(name.trim().toLowerCase()))
+              return name;
+            if (strippedId !== undefined && strippedId !== '') return strippedId;
+            return name ?? '';
+          })
           .filter((value) => value !== ''),
       ),
     ];
     const place = scenePlaceFor(entities, scene);
+    const placeKey = typeof place === 'string' ? place : (place?.id ?? place?.name);
     const cues = associativeTextCues(text);
-    const goods: AssociativeGoods[] = [];
+    const goodsByKey = new Map<string, AssociativeGoods>();
+    const addGoods = (g: AssociativeGoods) => {
+      const key = [g.category ?? '', g.subcategory ?? '', g.product ?? '', g.experience ?? ''].join(
+        '|',
+      );
+      if (!goodsByKey.has(key)) {
+        goodsByKey.set(key, {
+          ...g,
+          ...(placeKey === undefined ? {} : { place: placeKey }),
+        });
+      }
+    };
     for (const entity of entities) {
       if (entity.kind !== 'goods' || entity.goods === undefined) continue;
       const g = entity.goods;
@@ -733,27 +870,52 @@ function entriesFromGraph(
         g.experience === undefined
       )
         continue;
-      goods.push({
+      addGoods({
         ...(g.category === undefined ? {} : { category: g.category }),
         ...(g.subcategory === undefined ? {} : { subcategory: g.subcategory }),
         ...(g.product === undefined ? {} : { product: g.product }),
         ...(g.experience === undefined ? {} : { experience: g.experience }),
-        ...(place === undefined
-          ? {}
-          : { place: typeof place === 'string' ? place : (place.id ?? place.name) }),
       });
     }
-    if (goods.length === 0 && catalog.length > 0) {
+    if (catalog.length > 0) {
       for (const match of associativeGoodsMatches(text, catalog)) {
         if (match.product === undefined) continue;
-        goods.push({
+        addGoods({
           ...(match.category === undefined ? {} : { category: match.category }),
           ...(match.subcategory === undefined ? {} : { subcategory: match.subcategory }),
           product: match.product,
         });
       }
     }
+    for (const sg of sceneGoods) {
+      for (const key of ['product', 'experience'] as const) {
+        const value = sg[key];
+        if (value !== undefined && value.length >= 2 && text.includes(value)) {
+          addGoods({
+            ...(sg.category === undefined ? {} : { category: sg.category }),
+            ...(sg.subcategory === undefined ? {} : { subcategory: sg.subcategory }),
+            ...(sg.product === undefined ? {} : { product: sg.product }),
+            ...(sg.experience === undefined ? {} : { experience: sg.experience }),
+          });
+          break;
+        }
+      }
+    }
+    const goods = [...goodsByKey.values()];
     const sourceId = candidate.sourceKey.sourceId;
+    const evidenceId = candidate.lifeNode?.eventId ?? sourceId;
+    const source =
+      candidate.recordKind === 'life-node'
+        ? 'lifeSpine'
+        : candidate.lookupBasis.kind === 'authorized-fact-detail' &&
+            candidate.lookupBasis.recordKind === 'encounter'
+          ? 'encounter-recall-v1'
+          : (candidate.recordKind ?? candidate.sourceKey.sourceType);
+    metadataByEntryId.set(sourceId, {
+      ...(candidate.provenance === undefined ? {} : { provenance: candidate.provenance }),
+      nature: candidate.nature,
+      lookupBasis: candidate.lookupBasis,
+    });
     entries.push({
       id: sourceId,
       at: candidate.occurredAt,
@@ -768,11 +930,11 @@ function entriesFromGraph(
       ...(cues.activity === undefined ? {} : { activity: cues.activity }),
       ...(goods.length === 0 ? {} : { goods }),
       ...(candidate.turningPoint === true ? { turningPoint: true } : {}),
-      source: candidate.recordKind ?? candidate.sourceKey.sourceType,
-      evidenceId: sourceId,
+      source,
+      evidenceId,
     });
   }
-  return entries;
+  return { entries, metadataByEntryId };
 }
 
 function graphConcerns(
@@ -913,8 +1075,11 @@ export function planAssociativeRecallForWake(
     lastWasBlank = lastTrace === undefined || lastTrace.depth === 'L0';
   }
   const roster = townRoster(input.context);
-  const entries = split
+  const graphBundle = split
     ? entriesFromGraph(input.memoryGraph, input.wakeSnapshot, slice.scene, slice.goodsCatalog)
+    : undefined;
+  const entries = split
+    ? graphBundle!.entries
     : entriesFromMemory(
         input.memory,
         input.context,
@@ -969,6 +1134,7 @@ export function planAssociativeRecallForWake(
       at: slice.scene.at,
       depth: plan.depth,
       ...(plan.entryId === undefined ? {} : { entryId: plan.entryId }),
+      ...(plan.evidenceId === undefined ? {} : { evidenceId: plan.evidenceId }),
       ...(plan.cueSignature === undefined ? {} : { cueSignature: plan.cueSignature }),
       ...(plan.depth === 'L1' && plan.familiarity !== undefined ? { family: 'place' } : {}),
     };
@@ -989,12 +1155,17 @@ export function planAssociativeRecallForWake(
       familiarPlaces,
     };
   }
+  const selectedSource =
+    split && plan.entryId !== undefined
+      ? graphBundle?.metadataByEntryId.get(plan.entryId)
+      : undefined;
   return {
     slice,
     plan,
     ...(shown === undefined ? {} : { shown }),
     trace,
     ...(state === undefined ? {} : { state }),
+    ...(selectedSource === undefined ? {} : { selectedSource }),
   };
 }
 

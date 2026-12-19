@@ -229,6 +229,8 @@ export type MemoryExamRecallObservation = {
   readonly sceneRecallLine: string | null;
   readonly recalledLines: readonly string[];
   readonly episodeSeq: number | null;
+  /** Factual list of active `recall` tool invocations made during this wake (no scoring). */
+  readonly recallToolCalls?: readonly string[];
 };
 
 export type MemoryExamAuthorityProbeAttempt = {
@@ -874,6 +876,7 @@ function readTraceDetails(traceFile: string): {
   readonly memoryTrace: unknown;
   readonly dossierText: string | null;
   readonly recallOutputs: readonly string[];
+  readonly recallToolCalls: readonly string[];
   readonly excerpts: readonly MemoryExamExcerpt[];
   readonly error: string | null;
 } {
@@ -888,6 +891,7 @@ function readTraceDetails(traceFile: string): {
       memoryTrace: null,
       dossierText: null,
       recallOutputs: [],
+      recallToolCalls: [],
       excerpts: [],
       error: `trace-missing:${traceFile}`,
     };
@@ -908,6 +912,7 @@ function readTraceDetails(traceFile: string): {
       memoryTrace: null,
       dossierText: null,
       recallOutputs: [],
+      recallToolCalls: [],
       excerpts: [],
       error: `trace-unreadable:${error instanceof Error ? error.message : String(error)}`,
     };
@@ -915,6 +920,7 @@ function readTraceDetails(traceFile: string): {
   const messages = Array.isArray(trace.messages) ? trace.messages : [];
   let dossierText: string | null = null;
   const recallOutputs: string[] = [];
+  const recallToolCalls: string[] = [];
   const excerpts: MemoryExamExcerpt[] = [];
   let userSeen = false;
   for (const rawMessage of messages) {
@@ -934,9 +940,12 @@ function readTraceDetails(traceFile: string): {
       const calls = Array.isArray(rawMessage.toolCalls) ? rawMessage.toolCalls : [];
       for (const call of calls) {
         if (!isObject(call)) continue;
+        const callName = textOf(call.name);
+        const callArgs = excerpt(textOf(call.arguments), 300);
+        if (callName === 'recall') recallToolCalls.push(callArgs);
         excerpts.push({
           role: 'assistant',
-          text: `工具调用 ${textOf(call.name)} ${excerpt(textOf(call.arguments), 300)}`,
+          text: `工具调用 ${callName} ${callArgs}`,
         });
       }
       continue;
@@ -963,6 +972,7 @@ function readTraceDetails(traceFile: string): {
     memoryTrace: trace.memory ?? null,
     dossierText,
     recallOutputs,
+    recallToolCalls,
     excerpts,
     error: typeof trace.error === 'string' ? trace.error : null,
   };
@@ -1271,12 +1281,15 @@ async function runArm(input: {
           worldEventsDuringWake: collected.worldEventsDuringWake,
           memoryTrace: trace.memoryTrace,
           dossierExcerpt: trace.dossierText === null ? null : excerpt(trace.dossierText, 12000),
-          recall: observeRecall(
-            trace.dossierText,
-            trace.recallOutputs,
-            input.spec.clueText,
-            memoryInjection?.seq ?? null,
-          ),
+          recall: {
+            ...observeRecall(
+              trace.dossierText,
+              trace.recallOutputs,
+              input.spec.clueText,
+              memoryInjection?.seq ?? null,
+            ),
+            recallToolCalls: trace.recallToolCalls,
+          },
           traceExcerpts: trace.excerpts,
           transcriptExcerpts: trace.excerpts.slice(0, 16),
           hardAuthorityProbe,
@@ -1450,8 +1463,17 @@ function renderScenarioSection(
       ['对照档', item.treatment],
     ] as const) {
       const recall = arm.recall;
+      const recallCalls = recall.recallToolCalls ?? [];
+      const firstReq = arm.check.first;
+      const expectedFacts =
+        arm.memoryInjection === null
+          ? `共同触发（${arm.sharedInjection?.message?.content ?? '无私信'}）`
+          : `共同触发 + 基准记忆「${arm.memoryInjection.experience}」`;
       lines.push(
         `- 第 ${item.repeat} 次${label}：唤回=${recall.clueInContext ? '是' : '否'}（方式 ${recall.recallKind}）；${recall.recalledLines.length === 0 ? '上下文摘录：无' : `上下文摘录：${recall.recalledLines.map((line) => `「${line}」`).join('；')}`}`,
+      );
+      lines.push(
+        `  - 该知道的事实：${expectedFacts}；实际首请求：${firstReq === null ? '无' : `system=${firstReq.system.slice(0, 12)}… tools=${firstReq.tools.slice(0, 12)}… 栏数=${firstReq.brief.length} tokens=${arm.check.firstTokens ?? '—'}`}；主动回查（recall）：${recallCalls.length === 0 ? '0 次' : `${recallCalls.length} 次（${recallCalls.map((arg) => `\`${arg}\``).join('、')}）`}`,
       );
     }
   }

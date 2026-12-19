@@ -1988,6 +1988,15 @@ function sceneScore(
   for (const goods of scene.goods ?? []) {
     let best = 0;
     for (const entity of entities) best = Math.max(best, sceneGoodsMatches(goods, entity));
+    if (best === 0) {
+      // Exact product or experience name named in the resident's own fragment text still matches
+      // across shops ("别店同款") even when the source had no structured act goods argument.
+      const hay = `${normalizeText(record.searchText)} ${normalizeText(record.summary)}`;
+      const exactNames = [goods.product, goods.experience].filter(
+        (value): value is string => value !== undefined && value.trim().length >= 2,
+      );
+      if (exactNames.some((value) => hay.includes(normalizeText(value)))) best = 3;
+    }
     if (best > 0) {
       score += best;
       cue ??= {
@@ -2005,7 +2014,36 @@ function sceneScore(
   for (const [kind, value] of textualCues) {
     if (value === undefined || value.trim() === '') continue;
     const normalized = normalizeText(value);
+    const structuredActivityMatch =
+      kind === 'activity' &&
+      (record.structured?.activity ?? []).some((item) => normalizeText(item) === normalized);
+    const eventEntityMatch =
+      kind === 'event' &&
+      entities.some((entity) => {
+        if (
+          entity.kind !== 'person' &&
+          entity.kind !== 'place' &&
+          entity.kind !== 'organization' &&
+          entity.kind !== 'goods'
+        )
+          return false;
+        const candidates: string[] = [];
+        if (entity.kind === 'goods') {
+          if (entity.goods?.product) candidates.push(entity.goods.product);
+          if (entity.goods?.experience) candidates.push(entity.goods.experience);
+        } else {
+          const strippedId = entity.id.replace(/^(?:person|place|organization):/u, '');
+          if (strippedId.length >= 2) candidates.push(strippedId);
+          if (entity.label.length >= 2) candidates.push(entity.label);
+        }
+        return candidates.some((name) => {
+          const n = normalizeText(name);
+          return n.length >= 2 && normalized.includes(n);
+        });
+      });
     const matched =
+      structuredActivityMatch ||
+      eventEntityMatch ||
       normalizeText(record.searchText).includes(normalized) ||
       normalizeText(record.summary).includes(normalized) ||
       entities.some(
@@ -2018,14 +2056,18 @@ function sceneScore(
       cue ??= { kind, value };
     }
   }
-  for (const [kind, value] of [
-    ['time', scene.season],
-    ['time', scene.festival],
-    ['time', scene.weather],
+  for (const [kind, field, value] of [
+    ['time', 'season', scene.season],
+    ['time', 'festival', scene.festival],
+    ['time', 'weather', scene.weather],
   ] as const) {
     if (value === undefined || value.trim() === '') continue;
     const normalized = normalizeText(value);
+    const structuredValue = record.structured?.[field];
+    const structuredMatch =
+      structuredValue !== undefined && normalizeText(structuredValue) === normalized;
     if (
+      structuredMatch ||
       normalizeText(record.searchText).includes(normalized) ||
       normalizeText(record.summary).includes(normalized)
     ) {

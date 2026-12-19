@@ -138,6 +138,7 @@ export type AssociativeShownRecord = {
   readonly at?: number;
   readonly depth?: 'L0' | 'L1' | 'L2' | 'L3';
   readonly entryId?: string;
+  readonly evidenceId?: string;
   readonly cueSignature?: string;
   readonly family?: string;
   readonly place?: string;
@@ -429,6 +430,17 @@ export function associativeNeighbors(
 }
 
 /**
+ * True when the perceived scene is an emergency (critical attention flag or critical item, e.g.
+ * rushing to the hospital / life-threatening danger). Spontaneous recall MUST stay silent (0)
+ * regardless of concerns, scene changes or free windows.
+ */
+export function isEmergencyScene(scene: AssociativeScene): boolean {
+  const attention = scene.attention;
+  if (attention?.critical === true) return true;
+  return (attention?.items ?? []).some((item) => item.critical === true);
+}
+
+/**
  * Attention competition derived from the existing perception layer's ordered attention items and
  * activity stage. Returns 0..1 where higher means busier (more competition, quieter recall):
  * a critical attention item or a negotiation/urgent pending request is nearly silent; work,
@@ -439,7 +451,7 @@ export function attentionCompetitionOf(scene: AssociativeScene): number {
   const items = attention?.items ?? [];
   // Existing perception attention priority: critical > here/family/business > message >
   // appointment/other > body > weather. Critical and pending negotiations are nearly silent.
-  if (attention?.critical === true || items.some((item) => item.critical === true)) return 0.95;
+  if (isEmergencyScene(scene)) return 0.95;
   if (attention?.busy === true) return 0.95;
   const stage = attention?.activityStage ?? scene.activity;
   // The existing `residentActivityStage` union: work/study/produce/fetch/trade/deliver/eat are
@@ -617,14 +629,17 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
   const sceneCues = associativeCuesOfScene(input.scene);
   const concerns = input.concerns ?? input.scene.concerns ?? [];
   const competition = attentionCompetitionOf(input.scene);
+  const emergency = isEmergencyScene(input.scene);
   const recentWindow = policy.crossWakeWindow;
   const history = input.shownHistory ?? [];
   const recentEntries = new Set<string>();
+  const recentEvidence = new Set<string>();
   if (recentWindow > 0) {
     const recent = history.slice(-recentWindow);
     for (const record of recent) {
-      if (record.entryId !== undefined && (record.depth === 'L2' || record.depth === 'L1'))
-        recentEntries.add(record.entryId);
+      if (record.depth !== 'L2' && record.depth !== 'L1') continue;
+      if (record.entryId !== undefined) recentEntries.add(record.entryId);
+      if (record.evidenceId !== undefined) recentEvidence.add(record.evidenceId);
     }
   }
   const matchCount = new Map<string, number>();
@@ -693,7 +708,12 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
       (1 - 0.55 * competition) *
       (input.seed === undefined ? 1 : seededJitter(input.seed, entry.id));
     let suppressedBy: AssociativeCandidate['suppressedBy'];
-    if (recentEntries.has(entry.id)) suppressedBy = 'recently-shown';
+    const isRecentlyShown =
+      recentEntries.has(entry.id) ||
+      (entry.evidenceId !== undefined &&
+        (recentEvidence.has(entry.evidenceId) || recentEntries.has(entry.evidenceId)));
+    if (emergency) suppressedBy = 'attention';
+    else if (isRecentlyShown) suppressedBy = 'recently-shown';
     else if (habituation < 0.34) suppressedBy = 'habituated';
     else if (competition >= 0.9 && concern < 0.5) suppressedBy = 'attention';
     const threshold = policy.l2Threshold * (1 + 0.5 * competition);
@@ -712,21 +732,20 @@ export function evaluateAssociativeCandidates(input: EvaluateInput): {
               c.kind === 'emotion' ||
               c.kind === 'festival',
           );
-    // A place named in exactly one experience is itself a rare location pointer; everyday
-    // person+place presence is not (both are ambient co-presence, not an episodic cue).
+    // A place named in exactly one experience is itself a rare location pointer; adding a
+    // corroborating time/self/organization cue (e.g. snowy revisit) keeps it valid, whereas
+    // ambient person+place(+activity) co-presence still requires corroboration.
+    const hasCorroboratingFamily = matchedFamilies.some(
+      (family) => family === 'time' || family === 'self' || family === 'organization',
+    );
     const uniquePlace =
       !specificCue &&
-      matchedFamilies.length === 1 &&
-      matchedCues.length === 1 &&
-      matchedCues[0]!.kind === 'place' &&
-      (matchCount.get(cueIndexKey(matchedCues[0]!)) ?? 1) === 1;
+      matchedCues.some((c) => c.kind === 'place' && (matchCount.get(cueIndexKey(c)) ?? 1) === 1) &&
+      ((matchedFamilies.length === 1 && matchedCues.length === 1) || hasCorroboratingFamily);
     // Person, place and an ordinary activity stage (e.g. sleeping at home) are ambient scene
     // context; three ambient families alone are still routine. Independent corroboration needs
     // at least minIndependentFamilies including a time/self/organization family, unless a
     // specific episodic cue or a unique place pointer already carries the evidence.
-    const hasCorroboratingFamily = matchedFamilies.some(
-      (family) => family === 'time' || family === 'self' || family === 'organization',
-    );
     const sufficientEvidence =
       specificCue ||
       uniquePlace ||
@@ -894,6 +913,16 @@ export function planAssociativeRecall(input: PlanAssociativeRecallInput): Associ
     candidatesConsidered: candidates.length,
     ...(trigger === undefined ? {} : { trigger }),
   } as const;
+  if (isEmergencyScene(input.scene)) {
+    return {
+      ...base,
+      depth: 'L0',
+      suppressionReason: 'attention',
+      matchedCueFamilies: [],
+      matchedCueKinds: [],
+      score: 0,
+    };
+  }
   // Two timings only: an effective scene change, or an existing idle/rest/pre-sleep window.
   if (input.sceneChanged !== true && input.freeWindow !== true) {
     return {
@@ -1046,6 +1075,7 @@ export function associativeHistoryOfTraces(
       ...(typeof trace.at === 'number' ? { at: trace.at } : {}),
       depth,
       ...(typeof trace.entryId === 'string' ? { entryId: trace.entryId } : {}),
+      ...(typeof trace.evidenceId === 'string' ? { evidenceId: trace.evidenceId } : {}),
       ...(typeof trace.cueSignature === 'string' ? { cueSignature: trace.cueSignature } : {}),
       ...(typeof trace.family === 'string' ? { family: trace.family } : {}),
     });

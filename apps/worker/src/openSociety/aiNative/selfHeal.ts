@@ -1,0 +1,478 @@
+/**
+ * Unified AI-Native return envelope (`AiToolOk<T> | AiToolErr`), unit helpers, entity name/ID
+ * resolvers, and self-healing error enrichment.
+ *
+ * Hard boundary: NO message or `next` example emitted here may ever mention legacy handle menus
+ * (`do {"handle":...}`, `[hxxxxxx]`), `look`, `org`, `town`, `world.build_housing`, or
+ * `world.produce`.
+ */
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { residentIdentity } from '../residentIdentity';
+import { readTime, timeText } from '../units/humanUnits';
+
+export type AiCandidate = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly detail?: string;
+};
+
+export type AiToolOk<T = unknown> = {
+  readonly ok: true;
+  readonly tool: string;
+  readonly data: T;
+  readonly effects?: readonly string[];
+};
+
+export type AiToolErr = {
+  readonly ok: false;
+  readonly error: string;
+  readonly message: string;
+  readonly next: string;
+  readonly candidates?: readonly AiCandidate[];
+  readonly current?: unknown;
+};
+
+export type AiToolResult<T = unknown> = AiToolOk<T> | AiToolErr;
+
+export const DAY_MS_DEFAULT = 86_400_000;
+
+/** Build a successful AI-Native tool envelope. */
+export function aiOk<T>(tool: string, data: T, effects?: readonly string[]): AiToolOk<T> {
+  return effects !== undefined && effects.length > 0
+    ? { ok: true, tool, data, effects }
+    : { ok: true, tool, data };
+}
+
+/** Build a failed AI-Native tool envelope with an actionable `next` example. */
+export function aiErr(
+  error: string,
+  message: string,
+  next: string,
+  extra?: {
+    readonly candidates?: readonly AiCandidate[];
+    readonly current?: unknown;
+  },
+): AiToolErr {
+  return {
+    ok: false,
+    error,
+    message,
+    next,
+    ...(extra?.candidates !== undefined && extra.candidates.length > 0
+      ? { candidates: extra.candidates }
+      : {}),
+    ...(extra?.current !== undefined ? { current: extra.current } : {}),
+  };
+}
+
+/** Convert integer cents to a compact finite Yuan number (at most 2 decimals). */
+export function centsToYuan(cents: number): number {
+  if (!Number.isFinite(cents)) return 0;
+  return Math.round(cents) / 100;
+}
+
+/** Convert a Yuan number (or numeric string) to integer cents; rejects invalid or negative values. */
+export function yuanToCents(
+  value: unknown,
+  options?: { readonly allowZero?: boolean },
+): number | undefined {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value.trim().replace(/[¥￥,元块]/gu, ''))
+        : Number.NaN;
+  if (!Number.isFinite(num)) return undefined;
+  const allowZero = options?.allowZero === true;
+  if (allowZero ? num < 0 : num <= 0) return undefined;
+  const cents = Math.round(num * 100);
+  if (!Number.isSafeInteger(cents)) return undefined;
+  if (Math.abs(cents - num * 100) > 1e-4) return undefined;
+  return cents;
+}
+
+/** Day length in simulated milliseconds from world/policies. */
+export function dayLengthOfState(state: OpenSocietyState, fallback = DAY_MS_DEFAULT): number {
+  const now = state.world.clock;
+  const candidate = (now as { readonly dayLengthMs?: number }).dayLengthMs;
+  return typeof candidate === 'number' && candidate > 0 ? candidate : fallback;
+}
+
+/** Format a simulated timestamp as `"第 N 天 HH:MM"`. */
+export function formatTownTime(atMs: number, dayLengthMs = DAY_MS_DEFAULT): string {
+  return timeText(atMs, dayLengthMs);
+}
+
+/** Parse a town time expression (`"第 5 天 09:00"`, `"明天 08:00"`, `"3 天后"`, ms) into ms. */
+export function parseTownTime(
+  value: unknown,
+  nowMs: number,
+  dayLengthMs = DAY_MS_DEFAULT,
+): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value);
+  return readTime(value, nowMs, dayLengthMs);
+}
+
+/** Normalize a resident display name safely (reuses `residentIdentity` when manifest is passed). */
+export function residentNameOf(
+  state: OpenSocietyState,
+  residentId: string,
+  manifest?: OpenSocietyManifest,
+): string {
+  if (manifest !== undefined)
+    return residentIdentity(state, manifest, residentId)?.displayName ?? residentId;
+  return state.arrivedResidents?.[residentId]?.displayName ?? residentId;
+}
+
+/** Normalize a place name safely. */
+export function placeNameOf(state: OpenSocietyState, placeId: string | undefined): string {
+  if (placeId === undefined || placeId === '') return '未知地点';
+  return state.world.locations[placeId]?.name ?? placeId;
+}
+
+/** Resolve a resident by exact ID, display name, or unambiguous substring. */
+export function resolveResident(
+  state: OpenSocietyState,
+  rawRef: string,
+  options?: { readonly excludeDeceased?: boolean; readonly manifest?: OpenSocietyManifest },
+):
+  | { readonly ok: true; readonly id: string; readonly name: string }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const ref = rawRef.trim();
+  if (ref === '') {
+    return {
+      ok: false,
+      err: aiErr(
+        'missing-resident',
+        '缺少目标居民 ID 或姓名。',
+        '先调用 query({topic:"people"}) 查看居民列表，再传入真实 ID 或姓名。',
+      ),
+    };
+  }
+  const normalized = ref.startsWith('agent:') ? ref.slice('agent:'.length) : ref;
+  const agents = state.world.agents;
+  const alive = (id: string) =>
+    options?.excludeDeceased !== true || state.residents[id]?.deceased === undefined;
+
+  if (agents[normalized] !== undefined && alive(normalized)) {
+    return { ok: true, id: normalized, name: residentNameOf(state, normalized, options?.manifest) };
+  }
+  const exact = Object.values(agents)
+    .filter(
+      (a) =>
+        alive(a.agentId) &&
+        (residentNameOf(state, a.agentId, options?.manifest) === normalized ||
+          a.agentId === normalized),
+    )
+    .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
+  if (exact.length === 1) {
+    return {
+      ok: true,
+      id: exact[0]!.agentId,
+      name: residentNameOf(state, exact[0]!.agentId, options?.manifest),
+    };
+  }
+  if (exact.length > 1) {
+    return {
+      ok: false,
+      err: aiErr(
+        'ambiguous-resident',
+        `有 ${exact.length} 位居民都叫「${normalized}」，请改传唯一 ID。`,
+        `使用下方 candidates 中的 id 重试。`,
+        {
+          candidates: exact.map((a) => ({
+            id: a.agentId,
+            name: residentNameOf(state, a.agentId, options?.manifest),
+            kind: 'resident',
+            detail: placeNameOf(state, a.locationId ?? undefined),
+          })),
+        },
+      ),
+    };
+  }
+  const partial = Object.values(agents)
+    .filter(
+      (a) =>
+        alive(a.agentId) &&
+        (residentNameOf(state, a.agentId, options?.manifest).includes(normalized) ||
+          a.agentId.toLowerCase().includes(normalized.toLowerCase())),
+    )
+    .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
+  if (partial.length === 1) {
+    return {
+      ok: true,
+      id: partial[0]!.agentId,
+      name: residentNameOf(state, partial[0]!.agentId, options?.manifest),
+    };
+  }
+  return {
+    ok: false,
+    err: aiErr(
+      partial.length > 1 ? 'ambiguous-resident' : 'resident-not-found',
+      partial.length > 1
+        ? `「${normalized}」匹配到多位居民，请改传唯一 ID。`
+        : `找不到名为「${normalized}」的居民。`,
+      '调用 query({topic:"people"}) 获取准确居民 ID 后重试。',
+      partial.length > 1
+        ? {
+            candidates: partial.map((a) => ({
+              id: a.agentId,
+              name: residentNameOf(state, a.agentId, options?.manifest),
+              kind: 'resident',
+              detail: placeNameOf(state, a.locationId ?? undefined),
+            })),
+          }
+        : undefined,
+    ),
+  };
+}
+
+/** Resolve an enterprise by exact ID, `enterprise:<id>`, name, or unambiguous substring. */
+export function resolveEnterprise(
+  state: OpenSocietyState,
+  rawRef: string,
+):
+  | { readonly ok: true; readonly id: string; readonly name: string }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const ref = rawRef.trim();
+  const normalized = ref.startsWith('enterprise:') ? ref.slice('enterprise:'.length) : ref;
+  const enterprises = state.world.enterprises;
+  const enterprise = enterprises[normalized];
+  if (enterprise !== undefined) {
+    return { ok: true, id: normalized, name: enterprise.name };
+  }
+  const exact = Object.values(enterprises)
+    .filter((e) => e.name === normalized)
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  if (exact.length === 1) {
+    return { ok: true, id: exact[0]!.enterpriseId, name: exact[0]!.name };
+  }
+  if (exact.length > 1) {
+    return {
+      ok: false,
+      err: aiErr(
+        'ambiguous-enterprise',
+        `有 ${exact.length} 家企业同名「${normalized}」，请改传企业 ID。`,
+        '使用下方 candidates 中的 id 重试。',
+        {
+          candidates: exact.map((e) => ({
+            id: e.enterpriseId,
+            name: e.name,
+            kind: 'enterprise',
+            detail: `${e.status} · ${placeNameOf(state, e.placeId)}`,
+          })),
+        },
+      ),
+    };
+  }
+  const partial = Object.values(enterprises)
+    .filter(
+      (e) =>
+        e.name.includes(normalized) ||
+        e.enterpriseId.toLowerCase().includes(normalized.toLowerCase()),
+    )
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  if (partial.length === 1) {
+    return { ok: true, id: partial[0]!.enterpriseId, name: partial[0]!.name };
+  }
+  return {
+    ok: false,
+    err: aiErr(
+      partial.length > 1 ? 'ambiguous-enterprise' : 'enterprise-not-found',
+      partial.length > 1
+        ? `「${normalized}」匹配到多家企业，请改传唯一企业 ID。`
+        : `找不到企业「${normalized}」。`,
+      '调用 query({topic:"business"}) 查看全部企业 ID。',
+      partial.length > 1
+        ? {
+            candidates: partial.map((e) => ({
+              id: e.enterpriseId,
+              name: e.name,
+              kind: 'enterprise',
+              detail: `${e.status} · ${placeNameOf(state, e.placeId)}`,
+            })),
+          }
+        : undefined,
+    ),
+  };
+}
+
+/** Resolve a place by exact ID, name, or unambiguous substring. */
+export function resolvePlace(
+  state: OpenSocietyState,
+  rawRef: string,
+):
+  | { readonly ok: true; readonly id: string; readonly name: string }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const ref = rawRef.trim();
+  const locations = state.world.locations;
+  const location = locations[ref];
+  if (location !== undefined) {
+    return { ok: true, id: ref, name: location.name };
+  }
+  const exact = Object.values(locations)
+    .filter((l) => l.name === ref)
+    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'));
+  if (exact.length === 1) {
+    return { ok: true, id: exact[0]!.locationId, name: exact[0]!.name };
+  }
+  if (exact.length > 1) {
+    return {
+      ok: false,
+      err: aiErr(
+        'ambiguous-place',
+        `有 ${exact.length} 个地点都叫「${ref}」，请改传地点 ID。`,
+        '使用下方 candidates 中的 id 调用 go({to:"<id>"}) 或对应工具。',
+        {
+          candidates: exact.map((l) => ({
+            id: l.locationId,
+            name: l.name,
+            kind: 'place',
+            detail: l.kind,
+          })),
+        },
+      ),
+    };
+  }
+  const partial = Object.values(locations)
+    .filter((l) => l.name.includes(ref) || l.locationId.toLowerCase().includes(ref.toLowerCase()))
+    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'));
+  if (partial.length === 1) {
+    return { ok: true, id: partial[0]!.locationId, name: partial[0]!.name };
+  }
+  return {
+    ok: false,
+    err: aiErr(
+      partial.length > 1 ? 'ambiguous-place' : 'place-not-found',
+      partial.length > 1
+        ? `「${ref}」匹配到多个地点，请改传唯一地点 ID。`
+        : `找不到地点「${ref}」。`,
+      '调用 query({topic:"places"}) 查看全部地点 ID。',
+      partial.length > 1
+        ? {
+            candidates: partial.map((l) => ({
+              id: l.locationId,
+              name: l.name,
+              kind: 'place',
+              detail: l.kind,
+            })),
+          }
+        : undefined,
+    ),
+  };
+}
+
+/**
+ * Translate raw capability/domain refusal codes into crisp, self-healing Chinese errors.
+ * Never leaks legacy handle/CLI instructions.
+ */
+export function enrichRefusal(
+  tool: string,
+  reason: string,
+  rawData?: unknown,
+  context?: { readonly nextHint?: string; readonly candidates?: readonly AiCandidate[] },
+): AiToolErr {
+  const defaultNext = context?.nextHint ?? defaultNextForTool(tool, reason);
+  const message = humanizeReason(reason);
+  const current = rawData !== undefined && rawData !== null && rawData !== '' ? rawData : undefined;
+  return aiErr(reason, message, defaultNext, {
+    ...(context?.candidates === undefined ? {} : { candidates: context.candidates }),
+    ...(current === undefined ? {} : { current }),
+  });
+}
+
+function defaultNextForTool(tool: string, reason: string): string {
+  if (
+    reason.includes('not-at-location') ||
+    reason.includes('same-location') ||
+    reason.includes('not-present')
+  ) {
+    return '先调用 go({to:"<目标地点或对方ID>"}) 到达现场，再重试当前操作。';
+  }
+  if (
+    reason.includes('insufficient') &&
+    (reason.includes('balance') || reason.includes('funds') || reason.includes('cash'))
+  ) {
+    return '先调用 query({topic:"bank", scope:"mine"}) 或 query({topic:"ledger", scope:"mine"}) 核对可用资金，或改小数量/金额。';
+  }
+  if (reason.includes('permit')) {
+    return '先调用 property({act:"permit_apply", parcelId:"<地块ID>", use:"residential", areaSqm:40}) 申请开发许可，获批后再开工。';
+  }
+  if (reason.includes('contact')) {
+    return '对方不在身边且未互换联系方式：可先 go({to:"<对方ID>"}) 当面沟通，或通过 say({kind:"contact_exchange", to:"<对方ID>", text:"你好"}) 交换联系方式。';
+  }
+  if (reason.includes('price') || reason.includes('max-total') || reason.includes('revision')) {
+    return '先调用 query({topic:"market"}) 查看最新实时报价，再按当前价格重试 trade({act:"buy", ...})。';
+  }
+  if (reason.includes('minor') || reason.includes('infant') || reason.includes('capacity')) {
+    return '当前身份暂无此民事行为权限，可先调用 query({topic:"gov"}) 查看自身资格。';
+  }
+  if (
+    reason.includes('role') ||
+    reason.includes('office') ||
+    reason.includes('judge') ||
+    reason.includes('mayor')
+  ) {
+    return '该操作需要对应公职或角色授权，可先调用 query({topic:"gov"}) 查看现任官员与职权。';
+  }
+  switch (tool) {
+    case 'query':
+      return '请核对 topic（market/jobs/business/property/gov/bank/agreements/messages/board/people/places/utilities/online/calendar/ledger）后重试。';
+    case 'go':
+      return '先调用 query({topic:"places"}) 或 query({topic:"people"}) 确认目标 ID，再调用 go({to:"<id>"})。';
+    case 'trade':
+      return '先调用 query({topic:"market"}) 核对商品报价与库存，再重试 trade。';
+    case 'business':
+      return '先调用 query({topic:"business", scope:"mine"}) 查看企业现金、库存与当前策略，再调整参数重试。';
+    case 'property':
+      return '先调用 query({topic:"property"}) 查看可用地块、许可与在建工程，再重试 property。';
+    case 'bank':
+      return '先调用 query({topic:"bank", scope:"mine"}) 核对账户、利率与存款余额，再重试 bank。';
+    case 'gov':
+      return '先调用 query({topic:"gov"}) 核对当前选举、提案、官员或案件编号，再重试 gov。';
+    case 'propose':
+    case 'respond':
+      return '先调用 query({topic:"agreements", scope:"open"}) 核对约定或债务编号（如 A12），再重试。';
+    default:
+      return `请检查参数并参考 query 查询当前事实后重试 ${tool}。`;
+  }
+}
+
+function humanizeReason(reason: string): string {
+  const known: Readonly<Record<string, string>> = {
+    'turnkey-over-budget': '包工包料总造价超过你设置的 maxBudgetYuan 预算上限。',
+    'budget-exceeded': '采购总金额超过预算上限，未产生任何扣款或交易。',
+    'price-above-cap': '当前卖家单价高于你指定的 priceYuan 上限，未成交。',
+    'supplier-short': '本地与可用渠道库存不足，无法凑齐所需数量。',
+    'port-quota-exhausted': '今日外地口岸配额已用尽，无法继续进口补缺。',
+    'construction:materials-missing': '开工所需建材不足。',
+    'permit-required': '该地块尚未取得有效且未使用的开发许可。',
+    'already-settled': '该笔应付款项已自动结算，无需重复支付。',
+    'insufficient-balance': '账户可用余额不足。',
+    'insufficient-funds': '账户可用资金不足。',
+    'not-at-location': '你当前不在操作要求的目标地点。',
+    'feature-not-enabled': '本镇未启用该机制。',
+    'offer-not-found': '找不到对应的挂单或报价，可能已成交或撤单。',
+    'enterprise-not-found': '找不到指定企业。',
+    'agreement-not-found': '找不到对应的约定或债务编号。',
+    'unknown-capability': '本镇未开放该底层操作。',
+  };
+  return known[reason] ?? `操作被拒绝：${reason}`;
+}
+
+/** Static hygiene pattern list ensuring legacy handle/CLI instructions never slip into errors. */
+export const FORBIDDEN_LEGACY_ERROR_PATTERNS: readonly RegExp[] = [
+  /do\s*\{\s*"handle"/iu,
+  /\[h[0-9a-z]{6,}\]/iu,
+  /\blook\s*\(/iu,
+  /\btown\s+[a-z]/iu,
+  /\borg\s+[a-z]/iu,
+  /world\.build_housing/iu,
+  /world\.produce/iu,
+];
+
+/** Check a string for forbidden legacy handle/CLI instructions. */
+export function findForbiddenLegacyTerms(text: string): readonly string[] {
+  return FORBIDDEN_LEGACY_ERROR_PATTERNS.filter((re) => re.test(text)).map((re) => re.source);
+}

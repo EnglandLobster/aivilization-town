@@ -249,6 +249,13 @@ import {
   type OpenToolResult,
 } from '@aivilization/agent-runtime';
 import { validInformationId } from '@aivilization/information';
+import {
+  AI_NATIVE_TOOLS,
+  executeAiNativeTool,
+  isAiNativeCapability,
+  isAiNativeToolSetEnabled,
+  type AiNativeHooks,
+} from './aiNative';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
@@ -614,6 +621,7 @@ export class OpenSocietyRuntime {
     }[],
     lines?: readonly string[],
   ): void {
+    if (this.aiNativeToolSet) return;
     const map = this.seenTermsFor(actorId);
     let byLine = this.menuTermsByActor.get(actorId);
     if (byLine === undefined) {
@@ -660,6 +668,7 @@ export class OpenSocietyRuntime {
   }
   /** Terms for the complete lines the model was actually sent; an empty list proves none seen. */
   private seenTermsFromLines(actorId: string, lines: readonly string[]): Map<string, SeenTerms> {
+    if (this.aiNativeToolSet) return new Map<string, SeenTerms>();
     const map = new Map<string, SeenTerms>();
     const byLine = this.menuTermsByActor.get(actorId);
     if (byLine === undefined) return map;
@@ -725,6 +734,10 @@ export class OpenSocietyRuntime {
       now: this.state.world.clock.now,
     });
   }
+  private readonly aiNativeToolSet: boolean;
+  private aiNativeHooks(): AiNativeHooks {
+    return {};
+  }
   constructor(
     rootDir: string,
     manifest?: OpenSocietyManifest,
@@ -736,9 +749,12 @@ export class OpenSocietyRuntime {
       /** Memory architecture phase 1: split graph/spontaneous overrides (default unchanged). */
       readonly experienceGraph?: boolean;
       readonly spontaneousRecall?: SpontaneousRecallOverride;
+      /** AI-Native toolSet switch (`'ai-native'` isolates affordances/* and exposes `ai.*`). */
+      readonly toolSet?: 'ai-native' | 'gen2' | 'legacy';
     } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
+    this.aiNativeToolSet = isAiNativeToolSetEnabled(options.toolSet);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
@@ -1202,6 +1218,7 @@ export class OpenSocietyRuntime {
   }
   /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
+    if (this.aiNativeToolSet) return AI_NATIVE_TOOLS;
     const enabled = manifestEnabledFeatures(this.manifest);
     const base = this.hidesLegacyHousingBuild
       ? OPEN_SOCIETY_TOOLS.filter((tool) => tool.name !== 'world.build_housing')
@@ -1229,7 +1246,14 @@ export class OpenSocietyRuntime {
       total: matching.length,
       tools: matching.map((tool) => ({
         ...tool,
-        availability: boundaryAvailability(tool, this.state),
+        availability: isAiNativeCapability(tool.name)
+          ? {
+              feature: 'base' as const,
+              adapterEnabled: true,
+              authorization: 'checked-on-each-call' as const,
+              note: 'AI-Native tool routed directly to canonical domain capabilities; permission, policy and resource checks occur on each call.',
+            }
+          : boundaryAvailability(tool, this.state),
       })),
       note: 'Schemas describe registered contracts, including disabled adapters. Check availability.adapterEnabled; permission, policy and resource checks still occur on each call.',
     };
@@ -1594,6 +1618,11 @@ export class OpenSocietyRuntime {
     const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
     if (routed !== undefined && 'error' in routed) return { failure: this.failure(routed.error) };
     if (routed !== undefined) request = routed.request;
+    if (
+      this.aiNativeToolSet &&
+      (request.name === 'affordances.do' || request.name === 'affordances.look')
+    )
+      return { failure: this.failure('affordances-disabled-in-ai-native') };
     // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
     // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
     const viaDo = request.name === 'affordances.do';
@@ -1719,6 +1748,33 @@ export class OpenSocietyRuntime {
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
       return this.failure('historical-request-id');
+    if (isAiNativeCapability(request.name)) {
+      const residentNow = this.state.residents[actorId]!;
+      const turnNow =
+        residentNow.activeTurnId === undefined
+          ? undefined
+          : this.state.turns[residentNow.activeTurnId];
+      if (!options.body && (turnNow === undefined || turnNow.status !== 'running'))
+        return this.failure('no-active-turn');
+      const aiResult = executeAiNativeTool({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        actorId,
+        capability: request.name,
+        args: request.arguments,
+        requestId: request.requestId,
+        dispatch: (child) => this.invoke(actorId, child, options),
+        hooks: this.aiNativeHooks(),
+      });
+      return {
+        ok: aiResult.ok,
+        data: aiResult,
+        ...(aiResult.ok ? {} : { error: aiResult.error }),
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
+    }
     const resolved = this.resolveInvokeRequest(actorId, request, true);
     if ('failure' in resolved) return resolved.failure;
     request = resolved.request;

@@ -72,11 +72,13 @@ describe('memory-arch-compare', () => {
     const graphVsOff = result.comparisons[0]!;
     expect(graphVsOff.comparedWakes).toBe(1);
     expect(graphVsOff.prompt.constant).toBe(true);
-    expect(graphVsOff.prompt.systemBytes).toBeLessThan(0);
-    expect(graphVsOff.prompt.toolsBytes).toBeGreaterThan(0);
-    expect(graphVsOff.prompt.totalBytes).toBe(
-      graphVsOff.prompt.systemBytes + graphVsOff.prompt.toolsBytes,
-    );
+    const { systemBytes, toolsBytes, totalBytes } = graphVsOff.prompt;
+    expect(systemBytes).not.toBeNull();
+    expect(toolsBytes).not.toBeNull();
+    if (systemBytes === null || toolsBytes === null) throw new Error('expected prompt bytes');
+    expect(systemBytes).toBeLessThan(0);
+    expect(toolsBytes).toBeGreaterThan(0);
+    expect(totalBytes).toBe(systemBytes + toolsBytes);
     for (const pair of result.comparisons.slice(1)) {
       expect(pair.comparedWakes).toBe(1);
       expect(pair.prompt.constant).toBe(true);

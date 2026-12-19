@@ -5,12 +5,28 @@ import { executeHouseholdTool } from './householdTools';
 import { ledgerMoneyEntriesByPurpose, ledgerMoneyViewsFor } from '../ledger/ledger';
 
 function manifest() {
-  return createTownManifest({
+  const base = createTownManifest({
     profile: 'county-g2',
     count: 40,
     seed: 'household-care-test',
     ...townV2LifeFeatures(1),
   });
+  const baseDef = base.townDefinition!;
+  return {
+    ...base,
+    townDefinition: {
+      ...baseDef,
+      gen2: {
+        ...baseDef.gen2!,
+        renqing: {
+          version: 'renqing-customs-v1' as const,
+          maxInvitees: 40,
+          defaultCeremonyLeadMs: 3 * 86_400_000,
+        },
+      },
+    },
+    enabledG2Features: [...(base.enabledG2Features ?? []), 'renqing-customs-v1' as const],
+  };
 }
 
 function capablePair(state: ReturnType<typeof initialOpenSocietyState>) {

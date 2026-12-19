@@ -442,20 +442,35 @@ export function buildOpenResidentContext(
   // gen2: what waits for my answer and what I can do here replace the enabled-operation list (the
   // `town` tree still documents every operation). Each is `{lines, total}`, already human-readable.
   const gen2 = manifest.enabledG2Features !== undefined && manifest.enabledG2Features.length > 0;
+  const envToolSet =
+    typeof process === 'undefined' ? undefined : process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+  const contextToolSet: 'ai-native' | 'gen2' | undefined =
+    envToolSet === 'ai-native'
+      ? 'ai-native'
+      : envToolSet === 'gen2'
+        ? 'gen2'
+        : manifest.toolSet === 'ai-native'
+          ? 'ai-native'
+          : manifest.toolSet === 'legacy'
+            ? undefined
+            : gen2
+              ? 'gen2'
+              : undefined;
+  const aiNative = contextToolSet === 'ai-native';
   const pendingFound =
     state.agreements === undefined
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
-  // gen2: an offer waiting for an answer carries the handles that answer it.
+  // gen2 (legacy handle menus): offers carry handles; ai-native omits handles completely.
   const pendingRequests =
-    pendingFound === undefined || state.affordanceMenu === undefined
+    pendingFound === undefined || state.affordanceMenu === undefined || aiNative
       ? pendingFound
       : {
           ...pendingFound,
           lines: withAnswerHandles({ state, manifest, policies, actorId }, pendingFound.lines),
         };
   const placeMenu =
-    state.affordanceMenu === undefined
+    state.affordanceMenu === undefined || aiNative
       ? undefined
       : placeMenuFor(
           state,
@@ -467,11 +482,11 @@ export function buildOpenResidentContext(
           observeMenu,
         );
   const appMenus =
-    state.affordanceMenu === undefined
+    state.affordanceMenu === undefined || aiNative
       ? undefined
       : appMenuCounts(state, manifest, policies, actorId);
   const featureOperations =
-    gen2 || featureEnabled.length === 0
+    gen2 || aiNative || featureEnabled.length === 0
       ? undefined
       : enabledFeatureOperations(featureEnabled).map((operation) => ({
           name: operation.name,
@@ -480,7 +495,7 @@ export function buildOpenResidentContext(
           ...(operation.payload === undefined ? {} : { payload: operation.payload }),
         }));
   const context = {
-    ...(gen2 ? { toolSet: 'gen2' as const } : {}),
+    ...(contextToolSet === undefined ? {} : { toolSet: contextToolSet }),
     // resident-memory-v2: the founding switch marks the scenario dossier read-side (old towns
     // have no such key and keep their dossier bytes unchanged).
     ...(g2Enabled(manifest, 'resident-memory-v2')
@@ -558,29 +573,43 @@ export function buildOpenResidentContext(
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
       : {}),
     contextVersion: policy.contextVersion,
-    societyKernel: {
-      enabled: !!state.sharedRecords && !!state.coordination,
-      discover: 'town wiki society/index.md',
-      rules: 'town rules list',
-      currentCapabilitiesWith: 'town rules capabilities',
-      availabilityNote:
-        'Documentation includes disabled adapters. Read current availability before planning; enabled does not mean authorized or supplied with resources.',
-      worldRules: 'town city observe --view rules --section index',
-      ownQualifications: 'town city observe --view qualifications',
-      ownPrograms: 'town programs list',
-      collectivesEnabled: !!state.collectives,
-      materialsEnabled: !!state.world.materials,
-      premisesEnabled: !!state.world.premises,
-      groupControlEnabled: !!state.communication?.groupControlPolicy,
-      resourceControlEnabled: !!state.resourceControlPolicy,
-      programConditionsEnabled: !!state.coordination?.conditionsPolicy,
-      commonAccountsEnabled: !!state.world.commonAccounts,
-      commonResources: 'town funds list',
-      collectiveDecisions: 'town collectives list',
-      ownDataApplications: 'town views list',
-      pendingAuthority: 'town mandates list',
-      note: 'Optional shared records and exact, revocable procedures; no prescribed social goals.',
-    },
+    societyKernel: aiNative
+      ? {
+          enabled: !!state.sharedRecords && !!state.coordination,
+          discover: 'query({topic:"gov"})',
+          rules: 'query({topic:"gov"})',
+          collectivesEnabled: !!state.collectives,
+          materialsEnabled: !!state.world.materials,
+          premisesEnabled: !!state.world.premises,
+          groupControlEnabled: !!state.communication?.groupControlPolicy,
+          resourceControlEnabled: !!state.resourceControlPolicy,
+          programConditionsEnabled: !!state.coordination?.conditionsPolicy,
+          commonAccountsEnabled: !!state.world.commonAccounts,
+          note: 'Use query() for complete structured tables; no prescribed social goals.',
+        }
+      : {
+          enabled: !!state.sharedRecords && !!state.coordination,
+          discover: 'town wiki society/index.md',
+          rules: 'town rules list',
+          currentCapabilitiesWith: 'town rules capabilities',
+          availabilityNote:
+            'Documentation includes disabled adapters. Read current availability before planning; enabled does not mean authorized or supplied with resources.',
+          worldRules: 'town city observe --view rules --section index',
+          ownQualifications: 'town city observe --view qualifications',
+          ownPrograms: 'town programs list',
+          collectivesEnabled: !!state.collectives,
+          materialsEnabled: !!state.world.materials,
+          premisesEnabled: !!state.world.premises,
+          groupControlEnabled: !!state.communication?.groupControlPolicy,
+          resourceControlEnabled: !!state.resourceControlPolicy,
+          programConditionsEnabled: !!state.coordination?.conditionsPolicy,
+          commonAccountsEnabled: !!state.world.commonAccounts,
+          commonResources: 'town funds list',
+          collectiveDecisions: 'town collectives list',
+          ownDataApplications: 'town views list',
+          pendingAuthority: 'town mandates list',
+          note: 'Optional shared records and exact, revocable procedures; no prescribed social goals.',
+        },
     delivery: {
       ...delivery,
       stage: 'opportunity-start-or-explicit-refresh',
@@ -675,11 +704,11 @@ export function buildOpenResidentContext(
           ...entry,
           summary: entry.summary.slice(0, delivery.textPreviewChars),
           truncated: entry.summary.length > delivery.textPreviewChars,
-          readWith: 'town memory read',
+          readWith: aiNative ? 'recall' : 'town memory read',
         })),
       total: own?.total ?? 0,
       ...(own?.historical ? { historicalRecords: own.historical } : {}),
-      expandedBy: 'memory.search/read',
+      expandedBy: aiNative ? 'recall' : 'memory.search/read',
     },
     inbox: {
       items: unread.slice(0, policy.contextMessages).map((message) => ({
@@ -709,7 +738,10 @@ export function buildOpenResidentContext(
       text: reminder.text.slice(0, delivery.textPreviewChars),
       truncated: reminder.text.length > delivery.textPreviewChars,
     })),
-    reminderIndex: { total: reminders.length, expandedBy: 'town schedule list' },
+    reminderIndex: {
+      total: reminders.length,
+      expandedBy: aiNative ? 'recall' : 'town schedule list',
+    },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
     // childhood-v1: a child's mind wakes small (the dossier size and steps).
     ...(() => {
@@ -741,7 +773,9 @@ export function buildOpenResidentContext(
       ? {
           messageWake: {
             ...policy.messageWake,
-            note: 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, choose a nearer time with town schedule wait.',
+            note: aiNative
+              ? 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, call wait with an earlier until time.'
+              : 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, choose a nearer time with town schedule wait.',
           },
         }
       : {}),
@@ -835,9 +869,51 @@ export function buildOpenResidentContext(
   };
   // resident-readable-time-v1: labels only in a readable-time town; every other town returns the
   // exact same object, byte for byte.
-  return clock === undefined
-    ? context
-    : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
+  const built =
+    clock === undefined
+      ? context
+      : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
+  return aiNative ? (stripLegacyCliHints(built) as typeof built) : built;
+}
+
+const LEGACY_CLI_HINT_KEYS = new Set([
+  'readWith',
+  'rulesWith',
+  'claimWith',
+  'expandedBy',
+  'applicationsWith',
+  'historyWith',
+  'procedureWith',
+  'termsWith',
+  'with',
+  'discover',
+  'rules',
+  'currentCapabilitiesWith',
+  'worldRules',
+  'ownQualifications',
+  'ownPrograms',
+  'commonResources',
+  'collectiveDecisions',
+  'ownDataApplications',
+  'pendingAuthority',
+]);
+
+/** Remove legacy `town <cmd>` CLI hint properties from AI-Native resident context. */
+function stripLegacyCliHints(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripLegacyCliHints);
+  if (value === null || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (
+      (key.endsWith('With') || LEGACY_CLI_HINT_KEYS.has(key)) &&
+      typeof entry === 'string' &&
+      /^town\s+[a-z]/iu.test(entry.trim())
+    ) {
+      continue;
+    }
+    out[key] = stripLegacyCliHints(entry);
+  }
+  return out;
 }
 
 /**

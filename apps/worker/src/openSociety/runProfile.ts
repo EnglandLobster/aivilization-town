@@ -529,7 +529,9 @@ export function createTownManifest(
     ...seed,
     ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
     ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
-    ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
+    ...(seed.definition !== undefined || profileDefinition === undefined
+      ? {}
+      : { definition: profileDefinition }),
     ...TOWN_FEATURES,
     ...(county ? COUNTY_V2_COMMERCE : {}),
     ...(profile === COUNTY_G2_PROFILE ? COUNTY_G2_PUBLIC_OFFICES : {}),

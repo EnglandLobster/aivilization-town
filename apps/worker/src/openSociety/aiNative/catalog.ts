@@ -550,13 +550,16 @@ export function isAiNativeCapability(name: string): name is AiNativeCapabilityNa
   return AI_NATIVE_TOOLS_BY_NAME.has(name);
 }
 
-/** Check whether the AI-Native toolSet is explicitly requested via env var or option. */
+/** Check whether the AI-Native toolSet is active (explicit option > env var > manifest default). */
 export function isAiNativeToolSetEnabled(
   explicit?: string,
   env: Readonly<Record<string, string | undefined>> = typeof process === 'undefined'
     ? {}
     : process.env,
+  manifestToolSet?: string,
 ): boolean {
   if (explicit !== undefined) return explicit === 'ai-native';
-  return env[AI_NATIVE_TOOL_SET_ENV] === 'ai-native';
+  const fromEnv = env[AI_NATIVE_TOOL_SET_ENV];
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv === 'ai-native';
+  return manifestToolSet === 'ai-native';
 }

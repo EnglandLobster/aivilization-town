@@ -10,6 +10,10 @@ import {
   writeW3PropertyProjection,
   writeW4BankingState,
 } from '@aivilization/world';
+import {
+  COUNTY_G2_ACTIVITIES_TERMS,
+  countyTownG2DefinitionFor,
+} from '@aivilization/content/countyTown2024G2';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { hasMindToWake, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
@@ -22,13 +26,23 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-const fresh = () => {
+const fresh = (withGathering = false) => {
   const root = mkdtempSync(join(tmpdir(), 'look-test-'));
   roots.push(root);
-  const runtime = new OpenSocietyRuntime(
-    root,
-    createTownManifest({ profile: 'county-g2', count: 150 }),
-  );
+  const manifest = withGathering
+    ? (() => {
+        const baseDef = countyTownG2DefinitionFor(150);
+        const def = {
+          ...baseDef,
+          gen2: {
+            ...baseDef.gen2!,
+            activities: COUNTY_G2_ACTIVITIES_TERMS,
+          },
+        };
+        return createTownManifest({ profile: 'county-g2', count: 150, definition: def });
+      })()
+    : createTownManifest({ profile: 'county-g2', count: 150 });
+  const runtime = new OpenSocietyRuntime(root, manifest, undefined, { toolSet: 'gen2' });
   runtimes.push(runtime);
   return runtime;
 };
@@ -37,7 +51,7 @@ const id = (prefix: string) => `${prefix}-${++seq}`;
 
 describe('breakpoint visibility and empty-menu facts', () => {
   test('a teahouse visitor sees leisure actions on the first page', () => {
-    const runtime = fresh();
+    const runtime = fresh(true);
     const actor = Object.keys(runtime.state.world.agents)
       .sort()
       .find((candidate) => legalCapacityOf(runtime.state, candidate) === 'full')!;

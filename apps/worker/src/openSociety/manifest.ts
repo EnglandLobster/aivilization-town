@@ -1650,6 +1650,9 @@ export function createOpenSocietyManifest(input: {
     ...(enabledG2FeaturesOf(definition).length === 0
       ? {}
       : { enabledG2Features: enabledG2FeaturesOf(definition) }),
+    ...(enabledG2FeaturesOf(definition).includes('resident-experience-graph')
+      ? { toolSet: 'ai-native' as const }
+      : {}),
     ...(enabledIndustryFeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledIndustryFeatures: enabledIndustryFeaturesOfDefinition(definition) }),

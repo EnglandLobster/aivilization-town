@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { serviceStateOf, readLeisureState, leisureRulesOf } from '@aivilization/world';
+import {
+  COUNTY_G2_ACTIVITIES_TERMS,
+  countyTownG2DefinitionFor,
+} from '@aivilization/content/countyTown2024G2';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
@@ -18,9 +22,41 @@ afterAll(() => {
 function makeRuntime(): OpenSocietyRuntime {
   const dir = mkdtempSync(join(tmpdir(), 'leisure-runtime-test-'));
   roots.push(dir);
+  const baseDef = countyTownG2DefinitionFor(150);
+  const existingRules = baseDef.gen2?.townRules?.rules ?? [];
+  const def = {
+    ...baseDef,
+    gen2: {
+      ...baseDef.gen2!,
+      activities: COUNTY_G2_ACTIVITIES_TERMS,
+      townRules: {
+        ...baseDef.gen2!.townRules!,
+        rules: [
+          ...existingRules,
+          {
+            key: 'leisure.stakes',
+            label: '牌局输赢规则',
+            description: '带输赢牌局的规矩',
+            kind: 'record' as const,
+            defaultValue: {
+              mode: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.mode,
+              maxStakeCents: COUNTY_G2_ACTIVITIES_TERMS.game.initialRules.maxStakeCents,
+            },
+            bounds: { keys: ['mode', 'maxStakeCents'] },
+            changeBy: 'mayor' as const,
+          },
+        ],
+      },
+    },
+  };
   return new OpenSocietyRuntime(
     dir,
-    createTownManifest({ profile: 'county-g2', count: 150, ...townV2LifeFeatures(1) }),
+    createTownManifest({
+      profile: 'county-g2',
+      count: 150,
+      definition: def,
+      ...townV2LifeFeatures(1),
+    }),
   );
 }
 

@@ -181,7 +181,7 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
   });
 
   test('legacy/gen2 mode keeps existing affordances tools untouched when ai-native is off', () => {
-    const runtime = fresh();
+    const runtime = fresh('gen2');
     const names = new Set(runtime.discover('').tools.map((t) => t.name));
     expect(names.has('affordances.look')).toBe(true);
     expect(names.has('affordances.do')).toBe(true);

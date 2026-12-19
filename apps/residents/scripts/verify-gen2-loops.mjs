@@ -42,6 +42,9 @@ const loopIds = argv.flatMap((arg, index) =>
 );
 
 if (workerMode) {
+  // Legacy gen2 loop audit exercises historical `affordances.look`/`do` menus explicitly;
+  // AI-Native end-to-end default cutover is verified by `aiNativeWorldConsistency.test.ts`.
+  process.env.AIVILIZATION_RESIDENT_TOOL_SET ??= 'gen2';
   const report = await runGen2LoopAudit({
     ...(seed === undefined ? {} : { seed }),
     ...(loopIds.length === 0 ? {} : { loopIds }),

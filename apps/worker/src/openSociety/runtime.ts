@@ -981,8 +981,12 @@ export class OpenSocietyRuntime {
     } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
-    this.aiNativeToolSet = isAiNativeToolSetEnabled(options.toolSet);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
+    this.aiNativeToolSet = isAiNativeToolSetEnabled(
+      options.toolSet,
+      typeof process === 'undefined' ? {} : process.env,
+      this.journal.manifest.toolSet,
+    );
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     const storedManifest = this.journal.manifest;

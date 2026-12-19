@@ -175,6 +175,11 @@ export type OpenSocietyManifest = {
    */
   readonly enabledG2Features?: readonly G2FeatureKey[];
   /**
+   * Tool surface chosen at founding (`'ai-native'` for new gen2 towns from Wave 3 onward). Absent
+   * on historical archives so replay keeps their original tool set unchanged.
+   */
+  readonly toolSet?: 'ai-native' | 'gen2' | 'legacy';
+  /**
    * The Industry S0 features a town explicitly enabled. Present only when at least one is on;
    * absent keeps every existing manifest byte identical. S0 writes no town with this field.
    */

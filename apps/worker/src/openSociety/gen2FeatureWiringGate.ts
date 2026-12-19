@@ -931,6 +931,32 @@ export const WIRED_GEN2_FEATURES: readonly WiredGen2Feature[] = [
     ],
   },
   {
+    feature: 'resident-experience-graph',
+    wave: 'g2',
+    summary:
+      'Default-on private personal memory graph, four-column brief, and high-risk pre-commit fact check for new generation-2 towns (spontaneous recall stays off by default).',
+    evidence: [
+      {
+        kind: 'runtime-hook',
+        file: 'packages/content/src/countyTown2024G2/gen2.ts',
+        pattern: /resident-experience-graph-v1/u,
+        note: 'GEN2_CLAUSES enables resident-experience-graph-v1 for newly founded gen2 towns',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/worker/src/openSociety/manifest.ts',
+        pattern: /resident-experience-graph/u,
+        note: 'manifest.ts records toolSet=ai-native for towns founded with resident-experience-graph',
+      },
+      {
+        kind: 'runtime-hook',
+        file: 'apps/residents/src/highRiskGate.ts',
+        pattern: /ai\.propose/u,
+        note: 'highRiskGate.ts checks high-risk AI-Native and legacy actions before commit',
+      },
+    ],
+  },
+  {
     feature: 'resident-perception-v1',
     wave: 'g2',
     summary:

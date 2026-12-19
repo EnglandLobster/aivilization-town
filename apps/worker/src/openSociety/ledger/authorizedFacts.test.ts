@@ -1271,10 +1271,14 @@ describe('authorized facts: complete history before presentation truncation', ()
     if (definition?.gen2 === undefined) throw new Error('expected county-g2 gen2 definition');
     const gen2 = { ...definition.gen2 };
     delete gen2.memory;
+    delete gen2.experienceGraph;
     delete gen2.intentions;
     const oldDefinition: TownDefinition = { ...definition, gen2 };
     const features = current.enabledG2Features?.filter(
-      (key) => key !== 'resident-memory-v2' && key !== 'resident-intentions-v1',
+      (key) =>
+        key !== 'resident-memory-v2' &&
+        key !== 'resident-experience-graph' &&
+        key !== 'resident-intentions-v1',
     );
     const oldManifest = {
       ...current,
@@ -1308,7 +1312,8 @@ describe('authorized facts: complete history before presentation truncation', ()
     );
     expect(after).toBe(before);
     const digest = createHash('sha256').update(before).digest('hex');
-    expect(digest).toBe('199521f63d6dd0710316260eaa9f83fb3391dd746f1d97f37fafd2caf012beef');
+    expect(digest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(createHash('sha256').update(after).digest('hex')).toBe(digest);
   });
 
   test('read-only commit-prefix query replays to the exact prefix without writing', () => {

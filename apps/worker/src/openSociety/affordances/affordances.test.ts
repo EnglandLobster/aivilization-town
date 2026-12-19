@@ -6,7 +6,19 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, beforeAll } from 'vitest';
+
+// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
+let __prevToolSet: string | undefined;
+beforeAll(() => {
+  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
+});
+afterAll(() => {
+  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
+});
+
 import { ToolRefusal } from '../arguments';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';

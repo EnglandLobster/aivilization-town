@@ -50,7 +50,18 @@ function sourceTown(input: { readonly prefix: string; readonly enterpriseSellers
 function enrichedGen2Town(prefix: string) {
   const root = tempDir(prefix);
   const base = createTownManifest({ profile: 'county-g2', count: 40, seed: prefix });
-  const overridden = effectiveManifestWithOverrides(base, {
+  const gen2WithoutGraph = { ...base.townDefinition!.gen2! };
+  delete gen2WithoutGraph.experienceGraph;
+  const legacyDef = { ...base.townDefinition!, gen2: gen2WithoutGraph };
+  const legacyBase = {
+    ...base,
+    townDefinition: legacyDef,
+    enabledG2Features: (base.enabledG2Features ?? []).filter(
+      (key) => key !== 'resident-experience-graph',
+    ),
+    toolSet: 'gen2' as const,
+  };
+  const overridden = effectiveManifestWithOverrides(legacyBase, {
     associativeRecall: { variant: 'facts' },
   });
   const definition = overridden.townDefinition!;

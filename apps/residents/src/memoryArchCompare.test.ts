@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { OpenSocietyRuntime, createTownManifest } from '@aivilization/worker';
+import { townDefinitionReference } from '@aivilization/world';
 import { runMemoryArchCompare } from './memoryArchCompare';
 
 const cleanup: string[] = [];
@@ -25,7 +26,22 @@ const tempDir = (prefix: string) => {
 describe('memory-arch-compare', () => {
   test('measures graph-only vs off and graph+spontaneous vs graph-only on a read-only archive', async () => {
     const root = tempDir('memory-arch-compare-');
-    const manifest = createTownManifest({ profile: 'county-g2', count: 40, seed: 'mem-wide' });
+    const current = createTownManifest({ profile: 'county-g2', count: 40, seed: 'mem-wide' });
+    const gen2WithoutGraph = { ...current.townDefinition!.gen2! };
+    delete gen2WithoutGraph.experienceGraph;
+    const oldDefinition = { ...current.townDefinition!, gen2: gen2WithoutGraph };
+    const manifest = {
+      ...current,
+      townDefinition: oldDefinition,
+      enabledG2Features: (current.enabledG2Features ?? []).filter(
+        (key) => key !== 'resident-experience-graph',
+      ),
+      toolSet: 'gen2' as const,
+      provenance: {
+        ...current.provenance,
+        townDefinition: townDefinitionReference(oldDefinition),
+      },
+    };
     const actorId = manifest.residents[0]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);
     const turn = runtime.beginTurn(actorId);

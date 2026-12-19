@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { WorldCommandPolicies } from '@aivilization/world';
+import { townDefinitionReference, type WorldCommandPolicies } from '@aivilization/world';
 import { buildOpenResidentContext } from './context';
 import { openWorldPolicies } from './manifest';
 import { OpenSocietyRuntime, effectiveManifestWithOverrides } from './runtime';
@@ -24,7 +24,21 @@ afterEach(() => {
 function fixture(variant: 'facts' | 'thought' = 'facts') {
   const root = mkdtempSync(join(tmpdir(), 'associative-context-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const offManifest = createTownManifest({ profile: 'county-g2', count: 40, seed: 'assoc-ctx' });
+  const current = createTownManifest({ profile: 'county-g2', count: 40, seed: 'assoc-ctx' });
+  const gen2Off = { ...current.townDefinition!.gen2! };
+  delete gen2Off.experienceGraph;
+  const offDef = { ...current.townDefinition!, gen2: gen2Off };
+  const offManifest: OpenSocietyManifest = {
+    ...current,
+    townDefinition: offDef,
+    enabledG2Features: (current.enabledG2Features ?? []).filter(
+      (key) => key !== 'resident-experience-graph',
+    ),
+    provenance: {
+      ...current.provenance,
+      townDefinition: townDefinitionReference(offDef),
+    },
+  };
   const onManifest = effectiveManifestWithOverrides(offManifest, {
     associativeRecall: { variant },
   });

@@ -1,7 +1,19 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, beforeAll, afterAll } from 'vitest';
+
+// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
+let __prevToolSet: string | undefined;
+beforeAll(() => {
+  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
+});
+afterAll(() => {
+  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
+});
+
 import { propertyRegistryOf } from '@aivilization/world';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';

@@ -67,7 +67,6 @@ describe('generation-2 behavioral boundary', () => {
           key !== 'gathering-v1' &&
           key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
-          key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',
       ),
     );
@@ -104,8 +103,14 @@ describe('generation-2 behavioral boundary', () => {
 
   test('split memory switches validate: both need memory, spontaneous needs the graph', () => {
     const bad = (gen2: unknown) => ({ ...COUNTY_TOWN_2024_G2_DEFINITION, gen2 }) as TownDefinition;
-    const { memory: _memory, intentions: _intentions, ...withoutMemory } = GEN2_CLAUSES;
+    const {
+      memory: _memory,
+      experienceGraph: _experienceGraph,
+      intentions: _intentions,
+      ...withoutMemory
+    } = GEN2_CLAUSES;
     void _memory;
+    void _experienceGraph;
     void _intentions;
     expect(() =>
       assertTownDefinition(
@@ -123,10 +128,12 @@ describe('generation-2 behavioral boundary', () => {
         }),
       ),
     ).toThrow(/gen2:spontaneousRecall:needs-memory/u);
+    const { experienceGraph: _graphOnly, ...withoutGraph } = GEN2_CLAUSES;
+    void _graphOnly;
     expect(() =>
       assertTownDefinition(
         bad({
-          ...GEN2_CLAUSES,
+          ...withoutGraph,
           spontaneousRecall: { version: 'resident-spontaneous-recall-v1' },
         }),
       ),
@@ -176,7 +183,6 @@ describe('generation-2 behavioral boundary', () => {
           key !== 'gathering-v1' &&
           key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
-          key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',
       ),
     );
@@ -187,7 +193,6 @@ describe('generation-2 behavioral boundary', () => {
           key !== 'gathering-v1' &&
           key !== 'renqing-customs-v1' &&
           key !== 'resident-associative-recall' &&
-          key !== 'resident-experience-graph' &&
           key !== 'resident-spontaneous-recall',
       ),
     );

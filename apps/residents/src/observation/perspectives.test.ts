@@ -123,6 +123,8 @@ test(
     const loop = GEN2_LOOP_DEFINITIONS.find(
       (l) => l.id === 'renqing.marriage-banquet-invite-gift-return',
     )!;
+    const prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+    process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
     const h = new Gen2Harness('loop-audit-s0', loop);
     try {
       const check = await loop.run(h);
@@ -138,6 +140,8 @@ test(
       expect(o.atlas({ commit: held.commit - 1 }).scenes).toEqual([]);
       expect(rows.some((r) => r.title.startsWith('赠礼'))).toBe(true);
     } finally {
+      if (prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
+      else process.env.AIVILIZATION_RESIDENT_TOOL_SET = prevToolSet;
       h.close();
     }
   },

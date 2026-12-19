@@ -29,13 +29,17 @@ function oldTownManifestWithoutMemoryV2() {
   });
   const definition = current.townDefinition;
   if (definition?.gen2 === undefined) throw new Error('expected county-g2 gen2 definition');
-  // Intentions require the resident memory contract, so the pre-v2 definition lacks both.
+  // Intentions and experienceGraph require the resident memory contract, so the pre-v2 definition lacks them.
   const gen2 = { ...definition.gen2 };
   delete gen2.memory;
+  delete gen2.experienceGraph;
   delete gen2.intentions;
   const oldDefinition: TownDefinition = { ...definition, gen2 };
   const features = current.enabledG2Features?.filter(
-    (key) => key !== 'resident-memory-v2' && key !== 'resident-intentions-v1',
+    (key) =>
+      key !== 'resident-memory-v2' &&
+      key !== 'resident-experience-graph' &&
+      key !== 'resident-intentions-v1',
   );
   return {
     ...current,

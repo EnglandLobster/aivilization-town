@@ -1663,3 +1663,245 @@ test('late consolidation replays with the watermark next wake actually read', ()
   expect(batch.through).toBe(5);
   if (memory.consolidation?.accepted === true) expect(memory.consolidation.through).toBe(3);
 });
+
+test('first-hand cited episodes verify uncertain doors while ungrounded/hearsay/person laundering stays blocked', () => {
+  const previous: ConsolidationBlocks = {
+    self: 'Day1刚落脚。[E1]',
+    people: [
+      {
+        id: 'g2-r2',
+        name: '王二',
+        text: '听说王二欠了钱〔来源：第三人转述〕',
+        provenance: 'hearsay',
+      },
+    ],
+    doors: ['豆香豆腐坊可能招人，适合现场应聘试试。[E1]'],
+    worries: ['醒来后若她在线可主动找她兑现。[E1]'],
+  };
+  const episodes = [
+    episode(1, { text: 'Day1落脚。', provenance: 'witnessed' }),
+    episode(2, {
+      text: '走到豆香豆腐坊应聘，已入职试用，日薪168元。',
+      acts: ['go to=county-tofu how=walk', 'live act=work target=tofu'],
+      provenance: 'witnessed',
+    }),
+    episode(3, {
+      text: '回家煮挂面吃饭睡觉。',
+      provenance: 'witnessed',
+    }),
+    episode(4, {
+      text: '听说豆香豆腐坊好像要招人。',
+      provenance: 'hearsay',
+    }),
+    episode(5, {
+      text: '和王二在茶馆喝了一杯茶。',
+      people: ['g2-r2'],
+      names: { 'g2-r2': '王二' },
+      provenance: 'witnessed',
+    }),
+  ];
+  const baseScope = {
+    previous,
+    roster,
+    episodes,
+    jots: [],
+    lastSeq: 5,
+    lastJotSeq: 0,
+    material: 'E1 E2 E3 E4 E5',
+  };
+
+  // Positive: grounded first-hand episode verifies uncertain door, and cited plan resolves worry.
+  const verified = applyConsolidationReply(
+    [
+      '## 我',
+      '保留：Day1刚落脚。[E1]',
+      '## 人',
+      '（无）',
+      '## 门道',
+      '改写：[门1 v1] 豆香豆腐坊可能招人，适合现场应聘试试。[E1] => 豆香豆腐坊在招豆腐工，日薪168元，已入职试用。[E2]',
+      '## 心事',
+      '改写：[心1 v1] 醒来后若她在线可主动找她兑现。[E1] => 已兑现Day1中午和她见面。[E2]',
+    ].join('\n'),
+    baseScope,
+  );
+  expect(verified.ok).toBe(true);
+
+  // Negative 1: unrelated witnessed episode cannot launder an uncertain door.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '（无）',
+        '## 门道',
+        '改写：[门1 v1] 豆香豆腐坊可能招人，适合现场应聘试试。[E1] => 豆香豆腐坊确实缺人，日薪168元。[E3]',
+        '## 心事',
+        '（无）',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  // Negative 2: hearsay episode cannot upgrade an uncertain door.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '（无）',
+        '## 门道',
+        '改写：[门1 v1] 豆香豆腐坊可能招人，适合现场应聘试试。[E1] => 豆香豆腐坊确实招人。[E4]',
+        '## 心事',
+        '（无）',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  // Negative 3: malformed citation without valid [E#]/[J#] cannot upgrade an uncertain door.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '（无）',
+        '## 门道',
+        '改写：[门1 v1] 豆香豆腐坊可能招人，适合现场应聘试试。[E1] => 豆香豆腐坊确实招人。[J-Day1-08:45]',
+        '## 心事',
+        '（无）',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  // Negative 4: person hearsay card cannot be laundered by drinking tea with them without explicit correction.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '### 王二（g2-r2）',
+        '改写：听说王二欠了钱〔来源：第三人转述〕 => 王二欠了钱。[E5]',
+        '## 门道',
+        '（无）',
+        '## 心事',
+        '（无）',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  // Negative 5: person hearsay card cannot be laundered by an unrelated person's episode even with correction words.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '### 王二（g2-r2）',
+        '改写：听说王二欠了钱〔来源：第三人转述〕 => 后来核实王二并不欠钱。[E3]',
+        '## 门道',
+        '（无）',
+        '## 心事',
+        '（无）',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'source-upgrade' });
+
+  // Negative 6: strict scope qualifier on a worry cannot be stripped even with a valid citation.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '（无）',
+        '## 门道',
+        '（无）',
+        '## 心事',
+        '改写：[心1 v1] 醒来后若她在线可主动找她兑现。[E1] => 以后随时找她。[E2]',
+      ].join('\n'),
+      baseScope,
+    ),
+  ).toMatchObject({ ok: false, reason: 'scope-widening' });
+});
+
+test('bare ordered headings are accepted while missing headings fail; small cited Day-1 cleanup avoids loss-limit', () => {
+  const previous: ConsolidationBlocks = {
+    self: 'Day1刚落脚。[E1]',
+    people: [],
+    doors: ['镇上可能招人。[E1]'],
+    worries: ['明早七点要醒。[E1]'],
+  };
+  const episodes = [
+    episode(1, { text: 'Day1落脚。', provenance: 'witnessed' }),
+    episode(2, { text: 'Day2已醒并去磨坊上工。', provenance: 'witnessed' }),
+  ];
+
+  // Bare headings in strict order + cited small-baseline cleanup that grows total entries.
+  const bareAndSmall = applyConsolidationReply(
+    [
+      '我',
+      '保留：Day1刚落脚。[E1]',
+      '人',
+      '### 王二（g2-r2）',
+      '新增：磨坊老板。[E2]',
+      '门道',
+      '新增：磨坊日薪168元。[E2]',
+      '淡忘：[门1 v1] 镇上可能招人。[E1] — 已入职磨坊 [E2]',
+      '心事',
+      '淡忘：[心1 v1] 明早七点要醒。[E1] — Day2已醒 [E2]',
+      '新增：明天去磨坊报到。[E2]',
+    ].join('\n'),
+    {
+      previous,
+      roster,
+      episodes,
+      jots: [],
+      lastSeq: 2,
+      lastJotSeq: 0,
+      material: 'E1 E2',
+    },
+  );
+  expect(bareAndSmall.ok).toBe(true);
+
+  // Out-of-order bare headings are still rejected as missing.
+  expect(
+    applyConsolidationReply('门道\n（无）\n我\n新增：是我。\n人\n（无）\n心事\n（无）', {
+      roster,
+      lastSeq: 1,
+      lastJotSeq: 0,
+      material: 'E1',
+    }),
+  ).toMatchObject({ ok: false, reason: 'missing' });
+
+  // Small-baseline wipeout (shrinking total entries) is still rejected as loss-limit.
+  expect(
+    applyConsolidationReply(
+      [
+        '## 我',
+        '保留：Day1刚落脚。[E1]',
+        '## 人',
+        '（无）',
+        '## 门道',
+        '淡忘：[门1 v1] 镇上可能招人。[E1] — 已失效 [E2]',
+        '## 心事',
+        '淡忘：[心1 v1] 明早七点要醒。[E1] — 已失效 [E2]',
+      ].join('\n'),
+      {
+        previous,
+        roster,
+        episodes,
+        jots: [],
+        lastSeq: 2,
+        lastJotSeq: 0,
+        material: 'E1 E2',
+      },
+    ),
+  ).toMatchObject({ ok: false, reason: 'loss-limit' });
+});

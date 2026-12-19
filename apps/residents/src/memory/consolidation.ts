@@ -20,6 +20,7 @@ import {
 } from './workingMemory';
 import {
   detectProvenance,
+  isExplicitCorrection,
   isTurningPointLine,
   isUncertain,
   provenanceTag,
@@ -213,17 +214,21 @@ function applyList(
     readonly dayLengthMs?: number;
     readonly kind?: ConsolidationBlockKind;
     readonly previousStamps?: readonly ConsolidationEntryStamp[];
+    readonly upgradeCheck?: (oldText: string, newText: string) => boolean;
+    readonly scopeCheck?: (oldText: string, newText: string) => boolean;
   } = {},
 ): {
   readonly result: string[];
   readonly stamps: ConsolidationEntryStamp[];
   readonly deleted: number;
+  readonly uncitedDeleted: number;
   readonly retainedProtected: number;
   readonly upgraded?: string;
   readonly widened?: string;
 } {
   let upgraded: string | undefined;
   let widened: string | undefined;
+  let uncitedDeleted = 0;
   const covered = new Set<number>();
   const deleted = new Set<number>();
   const result: string[] = [];
@@ -278,8 +283,16 @@ function applyList(
       if (line.text !== undefined && line.text !== '') {
         if (matched >= 0) {
           const old = previous[matched]!;
-          if (wouldWidenScope(old, line.text)) widened = old;
-          if (wouldUpgradeProvenance(old, line.text)) upgraded = old;
+          const isWidened =
+            options.scopeCheck !== undefined
+              ? options.scopeCheck(old, line.text)
+              : wouldWidenScope(old, line.text);
+          const isUpgraded =
+            options.upgradeCheck !== undefined
+              ? options.upgradeCheck(old, line.text)
+              : wouldUpgradeProvenance(old, line.text);
+          if (isWidened) widened = old;
+          if (isUpgraded) upgraded = old;
           if (
             options.protectTurningPoints === true &&
             isTurningPointLine(old) &&
@@ -318,6 +331,7 @@ function applyList(
         push(old, oldStamp(matched));
         continue;
       }
+      if (!CITATION.test(line.raw)) uncitedDeleted++;
       deleted.add(matched);
     }
   }
@@ -329,6 +343,7 @@ function applyList(
     result,
     stamps,
     deleted: deleted.size,
+    uncitedDeleted,
     retainedProtected,
     ...(upgraded === undefined ? {} : { upgraded }),
     ...(widened === undefined ? {} : { widened }),
@@ -360,7 +375,36 @@ function parseSections(reply: string):
   const missing = (Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
     .filter((key) => positions[key] === undefined)
     .map((key) => HEADINGS[key]);
-  if (missing.length > 0) return { ok: false, missing };
+  if (missing.length > 0) {
+    // Models occasionally emit all four headings in order without the `## ` prefix.
+    // Accept that only when every missing heading appears as a bare standalone line in strict
+    // order (`我 < 人 < 门道 < 心事`) so a genuinely dropped section is still rejected.
+    const bareLabel: Readonly<Record<keyof typeof HEADINGS, string>> = {
+      self: '我',
+      people: '人',
+      doors: '门道',
+      worries: '心事',
+    };
+    const fallback: Partial<Record<keyof typeof HEADINGS, number>> = { ...positions };
+    const orderedKeys: (keyof typeof HEADINGS)[] = ['self', 'people', 'doors', 'worries'];
+    for (const key of orderedKeys) {
+      if (fallback[key] !== undefined) continue;
+      for (const [index, raw] of lines.entries()) {
+        if (raw.trim() === bareLabel[key]) {
+          fallback[key] = index;
+          break;
+        }
+      }
+    }
+    const allPresent = orderedKeys.every((key) => typeof fallback[key] === 'number');
+    const inOrder =
+      allPresent &&
+      fallback.self! < fallback.people! &&
+      fallback.people! < fallback.doors! &&
+      fallback.doors! < fallback.worries!;
+    if (!inOrder) return { ok: false, missing };
+    for (const key of orderedKeys) positions[key] = fallback[key]!;
+  }
   const sectionLines = (key: keyof typeof HEADINGS): string[] => {
     const start = positions[key]!;
     const later = Object.values(positions).filter(
@@ -684,6 +728,153 @@ export function selectConsolidationBatch(memory: WorkingMemory, now: number): Co
 /** Short alias used by callers/tests. */
 export const consolidationBatch = selectConsolidationBatch;
 
+const GROUNDING_STOPWORDS = new Set([
+  '自己',
+  '可以',
+  '目前',
+  '已经',
+  '现在',
+  '明天',
+  '今天',
+  '昨天',
+  '以后',
+  '后续',
+  '继续',
+  '需要',
+  '来源',
+  '亲眼',
+  '亲口',
+  '转述',
+  '猜测',
+  '听说',
+  '据说',
+  '传闻',
+  '可能',
+  '大概',
+  '暂时',
+  '应该',
+  '镇上',
+  '这里',
+  '那边',
+  '时候',
+  '东西',
+  '事情',
+  '问题',
+  '地方',
+  '线索',
+]);
+
+function hasTopicalGrounding(newText: string, recordText: string): boolean {
+  const hay = recordText.toLowerCase();
+  for (const match of newText.matchAll(/[a-z][a-z0-9:_-]{3,}/giu)) {
+    const token = match[0].toLowerCase();
+    if (token.startsWith('day')) continue;
+    if (hay.includes(token)) return true;
+  }
+  const hanRuns = [...newText.matchAll(/[\p{Script=Han}]{2,}/gu)].map((match) => match[0]);
+  for (const run of hanRuns) {
+    for (let i = 0; i <= run.length - 2; i++) {
+      const gram = run.slice(i, i + 2);
+      if (GROUNDING_STOPWORDS.has(gram)) continue;
+      if (recordText.includes(gram)) return true;
+    }
+  }
+  return false;
+}
+
+function citedRecordsOf(
+  text: string,
+  input: {
+    readonly episodes?: readonly Episode[];
+    readonly jots?: readonly Jot[];
+    readonly lastSeq: number;
+    readonly lastJotSeq: number;
+  },
+): {
+  readonly episodes: Episode[];
+  readonly jots: Jot[];
+  readonly hasValidCitation: boolean;
+} {
+  const episodeBySeq = new Map((input.episodes ?? []).map((episode) => [episode.seq, episode]));
+  const jotBySeq = new Map((input.jots ?? []).map((jot) => [jot.seq, jot]));
+  const episodes: Episode[] = [];
+  const jots: Jot[] = [];
+  const seenEpisodes = new Set<number>();
+  const seenJots = new Set<number>();
+  for (const seq of citedEpisodeSeqs(text)) {
+    if (seq < 1 || seq > input.lastSeq || seenEpisodes.has(seq)) continue;
+    seenEpisodes.add(seq);
+    const episode = episodeBySeq.get(seq);
+    if (episode !== undefined) episodes.push(episode);
+  }
+  for (const seq of citedJotSeqs(text)) {
+    if (seq < 1 || seq > input.lastJotSeq || seenJots.has(seq)) continue;
+    seenJots.add(seq);
+    const jot = jotBySeq.get(seq);
+    if (jot !== undefined) jots.push(jot);
+  }
+  return { episodes, jots, hasValidCitation: episodes.length > 0 || jots.length > 0 };
+}
+
+/**
+ * True when `newText` cites at least one real, committed own record (`[E#]`/`[J#]`) with
+ * first-hand provenance (`witnessed`/`told`), cites no uncertain record (`hearsay`/`guess`),
+ * and is grounded in that record (for a person card, the record must actually involve that
+ * person; otherwise it must share a topical cue or carry an explicit correction/direct marker).
+ */
+function hasCitedFirstHandEvidence(
+  newText: string,
+  input: {
+    readonly episodes?: readonly Episode[];
+    readonly jots?: readonly Jot[];
+    readonly lastSeq: number;
+    readonly lastJotSeq: number;
+    readonly personId?: string;
+    readonly personName?: string;
+  },
+): boolean {
+  if (input.episodes === undefined && input.jots === undefined) return false;
+  const cited = citedRecordsOf(newText, input);
+  if (!cited.hasValidCitation) return false;
+  const all = [
+    ...cited.episodes.map((episode) => ({
+      provenance: episode.provenance ?? detectProvenance(episode.text),
+      text: `${episode.text}\n${episode.acts.join('\n')}`,
+      involvesPerson:
+        (input.personId !== undefined && episode.people.includes(input.personId)) ||
+        (input.personId !== undefined && episode.names?.[input.personId] !== undefined) ||
+        (input.personName !== undefined &&
+          input.personName !== '' &&
+          episode.text.includes(input.personName)),
+    })),
+    ...cited.jots.map((jot) => ({
+      provenance: jot.provenance ?? detectProvenance(jot.text),
+      text: jot.text,
+      involvesPerson:
+        (input.personId !== undefined && (jot.people ?? []).includes(input.personId)) ||
+        (input.personId !== undefined && jot.about?.id === input.personId) ||
+        (input.personName !== undefined &&
+          input.personName !== '' &&
+          (jot.about?.name === input.personName || jot.text.includes(input.personName))),
+    })),
+  ];
+  if (all.some((record) => isUncertain(record.provenance))) return false;
+  const firstHand = all.filter(
+    (record) => record.provenance === 'witnessed' || record.provenance === 'told',
+  );
+  if (firstHand.length === 0) return false;
+  const isPersonCard = input.personId !== undefined || input.personName !== undefined;
+  if (isPersonCard) {
+    const nextProv = detectProvenance(newText);
+    const hasExplicitDirect =
+      isExplicitCorrection(newText) || nextProv === 'witnessed' || nextProv === 'told';
+    return hasExplicitDirect && firstHand.some((record) => record.involvesPerson);
+  }
+  const nextProv = detectProvenance(newText);
+  if (isExplicitCorrection(newText) || nextProv === 'witnessed' || nextProv === 'told') return true;
+  return firstHand.some((record) => hasTopicalGrounding(newText, record.text));
+}
+
 /**
  * Parse one consolidation reply and apply its diff to the previous blocks. The four headings must
  * all be present; old entries not mentioned stay; a listed 淡忘 needs a citation for a worry;
@@ -776,16 +967,36 @@ export function applyConsolidationReply(
     oldText: string,
     newText: string,
     oldProvenance?: ConsolidationPersonCard['provenance'],
-  ) =>
-    newText.trim() !== '' &&
-    oldText.trim() !== '' &&
-    newText.trim() !== oldText.trim() &&
-    wouldUpgradeProvenance(oldText, newText, oldProvenance);
-  const scopeWideningError = (oldText: string, newText: string) =>
-    newText.trim() !== '' &&
-    oldText.trim() !== '' &&
-    newText.trim() !== oldText.trim() &&
-    wouldWidenScope(oldText, newText);
+    context?: {
+      readonly kind?: ConsolidationBlockKind;
+      readonly personId?: string;
+      readonly personName?: string;
+    },
+  ) => {
+    if (newText.trim() === '' || oldText.trim() === '' || newText.trim() === oldText.trim())
+      return false;
+    if (!wouldUpgradeProvenance(oldText, newText, oldProvenance)) return false;
+    return !hasCitedFirstHandEvidence(newText, {
+      lastSeq: input.lastSeq,
+      lastJotSeq: input.lastJotSeq,
+      ...(input.episodes === undefined ? {} : { episodes: input.episodes }),
+      ...(input.jots === undefined ? {} : { jots: input.jots }),
+      ...(context?.personId === undefined ? {} : { personId: context.personId }),
+      ...(context?.personName === undefined ? {} : { personName: context.personName }),
+    });
+  };
+  const scopeWideningError = (oldText: string, newText: string, kind?: ConsolidationBlockKind) => {
+    if (newText.trim() === '' || oldText.trim() === '' || newText.trim() === oldText.trim())
+      return false;
+    const hasValidCitation = citedRecordsOf(newText, {
+      lastSeq: input.lastSeq,
+      lastJotSeq: input.lastJotSeq,
+      ...(input.episodes === undefined ? {} : { episodes: input.episodes }),
+      ...(input.jots === undefined ? {} : { jots: input.jots }),
+    }).hasValidCitation;
+    const allowResolvedPlan = (kind === 'worries' || kind === 'self') && hasValidCitation;
+    return wouldWidenScope(oldText, newText, { allowResolvedPlan });
+  };
   const keepsTurningPoint = (oldText: string, newText: string): boolean => {
     if (!isTurningPointLine(oldText)) return true;
     if (isTurningPointLine(newText)) return true;
@@ -794,13 +1005,27 @@ export function applyConsolidationReply(
     return anchors.length === 0 || anchors.some((anchor) => newText.includes(anchor));
   };
   // New or rewritten claims must not bring back fixed favorability scores or turn favors into debt.
-  const allActions = [
-    ...parsed.self,
-    ...parsed.people.flatMap((section) => section.lines),
-    ...parsed.doors,
-    ...parsed.worries,
+  const allActions: Array<{
+    readonly line: ParsedLine;
+    readonly kind: ConsolidationBlockKind;
+    readonly personId?: string;
+    readonly personName?: string;
+  }> = [
+    ...parsed.self.map((line) => ({ line, kind: 'self' as const })),
+    ...parsed.people.flatMap((section) => {
+      const resolved = parsePersonHeader(section.header, input.roster, previous.people);
+      return section.lines.map((line) => ({
+        line,
+        kind: 'people' as const,
+        ...(resolved.id === undefined ? {} : { personId: resolved.id }),
+        personName: resolved.name,
+      }));
+    }),
+    ...parsed.doors.map((line) => ({ line, kind: 'doors' as const })),
+    ...parsed.worries.map((line) => ({ line, kind: 'worries' as const })),
   ];
-  for (const line of allActions) {
+  for (const entry of allActions) {
+    const { line, kind } = entry;
     if (line.action !== 'add' && line.action !== 'rewrite') continue;
     const forbidden = line.text === undefined ? undefined : forbiddenTextReason(line.text);
     if (forbidden !== undefined) return { ok: false, reason: 'forbidden', message: forbidden };
@@ -808,7 +1033,11 @@ export function applyConsolidationReply(
       line.action === 'rewrite' &&
       line.oldText !== undefined &&
       line.text !== undefined &&
-      upgradeError(line.oldText, line.text)
+      upgradeError(line.oldText, line.text, undefined, {
+        kind,
+        ...(entry.personId === undefined ? {} : { personId: entry.personId }),
+        ...(entry.personName === undefined ? {} : { personName: entry.personName }),
+      })
     )
       return {
         ok: false,
@@ -819,7 +1048,7 @@ export function applyConsolidationReply(
       line.action === 'rewrite' &&
       line.oldText !== undefined &&
       line.text !== undefined &&
-      scopeWideningError(line.oldText, line.text)
+      scopeWideningError(line.oldText, line.text, kind)
     )
       return {
         ok: false,
@@ -863,7 +1092,7 @@ export function applyConsolidationReply(
   if (
     previous.self !== '' &&
     parsed.self.some((line) => line.action === 'rewrite') &&
-    scopeWideningError(previous.self, selfBase)
+    scopeWideningError(previous.self, selfBase, 'self')
   )
     return {
       ok: false,
@@ -873,7 +1102,7 @@ export function applyConsolidationReply(
   if (
     previous.self !== '' &&
     parsed.self.some((line) => line.action === 'rewrite') &&
-    upgradeError(previous.self, selfBase)
+    upgradeError(previous.self, selfBase, undefined, { kind: 'self' })
   )
     return {
       ok: false,
@@ -904,6 +1133,7 @@ export function applyConsolidationReply(
   const people: ConsolidationPersonCard[] = [];
   const peopleStamps: ConsolidationEntryStamp[] = [];
   const deletedPeople = new Set<number>();
+  let uncitedDeletedPeople = 0;
   const CORRECTION_CARD = CORRECTION_WORDS;
   const takeGuess = (piece: string): { readonly view?: string; readonly guess?: string } => {
     const trimmed = piece.trim();
@@ -977,7 +1207,10 @@ export function applyConsolidationReply(
         }
         continue;
       }
-      if (matched >= 0) deletedPeople.add(matched);
+      if (matched >= 0) {
+        if (!cited) uncitedDeletedPeople++;
+        deletedPeople.add(matched);
+      }
       continue;
     }
     if (oldCard !== undefined && !actions.some((line) => line.action === 'rewrite'))
@@ -1019,7 +1252,8 @@ export function applyConsolidationReply(
     const oldGuessOnly = oldCard?.provenance === 'guess' && oldCard.guess !== undefined;
     const upgradeCandidate =
       oldGuessOnly && correctedCard && correctedText !== undefined ? correctedText : text;
-    if (oldCard !== undefined && scopeWideningError(oldCard.text, upgradeCandidate))
+    const resolved = parsePersonHeader(section.header, input.roster, previous.people);
+    if (oldCard !== undefined && scopeWideningError(oldCard.text, upgradeCandidate, 'people'))
       return {
         ok: false,
         reason: 'scope-widening',
@@ -1031,6 +1265,11 @@ export function applyConsolidationReply(
         oldCard.text,
         upgradeCandidate,
         oldCard.provenance ?? (oldCard.guess === undefined ? undefined : 'guess'),
+        {
+          kind: 'people',
+          ...(resolved.id === undefined ? {} : { personId: resolved.id }),
+          personName: resolved.name,
+        },
       )
     )
       return {
@@ -1038,7 +1277,6 @@ export function applyConsolidationReply(
         reason: 'source-upgrade',
         message: `不能把转述或猜测的看人改成确定事实：${oldCard.name}`,
       };
-    const resolved = parsePersonHeader(section.header, input.roster, previous.people);
     // An explicit correction's provenance comes from the corrective sentence, not from the old
     // guess quoted inside "原以为…".
     const detected = detectProvenance(
@@ -1098,6 +1336,9 @@ export function applyConsolidationReply(
     protectTurningPoints: true,
     kind: 'doors',
     previousStamps: previousStamps.doors,
+    upgradeCheck: (oldText, newText) =>
+      upgradeError(oldText, newText, undefined, { kind: 'doors' }),
+    scopeCheck: (oldText, newText) => scopeWideningError(oldText, newText, 'doors'),
     ...listTime,
   });
   const worries = applyList(previous.worries, parsed.worries, {
@@ -1105,6 +1346,9 @@ export function applyConsolidationReply(
     protectTurningPoints: true,
     kind: 'worries',
     previousStamps: previousStamps.worries,
+    upgradeCheck: (oldText, newText) =>
+      upgradeError(oldText, newText, undefined, { kind: 'worries' }),
+    scopeCheck: (oldText, newText) => scopeWideningError(oldText, newText, 'worries'),
     ...listTime,
   });
   const widened = doors.widened ?? worries.widened;
@@ -1123,7 +1367,13 @@ export function applyConsolidationReply(
     };
   const oldTotal = previous.people.length + previous.doors.length + previous.worries.length;
   const deletedTotal = deletedPeople.size + doors.deleted + worries.deleted;
-  if (oldTotal > 0 && deletedTotal / oldTotal > 0.5) {
+  const newTotal = people.length + doors.result.length + worries.result.length;
+  const allForgetsCited =
+    uncitedDeletedPeople + doors.uncitedDeleted + worries.uncitedDeleted === 0;
+  // On a tiny Day-1 baseline (<= 3 entries), cleaning up 1-2 cited fulfilled reminders must not
+  // trip the catastrophic-amnesia guard when total entries stay the same or grow.
+  const smallBaselineCleanup = oldTotal <= 3 && newTotal >= oldTotal && allForgetsCited;
+  if (oldTotal > 0 && deletedTotal / oldTotal > 0.5 && !smallBaselineCleanup) {
     return {
       ok: false,
       reason: 'loss-limit',

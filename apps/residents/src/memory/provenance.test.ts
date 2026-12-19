@@ -151,6 +151,22 @@ test('scope qualifiers are detected and stripping them widens scope (gap 3)', ()
   expect(wouldWidenScope('只在茶馆帮忙收钱', '只在茶馆帮忙收钱')).toBe(false);
   expect(wouldWidenScope('只在茶馆帮忙收钱', '只在茶馆收钱，晚上不干')).toBe(false);
   expect(wouldWidenScope('茶馆便宜', '茶馆很便宜')).toBe(false);
+  // Relative day progression into an explicit calendar day anchor is not scope widening.
+  expect(wouldWidenScope('明天去陈记面馆问活', 'Day 2已去陈记面馆问活')).toBe(false);
+  expect(wouldWidenScope('今天是第一天，先看看镇子', 'Day 2继续干活')).toBe(false);
+  // Strict limiters, delegation, preconditions and universal expansions remain blocked.
+  expect(wouldWidenScope('仅今天代管账本', 'Day 2继续代管账本')).toBe(true);
+  expect(wouldWidenScope('只这一次借他50元', 'Day 2借他50元')).toBe(true);
+  expect(wouldWidenScope('今天我不在时替你进货', 'Day 2替你进货')).toBe(true);
+  expect(wouldWidenScope('明天去问活', '以后随时去问活')).toBe(true);
+  expect(wouldWidenScope('今天打折', '打折')).toBe(true);
+  expect(wouldWidenScope('只要她答应我就去', '我去了')).toBe(true);
+  // Negated hearsay advice is not classified as a rumor.
+  expect(detectProvenance('找活儿别光听传闻，得亲自到店问清楚待遇和安排')).toBeUndefined();
+  expect(detectProvenance('不要轻信传言，去店里看看')).toBeUndefined();
+  expect(detectProvenance('听说张三欠了钱')).toBe('hearsay');
+  expect(hasUncertaintyMarker('别光听传闻，先核实')).toBe(false);
+  expect(hasUncertaintyMarker('听说他欠了钱')).toBe(true);
 });
 
 test('stale annotations, turning-point lines and [L#] citation anchors (gap 1/2)', () => {

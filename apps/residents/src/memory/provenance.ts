@@ -37,16 +37,23 @@ const TAG_GUESS = /〔来源：自己猜测〕/u;
 const TAG_HEARSAY = /〔来源：第三人转述〕/u;
 const TAG_TOLD = /〔来源：亲口说〕/u;
 const TAG_WITNESSED = /〔来源：亲眼见〕/u;
+const NEGATED_HEARSAY =
+  /(?:别|不要|勿|切勿|莫|不能|不)(?:光|只|轻)?(?:听|信)(?:传闻|传言|风闻|谣言|别人[说讲称]|转述)/gu;
+
+function stripNegatedHearsay(text: string): string {
+  return text.replace(NEGATED_HEARSAY, '');
+}
 
 /**
  * The provenance a fresh sentence carries. Uncertainty markers win over first-hand markers so a
  * mixed sentence ("我亲眼看见他说，但听说后来...") is never upgraded to certainty. Explicit
- * provenance tags written by consolidation count as markers too. Returns undefined when nothing
- * marks the source (old logs and neutral statements stay untagged).
+ * provenance tags written by consolidation count as markers too. Cautionary negations like
+ * "别光听传闻" are not treated as hearsay. Returns undefined when nothing marks the source (old
+ * logs and neutral statements stay untagged).
  */
 export function detectProvenance(text: string): MemoryProvenance | undefined {
   if (GUESS.test(text) || TAG_GUESS.test(text)) return 'guess';
-  if (HEARSAY.test(text) || TAG_HEARSAY.test(text)) return 'hearsay';
+  if (HEARSAY.test(stripNegatedHearsay(text)) || TAG_HEARSAY.test(text)) return 'hearsay';
   if (TOLD.test(text) || TAG_TOLD.test(text)) return 'told';
   if (WITNESSED.test(text) || TAG_WITNESSED.test(text)) return 'witnessed';
   return undefined;
@@ -63,7 +70,12 @@ export function isUncertain(provenance: MemoryProvenance | undefined): boolean {
 
 /** Whether a text still carries an uncertainty marker (听说/据说/猜/可能/来源标签…). */
 export function hasUncertaintyMarker(text: string): boolean {
-  return GUESS.test(text) || HEARSAY.test(text) || TAG_GUESS.test(text) || TAG_HEARSAY.test(text);
+  return (
+    GUESS.test(text) ||
+    HEARSAY.test(stripNegatedHearsay(text)) ||
+    TAG_GUESS.test(text) ||
+    TAG_HEARSAY.test(text)
+  );
 }
 
 const EXPLICIT_CORRECTION =
@@ -153,18 +165,54 @@ export function hasScopeQualifier(text: string): boolean {
   return scopeQualifiersOf(text).length > 0;
 }
 
+const STRICT_DAY_LIMIT =
+  /(?:仅今天|只今天|仅今晚|只今晚|仅本周|只本周|只这一次|仅这一次|只此一次|这一次|这一回)/u;
+const EXPLICIT_DAY_ANCHOR = /(?:Day\s*\d+|第\s*\d+\s*天|第[一二三四五六七八九十]+天)/iu;
+const STRICT_PRECONDITION = /(?:前提是|条件是|只要|除非|不在时|离开时|外出时|生病时)/u;
+const DELEGATION_OR_TRUST_CLAIM =
+  /(?:授权|委托|代管|代办|代理|托管|暂存|暂借|帮我|替我|替你|替他|替她|准许|允许|交给我|可靠|信得过|值得信|守信)/u;
+const UNIVERSAL_OR_PERMANENT_CLAIM =
+  /(?:随时|永久|永远|总是|一直|无条件|所有|一切|全部|全领域|都交|全都|都可靠)/u;
+
 /**
  * True when rewriting `oldText` into `newText` drops a time/place/domain/condition qualifier the
  * old memory had (e.g. "今天我不在时替我进货" -> "授权他随时替我进货"). Deterministic and
- * conservative: every qualifier kind present in the old text must still be present in the new.
+ * conservative: strict qualifiers (仅今天/只这一次/临时/代管/只在/去年/截止到/前提是/不在时…)
+ * and any delegation/trust/universal expansion always stay blocked. Relative day words (今天/明天)
+ * may advance into an explicit calendar day anchor (Day N / 第N天), and callers may pass
+ * `allowResolvedPlan: true` only when a cited personal plan/todo is rewritten with its outcome.
  */
-export function wouldWidenScope(oldText: string, newText: string): boolean {
+export function wouldWidenScope(
+  oldText: string,
+  newText: string,
+  options?: { readonly allowResolvedPlan?: boolean },
+): boolean {
   if (oldText.trim() === '' || newText.trim() === '' || oldText.trim() === newText.trim())
     return false;
   const oldKinds = scopeQualifiersOf(oldText);
   if (oldKinds.length === 0) return false;
   const nextKinds = new Set(scopeQualifiersOf(newText));
-  return oldKinds.some((kind) => !nextKinds.has(kind));
+  const dropped = oldKinds.filter((kind) => !nextKinds.has(kind));
+  if (dropped.length === 0) return false;
+  const isDelegationOrTrust = DELEGATION_OR_TRUST_CLAIM.test(oldText);
+  const expandsUniversally =
+    UNIVERSAL_OR_PERMANENT_CLAIM.test(newText) && !UNIVERSAL_OR_PERMANENT_CLAIM.test(oldText);
+  if (isDelegationOrTrust || expandsUniversally) return true;
+  for (const kind of dropped) {
+    if (kind === 'day-limit') {
+      if (STRICT_DAY_LIMIT.test(oldText)) return true;
+      if (EXPLICIT_DAY_ANCHOR.test(newText)) continue;
+      if (options?.allowResolvedPlan === true) continue;
+      return true;
+    }
+    if (kind === 'precondition') {
+      if (STRICT_PRECONDITION.test(oldText)) return true;
+      if (options?.allowResolvedPlan === true) continue;
+      return true;
+    }
+    return true;
+  }
+  return false;
 }
 
 /**

@@ -17,6 +17,7 @@ import { appendMemoryEvent } from './memory/memoryLog';
 import {
   RESIDENT_AGENT_SYSTEM_PROMPT_G2,
   RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2_GRAPH,
 } from './residentAgentPrompt';
 import {
   RESIDENT_AGENT_TOOLS_G2_V2,
@@ -129,13 +130,14 @@ describe('associative recall split switch prompt/tool boundary', () => {
     const graphSpontaneous = await capture(slice({ experienceGraph: true }));
     const graphThought = await capture(slice({ experienceGraph: true, variant: 'thought' }));
     const legacy = await capture(slice());
-    // The legacy switch keeps its original slice bytes and the same shared prefix/tools.
-    expect(legacy.system).toBe(graphOnly.system);
+    // The legacy switch keeps its original v27 prefix; the split graph strategy has its own
+    // first-person prefix (phase 2) over the same extended tool table.
+    expect(legacy.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE);
     expect(legacy.tools).toBe(graphOnly.tools);
 
     expect(off.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2);
     expect(off.tools).toBe(JSON.stringify(RESIDENT_AGENT_TOOLS_G2_V2));
-    expect(graphOnly.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE);
+    expect(graphOnly.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_GRAPH);
     expect(graphOnly.tools).toBe(JSON.stringify(RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE));
     expect(graphOnly.system).not.toBe(off.system);
     expect(graphOnly.tools).not.toBe(off.tools);
@@ -185,7 +187,7 @@ describe('associative recall split switch prompt/tool boundary', () => {
     });
     expect(requests).toBe(1);
     expect(detailCalls).toBe(0);
-    expect(graphOnly.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE);
+    expect(graphOnly.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_GRAPH);
     expect(graphOnly.tools).toBe(JSON.stringify(RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE));
 
     const graphSpontaneous = await capture(slice({ experienceGraph: true }), {

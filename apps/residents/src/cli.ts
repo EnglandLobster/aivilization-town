@@ -96,6 +96,7 @@ const OUT_COMMANDS: readonly string[] = [
   'associative-recompute',
   'associative-compare',
   'memory-arch-compare',
+  'memory-brief-compare',
   'lab',
 ];
 
@@ -185,7 +186,7 @@ async function main() {
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error(
-      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-associative-recompute-associative-compare-memory-arch-compare-or-lab',
+      'out-option-requires-vitality-diagnostics-scorecard-fork-fork-at-replay-bench-decision-trace-ablation-bench-memory-exam-v2-diversity-report-associative-recompute-associative-compare-memory-arch-compare-memory-brief-compare-or-lab',
     );
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&

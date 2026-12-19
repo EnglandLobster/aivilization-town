@@ -7,12 +7,16 @@
 import {
   AUTHORIZED_FACT_PROJECTION_VERSION,
   MEMORY_WAKE_SNAPSHOT_VERSION,
+  NECESSARY_DECISION_CATEGORIES,
+  NECESSARY_FACTS_VERSION,
   type AuthorizedFact,
   type AuthorizedFactDetail,
   type AuthorizedFactProjection,
   type MemoryGraph,
   type MemoryLookupBasis,
   type MemoryWakeSnapshot,
+  type NecessaryDecisionType,
+  type NecessaryFactsResult,
 } from '@aivilization/memory';
 import { townRequest, type TownConnection } from '../townConnection';
 import { buildExperienceGraph, type ExperienceGraphLifeNodeInput } from './experienceGraph';
@@ -28,6 +32,8 @@ export type MemoryShadowProjection = {
   readonly simTime: number;
   readonly revision: number;
   readonly projection: AuthorizedFactProjection;
+  /** Phase 2: the ordinary-wake necessary facts of the same committed state. */
+  readonly necessary?: NecessaryFactsResult;
 };
 
 export type MemoryShadowDetailResponse = {
@@ -47,6 +53,11 @@ export type PreparedResidentMemoryGraph = {
   readonly memoryGraph: MemoryGraph;
   readonly wakeSnapshot: MemoryWakeSnapshot;
   readonly recallDetailLookup: ResidentRecallDetailLookup;
+  /**
+   * Phase 2: the ordinary-wake necessary facts read with the projection (same viewer and
+   * revision). Absent when the town did not send them or the shadow read failed.
+   */
+  readonly necessary?: NecessaryFactsResult;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -69,6 +80,68 @@ function parseProjection(value: unknown): MemoryShadowProjection | undefined {
     return undefined;
   if (projection.commitSequence !== value.revision) return undefined;
   return value as unknown as MemoryShadowProjection;
+}
+
+/** A necessary-facts result that belongs to `viewerId` (and to `revision`, when given). */
+export function parseNecessaryFacts(
+  value: unknown,
+  viewerId: string,
+  revision?: number,
+): NecessaryFactsResult | undefined {
+  if (!isObject(value) || value.version !== NECESSARY_FACTS_VERSION) return undefined;
+  if (value.viewerId !== viewerId) return undefined;
+  if (
+    typeof value.decisionType !== 'string' ||
+    !Object.hasOwn(NECESSARY_DECISION_CATEGORIES, value.decisionType)
+  )
+    return undefined;
+  if (typeof value.commitSequence !== 'number' || typeof value.simTime !== 'number')
+    return undefined;
+  if (revision !== undefined && value.commitSequence !== revision) return undefined;
+  if (!Array.isArray(value.items)) return undefined;
+  for (const item of value.items)
+    if (
+      !isObject(item) ||
+      typeof item.itemId !== 'string' ||
+      typeof item.category !== 'string' ||
+      typeof item.line !== 'string' ||
+      !Array.isArray(item.participantIds) ||
+      !isObject(item.details) ||
+      typeof item.details.ref !== 'string'
+    )
+      return undefined;
+  return value as unknown as NecessaryFactsResult;
+}
+
+export const MEMORY_NECESSARY_VERSION = 'memory-necessary-v1' as const;
+export type NecessaryFactsRequestBody = {
+  readonly decisionType: NecessaryDecisionType;
+  readonly counterpartyId?: string;
+};
+
+/**
+ * POST /memory/necessary: the necessary-facts query for one decision of the caller (never of
+ * another viewer). The same query the brief's facts column is built from.
+ */
+export async function fetchNecessaryFacts(
+  connection: TownConnection,
+  viewerId: string,
+  request: NecessaryFactsRequestBody,
+): Promise<NecessaryFactsResult> {
+  const value = await townRequest(connection, '/memory/necessary', {
+    decisionType: request.decisionType,
+    ...(request.counterpartyId === undefined ? {} : { counterpartyId: request.counterpartyId }),
+  });
+  if (!isObject(value) || value.version !== MEMORY_NECESSARY_VERSION)
+    throw new Error('invalid-memory-necessary');
+  const result = parseNecessaryFacts(
+    value.result,
+    viewerId,
+    typeof value.revision === 'number' ? value.revision : undefined,
+  );
+  if (result === undefined || result.decisionType !== request.decisionType)
+    throw new Error('invalid-memory-necessary');
+  return result;
 }
 
 function parseDetail(value: unknown): AuthorizedFactDetail | null {
@@ -112,7 +185,7 @@ function contextTime(context: Readonly<Record<string, unknown>>): number | undef
   return typeof clock?.nowMs === 'number' && Number.isFinite(clock.nowMs) ? clock.nowMs : undefined;
 }
 
-function contextLifeSpine(
+export function contextLifeSpine(
   context: Readonly<Record<string, unknown>>,
 ): readonly ExperienceGraphLifeNodeInput[] | undefined {
   if (!Array.isArray(context.lifeSpine)) return undefined;
@@ -303,10 +376,15 @@ export async function prepareResidentMemoryGraph(input: {
       return { access: 'summary-only', reason: 'no-original-text' };
     return { access: 'full', originalText: text };
   };
+  const necessary =
+    acceptedShadow === undefined
+      ? undefined
+      : parseNecessaryFacts(acceptedShadow.necessary, input.actorId, acceptedShadow.revision);
   return {
     experienceGraph: true,
     memoryGraph: graph,
     wakeSnapshot: snapshot,
     recallDetailLookup,
+    ...(necessary === undefined ? {} : { necessary }),
   };
 }

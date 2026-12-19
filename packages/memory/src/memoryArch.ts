@@ -502,6 +502,73 @@ export type NecessaryFactCategory =
   | 'wage-term'
   | 'breach-remedy';
 
+/**
+ * Which necessary-fact categories each decision type needs, in the order a brief should show them.
+ * The one table shared by the world query (`queryNecessaryFacts`), the resident brief and the
+ * pre-commit check, so "rendered for this decision" means the same everywhere.
+ */
+export const NECESSARY_DECISION_CATEGORIES: Readonly<
+  Record<NecessaryDecisionType, readonly NecessaryFactCategory[]>
+> = {
+  签约或约定: [
+    'contract',
+    'pending-response',
+    'due-soon',
+    'overdue',
+    'change-or-cancel',
+    'breach-remedy',
+    'reminder',
+    'authority-permission',
+  ],
+  借入借出: [
+    'unsettled-money',
+    'due-soon',
+    'overdue',
+    'contract',
+    'pending-response',
+    'change-or-cancel',
+    'breach-remedy',
+    'reminder',
+    'authority-permission',
+  ],
+  大额付款转账: [
+    'unsettled-money',
+    'due-soon',
+    'overdue',
+    'contract',
+    'pending-response',
+    'change-or-cancel',
+    'breach-remedy',
+    'reminder',
+    'authority-permission',
+    'wage-term',
+  ],
+  雇人应聘: [
+    'wage-term',
+    'contract',
+    'pending-response',
+    'change-or-cancel',
+    'breach-remedy',
+    'reminder',
+    'authority-permission',
+    'due-soon',
+    'overdue',
+    'unsettled-money',
+  ],
+  普通醒来: [
+    'contract',
+    'unsettled-money',
+    'due-soon',
+    'overdue',
+    'change-or-cancel',
+    'reminder',
+    'pending-response',
+    'authority-permission',
+    'wage-term',
+    'breach-remedy',
+  ],
+};
+
 export type NecessaryFactItem = {
   readonly itemId: string;
   readonly category: NecessaryFactCategory;

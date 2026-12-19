@@ -31,6 +31,7 @@ import { planAssociativeRecallForWake, withAssociativeShown } from './associativ
 import { buildExperienceGraph, updateExperienceGraph } from './experienceGraph';
 import { createResidentMemorySession } from './memorySession';
 import { buildStructuredDossierMemory } from './structuredScene';
+import { layoutResidentBrief } from '../brainInput/residentBrief';
 import {
   projectWorkingMemory,
   type Episode,
@@ -401,6 +402,70 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
     expect(fifthNecessary?.line).toContain('判令限期归还本金和利息');
     expect(fifthNecessary?.line).toContain('1050');
     expect(fifthNecessary?.details.ref).toBe('credit:loan-5-ob');
+  });
+
+  test('phase 2: a necessary item the brief moves behind recall is found by the route it names', () => {
+    const t = fifthDefaultTown();
+    const projection = buildAuthorizedFactProjection(t.state, t.manifest, t.viewer);
+    const wake = snapshot(t.manifest, t.viewer, {
+      simTime: t.now,
+      worldCommitSequence: t.state.revision,
+      privateSequence: 0,
+      wakeId: 'wake-overflow',
+    });
+    const dir = mkdtempSync(join(tmpdir(), 'memarch-accept-overflow-'));
+    clean.push(() => rmSync(dir, { recursive: true, force: true }));
+    const network = graphSession({
+      state: t.state,
+      manifest: t.manifest,
+      viewerId: t.viewer,
+      mediaName: t.names.get(t.viewer)!,
+      events: [],
+      wake,
+      projection,
+      directory: dir,
+    });
+    const necessary = queryNecessaryFacts({
+      state: t.state,
+      manifest: t.manifest,
+      viewerId: t.viewer,
+      decisionType: '普通醒来',
+    });
+    expect(necessary.items.length).toBeGreaterThan(3);
+    const layout = layoutResidentBrief({
+      context: wakeContext(t.viewer, t.manifest.simulationId, t.now, t.names.get(t.viewer)),
+      mode: 'wake',
+      structured: buildStructuredDossierMemory({
+        graph: network.graph,
+        snapshot: wake,
+        context: wakeContext(t.viewer, t.manifest.simulationId, t.now),
+        now: t.now,
+      }),
+      necessary,
+      limitTokens: 260,
+    });
+    expect(layout.necessaryOverflow).toBeGreaterThan(0);
+    const notice = layout.text.split('\n').find((line) => line.startsWith('（还有'))!;
+    const moved = necessary.items.filter((entry) => !layout.text.includes(entry.line));
+    expect(moved.length).toBe(layout.necessaryOverflow);
+    for (const entry of moved) {
+      const ref = entry.details.ref;
+      if (notice.includes(`about=${ref}〕`)) {
+        const found = parseRecall(network.session.recall({ about: ref }).content);
+        expect(found.items.map((value) => value.ref)).toContain(ref);
+        continue;
+      }
+      const name = /〔person=([^〕]+)〕/u.exec(notice)?.[1];
+      expect(name).toBeDefined();
+      const refs: unknown[] = [];
+      let offset: number | undefined = 0;
+      while (offset !== undefined) {
+        const page = parseRecall(network.session.recall({ person: name, offset }).content);
+        refs.push(...page.items.map((value) => value.ref));
+        offset = page.nextOffset;
+      }
+      expect(refs).toContain(ref);
+    }
   });
 
   test('hearsay stays hearsay and never creates a world-fact candidate or graph edge', () => {
@@ -858,29 +923,17 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
       now,
     });
     expect(emptyStructured.candidates).toEqual([]);
-    const emptyText = renderDossierV2(context, 2_600, { structured: emptyStructured });
+    const emptyText = layoutResidentBrief({
+      context,
+      mode: 'opening',
+      structured: emptyStructured,
+    });
     expect(emptyText.text).not.toContain(uniqueFragment);
     expect(emptyText.text).not.toContain(decoyFragment);
     // Necessary town facts are unchanged by an empty graph.
     expect(emptyText.text).toContain('必要事实：茶馆欠款明天到期');
-
-    // The structured renderer receives only the structured result: a poisoned raw diary is
-    // never read, and a raw diary + decoy jots cannot leak into the new renderer.
-    const poisoned = new Proxy(
-      {},
-      {
-        get: () => {
-          throw new Error('raw-diary-read');
-        },
-      },
-    );
-    const withPoison = renderDossierV2(context, 2_600, {
-      memory: poisoned as unknown as WorkingMemory,
-      todayJots: [`旧随手记${decoyFragment}`],
-      structured: emptyStructured,
-    });
-    expect(withPoison.text).toBe(emptyText.text);
-    expect(withPoison.text).not.toContain(decoyFragment);
+    // The four-column layout takes no raw diary at all: its input has no memory/todayJots slot,
+    // so a poisoned diary cannot reach it (checked on the source below).
 
     const graph = buildExperienceGraph({
       snapshot: wake,
@@ -894,11 +947,7 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
       now,
     });
     expect(structured.scene.length).toBeGreaterThan(0);
-    const uniqueText = renderDossierV2(context, 2_600, {
-      memory: poisonFor(), // raw diary still present; the structured path ignores it
-      todayJots: [`旧随手记${decoyFragment}`],
-      structured,
-    });
+    const uniqueText = layoutResidentBrief({ context, mode: 'opening', structured });
     expect(uniqueText.text).toContain(uniqueFragment);
     expect(uniqueText.text).not.toContain(decoyFragment);
     expect(uniqueText.text).toContain('必要事实：茶馆欠款明天到期');
@@ -1096,35 +1145,18 @@ describe('phase 1 §6 completion criteria: empty graph, unique graph fragment an
       context,
       now,
     });
-    const dossier = renderDossierV2(context, 2_600, { structured });
+    const dossier = layoutResidentBrief({ context, mode: 'wake', structured });
     expect(dossier.text).toContain('必要事实：茶馆欠款明天到期');
     expect(dossier.text).not.toContain(decoyFragment);
   });
 
   test('the structured renderer and scene builder never reach raw diary collections', () => {
-    const dossierSource = readFileSync(resolve(here, '../brainInput/dossier.ts'), 'utf8');
-    const start = dossierSource.indexOf('function renderDossierV2Structured');
-    const end = dossierSource.indexOf('export function renderWake');
-    expect(start).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(start);
-    const structuredBlock = dossierSource.slice(start, end);
-    expect(structuredBlock).not.toMatch(/input\.(?:memory|todayJots)\b/u);
-    expect(structuredBlock).not.toMatch(/\bWorkingMemory\b/u);
-    expect(structuredBlock).not.toMatch(/\.(?:episodes|jots|consolidations)\b/u);
+    const briefSource = readFileSync(resolve(here, '../brainInput/residentBrief.ts'), 'utf8');
+    expect(briefSource).not.toMatch(/\bWorkingMemory\b/u);
+    expect(briefSource).not.toMatch(/from\s+['"]\.\.\/memory\/workingMemory['"]/u);
+    expect(briefSource).not.toMatch(/\.(?:episodes|jots|consolidations|todayJots)\b/u);
     const sceneSource = readFileSync(resolve(here, 'structuredScene.ts'), 'utf8');
     expect(sceneSource).not.toMatch(/from\s+['"]\.\/workingMemory['"]/u);
     expect(sceneSource).not.toMatch(/\.(?:episodes|jots|consolidations|checkpoint)\b/u);
   });
 });
-
-/** Bound lazily so TypeScript accepts the proxy only as the legacy raw-diary slot. */
-function poisonFor(): WorkingMemory {
-  return new Proxy(
-    {},
-    {
-      get: () => {
-        throw new Error('raw-diary-read');
-      },
-    },
-  ) as unknown as WorkingMemory;
-}

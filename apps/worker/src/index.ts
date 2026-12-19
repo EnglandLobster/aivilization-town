@@ -378,6 +378,7 @@ export {
 // W5 Wave 0 (RFC W5 §6 S8, S12, S16): selection, the golden federation and the coordinator.
 export { enabledW5FeaturesOf } from './openSociety/w5FeatureSelection';
 export { enabledG2FeaturesOf, g2Enabled } from './openSociety/g2FeatureSelection';
+export { residentMoneyView } from './openSociety/units/residentMoney';
 export { enabledIndustryFeaturesOfDefinition } from './openSociety/industryFeatureSelection';
 export {
   civFederationFixture,

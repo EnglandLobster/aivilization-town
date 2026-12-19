@@ -34,7 +34,7 @@ function lineNeedsParse(line) {
   return false;
 }
 
-function buildInitialStateFromManifest(manifest) {
+export function buildInitialStateFromManifest(manifest) {
   const names = {};
   for (const resident of manifest.residents ?? []) {
     names[resident.id] = resident.displayName;
@@ -96,7 +96,7 @@ function buildInitialStateFromManifest(manifest) {
   return { names, initialState: { employments, body, enterpriseNames } };
 }
 
-function listJournalFiles(root) {
+export function listJournalFiles(root) {
   const segmentsDir = join(root, 'journal-segments');
   const files = [];
   // Segments are ascending, then the tail journal.jsonl. This is the recorded commit order.
@@ -110,7 +110,7 @@ function listJournalFiles(root) {
   return files;
 }
 
-async function scanJournal(files, onRecord) {
+export async function scanJournal(files, onRecord) {
   for (const file of files) {
     const stream = createReadStream(file, { encoding: 'utf8' });
     const reader = createInterface({ input: stream, crlfDelay: Infinity });

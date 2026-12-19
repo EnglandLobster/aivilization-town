@@ -19,6 +19,7 @@ import {
   buildAuthorizedFactProjection,
   createOpenSocietyManifest,
   lookupAuthorizedFactDetail,
+  queryNecessaryFacts,
 } from '@aivilization/worker';
 import { loadResidentCredentials } from '../credentials';
 import { startResidentServer } from '../server';
@@ -187,12 +188,19 @@ describe('resident server memory shadow routes', () => {
     const responseA = await t.get('/memory/shadow', tokenA);
     expect(responseA.status).toBe(200);
     const bodyA = (await responseA.json()) as Record<string, unknown>;
+    const expectedNecessaryA = queryNecessaryFacts({
+      state: t.runtime.state,
+      manifest: t.runtime.manifest,
+      viewerId: t.a,
+      decisionType: '普通醒来',
+    });
     expect(bodyA).toEqual({
       version: MEMORY_SHADOW_VERSION,
       townId: t.manifest.simulationId,
       simTime: t.runtime.state.world.clock.now,
       revision: t.runtime.state.revision,
       projection: expectedA,
+      necessary: expectedNecessaryA,
     });
     expect((bodyA.projection as AuthorizedFactProjection).viewerId).toBe(t.a);
 
@@ -323,6 +331,12 @@ describe('resident server memory shadow routes', () => {
       simTime: t.runtime.state.world.clock.now,
       revision: t.runtime.state.revision,
       projection: buildAuthorizedFactProjection(t.runtime.state, t.runtime.manifest, t.a),
+      necessary: queryNecessaryFacts({
+        state: t.runtime.state,
+        manifest: t.runtime.manifest,
+        viewerId: t.a,
+        decisionType: '普通醒来',
+      }),
     });
     const messageFact = projection.projection.facts.find(
       (fact) => fact.source.recordId === t.messageId,

@@ -21,9 +21,11 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   buildAuthorizedFactProjection,
   lookupAuthorizedFactDetail,
+  queryNecessaryFacts,
   readSocietyCommitPage,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
+import { NECESSARY_DECISION_CATEGORIES, type NecessaryDecisionType } from '@aivilization/memory';
 import type { ResidentCredentials } from './credentials';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
 import { OBSERVER_HTML_CSP, type ObserverAsset } from './observer/server';
@@ -322,12 +324,57 @@ export async function startResidentServer(
           const state = runtime.state;
           const manifest = runtime.manifest;
           const projection = buildAuthorizedFactProjection(state, manifest, actor);
+          // The ordinary-wake necessary facts of the same committed state, for the brief's
+          // facts column (memory architecture phase 2): one read, one revision.
+          const necessary = queryNecessaryFacts({
+            state,
+            manifest,
+            viewerId: actor,
+            decisionType: '普通醒来',
+          });
           respond(response, 200, {
             version: 'memory-shadow-v1',
             townId: manifest.simulationId,
             simTime: state.world.clock.now,
             revision: state.revision,
             projection,
+            necessary,
+          });
+          return;
+        }
+        // The same necessary-facts query for one decision (decision type and an optional
+        // counterparty by ID), always for the caller; used before a high-risk action commits.
+        if (request.method === 'POST' && url.pathname === '/memory/necessary') {
+          const value = await body(request);
+          if (Object.keys(value).some((key) => key !== 'decisionType' && key !== 'counterpartyId'))
+            throw new Error('unknown-request-field');
+          if (
+            typeof value.decisionType !== 'string' ||
+            !Object.hasOwn(NECESSARY_DECISION_CATEGORIES, value.decisionType)
+          )
+            throw new HttpRequestError(400, 'invalid-decision-type');
+          if (
+            value.counterpartyId !== undefined &&
+            (typeof value.counterpartyId !== 'string' ||
+              value.counterpartyId.trim() === '' ||
+              value.counterpartyId.length > 200)
+          )
+            throw new HttpRequestError(400, 'invalid-counterparty-id');
+          const state = runtime.state;
+          respond(response, 200, {
+            version: 'memory-necessary-v1',
+            townId: runtime.manifest.simulationId,
+            simTime: state.world.clock.now,
+            revision: state.revision,
+            result: queryNecessaryFacts({
+              state,
+              manifest: runtime.manifest,
+              viewerId: actor,
+              decisionType: value.decisionType as NecessaryDecisionType,
+              ...(typeof value.counterpartyId === 'string'
+                ? { counterpartyId: value.counterpartyId }
+                : {}),
+            }),
           });
           return;
         }

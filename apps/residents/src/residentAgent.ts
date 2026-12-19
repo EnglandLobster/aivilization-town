@@ -16,15 +16,22 @@ import {
   type HeldCall,
 } from './conversationRecords';
 import {
+  FREE_ACTIVITY_TASK,
   RESIDENT_AGENT_PROMPT_SHA256,
   residentAgentGen2Opening,
   residentAgentGen2Wake,
+  residentAgentBrief,
   residentAgentStaticPrompt,
   residentAgentUserMessage,
   residentAgentWakeMessage,
   type ResidentAgentGen2Memory,
 } from './residentAgentPrompt';
 import { buildStructuredDossierMemory } from './memory/structuredScene';
+import {
+  attachBriefDeliveryMarks,
+  type ResidentBriefLayout,
+  type ResidentBriefMode,
+} from './brainInput/residentBrief';
 import {
   associativeRecallModeOf,
   parseAssociativeRecallState,
@@ -180,6 +187,37 @@ export function defaultSoftCompactLowTokens(softCompactTokens: number): number {
 /** What the fresh opening of a compacted conversation says about the in-place fold. */
 const COMPACTION_IN_PLACE_NOTE =
   "EARLIER CONVERSATION COMPACTED IN PLACE: older tool results were shortened and earlier turns were folded into the refreshed context and memory above. The most recent turns of this same conversation follow verbatim; continue from here. Your notebook, memory and the town's records remain; use memory_search / memory_read (or the town's queries) for the original authorized records when you need details.";
+/**
+ * The graph strategy's brief as traced: per column tokens, what was cut and why, the message's
+ * total against its limit, necessary items in full and behind recall. Never the text again (the
+ * trace's messages hold it).
+ */
+function briefTrace(brief: ResidentBriefLayout): Record<string, unknown> {
+  const cutBy: Record<string, number> = {};
+  for (const entry of brief.cut) {
+    const key = `${entry.column}:${entry.kind}:${entry.reason}`;
+    cutBy[key] = (cutBy[key] ?? 0) + 1;
+  }
+  return {
+    version: brief.version,
+    mode: brief.mode,
+    tokens: brief.tokens,
+    limitTokens: brief.limitTokens,
+    optionalTokens: brief.optionalTokens,
+    columns: brief.columns.map((column) => ({
+      id: column.id,
+      tokens: column.tokens,
+      lines: column.lines,
+      optionalTokens: column.optionalTokens,
+    })),
+    necessaryTotal: brief.necessaryTotal,
+    necessaryOverflow: brief.necessaryOverflow,
+    cut: cutBy,
+    cutLines: brief.cut.slice(0, 40),
+    rendered: brief.rendered,
+  };
+}
+
 /** Top-level context fields a wake message states itself or the conversation already holds. */
 const NOT_DIFFED = new Set([
   'simulationTime',
@@ -305,55 +343,81 @@ function wakeStart(input: {
   /** Gen2 continuing-v1: clean bounded Chinese opening/wake instead of raw reference and JSON. */
   readonly gen2?: { readonly memory?: ResidentAgentGen2Memory };
   readonly system: string;
+  /** The graph strategy's opening kind: a reopened conversation is a recovery. */
+  readonly openingMode?: Extract<ResidentBriefMode, 'opening' | 'recovery'>;
 }): {
   readonly messages: ChatMessage[];
   readonly opening: string | undefined;
   readonly deliveredCards: Readonly<Record<string, string>>;
+  /** The graph strategy's four-column brief of this wake's message. */
+  readonly brief?: ResidentBriefLayout;
 } {
   const { continued, context, reference, notes, task, memory, gen2 } = input;
+  const briefSources = gen2?.memory?.brief;
   const cards = personCardsOf(context);
   const shown = continued?.deliveredCards ?? {};
   const deliveredCards = {
     ...shown,
     ...Object.fromEntries(cards.map((card) => [card.id, cardDigest(card)])),
   };
+  // The graph strategy: one structured layout for a new, reopened or continued conversation.
+  const brief =
+    briefSources === undefined
+      ? undefined
+      : residentAgentBrief({
+          context,
+          mode: continued === undefined ? (input.openingMode ?? 'opening') : 'wake',
+          sources: briefSources,
+          // A new conversation says once that this is free activity; a later wake only a task.
+          ...(task !== undefined
+            ? { task }
+            : continued === undefined
+              ? { task: FREE_ACTIVITY_TASK }
+              : {}),
+          notes,
+          ...(continued === undefined
+            ? {}
+            : { standingChanges: standingChanges(continued.lastContext, context) }),
+        });
   if (continued === undefined) {
     // With memory, layer 3 (long-term memory and recent summary) sits between identity and the
     // bounded current scene; the last handoff is memory's newest entry, not a context field.
     // Gen2 opens with the clean bounded Chinese dossier/wake brief: the static rules are in the
     // shared gen2 system prompt and the full town reference is omitted from personal messages.
     const opening =
-      gen2 !== undefined
-        ? residentAgentGen2Opening({
-            context,
-            ...(task === undefined ? {} : { task }),
-            notes,
-            ...(gen2.memory === undefined ? {} : { memory: gen2.memory }),
-          })
-        : (() => {
-            const userMessage =
-              memory === undefined
-                ? residentAgentUserMessage(context, task)
-                : residentAgentUserMessage(withoutHandoff(context), task, memory.opening);
-            return notes.length === 0
-              ? userMessage
-              : `${userMessage}\n\n${notes.map((n) => `NOTE: ${n}`).join('\n')}`;
-          })();
+      brief !== undefined
+        ? brief.text
+        : gen2 !== undefined
+          ? residentAgentGen2Opening({
+              context,
+              ...(task === undefined ? {} : { task }),
+              notes,
+              ...(gen2.memory === undefined ? {} : { memory: gen2.memory }),
+            })
+          : (() => {
+              const userMessage =
+                memory === undefined
+                  ? residentAgentUserMessage(context, task)
+                  : residentAgentUserMessage(withoutHandoff(context), task, memory.opening);
+              return notes.length === 0
+                ? userMessage
+                : `${userMessage}\n\n${notes.map((n) => `NOTE: ${n}`).join('\n')}`;
+            })();
+    const openingMessage: ChatMessage = {
+      role: 'user',
+      content:
+        gen2 !== undefined
+          ? opening
+          : reference === undefined
+            ? opening
+            : `${reference.text}\n\n${opening}`,
+    };
+    if (brief !== undefined) attachBriefDeliveryMarks(openingMessage, brief);
     return {
       opening,
       deliveredCards,
-      messages: [
-        { role: 'system', content: input.system },
-        {
-          role: 'user',
-          content:
-            gen2 !== undefined
-              ? opening
-              : reference === undefined
-                ? opening
-                : `${reference.text}\n\n${opening}`,
-        },
-      ],
+      ...(brief === undefined ? {} : { brief }),
+      messages: [{ role: 'system', content: input.system }, openingMessage],
     };
   }
   // Every cross-wake dynamic fact (time, reason, status, diff, reference changes, memory suffix,
@@ -361,7 +425,9 @@ function wakeStart(input: {
   // A reference not read when the conversation opened arrives here whole, as new lines.
   const changes = standingChanges(continued.lastContext, context);
   let wakeMessage: string;
-  if (gen2 !== undefined) {
+  if (brief !== undefined) {
+    wakeMessage = brief.text;
+  } else if (gen2 !== undefined) {
     wakeMessage = residentAgentGen2Wake({
       context,
       ...(task === undefined ? {} : { task }),
@@ -410,21 +476,21 @@ function wakeStart(input: {
       ...(task === undefined ? {} : { task }),
     });
   }
+  const wakeUserMessage: ChatMessage = {
+    role: 'user',
+    content:
+      gen2 !== undefined
+        ? wakeMessage
+        : memory === undefined
+          ? wakeMessage
+          : `${wakeMessage}\n${memory.wake}`,
+  };
+  if (brief !== undefined) attachBriefDeliveryMarks(wakeUserMessage, brief);
   return {
     opening: undefined,
     deliveredCards,
-    messages: [
-      ...continued.messages,
-      {
-        role: 'user',
-        content:
-          gen2 !== undefined
-            ? wakeMessage
-            : memory === undefined
-              ? wakeMessage
-              : `${wakeMessage}\n${memory.wake}`,
-      },
-    ],
+    ...(brief === undefined ? {} : { brief }),
+    messages: [...continued.messages, wakeUserMessage],
   };
 }
 
@@ -555,6 +621,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         toolSet,
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
         associativeOn,
+        associativeOn && associativeMode.strategy === 'split',
       );
       const toolsStatic = promptStatic.tools;
       const system = promptStatic.system;
@@ -667,6 +734,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             now: contextSimulationTime(context),
           })
         : undefined;
+      // The graph strategy's brief sources: the structured graph result and the ordinary-wake
+      // necessary facts read with the projection (same viewer and revision).
+      const splitBriefSources =
+        splitStructured === undefined
+          ? undefined
+          : {
+              structured: splitStructured,
+              ...(preparedGraph?.necessary === undefined
+                ? {}
+                : { necessary: preparedGraph.necessary }),
+            };
       if (quarantined !== undefined)
         process.emitWarning(
           JSON.stringify({
@@ -684,6 +762,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let messages: ChatMessage[] = [];
       let opening: string | undefined;
       let deliveredCards: Readonly<Record<string, string>> = {};
+      let brief: ResidentBriefLayout | undefined;
       let startIndex = 0;
 
       let softCompactedToolResults = 0;
@@ -789,7 +868,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               };
         const gen2MemoryState: ResidentAgentGen2Memory =
           splitStructured !== undefined
-            ? { structured: splitStructured }
+            ? { brief: splitBriefSources! }
             : {
                 ...(memory === undefined ? {} : { memory }),
                 ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
@@ -814,13 +893,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           splitGraphOn || memory === undefined || memoryHook === undefined || reading === undefined
             ? undefined
             : memoryHook.compactionPrompt(memory, reading);
-        ({ messages, opening, deliveredCards } = wakeStart({
+        ({ messages, opening, deliveredCards, brief } = wakeStart({
           continued,
           context: renderContext,
           reference,
           notes,
           task: options.task,
           system,
+          openingMode:
+            quarantined !== undefined || overflowed !== undefined || interrupted !== undefined
+              ? 'recovery'
+              : 'opening',
           ...(memoryMessagesForWake === undefined ? {} : { memory: memoryMessagesForWake }),
           ...(gen2 === undefined ? {} : { gen2 }),
         }));
@@ -1134,38 +1217,44 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             ? memoryHook.compactionOpening(state, readingForCompaction)
             : undefined;
         let openingText: string;
-        if (toolSet === 'gen2') {
-          // Reuse this wake's frozen evidence. The just-flushed entries first enter the next wake's graph.
-          const openingContext = splitGraphOn
-            ? withPreviousHandoffOf(
-                splitBaseContext,
-                tailSelection.messages.length ? undefined : wake.summary.trim() || handoffBefore,
-              )
-            : renderContext;
-          const compactedGen2Memory: ResidentAgentGen2Memory =
-            splitStructured !== undefined
-              ? { structured: splitStructured }
+        let compactedBrief: ResidentBriefLayout | undefined;
+        if (splitBriefSources !== undefined) {
+          // Reuse this wake's frozen evidence (just-flushed entries enter the next wake's graph).
+          // A kept verbatim tail gets `compacted` (no "上次停在"); an empty tail gets `recovery`.
+          const openingContext = withPreviousHandoffOf(
+            splitBaseContext,
+            tailSelection.messages.length ? undefined : wake.summary.trim() || handoffBefore,
+          );
+          compactedBrief = residentAgentBrief({
+            context: openingContext,
+            mode: tailSelection.messages.length ? 'compacted' : 'recovery',
+            sources: splitBriefSources,
+            ...(options.task === undefined ? {} : { task: options.task }),
+            notes,
+          });
+          openingText = compactedBrief.text;
+        } else if (toolSet === 'gen2') {
+          const compactedGen2Memory: ResidentAgentGen2Memory = {
+            ...(state === undefined ? {} : { memory: state }),
+            ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
+            ...(readingForCompaction === undefined
+              ? {}
               : {
-                  ...(state === undefined ? {} : { memory: state }),
-                  ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
-                  ...(readingForCompaction === undefined
+                  seq: readingForCompaction.seq,
+                  ...(readingForCompaction.through === undefined
                     ? {}
-                    : {
-                        seq: readingForCompaction.seq,
-                        ...(readingForCompaction.through === undefined
-                          ? {}
-                          : { through: readingForCompaction.through }),
-                      }),
-                };
+                    : { through: readingForCompaction.through }),
+                }),
+          };
           const openingParts = [
             residentAgentGen2Opening({
-              context: openingContext,
+              context: renderContext,
               ...(options.task === undefined ? {} : { task: options.task }),
               notes,
               memory: compactedGen2Memory,
               compacted: true,
             }),
-            ...(splitGraphOn ? [] : [COMPACTION_IN_PLACE_NOTE]),
+            COMPACTION_IN_PLACE_NOTE,
           ];
           if (memoryHook === undefined && handoffBefore !== undefined)
             openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
@@ -1193,9 +1282,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           if (result?.role !== 'tool' || result.toolCallId !== call.toolCallId) continue;
           remappedCalls.push({ ...call, message: tailIndex + tailOffset });
         }
+        const compactedUserMessage: ChatMessage = { role: 'user', content: compactedOpening };
+        if (compactedBrief !== undefined)
+          attachBriefDeliveryMarks(compactedUserMessage, compactedBrief);
         const kept: ChatMessage[] = [
           messages[0]!,
-          { role: 'user', content: compactedOpening },
+          compactedUserMessage,
           ...tailSelection.messages,
         ];
         const keptForFile = reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept;
@@ -1239,6 +1331,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           tailMessages: tailSelection.messages.length,
           keptHeldCalls: compactedConversation.heldCalls?.length ?? 0,
           ...(splitGraphOn ? { deterministic: true } : {}),
+          ...(compactedBrief === undefined ? {} : { brief: briefTrace(compactedBrief) }),
         };
       } else {
         if (overflow && cutOffKept !== undefined) {
@@ -1356,6 +1449,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
           ...(splitGraphOn ? { requestMeasurements: wake.requestMeasurements } : {}),
           ...(wake.overflowRebuilds ? { overflowRebuilds: wake.overflowRebuilds } : {}),
+          ...(brief === undefined ? {} : { brief: briefTrace(brief) }),
           wakeGuardrail: maxSteps,
           steps: wake.steps,
           messages: wakeTraceMessages,

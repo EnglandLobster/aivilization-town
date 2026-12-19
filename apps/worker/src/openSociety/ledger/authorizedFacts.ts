@@ -437,7 +437,9 @@ function privateEmploymentFirmsOfViewer(
 ): ReadonlySet<string> {
   const covered = new Set<string>();
   for (const agreement of Object.values(state.agreements?.agreements ?? {})) {
-    if (agreement.status !== 'accepted' && agreement.status !== 'open') continue;
+    // Only an accepted agreement replaces the current employment row; an open offer must never
+    // hide the resident's existing wage term while they are deciding whether to accept.
+    if (agreement.status !== 'accepted') continue;
     for (const leg of agreement.legs) {
       if (leg.kind !== 'employ') continue;
       if (!partyIsViewer(state, viewerId, leg.from) && !partyIsViewer(state, viewerId, leg.to))

@@ -13,17 +13,31 @@ import {
   type MemorySourceKey,
   type MemoryWakeSnapshot,
 } from '@aivilization/memory';
+import { personCardsOf } from '../residentAgentBrief';
 import { associativeSliceOf } from './associativeRecall';
+
+/** One person of this wake's scene, with what the graph holds about them. */
+export type StructuredScenePerson = {
+  readonly id: string;
+  readonly name: string;
+  /** Why they are in this wake's scene, in the town's order (woke-you, pending, unread, here). */
+  readonly why: readonly string[];
+  /** The resident's own card about them (sleep consolidation), when there is one. */
+  readonly card?: MemoryGraphCandidate;
+  /** The newest private fragments naming them (experience, note, heard, encounter). */
+  readonly recent: readonly MemoryGraphCandidate[];
+  /** How many authorised town records name them, for a one-line summary; never the records. */
+  readonly townRecords: number;
+};
 
 export type StructuredDossierMemory = {
   readonly self?: MemoryGraphCandidate;
-  readonly todayJots: readonly MemoryGraphCandidate[];
   readonly personCards: readonly MemoryGraphCandidate[];
-  readonly doors: readonly MemoryGraphCandidate[];
-  readonly worries: readonly MemoryGraphCandidate[];
   readonly intentions: readonly MemoryGraphCandidate[];
   readonly life: readonly MemoryGraphCandidate[];
-  /** Scene/related candidates (episodes, jots, doors, worries, facts) matched by this wake. */
+  /** The people of this scene (at most three), each from one graph person query. */
+  readonly people: readonly StructuredScenePerson[];
+  /** Scene-lane candidates (episodes, notes, doors, worries) matched by this wake's cues. */
   readonly scene: readonly MemoryGraphCandidate[];
   /** All candidates in the structured result, for a caller that only needs one view. */
   readonly candidates: readonly MemoryGraphCandidate[];
@@ -105,53 +119,55 @@ export function structuredSceneCues(context: Readonly<Record<string, unknown>>):
   };
 }
 
-function contextRecallTerms(context: Readonly<Record<string, unknown>>): string[] {
-  const raw: string[] = [];
-  const add = (value: unknown) => {
-    if (typeof value === 'string' && value.trim() !== '') raw.push(value);
+/** Private fragment types a scene line may quote; town records stay in the facts column. */
+const PERSONAL_SOURCE_TYPES = ['experience', 'own-note', 'heard', 'encounter', 'message'] as const;
+/** Scene lane includes private fragments plus consolidated notes (`door`/`worry`), never raw town records. */
+const SCENE_SOURCE_TYPES = [...PERSONAL_SOURCE_TYPES, 'consolidation'] as const;
+const TOWN_RECORD_SOURCE_TYPES = ['authorized-world-fact', 'peer-fact'] as const;
+const SCENE_PEOPLE = 3;
+const WHY_ORDER = ['woke-you', 'pending-decision', 'unread-message', 'here'];
+
+/** The people of this wake's scene by the town's person cards and who is here, in that order. */
+function scenePeopleOf(
+  context: Readonly<Record<string, unknown>>,
+): { readonly id: string; readonly name: string; readonly why: readonly string[] }[] {
+  const people = new Map<string, { id: string; name: string; why: string[] }>();
+  const add = (id: unknown, name: unknown, why: string) => {
+    if (typeof id !== 'string' || id === '') return;
+    const entry = people.get(id) ?? {
+      id,
+      name: typeof name === 'string' && name !== '' ? name : id,
+      why: [] as string[],
+    };
+    if (!entry.why.includes(why)) entry.why.push(why);
+    people.set(id, entry);
   };
-  add(context.wakeReason);
-  add(context.previousHandoff);
-  add(context.task);
-  if (isObject(context.action)) add(JSON.stringify(context.action));
-  for (const line of list(isObject(context.stakes) ? context.stakes.lines : undefined))
-    add(line.text);
-  for (const person of list(
-    isObject(context.nearbyPeople) ? context.nearbyPeople.items : undefined,
-  )) {
-    add(person.name);
-    add(person.id);
-  }
-  for (const message of list(isObject(context.inbox) ? context.inbox.items : undefined))
-    add(message.preview);
-  if (isObject(context.associativeRecall) && isObject(context.associativeRecall.scene)) {
-    const concerns = context.associativeRecall.scene.concerns;
-    if (Array.isArray(concerns)) for (const value of concerns) add(value);
-  }
-  const terms = new Set<string>();
-  for (const text of raw) {
-    for (const match of text.matchAll(/[\p{Script=Han}]{2,}/gu)) {
-      const run = match[0];
-      if (run.length <= 6) terms.add(run);
-      for (let index = 0; index + 1 < run.length && terms.size < 60; index++)
-        terms.add(run.slice(index, index + 2));
-    }
-  }
-  return [...terms].slice(0, 60);
+  for (const card of personCardsOf(context))
+    for (const why of card.why) add(card.id, card.name, why);
+  for (const person of list(isObject(context.nearbyPeople) ? context.nearbyPeople.items : []))
+    add(person.id, person.name, 'here');
+  const rank = (why: readonly string[]) =>
+    Math.min(...why.map((entry) => (WHY_ORDER.includes(entry) ? WHY_ORDER.indexOf(entry) : 9)));
+  return [...people.values()]
+    .map((person, index) => ({ person, index }))
+    .sort((a, b) => rank(a.person.why) - rank(b.person.why) || a.index - b.index)
+    .map((entry) => entry.person);
 }
 
-const DAY_MS = 86_400_000;
-
-function dayStartOf(context: Readonly<Record<string, unknown>>, now: number): number {
-  const clock = isObject(context.clock) ? context.clock : undefined;
-  const dayLength =
-    typeof clock?.dayLengthMs === 'number' && clock.dayLengthMs > 0 ? clock.dayLengthMs : DAY_MS;
-  return Math.floor(now / dayLength) * dayLength;
-}
+const EMPTY_STRUCTURED: StructuredDossierMemory = {
+  personCards: [],
+  intentions: [],
+  life: [],
+  people: [],
+  scene: [],
+  candidates: [],
+};
 
 /**
- * Collect one wake's structured memory from the graph. Empty/no-op graph gives empty lists, so
- * no optional memory surfaces; every item remains an authorised graph candidate.
+ * Collect one wake's structured memory from the graph: the scene lane by this wake's cues, one
+ * person query per scene person, the resident's own consolidated blocks, active intentions and
+ * life nodes. No free-text keyword scan: what is not linked to this scene stays for `recall`. An
+ * empty or absent graph gives empty lists, so no optional memory surfaces.
  */
 export function buildStructuredDossierMemory(input: {
   readonly graph: MemoryGraph | undefined;
@@ -159,25 +175,14 @@ export function buildStructuredDossierMemory(input: {
   readonly context: Readonly<Record<string, unknown>>;
   readonly now: number;
 }): StructuredDossierMemory {
-  const { graph, snapshot, context, now } = input;
-  if (graph === undefined || snapshot === undefined) {
-    return {
-      todayJots: [],
-      personCards: [],
-      doors: [],
-      worries: [],
-      intentions: [],
-      life: [],
-      scene: [],
-      candidates: [],
-    };
-  }
-  const sceneCues = structuredSceneCues(context);
+  const { graph, snapshot, context } = input;
+  if (graph === undefined || snapshot === undefined) return EMPTY_STRUCTURED;
   const sceneResult = queryMemoryGraph(graph, {
     snapshot,
     lane: 'scene',
-    scene: sceneCues,
-    limit: 128,
+    sourceTypes: SCENE_SOURCE_TYPES,
+    scene: structuredSceneCues(context),
+    limit: 32,
   });
   const consolidation = queryMemoryGraph(graph, {
     snapshot,
@@ -197,31 +202,37 @@ export function buildStructuredDossierMemory(input: {
     sourceTypes: ['life-node'],
     limit: 16,
   });
-  const todayJots = queryMemoryGraph(graph, {
-    snapshot,
-    lane: 'voluntary',
-    sourceTypes: ['own-note'],
-    fromMs: dayStartOf(context, now),
-    limit: 8,
-  });
-  const terms = contextRecallTerms(context);
-  const related =
-    terms.length > 0
-      ? queryMemoryGraph(graph, {
-          snapshot,
-          lane: 'voluntary',
-          terms,
-          limit: 24,
-        })
-      : undefined;
-  const sceneMap = new Map<string, MemoryGraphCandidate>();
-  for (const item of [...sceneResult.items, ...(related?.items ?? [])]) {
-    // Keep only candidates the graph matched for this wake's scene/related query.
-    const key = memorySourceKeyId(item.sourceKey);
-    if (!sceneMap.has(key)) sceneMap.set(key, item);
-  }
-  const scene = [...sceneMap.values()];
   const consItems = consolidation.items;
+  const personCards = consItems.filter((item) => item.recordKind === 'person-card');
+  const people: StructuredScenePerson[] = scenePeopleOf(context)
+    .slice(0, SCENE_PEOPLE)
+    .map((person) => {
+      const card = personCards.find(
+        (item) =>
+          (item.personCard?.id !== undefined && item.personCard.id === person.id) ||
+          (item.personCard?.id === undefined && item.personCard?.name === person.name),
+      );
+      const recent = queryMemoryGraph(graph, {
+        snapshot,
+        lane: 'voluntary',
+        person: person.id,
+        sourceTypes: PERSONAL_SOURCE_TYPES,
+        limit: 2,
+      }).items;
+      const records = queryMemoryGraph(graph, {
+        snapshot,
+        lane: 'voluntary',
+        person: person.id,
+        sourceTypes: TOWN_RECORD_SOURCE_TYPES,
+        limit: 1,
+      });
+      return {
+        ...person,
+        ...(card === undefined ? {} : { card }),
+        recent,
+        townRecords: records.items.length + records.remaining,
+      };
+    });
   const dedupe = (items: readonly MemoryGraphCandidate[]) => {
     const seen = new Set<string>();
     return items.filter((item) => {
@@ -232,21 +243,23 @@ export function buildStructuredDossierMemory(input: {
     });
   };
   const self = consItems.find((item) => item.recordKind === 'self');
+  const scene = dedupe(sceneResult.items);
   return {
     ...(self === undefined ? {} : { self }),
-    todayJots: dedupe(todayJots.items),
-    personCards: dedupe(consItems.filter((item) => item.recordKind === 'person-card')),
-    doors: dedupe(consItems.filter((item) => item.recordKind === 'door')),
-    worries: dedupe(consItems.filter((item) => item.recordKind === 'worry')),
+    personCards: dedupe(personCards),
     intentions: dedupe(intentions.items),
     life: dedupe(life.items),
+    people,
     scene,
     candidates: dedupe([
       ...scene,
+      ...people.flatMap((person) => [
+        ...(person.card === undefined ? [] : [person.card]),
+        ...person.recent,
+      ]),
       ...consItems,
       ...intentions.items,
       ...life.items,
-      ...todayJots.items,
     ]),
   };
 }

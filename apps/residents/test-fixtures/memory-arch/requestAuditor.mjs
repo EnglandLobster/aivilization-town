@@ -34,14 +34,22 @@ export function extractBriefFromTrace(trace) {
   return extractBriefFromMessages(trace?.messages ?? []);
 }
 
+// A brief may escape column brackets inside quoted words (【】 -> 〖〗, memory architecture
+// phase 2) so quotes cannot open a column; the escaped and plain forms are the same words.
+function unbracket(text) {
+  return String(text ?? '')
+    .replace(/〖/g, '【')
+    .replace(/〗/g, '】');
+}
+
 function compact(text) {
-  return String(text ?? '').replace(/\s+/g, '');
+  return unbracket(text).replace(/\s+/g, '');
 }
 
 function hasToken(text, token) {
   if (token == null || token === '') return false;
   const rawToken = String(token);
-  if (text.includes(rawToken)) return true;
+  if (text.includes(rawToken) || unbracket(text).includes(rawToken)) return true;
   const compacted = compact(rawToken);
   return compacted.length > 0 && compact(text).includes(compacted);
 }

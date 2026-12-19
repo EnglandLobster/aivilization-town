@@ -18,8 +18,6 @@ import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { cutToTokens, estimateTokens } from './tokens';
 import { wakeReasonText } from './plainText';
 import { ASSOCIATIVE_RECALL_SECTION_TITLE } from '../associativeRecallText';
-import type { MemoryGraphCandidate } from '@aivilization/memory';
-import type { StructuredDossierMemory } from '../memory/structuredScene';
 
 /**
  * resident-dossier-v1: the bounded dossier a small-model resident wakes with, rendered as plain
@@ -114,7 +112,9 @@ export function dossierBudgetForPrefix(budget: DossierBudget, prefixTokens: numb
   };
 }
 
-type LineItem = string | { readonly text: string; readonly priority?: 'critical' | 'normal' };
+export type LineItem =
+  | string
+  | { readonly text: string; readonly priority?: 'critical' | 'normal' };
 type Section = {
   readonly title: string;
   readonly lines: readonly LineItem[];
@@ -124,8 +124,8 @@ type Section = {
   readonly more?: string;
 };
 const criticalLine = (text: string): LineItem => ({ text, priority: 'critical' });
-const lineText = (item: LineItem): string => (typeof item === 'string' ? item : item.text);
-const isCritical = (item: LineItem): boolean =>
+export const lineText = (item: LineItem): string => (typeof item === 'string' ? item : item.text);
+export const isCritical = (item: LineItem): boolean =>
   typeof item !== 'string' && item.priority === 'critical';
 /** Drop exact repeated lines (same text) across sections, keeping the first or last occurrence. */
 function dedupeSections(sections: readonly Section[], keep: 'first' | 'last' = 'first'): Section[] {
@@ -299,12 +299,12 @@ export function namesIn(context: Readonly<Record<string, unknown>>): (id: string
   };
 }
 
-type Label = (value: unknown, label: unknown) => string;
+export type Label = (value: unknown, label: unknown) => string;
 /**
  * Times as the town clock says them (Day N · HH:MM, day 1 first): the label the town sent, else
  * one from the town's day length; raw milliseconds only in a town without readable time.
  */
-function clockLabel(context: Readonly<Record<string, unknown>>): Label {
+export function clockLabel(context: Readonly<Record<string, unknown>>): Label {
   const clock = isObject(context.clock) ? context.clock : undefined;
   const dayLengthMs = typeof clock?.dayLengthMs === 'number' ? clock.dayLengthMs : undefined;
   const pad = (n: number) => txt(n).padStart(2, '0');
@@ -320,7 +320,7 @@ function clockLabel(context: Readonly<Record<string, unknown>>): Label {
 }
 
 /** The status header in plain words: the clock label only, never raw milliseconds beside it. */
-function nowLines(context: Readonly<Record<string, unknown>>): LineItem[] {
+export function nowLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   const timeLabel = clockLabel(context);
   const header = statusHeader(context);
   const rawLines =
@@ -380,7 +380,7 @@ function nowLines(context: Readonly<Record<string, unknown>>): LineItem[] {
  * The lines are the town's bounded, ordered facts (critical own/ward facts first); this section
  * renders them as they came and never ranks them into a recommendation.
  */
-function perceptionLines(context: Readonly<Record<string, unknown>>): LineItem[] {
+export function perceptionLines(context: Readonly<Record<string, unknown>>): LineItem[] {
   const perception = isObject(context.perception) ? context.perception : undefined;
   if (perception === undefined) return [];
   const attention = isObject(perception.attention) ? perception.attention : undefined;
@@ -668,11 +668,6 @@ export type DossierV2Input = {
   readonly memory?: WorkingMemory;
   /** Today's `remember` sentences not yet folded into a block (step 2 writes them). */
   readonly todayJots?: readonly string[];
-  /**
-   * Split-strategy structured scene result. When present the renderer reads only these graph
-   * candidates (never `memory`); absent, the legacy raw-memory path stays byte-identical.
-   */
-  readonly structured?: StructuredDossierMemory;
 };
 
 const V2_HANDOFF_NOTE = '（没做完的下次接着来，相关的时候会提醒你）';
@@ -1926,9 +1921,6 @@ export function renderDossierV2(
   budget: number,
   input: DossierV2Input = {},
 ): RenderedPart {
-  if (input.structured !== undefined) {
-    return renderDossierV2Structured(context, budget, input.structured);
-  }
   const identity = identityBrief(
     applyTemperamentChanges(context, input.memory?.temperamentChanges),
   );
@@ -2071,590 +2063,15 @@ export function renderDossierV2(
   };
 }
 
-const candidateKey = (candidate: MemoryGraphCandidate): string =>
-  `${candidate.sourceKey.townId}|${candidate.sourceKey.residentId}|${candidate.sourceKey.sourceType}|${candidate.sourceKey.sourceId}|${candidate.sourceKey.fragmentPosition}`;
-
-const candidateTag = (candidate: MemoryGraphCandidate): string =>
-  candidate.provenance === undefined || candidate.provenance === 'witnessed'
-    ? ''
-    : provenanceTag(candidate.provenance);
-
-const candidateRef = (candidate: MemoryGraphCandidate): string => {
-  const id = candidate.sourceKey.sourceId;
-  return /^[EJL]\d+$/u.test(id) ? ` [${id}]` : '';
-};
-
-const candidateProvenanceOf = (
-  candidate: MemoryGraphCandidate,
-): 'witnessed' | 'told' | 'hearsay' | 'guess' => candidate.provenance ?? 'witnessed';
-
-function candidateMatchesPerson(
-  candidate: MemoryGraphCandidate,
-  id: string,
-  name: string,
-): boolean {
-  if (id !== '' && mentionsIn(candidate.summary, id, name)) return true;
-  for (const entity of candidate.entities ?? []) {
-    if (entity.kind !== 'person') continue;
-    const entityId = entity.id?.replace(/^person:/u, '') ?? '';
-    if (id !== '' && entityId === id) return true;
-    if (name !== '' && entity.name === name) return true;
-  }
-  return false;
-}
-
-function candidateMatchesPlace(
-  candidate: MemoryGraphCandidate,
-  places: readonly { readonly id?: string; readonly name?: string }[],
-): boolean {
-  for (const place of places) {
-    if (
-      place.id !== undefined &&
-      place.id !== '' &&
-      mentionsIn(candidate.summary, place.id, undefined)
-    )
-      return true;
-    if (
-      place.name !== undefined &&
-      place.name !== '' &&
-      mentionsIn(candidate.summary, undefined, place.name)
-    )
-      return true;
-  }
-  for (const entity of candidate.entities ?? []) {
-    if (entity.kind !== 'place') continue;
-    for (const place of places) {
-      const entityId = entity.id?.replace(/^place:/u, '') ?? '';
-      if (place.id !== undefined && (entityId === place.id || entity.id === place.id)) return true;
-      if (place.name !== undefined && entity.name === place.name) return true;
-    }
-  }
-  return false;
-}
-
-function structuredPeopleLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-  shownWorries: Set<string>,
-): string[] {
-  const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
-  const cards = new Map(personCardsOf(context).map((card) => [card.id, card]));
-  const peerFacts = peerFactsOfContext(context);
-  const peerFactById = new Map((peerFacts?.peers ?? []).map((peer) => [peer.peerId, peer]));
-  const nearby = isObject(context.nearbyPeople) ? list(context.nearbyPeople.items) : [];
-  const nearbyIds = new Set(nearby.map((person) => txt(person.id)).filter((id) => id !== ''));
-  const candidates: ScenePersonCard[] = [];
-  const seenIds = new Set<string>();
-  const addCandidate = (card: ScenePersonCard) => {
-    if (card.id === '' || seenIds.has(card.id)) return;
-    seenIds.add(card.id);
-    candidates.push(card);
-  };
-  for (const person of nearby) {
-    const id = txt(person.id);
-    if (id === '') continue;
-    const existing = cards.get(id);
-    if (existing !== undefined) addCandidate(existing);
-    else addCandidate({ id, name: txt(person.name) || id, why: ['here'], facts: [] });
-  }
-  for (const peer of peerFacts?.peers ?? []) {
-    const existing = cards.get(peer.peerId);
-    if (existing !== undefined) addCandidate(existing);
-    else addCandidate({ id: peer.peerId, name: peer.peerName, why: [], facts: [] });
-  }
-  for (const card of cards.values()) addCandidate(card);
-  for (const candidate of structured.scene) {
-    for (const entity of candidate.entities ?? []) {
-      if (entity.kind !== 'person') continue;
-      const id = entity.id?.replace(/^person:/u, '') ?? '';
-      const name = entity.name ?? id;
-      if (id === '' || seenIds.has(id)) continue;
-      const existing = cards.get(id);
-      if (existing !== undefined) addCandidate(existing);
-      else addCandidate({ id, name, why: [], facts: [] });
-    }
-  }
-  const personCardFor = (id: string, name: string): MemoryGraphCandidate | undefined =>
-    structured.personCards.find((card) => {
-      if (card.personCard?.id !== undefined && card.personCard.id === id) return true;
-      if (card.personCard?.name !== undefined && card.personCard.name === name) return true;
-      return candidateMatchesPerson(card, id, name);
-    });
-  const score = (card: ScenePersonCard): number => {
-    let value = 0;
-    if (nearbyIds.has(card.id) || card.why.includes('here')) value += 100;
-    if (card.why.includes('woke-you')) value += 40;
-    if (card.why.includes('pending-decision')) value += 20;
-    if (card.why.includes('unread-message')) value += 10;
-    if (personCardFor(card.id, card.name) !== undefined) value += 4;
-    if (relationOf(context, card.id) !== undefined) value += 2;
-    if (
-      card.facts.length > 0 ||
-      stakes.some((line) => mentionsIn(oneLine(txt(line.text)), card.id, card.name))
-    )
-      value += 2;
-    if (structured.scene.some((candidate) => candidateMatchesPerson(candidate, card.id, card.name)))
-      value += 1;
-    const ledgerPeer = peerFactById.get(card.id);
-    if (ledgerPeer !== undefined) {
-      value += 6 + Math.min(ledgerPeer.facts.length, 3);
-      if (ledgerPeer.relationTags.length > 0) value += 2;
-    }
-    return value;
-  };
-  const ranked = candidates
-    .map((card, index) => ({ card, index, score: score(card) }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .slice(0, 3)
-    .map((entry) => entry.card);
-  return ranked.map((card) => {
-    const cardCandidate = personCardFor(card.id, card.name);
-    const written = card.page === undefined ? undefined : oneLine(stripCitations(card.page.text));
-    const view =
-      cardCandidate === undefined ? written : oneLine(stripCitations(cardCandidate.summary));
-    const facts: string[] = [];
-    const relation = relationOf(context, card.id);
-    if (relation !== undefined) facts.push(relation);
-    if (card.reach === 'message') facts.push('能私信');
-    else if (card.reach === 'in-person') facts.push('没联系方式');
-    if (card.met !== undefined)
-      facts.push(
-        `见过${card.met.count}次，最近${txt(card.met.lastAt)}${card.met.lastPlace === undefined ? '' : `在${card.met.lastPlace}`}`,
-      );
-    const recorded = [
-      ...card.facts.slice(0, 1).map((fact) => `${txt(fact.at)} ${oneLine(txt(fact.fact))}`),
-      ...stakes
-        .map((line) => oneLine(txt(line.text)))
-        .filter((line) => mentionsIn(line, card.id, card.name))
-        .slice(0, 1),
-    ];
-    if (recorded.length > 0) facts.push(`往来：${stripCitations(recorded.join('；'))}`);
-    const related = structured.scene.filter(
-      (candidate) =>
-        candidate.recordKind === 'worry' && candidateMatchesPerson(candidate, card.id, card.name),
-    );
-    const shown = related.slice(0, 2);
-    for (const candidate of shown) shownWorries.add(oneLine(candidate.summary));
-    const about = structured.scene
-      .filter(
-        (candidate) =>
-          candidate.recordKind !== 'person-card' &&
-          candidateMatchesPerson(candidate, card.id, card.name),
-      )
-      .sort(
-        (a, b) => b.occurredAt - a.occurredAt || candidateKey(a).localeCompare(candidateKey(b)),
-      );
-    const episodes = about.filter((candidate) => candidate.recordKind === 'episode');
-    const jots = about.filter((candidate) => candidate.recordKind === 'jot');
-    const recent = episodes[0];
-    const shared = episodes[1];
-    const unfinished = jots.find((candidate) =>
-      /(答应|帮|帮忙|照顾|请客|送礼|随礼|礼物|借|欠|还|人情)/u.test(candidate.summary),
-    );
-    const hearsay = about.find(
-      (candidate) =>
-        isUncertain(candidateProvenanceOf(candidate)) || UNCERTAIN_TEXT.test(candidate.summary),
-    );
-    const lineOf = (candidate: MemoryGraphCandidate, cutChars: number): string => {
-      const sentence = sentenceFor(
-        candidate.summary,
-        [card.id, card.name].filter(Boolean),
-        cutChars,
-      );
-      if (sentence === '') return '';
-      const tag = candidateTag(candidate);
-      return `${sentence}${candidateRef(candidate)}${tag}`.trim();
-    };
-    const segments: { readonly text: string; readonly min: number }[] = [];
-    if (view !== undefined && view !== '') {
-      const sourceTag = cardCandidate === undefined ? '' : candidateTag(cardCandidate);
-      segments.push({
-        text: `看：${cutToTokens(stripCitations(view).replace(/〔来源：[^〕]+〕/gu, ''), 34)}${sourceTag}`,
-        min: 12,
-      });
-    }
-    const guess = cardCandidate?.personCard?.guess;
-    if (guess !== undefined && guess.trim() !== '') {
-      const guessBody = stripCitations(oneLine(guess))
-        .replace(/〔来源：[^〕]+〕/gu, '')
-        .trim();
-      if (guessBody !== '')
-        segments.push({ text: `猜：${cutToTokens(guessBody, 30)}〔来源：自己猜测〕`, min: 8 });
-    }
-    if (facts.length > 0)
-      segments.push({ text: `镇上：${cutToTokens(facts.join('；'), 30)}`, min: 10 });
-    const ledgerPeer = peerFactById.get(card.id);
-    if (ledgerPeer !== undefined && ledgerPeer.facts.length > 0) {
-      const recentFacts = [...ledgerPeer.facts]
-        .slice(-4)
-        .reverse()
-        .map((fact) => cutToTokens(oneLine(fact.summary), 28));
-      segments.push({ text: `往来事实：${cutToTokens(recentFacts.join('；'), 72)}`, min: 8 });
-    }
-    if (shown.length > 0)
-      segments.push({
-        text: `心事：${cutToTokens(shown.map((candidate) => stripCitations(oneLine(candidate.summary))).join('；'), 30)}`,
-        min: 14,
-      });
-    if (recent !== undefined) {
-      const line = lineOf(recent, 22);
-      if (line !== '') segments.push({ text: `最近：${line}`, min: 8 });
-    }
-    if (shared !== undefined) {
-      const line = lineOf(shared, 26);
-      if (line !== '') segments.push({ text: `共同：${line}`, min: 8 });
-    }
-    if (unfinished !== undefined) {
-      const line = lineOf(unfinished, 24);
-      if (line !== '') segments.push({ text: `未了：${line}`, min: 8 });
-    }
-    if (hearsay !== undefined) {
-      const line = lineOf(hearsay, 24);
-      if (line !== '') segments.push({ text: `听说：${line}`, min: 8 });
-    }
-    return fitPeopleCard(card, segments, V2_PEOPLE_LINE_TOKENS);
-  });
-}
-
-function structuredPromiseLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-  shownWorries: ReadonlySet<string>,
-): string[] {
-  const lines: string[] = [];
-  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
-  const dayLength = dayLengthOf(context) ?? 86_400_000;
-  const worries = structured.scene.filter((candidate) => candidate.recordKind === 'worry');
-  const stakes = isObject(context.stakes) ? list(context.stakes.lines) : [];
-  for (const raw of stakes) {
-    const text = stripCitations(oneLine(txt(raw.text)));
-    if (text === '') continue;
-    const due = clockTimeIn(text, context);
-    const dueSoon = due !== undefined ? due <= now + dayLength : text.includes('已违约');
-    if (!text.includes('到期') && !text.includes('已违约')) continue;
-    if (!dueSoon && !text.includes('已违约')) continue;
-    const bits = [text];
-    const refs = [...text.matchAll(NAMED_ID_IN_TEXT)].map((m) => m[2]!);
-    const related = worries.find(
-      (candidate) =>
-        !shownWorries.has(oneLine(candidate.summary)) &&
-        refs.some((id) => candidate.summary.includes(id)),
-    );
-    if (related !== undefined) bits.push(`心事：${stripCitations(oneLine(related.summary))}`);
-    lines.push(cutToTokens(bits.join('；'), V2_PROMISE_LINE_TOKENS));
-  }
-  const appointments = isObject(context.appointments) ? list(context.appointments.items) : [];
-  for (const appointment of appointments) {
-    const startAt = typeof appointment.startAt === 'number' ? appointment.startAt : undefined;
-    if (startAt === undefined) continue;
-    if (Math.floor(startAt / dayLength) !== Math.floor(now / dayLength)) continue;
-    const note = str(appointment.note);
-    lines.push(
-      cutToTokens(
-        `约见${txt(appointment.start)}，${txt(appointment.organizer)}发起，在${txt(appointment.placeId)}${note === undefined ? '' : `：${oneLine(note)}`}`,
-        V2_PROMISE_LINE_TOKENS,
-      ),
-    );
-  }
-  const reminders = Array.isArray(context.reminders) ? list(context.reminders) : [];
-  for (const reminder of reminders) {
-    const at = typeof reminder.at === 'number' ? reminder.at : undefined;
-    if (at === undefined || at > now || reminder.done === true) continue;
-    const text = oneLine(txt(reminder.text));
-    if (text === '') continue;
-    lines.push(cutToTokens(`提醒到点：${text}`, V2_PROMISE_LINE_TOKENS));
-  }
-  for (const candidate of worries) {
-    const line = oneLine(candidate.summary);
-    if (line === '' || shownWorries.has(line)) continue;
-    const dueAt = clockTimeIn(line, context);
-    if (dueAt !== undefined && dueAt <= now) continue;
-    if (dueAt !== undefined && dueAt > now + dayLength) continue;
-    const labelled =
-      dueAt === undefined
-        ? `心事：${cutToTokens(stripCitations(line), 36)}`
-        : `临近约定：${cutKeepingCitations(line, V2_PROMISE_LINE_TOKENS)}`;
-    lines.push(cutToTokens(labelled, V2_PROMISE_LINE_TOKENS));
-    if (lines.length > 6) break;
-  }
-  return lines;
-}
-
-function structuredPlaceLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-): string[] {
-  const places: { id?: string; name?: string }[] = [];
-  const standing = standingOf(context);
-  if (standing?.place !== null && standing?.place !== undefined)
-    places.push({ id: standing.place.id, name: standing.place.name });
-  const action = isObject(context.action) ? context.action : undefined;
-  const travel = action !== undefined && isObject(action.travel) ? action.travel : undefined;
-  const travelId =
-    travel === undefined ? undefined : (str(travel.toLocationId) ?? str(travel.destinationId));
-  const travelName = travel === undefined ? undefined : str(travel.toLocationName);
-  if (travelId !== undefined || travelName !== undefined)
-    places.push({
-      ...(travelId === undefined ? {} : { id: travelId }),
-      ...(travelName === undefined ? {} : { name: travelName }),
-    });
-  if (places.length === 0) return [];
-  const matches = structured.scene
-    .filter((candidate) => candidateMatchesPlace(candidate, places))
-    .sort((a, b) => b.occurredAt - a.occurredAt || candidateKey(a).localeCompare(candidateKey(b)));
-  const lines: string[] = [];
-  for (const candidate of matches) {
-    const picked = sentenceFor(candidate.summary, [], 34);
-    if (picked === '') continue;
-    const tag = candidateTag(candidate);
-    lines.push(
-      cutToTokens(`上次来这里：${picked}${candidateRef(candidate)}${tag}`, V2_PLACE_LINE_TOKENS),
-    );
-    if (lines.length >= 2) break;
-  }
-  return lines;
-}
-
-function structuredWorryLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-  shownWorries: ReadonlySet<string>,
-): string[] {
-  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
-  const lines: string[] = [];
-  for (const candidate of structured.scene) {
-    if (candidate.recordKind !== 'worry') continue;
-    const line = oneLine(candidate.summary);
-    if (line === '' || shownWorries.has(line)) continue;
-    const at = clockTimeIn(line, context);
-    if (at === undefined || at > now) continue;
-    lines.push(cutToTokens(`心事到点：${stripCitations(line)}`, V2_WORRY_LINE_TOKENS));
-  }
-  return lines;
-}
-
-function structuredRecallLines(
-  structured: StructuredDossierMemory,
-  shownPlaceLines: readonly string[],
-): string[] {
-  const already = new Set<string>();
-  for (const line of shownPlaceLines) already.add(oneLine(stripCitations(line)));
-  const lines: string[] = [];
-  for (const candidate of structured.scene) {
-    if (lines.length >= 3) break;
-    if (candidate.recordKind === 'person-card') continue;
-    const raw = candidate.summary.trim();
-    if (raw === '') continue;
-    if (candidate.recordKind === 'worry') continue;
-    if (candidate.recordKind === 'door') {
-      const cleaned = oneLine(stripCitations(raw));
-      if (cleaned === '' || already.has(cleaned)) continue;
-      already.add(cleaned);
-      lines.push(`经验：${cleaned}`);
-      continue;
-    }
-    const picked = sentenceFor(raw, [], 30);
-    if (picked === '') continue;
-    const uncertain =
-      candidateProvenanceOf(candidate) === 'hearsay' ||
-      candidateProvenanceOf(candidate) === 'guess' ||
-      isUncertain(candidateProvenanceOf(candidate)) ||
-      (candidate.recordKind === 'jot' && UNCERTAIN_TEXT.test(raw));
-    const tag = candidateTag(candidate);
-    const cleaned = `${picked}${candidateRef(candidate)}${tag}`;
-    if (already.has(oneLine(stripCitations(cleaned)))) continue;
-    already.add(oneLine(stripCitations(cleaned)));
-    lines.push(`${uncertain ? '听说' : '想起'}：${cleaned}`);
-  }
-  return lines;
-}
-
-function structuredIntentionLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-): string[] {
-  if (context.intentionsVersion !== 'resident-intentions-v1') return [];
-  const active = structured.intentions.flatMap((candidate) => {
-    const intention = candidate.intention;
-    if (intention === undefined || intention.status !== 'active') return [];
-    return [intention];
-  });
-  return triggeredIntentions(active, context).map((entry) =>
-    cutToTokens(`[${entry.intention.id}] ${intentionLine(entry)}`, V2_INTENTION_LINE_TOKENS),
-  );
-}
-
-function structuredLifeLines(
-  context: Readonly<Record<string, unknown>>,
-  structured: StructuredDossierMemory,
-): string[] {
-  if (structured.life.length === 0) return [];
-  const now = typeof context.simulationTime === 'number' ? context.simulationTime : 0;
-  const dayLength = dayLengthOf(context) ?? 86_400_000;
-  const names = personNameMap(context);
-  const milestones = structured.life.flatMap((candidate) => {
-    const node = candidate.lifeNode;
-    if (node === undefined) return [];
-    return [
-      {
-        seq: node.seq,
-        category: node.category ?? 'contract',
-        occurredAt: node.occurredAt,
-        text: node.text,
-        peerIds: node.peerIds,
-        ...(node.learnedAt === undefined ? {} : { learnedAt: node.learnedAt }),
-        ...(node.invalidatedAt === undefined ? {} : { invalidatedAt: node.invalidatedAt }),
-        ...(node.eventId === undefined ? {} : { eventId: node.eventId }),
-      },
-    ];
-  });
-  if (milestones.length === 0) return [];
-  return compactLifeSpine(milestones as Parameters<typeof compactLifeSpine>[0], {
-    now,
-    limit: 3,
-  }).map((milestone) =>
-    lifeSpineLine(milestone, {
-      dayLengthMs: dayLength,
-      nameOf: (id) => names.get(id) ?? id,
-    }),
-  );
-}
-
-/** Split-strategy dossier renderer: structured graph candidates only, no raw diary in scope. */
-function renderDossierV2Structured(
-  context: Readonly<Record<string, unknown>>,
-  budget: number,
-  structured: StructuredDossierMemory,
-): RenderedPart {
-  const identity = identityBrief(context);
-  const perception = perceptionLines(context);
-  const sepText = '\n\n';
-  const sepTokens = estimateTokens(sepText);
-  const memoryReserve = Math.min(MEMORY_V2_TOTAL_TOKENS + sepTokens, Math.floor(budget * 0.2));
-  const base = renderPart(
-    dedupeSections(
-      [
-        {
-          title: '【我是谁】',
-          lines:
-            identity === undefined
-              ? [oneLine(JSON.stringify(context.identity ?? null))]
-              : identity.split('\n'),
-          share: 0.14,
-        },
-        ...(perception.length === 0
-          ? []
-          : [
-              {
-                title: '【此刻感知】（睁眼即知的身体、身边与自身事实；关注什么由你定）',
-                lines: perception,
-                share: 0.18,
-              },
-            ]),
-        { title: '【此刻】', lines: nowLines(context), share: 0.14 },
-        {
-          title: '【我的利害账】（镇上已提交的事实，按到期或时间排）',
-          lines: stakeLines(context),
-          share: 0.14,
-        },
-      ],
-      'last',
-    ),
-    Math.max(0, budget - memoryReserve),
-  );
-  const memoryBudget = Math.min(
-    MEMORY_V2_TOTAL_TOKENS,
-    Math.max(0, budget - base.tokens - (base.text === '' ? 0 : sepTokens)),
-  );
-  if (memoryBudget <= 0) return { ...base, sections: [...base.sections] };
-
-  const consolidatedSelf = structured.self?.summary.trim();
-  const self =
-    consolidatedSelf !== undefined && consolidatedSelf !== ''
-      ? consolidatedSelf
-      : selfStatementOf(context);
-  const handoff = str(context.previousHandoff);
-  const jots = structured.todayJots
-    .map((candidate) => oneLine(candidate.summary))
-    .filter((line) => line !== '')
-    .slice(0, 3);
-  const residentSections: V2Section[] = [
-    ...(self === undefined ? [] : [{ title: '【我】', lines: [cutToChars(oneLine(self), 120)] }]),
-    ...(handoff === undefined
-      ? []
-      : [{ title: '【上次停在】', lines: [`${handoffLine(handoff)}${V2_HANDOFF_NOTE}`] }]),
-    ...(jots.length === 0 ? [] : [{ title: '【今天记下的】', lines: jots }]),
-  ];
-  const resident = fitResidentV2(
-    residentSections,
-    Math.min(MEMORY_V2_RESIDENT_TOKENS, memoryBudget),
-  );
-  const betweenResidentAndScene = resident.text === '' ? 0 : sepTokens;
-  const sceneBudget = Math.min(
-    MEMORY_V2_SCENE_TOKENS,
-    Math.max(0, memoryBudget - resident.tokens - betweenResidentAndScene),
-  );
-  const shownWorries = new Set<string>();
-  const seen = new Set<string>();
-  const unique = (lines: readonly string[]) =>
-    lines.filter((line) => {
-      const key = oneLine(line);
-      if (key === '' || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  const peopleLines = unique(structuredPeopleLines(context, structured, shownWorries));
-  const placeLines = unique(structuredPlaceLines(context, structured));
-  const lifeLines = unique(structuredLifeLines(context, structured));
-  const sceneSections: V2Section[] = [
-    { title: '【见到某人】', lines: peopleLines },
-    {
-      title: '【有约要履行】',
-      lines: unique(structuredPromiseLines(context, structured, shownWorries)),
-    },
-    ...(lifeLines.length === 0 ? [] : [{ title: '【人生脉络】', lines: lifeLines }]),
-    { title: '【到了某地】', lines: placeLines },
-    {
-      title: '【心事到点】',
-      lines: unique(structuredWorryLines(context, structured, shownWorries)),
-    },
-    {
-      title: '【想起旧事】',
-      lines: unique(structuredRecallLines(structured, placeLines)),
-    },
-    {
-      title: '【此刻想起】（线索碰到才提醒；去留由你定）',
-      lines: unique(structuredIntentionLines(context, structured)),
-    },
-  ].filter((section) => section.lines.length > 0);
-  const scene = fitV2Sections(sceneSections, sceneBudget, [
-    V2_PEOPLE_LINE_TOKENS,
-    V2_PROMISE_LINE_TOKENS,
-    ...(lifeLines.length === 0 ? [] : [V2_LIFE_LINE_TOKENS]),
-    V2_PLACE_LINE_TOKENS,
-    V2_WORRY_LINE_TOKENS,
-    V2_RECALL_LINE_TOKENS,
-    V2_INTENTION_LINE_TOKENS,
-  ]);
-  const memoryParts = [resident, scene].filter((part) => part.text !== '');
-  const memoryText = memoryParts.map((part) => part.text).join(sepText);
-  const combined = [base.text, memoryText].filter((part) => part !== '').join(sepText);
-  return {
-    text: combined,
-    tokens: estimateTokens(combined),
-    sections: [...base.sections, ...memoryParts.flatMap((part) => part.sections)],
-  };
-}
-
 /** A slot another context provides as ready lines (`{ lines, total }`); empty when absent. */
-function slotLines(value: unknown): { readonly lines: string[]; readonly total: number } {
+export function slotLines(value: unknown): { readonly lines: string[]; readonly total: number } {
   if (!isObject(value) || !Array.isArray(value.lines)) return { lines: [], total: 0 };
   const lines = value.lines.filter((line): line is string => typeof line === 'string');
   return { lines, total: typeof value.total === 'number' ? value.total : lines.length };
 }
 
 /** What awaits my answer: the requests port's lines when the town sends them, else my inbox. */
-function pendingLines(context: Readonly<Record<string, unknown>>): string[] {
+export function pendingLines(context: Readonly<Record<string, unknown>>): string[] {
   const slot = slotLines(context.pendingRequests);
   if (slot.lines.length > 0) return slot.lines;
   const inbox = isObject(context.lifeInbox) ? list(context.lifeInbox.items) : [];
@@ -2665,7 +2082,7 @@ function pendingLines(context: Readonly<Record<string, unknown>>): string[] {
   ];
 }
 
-function heardLines(context: Readonly<Record<string, unknown>>): string[] {
+export function heardLines(context: Readonly<Record<string, unknown>>): string[] {
   const timeLabel = clockLabel(context);
   const interrupts = isObject(context.interrupts) ? list(context.interrupts.pending) : [];
   const heard = interrupts
@@ -2683,7 +2100,7 @@ function heardLines(context: Readonly<Record<string, unknown>>): string[] {
   ];
 }
 
-function hereLines(
+export function hereLines(
   context: Readonly<Record<string, unknown>>,
   nameOf: (id: string) => string,
 ): string[] {
@@ -2738,7 +2155,7 @@ function hereLines(
   return lines;
 }
 
-function feedLines(context: Readonly<Record<string, unknown>>): string[] {
+export function feedLines(context: Readonly<Record<string, unknown>>): string[] {
   const timeLabel = clockLabel(context);
   const feed = isObject(context.stakesFeed) ? list(context.stakesFeed.items) : [];
   return feed.map((item) => `${timeLabel(item.at, item.atLabel)} ${oneLine(txt(item.text ?? ''))}`);
@@ -2754,7 +2171,7 @@ const isLifeScheduler = (context: Readonly<Record<string, unknown>>): boolean =>
   return scheduler?.version === 'life-scheduler-v1';
 };
 
-function inboxLines(
+export function inboxLines(
   context: Readonly<Record<string, unknown>>,
   nameOf: (id: string) => string,
 ): string[] {
@@ -2809,7 +2226,7 @@ function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[
   return notes.length === 0 ? [] : [`利害提醒：${notes.join('；')}`];
 }
 
-function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
+export function signpostLines(context: Readonly<Record<string, unknown>>): string[] {
   const stakeNotes = stakeSignpostLines(context);
   // Put stake alerts (votes, firm stockouts/sold-out counters) before app counts so tight wake
   // budgets never drop them into `（另有 1 条）` (live-run-12: 70.4% of boss signposts were cut).

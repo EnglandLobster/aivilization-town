@@ -39,7 +39,7 @@ const unitOf = (context: Readonly<Record<string, unknown>>) =>
   isObject(context.units) && typeof context.units.money === 'string' ? context.units.money : '元';
 const place = (value: { readonly id: string; readonly name: string } | null) =>
   value === null ? '路上' : value.name === value.id ? value.id : `${value.name}（${value.id}）`;
-const LIFE_STAGE: Readonly<Record<string, string>> = {
+export const LIFE_STAGE: Readonly<Record<string, string>> = {
   child: '儿童',
   teen: '少年',
   adult: '成年人',
@@ -47,7 +47,7 @@ const LIFE_STAGE: Readonly<Record<string, string>> = {
 };
 
 /** life-course-v2 stages as a resident reads them. */
-const LIFE_COURSE_STAGE: Readonly<Record<string, string>> = {
+export const LIFE_COURSE_STAGE: Readonly<Record<string, string>> = {
   infant: '婴幼儿',
   child: '儿童',
   adolescent: '少年',
@@ -55,7 +55,7 @@ const LIFE_COURSE_STAGE: Readonly<Record<string, string>> = {
   elder: '老年人',
 };
 /** What a minor may do in their own name, said once in who they are (adults: nothing to say). */
-const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
+export const CAPACITY_TEXT: Readonly<Record<string, string | undefined>> = {
   everyday:
     '你还未成年：上学、吃住、出门、和人说话、在柜台买东西、送人东西都可以自己做；签约、找工作、开店、摆柜台卖货、和外地做买卖、借贷、打官司要成年人来做。',
   'everyday-and-work':

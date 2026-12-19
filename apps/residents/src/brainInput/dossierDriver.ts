@@ -47,6 +47,11 @@ import {
 } from '../memory/shadowRecall';
 import { buildStructuredDossierMemory } from '../memory/structuredScene';
 import {
+  attachBriefDeliveryMarks,
+  layoutResidentBrief,
+  RESIDENT_BRIEF_BUDGET,
+} from './residentBrief';
+import {
   associativeRecallModeOf,
   clearAssociativeRecallState,
   planAssociativeRecallForWake,
@@ -403,31 +408,41 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               now: at,
             })
           : undefined;
-      const dossier = memoryV2
-        ? renderDossierV2(
-            renderContext,
-            parts.dossier,
-            structured !== undefined
-              ? { structured }
-              : {
-                  ...(memory === undefined ? {} : { memory }),
-                  ...(memory === undefined
-                    ? {}
-                    : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
-                },
-          )
-        : renderDossier(context, parts.dossier, memoryLines);
-      const wakePart = renderWake(renderContext, parts.wake);
+      // The graph strategy: one four-column layout (each bounded wake opens anew), within the
+      // same cold share the dossier and wake parts had, never over the 2,400-token trial limit.
+      const brief =
+        structured === undefined
+          ? undefined
+          : layoutResidentBrief({
+              context: renderContext,
+              mode: 'opening',
+              structured,
+              ...(preparedGraph?.necessary === undefined
+                ? {}
+                : { necessary: preparedGraph.necessary }),
+              ...(options.task === undefined ? {} : { task: options.task }),
+              limitTokens: Math.min(RESIDENT_BRIEF_BUDGET.totalTokens, parts.dossier + parts.wake),
+            });
+      const dossier =
+        brief !== undefined
+          ? undefined
+          : memoryV2
+            ? renderDossierV2(renderContext, parts.dossier, {
+                ...(memory === undefined ? {} : { memory }),
+                ...(memory === undefined
+                  ? {}
+                  : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
+              })
+            : renderDossier(context, parts.dossier, memoryLines);
+      const wakePart = brief !== undefined ? undefined : renderWake(renderContext, parts.wake);
       const user = [
         ...(facts === undefined ? [] : [facts]),
-        dossier.text,
-        wakePart.text,
-        ...(options.task === undefined ? [] : [options.task]),
+        ...(brief !== undefined ? [brief.text] : [dossier!.text, wakePart!.text]),
+        ...(options.task === undefined || brief !== undefined ? [] : [options.task]),
       ].join('\n\n');
-      const messages: ChatMessage[] = [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ];
+      const userMessage: ChatMessage = { role: 'user', content: user };
+      if (brief !== undefined) attachBriefDeliveryMarks(userMessage, brief);
+      const messages: ChatMessage[] = [{ role: 'system', content: system }, userMessage];
       const requests: number[] = [];
       // What the provider has been sent, and how many of the wake's messages it covers.
       const sent: ChatMessage[] = [];
@@ -672,16 +687,33 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             // Only the system message is pinned and shared; the town's facts lead the user message.
             pinned: 'system-message',
           },
-          dossier: {
-            budget: parts.dossier,
-            estimatedTokens: dossier.tokens,
-            sections: dossier.sections,
-          },
-          wake: {
-            budget: parts.wake,
-            estimatedTokens: wakePart.tokens,
-            sections: wakePart.sections,
-          },
+          ...(brief !== undefined
+            ? {
+                brief: {
+                  version: brief.version,
+                  mode: brief.mode,
+                  tokens: brief.tokens,
+                  limitTokens: brief.limitTokens,
+                  optionalTokens: brief.optionalTokens,
+                  columns: brief.columns,
+                  necessaryTotal: brief.necessaryTotal,
+                  necessaryOverflow: brief.necessaryOverflow,
+                  cutLines: brief.cut.slice(0, 40),
+                  rendered: brief.rendered,
+                },
+              }
+            : {
+                dossier: {
+                  budget: parts.dossier,
+                  estimatedTokens: dossier!.tokens,
+                  sections: dossier!.sections,
+                },
+                wake: {
+                  budget: parts.wake,
+                  estimatedTokens: wakePart!.tokens,
+                  sections: wakePart!.sections,
+                },
+              }),
           // Estimated prompt tokens of each request, after fitting.
           requests,
           usage: { ...usage, townCommands: commands },

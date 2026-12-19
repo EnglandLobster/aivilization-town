@@ -11,6 +11,7 @@
  * boundaries. Dialogue text never creates an agreement: "我想帮他" stays a message, not a contract.
  */
 import type { CaseRemedy } from '@aivilization/agreements';
+import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
 import type { OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
@@ -26,76 +27,13 @@ import {
   type AuthorizedFact,
   type AuthorizedFactRole,
   type AuthorizedFactSource,
-  type NecessaryDecisionType,
   type NecessaryFactCategory,
   type NecessaryFactItem,
   type NecessaryFactsInput,
   type NecessaryFactsResult,
 } from './authorizedFactTypes';
 
-const ALL_CATEGORIES: readonly NecessaryFactCategory[] = [
-  'contract',
-  'unsettled-money',
-  'due-soon',
-  'overdue',
-  'change-or-cancel',
-  'reminder',
-  'pending-response',
-  'authority-permission',
-  'wage-term',
-  'breach-remedy',
-];
-
-const DECISION_CATEGORIES: Readonly<
-  Record<NecessaryDecisionType, readonly NecessaryFactCategory[]>
-> = {
-  签约或约定: [
-    'contract',
-    'pending-response',
-    'due-soon',
-    'overdue',
-    'change-or-cancel',
-    'breach-remedy',
-    'reminder',
-    'authority-permission',
-  ],
-  借入借出: [
-    'unsettled-money',
-    'due-soon',
-    'overdue',
-    'contract',
-    'pending-response',
-    'change-or-cancel',
-    'breach-remedy',
-    'reminder',
-    'authority-permission',
-  ],
-  大额付款转账: [
-    'unsettled-money',
-    'due-soon',
-    'overdue',
-    'contract',
-    'pending-response',
-    'change-or-cancel',
-    'breach-remedy',
-    'reminder',
-    'authority-permission',
-    'wage-term',
-  ],
-  雇人应聘: [
-    'wage-term',
-    'contract',
-    'pending-response',
-    'change-or-cancel',
-    'breach-remedy',
-    'reminder',
-    'authority-permission',
-    'due-soon',
-    'overdue',
-    'unsettled-money',
-  ],
-  普通醒来: ALL_CATEGORIES,
-};
+const DECISION_CATEGORIES = NECESSARY_DECISION_CATEGORIES;
 
 const AGREEMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
   open: '待答复',
@@ -920,7 +858,15 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     const related =
       input.counterpartyId !== undefined &&
       (base.peerId === input.counterpartyId || expanded.includes(input.counterpartyId));
-    return { ...base, counterpartyRelated: related };
+    // Always name the counterparty with their human name when the line does not already carry it,
+    // so both the resident brief and the pre-commit check receipt name a person, not a bare ID.
+    const peerName =
+      base.peerId === undefined ? undefined : displayNameOf(state, manifest, base.peerId);
+    const line =
+      peerName === undefined || peerName === base.peerId || base.line.includes(peerName)
+        ? base.line
+        : `${base.line}（对方：${peerName}（${base.peerId}））`;
+    return { ...base, line, counterpartyRelated: related };
   });
   const filtered = items.filter((item) => {
     if (input.counterpartyId === undefined) return true;

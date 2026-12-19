@@ -789,7 +789,7 @@ function buildObligationItems(state, actorId, now, previousWakeAt) {
     ) {
       const changeTokens = {
         fulfilled: ['已履行', '已结清', '已付', '履行'],
-        discharged: ['免除', '撤销', '裁定'],
+        discharged: ['免除', '撤销', '解除', '裁定'],
         forgiven: ['谅解', '免除'],
         extended: ['展期', '延期', '延长'],
         cancelled: ['取消', '撤销', '撤回'],

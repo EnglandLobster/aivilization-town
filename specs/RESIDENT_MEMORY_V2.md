@@ -455,3 +455,44 @@ tailMessages, keptHeldCalls }`。
   第一阶段仍为影子开关，不替换现行简报/提示词/工具表，不自隐式升级旧镇旧档；旧开关保留旧轨迹
   冷却语义，新拆分策略才使用紧凑状态；`memory-arch-compare` 仅抽样 2 醒/组且为桩模型，不能证明
   真模型反应或自发出现时的质量。
+
+## 13. 记忆架构第二阶段甲线：四栏新简报（2026-12-18）
+
+按 `/tmp/opencode/memory-arch-final.md` §5、§6 与第 7 节第二阶段“甲”实现，挂在
+`resident-experience-graph` 拆分策略下（定义条款仍为 `resident-experience-graph-v1`；第一阶段该开关
+只做影子、没有运行镇开启过，所以不另起条款版本）。开关关着时旧镇、旧档的提示词、简报和工具表逐字节
+不变；旧 `resident-associative-recall`（v27）不变。报告：`/tmp/opencode/memarch-p2-laneA-report.md`。
+
+- **唯一排版入口（根治）**：`apps/residents/src/brainInput/residentBrief.ts` 的
+  `layoutResidentBrief` 只收结构化输入（上下文切片、世界端普通醒来必要事实
+  `necessary-facts-v1`、图的 `StructuredDossierMemory`），返回结构化结果（四栏、每栏 token、
+  可选记忆 token、裁掉了什么及原因、必要项总数与移到 recall 后的条数、给乙线的渲染标记）。首次
+  （`opening`）、接续（`wake`）、二级压缩后（`compacted`）、溢出/坏档/中断后重开（`recovery`）都走
+  它；只有 `opening`/`recovery` 带“上次停在”。旧的先拼文本再按标题白名单回捞（漏掉人生脉络）、
+  当日随手记直取、补最近四条经历、逐醒“【记忆】本次醒来是 E…”说明，新策略一概不再调用。
+- **四栏**：【此刻有关的事实】（时间地点身体钱、工作家里职权、利害账、身份变化、必要事实一项一行）、
+  【我】（身份 ≤150；自述、此刻想起的打算、缺尾时的上次停在合计 ≤150）、【脑子里闪过】（0/1 条，
+  只在眼前之前）、【眼前的人和事】（为什么醒、待回应、听到的话、私信、身边、图选出的人/人生节点/
+  旧事短句、菜单句柄与说明、路牌、任务）。空栏不出；引用里的【】转成〖〗，不能伪造栏目。
+- **预算**：整条动态消息首轮上限 2,400（可配），可选记忆合计 ≤450（我 ≤150，闪过+场景 ≤300），按
+  来源片段键去重。超限时依次让出：闪过 → 场景可选 → 个人可选 → 现场说明 → 事实说明 → 身份尾行 →
+  必要事项整项移到“（还有 N 条必要事项没列全，用 recall 查〔about=记录〕…）” → 带入口的菜单/待回应/
+  私信。`recall about=<记录>` 在图里按原始引用精确命中，测试按提示真的翻到每一条。
+- **结构化场景（根治）**：`buildStructuredDossierMemory` 去掉按上下文双字词的全文 OR 扫描，改为场景
+  路一次查询 + 每位在场/待决/来信者一次按人查询（私人片段）与一次往来计数（只给笔数和 recall 入口）。
+- **共享前缀（根治）**：`RESIDENT_AGENT_SYSTEM_PROMPT_G2_GRAPH`（`resident-agent-prompt-v28-graph`），
+  第一人称，只在这里解释一次四栏、记忆工具与结束醒来；工具表沿用 `RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE`，
+  开关自发不改前缀与工具表。`dossier-v1` 驱动的拆分策略只换用户消息为同一排版结果，前缀不变（限制）。
+- **必要事实读端**：`GET /memory/shadow` 同一状态顺带返回普通醒来必要事实；新增
+  `POST /memory/necessary`（只收 `decisionType` 与可选 `counterpartyId`，按调用者本人），客户端
+  `fetchNecessaryFacts`，供乙线提交前检查复用；决定类型到类别的表移到共享契约
+  `NECESSARY_DECISION_CATEGORIES`，世界端同用一份。
+- **给乙线的标记**：排版结果里的 `rendered.deliveryMarks` 使用共享契约 `necessary-delivery-marks-v1`
+  （`@aivilization/memory`），经 `attachBriefDeliveryMarks`（调用 `attachNecessaryDeliveryMarks`）
+  直接挂到本次发给模型的用户消息对象上；被裁掉半截或移到“还有 N 条，用 recall 查”的项不标，消息复制、
+  改短或下次醒来从磁盘读回时自动失效。全线只留这一个接缝（不再另设 `renderedBrief` 参数）。
+- **量测**：醒来 trace 的 `brief` 字段与压缩 trace 的 `compaction.brief` 记录模式、总 token/上限、
+  各栏 token/行数/可选 token、必要项总数与溢出数、按“栏:类:原因”计的裁剪数与前 40 条裁剪行。
+- **离线对照命令**：`memory-brief-compare --root 档案 --out 醒来.jsonl`（只读、前后指纹校验）逐次醒来
+  重建上下文、授权投影、必要事实与私有图并排版；`scripts/compare-memory-brief.mjs` 用丁线独立枚举器审计
+  新旧两份简报（完整/明示溢出/静默漏项、私信泄露、重复行、人生节点）并分层抽样。

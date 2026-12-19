@@ -152,16 +152,36 @@ const nonNegative = (value: string | undefined, name: string) => {
  */
 export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   config: T,
-  manifest: { readonly enabledG2Features?: readonly string[] },
+  manifest: {
+    readonly enabledG2Features?: readonly string[];
+    readonly toolSet?: string;
+  },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): T {
-  if (config.kind !== 'agent' || config.memory !== undefined) return config;
-  if (env.AIVILIZATION_RESIDENT_MEMORY === 'off') return config;
+  if (config.kind !== 'agent') return config;
+  const resolvedToolSet =
+    config.toolSet !== undefined
+      ? config.toolSet
+      : manifest.toolSet === AI_NATIVE_TOOL_SET
+        ? AI_NATIVE_TOOL_SET
+        : undefined;
+  const needToolSet = config.toolSet === undefined && resolvedToolSet !== undefined;
   const features = manifest.enabledG2Features ?? [];
-  if (features.length === 0) return config;
+  const needMemory =
+    config.memory === undefined &&
+    env.AIVILIZATION_RESIDENT_MEMORY !== 'off' &&
+    features.length > 0;
+  if (!needToolSet && !needMemory) return config;
   return {
     ...config,
-    memory: features.includes('resident-memory-v2') ? 'resident-memory-v2' : 'memory-continuity-v1',
+    ...(needToolSet ? { toolSet: resolvedToolSet } : {}),
+    ...(needMemory
+      ? {
+          memory: features.includes('resident-memory-v2')
+            ? 'resident-memory-v2'
+            : 'memory-continuity-v1',
+        }
+      : {}),
   };
 }
 

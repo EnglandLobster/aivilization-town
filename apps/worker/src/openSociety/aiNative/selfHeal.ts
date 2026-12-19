@@ -408,6 +408,21 @@ function defaultNextForTool(tool: string, reason: string): string {
   if (reason.includes('minor') || reason.includes('infant') || reason.includes('capacity')) {
     return '当前身份暂无此民事行为权限，可先调用 query({topic:"gov"}) 查看自身资格。';
   }
+  if (reason.includes('walk-leg-exceeds-checkpoint-bound')) {
+    return '两地单段步行超过上限（60 分钟）；可以先 go 到中间地点分段前往，或购买/使用电动车与公交。';
+  }
+  if (reason.includes('agent already has job')) {
+    return '你当前已有工作；如需换岗请先调用 business({act:"leave"}) 离职，再加入新企业或应聘公职。';
+  }
+  if (reason.includes('recipient-in-transit')) {
+    return '对方正在路上，当面无法直接开口；可以稍等到达后再说，或改用私信（对方不在身边时 say 会自动走私信）。';
+  }
+  if (reason.includes('unknown-recipe') || reason.includes('recipe-not-of-this-trade')) {
+    return '该配方不属于本企业行业；请先调用 query({topic:"business", scope:"mine"}) 查看本企业当前配方与行业。';
+  }
+  if (reason.includes('already-making')) {
+    return '企业产线已经在生产这个配方了，无需重复设置。';
+  }
   if (
     reason.includes('role') ||
     reason.includes('office') ||

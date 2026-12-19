@@ -220,12 +220,6 @@ export const runCommand: OperatorCommand = {
       brainRouting: values['brain-routing'],
       model: resolved.model,
     });
-    print({
-      ...describeResidentDriver(resolved),
-      ...(resolved.kind === 'opencode' ? { opencode: preflightOpenCode(resolved.executable) } : {}),
-      ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
-      ...(values.mode === 'free' ? { wakeLocality: wakeLocalitySummary(wakeLocality) } : {}),
-    });
     const wakeStepGuardrail =
       values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
     const controller = new AbortController();
@@ -252,6 +246,12 @@ export const runCommand: OperatorCommand = {
     const { runtime, credentials } = opened;
     // A generation-2 town runs with memory-continuity-v1 unless the run says otherwise.
     const config = withTownMemoryDefault(resolved, runtime.manifest);
+    print({
+      ...describeResidentDriver(config),
+      ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
+      ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
+      ...(values.mode === 'free' ? { wakeLocality: wakeLocalitySummary(wakeLocality) } : {}),
+    });
     if (routing !== undefined) {
       if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
         runtime.close();

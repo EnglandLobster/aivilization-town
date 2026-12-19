@@ -184,6 +184,11 @@ export {
 } from './openSociety/ledger/authorizedFacts';
 export { queryNecessaryFacts } from './openSociety/ledger/necessaryFacts';
 export {
+  checkHighRiskAction,
+  classifyHighRiskRequest,
+  largePaymentThreshold,
+} from './openSociety/ledger/highRiskAction';
+export {
   loadReadOnlyOpenSocietyState,
   queryAuthorizedFactDetailReadOnly,
   queryAuthorizedFactsReadOnly,

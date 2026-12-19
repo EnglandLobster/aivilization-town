@@ -22,6 +22,11 @@ import {
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 import type { ResidentMemorySession } from './memory/memorySession';
+import {
+  HighRiskGate,
+  type HighRiskActionCheckLoader,
+  type HighRiskGateStats,
+} from './highRiskGate';
 
 /**
  * One wake of the native resident: completions and tool execution over a message list that
@@ -298,6 +303,13 @@ type WakeInput = {
    * closing prompt; `remember`/`recall` run locally through it and never touch the town.
    */
   readonly memory?: ResidentMemorySession;
+  /**
+   * resident-experience-graph (memory architecture phase 2, lane B): the town's read-only check of
+   * a parsed call before it runs. Present: a guarded action whose counterparty's necessary facts
+   * this request did not render is answered once per wake and person with those facts instead of
+   * running (`highRiskGate.ts`). Absent: every call runs as before, byte for byte.
+   */
+  readonly highRiskCheck?: HighRiskActionCheckLoader;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -334,6 +346,8 @@ export type WakeOutcome = {
   readonly compaction?: 'threshold' | 'hard-limit';
   /** Set when identical failing calls in a row stopped the wake (`end: 'loop-stopped'`). */
   readonly loopStop?: LoopStop;
+  /** With `highRiskCheck`: what the pre-commit check did this wake. */
+  readonly necessaryChecks?: HighRiskGateStats;
 };
 type WakeStep = {
   readonly completeAt: number;
@@ -690,9 +704,12 @@ export async function runResidentAgentWake(
     for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
   const delivered = new Set<string>();
+  const gate =
+    input.highRiskCheck === undefined ? undefined : new HighRiskGate(input.highRiskCheck);
   const complete = async () => {
     const sent = input.fit?.(messages) ?? messages;
     for (const line of deliveredMenuLines(sent)) delivered.add(line);
+    gate?.observeRequest(sent);
     const from = input.now();
     let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
     try {
@@ -783,6 +800,7 @@ export async function runResidentAgentWake(
         break;
       }
       let stop: 'waiting' | 'step-limit' | 'loop-stopped' | undefined;
+      gate?.beginBatch();
       // A reply cut at the output limit may hold truncated arguments or lack its last calls:
       // none of its calls runs, and the step counts against the guardrail like any other.
       if (cut) answerUnrun(calls, NOT_RUN_OUTPUT_LIMIT);
@@ -803,18 +821,36 @@ export async function runResidentAgentWake(
         const cached = successKey === undefined ? undefined : successfulCalls.get(successKey);
         let outcome: ResidentAgentToolOutcome;
         let duplicate = false;
+        let held = false;
         if (cached !== undefined) {
           outcome = duplicateCallOutcome(cached);
           duplicate = true;
         } else {
           answered = undefined;
-          outcome = await executeResidentAgentTool(call, input.connection, noting, {
-            balanceOfPayments: input.balanceOfPayments === true,
-            ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
-            ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
-            ...(input.memory === undefined ? {} : { memory: input.memory }),
-          });
-          if (successKey !== undefined && outcome.ok) successfulCalls.set(successKey, outcome);
+          outcome = await executeResidentAgentTool(
+            call,
+            input.connection,
+            gate === undefined ? noting : gate.invokeFor(noting),
+            {
+              balanceOfPayments: input.balanceOfPayments === true,
+              ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
+              ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
+              ...(input.memory === undefined ? {} : { memory: input.memory }),
+            },
+          );
+          const hold = gate?.takeHold();
+          if (hold !== undefined) {
+            // Not run: the town saw nothing; earlier receipts of this batch may grow.
+            held = true;
+            const settled = gate!.settle(hold, messages.length);
+            outcome = { ok: false, content: settled.content };
+            for (const { index, content } of settled.amend) {
+              messages[index] = { ...messages[index]!, content };
+              const trace = tools.get(index);
+              if (trace !== undefined) tools.set(index, { ...trace, output: content });
+            }
+          } else if (successKey !== undefined && outcome.ok)
+            successfulCalls.set(successKey, outcome);
         }
         if (outcome.capability !== undefined && !duplicate) commands++;
         tools.set(messages.length, {
@@ -854,7 +890,7 @@ export async function runResidentAgentWake(
         append({ role: 'tool', toolCallId: call.id, content: callContent });
         const budgetRefusal = errorOf(outcome.content) === 'turn-budget-exhausted';
         if (outcome.ok) lastLoopFailure = undefined;
-        else if (!budgetRefusal) {
+        else if (!budgetRefusal && !held) {
           const signature = `${call.name}\u0000${canonicalArguments(call.arguments)}`;
           const attempts =
             lastLoopFailure?.signature === signature ? lastLoopFailure.attempts + 1 : 1;
@@ -1012,5 +1048,6 @@ export async function runResidentAgentWake(
     ...(closingAt === undefined ? {} : { closingAt }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(loopStop === undefined ? {} : { loopStop }),
+    ...(gate === undefined ? {} : { necessaryChecks: { ...gate.stats } }),
   };
 }

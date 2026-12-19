@@ -348,6 +348,45 @@ export async function startResidentServer(
           respond(response, 200, { detail: detail ?? null });
           return;
         }
+        // Phase-2 pre-commit check (lane B): the caller's own call, resolved read-only, and the
+        // necessary facts about whom it binds them to. Nothing is written or run.
+        if (request.method === 'POST' && url.pathname === '/memory/action-check') {
+          const value = await body(request);
+          if (
+            Object.keys(value).some(
+              (key) => !['name', 'arguments', 'seenLines', 'dailyIncomeCents'].includes(key),
+            )
+          )
+            throw new Error('unknown-request-field');
+          const name = string(value.name);
+          const args = value.arguments;
+          if (args === null || typeof args !== 'object' || Array.isArray(args))
+            throw new HttpRequestError(400, 'invalid-arguments');
+          const seenLines = value.seenLines;
+          if (
+            seenLines !== undefined &&
+            (!Array.isArray(seenLines) || seenLines.some((line) => typeof line !== 'string'))
+          )
+            throw new HttpRequestError(400, 'invalid-seen-lines');
+          const income = value.dailyIncomeCents;
+          if (income !== undefined && (typeof income !== 'number' || !Number.isFinite(income)))
+            throw new HttpRequestError(400, 'invalid-daily-income');
+          respond(
+            response,
+            200,
+            runtime.highRiskActionCheck(
+              actor,
+              {
+                name,
+                arguments: args as Record<string, unknown>,
+                requestId: 'memory-action-check',
+                ...(seenLines === undefined ? {} : { seenLines: seenLines as string[] }),
+              },
+              income === undefined ? {} : { residentDailyIncomeCents: income },
+            ),
+          );
+          return;
+        }
         if (request.method === 'GET' && url.pathname === '/context') {
           respond(response, 200, runtime.context(actor));
           return;

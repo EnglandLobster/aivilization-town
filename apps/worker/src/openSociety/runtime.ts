@@ -286,6 +286,8 @@ import {
 } from './journal';
 import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
+import { checkHighRiskAction } from './ledger/highRiskAction';
+import { HIGH_RISK_ACTION_CHECK_VERSION, type HighRiskActionCheck } from '@aivilization/memory';
 import { executeScheduleTool } from './scheduleTools';
 import { HOUSEHOLD_TOOLS_BY_NAME_V1, executeHouseholdTool } from './household/householdTools';
 import type { HouseholdEvent } from './household/householdTypes';
@@ -1559,6 +1561,138 @@ export class OpenSocietyRuntime {
   runInCommitGroup<T>(work: () => T): T {
     return this.journal.runInCommitGroup(work);
   }
+  /**
+   * The request a call actually runs as: a `city.act` app act, a `do(handle)` menu line and the
+   * gen2 routings rewritten to the capability they name, with readable times in simulated
+   * milliseconds. `observe` remembers the menu terms the resolution saw (the real invoke); the
+   * pre-commit necessary-facts check resolves with it off and changes nothing.
+   */
+  private resolveInvokeRequest(
+    actorId: string,
+    request: OpenToolRequest,
+    observe: boolean,
+  ):
+    | {
+        readonly request: OpenToolRequest;
+        readonly viaDo: boolean;
+        readonly doApp: string | undefined;
+        readonly doRouting:
+          | {
+              readonly label: string;
+              readonly source: string;
+              readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
+            }
+          | undefined;
+      }
+    | { readonly failure: OpenToolResult } {
+    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it. Gate `city.act`
+    // before rewriting or the idempotency lookup, then rewrite an enabled act before the request is
+    // fingerprinted, journalled or dispatched, so the app path and the old path produce the same
+    // entry, world events and resulting state.
+    if (request.name === 'city.act' && this.state.cityLedgers === undefined)
+      return { failure: this.failure('city-ledgers-not-enabled') };
+    const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
+    if (routed !== undefined && 'error' in routed) return { failure: this.failure(routed.error) };
+    if (routed !== undefined) request = routed.request;
+    // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
+    // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
+    const viaDo = request.name === 'affordances.do';
+    const deliveredLines = viaDo ? request.seenLines : undefined;
+    const doAppArg =
+      viaDo && typeof request.arguments.app === 'string' ? request.arguments.app : undefined;
+    let doApp = doAppArg;
+    let doRouting:
+      | {
+          readonly label: string;
+          readonly source: string;
+          readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
+        }
+      | undefined;
+    if (viaDo) {
+      if (this.state.affordanceMenu === undefined)
+        return { failure: this.failure('affordances-not-enabled') };
+      try {
+        const routedDo = routeAffordanceDo({
+          state: this.state,
+          manifest: this.manifest,
+          definition: this.townDefinition,
+          policies: this.policies(),
+          actorId,
+          request,
+          seenTerms:
+            deliveredLines === undefined
+              ? observe
+                ? this.seenTermsFor(actorId)
+                : new Map(this.seenTermsByActor.get(actorId))
+              : this.seenTermsFromLines(actorId, deliveredLines),
+          ...(observe
+            ? { observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines) }
+            : {}),
+        });
+        request = routedDo.request;
+        doApp = routedDo.menuApp ?? doAppArg;
+        doRouting = {
+          label: routedDo.label,
+          source:
+            routedDo.request.name === 'feature.invoke' &&
+            typeof routedDo.request.arguments.operation === 'string'
+              ? `feature:${routedDo.request.arguments.operation}`
+              : routedDo.request.name,
+          ...(routedDo.priceChanged === undefined ? {} : { priceChanged: routedDo.priceChanged }),
+        };
+      } catch (error) {
+        if (!(error instanceof ToolRefusal)) throw error;
+        return {
+          failure: {
+            ...this.failure(error.reason),
+            ...(error.data === undefined ? {} : { data: this.humanized(error.data) }),
+          },
+        };
+      }
+    }
+    // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
+    request = routeGen2Request(this.state, actorId, request);
+    // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
+    if (g2Enabled(this.manifest, 'human-units-v1'))
+      request = {
+        ...request,
+        arguments: readableInputs(
+          request.arguments,
+          this.state.world.clock.now,
+          dayLengthOf(this.policies()),
+        ),
+      };
+    return { request, viaDo, doApp, doRouting };
+  }
+  /**
+   * Memory architecture phase 2 (lane B): the read-only pre-commit check of one call. The call is
+   * resolved exactly as `invoke` resolves it (menu handle, app act, gen2 routing) but nothing is
+   * remembered, journalled or run; a call that does not resolve is not checked (it is refused by
+   * `invoke` itself). See `ledger/highRiskAction.ts`.
+   */
+  highRiskActionCheck(
+    actorId: string,
+    request: OpenToolRequest,
+    options: { readonly residentDailyIncomeCents?: number } = {},
+  ): HighRiskActionCheck {
+    this.requireResident(actorId);
+    const resolved = this.resolveInvokeRequest(actorId, request, false);
+    if ('failure' in resolved)
+      return {
+        version: HIGH_RISK_ACTION_CHECK_VERSION,
+        skipped: 'not-resolvable',
+        counterparties: [],
+      };
+    return checkHighRiskAction({
+      state: this.state,
+      manifest: this.manifest,
+      actorId,
+      request: resolved.request,
+      ...(options.residentDailyIncomeCents === undefined
+        ? {}
+        : { residentDailyIncomeCents: options.residentDailyIncomeCents }),
+    });
+  }
   invoke(
     actorId: string,
     request: OpenToolRequest,
@@ -1585,76 +1719,10 @@ export class OpenSocietyRuntime {
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
       return this.failure('historical-request-id');
-    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it. Gate `city.act`
-    // before rewriting or the idempotency lookup, then rewrite an enabled act before the request is
-    // fingerprinted, journalled or dispatched, so the app path and the old path produce the same
-    // entry, world events and resulting state.
-    if (request.name === 'city.act' && this.state.cityLedgers === undefined)
-      return this.failure('city-ledgers-not-enabled');
-    const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
-    if (routed !== undefined && 'error' in routed) return this.failure(routed.error);
-    if (routed !== undefined) request = routed.request;
-    // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
-    // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
-    const viaDo = request.name === 'affordances.do';
-    const deliveredLines = viaDo ? request.seenLines : undefined;
-    const doAppArg =
-      viaDo && typeof request.arguments.app === 'string' ? request.arguments.app : undefined;
-    let doApp = doAppArg;
-    let doRouting:
-      | {
-          readonly label: string;
-          readonly source: string;
-          readonly priceChanged?: { readonly fromCents?: number; readonly toCents: number };
-        }
-      | undefined;
-    if (viaDo) {
-      if (this.state.affordanceMenu === undefined) return this.failure('affordances-not-enabled');
-      try {
-        const routedDo = routeAffordanceDo({
-          state: this.state,
-          manifest: this.manifest,
-          definition: this.townDefinition,
-          policies: this.policies(),
-          actorId,
-          request,
-          seenTerms:
-            deliveredLines === undefined
-              ? this.seenTermsFor(actorId)
-              : this.seenTermsFromLines(actorId, deliveredLines),
-          observeMenu: (items, lines) => this.rememberMenuTerms(actorId, items, lines),
-        });
-        request = routedDo.request;
-        doApp = routedDo.menuApp ?? doAppArg;
-        doRouting = {
-          label: routedDo.label,
-          source:
-            routedDo.request.name === 'feature.invoke' &&
-            typeof routedDo.request.arguments.operation === 'string'
-              ? `feature:${routedDo.request.arguments.operation}`
-              : routedDo.request.name,
-          ...(routedDo.priceChanged === undefined ? {} : { priceChanged: routedDo.priceChanged }),
-        };
-      } catch (error) {
-        if (!(error instanceof ToolRefusal)) throw error;
-        return {
-          ...this.failure(error.reason),
-          ...(error.data === undefined ? {} : { data: this.humanized(error.data) }),
-        };
-      }
-    }
-    // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
-    request = routeGen2Request(this.state, actorId, request);
-    // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
-    if (g2Enabled(this.manifest, 'human-units-v1'))
-      request = {
-        ...request,
-        arguments: readableInputs(
-          request.arguments,
-          this.state.world.clock.now,
-          dayLengthOf(this.policies()),
-        ),
-      };
+    const resolved = this.resolveInvokeRequest(actorId, request, true);
+    if ('failure' in resolved) return resolved.failure;
+    request = resolved.request;
+    const { viaDo, doApp, doRouting } = resolved;
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
     if (cached !== undefined) {

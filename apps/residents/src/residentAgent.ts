@@ -39,6 +39,7 @@ import {
   type LoadMemoryShadowProjection,
 } from './memory/shadowRecall';
 import {
+  dailyIncomeOf,
   LARGE_TIER_MEMORY_BUDGET,
   RESIDENT_MEMORY_V2_VERSION,
   type MemoryBudget,
@@ -54,6 +55,8 @@ import {
   statusHeader,
 } from './residentAgentBrief';
 import type { ResidentAgentInvoke } from './residentAgentTools';
+import { fetchHighRiskActionCheck } from './highRiskGate';
+import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   DEFAULT_TOOL_SOFT_COMPACT_CHARS,
   estimateRequestTokens,
@@ -231,6 +234,8 @@ export type ResidentAgentDriverOptions = {
   readonly loadMemoryShadowProjection?: LoadMemoryShadowProjection;
   /** Phase-1 memory shadow: resolves one authorised detail (POST /memory/shadow-detail). */
   readonly loadMemoryShadowDetail?: LoadMemoryShadowDetail;
+  /** Phase-2 pre-commit check of one call (POST /memory/action-check) unless a test replaces it. */
+  readonly loadHighRiskActionCheck?: typeof fetchHighRiskActionCheck;
   /**
    * Reasoning text (`reasoningContent`) of a finished wake: `keep` (default) saves it in the
    * conversation, so later wakes send it back; `drop` leaves it out of the saved conversation
@@ -815,6 +820,21 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             tools: toolsStatic,
             ...(toolSet === undefined ? {} : { toolSet }),
             ...(memorySession === undefined ? {} : { memory: memorySession }),
+            // resident-experience-graph: the narrow pre-commit supply of a counterparty's
+            // necessary facts (phase 2, lane B). Large means at least one day of the resident's
+            // own income when the context states it; the town falls back to configured wages.
+            ...(splitGraphOn
+              ? {
+                  highRiskCheck: (request: OpenToolRequest) => {
+                    const income = dailyIncomeOf(context);
+                    return (options.loadHighRiskActionCheck ?? fetchHighRiskActionCheck)(
+                      options.connection,
+                      request,
+                      income === undefined ? undefined : Math.round(income * 100),
+                    );
+                  },
+                }
+              : {}),
             ...(compactionPrompt === undefined ? {} : { closingPrompt: compactionPrompt }),
             // Level 1: only when a request reaches the soft-compaction watermark, older bulky
             // tool results are shortened in place, oldest first, in ONE batch down to the low

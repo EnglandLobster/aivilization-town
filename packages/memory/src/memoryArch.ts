@@ -581,3 +581,112 @@ export function permissionScopeKey(scope: FactPermissionScope): string {
 export function authorizedFactRef(fact: Pick<AuthorizedFact, 'source'>): string {
   return fact.source.originalRef;
 }
+
+// ---------------------------------------------------------------------------------------------
+// 5. Phase-2 exchange between the layout (lane A) and the pre-commit check (lane B).
+// ---------------------------------------------------------------------------------------------
+
+/** The decisions the pre-commit check guards (design §4 "仅在漏掉对手时补一次"). */
+export type HighRiskDecisionType = Exclude<NecessaryDecisionType, '普通醒来'>;
+
+export const NECESSARY_DELIVERY_MARKS_VERSION = 'necessary-delivery-marks-v1' as const;
+
+/**
+ * One counterparty whose necessary facts were rendered IN FULL in one message of the current
+ * request, for these decision types. A name, a roster line, a directory entry or a line cut by the
+ * budget is not a mark; an item moved to details ("还有 N 条，用 recall 查…") is not delivered
+ * either. `普通醒来` means every category of the necessary query for that counterparty was
+ * rendered, so it covers each high-risk decision type (its categories are a superset).
+ */
+export type NecessaryDeliveryMark = {
+  readonly counterpartyId: string;
+  readonly decisionTypes: readonly NecessaryDecisionType[];
+};
+
+/** The marks one rendered message carries; the layout returns them with its structured result. */
+export type NecessaryDeliveryMarks = {
+  readonly version: typeof NECESSARY_DELIVERY_MARKS_VERSION;
+  readonly marks: readonly NecessaryDeliveryMark[];
+};
+
+type MarkedMessage = { readonly content?: unknown };
+const deliveryMarks = new WeakMap<
+  object,
+  { readonly content: unknown; readonly marks: NecessaryDeliveryMarks }
+>();
+
+/**
+ * Binds marks to the exact message object the layout built for this wake. They hold only while
+ * that same object is sent with the same content: a fitted or compacted copy, a message read back
+ * from disk in a later wake, or one whose content was shortened in place carries none. No
+ * delivery history is kept anywhere else.
+ */
+export function attachNecessaryDeliveryMarks(
+  message: MarkedMessage,
+  marks: NecessaryDeliveryMarks,
+): void {
+  deliveryMarks.set(message, { content: message.content, marks });
+}
+
+/** The marks of one message of the current request, when it is the unchanged marked object. */
+export function necessaryDeliveryMarksOf(
+  message: MarkedMessage,
+): NecessaryDeliveryMarks | undefined {
+  const entry = deliveryMarks.get(message);
+  return entry !== undefined && entry.content === message.content ? entry.marks : undefined;
+}
+
+/** Whether the marks say this counterparty's necessary facts for this decision were rendered. */
+export function necessaryDeliveryCovers(
+  marks: readonly NecessaryDeliveryMark[],
+  counterpartyId: string,
+  decisionType: HighRiskDecisionType,
+): boolean {
+  return marks.some(
+    (mark) =>
+      mark.counterpartyId === counterpartyId &&
+      (mark.decisionTypes.includes(decisionType) || mark.decisionTypes.includes('普通醒来')),
+  );
+}
+
+export const HIGH_RISK_ACTION_CHECK_VERSION = 'high-risk-action-check-v1' as const;
+
+/** How the large-payment threshold was chosen (a trial parameter; never a trading rule). */
+export type LargePaymentThresholdSource =
+  | 'resident-daily-income'
+  | 'occupation-base-wage'
+  | 'town-base-wage-median';
+
+/**
+ * The world's read-only answer for one resolved action before it runs: what the action is (after
+ * the town resolved menu handles, app acts and nested `feature.invoke` operations), whom it binds
+ * the resident to, and the necessary facts about each of those counterparties. Nothing is
+ * written. `action` absent: not a guarded action (browsing, ordinary shopping, a small payment,
+ * fulfilling an existing obligation), or `skipped` says why it is not checked.
+ */
+export type HighRiskActionCheck = {
+  readonly version: typeof HIGH_RISK_ACTION_CHECK_VERSION;
+  readonly action?: {
+    readonly decisionType: HighRiskDecisionType;
+    /** The resolved capability, or `feature:<operation>`. */
+    readonly capability: string;
+    readonly counterpartyIds: readonly string[];
+    readonly amountCents?: number;
+  };
+  readonly skipped?:
+    | 'not-resolvable'
+    | 'authority-refused'
+    | 'no-counterparty'
+    | 'below-large-threshold'
+    | 'large-threshold-config-gap';
+  readonly threshold?: {
+    readonly cents: number;
+    readonly source: LargePaymentThresholdSource;
+  };
+  /** One entry per counterparty of `action`, viewer-scoped like every necessary query. */
+  readonly counterparties: readonly {
+    readonly counterpartyId: string;
+    readonly name: string;
+    readonly facts: NecessaryFactsResult;
+  }[];
+};

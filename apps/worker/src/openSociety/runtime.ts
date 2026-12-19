@@ -311,7 +311,26 @@ import {
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
 import { advanceW4Cadences } from './w4Cadences';
-import { advanceDomainCadences } from './cadences/registry';
+import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './cadences/registry';
+import {
+  ENTERPRISE_OPERATING_POLICY_VERSION,
+  type EnterpriseOperatingPolicy,
+  type EnterpriseSkuPolicy,
+} from '@aivilization/enterprise';
+import { asAgentId } from '@aivilization/sim-core';
+import {
+  DEFAULT_MIN_FLOOR_AREA_SQM,
+  handleSetEnterpriseOperatingPolicyCommand,
+  handleTurnkeyConstructionStart,
+  industryUseSpaceConfigOf,
+  w3PropertyStateOf,
+} from '@aivilization/world';
+import {
+  currentPortDepthUsage,
+  outsidePortV3SeedOf,
+  outsidePortV3TermsOf,
+} from './outsidePortV3Commands';
+import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
 import {
   isRegisteredFeatureOperation,
   runRegisteredFeatureOperation,
@@ -736,7 +755,215 @@ export class OpenSocietyRuntime {
   }
   private readonly aiNativeToolSet: boolean;
   private aiNativeHooks(): AiNativeHooks {
-    return {};
+    return {
+      onSetEnterprisePolicy: ({ state, actorId, enterpriseId, rawPolicy, requestId }) => {
+        const skusInput =
+          rawPolicy.skus !== null &&
+          typeof rawPolicy.skus === 'object' &&
+          !Array.isArray(rawPolicy.skus)
+            ? (rawPolicy.skus as Readonly<Record<string, unknown>>)
+            : {};
+        const skus: Record<string, EnterpriseSkuPolicy> = {};
+        for (const [commodity, entry] of Object.entries(skusInput)) {
+          if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+          const rec = entry as Readonly<Record<string, unknown>>;
+          const retailPriceCents =
+            rec.retailPriceYuan === undefined ? undefined : yuanToCents(rec.retailPriceYuan);
+          const maxBuyPriceCents =
+            rec.maxBuyPriceYuan === undefined ? undefined : yuanToCents(rec.maxBuyPriceYuan);
+          const targetShelf =
+            typeof rec.targetShelf === 'number' && Number.isFinite(rec.targetShelf)
+              ? Math.max(0, Math.floor(rec.targetShelf))
+              : undefined;
+          const targetStock =
+            typeof rec.targetStock === 'number' && Number.isFinite(rec.targetStock)
+              ? Math.max(0, Math.floor(rec.targetStock))
+              : undefined;
+          skus[commodity] = {
+            commodity,
+            ...(retailPriceCents === undefined ? {} : { retailPriceCents }),
+            ...(targetShelf === undefined ? {} : { targetShelf }),
+            ...(targetStock === undefined ? {} : { targetStock }),
+            ...(maxBuyPriceCents === undefined ? {} : { maxBuyPriceCents }),
+          };
+        }
+        const cashReserveCents =
+          rawPolicy.cashReserveYuan === undefined
+            ? 0
+            : (yuanToCents(rawPolicy.cashReserveYuan, { allowZero: true }) ?? 0);
+        const policy: EnterpriseOperatingPolicy = {
+          version: ENTERPRISE_OPERATING_POLICY_VERSION,
+          updatedAt: state.world.clock.now,
+          updatedBy: asAgentId(actorId),
+          cashReserveCents,
+          autoRestock: rawPolicy.autoRestock !== false,
+          preferLocal: rawPolicy.preferLocal !== false,
+          skus,
+        };
+        const handled = handleSetEnterpriseOperatingPolicyCommand({
+          projection: state.world,
+          enterpriseId,
+          actorId,
+          policy,
+          simulationId: this.manifest.simulationId,
+          requestId,
+          nextSequence: state.worldSequence + 1,
+          at: state.world.clock.now,
+        });
+        if (!handled.accepted) {
+          return enrichRefusal('business', handled.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.business.set_policy',
+          { worldEvents: [handled.event] },
+          {
+            enterpriseId,
+            policy: handled.policy,
+            clampedSkus: handled.clampedSkus,
+          },
+        );
+        return aiOk(
+          'business',
+          {
+            enterpriseId,
+            autoRestock: handled.policy.autoRestock,
+            preferLocal: handled.policy.preferLocal,
+            cashReserveYuan: centsToYuan(handled.policy.cashReserveCents),
+            clampedSkus: handled.clampedSkus,
+          },
+          [
+            `已更新企业 ${enterpriseId} 声明式经营策略（自动补货：${handled.policy.autoRestock ? '开' : '关'}）`,
+            ...(handled.clampedSkus.length > 0
+              ? [`国营限价已自动夹紧：${handled.clampedSkus.join('、')}`]
+              : []),
+          ],
+        );
+      },
+      onTurnkeyBuild: ({
+        state,
+        actorId,
+        parcelId,
+        areaSqm,
+        spec,
+        use,
+        maxBudgetCents,
+        requestId,
+      }) => {
+        const law = this.townDefinition.w2?.builtStock;
+        if (law === undefined) {
+          return aiErr(
+            'built-stock-not-enabled',
+            '本镇未启用建筑与建材法规则，无法包工包料建房。',
+            '调用 query({topic:"property"}) 查看本镇可用不动产操作。',
+          );
+        }
+        const permitTerms = this.townDefinition.w3?.permits;
+        const minArea =
+          (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ??
+          DEFAULT_MIN_FLOOR_AREA_SQM;
+        const requestedArea = areaSqm ?? minArea;
+        const propState = w3PropertyStateOf(state.world);
+        const usedPermits = propState.construction?.usedPermits ?? {};
+        const permit = Object.values(propState.permits ?? {}).find(
+          (entry) =>
+            entry.parcelId === parcelId &&
+            entry.applicantId === actorId &&
+            entry.status === 'granted' &&
+            usedPermits[entry.permitId] === undefined,
+        );
+        const resolvedSpecId = spec ?? law.specs[0]?.specId;
+        if (resolvedSpecId === undefined) {
+          return aiErr(
+            'spec-not-found',
+            '本镇没有可用的建筑规格。',
+            '调用 query({topic:"property"}) 查看地块与许可信息。',
+          );
+        }
+        const floorUse =
+          use === 'commercial' || use === 'industrial' || use === 'residential'
+            ? use
+            : use === 'civic'
+              ? 'public'
+              : permit?.use === 'commercial'
+                ? 'commercial'
+                : 'residential';
+        const processId = `turnkey:${requestId}`;
+        const buildingId = `bldg:${parcelId}:${state.worldSequence + 1}`;
+        const portTerms = outsidePortV3TermsOf(this.manifest);
+        const extPolicy =
+          state.world.townSafeguards?.policy.externalTrade ??
+          this.townDefinition.economy.externalTrade;
+        const handled = handleTurnkeyConstructionStart({
+          projection: state.world,
+          law,
+          ...(permitTerms === undefined ? {} : { permitTerms }),
+          ...(permit === undefined ? {} : { permitId: permit.permitId }),
+          processId,
+          parcelId,
+          buildingId,
+          builderId: actorId,
+          specId: resolvedSpecId,
+          ...(industryUseSpaceConfigOf(this.townDefinition.industry) === undefined
+            ? {}
+            : { useSpace: industryUseSpaceConfigOf(this.townDefinition.industry)! }),
+          floors: [{ level: 1, areaM2: requestedArea, use: floorUse }],
+          minFloorAreaSqm: minArea,
+          maxBudgetCents,
+          preferLocal: true,
+          ...(portTerms === undefined
+            ? {}
+            : {
+                portTerms,
+                portSeed: outsidePortV3SeedOf(this.manifest),
+                portUsage: currentPortDepthUsage(state),
+              }),
+          ...(extPolicy === undefined ? {} : { externalTradePolicy: extPolicy }),
+          laborTier: 'ordinary',
+          laborMs: 3_600_000,
+          durationMs: 86_400_000,
+          at: state.world.clock.now,
+          nextSequence: state.worldSequence + 1,
+          simulationId: this.manifest.simulationId,
+          requestId,
+        });
+        if (!handled.accepted) {
+          const nextHint = handled.reason.includes('permit')
+            ? `先调用 property({act:"permit_apply", parcelId:"${parcelId}", use:"${floorUse}", areaSqm:${requestedArea}}) 申请开发许可，获批后再开工。`
+            : handled.reason.includes('parcel-not-held') ||
+                handled.reason.includes('builder-not-holder')
+              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query({topic:"property"}) 查看可用地块，或通过 property({act:"land_grant", parcelId:"${parcelId}", to:"${actorId}"}) 取得使用权后再开工。`
+              : handled.reason.includes('over-budget')
+                ? `请提高 maxBudgetYuan 或缩小 areaSqm（最小 ${minArea}㎡），或先调用 query({topic:"market"}) 查看建材报价。`
+                : undefined;
+          return enrichRefusal('property', handled.reason, handled.detail, {
+            ...(nextHint === undefined ? {} : { nextHint }),
+          });
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.property.turnkey_build',
+          { worldEvents: [...handled.events] },
+          handled.data,
+        );
+        return aiOk(
+          'property',
+          {
+            processId: handled.data.processId,
+            buildingId: handled.data.buildingId,
+            localSpendYuan: centsToYuan(handled.data.localSpendCents),
+            importSpendYuan: centsToYuan(handled.data.importSpendCents),
+            totalSpendYuan: centsToYuan(handled.data.totalSpendCents),
+            materials: handled.data.materials,
+          },
+          [
+            `包工包料开工 ${requestedArea}㎡（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
+          ],
+        );
+      },
+    };
   }
   constructor(
     rootDir: string,
@@ -3023,6 +3250,16 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
       });
       if (domainCadenceEffects !== undefined) appendEffects(domainCadenceEffects);
+      // Circuit A (enterprise-policy-v1): unified 6-hour auto-restock & shelf cadence for both
+      // private enterprises and state-owned utilities. No-op when neither exists.
+      const restockCadenceEffects = advanceEnterpriseRestockCadences({
+        state: working,
+        manifest: this.manifest,
+        requestId,
+        from: stepFrom,
+        now: working.world.clock.now,
+      });
+      if (restockCadenceEffects !== undefined) appendEffects(restockCadenceEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];

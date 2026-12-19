@@ -1078,6 +1078,7 @@ export function createOpenSocietyManifest(input: {
   };
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
+    world = withStateOwnedOperatingPolicies(world, world.clock.now);
   }
   if (definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined) {
     const rules = definition.gen2.townRules;
@@ -2215,6 +2216,7 @@ import {
   publicReliefWorldPolicies,
   writeLeisureState,
   writeStateOwnedState,
+  withStateOwnedOperatingPolicies,
   writeTownRulesState,
   type TownRuleValue,
 } from '@aivilization/world';

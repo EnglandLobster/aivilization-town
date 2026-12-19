@@ -1,4 +1,10 @@
-import { firmRecipeUnitsInStock, overlayWrittenKeys, type FirmRecipe } from '@aivilization/world';
+import {
+  enterpriseRestockAlertKey,
+  firmRecipeUnitsInStock,
+  overlayWrittenKeys,
+  type EnterpriseAutoRestockAlertedPayload,
+  type FirmRecipe,
+} from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
@@ -503,6 +509,44 @@ const firmStockoutSource: InterruptSource = {
  * `self-condition` when it lands; a later policy version appends a new array rather than changing
  * this one.
  */
+/**
+ * `enterprise-restock-alert`: wakes the enterprise owner/manager when Circuit A's 6-hour
+ * auto-restock cadence hits an actionable exception (shortage, price above cap, cash reserve,
+ * port quota exhausted, or regulated price-band clamp). Deduplicated per day/firm/good/reason.
+ */
+const enterpriseRestockAlertSource: InterruptSource = {
+  type: 'firm-stockout',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    const out = [];
+    const seen = new Set<string>();
+    for (const event of input.effects.worldEvents ?? []) {
+      if ((event as { readonly type: string }).type !== 'EnterpriseAutoRestockAlerted') continue;
+      const p = (event as unknown as { readonly payload: EnterpriseAutoRestockAlertedPayload })
+        .payload;
+      const key = enterpriseRestockAlertKey(p);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const firm =
+        input.after?.world.enterprises[p.enterpriseId] ??
+        input.state.world.enterprises[p.enterpriseId];
+      if (firm === undefined) continue;
+      const ownerId = firm.ownerAgentId;
+      if (input.state.residents[ownerId] === undefined) continue;
+      out.push(
+        detected(
+          ownerId,
+          input.at,
+          `restock:${key}`,
+          `企业「${firm.name}」自动补货告警（${p.commodity}）：${p.reason}，缺口 ${p.neededQty}。`,
+          [p.enterpriseId, p.commodity],
+        ),
+      );
+    }
+    return out;
+  },
+};
+
 const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
   wageUnpaidSource,
@@ -513,6 +557,7 @@ const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   selfConditionInterruptSource,
   governanceVoteDueSource,
   firmStockoutSource,
+  enterpriseRestockAlertSource,
 ];
 
 /**

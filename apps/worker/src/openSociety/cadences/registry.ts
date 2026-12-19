@@ -15,6 +15,10 @@ import type { W5FeatureKey } from '../featureRegistry';
 import { liveCadencesEnabled } from '../w3Cadences';
 import { advanceTradeCadences, TRADE_CADENCE_ENTRIES } from '../trade/cadenceEntries';
 import { advanceMigrationCadences, MIGRATION_CADENCE_ENTRIES } from '../migration/cadenceEntries';
+export {
+  advanceEnterpriseRestockCadences,
+  RESTOCK_CADENCE_INTERVAL_MS,
+} from '../enterprise/restockCadence';
 
 export type DomainCadenceEntry = {
   readonly id: string;

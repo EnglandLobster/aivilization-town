@@ -769,16 +769,15 @@ export function advanceFiscalCadences(input: {
       }
     }
 
-    // 2.5 Daily state-owned public-utility fiscal loss backstop & supply continuity.
+    // 2.5 Daily state-owned public-utility fiscal loss backstop (`treasury -> enterprise`).
+    //     Supply continuity, auto-restock, counter reopening, and `[minPrice, maxPrice]` price
+    //     clamping now run solely through the unified 6-hour `runEnterpriseAutoRestock` cadence.
     const stateOwned = stateOwnedOn ? readStateOwnedState(world) : undefined;
     if (stateOwned !== undefined) {
       const enterpriseIds = Object.keys(stateOwned.enterprises).sort((a, b) =>
         a.localeCompare(b, 'en'),
       );
       for (const enterpriseId of enterpriseIds) {
-        // (a) Fiscal loss-coverage transfer from town treasury up to governed dailySubsidyCap
-        //     and cashFloor (real domestic transfer, moneySupply delta === 0; partial with
-        //     recorded shortfall when treasury is short).
         const subsidy = planStateOwnedDailySubsidy({
           projection: world,
           enterpriseId,
@@ -792,162 +791,6 @@ export function advanceFiscalCadences(input: {
             boundary,
             `so-subsidy:${dayIndex}:${enterpriseId}`,
           );
-        }
-
-        // (b) Continuity of supply: guarantee the regulated utility commodity never runs dry
-        //     on the town counter (buying deficit from external grid/network when affordable,
-        //     then restocking/reopening the enterprise's counter within [minPrice, maxPrice]).
-        const record = readStateOwnedState(world)?.enterprises[enterpriseId];
-        const enterprise = world.enterprises[enterpriseId];
-        if (
-          record === undefined ||
-          enterprise === undefined ||
-          enterprise.status === 'closed' ||
-          record.minShelfTarget <= 0
-        )
-          continue;
-
-        const findActiveCounter = (projection: WorldProjection) =>
-          Object.values(projection.residentCommerce?.offers ?? {})
-            .filter(
-              (offer) =>
-                offer.active &&
-                offer.counter === true &&
-                offer.sellerAccount?.kind === 'enterprise' &&
-                offer.sellerAccount.id === enterpriseId &&
-                offer.commodity === record.commodity,
-            )
-            .sort((a, b) => a.id.localeCompare(b.id, 'en'))[0];
-
-        const counterBefore = findActiveCounter(world);
-        const shelfBefore = counterBefore?.shelf ?? 0;
-        const warehouseBefore = Math.floor(enterprise.inventory[record.commodity] ?? 0);
-        const deficit = record.minShelfTarget - (warehouseBefore + shelfBefore);
-
-        if (deficit > 0) {
-          importStateOwnedDeficit(
-            enterpriseId,
-            record.commodity,
-            deficit,
-            `so-import:${dayIndex}:${enterpriseId}`,
-          );
-        }
-
-        // Restock or reopen counter from enterprise warehouse, keeping price inside [minPrice, maxPrice].
-        const commerce = world.residentCommerce;
-        const firmNow = world.enterprises[enterpriseId];
-        if (
-          commerce?.counter !== undefined &&
-          firmNow !== undefined &&
-          firmNow.placeId !== undefined
-        ) {
-          const activeOffer = findActiveCounter(world);
-          const warehouseNow = Math.floor(firmNow.inventory[record.commodity] ?? 0);
-          if (activeOffer !== undefined) {
-            const currentShelf = activeOffer.shelf ?? 0;
-            const clampedPrice = Math.min(
-              record.maxPrice,
-              Math.max(record.minPrice, activeOffer.unitPrice),
-            );
-            const addShelf = Math.min(
-              warehouseNow,
-              Math.max(0, record.minShelfTarget - currentShelf),
-              Math.max(0, commerce.counter.maxShelf - currentShelf),
-            );
-            if (addShelf > 0 || clampedPrice !== activeOffer.unitPrice) {
-              const nextShelf = currentShelf + addShelf;
-              emit(
-                'ResidentCommerceCommitted',
-                {
-                  policyVersion: 'resident-commerce-v1' as const,
-                  events: [
-                    {
-                      type: 'OfferChanged' as const,
-                      offer: {
-                        ...activeOffer,
-                        unitPrice: clampedPrice,
-                        shelf: nextShelf,
-                        maxQuantity: Math.max(activeOffer.maxQuantity, nextShelf),
-                        revision:
-                          clampedPrice !== activeOffer.unitPrice
-                            ? activeOffer.revision + 1
-                            : activeOffer.revision,
-                      },
-                    },
-                  ],
-                  transactions: [],
-                  stockTransfers:
-                    addShelf > 0
-                      ? [
-                          {
-                            commodity: record.commodity,
-                            from: enterpriseId,
-                            fromKind: 'enterprise' as const,
-                            to: 'escrow',
-                            quantity: addShelf,
-                          },
-                        ]
-                      : [],
-                },
-                boundary,
-                `so-shelf:${dayIndex}:${enterpriseId}`,
-              );
-            }
-          } else if (warehouseNow > 0) {
-            const openShelf = Math.min(
-              warehouseNow,
-              record.minShelfTarget,
-              commerce.counter.maxShelf,
-            );
-            if (openShelf > 0) {
-              const clampedPrice = Math.min(
-                record.maxPrice,
-                Math.max(record.minPrice, record.defaultPrice),
-              );
-              const offerId = `so-counter:${enterpriseId}:${dayIndex}`;
-              emit(
-                'ResidentCommerceCommitted',
-                {
-                  policyVersion: 'resident-commerce-v1' as const,
-                  events: [
-                    {
-                      type: 'OfferChanged' as const,
-                      offer: {
-                        id: offerId,
-                        sellerId: firmNow.ownerAgentId,
-                        sellerAccount: { kind: 'enterprise' as const, id: enterpriseId },
-                        kind: 'goods' as const,
-                        commodity: record.commodity,
-                        description: `${firmNow.name}现货 ${record.commodity}`,
-                        unitPrice: clampedPrice,
-                        maxQuantity: Math.max(openShelf, record.minShelfTarget * 4),
-                        placeId: firmNow.placeId,
-                        deliveryMode: 'in-person' as const,
-                        confirmationTimeoutMs: 86_400_000,
-                        counter: true as const,
-                        shelf: openShelf,
-                        revision: 1,
-                        active: true,
-                        at: boundary,
-                      },
-                    },
-                  ],
-                  transactions: [],
-                  stockTransfers: [
-                    {
-                      commodity: record.commodity,
-                      from: enterpriseId,
-                      fromKind: 'enterprise' as const,
-                      to: 'escrow',
-                      quantity: openShelf,
-                    },
-                  ],
-                },
-                boundary,
-                `so-open:${dayIndex}:${enterpriseId}`,
-              );
-            }
-          }
         }
       }
     }

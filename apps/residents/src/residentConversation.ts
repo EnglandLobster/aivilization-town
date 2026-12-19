@@ -69,6 +69,12 @@ export type ResidentConversation = {
    * switch, and graph-only towns; the read-only diagnostics trace is never used as state.
    */
   readonly associativeRecallState?: AssociativeRecallState;
+  /**
+   * Memory architecture phase 2: the last wake compacted this conversation deterministically
+   * from raw material, so the next wake's first request is measured as `compaction-rebuild`.
+   * Optional additive field; cleared on the next ordinary save.
+   */
+  readonly compactionRebuildPending?: true;
 };
 export type ConversationCutOff = {
   readonly turnId: string;

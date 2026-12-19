@@ -32,6 +32,8 @@ export type ChatMessage =
   | ChatAssistantMessage
   | { readonly role: 'tool'; readonly toolCallId: string; readonly content: string };
 export type ChatCompletionRequest = {
+  /** Return transport measurements with the response. Never part of the wire request. */
+  readonly measureRequest?: boolean;
   readonly model: string;
   readonly messages: readonly ChatMessage[];
   readonly tools: readonly ChatTool[];
@@ -57,6 +59,7 @@ export type ChatCompletionUsage = {
   readonly completionTokens: number;
 };
 export type ChatCompletionResult = {
+  readonly measurement?: { readonly serializedChars: number; readonly cacheReported: boolean };
   readonly model: string;
   readonly message: ChatAssistantMessage;
   readonly finishReason: string;
@@ -258,7 +261,7 @@ export function createChatCompletionClient(
         ...(config.sessionField === undefined || request.sessionId === undefined
           ? {}
           : { [config.sessionField]: request.sessionId }),
-        ...requestBody(request),
+        ...chatCompletionRequestBody(request),
       });
       type Sent =
         | { readonly ok: true; readonly result: Omit<ChatCompletionResult, 'attempts'> }
@@ -298,7 +301,11 @@ export function createChatCompletionClient(
             try {
               return {
                 ok: true,
-                result: parseResponse(JSON.parse(text) as unknown, request.model),
+                result: parseResponse(
+                  JSON.parse(text) as unknown,
+                  request.model,
+                  request.measureRequest ? body.length : undefined,
+                ),
               };
             } catch (error) {
               return {
@@ -469,7 +476,7 @@ function statedRetryDelayMs(headers: Headers): number | undefined {
   return seconds === undefined ? undefined : seconds * 1000;
 }
 
-function requestBody(request: ChatCompletionRequest) {
+export function chatCompletionRequestBody(request: ChatCompletionRequest) {
   return {
     model: request.model,
     messages: request.messages.map((message) => {
@@ -519,7 +526,7 @@ const record = (value: unknown, name: string): Record<string, unknown> => {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 
-function parseResponse(value: unknown, requestedModel: string) {
+function parseResponse(value: unknown, requestedModel: string, serializedChars?: number) {
   const response = record(value, 'response');
   if (!Array.isArray(response.choices) || response.choices.length === 0)
     throw new Error('response has no choices');
@@ -554,7 +561,16 @@ function parseResponse(value: unknown, requestedModel: string) {
     usage?.prompt_tokens_details !== null && typeof usage?.prompt_tokens_details === 'object'
       ? (usage.prompt_tokens_details as Record<string, unknown>)
       : {};
+  const cached = details.cached_tokens ?? usage?.prompt_cache_hit_tokens;
   return {
+    ...(serializedChars === undefined
+      ? {}
+      : {
+          measurement: {
+            serializedChars,
+            cacheReported: typeof cached === 'number' && Number.isFinite(cached) && cached >= 0,
+          },
+        }),
     model: typeof response.model === 'string' && response.model ? response.model : requestedModel,
     message: {
       role: 'assistant' as const,

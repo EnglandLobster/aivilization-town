@@ -25,7 +25,15 @@ const MESSAGE_OVERHEAD = 4;
 export function softCompactToolResult(
   content: string,
   thresholdChars: number = DEFAULT_TOOL_SOFT_COMPACT_CHARS,
-  options: { readonly preserveReferences?: boolean } = {},
+  options: {
+    readonly preserveReferences?: boolean;
+    /**
+     * Split new policy: also keep the receipt's scalar result/object/reason target and its
+     * lookup/citation/entry dereference anchors. Kept off by default so the legacy path stays
+     * byte-identical.
+     */
+    readonly preserveOutcomeFields?: boolean;
+  } = {},
 ): string {
   if (
     content.length <= thresholdChars ||
@@ -91,6 +99,36 @@ export function softCompactToolResult(
           for (const ref of refs) if (!parts.includes(ref)) parts.push(ref);
         }
       }
+      if (options.preserveOutcomeFields === true) {
+        // Keep decision and lookup fields even outside the legacy data envelope.
+        const anchors = new Set(parts);
+        function visit(value: unknown, depth: number) {
+          if (depth > 5 || !value || typeof value !== 'object') return;
+          if (Array.isArray(value)) {
+            for (const item of value.slice(0, 4)) visit(item, depth + 1);
+            return;
+          }
+          for (const [key, field] of Object.entries(value)) {
+            if (anchors.size >= 32) break;
+            if (
+              /^(?:result|status|object|target|recipient|reason|lookupBasis|lookup|citation|entry|sourceKey|nextOffset|readWith|quantity|paid|commodity|id|ref)$|(?:Id|Ref)$/u.test(
+                key,
+              ) &&
+              field != null
+            ) {
+              if (typeof field !== 'object') anchors.add(key + ':' + String(field).slice(0, 120));
+              else if (
+                ['lookupBasis', 'lookup', 'citation', 'sourceKey', 'object', 'target'].includes(key)
+              )
+                anchors.add(key + ':' + JSON.stringify(field));
+            }
+            visit(field, depth + 1);
+          }
+        }
+        visit(obj, 0);
+        const short = [...anchors].join(' | ') + SOFT_COMPACTED_SUFFIX;
+        return anchors.size > 0 && short.length < content.length ? short : content;
+      }
       if (parts.length > 0) return `${parts.join(' | ')}${SOFT_COMPACTED_SUFFIX}`;
     }
   } catch {
@@ -131,6 +169,8 @@ export function softCompactOldToolResults(
     readonly keepLastStep?: boolean;
     readonly tokenBudget?: number;
     readonly tokenEstimate?: (messages: readonly ChatMessage[]) => number;
+    /** Split new policy: keep receipt result/object/reason and dereference entry fields. */
+    readonly preserveOutcomeFields?: boolean;
   },
 ): { readonly changed: boolean; readonly compacted: number } {
   const lastAssistant = () => {
@@ -147,6 +187,7 @@ export function softCompactOldToolResults(
     const content = message.content ?? '';
     const next = softCompactToolResult(content, input.thresholdChars, {
       preserveReferences: true,
+      ...(input.preserveOutcomeFields === true ? { preserveOutcomeFields: true } : {}),
     });
     if (next === content) continue;
     messages[index] = { ...message, content: next };
@@ -183,6 +224,11 @@ export function selectVerbatimTail(
     readonly fromIndex: number;
     readonly endIndex: number;
     readonly tailTokens: number;
+    /**
+     * Split new policy: never start the tail with an orphaned tool answer whose assistant call
+     * was cut off. Kept off by default so the legacy tail bytes are unchanged.
+     */
+    readonly dialogueOnly?: boolean;
   },
 ): {
   readonly messages: readonly ChatMessage[];
@@ -193,6 +239,12 @@ export function selectVerbatimTail(
   const units: MessageUnit[] = [];
   for (let index = input.fromIndex; index < end; ) {
     const message = messages[index]!;
+    // Wake briefs are regenerated from frozen evidence. Never copy their spontaneous
+    // fragments or orphan answers into the rebuilt dialogue.
+    if (input.dialogueOnly && message.role !== 'assistant') {
+      index++;
+      continue;
+    }
     if (message.role === 'assistant') {
       const items: MessageUnit['items'][number][] = [];
       let cursor = index;

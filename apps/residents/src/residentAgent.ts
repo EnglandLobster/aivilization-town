@@ -1,3 +1,4 @@
+import type { RequestClass } from './requestMeasurement';
 import { createHash } from 'node:crypto';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION } from './cliCatalog';
@@ -445,6 +446,40 @@ const withoutHandoff = (context: Readonly<Record<string, unknown>>) =>
     ),
   );
 
+/**
+ * Split new policy: the renderer/query context carries no previous handoff (so the previous
+ * summary is never evidence) and no already-shown spontaneous recall (so compression or an
+ * overflow rebuild never replays a flash). The one allowed `上次停在` line is added back only by
+ * the callers below for a cold start or a missing conversation tail.
+ */
+function baseSplitContextOf(context: Readonly<Record<string, unknown>>) {
+  const out = withoutHandoff(context);
+  const raw = out.associativeRecall;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const { shown, ...rest } = raw as Record<string, unknown>;
+    void shown;
+    out.associativeRecall = rest;
+  }
+  return out;
+}
+function withPreviousHandoffOf(
+  context: Readonly<Record<string, unknown>>,
+  handoff: string | undefined,
+): Readonly<Record<string, unknown>> {
+  return handoff === undefined || handoff === ''
+    ? context
+    : { ...context, previousHandoff: handoff };
+}
+function previousHandoffString(context: Readonly<Record<string, unknown>>): string | undefined {
+  return typeof context.previousHandoff === 'string' && context.previousHandoff !== ''
+    ? context.previousHandoff
+    : undefined;
+}
+/** A continuing conversation has a dialogue tail once it holds an assistant reply after opening. */
+function conversationHasTail(conversation: ResidentConversation): boolean {
+  return conversation.messages.slice(2).some((message) => message.role === 'assistant');
+}
+
 export function createResidentAgentDriver(options: ResidentAgentDriverOptions): ResidentDriver {
   const compactTokens = options.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
@@ -557,12 +592,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         if (modelSwitchTrace !== undefined)
           modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
       }
-      const splitGraphOn = associativeMode.strategy === 'split' && memoryV2 && memory !== undefined;
+      const splitGraphOn =
+        associativeMode.strategy === 'split' && associativeOn && memory !== undefined;
+      // Split new policy: the renderer and graph queries never take the previous summary as
+      // evidence and never replay an already-shown spontaneous fragment.
+      const splitBaseContext = splitGraphOn ? baseSplitContextOf(context) : context;
       const preparedGraph =
         splitGraphOn && memory !== undefined
           ? await prepareResidentMemoryGraph({
               connection: options.connection,
-              context,
+              context: splitBaseContext,
               memory,
               actorId: input.actorId,
               turnId: input.turnId,
@@ -583,7 +622,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         !spontaneousRecallOn || memory === undefined
           ? undefined
           : planAssociativeRecallForWake({
-              context,
+              context: splitBaseContext,
               memory,
               actorId: input.actorId,
               turnId: input.turnId,
@@ -614,16 +653,20 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         }
         return { ...conversation, associativeRecallState: recallStateForSave };
       };
-      const renderContext = withAssociativeShown(context, associativeRecall);
-      const splitStructured =
-        associativeMode.strategy === 'split' && memoryV2
-          ? buildStructuredDossierMemory({
-              graph: preparedGraph?.memoryGraph,
-              snapshot: preparedGraph?.wakeSnapshot,
-              context: renderContext,
-              now: contextSimulationTime(context),
-            })
-          : undefined;
+      const renderContext = withAssociativeShown(
+        splitGraphOn && (continued === undefined || !conversationHasTail(continued))
+          ? withPreviousHandoffOf(splitBaseContext, previousHandoffString(context))
+          : splitBaseContext,
+        associativeRecall,
+      );
+      const splitStructured = splitGraphOn
+        ? buildStructuredDossierMemory({
+            graph: preparedGraph?.memoryGraph,
+            snapshot: preparedGraph?.wakeSnapshot,
+            context: splitBaseContext,
+            now: contextSimulationTime(context),
+          })
+        : undefined;
       if (quarantined !== undefined)
         process.emitWarning(
           JSON.stringify({
@@ -642,6 +685,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let opening: string | undefined;
       let deliveredCards: Readonly<Record<string, string>> = {};
       let startIndex = 0;
+
       let softCompactedToolResults = 0;
       let softCompactNextTokens = softCompactTokens;
       saveResidentConversation(
@@ -708,6 +752,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       for (;;) {
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
+        const initialRequestClass: RequestClass =
+          continued?.compactionRebuildPending || openReason === 'compaction'
+            ? 'compaction-rebuild'
+            : continued
+              ? 'continuation'
+              : 'first';
         softCompactNextTokens =
           softCompactL1 === 'on'
             ? (continued?.softCompactNextTokens ?? softCompactTokens)
@@ -722,7 +772,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           memory === undefined || memoryHook === undefined
             ? undefined
             : {
-                context,
+                context: splitBaseContext,
                 budget: memoryBudget,
                 seq: memory.nextSeq,
                 through: continued?.memoryThrough,
@@ -761,7 +811,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               }
             : undefined;
         const compactionPrompt =
-          memory === undefined || memoryHook === undefined || reading === undefined
+          splitGraphOn || memory === undefined || memoryHook === undefined || reading === undefined
             ? undefined
             : memoryHook.compactionPrompt(memory, reading);
         ({ messages, opening, deliveredCards } = wakeStart({
@@ -779,7 +829,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           memoryV2 && memory !== undefined
             ? createResidentMemorySession({
                 directory: options.directory,
-                context,
+                context: splitBaseContext,
                 memory,
                 turnId: input.turnId,
                 associativeRecall: associativeOn,
@@ -836,6 +886,30 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 }
               : {}),
             ...(compactionPrompt === undefined ? {} : { closingPrompt: compactionPrompt }),
+            ...(splitGraphOn
+              ? {
+                  deterministicCompaction: true,
+                  initialRequestClass,
+                  recoverOverflow: (history: readonly ChatMessage[]) => {
+                    const openingText = residentAgentGen2Opening({
+                      context: splitBaseContext,
+                      ...(options.task === undefined ? {} : { task: options.task }),
+                      notes,
+                      memory: gen2MemoryState,
+                      compacted: true,
+                    });
+                    // Keep every current-wake call and receipt paired, dropping prior turns.
+                    const tail = history.slice(Math.max(2, startIndex + 1));
+                    softCompactOldToolResults(tail, {
+                      startIndex: 0,
+                      keepLastStep: false,
+                      thresholdChars: toolSoftCompactChars,
+                      preserveOutcomeFields: true,
+                    });
+                    return [history[0]!, { role: 'user', content: openingText }, ...tail];
+                  },
+                }
+              : {}),
             // Level 1: only when a request reaches the soft-compaction watermark, older bulky
             // tool results are shortened in place, oldest first, in ONE batch down to the low
             // watermark; system prefix, opening and newest step stay untouched. Below the
@@ -850,7 +924,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 // append-only even when their estimate passes the compact threshold, letting the
                 // wake loop's level-2 compaction fold the conversation at its own boundary.
                 // Only an emergency at the hard limit compacts older tool results in place.
-                if (estimate >= hardLimitTokens) {
+                // Split new policy with level 1 off is strictly append-only: never rewrite
+                // earlier sent dialogue (level 3 rebuilds the unfinished request instead).
+                if (!splitGraphOn && estimate >= hardLimitTokens) {
                   const result = softCompactOldToolResults(current, {
                     thresholdChars: toolSoftCompactChars,
                     tokenBudget: softCompactLowTokens,
@@ -865,6 +941,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                   thresholdChars: toolSoftCompactChars,
                   tokenBudget: softCompactLowTokens,
                   tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
+                  ...(splitGraphOn ? { preserveOutcomeFields: true } : {}),
                 });
                 softCompactedToolResults += result.compacted;
                 const after = estimateRequestTokens(current, toolsStatic);
@@ -901,6 +978,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         // from the full context and the last handoff, as compaction does. A new conversation's
         // opening that is too large has nothing left to shed and ends the wake below.
         if (
+          splitGraphOn ||
           wake.end !== 'context-overflow' ||
           wake.completeAt !== undefined ||
           continued === undefined
@@ -982,7 +1060,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           directory: options.directory,
           policy: memoryHook.policy,
           turnId: input.turnId,
-          context,
+          context: splitBaseContext,
           budget: memoryBudget,
           current: memory,
           end,
@@ -1030,13 +1108,14 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           fromIndex: 2,
           endIndex: ownEnd,
           tailTokens,
+          ...(splitGraphOn ? { dialogueOnly: true } : {}),
         });
         const state = memoryAfter ?? memory;
         const readingForCompaction =
           state === undefined || memoryHook === undefined
             ? undefined
             : {
-                context,
+                context: splitBaseContext,
                 budget: memoryBudget,
                 seq: state.nextSeq,
                 through: memoryEpisodeSeq ?? continued?.memoryThrough,
@@ -1056,6 +1135,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : undefined;
         let openingText: string;
         if (toolSet === 'gen2') {
+          // Reuse this wake's frozen evidence. The just-flushed entries first enter the next wake's graph.
+          const openingContext = splitGraphOn
+            ? withPreviousHandoffOf(
+                splitBaseContext,
+                tailSelection.messages.length ? undefined : wake.summary.trim() || handoffBefore,
+              )
+            : renderContext;
           const compactedGen2Memory: ResidentAgentGen2Memory =
             splitStructured !== undefined
               ? { structured: splitStructured }
@@ -1073,13 +1159,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 };
           const openingParts = [
             residentAgentGen2Opening({
-              context: renderContext,
+              context: openingContext,
               ...(options.task === undefined ? {} : { task: options.task }),
               notes,
               memory: compactedGen2Memory,
               compacted: true,
             }),
-            COMPACTION_IN_PLACE_NOTE,
+            ...(splitGraphOn ? [] : [COMPACTION_IN_PLACE_NOTE]),
           ];
           if (memoryHook === undefined && handoffBefore !== undefined)
             openingParts.push(`YOUR HANDOFF BEFORE THIS COMPACTION:\n${handoffBefore}`);
@@ -1140,6 +1226,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(recallStateForSave === undefined
             ? {}
             : { associativeRecallState: recallStateForSave }),
+          ...(splitGraphOn ? { compactionRebuildPending: true as const } : {}),
         };
         saveResidentConversation(options.directory, withRecallState(compactedConversation));
         compactionTrace = {
@@ -1151,6 +1238,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           tailTokens,
           tailMessages: tailSelection.messages.length,
           keptHeldCalls: compactedConversation.heldCalls?.length ?? 0,
+          ...(splitGraphOn ? { deterministic: true } : {}),
         };
       } else {
         if (overflow && cutOffKept !== undefined) {
@@ -1266,6 +1354,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           },
           usage: { ...usage, townCommands: commands },
           ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
+          ...(splitGraphOn ? { requestMeasurements: wake.requestMeasurements } : {}),
+          ...(wake.overflowRebuilds ? { overflowRebuilds: wake.overflowRebuilds } : {}),
           wakeGuardrail: maxSteps,
           steps: wake.steps,
           messages: wakeTraceMessages,

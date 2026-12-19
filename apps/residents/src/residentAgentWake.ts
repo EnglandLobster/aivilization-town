@@ -1,3 +1,4 @@
+import { measureRequest, type RequestMeasurement, type RequestClass } from './requestMeasurement';
 import {
   ChatCompletionError,
   endedAtOutputLimit,
@@ -245,6 +246,7 @@ export type WakeUsage = {
   cachedPromptTokens: number;
   completionTokens: number;
 };
+
 type WakeInput = {
   readonly client: ChatCompletionClient;
   /** Names the conversation to the provider (routing and caching), where the client sends one. */
@@ -310,6 +312,12 @@ type WakeInput = {
    * running (`highRiskGate.ts`). Absent: every call runs as before, byte for byte.
    */
   readonly highRiskCheck?: HighRiskActionCheckLoader;
+  /** Phase-2 split policy: compaction is deterministic (no extra closing model request). */
+  readonly deterministicCompaction?: boolean;
+  /** Phase-2 lane C: class of the wake's first request (defaults to continuation). */
+  readonly initialRequestClass?: RequestClass;
+  /** Rebuild only the wire view. Original messages stay intact for checkpoints and memory. */
+  readonly recoverOverflow?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -348,6 +356,10 @@ export type WakeOutcome = {
   readonly loopStop?: LoopStop;
   /** With `highRiskCheck`: what the pre-commit check did this wake. */
   readonly necessaryChecks?: HighRiskGateStats;
+  /** Phase-2 lane C: every provider request attempted, including failed/overflow attempts. */
+  readonly requestMeasurements: readonly RequestMeasurement[];
+  /** Number of in-place overflow rebuilds that retried an unfinished request. */
+  readonly overflowRebuilds?: number;
 };
 type WakeStep = {
   readonly completeAt: number;
@@ -606,14 +618,19 @@ function addUsage(total: WakeUsage, usage: ChatCompletionUsage | undefined) {
  * limit. Results within the cap stay verbatim for the current step; level 1 shortens older ones at
  * the watermark. The historical dossier path keeps its byte-identical truncation.
  */
-const cappedAt = (max: number, immediateSoftCompact: boolean) => (content: string) => {
-  if (content.length <= max) return content;
-  if (immediateSoftCompact) {
-    const compacted = softCompactToolResult(content, max, { preserveReferences: true });
-    if (compacted.length <= max) return compacted;
-  }
-  return `${content.slice(0, max)}\n[output truncated: ${content.length - max} more characters; narrow the query]`;
-};
+const cappedAt =
+  (max: number, immediateSoftCompact: boolean, preserveOutcomeFields = false) =>
+  (content: string) => {
+    if (content.length <= max) return content;
+    if (immediateSoftCompact) {
+      const compacted = softCompactToolResult(content, max, {
+        preserveReferences: true,
+        ...(preserveOutcomeFields ? { preserveOutcomeFields: true } : {}),
+      });
+      if (compacted.length <= max) return compacted;
+    }
+    return `${content.slice(0, max)}\n[output truncated: ${content.length - max} more characters; narrow the query]`;
+  };
 
 /**
  * Runs one wake, appending to `messages`. A provider failure or an abort is reported as its end;
@@ -631,6 +648,7 @@ export async function runResidentAgentWake(
   const capped = cappedAt(
     input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS,
     input.softCompact === true,
+    input.deterministicCompaction === true,
   );
   const steps: Record<string, unknown>[] = [];
   const usage: WakeUsage = {
@@ -706,40 +724,98 @@ export async function runResidentAgentWake(
   const delivered = new Set<string>();
   const gate =
     input.highRiskCheck === undefined ? undefined : new HighRiskGate(input.highRiskCheck);
+  const requestMeasurements: RequestMeasurement[] = [];
+  let requestClass: RequestClass = input.initialRequestClass ?? 'continuation';
+  let overflowRebuilds = 0;
+  let recovered: readonly ChatMessage[] | undefined;
+  let resumeAt = 0;
+  const briefingIndex = messages.length - 1;
+  const deterministic = input.deterministicCompaction === true;
   const complete = async () => {
-    const sent = input.fit?.(messages) ?? messages;
-    for (const line of deliveredMenuLines(sent)) delivered.add(line);
-    gate?.observeRequest(sent);
-    const from = input.now();
-    let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
-    try {
-      result = await input.client.complete({
+    for (;;) {
+      const sent =
+        recovered === undefined
+          ? (input.fit?.(messages) ?? messages)
+          : [...recovered, ...messages.slice(resumeAt)];
+      for (const line of deliveredMenuLines(sent)) delivered.add(line);
+      gate?.observeRequest(sent);
+      const from = input.now();
+      const measurement = {
+        index: requestMeasurements.length + 1,
+        requestClass,
         model: input.model,
-        messages: sent,
-        tools: offered,
-        signal: input.signal,
-        ...(input.admission === undefined ? {} : { admission: input.admission }),
-        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        briefingIndex: recovered === undefined ? briefingIndex : 1,
+        sent,
+        offered,
+      };
+      let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
+      try {
+        result = await input.client.complete({
+          model: input.model,
+          messages: sent,
+          ...(deterministic ? { measureRequest: true } : {}),
+          tools: offered,
+          signal: input.signal,
+          ...(input.admission === undefined ? {} : { admission: input.admission }),
+          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        });
+      } catch (failure) {
+        const provider = failure instanceof ChatCompletionError ? failure : undefined;
+        const overflow = provider?.contextOverflow === true;
+        if (deterministic)
+          requestMeasurements.push(
+            measureRequest({
+              ...measurement,
+              ok: false,
+              error: failure instanceof Error ? failure.message : String(failure),
+              contextOverflow: overflow,
+              ...(provider?.status === undefined ? {} : { status: provider.status }),
+              elapsedMs: input.now() - from,
+            }),
+          );
+        if (overflow && input.recoverOverflow && !recovered && !input.signal.aborted) {
+          recovered = input.recoverOverflow(messages);
+          resumeAt = messages.length;
+          overflowRebuilds++;
+          requestClass = 'compaction-rebuild';
+          continue;
+        }
+        throw new ProviderFailure(failure);
+      }
+      addUsage(usage, result.usage);
+      sizeTokens = sizeOf(result.usage, sent, offered);
+      if (deterministic)
+        requestMeasurements.push(
+          measureRequest({
+            ...measurement,
+            ok: true,
+            actualPromptTokens: result.usage?.promptTokens,
+            serializedChars: result.measurement?.serializedChars,
+            cachedPromptTokens:
+              result.measurement?.cacheReported === false
+                ? undefined
+                : result.usage?.cachedPromptTokens,
+            completionTokens: result.usage?.completionTokens,
+            providerAttempts: result.attempts,
+            elapsedMs: input.now() - from,
+          }),
+        );
+      requestClass = 'continuation';
+      const message: ChatAssistantMessage = result.message;
+      messages.push(keepable(message));
+      const text = message.content?.trim() ?? '';
+      if (text) lastText = text;
+      steps.push({
+        step: steps.length + 1,
+        latencyMs: input.now() - from,
+        attempts: result.attempts,
+        model: result.model,
+        finishReason: result.finishReason,
+        usage: result.usage ?? null,
+        toolCalls: message.toolCalls?.length ?? 0,
       });
-    } catch (failure) {
-      throw new ProviderFailure(failure);
+      return { message, text, cut: endedAtOutputLimit(result.finishReason) };
     }
-    addUsage(usage, result.usage);
-    sizeTokens = sizeOf(result.usage, sent, offered);
-    const message: ChatAssistantMessage = result.message;
-    messages.push(keepable(message));
-    const text = message.content?.trim() ?? '';
-    if (text) lastText = text;
-    steps.push({
-      step: steps.length + 1,
-      latencyMs: input.now() - from,
-      attempts: result.attempts,
-      model: result.model,
-      finishReason: result.finishReason,
-      usage: result.usage ?? null,
-      toolCalls: message.toolCalls?.length ?? 0,
-    });
-    return { message, text, cut: endedAtOutputLimit(result.finishReason) };
   };
   // The one notebook-only step before a handoff; on a provider failure the step is dropped and the
   // handoff is asked for as before.
@@ -932,6 +1008,15 @@ export async function runResidentAgentWake(
       input.signal.throwIfAborted();
       input.onStep?.({ completeAt, sizeTokens, commands, heldCalls: [...heldCalls] });
       if (sizeTokens >= input.hardLimitTokens) {
+        if (deterministic) {
+          // Split new policy: rebuild the conversation deterministically from raw material at
+          // the hard limit; never send a closing request with tool_choice none or rewrite old
+          // messages in place.
+          compaction = 'hard-limit';
+          end = 'conversation-full';
+          summary = lastText;
+          break;
+        }
         closing = 'conversation-full';
         if (input.softCompact === true) compaction = 'hard-limit';
         else compactNext = true;
@@ -965,29 +1050,34 @@ export async function runResidentAgentWake(
       }
     }
     if (closing === 'conversation-full') handoff = 'written';
-    else if (sizeTokens >= input.compactTokens) {
+    else if (
+      compaction === undefined &&
+      (recovered !== undefined || sizeTokens >= input.compactTokens)
+    ) {
       // Over the threshold: the resident writes the handoff/memory flush the next conversation
       // opens with, or (unified pipeline) the compaction that continues this conversation in place.
-      if (input.softCompact === true) compaction = 'threshold';
+      if (input.softCompact === true) compaction = recovered ? 'hard-limit' : 'threshold';
       else compactNext = true;
-      const before = messages.length;
-      closingAt = before;
-      if (!memoryV2) await notebookStep();
-      messages.push({ role: 'user', content: textOnlyClosingPrompt(closingPrompt('threshold')) });
-      try {
-        const { message, text } = await complete();
-        answerUnrun(message.toolCalls ?? []);
-        if (input.softCompact === true || input.closingPrompt !== undefined) closingText = text;
-        if (input.closingPrompt === undefined && text) summary = text;
-        handoff = 'written';
-      } catch (caught) {
-        if (!(caught instanceof ProviderFailure)) throw caught;
-        // The wake itself completed; the next conversation opens with the earlier handoff.
-        messages.length = before;
-        closingAt = undefined;
-        handoff = 'failed';
-        compaction = undefined;
-        compactNext = true;
+      if (!deterministic) {
+        const before = messages.length;
+        closingAt = before;
+        if (!memoryV2) await notebookStep();
+        messages.push({ role: 'user', content: textOnlyClosingPrompt(closingPrompt('threshold')) });
+        try {
+          const { message, text } = await complete();
+          answerUnrun(message.toolCalls ?? []);
+          if (input.softCompact === true || input.closingPrompt !== undefined) closingText = text;
+          if (input.closingPrompt === undefined && text) summary = text;
+          handoff = 'written';
+        } catch (caught) {
+          if (!(caught instanceof ProviderFailure)) throw caught;
+          // The wake itself completed; the next conversation opens with the earlier handoff.
+          messages.length = before;
+          closingAt = undefined;
+          handoff = 'failed';
+          compaction = undefined;
+          compactNext = true;
+        }
       }
     }
   } catch (thrown) {
@@ -1049,5 +1139,7 @@ export async function runResidentAgentWake(
     ...(compaction === undefined ? {} : { compaction }),
     ...(loopStop === undefined ? {} : { loopStop }),
     ...(gate === undefined ? {} : { necessaryChecks: { ...gate.stats } }),
+    requestMeasurements,
+    ...(overflowRebuilds > 0 ? { overflowRebuilds } : {}),
   };
 }

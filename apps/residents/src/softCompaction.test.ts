@@ -1,3 +1,6 @@
+import { ChatCompletionError, chatCompletionRequestBody } from '@aivilization/llm';
+import { softCompactToolResult } from './softCompaction';
+import { measureRequest, type RequestMeasurement } from './requestMeasurement';
 /**
  * Unified continuing-conversation soft compaction (2026-12-16): one parameterised pipeline for
  * every model tier. Level 1 shortens older tool outputs in place at the soft watermark; level 2
@@ -6,7 +9,7 @@
  * fallback. Configured thresholds replace the old 8k/16k dossier caps; old `compactNext` archives
  * still open a new conversation, and the static system prompt + tools stay byte-identical.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -1362,3 +1365,200 @@ for (const variant of [
     expect(closingTools.at(-1)!.content.endsWith(SOFT_COMPACTED_SUFFIX)).toBe(false);
   });
 }
+
+test('split L1 keeps outcome, target, cause and lookup on old receipts', () => {
+  const result = softCompactToolResult(
+    JSON.stringify({
+      ok: false,
+      data: {
+        result: {
+          target: 'shop',
+          result: 'refused',
+          reason: 'closed',
+          lookupBasis: { recordId: 'r42' },
+        },
+        noise: 'x'.repeat(900),
+      },
+    }),
+    260,
+    { preserveOutcomeFields: true, preserveReferences: true },
+  );
+  for (const part of ['refused', 'shop', 'closed', 'r42', SOFT_COMPACTED_SUFFIX])
+    expect(result).toContain(part);
+  expect(result).not.toContain('xxx');
+});
+
+const splitWake = (base: Record<string, unknown>) => ({
+  ...base,
+  memoryVersion: 'resident-memory-v2',
+  associativeRecall: {
+    version: 'resident-associative-recall-v1',
+    experienceGraph: true,
+    spontaneousRecall: false,
+    scene: { at: base.simulationTime },
+  },
+});
+const splitOptions = {
+  connection,
+  model: 'm',
+  townReference: false,
+  memory: 'resident-memory-v2',
+  softCompactTokens: 0,
+  loadMemoryShadowProjection: async () => {
+    throw new Error('offline fixture');
+  },
+} as const;
+const measurements = (dir: string, id: string) =>
+  (
+    JSON.parse(readFileSync(join(dir, id + '.json'), 'utf8')) as {
+      requestMeasurements: RequestMeasurement[];
+    }
+  ).requestMeasurements;
+
+test('split L3 retries only the unfinished request and keeps one transfer in the same session', async () => {
+  const dir = directory();
+  const payment = call('give', { to: 'r2', amount: '10 元' });
+  const provider = scripted([
+    say('前一醒'),
+    say(null, [payment]),
+    new ChatCompletionError('context overflow', false, 400, 1, true),
+    say('转好了'),
+    say('下一醒'),
+  ]);
+  const commands: string[] = [];
+  const driver = createResidentAgentDriver({
+    ...splitOptions,
+    client: provider.client,
+    directory: dir,
+    invoke: async (req) => {
+      commands.push(req.name);
+      return okResult({ id: 'receipt-123', paid: 10 });
+    },
+  });
+  for (const id of ['t1', 't2', 't3'])
+    expect((await driver.run(wakeOf(id, splitWake(gen2Context())))).status).toBe('completed');
+  expect(commands).toEqual(['payments.transfer']);
+  expect(provider.requests).toHaveLength(5);
+  const retry = provider.requests[3]!;
+  expect(retry.messages.length).toBeLessThan(provider.requests[2]!.messages.length);
+  expect(toolMessagesOf(retry.messages)).toMatchObject([{ toolCallId: payment.id }]);
+  expect(retry.messages[1]?.content).toContain('茶馆');
+  expect(retry.messages[1]?.content).not.toContain('另外把工钱算清');
+  const rows = ['t1', 't2', 't3'].flatMap((id) => measurements(dir, id));
+  expect(rows.map((row) => row.class)).toEqual([
+    'first',
+    'continuation',
+    'continuation',
+    'compaction-rebuild',
+    'compaction-rebuild',
+  ]);
+  expect(rows[2]).toMatchObject({
+    contextOverflow: true,
+    actualPromptTokens: null,
+    errorTokens: null,
+  });
+  expect(new Set(rows.map((row) => row.sharedPrefixSha256)).size).toBe(1);
+  expect(new Set(provider.requests.map((r) => r.sessionId)).size).toBe(1);
+  for (const [i, request] of provider.requests.entries()) {
+    const body = chatCompletionRequestBody(request);
+    expect(body.tool_choice).toBe('auto');
+    expect(body.tools).toEqual(chatCompletionRequestBody(provider.requests[0]!).tools);
+    expect(rows[i]?.serializedChars).toBe(JSON.stringify(body).length);
+  }
+});
+
+async function checkThreshold(base: Record<string, unknown>, dir: string) {
+  const provider = scripted([say('第一醒'), say('第二醒'), say('第三醒')], (_, index) =>
+    index === 2 ? 50000 : 100,
+  );
+  const driver = createResidentAgentDriver({
+    ...splitOptions,
+    client: provider.client,
+    directory: dir,
+    compactTokens: 48000,
+  });
+  for (const id of ['turn-1', 'turn-2', 'turn-3'])
+    expect(
+      (await driver.run({ ...wakeOf(id, splitWake(base)), actorId: 'ctv2-r010' })).status,
+    ).toBe('completed');
+  expect(provider.requests).toHaveLength(3);
+  const rows = ['turn-1', 'turn-2', 'turn-3'].flatMap((id) => measurements(dir, id));
+  expect(rows.map((row) => row.class)).toEqual(['first', 'continuation', 'compaction-rebuild']);
+  expect(new Set(rows.map((r) => r.sharedPrefixSha256)).size).toBe(1);
+  for (const row of rows) {
+    expect(row.dynamicChars).toBeGreaterThan(0);
+    expect(row.errorTokens).toBe(row.actualPromptTokens! - row.estimatedTokens);
+  }
+  expect(provider.requests[2]?.messages.some((m) => m.content === '第二醒')).toBe(true);
+  return provider.requests;
+}
+test('split L2 keeps the current body and place, skips the closing completion and continues with the same prefix', async () => {
+  const dir = directory();
+  const requests = await checkThreshold(gen2Context(), dir);
+  for (const index of [0, 2]) {
+    const brief = requests[index]?.messages[1]?.content;
+    expect(brief).toContain('茶馆');
+    expect(brief).toContain('健康 100');
+  }
+  const episodes = readFileSync(join(dir, 'memory.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as { type: string; turnId: string })
+    .filter((event) => event.type === 'episode');
+  expect(episodes.map((e) => e.turnId)).toEqual(['turn-1', 'turn-2', 'turn-3']);
+});
+
+const snapshots = process.env.RESIDENT_COMPACTION_SNAPSHOTS;
+test.skipIf(!snapshots)(
+  'split offline compaction against read-only resident archives',
+  async () => {
+    for (const town of ['lr38-14d', 'lr39-full']) {
+      const actor = join(snapshots!, town, 'agent', 'ctv2-r010');
+      const base = JSON.parse(readFileSync(join(actor, 'conversation.json'), 'utf8')) as {
+        lastContext: Record<string, unknown>;
+      };
+      const dir = directory();
+      mkdirSync(dir, { recursive: true });
+      copyFileSync(join(actor, 'memory.jsonl'), join(dir, 'memory.jsonl'));
+      chmodSync(join(dir, 'memory.jsonl'), 0o600);
+      await checkThreshold(base.lastContext, dir);
+      console.log(
+        JSON.stringify({
+          town,
+          requestMeasurements: ['turn-1', 'turn-2', 'turn-3'].flatMap((id) =>
+            measurements(dir, id),
+          ),
+        }),
+      );
+    }
+  },
+);
+
+test('request measurement separates the four columns at their boundaries even on a closing step', () => {
+  const sections = [
+    '【此刻有关的事实】\n身体状态\n\n',
+    '【我】\n身份\n\n',
+    '【脑子里闪过】\n往事\n\n',
+    '【眼前的人和事】\n现场',
+  ];
+  const sent: ChatMessage[] = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: sections.join('') },
+    { role: 'user', content: '结束' },
+  ];
+  const row = measureRequest({
+    sent,
+    offered: [],
+    model: 'fixture',
+    briefingIndex: 1,
+    index: 1,
+    requestClass: 'continuation',
+    ok: true,
+    elapsedMs: 0,
+  });
+  expect(Object.values(row.columns)).toEqual(
+    sections.map((text) => ({ chars: text.length, tokens: estimateTokens(text) })),
+  );
+  expect(row.dynamicChars).toBe(sections.join('').length);
+  expect(row.actualPromptTokens).toBeNull();
+});

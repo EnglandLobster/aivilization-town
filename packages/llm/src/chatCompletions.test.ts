@@ -435,3 +435,23 @@ describe('chat completions client', () => {
     expect(calls).toBe(2);
   });
 });
+
+test('request measurement counts transport extras and distinguishes absent cache usage from a real zero', async () => {
+  const { instance, calls } = client(
+    [
+      () => reply({ content: '好' }, { prompt_tokens: 42 }),
+      () =>
+        reply(
+          { content: '好' },
+          { prompt_tokens: 42, prompt_tokens_details: { cached_tokens: 0 } },
+        ),
+    ],
+    { extraBody: { temperature: 0.5 } },
+  );
+  for (const cacheReported of [false, true]) {
+    const result = await instance.complete({ ...request, measureRequest: true });
+    const body = String(calls.at(-1)!.init.body);
+    expect(body).not.toContain('measureRequest');
+    expect(result.measurement).toEqual({ serializedChars: body.length, cacheReported });
+  }
+});

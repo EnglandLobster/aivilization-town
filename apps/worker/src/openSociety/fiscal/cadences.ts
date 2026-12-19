@@ -362,12 +362,29 @@ export function advanceFiscalCadences(input: {
               dwellMs: EXPOSURE_DWELL_MS,
             });
             if (exposure.healthDelta > 0) {
+              const previous = agent.physiology;
+              const nextHealth = Math.max(0, previous.health - exposure.healthDelta);
+              const emitsPhysiology = nextHealth !== previous.health;
+              const exposureKey = `env-exposure:${dayIndex}:${residentId}:${kind}`;
               emit(
                 'EnvironmentExposureRecorded',
-                exposure,
+                emitsPhysiology ? { ...exposure, physiologyEventEmitted: true } : exposure,
                 boundary,
-                `env-exposure:${dayIndex}:${residentId}:${kind}`,
+                exposureKey,
               );
+              if (emitsPhysiology) {
+                emit(
+                  'PhysiologyChanged',
+                  {
+                    agentId: agent.agentId,
+                    previous,
+                    next: { ...previous, health: nextHealth },
+                    reason: `environment-exposure:${kind}`,
+                  },
+                  boundary,
+                  exposureKey,
+                );
+              }
             }
           }
         }

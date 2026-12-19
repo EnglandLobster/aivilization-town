@@ -99,6 +99,8 @@ export type ResidentMaterialsPayload = {
   readonly interruption?: MaterialEmploymentInterruption;
   readonly employment?: ProductiveMaterialEmployment;
   readonly elapsedBody?: ProductiveBodyFact;
+  /** True when a paired `PhysiologyChanged` event applies the health delta from `elapsedBody`; absent in legacy events. */
+  readonly physiologyEventEmitted?: true;
   readonly policyVersion: 'resident-materials-v2';
   readonly events: readonly MaterialEvent[];
   readonly reservation?: AgentActivityTimeCommittedPayload;

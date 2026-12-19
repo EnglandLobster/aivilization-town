@@ -114,7 +114,13 @@ export function applyMaterialsProjection(
       )
     )
       throw Error('invalid-productive-body-proof');
-    agents[body.actorId] = { ...agent, physiology: { ...body.next } };
+    agents[body.actorId] = {
+      ...agent,
+      physiology:
+        e.payload.physiologyEventEmitted === true
+          ? { ...body.next, health: agent.physiology.health }
+          : { ...body.next },
+    };
   }
   if (w.premises)
     for (const event of e.payload.events) {

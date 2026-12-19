@@ -430,6 +430,8 @@ export type EnvironmentExposurePayload = {
   readonly effect: number;
   readonly healthDelta: number;
   readonly sleepQualityDelta: number;
+  /** True when a paired `PhysiologyChanged` event applies the health delta (new commits); absent in legacy events. */
+  readonly physiologyEventEmitted?: true;
 };
 
 /** A place-level field settled a reading or an exposure effect. */

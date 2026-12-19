@@ -42,6 +42,8 @@ export type HazardSettledPayload = {
 /** A loss is one conserved fact with its cause, valuation and every booked entry. */
 export type LossRecordedPayload = {
   readonly loss: LossFact;
+  /** True when paired `PhysiologyChanged` events apply `loss.injuries` health deltas (new commits); absent in legacy events. */
+  readonly physiologyEventEmitted?: true;
 };
 
 /** A direct or stop-loss policy was issued; premiums enter through the boundary. */

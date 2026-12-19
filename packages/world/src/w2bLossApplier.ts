@@ -74,7 +74,11 @@ function applyPremisesEntry(
   };
 }
 
-function applyLossEntries(projection: WorldProjection, loss: LossFact): WorldProjection {
+function applyLossEntries(
+  projection: WorldProjection,
+  loss: LossFact,
+  physiologyEventEmitted = false,
+): WorldProjection {
   let next = projection;
   if (loss.premises.length > 0) {
     const premises = next.premises;
@@ -123,7 +127,7 @@ function applyLossEntries(projection: WorldProjection, loss: LossFact): WorldPro
       });
     next = { ...next, premises: { ...premises, wasteStock: ledger } };
   }
-  if (loss.injuries.length > 0) {
+  if (loss.injuries.length > 0 && physiologyEventEmitted !== true) {
     const agents = { ...next.agents };
     for (const injury of loss.injuries) {
       const agent = agents[injury.residentId];
@@ -176,7 +180,7 @@ export function applyW2bLossEvent(
   if (event.type !== 'LossRecorded') return undefined;
   const payload = event.payload;
   const loss = entryOf(payload);
-  return applyLossEntries(projection, loss);
+  return applyLossEntries(projection, loss, payload.physiologyEventEmitted === true);
 }
 
 registerWorldEventApplier(applyW2bLossEvent);

@@ -235,6 +235,6 @@ describe('body travel planning facts', () => {
     const menu = (looked.data as { readonly menu?: readonly string[] }).menu ?? [];
     const line = menu.find((entry) => entry.includes('选它就走过去'));
     expect(line).toBeDefined();
-    expect(line).toMatch(/此刻那里(没有人|有 \d+ 人)/u);
+    expect(line).toMatch(/此刻那里(没有人|有 \d+(?:\/\d+)? 人)/u);
   }, 60_000);
 });

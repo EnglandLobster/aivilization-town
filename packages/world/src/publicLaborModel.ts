@@ -56,5 +56,7 @@ export type PublicLaborCommittedPayload = {
   readonly actorId: string;
   readonly events: readonly PublicLaborEvent[];
   readonly body?: PublicLaborBody;
+  /** True when a paired `PhysiologyChanged` event applies the health delta from `body`; absent in legacy events. */
+  readonly physiologyEventEmitted?: true;
   readonly transactions: readonly AccountingTransaction[];
 };

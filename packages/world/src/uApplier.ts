@@ -222,7 +222,13 @@ export function applyUtilityProjectionEvent(
         ...projection,
         premises: { ...premises, environmentFields: ledger },
       };
-      if (fact.type === 'EnvironmentExposureRecorded') {
+      if (
+        fact.type === 'EnvironmentExposureRecorded' &&
+        !(
+          event.type === 'EnvironmentExposureRecorded' &&
+          event.payload.physiologyEventEmitted === true
+        )
+      ) {
         const agent = next.agents[fact.residentId];
         if (agent !== undefined && fact.healthDelta > 0) {
           next = {
@@ -354,7 +360,18 @@ function fieldFactOf(event: WorldEvent): EnvironmentFieldFact {
         ...(event.payload.effect === undefined ? {} : { effect: event.payload.effect }),
       };
     case 'EnvironmentExposureRecorded':
-      return { type: 'EnvironmentExposureRecorded', ...event.payload };
+      return {
+        type: 'EnvironmentExposureRecorded',
+        residentId: event.payload.residentId,
+        locationId: event.payload.locationId,
+        at: event.payload.at,
+        kind: event.payload.kind,
+        dwellMs: event.payload.dwellMs,
+        reading: event.payload.reading,
+        effect: event.payload.effect,
+        healthDelta: event.payload.healthDelta,
+        sleepQualityDelta: event.payload.sleepQualityDelta,
+      };
     default:
       throw new Error(`not-a-field-fact:${event.type}`);
   }

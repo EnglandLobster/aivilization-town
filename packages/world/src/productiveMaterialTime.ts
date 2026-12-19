@@ -9,7 +9,7 @@ import type { WorldProjection } from './projection';
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { MaterialProduction } from '@aivilization/materials';
-import { registerTableIndex } from '@aivilization/sim-core';
+import { createEventEnvelope, registerTableIndex } from '@aivilization/sim-core';
 
 /**
  * Jobs by the actor holding their session, in table order, per productions table. A committed
@@ -118,5 +118,38 @@ export function settleProductiveMaterialInterval(input: {
     },
   });
   if (!d.accepted) throw Error(d.reason);
-  return [...d.events];
+  const emitsHealth = physical.next.health !== actor.physiology.health;
+  if (!emitsHealth) return [...d.events];
+  const out: WorldEvent[] = [];
+  for (const event of d.events) {
+    if (event.type === 'ResidentMaterialsCommitted' && event.payload.elapsedBody) {
+      const body = event.payload.elapsedBody;
+      out.push({
+        ...event,
+        payload: { ...event.payload, physiologyEventEmitted: true as const },
+      });
+      out.push(
+        createEventEnvelope({
+          id: `${event.id}:physiology`,
+          simulationId: input.simulationId,
+          sequence: event.sequence + 1,
+          occurredAt: input.until,
+          type: 'PhysiologyChanged',
+          payload: {
+            agentId: actor.agentId,
+            previous: {
+              energy: body.next.energy,
+              satiety: body.next.satiety,
+              health: body.previous.health,
+            },
+            next: { ...body.next },
+            reason: 'productive-labor-fatigue',
+          },
+        }),
+      );
+    } else {
+      out.push(event);
+    }
+  }
+  return out;
 }

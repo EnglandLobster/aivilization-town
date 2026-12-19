@@ -19,7 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
-import { DEFAULT_INJURY_TERMS, injuryConsequence } from '@aivilization/society';
+import { DEFAULT_INJURY_TERMS, INJURY_HEALTH_MAX, injuryConsequence } from '@aivilization/society';
 import {
   applyWorldEvent,
   fireLossFact,
@@ -36,6 +36,7 @@ import {
   settleWorkInjuryWindow,
   standingCropCadenceFacts,
   workInjuryLossFact,
+  type LossRecordedPayload,
   type TownDefinition,
   type WorkSession,
   type WorldEvent,
@@ -336,6 +337,72 @@ export function advanceBlockIICadences(input: {
   let world = input.state.world;
   const events: WorldEvent[] = [];
   const commitFact = (fact: Fact) => {
+    if (fact.type === 'LossRecorded') {
+      const lossPayload = fact.payload as LossRecordedPayload;
+      if (lossPayload.loss.injuries.length > 0) {
+        const pendingPhysiology: {
+          readonly agentId: string;
+          readonly previous: {
+            readonly energy: number;
+            readonly satiety: number;
+            readonly health: number;
+          };
+          readonly next: {
+            readonly energy: number;
+            readonly satiety: number;
+            readonly health: number;
+          };
+        }[] = [];
+        const currentBody = new Map<
+          string,
+          { readonly energy: number; readonly satiety: number; readonly health: number }
+        >();
+        for (const injury of lossPayload.loss.injuries) {
+          const agent = world.agents[injury.residentId];
+          if (agent === undefined) continue;
+          const previous = currentBody.get(injury.residentId) ?? agent.physiology;
+          const nextHealth = Math.max(0, previous.health - injury.healthLost * INJURY_HEALTH_MAX);
+          if (nextHealth === previous.health) continue;
+          const next = { ...previous, health: nextHealth };
+          currentBody.set(injury.residentId, next);
+          pendingPhysiology.push({ agentId: agent.agentId, previous, next });
+        }
+        const emitsPhysiology = pendingPhysiology.length > 0;
+        const lossEvent = createEventEnvelope({
+          id: `cadence:${fact.key}:${fact.type}`,
+          simulationId: input.manifest.simulationId,
+          commandId: `cadence:${fact.key}`,
+          type: fact.type,
+          occurredAt: fact.at,
+          sequence: input.state.worldSequence + 1 + events.length,
+          payload: emitsPhysiology ? { ...lossPayload, physiologyEventEmitted: true } : lossPayload,
+        }) as unknown as WorldEvent;
+        world = applyWorldEvent(world, lossEvent);
+        events.push(lossEvent);
+        for (const [index, change] of pendingPhysiology.entries()) {
+          const physiologyEvent = createEventEnvelope({
+            id:
+              pendingPhysiology.length === 1
+                ? `cadence:${fact.key}:PhysiologyChanged`
+                : `cadence:${fact.key}:PhysiologyChanged:${index}`,
+            simulationId: input.manifest.simulationId,
+            commandId: `cadence:${fact.key}`,
+            type: 'PhysiologyChanged',
+            occurredAt: fact.at,
+            sequence: input.state.worldSequence + 1 + events.length,
+            payload: {
+              agentId: asAgentId(change.agentId),
+              previous: change.previous,
+              next: change.next,
+              reason: 'work-injury',
+            },
+          }) as unknown as WorldEvent;
+          world = applyWorldEvent(world, physiologyEvent);
+          events.push(physiologyEvent);
+        }
+        return;
+      }
+    }
     const event = createEventEnvelope({
       id: `cadence:${fact.key}:${fact.type}`,
       simulationId: input.manifest.simulationId,

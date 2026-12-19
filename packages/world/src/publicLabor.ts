@@ -370,6 +370,7 @@ export function publicLaborCommit(
     at: number;
     events: readonly PublicLaborEvent[];
     body?: PublicLaborBody;
+    physiologyEventEmitted?: true;
   },
 ): WorldEvent {
   const id = `${input.requestId}:public-labor`;
@@ -385,6 +386,7 @@ export function publicLaborCommit(
       actorId: input.actorId,
       events: input.events,
       ...(input.body ? { body: input.body } : {}),
+      ...(input.physiologyEventEmitted ? { physiologyEventEmitted: true as const } : {}),
       transactions: publicLaborTransactions(input.projection.publicLabor.process, input.events, id),
     },
   });
@@ -606,7 +608,36 @@ export function settlePublicLaborInterval(
     if (usesPosts) return [];
     throw Error('public-labor-interval-produced-no-progress');
   }
-  return [publicLaborCommit({ ...input, actorId: 'system', at: input.until, events, body })];
+  const emitsHealth = body.after.health !== body.before.health;
+  const committed = publicLaborCommit({
+    ...input,
+    actorId: 'system',
+    at: input.until,
+    events,
+    body,
+    ...(emitsHealth ? { physiologyEventEmitted: true as const } : {}),
+  });
+  if (!emitsHealth) return [committed];
+  return [
+    committed,
+    createEventEnvelope({
+      id: `${input.requestId}:public-labor:physiology`,
+      simulationId: input.simulationId,
+      sequence: input.nextSequence + 1,
+      occurredAt: input.until,
+      type: 'PhysiologyChanged',
+      payload: {
+        agentId: actor.agentId,
+        previous: {
+          energy: body.after.energy,
+          satiety: body.after.satiety,
+          health: body.before.health,
+        },
+        next: { ...body.after },
+        reason: 'public-labor-fatigue',
+      },
+    }),
+  ];
 }
 
 export function stopUnavailablePublicLabor(input: Context & { at: number }): WorldEvent[] {

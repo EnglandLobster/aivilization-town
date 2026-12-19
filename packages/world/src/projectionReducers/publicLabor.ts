@@ -299,7 +299,14 @@ export function applyPublicLaborProjection(
       ? cowSet('agents', w.agents, a.agentId, {
           ...a,
           balance,
-          ...(p.body ? { physiology: { ...p.body.after } } : {}),
+          ...(p.body
+            ? {
+                physiology:
+                  p.physiologyEventEmitted === true
+                    ? { ...p.body.after, health: a.physiology.health }
+                    : { ...p.body.after },
+              }
+            : {}),
         })
       : w.agents,
     activityTimeByAgent,

@@ -3,6 +3,8 @@
  * how long it takes to walk to a place and (when the town runs a bus line or transit network) how
  * long riding takes. It never reorders, recommends or hides a place.
  */
+import { asLocationId } from '@aivilization/sim-core';
+import { countAgentsAtLocation, countTransitReservations } from '@aivilization/world';
 import { upcomingPublicTransitDepartures, nextDepartureAt } from '@aivilization/society';
 import { cityLineFor, hasCityLines } from '../body/cityLines';
 import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
@@ -56,8 +58,46 @@ export function travelMinutesFrom(
 }
 
 /**
- * "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟；此刻那里有 3 人" (only
- * facts available; people already on the road are neither here nor there yet).
+ * Objective presence and capacity fact for a place:
+ * - unlimited capacity: "此刻那里没有人" / "此刻那里有 3 人"
+ * - limited capacity: "此刻那里有 12/30 人", "此刻那里有 30/30 人（已满）",
+ *   "此刻那里有 28/30 人（在途 2 人，已满）", using the same occupancy + transit-reservation
+ *   counts that `AgentMoveTo` checks.
+ */
+export function locationPresenceFact(
+  c: AffordanceContext,
+  destination: string,
+  prefix = '此刻那里',
+): string {
+  const w = c.state.world;
+  const present = Object.values(w.agents).filter(
+    (agent) =>
+      agent.locationId === destination &&
+      w.transitByAgent?.[agent.agentId] === undefined &&
+      c.state.residents[agent.agentId]?.deceased === undefined,
+  ).length;
+  const capacity = w.locations[destination]?.capacity ?? null;
+  if (capacity === null) {
+    return present === 0 ? `${prefix}没有人` : `${prefix}有 ${present} 人`;
+  }
+  const locationId = asLocationId(destination);
+  const occupied = countAgentsAtLocation(w.agents, locationId);
+  const inTransit = countTransitReservations(w.transitByAgent, locationId);
+  const used = occupied + inTransit;
+  const leaving = Math.max(0, occupied - present);
+  const notes: string[] = [];
+  if (inTransit > 0) notes.push(`在途 ${inTransit} 人`);
+  if (leaving > 0) notes.push(`另有 ${leaving} 人暂占名额`);
+  if (used >= capacity) notes.push('已满');
+  if (present === 0) {
+    return `${prefix}没有人（${[`0/${capacity}`, ...notes].join('，')}）`;
+  }
+  return `${prefix}有 ${present}/${capacity} 人${notes.length === 0 ? '' : `（${notes.join('，')}）`}`;
+}
+
+/**
+ * "从你现在的位置：走路约 12 分钟，骑车约 3 分钟，坐车约 6 分钟；此刻那里有 3 人" (or
+ * "此刻那里有 30/30 人（已满）" for limited-capacity places). Only facts available.
  */
 export function travelFactsFrom(c: AffordanceContext, destination: string): string | undefined {
   const facts = travelMinutesFrom(c, destination);
@@ -66,15 +106,7 @@ export function travelFactsFrom(c: AffordanceContext, destination: string): stri
   if (facts.ebikeMinutes !== undefined) parts.push(`骑车约 ${facts.ebikeMinutes} 分钟`);
   if (facts.transitMinutes !== undefined) parts.push(`坐车约 ${facts.transitMinutes} 分钟`);
   if (parts.length === 0) return undefined;
-  const w = c.state.world;
-  const present = Object.values(w.agents).filter(
-    (agent) =>
-      agent.locationId === destination &&
-      w.transitByAgent?.[agent.agentId] === undefined &&
-      c.state.residents[agent.agentId]?.deceased === undefined,
-  ).length;
-  const presence = present === 0 ? '此刻那里没有人' : `此刻那里有 ${present} 人`;
-  return `从你现在的位置：${parts.join('，')}；${presence}`;
+  return `从你现在的位置：${parts.join('，')}；${locationPresenceFact(c, destination)}`;
 }
 
 export function travelFactsToPlaces(

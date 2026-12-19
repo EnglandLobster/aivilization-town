@@ -51,7 +51,11 @@ export function isPassiveResidentTimeEvent(e: WorldEvent): boolean {
     case 'ResidentStudyCommitted':
     case 'ResidentLaborCommitted':
     case 'PublicLaborCommitted':
-      return e.payload.actorId === 'system' && !('departure' in e.payload && e.payload.departure);
+      return (
+        e.payload.actorId === 'system' &&
+        !('departure' in e.payload && e.payload.departure) &&
+        !('physiologyEventEmitted' in e.payload && e.payload.physiologyEventEmitted === true)
+      );
     case 'ResidentialUpkeepCharged':
     case 'ResidentialUpkeepArrearsUpdated':
       return true;

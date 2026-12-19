@@ -32,6 +32,7 @@ import { choice, number, text, tool } from '../capabilitySchema';
 import { pendingRequestsFor } from '../agreements/agreementViews';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText } from '../units/humanUnits';
+import { locationPresenceFact } from './travelFacts';
 import {
   handleOf,
   menuLineText,
@@ -703,10 +704,20 @@ export function statusLines(
         String(clinicPlace.locationId),
         context.policies.seeDoctor.clinic,
       );
+      const capacityFact =
+        clinicPlace.capacity === null
+          ? ''
+          : `；${locationPresenceFact(
+              context,
+              String(clinicPlace.locationId),
+              w.agents[context.actorId]?.locationId === clinicPlace.locationId
+                ? '当前'
+                : '此刻那里',
+            )}`;
       lines.push(
         staff.length === 0
-          ? `${clinicPlace.name}（${clinicPlace.locationId}）眼下没有医生护士在班。`
-          : `${clinicPlace.name}（${clinicPlace.locationId}）眼下在班：${staff.map((id) => nameOf(context, id)).join('、')}。`,
+          ? `${clinicPlace.name}（${clinicPlace.locationId}）眼下没有医生护士在班${capacityFact}。`
+          : `${clinicPlace.name}（${clinicPlace.locationId}）眼下在班：${staff.map((id) => nameOf(context, id)).join('、')}${capacityFact}。`,
       );
     }
   }

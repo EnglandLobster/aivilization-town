@@ -1167,6 +1167,7 @@ async function runArm(input: {
         actorId: input.actorId,
         seed: input.seed,
       });
+      const wakeContext = runtime.context(input.actorId);
       const { driver, check } = benchDriver(
         input.bench,
         input.archiveRoot,
@@ -1178,7 +1179,7 @@ async function runArm(input: {
           model: armClient.modelName,
           ...(armClient.budget && { dossierBudget: armClient.budget }),
         },
-        { ...options, directory },
+        { ...options, directory, gen2: wakeContext.toolSet === 'gen2' },
       );
       let abortReason: string | null = null,
         lastModelText: string | null = null;
@@ -1190,7 +1191,7 @@ async function runArm(input: {
           driver,
           actorId: input.actorId,
           turnId: turn.id,
-          context: runtime.context(input.actorId),
+          context: wakeContext,
           timeoutMs: input.timeoutMs,
           wakeClass: wakeClassOf(turn),
           invoke: (request) => Promise.resolve(runtime.invoke(input.actorId, request)),

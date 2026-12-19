@@ -980,6 +980,7 @@ async function replayOneWake(input: {
       const modelName =
         model.kind === 'real' ? model.model : (old.model ?? sample.model ?? 'stub-model');
       const budget = model.kind === 'real' ? model.budget : undefined;
+      const wakeContext = runtime.context(actorId);
       const { driver, check } = benchDriver(
         bench,
         archiveRoot,
@@ -987,10 +988,9 @@ async function replayOneWake(input: {
         sample.turnId,
         capture.startedAt,
         { client, model: modelName, ...(budget && { dossierBudget: budget }) },
-        { ...options, directory },
+        { ...options, directory, gen2: wakeContext.toolSet === 'gen2' },
         sample.traceFile,
       );
-      const wakeContext = runtime.context(actorId);
       const outcome = await runResidentWake({
         driver,
         actorId,

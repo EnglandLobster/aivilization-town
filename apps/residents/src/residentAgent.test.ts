@@ -653,8 +653,8 @@ test('a cut-off wake keeps its opening and completed steps; the next wake contin
     status: 'provider-error',
     summary: '先发个消息',
     lastModelText: '先发个消息',
-    abortReason: expect.stringContaining('socket hang up'),
   });
+  expect(late.abortReason).toContain('socket hang up');
   expect(late.usage).toMatchObject({ townCommands: 1 });
   expect(t.trace(2)).toMatchObject({
     end: 'provider-error',

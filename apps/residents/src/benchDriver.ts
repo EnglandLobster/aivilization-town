@@ -7,6 +7,10 @@ import {
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import { estimateRequestTokens } from './softCompaction';
+import {
+  RESIDENT_AGENT_PROMPT_SHA256,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
+} from './residentAgentPrompt';
 import { MEMORY_SHADOW_VERSION } from './memory/shadowRecall';
 import type { ChatMessage } from '@aivilization/llm';
 import {
@@ -31,25 +35,27 @@ export function counterfactualRunOptions({
 }): Omit<Parameters<typeof createResidentDriver>[1], 'directory'> {
   return {
     connection: { endpoint: 'in-process://bench', token: actorId + '-bench-token' },
-    invoke: async (request) => runtime.invoke(actorId, request),
-    loadTownReference: async () => runtime.townReference(),
-    loadMemoryShadowProjection: async () => {
+    invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+    loadTownReference: () => Promise.resolve(runtime.townReference()),
+    loadMemoryShadowProjection: () => {
       const { state, manifest } = runtime;
-      return {
+      return Promise.resolve({
         version: MEMORY_SHADOW_VERSION,
         townId: manifest.simulationId,
         simTime: state.world.clock.now,
         revision: state.revision,
         projection: buildAuthorizedFactProjection(state, manifest, actorId),
-      };
+      });
     },
-    loadMemoryShadowDetail: async (_, originalRef) =>
-      lookupAuthorizedFactDetail({
-        state: runtime.state,
-        manifest: runtime.manifest,
-        viewerId: actorId,
-        originalRef,
-      }) ?? null,
+    loadMemoryShadowDetail: (_, originalRef) =>
+      Promise.resolve(
+        lookupAuthorizedFactDetail({
+          state: runtime.state,
+          manifest: runtime.manifest,
+          viewerId: actorId,
+          originalRef,
+        }) ?? null,
+      ),
   };
 }
 
@@ -141,9 +147,10 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
   type SavedRun = Partial<Omit<Agent, 'townReference'>> & {
     townReference?: boolean | 'on' | 'off';
   };
-  const raw: SavedRun & { driver?: SavedRun | string } =
+  type Description = SavedRun & { driver?: SavedRun | string };
+  const raw: Description =
     options.runConfig !== undefined || existsSync(file)
-      ? JSON.parse(readFileSync(file, 'utf8'))
+      ? (JSON.parse(readFileSync(file, 'utf8')) as Description)
       : {};
   const run = typeof raw.driver === 'object' ? raw.driver : raw;
   const config = { ...t.conversation, ...run };
@@ -183,7 +190,7 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
 
 // Old archives only retained the latest full conversation. Never carry that file backwards.
 // Restore whole completed wakes from the same conversation, stopping at a compaction boundary.
-function restore(directory: string, root: string, prior: string[], atTip: boolean) {
+function restore(directory: string, root: string, prior: string[], atTip: boolean, gen2: boolean) {
   const file = residentConversationPath(directory);
   if (atTip && existsSync(file)) return '档尾会话';
   rmSync(file, { force: true });
@@ -236,6 +243,12 @@ function restore(directory: string, root: string, prior: string[], atTip: boolea
     messages.unshift(opening);
   }
   if (!messages.length) return '无可恢复消息';
+  // Before G2 traces got their own digest the archive labelled G2 conversations
+  // with the generation-one prompt. Mirror the live driver's key migration.
+  const system =
+    gen2 && t.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256
+      ? RESIDENT_AGENT_SYSTEM_PROMPT_G2
+      : prefix.system;
   saveResidentConversation(directory, {
     version: RESIDENT_CONVERSATION_VERSION,
     id: c.id,
@@ -243,7 +256,7 @@ function restore(directory: string, root: string, prior: string[], atTip: boolea
     promptSha256: t.promptSha256,
     model: t.model,
     townReference: t.townReference === 'off' ? 'off' : 'on',
-    messages: [{ role: 'system', content: prefix.system }, ...messages],
+    messages: [{ role: 'system', content: system }, ...messages],
     lastContext: {},
     lastReference: null,
     wakes: count,
@@ -261,7 +274,7 @@ export function benchDriver(
   turnId: string,
   at: number,
   agent: Pick<Agent, 'model' | 'client' | 'dossierBudget'>,
-  ports: Parameters<typeof createResidentDriver>[1],
+  ports: Parameters<typeof createResidentDriver>[1] & { gen2?: boolean },
   sample?: string,
 ) {
   const dir = join(root, 'agent', actor);
@@ -291,7 +304,13 @@ export function benchDriver(
   const history =
     cfg.promptPolicy === 'dossier-v1'
       ? '独立简报'
-      : restore(ports.directory, root, prior, !sample && before.length === paths.length);
+      : restore(
+          ports.directory,
+          root,
+          prior,
+          !sample && before.length === paths.length,
+          ports.gen2 === true,
+        );
   // A stub changes transport only. Switching the model key would discard saved reasoning.
   const config: Agent = {
     kind: 'agent',
@@ -325,6 +344,8 @@ export function benchDriver(
     const same = sample !== undefined || matches(source);
     const prefix = source && same ? archivedPrefix(root, source) : undefined;
     const archived = prefix ? shape(prefix.system, prefix.tools, user) : null;
+    if (ports.gen2 && source?.promptSha256 === RESIDENT_AGENT_PROMPT_SHA256)
+      differences.push('旧二代轨迹引用一代静态文件，不能证明实际请求字节');
     if (!same) differences.push('无同居民同时刻轨迹');
     else if (!archived) differences.push('缺归档前缀');
     if (!first) differences.push('未发请求');

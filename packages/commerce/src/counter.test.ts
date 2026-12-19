@@ -4,6 +4,8 @@ import {
   ORDER_SETTLEMENT_POLICY,
   applyCommerceEvent,
   emptyCommerceState,
+  nextOfferWithRevision,
+  sameOfferTerms,
   type CommerceCommand,
   type CommercePorts,
   type CommerceState,
@@ -384,4 +386,60 @@ test('orders.buy-now settles non-counter on-site offers atomically and holds rem
     maxQuantity: 5,
   });
   expect(newBadId).toEqual({ accepted: false, reason: 'invalid-id' });
+});
+
+test('nextOfferWithRevision shares sameOfferTerms invariant with applyCommerceEvent', () => {
+  const base: Offer = {
+    id: 'auto-counter:tavern:酒水:1',
+    sellerId: 'seller',
+    sellerAccount: { kind: 'enterprise', id: 'tavern' },
+    kind: 'goods',
+    commodity: '酒水',
+    description: '酒馆现货 酒水',
+    unitPrice: 800,
+    maxQuantity: 80,
+    placeId: 'shop',
+    deliveryMode: 'in-person',
+    confirmationTimeoutMs: 86_400_000,
+    counter: true,
+    shelf: 60,
+    revision: 1,
+    active: true,
+    at: 0,
+  };
+  const h = harness();
+  let state = applyCommerceEvent(h.state(), { type: 'OfferChanged', offer: base });
+
+  // Shelf-only restock keeps revision unchanged.
+  const shelfOnly = nextOfferWithRevision(base, { shelf: 75 });
+  expect(sameOfferTerms(base, shelfOnly)).toBe(true);
+  expect(shelfOnly.revision).toBe(1);
+  state = applyCommerceEvent(state, { type: 'OfferChanged', offer: shelfOnly });
+
+  // Same unitPrice, maxQuantity expands (60 -> 100 > maxQ 80): revision advances by 1.
+  const expanded = nextOfferWithRevision(shelfOnly, {
+    unitPrice: 800,
+    shelf: 100,
+    maxQuantity: 100,
+  });
+  expect(sameOfferTerms(shelfOnly, expanded)).toBe(false);
+  expect(expanded.revision).toBe(2);
+  state = applyCommerceEvent(state, { type: 'OfferChanged', offer: expanded });
+
+  // Combined price + maxQuantity change advances revision by exactly 1 (never +2).
+  const repricedAndExpanded = nextOfferWithRevision(expanded, {
+    unitPrice: 900,
+    shelf: 120,
+    maxQuantity: 120,
+  });
+  expect(repricedAndExpanded.revision).toBe(3);
+  state = applyCommerceEvent(state, { type: 'OfferChanged', offer: repricedAndExpanded });
+
+  // Applying a stale revision with changed maxQuantity still throws commerce-revision-gap.
+  expect(() =>
+    applyCommerceEvent(state, {
+      type: 'OfferChanged',
+      offer: { ...repricedAndExpanded, maxQuantity: 130 },
+    }),
+  ).toThrow('commerce-revision-gap');
 });

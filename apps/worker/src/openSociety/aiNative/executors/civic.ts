@@ -180,16 +180,48 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             purpose: note ?? '押金托管',
           }),
         );
-      case 'deposit_release':
+      case 'deposit_release': {
+        if (target === undefined) {
+          return aiErr(
+            'missing-deposit-id',
+            '释放押金需要指定押金 ID（target）。',
+            '先调用 query({topic:"bank", scope:"mine"}) 查看押金记录。',
+          );
+        }
+        const deposit = input.state.world.residentCommerce?.deposits[target];
+        if (deposit === undefined) {
+          return aiErr(
+            'deposit-not-found',
+            `找不到押金记录「${target}」。`,
+            '请先调用 query({topic:"bank", scope:"mine"}) 核对押金 ID。',
+          );
+        }
         return wrapResult(
           'bank',
-          call('deposits.release', { ...(target === undefined ? {} : { id: target }) }),
+          call('deposits.release', { id: deposit.id, expectedRevision: deposit.revision }),
         );
-      case 'deposit_settle':
+      }
+      case 'deposit_settle': {
+        if (target === undefined) {
+          return aiErr(
+            'missing-deposit-id',
+            '结算押金需要指定押金 ID（target）。',
+            '先调用 query({topic:"bank", scope:"mine"}) 查看押金记录。',
+          );
+        }
+        const deposit = input.state.world.residentCommerce?.deposits[target];
+        if (deposit === undefined) {
+          return aiErr(
+            'deposit-not-found',
+            `找不到押金记录「${target}」。`,
+            '请先调用 query({topic:"bank", scope:"mine"}) 核对押金 ID。',
+          );
+        }
         return wrapResult(
           'bank',
-          call('deposits.settle', { ...(target === undefined ? {} : { id: target }) }),
+          call('deposits.settle', { id: deposit.id, expectedRevision: deposit.revision }),
         );
+      }
       default: {
         const w4Banks = Object.values(readW4BankingState(input.state.world)?.banks ?? {});
         if (w4Banks.length === 0) {
@@ -341,15 +373,32 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ...(value === undefined ? {} : { office: value }),
         }),
       );
-    case 'vote':
+    case 'vote': {
+      if (target === undefined) {
+        return aiErr(
+          'missing-proposal-id',
+          '投票需要指定提案 ID（target）。',
+          '先调用 query({topic:"gov"}) 查看当前提案 ID。',
+        );
+      }
+      const proposal = input.state.world.publicGovernance?.authority.proposals[target];
+      if (proposal === undefined) {
+        return aiErr(
+          'public-proposal-not-found',
+          `找不到提案「${target}」。`,
+          '请先调用 query({topic:"gov"}) 查看当前有效提案 ID。',
+        );
+      }
       return wrapResult(
         'gov',
         call('governance.vote', {
-          ...(target === undefined ? {} : { id: target }),
+          id: proposal.id,
+          expectedRevision: proposal.revision,
           choice:
             value === 'no' || value === 'false' ? 'no' : value === 'abstain' ? 'abstain' : 'yes',
         }),
       );
+    }
     case 'propose':
       return aiErr(
         'gov-propose-needs-structured-action',

@@ -780,7 +780,7 @@ function assertOrderShape(o: Order): void {
   if (o.counter !== undefined && o.counter !== true) throw new Error('invalid-order-counter');
 }
 /** Commerce terms other than the shelf (commerce-counter-v1 keeps the revision through restocks). */
-function sameOfferTerms(a: Offer, b: Offer): boolean {
+export function sameOfferTerms(a: Offer, b: Offer): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   keys.delete('shelf');
   for (const key of keys) {
@@ -791,6 +791,27 @@ function sameOfferTerms(a: Offer, b: Offer): boolean {
     } else if (x !== y) return false;
   }
   return true;
+}
+/** Partial update to an existing Offer's fields; `id` and `revision` are owned by the aggregate. */
+export type OfferTermsPatch = Partial<Omit<Offer, 'id' | 'revision'>>;
+/**
+ * Single source of truth for constructing an updated Offer snapshot from `previous` and `patch`.
+ * Computes `revision` via the exact same `sameOfferTerms` predicate enforced by `applyCommerceEvent`:
+ * shelf-only or no-op updates keep `previous.revision`, while any other term change (price,
+ * `maxQuantity`, active flag, description, etc.) advances `revision` by 1.
+ */
+export function nextOfferWithRevision(previous: Offer, patch: OfferTermsPatch): Offer {
+  const candidate: Offer = {
+    ...previous,
+    ...patch,
+    id: previous.id,
+    revision: previous.revision,
+  };
+  const next: Offer = sameOfferTerms(previous, candidate)
+    ? candidate
+    : { ...candidate, revision: previous.revision + 1 };
+  assertOfferShape(next);
+  return next;
 }
 /**
  * Canonical equality of two JSON records: object keys in sorted order, arrays in order. A record a

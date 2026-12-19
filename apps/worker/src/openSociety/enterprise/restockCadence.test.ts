@@ -294,4 +294,133 @@ describe('6-hour restock cadence (Circuit A)', () => {
     expect((noPermitBuild.data as { next: string }).next).toContain('property({act:"permit_apply"');
     runtime.finishTurn(actor, { summary: 'ai-business-property-ok' });
   });
+
+  test('refilling counter past prior maxQuantity at unchanged unitPrice advances revision and replays cleanly', () => {
+    const runtime = fresh('ai-native');
+    const soIds = new Set(Object.keys(readStateOwnedState(runtime.state.world)?.enterprises ?? {}));
+    const firms = Object.values(runtime.state.world.enterprises).filter(
+      (e) => e.status === 'active' && e.placeId !== undefined && !soIds.has(e.enterpriseId),
+    );
+    const firmA = firms[0]!;
+    const firmB = firms[1]!;
+
+    const baseOffers = runtime.state.world.residentCommerce!.offers;
+    const worldSeed: WorldProjection = {
+      ...runtime.state.world,
+      residentCommerce: {
+        ...runtime.state.world.residentCommerce!,
+        offers: {
+          ...baseOffers,
+          // Mirrors lr42 tavern/酒水 (unitPrice=800 unchanged, shelf 60 -> 100 > maxQ 80).
+          'auto-counter:tavern-repro:wine:1': {
+            id: 'auto-counter:tavern-repro:wine:1',
+            sellerId: firmA.ownerAgentId,
+            sellerAccount: { kind: 'enterprise', id: firmA.enterpriseId },
+            kind: 'goods',
+            commodity: '酒水',
+            description: `${firmA.name}现货 酒水`,
+            unitPrice: 800,
+            maxQuantity: 80,
+            placeId: firmA.placeId!,
+            deliveryMode: 'in-person',
+            confirmationTimeoutMs: 86_400_000,
+            counter: true,
+            shelf: 60,
+            revision: 1,
+            active: true,
+            at: 0,
+          },
+          // Mirrors lr43 inn/茶叶 (shelf 2 -> 18 > maxQ 8, unitPrice unchanged).
+          'auto-counter:inn-repro:tea:1': {
+            id: 'auto-counter:inn-repro:tea:1',
+            sellerId: firmB.ownerAgentId,
+            sellerAccount: { kind: 'enterprise', id: firmB.enterpriseId },
+            kind: 'goods',
+            commodity: '茶叶',
+            description: `${firmB.name}现货 茶叶`,
+            unitPrice: 1_200,
+            maxQuantity: 8,
+            placeId: firmB.placeId!,
+            deliveryMode: 'in-person',
+            confirmationTimeoutMs: 86_400_000,
+            counter: true,
+            shelf: 2,
+            revision: 1,
+            active: true,
+            at: 0,
+          },
+        },
+      },
+      enterprises: {
+        ...runtime.state.world.enterprises,
+        [firmA.enterpriseId]: {
+          ...firmA,
+          inventory: { ...firmA.inventory, 酒水: 669 },
+          operatingPolicy: {
+            version: ENTERPRISE_OPERATING_POLICY_VERSION,
+            updatedAt: 0,
+            updatedBy: asAgentId(firmA.ownerAgentId),
+            cashReserveCents: 0,
+            autoRestock: true,
+            preferLocal: true,
+            skus: {
+              酒水: {
+                commodity: '酒水',
+                retailPriceCents: 800,
+                targetShelf: 100,
+                targetStock: 100,
+              },
+            },
+          },
+        },
+        [firmB.enterpriseId]: {
+          ...firmB,
+          inventory: { ...firmB.inventory, 茶叶: 16 },
+          operatingPolicy: {
+            version: ENTERPRISE_OPERATING_POLICY_VERSION,
+            updatedAt: 0,
+            updatedBy: asAgentId(firmB.ownerAgentId),
+            cashReserveCents: 0,
+            autoRestock: true,
+            preferLocal: true,
+            skus: {
+              茶叶: {
+                commodity: '茶叶',
+                retailPriceCents: 1_200,
+                targetShelf: 30,
+                targetStock: 30,
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const out = runEnterpriseAutoRestock({
+      world: worldSeed,
+      manifest: runtime.manifest,
+      requestId: 'restock-maxq-repro',
+      boundary: RESTOCK_CADENCE_INTERVAL_MS,
+      nextSequence: runtime.state.worldSequence + 1,
+    });
+
+    const offerA = out.world.residentCommerce!.offers['auto-counter:tavern-repro:wine:1']!;
+    expect(offerA.unitPrice).toBe(800);
+    expect(offerA.shelf).toBe(100);
+    expect(offerA.maxQuantity).toBe(100);
+    expect(offerA.revision).toBe(2);
+
+    const offerB = out.world.residentCommerce!.offers['auto-counter:inn-repro:tea:1']!;
+    expect(offerB.unitPrice).toBe(1_200);
+    // Step 2 may also import additional 茶叶 up to targetShelf=30; either way shelf > prior maxQ=8.
+    expect(offerB.shelf).toBeGreaterThanOrEqual(18);
+    expect(offerB.maxQuantity).toBe(offerB.shelf);
+    expect(offerB.revision).toBe(2);
+
+    // Full event replay succeeds without commerce-revision-gap.
+    let replayed = worldSeed;
+    for (const ev of out.events) replayed = applyWorldEvent(replayed, ev);
+    expect(replayed.residentCommerce!.offers['auto-counter:tavern-repro:wine:1']).toEqual(offerA);
+    expect(replayed.residentCommerce!.offers['auto-counter:inn-repro:tea:1']).toEqual(offerB);
+  });
 });

@@ -491,6 +491,9 @@ function defaultNextForTool(tool: string, reason: string): string {
   if (reason.startsWith('shipped-order-requires-parcel')) {
     return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 trade({act:"order_deliver", item:"<orderId>"}) 由引擎自动发包裹。';
   }
+  if (reason.includes('seller-paid-required')) {
+    return '该订单为未付款草稿单（买家尚未付款托管），无法发货；无需再试，可调用 trade({act:"order_refund", item:"<orderId>"}) 关闭释放。';
+  }
   if (reason.includes('no-active-intent')) {
     return '当前没有进行中的移动或劳作意图，无需停止。';
   }

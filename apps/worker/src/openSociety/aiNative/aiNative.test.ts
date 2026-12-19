@@ -1498,4 +1498,202 @@ describe('lr42/lr43 6h real failure regressions', () => {
     expect(propRes.ok ? '' : propRes.message).toContain('place（场所 ID）');
     expect(propRes.ok ? '' : propRes.message).toContain('occupation（岗位）');
   });
+
+  test('executors auto-supply expectedRevision for orders, deposits, and governance.vote and never leak missing-argument:expectedRevision', () => {
+    const runtime = fresh('ai-native');
+    const [seller, buyer] = Object.keys(runtime.state.world.agents).sort() as [string, string];
+    const now = runtime.state.world.clock.now;
+    const placeId = runtime.state.world.agents[seller]!.locationId!;
+    (
+      runtime.state.world as { residentCommerce: typeof runtime.state.world.residentCommerce }
+    ).residentCommerce = {
+      ...runtime.state.world.residentCommerce!,
+      orders: {
+        ...runtime.state.world.residentCommerce!.orders,
+        'ord-inperson-paid': {
+          id: 'ord-inperson-paid',
+          offerId: 'o1',
+          offerRevision: 1,
+          sellerId: seller,
+          buyerId: buyer,
+          kind: 'goods',
+          deliveryMode: 'in-person',
+          placeId,
+          commodity: '大米',
+          terms: '大米',
+          quantity: 2,
+          total: 1000,
+          revision: 3,
+          status: 'paid',
+          escrow: 1000,
+          stockHeld: 2,
+          paid: 1000,
+          refunded: 0,
+          delivered: false,
+          at: now,
+          statements: [],
+        },
+        'ord-shipped-paid': {
+          id: 'ord-shipped-paid',
+          offerId: 'o2',
+          offerRevision: 1,
+          sellerId: seller,
+          buyerId: buyer,
+          kind: 'goods',
+          deliveryMode: 'shipped',
+          pickupPointId: placeId,
+          placeId,
+          commodity: '茶叶',
+          terms: '茶叶',
+          quantity: 1,
+          total: 1200,
+          revision: 5,
+          status: 'paid',
+          escrow: 1200,
+          stockHeld: 1,
+          paid: 1200,
+          refunded: 0,
+          delivered: false,
+          at: now,
+          statements: [],
+        },
+        'ord-draft-pending': {
+          id: 'ord-draft-pending',
+          offerId: 'o3',
+          offerRevision: 1,
+          sellerId: seller,
+          buyerId: buyer,
+          kind: 'goods',
+          deliveryMode: 'in-person',
+          placeId,
+          commodity: '猪肉',
+          terms: '猪肉',
+          quantity: 2,
+          total: 2000,
+          revision: 2,
+          status: 'pending',
+          escrow: 0,
+          stockHeld: 0,
+          paid: 0,
+          refunded: 0,
+          delivered: false,
+          at: now,
+          statements: [],
+        },
+      },
+      deposits: {
+        ...runtime.state.world.residentCommerce!.deposits,
+        'dep-1': {
+          id: 'dep-1',
+          payerId: buyer,
+          beneficiaryId: seller,
+          amount: 500,
+          held: 500,
+          purpose: '押金',
+          status: 'held',
+          revision: 4,
+          at: now,
+        },
+      },
+    };
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    const run = (capability: string, args: Record<string, unknown>, actorId = seller) =>
+      executeAiNativeTool({
+        state: runtime.state,
+        manifest: runtime.manifest,
+        policies: runtime.manifest.worldPolicies as never,
+        actorId,
+        capability,
+        args,
+        requestId: reqId('rev-pass'),
+        dispatch: (child) => {
+          calls.push({ name: child.name, args: child.arguments });
+          if (child.name === 'orders.deliver' && child.arguments.id === 'ord-draft-pending') {
+            return {
+              ok: false,
+              error: 'seller-paid-required',
+              revision: 1,
+              simulationTime: now,
+            };
+          }
+          return { ok: true, data: {}, revision: 1, simulationTime: now };
+        },
+      });
+
+    // In-person order_deliver auto-supplies expectedRevision=3
+    expect(run('ai.trade', { act: 'order_deliver', item: 'ord-inperson-paid' }).ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'orders.deliver',
+      args: { id: 'ord-inperson-paid', expectedRevision: 3, content: '已交付 大米 ×2' },
+    });
+
+    // Shipped order_deliver routes through parcels.send with expectedRevision=5
+    const prevLogistics = runtime.state.world.residentLogistics;
+    (runtime.state.world as { residentLogistics: unknown }).residentLogistics = prevLogistics ?? {};
+    expect(run('ai.trade', { act: 'order_deliver', item: 'ord-shipped-paid' }).ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'parcels.send',
+      args: { orderId: 'ord-shipped-paid', expectedRevision: 5, tier: 'standard' },
+    });
+    (runtime.state.world as { residentLogistics: unknown }).residentLogistics = prevLogistics;
+
+    // Commodity name passed to order_deliver/confirm/refund returns order-not-found with candidates (never missing-argument:expectedRevision)
+    const deliverBad = run('ai.trade', { act: 'order_deliver', item: '猪肉' });
+    expect(deliverBad.ok).toBe(false);
+    expect(deliverBad.ok ? '' : deliverBad.error).toBe('order-not-found');
+    expect(deliverBad.ok ? [] : deliverBad.candidates?.map((c) => c.id)).toContain(
+      'ord-inperson-paid',
+    );
+    const confirmBad = run('ai.trade', { act: 'order_confirm', item: '猪肉' }, buyer);
+    expect(confirmBad.ok).toBe(false);
+    expect(confirmBad.ok ? '' : confirmBad.error).toBe('order-not-found');
+    const refundBad = run('ai.trade', { act: 'order_refund', item: '猪肉' });
+    expect(refundBad.ok).toBe(false);
+    expect(refundBad.ok ? '' : refundBad.error).toBe('order-not-found');
+
+    // Pending draft order: deliver hits seller-paid-required with order_refund hint; seller refund cancels it
+    const deliverPending = run('ai.trade', { act: 'order_deliver', item: 'ord-draft-pending' });
+    expect(deliverPending.ok).toBe(false);
+    expect(deliverPending.ok ? '' : deliverPending.error).toBe('seller-paid-required');
+    expect(deliverPending.ok ? '' : deliverPending.next).toContain('order_refund');
+
+    expect(run('ai.trade', { act: 'order_refund', item: 'ord-draft-pending' }).ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'orders.cancel',
+      args: { id: 'ord-draft-pending', expectedRevision: 2 },
+    });
+
+    // Deposit release/settle auto-supply expectedRevision=4; missing returns deposit-not-found
+    expect(run('ai.bank', { act: 'deposit_release', target: 'dep-1' }).ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'deposits.release',
+      args: { id: 'dep-1', expectedRevision: 4 },
+    });
+    expect(run('ai.bank', { act: 'deposit_settle', target: 'dep-1' }, buyer).ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'deposits.settle',
+      args: { id: 'dep-1', expectedRevision: 4 },
+    });
+    const missingDep = run('ai.bank', { act: 'deposit_release', target: 'dep-missing' });
+    expect(missingDep.ok).toBe(false);
+    expect(missingDep.ok ? '' : missingDep.error).toBe('deposit-not-found');
+
+    // gov.vote auto-supplies proposal revision; missing returns public-proposal-not-found
+    if (runtime.state.world.publicGovernance !== undefined) {
+      (runtime.state.world.publicGovernance.authority.proposals as Record<string, unknown>)[
+        'prop-rev-test'
+      ] = {
+        id: 'prop-rev-test',
+        revision: 6,
+      };
+      expect(run('ai.gov', { act: 'vote', target: 'prop-rev-test', value: 'yes' }).ok).toBe(true);
+      expect(calls.at(-1)).toEqual({
+        name: 'governance.vote',
+        args: { id: 'prop-rev-test', expectedRevision: 6, choice: 'yes' },
+      });
+    }
+    const missingProp = run('ai.gov', { act: 'vote', target: 'prop-missing', value: 'yes' });
+    expect(missingProp.ok).toBe(false);
+    expect(missingProp.ok ? '' : missingProp.error).toBe('public-proposal-not-found');
+  });
 });

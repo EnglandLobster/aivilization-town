@@ -635,6 +635,13 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     );
   }
   const existing = routines.find((r) => r.id === target);
+  if (action === 'confirm' && existing === undefined) {
+    return aiErr(
+      'habit-not-found',
+      `找不到待确认的习惯「${target}」。`,
+      '请先查看当前习惯列表，确认习惯 ID 后重试。',
+    );
+  }
   const revArgs = existing === undefined ? {} : { expectedRevision: existing.revision };
   const cap = `routines.${action}`;
   const res = call(cap, { id: target, ...revArgs });

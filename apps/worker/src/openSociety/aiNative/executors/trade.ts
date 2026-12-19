@@ -11,6 +11,7 @@
  *   seamlessly dispatches `parcels.send` when fulfilling a `shipped` order.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
+import type { OpenSocietyState } from '../../types';
 import { freshId } from '../../mechanicalArguments';
 import {
   aiErr,
@@ -32,6 +33,58 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
+
+function orderCandidatesFor(
+  state: OpenSocietyState,
+  actorId: string,
+  role: 'seller' | 'buyer' | 'any',
+) {
+  const orders = state.world.residentCommerce?.orders ?? {};
+  const actsFor = (entId: string | undefined) => {
+    if (entId === undefined) return false;
+    const ent = state.world.enterprises[entId];
+    return ent !== undefined && enterpriseMayOperate(ent, actorId, 'trade');
+  };
+  return Object.values(orders)
+    .filter((o) => {
+      if (['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)) return false;
+      const isBuyer = o.buyerId === actorId || actsFor(o.buyerAccount?.id);
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      if (role === 'seller') return isSeller;
+      if (role === 'buyer') return isBuyer;
+      return isBuyer || isSeller;
+    })
+    .sort((a, b) => {
+      const aScore =
+        role === 'seller'
+          ? a.status === 'paid'
+            ? 0
+            : 1
+          : role === 'buyer'
+            ? a.status === 'delivered'
+              ? 0
+              : 1
+            : 0;
+      const bScore =
+        role === 'seller'
+          ? b.status === 'paid'
+            ? 0
+            : 1
+          : role === 'buyer'
+            ? b.status === 'delivered'
+              ? 0
+              : 1
+            : 0;
+      return aScore - bScore || b.at - a.at || a.id.localeCompare(b.id, 'en');
+    })
+    .slice(0, 6)
+    .map((o) => ({
+      id: o.id,
+      name: `${o.commodity} ×${o.quantity}`,
+      kind: 'order',
+      detail: `状态=${o.status} · 金额=${centsToYuan(o.total)}元`,
+    }));
+}
 
 export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const toRaw = str(input.args, 'to');
@@ -447,7 +500,18 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
       }
       const order = orders[item];
-      if (order?.deliveryMode === 'shipped' && input.state.world.residentLogistics !== undefined) {
+      if (order === undefined) {
+        const candidates = orderCandidatesFor(input.state, input.actorId, 'seller');
+        return aiErr(
+          'order-not-found',
+          `找不到订单「${item}」。order_deliver 的 item 必须是订单 ID（不是商品名）。`,
+          candidates.length > 0
+            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_deliver", item:"${candidates[0]!.id}"})。`
+            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+          candidates.length > 0 ? { candidates } : undefined,
+        );
+      }
+      if (order.deliveryMode === 'shipped' && input.state.world.residentLogistics !== undefined) {
         return wrapResult(
           'trade',
           call('parcels.send', {
@@ -459,16 +523,15 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           `寄出包裹履行订单 ${order.id}`,
         );
       }
-      const deliveryContent =
-        note ?? (order !== undefined ? `已交付 ${order.commodity} ×${order.quantity}` : '已交付');
+      const deliveryContent = note ?? `已交付 ${order.commodity} ×${order.quantity}`;
       return wrapResult(
         'trade',
         call('orders.deliver', {
-          id: item,
-          ...(order === undefined ? {} : { expectedRevision: order.revision }),
+          id: order.id,
+          expectedRevision: order.revision,
           content: deliveryContent,
         }),
-        `已交付订单 ${item}`,
+        `已交付订单 ${order.id}`,
       );
     }
     case 'order_confirm': {
@@ -480,13 +543,24 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
       }
       const order = orders[item];
+      if (order === undefined) {
+        const candidates = orderCandidatesFor(input.state, input.actorId, 'buyer');
+        return aiErr(
+          'order-not-found',
+          `找不到订单「${item}」。order_confirm 的 item 必须是订单 ID（不是商品名）。`,
+          candidates.length > 0
+            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_confirm", item:"${candidates[0]!.id}"})。`
+            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+          candidates.length > 0 ? { candidates } : undefined,
+        );
+      }
       return wrapResult(
         'trade',
         call('orders.confirm', {
-          id: item,
-          ...(order === undefined ? {} : { expectedRevision: order.revision }),
+          id: order.id,
+          expectedRevision: order.revision,
         }),
-        `已确认收货订单 ${item}`,
+        `已确认收货订单 ${order.id}`,
       );
     }
     case 'order_refund': {
@@ -498,38 +572,45 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
       }
       const order = orders[item];
+      if (order === undefined) {
+        const candidates = orderCandidatesFor(input.state, input.actorId, 'any');
+        return aiErr(
+          'order-not-found',
+          `找不到订单「${item}」。order_refund 的 item 必须是订单 ID（不是商品名）。`,
+          candidates.length > 0
+            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_refund", item:"${candidates[0]!.id}"})。`
+            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+          candidates.length > 0 ? { candidates } : undefined,
+        );
+      }
       const actsAsBuyer =
-        order !== undefined &&
-        (order.buyerId === input.actorId ||
-          (order.buyerAccount !== undefined &&
-            (() => {
-              const ent = input.state.world.enterprises[order.buyerAccount.id];
-              return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
-            })()));
+        order.buyerId === input.actorId ||
+        (order.buyerAccount !== undefined &&
+          (() => {
+            const ent = input.state.world.enterprises[order.buyerAccount.id];
+            return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
+          })());
       if (
-        order !== undefined &&
-        actsAsBuyer &&
-        ['pending', 'accepted', 'paid'].includes(order.status)
+        ['pending', 'accepted'].includes(order.status) ||
+        (actsAsBuyer && order.status === 'paid')
       ) {
         return wrapResult(
           'trade',
           call('orders.cancel', {
-            id: item,
+            id: order.id,
             expectedRevision: order.revision,
           }),
-          `已取消未交付订单 ${item} 并退回托管款`,
+          `已取消未交付订单 ${order.id} 并退回托管款`,
         );
       }
       const defaultRefundYuan =
-        order !== undefined && order.paid > order.refunded
-          ? centsToYuan(order.paid - order.refunded)
-          : undefined;
+        order.paid > order.refunded ? centsToYuan(order.paid - order.refunded) : undefined;
       const refundYuan = priceYuan ?? defaultRefundYuan;
       return wrapResult(
         'trade',
         call('orders.refund', {
-          id: item,
-          ...(order === undefined ? {} : { expectedRevision: order.revision }),
+          id: order.id,
+          expectedRevision: order.revision,
           ...(refundYuan === undefined ? {} : { amount: refundYuan }),
         }),
       );

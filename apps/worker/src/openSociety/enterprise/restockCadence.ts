@@ -17,6 +17,7 @@
  *      (`supplier-short`, `price-above-cap`, `cash-reserve`, `port-quota-exhausted`,
  *      `price-band-clamped`), waking the owner/manager via `interrupts/sources.ts`.
  */
+import { nextOfferWithRevision } from '@aivilization/commerce';
 import type { PortDepthUsage } from '@aivilization/economy';
 import {
   asCommandId,
@@ -392,16 +393,11 @@ export function runEnterpriseAutoRestock(
                 events: [
                   {
                     type: 'OfferChanged' as const,
-                    offer: {
-                      ...activeOffer,
+                    offer: nextOfferWithRevision(activeOffer, {
                       unitPrice: nextPrice,
                       shelf: nextShelf,
                       maxQuantity: Math.max(activeOffer.maxQuantity, nextShelf),
-                      revision:
-                        nextPrice !== activeOffer.unitPrice
-                          ? activeOffer.revision + 1
-                          : activeOffer.revision,
-                    },
+                    }),
                   },
                 ],
                 transactions: [],

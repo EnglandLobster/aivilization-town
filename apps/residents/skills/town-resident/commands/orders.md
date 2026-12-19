@@ -16,12 +16,13 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town orders buy-now [flags]
-commerce-counter-v1: buy from a counter shelf in one step while you are at its place. Money moves to the seller and goods to you; the order is completed at once.
+Buy from an active offer in one step: counters and on-site goods settle immediately; remote wholesale, shipped, served-on-site or service offers pay straight into escrow (status paid).
 --id <string> (optional) maxLength=96 New record ID; left out: one is made
---offer-id <string> (required) maxLength=96 Counter offer ID
+--offer-id <string> (required) maxLength=96 Offer ID
 --offer-revision <integer> (required) min=0 max=9007199254740991 Offer revision
---quantity <integer> (required) min=1 max=10000 Units from the shelf
+--quantity <integer> (required) min=1 max=10000 Units to buy
 --as-enterprise-id <string> (optional) maxLength=96 Buy for this enterprise you manage: its cash pays and the goods go into its stock
+--pickup-point-id <string> (optional) maxLength=96 Pickup point ID for shipped goods offers
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

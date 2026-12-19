@@ -204,20 +204,21 @@ export function applyResidentCommerceProjection(
         };
         if (canonicalJsonDigest(expectedOrder) !== canonicalJsonDigest(event.order))
           throw new Error('commerce-settlement-order-mismatch');
+        const buyerAccount = previous.buyerAccount
+          ? `enterprise:${previous.buyerAccount.id}`
+          : `agent:${previous.buyerId}`;
         const escrowAccount = 'public-service:resident-commerce';
         const expectedCash: { from: string; to: string; amount: number }[] = [];
         if (refund > 0)
           expectedCash.push({
             from: escrowAccount,
-            to: `agent:${previous.buyerId}`,
+            to: buyerAccount,
             amount: refund,
           });
         if (released > 0)
           expectedCash.push({
             from: escrowAccount,
-            to: sellerAvailable
-              ? `${sellerKind ?? 'agent'}:${sellerId}`
-              : `agent:${previous.buyerId}`,
+            to: sellerAvailable ? `${sellerKind ?? 'agent'}:${sellerId}` : buyerAccount,
             amount: released,
           });
         const actualCash = e.payload.transactions.map((transaction) => {

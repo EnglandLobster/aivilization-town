@@ -5,9 +5,11 @@ import {
   type EconomicAccount,
 } from '@aivilization/economy';
 import {
+  actsForBuyer,
   actsForSeller,
+  buyerParty,
   enterpriseBuyerRefusal,
-  escrowToBuyerStock,
+  escrowToBuyerAccountStock,
   escrowToSellerStock,
   sellerBalance,
   sellerOperational,
@@ -103,9 +105,9 @@ export function decideOrder(
     };
   }
   const old = s.orders[c.id];
-  const buyer = old !== undefined && a === old.buyerId;
+  const buyer = old !== undefined && actsForBuyer(ports, a, old);
   // A buyer never acts as the seller of their own order, even after joining the seller firm.
-  const seller = old !== undefined && a !== old.buyerId && actsForSeller(ports, a, old);
+  const seller = old !== undefined && !buyer && actsForSeller(ports, a, old);
   if (!old || (!buyer && !seller)) return no('order-not-found');
   if (c.expectedRevision !== old.revision) return no('revision-conflict');
   const o = { ...old, revision: old.revision + 1 };
@@ -113,6 +115,7 @@ export function decideOrder(
   const stockTransfers: StockTransfer[] = [];
   /** Money the seller side could not take because the enterprise no longer operates. */
   const sellerUnavailable = !sellerOperational(ports, o);
+  const buyerAccount = buyerParty(o).account;
   if (c.type === 'orders.propose-settlement') {
     if (
       !['paid', 'delivered', 'disputed'].includes(o.status) ||
@@ -127,7 +130,7 @@ export function decideOrder(
     o.settlement = {
       version: 'order-settlement-v1',
       authorId: a,
-      proposedByRole: a === o.buyerId ? 'buyer' : 'seller',
+      proposedByRole: buyer ? 'buyer' : 'seller',
       refundAmount: c.amount!,
       terms: c.content,
       orderRevision: o.revision,
@@ -152,8 +155,7 @@ export function decideOrder(
     if (c.accept) {
       // The other side must answer: a seller proposal is the buyer's to accept, and a buyer
       // proposal is the current seller party's (never another manager on the proposer's side).
-      if (proposedBy === 'seller' ? a !== old.buyerId : !seller)
-        return no('counterparty-consent-required');
+      if (proposedBy === 'seller' ? !buyer : !seller) return no('counterparty-consent-required');
       if (proposal.authorId === a) return no('counterparty-consent-required');
     }
     o.settlement = {
@@ -166,14 +168,14 @@ export function decideOrder(
       if (proposal.refundAmount > o.escrow) return no('settlement-escrow-changed');
       if (proposal.refundAmount > 0)
         transactions.push({
-          ...cash('escrow', economicAccount('agent', o.buyerId), proposal.refundAmount),
+          ...cash('escrow', buyerAccount, proposal.refundAmount),
           transactionId: transactionId + '-refund',
         });
       const released = o.escrow - proposal.refundAmount;
       if (released > 0) {
         if (sellerUnavailable) {
           transactions.push({
-            ...cash('escrow', economicAccount('agent', o.buyerId), released),
+            ...cash('escrow', buyerAccount, released),
             transactionId: transactionId + '-release',
           });
           o.refunded += released;
@@ -217,8 +219,7 @@ export function decideOrder(
     o.status = 'paid';
   } else if (c.type === 'orders.deliver') {
     if (!seller || o.status !== 'paid') return no('seller-paid-required');
-    if (o.deliveryMode === 'shipped')
-      return no(`shipped-order-goes-by-parcel:town parcels send --order-id ${o.id}`);
+    if (o.deliveryMode === 'shipped') return no(`shipped-order-requires-parcel:${o.id}`);
     const handoverWith = o.sellerAccount ? a : o.sellerId;
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {
       if (!s.orderSettlement) return no('participants-must-be-idle-and-colocated');
@@ -230,14 +231,16 @@ export function decideOrder(
     }
     if (o.servedOnSite && !ports.isAt?.(o.buyerId, o.placeId!))
       return no(`served-on-site:buyer-must-be-at:${o.placeId}`);
-    if (!c.content?.trim() || c.content.length > s.policy.maxText)
+    const deliveryText =
+      c.content === undefined ? `delivered ${o.commodity} x${o.quantity}` : c.content;
+    if (!deliveryText.trim() || deliveryText.length > s.policy.maxText)
       return no('delivery-statement-required');
     // Served on site, the goods stay held until the buyer, there, confirms and takes them.
     if (o.kind === 'goods' && !o.servedOnSite) {
-      stockTransfers.push(escrowToBuyerStock(o.buyerId, o.commodity, o.stockHeld));
+      stockTransfers.push(escrowToBuyerAccountStock(o, o.commodity, o.stockHeld));
       o.stockHeld = 0;
     }
-    o.statements = [...o.statements, { authorId: a, kind: 'delivery', content: c.content, at }];
+    o.statements = [...o.statements, { authorId: a, kind: 'delivery', content: deliveryText, at }];
     o.delivered = true;
     o.status = 'delivered';
     if (s.orderSettlement) o.deliveredAt = at;
@@ -246,12 +249,12 @@ export function decideOrder(
     if (o.servedOnSite) {
       if (!ports.isAt?.(a, o.placeId!)) return no(`served-on-site:confirm-at:${o.placeId}`);
       if (o.stockHeld > 0)
-        stockTransfers.push(escrowToBuyerStock(o.buyerId, o.commodity, o.stockHeld));
+        stockTransfers.push(escrowToBuyerAccountStock(o, o.commodity, o.stockHeld));
       o.stockHeld = 0;
     }
     if (o.escrow > 0) {
       if (sellerUnavailable) {
-        transactions.push(cash('escrow', economicAccount('agent', o.buyerId), o.escrow));
+        transactions.push(cash('escrow', buyerAccount, o.escrow));
         o.refunded += o.escrow;
         o.statements = [
           ...o.statements,
@@ -279,7 +282,7 @@ export function decideOrder(
         o.status === 'shipped' ? 'shipped-order-parcel-still-on-its-way' : 'order-cannot-cancel',
       );
     if (o.escrow > 0) {
-      transactions.push(cash('escrow', economicAccount('agent', o.buyerId), o.escrow));
+      transactions.push(cash('escrow', buyerAccount, o.escrow));
       o.refunded += o.escrow;
       o.escrow = 0;
     }
@@ -312,12 +315,12 @@ export function decideOrder(
     if (own > 0 && sellerBalance(ports, o) < own) return no('insufficient-balance');
     if (held > 0)
       transactions.push({
-        ...cash('escrow', economicAccount('agent', o.buyerId), held),
+        ...cash('escrow', buyerAccount, held),
         transactionId: transactionId + '-escrow',
       });
     if (own > 0)
       transactions.push({
-        ...cash(sellerParty(o).account, economicAccount('agent', o.buyerId), own),
+        ...cash(sellerParty(o).account, buyerAccount, own),
         transactionId: transactionId + '-seller',
       });
     o.escrow -= held;
@@ -347,7 +350,7 @@ function inPersonDeliveryGuidance(o: Pick<Order, 'id' | 'kind'>): CommerceGuidan
     ? {
         code: 'in-person-delivery-unavailable',
         suggestedDeliveryModes: ['shipped'],
-        hint: `Meet the buyer at one place while both are idle to hand over order ${o.id}, or settle or cancel it; offer goods with deliveryMode shipped so later orders go by parcel (parcels send --order-id).`,
+        hint: `Meet the buyer at one place while both are idle to hand over order ${o.id}, or settle or cancel it; offer goods with deliveryMode shipped so later orders go by parcel.`,
       }
     : {
         code: 'in-person-delivery-unavailable',

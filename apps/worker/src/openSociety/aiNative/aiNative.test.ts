@@ -1314,13 +1314,12 @@ describe('lr42/lr43 6h real failure regressions', () => {
     });
   });
 
-  test('trade.buy routes non-counter offers to orders.create, skips empty shelves, enforces cap; reprice handles non-ASCII counter via policy hook', () => {
+  test('trade.buy routes all offers to unified orders.buy-now, skips empty shelves, enforces cap; reprice routes directly to offers.reprice', () => {
     const runtime = fresh('ai-native');
     const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
     const placeA = Object.keys(runtime.state.world.locations)[0]!;
     const placeB = Object.keys(runtime.state.world.locations)[1]!;
     const calls: { name: string; args: Record<string, unknown> }[] = [];
-    let policyUpdate: Record<string, unknown> | undefined;
 
     const state = {
       ...runtime.state,
@@ -1406,18 +1405,12 @@ describe('lr42/lr43 6h real failure regressions', () => {
           calls.push({ name: child.name, args: child.arguments });
           return { ok: true, data: {}, revision: 1, simulationTime: 0 };
         },
-        hooks: {
-          onSetEnterprisePolicy: ({ rawPolicy }) => {
-            policyUpdate = rawPolicy;
-            return { ok: true, tool: 'business', data: rawPolicy };
-          },
-        },
       });
 
-    // Non-counter offer routes to orders.create (never orders.buy-now)
+    // Non-counter offer routes directly to unified orders.buy-now (zero orders.create deadlock patch)
     const stallBuy = runTrade({ act: 'buy', item: 'stall-rice', quantity: 1 });
     expect(stallBuy.ok).toBe(true);
-    expect(calls.at(-1)!.name).toBe('orders.create');
+    expect(calls.at(-1)!.name).toBe('orders.buy-now');
 
     // Cap respected: 5元 < 6元 refuses without dispatching
     const capped = runTrade({ act: 'buy', item: '大米', place: placeA, quantity: 1, priceYuan: 5 });
@@ -1429,14 +1422,17 @@ describe('lr42/lr43 6h real failure regressions', () => {
     expect(missed.ok).toBe(false);
     expect(missed.ok ? [] : missed.candidates?.map((c) => c.id)).toContain('stock-noodle-b');
 
-    // Non-ASCII auto-counter reprice routes via Circuit A policy hook
+    // Legacy non-ASCII auto-counter reprice routes directly to offers.reprice (zero adapter workaround patch)
     const repriceRes = runTrade({
       act: 'reprice',
       item: 'auto-counter:grocery:日用品:1',
       priceYuan: 13.5,
     });
     expect(repriceRes.ok).toBe(true);
-    expect(policyUpdate).toEqual({ skus: { 日用品: { retailPriceYuan: 13.5 } } });
+    expect(calls.at(-1)).toEqual({
+      name: 'offers.reprice',
+      args: { id: 'auto-counter:grocery:日用品:1', expectedRevision: 1, unitPrice: 13.5 },
+    });
   });
 
   test('say.post defaults to app-community; bank gives no-commercial-bank; gov.propose/decree refuse free text cleanly; propose lists missing fields', () => {

@@ -26,6 +26,7 @@ import {
 } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  canonicalAutoCounterOfferId,
   defaultStateOwnedOperatingPolicy,
   enterpriseRestockAlertKey,
   handleAgentImportCommodityCommand,
@@ -423,7 +424,11 @@ export function runEnterpriseAutoRestock(
       } else if (warehouseNow > 0 && effectiveRetailPriceCents !== undefined) {
         const openShelf = Math.min(warehouseNow, targetShelf, commerce.counter.maxShelf);
         if (openShelf > 0) {
-          const offerId = `auto-counter:${firmNow.enterpriseId}:${commodity}:${slotIndex}`;
+          const baseId = canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity);
+          const offerId =
+            working.residentCommerce?.offers[baseId] === undefined
+              ? baseId
+              : canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity, slotIndex);
           emit(
             createEventEnvelope({
               id: `restock-open:${slotIndex}:${firmNow.enterpriseId}:${commodity}:${seq}`,

@@ -1,6 +1,8 @@
 import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 import {
   actsForSeller,
+  buyerBalance,
+  buyerParty,
   enterpriseBuyerRefusal,
   enterpriseSellerRefusal,
   escrowToBuyerStock,
@@ -186,6 +188,145 @@ export function decideCounterBuyNow(
     events: [
       { type: 'OfferChanged', offer: nextOffer },
       { type: 'OrderChanged', order },
+    ],
+    transactions,
+    stockTransfers,
+  };
+}
+
+/**
+ * Unified one-step purchase primitive for published offers (`orders.buy-now`):
+ * - Counter offers (`offer.counter === true`) delegate strictly to `decideCounterBuyNow` so
+ *   existing shelf-escrow semantics remain byte-for-byte identical.
+ * - Non-counter goods offers where the buyer is present for immediate handover settle atomically
+ *   in one step (`status: 'completed'`, direct cash & stock transfer, remaining quota reduced).
+ * - Non-counter offers requiring later fulfilment (remote wholesale, `shipped`, `servedOnSite`,
+ *   or `service`) lock payment (and goods stock when applicable) straight into escrow
+ *   (`status: 'paid'`, never a deadlocked unaccepted/unpaid `pending` order).
+ */
+export function decideOfferBuyNow(
+  s: CommerceState,
+  actorId: string,
+  at: number,
+  c: Extract<CommerceCommand, { type: 'orders.buy-now' }>,
+  ports: CommercePorts,
+  transactionId: string,
+): CommerceDecision {
+  const offer = s.offers[c.offerId];
+  if (offer?.counter === true) return decideCounterBuyNow(s, actorId, at, c, ports, transactionId);
+  const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
+  if (!offer?.active || offer.revision !== c.offerRevision)
+    return no('offer-unavailable-or-revised');
+  if (offer.sellerId === actorId) return no('cannot-buy-own-offer');
+  const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);
+  if (enterpriseRefusal) return no(enterpriseRefusal);
+  if (
+    Object.hasOwn(s.orders, c.id) ||
+    !Number.isSafeInteger(c.quantity) ||
+    c.quantity < 1 ||
+    c.quantity > offer.maxQuantity
+  )
+    return no('invalid-order-quantity-or-id');
+  const buyerAccount =
+    c.asEnterpriseId === undefined
+      ? undefined
+      : { kind: 'enterprise' as const, id: c.asEnterpriseId };
+  if (buyerAccount !== undefined) {
+    const refused = enterpriseSellerRefusal(s, ports, actorId, buyerAccount.id);
+    if (refused) return no(refused);
+    if (offer.sellerAccount?.id === buyerAccount.id) return no('cannot-buy-own-offer');
+  }
+  if (offer.servedOnSite && !ports.isAt?.(actorId, offer.placeId!))
+    return no(`served-on-site:buyer-must-be-at:${offer.placeId}`);
+  if (offer.deliveryMode === 'shipped') {
+    if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
+    if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
+  } else if (c.pickupPointId !== undefined) return no('pickup-point-only-for-shipped-offers');
+  const total = roundCents(offer.unitPrice * c.quantity);
+  if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+  const buyerSide =
+    buyerAccount === undefined ? { buyerId: actorId } : { buyerId: actorId, buyerAccount };
+  if (buyerBalance(ports, buyerSide) < total) return no('insufficient-balance');
+  if (offer.kind === 'goods' && sellerStock(ports, offer, offer.commodity) < c.quantity)
+    return no('insufficient-stock');
+
+  const canSpotSettle =
+    offer.kind === 'goods' &&
+    offer.servedOnSite !== true &&
+    offer.deliveryMode !== 'shipped' &&
+    (offer.placeId !== undefined
+      ? ports.isAt?.(actorId, offer.placeId) === true
+      : ports.coLocated(actorId, offer.sellerId));
+  const remaining = offer.maxQuantity - c.quantity;
+  const nextOffer: Offer = {
+    ...offer,
+    maxQuantity: remaining,
+    active: remaining > 0,
+    revision: offer.revision + 1,
+  };
+  const baseOrder: Order = {
+    id: c.id,
+    offerId: offer.id,
+    offerRevision: offer.revision,
+    sellerId: offer.sellerId,
+    buyerId: actorId,
+    kind: offer.kind,
+    ...(offer.deliveryMode === undefined ? {} : { deliveryMode: offer.deliveryMode }),
+    ...(c.pickupPointId === undefined ? {} : { pickupPointId: c.pickupPointId }),
+    ...(offer.placeId === undefined ? {} : { placeId: offer.placeId }),
+    ...(offer.servedOnSite ? { servedOnSite: true as const } : {}),
+    ...(offer.confirmationTimeoutMs === undefined
+      ? {}
+      : { confirmationTimeoutMs: offer.confirmationTimeoutMs }),
+    ...(offer.sellerAccount ? { sellerAccount: { ...offer.sellerAccount } } : {}),
+    ...(buyerAccount ? { buyerAccount } : {}),
+    commodity: offer.commodity,
+    terms: offer.description,
+    quantity: c.quantity,
+    total,
+    revision: 1,
+    status: canSpotSettle ? 'completed' : 'paid',
+    escrow: canSpotSettle ? 0 : total,
+    stockHeld: canSpotSettle || offer.kind !== 'goods' ? 0 : c.quantity,
+    paid: total,
+    refunded: 0,
+    delivered: canSpotSettle,
+    ...(canSpotSettle ? { deliveredAt: at } : {}),
+    at,
+    statements: [],
+  };
+  const buyer = buyerParty(buyerSide);
+  const seller = sellerParty(offer);
+  const escrow = economicAccount('public-service', 'resident-commerce');
+  const transactions = [
+    createMoneyTransfer({
+      transactionId,
+      reason: 'orders.buy-now',
+      from: buyer.account,
+      to: canSpotSettle ? seller.account : escrow,
+      amount: total,
+    }),
+  ];
+  const stockTransfers: StockTransfer[] =
+    offer.kind !== 'goods'
+      ? []
+      : canSpotSettle
+        ? [
+            {
+              from: seller.stock.id,
+              to: buyer.stock.id,
+              commodity: offer.commodity,
+              quantity: c.quantity,
+              ...(seller.stock.kind ? { fromKind: seller.stock.kind } : {}),
+              ...(buyer.stock.kind ? { toKind: buyer.stock.kind } : {}),
+            },
+          ]
+        : [sellerToEscrowStock(offer, offer.commodity, c.quantity)];
+  return {
+    accepted: true,
+    events: [
+      { type: 'OfferChanged', offer: nextOffer },
+      { type: 'OrderChanged', order: baseOrder },
     ],
     transactions,
     stockTransfers,

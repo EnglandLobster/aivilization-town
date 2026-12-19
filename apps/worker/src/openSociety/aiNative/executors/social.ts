@@ -1,0 +1,314 @@
+/**
+ * Executors for `ai.say`, `ai.propose`, and `ai.respond`.
+ */
+import { freshId } from '../../mechanicalArguments';
+import { aiErr, residentNameOf, resolveResident, type AiToolResult } from '../selfHeal';
+import {
+  featureCall,
+  filePathSlug,
+  obj,
+  resolveBoardSpace,
+  str,
+  wrapResult,
+  type AiNativeCallFn,
+  type ExecuteAiNativeInput,
+} from './shared';
+
+export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const text = str(input.args, 'text');
+  const to = str(input.args, 'to');
+  const title = str(input.args, 'title');
+  const replyTo = str(input.args, 'replyTo');
+  const kind = str(input.args, 'kind') ?? 'talk';
+  if (text === undefined) {
+    return aiErr(
+      'missing-text',
+      '发言内容 text 不能为空。',
+      '请提供 text 参数，例如 say({to:"here", text:"大家好"})。',
+    );
+  }
+
+  switch (kind) {
+    case 'talk': {
+      if (to === undefined || to === 'here') {
+        return wrapResult('say', call('nearby.speak', { content: text }), '当面发言');
+      }
+      if (to.startsWith('group:')) {
+        return wrapResult(
+          'say',
+          call('groups.send', {
+            groupId: to.slice(6),
+            content: text,
+          }),
+          '群聊发言',
+        );
+      }
+      if (to.startsWith('board:')) {
+        const board = resolveBoardSpace(input.state, to);
+        if (!board.ok) return board.err;
+        return wrapResult(
+          'say',
+          call('files.create', {
+            spaceId: board.spaceId,
+            path: filePathSlug('posts', input.actorId, input.requestId),
+            title: title ?? text.slice(0, 30),
+            content: text,
+          }),
+          '发布帖子',
+        );
+      }
+      const recipients = to
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const resolvedIds: string[] = [];
+      for (const r of recipients) {
+        const match = resolveResident(input.state, r, {
+          excludeDeceased: true,
+          manifest: input.manifest,
+        });
+        if (!match.ok) return match.err;
+        resolvedIds.push(match.id);
+      }
+      if (resolvedIds.length === 1) {
+        const rid = resolvedIds[0]!;
+        const meLoc = input.state.world.agents[input.actorId]?.locationId;
+        const themLoc = input.state.world.agents[rid]?.locationId;
+        const themInTransit = input.state.world.transitByAgent?.[rid] !== undefined;
+        if (
+          meLoc !== undefined &&
+          meLoc === themLoc &&
+          !themInTransit &&
+          input.state.nearby !== undefined
+        ) {
+          return wrapResult(
+            'say',
+            call('nearby.speak', { content: text, recipientIds: [rid] }),
+            `对 ${residentNameOf(input.state, rid, input.manifest)} 说`,
+          );
+        }
+        return wrapResult(
+          'say',
+          call('messages.send', {
+            recipientId: rid,
+            content: text,
+          }),
+          `私信 ${residentNameOf(input.state, rid, input.manifest)}`,
+        );
+      }
+      return wrapResult(
+        'say',
+        call('nearby.speak', { content: text, recipientIds: resolvedIds }),
+        '当面发言',
+      );
+    }
+    case 'post': {
+      const board = resolveBoardSpace(input.state, to);
+      if (!board.ok) return board.err;
+      return wrapResult(
+        'say',
+        call('files.create', {
+          spaceId: board.spaceId,
+          path: filePathSlug('posts', input.actorId, input.requestId),
+          title: title ?? text.slice(0, 30),
+          content: text,
+        }),
+        `发帖至 ${board.spaceId}`,
+      );
+    }
+    case 'post_update': {
+      const ref = replyTo ?? to ?? '';
+      const slash = ref.indexOf('/');
+      const spaceId = slash > 0 ? ref.slice(0, slash) : (to ?? 'app-community');
+      const path = slash > 0 ? ref.slice(slash + 1) : ref;
+      return wrapResult(
+        'say',
+        call('files.update', {
+          spaceId,
+          path,
+          content: text,
+          ...(title === undefined ? {} : { title }),
+        }),
+      );
+    }
+    case 'post_delete': {
+      const ref = replyTo ?? to ?? '';
+      const slash = ref.indexOf('/');
+      const spaceId = slash > 0 ? ref.slice(0, slash) : (to ?? 'app-community');
+      const path = slash > 0 ? ref.slice(slash + 1) : ref;
+      return wrapResult('say', call('files.delete', { spaceId, path }));
+    }
+    case 'notice':
+      return wrapResult(
+        'say',
+        featureCall(call, 'notice.post', {
+          body: text,
+          withContact: true,
+        }),
+        '张贴公告',
+      );
+    case 'notice_withdraw':
+      return wrapResult(
+        'say',
+        featureCall(call, 'notice.withdraw', { noticeId: replyTo ?? to }),
+        '撤下公告',
+      );
+    case 'review': {
+      const rawRef = replyTo ?? to ?? '';
+      const colon = rawRef.indexOf(':');
+      const reviewKind = colon > 0 ? rawRef.slice(0, colon) : 'order';
+      const sourceId = colon > 0 ? rawRef.slice(colon + 1) : rawRef;
+      return wrapResult(
+        'say',
+        call('reviews.attach', { kind: reviewKind, sourceId, content: text }),
+      );
+    }
+    case 'group_create':
+      return wrapResult(
+        'say',
+        call('groups.create', {
+          id: freshId('group', input.actorId, input.requestId),
+          title: title ?? text.slice(0, 24),
+        }),
+      );
+    case 'group_invite': {
+      const target =
+        to === undefined
+          ? undefined
+          : resolveResident(input.state, to, { manifest: input.manifest });
+      if (target !== undefined && !target.ok) return target.err;
+      return wrapResult(
+        'say',
+        call('groups.invite', {
+          ...(replyTo === undefined ? {} : { groupId: replyTo }),
+          residentId: target?.id ?? to,
+        }),
+      );
+    }
+    case 'contact_exchange': {
+      const target =
+        to === undefined
+          ? undefined
+          : resolveResident(input.state, to, { manifest: input.manifest });
+      if (target !== undefined && !target.ok) return target.err;
+      return wrapResult(
+        'say',
+        featureCall(call, 'contacts.exchange', { otherId: target?.id ?? to }),
+        '交换联系方式',
+      );
+    }
+    default:
+      return aiErr(
+        'invalid-say-kind',
+        `不支持的沟通类型「${kind}」。`,
+        '请使用 talk/post/post_update/post_delete/notice/notice_withdraw/review/group_create/group_invite/contact_exchange。',
+      );
+  }
+}
+
+export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const toRaw = str(input.args, 'to');
+  const text = str(input.args, 'text');
+  const template = str(input.args, 'template');
+  const values = obj(input.args, 'values');
+  const expires = str(input.args, 'expires');
+  const counter = str(input.args, 'counter');
+  if (toRaw === undefined || text === undefined) {
+    return aiErr(
+      'missing-propose-args',
+      '发起约定需要 to 与 text。',
+      '例如 propose({to:"<居民ID>", template:"loan", text:"借 500 元", values:{amount:500, due:"30 天后"}})。',
+    );
+  }
+  const to = resolveResident(input.state, toRaw, { manifest: input.manifest });
+  if (!to.ok) return to.err;
+  if (template === 'service-order') {
+    return wrapResult(
+      'propose',
+      featureCall(call, 'service.order', { counterpartyId: to.id, note: text, ...(values ?? {}) }),
+    );
+  }
+  const res = call('agreements.propose', {
+    to: to.id,
+    text,
+    ...(template === undefined ? {} : { template }),
+    ...(values === undefined ? {} : { values }),
+    ...(expires === undefined ? {} : { expires }),
+    ...(counter === undefined ? {} : { counter }),
+  });
+  if (!res.ok && res.error === 'agreement:template-values-missing') {
+    const rawObj =
+      res.data !== null && typeof res.data === 'object'
+        ? (res.data as Readonly<Record<string, unknown>>)
+        : {};
+    const missing = Array.isArray(rawObj.missing)
+      ? rawObj.missing.filter((x): x is string => typeof x === 'string')
+      : [];
+    const labelsObj =
+      rawObj.values !== null && typeof rawObj.values === 'object' && !Array.isArray(rawObj.values)
+        ? (rawObj.values as Readonly<Record<string, unknown>>)
+        : {};
+    const fieldDesc = missing
+      .map((k) => {
+        const lbl = labelsObj[k];
+        return typeof lbl === 'string' && lbl !== '' ? `${k}（${lbl}）` : k;
+      })
+      .join('、');
+    const exampleText =
+      typeof rawObj.example === 'string' && rawObj.example !== '' ? `示例：${rawObj.example}` : '';
+    return aiErr(
+      'agreement:template-values-missing',
+      `模板「${template ?? ''}」缺少必填字段：${fieldDesc || '详见 current.missing'}。`,
+      `请在 values 中补齐缺失字段后重试（不得省略金额、期限或场所）。${exampleText}`,
+      { current: res.data },
+    );
+  }
+  return wrapResult('propose', res, `已向 ${to.name} 发起约定`);
+}
+
+export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const ref = str(input.args, 'ref');
+  const answer = str(input.args, 'answer');
+  const due = str(input.args, 'due');
+  const to = str(input.args, 'to');
+  if (ref === undefined || answer === undefined) {
+    return aiErr(
+      'missing-respond-args',
+      '回应约定需要 ref 与 answer。',
+      '先调用 query({topic:"agreements", scope:"open"}) 查看编号。',
+    );
+  }
+  switch (answer) {
+    case 'accept':
+    case 'decline':
+      return wrapResult('respond', call('agreements.respond', { ref, answer }));
+    case 'withdraw':
+      return wrapResult('respond', call('agreements.withdraw', { ref }));
+    case 'pay':
+      return wrapResult('respond', call('obligations.settle', { ref }));
+    case 'confirm':
+    case 'forgive':
+    case 'extend':
+    case 'assign':
+    case 'enforce':
+      return wrapResult(
+        'respond',
+        call('obligations.release', {
+          ref,
+          act: answer,
+          ...(due === undefined ? {} : { due }),
+          ...(to === undefined ? {} : { to }),
+        }),
+      );
+    case 'start':
+    case 'complete':
+    case 'dispute':
+      return wrapResult('respond', featureCall(call, `service.${answer}`, { orderId: ref }));
+    default:
+      return aiErr(
+        'invalid-respond-answer',
+        `不支持的答复动作「${answer}」。`,
+        '请使用 accept/decline/withdraw/pay/confirm/forgive/extend/assign/enforce/start/complete/dispute。',
+      );
+  }
+}

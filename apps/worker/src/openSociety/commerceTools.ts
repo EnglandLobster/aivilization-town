@@ -1,10 +1,17 @@
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
+  enterpriseMayOperate,
+  isStateOwnedEnterprise,
+  type EnterpriseOperatingPolicy,
+  type EnterpriseSkuPolicy,
+} from '@aivilization/enterprise';
+import {
+  handleSetEnterpriseOperatingPolicyCommand,
   quoteOutsideTrade,
   residentCommerceEvent,
   type WorldCommandPolicies,
+  type WorldEvent,
 } from '@aivilization/world';
 import {
   booleanArg,
@@ -185,6 +192,9 @@ export function executeCommerceTool(
         ...(args.asEnterpriseId === undefined
           ? {}
           : { asEnterpriseId: stringArg(args, 'asEnterpriseId') }),
+        ...(args.pickupPointId === undefined
+          ? {}
+          : { pickupPointId: stringArg(args, 'pickupPointId') }),
       };
       break;
     case 'offers.withdraw':
@@ -346,7 +356,62 @@ export function executeCommerceTool(
       d.guidance ? { guidance: d.guidance } : undefined,
     );
   let next = applyOpenSocietyEffects(state, { worldEvents: d.events });
-  let worldEvents = d.events;
+  let worldEvents: readonly WorldEvent[] = d.events;
+  // Single source of truth: when an enterprise counter offer is repriced or withdrawn, keep its
+  // EnterpriseOperatingPolicy SKU in sync so the next 6h restock cadence does not revert it.
+  if (name === 'offers.reprice' || name === 'offers.withdraw') {
+    const updatedOffer = next.world.residentCommerce?.offers[id];
+    const entId =
+      updatedOffer?.counter === true && updatedOffer.sellerAccount?.kind === 'enterprise'
+        ? updatedOffer.sellerAccount.id
+        : undefined;
+    const firm = entId === undefined ? undefined : next.world.enterprises[entId];
+    const existingPolicy = firm?.operatingPolicy;
+    if (
+      updatedOffer !== undefined &&
+      firm !== undefined &&
+      existingPolicy !== undefined &&
+      firm.status === 'active'
+    ) {
+      const existingSku = existingPolicy.skus[updatedOffer.commodity];
+      let nextSku: EnterpriseSkuPolicy | undefined;
+      if (name === 'offers.reprice') {
+        if (existingSku !== undefined && existingSku.retailPriceCents !== updatedOffer.unitPrice) {
+          nextSku = { ...existingSku, retailPriceCents: updatedOffer.unitPrice };
+        }
+      } else if (
+        !isStateOwnedEnterprise(firm) &&
+        existingSku !== undefined &&
+        (existingSku.targetShelf ?? 0) > 0
+      ) {
+        nextSku = { ...existingSku, targetShelf: 0 };
+      }
+      if (nextSku !== undefined) {
+        const nextPolicy: EnterpriseOperatingPolicy = {
+          ...existingPolicy,
+          skus: {
+            ...existingPolicy.skus,
+            [updatedOffer.commodity]: nextSku,
+          },
+        };
+        const synced = handleSetEnterpriseOperatingPolicyCommand({
+          projection: next.world,
+          enterpriseId: firm.enterpriseId,
+          actorId,
+          policy: nextPolicy,
+          simulationId: manifest.simulationId,
+          requestId: `${requestId}:policy-sync`,
+          nextSequence: next.worldSequence + 1,
+          at: next.world.clock.now,
+          ...(enterpriseAuthorization === undefined ? {} : { authorize: enterpriseAuthorization }),
+        });
+        if (synced.accepted) {
+          worldEvents = [...worldEvents, synced.event];
+          next = applyOpenSocietyEffects(next, { worldEvents: [synced.event] });
+        }
+      }
+    }
+  }
   // market-street-v1: a meal served on site is eaten there, at once, by the buyer who confirms it,
   // through the world's own eat rule; the goods never sit in their inventory.
   const confirmed = name === 'orders.confirm' ? next.world.residentCommerce!.orders[id] : undefined;

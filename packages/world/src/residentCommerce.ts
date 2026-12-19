@@ -23,7 +23,7 @@ import {
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { residentProduct } from '@aivilization/materials';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { canonicalJsonDigest, createEventEnvelope } from '@aivilization/sim-core';
 import { courtRecordKey } from '@aivilization/governance';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import type { WorldProjection } from './projection';
@@ -36,6 +36,35 @@ import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { isAgentOnOutwork } from './outwork';
 import { hasActiveMarketStall } from './marketCalendar';
 import { stateOwnedPriceRefusal } from './stateOwned';
+const sanitizeOfferIdPart = (raw: string): string =>
+  raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24) || 'item';
+
+/**
+ * Deterministic pure-ASCII offer ID for Circuit A auto-counters matching `packages/commerce`'s
+ * ID regex (`/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/`). Stable per `(enterpriseId, commodity)` with
+ * an optional `slotIndex` suffix only when reopening after an earlier offer already occupies the base ID.
+ */
+export function canonicalAutoCounterOfferId(
+  enterpriseId: string,
+  commodity: string,
+  slotIndex?: number,
+): string {
+  const firmPart = sanitizeOfferIdPart(enterpriseId);
+  const asciiGood = commodity
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 16);
+  const digest = canonicalJsonDigest({ enterpriseId, commodity }).slice(0, 12);
+  const base = `ac:${firmPart}:${asciiGood ? `${asciiGood}-` : ''}${digest}`;
+  const full = slotIndex === undefined ? base : `${base}:${slotIndex}`;
+  return full.slice(0, 96);
+}
+
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
   /** The resident whose command produced the events; absent on old records. */
@@ -212,9 +241,7 @@ export function residentCommerceEvent(input: {
             return (
               w.enterprises[prefixed] !== undefined && w.enterprises[prefixed].status !== 'closed'
             );
-          return (
-            w.enterprises[partyId] !== undefined && w.enterprises[partyId].status !== 'closed'
-          );
+          return w.enterprises[partyId] !== undefined && w.enterprises[partyId].status !== 'closed';
         },
         canonicalId: (partyId) => {
           if (partyId === 'public') return 'public';

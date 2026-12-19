@@ -1,0 +1,642 @@
+/**
+ * Executors for `ai.go`, `ai.live`, and `ai.habit`.
+ */
+import { readOutworkByAgent } from '@aivilization/world';
+import {
+  aiErr,
+  aiOk,
+  centsToYuan,
+  dayLengthOfState,
+  enrichRefusal,
+  placeNameOf,
+  resolveEnterprise,
+  resolvePlace,
+  resolveResident,
+  yuanToCents,
+  type AiToolResult,
+} from '../selfHeal';
+import {
+  availableRecipesForFirm,
+  buildBodyTravelRule,
+  defaultSleepSeconds,
+  featureCall,
+  firstEdibleInInventory,
+  foodOffersHere,
+  GENERIC_FOOD_WORDS,
+  hoursOrSecondsToSeconds,
+  normalizeClockText,
+  num,
+  ownEnterprisesOf,
+  str,
+  wrapResult,
+  type AiNativeCallFn,
+  type ExecuteAiNativeInput,
+} from './shared';
+
+export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const toRaw = str(input.args, 'to');
+  if (toRaw === undefined) {
+    return aiErr(
+      'missing-destination',
+      '缺少目的地参数 to。',
+      '先调用 query({topic:"places"}) 查看地点，再调用 go({to:"<地点ID或居民ID>"})。',
+    );
+  }
+  let targetPlaceId: string | undefined;
+  const placeMatch = resolvePlace(input.state, toRaw);
+  if (placeMatch.ok) {
+    targetPlaceId = placeMatch.id;
+  } else if (placeMatch.err.error === 'ambiguous-place') {
+    return placeMatch.err;
+  } else {
+    const entMatch = resolveEnterprise(input.state, toRaw);
+    if (entMatch.ok) {
+      targetPlaceId = input.state.world.enterprises[entMatch.id]?.placeId ?? undefined;
+    } else if (entMatch.err.error === 'ambiguous-enterprise') {
+      return entMatch.err;
+    }
+    if (targetPlaceId === undefined) {
+      const personMatch = resolveResident(input.state, toRaw, {
+        excludeDeceased: true,
+        manifest: input.manifest,
+      });
+      if (personMatch.ok) {
+        targetPlaceId = input.state.world.agents[personMatch.id]?.locationId ?? undefined;
+        if (targetPlaceId === undefined) {
+          return aiErr(
+            'person-location-unknown',
+            `居民「${personMatch.name}」当前位置未知。`,
+            '调用 query({topic:"people"}) 确认对方所在位置。',
+          );
+        }
+      } else if (personMatch.err.error === 'ambiguous-resident') {
+        return personMatch.err;
+      } else {
+        return aiErr(
+          'destination-not-found',
+          `找不到名为「${toRaw}」的地点、企业或居民。`,
+          '调用 query({topic:"places"}) 或 query({topic:"people"}) 查看有效 ID。',
+        );
+      }
+    }
+  }
+
+  const targetName = placeNameOf(input.state, targetPlaceId);
+  const actorLoc = input.state.world.agents[input.actorId]?.locationId;
+  const inTransit =
+    input.state.world.transitByAgent?.[input.actorId] !== undefined ||
+    (input.state.world.publicTransit?.rides[input.actorId]?.departureAt ?? Infinity) <=
+      input.state.world.clock.now;
+  if (actorLoc === targetPlaceId && !inTransit) {
+    return aiOk('go', { alreadyHere: true, placeId: targetPlaceId, placeName: targetName }, [
+      `你已经在 ${targetName} 了，无需再走。`,
+    ]);
+  }
+
+  const how = str(input.args, 'how') ?? 'auto';
+  const maxFareYuan = num(input.args, 'maxFareYuan');
+  if (input.state.body !== undefined) {
+    const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
+    const maxLifeMs = input.manifest.policy.body?.maxIntentLifetimeMs ?? dayMs;
+    const leg: Record<string, unknown> = {
+      kind: 'go',
+      to: targetPlaceId,
+      travel: buildBodyTravelRule(input.state, input.actorId, how, maxFareYuan),
+    };
+    const res = call('body.plan', {
+      note: `前往 ${targetName}`,
+      validUntil: input.state.world.clock.now + Math.min(dayMs, maxLifeMs),
+      legs: [leg],
+      replace: true,
+    });
+    return wrapResult('go', res, `出发前往 ${targetName}（${how}）`);
+  }
+  const res = call('world.move', { targetLocationId: targetPlaceId });
+  return wrapResult('go', res, `前往 ${targetName}`);
+}
+
+export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const act = str(input.args, 'act');
+  const target = str(input.args, 'target');
+  const quantity = num(input.args, 'quantity');
+  const place = str(input.args, 'place');
+  const note = str(input.args, 'note');
+  if (act === undefined) {
+    return aiErr(
+      'missing-act',
+      '缺少 act 参数。',
+      '例如 live({act:"eat", target:"大米", quantity:1})。',
+    );
+  }
+  const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
+  const agent = input.state.world.agents[input.actorId];
+
+  switch (act) {
+    case 'eat': {
+      const myInv = input.state.world.agents[input.actorId]?.inventory ?? {};
+      const hasLiteralTarget = target !== undefined && (myInv[target] ?? 0) > 0;
+      const isGenericTarget = target !== undefined && GENERIC_FOOD_WORDS.has(target);
+      const commodityName = hasLiteralTarget
+        ? target
+        : target === undefined || isGenericTarget
+          ? firstEdibleInInventory(input)
+          : target;
+      if (commodityName === undefined) {
+        const hereFood = foodOffersHere(input);
+        return aiErr(
+          'no-food-available',
+          '你随身库存没有可食用的食物。',
+          hereFood.length > 0
+            ? `你当前所在地点有现货食物可买，请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
+            : '先调用 query({topic:"market"}) 查看附近食物并 trade({act:"buy", item:"大米", quantity:1}) 购买后再吃。',
+          hereFood.length > 0 ? { candidates: hereFood } : undefined,
+        );
+      }
+      const res = call('world.eat', { commodityName, quantity: quantity ?? 1 });
+      if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
+        const isPlace = Object.values(input.state.world.locations).some(
+          (l) => l.name === commodityName || l.locationId === commodityName,
+        );
+        const hereFood = foodOffersHere(input);
+        return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
+          nextHint: isPlace
+            ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 trade({act:"buy", item:"<商品名>", quantity:1}) 买到手再调用 live({act:"eat", target:"<商品名>"})。`
+            : hereFood.length > 0
+              ? `你随身库存没有「${commodityName}」；若在店里请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
+              : `你随身库存没有「${commodityName}」；请先调用 query({topic:"market"}) 买到手再调用 live({act:"eat", ...})。`,
+          ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
+        });
+      }
+      return wrapResult('live', res, `进食 ${commodityName} ×${quantity ?? 1}`);
+    }
+    case 'consume': {
+      if (target === undefined) {
+        return aiErr(
+          'missing-commodity',
+          '使用物品需要指定 target（商品名）。',
+          '例如 live({act:"consume", target:"日用品", quantity:1})。',
+        );
+      }
+      return wrapResult(
+        'live',
+        call('world.consume', { commodityName: target, quantity: quantity ?? 1 }),
+        `使用 ${target} ×${quantity ?? 1}`,
+      );
+    }
+    case 'sleep': {
+      const numericTarget =
+        quantity === undefined && target !== undefined && /^\d+(?:\.\d+)?$/u.test(target)
+          ? Number(target)
+          : undefined;
+      const durInput = quantity ?? numericTarget;
+      const durationSeconds =
+        durInput === undefined
+          ? defaultSleepSeconds(input.state, dayMs)
+          : hoursOrSecondsToSeconds(durInput, defaultSleepSeconds(input.state, dayMs));
+      return wrapResult(
+        'live',
+        call('world.sleep', { durationSeconds }),
+        `休息 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
+      );
+    }
+    case 'wake': {
+      const restState = input.state.world.residentRest;
+      const activeId = restState?.activeByActor[input.actorId];
+      const session = activeId === undefined ? undefined : restState?.sessions[activeId];
+      if (session === undefined) {
+        return aiOk('live', { alreadyAwake: true, status: 'awake' }, [
+          '你当前已经处于清醒状态，无需再次唤醒。',
+        ]);
+      }
+      return wrapResult(
+        'live',
+        call('world.stop_rest', { id: session.id, expectedRevision: session.revision }),
+        '已结束当前休息并清醒',
+      );
+    }
+    case 'doctor': {
+      const durationSeconds = hoursOrSecondsToSeconds(quantity, 3600);
+      return wrapResult(
+        'live',
+        call('world.doctor', { durationSeconds }),
+        `就医 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
+      );
+    }
+    case 'study': {
+      const durationSeconds = hoursOrSecondsToSeconds(quantity, 7200);
+      return wrapResult(
+        'live',
+        call('world.study', { durationSeconds }),
+        `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
+      );
+    }
+    case 'exam': {
+      const parsedLevel =
+        target !== undefined && /^\d+$/u.test(target) ? Number.parseInt(target, 10) : undefined;
+      const targetLevel = parsedLevel ?? (agent?.educationLevel ?? 0) + 1;
+      return wrapResult(
+        'live',
+        call('world.apply_exam', { targetLevel: Math.min(5, Math.max(1, targetLevel)) }),
+        `报考 ${Math.min(5, Math.max(1, targetLevel))} 级考试`,
+      );
+    }
+    case 'work': {
+      const laborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
+      const ownFirms = ownEnterprisesOf(input.state, input.actorId);
+      const placeEnt =
+        place === undefined
+          ? undefined
+          : (() => {
+              const p = resolvePlace(input.state, place);
+              if (p.ok) return ownFirms.find((e) => e.placeId === p.id);
+              const e = resolveEnterprise(input.state, place);
+              return e.ok ? input.state.world.enterprises[e.id] : undefined;
+            })();
+      const targetEnt =
+        target === undefined
+          ? undefined
+          : (input.state.world.enterprises[target] ??
+            (() => {
+              const e = resolveEnterprise(input.state, target);
+              return e.ok ? input.state.world.enterprises[e.id] : undefined;
+            })());
+      const defaultFirm = targetEnt ?? placeEnt ?? ownFirms[0];
+      let enterpriseId = defaultFirm?.enterpriseId;
+      let occupationName: string | undefined;
+      let recipeId: string | undefined;
+
+      if (target !== undefined && targetEnt === undefined) {
+        const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
+        const exactRecipe = firmRecipes.find((r) => r.id === target);
+        const outputMatches = firmRecipes.filter((r) =>
+          Object.keys(r.outputs).some((out) => out === target),
+        );
+        const isKnownRecipe =
+          exactRecipe !== undefined ||
+          Object.values(input.state.world.enterprises).some(
+            (e) => e.productionRecipeId === target,
+          ) ||
+          /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target);
+        if (exactRecipe !== undefined && defaultFirm !== undefined) {
+          recipeId = exactRecipe.id;
+          occupationName = agent?.job ?? defaultFirm.occupationName;
+        } else if (outputMatches.length === 1 && defaultFirm !== undefined) {
+          recipeId = outputMatches[0]!.id;
+          occupationName = agent?.job ?? defaultFirm.occupationName;
+        } else if (isKnownRecipe && defaultFirm !== undefined) {
+          recipeId = target;
+          occupationName = agent?.job ?? defaultFirm.occupationName;
+        } else {
+          occupationName = target;
+        }
+      }
+      if (occupationName === undefined) {
+        occupationName = agent?.job ?? defaultFirm?.occupationName;
+      }
+      if (
+        occupationName === undefined &&
+        note !== undefined &&
+        !note.includes(' ') &&
+        note.length <= 24
+      ) {
+        occupationName = note;
+      }
+      if (enterpriseId === undefined && defaultFirm !== undefined) {
+        enterpriseId = defaultFirm.enterpriseId;
+      }
+      if (occupationName === undefined) {
+        return aiErr(
+          'missing-occupation',
+          '当前无法自动确定你要从事的岗位，请先入职或指定岗位名称。',
+          '先调用 query({topic:"jobs"}) 查看在招岗位并 business({act:"apply_job", ...}) 申请入职，或传 target:"<岗位名>"。',
+        );
+      }
+      const workRes = call('world.work', {
+        occupationName,
+        laborSeconds,
+        ...(enterpriseId === undefined ? {} : { enterpriseId }),
+        ...(recipeId === undefined ? {} : { recipeId }),
+      });
+      if (
+        !workRes.ok &&
+        (String(workRes.error ?? '').includes('owner-work-makes-a-recipe') ||
+          String(workRes.error ?? '').startsWith('unknown-recipe:'))
+      ) {
+        const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
+        const candidates = firmRecipes.map((r) => ({
+          id: r.id,
+          name: Object.keys(r.outputs).join('/'),
+          kind: 'recipe',
+          detail: `耗料 ${Object.entries(r.inputs)
+            .map(([k, v]) => `${k}×${v}`)
+            .join('、')}`,
+        }));
+        return enrichRefusal('live', workRes.error ?? 'owner-work-makes-a-recipe', workRes.data, {
+          nextHint:
+            candidates.length > 0
+              ? `请从下方合法配方中选择 recipeId 传入 live({act:"work", target:"<recipeId>"})。`
+              : '该企业属零售或服务类，无配方产线；请改用 business({act:"set_policy", ...}) 管理货架或通过服务约定接单。',
+          ...(candidates.length > 0 ? { candidates } : {}),
+        });
+      }
+      return wrapResult(
+        'live',
+        workRes,
+        `上工（${occupationName} · ${Math.round((laborSeconds / 3600) * 10) / 10} 小时）`,
+      );
+    }
+    case 'stop':
+      return wrapResult(
+        'live',
+        call(input.state.body !== undefined ? 'body.stop' : 'world.stop_work', {}),
+      );
+    case 'play':
+      return wrapResult(
+        'live',
+        featureCall(
+          call,
+          note === 'leave' ? 'activity.leave' : note === 'open' ? 'activity.open' : 'activity.join',
+          note === 'open'
+            ? {
+                title: target ?? '聚会',
+                ...(place === undefined ? {} : { placeId: place }),
+              }
+            : { ...(target === undefined ? {} : { gatheringId: target }) },
+        ),
+      );
+    case 'repair':
+      return wrapResult(
+        'live',
+        call('materials.repair', {
+          ...(target === undefined ? {} : { batchId: target }),
+          ...(quantity === undefined ? {} : { quantity }),
+        }),
+      );
+    case 'outwork_depart': {
+      const days = Math.min(365, Math.max(1, Math.round(quantity ?? 30)));
+      return wrapResult(
+        'live',
+        call('world.outwork', {
+          action: 'depart',
+          ...(target === undefined ? {} : { destinationId: target }),
+          days,
+        }),
+        `外出务工 ${days} 天`,
+      );
+    }
+    case 'outwork_leave':
+      return wrapResult('live', call('world.outwork', { action: 'leave' }));
+    case 'outwork_return': {
+      const phase = readOutworkByAgent(input.state.world)?.[input.actorId]?.phase;
+      return wrapResult(
+        'live',
+        call('world.outwork', { action: phase === 'on-leave' ? 'return-to-work' : 'return' }),
+      );
+    }
+    case 'outwork_stay':
+      return wrapResult('live', call('world.outwork', { action: 'stay' }));
+    case 'home_move': {
+      const rawLoc = place ?? target;
+      const locMatch = rawLoc === undefined ? undefined : resolvePlace(input.state, rawLoc);
+      const locationId = locMatch?.ok ? locMatch.id : rawLoc;
+      if (locationId === undefined) {
+        return aiErr(
+          'missing-residence',
+          '迁入住所需要指定 target 或 place（住所地点 ID）。',
+          '先调用 query({topic:"places"}) 查看住宅地点 ID。',
+        );
+      }
+      return wrapResult(
+        'live',
+        call('world.choose_residence', { locationId }),
+        `登记迁入 ${placeNameOf(input.state, locationId)}`,
+      );
+    }
+    case 'home_leave':
+      return wrapResult(
+        'live',
+        call('housing.leave', {
+          ...(target === undefined ? {} : { expectedResidenceId: target }),
+        }),
+      );
+    case 'utility_connect':
+      return wrapResult(
+        'live',
+        featureCall(call, 'utility.connect', {
+          ...(target === undefined ? {} : { connectionId: target }),
+        }),
+      );
+    case 'migrate':
+      if (note === 'return') {
+        return wrapResult(
+          'live',
+          featureCall(call, 'migrate.return', {
+            cashCents: yuanToCents(quantity ?? 0, { allowZero: true }) ?? 0,
+          }),
+        );
+      }
+      return wrapResult(
+        'live',
+        featureCall(call, 'migrate.depart', {
+          ...(target === undefined ? {} : { toTown: target }),
+          mode: note === 'settle' ? 'settle' : 'sojourn',
+          cashCents: yuanToCents(quantity ?? 0, { allowZero: true }) ?? 0,
+        }),
+      );
+    case 'naturalize':
+      return wrapResult('live', featureCall(call, 'naturalization.claim', {}));
+    default:
+      return aiErr(
+        'invalid-live-act',
+        `不支持的日常动作「${act}」。`,
+        '请使用 eat/consume/sleep/wake/doctor/study/exam/work/stop/play/repair/outwork_*/home_*/utility_connect/migrate/naturalize。',
+      );
+  }
+}
+
+export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
+  const action = str(input.args, 'action');
+  const kind = str(input.args, 'kind');
+  const target = str(input.args, 'target');
+  const atRaw = str(input.args, 'at') ?? str(input.args, 'triggerAt') ?? str(input.args, 'trigger');
+  const untilRaw = str(input.args, 'until');
+  const below = num(input.args, 'below');
+  const maxPriceYuan = num(input.args, 'maxPriceYuan');
+  if (action === undefined) {
+    return aiErr(
+      'missing-action',
+      '缺少 action 参数。',
+      '例如 habit({action:"set", kind:"eat", target:"大米", below:40})。',
+    );
+  }
+
+  const routines = input.state.residents[input.actorId]?.routines ?? [];
+  if (action === 'set') {
+    if (kind === undefined) {
+      return aiErr(
+        'missing-habit-kind',
+        '设置习惯必须提供 kind（sleep/eat/commute-work/buy）。',
+        '例如 habit({action:"set", kind:"sleep", at:"22:30", until:"06:30"})。',
+      );
+    }
+    const existing = routines.find(
+      (r) =>
+        r.status !== 'cancelled' &&
+        r.spec.kind === kind &&
+        (target === undefined ||
+          (r.spec.kind === 'buy' && (r.spec.commodity === target || r.spec.offerId === target)) ||
+          (r.spec.kind === 'eat' && r.spec.foods.some((f) => f.commodity === target)) ||
+          r.id === target),
+    );
+    const revFields =
+      existing === undefined ? {} : { id: existing.id, expectedRevision: existing.revision };
+    let payload: Record<string, unknown>;
+
+    switch (kind) {
+      case 'sleep': {
+        let rangeStart: string | undefined;
+        let rangeEnd: string | undefined;
+        if (target !== undefined) {
+          const rangeMatch =
+            /^([01]?\d|2[0-3]:[0-5]\d)\s*[-~到至]\s*([01]?\d|2[0-3]:[0-5]\d)$/u.exec(target);
+          if (rangeMatch !== null) {
+            rangeStart = normalizeClockText(rangeMatch[1]);
+            rangeEnd = normalizeClockText(rangeMatch[2]);
+          } else {
+            rangeStart = normalizeClockText(target);
+          }
+        }
+        const triggerAt = normalizeClockText(atRaw) ?? rangeStart ?? '23:00';
+        const until = normalizeClockText(untilRaw) ?? rangeEnd ?? '07:00';
+        payload = {
+          kind: 'sleep',
+          ...revFields,
+          triggerAt,
+          until,
+          travelMode: 'walk',
+        };
+        break;
+      }
+      case 'eat': {
+        const food =
+          target ??
+          (existing?.spec.kind === 'eat' ? existing.spec.foods[0]?.commodity : undefined) ??
+          firstEdibleInInventory(input) ??
+          '大米';
+        payload = {
+          kind: 'eat',
+          ...revFields,
+          whenSatietyBelow: below ?? 40,
+          foods: [food],
+          quantityPerMeal: 1,
+        };
+        break;
+      }
+      case 'commute-work': {
+        const ownFirms = ownEnterprisesOf(input.state, input.actorId);
+        const agent = input.state.world.agents[input.actorId];
+        const targetEnt =
+          target === undefined
+            ? undefined
+            : (() => {
+                const e = resolveEnterprise(input.state, target);
+                return e.ok ? input.state.world.enterprises[e.id] : undefined;
+              })();
+        const targetPlace =
+          target === undefined
+            ? undefined
+            : (() => {
+                const p = resolvePlace(input.state, target);
+                return p.ok ? p.id : undefined;
+              })();
+        const firm = targetEnt ?? ownFirms[0];
+        const placeId = targetPlace ?? firm?.placeId ?? agent?.locationId ?? undefined;
+        const occupationName = agent?.job ?? firm?.occupationName;
+        if (placeId === undefined || occupationName === undefined) {
+          return aiErr(
+            'habit-missing-workplace',
+            '设置通勤上班习惯需要先有在职岗位或指定工作地点。',
+            '先调用 query({topic:"jobs"}) 入职后，再调用 habit({action:"set", kind:"commute-work", at:"08:00", until:"16:00"})。',
+          );
+        }
+        payload = {
+          kind: 'commute-work',
+          ...revFields,
+          leaveAt: normalizeClockText(atRaw) ?? '08:00',
+          workUntil: normalizeClockText(untilRaw) ?? '16:00',
+          occupationName,
+          placeId,
+          ...(firm === undefined ? {} : { enterpriseId: firm.enterpriseId }),
+          travelMode: 'walk',
+          returnHome: true,
+        };
+        break;
+      }
+      case 'buy': {
+        const offers = input.state.world.residentCommerce?.offers ?? {};
+        const directOffer = target === undefined ? undefined : offers[target];
+        const matchedCounter =
+          directOffer !== undefined && directOffer.counter === true
+            ? directOffer
+            : Object.values(offers)
+                .filter(
+                  (o) =>
+                    o.active &&
+                    o.counter === true &&
+                    o.sellerId !== input.actorId &&
+                    (target === undefined ||
+                      o.commodity === target ||
+                      o.commodity.includes(target)),
+                )
+                .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
+        const whenBelow = below ?? 1;
+        const upTo = Math.max(whenBelow + 2, 5);
+        if (matchedCounter === undefined) {
+          return aiErr(
+            'habit-buy-needs-a-counter',
+            `没有找到「${target ?? '商品'}」的在售柜台，无法建立自动补货习惯。`,
+            '先调用 query({topic:"market"}) 查看有柜台的商品后再试。',
+          );
+        }
+        payload = {
+          kind: 'buy',
+          ...revFields,
+          offerId: matchedCounter.id,
+          commodity: matchedCounter.commodity,
+          placeId: matchedCounter.placeId,
+          whenBelow,
+          upTo,
+          maxUnitPrice: maxPriceYuan ?? centsToYuan(matchedCounter.unitPrice),
+          orSamePlace: true,
+          travelMode: 'walk',
+        };
+        break;
+      }
+      default:
+        return aiErr(
+          'invalid-habit-kind',
+          `不支持的习惯类型「${kind}」。`,
+          '请使用 sleep / eat / commute-work / buy。',
+        );
+    }
+
+    const res = call(
+      input.manifest.enabledG2Features?.includes('habit-v2') ? 'habits.set' : 'routines.set',
+      payload,
+    );
+    return wrapResult('habit', res, `${existing === undefined ? '新增' : '更新'}习惯 ${kind}`);
+  }
+
+  if (target === undefined) {
+    return aiErr(
+      'missing-habit-id',
+      `${action} 需要提供习惯 ID。`,
+      '先查看当前习惯列表，再传入 target:"<habitId>"。',
+    );
+  }
+  const existing = routines.find((r) => r.id === target);
+  const revArgs = existing === undefined ? {} : { expectedRevision: existing.revision };
+  const cap = `routines.${action}`;
+  const res = call(cap, { id: target, ...revArgs });
+  return wrapResult('habit', res, `习惯 ${target} 已执行 ${action}`);
+}

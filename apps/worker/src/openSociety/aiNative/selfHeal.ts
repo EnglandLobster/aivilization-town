@@ -377,11 +377,53 @@ export function enrichRefusal(
 ): AiToolErr {
   const defaultNext = context?.nextHint ?? defaultNextForTool(tool, reason);
   const message = humanizeReason(reason);
-  const current = rawData !== undefined && rawData !== null && rawData !== '' ? rawData : undefined;
+  const current = sanitizeAiRefusalData(rawData);
   return aiErr(reason, message, defaultNext, {
     ...(context?.candidates === undefined ? {} : { candidates: context.candidates }),
     ...(current === undefined ? {} : { current }),
   });
+}
+
+const LEGACY_CLI_KEYS = new Set([
+  'readWith',
+  'collectWith',
+  'claimWith',
+  'startWith',
+  'lowerWith',
+  'lookup',
+  'rulesWith',
+  'expandedBy',
+  'qualificationsWith',
+  'claimsWith',
+  'housingRulesWith',
+  'employmentRulesWith',
+  'institutionalRulesWith',
+  'termsWith',
+]);
+
+/** Strip legacy CLI pointer keys and strings matching `FORBIDDEN_LEGACY_ERROR_PATTERNS` from refusal payloads. */
+function sanitizeAiRefusalData(rawData: unknown): unknown {
+  if (rawData === undefined || rawData === null || rawData === '') return undefined;
+  if (typeof rawData === 'string') {
+    return findForbiddenLegacyTerms(rawData).length > 0 ? undefined : rawData;
+  }
+  if (Array.isArray(rawData)) {
+    const cleaned = rawData
+      .map((item) => sanitizeAiRefusalData(item))
+      .filter((item) => item !== undefined);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (typeof rawData === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rawData as Record<string, unknown>)) {
+      if (LEGACY_CLI_KEYS.has(k)) continue;
+      if (typeof v === 'string' && findForbiddenLegacyTerms(v).length > 0) continue;
+      const cleaned = sanitizeAiRefusalData(v);
+      if (cleaned !== undefined) out[k] = cleaned;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return rawData;
 }
 
 function defaultNextForTool(tool: string, reason: string): string {
@@ -446,6 +488,12 @@ function defaultNextForTool(tool: string, reason: string): string {
   if (reason.includes('missing-argument:id') && tool === 'business') {
     return '未找到可自动领取的待发工资凭证；先调用 query({topic:"business", scope:"mine"}) 核对欠薪记录。';
   }
+  if (reason.startsWith('shipped-order-requires-parcel')) {
+    return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 trade({act:"order_deliver", item:"<orderId>"}) 由引擎自动发包裹。';
+  }
+  if (reason.includes('no-active-intent')) {
+    return '当前没有进行中的移动或劳作意图，无需停止。';
+  }
   if (
     reason.includes('role') ||
     reason.includes('office') ||
@@ -503,7 +551,12 @@ function humanizeReason(reason: string): string {
     'see-doctor-not-at-a-clinic': '当前不在卫生院，无法直接就诊。',
     'see-doctor-no-staff-on-duty': '当前卫生院暂无医护值班，可稍后再来或购买药品自用。',
     'no-active-intent': '当前没有进行中的移动或劳作意图，无需停止。',
+    'insufficient-stock': '卖家当前可用库存不足，无法完成本次购买。',
+    'cannot-buy-own-offer': '不能购买自己名下或所属企业的挂单。',
   };
+  if (reason.startsWith('shipped-order-requires-parcel')) {
+    return '该订单为寄送包裹单，需通过驿站寄出包裹完成交付。';
+  }
   return known[reason] ?? `操作被拒绝：${reason}`;
 }
 
@@ -516,6 +569,9 @@ export const FORBIDDEN_LEGACY_ERROR_PATTERNS: readonly RegExp[] = [
   /\borg\s+[a-z]/iu,
   /world\.build_housing/iu,
   /world\.produce/iu,
+  /--order-id/iu,
+  /--expected-revision/iu,
+  /parcels\s+send/iu,
 ];
 
 /** Check a string for forbidden legacy handle/CLI instructions. */

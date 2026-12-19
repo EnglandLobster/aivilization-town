@@ -168,6 +168,7 @@ import {
   handleVocationalTrainingCommand,
   handleHouseholdDurableRepairCommand,
   readAgentLaborCapacity,
+  residentCommerceEvent,
   planPensionTransfer,
 } from '@aivilization/world';
 import {
@@ -813,11 +814,45 @@ export class OpenSocietyRuntime {
         if (!handled.accepted) {
           return enrichRefusal('business', handled.reason);
         }
+        const worldEvents: WorldEvent[] = [handled.event];
+        let working = applyWorldEvent(state.world, handled.event);
+        let nextSeq = state.worldSequence + 2;
+        const activeOffers = Object.values(working.residentCommerce?.offers ?? {}).filter(
+          (offer) =>
+            offer.active &&
+            offer.counter === true &&
+            offer.sellerAccount?.kind === 'enterprise' &&
+            offer.sellerAccount.id === enterpriseId,
+        );
+        for (const [skuIdx, offer] of activeOffers.entries()) {
+          const nextPriceCents = handled.policy.skus[offer.commodity]?.retailPriceCents;
+          if (nextPriceCents === undefined || nextPriceCents === offer.unitPrice) continue;
+          const repriced = residentCommerceEvent({
+            projection: working,
+            actorId,
+            command: {
+              type: 'offers.reprice',
+              id: offer.id,
+              expectedRevision: offer.revision,
+              unitPrice: nextPriceCents,
+            },
+            requestId: `${requestId}:reprice:${skuIdx}`,
+            simulationId: this.manifest.simulationId,
+            nextSequence: nextSeq,
+          });
+          if (repriced.accepted) {
+            for (const ev of repriced.events) {
+              worldEvents.push(ev);
+              working = applyWorldEvent(working, ev);
+              nextSeq += 1;
+            }
+          }
+        }
         this.systemCommit(
           actorId,
           requestId,
           'ai.business.set_policy',
-          { worldEvents: [handled.event] },
+          { worldEvents },
           {
             enterpriseId,
             policy: handled.policy,

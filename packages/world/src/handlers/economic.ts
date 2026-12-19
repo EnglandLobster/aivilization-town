@@ -594,7 +594,7 @@ export function handleAgentApplyJobCommand(input: {
       input,
       'AgentApplyJob',
       employment
-        ? `${reason} [public employment revision ${employment.revision}, cycle ${cycleNumber}; town governance employment --revision ${employment.revision}]`
+        ? `${reason} [public employment revision ${employment.revision}, cycle ${cycleNumber}]`
         : reason,
     );
   const applicationsInQuotaWindow = input.projection.jobApplications.filter(

@@ -14,7 +14,7 @@ import {
   type Offer,
 } from './model';
 import { decideOrder } from './orders';
-import { decideCounterBuyNow, decideCounterRestock, counterPublishRefusal } from './counter';
+import { decideOfferBuyNow, decideCounterRestock, counterPublishRefusal } from './counter';
 import { decideMarketReview } from './reviews';
 export function decideCommerce(
   s: CommerceState,
@@ -49,11 +49,25 @@ export function decideCommerce(
       amount,
     });
   if (!p.exists(a) || !Number.isSafeInteger(at) || at < 0) return no('invalid-actor-or-time');
-  if ('id' in c && (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.id) || c.id === 'constructor'))
+  const isExistingOfferMutation =
+    (c.type === 'offers.reprice' || c.type === 'offers.withdraw' || c.type === 'offers.restock') &&
+    Object.hasOwn(s.offers, c.id);
+  const isExistingOrderMutation =
+    c.type.startsWith('orders.') &&
+    c.type !== 'orders.create' &&
+    c.type !== 'orders.buy-now' &&
+    'id' in c &&
+    Object.hasOwn(s.orders, c.id);
+  if (
+    'id' in c &&
+    !isExistingOfferMutation &&
+    !isExistingOrderMutation &&
+    (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.id) || c.id === 'constructor')
+  )
     return no('invalid-id');
   if (c.type === 'reviews.post' || c.type === 'reviews.reply')
     return decideMarketReview(s, a, at, c, p);
-  if (c.type === 'orders.buy-now') return decideCounterBuyNow(s, a, at, c, p, transactionId);
+  if (c.type === 'orders.buy-now') return decideOfferBuyNow(s, a, at, c, p, transactionId);
   if (c.type.startsWith('orders.'))
     return decideOrder(
       s,

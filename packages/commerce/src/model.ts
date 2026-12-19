@@ -408,6 +408,8 @@ export type CommerceCommand =
       quantity: number;
       /** commerce-counter-v1: buy for this enterprise, from its cash into its stock. */
       asEnterpriseId?: string;
+      /** town-logistics-v1: pickup point where a shipped offer's parcel should be delivered. */
+      pickupPointId?: string;
     }
   | {
       type:
@@ -703,6 +705,42 @@ export function escrowToSellerStock(
     ...(stock.kind ? { toKind: stock.kind } : {}),
   };
 }
+/**
+ * Whether `actorId` may act for the buyer side of an order. An enterprise buyer allows both the
+ * signing resident and the enterprise's current authorized trade operator.
+ */
+export function actsForBuyer(
+  ports: CommercePorts,
+  actorId: string,
+  rec: Pick<Order, 'buyerId' | 'buyerAccount'>,
+): boolean {
+  if (actorId === rec.buyerId) return true;
+  return rec.buyerAccount ? ports.enterprise?.mayAct(actorId, rec.buyerAccount.id) === true : false;
+}
+/**
+ * The cash account and stock holder of the buyer side; absent `buyerAccount` keeps the legacy
+ * personal agent account byte-for-byte.
+ */
+export function buyerParty(rec: Pick<Order, 'buyerId' | 'buyerAccount'>): {
+  account: EconomicAccount;
+  stock: { id: string; kind?: 'enterprise' };
+} {
+  return rec.buyerAccount
+    ? {
+        account: economicAccount('enterprise', rec.buyerAccount.id),
+        stock: { id: rec.buyerAccount.id, kind: 'enterprise' },
+      }
+    : { account: economicAccount('agent', rec.buyerId), stock: { id: rec.buyerId } };
+}
+/** The balance the buyer side spends from. */
+export function buyerBalance(
+  ports: CommercePorts,
+  rec: Pick<Order, 'buyerId' | 'buyerAccount'>,
+): number {
+  return rec.buyerAccount
+    ? (ports.enterprise?.balance(rec.buyerAccount.id) ?? 0)
+    : ports.balance(rec.buyerId);
+}
 /** commerce-counter-v1: goods leaving commerce escrow to the buyer. */
 export function escrowToBuyerStock(
   buyerId: string,
@@ -710,6 +748,21 @@ export function escrowToBuyerStock(
   quantity: number,
 ): StockTransfer {
   return { from: 'escrow', to: buyerId, commodity, quantity };
+}
+/** Goods leaving commerce escrow to the buyer side (personal agent or buyer enterprise). */
+export function escrowToBuyerAccountStock(
+  rec: Pick<Order, 'buyerId' | 'buyerAccount'>,
+  commodity: string,
+  quantity: number,
+): StockTransfer {
+  const stock = buyerParty(rec).stock;
+  return {
+    from: 'escrow',
+    to: stock.id,
+    commodity,
+    quantity,
+    ...(stock.kind ? { toKind: stock.kind } : {}),
+  };
 }
 /** Structural checks for the optional seller/counter fields of an offer event. */
 function assertOfferShape(o: Offer): void {

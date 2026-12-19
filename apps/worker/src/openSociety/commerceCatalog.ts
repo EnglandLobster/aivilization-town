@@ -76,17 +76,18 @@ export const COMMERCE_TOOLS = [
   ),
   tool(
     'orders.buy-now',
-    'commerce-counter-v1: buy from a counter shelf in one step while you are at its place. Money moves to the seller and goods to you; the order is completed at once.',
+    'Buy from an active offer in one step: counters and on-site goods settle immediately; remote wholesale, shipped, served-on-site or service offers pay straight into escrow (status paid).',
     true,
     {
       id: newId,
-      offerId: text('Counter offer ID', 96),
+      offerId: text('Offer ID', 96),
       offerRevision: integer('Offer revision'),
-      quantity: { ...integer('Units from the shelf', 10000), minimum: 1 },
+      quantity: { ...integer('Units to buy', 10000), minimum: 1 },
       asEnterpriseId: text(
         'Buy for this enterprise you manage: its cash pays and the goods go into its stock',
         96,
       ),
+      pickupPointId: text('Pickup point ID for shipped goods offers', 96),
     },
     ['offerId', 'offerRevision', 'quantity'],
   ),

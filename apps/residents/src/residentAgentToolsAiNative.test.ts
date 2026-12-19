@@ -843,3 +843,72 @@ test('resolveResidentDriver, describeResidentDriver, and benchConfig thread tool
   const cfg = benchConfig({ toolSet: 'ai-native' }, '/nonexistent-dir', {});
   expect(cfg.toolSet).toBe('ai-native');
 });
+
+test('remember normalizes horizon aliases and defaults omitted horizon on new intention without changing tool schema SHA-256', async () => {
+  const expectedToolHash = '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275';
+  expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).toBe(expectedToolHash);
+
+  const captured: Record<string, unknown>[] = [];
+  const memory = {
+    remember: (args: Record<string, unknown>) => {
+      captured.push(args);
+      return Promise.resolve({ ok: true, content: JSON.stringify({ ok: true }) });
+    },
+    recall: () => Promise.resolve({ ok: true, content: JSON.stringify({ ok: true }) }),
+  } as unknown as ResidentMemorySession;
+  const invoke = () => Promise.resolve({ ok: true });
+
+  // Real lr42/lr43 payload: kind="intention" with omitted horizon defaults to "short".
+  await executeResidentAgentTool(
+    {
+      name: 'remember',
+      arguments: JSON.stringify({
+        kind: 'intention',
+        about: '郭振华',
+        text: '打算天亮后回北巷六号院看看。',
+      }),
+    },
+    CONNECTION,
+    invoke,
+    { toolSet: AI_NATIVE_TOOL_SET, memory },
+  );
+  // Natural aliases map deterministically to the closed enum.
+  for (const [raw, expected] of [
+    ['short_term', 'short'],
+    ['short-term', 'short'],
+    ['today', 'short'],
+    ['daily', 'short'],
+    ['mid_term', 'medium'],
+    ['mid-term', 'medium'],
+    ['long_term', 'long'],
+    ['long-term', 'long'],
+    ['当下', 'now'],
+    ['短期', 'short'],
+    ['中期', 'medium'],
+    ['长期', 'long'],
+  ] as const) {
+    await executeResidentAgentTool(
+      {
+        name: 'remember',
+        arguments: JSON.stringify({ kind: 'intention', text: `test-${raw}`, horizon: raw }),
+      },
+      CONNECTION,
+      invoke,
+      { toolSet: AI_NATIVE_TOOL_SET, memory },
+    );
+    expect(captured.at(-1)?.horizon).toBe(expected);
+  }
+  expect(captured[0]?.horizon).toBe('short');
+
+  // Updating an existing intention (ref set) leaves omitted horizon undefined so prior horizon persists.
+  await executeResidentAgentTool(
+    {
+      name: 'remember',
+      arguments: JSON.stringify({ kind: 'intention', ref: 'I1', status: 'achieved' }),
+    },
+    CONNECTION,
+    invoke,
+    { toolSet: AI_NATIVE_TOOL_SET, memory },
+  );
+  expect(captured.at(-1)?.horizon).toBeUndefined();
+});

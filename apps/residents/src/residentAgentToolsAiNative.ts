@@ -679,6 +679,55 @@ const aiErr = (
 });
 
 /**
+ * Deterministically normalize natural `horizon` aliases onto the closed enum
+ * `now | short | medium | long` without modifying the static tool schema.
+ */
+function normalizeIntentionHorizon(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const key = raw.trim().toLowerCase().replace(/\s+/gu, '_');
+  if (
+    ['now', 'right_now', 'right-now', 'immediate', '当下', '现在', '立刻', '马上'].includes(key)
+  ) {
+    return 'now';
+  }
+  if (
+    [
+      'short',
+      'short_term',
+      'short-term',
+      'today',
+      'daily',
+      'tomorrow',
+      '短期',
+      '近期',
+      '今天',
+      '明天',
+    ].includes(key)
+  ) {
+    return 'short';
+  }
+  if (
+    [
+      'medium',
+      'mid',
+      'mid_term',
+      'mid-term',
+      'medium_term',
+      'medium-term',
+      'weekly',
+      '中期',
+      '本周',
+    ].includes(key)
+  ) {
+    return 'medium';
+  }
+  if (['long', 'long_term', 'long-term', 'life', '长期', '长远'].includes(key)) {
+    return 'long';
+  }
+  return raw;
+}
+
+/**
  * Adapt AI-Native `remember` flat parameters onto the local `ResidentMemorySession.remember` shape
  * without changing `memorySession.ts`.
  */
@@ -688,10 +737,13 @@ function adaptRememberArgs(args: Readonly<Record<string, unknown>>): Record<stri
   const about = str(args.about);
   const when = str(args.when);
   const ref = str(args.ref);
-  const horizon = str(args.horizon);
+  const horizonRaw = str(args.horizon);
   const status = str(args.status);
 
   if (kind === 'intention') {
+    // Normalize common aliases; when creating a new intention with omitted horizon, default to 'short'.
+    const horizon =
+      normalizeIntentionHorizon(horizonRaw) ?? (ref === undefined ? 'short' : undefined);
     return {
       ...(text === undefined ? {} : { intention: text, text }),
       ...(ref === undefined ? {} : { intentionId: ref }),

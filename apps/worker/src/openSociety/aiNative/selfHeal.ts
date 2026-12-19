@@ -185,7 +185,9 @@ export function resolveResident(
             id: a.agentId,
             name: residentNameOf(state, a.agentId, options?.manifest),
             kind: 'resident',
-            detail: placeNameOf(state, a.locationId ?? undefined),
+            detail: [placeNameOf(state, a.locationId ?? undefined), a.job ?? undefined]
+              .filter(Boolean)
+              .join(' · '),
           })),
         },
       ),
@@ -418,10 +420,31 @@ function defaultNextForTool(tool: string, reason: string): string {
     return '对方正在路上，当面无法直接开口；可以稍等到达后再说，或改用私信（对方不在身边时 say 会自动走私信）。';
   }
   if (reason.includes('unknown-recipe') || reason.includes('recipe-not-of-this-trade')) {
-    return '该配方不属于本企业行业；请先调用 query({topic:"business", scope:"mine"}) 查看本企业当前配方与行业。';
+    return '该配方不属于本企业行业；请先调用 query({topic:"business", scope:"mine"}) 查看本企业 availableRecipes 中的合法 recipeId（若为空则属零售/服务类，无需 set_line）。';
   }
   if (reason.includes('already-making')) {
     return '企业产线已经在生产这个配方了，无需重复设置。';
+  }
+  if (reason.includes('no open slots') || reason.includes('no open positions')) {
+    return '该岗位刚招满（剩余空缺 0），请调用 query({topic:"jobs"}) 查看当前仍有空缺的岗位，勿重复申请同一家满员企业。';
+  }
+  if (reason.includes('owner-work-makes-a-recipe')) {
+    return '老板亲自上工需要指定本企业 availableRecipes 中合法的 recipeId；零售或服务类企业无配方产线，请改用 business({act:"set_policy", ...}) 或服务约定经营。';
+  }
+  if (reason.includes('see-doctor-not-at-a-clinic')) {
+    return '你当前不在卫生院，请先调用 go({to:"county-clinic"}) 到达卫生院后再调用 live({act:"doctor"})。';
+  }
+  if (reason.includes('no-food-available')) {
+    return '你随身库存没有可吃食物；若在店里，请先 trade({act:"buy", ...}) 买到手再调用 live({act:"eat", ...})。';
+  }
+  if (reason.includes('missing-argument:action') && tool === 'gov') {
+    return 'governance.propose 需要结构化 action 字段（不能只传自由文本）。可直接发起罢免 petition_remove 或撤销 petition_overturn，其他政策调整须先在 query({topic:"gov"}) 核对权限与模板。';
+  }
+  if (reason.includes('missing-argument:id') && tool === 'live') {
+    return '当前没有可停止的休息记录；你若已清醒无需重复调用 live({act:"wake"})。';
+  }
+  if (reason.includes('missing-argument:id') && tool === 'business') {
+    return '未找到可自动领取的待发工资凭证；先调用 query({topic:"business", scope:"mine"}) 核对欠薪记录。';
   }
   if (
     reason.includes('role') ||
@@ -472,6 +495,14 @@ function humanizeReason(reason: string): string {
     'enterprise-not-found': '找不到指定企业。',
     'agreement-not-found': '找不到对应的约定或债务编号。',
     'unknown-capability': '本镇未开放该底层操作。',
+    'enterprise job posting has no open slots':
+      '该企业招聘岗位已招满（剩余空缺 0），请改选其他仍有空缺的岗位。',
+    'enterprise has no open positions': '该企业当前未开放招聘名额（剩余空缺 0）。',
+    'owner-work-makes-a-recipe':
+      '老板亲自上工需要指定本企业合法的配方 ID（零售/服务类无配方产线）。',
+    'see-doctor-not-at-a-clinic': '当前不在卫生院，无法直接就诊。',
+    'see-doctor-no-staff-on-duty': '当前卫生院暂无医护值班，可稍后再来或购买药品自用。',
+    'no-active-intent': '当前没有进行中的移动或劳作意图，无需停止。',
   };
   return known[reason] ?? `操作被拒绝：${reason}`;
 }

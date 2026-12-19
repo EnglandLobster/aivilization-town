@@ -14,8 +14,10 @@ import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtim
 import {
   commoditySatietyRecovery,
   readOutworkByAgent,
+  readW4BankingState,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import { unpaidEarnedCents } from '@aivilization/enterprise';
 import { hasActiveEbike } from '../body/bodyRoute';
 import { hasCityLines } from '../body/cityLines';
 import { digest } from '../journal';
@@ -28,7 +30,6 @@ import {
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
-  parseTownTime,
   placeNameOf,
   residentNameOf,
   resolveEnterprise,
@@ -188,6 +189,106 @@ function normalizeClockText(raw: string | undefined): string | undefined {
   return `${match[1]!.padStart(2, '0')}:${match[2]!}`;
 }
 
+const GENERIC_FOOD_WORDS = new Set([
+  '饭',
+  '食物',
+  '吃的',
+  '餐食',
+  '简单餐食',
+  '便餐',
+  '早餐',
+  '早饭',
+  '午餐',
+  '午饭',
+  '晚餐',
+  '晚饭',
+  '夜宵',
+]);
+
+/** Valid recipes available for an enterprise's industryTag from world policies. */
+function availableRecipesForFirm(policies: WorldCommandPolicies, industryTag: string | undefined) {
+  if (industryTag === undefined || industryTag === '') return [];
+  return (policies.firmRecipes ?? [])
+    .filter((r) => r.industryTag === industryTag)
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+}
+
+/** Resolve a board/space ID, mapping legacy `'plaza'` or omitted target to a real town space. */
+function resolveBoardSpace(
+  state: OpenSocietyState,
+  rawTarget: string | undefined,
+):
+  | { readonly ok: true; readonly spaceId: string }
+  | { readonly ok: false; readonly err: AiToolResult } {
+  const spaces = state.information.spaces;
+  const cleaned = rawTarget?.startsWith('board:') ? rawTarget.slice(6).trim() : rawTarget?.trim();
+  const wantsDefault = cleaned === undefined || cleaned === '' || cleaned === 'plaza';
+  if (!wantsDefault && spaces[cleaned] !== undefined) {
+    return { ok: true, spaceId: cleaned };
+  }
+  if (wantsDefault) {
+    if (spaces['app-community'] !== undefined) return { ok: true, spaceId: 'app-community' };
+    const firstPublic = Object.values(spaces)
+      .filter((s) => s.visibility === 'public')
+      .sort((a, b) => a.id.localeCompare(b.id, 'en'))[0];
+    if (firstPublic !== undefined) return { ok: true, spaceId: firstPublic.id };
+  }
+  const candidates = Object.values(spaces)
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+    .map((s) => ({ id: s.id, name: s.title, kind: 'board' }));
+  return {
+    ok: false,
+    err: aiErr(
+      'board-not-found',
+      `找不到版块「${cleaned ?? ''}」。`,
+      '请改用下方 candidates 中的真实 spaceId（如 "app-community" 或 "app-shops"）重发。',
+      { candidates },
+    ),
+  };
+}
+
+/** Open enterprise job candidates (openSlots > 0) for self-healing when an application hits a full firm. */
+function openEnterpriseJobCandidates(state: OpenSocietyState) {
+  return Object.values(state.world.enterprises)
+    .filter((e) => e.status === 'active' && (e.jobPosting?.openSlots ?? 0) > 0)
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
+    .slice(0, 6)
+    .map((e) => ({
+      id: e.enterpriseId,
+      name: e.name,
+      kind: 'enterprise',
+      detail: `空缺 ${e.jobPosting?.openSlots ?? 0} · 日薪 ${centsToYuan(e.jobPosting?.wageOffer ?? 0)} 元`,
+    }));
+}
+
+/** In-stock food offers at the actor's current location (for `live.eat` self-heal). */
+function foodOffersHere(input: ExecuteAiNativeInput) {
+  const meLoc = input.state.world.agents[input.actorId]?.locationId;
+  if (meLoc === undefined) return [];
+  const offers = input.state.world.residentCommerce?.offers ?? {};
+  return Object.values(offers)
+    .filter((o) => {
+      if (!o.active || o.placeId !== meLoc) return false;
+      const avail = o.counter === true ? (o.shelf ?? 0) : o.maxQuantity;
+      if (avail <= 0) return false;
+      const sat = commoditySatietyRecovery(
+        input.state.world,
+        input.policies.satietyRecoveryByCommodity,
+        o.commodity,
+        input.policies.useSpace,
+      );
+      return sat !== undefined && sat > 0;
+    })
+    .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))
+    .slice(0, 5)
+    .map((o) => ({
+      id: o.id,
+      name: o.commodity,
+      kind: o.counter === true ? 'counter' : 'secondhand',
+      detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${o.counter === true ? (o.shelf ?? 0) : o.maxQuantity} 份`,
+    }));
+}
+
 /** Find the first edible item in the resident's own inventory with positive quantity. */
 function firstEdibleInInventory(input: ExecuteAiNativeInput): string | undefined {
   const inventory = input.state.world.agents[input.actorId]?.inventory ?? {};
@@ -215,6 +316,7 @@ function ownEnterprisesOf(
   readonly name: string;
   readonly occupationName: string;
   readonly placeId?: string;
+  readonly industryTag?: string;
   readonly productionRecipeId?: string;
   readonly ownerAgentId?: string;
   readonly employeeAgentIds: readonly string[];
@@ -483,19 +585,41 @@ function execLive(
 
   switch (act) {
     case 'eat': {
-      const commodityName = target ?? firstEdibleInInventory(input);
+      const myInv = input.state.world.agents[input.actorId]?.inventory ?? {};
+      const hasLiteralTarget = target !== undefined && (myInv[target] ?? 0) > 0;
+      const isGenericTarget = target !== undefined && GENERIC_FOOD_WORDS.has(target);
+      const commodityName = hasLiteralTarget
+        ? target
+        : target === undefined || isGenericTarget
+          ? firstEdibleInInventory(input)
+          : target;
       if (commodityName === undefined) {
+        const hereFood = foodOffersHere(input);
         return aiErr(
           'no-food-available',
-          '背包里没有找到可食用的食物。',
-          '先调用 query({topic:"market"}) 查看附近食物并 trade({act:"buy", item:"大米", quantity:1}) 购买。',
+          '你随身库存没有可食用的食物。',
+          hereFood.length > 0
+            ? `你当前所在地点有现货食物可买，请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
+            : '先调用 query({topic:"market"}) 查看附近食物并 trade({act:"buy", item:"大米", quantity:1}) 购买后再吃。',
+          hereFood.length > 0 ? { candidates: hereFood } : undefined,
         );
       }
-      return wrapResult(
-        'live',
-        call('world.eat', { commodityName, quantity: quantity ?? 1 }),
-        `进食 ${commodityName} ×${quantity ?? 1}`,
-      );
+      const res = call('world.eat', { commodityName, quantity: quantity ?? 1 });
+      if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
+        const isPlace = Object.values(input.state.world.locations).some(
+          (l) => l.name === commodityName || l.locationId === commodityName,
+        );
+        const hereFood = foodOffersHere(input);
+        return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
+          nextHint: isPlace
+            ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 trade({act:"buy", item:"<商品名>", quantity:1}) 买到手再调用 live({act:"eat", target:"<商品名>"})。`
+            : hereFood.length > 0
+              ? `你随身库存没有「${commodityName}」；若在店里请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
+              : `你随身库存没有「${commodityName}」；请先调用 query({topic:"market"}) 买到手再调用 live({act:"eat", ...})。`,
+          ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
+        });
+      }
+      return wrapResult('live', res, `进食 ${commodityName} ×${quantity ?? 1}`);
     }
     case 'consume': {
       if (target === undefined) {
@@ -527,8 +651,21 @@ function execLive(
         `休息 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
       );
     }
-    case 'wake':
-      return wrapResult('live', call('world.stop_rest', {}));
+    case 'wake': {
+      const restState = input.state.world.residentRest;
+      const activeId = restState?.activeByActor[input.actorId];
+      const session = activeId === undefined ? undefined : restState?.sessions[activeId];
+      if (session === undefined) {
+        return aiOk('live', { alreadyAwake: true, status: 'awake' }, [
+          '你当前已经处于清醒状态，无需再次唤醒。',
+        ]);
+      }
+      return wrapResult(
+        'live',
+        call('world.stop_rest', { id: session.id, expectedRevision: session.revision }),
+        '已结束当前休息并清醒',
+      );
+    }
     case 'doctor': {
       const durationSeconds = hoursOrSecondsToSeconds(quantity, 3600);
       return wrapResult(
@@ -581,11 +718,24 @@ function execLive(
       let recipeId: string | undefined;
 
       if (target !== undefined && targetEnt === undefined) {
+        const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
+        const exactRecipe = firmRecipes.find((r) => r.id === target);
+        const outputMatches = firmRecipes.filter((r) =>
+          Object.keys(r.outputs).some((out) => out === target),
+        );
         const isKnownRecipe =
+          exactRecipe !== undefined ||
           Object.values(input.state.world.enterprises).some(
             (e) => e.productionRecipeId === target,
-          ) || /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target);
-        if (isKnownRecipe && defaultFirm !== undefined) {
+          ) ||
+          /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target);
+        if (exactRecipe !== undefined && defaultFirm !== undefined) {
+          recipeId = exactRecipe.id;
+          occupationName = agent?.job ?? defaultFirm.occupationName;
+        } else if (outputMatches.length === 1 && defaultFirm !== undefined) {
+          recipeId = outputMatches[0]!.id;
+          occupationName = agent?.job ?? defaultFirm.occupationName;
+        } else if (isKnownRecipe && defaultFirm !== undefined) {
           recipeId = target;
           occupationName = agent?.job ?? defaultFirm.occupationName;
         } else {
@@ -613,14 +763,37 @@ function execLive(
           '先调用 query({topic:"jobs"}) 查看在招岗位并 business({act:"apply_job", ...}) 申请入职，或传 target:"<岗位名>"。',
         );
       }
+      const workRes = call('world.work', {
+        occupationName,
+        laborSeconds,
+        ...(enterpriseId === undefined ? {} : { enterpriseId }),
+        ...(recipeId === undefined ? {} : { recipeId }),
+      });
+      if (
+        !workRes.ok &&
+        (String(workRes.error ?? '').includes('owner-work-makes-a-recipe') ||
+          String(workRes.error ?? '').startsWith('unknown-recipe:'))
+      ) {
+        const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
+        const candidates = firmRecipes.map((r) => ({
+          id: r.id,
+          name: Object.keys(r.outputs).join('/'),
+          kind: 'recipe',
+          detail: `耗料 ${Object.entries(r.inputs)
+            .map(([k, v]) => `${k}×${v}`)
+            .join('、')}`,
+        }));
+        return enrichRefusal('live', workRes.error ?? 'owner-work-makes-a-recipe', workRes.data, {
+          nextHint:
+            candidates.length > 0
+              ? `请从下方合法配方中选择 recipeId 传入 live({act:"work", target:"<recipeId>"})。`
+              : '该企业属零售或服务类，无配方产线；请改用 business({act:"set_policy", ...}) 管理货架或通过服务约定接单。',
+          ...(candidates.length > 0 ? { candidates } : {}),
+        });
+      }
       return wrapResult(
         'live',
-        call('world.work', {
-          occupationName,
-          laborSeconds,
-          ...(enterpriseId === undefined ? {} : { enterpriseId }),
-          ...(recipeId === undefined ? {} : { recipeId }),
-        }),
+        workRes,
         `上工（${occupationName} · ${Math.round((laborSeconds / 3600) * 10) / 10} 小时）`,
       );
     }
@@ -964,10 +1137,12 @@ function execSay(
         );
       }
       if (to.startsWith('board:')) {
+        const board = resolveBoardSpace(input.state, to);
+        if (!board.ok) return board.err;
         return wrapResult(
           'say',
           call('files.create', {
-            spaceId: to.slice(6),
+            spaceId: board.spaceId,
             path: filePathSlug('posts', input.actorId, input.requestId),
             title: title ?? text.slice(0, 30),
             content: text,
@@ -1021,16 +1196,17 @@ function execSay(
       );
     }
     case 'post': {
-      const spaceId = to?.startsWith('board:') ? to.slice(6) : (to ?? 'plaza');
+      const board = resolveBoardSpace(input.state, to);
+      if (!board.ok) return board.err;
       return wrapResult(
         'say',
         call('files.create', {
-          spaceId,
+          spaceId: board.spaceId,
           path: filePathSlug('posts', input.actorId, input.requestId),
           title: title ?? text.slice(0, 30),
           content: text,
         }),
-        `发帖至 ${spaceId}`,
+        `发帖至 ${board.spaceId}`,
       );
     }
     case 'post_update': {
@@ -1288,24 +1464,51 @@ function execTrade(
           `口岸进口 ${item} ×${quantity}`,
         );
       }
-      const candidates = Object.values(offers)
+      const allActive = Object.values(offers)
         .filter((o) => {
           if (!o.active) return false;
           if (o.id === item) return true;
-          if (o.commodity !== item && !o.commodity.includes(item)) return false;
-          if (place !== undefined) {
-            const p = resolvePlace(input.state, place);
-            if (p.ok && o.placeId !== p.id) return false;
-          }
-          return true;
+          return o.commodity === item || o.commodity.includes(item);
         })
         .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
+      const placeIdFilter =
+        place === undefined
+          ? undefined
+          : (() => {
+              const p = resolvePlace(input.state, place);
+              return p.ok ? p.id : place;
+            })();
+      const availableOf = (o: (typeof allActive)[number]) =>
+        o.counter === true ? (o.shelf ?? 0) : o.maxQuantity;
+      const matchingPlace = allActive.filter(
+        (o) => o.id === item || placeIdFilter === undefined || o.placeId === placeIdFilter,
+      );
+      const inStockHere = matchingPlace
+        .filter((o) => availableOf(o) > 0)
+        .sort((a, b) => {
+          const aEnough = availableOf(a) >= quantity ? 0 : 1;
+          const bEnough = availableOf(b) >= quantity ? 0 : 1;
+          return aEnough - bEnough || a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en');
+        });
+      const inStockElsewhere = allActive.filter((o) => availableOf(o) > 0);
+      const candidates = inStockHere;
 
       if (candidates.length === 0) {
+        const altCandidates = inStockElsewhere.slice(0, 8).map((o) => ({
+          id: o.id,
+          name: `${o.commodity} @ ${placeNameOf(input.state, o.placeId)}`,
+          kind: o.counter === true ? 'counter' : 'secondhand',
+          detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${availableOf(o)} 份`,
+        }));
+        const whereText =
+          place === undefined ? '当前市场' : `${placeNameOf(input.state, placeIdFilter)}`;
         return aiErr(
           'offer-not-found',
-          `当前市场没有找到「${item}」的在售挂单或柜台。`,
-          `调用 query({topic:"market", target:"${item}"}) 查看全渠道报价（含网购与外地口岸），或用 trade({act:"import", item:"${item}", quantity:${quantity}}) 从口岸补货。`,
+          `${whereText}没有找到「${item}」的现货在售挂单或柜台。`,
+          altCandidates.length > 0
+            ? `其他地点有现货，可参考下方 candidates（或先 go 过去再用 trade({act:"buy", item:"${altCandidates[0]!.id}", quantity:${quantity}})）；也可调用 query({topic:"market", target:"${item}"})。`
+            : `调用 query({topic:"market", target:"${item}"}) 查看全渠道报价（含网购与外地口岸），或用 trade({act:"import", item:"${item}", quantity:${quantity}}) 从口岸补货。`,
+          altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
         );
       }
       const best = candidates[0]!;
@@ -1320,18 +1523,31 @@ function execTrade(
               id: o.id,
               name: `${o.commodity} @ ${placeNameOf(input.state, o.placeId)}`,
               kind: o.counter === true ? 'counter' : 'secondhand',
-              detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${o.counter === true ? (o.shelf ?? 0) : o.maxQuantity} 份`,
+              detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${availableOf(o)} 份`,
             })),
           },
         );
       }
-      const res = call('orders.buy-now', {
-        id: freshId('order', input.actorId, input.requestId),
-        offerId: best.id,
-        offerRevision: best.revision,
-        quantity,
-        ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
-      });
+      // Root fix: counter offers use `orders.buy-now`; non-counter stall/secondhand offers MUST use `orders.create`.
+      const res =
+        best.counter === true
+          ? call('orders.buy-now', {
+              id: freshId('order', input.actorId, input.requestId),
+              offerId: best.id,
+              offerRevision: best.revision,
+              quantity,
+              ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
+            })
+          : call('orders.create', {
+              id: freshId('order', input.actorId, input.requestId),
+              offerId: best.id,
+              offerRevision: best.revision,
+              quantity,
+              ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
+              ...(best.deliveryMode === 'shipped' && placeIdFilter !== undefined
+                ? { pickupPointId: placeIdFilter }
+                : {}),
+            });
       return wrapResult(
         'trade',
         res,
@@ -1377,6 +1593,21 @@ function execTrade(
           '改价需要有效挂单 ID（item）与新单价（priceYuan）。',
           '先调用 query({topic:"market", scope:"mine"}) 查看你的挂单 ID。',
         );
+      }
+      // Circuit A auto-counter IDs may contain non-ASCII commodity names rejected by offers.reprice's ASCII ID regex.
+      if (
+        !/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/u.test(offer.id) &&
+        offer.counter === true &&
+        offer.sellerAccount?.kind === 'enterprise' &&
+        input.hooks?.onSetEnterprisePolicy !== undefined
+      ) {
+        return input.hooks.onSetEnterprisePolicy({
+          state: input.state,
+          actorId: input.actorId,
+          enterpriseId: offer.sellerAccount.id,
+          rawPolicy: { skus: { [offer.commodity]: { retailPriceYuan: priceYuan } } },
+          requestId: input.requestId,
+        });
       }
       return wrapResult(
         'trade',
@@ -1582,6 +1813,22 @@ function execPropose(
     ...(expires === undefined ? {} : { expires }),
     ...(counter === undefined ? {} : { counter }),
   });
+  if (!res.ok && res.error === 'agreement:template-values-missing') {
+    const data = (res.data ?? {}) as {
+      readonly missing?: readonly string[];
+      readonly values?: Readonly<Record<string, string>>;
+      readonly example?: string;
+    };
+    const missing = Array.isArray(data.missing) ? data.missing : [];
+    const labels = data.values ?? {};
+    const fieldDesc = missing.map((k) => (labels[k] ? `${k}（${labels[k]}）` : k)).join('、');
+    return aiErr(
+      'agreement:template-values-missing',
+      `模板「${template ?? ''}」缺少必填字段：${fieldDesc || '详见 current.missing'}。`,
+      `请在 values 中补齐缺失字段后重试（不得省略金额、期限或场所）。${data.example ? `示例：${data.example}` : ''}`,
+      { current: res.data },
+    );
+  }
   return wrapResult('propose', res, `已向 ${to.name} 发起约定`);
 }
 
@@ -1738,18 +1985,84 @@ function execBusiness(
         );
       }
       return wrapResult('business', call('world.close_enterprise', { enterpriseId: firmId }));
-    case 'set_line':
+    case 'set_line': {
       if (firmId === undefined || target === undefined) {
         return aiErr(
           'missing-line-args',
           '设置产线需要 firmId 与 target（配方 ID）。',
-          '先调用 query({topic:"business", scope:"mine"}) 查看企业所属行业与当前配方。',
+          '先调用 query({topic:"business", scope:"mine"}) 查看企业所属行业与 availableRecipes。',
+        );
+      }
+      const firmRecipes = availableRecipesForFirm(input.policies, firm?.industryTag);
+      if (firmRecipes.length === 0) {
+        return aiErr(
+          'no-recipe-for-industry',
+          `企业「${firm?.name ?? firmId}」（行业：${firm?.industryTag ?? '未知'}）在当前镇规则下没有可配置的配方产线。`,
+          firm?.industryTag === 'retail'
+            ? `零售店无需 set_line；请改用 business({act:"set_policy", firmId:"${firmId}", policy:{autoRestock:true, skus:{...}}}) 或 trade({act:"sell", ...})。`
+            : `服务类企业无需 set_line；请通过服务约定 propose({template:"service-order", ...}) 或柜台售卖经营。`,
+        );
+      }
+      const exact = firmRecipes.find((r) => r.id === target);
+      const outputMatches =
+        exact !== undefined
+          ? [exact]
+          : firmRecipes.filter((r) => Object.keys(r.outputs).some((out) => out === target));
+      const partialMatches =
+        outputMatches.length > 0
+          ? outputMatches
+          : firmRecipes.filter((r) =>
+              Object.keys(r.outputs).some((out) => out.includes(target) || target.includes(out)),
+            );
+      const recipeCandidates = firmRecipes.map((r) => ({
+        id: r.id,
+        name: Object.keys(r.outputs).join('/'),
+        kind: 'recipe',
+        detail: `耗料 ${Object.entries(r.inputs)
+          .map(([k, v]) => `${k}×${v}`)
+          .join('、')}`,
+      }));
+      if (exact === undefined && partialMatches.length > 1) {
+        return aiErr(
+          'ambiguous-recipe',
+          `「${target}」对应多条合法配方，请指定唯一 recipeId。`,
+          '使用下方 candidates 中的 id 调用 business({act:"set_line", firmId:"' +
+            firmId +
+            '", target:"<recipeId>"})。',
+          {
+            candidates: partialMatches.map((r) => ({
+              id: r.id,
+              name: Object.keys(r.outputs).join('/'),
+              kind: 'recipe',
+              detail: `耗料 ${Object.entries(r.inputs)
+                .map(([k, v]) => `${k}×${v}`)
+                .join('、')}`,
+            })),
+          },
+        );
+      }
+      const resolvedRecipe = exact ?? (partialMatches.length === 1 ? partialMatches[0] : undefined);
+      if (resolvedRecipe === undefined) {
+        return aiErr(
+          `unknown-recipe:${target}`,
+          `「${target}」不是企业「${firm?.name ?? firmId}」的合法配方。`,
+          `请从下方 candidates 中选择合法 recipeId 传入 business({act:"set_line", firmId:"${firmId}", target:"<recipeId>"})。`,
+          { candidates: recipeCandidates },
+        );
+      }
+      if (firm?.productionRecipeId === resolvedRecipe.id) {
+        return aiOk(
+          'business',
+          { alreadyMaking: true, enterpriseId: firmId, recipeId: resolvedRecipe.id },
+          [`企业产线已设置为 ${resolvedRecipe.id}，无需重复设置。`],
         );
       }
       return wrapResult(
         'business',
-        call('world.set_production_line', { enterpriseId: firmId, recipeId: target }),
+        call('world.set_production_line', { enterpriseId: firmId, recipeId: resolvedRecipe.id }),
+        `已将产线设为 ${resolvedRecipe.id}`,
       );
+    }
     case 'post_job': {
       if (firmId === undefined) {
         return aiErr(
@@ -1799,11 +2112,22 @@ function execBusiness(
     }
     case 'apply_job': {
       if (firmId !== undefined && isPrivateEnterprise(input.state, firmId)) {
-        return wrapResult(
-          'business',
-          call('world.join_enterprise', { enterpriseId: firmId }),
-          `申请加入 ${firm?.name ?? firmId}`,
-        );
+        const res = call('world.join_enterprise', { enterpriseId: firmId });
+        if (
+          !res.ok &&
+          (String(res.error ?? '').includes('no open slots') ||
+            String(res.error ?? '').includes('no open positions'))
+        ) {
+          const openJobs = openEnterpriseJobCandidates(input.state);
+          return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
+            nextHint:
+              openJobs.length > 0
+                ? '该企业岗位已招满（剩余空缺 0），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})，勿重复申请同一家满员店。'
+                : '该企业岗位已招满（剩余空缺 0），当前暂无其他开放企业岗位；可查看 query({topic:"jobs"}) 中的公职或外出务工。',
+            ...(openJobs.length > 0 ? { candidates: openJobs } : {}),
+          });
+        }
+        return wrapResult('business', res, `申请加入 ${firm?.name ?? firmId}`);
       }
       const occupationName = note ?? (firmId === undefined ? target : firm?.occupationName);
       if (occupationName === undefined) {
@@ -1815,7 +2139,7 @@ function execBusiness(
       }
       return wrapResult('business', call('world.apply_job', { occupationName }));
     }
-    case 'join':
+    case 'join': {
       if (firmId === undefined) {
         return aiErr(
           'missing-firm',
@@ -1823,7 +2147,39 @@ function execBusiness(
           '先调用 query({topic:"jobs"}) 查看企业 ID。',
         );
       }
-      return wrapResult('business', call('world.join_enterprise', { enterpriseId: firmId }));
+      const res = call('world.join_enterprise', { enterpriseId: firmId });
+      if (
+        !res.ok &&
+        (String(res.error ?? '').includes('no open slots') ||
+          String(res.error ?? '').includes('no open positions'))
+      ) {
+        const openJobs = openEnterpriseJobCandidates(input.state);
+        return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
+          nextHint:
+            openJobs.length > 0
+              ? '该企业岗位已招满（剩余空缺 0），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})。'
+              : '该企业岗位已招满（剩余空缺 0），当前暂无其他开放企业岗位。',
+          ...(openJobs.length > 0 ? { candidates: openJobs } : {}),
+        });
+      }
+      return wrapResult('business', res);
+    }
+    case 'work': {
+      return execLive(
+        {
+          ...input,
+          capability: 'ai.live',
+          args: {
+            act: 'work',
+            ...(target === undefined ? {} : { target }),
+            ...(firmId === undefined ? {} : { place: firmId }),
+            ...(quantity === undefined ? {} : { quantity }),
+            ...(note === undefined ? {} : { note }),
+          },
+        },
+        call,
+      );
+    }
     case 'leave': {
       const leaveFirmId = firmId ?? ownEnterprisesOf(input.state, input.actorId)[0]?.enterpriseId;
       if (leaveFirmId === undefined) {
@@ -1831,8 +2187,29 @@ function execBusiness(
       }
       return wrapResult('business', call('world.leave_enterprise', { enterpriseId: leaveFirmId }));
     }
-    case 'claim_wage':
-      return wrapResult('business', call('world.claim_wage', {}));
+    case 'claim_wage': {
+      const searchFirms =
+        firmId !== undefined
+          ? [input.state.world.enterprises[firmId]].filter((e) => e !== undefined)
+          : Object.values(input.state.world.enterprises);
+      const claimable = searchFirms
+        .flatMap((e) => Object.values(e.earnedPayroll?.claims ?? {}))
+        .filter((c) => c.actorId === input.actorId && unpaidEarnedCents(c) > 0)
+        .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id, 'en'));
+      if (claimable.length === 0) {
+        return aiErr(
+          'no-unpaid-wage-claim',
+          '你当前没有可领取的待发工资凭证。',
+          '如刚刚结束劳作且尚未结算，请先调用 query({topic:"business", scope:"mine"}) 核对企业欠薪情况。',
+        );
+      }
+      const nextClaim = claimable[0]!;
+      return wrapResult(
+        'business',
+        call('world.claim_wage', { id: nextClaim.id, expectedRevision: nextClaim.revision }),
+        `已申请领取工资凭证 ${nextClaim.id}${claimable.length > 1 ? `（另有 ${claimable.length - 1} 笔待领）` : ''}`,
+      );
+    }
     case 'fund':
       if (firmId === undefined || amountYuan === undefined || amountYuan <= 0) {
         return aiErr(
@@ -2024,8 +2401,9 @@ function execBank(
     );
   }
 
-  // Town bank (no bankId).
-  if (bankId === undefined) {
+  // Town bank (no bankId). If a commercial-bank act omits bankId, auto-select only when 1 exists.
+  let effectiveBankId = bankId;
+  if (effectiveBankId === undefined) {
     switch (act) {
       case 'deposit':
         return wrapResult('bank', call('world.deposit', { amount: amountYuan }));
@@ -2061,29 +2439,57 @@ function execBank(
           'bank',
           call('deposits.settle', { ...(target === undefined ? {} : { id: target }) }),
         );
-      default:
+      default: {
+        const w4Banks = Object.values(readW4BankingState(input.state.world)?.banks ?? {});
+        if (w4Banks.length === 0) {
+          return aiErr(
+            'no-commercial-bank',
+            `本镇目前未设立商业银行，无法执行「${act}」。`,
+            '日常存取借还请直接使用镇银行：不传 bankId 调用 bank({act:"deposit"|"withdraw"|"borrow"|"repay", amountYuan:<元>})。',
+          );
+        }
+        if (w4Banks.length === 1) {
+          effectiveBankId = w4Banks[0]!.bankId;
+          break;
+        }
         return aiErr(
           'bank-id-required',
           `操作「${act}」属于商业银行，请提供 bankId。`,
-          '先调用 query({topic:"bank"}) 查看商业银行 ID 列表。',
+          '请从下方 candidates 中选择 bankId 后重试。',
+          {
+            candidates: w4Banks.map((b) => ({
+              id: b.bankId,
+              name: b.name,
+              kind: 'bank',
+              detail: b.status,
+            })),
+          },
         );
+      }
     }
   }
+  const resolvedBankId = effectiveBankId;
 
   const amountCents = amountYuan === undefined ? undefined : yuanToCents(amountYuan);
   switch (act) {
     case 'account_open':
-      return wrapResult('bank', featureCall(call, 'bank.account.open', { bankId }));
+      return wrapResult('bank', featureCall(call, 'bank.account.open', { bankId: resolvedBankId }));
     case 'deposit':
-      return wrapResult('bank', featureCall(call, 'bank.deposit', { bankId, amountCents }));
+      return wrapResult(
+        'bank',
+        featureCall(call, 'bank.deposit', { bankId: resolvedBankId, amountCents }),
+      );
     case 'withdraw':
-      return wrapResult('bank', featureCall(call, 'bank.withdraw', { bankId, amountCents }));
+      return wrapResult(
+        'bank',
+        featureCall(call, 'bank.withdraw', { bankId: resolvedBankId, amountCents }),
+      );
     case 'transfer':
       return wrapResult(
         'bank',
         featureCall(call, 'bank.transfer', {
-          bankId,
-          toBankId: bankId,
+          bankId: resolvedBankId,
+          toBankId: resolvedBankId,
           toAccountId: target,
           amountCents,
         }),
@@ -2092,18 +2498,21 @@ function execBank(
       return wrapResult(
         'bank',
         featureCall(call, 'bank.term.open', {
-          bankId,
+          bankId: resolvedBankId,
           amountCents,
           termDays: Number(note ?? '30') || 30,
         }),
       );
     case 'term_close':
-      return wrapResult('bank', featureCall(call, 'bank.term.close', { bankId, termId: target }));
+      return wrapResult(
+        'bank',
+        featureCall(call, 'bank.term.close', { bankId: resolvedBankId, termId: target }),
+      );
     case 'rates_post':
       return wrapResult(
         'bank',
         featureCall(call, 'bank.rates.post', {
-          bankId,
+          bankId: resolvedBankId,
           rates: [{ product: target ?? 'demand-deposit', rateBps: rateBps ?? 0 }],
         }),
       );
@@ -2111,7 +2520,7 @@ function execBank(
       return wrapResult(
         'bank',
         featureCall(call, 'bank.loan.offer', {
-          bankId,
+          bankId: resolvedBankId,
           borrowerId: target,
           principalCents: amountCents,
           rateBps: rateBps ?? 500,
@@ -2119,11 +2528,18 @@ function execBank(
         }),
       );
     case 'loan_accept':
-      return wrapResult('bank', featureCall(call, 'bank.loan.accept', { bankId, offerId: target }));
+      return wrapResult(
+        'bank',
+        featureCall(call, 'bank.loan.accept', { bankId: resolvedBankId, offerId: target }),
+      );
     case 'repay':
       return wrapResult(
         'bank',
-        featureCall(call, 'bank.loan.repay', { bankId, loanId: target, amountCents }),
+        featureCall(call, 'bank.loan.repay', {
+          bankId: resolvedBankId,
+          loanId: target,
+          amountCents,
+        }),
       );
     default:
       return aiErr(
@@ -2147,13 +2563,7 @@ function execGov(
   const amountYuan = num(input.args, 'amountYuan');
   const value = str(input.args, 'value');
   const text = str(input.args, 'text');
-  const untilRaw = str(input.args, 'until');
   const remedies = Array.isArray(input.args.remedies) ? input.args.remedies : undefined;
-  const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
-  const untilMs =
-    untilRaw === undefined
-      ? undefined
-      : parseTownTime(untilRaw, input.state.world.clock.now, dayMs);
 
   if (act === undefined) {
     return aiErr(
@@ -2197,13 +2607,10 @@ function execGov(
         }),
       );
     case 'propose':
-      return wrapResult(
-        'gov',
-        call('governance.propose', {
-          id: freshId('prop', input.actorId, input.requestId),
-          ...(text === undefined ? {} : { text }),
-          ...(untilMs === undefined ? {} : { closesAt: untilMs }),
-        }),
+      return aiErr(
+        'gov-propose-needs-structured-action',
+        '自由文本无法直接发起可执行的政务提案（governance.propose 必须包含结构化 action：kind / expectedRevision / terms，系统绝不会替居民编造税率或拨款）。',
+        '可直接执行的政务操作有：罢免官员 gov({act:"petition_remove", target:"<holderId>", text:"理由"})、撤销决定 gov({act:"petition_overturn", target:"<proposalId>", text:"理由"})、参选 stand、投票 vote、起诉 case_file；若只想公开倡议讨论，请发帖 say({kind:"post", to:"app-community", text:"..."})。',
       );
     case 'object':
       return wrapResult(
@@ -2215,12 +2622,10 @@ function execGov(
         }),
       );
     case 'decree':
-      return wrapResult(
-        'gov',
-        call('governance.act', {
-          ...(target === undefined ? {} : { office: target }),
-          ...(text === undefined ? {} : { text }),
-        }),
+      return aiErr(
+        'gov-decree-needs-structured-action',
+        '自由文本无法直接发布可执行的行政令（governance.act 必须包含结构化 action 字段，系统不会替官员编造税率、工资或拨款金额）。',
+        '先调用 query({topic:"gov"}) 查看现任官员与法定提案类型；公开号召请改用 say({kind:"post", to:"app-community", text:"..."})。',
       );
     case 'petition_remove':
       return wrapResult(

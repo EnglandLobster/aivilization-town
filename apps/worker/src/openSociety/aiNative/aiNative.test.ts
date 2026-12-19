@@ -374,7 +374,7 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
                     id: 'counter-rice-test',
                     revision: 1,
                     active: true,
-                    counter: true,
+                    counter: true as const,
                     sellerId: 'other-seller',
                     commodity: '大米',
                     placeId: 'county-grocery',
@@ -951,5 +951,555 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
     expect(calls.at(-1)!.name).toBe('feature.invoke');
     expect(calls.at(-1)!.args.operation).toBe('contacts.exchange');
     expect(JSON.parse(calls.at(-1)!.args.payload as string)).toEqual({ otherId });
+  });
+});
+
+describe('lr42/lr43 6h real failure regressions', () => {
+  test('query views hide empty shelves for buyers, hide full firms in jobs browse, expose availableRecipes and gov proposalActionKinds', () => {
+    const runtime = fresh('ai-native');
+    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
+    const firms = Object.values(runtime.state.world.enterprises);
+    const openFirm = firms[0]!;
+    const fullFirm = firms[1]!;
+    const owner = openFirm.ownerAgentId;
+
+    const patchedOffers = {
+      ...(runtime.state.world.residentCommerce?.offers ?? {}),
+      'empty-counter-1': {
+        id: 'empty-counter-1',
+        kind: 'goods' as const,
+        at: 0,
+        active: true,
+        revision: 1,
+        sellerId: owner,
+        sellerAccount: { kind: 'enterprise' as const, id: openFirm.enterpriseId },
+        commodity: '测试空货架',
+        description: 'empty shelf',
+        unitPrice: 500,
+        maxQuantity: 10,
+        shelf: 0,
+        counter: true as const,
+        placeId: openFirm.placeId ?? Object.keys(runtime.state.world.locations)[0]!,
+      },
+    };
+    const patchedEnterprises = {
+      ...runtime.state.world.enterprises,
+      [openFirm.enterpriseId]: {
+        ...openFirm,
+        status: 'active' as const,
+        jobPosting: { openSlots: 2, wageOffer: 16800, postedAt: 0 },
+      },
+      [fullFirm.enterpriseId]: {
+        ...fullFirm,
+        status: 'active' as const,
+        ownerAgentId: 'other-owner' as typeof fullFirm.ownerAgentId,
+        employeeAgentIds: [],
+        jobPosting: { openSlots: 0, wageOffer: 16800, postedAt: 0 },
+      },
+      'fake-svc-firm': {
+        ...openFirm,
+        enterpriseId: 'fake-svc-firm',
+        name: '测试职教中心',
+        industryTag: 'education',
+        productionRecipeId: 'class-hour',
+        status: 'active' as const,
+      },
+    };
+    const state = {
+      ...runtime.state,
+      world: {
+        ...runtime.state.world,
+        enterprises: patchedEnterprises,
+        residentCommerce: {
+          ...runtime.state.world.residentCommerce!,
+          offers: patchedOffers,
+        },
+      },
+    };
+
+    const runQ = (args: Record<string, unknown>, asActor = actor) =>
+      executeAiNativeTool({
+        state,
+        manifest: runtime.manifest,
+        policies: {
+          ...(runtime.manifest.worldPolicies as Record<string, unknown>),
+          firmRecipes: [
+            {
+              id: 'make-tofu',
+              industryTag: 'food-processing',
+              inputs: { 大豆: 1 },
+              outputs: { 豆腐: 2 },
+              workMs: 1_800_000,
+            },
+          ],
+        } as never,
+        actorId: asActor,
+        capability: 'ai.query',
+        args,
+        requestId: reqId('reg-q'),
+        dispatch: () => ({ ok: true, data: {}, revision: 1, simulationTime: 0 }),
+      });
+
+    // Buyers do not see empty-shelf counter.
+    const buyerMarket = runQ({ topic: 'market', target: '测试空货架' });
+    expect(buyerMarket.ok).toBe(true);
+    const buyerRows = (buyerMarket.ok ? (buyerMarket.data as { rows: unknown[] }).rows : []) ?? [];
+    expect(buyerRows.some((r) => (r as { offerId?: string }).offerId === 'empty-counter-1')).toBe(
+      false,
+    );
+
+    // Owner viewing scope="mine" still sees their empty-shelf counter to manage/restock.
+    const ownerMarket = runQ({ topic: 'market', scope: 'mine', target: '测试空货架' }, owner);
+    expect(ownerMarket.ok).toBe(true);
+    const ownerRows = (ownerMarket.ok ? (ownerMarket.data as { rows: unknown[] }).rows : []) ?? [];
+    expect(ownerRows.some((r) => (r as { offerId?: string }).offerId === 'empty-counter-1')).toBe(
+      true,
+    );
+
+    // Jobs browse hides fullFirm (openSlots=0) while showing openFirm (openSlots=2).
+    const jobsRes = runQ({ topic: 'jobs' });
+    expect(jobsRes.ok).toBe(true);
+    const ej = (
+      jobsRes.ok
+        ? (jobsRes.data as { enterpriseJobs: { enterpriseId: string }[] }).enterpriseJobs
+        : []
+    ).map((x) => x.enterpriseId);
+    expect(ej).toContain(openFirm.enterpriseId);
+    expect(ej).not.toContain(fullFirm.enterpriseId);
+
+    // Targeted jobs query still reveals fullFirm with openSlots=0.
+    const jobsTarget = runQ({ topic: 'jobs', target: fullFirm.enterpriseId });
+    expect(jobsTarget.ok).toBe(true);
+    const targetList = jobsTarget.ok
+      ? (jobsTarget.data as { enterpriseJobs: { enterpriseId: string; openSlots: number }[] })
+          .enterpriseJobs
+      : [];
+    expect(
+      targetList.some((x) => x.enterpriseId === fullFirm.enterpriseId && x.openSlots === 0),
+    ).toBe(true);
+
+    // Business view clears stale fake-service productionRecipeId and exposes availableRecipes.
+    const bizRes = runQ({ topic: 'business', target: 'fake-svc-firm' });
+    expect(bizRes.ok).toBe(true);
+    const svcFirm = (
+      bizRes.ok ? (bizRes.data as { firms: Record<string, unknown>[] }).firms : []
+    )[0];
+    expect(svcFirm?.productionRecipeId).toBeNull();
+    expect(svcFirm?.productionMode).toBe('service-order');
+    expect(svcFirm?.availableRecipes).toEqual([]);
+
+    // Gov view exposes proposalActionKinds.
+    const govRes = runQ({ topic: 'gov' });
+    expect(govRes.ok).toBe(true);
+    const kinds = govRes.ok
+      ? (govRes.data as { proposalActionKinds: unknown[] }).proposalActionKinds
+      : [];
+    expect(kinds.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('business.set_line resolves output names, is idempotent, guides retail/service firms; work routes to live.work; claim_wage auto-locates claim', () => {
+    const runtime = fresh('ai-native');
+    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
+    const baseFirm = Object.values(runtime.state.world.enterprises)[0]!;
+    const actorBrand = actor as typeof baseFirm.ownerAgentId;
+    const { productionRecipeId: _omit, ...baseFirmWithoutRecipe } = baseFirm;
+    void _omit;
+    const state = {
+      ...runtime.state,
+      world: {
+        ...runtime.state.world,
+        enterprises: {
+          ...runtime.state.world.enterprises,
+          'tofu-firm': {
+            ...baseFirm,
+            enterpriseId: 'tofu-firm',
+            name: '豆腐坊',
+            ownerAgentId: actorBrand,
+            industryTag: 'food-processing',
+            productionRecipeId: 'make-tofu',
+            status: 'active' as const,
+            earnedPayroll: {
+              policyVersion: 'enterprise-earned-payroll-v1' as const,
+              revision: 1,
+              legacyUnattributedAmount: 0,
+              claims: {
+                'claim-1': {
+                  id: 'claim-1',
+                  actorId: actorBrand,
+                  laborId: 'labor-1',
+                  revision: 3,
+                  startedAt: 1000,
+                  settledAt: 2000,
+                  plannedMs: 3600000,
+                  totalWageCents: 2000,
+                  elapsedMs: 3600000,
+                  earnedCents: 2000,
+                  paidCents: 0,
+                  status: 'ended' as const,
+                },
+              },
+            },
+          },
+          'mill-firm': {
+            ...baseFirm,
+            enterpriseId: 'mill-firm',
+            name: '小磨坊',
+            ownerAgentId: actorBrand,
+            industryTag: 'food-processing',
+            productionRecipeId: 'mill-flour',
+            status: 'active' as const,
+          },
+          'retail-firm': {
+            ...baseFirmWithoutRecipe,
+            enterpriseId: 'retail-firm',
+            name: '日杂店',
+            ownerAgentId: actorBrand,
+            industryTag: 'retail',
+            status: 'active' as const,
+          },
+        },
+      },
+    };
+    const policies = {
+      ...(runtime.manifest.worldPolicies as Record<string, unknown>),
+      firmRecipes: [
+        {
+          id: 'make-tofu',
+          industryTag: 'food-processing',
+          inputs: { 大豆: 1 },
+          outputs: { 豆腐: 2 },
+          workMs: 1_800_000,
+        },
+        {
+          id: 'mill-flour',
+          industryTag: 'food-processing',
+          inputs: { 小麦: 1 },
+          outputs: { 面粉: 2 },
+          workMs: 1_800_000,
+        },
+      ],
+    };
+
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    const runBiz = (args: Record<string, unknown>) =>
+      executeAiNativeTool({
+        state,
+        manifest: runtime.manifest,
+        policies: policies as never,
+        actorId: actor,
+        capability: 'ai.business',
+        args,
+        requestId: reqId('reg-biz'),
+        dispatch: (child) => {
+          calls.push({ name: child.name, args: child.arguments });
+          return { ok: true, data: {}, revision: 1, simulationTime: 0 };
+        },
+      });
+
+    // Idempotent already-making
+    const idem = runBiz({ act: 'set_line', firmId: 'tofu-firm', target: 'make-tofu' });
+    expect(idem.ok).toBe(true);
+    expect(idem.ok ? (idem.data as { alreadyMaking?: boolean }).alreadyMaking : false).toBe(true);
+
+    // Output commodity name deterministically resolves to recipeId
+    const byName = runBiz({ act: 'set_line', firmId: 'mill-firm', target: '豆腐' });
+    expect(byName.ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'world.set_production_line',
+      args: { enterpriseId: 'mill-firm', recipeId: 'make-tofu' },
+    });
+
+    // Unknown recipe returns valid recipe candidates
+    const unk = runBiz({ act: 'set_line', firmId: 'mill-firm', target: '不存在配方' });
+    expect(unk.ok).toBe(false);
+    expect(unk.ok ? [] : unk.candidates?.map((c) => c.id)).toContain('make-tofu');
+
+    // Retail firm explains no set_line needed
+    const retail = runBiz({ act: 'set_line', firmId: 'retail-firm', target: '日用品' });
+    expect(retail.ok).toBe(false);
+    expect(retail.ok ? '' : retail.error).toBe('no-recipe-for-industry');
+
+    // business.work routes directly to world.work
+    const workRes = runBiz({ act: 'work', firmId: 'tofu-firm', target: 'make-tofu', quantity: 4 });
+    expect(workRes.ok).toBe(true);
+    expect(calls.at(-1)!.name).toBe('world.work');
+
+    // claim_wage auto-locates claim-1 and expectedRevision=3
+    const claimRes = runBiz({ act: 'claim_wage', firmId: 'tofu-firm' });
+    expect(claimRes.ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'world.claim_wage',
+      args: { id: 'claim-1', expectedRevision: 3 },
+    });
+  });
+
+  test('live.wake auto-locates rest session or returns alreadyAwake; live.eat handles generic food words', () => {
+    const runtime = fresh('ai-native');
+    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+
+    const runLive = (state: typeof runtime.state, args: Record<string, unknown>) =>
+      executeAiNativeTool({
+        state,
+        manifest: runtime.manifest,
+        policies: {
+          ...(runtime.manifest.worldPolicies as Record<string, unknown>),
+          satietyRecoveryByCommodity: { 大米: 25 },
+        } as never,
+        actorId: actor,
+        capability: 'ai.live',
+        args,
+        requestId: reqId('reg-live'),
+        dispatch: (child) => {
+          calls.push({ name: child.name, args: child.arguments });
+          return { ok: true, data: {}, revision: 1, simulationTime: 0 };
+        },
+      });
+
+    // Already awake -> idempotent ok
+    const awakeRes = runLive(runtime.state, { act: 'wake' });
+    expect(awakeRes.ok).toBe(true);
+    expect(awakeRes.ok ? (awakeRes.data as { alreadyAwake?: boolean }).alreadyAwake : false).toBe(
+      true,
+    );
+
+    // Active rest session -> forwards id + expectedRevision
+    const sleepingState = {
+      ...runtime.state,
+      world: {
+        ...runtime.state.world,
+        residentRest: {
+          policy: { version: 'elapsed-rest-v1' },
+          activeByActor: { [actor]: 'rest-42' },
+          sessions: {
+            'rest-42': {
+              id: 'rest-42',
+              actorId: actor,
+              revision: 7,
+              startedAt: 0,
+              until: 28_800_000,
+              settledAt: 0,
+              elapsedMs: 0,
+            },
+          },
+        } as never,
+      },
+    };
+    const wakeRes = runLive(sleepingState, { act: 'wake' });
+    expect(wakeRes.ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'world.stop_rest',
+      args: { id: 'rest-42', expectedRevision: 7 },
+    });
+
+    // Generic food word "早餐" falls back to edible item in inventory
+    const fedState = {
+      ...runtime.state,
+      world: {
+        ...runtime.state.world,
+        agents: {
+          ...runtime.state.world.agents,
+          [actor]: {
+            ...runtime.state.world.agents[actor]!,
+            inventory: { 大米: 2 },
+          },
+        },
+      },
+    };
+    const eatRes = runLive(fedState, { act: 'eat', target: '早餐' });
+    expect(eatRes.ok).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'world.eat',
+      args: { commodityName: '大米', quantity: 1 },
+    });
+  });
+
+  test('trade.buy routes non-counter offers to orders.create, skips empty shelves, enforces cap; reprice handles non-ASCII counter via policy hook', () => {
+    const runtime = fresh('ai-native');
+    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
+    const placeA = Object.keys(runtime.state.world.locations)[0]!;
+    const placeB = Object.keys(runtime.state.world.locations)[1]!;
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    let policyUpdate: Record<string, unknown> | undefined;
+
+    const state = {
+      ...runtime.state,
+      world: {
+        ...runtime.state.world,
+        residentCommerce: {
+          ...runtime.state.world.residentCommerce!,
+          offers: {
+            'stall-rice': {
+              id: 'stall-rice',
+              kind: 'goods' as const,
+              at: 0,
+              active: true,
+              revision: 2,
+              sellerId: 'other-seller',
+              commodity: '大米',
+              description: 'stall',
+              unitPrice: 600,
+              maxQuantity: 10,
+              placeId: placeA,
+            },
+            'auto-counter:grocery:日用品:1': {
+              id: 'auto-counter:grocery:日用品:1',
+              kind: 'goods' as const,
+              at: 0,
+              active: true,
+              revision: 1,
+              sellerId: actor,
+              sellerAccount: { kind: 'enterprise' as const, id: 'grocery' },
+              commodity: '日用品',
+              description: 'auto',
+              unitPrice: 1200,
+              maxQuantity: 5,
+              shelf: 5,
+              counter: true as const,
+              placeId: placeA,
+            },
+            'empty-noodle': {
+              id: 'empty-noodle',
+              kind: 'goods' as const,
+              at: 0,
+              active: true,
+              revision: 1,
+              sellerId: 'other-seller',
+              commodity: '挂面',
+              description: 'empty',
+              unitPrice: 400,
+              maxQuantity: 0,
+              shelf: 0,
+              counter: true as const,
+              placeId: placeA,
+            },
+            'stock-noodle-b': {
+              id: 'stock-noodle-b',
+              kind: 'goods' as const,
+              at: 0,
+              active: true,
+              revision: 1,
+              sellerId: 'other-seller',
+              commodity: '挂面',
+              description: 'in stock',
+              unitPrice: 500,
+              maxQuantity: 5,
+              shelf: 5,
+              counter: true as const,
+              placeId: placeB,
+            },
+          },
+        },
+      },
+    };
+
+    const runTrade = (args: Record<string, unknown>) =>
+      executeAiNativeTool({
+        state,
+        manifest: runtime.manifest,
+        policies: runtime.manifest.worldPolicies as never,
+        actorId: actor,
+        capability: 'ai.trade',
+        args,
+        requestId: reqId('reg-tr'),
+        dispatch: (child) => {
+          calls.push({ name: child.name, args: child.arguments });
+          return { ok: true, data: {}, revision: 1, simulationTime: 0 };
+        },
+        hooks: {
+          onSetEnterprisePolicy: ({ rawPolicy }) => {
+            policyUpdate = rawPolicy;
+            return { ok: true, tool: 'business', data: rawPolicy };
+          },
+        },
+      });
+
+    // Non-counter offer routes to orders.create (never orders.buy-now)
+    const stallBuy = runTrade({ act: 'buy', item: 'stall-rice', quantity: 1 });
+    expect(stallBuy.ok).toBe(true);
+    expect(calls.at(-1)!.name).toBe('orders.create');
+
+    // Cap respected: 5元 < 6元 refuses without dispatching
+    const capped = runTrade({ act: 'buy', item: '大米', place: placeA, quantity: 1, priceYuan: 5 });
+    expect(capped.ok).toBe(false);
+    expect(capped.ok ? '' : capped.error).toBe('price-above-cap');
+
+    // Empty counter at placeA returns offer-not-found with placeB in-stock candidates
+    const missed = runTrade({ act: 'buy', item: '挂面', place: placeA, quantity: 1 });
+    expect(missed.ok).toBe(false);
+    expect(missed.ok ? [] : missed.candidates?.map((c) => c.id)).toContain('stock-noodle-b');
+
+    // Non-ASCII auto-counter reprice routes via Circuit A policy hook
+    const repriceRes = runTrade({
+      act: 'reprice',
+      item: 'auto-counter:grocery:日用品:1',
+      priceYuan: 13.5,
+    });
+    expect(repriceRes.ok).toBe(true);
+    expect(policyUpdate).toEqual({ skus: { 日用品: { retailPriceYuan: 13.5 } } });
+  });
+
+  test('say.post defaults to app-community; bank gives no-commercial-bank; gov.propose/decree refuse free text cleanly; propose lists missing fields', () => {
+    const runtime = fresh('ai-native');
+    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+
+    const runTool = (capability: string, args: Record<string, unknown>, dispatchResp?: unknown) =>
+      executeAiNativeTool({
+        state: runtime.state,
+        manifest: runtime.manifest,
+        policies: runtime.manifest.worldPolicies as never,
+        actorId: actor,
+        capability,
+        args,
+        requestId: reqId('reg-misc'),
+        dispatch: (child) => {
+          calls.push({ name: child.name, args: child.arguments });
+          if (dispatchResp !== undefined) return dispatchResp as never;
+          return { ok: true, data: {}, revision: 1, simulationTime: 0 };
+        },
+      });
+
+    // say.post without `to` lands on real board space (never nonexistent 'plaza')
+    const postRes = runTool('ai.say', { kind: 'post', title: '开业', text: '欢迎光临' });
+    expect(postRes.ok).toBe(true);
+    expect(calls.at(-1)!.name).toBe('files.create');
+    expect(calls.at(-1)!.args.spaceId).not.toBe('plaza');
+
+    // Unknown board space returns candidates
+    const badBoard = runTool('ai.say', { kind: 'post', to: 'board:nonexistent', text: 'hi' });
+    expect(badBoard.ok).toBe(false);
+    expect(badBoard.ok ? '' : badBoard.error).toBe('board-not-found');
+    expect(badBoard.ok ? 0 : (badBoard.candidates?.length ?? 0)).toBeGreaterThan(0);
+
+    // Commercial bank act when town has no commercial bank gives clear guidance
+    const bankRes = runTool('ai.bank', { act: 'account_open' });
+    expect(bankRes.ok).toBe(false);
+    expect(bankRes.ok ? '' : bankRes.error).toBe('no-commercial-bank');
+
+    // gov.propose free text returns actionable refusal without fabricating fiscal numbers
+    const govRes = runTool('ai.gov', { act: 'propose', text: '设轻省岗位' });
+    expect(govRes.ok).toBe(false);
+    expect(govRes.ok ? '' : govRes.error).toBe('gov-propose-needs-structured-action');
+
+    // propose template-values-missing spells out missing field names & labels
+    const other = Object.keys(runtime.state.world.agents).sort()[1]!;
+    const propRes = runTool(
+      'ai.propose',
+      { to: other, template: 'employ', text: '雇你', values: { wage: 200 } },
+      {
+        ok: false,
+        error: 'agreement:template-values-missing',
+        data: {
+          missing: ['place', 'occupation'],
+          values: { place: '场所 ID', occupation: '岗位' },
+        },
+        revision: 1,
+        simulationTime: 0,
+      },
+    );
+    expect(propRes.ok).toBe(false);
+    expect(propRes.ok ? '' : propRes.message).toContain('place（场所 ID）');
+    expect(propRes.ok ? '' : propRes.message).toContain('occupation（岗位）');
   });
 });

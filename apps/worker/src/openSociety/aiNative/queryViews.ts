@@ -209,6 +209,9 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         ? (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id)
         : residentNameOf(state, offer.sellerId);
     const available = offer.counter === true ? (offer.shelf ?? 0) : offer.maxQuantity;
+    // Hide empty shelves from buyers so query(topic="market") only advertises buyable stock.
+    // Owners inspecting scope="mine" (or query(topic="business")) still see zero-shelf offers.
+    if (!mineOnly && available <= 0) continue;
     rows.push({
       channel,
       offerId: offer.id,
@@ -418,7 +421,13 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         ).length;
         const seats = labor.occupationSeats?.[occ];
         const open = seats === undefined ? null : Math.max(0, seats - filled);
-        if (args.scope === 'open' && open !== null && open <= 0) continue;
+        // Hide full public posts during open browsing so residents do not waste turns applying.
+        if (
+          (args.scope === 'open' || (args.scope === 'all' && args.target === undefined)) &&
+          open !== null &&
+          open <= 0
+        )
+          continue;
         publicPosts.push({
           service: post.service,
           occupation: occ,
@@ -454,7 +463,8 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     if (!matchesPlace(state, firm.placeId, args.place)) continue;
     const posting = firm.jobPosting;
     const openSlots = posting?.openSlots ?? 0;
-    if (args.scope === 'open' && openSlots <= 0) continue;
+    // Only show genuinely open positions unless inspecting own firm or querying a specific target.
+    if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.target === undefined)) continue;
     if (openSlots > 0 || isMine || args.scope === 'all') {
       enterpriseJobs.push({
         enterpriseId: firm.enterpriseId,
@@ -545,9 +555,14 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           maxQuantity: o.maxQuantity,
           counter: o.counter === true,
         }));
-      const activeRecipe = (policies.firmRecipes ?? []).find(
-        (r) => r.id === firm.productionRecipeId && r.industryTag === firm.industryTag,
-      );
+      const availableRecipes = (policies.firmRecipes ?? [])
+        .filter((r) => r.industryTag === firm.industryTag)
+        .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      const activeRecipe = availableRecipes.find((r) => r.id === firm.productionRecipeId);
+      const staleServiceRecipe =
+        firm.productionRecipeId !== undefined && activeRecipe === undefined
+          ? firm.productionRecipeId
+          : undefined;
       const recipeShortages =
         activeRecipe === undefined
           ? []
@@ -566,6 +581,12 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const so = stateOwned?.enterprises[firm.enterpriseId];
       const rawPolicy = (firm as { readonly operatingPolicy?: unknown }).operatingPolicy;
       const wageArrearsYuan = centsToYuan(firm.wageArrears ?? 0);
+      const productionMode =
+        availableRecipes.length > 0
+          ? 'recipe'
+          : firm.industryTag === 'retail'
+            ? 'retail'
+            : 'service-order';
       return {
         enterpriseId: firm.enterpriseId,
         name: firm.name,
@@ -580,7 +601,20 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         wageArrearsYuan,
         inventory: firm.inventory,
         shelves,
-        productionRecipeId: firm.productionRecipeId ?? null,
+        productionMode,
+        productionRecipeId: activeRecipe?.id ?? null,
+        availableRecipes: availableRecipes.map((r) => ({
+          recipeId: r.id,
+          outputs: r.outputs,
+          inputs: r.inputs,
+          workMinutes: Math.max(1, Math.round(r.workMs / 60_000)),
+        })),
+        ...(staleServiceRecipe === undefined
+          ? {}
+          : {
+              productionNote:
+                '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_policy / sell，服务请用服务约定或柜台售卖。',
+            }),
         recipeShortages,
         employees: firm.employeeAgentIds.map((id) => ({
           id,
@@ -791,12 +825,28 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       closesAt: formatTownTime(prop.closesAt, dayMs),
     }));
 
+  const proposalActionKinds = [
+    {
+      kind: 'remove-officer',
+      use: 'gov({act:"petition_remove", target:"<holderId>", text:"理由"})',
+    },
+    {
+      kind: 'invalidate-decision',
+      use: 'gov({act:"petition_overturn", target:"<proposalId>", text:"理由"})',
+    },
+    {
+      kind: 'set-tax / set-budget / set-subsidy / set-relief / set-transit / set-services / pay',
+      note: '需要完整结构化 action（含 kind、expectedRevision 与 terms）；当前简洁 gov.propose 接口不接收自由文本自动生成税率或拨款。',
+    },
+  ];
+
   return {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
     treasuryYuan: centsToYuan(w.treasury ?? 0),
     offices,
     proposals,
+    proposalActionKinds,
     cases,
     rules: townRules === undefined ? [] : Object.values(townRules.rules),
   };

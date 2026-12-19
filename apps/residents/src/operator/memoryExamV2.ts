@@ -24,6 +24,7 @@ export const memoryExamV2Command: OperatorCommand = {
   name: 'memory-exam-v2',
   help: [
     '  memory-exam-v2 --root ARCHIVE_COPY --actor ID --at-ms SIM_TIME',
+    '          [--prompt-policy continuing-v1|dossier-v1] [--run-config FILE]',
     '          [--related-actor ID] [--scenario all|friend-unemployed|defaulter-returns|',
     '          rich-after-loan-denied|colleague-resigned-bitemporal|old-grudge-reunion|',
     '          revoked-authority-guard] [--repeats N] [--ablation-seed S]',
@@ -103,7 +104,9 @@ export const memoryExamV2Command: OperatorCommand = {
       repeats,
       seed,
       model,
-      memory,
+      ...(values.memory === undefined ? {} : { memory }),
+      ...(values['prompt-policy'] && { promptPolicy: values['prompt-policy'] }),
+      ...(values['run-config'] && { runConfig: values['run-config'] }),
       timeoutMs,
       ...(values['keep-work'] === true ? { keepWork: true } : {}),
       onProgress: (done, total, label) => {

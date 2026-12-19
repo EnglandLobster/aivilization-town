@@ -18,6 +18,7 @@ export const replayBenchCommand: OperatorCommand = {
   name: 'replay-bench',
   help: [
     '  replay-bench --root ARCHIVE_COPY [--samples 300] [--seed S] [--model-backend stub|real]',
+    '          [--prompt-policy continuing-v1|dossier-v1] [--run-config FILE]',
     '          [--memory memory-continuity-v1|resident-memory-v2] [--out REPORT.md]',
     '          [--file RESULT.json] [--timeout MS] [--keep-work]',
     '          (replay-bench-v1: samples wakes from a copied archive by day, identity and end type, replays the',
@@ -65,7 +66,9 @@ export const replayBenchCommand: OperatorCommand = {
       seed,
       model,
       timeoutMs,
-      memory,
+      ...(values.memory === undefined ? {} : { memory }),
+      ...(values['prompt-policy'] && { promptPolicy: values['prompt-policy'] }),
+      ...(values['run-config'] && { runConfig: values['run-config'] }),
       ...(values['keep-work'] === true ? { keepWork: true } : {}),
       onProgress: (done, total) => {
         if (done === total || done - lastProgress >= Math.max(1, Math.floor(total / 10))) {

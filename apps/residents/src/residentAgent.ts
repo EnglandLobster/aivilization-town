@@ -1213,6 +1213,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         input.turnId,
         {
           driver: 'agent',
+          simulationTime: context.simulationTime,
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptVersion,
           promptSha256,
@@ -1248,6 +1249,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             softCompactTokens,
             softCompactLowTokens,
             softCompactL1,
+            compactTokens,
+            hardLimitTokens,
+            contextWindowTokens,
+            tailTokens,
+            toolSoftCompactChars,
             ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
             ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
             ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
@@ -1276,6 +1282,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
         ...(requestRejected === undefined ? {} : { requestRejected }),
+        ...(status === 'provider-error' ? { abortReason: error ?? end } : {}),
+        lastModelText: wake.lastText,
         ...(wake.loopStop === undefined ? {} : { loopStopped: wake.loopStop }),
       };
     },

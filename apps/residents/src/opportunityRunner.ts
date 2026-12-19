@@ -88,10 +88,13 @@ export async function runResidentWake(input: {
     // A local fault (a full or failing disk) is not the provider's: retrying the wake would spin
     // on the same disk and could damage more files. It stops the runner.
     if (isLocalFault(error)) throw error;
+    const reason = error instanceof Error ? error.message : 'driver-failed';
     return {
       ...input.recover?.(),
       status: 'provider-error',
-      summary: error instanceof Error ? error.message : 'driver-failed',
+      summary: reason,
+      abortReason: reason,
+      lastModelText: '',
     };
   } finally {
     budget.close();

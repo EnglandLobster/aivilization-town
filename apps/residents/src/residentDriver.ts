@@ -14,6 +14,7 @@ import {
 import { createOpenCodeResidentDriver } from './openCode';
 import {
   createResidentAgentDriver,
+  type ResidentAgentDriverOptions,
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   DEFAULT_HARD_LIMIT_TOKENS,
@@ -562,20 +563,33 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
 }
 export function createResidentDriver(
   config: ResidentDriverConfig,
-  input: {
+  input: Pick<
+    ResidentAgentDriverOptions,
+    'invoke' | 'loadTownReference' | 'loadMemoryShadowProjection' | 'loadMemoryShadowDetail'
+  > & {
     readonly connection: TownConnection;
+
     readonly directory: string;
     readonly sessionId?: string;
     readonly sessionScope?: string;
     readonly task?: string;
   },
 ): ResidentDriver {
+  const ports = {
+    ...(input.invoke && { invoke: input.invoke }),
+    ...(input.loadTownReference && { loadTownReference: input.loadTownReference }),
+    ...(input.loadMemoryShadowProjection && {
+      loadMemoryShadowProjection: input.loadMemoryShadowProjection,
+    }),
+    ...(input.loadMemoryShadowDetail && { loadMemoryShadowDetail: input.loadMemoryShadowDetail }),
+  };
   const task = input.task === undefined ? {} : { task: input.task };
   if (config.kind === 'agent' && config.promptPolicy === 'dossier-v1')
     // Each wake reads a bounded dossier; nothing of a wake continues into the next.
     return createDossierResidentDriver({
       connection: input.connection,
       client: config.client,
+      ...ports,
       model: config.model,
       directory: input.directory,
       ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
@@ -588,6 +602,7 @@ export function createResidentDriver(
     return createResidentAgentDriver({
       connection: input.connection,
       client: config.client,
+      ...ports,
       model: config.model,
       directory: input.directory,
       ...(config.townReference === false ? { townReference: false } : {}),

@@ -633,6 +633,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         input.turnId,
         {
           driver: 'agent',
+          simulationTime: context.simulationTime,
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptPolicy: 'dossier-v1',
           promptVersion: prefix.version,
@@ -708,6 +709,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
         ...(requestRejected === undefined ? {} : { requestRejected }),
+        ...(failed ? { abortReason: error ?? end } : {}),
+        lastModelText: wake.lastText,
         ...(wake.loopStop === undefined ? {} : { loopStopped: wake.loopStop }),
       };
     },

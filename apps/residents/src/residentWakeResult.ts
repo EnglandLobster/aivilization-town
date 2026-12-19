@@ -24,6 +24,13 @@ export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
    * closed the conversation; the next wake opens a new one.
    */
   readonly requestRejected?: RequestRejection;
+  /**
+   * With `provider-error`: why the wake was aborted or refused (the driver or provider error
+   * reason, e.g. `wake budget used up`), kept separate from the model's own last words.
+   */
+  readonly abortReason?: string;
+  /** The last non-empty assistant text of the wake, kept separate from the error reason. */
+  readonly lastModelText?: string;
   /** The repeat guardrail stopped this wake (`end: 'loop-stopped'`); carried to the next brief. */
   readonly loopStopped?: {
     readonly tool: string;

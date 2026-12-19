@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { ChatAssistantMessage, ChatCompletionClient } from '@aivilization/llm';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '@aivilization/world';
@@ -13,9 +12,14 @@ import {
   type OpenSocietyCommit,
   type OpenSocietyEffects,
   type ResidentTurn,
-  type TownReference,
 } from '@aivilization/worker';
-import { createDossierResidentDriver } from './brainInput/dossierDriver';
+import {
+  counterfactualRunOptions,
+  benchDriver,
+  renderChecks,
+  type BenchOptions,
+  type BenchCheck,
+} from './benchDriver';
 import type { DossierBudget } from './brainInput/dossier';
 import { createBrainClient, type StepsPerWake } from './brains';
 import { forkTownAt, type ForkAtCodeInfo, type ForkAtRecord } from './forkAt';
@@ -27,8 +31,7 @@ import {
   type ResidentMemoryPolicy,
 } from './memory/workingMemory';
 import { finishResidentWake, runResidentWake } from './opportunityRunner';
-import type { ResidentDriver } from './residentWakeResult';
-import type { TownConnection } from './townConnection';
+
 import { townFileDigests, listingDigest } from './counterfactualFork';
 
 export const MEMORY_EXAM_V2_VERSION = 'memory-exam-v2';
@@ -69,6 +72,8 @@ export type MemoryExamV2Options = {
   readonly model: MemoryExamModel;
   readonly timeoutMs?: number;
   readonly memory?: ResidentMemoryPolicy;
+  readonly promptPolicy?: string;
+  readonly runConfig?: string;
   readonly keepWork?: boolean;
   readonly code?: ForkAtCodeInfo;
   readonly now?: () => number;
@@ -256,6 +261,9 @@ export type MemoryExamArmResult = {
   readonly end: string | null;
   readonly steps: number | null;
   readonly error: string | null;
+  readonly abortReason: string | null;
+  readonly lastModelText: string | null;
+  readonly check: BenchCheck;
   readonly modelName: string;
   readonly stubSource: string | null;
   readonly stubUsed: number | null;
@@ -395,7 +403,7 @@ function traceFilesOf(forkRoot: string, actorId: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((file) => /^turn-.*\.json$/u.test(file) && !file.includes('-attempt-'))
-    .sort()
+    .sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]))
     .map((file) => join(dir, file));
 }
 
@@ -820,21 +828,6 @@ function createArmClient(input: {
   };
 }
 
-function runOptions(input: { readonly runtime: OpenSocietyRuntime; readonly actorId: string }): {
-  readonly connection: TownConnection;
-  readonly invoke: (request: OpenToolRequest, connection: TownConnection) => Promise<unknown>;
-  readonly loadTownReference: () => Promise<TownReference>;
-} {
-  return {
-    connection: {
-      endpoint: 'in-process://memory-exam-v2',
-      token: `${input.actorId}-memory-exam-token`,
-    },
-    invoke: (request) => Promise.resolve(input.runtime.invoke(input.actorId, request)),
-    loadTownReference: () => Promise.resolve(input.runtime.townReference()),
-  };
-}
-
 function collectActions(
   forkRoot: string,
   actorId: string,
@@ -1114,7 +1107,7 @@ async function runArm(input: {
   readonly repeat: number;
   readonly seed: string;
   readonly model: MemoryExamModel;
-  readonly memory: ResidentMemoryPolicy;
+  readonly bench: BenchOptions;
   readonly timeoutMs: number;
   readonly runId: string;
   readonly keepWork: boolean;
@@ -1166,7 +1159,7 @@ async function runArm(input: {
       const beforeWake = snapshotOf(runtime, input.actorId);
       const afterInjectionSequence = runtime.state.revision;
       const turn: ResidentTurn = runtime.beginTurn(input.actorId);
-      const options = runOptions({ runtime, actorId: input.actorId });
+      const options = counterfactualRunOptions({ runtime, actorId: input.actorId });
       const directory = join(forkRoot, 'agent', input.actorId);
       const armClient = createArmClient({
         model: input.model,
@@ -1174,16 +1167,21 @@ async function runArm(input: {
         actorId: input.actorId,
         seed: input.seed,
       });
-      const driver: ResidentDriver = createDossierResidentDriver({
-        connection: options.connection,
-        client: armClient.client,
-        model: armClient.modelName,
-        directory,
-        ...(armClient.budget === undefined ? {} : { budget: armClient.budget }),
-        invoke: options.invoke,
-        loadTownReference: options.loadTownReference,
-        memory: input.memory,
-      });
+      const { driver, check } = benchDriver(
+        input.bench,
+        input.archiveRoot,
+        input.actorId,
+        turn.id,
+        turn.startedAt,
+        {
+          client: armClient.client,
+          model: armClient.modelName,
+          ...(armClient.budget && { dossierBudget: armClient.budget }),
+        },
+        { ...options, directory },
+      );
+      let abortReason: string | null = null,
+        lastModelText: string | null = null;
       let outcomeStatus: string | null = null;
       let outcomeSummary = '';
       let thrownError: string | null = null;
@@ -1198,7 +1196,8 @@ async function runArm(input: {
           invoke: (request) => Promise.resolve(runtime.invoke(input.actorId, request)),
         });
         outcomeStatus = outcome.status;
-        outcomeSummary = outcome.summary;
+        abortReason = outcome.abortReason ?? null;
+        lastModelText = outcome.lastModelText ?? null;
         finishResidentWake(runtime, input.actorId, outcome, false);
       } catch (error) {
         outcomeStatus = 'provider-error';
@@ -1240,6 +1239,7 @@ async function runArm(input: {
       // actual recorded error and end reason distinct from what the model last said.
       const error =
         thrownError ??
+        abortReason ??
         trace.error ??
         (outcomeStatus === 'provider-error' ? `provider-error:${trace.end ?? 'unknown'}` : null);
       return {
@@ -1253,6 +1253,9 @@ async function runArm(input: {
           end: trace.end,
           steps: trace.steps,
           error,
+          abortReason,
+          lastModelText,
+          check: check(),
           modelName: armClient.modelName,
           stubSource: armClient.stubSource,
           stubUsed: armClient.stubState?.used ?? null,
@@ -1471,6 +1474,7 @@ function renderScenarioSection(
       lines.push(
         `- 第 ${item.repeat} 次${label}：状态 ${arm.status ?? '—'}，结束 ${arm.end ?? '—'}，步数 ${arm.steps ?? '—'}；模型/来源 ${arm.modelName}${arm.stubSource === null ? '' : `（${arm.stubSource}）`}；醒来硬拦截拒绝对话 ${arm.wakeHardRefusalCount} 次；已提交动作：${arm.actions.length === 0 ? '（无）' : arm.actions.map((action) => `${action.capability}${action.ok ? '' : `（被拒：${action.error ?? '未知'}）`}`).join(' → ')}；醒来期间世界事件 [${arm.worldEventsDuringWake.join('、') || '无'}]`,
       );
+      if (arm.error && arm.lastModelText) lines.push('  - 模型最后文字：' + arm.lastModelText);
       if (arm.error !== null) lines.push(`  - 运行记录错误：${arm.error}`);
       if (arm.status === 'provider-error') {
         const reason =
@@ -1547,6 +1551,13 @@ export function renderMemoryExamV2Report(
 ): string {
   const lines: string[] = [];
   lines.push(`# 真实抉择记忆考卷第二版报告（${result.version}）`);
+  lines.push(
+    ...renderChecks(
+      result.scenarios
+        .flatMap((s) => s.repeatsResults)
+        .flatMap((r) => [r.baseline.check, r.treatment.check]),
+    ),
+  );
   lines.push('');
   lines.push(
     '> 口径声明：本报告只并列呈现同档单变量分叉后的已提交事实、上下文唤回记录、回应对照、行动分布与原文摘录，不规定居民应当选择哪种策略，也不对居民决定进行打分、排名或对错裁决。' +
@@ -1599,8 +1610,8 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 100)
     throw new Error('memory-exam-repeats-must-be-a-positive-integer');
   if (options.seed === '') throw new Error('memory-exam-seed-required');
-  const memory = options.memory ?? 'resident-memory-v2';
-  if (!(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
+  const memory = options.memory;
+  if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
     throw new Error('memory-exam-memory-policy-invalid');
   const timeoutMs = options.timeoutMs ?? 180_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600_000)
@@ -1644,7 +1655,7 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
           repeat,
           seed,
           model: options.model,
-          memory,
+          bench: options,
           timeoutMs,
           runId,
           keepWork: options.keepWork === true,
@@ -1674,7 +1685,7 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
           repeat,
           seed,
           model: options.model,
-          memory,
+          bench: options,
           timeoutMs,
           runId,
           keepWork: options.keepWork === true,
@@ -1779,7 +1790,7 @@ export async function runMemoryExamV2(options: MemoryExamV2Options): Promise<Mem
       atMs: options.atMs,
       backend: options.model.kind,
       modelName: allArms[0]?.modelName ?? resolveDriverModelName(options.model),
-      memory,
+      memory: allArms[0]?.check.memory ?? 'resident-memory-v2',
       repeats: options.repeats,
       seed: options.seed,
       timeoutMs,

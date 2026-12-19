@@ -17,7 +17,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { ChatAssistantMessage, ChatCompletionClient } from '@aivilization/llm';
 import {
   OpenSocietyJournal,
@@ -30,15 +29,19 @@ import {
   type OpenSocietyManifest,
   type SpontaneousRecallOverride,
   type ResidentTurn,
-  type TownReference,
 } from '@aivilization/worker';
-import { createDossierResidentDriver } from './brainInput/dossierDriver';
+import {
+  counterfactualRunOptions,
+  benchDriver,
+  renderChecks,
+  type BenchOptions,
+  type BenchCheck,
+} from './benchDriver';
 import type { DossierBudget } from './brainInput/dossier';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
 import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
 import { readAssociativeTraces } from './memory/associativeRecall';
 import { runResidentWake } from './opportunityRunner';
-import type { TownConnection } from './townConnection';
 
 export const REPLAY_BENCH_VERSION = 'replay-bench-v1';
 export const REPLAY_BENCH_SNAPSHOT_VERSION = 'society-journal-snapshot-v2';
@@ -100,8 +103,10 @@ export type ReplayBenchOptions = {
   readonly keepWork?: boolean;
   readonly onProgress?: (done: number, total: number, turnId: string) => void;
   readonly now?: () => number;
-  /** The memory policy the new code runs with; old archives replay as memory-continuity-v1. */
+  /** Explicit override of the archive memory policy. */
   readonly memory?: ResidentMemoryPolicy;
+  readonly promptPolicy?: string;
+  readonly runConfig?: string;
   /** Memory P1: weave the associative switch/variant into the forked runtime without editing the archive manifest. */
   readonly associativeRecall?: AssociativeRecallOverride;
   /** Memory architecture phase 1: split graph/spontaneous overrides (in-memory only). */
@@ -131,6 +136,7 @@ export type ReplayCapture = {
 };
 
 export type ReplayWakeResult = {
+  readonly check?: BenchCheck;
   readonly turnId: string;
   readonly actorId: string;
   readonly day: number;
@@ -683,11 +689,7 @@ export function readNewTrace(traceFile: string): NewTraceShape {
     const code = failureCodeOf(item);
     if (code !== undefined) failures.push(code);
   }
-  const second = messages[1];
-  const user =
-    isObject(second) && second.role === 'user' && typeof second.content === 'string'
-      ? second.content
-      : '';
+  const user = userMessageOf(trace);
   const requests = Array.isArray(trace.requests) ? trace.requests : [];
   return {
     end: typeof trace.end === 'string' ? trace.end : 'other',
@@ -872,21 +874,6 @@ export function materializeForkTown(input: {
     writeFileSync(join(agentDir, 'memory.jsonl'), `${memoryLines.join('\n')}\n`, { mode: 0o600 });
 }
 
-export function counterfactualRunOptions(input: {
-  readonly runtime: OpenSocietyRuntime;
-  readonly actorId: string;
-}): {
-  readonly connection: TownConnection;
-  readonly invoke: (request: OpenToolRequest, connection: TownConnection) => Promise<unknown>;
-  readonly loadTownReference: () => Promise<TownReference>;
-} {
-  return {
-    connection: { endpoint: 'in-process://replay-bench', token: `${input.actorId}-replay-token` },
-    invoke: (request) => Promise.resolve(input.runtime.invoke(input.actorId, request)),
-    loadTownReference: () => Promise.resolve(input.runtime.townReference()),
-  };
-}
-
 async function replayOneWake(input: {
   readonly archiveRoot: string;
   readonly workRoot: string;
@@ -895,7 +882,7 @@ async function replayOneWake(input: {
   readonly model: ReplayBenchModel;
   readonly timeoutMs: number;
   readonly memoryCache: MemoryCache;
-  readonly memory: ResidentMemoryPolicy;
+  readonly bench: BenchOptions;
   readonly associativeRecall?: AssociativeRecallOverride;
   readonly experienceGraph?: boolean;
   readonly spontaneousRecall?: SpontaneousRecallOverride;
@@ -909,7 +896,7 @@ async function replayOneWake(input: {
     model,
     timeoutMs,
     memoryCache,
-    memory,
+    bench,
     associativeRecall,
     experienceGraph,
     spontaneousRecall,
@@ -993,16 +980,16 @@ async function replayOneWake(input: {
       const modelName =
         model.kind === 'real' ? model.model : (old.model ?? sample.model ?? 'stub-model');
       const budget = model.kind === 'real' ? model.budget : undefined;
-      const driver = createDossierResidentDriver({
-        connection: options.connection,
-        client,
-        model: modelName,
-        directory,
-        ...(budget === undefined ? {} : { budget }),
-        invoke: options.invoke,
-        loadTownReference: options.loadTownReference,
-        memory,
-      });
+      const { driver, check } = benchDriver(
+        bench,
+        archiveRoot,
+        actorId,
+        sample.turnId,
+        capture.startedAt,
+        { client, model: modelName, ...(budget && { dossierBudget: budget }) },
+        { ...options, directory },
+        sample.traceFile,
+      );
       const wakeContext = runtime.context(actorId);
       const outcome = await runResidentWake({
         driver,
@@ -1027,10 +1014,15 @@ async function replayOneWake(input: {
           ...base,
           stubMessagesUsed: stub?.state.used ?? null,
           stubExhausted: stub?.state.exhausted ?? false,
-          error: `new-trace-missing:${outcome.status}:${outcome.summary.slice(0, 120)}`,
+          error: `new-trace-missing:${outcome.status}:${outcome.abortReason ?? 'unknown'}`,
         };
       }
-      const fresh = readNewTrace(traceFile);
+      const evidence = check();
+      const rawTrace = readNewTrace(traceFile);
+      const fresh = {
+        ...rawTrace,
+        firstRequestTokens: rawTrace.firstRequestTokens ?? evidence.firstTokens,
+      };
       if (onWake !== undefined) {
         const traces = readAssociativeTraces(directory);
         onWake({
@@ -1048,6 +1040,7 @@ async function replayOneWake(input: {
         );
       return {
         ...base,
+        check: evidence,
         newEnd: fresh.end,
         newSteps: fresh.steps,
         newRejects: fresh.rejects,
@@ -1124,6 +1117,7 @@ export function renderReplayBenchReport(result: Omit<ReplayBenchResult, 'reportM
   );
   const lines: string[] = [];
   lines.push(`# 真实情景回放台报告（${result.version}）`);
+  lines.push(...renderChecks(result.samples.flatMap((s) => (s.check ? [s.check] : []))));
   lines.push('');
   lines.push(
     `档案：\`${result.archiveRoot}\`；抽样种子：\`${result.seed}\`；抽中 ${result.selectedSamples}/${result.requestedSamples} 个醒来；完成对比 ${compared.length} 个；模型：${result.model}；耗时 ${(result.elapsedMs / 1000).toFixed(1)} 秒。`,
@@ -1489,7 +1483,7 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
         model: options.model,
         timeoutMs,
         memoryCache,
-        memory: options.memory ?? 'memory-continuity-v1',
+        bench: options,
         ...(options.associativeRecall === undefined
           ? {}
           : { associativeRecall: options.associativeRecall }),
@@ -1558,3 +1552,5 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
   const reportMarkdown = renderReplayBenchReport(partial);
   return { ...partial, reportMarkdown };
 }
+
+export { counterfactualRunOptions };

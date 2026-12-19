@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import type { ChatAssistantMessage, ChatCompletionClient } from '@aivilization/llm';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { resolveMarketPoolKey, type WorldEvent } from '@aivilization/world';
@@ -13,9 +12,14 @@ import {
   type OpenSocietyCommit,
   type OpenSocietyEffects,
   type ResidentTurn,
-  type TownReference,
 } from '@aivilization/worker';
-import { createDossierResidentDriver } from './brainInput/dossierDriver';
+import {
+  counterfactualRunOptions,
+  benchDriver,
+  renderChecks,
+  type BenchOptions,
+  type BenchCheck,
+} from './benchDriver';
 import type { DossierBudget } from './brainInput/dossier';
 import { createBrainClient, type StepsPerWake } from './brains';
 import { forkTownAt, type ForkAtCodeInfo, type ForkAtRecord } from './forkAt';
@@ -27,8 +31,7 @@ import {
   type ResidentMemoryPolicy,
 } from './memory/workingMemory';
 import { finishResidentWake, runResidentWake } from './opportunityRunner';
-import type { ResidentDriver } from './residentWakeResult';
-import type { TownConnection } from './townConnection';
+
 import { townFileDigests, listingDigest } from './counterfactualFork';
 
 export const ABLATION_BENCH_VERSION = 'ablation-bench-v1';
@@ -78,6 +81,8 @@ export type AblationBenchOptions = {
   readonly model: AblationBenchModel;
   readonly timeoutMs?: number;
   readonly memory?: ResidentMemoryPolicy;
+  readonly promptPolicy?: string;
+  readonly runConfig?: string;
   readonly keepWork?: boolean;
   readonly code?: ForkAtCodeInfo;
   readonly now?: () => number;
@@ -158,6 +163,9 @@ export type AblationArmResult = {
   readonly end: string | null;
   readonly steps: number | null;
   readonly error: string | null;
+  readonly abortReason: string | null;
+  readonly lastModelText: string | null;
+  readonly check: BenchCheck;
   readonly modelName: string;
   readonly stubSource: string | null;
   readonly stubUsed: number | null;
@@ -264,7 +272,7 @@ function traceFilesOf(forkRoot: string, actorId: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((file) => /^turn-.*\.json$/u.test(file) && !file.includes('-attempt-'))
-    .sort()
+    .sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]))
     .map((file) => join(dir, file));
 }
 
@@ -708,21 +716,6 @@ function createArmClient(input: {
   };
 }
 
-function runOptions(input: { readonly runtime: OpenSocietyRuntime; readonly actorId: string }): {
-  readonly connection: TownConnection;
-  readonly invoke: (request: OpenToolRequest, connection: TownConnection) => Promise<unknown>;
-  readonly loadTownReference: () => Promise<TownReference>;
-} {
-  return {
-    connection: {
-      endpoint: 'in-process://ablation-bench',
-      token: `${input.actorId}-ablation-token`,
-    },
-    invoke: (request) => Promise.resolve(input.runtime.invoke(input.actorId, request)),
-    loadTownReference: () => Promise.resolve(input.runtime.townReference()),
-  };
-}
-
 function collectActions(
   forkRoot: string,
   actorId: string,
@@ -861,7 +854,7 @@ async function runArm(input: {
   readonly repeat: number;
   readonly seed: string;
   readonly model: AblationBenchModel;
-  readonly memory: ResidentMemoryPolicy;
+  readonly bench: BenchOptions;
   readonly timeoutMs: number;
   readonly runId: string;
   readonly keepWork: boolean;
@@ -901,7 +894,7 @@ async function runArm(input: {
       const beforeWake = snapshotOf(runtime, input.actorId);
       const afterInjectionSequence = runtime.state.revision;
       const turn: ResidentTurn = runtime.beginTurn(input.actorId);
-      const options = runOptions({ runtime, actorId: input.actorId });
+      const options = counterfactualRunOptions({ runtime, actorId: input.actorId });
       const directory = join(forkRoot, 'agent', input.actorId);
       const armClient = createArmClient({
         model: input.model,
@@ -909,16 +902,21 @@ async function runArm(input: {
         actorId: input.actorId,
         seed: input.seed,
       });
-      const driver: ResidentDriver = createDossierResidentDriver({
-        connection: options.connection,
-        client: armClient.client,
-        model: armClient.modelName,
-        directory,
-        ...(armClient.budget === undefined ? {} : { budget: armClient.budget }),
-        invoke: options.invoke,
-        loadTownReference: options.loadTownReference,
-        memory: input.memory,
-      });
+      const { driver, check } = benchDriver(
+        input.bench,
+        input.archiveRoot,
+        input.actorId,
+        turn.id,
+        turn.startedAt,
+        {
+          client: armClient.client,
+          model: armClient.modelName,
+          ...(armClient.budget && { dossierBudget: armClient.budget }),
+        },
+        { ...options, directory },
+      );
+      let abortReason: string | null = null,
+        lastModelText: string | null = null;
       let outcomeStatus: string | null = null;
       let outcomeSummary = '';
       let outcomeError: string | null = null;
@@ -933,8 +931,9 @@ async function runArm(input: {
           invoke: (request) => Promise.resolve(runtime.invoke(input.actorId, request)),
         });
         outcomeStatus = outcome.status;
-        outcomeSummary = outcome.summary;
-        if (outcome.status === 'provider-error') outcomeError = outcome.summary;
+        abortReason = outcome.abortReason ?? null;
+        lastModelText = outcome.lastModelText ?? null;
+
         finishResidentWake(runtime, input.actorId, outcome, false);
       } catch (error) {
         outcomeStatus = 'provider-error';
@@ -948,8 +947,9 @@ async function runArm(input: {
       const collected = collectActions(forkRoot, input.actorId, afterInjectionSequence);
       const error =
         outcomeError ??
+        abortReason ??
         trace.error ??
-        (outcomeStatus === 'provider-error' ? outcomeSummary || 'provider-error' : null);
+        (outcomeStatus === 'provider-error' ? 'provider-error' : null);
       return {
         fork: record,
         result: {
@@ -961,6 +961,9 @@ async function runArm(input: {
           end: trace.end,
           steps: trace.steps,
           error,
+          abortReason,
+          lastModelText,
+          check: check(),
           modelName: armClient.modelName,
           stubSource: armClient.stubSource,
           stubUsed: armClient.stubState?.used ?? null,
@@ -1066,6 +1069,9 @@ export function renderAblationBenchReport(
 ): string {
   const lines: string[] = [];
   lines.push(`# 同档单变量对照报告（${result.version}）`);
+  lines.push(
+    ...renderChecks(result.repeatsResults.flatMap((r) => [r.baseline.check, r.treatment.check])),
+  );
   lines.push('');
   lines.push(
     '> 口径声明：本报告只并列呈现同一源档案在同一模拟时刻分叉出的基准档与对照档在单变量条件注入后的已提交行动、转录片段和后续状态事实；不判断居民决定好坏，也不评分。' +
@@ -1204,8 +1210,8 @@ export async function runAblationBench(
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 100)
     throw new Error('ablation-repeats-must-be-a-positive-integer');
   if (options.seed === '') throw new Error('ablation-seed-required');
-  const memory = options.memory ?? 'memory-continuity-v1';
-  if (!(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
+  const memory = options.memory;
+  if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
     throw new Error('ablation-memory-policy-invalid');
   const timeoutMs = options.timeoutMs ?? 180_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600_000)
@@ -1246,7 +1252,7 @@ export async function runAblationBench(
         repeat,
         seed,
         model: options.model,
-        memory,
+        bench: options,
         timeoutMs,
         runId,
         keepWork: options.keepWork === true,
@@ -1273,7 +1279,7 @@ export async function runAblationBench(
         repeat,
         seed,
         model: options.model,
-        memory,
+        bench: options,
         timeoutMs,
         runId,
         keepWork: options.keepWork === true,
@@ -1325,7 +1331,7 @@ export async function runAblationBench(
       modelName:
         summaryArms.find((arm) => arm.modelName !== 'stub->heuristic-v1')?.modelName ??
         resolveDriverModelName(options.model),
-      memory,
+      memory: summaryArms[0]?.check.memory ?? 'resident-memory-v2',
       repeats: options.repeats,
       seed: options.seed,
       timeoutMs,

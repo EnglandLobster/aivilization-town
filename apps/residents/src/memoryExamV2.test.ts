@@ -143,7 +143,8 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
       expect(repeat.baseline.recall.clueInContext).toBe(false);
       expect(repeat.baseline.recall.recallKind).toBe('none');
       expect(repeat.treatment.recall.clueInContext).toBe(true);
-      expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
+      // Generation one delivers the clue in its continuing memory section.
+      expect(repeat.treatment.recall.recallKind).toBe('memory-section');
       expect(repeat.treatment.recall.recalledLines.length).toBeGreaterThan(0);
       expect(repeat.baseline.status).not.toBeNull();
       expect(repeat.treatment.status).not.toBeNull();
@@ -244,6 +245,10 @@ describe('memory-exam-v2 six real-choice fork scenarios', () => {
     expect(repeat.treatment.recall.recallKind).toBe('scene-recall');
     for (const arm of [repeat.baseline, repeat.treatment]) {
       expect(arm.error).toBeNull();
+      expect(arm.abortReason).toBeNull();
+      expect(arm.lastModelText).toContain('我先记下');
+      expect(arm.check.policy).toBe('continuing-v1');
+      expect(arm.check.first?.tools).toBeTruthy();
       expect(arm.dossierExcerpt).toContain('【我是谁】');
       expect(arm.dossierExcerpt).not.toContain('【我是谁】\n（另有');
       expect(arm.dossierExcerpt).toContain(source.name);

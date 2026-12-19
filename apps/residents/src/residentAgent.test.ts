@@ -649,7 +649,12 @@ test('a cut-off wake keeps its opening and completed steps; the next wake contin
   expect(await t.run()).toMatchObject({ status: 'completed' });
   const afterFirst = loadResidentConversation(t.directory)!;
   const late = await t.run(undefined, 40, { simulationTime: 2_000, self: { balance: 5 } });
-  expect(late).toMatchObject({ status: 'provider-error', summary: '先发个消息' });
+  expect(late).toMatchObject({
+    status: 'provider-error',
+    summary: '先发个消息',
+    lastModelText: '先发个消息',
+    abortReason: expect.stringContaining('socket hang up'),
+  });
   expect(late.usage).toMatchObject({ townCommands: 1 });
   expect(t.trace(2)).toMatchObject({
     end: 'provider-error',

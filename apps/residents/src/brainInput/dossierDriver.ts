@@ -41,6 +41,12 @@ import {
 } from '../memory/memoryLog';
 import { createResidentMemorySession } from '../memory/memorySession';
 import {
+  prepareResidentMemoryGraph,
+  type LoadMemoryShadowDetail,
+  type LoadMemoryShadowProjection,
+} from '../memory/shadowRecall';
+import { buildStructuredDossierMemory } from '../memory/structuredScene';
+import {
   associativeRecallModeOf,
   clearAssociativeRecallState,
   planAssociativeRecallForWake,
@@ -185,6 +191,10 @@ export type DossierDriverOptions = {
   readonly budget?: DossierBudget;
   readonly invoke?: ResidentAgentInvoke;
   readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
+  /** Phase-1 memory shadow: reads the authorised projection (GET /memory/shadow). */
+  readonly loadMemoryShadowProjection?: LoadMemoryShadowProjection;
+  /** Phase-1 memory shadow: resolves one authorised detail (POST /memory/shadow-detail). */
+  readonly loadMemoryShadowDetail?: LoadMemoryShadowDetail;
   readonly now?: () => number;
   /** memory-continuity-v1: the dossier shows the resident's memory, and wakes are folded into it. */
   readonly memory?: ResidentMemoryPolicy;
@@ -281,6 +291,24 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const parts = child ?? partBudgets(budget, prefixTokens);
       const memoryOn = options.memory !== undefined;
       const memory = memoryOn || memoryV2 ? loadWorkingMemory(options.directory) : undefined;
+      const splitGraphOn = associativeMode.strategy === 'split' && memoryV2 && memory !== undefined;
+      const preparedGraph =
+        splitGraphOn && memory !== undefined
+          ? await prepareResidentMemoryGraph({
+              connection: options.connection,
+              context,
+              memory,
+              actorId: input.actorId,
+              turnId: input.turnId,
+              directory: options.directory,
+              ...(options.loadMemoryShadowProjection === undefined
+                ? {}
+                : { loadShadowProjection: options.loadMemoryShadowProjection }),
+              ...(options.loadMemoryShadowDetail === undefined
+                ? {}
+                : { loadShadowDetail: options.loadMemoryShadowDetail }),
+            }).catch(() => undefined)
+          : undefined;
       const memorySession =
         memoryV2 && memory !== undefined
           ? createResidentMemorySession({
@@ -289,6 +317,14 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               memory,
               turnId: input.turnId,
               associativeRecall: associativeOn,
+              ...(splitGraphOn ? { experienceGraph: true } : {}),
+              ...(preparedGraph === undefined
+                ? {}
+                : {
+                    memoryGraph: preparedGraph.memoryGraph,
+                    wakeSnapshot: preparedGraph.wakeSnapshot,
+                    recallDetailLookup: preparedGraph.recallDetailLookup,
+                  }),
             })
           : undefined;
       const priorRecallState =
@@ -304,6 +340,17 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               turnId: input.turnId,
               directory: options.directory,
               ...(priorRecallState === undefined ? {} : { priorState: priorRecallState }),
+              ...(splitGraphOn
+                ? {
+                    ...(preparedGraph === undefined
+                      ? {}
+                      : {
+                          memoryGraph: preparedGraph.memoryGraph,
+                          wakeSnapshot: preparedGraph.wakeSnapshot,
+                          recallDetailLookup: preparedGraph.recallDetailLookup,
+                        }),
+                  }
+                : {}),
             })
           : undefined;
       if (associativeMode.strategy === 'split') {
@@ -347,13 +394,28 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         (clock as { dayLengthMs: number }).dayLengthMs > 0
           ? (clock as { dayLengthMs: number }).dayLengthMs
           : 86_400_000;
+      const structured =
+        associativeMode.strategy === 'split' && memoryV2
+          ? buildStructuredDossierMemory({
+              graph: preparedGraph?.memoryGraph,
+              snapshot: preparedGraph?.wakeSnapshot,
+              context: renderContext,
+              now: at,
+            })
+          : undefined;
       const dossier = memoryV2
-        ? renderDossierV2(renderContext, parts.dossier, {
-            ...(memory === undefined ? {} : { memory }),
-            ...(memory === undefined
-              ? {}
-              : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
-          })
+        ? renderDossierV2(
+            renderContext,
+            parts.dossier,
+            structured !== undefined
+              ? { structured }
+              : {
+                  ...(memory === undefined ? {} : { memory }),
+                  ...(memory === undefined
+                    ? {}
+                    : { todayJots: todayJotTexts(memory, { at, dayLengthMs }) }),
+                },
+          )
         : renderDossier(context, parts.dossier, memoryLines);
       const wakePart = renderWake(renderContext, parts.wake);
       const user = [

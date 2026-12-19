@@ -527,6 +527,167 @@ test('memarch-graph: privateSequence hides records written after wake start, inc
   ).toEqual([]);
 });
 
+test('memarch-graph: native query supports OR terms, source filters, correction-only, structured candidates and message/heard facts', () => {
+  const events: MemoryEvent[] = [
+    episode(1, {
+      text: '在合作社帮忙记账。',
+      people: ['r2'],
+      names: { r2: '王二' },
+    }),
+    episode(2, {
+      text: '生产队组织工人去修渠。',
+      turningPoint: true,
+    }),
+    jot(1, { text: '旧说法：王二还没还钱。' }),
+    jot(2, { text: '更正旧说法：王二已经还钱了。', supersedes: 'J1' }),
+    jot(3, {
+      text: '小李住在东街',
+      about: { kind: 'person', name: '小李' },
+    }),
+    {
+      type: 'intention',
+      turnId: 'turn-i1',
+      at: 2_600,
+      action: 'set',
+      intention: {
+        id: 'I1',
+        seq: 1,
+        text: '攒钱开面包店',
+        horizon: 'long',
+        status: 'active',
+        cues: { people: ['r2'], place: '茶馆' },
+        createdAt: 2_600,
+        updatedAt: 2_600,
+      },
+    },
+  ];
+  const lifeSpine = [
+    {
+      seq: 1,
+      occurredAt: 90_000,
+      learnedAt: 90_000,
+      text: '人生节点：学会木工。',
+      peerIds: ['r2'],
+      eventId: 'evt-craft',
+      category: 'skill',
+    },
+  ];
+  const authorizedFacts = projection(
+    [
+      fact({
+        factId: 'fact-inbox',
+        source: {
+          channel: 'message-inbox',
+          recordKind: 'message',
+          recordId: 'msg-1',
+          originalRef: 'message-inbox:msg-1',
+        },
+        originalRef: 'message-inbox:msg-1',
+        role: 'recipient',
+        summary: '王二向你发送私信：明天还工具。',
+        originalText: '明天还工具，别忘记。',
+      }),
+      fact({
+        factId: 'fact-heard',
+        source: {
+          channel: 'inPerson',
+          recordKind: 'statement',
+          recordId: 'stmt-1',
+          originalRef: 'inPerson:stmt-1',
+        },
+        originalRef: 'inPerson:stmt-1',
+        role: 'addressee',
+        summary: '王二对你说：我明天去修渠。',
+        originalText: '我明天去修渠。',
+      }),
+    ],
+    { commitSequence: 100, simTime: 10_000 },
+  );
+  const snap = snapshot({ simTime: 100_000, privateSequence: 100, worldCommitSequence: 100 });
+  const graph = buildExperienceGraph({
+    snapshot: snap,
+    events,
+    lifeSpine,
+    authorizedFacts,
+    roster: new Map([
+      ['r2', '王二'],
+      ['r4', '小李'],
+      ['r5', '小李'],
+    ]),
+  });
+  const query = (request: Partial<Parameters<typeof graph.query>[0]>) =>
+    graph.query({
+      snapshot: snap,
+      lane: 'voluntary',
+      ...request,
+    });
+
+  // OR terms match any term; a conjunctive text phrase still requires both.
+  expect(query({ terms: ['合作社', '生产队'] }).items).toHaveLength(2);
+  expect(query({ text: '合作社 生产队' }).items).toEqual([]);
+
+  // Life spine is included by default and can be filtered out or selected by source type.
+  expect(query({ sourceTypes: ['life-node'] }).items[0]?.lifeNode).toMatchObject({
+    seq: 1,
+    category: 'skill',
+    peerIds: ['r2'],
+    eventId: 'evt-craft',
+  });
+  expect(query({ includeLifeSpine: false, terms: ['木工'] }).items).toEqual([]);
+
+  // Structured candidate fields: record kind, revision/status, turning point and intention.
+  const turning = query({ text: '修渠' }).items[0];
+  expect(turning).toMatchObject({ recordKind: 'episode', turningPoint: true });
+  const intention = query({ sourceTypes: ['intention'] }).items[0];
+  expect(intention).toMatchObject({
+    recordKind: 'intention',
+    intentStatus: 'active',
+  });
+  expect(intention?.intention?.text).toBe('攒钱开面包店');
+  expect(intention?.revision).toBeGreaterThanOrEqual(1);
+
+  // Correction-only returns both the superseded claim and its correction.
+  const corrected = query({ correction: true }).items.map((item) => item.summary);
+  expect(corrected.some((text) => text.includes('旧说法'))).toBe(true);
+  expect(corrected.some((text) => text.includes('更正旧说法'))).toBe(true);
+  expect(query({ terms: ['修渠'] }).items.some((item) => item.summary.includes('旧说法'))).toBe(
+    false,
+  );
+
+  // Message and heard facts keep their source type, provenance and detail lookup basis.
+  const messages = query({ sourceTypes: ['message'] });
+  expect(messages.items).toHaveLength(1);
+  expect(messages.items[0]).toMatchObject({
+    nature: 'firsthand',
+    provenance: 'told',
+    lookupBasis: {
+      kind: 'authorized-fact-detail',
+      originalRef: 'message-inbox:msg-1',
+      recordKind: 'message',
+    },
+  });
+  expect(query({ terms: ['别忘记'] }).items[0]?.lookupBasis).toMatchObject({
+    kind: 'authorized-fact-detail',
+    originalRef: 'message-inbox:msg-1',
+  });
+  const heard = query({ sourceTypes: ['heard'] });
+  expect(heard.items).toHaveLength(1);
+  expect(heard.items[0]).toMatchObject({
+    provenance: 'told',
+    lookupBasis: { kind: 'authorized-fact-detail', originalRef: 'inPerson:stmt-1' },
+  });
+  expect(query({ provenance: 'told' }).items).toHaveLength(2);
+
+  // Same-name person mentions stay ambiguous on the candidate as well as the graph node.
+  const ambiguous = query({ person: '小李' }).items[0];
+  expect(ambiguous?.cue?.reason).toContain('重名');
+  expect(
+    ambiguous?.entities?.some(
+      (entity) => entity.ambiguous === true && entity.candidateIds?.join(',') === 'r4,r5',
+    ),
+  ).toBe(true);
+});
+
 test('memarch-graph: related records create cites edges and revisions create version/revises edges', () => {
   const events: MemoryEvent[] = [
     episode(1, { text: '在茶馆见到王二。', turnId: 'turn-1' }),

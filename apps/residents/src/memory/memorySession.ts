@@ -5,7 +5,6 @@ import {
   type MemoryGraph,
   type MemoryGraphCandidate,
   type MemoryGraphQuery,
-  type MemoryGraphQueryResult,
   type MemoryLookupBasis,
   type MemoryWakeSnapshot,
 } from '@aivilization/memory';
@@ -302,23 +301,6 @@ const CORRECTION_TEXT =
 const CORRECTION_QUERY_TEXT =
   /(?:更正|纠正|修正|核实|证实|改口|说错|原以为|之前以为|以前以为|后来得知|后来才知|才知道|其实已经|其实并不|其实并非|并不是|已经结束|不再|已辞职|已离职|已停业|已取消|已还清|旧版本|correction|corrected|superseded)/iu;
 
-/** Stable source-type order shared with the phase-1 graph contract implementation. */
-const GRAPH_SOURCE_TYPE_ORDER: readonly string[] = [
-  'authorized-world-fact',
-  'experience',
-  'own-note',
-  'heard',
-  'message',
-  'encounter',
-  'life-node',
-  'peer-fact',
-  'consolidation',
-  'intention',
-  'temperament',
-  'perception',
-  'world-projection',
-];
-
 function derivedWakeSnapshot(input: {
   readonly context: Readonly<Record<string, unknown>>;
   readonly memory: WorkingMemory;
@@ -389,10 +371,11 @@ function legacyKindOfSourceType(sourceType: string): string {
 }
 
 function candidateLegacyProvenance(candidate: MemoryGraphCandidate): MemoryProvenance {
+  // Native graphs carry the legacy grade explicitly; the fallback stays for old graphs/fixtures.
+  if (candidate.provenance !== undefined) return candidate.provenance;
   if (candidate.nature === 'hearsay') return 'hearsay';
   if (candidate.nature === 'inference') return detectProvenance(candidate.summary) ?? 'guess';
   if (candidate.nature === 'world-fact') return 'witnessed';
-  // The graph's `firsthand` nature folds legacy witnessed/told; the summary carries the marker.
   return detectProvenance(candidate.summary) ?? 'witnessed';
 }
 
@@ -419,32 +402,6 @@ function sourceFragmentSupersession(
     };
   }
   return undefined;
-}
-
-function compareGraphCandidates(a: MemoryGraphCandidate, b: MemoryGraphCandidate): number {
-  const order = (type: string): number => {
-    const index = GRAPH_SOURCE_TYPE_ORDER.indexOf(type);
-    return index < 0 ? GRAPH_SOURCE_TYPE_ORDER.length : index;
-  };
-  return (
-    b.occurredAt - a.occurredAt ||
-    order(a.sourceKey.sourceType) - order(b.sourceKey.sourceType) ||
-    a.sourceKey.sourceId.localeCompare(b.sourceKey.sourceId) ||
-    a.sourceKey.fragmentPosition - b.sourceKey.fragmentPosition ||
-    a.sourceKey.townId.localeCompare(b.sourceKey.townId) ||
-    a.sourceKey.residentId.localeCompare(b.sourceKey.residentId)
-  );
-}
-
-function candidateIdentity(candidate: MemoryGraphCandidate): string {
-  const key = candidate.sourceKey;
-  return [
-    key.townId,
-    key.residentId,
-    key.sourceType,
-    key.sourceId,
-    String(key.fragmentPosition),
-  ].join('|');
 }
 
 /** Exact original fragment dereference for a graph candidate that points at the private log. */
@@ -982,15 +939,13 @@ export function createResidentMemorySession(input: {
     // `ceil(toAt) - 1` is the exact largest accepted millisecond. Day arguments are converted
     // here with the wake clock's day length, so a town's calendar policy is not bypassed.
     const graphToMs = toAt === undefined ? undefined : Math.ceil(toAt) - 1;
-    const graphProvenance = correctionRequested
-      ? 'correction'
-      : provenanceRaw === 'witnessed'
-        ? 'firsthand'
-        : provenanceRaw;
 
-    const baseRequest = {
+    // All active-recall semantics compile into one native graph query: multi-word OR terms,
+    // raw legacy provenance grades, explicit correction/historical handling and the life-spine
+    // toggle are graph-side features, so no full-set fetch/merge/post-filter happens here.
+    const baseRequest: MemoryGraphQuery = {
       snapshot: graphSnapshot,
-      lane: 'voluntary' as const,
+      lane: 'voluntary',
       ...(personRaw === undefined ? {} : { person: personRaw }),
       ...(placeRaw === undefined ? {} : { place: placeRaw }),
       ...(aboutQuery === undefined ? {} : { about: aboutQuery }),
@@ -1000,7 +955,14 @@ export function createResidentMemorySession(input: {
       ...(experienceRaw === undefined ? {} : { experience: experienceRaw }),
       ...(timeRaw === undefined ? {} : { time: timeRaw }),
       ...(activityRaw === undefined ? {} : { activity: activityRaw }),
-      ...(graphProvenance === undefined ? {} : { provenance: graphProvenance }),
+      ...(queryTermsForGraph.length === 0
+        ? {}
+        : queryTermsForGraph.length === 1
+          ? { text: queryTermsForGraph[0]! }
+          : { terms: queryTermsForGraph }),
+      ...(provenanceRaw === undefined ? {} : { provenance: provenanceRaw }),
+      ...(correctionRequested ? { correction: true } : {}),
+      ...(includeLifeSpine ? {} : { includeLifeSpine: false }),
       ...(fromAt === undefined ? {} : { fromMs: fromAt }),
       ...(graphToMs === undefined ? {} : { toMs: graphToMs }),
     };
@@ -1096,123 +1058,21 @@ export function createResidentMemorySession(input: {
       };
     };
 
-    const matchesAdapterFilters = (candidate: MemoryGraphCandidate): boolean => {
-      if (fromAt !== undefined && candidate.occurredAt < fromAt) return false;
-      if (toAt !== undefined && candidate.occurredAt >= toAt) return false;
-      if (provenanceRaw !== undefined && candidateLegacyProvenance(candidate) !== provenanceRaw)
-        return false;
-      if (!includeLifeSpine && candidate.sourceKey.sourceType === 'life-node') return false;
-      if (correctionRequested && queryTermsForGraph.length === 0) {
-        const meta = sourceFragmentSupersession(snapshot, candidate.lookupBasis);
-        const isCorrection =
-          candidate.cue?.kind === 'correction' ||
-          CORRECTION_QUERY_TEXT.test(candidate.summary) ||
-          meta?.supersededBy !== undefined;
-        if (!isCorrection) return false;
-      }
-      return true;
-    };
-
-    const fetchGraphPages = (request: MemoryGraphQuery): MemoryGraphCandidate[] => {
-      const all: MemoryGraphCandidate[] = [];
-      let cursor = 0;
-      const seen = new Set<string>();
-      for (let guard = 0; guard < 100_000; guard++) {
-        const chunk: MemoryGraphQueryResult = queryMemoryGraph(graph, {
-          ...request,
-          offset: cursor,
-          limit: 200,
-        });
-        for (const candidate of chunk.items) {
-          const identity = candidateIdentity(candidate);
-          if (seen.has(identity)) continue;
-          seen.add(identity);
-          all.push(candidate);
-        }
-        if (chunk.remaining <= 0 || chunk.items.length === 0) break;
-        const next = chunk.nextOffset ?? cursor + chunk.items.length;
-        if (next <= cursor) break;
-        cursor = next;
-      }
-      return all;
-    };
-
-    const pageFromFullSet = (
-      all: readonly MemoryGraphCandidate[],
-    ): {
-      readonly pageCandidates: readonly MemoryGraphCandidate[];
-      readonly total: number;
-      readonly remaining: number;
-      readonly nextOffset: number | undefined;
-    } => {
-      const sorted = [...all].sort(compareGraphCandidates);
-      const page = sorted.slice(offset, offset + limit);
-      const left = Math.max(0, sorted.length - offset - page.length);
-      return {
-        pageCandidates: page,
-        total: sorted.length,
-        remaining: left,
-        nextOffset: left > 0 && page.length > 0 ? offset + page.length : undefined,
-      };
-    };
-
-    // The production graph requires every token in `text` (AND). Legacy active recall splits
-    // Chinese multi-word queries and admits partial coverage (any substantive term), so compile
-    // each term as its own graph query, then merge/dedupe in the graph's stable order. The same
-    // read-only full-set path handles adapter-side provenance/day filtering and life-spine
-    // exclusion, all without touching the raw log.
-    const needsFullFetch =
-      queryTermsForGraph.length > 1 ||
-      !includeLifeSpine ||
-      provenanceRaw !== undefined ||
-      (correctionRequested && queryTermsForGraph.length === 0);
-
-    let pageCandidates: readonly MemoryGraphCandidate[];
-    let total: number;
-    let remaining: number;
-    let nextOffset: number | undefined;
-    if (needsFullFetch) {
-      const merged: MemoryGraphCandidate[] = [];
-      const seen = new Set<string>();
-      const terms: readonly (string | undefined)[] =
-        queryTermsForGraph.length === 0 ? [undefined] : queryTermsForGraph;
-      for (const term of terms) {
-        const candidates = fetchGraphPages({
-          ...baseRequest,
-          ...(term === undefined ? {} : { text: term }),
-        });
-        for (const candidate of candidates) {
-          if (!matchesAdapterFilters(candidate)) continue;
-          const identity = candidateIdentity(candidate);
-          if (seen.has(identity)) continue;
-          seen.add(identity);
-          merged.push(candidate);
-        }
-      }
-      const paged = pageFromFullSet(merged);
-      pageCandidates = paged.pageCandidates;
-      total = paged.total;
-      remaining = paged.remaining;
-      nextOffset = paged.nextOffset;
-    } else {
-      const request: MemoryGraphQuery = {
-        ...baseRequest,
-        ...(queryTermsForGraph[0] === undefined ? {} : { text: queryTermsForGraph[0] }),
-        offset,
-        limit,
-      };
-      const result = queryMemoryGraph(graph, request);
-      pageCandidates = result.items;
-      remaining = Math.max(0, result.remaining);
-      total = offset + pageCandidates.length + remaining;
-      const graphNext = result.nextOffset;
-      nextOffset =
-        remaining > 0 && pageCandidates.length > 0
-          ? graphNext !== undefined && graphNext > offset
-            ? graphNext
-            : offset + pageCandidates.length
-          : undefined;
-    }
+    const result = queryMemoryGraph(graph, {
+      ...baseRequest,
+      offset,
+      limit,
+    });
+    const pageCandidates = result.items;
+    const remaining = Math.max(0, result.remaining);
+    const total = offset + pageCandidates.length + remaining;
+    const graphNext = result.nextOffset;
+    const nextOffset =
+      remaining > 0 && pageCandidates.length > 0
+        ? graphNext !== undefined && graphNext > offset
+          ? graphNext
+          : offset + pageCandidates.length
+        : undefined;
     const items = pageCandidates.map(mapCandidate);
     const hint = overview
       ? extendedArgs

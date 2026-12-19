@@ -23,6 +23,7 @@ import {
   residentAgentWakeMessage,
   type ResidentAgentGen2Memory,
 } from './residentAgentPrompt';
+import { buildStructuredDossierMemory } from './memory/structuredScene';
 import {
   associativeRecallModeOf,
   parseAssociativeRecallState,
@@ -32,6 +33,11 @@ import {
 import { estimateTokens } from './brainInput/tokens';
 import { memoryHookFor, type ResidentMemoryHook } from './memory/compactionHook';
 import { createResidentMemorySession } from './memory/memorySession';
+import {
+  prepareResidentMemoryGraph,
+  type LoadMemoryShadowDetail,
+  type LoadMemoryShadowProjection,
+} from './memory/shadowRecall';
 import {
   LARGE_TIER_MEMORY_BUDGET,
   RESIDENT_MEMORY_V2_VERSION,
@@ -221,6 +227,10 @@ export type ResidentAgentDriverOptions = {
   readonly townReference?: boolean;
   /** Reads the town reference; GET /reference on the town unless a test replaces it. */
   readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
+  /** Phase-1 memory shadow: reads the caller's authorised projection (GET /memory/shadow). */
+  readonly loadMemoryShadowProjection?: LoadMemoryShadowProjection;
+  /** Phase-1 memory shadow: resolves one authorised detail (POST /memory/shadow-detail). */
+  readonly loadMemoryShadowDetail?: LoadMemoryShadowDetail;
   /**
    * Reasoning text (`reasoningContent`) of a finished wake: `keep` (default) saves it in the
    * conversation, so later wakes send it back; `drop` leaves it out of the saved conversation
@@ -412,6 +422,17 @@ function wakeStart(input: {
   };
 }
 
+function contextSimulationTime(context: Readonly<Record<string, unknown>>): number {
+  if (typeof context.simulationTime === 'number' && Number.isFinite(context.simulationTime))
+    return context.simulationTime;
+  const clock = context.clock;
+  return clock !== null &&
+    typeof clock === 'object' &&
+    typeof (clock as { nowMs?: unknown }).nowMs === 'number'
+    ? (clock as { nowMs: number }).nowMs
+    : 0;
+}
+
 const withoutHandoff = (context: Readonly<Record<string, unknown>>) =>
   Object.fromEntries(
     Object.entries(context).filter(
@@ -531,6 +552,24 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         if (modelSwitchTrace !== undefined)
           modelSwitchTrace = { ...modelSwitchTrace, persistentMemoryReloaded: true };
       }
+      const splitGraphOn = associativeMode.strategy === 'split' && memoryV2 && memory !== undefined;
+      const preparedGraph =
+        splitGraphOn && memory !== undefined
+          ? await prepareResidentMemoryGraph({
+              connection: options.connection,
+              context,
+              memory,
+              actorId: input.actorId,
+              turnId: input.turnId,
+              directory: options.directory,
+              ...(options.loadMemoryShadowProjection === undefined
+                ? {}
+                : { loadShadowProjection: options.loadMemoryShadowProjection }),
+              ...(options.loadMemoryShadowDetail === undefined
+                ? {}
+                : { loadShadowDetail: options.loadMemoryShadowDetail }),
+            }).catch(() => undefined)
+          : undefined;
       const priorRecallState =
         associativeMode.strategy === 'split'
           ? parseAssociativeRecallState(saved?.associativeRecallState)
@@ -545,6 +584,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               turnId: input.turnId,
               directory: options.directory,
               ...(priorRecallState === undefined ? {} : { priorState: priorRecallState }),
+              ...(splitGraphOn
+                ? {
+                    ...(preparedGraph === undefined
+                      ? {}
+                      : {
+                          memoryGraph: preparedGraph.memoryGraph,
+                          wakeSnapshot: preparedGraph.wakeSnapshot,
+                          recallDetailLookup: preparedGraph.recallDetailLookup,
+                        }),
+                  }
+                : {}),
             });
       const recallStateForSave =
         associativeMode.strategy === 'split' ? associativeRecall?.state : undefined;
@@ -560,6 +610,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         return { ...conversation, associativeRecallState: recallStateForSave };
       };
       const renderContext = withAssociativeShown(context, associativeRecall);
+      const splitStructured =
+        associativeMode.strategy === 'split' && memoryV2
+          ? buildStructuredDossierMemory({
+              graph: preparedGraph?.memoryGraph,
+              snapshot: preparedGraph?.wakeSnapshot,
+              context: renderContext,
+              now: contextSimulationTime(context),
+            })
+          : undefined;
       if (quarantined !== undefined)
         process.emitWarning(
           JSON.stringify({
@@ -673,20 +732,25 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 opening: memoryHook.newConversationOpening(memory, reading),
                 wake: memoryHook.continuedWakeSuffix(memory, reading),
               };
-        const gen2MemoryState: ResidentAgentGen2Memory = {
-          ...(memory === undefined ? {} : { memory }),
-          ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
-          ...(reading === undefined
-            ? {}
+        const gen2MemoryState: ResidentAgentGen2Memory =
+          splitStructured !== undefined
+            ? { structured: splitStructured }
             : {
-                seq: reading.seq,
-                ...(reading.through === undefined ? {} : { through: reading.through }),
-              }),
-        };
+                ...(memory === undefined ? {} : { memory }),
+                ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
+                ...(reading === undefined
+                  ? {}
+                  : {
+                      seq: reading.seq,
+                      ...(reading.through === undefined ? {} : { through: reading.through }),
+                    }),
+              };
         const gen2 =
           toolSet === 'gen2'
             ? {
-                ...(memory === undefined && memoryHook === undefined
+                ...(splitStructured === undefined &&
+                memory === undefined &&
+                memoryHook === undefined
                   ? {}
                   : { memory: gen2MemoryState }),
               }
@@ -714,6 +778,14 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 memory,
                 turnId: input.turnId,
                 associativeRecall: associativeOn,
+                ...(splitGraphOn ? { experienceGraph: true } : {}),
+                ...(preparedGraph === undefined
+                  ? {}
+                  : {
+                      memoryGraph: preparedGraph.memoryGraph,
+                      wakeSnapshot: preparedGraph.wakeSnapshot,
+                      recallDetailLookup: preparedGraph.recallDetailLookup,
+                    }),
               })
             : undefined;
         wake = await runResidentAgentWake(
@@ -964,18 +1036,21 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : undefined;
         let openingText: string;
         if (toolSet === 'gen2') {
-          const compactedGen2Memory: ResidentAgentGen2Memory = {
-            ...(state === undefined ? {} : { memory: state }),
-            ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
-            ...(readingForCompaction === undefined
-              ? {}
+          const compactedGen2Memory: ResidentAgentGen2Memory =
+            splitStructured !== undefined
+              ? { structured: splitStructured }
               : {
-                  seq: readingForCompaction.seq,
-                  ...(readingForCompaction.through === undefined
+                  ...(state === undefined ? {} : { memory: state }),
+                  ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
+                  ...(readingForCompaction === undefined
                     ? {}
-                    : { through: readingForCompaction.through }),
-                }),
-          };
+                    : {
+                        seq: readingForCompaction.seq,
+                        ...(readingForCompaction.through === undefined
+                          ? {}
+                          : { through: readingForCompaction.through }),
+                      }),
+                };
           const openingParts = [
             residentAgentGen2Opening({
               context: renderContext,

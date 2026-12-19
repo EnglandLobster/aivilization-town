@@ -101,6 +101,14 @@ export const MEMORY_SOURCE_NATURES = [
 export type MemorySourceNature = (typeof MEMORY_SOURCE_NATURES)[number];
 
 /**
+ * Legacy four-grade provenance kept separately from the broader source nature. `witnessed` and
+ * `told` both fold into nature `firsthand`, so a graph result carries the grade explicitly rather
+ * than making readers reconstruct it from summary text.
+ */
+export const MEMORY_PROVENANCE_GRADES = ['witnessed', 'told', 'hearsay', 'guess'] as const;
+export type MemoryProvenanceGrade = (typeof MEMORY_PROVENANCE_GRADES)[number];
+
+/**
  * Stable source key: town, resident, source type, source id and the fragment position within that
  * source (0 for a whole record, a non-negative index for a segment of a wake or message).
  */
@@ -190,6 +198,8 @@ export type MemoryQueryResult = {
   /** When the record stopped being effective; absent while still valid or unknown. */
   readonly validUntil?: number;
   readonly nature: MemorySourceNature;
+  /** Legacy four-grade source provenance; never upgraded by presentation or consolidation. */
+  readonly provenance?: MemoryProvenanceGrade;
   readonly summary: string;
   readonly lookupBasis: MemoryLookupBasis;
 };
@@ -245,9 +255,81 @@ export type MemoryCandidateCue = {
 
 export type MemoryFamiliarity = 'none' | 'familiarity' | 'snippet';
 
+/** Structured entity references carried alongside a candidate (never raw source text). */
+export type MemoryCandidateEntity = {
+  readonly kind: string;
+  readonly id?: string;
+  readonly name?: string;
+  readonly ambiguous?: true;
+  readonly candidateIds?: readonly string[];
+  readonly goods?: {
+    readonly category?: string;
+    readonly subcategory?: string;
+    readonly product?: string;
+    readonly experience?: string;
+    readonly place?: string;
+  };
+};
+
+/** Structured intention data for graph-backed scene cue validation (mirrors the state machine). */
+export type MemoryCandidateIntention = {
+  readonly id: string;
+  readonly seq: number;
+  readonly text: string;
+  readonly horizon: 'now' | 'short' | 'medium' | 'long';
+  readonly status: 'active' | 'shelved' | 'achieved' | 'failed' | 'abandoned';
+  readonly cues?: {
+    readonly people?: readonly string[];
+    readonly place?: string;
+    readonly opportunity?: string;
+    readonly time?: string;
+  };
+  readonly createdAt: number;
+  readonly updatedAt: number;
+};
+
+/** Structured life-spine node carried by a graph candidate (never reconstructed by readers). */
+export type MemoryCandidateLifeNode = {
+  readonly seq: number;
+  readonly occurredAt: number;
+  readonly learnedAt?: number;
+  readonly invalidatedAt?: number;
+  readonly text: string;
+  readonly peerIds: readonly string[];
+  readonly eventId?: string;
+  readonly category?: string;
+};
+
+export type MemoryCandidateTemperamentChange = {
+  readonly dimension: 'risk' | 'curiosity' | 'material' | 'competition';
+  readonly wording: string;
+  readonly at: number;
+  readonly turnId: string;
+};
+
+export type MemoryCandidatePersonCard = {
+  readonly id?: string;
+  readonly name: string;
+  readonly text: string;
+  readonly guess?: string;
+  readonly provenance?: MemoryProvenanceGrade;
+  readonly relatedSeqs?: readonly number[];
+};
+
 export type MemoryGraphCandidate = MemoryQueryResult & {
   readonly cue?: MemoryCandidateCue;
   readonly familiarity?: MemoryFamiliarity;
+  /** Graph record kind (episode, jot, person-card, door, worry, intention, life-node, ...). */
+  readonly recordKind?: string;
+  /** Monotonic version when the source keeps versions (intention/temperament). */
+  readonly revision?: number;
+  readonly intentStatus?: string;
+  readonly turningPoint?: true;
+  readonly entities?: readonly MemoryCandidateEntity[];
+  readonly intention?: MemoryCandidateIntention;
+  readonly lifeNode?: MemoryCandidateLifeNode;
+  readonly temperamentChange?: MemoryCandidateTemperamentChange;
+  readonly personCard?: MemoryCandidatePersonCard;
 };
 
 /**
@@ -260,6 +342,11 @@ export type MemoryGraphQuery = {
   readonly snapshot: MemoryWakeSnapshot;
   readonly lane: MemoryRetrievalLane;
   readonly text?: string;
+  /**
+   * Native OR terms for legacy multi-word active recall: a record matches when any term matches,
+   * while `text` stays a conjunctive phrase/token match. Both may be combined (AND).
+   */
+  readonly terms?: readonly string[];
   readonly person?: string;
   readonly place?: string;
   readonly about?: string;
@@ -269,7 +356,14 @@ export type MemoryGraphQuery = {
   readonly experience?: string;
   readonly time?: string;
   readonly activity?: string;
+  /** Legacy grade filter (`witnessed` / `told` / `hearsay` / `guess`). */
   readonly provenance?: string;
+  /** Explicit correction request: include superseded versions; with no text/terms, only corrections. */
+  readonly correction?: boolean;
+  /** Native source-type filter (for example only life-node or intention records). */
+  readonly sourceTypes?: readonly MemorySourceType[];
+  /** Include life-spine nodes (default true). */
+  readonly includeLifeSpine?: boolean;
   readonly fromDay?: number;
   readonly toDay?: number;
   readonly fromMs?: number;

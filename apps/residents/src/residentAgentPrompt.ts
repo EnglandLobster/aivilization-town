@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
 import { renderDossierV2, renderWake } from './brainInput/dossier';
+import type { StructuredDossierMemory } from './memory/structuredScene';
 import { cutToTokens } from './brainInput/tokens';
 import {
   RESIDENT_MEMORY_V2_VERSION,
@@ -329,6 +330,13 @@ export type ResidentAgentGen2Memory = {
   readonly policy?: string;
   readonly seq?: number;
   readonly through?: number;
+  /**
+   * Split-strategy structured scene result. When present the gen2 dossier renderer reads only
+   * these graph candidates; the raw diary is never passed to it, the daily-jot extraction,
+   * heading-whitelist reclamation, recent-4 episode injection and repeated memory note are not
+   * run.
+   */
+  readonly structured?: StructuredDossierMemory;
 };
 
 function gen2ClockOf(context: Readonly<Record<string, unknown>>) {
@@ -367,7 +375,14 @@ function gen2TodayJots(
 function gen2DossierParts(
   context: Readonly<Record<string, unknown>>,
   memory: WorkingMemory | undefined,
+  structured?: StructuredDossierMemory,
 ): { readonly memory: string; readonly perception: string } {
+  if (structured !== undefined) {
+    // Split strategy: the structured renderer is the one formatter; no heading whitelist
+    // reclamation over a raw-memory dossier, no daily-jot extraction.
+    const dossier = renderDossierV2(context, GEN2_MEMORY_DOSSIER_TOKENS, { structured });
+    return { memory: dossier.text, perception: '' };
+  }
   const todayJots = gen2TodayJots(context, memory);
   const dossier = renderDossierV2(context, GEN2_MEMORY_DOSSIER_TOKENS, {
     ...(memory === undefined ? {} : { memory }),
@@ -387,6 +402,8 @@ function gen2MemoryNote(
   input: ResidentAgentGen2Memory | undefined,
   mode: 'opening' | 'wake' | 'compacted',
 ): string | undefined {
+  // Split strategy: no repeated memory note and no recent-4 episode scan from the raw diary.
+  if (input?.structured !== undefined) return undefined;
   const memory = input?.memory;
   if (memory === undefined) return undefined;
   const latest = memory.episodes.at(-1)?.seq ?? 0;
@@ -426,9 +443,11 @@ export function residentAgentGen2Opening(input: {
 }): string {
   const context = input.context;
   const memory = input.memory?.memory;
-  const todayJots = gen2TodayJots(context, memory);
+  const structured = input.memory?.structured;
+  const todayJots = structured === undefined ? gen2TodayJots(context, memory) : undefined;
   const dossier = renderDossierV2(context, GEN2_OPENING_DOSSIER_TOKENS, {
-    ...(memory === undefined ? {} : { memory }),
+    ...(structured !== undefined ? { structured } : {}),
+    ...(memory === undefined || structured !== undefined ? {} : { memory }),
     ...(todayJots === undefined ? {} : { todayJots }),
   });
   const wake = renderWake(context, GEN2_OPENING_WAKE_TOKENS);
@@ -455,7 +474,11 @@ export function residentAgentGen2Wake(input: {
   const context = input.context;
   const header = statusHeader(context);
   const wake = renderWake(context, GEN2_WAKE_TOKENS);
-  const parts = gen2DossierParts(context, input.memory?.memory);
+  const parts = gen2DossierParts(
+    context,
+    input.memory?.structured === undefined ? input.memory?.memory : undefined,
+    input.memory?.structured,
+  );
   const standing = input.standingChanges ?? [];
   const note = gen2MemoryNote(input.memory, 'wake');
   return [

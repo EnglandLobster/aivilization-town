@@ -15,6 +15,8 @@ import {
   withAssociativeShown,
 } from './associativeRecall';
 import { projectWorkingMemory, type Episode, type Jot, type WorkingMemory } from './workingMemory';
+import { buildExperienceGraph } from './experienceGraph';
+import type { MemoryWakeSnapshot } from '@aivilization/memory';
 
 const DAY = 86_400_000;
 const dirs: string[] = [];
@@ -101,6 +103,24 @@ const context = (
     encounters: [],
   },
 });
+
+const splitSnapshot: MemoryWakeSnapshot = {
+  version: 'memory-wake-snapshot-v1',
+  townId: 'town-r1',
+  residentId: 'r1',
+  simTime: now,
+  worldCommitSequence: 1,
+  privateSequence: 10,
+  policyVersion: 'resident-memory-v2',
+  wakeId: 'wake-split',
+};
+
+const splitGraph = (mem: WorkingMemory = memory()) =>
+  buildExperienceGraph({
+    snapshot: splitSnapshot,
+    memory: mem,
+    roster: new Map([['r2', '小雪']]),
+  });
 
 describe('associative recall adapter', () => {
   test('plans L2 from the resident memory index and renders fact+provenance in both variants', () => {
@@ -289,12 +309,15 @@ describe('associative recall adapter', () => {
       associativeRecall: { ...raw, experienceGraph: true as const },
     };
     const dir = directory();
+    const graph = splitGraph();
     const first = planAssociativeRecallForWake({
       context: split,
       memory: memory(),
       actorId: 'r1',
       turnId: 'turn-split-1',
       directory: dir,
+      memoryGraph: graph,
+      wakeSnapshot: splitSnapshot,
     });
     expect(first?.plan.depth).toBe('L2');
     expect(first?.state).toBeDefined();
@@ -318,6 +341,8 @@ describe('associative recall adapter', () => {
       turnId: 'turn-split-2',
       directory: dir,
       priorState: prior,
+      memoryGraph: graph,
+      wakeSnapshot: splitSnapshot,
     });
     const nextClean = planAssociativeRecallForWake({
       context: split,
@@ -326,6 +351,8 @@ describe('associative recall adapter', () => {
       turnId: 'turn-split-2',
       directory: cleanDir,
       priorState: prior,
+      memoryGraph: graph,
+      wakeSnapshot: splitSnapshot,
     });
     expect(next?.plan).toEqual(nextClean?.plan);
     expect(next?.shown).toEqual(nextClean?.shown);

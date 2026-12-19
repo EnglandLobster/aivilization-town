@@ -75,7 +75,10 @@ const context = (associativeRecall?: Record<string, unknown>) => ({
   ...(associativeRecall === undefined ? {} : { associativeRecall }),
 });
 
-async function capture(associativeRecall?: Record<string, unknown>) {
+async function capture(
+  associativeRecall?: Record<string, unknown>,
+  extraOptions: Partial<Parameters<typeof createResidentAgentDriver>[0]> = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'assoc-split-driver-'));
   clean.push(() => rmSync(dir, { recursive: true, force: true }));
   const requests: ChatCompletionRequest[] = [];
@@ -101,6 +104,7 @@ async function capture(associativeRecall?: Record<string, unknown>) {
     townReference: false,
     memory: 'resident-memory-v2',
     now: () => 1_000,
+    ...extraOptions,
   });
   await driver.run({
     actorId: 'r1',
@@ -112,6 +116,7 @@ async function capture(associativeRecall?: Record<string, unknown>) {
   const first = requests[0];
   if (first === undefined) throw new Error('no-request');
   return {
+    request: first,
     system: first.messages[0]?.content ?? '',
     tools: JSON.stringify(first.tools ?? null),
   };
@@ -139,6 +144,56 @@ describe('associative recall split switch prompt/tool boundary', () => {
     expect(graphSpontaneous.tools).toBe(graphOnly.tools);
     expect(graphThought.system).toBe(graphOnly.system);
     expect(graphThought.tools).toBe(graphOnly.tools);
+  });
+
+  test('off and legacy wakes issue no shadow request; split wakes fetch once and fail non-fatally', async () => {
+    let requests = 0;
+    const spyLoader = () => {
+      requests += 1;
+      return Promise.reject(new Error('shadow-disabled-in-test'));
+    };
+    const offBaseline = await capture(undefined, {
+      loadMemoryShadowProjection: () => Promise.reject(new Error('must-not-fetch')),
+    });
+    expect(requests).toBe(0);
+    const body = (request: ChatCompletionRequest) => ({
+      model: request.model,
+      messages: request.messages,
+      tools: request.tools,
+    });
+    const off = await capture(undefined, { loadMemoryShadowProjection: spyLoader });
+    expect(requests).toBe(0);
+    expect(body(off.request)).toEqual(body(offBaseline.request));
+
+    const legacyBaseline = await capture(slice(), {
+      loadMemoryShadowProjection: () => Promise.reject(new Error('must-not-fetch')),
+    });
+    expect(requests).toBe(0);
+    const legacy = await capture(slice(), { loadMemoryShadowProjection: spyLoader });
+    expect(requests).toBe(0);
+    expect(body(legacy.request)).toEqual(body(legacyBaseline.request));
+
+    // A failing split shadow is non-fatal: the wake still renders the graph strategy's shared
+    // prompt/tools and never issues a detail lookup for an absent projection.
+    let detailCalls = 0;
+    const graphOnly = await capture(slice({ experienceGraph: true, spontaneousRecall: false }), {
+      loadMemoryShadowProjection: spyLoader,
+      loadMemoryShadowDetail: () => {
+        detailCalls += 1;
+        return Promise.resolve(null);
+      },
+    });
+    expect(requests).toBe(1);
+    expect(detailCalls).toBe(0);
+    expect(graphOnly.system).toBe(RESIDENT_AGENT_SYSTEM_PROMPT_G2_ASSOCIATIVE);
+    expect(graphOnly.tools).toBe(JSON.stringify(RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE));
+
+    const graphSpontaneous = await capture(slice({ experienceGraph: true }), {
+      loadMemoryShadowProjection: spyLoader,
+    });
+    expect(requests).toBe(2);
+    expect(graphSpontaneous.system).toBe(graphOnly.system);
+    expect(graphSpontaneous.tools).toBe(graphOnly.tools);
   });
 });
 

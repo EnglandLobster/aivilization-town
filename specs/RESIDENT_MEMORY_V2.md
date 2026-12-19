@@ -339,3 +339,119 @@ tailMessages, keptHeldCalls }`。
   转折标签依赖居民自己写入，且商品匹配依赖文本中的商品名或柜台摘要；`associative-compare` 的偏离手头事务
   比例目前是确定性词面代理，语义判断须待真模型同种子开/关对照；`thought` 写法已由单测覆盖但未单独跑完整
   旧档重算。以上均为确定性单测/离线档案证据，不能替代真实运行。
+
+## 12. 记忆架构第一阶段：拆开关、诊断无关状态与回放对照（2026-12-18）
+
+按 `/tmp/opencode/memory-arch-final.md` §2–7 的第一阶段与协调人确认（两个新开关默认关，`county-g2`
+默认字节不变，旧开关语义不变）实现；共享契约见 `specs/MEMORY_ARCH_PHASE1_CONTRACTS.md`，报告见
+`/tmp/opencode/associative-memory-p1-report.md`。第一阶段仍为影子开关：旧镇与旧档不隐式升级，新路径
+不改写旧档案，不把新简报上线。未调真模型、未联网。
+
+- **拆开关（根治）**：新增定义条款 `gen2.experienceGraph`（`resident-experience-graph-v1`）和依赖它的
+  `gen2.spontaneousRecall`（`resident-spontaneous-recall-v1`，可选 `facts`/`thought`）；两者都需
+  `resident-memory-v2`，缺图的 `spontaneousRecall` 在定义校验拒绝（`spontaneousRecall:needs-experience-graph`）。
+  特性键为 `resident-experience-graph` 与 `resident-spontaneous-recall`，新镇默认关闭；旧
+  `resident-associative-recall` 仍表示“图 + 扩展主动 recall + 允许自发浮现”全开，切片不带新标记，旧档
+  上下文/字节不变。图开关开启时上下文切片带 `experienceGraph: true`（旧开关不带，旧档字节不变），仅图无自发时再带
+  `spontaneousRecall: false`（缺省表示允许自发，旧开关与图+自发都省略该标记，旧开关靠不带
+  `experienceGraph` 标记保持旧字节）。图开关复用既有
+  `resident-agent-prompt-v27` 扩展与工具表，切自发开关不改共享前缀或工具表 schema；能力目录新版本
+  `open-capabilities-v112`（旧开关仍 `open-capabilities-v111`）。
+- **诊断无关的紧凑激活状态（根治）**：拆分后的新策略（切片带 `experienceGraph: true`）不再从
+  `associative-trace.jsonl` 恢复冷却或场景签名，只在现有醒来记录里保存：
+  `version: 'resident-associative-recall-state-v1'`、上一场景签名、上一深度、近 8 次有限展示记录与曾熟悉
+  地点键（`AssociativeRecallState`）。普通居民驱动存在 `conversation.json` 的 `associativeRecallState`
+  字段（含进行中/保持/截断/步骤保存/压缩各保存点），小型 `dossier-v1` 驱动没有会话文件，存于
+  `associative-recall-state.json`；不新增逐字段送达账本。旧开关继续读旧轨迹，图开启但自发关闭时不写状态
+  也不写轨迹并清除残留拆分状态。删除或伪造诊断文件不改变下一次规划与请求；诊断文件仍可写作用于观察。
+- **运行时覆盖与对照命令（根治）**：`effectiveManifestWithOverrides` 和 `OpenSocietyRuntime` 选项同时支持
+  旧 `associativeRecall` 与新 `experienceGraph` / `spontaneousRecall`，只在内存中生成有效 manifest，
+  不重写已存档案；自发开但图关的覆盖报错 `spontaneous-recall-needs-experience-graph`。新增只读
+  `memory-arch-compare`（`memory-arch-compare-v1`）：在同一只读档案副本、同一种子与样本上重放四组
+  （全关、仅图、图+自发 `facts`、图+自发 `thought`），用实际写入 trace 目录的
+  `system-prompt-*.txt` / `tools-*.json` 文件字节比较前缀与工具，报告空白/出现率、用户消息与回复变化，
+  并在前后校验源档案指纹，默认 `--model-backend stub` 不调真模型。
+- **验证与限制**：（见下）
+
+### 12.1 分开关回放对照（`memory-arch-compare`，lr38-14d 只读夹具）
+
+在共享只读夹具 `/tmp/opencode/memarch-p1-snapshots/lr38-14d` 上以同一抽样/同一种子
+（`replay-bench-v1`）分别重放四组，`--samples 2 --model-backend stub --memory resident-memory-v2`，
+输出 `/tmp/opencode/memarch-compare-lr38.{md,json}`（耗时 927,554 ms）。桩模型只回放旧档回答，未调真模型。
+
+| 分组                         | 比较醒来 | 空白率(L0) | 出现醒来 | 实际前缀版本                     | 系统字节 | 工具字节 |   合计 | 用户消息均值 |
+| ---------------------------- | -------: | ---------: | -------: | -------------------------------- | -------: | -------: | -----: | -----------: |
+| 全关（无图无自发）           |        2 |          — |        0 | `resident-dossier-prompt-g2-v22` |    7,565 |   17,474 | 25,039 |      2,451.5 |
+| 仅开图（主动查可用，无自发） |        2 |          — |        0 | `resident-dossier-prompt-g2-v26` |    7,847 |   18,150 | 25,997 |      2,451.5 |
+| 图+自发（facts）             |        2 |      1.000 |        0 | `resident-dossier-prompt-g2-v26` |    7,847 |   18,150 | 25,997 |      2,451.5 |
+| 图+自发（thought）           |        2 |      1.000 |        0 | `resident-dossier-prompt-g2-v26` |    7,847 |   18,150 | 25,997 |      2,451.5 |
+
+| 基线 → 处理              | 系统字节差 | 工具字节差 | 合计差 | 用户消息变化醒来 | 回复变化醒来 | 用户消息平均字符差 |
+| ------------------------ | ---------: | ---------: | -----: | ---------------: | -----------: | -----------------: |
+| 全关 → 仅开图            |       +282 |       +676 |   +958 |                0 |            0 |               0.00 |
+| 仅开图 → 图+自发 facts   |          0 |          0 |      0 |                0 |            0 |               0.00 |
+| 仅开图 → 图+自发 thought |          0 |          0 |      0 |                0 |            0 |               0.00 |
+
+- 字节来自每次醒来实际写入 trace 目录的 `system-prompt-*.txt` 与 `tools-*.json` 文件大小（同组按
+  sha256/版本聚合）。图开/关的前缀+工具差 958 字节是该 g2 档实际请求字节；旧 `county-g2` 默认全关时
+  仍是原 `resident-dossier-prompt-g2-v22`/`v26` 字节，未改旧档。
+- 自发开关在图上叠加 facts 或 thought 时，前缀、工具表、用户消息与回复变化均为 0，证明它在同一策略内
+  只影响自发浮现内容；本样本两组自发均 L0 空白（出现 0/2），因此**不能**据此说明自发出现时的效果或
+  模型反应。
+- 源档案指纹前后均为
+  `9f206f833c71d92e6b1d54b8660ad7186e9031ca55a1b23d56def841ed38c253`（10,155 文件，未变）。
+  限制：仅 2 个醒来样本 + 桩模型，属于确定性字节/接线冒烟，不是统计结论或真模型证据；未替换上述
+  生产简报，第一阶段保持影子。
+
+### 12.2 第一阶段集成验收（生产图 + 主动回想 + 授权事实）
+
+新增生产链路集成测试 `apps/residents/src/memory/phase1Acceptance.test.ts` 与影子读端测试
+`shadowRecall.test.ts`（均不调用真模型），覆盖定稿 §6–7 的第一阶段验收：
+
+- **同一输入重建一致**：生产 `buildExperienceGraph` 两次构图的结果逐项相等；
+  `updateExperienceGraph` 用增量事件/新快照更新后与全量重建相等，重复增量幂等，查询结果一致。
+- **翻页找齐第五笔**：生产授权事实投影（5 笔已违约借贷 + 案件裁决）入图后，主动 `recall` 以
+  `limit:1` 逐页翻完，五项违约与法院救济各恰一条，无重复来源键，按时间稳定排序；必要事实的
+  `breach-remedy` 五项在第五项同一行给出“后来补救/裁决/金额”，明细路由指向真实原始引用。
+- **传闻不升格**：仅有经历与传闻来源时图边仍为 `hearsay`，无授权事实节点；主动召回返回
+  `nature:'hearsay'`、`provenance:'hearsay'` 与私有片段回查依据，不出现 `world-fact`。
+- **秘密隔离**：给发送者与收件人增加私信/耳语前后，旁观者的授权投影、上下文简报、构图、主动召回
+  与必要事实逐字节相同且不含秘密文本；收件人能看到私信原文，耳语旁观者只知发生过对话、无原文。
+- **诊断与观众视图无关**：拆分策略下删除/伪造 `associative-trace.jsonl` 及观众/观察文件不改变下一次
+  规划、`shown`、状态或唤醒文本；图/主动/联想模块源码不导入观察、观察者或体征只读上下文。
+- **§6 三条读路注入验收**：对场景（结构化简报）、主动 `recall`、自发浮现三路分别注入空图、含唯一
+  图内片段的图与只存在于原始日记/随手记的诱饵。空图不冒出任何可选记忆且必要事实（`stakes`）保留；
+  唯一片段在三条路各自按触发可取；诱饵永不出现。新结构化排版器只接收 `StructuredDossierMemory`，
+  对伪装的原始 `WorkingMemory`/`todayJots` Proxy 也抛出读取即失败，源码扫描确认场景构建与结构化排版器
+  不接触原始经历/随手记/整理集合；旧兼容原始路径仍可用。主动召回未授权时只返回摘要，授权事实原文只
+  经 `recallDetailLookup` 对真实引用展开，空结果/查无权限失败关闭；私人原始片段只按图候选携带的精确
+  引用（`lookupBasis`）解引用，不扫全文匹配。
+- **影子读端与开关**：`server.ts` 新增仅识别 actor 令牌的 `GET /memory/shadow` 与
+  `POST /memory/shadow-detail`；拒绝请求中伪造观众 id/未知字段/非法引用，观察者 403、未认证 401、
+  管理员令牌走非管理员路径为 404。`prepareResidentMemoryGraph` 校验投影版本、观众、镇、模拟时刻、
+  修订号与 `commitSequence` 一致；远端失败/畸形响应不致命并退回私有图，关闭/旧开关不发出任何影子请求；
+  拆分策略下仅图与图+自发请求同一系统前缀/工具表，切自发不改共享前缀或工具表 schema。
+- **生产图查询补齐**：共享 `MemoryGraphQuery` 支持 `terms`（或匹配，和 `text` 仍为 AND）、
+  `provenance` 四级出处过滤、`correction` 纠错/旧版本查询、`sourceTypes` 与 `includeLifeSpine`；
+  候选携带 `provenance`、`recordKind`、`revision`、`intentStatus`、`turningPoint`、`entities`、
+  `intention`、`lifeNode`、`temperamentChange`、`personCard` 等结构化字段，主动召回把多词合并、
+  过滤与人生节点开关直接编译为一次图查询，不再整图拉取合并。消息/听说授权事实分别保留
+  `message`/`heard` 来源与 `told` 出处，不因渠道进入图就升格为亲眼所见世界事实。
+- **丁线夹具与只读档案复核**：`node apps/residents/scripts/verify-memory-arch-fixture.mjs --json`
+  通过（10,155/10,155 文件，digest `9f206f833c71d92e6b1d54b8660ad7186e9031ca55a1b23d56def841ed38c253`，
+  可写 0）；`audit-memory-arch.mjs --fixtures` 12/12 通过（聚合 18 项：full 11、明示溢出 5、
+  静默漏项 2、夹具禁止泄漏 0，重试一致）。只读档案旧版基线：lr38-14d 9,821 请求 / 65,344 项
+  （完整 17,641、明示溢出 44,342、静默漏项 3,361），lr39-full 2,893 请求 / 6,860 项（完整 3,848、
+  明示溢出 2,152、静默漏项 860）；档案模式未配置禁止泄漏规则，`leaks=0` 不构成旧档无泄漏证明。
+- **lr38-14d 只读影子耗时**（冻结快照 commit 82193、模拟时刻 681,300,000；单进程共享机，只作参考）：
+  载入只读状态 207.7 ms；141 个 `memory.jsonl` 共 13,121 事件、35,471 条授权事实、79,606 节点、
+  189,142 边；完整授权投影均值 6.67 ms / P95 11.66 / 最大 18.81；构图均值 44.55 ms / P95 100.66 /
+  最大 139.90；三路查询共 423 次均值 1.21 ms / P95 2.96 / 最大 17.48（voluntary 均值 1.95、
+  scene 0.89、spontaneous 0.78）；普通醒来必要事实均值 10.14 ms / P95 16.42 / 最大 26.50；单醒
+  影子总耗时（投影+构图+三路查询+必要事实）均值 64.98 ms / P95 126.67 / 最大 167.00。另跑乙线
+  构图基准（仅私有事件，不含授权事实）：141 居民/13,121 事件，构图均值 17.79 ms / P95 39.16 /
+  最大 63.60，查询 564 次均值 0.34 ms / P95 0.91 / 最大 4.99；基准前后快照指纹不变。
+- **限制**：以上均为确定性单测、脚本闭环与只读快照单进程计时，不是真模型运行或在线端到端延迟；
+  第一阶段仍为影子开关，不替换现行简报/提示词/工具表，不自隐式升级旧镇旧档；旧开关保留旧轨迹
+  冷却语义，新拆分策略才使用紧凑状态；`memory-arch-compare` 仅抽样 2 醒/组且为桩模型，不能证明
+  真模型反应或自发出现时的质量。

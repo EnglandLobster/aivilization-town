@@ -1,6 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  queryMemoryGraph,
+  type MemoryGraph,
+  type MemoryGraphCandidate,
+  type MemoryLookupBasis,
+  type MemorySceneCues,
+  type MemoryWakeSnapshot,
+} from '@aivilization/memory';
+import {
   associativeHistoryOfTraces,
   associativeSceneSignature,
   associativeTraceOf,
@@ -636,6 +644,157 @@ function concernsOf(context: Readonly<Record<string, unknown>>, memory: WorkingM
   return [...new Set(out)];
 }
 
+function memorySceneCues(scene: AssociativeScene): MemorySceneCues {
+  return {
+    ...(scene.place === undefined ? {} : { place: scene.place }),
+    ...(scene.people === undefined ? {} : { people: scene.people }),
+    ...(scene.goods === undefined
+      ? {}
+      : {
+          goods: scene.goods.map((goods) => ({
+            ...(goods.category === undefined ? {} : { category: goods.category }),
+            ...(goods.subcategory === undefined ? {} : { subcategory: goods.subcategory }),
+            ...(goods.product === undefined ? {} : { product: goods.product }),
+            ...(goods.experience === undefined ? {} : { experience: goods.experience }),
+            ...(goods.place === undefined ? {} : { place: goods.place }),
+          })),
+        }),
+    ...(scene.season === undefined ? {} : { season: scene.season }),
+    ...(scene.festival === undefined ? {} : { festival: scene.festival }),
+    ...(scene.weather === undefined ? {} : { weather: scene.weather }),
+    ...(scene.date === undefined ? {} : { date: scene.date }),
+    ...(scene.activity === undefined ? {} : { activity: scene.activity }),
+    ...(scene.organization === undefined ? {} : { organization: scene.organization }),
+    ...(scene.event === undefined ? {} : { event: scene.event }),
+    ...(scene.attention === undefined
+      ? {}
+      : {
+          attention: {
+            ...(scene.attention.critical === true ? { critical: true } : {}),
+            ...(scene.attention.busy === undefined ? {} : { busy: scene.attention.busy }),
+          },
+        }),
+  };
+}
+
+function scenePlaceFor(
+  entryPlace: MemoryGraphCandidate['entities'],
+  scene: AssociativeScene,
+): string | { readonly id?: string; readonly name?: string } | undefined {
+  const placeEntity = entryPlace?.find((entity) => entity.kind === 'place');
+  if (placeEntity === undefined) return undefined;
+  const raw = placeEntity.name ?? placeEntity.id;
+  if (raw === undefined || raw === '') return undefined;
+  const scenePlace = parsePlace(scene.place);
+  const sceneId = typeof scenePlace === 'object' ? scenePlace.id : undefined;
+  const sceneName = typeof scenePlace === 'object' ? scenePlace.name : scenePlace;
+  if (raw === sceneId || raw === sceneName || raw === scenePlace) return scenePlace ?? raw;
+  return placeEntity.id === undefined ? raw : { id: placeEntity.id, name: placeEntity.name ?? raw };
+}
+
+/** Split strategy: graph candidates only. Never scans WorkingMemory or the raw diary. */
+function entriesFromGraph(
+  graph: MemoryGraph | undefined,
+  snapshot: MemoryWakeSnapshot | undefined,
+  scene: AssociativeScene,
+  goodsCatalog: AssociativeRecallContextSlice['goodsCatalog'],
+): AssociativeEntry[] {
+  if (graph === undefined || snapshot === undefined) return [];
+  const result = queryMemoryGraph(graph, {
+    snapshot,
+    lane: 'spontaneous',
+    scene: memorySceneCues(scene),
+    limit: 128,
+  });
+  const catalog = goodsCatalog ?? [];
+  const entries: AssociativeEntry[] = [];
+  for (const candidate of result.items) {
+    const text = candidate.summary.trim();
+    if (text === '') continue;
+    const entities = candidate.entities ?? [];
+    const people = [
+      ...new Set(
+        entities
+          .filter((entity) => entity.kind === 'person')
+          .map((entity) => entity.name ?? entity.id?.replace(/^person:/u, '') ?? '')
+          .filter((value) => value !== ''),
+      ),
+    ];
+    const place = scenePlaceFor(entities, scene);
+    const cues = associativeTextCues(text);
+    const goods: AssociativeGoods[] = [];
+    for (const entity of entities) {
+      if (entity.kind !== 'goods' || entity.goods === undefined) continue;
+      const g = entity.goods;
+      if (
+        g.category === undefined &&
+        g.subcategory === undefined &&
+        g.product === undefined &&
+        g.experience === undefined
+      )
+        continue;
+      goods.push({
+        ...(g.category === undefined ? {} : { category: g.category }),
+        ...(g.subcategory === undefined ? {} : { subcategory: g.subcategory }),
+        ...(g.product === undefined ? {} : { product: g.product }),
+        ...(g.experience === undefined ? {} : { experience: g.experience }),
+        ...(place === undefined
+          ? {}
+          : { place: typeof place === 'string' ? place : (place.id ?? place.name) }),
+      });
+    }
+    if (goods.length === 0 && catalog.length > 0) {
+      for (const match of associativeGoodsMatches(text, catalog)) {
+        if (match.product === undefined) continue;
+        goods.push({
+          ...(match.category === undefined ? {} : { category: match.category }),
+          ...(match.subcategory === undefined ? {} : { subcategory: match.subcategory }),
+          product: match.product,
+        });
+      }
+    }
+    const sourceId = candidate.sourceKey.sourceId;
+    entries.push({
+      id: sourceId,
+      at: candidate.occurredAt,
+      ...(candidate.learnedAt === undefined ? {} : { learnedAt: candidate.learnedAt }),
+      ...(candidate.validUntil === undefined ? {} : { correctedAt: candidate.validUntil }),
+      text,
+      ...(people.length === 0 ? {} : { people }),
+      ...(place === undefined ? {} : { place }),
+      ...(cues.season === undefined ? {} : { season: cues.season }),
+      ...(cues.festival === undefined ? {} : { festival: cues.festival }),
+      ...(cues.weather === undefined ? {} : { weather: cues.weather }),
+      ...(cues.activity === undefined ? {} : { activity: cues.activity }),
+      ...(goods.length === 0 ? {} : { goods }),
+      ...(candidate.turningPoint === true ? { turningPoint: true } : {}),
+      source: candidate.recordKind ?? candidate.sourceKey.sourceType,
+      evidenceId: sourceId,
+    });
+  }
+  return entries;
+}
+
+function graphConcerns(
+  graph: MemoryGraph | undefined,
+  snapshot: MemoryWakeSnapshot | undefined,
+): string[] {
+  if (graph === undefined || snapshot === undefined) return [];
+  const result = queryMemoryGraph(graph, {
+    snapshot,
+    lane: 'voluntary',
+    sourceTypes: ['intention'],
+    limit: 128,
+  });
+  const out: string[] = [];
+  for (const candidate of result.items) {
+    const status = candidate.intentStatus ?? candidate.intention?.status;
+    const text = candidate.intention?.text ?? candidate.summary.trim();
+    if (status === 'active' && text !== '') out.push(text);
+  }
+  return [...new Set(out)];
+}
+
 function tracePath(directory: string): string {
   return join(directory, ASSOCIATIVE_TRACE_FILE);
 }
@@ -691,6 +850,18 @@ export type PlanWakeInput = {
    * record (`conversation.json`). The split strategy never reads the diagnostics trace file.
    */
   readonly priorState?: AssociativeRecallState;
+  /** Split strategy only: the wake's private graph and frozen snapshot (the read path). */
+  readonly memoryGraph?: MemoryGraph;
+  readonly wakeSnapshot?: MemoryWakeSnapshot;
+  /** Split strategy only: current-permission detail lookup for an authorised lookup basis. */
+  readonly recallDetailLookup?: (input: {
+    readonly candidate: MemoryGraphCandidate;
+    readonly lookupBasis: MemoryLookupBasis;
+    readonly snapshot: MemoryWakeSnapshot;
+  }) =>
+    | { readonly access: 'full'; readonly originalText: string }
+    | { readonly access: 'learned-only' | 'summary-only'; readonly reason?: string }
+    | undefined;
 };
 
 /** Plan one natural wake's associative recall, returning the optional line and writing one trace. */
@@ -742,16 +913,20 @@ export function planAssociativeRecallForWake(
     lastWasBlank = lastTrace === undefined || lastTrace.depth === 'L0';
   }
   const roster = townRoster(input.context);
-  const entries = entriesFromMemory(
-    input.memory,
-    input.context,
-    slice.scene,
-    slice.scene.at,
-    roster,
-    slice.encounters,
-    slice.goodsCatalog,
-  );
-  const concerns = [...(slice.scene.concerns ?? []), ...concernsOf(input.context, input.memory)];
+  const entries = split
+    ? entriesFromGraph(input.memoryGraph, input.wakeSnapshot, slice.scene, slice.goodsCatalog)
+    : entriesFromMemory(
+        input.memory,
+        input.context,
+        slice.scene,
+        slice.scene.at,
+        roster,
+        slice.encounters,
+        slice.goodsCatalog,
+      );
+  const concerns = split
+    ? [...(slice.scene.concerns ?? []), ...graphConcerns(input.memoryGraph, input.wakeSnapshot)]
+    : [...(slice.scene.concerns ?? []), ...concernsOf(input.context, input.memory)];
   const effectiveSeed = input.seed ?? slice.seed ?? 'associative-recall-v1';
   const sceneSignature = associativeSceneSignature(slice.scene);
   const sceneChanged = lastSignature === undefined || lastSignature !== sceneSignature;

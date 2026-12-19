@@ -280,10 +280,14 @@ class FixtureGraph implements MemoryGraph {
       return empty();
 
     const correctionRequested =
+      request.correction === true ||
       request.provenance === 'correction' ||
       request.provenance === 'stale' ||
       (request.text !== undefined && GRAPH_CORRECTION_QUERY.test(request.text));
-    const textTerms = request.text === undefined ? [] : splitTerms(request.text);
+    const textTerms = [
+      ...(request.text === undefined ? [] : splitTerms(request.text)),
+      ...(request.terms ?? []),
+    ];
     const substantiveTerms = textTerms.filter((term) => !GRAPH_CORRECTION_QUERY.test(term));
     const fromAt =
       request.fromMs ?? (request.fromDay === undefined ? undefined : (request.fromDay - 1) * DAY);
@@ -293,6 +297,8 @@ class FixtureGraph implements MemoryGraph {
     const matched = this.docs.filter((doc) => {
       if (!doc.visible) return false;
       if (doc.supersededBy !== undefined && !correctionRequested) return false;
+      if (request.includeLifeSpine === false && doc.candidate.sourceKey.sourceType === 'life-node')
+        return false;
       if (
         doc.candidate.sourceKey.townId !== snapshot.townId ||
         doc.candidate.sourceKey.residentId !== snapshot.residentId
@@ -310,16 +316,27 @@ class FixtureGraph implements MemoryGraph {
       }
 
       const haystack = this.haystackOf(doc);
-      if (request.text !== undefined) {
+      const hasContentTerms =
+        (request.text !== undefined && request.text.trim() !== '') ||
+        (request.terms?.some((term) => term.trim() !== '') ?? false);
+      if (hasContentTerms) {
         if (substantiveTerms.length > 0) {
           if (!substantiveTerms.some((term) => this.matchesText(doc, term, haystack))) return false;
         } else if (correctionRequested) {
           const isCorrection =
+            doc.supersededBy !== undefined ||
             doc.tags.correction === true ||
             doc.candidate.cue?.kind === 'correction' ||
             GRAPH_CORRECTION_QUERY.test(doc.candidate.summary);
           if (!isCorrection) return false;
         }
+      } else if (correctionRequested) {
+        const isCorrection =
+          doc.supersededBy !== undefined ||
+          doc.tags.correction === true ||
+          doc.candidate.cue?.kind === 'correction' ||
+          GRAPH_CORRECTION_QUERY.test(doc.candidate.summary);
+        if (!isCorrection) return false;
       }
       if (request.person !== undefined && !this.matchesPerson(doc, request.person)) return false;
       if (request.place !== undefined && !this.matchesPlace(doc, request.place)) return false;
@@ -355,12 +372,11 @@ class FixtureGraph implements MemoryGraph {
         if (value !== 'correction' && value !== 'stale') {
           const provenance = provenanceOf(doc).toLowerCase();
           const nature = doc.candidate.nature.toLowerCase();
-          if (
-            value !== nature &&
-            value !== provenance &&
-            !(value === 'own-note' && nature === 'own-note')
-          )
-            return false;
+          const matches =
+            value === provenance ||
+            (value === 'firsthand' && nature === 'firsthand') ||
+            (value === 'own-note' && nature === 'own-note');
+          if (!matches) return false;
         }
       }
       return true;
@@ -868,9 +884,8 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
     const witnessed = recall({ provenance: 'witnessed', includeLifeSpine: false });
     expect(witnessed.items.map((item) => item.ref)).toEqual(['E5', 'E4', 'E2', 'E3', 'E1']);
     expect(witnessed.items.every((item) => item.provenance === 'witnessed')).toBe(true);
-    // The production graph's nature folds witnessed/told into `firsthand`; the adapter
-    // narrows back to the legacy grade after the query.
-    expect(graph.requests.at(-1)?.provenance).toBe('firsthand');
+    // The query carries the raw legacy provenance grade; the graph no longer folds it away.
+    expect(graph.requests.at(-1)?.provenance).toBe('witnessed');
     expect(recall({ provenance: 'guess' }).items).toEqual([]);
 
     // Generic recency words remain an overview request, not a literal text search.
@@ -1097,14 +1112,15 @@ describe('lane C: active recall through the shared MemoryGraph voluntary port', 
       'message:msg-rumor',
     ]);
     expect(graph.requests.at(-1)?.text).toBe('丙');
-    expect(graph.requests.at(-1)?.provenance).toBe('correction');
+    expect(graph.requests.at(-1)?.correction).toBe(true);
     const correctionOnly = recall({ correction: true });
     expect(correctionOnly.items.map((item) => item.ref)).toEqual([
       'message:msg-correction',
       'message:msg-rumor',
     ]);
     expect(graph.requests.at(-1)?.text).toBeUndefined();
-    expect(graph.requests.at(-1)?.provenance).toBe('correction');
+    expect(graph.requests.at(-1)?.terms).toBeUndefined();
+    expect(graph.requests.at(-1)?.correction).toBe(true);
     expect(graph.requests.at(-1)?.offset).toBe(0);
     const withoutFlag = recall({ query: '丙' });
     expect(withoutFlag.items.map((item) => item.ref)).toEqual(['message:msg-correction']);

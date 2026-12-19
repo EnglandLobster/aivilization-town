@@ -18,7 +18,12 @@ import {
   type RequestListener,
 } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { readSocietyCommitPage, type OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  buildAuthorizedFactProjection,
+  lookupAuthorizedFactDetail,
+  readSocietyCommitPage,
+  type OpenSocietyRuntime,
+} from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
 import { OBSERVER_HTML_CSP, type ObserverAsset } from './observer/server';
@@ -311,6 +316,38 @@ export async function startResidentServer(
           }
         }
       } else if (actor !== undefined) {
+        // Phase-1 memory shadow read side: only the caller's own viewer-scoped projection and
+        // current-permission detail lookup. Never accepts a viewer id from the request.
+        if (request.method === 'GET' && url.pathname === '/memory/shadow') {
+          const state = runtime.state;
+          const manifest = runtime.manifest;
+          const projection = buildAuthorizedFactProjection(state, manifest, actor);
+          respond(response, 200, {
+            version: 'memory-shadow-v1',
+            townId: manifest.simulationId,
+            simTime: state.world.clock.now,
+            revision: state.revision,
+            projection,
+          });
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/memory/shadow-detail') {
+          const value = await body(request);
+          if (Object.keys(value).some((key) => key !== 'originalRef'))
+            throw new Error('unknown-request-field');
+          if (typeof value.originalRef !== 'string' || value.originalRef.length > 2_000)
+            throw new HttpRequestError(400, 'invalid-original-ref');
+          const originalRef = string(value.originalRef);
+          if (originalRef.trim() === '') throw new HttpRequestError(400, 'invalid-original-ref');
+          const detail = lookupAuthorizedFactDetail({
+            state: runtime.state,
+            manifest: runtime.manifest,
+            viewerId: actor,
+            originalRef,
+          });
+          respond(response, 200, { detail: detail ?? null });
+          return;
+        }
         if (request.method === 'GET' && url.pathname === '/context') {
           respond(response, 200, runtime.context(actor));
           return;

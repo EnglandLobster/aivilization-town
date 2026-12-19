@@ -12,12 +12,16 @@ import type {
   AuthorizedFact,
   AuthorizedFactProjection,
   MemoryCandidateCue,
+  MemoryCandidateLifeNode,
+  MemoryCandidatePersonCard,
+  MemoryCandidateTemperamentChange,
   MemoryFamiliarity,
   MemoryGraph,
   MemoryGraphCandidate,
   MemoryGraphQuery,
   MemoryGraphQueryResult,
   MemoryLookupBasis,
+  MemoryProvenanceGrade,
   MemoryQueryRole,
   MemorySceneCues,
   MemorySourceKey,
@@ -25,6 +29,7 @@ import type {
   MemorySourceType,
   MemoryWakeSnapshot,
 } from '@aivilization/memory';
+import { associativeTextCues } from './associativeMetadata';
 import { detectProvenance, type MemoryProvenance } from './provenance';
 import {
   episodeLine,
@@ -61,7 +66,8 @@ export type ExperienceGraphRecordKind =
   | 'worry'
   | 'intention'
   | 'temperament'
-  | 'authorized-fact';
+  | 'authorized-fact'
+  | 'life-node';
 
 export type ExperienceGraphNode = {
   readonly id: string;
@@ -188,6 +194,7 @@ type RawGraphRecord = {
   readonly revision?: number;
   readonly targetVersion?: string;
   readonly intentStatus?: string;
+  readonly turningPoint?: true;
   readonly structured?: {
     readonly goods?: readonly string[];
     readonly category?: readonly string[];
@@ -195,7 +202,18 @@ type RawGraphRecord = {
     readonly experience?: readonly string[];
     readonly activity?: readonly string[];
     readonly time?: readonly string[];
+    readonly season?: string;
+    readonly festival?: string;
+    readonly weather?: string;
+    readonly date?: string;
+    readonly organization?: string;
+    readonly emotion?: string;
+    readonly turningPoint?: true;
   };
+  readonly intention?: Intention;
+  readonly lifeNode?: MemoryCandidateLifeNode;
+  readonly temperamentChange?: MemoryCandidateTemperamentChange;
+  readonly personCard?: MemoryCandidatePersonCard;
   /** Authorized-fact projection commit and viewer, checked again at query time. */
   readonly factCommit?: number;
   readonly factViewer?: string;
@@ -203,6 +221,17 @@ type RawGraphRecord = {
   /** Order of the private/world contribution for deterministic supersession. */
   readonly order?: number;
   readonly consolidationEventKey?: string;
+};
+
+export type ExperienceGraphLifeNodeInput = {
+  readonly seq: number;
+  readonly occurredAt: number;
+  readonly learnedAt?: number;
+  readonly invalidatedAt?: number;
+  readonly text: string;
+  readonly peerIds?: readonly string[];
+  readonly eventId?: string;
+  readonly category?: string;
 };
 
 export type BuildExperienceGraphInput = {
@@ -213,6 +242,8 @@ export type BuildExperienceGraphInput = {
   readonly events?: readonly MemoryEvent[];
   /** Lane A full authorized projection (already generated before presentation truncation). */
   readonly authorizedFacts?: AuthorizedFactProjection;
+  /** Visible life-spine projection slice; graph owns the life-node representation from here. */
+  readonly lifeSpine?: readonly ExperienceGraphLifeNodeInput[];
   /** Personally seen id -> name aliases (duplicate names stay ambiguous). */
   readonly roster?: ReadonlyMap<string, string>;
   readonly observedAliases?: readonly ExperienceGraphAlias[];
@@ -224,6 +255,7 @@ export type UpdateExperienceGraphInput = {
   /** Only the new events/changes since the previous graph, for real incremental updates. */
   readonly events?: readonly MemoryEvent[];
   readonly authorizedFacts?: AuthorizedFactProjection;
+  readonly lifeSpine?: readonly ExperienceGraphLifeNodeInput[];
   readonly roster?: ReadonlyMap<string, string>;
   readonly observedAliases?: readonly ExperienceGraphAlias[];
 };
@@ -263,6 +295,39 @@ function natureOfProvenance(
   if (provenance === 'guess') return 'inference';
   if (provenance === 'witnessed' || provenance === 'told') return 'firsthand';
   return fallback;
+}
+
+/** Legacy four-grade provenance of a raw graph record; never upgrades uncertainty. */
+function provenanceGradeOfRecord(record: RawGraphRecord): MemoryProvenanceGrade {
+  if (record.provenance !== undefined) return record.provenance;
+  if (record.nature === 'hearsay') return 'hearsay';
+  if (record.nature === 'inference') return detectProvenance(record.summary) ?? 'guess';
+  if (record.nature === 'world-fact') return 'witnessed';
+  return detectProvenance(record.summary) ?? 'witnessed';
+}
+
+const GRAPH_CORRECTION_TEXT =
+  /(?:更正|纠正|修正|核实|证实|改口|说错|原以为|之前以为|以前以为|后来得知|后来才知|才知道|其实已经|其实并不|其实并非|并不是|已经结束|不再|已辞职|已离职|已停业|已取消|已还清|旧版本|correction|corrected|superseded)/iu;
+
+function structuredCuesOfText(
+  text: string,
+  turningPoint?: boolean,
+): NonNullable<RawGraphRecord['structured']> | undefined {
+  const cues = associativeTextCues(text);
+  const has =
+    cues.season !== undefined ||
+    cues.festival !== undefined ||
+    cues.weather !== undefined ||
+    cues.activity !== undefined ||
+    turningPoint === true;
+  if (!has) return undefined;
+  return {
+    ...(cues.season === undefined ? {} : { season: cues.season }),
+    ...(cues.festival === undefined ? {} : { festival: cues.festival }),
+    ...(cues.weather === undefined ? {} : { weather: cues.weather }),
+    ...(cues.activity === undefined ? {} : { activity: [cues.activity] }),
+    ...(turningPoint === true ? { turningPoint: true as const } : {}),
+  };
 }
 
 function provenanceOfEpisode(episode: Episode): MemoryProvenance | undefined {
@@ -443,6 +508,11 @@ function rawRecordsFromEpisode(
       originalRef: episode.turnId,
       ...(episode.supersededBy === undefined ? {} : { supersededBy: episode.supersededBy }),
       ...(episode.revisedAt === undefined ? {} : { revision: episode.revisedAt }),
+      ...(() => {
+        const structured = structuredCuesOfText(`${summary} ${searchText}`, episode.turningPoint);
+        return structured === undefined ? {} : { structured };
+      })(),
+      ...(episode.turningPoint === true ? { turningPoint: true as const } : {}),
       order,
     },
   ];
@@ -549,7 +619,18 @@ function rawRecordsFromJot(
       ...(jot.supersedes === undefined ? {} : { supersedes: jot.supersedes }),
       ...(jot.supersededBy === undefined ? {} : { supersededBy: jot.supersededBy }),
       ...(jot.revisedAt === undefined ? {} : { revision: jot.revisedAt }),
-      ...(jot.when === undefined ? {} : { structured: { time: [jot.when] } }),
+      ...(() => {
+        const structured = {
+          ...(structuredCuesOfText(
+            `${jot.text} ${jot.when ?? ''} ${jot.about?.name ?? ''}`,
+            jot.turningPoint,
+          ) ?? {}),
+          ...(jot.when === undefined ? {} : { time: [jot.when] }),
+          ...(jot.turningPoint === true ? { turningPoint: true as const } : {}),
+        };
+        return Object.keys(structured).length === 0 ? {} : { structured };
+      })(),
+      ...(jot.turningPoint === true ? { turningPoint: true as const } : {}),
       order,
     },
   ];
@@ -587,6 +668,7 @@ function rawRecordsFromConsolidation(
       readonly provenance?: MemoryProvenance;
       readonly targetVersion?: string;
       readonly citations?: readonly string[];
+      readonly personCard?: MemoryCandidatePersonCard;
     } = {},
   ) => {
     const sourceKey = sourceKeyOf(
@@ -630,6 +712,7 @@ function rawRecordsFromConsolidation(
       ...(entryId === '' ? {} : { supersedes: entryId }),
       ...(version > 1 ? { revision: version } : {}),
       ...(extra.targetVersion === undefined ? {} : { targetVersion: extra.targetVersion }),
+      ...(extra.personCard === undefined ? {} : { personCard: extra.personCard }),
       order: eventOrder,
       consolidationEventKey: experienceGraphIdempotencyKey({
         townId: snapshot.townId,
@@ -665,6 +748,14 @@ function rawRecordsFromConsolidation(
       entities,
       aliases: card.id === undefined ? [] : [{ id: card.id, name: card.name }],
       ...(card.provenance === undefined ? {} : { provenance: card.provenance }),
+      personCard: {
+        ...(card.id === undefined ? {} : { id: card.id }),
+        name: card.name,
+        text: card.text,
+        ...(card.guess === undefined ? {} : { guess: card.guess }),
+        ...(card.provenance === undefined ? {} : { provenance: card.provenance }),
+        ...(card.relatedSeqs === undefined ? {} : { relatedSeqs: card.relatedSeqs }),
+      },
       citations: [
         ...new Set([
           ...citationsIn(card.text),
@@ -810,6 +901,7 @@ function rawIntentionRecord(
     originalRef: event.turnId,
     revision: version,
     intentStatus: intention.status,
+    intention,
     order,
   };
 }
@@ -876,6 +968,12 @@ function rawRecordsFromTemperament(
       sourceId: sourceKey.sourceId,
       originalRef: change.turnId,
       revision: version,
+      temperamentChange: {
+        dimension: change.dimension,
+        wording: change.wording,
+        at: change.at,
+        turnId: change.turnId,
+      },
       order,
     };
   });
@@ -899,15 +997,45 @@ function rawRecordsFromAuthorizedFacts(
   return out;
 }
 
+function authorizedFactSourceKind(fact: AuthorizedFact): {
+  readonly sourceType: MemorySourceType;
+  readonly provenance: MemoryProvenance;
+  readonly nature: MemorySourceNature;
+} {
+  const channel = fact.source.channel;
+  if (channel === 'message-inbox' || channel === 'message-sent') {
+    const provenance: MemoryProvenance =
+      detectProvenance(fact.summary) ?? (channel === 'message-sent' ? 'witnessed' : 'told');
+    return {
+      sourceType: 'message',
+      provenance,
+      nature: natureOfProvenance(provenance, 'firsthand'),
+    };
+  }
+  if (channel === 'inPerson') {
+    // A speaker knows what they said, an addressee was told in person, and a bystander either
+    // heard the public statement or saw a whisper without its text: never a world-fact grade.
+    const provenance: MemoryProvenance =
+      detectProvenance(fact.summary) ?? (fact.role === 'addressee' ? 'told' : 'witnessed');
+    return {
+      sourceType: 'heard',
+      provenance,
+      nature: natureOfProvenance(provenance, 'firsthand'),
+    };
+  }
+  return { sourceType: 'authorized-world-fact', provenance: 'witnessed', nature: 'world-fact' };
+}
+
 function rawRecordFromAuthorizedFact(
   snapshot: MemoryWakeSnapshot,
   projection: AuthorizedFactProjection,
   fact: AuthorizedFact,
 ): RawGraphRecord {
+  const kind = authorizedFactSourceKind(fact);
   const sourceKey = sourceKeyOf(
     snapshot.townId,
     snapshot.residentId,
-    'authorized-world-fact',
+    kind.sourceType,
     fact.factId,
     0,
   );
@@ -945,7 +1073,7 @@ function rawRecordFromAuthorizedFact(
     occurredAt: fact.occurredAt,
     learnedAt: fact.learnedAt,
     ...(fact.invalidatedAt === undefined ? {} : { validUntil: fact.invalidatedAt }),
-    nature: 'world-fact',
+    nature: kind.nature,
     summary: fact.summary,
     searchText: `${fact.summary}${fact.originalText === undefined ? '' : ` ${fact.originalText}`}`,
     lookupBasis: {
@@ -953,6 +1081,7 @@ function rawRecordFromAuthorizedFact(
       originalRef: fact.originalRef,
       recordKind: fact.source.recordKind,
     },
+    provenance: kind.provenance,
     entities: refs,
     citations: [],
     aliases,
@@ -1009,6 +1138,12 @@ function temperamentRecord(
     sourceId: sourceKey.sourceId,
     originalRef: change.turnId,
     revision: version,
+    temperamentChange: {
+      dimension: change.dimension,
+      wording: change.wording,
+      at: change.at,
+      turnId: change.turnId,
+    },
     order,
   };
 }
@@ -1025,6 +1160,75 @@ function priorVersionCounts(
     counts.set(sourceId, Math.max(counts.get(sourceId) ?? 0, record.revision ?? 1));
   }
   return counts;
+}
+
+function rawRecordsFromLifeSpine(
+  snapshot: MemoryWakeSnapshot,
+  lifeSpine: readonly ExperienceGraphLifeNodeInput[],
+  orderBase: number,
+): RawGraphRecord[] {
+  const out: RawGraphRecord[] = [];
+  const sorted = [...lifeSpine].sort((a, b) => a.seq - b.seq);
+  for (const [index, node] of sorted.entries()) {
+    const text = node.text.trim();
+    if (text === '') continue;
+    const sourceId = `L${node.seq}`;
+    const sourceKey = sourceKeyOf(snapshot.townId, snapshot.residentId, 'life-node', sourceId, 0);
+    const key = experienceGraphIdempotencyKey({
+      townId: snapshot.townId,
+      residentId: snapshot.residentId,
+      wakeId: node.eventId ?? sourceId,
+      sourceType: 'life-node',
+      sourceId,
+      fragmentPosition: 0,
+      pieceType: 'life-node',
+    });
+    const peerIds = [...(node.peerIds ?? [])].filter((id) => id !== '');
+    const refs: RawEntityRef[] = peerIds.map((id) => ({
+      kind: 'person' as const,
+      id,
+      explicit: true,
+      role: 'subject' as const,
+    }));
+    const structured = structuredCuesOfText(text);
+    const learnedAt = node.learnedAt ?? node.occurredAt;
+    out.push({
+      key,
+      sourceKey,
+      kind: 'life-node',
+      role: 'topic',
+      occurredAt: node.occurredAt,
+      learnedAt,
+      ...(node.invalidatedAt === undefined ? {} : { validUntil: node.invalidatedAt }),
+      nature: 'world-fact',
+      summary: text,
+      searchText: text,
+      lookupBasis: {
+        kind: 'source-fragment',
+        sourceId,
+        originalRef: node.eventId ?? sourceId,
+      },
+      provenance: 'witnessed',
+      entities: refs,
+      citations: node.eventId === undefined ? [] : [node.eventId],
+      aliases: [],
+      sourceId,
+      originalRef: node.eventId ?? sourceId,
+      ...(structured === undefined ? {} : { structured }),
+      lifeNode: {
+        seq: node.seq,
+        occurredAt: node.occurredAt,
+        ...(node.learnedAt === undefined ? {} : { learnedAt: node.learnedAt }),
+        ...(node.invalidatedAt === undefined ? {} : { invalidatedAt: node.invalidatedAt }),
+        text,
+        peerIds,
+        ...(node.eventId === undefined ? {} : { eventId: node.eventId }),
+        ...(node.category === undefined ? {} : { category: node.category }),
+      },
+      order: orderBase + index + 1,
+    });
+  }
+  return out;
 }
 
 function rawRecordsFromWorkingMemory(
@@ -1533,22 +1737,30 @@ function recordMatchesFilters(
   entities: readonly FinalEntity[],
   aliasLookup: ReadonlyMap<string, ReadonlySet<string>>,
 ): { readonly ok: boolean; readonly cue?: MemoryCandidateCue } {
-  if (request.text !== undefined && request.text.trim() !== '') {
-    const query = normalizeText(request.text);
+  if (
+    request.sourceTypes !== undefined &&
+    request.sourceTypes.length > 0 &&
+    !request.sourceTypes.includes(record.sourceKey.sourceType)
+  )
+    return { ok: false };
+  const textMatches = (raw: string): boolean => {
+    const query = normalizeText(raw);
+    if (query === '') return false;
     const tokens = tokenize(query);
-    let matched = false;
+    const haystack = normalizeText(`${record.summary} ${record.searchText}`);
     if (tokens.length > 0) {
-      matched = tokens.every((token) => termIndex.get(token)?.has(record.key) === true);
-      if (!matched) {
-        const keys = tokens.flatMap((token) => [...(termIndex.get(token) ?? [])]);
-        matched =
-          keys.some((key) => key === record.key) &&
-          normalizeText(`${record.summary} ${record.searchText}`).includes(query);
-      }
+      if (tokens.every((token) => termIndex.get(token)?.has(record.key) === true)) return true;
+      const keys = tokens.flatMap((token) => [...(termIndex.get(token) ?? [])]);
+      if (keys.some((key) => key === record.key) && haystack.includes(query)) return true;
     }
-    if (!matched && normalizeText(`${record.summary} ${record.searchText}`).includes(query))
-      matched = true;
-    if (!matched) return { ok: false };
+    return haystack.includes(query);
+  };
+  if (request.text !== undefined && request.text.trim() !== '') {
+    if (!textMatches(request.text)) return { ok: false };
+  }
+  if (request.terms !== undefined) {
+    const terms = request.terms.map((term) => term.trim()).filter((term) => term !== '');
+    if (terms.length > 0 && !terms.some((term) => textMatches(term))) return { ok: false };
   }
   let cue: MemoryCandidateCue | undefined;
   if (request.person !== undefined && request.person.trim() !== '') {
@@ -1655,14 +1867,14 @@ function recordMatchesFilters(
   }
   if (request.provenance !== undefined && request.provenance.trim() !== '') {
     const value = request.provenance.trim().toLowerCase();
-    // Explicit correction queries widen the lane to show replaced versions; every other
-    // provenance value filters by the record's own origin/nature.
+    // Explicit correction values stay compatibility spellings for `correction: true`; other
+    // values filter by the legacy four-grade provenance natively (the folded `firsthand` nature
+    // no longer forces readers to reconstruct witnessed vs told from the summary).
     if (value !== 'correction' && value !== 'stale') {
-      const provenance = record.provenance?.toLowerCase();
-      const nature = record.nature.toLowerCase();
+      const grade = provenanceGradeOfRecord(record).toLowerCase();
       const matches =
-        value === nature ||
-        value === provenance ||
+        value === grade ||
+        (value === 'firsthand' && record.nature === 'firsthand') ||
         (value === 'own-note' && record.nature === 'own-note');
       if (!matches) return { ok: false };
     }
@@ -1887,11 +2099,37 @@ export class ExperienceGraphProjection implements MemoryGraph {
       return emptyResultFor(request);
 
     const includeHistorical =
+      request.correction === true ||
       request.provenance === 'correction' ||
       request.provenance === 'stale' ||
       (request.about?.includes('更正') ?? false) ||
       (request.about?.includes('纠正') ?? false) ||
       (request.text?.includes('更正') ?? false);
+    const contentTerms = [
+      ...(request.text === undefined || request.text.trim() === '' ? [] : [request.text]),
+      ...(request.terms ?? []).filter((term) => term.trim() !== ''),
+    ];
+    const correctionOnly = request.correction === true && contentTerms.length === 0;
+    const correctionKeys = correctionOnly
+      ? new Set<string>([
+          ...this.superseded.keys(),
+          ...[...this.finalRecords.values()]
+            .filter(
+              (final) =>
+                final.raw.supersedes !== undefined ||
+                final.raw.supersededBy !== undefined ||
+                GRAPH_CORRECTION_TEXT.test(final.raw.summary) ||
+                GRAPH_CORRECTION_TEXT.test(final.raw.searchText),
+            )
+            .map((final) => final.raw.key),
+          ...this.data.edges
+            .filter((edge) => edge.type === 'revises')
+            .flatMap((edge) => [
+              edge.from.replace(/^source:/u, ''),
+              edge.to.replace(/^source:/u, ''),
+            ]),
+        ])
+      : undefined;
     const excluded = new Set(
       (request.excludeSourceKeys ?? []).map((key) => memorySourceKeyString(key)),
     );
@@ -1903,6 +2141,9 @@ export class ExperienceGraphProjection implements MemoryGraph {
         return false;
       if (record.learnedAt !== undefined && record.learnedAt > snapshot.simTime) return false;
       if (!includeHistorical && this.superseded.has(record.key)) return false;
+      if (correctionOnly && !correctionKeys?.has(record.key)) return false;
+      if (request.includeLifeSpine === false && record.sourceKey.sourceType === 'life-node')
+        return false;
       if (record.privateOrder !== undefined && record.privateOrder > snapshot.privateSequence)
         return false;
       if (excluded.has(memorySourceKeyString(record.sourceKey))) return false;
@@ -2010,10 +2251,35 @@ export class ExperienceGraphProjection implements MemoryGraph {
         ...(record.validFrom === undefined ? {} : { validFrom: record.validFrom }),
         ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
         nature: record.nature,
+        provenance: provenanceGradeOfRecord(record),
         summary: record.summary,
         lookupBasis: record.lookupBasis,
         ...(entry.cue === undefined ? {} : { cue: entry.cue }),
         ...(entry.familiarity === undefined ? {} : { familiarity: entry.familiarity }),
+        recordKind: record.kind,
+        ...(record.revision === undefined ? {} : { revision: record.revision }),
+        ...(record.intentStatus === undefined ? {} : { intentStatus: record.intentStatus }),
+        ...(record.turningPoint === true || record.structured?.turningPoint === true
+          ? { turningPoint: true as const }
+          : {}),
+        ...(entry.entities.length === 0
+          ? {}
+          : {
+              entities: entry.entities.map((entity) => ({
+                kind: entity.kind === 'ambiguous' ? 'person' : entity.kind,
+                id: entity.id,
+                name: entity.label,
+                ...(entity.goods === undefined ? {} : { goods: entity.goods }),
+                ...(entity.ambiguous ? { ambiguous: true as const } : {}),
+                ...(entity.candidateIds === undefined ? {} : { candidateIds: entity.candidateIds }),
+              })),
+            }),
+        ...(record.intention === undefined ? {} : { intention: record.intention }),
+        ...(record.lifeNode === undefined ? {} : { lifeNode: record.lifeNode }),
+        ...(record.temperamentChange === undefined
+          ? {}
+          : { temperamentChange: record.temperamentChange }),
+        ...(record.personCard === undefined ? {} : { personCard: record.personCard }),
       };
     });
     return {
@@ -2056,6 +2322,14 @@ export function buildExperienceGraph(input: BuildExperienceGraphInput): Experien
   const records = rawRecordsFromWorkingMemory(input.snapshot, memory, input.events);
   addRawRecords(raw, records);
   addRawRecords(raw, rawRecordsFromAuthorizedFacts(input.snapshot, input.authorizedFacts));
+  if (input.lifeSpine !== undefined) {
+    let orderBase = 0;
+    for (const record of raw.values()) {
+      if (record.kind === 'authorized-fact' || record.kind === 'life-node') continue;
+      orderBase = Math.max(orderBase, record.privateOrder ?? record.order ?? 0);
+    }
+    addRawRecords(raw, rawRecordsFromLifeSpine(input.snapshot, input.lifeSpine, orderBase));
+  }
   return finalizeGraph(input.snapshot, raw, aliasesFromInput(input));
 }
 
@@ -2078,6 +2352,7 @@ export function updateExperienceGraph(
       ...(input.memory === undefined ? {} : { memory: input.memory }),
       ...(input.events === undefined ? {} : { events: input.events }),
       ...(input.authorizedFacts === undefined ? {} : { authorizedFacts: input.authorizedFacts }),
+      ...(input.lifeSpine === undefined ? {} : { lifeSpine: input.lifeSpine }),
       ...(input.roster === undefined ? {} : { roster: input.roster }),
       ...(input.observedAliases === undefined ? {} : { observedAliases: input.observedAliases }),
     });
@@ -2094,6 +2369,12 @@ export function updateExperienceGraph(
         raw.delete(key);
     }
     addRawRecords(raw, rawRecordsFromAuthorizedFacts(snapshot, input.authorizedFacts));
+  }
+  if (input.lifeSpine !== undefined) {
+    for (const [key, record] of [...raw]) {
+      if (record.kind === 'life-node') raw.delete(key);
+    }
+    addRawRecords(raw, rawRecordsFromLifeSpine(snapshot, input.lifeSpine, maxOrder));
   }
   const deltaMemory =
     input.memory ?? (input.events === undefined ? undefined : projectWorkingMemory(input.events));

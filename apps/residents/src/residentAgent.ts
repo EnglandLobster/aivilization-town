@@ -36,6 +36,7 @@ import {
   associativeRecallModeOf,
   parseAssociativeRecallState,
   planAssociativeRecallForWake,
+  spontaneousRecallBriefSlotOf,
   withAssociativeShown,
 } from './memory/associativeRecall';
 import { estimateTokens } from './brainInput/tokens';
@@ -62,7 +63,12 @@ import {
   standingChanges,
   statusHeader,
 } from './residentAgentBrief';
-import type { ResidentAgentInvoke } from './residentAgentTools';
+import {
+  AI_NATIVE_TOOL_SET,
+  resolveResidentToolSet,
+  type ResidentAgentInvoke,
+  type ResidentToolSet,
+} from './residentAgentTools';
 import { fetchHighRiskActionCheck } from './highRiskGate';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
@@ -299,6 +305,8 @@ export type ResidentAgentDriverOptions = {
    * `resident-memory-v2` implemented behind `ResidentMemoryHook`); default resolves `memory`.
    */
   readonly memoryHook?: ResidentMemoryHook;
+  /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
+  readonly toolSet?: ResidentToolSet;
   readonly memoryBudget?: MemoryBudget;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
@@ -589,12 +597,26 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     id: `agent:${options.model}`,
     run: async (input) => {
       const started = now();
-      const context: Readonly<Record<string, unknown>> = residentCliContext(
+      const rawContext: Readonly<Record<string, unknown>> = residentCliContext(
         input.context,
         'function',
       );
+      const toolSet: ResidentToolSet =
+        options.toolSet ??
+        (rawContext.toolSet === AI_NATIVE_TOOL_SET
+          ? AI_NATIVE_TOOL_SET
+          : resolveResidentToolSet(undefined) === AI_NATIVE_TOOL_SET
+            ? AI_NATIVE_TOOL_SET
+            : rawContext.toolSet === 'gen2'
+              ? 'gen2'
+              : undefined);
+      const isGen2Like = toolSet === 'gen2' || toolSet === AI_NATIVE_TOOL_SET;
+      const context: Readonly<Record<string, unknown>> =
+        toolSet === AI_NATIVE_TOOL_SET && rawContext.toolSet !== AI_NATIVE_TOOL_SET
+          ? { ...rawContext, toolSet: AI_NATIVE_TOOL_SET }
+          : rawContext;
       const associativeMode = associativeRecallModeOf(context);
-      const associativeOn = memoryV2 && context.toolSet === 'gen2' && associativeMode.graph;
+      const associativeOn = memoryV2 && isGen2Like && associativeMode.graph;
       const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
@@ -603,9 +625,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           : DEFAULT_WAKE_STEP_GUARDRAIL;
       // The reference leads a conversation's first user message so the cached prefix (system
       // prompt, tools, then reference) is the same for every resident; a failed read omits it.
+      // AI-Native residents read complete tables via `query` instead of the legacy town reference.
       let reference: TownReferenceText | undefined;
       let referenceError: string | undefined;
-      if (referenceSetting === 'on') {
+      if (referenceSetting === 'on' && toolSet !== AI_NATIVE_TOOL_SET) {
         try {
           reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
         } catch (caught) {
@@ -616,7 +639,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
-      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
       const promptStatic = residentAgentStaticPrompt(
         toolSet,
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
@@ -734,8 +756,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             now: contextSimulationTime(context),
           })
         : undefined;
+      const flashSlot = spontaneousRecallBriefSlotOf(associativeRecall);
       // The graph strategy's brief sources: the structured graph result and the ordinary-wake
-      // necessary facts read with the projection (same viewer and revision).
+      // necessary facts read with the projection (same viewer and revision). Compaction and
+      // overflow rebuilds reuse `splitBriefSources` without `flashSlot` so a flash never replays.
       const splitBriefSources =
         splitStructured === undefined
           ? undefined
@@ -744,6 +768,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               ...(preparedGraph?.necessary === undefined
                 ? {}
                 : { necessary: preparedGraph.necessary }),
+            };
+      const wakeBriefSources =
+        splitBriefSources === undefined
+          ? undefined
+          : {
+              ...splitBriefSources,
+              ...(flashSlot === undefined ? {} : { spontaneousRecall: flashSlot }),
             };
       if (quarantined !== undefined)
         process.emitWarning(
@@ -857,18 +888,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 through: continued?.memoryThrough,
               };
         const memoryMessagesForWake =
-          toolSet === 'gen2' ||
-          memory === undefined ||
-          memoryHook === undefined ||
-          reading === undefined
+          isGen2Like || memory === undefined || memoryHook === undefined || reading === undefined
             ? undefined
             : {
                 opening: memoryHook.newConversationOpening(memory, reading),
                 wake: memoryHook.continuedWakeSuffix(memory, reading),
               };
         const gen2MemoryState: ResidentAgentGen2Memory =
-          splitStructured !== undefined
-            ? { brief: splitBriefSources! }
+          wakeBriefSources !== undefined
+            ? { brief: wakeBriefSources }
             : {
                 ...(memory === undefined ? {} : { memory }),
                 ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
@@ -879,16 +907,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                       ...(reading.through === undefined ? {} : { through: reading.through }),
                     }),
               };
-        const gen2 =
-          toolSet === 'gen2'
-            ? {
-                ...(splitStructured === undefined &&
-                memory === undefined &&
-                memoryHook === undefined
-                  ? {}
-                  : { memory: gen2MemoryState }),
-              }
-            : undefined;
+        const gen2 = isGen2Like
+          ? {
+              ...(splitStructured === undefined && memory === undefined && memoryHook === undefined
+                ? {}
+                : { memory: gen2MemoryState }),
+            }
+          : undefined;
         const compactionPrompt =
           splitGraphOn || memory === undefined || memoryHook === undefined || reading === undefined
             ? undefined
@@ -974,13 +999,22 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                   deterministicCompaction: true,
                   initialRequestClass,
                   recoverOverflow: (history: readonly ChatMessage[]) => {
-                    const openingText = residentAgentGen2Opening({
-                      context: splitBaseContext,
-                      ...(options.task === undefined ? {} : { task: options.task }),
-                      notes,
-                      memory: gen2MemoryState,
-                      compacted: true,
-                    });
+                    const openingText =
+                      splitBriefSources !== undefined
+                        ? residentAgentBrief({
+                            context: splitBaseContext,
+                            mode: 'recovery',
+                            sources: splitBriefSources,
+                            ...(options.task === undefined ? {} : { task: options.task }),
+                            notes,
+                          }).text
+                        : residentAgentGen2Opening({
+                            context: splitBaseContext,
+                            ...(options.task === undefined ? {} : { task: options.task }),
+                            notes,
+                            memory: gen2MemoryState,
+                            compacted: true,
+                          });
                     // Keep every current-wake call and receipt paired, dropping prior turns.
                     const tail = history.slice(Math.max(2, startIndex + 1));
                     softCompactOldToolResults(tail, {
@@ -1125,7 +1159,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         promptVersion,
         openedWith:
           continued === undefined && opening !== undefined
-            ? toolSet === 'gen2'
+            ? isGen2Like
               ? { opening }
               : reference === undefined
                 ? null
@@ -1210,7 +1244,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               ? context.previousHandoff
               : undefined;
         const refreshedMemory =
-          toolSet !== 'gen2' &&
+          !isGen2Like &&
           state !== undefined &&
           memoryHook !== undefined &&
           readingForCompaction !== undefined
@@ -1233,7 +1267,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             notes,
           });
           openingText = compactedBrief.text;
-        } else if (toolSet === 'gen2') {
+        } else if (isGen2Like) {
           const compactedGen2Memory: ResidentAgentGen2Memory = {
             ...(state === undefined ? {} : { memory: state }),
             ...(memoryHook === undefined ? {} : { policy: memoryHook.policy }),
@@ -1270,7 +1304,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           openingText = openingParts.join('\n\n');
         }
         const compactedOpening =
-          toolSet === 'gen2' || reference === undefined
+          isGen2Like || reference === undefined
             ? openingText
             : `${reference.text}\n\n${openingText}`;
         const tailOffset = 2;
@@ -1285,11 +1319,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const compactedUserMessage: ChatMessage = { role: 'user', content: compactedOpening };
         if (compactedBrief !== undefined)
           attachBriefDeliveryMarks(compactedUserMessage, compactedBrief);
-        const kept: ChatMessage[] = [
-          messages[0]!,
-          compactedUserMessage,
-          ...tailSelection.messages,
-        ];
+        const kept: ChatMessage[] = [messages[0]!, compactedUserMessage, ...tailSelection.messages];
         const keptForFile = reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept;
         const compactedSizeTokens = estimateRequestTokens(keptForFile, toolsStatic);
         const memoryThroughForConversation =

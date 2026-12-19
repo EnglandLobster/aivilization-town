@@ -1,8 +1,8 @@
 /**
- * Phase-1 split-switch replay benchmark: on a tiny archived town it must run all four groups on
- * the same samples, measure actual shared prompt/tool bytes, show graph-only adds bytes over
- * all-off while toggling spontaneous changes neither prefix nor tools, and leave the source
- * archive byte-identical.
+ * Phase-1/2 split-switch replay benchmark: on a tiny archived town it must run all four groups on
+ * the same samples, measure actual shared prompt/tool bytes (the lean four-column v28-graph system
+ * prompt is shorter than legacy gen2 while adding the graph tool fields), show toggling
+ * spontaneous changes neither prefix nor tools, and leave the source archive byte-identical.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -72,9 +72,11 @@ describe('memory-arch-compare', () => {
     const graphVsOff = result.comparisons[0]!;
     expect(graphVsOff.comparedWakes).toBe(1);
     expect(graphVsOff.prompt.constant).toBe(true);
-    expect(graphVsOff.prompt.systemBytes).toBeGreaterThan(0);
+    expect(graphVsOff.prompt.systemBytes).toBeLessThan(0);
     expect(graphVsOff.prompt.toolsBytes).toBeGreaterThan(0);
-    expect(graphVsOff.prompt.totalBytes).toBeGreaterThan(0);
+    expect(graphVsOff.prompt.totalBytes).toBe(
+      graphVsOff.prompt.systemBytes + graphVsOff.prompt.toolsBytes,
+    );
     for (const pair of result.comparisons.slice(1)) {
       expect(pair.comparedWakes).toBe(1);
       expect(pair.prompt.constant).toBe(true);

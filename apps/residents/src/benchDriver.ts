@@ -13,6 +13,7 @@ import {
 } from './residentAgentPrompt';
 import { MEMORY_SHADOW_VERSION } from './memory/shadowRecall';
 import type { ChatMessage } from '@aivilization/llm';
+import { resolveResidentToolSet } from './residentAgentToolsAiNative';
 import {
   createResidentDriver,
   describeResidentDriver,
@@ -64,6 +65,7 @@ export type BenchOptions = {
   readonly promptPolicy?: string;
   readonly runConfig?: string;
   readonly memory?: ResidentMemoryPolicy;
+  readonly toolSet?: string;
 };
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const sequence = (file: string) => Number(/^turn-(\d+)-/u.exec(file)?.[1]);
@@ -74,6 +76,7 @@ type Trace = {
   promptPolicy?: string;
   promptVersion?: string;
   promptSha256?: string;
+  toolSet?: string;
   driverVersion?: string;
   model?: string;
   townReference?: unknown;
@@ -178,9 +181,11 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
   const reasoning = config.reasoningAcrossWakes;
   if (reasoning !== undefined && reasoning !== 'keep' && reasoning !== 'drop')
     throw new Error('invalid-reasoning-setting');
+  const toolSet = resolveResidentToolSet(options.toolSet ?? run.toolSet ?? t.toolSet);
   return {
     memory,
     promptPolicy: policy,
+    ...(toolSet === undefined ? {} : { toolSet }),
     ...limits,
     ...(reasoning === undefined ? {} : { reasoningAcrossWakes: reasoning }),
     townReference: (run.townReference ?? t.townReference) !== 'off' && run.townReference !== false,

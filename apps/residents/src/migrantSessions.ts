@@ -18,7 +18,13 @@ import type { ChatCompletionClient, ChatTool } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import { readW3CityProjection } from '@aivilization/world';
 import { dossierPrefix } from './brainInput/dossierPrompt';
-import { residentAgentToolsFor } from './residentAgentTools';
+import {
+  AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_TOOL_SET,
+  residentAgentToolsFor,
+  resolveResidentToolSet,
+  type ResidentToolSet,
+} from './residentAgentTools';
 import type { ResidentPromptPolicy } from './brainInput/dossierDriver';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
 
@@ -116,6 +122,8 @@ export async function runMigrantLightSessions(input: {
   readonly memory?: ResidentMemoryPolicy | null;
   /** The run's prompt policy; `dossier-v1` uses the dossier prefix's tools. */
   readonly promptPolicy?: ResidentPromptPolicy;
+  /** Resident tool surface override (`ai-native` | `gen2`). Else AIVILIZATION_RESIDENT_TOOL_SET. */
+  readonly toolSet?: ResidentToolSet;
 }): Promise<readonly MigrantSessionOutcome[]> {
   const { runtime, client } = input;
   const cohort = runtime.townDefinition.w3?.migrantLabor;
@@ -125,7 +133,13 @@ export async function runMigrantLightSessions(input: {
   // cache still holds. This light session does not execute any tool call: its decision is parsed
   // from the text answer only.
   const features = runtime.manifest.enabledG2Features ?? [];
-  const toolSet = features.length > 0 ? ('gen2' as const) : undefined;
+  const toolSet: ResidentToolSet =
+    input.toolSet ??
+    (resolveResidentToolSet(undefined) === AI_NATIVE_TOOL_SET
+      ? AI_NATIVE_TOOL_SET
+      : features.length > 0
+        ? 'gen2'
+        : undefined);
   const memory =
     input.memory === null
       ? undefined
@@ -136,13 +150,15 @@ export async function runMigrantLightSessions(input: {
     memory === 'resident-memory-v2' &&
     features.includes('resident-associative-recall');
   const tools: readonly ChatTool[] =
-    input.promptPolicy === 'dossier-v1'
-      ? dossierPrefix(toolSet, undefined, memory, {
-          intentions: features.includes('resident-intentions-v1'),
-          temperament: features.includes('resident-temperament-v1'),
-          associativeRecall: associativeOn,
-        }).tools
-      : residentAgentToolsFor(toolSet, memory, associativeOn);
+    toolSet === AI_NATIVE_TOOL_SET
+      ? AI_NATIVE_RESIDENT_TOOLS
+      : input.promptPolicy === 'dossier-v1'
+        ? dossierPrefix(toolSet, undefined, memory, {
+            intentions: features.includes('resident-intentions-v1'),
+            temperament: features.includes('resident-temperament-v1'),
+            associativeRecall: associativeOn,
+          }).tools
+        : residentAgentToolsFor(toolSet, memory, associativeOn);
   const outcomes: MigrantSessionOutcome[] = [];
   // Today's candidates, and every migrant already in town (before, a migrant had one session, on
   // the day they were a candidate, so no one in town could ever take an offer of work or a room).

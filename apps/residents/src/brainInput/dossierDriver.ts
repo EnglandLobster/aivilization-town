@@ -57,8 +57,14 @@ import {
   planAssociativeRecallForWake,
   readAssociativeRecallState,
   saveAssociativeRecallState,
+  spontaneousRecallBriefSlotOf,
   withAssociativeShown,
 } from '../memory/associativeRecall';
+import {
+  AI_NATIVE_TOOL_SET,
+  resolveResidentToolSet,
+  type ResidentToolSet,
+} from '../residentAgentToolsAiNative';
 import { consolidationDue } from '../memory/consolidation';
 import { scheduleConsolidation } from '../memory/consolidationScheduler';
 import {
@@ -203,6 +209,8 @@ export type DossierDriverOptions = {
   readonly now?: () => number;
   /** memory-continuity-v1: the dossier shows the resident's memory, and wakes are folded into it. */
   readonly memory?: ResidentMemoryPolicy;
+  /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
+  readonly toolSet?: ResidentToolSet;
   readonly memoryBudget?: MemoryBudget;
 };
 
@@ -214,13 +222,25 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
     id: `agent:${options.model}`,
     run: async (input) => {
       const started = now();
-      const context: Readonly<Record<string, unknown>> = residentCliContext(
+      const rawContext: Readonly<Record<string, unknown>> = residentCliContext(
         input.context,
         'function',
       );
-      // The first message is the same for every resident of a tool set (gen1, or gen2 where the
-      // town's context says so): no town, resident or memory in it.
-      const toolSet = context.toolSet === 'gen2' ? ('gen2' as const) : undefined;
+      // The first message is the same for every resident of a tool set (gen1, gen2, or ai-native).
+      const toolSet: ResidentToolSet =
+        options.toolSet ??
+        (rawContext.toolSet === AI_NATIVE_TOOL_SET
+          ? AI_NATIVE_TOOL_SET
+          : resolveResidentToolSet(undefined) === AI_NATIVE_TOOL_SET
+            ? AI_NATIVE_TOOL_SET
+            : rawContext.toolSet === 'gen2'
+              ? 'gen2'
+              : undefined);
+      const isGen2Like = toolSet === 'gen2' || toolSet === AI_NATIVE_TOOL_SET;
+      const context: Readonly<Record<string, unknown>> =
+        toolSet === AI_NATIVE_TOOL_SET && rawContext.toolSet !== AI_NATIVE_TOOL_SET
+          ? { ...rawContext, toolSet: AI_NATIVE_TOOL_SET }
+          : rawContext;
       // childhood-v1: a child's mind wakes small, on the children's shared prefix.
       const mindTerms = context.mind as
         | {
@@ -243,7 +263,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const intentionsOn = context.intentionsVersion === 'resident-intentions-v1';
       const temperamentOn = temperamentOf(context) !== undefined;
       const associativeMode = associativeRecallModeOf(context);
-      const associativeOn = toolSet === 'gen2' && memoryV2 && associativeMode.graph;
+      const associativeOn = isGen2Like && memoryV2 && associativeMode.graph;
       const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
       const prefix = dossierPrefix(
         toolSet,
@@ -267,10 +287,12 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           : DEFAULT_WAKE_STEP_GUARDRAIL;
       let reference: TownReferenceText | undefined;
       let referenceError: string | undefined;
-      try {
-        reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
-      } catch (caught) {
-        referenceError = caught instanceof Error ? caught.message : String(caught);
+      if (toolSet !== AI_NATIVE_TOOL_SET) {
+        try {
+          reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
+        } catch (caught) {
+          referenceError = caught instanceof Error ? caught.message : String(caught);
+        }
       }
       // The town's stable facts lead the user message; the cold budget counts them as before.
       // A child's small wake carries no town reference: their menus say where things are.
@@ -410,6 +432,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           : undefined;
       // The graph strategy: one four-column layout (each bounded wake opens anew), within the
       // same cold share the dossier and wake parts had, never over the 2,400-token trial limit.
+      const flashSlot = spontaneousRecallBriefSlotOf(associativeRecall);
       const brief =
         structured === undefined
           ? undefined
@@ -417,6 +440,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               context: renderContext,
               mode: 'opening',
               structured,
+              ...(flashSlot === undefined ? {} : { spontaneousRecall: flashSlot }),
               ...(preparedGraph?.necessary === undefined
                 ? {}
                 : { necessary: preparedGraph.necessary }),

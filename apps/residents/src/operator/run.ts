@@ -200,6 +200,7 @@ export const runCommand: OperatorCommand = {
       townReference: values['town-reference'],
       softCompactTokens: values['soft-compact-tokens'],
       softCompactLowTokens: values['soft-compact-low-tokens'],
+      toolSet: values['tool-set'],
       brain: values.brain,
       brainSeed: values['brain-seed'],
       brainSteps: values['brain-steps'],
@@ -341,6 +342,7 @@ export const runCommand: OperatorCommand = {
                   ...(config.promptPolicy === undefined
                     ? {}
                     : { promptPolicy: config.promptPolicy }),
+                  ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
                 });
                 if (outcomes.length > 0) print({ migrantSessions: day, outcomes });
               },

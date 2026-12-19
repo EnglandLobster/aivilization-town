@@ -31,6 +31,7 @@ import {
   type NecessaryFactsResult,
 } from '@aivilization/memory';
 import { ASSOCIATIVE_RECALL_SECTION_TITLE } from '../associativeRecallText';
+import type { SpontaneousRecallBriefSlot } from '../memory/associativeRecall';
 import { compactLifeSpine, lifeSpineLine } from '../memory/lifeSpine';
 import { intentionLine, triggeredIntentions } from '../memory/intentions';
 import { provenanceTag } from '../memory/provenance';
@@ -117,6 +118,8 @@ export type ResidentBriefInput = {
   readonly mode: ResidentBriefMode;
   /** The graph's structured result for this wake; absent: no optional memory at all. */
   readonly structured?: StructuredDossierMemory;
+  /** Phase-3 typed spontaneous recall slot from the shared graph; absent or undefined: empty. */
+  readonly spontaneousRecall?: SpontaneousRecallBriefSlot;
   /** Ordinary-wake necessary facts of this wake's committed state; absent: the read failed. */
   readonly necessary?: NecessaryFactsResult;
   /** Role, job and household changes since the last wake (`standingChanges`), one line each. */
@@ -223,6 +226,15 @@ const ROUTES = {
   pending: 'town {"command": "mine"} 可查',
   messages: 'town {"command": "messages list"} 读全文',
 } as const;
+const AI_NATIVE_ROUTES = {
+  menu: 'query({topic:"market", scope:"mine"}) 可查',
+  pending: 'query({topic:"agreements", scope:"open"}) 可查',
+  messages: 'query({topic:"messages", scope:"mine"}) 读全文',
+} as const;
+const isAiNative = (context: Readonly<Record<string, unknown>>): boolean =>
+  context.toolSet === 'ai-native';
+const routesFor = (context: Readonly<Record<string, unknown>>) =>
+  isAiNative(context) ? AI_NATIVE_ROUTES : ROUTES;
 
 // ---------------------------------------------------------------------------------------------
 // Column 1: 此刻有关的事实
@@ -441,30 +453,40 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
       '这是一次回话醒来：可以当面回话（say），可以记一笔，也可以不回；不回时对方只看到我没说话。',
     );
   for (const note of input.notes ?? []) push('action', `说明：${note}`);
+  const aiNative = isAiNative(context);
+  const activeRoutes = routesFor(context);
   const pending = slotLines(context.pendingRequests);
-  const pendingNow = pendingLines(context);
+  const pendingNow = aiNative
+    ? pendingLines(context)
+        .filter((line) => !MENU_ACTION_LINE.test(line))
+        .map((line) => line.replace(/\[h[0-9a-z]{6,}\]\s*/gu, '').trim())
+        .filter((line) => line !== '')
+    : pendingLines(context);
   if (pendingNow.length > 0) push('action', '待我回应：');
-  for (const line of pendingNow) push('action', line, ROUTES.pending);
+  for (const line of pendingNow) push('action', line, activeRoutes.pending);
   if (pending.total > pending.lines.length)
     push(
       'action',
-      `（待回应共 ${pending.total} 条，另有 ${pending.total - pending.lines.length} 条，${ROUTES.pending}）`,
+      `（待回应共 ${pending.total} 条，另有 ${pending.total - pending.lines.length} 条，${activeRoutes.pending}）`,
     );
   for (const line of heardLines(context)) push('context', `听到：${line}`);
-  for (const line of inboxLines(context, nameOf)) push('action', `私信：${line}`, ROUTES.messages);
+  for (const line of inboxLines(context, nameOf))
+    push('action', `私信：${line}`, activeRoutes.messages);
   for (const line of hereLines(context, nameOf)) push('context', line);
   for (const line of feedLines(context)) push('context', `新近：${line}`);
-  const menu = slotLines(context.placeMenu);
-  const actions = menu.lines.filter((line) => MENU_ACTION_LINE.test(line));
-  const notes = menu.lines.filter((line) => !MENU_ACTION_LINE.test(line));
-  if (actions.length > 0) push('action', '此处可做（句柄直接 do，不必先 look）：');
-  for (const line of actions) push('action', line, ROUTES.menu);
-  if (menu.total > menu.lines.length)
-    push(
-      'action',
-      `（菜单共 ${menu.total} 条，另有 ${menu.total - menu.lines.length} 条，${ROUTES.menu}）`,
-    );
-  for (const line of notes) push('context', `说明：${line}`);
+  if (!aiNative) {
+    const menu = slotLines(context.placeMenu);
+    const actions = menu.lines.filter((line) => MENU_ACTION_LINE.test(line));
+    const notes = menu.lines.filter((line) => !MENU_ACTION_LINE.test(line));
+    if (actions.length > 0) push('action', '此处可做（句柄直接 do，不必先 look）：');
+    for (const line of actions) push('action', line, activeRoutes.menu);
+    if (menu.total > menu.lines.length)
+      push(
+        'action',
+        `（菜单共 ${menu.total} 条，另有 ${menu.total - menu.lines.length} 条，${activeRoutes.menu}）`,
+      );
+    for (const line of notes) push('context', `说明：${line}`);
+  }
   for (const line of signpostLines(context))
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);
   if (input.task !== undefined && input.task.trim() !== '') push('action', input.task);
@@ -563,9 +585,33 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
   return lines;
 }
 
-function flashLines(context: Readonly<Record<string, unknown>>): BriefLine[] {
+function isUrgentBriefScene(context: Readonly<Record<string, unknown>>): boolean {
+  const reason = typeof context.wakeReason === 'string' ? context.wakeReason : '';
+  if (URGENT_REASONS.some((prefix) => reason.startsWith(prefix))) return true;
+  if (
+    list(isObject(context.interrupts) ? context.interrupts.pending : []).some(
+      (item) => typeof item.type === 'string' && URGENT_INTERRUPTS.has(item.type),
+    )
+  )
+    return true;
+  const perception = isObject(context.perception) ? context.perception : undefined;
+  const attention =
+    perception !== undefined && isObject(perception.attention) ? perception.attention : undefined;
+  if (attention?.critical === true) return true;
+  return list(attention?.items).some((item) => item.critical === true);
+}
+
+function flashLines(input: ResidentBriefInput): BriefLine[] {
+  const { context, spontaneousRecall } = input;
   const slice = isObject(context.associativeRecall) ? context.associativeRecall : undefined;
-  const shown = slice === undefined ? undefined : str(slice.shown);
+  if (slice?.spontaneousRecall === false) return [];
+  if (isUrgentBriefScene(context)) return [];
+  const shown =
+    spontaneousRecall !== undefined
+      ? str(spontaneousRecall.text)
+      : slice === undefined
+        ? undefined
+        : str(slice.shown);
   return shown === undefined
     ? []
     : [
@@ -573,7 +619,7 @@ function flashLines(context: Readonly<Record<string, unknown>>): BriefLine[] {
           column: 'flash',
           kind: 'optional',
           text: cutLine(shown, RESIDENT_BRIEF_BUDGET.flashTokens - 8),
-          key: 'flash',
+          key: spontaneousRecall?.evidenceId ?? spontaneousRecall?.entryId ?? 'flash',
         },
       ];
 }
@@ -640,6 +686,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
   for (const card of personCardsOf(context)) scenePeople.add(card.id);
 
   // Whole lines, each capped; content is escaped so no quoted word opens a column.
+  const activeRoutes = routesFor(context);
   const capped = (line: BriefLine): BriefLine => {
     const tokens =
       line.kind === 'necessary'
@@ -655,8 +702,8 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
     const suffix =
       line.item !== undefined
         ? `（全文用 recall 查〔about=${line.item.details.ref}〕）`
-        : line.route === ROUTES.messages
-          ? `（未完，${ROUTES.messages}）`
+        : line.route === activeRoutes.messages
+          ? `（未完，${activeRoutes.messages}）`
           : '';
     return { ...line, text: `${head}${suffix}` };
   };
@@ -711,7 +758,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
   }
   const selfOptional = takeOptional(selfOptionalLines(input), budget.selfOptionalTokens);
   const selfUsed = sumTokens(selfOptional);
-  const flash = takeOptional(flashLines(context), budget.flashTokens);
+  const flash = takeOptional(flashLines(input), budget.flashTokens);
   const flashUsed =
     sumTokens(flash) + (flash.length > 0 ? estimateTokens(RESIDENT_BRIEF_TITLES.flash) + 2 : 0);
   const sceneOptional = takeOptional(

@@ -5,9 +5,17 @@ import {
   HIGH_RISK_ACTION_CHECK_VERSION,
   NECESSARY_FACTS_VERSION,
   type HighRiskActionCheck,
+  type NecessaryFactItem,
+  type NecessaryFactsResult,
 } from '@aivilization/memory';
+import { benchConfig } from './benchDriver';
 import { renderWake } from './brainInput/dossier';
+import { dossierPrefix, dossierReference } from './brainInput/dossierPrompt';
+import { attachBriefDeliveryMarks, layoutResidentBrief } from './brainInput/residentBrief';
 import { HighRiskGate } from './highRiskGate';
+import { spontaneousRecallBriefSlotOf } from './memory/associativeRecall';
+import { measureRequest } from './requestMeasurement';
+import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 import { episodeOf, wentToSleep } from './memory/memoryLog';
 import type { ResidentMemorySession } from './memory/memorySession';
 import { projectWorkingMemory } from './memory/workingMemory';
@@ -541,4 +549,297 @@ test('memoryLog records AI-Native mutating acts and sleep detection', () => {
   expect(episode.acts[0]).toContain('pay');
   expect(episode.acts[1]).toContain('live');
   expect(wentToSleep(wake)).toBe(true);
+});
+
+function sampleNecessaryItem(peerId: string, itemId: string, line: string): NecessaryFactItem {
+  return {
+    itemId,
+    category: 'breach-remedy',
+    line,
+    originalRef: `credit:${itemId}`,
+    originalRefs: [`credit:${itemId}`],
+    details: {
+      lookup: 'authorized-fact-detail',
+      ref: `credit:${itemId}`,
+      recordKind: 'obligation',
+    },
+    peerId,
+    participantIds: ['r1', peerId],
+    role: 'creditor',
+    source: {
+      channel: 'credit',
+      recordKind: 'obligation',
+      recordId: itemId,
+      originalRef: `credit:${itemId}`,
+    },
+    occurredAt: 1,
+    learnedAt: 1,
+    counterpartyRelated: true,
+  };
+}
+
+test('AI-Native + experience-graph share one unified four-column prefix across all entrypoints', () => {
+  const variants = [
+    residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, undefined, false, false),
+    residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', false, false),
+    residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, false),
+    residentAgentStaticPrompt(AI_NATIVE_TOOL_SET, 'resident-memory-v2', true, true),
+    dossierPrefix(AI_NATIVE_TOOL_SET, undefined, 'resident-memory-v2', {
+      intentions: true,
+      temperament: true,
+      associativeRecall: true,
+    }),
+    dossierPrefix(AI_NATIVE_TOOL_SET, 'light', 'resident-memory-v2'),
+  ];
+  expect(new Set(variants.map((v) => v.sha256))).toEqual(
+    new Set([RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE]),
+  );
+  expect(new Set(variants.map((v) => sha256(v.tools)))).toEqual(
+    new Set([sha256(AI_NATIVE_RESIDENT_TOOLS)]),
+  );
+  expect(dossierReference('TOWN REFERENCE', 'index', AI_NATIVE_TOOL_SET)).toBeUndefined();
+
+  const system = variants[0]!.system;
+  expect(system).toContain('【此刻有关的事实】');
+  expect(system).toContain('【我】');
+  expect(system).toContain('【脑子里闪过】');
+  expect(system).toContain('【眼前的人和事】');
+  expect(system).not.toMatch(FORBIDDEN_WORD_RE);
+});
+
+test('four-column brief under AI-Native uses zero legacy words, wires spontaneous slot, and honors delivery marks', async () => {
+  const role = {
+    kind: 'office' as const,
+    title: '镇长',
+    powers: ['批地'],
+    entries: ['governance', 'land'],
+    sinceDay: 2,
+  };
+  const standing = {
+    version: 'resident-standing-v1',
+    name: '张三',
+    day: 3,
+    now: '第 3 天 09:00',
+    place: { id: 'square', name: '中心广场' },
+    residence: { id: 'home-1', name: '一号院' },
+    body: { energy: 80, satiety: 70, health: 95 },
+    balance: '1000 元',
+    job: null,
+    household: [],
+    householdTotal: 0,
+    acquaintances: [
+      { id: 'r2', name: '李四', relation: '邻里' },
+      { id: 'r3', name: '王五', relation: '邻里' },
+    ],
+    acquaintancesTotal: 2,
+    educationScore: 10,
+    inTownSince: 'founding',
+    roles: [role],
+    rolesTotal: 1,
+  };
+  const itemR2 = sampleNecessaryItem('r2', 'f-r2', '李四欠我 200 元已逾期。');
+  const overflowItems = Array.from({ length: 16 }, (_, idx) =>
+    sampleNecessaryItem(
+      'r3',
+      `f-r3-${idx}`,
+      `王五关联的历史欠条第 ${idx} 笔需要核对明细内容。`.repeat(6),
+    ),
+  );
+  const necessary: NecessaryFactsResult = {
+    version: NECESSARY_FACTS_VERSION,
+    viewerId: 'r1',
+    decisionType: '普通醒来',
+    commitSequence: 10,
+    simTime: 1000,
+    items: [itemR2, ...overflowItems],
+  };
+  const flashSlot = spontaneousRecallBriefSlotOf({
+    slice: {
+      version: 'associative-recall-v1',
+      mode: 'spontaneous',
+    } as never,
+    plan: {
+      depth: 'L2',
+      suppressionReason: 'none',
+      variant: 'facts',
+      entryId: 'E12',
+      evidenceId: 'ev-12',
+    } as never,
+    shown: '去年下雪那天在北桥口见过李四。（第 12 天，E12）',
+    trace: {},
+  });
+  expect(flashSlot).toBeDefined();
+  const activeFlashSlot = flashSlot!;
+
+  const baseContext = {
+    toolSet: 'ai-native',
+    simulationTime: 1000,
+    wakeReason: 'free-time',
+    standing,
+    placeMenu: { lines: ['[h7x9k2] 买大米 5.8 元'], total: 3 },
+    pendingRequests: {
+      lines: ['[h8a1b2] 旧句柄待办', '[A12] 李四向你借 200 元'],
+      total: 4,
+    },
+    nearbyPeople: { items: [], total: 4 },
+    inbox: {
+      items: [{ id: 'm1', senderId: 'r2', preview: '很长的私信'.repeat(40), truncated: true }],
+    },
+    appMenus: [{ app: '市集', count: 5 }],
+  };
+
+  // Spontaneous OFF: no flash column.
+  const briefOff = layoutResidentBrief({
+    context: baseContext,
+    mode: 'opening',
+    necessary,
+    limitTokens: 900,
+  });
+  expect(briefOff.text).not.toContain('【脑子里闪过】');
+  expect(briefOff.text).not.toMatch(FORBIDDEN_WORD_RE);
+  expect(briefOff.text).not.toMatch(/\[h[0-9a-z]{6,}\]/u);
+  expect(briefOff.text).toContain('query({topic:"agreements", scope:"open"})');
+  expect(briefOff.text).toContain('query({topic:"messages", scope:"mine"})');
+  expect(briefOff.necessaryOverflow).toBeGreaterThan(0);
+
+  // Spontaneous ON (non-overflowing wake): flash column appears before scene column.
+  const briefOn = layoutResidentBrief({
+    context: baseContext,
+    mode: 'opening',
+    necessary: { ...necessary, items: [itemR2] },
+    spontaneousRecall: activeFlashSlot,
+    limitTokens: 2_400,
+  });
+  const flashIndex = briefOn.text.indexOf('【脑子里闪过】');
+  const sceneIndex = briefOn.text.indexOf('【眼前的人和事】');
+  expect(flashIndex).toBeGreaterThan(-1);
+  expect(sceneIndex).toBeGreaterThan(flashIndex);
+  expect(briefOn.text).not.toMatch(FORBIDDEN_WORD_RE);
+
+  // Emergency wake suppresses flash column even when slot is provided.
+  const briefUrgent = layoutResidentBrief({
+    context: { ...baseContext, wakeReason: 'interrupt:illness:1' },
+    mode: 'wake',
+    necessary,
+    spontaneousRecall: activeFlashSlot,
+  });
+  expect(briefUrgent.text).not.toContain('【脑子里闪过】');
+
+  // Spontaneous explicitly disabled in context suppresses flash column.
+  const briefDisabled = layoutResidentBrief({
+    context: { ...baseContext, associativeRecall: { spontaneousRecall: false } },
+    mode: 'wake',
+    necessary,
+    spontaneousRecall: activeFlashSlot,
+  });
+  expect(briefDisabled.text).not.toContain('【脑子里闪过】');
+
+  // Delivery marks exempt fully rendered counterparty r2, hold overflowing counterparty r3.
+  const userMessage: ChatMessage = { role: 'user', content: briefOff.text };
+  attachBriefDeliveryMarks(userMessage, briefOff);
+  const gate = new HighRiskGate((req): Promise<HighRiskActionCheck> => {
+    const peerId = String(req.arguments.to);
+    const items = peerId === 'r2' ? [itemR2] : overflowItems;
+    return Promise.resolve({
+      version: HIGH_RISK_ACTION_CHECK_VERSION,
+      action: {
+        decisionType: '大额付款转账',
+        capability: req.name,
+        counterpartyIds: [peerId],
+      },
+      counterparties: [
+        {
+          counterpartyId: peerId,
+          name: peerId === 'r2' ? '李四' : '王五',
+          facts: {
+            version: NECESSARY_FACTS_VERSION,
+            viewerId: 'r1',
+            decisionType: '大额付款转账',
+            counterpartyId: peerId,
+            commitSequence: 10,
+            simTime: 1000,
+            items,
+          },
+        },
+      ],
+    });
+  });
+  gate.observeRequest([
+    { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE },
+    userMessage,
+  ]);
+  gate.beginBatch();
+  const forwarded: string[] = [];
+  const wrapped = gate.invokeFor((req) => {
+    forwarded.push(String(req.arguments.to));
+    return Promise.resolve({ ok: true });
+  });
+  await wrapped({ name: 'ai.pay', arguments: { to: 'r2' }, requestId: 'p-r2' }, CONNECTION);
+  expect(gate.takeHold()).toBeUndefined();
+  expect(forwarded).toEqual(['r2']);
+
+  await wrapped({ name: 'ai.pay', arguments: { to: 'r3' }, requestId: 'p-r3' }, CONNECTION);
+  expect(gate.takeHold()?.kind).toBe('supplement');
+  expect(forwarded).toEqual(['r2']);
+
+  // requestMeasurement accurately classifies all four columns.
+  const measured = measureRequest({
+    model: 'test-model',
+    briefingIndex: 1,
+    index: 1,
+    requestClass: 'first',
+    sent: [
+      { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE },
+      { role: 'user', content: briefOn.text },
+    ],
+    offered: AI_NATIVE_RESIDENT_TOOLS,
+    ok: true,
+    elapsedMs: 10,
+  });
+  expect(measured.columns.facts.tokens).toBeGreaterThan(0);
+  expect(measured.columns.self.tokens).toBeGreaterThan(0);
+  expect(measured.columns.spontaneous.tokens).toBeGreaterThan(0);
+  expect(measured.columns.scene.tokens).toBeGreaterThan(0);
+  expect(measured.briefingTokens).toBe(
+    measured.columns.facts.tokens +
+      measured.columns.self.tokens +
+      measured.columns.spontaneous.tokens +
+      measured.columns.scene.tokens,
+  );
+  expect(measured.toolCount).toBe(16);
+});
+
+test('resolveResidentDriver, describeResidentDriver, and benchConfig thread toolSet=ai-native', () => {
+  const fromFlag = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'ai-native' },
+    { AIVILIZATION_LLM_API_KEY: 'test-key' },
+  );
+  expect(fromFlag.kind).toBe('agent');
+  if (fromFlag.kind === 'agent') {
+    expect(fromFlag.toolSet).toBe('ai-native');
+    const described = describeResidentDriver(fromFlag);
+    expect(described).toMatchObject({
+      toolSet: 'ai-native',
+      promptVersion: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+    });
+  }
+
+  const fromEnv = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
+    {
+      AIVILIZATION_LLM_API_KEY: 'test-key',
+      [RESIDENT_TOOL_SET_ENV]: 'ai-native',
+    },
+  );
+  expect(fromEnv.kind === 'agent' ? fromEnv.toolSet : undefined).toBe('ai-native');
+
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1', toolSet: 'bogus' },
+      { AIVILIZATION_LLM_API_KEY: 'test-key' },
+    ),
+  ).toThrow(/ai-native/u);
+
+  const cfg = benchConfig({ toolSet: 'ai-native' }, '/nonexistent-dir', {});
+  expect(cfg.toolSet).toBe('ai-native');
 });

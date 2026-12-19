@@ -38,6 +38,7 @@ export const OPERATOR_OPTIONS = {
   // replay-bench: the resident memory policy the current code runs with.
   memory: { type: 'string' },
   'prompt-policy': { type: 'string' },
+  'tool-set': { type: 'string' },
   'run-config': { type: 'string' },
   // associative-compare/associative-recompute: wording variant (facts | thought).
   variant: { type: 'string' },

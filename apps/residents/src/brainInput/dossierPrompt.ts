@@ -2,10 +2,18 @@ import { createHash } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
 import { READ_GUIDE_TOOL, TOWN_TOOL } from '../commandForms';
 import {
+  AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_TOOL_SET,
   RESIDENT_AGENT_TOOLS,
   RESIDENT_AGENT_TOOLS_G2,
   RESIDENT_AGENT_TOOLS_G2_V2,
+  type ResidentToolSet,
 } from '../residentAgentTools';
+import {
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+} from '../residentAgentPrompt';
 import {
   g2ResidentToolsV2With,
   G2_RESIDENT_TOOLS_V2_INTENTIONS,
@@ -132,9 +140,9 @@ export const RESIDENT_DOSSIER_PROMPT_SHA256 = createHash('sha256')
 export function dossierReference(
   reference: string | undefined,
   form: 'index' | 'full' = 'index',
-  toolSet?: 'gen2',
+  toolSet?: ResidentToolSet,
 ): string | undefined {
-  if (reference === undefined) return undefined;
+  if (reference === undefined || toolSet === AI_NATIVE_TOOL_SET) return undefined;
   if (toolSet === 'gen2') return gen2Reference(reference);
   return form === 'full' ? plainReference(reference) : referenceIndex(reference);
 }
@@ -442,7 +450,7 @@ function autonomyPrefix(input: {
  * gen1 and old towns.
  */
 export function dossierPrefix(
-  toolSet: 'gen2' | undefined,
+  toolSet: ResidentToolSet,
   mind?: 'light',
   memory?: ResidentMemoryPolicy,
   autonomy?: {
@@ -456,6 +464,13 @@ export function dossierPrefix(
   readonly tools: readonly ChatTool[];
   readonly sha256: string;
 } {
+  if (toolSet === AI_NATIVE_TOOL_SET)
+    return {
+      version: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+      system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+      tools: AI_NATIVE_RESIDENT_TOOLS,
+      sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+    };
   if (toolSet !== 'gen2')
     return {
       version: RESIDENT_DOSSIER_PROMPT_VERSION,

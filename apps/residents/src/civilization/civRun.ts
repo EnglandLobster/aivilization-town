@@ -78,6 +78,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           brainSteps: values['brain-steps'],
           softCompactTokens: values['soft-compact-tokens'],
           softCompactLowTokens: values['soft-compact-low-tokens'],
+          toolSet: values['tool-set'],
         })
       : undefined;
   const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);

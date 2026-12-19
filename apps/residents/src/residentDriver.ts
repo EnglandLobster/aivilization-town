@@ -27,7 +27,16 @@ import {
   type ReasoningAcrossWakes,
 } from './residentAgent';
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
-import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
+import {
+  RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+} from './residentAgentPrompt';
+import {
+  AI_NATIVE_TOOL_SET,
+  RESIDENT_TOOL_SET_ENV,
+  resolveResidentToolSet,
+  type ResidentToolSet,
+} from './residentAgentToolsAiNative';
 import { DEFAULT_DOSSIER_BUDGET, type DossierBudget } from './brainInput/dossier';
 import {
   createDossierResidentDriver,
@@ -101,6 +110,8 @@ export type ResidentDriverConfig =
         readonly gateway: ModelGatewayConfig;
         readonly weight?: number;
       }[];
+      /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
+      readonly toolSet?: ResidentToolSet;
       /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
       readonly extraBody?: Readonly<Record<string, unknown>>;
     }
@@ -172,6 +183,8 @@ export function resolveResidentDriver(
     readonly softCompactTokens?: string | undefined;
     /** Level-1 batch low watermark; else AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS. */
     readonly softCompactLowTokens?: string | undefined;
+    /** Resident tool surface: ai-native or gen2. Else AIVILIZATION_RESIDENT_TOOL_SET. */
+    readonly toolSet?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
@@ -326,9 +339,19 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS must not exceed AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS',
     );
+  const rawToolSet = input.toolSet ?? env[RESIDENT_TOOL_SET_ENV];
+  if (
+    rawToolSet !== undefined &&
+    rawToolSet !== '' &&
+    rawToolSet !== 'ai-native' &&
+    rawToolSet !== 'gen2'
+  )
+    throw new Error(`--tool-set (or ${RESIDENT_TOOL_SET_ENV}) must be ai-native or gen2`);
+  const toolSet = resolveResidentToolSet(rawToolSet === '' ? undefined : rawToolSet, env);
   const common = {
     kind: 'agent' as const,
     model: model!,
+    ...(toolSet === undefined ? {} : { toolSet }),
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
@@ -535,7 +558,11 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     model: config.model,
     endpointHost: new URL(config.client.url).host,
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-    promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
+    promptVersion:
+      config.toolSet === AI_NATIVE_TOOL_SET
+        ? RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE
+        : RESIDENT_AGENT_PROMPT_VERSION,
+    ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
     townReference: config.townReference === false ? 'off' : 'on',
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
@@ -594,6 +621,7 @@ export function createResidentDriver(
       directory: input.directory,
       ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
       ...(config.memory === undefined ? {} : { memory: config.memory }),
+      ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
       ...task,
     });
   if (config.kind === 'agent')
@@ -605,6 +633,7 @@ export function createResidentDriver(
       ...ports,
       model: config.model,
       directory: input.directory,
+      ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
       ...(config.townReference === false ? { townReference: false } : {}),
       ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
       ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),

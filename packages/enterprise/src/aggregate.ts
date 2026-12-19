@@ -21,10 +21,13 @@ import {
 import { assertValidEnterprisePolicy, type EnterprisePolicy } from './policy';
 import {
   assertEnterpriseProductionLine,
+  assertValidEnterpriseOperatingPolicy,
   assertValidEnterpriseState,
   isEnterpriseOperational,
   isStateOwnedEnterprise,
+  normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
+  type EnterpriseOperatingPolicy,
   type EnterpriseOwnership,
   type EnterpriseProductionLine,
   type EnterpriseState,
@@ -61,6 +64,12 @@ export type EnterpriseDomainEvent =
   | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
+      readonly authority?: EnterpriseManagementAuthority;
+    }
+  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy. */
+  | {
+      readonly type: 'EnterpriseOperatingPolicyUpdated';
+      readonly policy: EnterpriseOperatingPolicy;
       readonly authority?: EnterpriseManagementAuthority;
     }
   /** factory-lines-v1: the firm adopts another production line (recipe or product definition). */
@@ -218,6 +227,42 @@ export function decideSetProductionLine(input: {
   return accepted({
     type: 'EnterpriseProductionLineSet',
     recipeId: input.recipeId,
+    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
+  });
+}
+
+/**
+ * enterprise-policy-v1: the owner or manager sets the firm's declarative operating policy
+ * (retail prices, target shelves/stock, max buy prices, cash reserve, auto-restock toggle).
+ */
+export function decideSetEnterpriseOperatingPolicy(input: {
+  readonly enterprise: EnterpriseState;
+  readonly actorAgentId: AgentId;
+  readonly policy: EnterpriseOperatingPolicy;
+  readonly authorize?: ControlAuthorizationPort;
+}): EnterpriseDecision {
+  const enterprise = normalizeAndValidate(input.enterprise);
+  if (!isEnterpriseOperational(enterprise)) return rejected('enterprise is bankrupt or closed');
+  const authority = enterpriseManagementAuthority(
+    enterprise,
+    input.actorAgentId,
+    'trade',
+    input.authorize,
+  );
+  if (!authority)
+    return rejected(
+      enterpriseRequiresManagement(enterprise)
+        ? 'enterprise-management-authority-required'
+        : 'only the enterprise owner may update its operating policy',
+    );
+  try {
+    assertValidEnterpriseOperatingPolicy(input.policy);
+  } catch (error) {
+    return rejected(error instanceof Error ? error.message : 'invalid-enterprise-operating-policy');
+  }
+  return accepted({
+    type: 'EnterpriseOperatingPolicyUpdated',
+    policy: normalizeEnterpriseOperatingPolicy(input.policy),
     ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
 }
@@ -687,6 +732,12 @@ export function applyEnterpriseDomainEvent(
       if (typeof event.recipeId !== 'string' || event.recipeId === '')
         throw Error('invalid-production-line');
       return normalizeEnterpriseState({ ...current, productionRecipeId: event.recipeId });
+    case 'EnterpriseOperatingPolicyUpdated':
+      assertValidEnterpriseOperatingPolicy(event.policy);
+      return normalizeEnterpriseState({
+        ...current,
+        operatingPolicy: normalizeEnterpriseOperatingPolicy(event.policy),
+      });
     case 'EnterpriseProductionLineAdded': {
       assertEnterpriseProductionLine(event.line);
       if (event.line.createdBy !== current.ownerAgentId && !enterpriseRequiresManagement(current))

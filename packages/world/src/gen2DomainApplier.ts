@@ -13,6 +13,7 @@ import { applyOnlineTradeEvent } from './onlineTrade';
 import { applyStateOwnedProjectionEvent } from './stateOwned';
 import { applyPublicOfficeAppointedProjection } from './publicAppointments';
 import { applyMarketDayEvent } from './marketCalendar';
+import { applyEnterprisePolicyEvent } from './handlers/enterprise';
 
 registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
@@ -21,3 +22,4 @@ registerWorldEventApplier(applyOnlineTradeEvent);
 registerWorldEventApplier(applyStateOwnedProjectionEvent);
 registerWorldEventApplier(applyPublicOfficeAppointedProjection);
 registerWorldEventApplier(applyMarketDayEvent);
+registerWorldEventApplier(applyEnterprisePolicyEvent);

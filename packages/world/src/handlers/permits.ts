@@ -34,10 +34,30 @@ import {
   type LandUseClass,
   type PermitParcelFacts,
 } from '@aivilization/premises';
-import type { WorldProjection } from '../projection';
+import {
+  type ExternalTradePolicy,
+  type ExternalTradePolicyV2,
+  type OutsidePortV3Terms,
+  type PortDepthUsage,
+} from '@aivilization/economy';
+import type { ControlAuthorizationPort } from '@aivilization/authority';
+import {
+  asAgentId,
+  asCommandId,
+  asCommandIdempotencyKey,
+  asSimulationId,
+  createEventEnvelope,
+} from '@aivilization/sim-core';
+import { applyWorldEvent, type WorldProjection } from '../projection';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { builtStockLedgerOf } from './builtStock';
-import { resolveConstructionMaterials } from '../useSpace';
+import { nominalConstructionMaterials, resolveConstructionMaterials } from '../useSpace';
+import { planMarketProcurement, type ProcurementAllocation } from '../procurement';
+import { residentCommerceEvent } from '../residentCommerce';
+import { handleAgentTradePortCommand } from './outsidePort';
+import { handleAgentImportCommodityCommand } from './externalTrade';
+import type { WorldEvent } from '../events';
+import type { ConstructionStartedPayload, TurnkeyConstructionSummary } from '../w3PropertyEvents';
 import { readW3CityProjection } from './districts';
 import {
   balancedTransaction,
@@ -409,4 +429,408 @@ export function handleConstructionComplete(input: {
       waste: constructionLedger.wasteByCommodity,
     },
   );
+}
+
+// --- Circuit B: `turnkey-construction-v1` (Victoria-3 auto-procurement + build start) --------
+
+export const DEFAULT_MIN_FLOOR_AREA_SQM = 40;
+
+export type TurnkeyConstructionResult =
+  | {
+      readonly accepted: true;
+      readonly events: readonly WorldEvent[];
+      readonly constructionFact: {
+        readonly type: 'ConstructionStarted';
+        readonly payload: ConstructionStartedPayload;
+      };
+      readonly allocations: readonly ProcurementAllocation[];
+      readonly turnkey: TurnkeyConstructionSummary;
+      readonly nextPortUsage: PortDepthUsage;
+      readonly data: {
+        readonly processId: string;
+        readonly buildingId: string;
+        readonly materials: Readonly<Record<string, number>>;
+        readonly localSpendCents: number;
+        readonly importSpendCents: number;
+        readonly totalSpendCents: number;
+      };
+    }
+  | {
+      readonly accepted: false;
+      readonly reason: string;
+      readonly detail?: Readonly<Record<string, unknown>>;
+    };
+
+/**
+ * Victoria-3 turnkey construction start: validates parcel right, flexible area (`minFloorAreaSqm`
+ * default 40㎡, compatible with legacy 100㎡ defaults) and development permit, deducts materials
+ * already held by `materialsOwnerId`, plans atomic procurement (local active counters first, then
+ * outside port), and emits `ResidentCommerceCommitted` + `PortTradeSettledV3` /
+ * `ExternalTradeExecuted` + `ConstructionStarted` (with optional `turnkey` summary).
+ *
+ * Refuses atomically with zero events if supply is short, budget is exceeded, or cash is short.
+ */
+export function handleTurnkeyConstructionStart(input: {
+  readonly projection: WorldProjection;
+  readonly law: BuiltStockLaw;
+  readonly permitTerms?: DevelopmentPermitTerms;
+  readonly permitId?: string;
+  readonly processId: string;
+  readonly parcelId: string;
+  readonly buildingId: string;
+  readonly builderId: string;
+  readonly principalId?: string;
+  readonly materialsOwnerId?: string;
+  readonly serviceOrderId?: string;
+  readonly specId: string;
+  readonly useSpace?: UseSpaceConfig;
+  readonly equipmentIds?: readonly string[];
+  readonly floors: readonly BuiltFloor[];
+  /** Flexible minimum floor area override (defaults to 40㎡). */
+  readonly minFloorAreaSqm?: number;
+  /** Maximum cash spend allowed for procuring missing materials (cents). */
+  readonly maxBudgetCents: number;
+  /** Prefer local active non-insider counters before falling back to outside port (default true). */
+  readonly preferLocal?: boolean;
+  readonly portTerms?: OutsidePortV3Terms;
+  readonly portSeed?: string;
+  readonly portUsage?: PortDepthUsage;
+  readonly externalTradePolicy?: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly enterpriseAuthorization?: ControlAuthorizationPort;
+  readonly memberCollectives?: readonly string[];
+  readonly laborTier: string;
+  readonly laborMs: number;
+  readonly durationMs: number;
+  readonly at: number;
+  readonly nextSequence: number;
+  readonly simulationId: string;
+  readonly requestId: string;
+}): TurnkeyConstructionResult {
+  const { projection } = input;
+  const state = w3PropertyStateOf(projection);
+  if (state.construction?.open[input.processId] !== undefined)
+    return { accepted: false, reason: 'construction:duplicate-process' };
+  if (state.construction?.completed[input.processId] !== undefined)
+    return { accepted: false, reason: 'construction:duplicate-process' };
+  const principalId = input.principalId ?? input.builderId;
+  const holder = parcelRightHolder(propertyRegistryOf(projection), input.parcelId, 'use-right');
+  if (holder === undefined) return { accepted: false, reason: 'construction:parcel-not-held' };
+  if (holder !== principalId) return { accepted: false, reason: 'construction:builder-not-holder' };
+  const spec = input.law.specs.find((entry) => entry.specId === input.specId);
+  if (spec === undefined) return { accepted: false, reason: 'construction:unknown-spec' };
+  if (!Array.isArray(input.floors) || input.floors.length === 0)
+    return { accepted: false, reason: 'construction:floors' };
+  const area = totalArea(input.floors);
+  const minArea = input.minFloorAreaSqm ?? DEFAULT_MIN_FLOOR_AREA_SQM;
+  if (!(area > 0) || !Number.isFinite(area))
+    return { accepted: false, reason: 'construction:floors' };
+  if (area + 1e-9 < minArea)
+    return {
+      accepted: false,
+      reason: 'construction:area-below-minimum',
+      detail: { areaSqm: area, minFloorAreaSqm: minArea },
+    };
+  if (input.floors.length > spec.maxFloors)
+    return { accepted: false, reason: 'construction:floors-above-spec' };
+  if (input.floors.some((floor: BuiltFloor) => floor.areaM2 > spec.maxFloorAreaM2))
+    return { accepted: false, reason: 'construction:floor-area-above-spec' };
+  if (!Number.isSafeInteger(input.durationMs) || input.durationMs <= 0)
+    return { accepted: false, reason: 'construction:duration' };
+  if (!Number.isSafeInteger(input.laborMs) || input.laborMs <= 0)
+    return { accepted: false, reason: 'construction:labor' };
+  if (builtStockLedgerOf(projection)?.buildings[input.buildingId] !== undefined)
+    return { accepted: false, reason: 'construction:building-exists' };
+  if (input.permitTerms !== undefined) {
+    const permit = input.permitId === undefined ? undefined : state.permits?.[input.permitId];
+    const covered = permitCovers(permit, {
+      parcelId: input.parcelId,
+      applicantId: principalId,
+      floorAreaSqm: area,
+      at: input.at,
+      ...(input.permitTerms.permitValidityMs === undefined
+        ? {}
+        : { validityMs: input.permitTerms.permitValidityMs }),
+    });
+    if (!covered) return { accepted: false, reason: 'construction:permit-required' };
+    if (
+      input.permitId !== undefined &&
+      state.construction?.usedPermits?.[input.permitId] !== undefined
+    )
+      return { accepted: false, reason: 'construction:permit-already-used' };
+  }
+  if (!Number.isFinite(input.maxBudgetCents) || input.maxBudgetCents < 0)
+    return { accepted: false, reason: 'construction:invalid-budget' };
+
+  const materialsOwnerId = input.materialsOwnerId ?? input.builderId;
+  const ownerEnterprise = projection.enterprises[materialsOwnerId];
+  const ownerAgent = projection.agents[materialsOwnerId];
+  if (ownerEnterprise === undefined && ownerAgent === undefined)
+    return { accepted: false, reason: 'construction:unknown-materials-owner' };
+  const buyerKind = ownerEnterprise !== undefined ? 'enterprise' : 'agent';
+  const availableCashCents = Math.floor(
+    Math.max(0, ownerEnterprise?.balance ?? ownerAgent?.balance ?? 0),
+  );
+  const ownerInventory = ownerEnterprise?.inventory ?? ownerAgent?.inventory ?? {};
+
+  const neededMaterials = nominalConstructionMaterials({
+    spec,
+    floorAreaSqm: area,
+    ...(input.useSpace === undefined ? {} : { useSpace: input.useSpace }),
+  });
+  const roundQty = (value: number) => Math.round(value * 1e6) / 1e6;
+  const ownUsedMaterials: Record<string, number> = {};
+  const shortfall: Record<string, number> = {};
+  for (const [commodity, required] of Object.entries(neededMaterials).sort(([a], [b]) =>
+    a.localeCompare(b, 'en'),
+  )) {
+    if (required <= 1e-9) continue;
+    const held = Math.max(0, ownerInventory[commodity] ?? 0);
+    const used = roundQty(Math.min(required, held));
+    const missing = roundQty(Math.max(0, required - used));
+    if (used > 1e-9) ownUsedMaterials[commodity] = used;
+    if (missing > 1e-9) shortfall[commodity] = missing;
+  }
+
+  const effectiveMaxTotalCents = Math.min(Math.floor(input.maxBudgetCents), availableCashCents);
+  const plan = planMarketProcurement({
+    projection,
+    buyerId: materialsOwnerId,
+    buyerKind,
+    actorAgentId: input.builderId,
+    ...(input.memberCollectives === undefined
+      ? {}
+      : { memberCollectives: input.memberCollectives }),
+    needs: shortfall,
+    preferLocal: input.preferLocal ?? true,
+    maxTotalCents: effectiveMaxTotalCents,
+    ...(input.portTerms === undefined ? {} : { portTerms: input.portTerms }),
+    ...(input.portSeed === undefined ? {} : { portSeed: input.portSeed }),
+    ...(input.portUsage === undefined ? {} : { portUsage: input.portUsage }),
+    ...(input.externalTradePolicy === undefined
+      ? {}
+      : { externalTradePolicy: input.externalTradePolicy }),
+    at: input.at,
+  });
+
+  if (!plan.ok) {
+    const overBudget = plan.reason === 'budget-exceeded';
+    const insufficientCash =
+      overBudget &&
+      plan.requiredCents !== undefined &&
+      plan.requiredCents <= Math.floor(input.maxBudgetCents) &&
+      plan.requiredCents > availableCashCents;
+    return {
+      accepted: false,
+      reason: insufficientCash
+        ? 'construction:turnkey-insufficient-cash'
+        : overBudget
+          ? 'construction:turnkey-over-budget'
+          : `construction:turnkey-${plan.reason}`,
+      detail: {
+        neededMaterials,
+        ownUsedMaterials,
+        shortfall,
+        maxBudgetCents: Math.floor(input.maxBudgetCents),
+        availableCashCents,
+        ...(plan.requiredCents === undefined ? {} : { requiredCents: plan.requiredCents }),
+        ...(plan.observedUnitPriceCents === undefined
+          ? {}
+          : { observedUnitPriceCents: plan.observedUnitPriceCents }),
+        shortByCommodity: plan.shortByCommodity,
+      },
+    };
+  }
+
+  // Dry-run every procurement event against a working copy of the projection before returning.
+  let working = projection;
+  let seq = input.nextSequence;
+  let workingUsage: PortDepthUsage = { ...(input.portUsage ?? {}) };
+  const events: WorldEvent[] = [];
+
+  for (let index = 0; index < plan.allocations.length; index += 1) {
+    const allocation = plan.allocations[index]!;
+    if (allocation.source === 'local-counter') {
+      const committed = residentCommerceEvent({
+        projection: working,
+        actorId: input.builderId,
+        command: {
+          type: 'orders.buy-now',
+          id: `${input.processId}:turnkey-local:${index}`,
+          offerId: allocation.offerId,
+          offerRevision: allocation.offerRevision,
+          quantity: allocation.quantity,
+          ...(buyerKind === 'enterprise' ? { asEnterpriseId: materialsOwnerId } : {}),
+        },
+        requestId: `${input.requestId}:local:${index}`,
+        simulationId: input.simulationId,
+        nextSequence: seq,
+        ...(input.enterpriseAuthorization === undefined
+          ? {}
+          : { enterpriseAuthorization: input.enterpriseAuthorization }),
+        ...(input.memberCollectives === undefined
+          ? {}
+          : { memberCollectives: () => input.memberCollectives! }),
+        inTownCounterErrand: true,
+      });
+      if (!committed.accepted) {
+        return {
+          accepted: false,
+          reason: `construction:turnkey-local-refused:${committed.reason}`,
+          detail: { allocation },
+        };
+      }
+      for (const event of committed.events) {
+        working = applyWorldEvent(working, event);
+        events.push(event);
+        seq += 1;
+      }
+      continue;
+    }
+
+    if (allocation.mode === 'port-v3') {
+      if (input.portTerms === undefined)
+        return { accepted: false, reason: 'construction:turnkey-port-terms-missing' };
+      const portResult = handleAgentTradePortCommand({
+        command: {
+          id: `${input.requestId}:port:${index}`,
+          simulationId: input.simulationId,
+          issuedAt: input.at,
+          actorId: input.builderId,
+          payload: {
+            commodity: allocation.commodity,
+            direction: 'import',
+            quantity: allocation.quantity,
+            ...(buyerKind === 'enterprise' ? { asEnterpriseId: materialsOwnerId } : {}),
+          },
+        },
+        projection: working,
+        nextSequence: seq,
+        terms: input.portTerms,
+        seed: input.portSeed ?? '',
+        usage: workingUsage,
+        ...(input.enterpriseAuthorization === undefined
+          ? {}
+          : { authorize: input.enterpriseAuthorization }),
+      });
+      if (portResult.status !== 'accepted') {
+        return {
+          accepted: false,
+          reason: `construction:turnkey-port-refused:${portResult.reason}`,
+          detail: { allocation, remaining: portResult.remaining },
+        };
+      }
+      const event = portResult.event as unknown as WorldEvent;
+      working = applyWorldEvent(working, event);
+      events.push(event);
+      workingUsage = portResult.usage;
+      seq += 1;
+      continue;
+    }
+
+    const extPolicy = working.townSafeguards?.policy.externalTrade ?? input.externalTradePolicy;
+    if (extPolicy === undefined)
+      return { accepted: false, reason: 'construction:turnkey-external-policy-missing' };
+    const extEvents = handleAgentImportCommodityCommand({
+      command: {
+        id: asCommandId(`${input.requestId}:ext:${index}`),
+        simulationId: asSimulationId(input.simulationId),
+        type: 'AgentImportCommodity',
+        issuedAt: input.at,
+        actorId: asAgentId(input.builderId),
+        idempotencyKey: asCommandIdempotencyKey(`${input.requestId}:ext:${index}`),
+        source: 'agent-runtime',
+        payload: {
+          commodityName: allocation.commodity,
+          quantity: allocation.quantity,
+          ...(buyerKind === 'enterprise' ? { asEnterpriseId: materialsOwnerId } : {}),
+        },
+      },
+      projection: working,
+      policy: extPolicy,
+      ...(input.enterpriseAuthorization === undefined
+        ? {}
+        : { enterpriseAuthorization: input.enterpriseAuthorization }),
+      nextSequence: seq,
+    });
+    const tradeEvent = extEvents.find((event) => event.type === 'ExternalTradeExecuted');
+    if (tradeEvent === undefined) {
+      const rejected = extEvents.find((event) => event.type === 'ActionRejected');
+      const reason = rejected?.type === 'ActionRejected' ? rejected.payload.reason : 'unknown';
+      return {
+        accepted: false,
+        reason: `construction:turnkey-import-refused:${reason}`,
+        detail: { allocation },
+      };
+    }
+    working = applyWorldEvent(working, tradeEvent);
+    events.push(tradeEvent);
+    seq += 1;
+  }
+
+  // Start construction using the exact existing handler on the post-procurement projection.
+  const started = handleConstructionStart({
+    projection: working,
+    law: input.law,
+    ...(input.permitTerms === undefined ? {} : { permitTerms: input.permitTerms }),
+    ...(input.permitId === undefined ? {} : { permitId: input.permitId }),
+    processId: input.processId,
+    parcelId: input.parcelId,
+    buildingId: input.buildingId,
+    builderId: input.builderId,
+    ...(input.principalId === undefined ? {} : { principalId: input.principalId }),
+    ...(input.materialsOwnerId === undefined ? {} : { materialsOwnerId: input.materialsOwnerId }),
+    ...(input.serviceOrderId === undefined ? {} : { serviceOrderId: input.serviceOrderId }),
+    specId: input.specId,
+    ...(input.useSpace === undefined ? {} : { useSpace: input.useSpace }),
+    ...(input.equipmentIds === undefined ? {} : { equipmentIds: input.equipmentIds }),
+    floors: input.floors,
+    laborTier: input.laborTier,
+    laborMs: input.laborMs,
+    durationMs: input.durationMs,
+    at: input.at,
+  });
+  if (!started.accepted) {
+    return { accepted: false, reason: started.reason };
+  }
+  const baseFact = started.facts.find((fact) => fact.type === 'ConstructionStarted');
+  if (baseFact === undefined) {
+    return { accepted: false, reason: 'construction:start-fact-missing' };
+  }
+  const turnkey: TurnkeyConstructionSummary = {
+    maxBudgetCents: Math.floor(input.maxBudgetCents),
+    localSpendCents: plan.localSpendCents,
+    importSpendCents: plan.importSpendCents,
+    ownUsedMaterials,
+  };
+  const constructionPayload: ConstructionStartedPayload = {
+    ...(baseFact.payload as ConstructionStartedPayload),
+    turnkey,
+  };
+  const constructionEvent = createEventEnvelope({
+    id: `${input.requestId}:construction-start`,
+    simulationId: input.simulationId,
+    commandId: input.requestId,
+    type: 'ConstructionStarted',
+    occurredAt: input.at,
+    sequence: seq,
+    payload: constructionPayload,
+  }) as unknown as WorldEvent;
+  events.push(constructionEvent);
+
+  return {
+    accepted: true,
+    events,
+    constructionFact: { type: 'ConstructionStarted', payload: constructionPayload },
+    allocations: plan.allocations,
+    turnkey,
+    nextPortUsage: workingUsage,
+    data: {
+      processId: input.processId,
+      buildingId: input.buildingId,
+      materials: constructionPayload.materials,
+      localSpendCents: plan.localSpendCents,
+      importSpendCents: plan.importSpendCents,
+      totalSpendCents: plan.totalSpendCents,
+    },
+  };
 }

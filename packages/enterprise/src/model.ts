@@ -52,6 +52,41 @@ export type EnterpriseJobPosting = {
   readonly openSlots: number;
 };
 
+export const ENTERPRISE_OPERATING_POLICY_VERSION = 'enterprise-policy-v1' as const;
+
+/**
+ * Declarative per-SKU operating targets for an enterprise (`enterprise-policy-v1`).
+ * Monetary fields are integer cents; quantities are display units.
+ */
+export type EnterpriseSkuPolicy = {
+  readonly commodity: string;
+  /** Target retail unit price in cents (clamped to regulated band for state-owned firms). */
+  readonly retailPriceCents?: number;
+  /** Desired active counter shelf stock; engine tops up from enterprise inventory automatically. */
+  readonly targetShelf?: number;
+  /** Desired total stock across warehouse + active counter shelf; deficit triggers procurement. */
+  readonly targetStock?: number;
+  /** Maximum acceptable unit purchase price in cents when auto-restocking. */
+  readonly maxBuyPriceCents?: number;
+};
+
+/**
+ * Declarative operating policy (`enterprise-policy-v1`) enabling engine-driven auto-restock
+ * and counter upkeep without manual per-item handle clicks. Optional on legacy snapshots;
+ * absent means automatic restocking is disabled.
+ */
+export type EnterpriseOperatingPolicy = {
+  readonly version: typeof ENTERPRISE_OPERATING_POLICY_VERSION;
+  readonly updatedAt: number;
+  readonly updatedBy: AgentId;
+  /** Minimum cash floor (cents) preserved when auto-restocking so payroll is protected. */
+  readonly cashReserveCents: number;
+  readonly autoRestock: boolean;
+  /** Prefer local active non-insider counters before falling back to outside port. */
+  readonly preferLocal: boolean;
+  readonly skus: Readonly<Record<string, EnterpriseSkuPolicy>>;
+};
+
 /**
  * Enterprise is the aggregate root for business-owned money, inventory,
  * employment, ownership and lifecycle state. Agent physiology and household
@@ -123,6 +158,8 @@ export type EnterpriseState = {
   readonly productionLines?: readonly EnterpriseProductionLine[];
   /** Ownership class; absent on legacy snapshots and private firms (defaults to `'private'`). */
   readonly ownership?: EnterpriseOwnership;
+  /** Declarative pricing & restock policy (`enterprise-policy-v1`); absent on legacy snapshots. */
+  readonly operatingPolicy?: EnterpriseOperatingPolicy;
 };
 
 export function isStateOwnedEnterprise(state: Pick<EnterpriseState, 'ownership'>): boolean {
@@ -163,7 +200,83 @@ export function normalizeEnterpriseState(state: EnterpriseState): EnterpriseStat
             ...(line.parameters === undefined ? {} : { parameters: { ...line.parameters } }),
           })),
         }),
+    ...(state.operatingPolicy === undefined
+      ? {}
+      : { operatingPolicy: normalizeEnterpriseOperatingPolicy(state.operatingPolicy) }),
   };
+}
+
+/** Deterministic copy of `EnterpriseOperatingPolicy` with SKU keys sorted. */
+export function normalizeEnterpriseOperatingPolicy(
+  policy: EnterpriseOperatingPolicy,
+): EnterpriseOperatingPolicy {
+  const skus = Object.fromEntries(
+    Object.entries(policy.skus)
+      .sort(([left], [right]) => left.localeCompare(right, 'en'))
+      .map(([key, sku]) => [
+        key,
+        {
+          commodity: sku.commodity,
+          ...(sku.retailPriceCents === undefined ? {} : { retailPriceCents: sku.retailPriceCents }),
+          ...(sku.targetShelf === undefined ? {} : { targetShelf: sku.targetShelf }),
+          ...(sku.targetStock === undefined ? {} : { targetStock: sku.targetStock }),
+          ...(sku.maxBuyPriceCents === undefined ? {} : { maxBuyPriceCents: sku.maxBuyPriceCents }),
+        } satisfies EnterpriseSkuPolicy,
+      ]),
+  );
+  return {
+    version: policy.version,
+    updatedAt: policy.updatedAt,
+    updatedBy: policy.updatedBy,
+    cashReserveCents: policy.cashReserveCents,
+    autoRestock: policy.autoRestock,
+    preferLocal: policy.preferLocal,
+    skus,
+  };
+}
+
+/** Throws `invalid-enterprise-operating-policy:<detail>`. */
+export function assertValidEnterpriseOperatingPolicy(policy: EnterpriseOperatingPolicy): void {
+  if (policy === null || typeof policy !== 'object' || Array.isArray(policy))
+    throw new Error('invalid-enterprise-operating-policy:shape');
+  if (policy.version !== ENTERPRISE_OPERATING_POLICY_VERSION)
+    throw new Error('invalid-enterprise-operating-policy:version');
+  if (!Number.isSafeInteger(policy.updatedAt) || policy.updatedAt < 0)
+    throw new Error('invalid-enterprise-operating-policy:updated-at');
+  if (typeof policy.updatedBy !== 'string' || policy.updatedBy.trim().length === 0)
+    throw new Error('invalid-enterprise-operating-policy:updated-by');
+  if (!Number.isSafeInteger(policy.cashReserveCents) || policy.cashReserveCents < 0)
+    throw new Error('invalid-enterprise-operating-policy:cash-reserve');
+  if (typeof policy.autoRestock !== 'boolean')
+    throw new Error('invalid-enterprise-operating-policy:auto-restock');
+  if (typeof policy.preferLocal !== 'boolean')
+    throw new Error('invalid-enterprise-operating-policy:prefer-local');
+  if (policy.skus === null || typeof policy.skus !== 'object' || Array.isArray(policy.skus))
+    throw new Error('invalid-enterprise-operating-policy:skus');
+  for (const [key, sku] of Object.entries(policy.skus)) {
+    if (key.trim().length === 0 || sku === null || typeof sku !== 'object' || Array.isArray(sku))
+      throw new Error(`invalid-enterprise-operating-policy:sku:${key}`);
+    if (
+      typeof sku.commodity !== 'string' ||
+      sku.commodity.trim() !== sku.commodity ||
+      sku.commodity !== key
+    )
+      throw new Error(`invalid-enterprise-operating-policy:sku-commodity:${key}`);
+    if (
+      sku.retailPriceCents !== undefined &&
+      (!Number.isSafeInteger(sku.retailPriceCents) || sku.retailPriceCents < 1)
+    )
+      throw new Error(`invalid-enterprise-operating-policy:retail-price:${key}`);
+    if (sku.targetShelf !== undefined && (!Number.isFinite(sku.targetShelf) || sku.targetShelf < 0))
+      throw new Error(`invalid-enterprise-operating-policy:target-shelf:${key}`);
+    if (sku.targetStock !== undefined && (!Number.isFinite(sku.targetStock) || sku.targetStock < 0))
+      throw new Error(`invalid-enterprise-operating-policy:target-stock:${key}`);
+    if (
+      sku.maxBuyPriceCents !== undefined &&
+      (!Number.isSafeInteger(sku.maxBuyPriceCents) || sku.maxBuyPriceCents < 1)
+    )
+      throw new Error(`invalid-enterprise-operating-policy:max-buy-price:${key}`);
+  }
 }
 
 const lineName = (value: unknown): value is string =>
@@ -265,6 +378,9 @@ export function assertValidEnterpriseState(state: EnterpriseState): void {
     state.ownership !== 'state-owned'
   ) {
     throw new Error('enterprise ownership must be private or state-owned');
+  }
+  if (state.operatingPolicy !== undefined) {
+    assertValidEnterpriseOperatingPolicy(state.operatingPolicy);
   }
   normalizeOwnershipShares(state.ownershipShares ?? { [state.ownerAgentId]: 1 });
 }

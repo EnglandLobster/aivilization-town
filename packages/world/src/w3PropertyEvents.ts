@@ -144,6 +144,15 @@ export type ConstructionStartedPayload = {
   readonly laborMs: number;
   readonly durationMs: number;
   readonly at: number;
+  /** `turnkey-construction-v1`: summary when materials were procured atomically at start. */
+  readonly turnkey?: TurnkeyConstructionSummary;
+};
+
+export type TurnkeyConstructionSummary = {
+  readonly maxBudgetCents: number;
+  readonly localSpendCents: number;
+  readonly importSpendCents: number;
+  readonly ownUsedMaterials: Readonly<Record<string, number>>;
 };
 
 /**

@@ -2,11 +2,19 @@ import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import {
+  assertValidEnterpriseOperatingPolicy,
+  decideSetEnterpriseOperatingPolicy,
   enterpriseRequiresManagement,
   hasProtectedEarnedLabor,
   isStateOwnedEnterprise,
+  normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
+  type EnterpriseOperatingPolicy,
+  type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import { readStateOwnedState } from '../stateOwned';
+import { cowSet } from '../projectionDraft';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
   applyEnterpriseDomainEvent,
@@ -848,4 +856,195 @@ export function handleAgentCloseEnterpriseCommand(input: {
       sourceEventOffsets: taxed ? [0, 1] : [0],
     }),
   ];
+}
+
+// --- Circuit A: `enterprise-policy-v1` declarative operating policy & alerts -----------------
+
+export type EnterpriseAutoRestockAlertReason =
+  | 'supplier-short'
+  | 'price-above-cap'
+  | 'cash-reserve'
+  | 'port-quota-exhausted'
+  | 'price-band-clamped';
+
+export type EnterpriseOperatingPolicyUpdatedPayload = {
+  readonly enterpriseId: string;
+  readonly policy: EnterpriseOperatingPolicy;
+  readonly previousPolicy?: EnterpriseOperatingPolicy;
+  readonly actorId: string;
+  readonly at: number;
+  readonly clampedSkus?: readonly string[];
+};
+
+export type EnterpriseAutoRestockAlertedPayload = {
+  readonly enterpriseId: string;
+  readonly commodity: string;
+  readonly reason: EnterpriseAutoRestockAlertReason;
+  readonly neededQty: number;
+  readonly observedUnitPriceCents?: number;
+  readonly maxBuyPriceCents?: number;
+  readonly availableCashCents: number;
+  readonly cashReserveCents: number;
+  readonly dayIndex: number;
+  readonly at: number;
+};
+
+type WorldProjectionWithRestockAlerts = WorldProjection & {
+  readonly enterpriseRestockAlerts?: Readonly<Record<string, EnterpriseAutoRestockAlertedPayload>>;
+};
+
+export const enterpriseRestockAlertKey = (input: {
+  readonly dayIndex: number;
+  readonly enterpriseId: string;
+  readonly commodity: string;
+  readonly reason: EnterpriseAutoRestockAlertReason;
+}): string =>
+  `auto-restock-alert:${input.dayIndex}:${input.enterpriseId}:${input.commodity}:${input.reason}`;
+
+/** Read committed deduplicated auto-restock alerts from the world sidecar. */
+export function readEnterpriseRestockAlerts(
+  projection: WorldProjection,
+): Readonly<Record<string, EnterpriseAutoRestockAlertedPayload>> {
+  return (projection as WorldProjectionWithRestockAlerts).enterpriseRestockAlerts ?? {};
+}
+
+export type SetEnterpriseOperatingPolicyResult =
+  | {
+      readonly accepted: true;
+      readonly event: WorldEvent;
+      readonly policy: EnterpriseOperatingPolicy;
+      readonly clampedSkus: readonly string[];
+    }
+  | { readonly accepted: false; readonly reason: string };
+
+/**
+ * Pure handler: validates authority and policy shape, clamps regulated retail prices for
+ * state-owned utilities into `[minPrice, maxPrice]`, and returns `EnterpriseOperatingPolicyUpdated`.
+ */
+export function handleSetEnterpriseOperatingPolicyCommand(input: {
+  readonly projection: WorldProjection;
+  readonly enterpriseId: string;
+  readonly actorId: string;
+  readonly policy: EnterpriseOperatingPolicy;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly at: number;
+  readonly authorize?: ControlAuthorizationPort;
+}): SetEnterpriseOperatingPolicyResult {
+  const enterprise = input.projection.enterprises[input.enterpriseId];
+  if (enterprise === undefined) return { accepted: false, reason: 'enterprise is missing' };
+  if (
+    charterSuspendsActor({
+      projection: input.projection,
+      subjectId: enterprise.enterpriseId,
+      actorId: input.actorId,
+      operationId: 'set-operating-policy',
+    })
+  ) {
+    return { accepted: false, reason: 'charter-grant-suspended' };
+  }
+  const clampedSkus: string[] = [];
+  let effectivePolicy = input.policy;
+  try {
+    assertValidEnterpriseOperatingPolicy(input.policy);
+  } catch (error) {
+    return {
+      accepted: false,
+      reason: error instanceof Error ? error.message : 'invalid-enterprise-operating-policy',
+    };
+  }
+  // State-owned utilities enforce governed `[minPrice, maxPrice]` on their regulated commodity.
+  if (isStateOwnedEnterprise(enterprise)) {
+    const soRecord = readStateOwnedState(input.projection)?.enterprises[enterprise.enterpriseId];
+    if (soRecord !== undefined) {
+      const targetSku = input.policy.skus[soRecord.commodity];
+      if (targetSku?.retailPriceCents !== undefined) {
+        const clamped = Math.min(
+          soRecord.maxPrice,
+          Math.max(soRecord.minPrice, targetSku.retailPriceCents),
+        );
+        if (clamped !== targetSku.retailPriceCents) {
+          clampedSkus.push(soRecord.commodity);
+          const skus: Record<string, EnterpriseSkuPolicy> = {
+            ...input.policy.skus,
+            [soRecord.commodity]: { ...targetSku, retailPriceCents: clamped },
+          };
+          effectivePolicy = { ...input.policy, skus };
+        }
+      }
+    }
+  }
+  const normalized = normalizeEnterpriseOperatingPolicy({
+    ...effectivePolicy,
+    updatedAt: input.at,
+    updatedBy: asAgentId(input.actorId),
+  });
+  const decision = decideSetEnterpriseOperatingPolicy({
+    enterprise,
+    actorAgentId: asAgentId(input.actorId),
+    policy: normalized,
+    ...(input.authorize === undefined ? {} : { authorize: input.authorize }),
+  });
+  if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
+  const payload: EnterpriseOperatingPolicyUpdatedPayload = {
+    enterpriseId: enterprise.enterpriseId,
+    policy: normalized,
+    ...(enterprise.operatingPolicy === undefined
+      ? {}
+      : { previousPolicy: enterprise.operatingPolicy }),
+    actorId: input.actorId,
+    at: input.at,
+    ...(clampedSkus.length === 0 ? {} : { clampedSkus }),
+  };
+  const event = createEventEnvelope({
+    id: `${input.requestId}:enterprise-policy`,
+    simulationId: input.simulationId,
+    commandId: input.requestId,
+    type: 'EnterpriseOperatingPolicyUpdated',
+    occurredAt: input.at,
+    sequence: input.nextSequence,
+    payload,
+  }) as unknown as WorldEvent;
+  return { accepted: true, event, policy: normalized, clampedSkus };
+}
+
+/** Sidecar projection applier for `EnterpriseOperatingPolicyUpdated` and `EnterpriseAutoRestockAlerted`. */
+export function applyEnterprisePolicyEvent(
+  projection: WorldProjection,
+  event: WorldEvent,
+): WorldProjection | undefined {
+  const kind = (event as { readonly type: string }).type;
+  if (kind === 'EnterpriseOperatingPolicyUpdated') {
+    const p = (event as unknown as { readonly payload: EnterpriseOperatingPolicyUpdatedPayload })
+      .payload;
+    const enterprise = projection.enterprises[p.enterpriseId];
+    if (enterprise === undefined)
+      throw new Error(`enterprise-policy-unknown-enterprise:${p.enterpriseId}`);
+    const nextEnterprise = applyEnterpriseDomainEvent(enterprise, {
+      type: 'EnterpriseOperatingPolicyUpdated',
+      policy: p.policy,
+    });
+    return {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
+    };
+  }
+  if (kind === 'EnterpriseAutoRestockAlerted') {
+    const p = (event as unknown as { readonly payload: EnterpriseAutoRestockAlertedPayload })
+      .payload;
+    const existing = readEnterpriseRestockAlerts(projection);
+    const key = enterpriseRestockAlertKey(p);
+    // Keep alerts bounded to the last 7 town days while deduplicating same day/firm/good/reason.
+    const nextAlerts: Record<string, EnterpriseAutoRestockAlertedPayload> = {};
+    for (const [k, v] of Object.entries(existing)) {
+      if (v.dayIndex > p.dayIndex - 7) nextAlerts[k] = v;
+    }
+    nextAlerts[key] = p;
+    return {
+      ...projection,
+      enterpriseRestockAlerts: nextAlerts,
+    } as WorldProjectionWithRestockAlerts;
+  }
+  return undefined;
 }

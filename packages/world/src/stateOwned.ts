@@ -21,7 +21,14 @@ import {
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import { applyEnterpriseDomainEvent, isStateOwnedEnterprise } from '@aivilization/enterprise';
+import {
+  applyEnterpriseDomainEvent,
+  ENTERPRISE_OPERATING_POLICY_VERSION,
+  isStateOwnedEnterprise,
+  normalizeEnterpriseOperatingPolicy,
+  type EnterpriseOperatingPolicy,
+  type EnterpriseSkuPolicy,
+} from '@aivilization/enterprise';
 import {
   assertPublicStateOwnedTerms,
   PUBLIC_STATE_OWNED_BOUNDS,
@@ -562,4 +569,83 @@ export function applyStateOwnedProjectionEvent(
       },
     },
   );
+}
+
+/**
+ * Pure helper (`enterprise-policy-v1` + `state-owned-v1`): builds the default declarative
+ * operating policy for a state-owned utility enterprise (e.g. water-works, power-station),
+ * so Line 2 (`manifest.ts` and `restockCadence.ts`) can run state-owned supply continuity through
+ * the exact same auto-restock engine as private firms.
+ */
+export function defaultStateOwnedOperatingPolicy(input: {
+  readonly record: Pick<
+    StateOwnedEnterpriseRecord,
+    'commodity' | 'minPrice' | 'maxPrice' | 'defaultPrice' | 'minShelfTarget'
+  >;
+  readonly actorId: string;
+  readonly at: number;
+  readonly cashReserveCents?: number;
+  readonly preferLocal?: boolean;
+  readonly maxBuyPriceCents?: number;
+  readonly extraSkus?: Readonly<Record<string, EnterpriseSkuPolicy>>;
+}): EnterpriseOperatingPolicy {
+  const { record } = input;
+  const clampedRetail = Math.min(record.maxPrice, Math.max(record.minPrice, record.defaultPrice));
+  const primary: EnterpriseSkuPolicy = {
+    commodity: record.commodity,
+    retailPriceCents: clampedRetail,
+    targetShelf: record.minShelfTarget,
+    targetStock: record.minShelfTarget,
+    ...(input.maxBuyPriceCents === undefined ? {} : { maxBuyPriceCents: input.maxBuyPriceCents }),
+  };
+  return normalizeEnterpriseOperatingPolicy({
+    version: ENTERPRISE_OPERATING_POLICY_VERSION,
+    updatedAt: input.at,
+    updatedBy: asAgentId(input.actorId),
+    cashReserveCents: input.cashReserveCents ?? 0,
+    autoRestock: true,
+    preferLocal: input.preferLocal ?? false,
+    skus: {
+      ...(input.extraSkus ?? {}),
+      [record.commodity]: primary,
+    },
+  });
+}
+
+/**
+ * Pure helper: installs default `EnterpriseOperatingPolicy` on every active state-owned utility
+ * enterprise that does not yet have one (or overwrites when `replace: true`).
+ */
+export function withStateOwnedOperatingPolicies(
+  projection: WorldProjection,
+  at: number,
+  options: { readonly replace?: boolean; readonly cashReserveCents?: number } = {},
+): WorldProjection {
+  const state = readStateOwnedState(projection);
+  if (state === undefined) return projection;
+  let next = projection;
+  for (const [enterpriseId, record] of Object.entries(state.enterprises).sort(([a], [b]) =>
+    a.localeCompare(b, 'en'),
+  )) {
+    const enterprise = next.enterprises[enterpriseId];
+    if (enterprise === undefined || enterprise.status === 'closed') continue;
+    if (enterprise.operatingPolicy !== undefined && options.replace !== true) continue;
+    const policy = defaultStateOwnedOperatingPolicy({
+      record,
+      actorId: enterprise.ownerAgentId,
+      at,
+      ...(options.cashReserveCents === undefined
+        ? {}
+        : { cashReserveCents: options.cashReserveCents }),
+    });
+    const updated = applyEnterpriseDomainEvent(enterprise, {
+      type: 'EnterpriseOperatingPolicyUpdated',
+      policy,
+    });
+    next = {
+      ...next,
+      enterprises: cowSet('enterprises', next.enterprises, enterpriseId, updated),
+    };
+  }
+  return next;
 }

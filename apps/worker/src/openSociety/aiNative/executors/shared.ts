@@ -9,7 +9,14 @@ import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
-import { aiErr, centsToYuan, enrichRefusal, type AiToolResult } from '../selfHeal';
+import {
+  aiErr,
+  centsToYuan,
+  enrichRefusal,
+  formatTownTime,
+  placeNameOf,
+  type AiToolResult,
+} from '../selfHeal';
 
 export type AiNativeDispatchFn = (request: OpenToolRequest) => OpenToolResult;
 
@@ -182,6 +189,16 @@ export type AiNativeHooks = {
     readonly messageIds: readonly string[];
     readonly requestId: string;
   }) => void;
+  /** Contribute personal inventory from a 100% sole owner into their own active enterprise. */
+  readonly onContributeEnterpriseInventory?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly commodity: string;
+    readonly quantity: number;
+    readonly note?: string;
+    readonly requestId: string;
+  }) => AiToolResult;
 };
 
 export type ExecuteAiNativeInput = {
@@ -556,6 +573,119 @@ export function featureCall(
   payload: Readonly<Record<string, unknown>>,
 ): OpenToolResult {
   return call('feature.invoke', { operation, payload: JSON.stringify(payload) });
+}
+
+/** Return a friendly error explaining an in-progress journey when an at-location action runs mid-transit. */
+export function transitRefusalIfMoving(
+  state: OpenSocietyState,
+  actorId: string,
+  dayMs: number,
+  tool: string,
+  actionLabel: string,
+): AiToolResult | undefined {
+  const now = state.world.clock.now;
+  const journey = state.world.transitByAgent?.[actorId];
+  if (journey !== undefined && journey.arrivesAt > now) {
+    const destName = placeNameOf(state, journey.toLocationId);
+    const etaText = formatTownTime(journey.arrivesAt, dayMs);
+    const minsLeft = Math.max(1, Math.ceil((journey.arrivesAt - now) / 60_000));
+    return aiErr(
+      `in-transit-to:${journey.toLocationId}`,
+      `你正在前往 ${destName}（${journey.toLocationId}）的路上，约需 ${minsLeft} 分钟（预计 ${etaText} 到达），尚未到店，暂时无法执行「${actionLabel}」。`,
+      `请先调用 wait({until:"${etaText}"}) 等待抵达（到达时会自动唤醒），然后再试。`,
+      {
+        current: {
+          toLocationId: journey.toLocationId,
+          toLocationName: destName,
+          arrivesAt: journey.arrivesAt,
+          arrivesAtText: etaText,
+          minutesRemaining: minsLeft,
+          tool,
+        },
+      },
+    );
+  }
+  // Immediately after `go()` calls `body.plan`, the body intent is active in `leaving` /
+  // `walking` / `waiting-transit` / `riding` BEFORE `transitByAgent` is created on the next tick.
+  const intent = state.residents[actorId]?.body?.intent;
+  if (
+    intent !== undefined &&
+    intent.status === 'active' &&
+    (intent.stage === 'leaving' ||
+      intent.stage === 'walking' ||
+      intent.stage === 'waiting-transit' ||
+      intent.stage === 'riding')
+  ) {
+    const currentLeg = intent.legs[intent.leg];
+    if (currentLeg !== undefined && currentLeg.kind === 'go') {
+      const destId = currentLeg.to;
+      if (state.world.agents[actorId]?.locationId !== destId) {
+        const destName = placeNameOf(state, destId);
+        return aiErr(
+          `in-transit-to:${destId}`,
+          `你已出发前往 ${destName}（${destId}），当前仍在途中，尚未到达，暂时无法执行「${actionLabel}」。`,
+          `请先调用 wait 等待到达唤醒后，再执行「${actionLabel}」。`,
+          {
+            current: {
+              toLocationId: destId,
+              toLocationName: destName,
+              stage: intent.stage,
+              tool,
+            },
+          },
+        );
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Compute live sellable quantity of a commerce offer (counter shelf vs seller's actual stock). */
+export function liveOfferAvailable(
+  state: OpenSocietyState,
+  offer: NonNullable<OpenSocietyState['world']['residentCommerce']>['offers'][string],
+): number {
+  if (!offer.active) return 0;
+  if (offer.counter === true) return Math.max(0, offer.shelf ?? 0);
+  const sellerStock =
+    offer.sellerAccount?.kind === 'enterprise'
+      ? (state.world.enterprises[offer.sellerAccount.id]?.inventory[offer.commodity] ?? 0)
+      : (state.world.agents[offer.sellerId]?.inventory[offer.commodity] ?? 0);
+  return Math.max(0, Math.min(offer.maxQuantity, Math.floor(sellerStock)));
+}
+
+/** Check whether an actor is the sole 100% owner of an enterprise (no other positive shareholder). */
+export function isSoleEnterpriseOwner(
+  ent: OpenSocietyState['world']['enterprises'][string],
+  actorId: string,
+): boolean {
+  if (ent.ownerAgentId !== actorId) return false;
+  if (ent.ownership === 'state-owned') return false;
+  const shares = ent.ownershipShares;
+  if (shares === undefined) return true;
+  return Object.entries(shares).every(([id, pct]) => id === actorId || !(pct > 0));
+}
+
+/**
+ * When `asEnterpriseId` is omitted and personal inventory is insufficient, return the unique
+ * active enterprise the actor may trade for that holds `>= quantity` of `item` in warehouse stock.
+ */
+export function inferSoleStockedEnterpriseId(
+  state: OpenSocietyState,
+  actorId: string,
+  item: string,
+  quantity: number,
+  mayTrade: (ent: OpenSocietyState['world']['enterprises'][string], actorId: string) => boolean,
+): string | undefined {
+  const personalStock = state.world.agents[actorId]?.inventory[item] ?? 0;
+  if (personalStock >= quantity) return undefined;
+  const stockedFirms = Object.values(state.world.enterprises)
+    .filter((e) => e.status === 'active' && mayTrade(e, actorId) && (e.inventory[item] ?? 0) > 0)
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  if (stockedFirms.length === 1 && (stockedFirms[0]!.inventory[item] ?? 0) >= quantity) {
+    return stockedFirms[0]!.enterpriseId;
+  }
+  return undefined;
 }
 
 export function wrapResult(

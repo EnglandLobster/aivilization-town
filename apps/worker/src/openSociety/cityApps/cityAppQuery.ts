@@ -1,4 +1,5 @@
 import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import { allFollowableSpeech, subjectsFollowedBy } from '../follow/followIndex';
 import { bandCountsOf, filteredReviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
 import type { OpenSocietyState } from '../types';
@@ -166,10 +167,7 @@ function workRows(state: OpenSocietyState, actorId: string, operation: string): 
         name: enterprise.name,
         occupationName: enterprise.occupationName,
         wageOffer: enterprise.jobPosting!.wageOffer,
-        openSlots: Math.max(
-          0,
-          enterprise.jobPosting!.openSlots - enterprise.employeeAgentIds.length,
-        ),
+        openSlots: netOpenJobSlots(enterprise),
         employees: enterprise.employeeAgentIds.length,
       }));
   if (operation === 'employment') {

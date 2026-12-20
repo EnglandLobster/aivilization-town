@@ -24,6 +24,7 @@ import {
   aiErr,
   aiOk,
   centsToYuan,
+  dayLengthOfState,
   enrichRefusal,
   placeNameOf,
   resolveEnterprise,
@@ -34,9 +35,12 @@ import {
 } from '../selfHeal';
 import {
   featureCall,
+  inferSoleStockedEnterpriseId,
+  liveOfferAvailable,
   num,
   readTradeItem,
   str,
+  transitRefusalIfMoving,
   wrapResult,
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
@@ -133,6 +137,25 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
   }
 
   if (commodity !== undefined && quantity !== undefined && amountYuan === undefined) {
+    if (payeeId.startsWith('enterprise:')) {
+      const enterpriseId = payeeId.slice('enterprise:'.length);
+      if (input.hooks?.onContributeEnterpriseInventory !== undefined) {
+        return input.hooks.onContributeEnterpriseInventory({
+          state: input.state,
+          actorId: input.actorId,
+          enterpriseId,
+          commodity,
+          quantity,
+          ...(purpose === undefined ? {} : { note: purpose }),
+          requestId: input.requestId,
+        });
+      }
+      return aiErr(
+        'enterprise-inventory-transfer-unavailable',
+        '当前运行时未接入个人物资补入企业仓通道。',
+        `可先在下次进货时传 asEnterpriseId:"${enterpriseId}" 直接记入企业仓。`,
+      );
+    }
     const res = call('world.give', {
       targetAgentId: payeeId,
       commodityName: commodity,
@@ -310,8 +333,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
               const p = resolvePlace(input.state, place);
               return p.ok ? p.id : place;
             })();
-      const availableOf = (o: (typeof allActive)[number]) =>
-        o.counter === true ? (o.shelf ?? 0) : o.maxQuantity;
+      const availableOf = (o: (typeof allActive)[number]) => liveOfferAvailable(input.state, o);
       const matchingPlace = allActive.filter(
         (o) => o.id === item || placeIdFilter === undefined || o.placeId === placeIdFilter,
       );
@@ -372,6 +394,20 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
         ...(pickupPointId === undefined ? {} : { pickupPointId }),
       });
+      if (
+        !res.ok &&
+        (String(res.error ?? '').includes('counter-buyer-must-be-at') ||
+          String(res.error ?? '').includes('served-on-site:buyer-must-be-at'))
+      ) {
+        const transitErr = transitRefusalIfMoving(
+          input.state,
+          input.actorId,
+          dayLengthOfState(input.state),
+          'trade',
+          `购买 ${best.commodity}`,
+        );
+        if (transitErr !== undefined) return transitErr;
+      }
       const orderStatus =
         res.ok && res.data !== null && typeof res.data === 'object'
           ? (res.data as { readonly status?: string }).status
@@ -421,20 +457,13 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const maxQuantity = Math.max(1, Math.round(quantity));
       let effectiveEnterpriseId = asEnterpriseId;
       if (effectiveEnterpriseId === undefined) {
-        const personalStock = input.state.world.agents[input.actorId]?.inventory[item] ?? 0;
-        if (personalStock < maxQuantity) {
-          const stockedFirms = Object.values(input.state.world.enterprises)
-            .filter(
-              (e) =>
-                e.status === 'active' &&
-                enterpriseMayOperate(e, input.actorId, 'trade') &&
-                (e.inventory[item] ?? 0) > 0,
-            )
-            .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
-          if (stockedFirms.length === 1) {
-            effectiveEnterpriseId = stockedFirms[0]!.enterpriseId;
-          }
-        }
+        effectiveEnterpriseId = inferSoleStockedEnterpriseId(
+          input.state,
+          input.actorId,
+          item,
+          maxQuantity,
+          (e, actor) => enterpriseMayOperate(e, actor, 'trade'),
+        );
       }
       const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
       const entPlace =
@@ -509,15 +538,32 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           '例如 trade({act:"import", item:"大米", quantity:20})。',
         );
       }
-      return wrapResult(
-        'trade',
-        call('world.import', {
-          commodityName: item,
-          quantity,
-          ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
-        }),
-        `口岸进口 ${item} ×${quantity}`,
-      );
+      const impRes = call('world.import', {
+        commodityName: item,
+        quantity,
+        ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
+      });
+      let importNote = `口岸进口 ${item} ×${quantity}`;
+      if (impRes.ok && asEnterpriseId === undefined) {
+        const shortFirm = Object.values(input.state.world.enterprises)
+          .filter(
+            (e) =>
+              e.status === 'active' &&
+              e.ownerAgentId === input.actorId &&
+              e.productionRecipeId !== undefined,
+          )
+          .find((e) => {
+            const recipe = (input.policies.firmRecipes ?? []).find(
+              (r) => r.id === e.productionRecipeId,
+            );
+            const need = recipe?.inputs[item];
+            return need !== undefined && (e.inventory[item] ?? 0) < need;
+          });
+        if (shortFirm !== undefined) {
+          importNote += `（已入个人背包；若要补入自家「${shortFirm.name}」店仓，请调 pay({to:"enterprise:${shortFirm.enterpriseId}", commodity:"${item}", quantity:${quantity}})；下次可直接传 asEnterpriseId:"${shortFirm.enterpriseId}"）`;
+        }
+      }
+      return wrapResult('trade', impRes, importNote);
     }
     case 'export': {
       if (item === undefined) {
@@ -527,14 +573,59 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           '例如 trade({act:"export", item:"水泥", quantity:20})。',
         );
       }
+      const personalStock = input.state.world.agents[input.actorId]?.inventory[item] ?? 0;
+      let effectiveEnterpriseId = asEnterpriseId;
+      if (effectiveEnterpriseId === undefined) {
+        effectiveEnterpriseId = inferSoleStockedEnterpriseId(
+          input.state,
+          input.actorId,
+          item,
+          quantity,
+          (e, actor) => enterpriseMayOperate(e, actor, 'trade'),
+        );
+      }
+      const expRes = call('world.export', {
+        commodityName: item,
+        quantity,
+        ...(effectiveEnterpriseId === undefined ? {} : { asEnterpriseId: effectiveEnterpriseId }),
+      });
+      if (!expRes.ok && asEnterpriseId === undefined && personalStock < quantity) {
+        const operableFirms = Object.values(input.state.world.enterprises)
+          .filter((e) => e.status === 'active' && enterpriseMayOperate(e, input.actorId, 'trade'))
+          .map((e) => {
+            const warehouse = e.inventory[item] ?? 0;
+            const shelf = Object.values(offers)
+              .filter(
+                (o) =>
+                  o.active &&
+                  o.counter === true &&
+                  o.commodity === item &&
+                  o.sellerAccount?.kind === 'enterprise' &&
+                  o.sellerAccount.id === e.enterpriseId,
+              )
+              .reduce((sum, o) => sum + (o.shelf ?? 0), 0);
+            return { id: e.enterpriseId, name: e.name, warehouse, shelf };
+          })
+          .filter((f) => f.warehouse > 0 || f.shelf > 0);
+        if (operableFirms.length > 0) {
+          const detail = operableFirms
+            .map((f) => `${f.name}（${f.id}）仓存 ${f.warehouse} / 货架 ${f.shelf}`)
+            .join('；');
+          return enrichRefusal('trade', expRes.error ?? 'insufficient-stock', expRes.data, {
+            nextHint: `个人随身「${item}」仅 ${personalStock} 份，但你管辖的企业有货：${detail}。可直接传 asEnterpriseId:"${operableFirms[0]!.id}" 出口企业仓存；若货在柜台货架上，可先用 trade({act:"withdraw", item:"<offerId>"}) 撤回企业仓后再出口。`,
+          });
+        }
+      }
+      const expFirmName =
+        effectiveEnterpriseId === undefined
+          ? undefined
+          : input.state.world.enterprises[effectiveEnterpriseId]?.name;
       return wrapResult(
         'trade',
-        call('world.export', {
-          commodityName: item,
-          quantity,
-          ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
-        }),
-        `口岸出口 ${item} ×${quantity}`,
+        expRes,
+        asEnterpriseId === undefined && effectiveEnterpriseId !== undefined
+          ? `已代企业「${expFirmName ?? effectiveEnterpriseId}」口岸出口 ${item} ×${quantity}（货款入企业账户）`
+          : `口岸出口 ${item} ×${quantity}`,
       );
     }
     case 'intertown_buy': {
@@ -778,6 +869,23 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
           candidates.length > 0 ? { candidates } : undefined,
         );
+      }
+      const actsAsBuyer =
+        order.buyerId === input.actorId ||
+        (order.buyerAccount !== undefined &&
+          (() => {
+            const ent = input.state.world.enterprises[order.buyerAccount.id];
+            return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
+          })());
+      if (actsAsBuyer && order.status === 'paid') {
+        const sellerRef =
+          order.sellerAccount?.kind === 'enterprise'
+            ? (input.state.world.enterprises[order.sellerAccount.id]?.name ??
+              order.sellerAccount.id)
+            : order.sellerId;
+        return enrichRefusal('trade', `wait-for-seller-delivery:${sellerRef}`, undefined, {
+          nextHint: `该订单（${order.id}）已付款托管，请等待卖家「${sellerRef}」发货后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货；如需放弃可调 trade({act:"order_refund", item:"${order.id}"}) 取消退款。`,
+        });
       }
       if (order.deliveryMode === 'shipped' && input.state.world.residentLogistics !== undefined) {
         return wrapResult(

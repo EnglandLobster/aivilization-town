@@ -17,7 +17,6 @@ import {
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { hasMindToWake, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
-import { yuanText } from '../units/humanUnits';
 import { emptyMenuText } from './affordanceTools';
 
 const roots: string[] = [];
@@ -350,7 +349,7 @@ describe('look paging and filters', () => {
     runtime.finishTurn(actor, { summary: 'read' });
   });
 
-  test('menu eligibility hides an enterprise counter from its insiders, matching execution', () => {
+  test('an ordinary employee may buy at their employer counter, while an owner/shareholder is still barred', () => {
     const runtime = fresh();
     const offer = Object.values(runtime.state.world.residentCommerce?.offers ?? {}).find(
       (o) =>
@@ -362,60 +361,80 @@ describe('look paging and filters', () => {
     );
     expect(offer).toBeDefined();
     const firm = runtime.state.world.enterprises[offer!.sellerAccount!.id]!;
-    // Make an adult resident an employee insider of the selling enterprise (the opening's
-    // owner-operated firms have no non-owner insider yet).
-    const insider = Object.keys(runtime.state.world.agents)
+    // Ordinary non-owner, non-shareholder, non-controller employee can buy at their employer counter.
+    const employee = Object.keys(runtime.state.world.agents)
       .sort()
       .find(
         (candidate) =>
           candidate !== offer!.sellerId &&
+          candidate !== firm.ownerAgentId &&
+          (firm.ownershipShares?.[candidate] ?? 0) <= 0 &&
           legalCapacityOf(runtime.state, candidate) === 'full' &&
           !(firm.employeeAgentIds as readonly string[]).includes(candidate),
       );
-    expect(insider).toBeDefined();
-    (firm as unknown as { employeeAgentIds: string[] }).employeeAgentIds.push(insider!);
+    expect(employee).toBeDefined();
+    (firm as unknown as { employeeAgentIds: string[] }).employeeAgentIds.push(employee!);
     (runtime.state.world.agents as unknown as Record<string, { locationId: string | null }>)[
-      insider!
+      employee!
     ]!.locationId = offer!.placeId!;
-    const sellerName = runtime.manifest.residents.find(
-      (resident) => resident.id === offer!.sellerId,
-    )?.displayName;
-    runtime.beginTurn(insider!);
-    const lines: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const res = runtime.invoke(insider!, {
-        name: 'affordances.look',
-        arguments: { more: true, ...(cursor === null ? {} : { cursor }) },
-        requestId: id('look-insider'),
-      });
-      expect(res.ok, res.error).toBe(true);
-      const data = res.data as { menu: string[]; nextCursor: string | null };
-      lines.push(...data.menu);
-      cursor = data.nextCursor;
-      pages++;
-    } while (cursor !== null && pages < 20);
-    expect(
-      lines.some(
-        (line) =>
-          line.includes(`买 ${offer!.commodity}，每份 ${yuanText(Math.round(offer!.unitPrice))}`) &&
-          (sellerName === undefined || line.includes(sellerName)),
-      ),
-    ).toBe(false);
-    // Execution still refuses the same buyer (same eligibility rule, not a menu-only trick).
-    const bought = runtime.invoke(insider!, {
+    (runtime.state.world.agents as unknown as Record<string, { balance: number }>)[
+      employee!
+    ]!.balance = Math.max(
+      runtime.state.world.agents[employee!]!.balance,
+      offer!.unitPrice * 2 + 1000,
+    );
+    runtime.beginTurn(employee!);
+    const empBuy = runtime.invoke(employee!, {
+      name: 'orders.buy-now',
+      arguments: {
+        id: 'direct-employee-buy',
+        offerId: offer!.id,
+        offerRevision: offer!.revision,
+        quantity: 1,
+      },
+      requestId: id('buy-employee'),
+    });
+    expect(empBuy.ok, empBuy.error).toBe(true);
+    runtime.finishTurn(employee!, { summary: 'bought at employer counter' });
+
+    // Owner / shareholder insider is still refused with `enterprise-insider-cannot-buy`.
+    const liveFirm = runtime.state.world.enterprises[firm.enterpriseId]!;
+    const liveOffer = runtime.state.world.residentCommerce!.offers[offer!.id]!;
+    const owner = liveFirm.ownerAgentId;
+    const insider =
+      liveOffer.sellerId === owner
+        ? Object.keys(runtime.state.world.agents)
+            .sort()
+            .find(
+              (c) =>
+                c !== liveOffer.sellerId &&
+                c !== owner &&
+                c !== employee &&
+                legalCapacityOf(runtime.state, c) === 'full',
+            )!
+        : owner;
+    if (insider !== owner) {
+      (liveFirm as unknown as { ownershipShares?: Record<string, number> }).ownershipShares = {
+        ...liveFirm.ownershipShares,
+        [insider]: 0.25,
+      };
+    }
+    (runtime.state.world.agents as unknown as Record<string, { locationId: string | null }>)[
+      insider
+    ]!.locationId = liveOffer.placeId!;
+    runtime.beginTurn(insider);
+    const bought = runtime.invoke(insider, {
       name: 'orders.buy-now',
       arguments: {
         id: 'direct-insider-buy',
-        offerId: offer!.id,
-        offerRevision: offer!.revision,
+        offerId: liveOffer.id,
+        offerRevision: liveOffer.revision,
         quantity: 1,
       },
       requestId: id('buy-insider'),
     });
     expect(bought.ok).toBe(false);
     expect(bought.error).toMatch(/enterprise-insider-cannot-buy/u);
-    runtime.finishTurn(insider!, { summary: 'checked' });
+    runtime.finishTurn(insider, { summary: 'checked' });
   });
 });

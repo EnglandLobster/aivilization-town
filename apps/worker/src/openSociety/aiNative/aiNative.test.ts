@@ -828,7 +828,11 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
     const runtime = fresh('ai-native');
     const actor = Object.keys(runtime.state.world.agents)
       .sort()
-      .find((id) => legalCapacityOf(runtime.state, id) === 'full')!;
+      .find(
+        (id) =>
+          legalCapacityOf(runtime.state, id) === 'full' &&
+          runtime.state.world.agents[id]?.job === null,
+      )!;
     const calls: { name: string; args: Record<string, unknown> }[] = [];
 
     const run = (
@@ -874,7 +878,11 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
     if (postingFirm !== undefined) {
       expect(run({ act: 'post_job', firmId: postingFirm.enterpriseId, quantity: 2 }).ok).toBe(true);
       expect(calls.at(-1)!.name).toBe('world.post_job');
-      expect(calls.at(-1)!.args.openSlots).toBe(2);
+      const expectedCap = Math.min(
+        postingFirm.maxEmployees,
+        postingFirm.employeeAgentIds.length + 2,
+      );
+      expect(calls.at(-1)!.args.openSlots).toBe(expectedCap);
       expect(typeof calls.at(-1)!.args.wageOffer).toBe('number');
       expect('positions' in calls.at(-1)!.args).toBe(false);
     }
@@ -1321,10 +1329,21 @@ describe('lr42/lr43 6h real failure regressions', () => {
     const placeB = Object.keys(runtime.state.world.locations)[1]!;
     const calls: { name: string; args: Record<string, unknown> }[] = [];
 
+    const sellerId = Object.keys(runtime.state.world.agents).sort()[1]!;
     const state = {
       ...runtime.state,
       world: {
         ...runtime.state.world,
+        agents: {
+          ...runtime.state.world.agents,
+          [sellerId]: {
+            ...runtime.state.world.agents[sellerId]!,
+            inventory: {
+              ...runtime.state.world.agents[sellerId]!.inventory,
+              大米: 10,
+            },
+          },
+        },
         residentCommerce: {
           ...runtime.state.world.residentCommerce!,
           offers: {
@@ -1334,7 +1353,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
               at: 0,
               active: true,
               revision: 2,
-              sellerId: 'other-seller',
+              sellerId,
               commodity: '大米',
               description: 'stall',
               unitPrice: 600,

@@ -25,10 +25,12 @@ import {
   foodOffersHere,
   GENERIC_FOOD_WORDS,
   hoursOrSecondsToSeconds,
+  isSoleEnterpriseOwner,
   normalizeClockText,
   num,
   ownEnterprisesOf,
   str,
+  transitRefusalIfMoving,
   wrapResult,
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
@@ -127,6 +129,27 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
       legs: [leg],
       replace: true,
     });
+    if (res.ok) {
+      const journey =
+        res.data !== null && typeof res.data === 'object'
+          ? (res.data as { readonly transit?: { readonly arrivesAt?: number } }).transit
+          : undefined;
+      const arrivesAt = journey?.arrivesAt;
+      if (typeof arrivesAt === 'number' && arrivesAt > input.state.world.clock.now) {
+        const mins = Math.max(1, Math.ceil((arrivesAt - input.state.world.clock.now) / 60_000));
+        const etaText = formatTownTime(arrivesAt, dayMs);
+        return wrapResult(
+          'go',
+          res,
+          `已出发前往 ${targetName}（${targetPlaceId}），路途约 ${mins} 分钟，预计 ${etaText} 到达；当前仍在路上，请先 wait 至到达时间（或到达时自动唤醒）后再执行店内动作。`,
+        );
+      }
+      return wrapResult(
+        'go',
+        res,
+        `已出发前往 ${targetName}（${targetPlaceId}，${how}）；当前仍在途中，请先 wait 等待到达唤醒后再执行店内动作。`,
+      );
+    }
     return wrapResult('go', res, `出发前往 ${targetName}（${how}）`);
   }
   const res = call('world.move', { targetLocationId: targetPlaceId });
@@ -301,6 +324,14 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       );
     }
     case 'doctor': {
+      const transitRefusal = transitRefusalIfMoving(
+        input.state,
+        input.actorId,
+        dayMs,
+        'live',
+        '就医',
+      );
+      if (transitRefusal !== undefined) return transitRefusal;
       const durationSeconds = hoursOrSecondsToSeconds(quantity, 3600);
       return wrapResult(
         'live',
@@ -329,6 +360,14 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       );
     }
     case 'work': {
+      const transitRefusal = transitRefusalIfMoving(
+        input.state,
+        input.actorId,
+        dayMs,
+        'live',
+        '上工',
+      );
+      if (transitRefusal !== undefined) return transitRefusal;
       const laborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
       const ownFirms = ownEnterprisesOf(input.state, input.actorId);
       const publicLaborCfg = input.state.world.publicLabor?.configuration;
@@ -476,17 +515,112 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           ...(candidates.length > 0 ? { candidates } : {}),
         });
       }
+      if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
+        const missingRaw = String(workRes.error ?? '').replace(/^.*firm-lacks-inputs:?/u, '');
+        const missingItems = missingRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const ownerInv = agent?.inventory ?? {};
+        const fullFirm =
+          defaultFirm === undefined
+            ? undefined
+            : input.state.world.enterprises[defaultFirm.enterpriseId];
+        const transferable =
+          fullFirm !== undefined && isSoleEnterpriseOwner(fullFirm, input.actorId)
+            ? missingItems
+                .filter((g) => (ownerInv[g] ?? 0) > 0)
+                .map((g) => ({ commodity: g, qty: ownerInv[g]! }))
+            : [];
+        const hint =
+          transferable.length > 0
+            ? `企业缺料（${missingRaw}），但你随身持有：${transferable.map((t) => `${t.commodity}×${t.qty}`).join('、')}。可先调用 pay({to:"enterprise:${defaultFirm!.enterpriseId}", commodity:"${transferable[0]!.commodity}", quantity:${transferable[0]!.qty}}) 补入店仓后再开工！`
+            : `企业缺少生产原料（${missingRaw || '未知'}），已拒绝启动 8 小时空转锁；请先调用 trade({act:"import", item:"<原料>", quantity:<N>, asEnterpriseId:"${enterpriseId ?? ''}"}) 或本地采购补货后再开工。`;
+        return enrichRefusal('live', workRes.error ?? 'firm-lacks-inputs', workRes.data, {
+          nextHint: hint,
+        });
+      }
+      if (
+        !workRes.ok &&
+        String(workRes.error ?? '').includes('actual-initial-workplace-required')
+      ) {
+        const transitErr = transitRefusalIfMoving(
+          input.state,
+          input.actorId,
+          dayMs,
+          'live',
+          '上工',
+        );
+        if (transitErr !== undefined) return transitErr;
+      }
       return wrapResult(
         'live',
         workRes,
         `上工（${occupationName} · ${Math.round((laborSeconds / 3600) * 10) / 10} 小时）`,
       );
     }
-    case 'stop':
-      return wrapResult(
-        'live',
-        call(input.state.body !== undefined ? 'body.stop' : 'world.stop_work', {}),
-      );
+    case 'stop': {
+      // Bodily autonomy: `live({ act: "stop" })` must always be able to stop the resident's own
+      // active labor, sleep/rest, or study session even when it was not started by the latest
+      // `BodyIntent` (e.g. factory ran out of inputs or body-layer sleep kicked in).
+      const privLaborId = input.state.world.residentLabor?.process.activeByActor[input.actorId];
+      const privLabor =
+        privLaborId === undefined
+          ? undefined
+          : input.state.world.residentLabor?.process.sessions[privLaborId];
+      const pubLaborId = input.state.world.publicLabor?.process.activeByActor[input.actorId];
+      const pubLabor =
+        pubLaborId === undefined
+          ? undefined
+          : input.state.world.publicLabor?.process.sessions[pubLaborId];
+      const activeLabor = privLabor ?? pubLabor;
+      if (activeLabor !== undefined) {
+        return wrapResult(
+          'live',
+          call('world.stop_work', {
+            id: activeLabor.id,
+            expectedRevision: activeLabor.revision,
+          }),
+          '已提前收工并解除劳作锁定（已干时长按规则结算）',
+        );
+      }
+      const restId = input.state.world.residentRest?.activeByActor[input.actorId];
+      const activeRest =
+        restId === undefined ? undefined : input.state.world.residentRest?.sessions[restId];
+      if (activeRest !== undefined) {
+        return wrapResult(
+          'live',
+          call('world.stop_rest', {
+            id: activeRest.id,
+            expectedRevision: activeRest.revision,
+          }),
+          '已立即结束睡眠/休息并清醒（已睡时长按规则结算精力）',
+        );
+      }
+      const studyId = input.state.world.residentStudy?.process.activeByActor[input.actorId];
+      const activeStudy =
+        studyId === undefined
+          ? undefined
+          : input.state.world.residentStudy?.process.sessions[studyId];
+      if (activeStudy !== undefined) {
+        return wrapResult(
+          'live',
+          call('world.stop_study', {
+            id: activeStudy.id,
+            expectedRevision: activeStudy.revision,
+          }),
+          '已提前结束学习并解除锁定',
+        );
+      }
+      if (input.state.body !== undefined) {
+        const stopRes = call('body.stop', {});
+        if (!stopRes.ok && String(stopRes.error ?? '').includes('no-active-intent')) {
+          return aiOk('live', { stopped: 'idle' }, ['当前没有进行中的劳作、睡眠或出行活动。']);
+        }
+        return wrapResult('live', stopRes);
+      }
+      return aiOk('live', { stopped: 'idle' }, ['当前没有进行中的劳作或睡眠活动。']);
+    }
     case 'play': {
       if (note !== 'leave' && note !== 'open') {
         const venueOrCard = tryCustomVenueOrCardLive(input, 'play', target, place, quantity);

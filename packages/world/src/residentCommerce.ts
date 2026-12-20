@@ -33,6 +33,7 @@ import { commoditySatietyRecovery } from './handlers/physiology';
 import { industryStateOf } from './industryProjection';
 import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
+import { stateOwnedRecordOf } from './stateOwned';
 import { isAgentOnOutwork } from './outwork';
 import { hasActiveMarketStall } from './marketCalendar';
 import { stateOwnedPriceRefusal } from './stateOwned';
@@ -94,7 +95,23 @@ function enterpriseSellerPort(
     },
     insider: (actorId, id) => {
       const e = w.enterprises[id];
-      return e !== undefined && enterpriseInsider(e, actorId, memberCollectives?.(actorId) ?? []);
+      if (e === undefined) return false;
+      // Ordinary non-owner, non-shareholder, non-controller employees buying from their employer's
+      // independent corporate ledger with their own cash are legitimate real consumption (not
+      // wash-trading self-dealing). Only owners, positive shareholders, and controllers (or
+      // members of a controlling collective) are barred as insiders.
+      const collectives = memberCollectives?.(actorId) ?? [];
+      if (!enterpriseInsider(e, actorId, collectives)) return false;
+      if (String(e.ownerAgentId) === actorId) return true;
+      if ((e.ownershipShares?.[actorId] ?? 0) > 0) return true;
+      const controller = e.control?.controller;
+      if (controller?.kind === 'resident' && controller.id === actorId) return true;
+      if (
+        controller?.kind === 'collective' &&
+        collectives.some((collectiveId) => collectiveId === controller.id)
+      )
+        return true;
+      return false;
     },
     balance: (id) => w.enterprises[id]?.balance ?? 0,
     stock: (id, item) => w.enterprises[id]?.inventory[item] ?? 0,
@@ -149,6 +166,19 @@ export function residentCommerceEvent(input: {
       if (priceRefusal !== undefined) return { accepted: false, reason: priceRefusal };
     }
   }
+  const isGridUtilityOffer = (() => {
+    if (input.command.type !== 'orders.buy-now') return false;
+    const offer = s.offers[input.command.offerId];
+    if (offer?.sellerAccount?.kind !== 'enterprise') return false;
+    return stateOwnedRecordOf(w, offer.sellerAccount.id)?.commodity === offer.commodity;
+  })();
+  const isGridUtilityDelivery = (() => {
+    if (input.command.type !== 'orders.deliver') return false;
+    const order = s.orders[input.command.id];
+    if (order?.sellerAccount?.kind !== 'enterprise') return false;
+    return stateOwnedRecordOf(w, order.sellerAccount.id)?.commodity === order.commodity;
+  })();
+  const allowTownWideGrid = input.inTownCounterErrand === true || isGridUtilityOffer;
   const idle = (id: string) =>
     w.agents[id] !== undefined &&
     w.transitByAgent?.[id] === undefined &&
@@ -180,10 +210,11 @@ export function residentCommerceEvent(input: {
         );
       },
       coLocated: (a, b) =>
-        idle(a) &&
-        idle(b) &&
-        w.agents[a]?.locationId !== null &&
-        w.agents[a]?.locationId === w.agents[b]?.locationId,
+        isGridUtilityDelivery ||
+        (idle(a) &&
+          idle(b) &&
+          w.agents[a]?.locationId !== null &&
+          w.agents[a]?.locationId === w.agents[b]?.locationId),
       ...(s.market
         ? {
             // A place of sale is one the seller may operate (a building they control or hold an
@@ -197,7 +228,7 @@ export function residentCommerceEvent(input: {
                   ? undefined
                   : ('may-not-sell-here' as const),
             isAt: (id: string, placeId: string) =>
-              (input.inTownCounterErrand === true
+              (allowTownWideGrid
                 ? w.agents[id]?.locationId !== null &&
                   !isAgentOnOutwork(w, id) &&
                   Object.hasOwn(w.locations, placeId)

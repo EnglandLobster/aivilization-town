@@ -25,6 +25,7 @@ import {
   placeNameOf,
   residentNameOf,
 } from '../aiNative/selfHeal';
+import { liveOfferAvailable } from '../aiNative/executors/shared';
 
 export const SEVEN_DAYS_MS = 7 * 86_400_000;
 export const FORTY_EIGHT_HOURS_MS = 48 * 3_600_000;
@@ -451,6 +452,28 @@ export function buildSellerReputationIndex(
   }
 
   // 5. Top movers strictly sorted by objective 7-day completed order count.
+  // Only expose `offerId` when it points to a currently active offer with live available stock
+  // so residents never waste calls on sold-out or replaced offers.
+  const allOffersList = Object.values(state.world.residentCommerce?.offers ?? {});
+  const resolveLiveOfferId = (
+    sellerKey: string,
+    commodity: string,
+    preferredOfferId: string | undefined,
+  ): string | undefined => {
+    if (preferredOfferId !== undefined) {
+      const pref = state.world.residentCommerce?.offers[preferredOfferId];
+      if (pref !== undefined && liveOfferAvailable(state, pref) > 0) return pref.id;
+    }
+    const fallback = allOffersList
+      .filter((o) => {
+        if (!o.active || o.commodity !== commodity) return false;
+        const key =
+          o.sellerAccount?.kind === 'enterprise' ? `enterprise:${o.sellerAccount.id}` : o.sellerId;
+        return key === sellerKey && liveOfferAvailable(state, o) > 0;
+      })
+      .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
+    return fallback?.id;
+  };
   const topMovers: TopMoverEntry[] = [...movers.values()]
     .sort(
       (a, b) =>
@@ -459,14 +482,17 @@ export function buildSellerReputationIndex(
         a.sellerId.localeCompare(b.sellerId, 'en'),
     )
     .slice(0, MAX_TOP_MOVERS)
-    .map((m) => ({
-      commodity: m.commodity,
-      sellerId: m.sellerId,
-      sellerName: m.sellerName,
-      recentSalesCount: m.count,
-      latestUnitPriceYuan: centsToYuan(m.latestUnitPriceCents),
-      ...(m.offerId === undefined ? {} : { offerId: m.offerId }),
-    }));
+    .map((m) => {
+      const liveOfferId = resolveLiveOfferId(m.sellerId, m.commodity, m.offerId);
+      return {
+        commodity: m.commodity,
+        sellerId: m.sellerId,
+        sellerName: m.sellerName,
+        recentSalesCount: m.count,
+        latestUnitPriceYuan: centsToYuan(m.latestUnitPriceCents),
+        ...(liveOfferId === undefined ? {} : { offerId: liveOfferId }),
+      };
+    });
 
   // 6. Merchant highlights for `query(board)`: sellers with at least one sales/review/promo fact.
   const merchantHighlights: MerchantHighlight[] = sellers

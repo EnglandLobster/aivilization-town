@@ -505,8 +505,15 @@ function defaultNextForTool(tool: string, reason: string): string {
       return '自身或所属企业库存不足，无法挂出该数量的跨镇卖单。';
     }
   }
+  if (reason.startsWith('wait-for-seller-delivery:')) {
+    const sellerRef = reason.slice('wait-for-seller-delivery:'.length).trim();
+    return `该订单已付款托管，请等待卖家（${sellerRef || '卖家'}）完成交付后再调用 trade({act:"order_confirm", item:"<orderId>"}) 确认收货；如需放弃可调用 trade({act:"order_refund", item:"<orderId>"}) 取消退款。`;
+  }
   if (reason.includes('seller-paid-required')) {
     return '该订单为未付款草稿单（买家尚未付款托管），无法发货；无需再试，可调用 trade({act:"order_refund", item:"<orderId>"}) 关闭释放。';
+  }
+  if (reason.includes('firm-lacks-inputs')) {
+    return '企业当前原料不足，无法启动生产班次（已拒绝空转以免锁住工时）。请先补货（或用 trade({act:"import", asEnterpriseId:"<firmId>", ...}) / pay({to:"enterprise:<firmId>", commodity:"<原料>", quantity:<N>}) 将随身原料补入店仓）后再开工。';
   }
   if (reason.includes('no-active-intent')) {
     return '当前没有进行中的移动或劳作意图，无需停止。';
@@ -611,6 +618,15 @@ function humanizeReason(reason: string): string {
   };
   if (reason.startsWith('shipped-order-requires-parcel')) {
     return '该订单为寄送包裹单，需通过驿站寄出包裹完成交付。';
+  }
+  if (reason.startsWith('wait-for-seller-delivery:')) {
+    return '该订单已付款托管，你作为买家无需（也无法）替卖家发货；请等待卖家交货后再确认收货，或直接申请取消退款。';
+  }
+  if (reason.startsWith('firm-lacks-inputs:')) {
+    const missing = reason.slice('firm-lacks-inputs:'.length).trim();
+    return missing
+      ? `企业缺少生产原料（${missing}），未启动空转工时；请先补货后再开工。`
+      : '企业当前原料不足，未启动空转工时；请先补货后再开工。';
   }
   return known[reason] ?? `操作被拒绝：${reason}`;
 }

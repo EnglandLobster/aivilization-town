@@ -2,6 +2,7 @@
  * Unified read-model builders for crowdsourced local delivery gigs (`deliveryGigs`) and local
  * freight-capacity supply (`freightSupply`). Pure read side: never mutates state.
  */
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import {
   onlineOrderPhase,
   onlineOrderPickupTerms,
@@ -274,7 +275,7 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
       shelfStock,
       activeOfferId: offer?.id ?? null,
       unitPriceYuan: offer === undefined ? null : centsToYuan(offer.unitPrice),
-      openJobSlots: firm.jobPosting?.openSlots ?? 0,
+      openJobSlots: netOpenJobSlots(firm),
       wageOfferYuan: centsToYuan(firm.jobPosting?.wageOffer ?? 0),
       hint,
     };

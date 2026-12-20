@@ -11,6 +11,7 @@
  */
 import type { Offer } from '@aivilization/commerce';
 import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/economy';
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import { readW3CityProjection, type WorldEvent } from '@aivilization/world';
 import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortV3Commands';
@@ -88,7 +89,7 @@ export function computePopulationValve(input: {
     if (firm.status !== 'active') continue;
     const posting = firm.jobPosting;
     if (posting === undefined) continue;
-    const open = Math.max(0, Math.floor(posting.openSlots) - firm.employeeAgentIds.length);
+    const open = netOpenJobSlots(firm);
     if (open > 0) openJobSlots += open;
     if (Number.isFinite(posting.wageOffer) && posting.wageOffer > 0) {
       wageSumCents += posting.wageOffer;

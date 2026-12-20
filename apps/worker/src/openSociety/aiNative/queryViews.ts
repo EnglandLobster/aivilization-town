@@ -96,6 +96,7 @@ import {
   residentNameOf,
   type AiToolResult,
 } from './selfHeal';
+import { isSoleEnterpriseOwner, liveOfferAvailable } from './executors/shared';
 
 export type AiQueryArgs = {
   readonly topic: AiNativeTopic;
@@ -131,7 +132,18 @@ const walkMinOf = (c: AffordanceContext, placeId: string | undefined): number | 
 const matchesText = (haystack: string | undefined, needle: string | undefined): boolean => {
   if (needle === undefined || needle.trim() === '') return true;
   if (haystack === undefined) return false;
-  return haystack.toLowerCase().includes(needle.trim().toLowerCase());
+  const hay = haystack.toLowerCase();
+  const trimmed = needle.trim().toLowerCase();
+  if (hay.includes(trimmed)) return true;
+  // Support OR keyword queries (e.g. "一碗面|米饭|馒头" or "面,饭") used by residents browsing food.
+  if (/[|,，、]/u.test(trimmed)) {
+    const terms = trimmed
+      .split(/[|,，、]+/u)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    return terms.some((t) => hay.includes(t));
+  }
+  return false;
 };
 
 const matchesPlace = (
@@ -345,9 +357,9 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       offer.sellerAccount?.kind === 'enterprise'
         ? (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id)
         : residentNameOf(state, offer.sellerId);
-    const available = offer.counter === true ? (offer.shelf ?? 0) : offer.maxQuantity;
-    // Hide empty shelves from buyers so query(topic="market") only advertises buyable stock.
-    // Owners inspecting scope="mine" (or query(topic="business")) still see zero-shelf offers.
+    const available = liveOfferAvailable(state, offer);
+    // Hide empty/unbacked shelves & secondhand offers from buyers so query(topic="market") only
+    // advertises genuinely buyable stock. Owners inspecting scope="mine" still see zero-stock offers.
     if (!mineOnly && available <= 0) continue;
     rows.push({
       channel,
@@ -728,6 +740,8 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         )
           continue;
         const eligibility = eligibilityForOccupation(occ);
+        // Hide ineligible posts (e.g. heavy work for minors) when browsing open jobs without a target.
+        if (args.scope === 'open' && args.target === undefined && !eligibility.eligible) continue;
         publicPosts.push({
           service: post.service,
           occupation: occ,
@@ -770,6 +784,11 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.target === undefined)) continue;
     if (openSlots > 0 || isMine || args.scope === 'all') {
       const eligibility = eligibilityForOccupation(firm.occupationName);
+      // Hide ineligible jobs (e.g. heavy work for minors) during open browsing so residents see
+      // only jobs they can actually apply to; explicit target/all queries still show the reason.
+      if (!isMine && args.scope === 'open' && args.target === undefined && !eligibility.eligible) {
+        continue;
+      }
       enterpriseJobs.push({
         enterpriseId: firm.enterpriseId,
         enterpriseName: firm.name,
@@ -918,6 +937,17 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 ),
               }))
               .filter((row) => row.inStock < row.needPerBatch);
+      const personalStockHints =
+        isSoleEnterpriseOwner(firm, actorId) && recipeShortages.length > 0
+          ? recipeShortages
+              .map((row) => {
+                const ownedQty = w.agents[actorId]?.inventory[row.commodity] ?? 0;
+                return ownedQty > 0
+                  ? `你随身有「${row.commodity}」×${ownedQty}，可调 pay({to:"enterprise:${firm.enterpriseId}", commodity:"${row.commodity}", quantity:${ownedQty}}) 补入店仓`
+                  : undefined;
+              })
+              .filter((s): s is string => s !== undefined)
+          : [];
       const so = stateOwned?.enterprises[firm.enterpriseId];
       const rawPolicy = (firm as { readonly operatingPolicy?: unknown }).operatingPolicy;
       const wageArrearsYuan = centsToYuan(firm.wageArrears ?? 0);
@@ -1045,6 +1075,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
             }
           : {}),
         recipeShortages,
+        ...(personalStockHints.length === 0
+          ? {}
+          : { personalStockHint: personalStockHints.join('；') }),
         employees: firm.employeeAgentIds.map((id) => ({
           id,
           name: residentNameOf(state, id),

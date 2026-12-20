@@ -440,6 +440,13 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
     'post-job',
     input.enterpriseAuthorization,
   );
+  const actualVacancies =
+    payload.openSlots === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(payload.openSlots, enterprise.maxEmployees) - enterprise.employeeAgentIds.length,
+        );
   return [
     makeEvent(input, 0, 'EnterpriseJobPostingUpdated', {
       ...(enterpriseRequiresManagement(enterprise) && managementAuthority
@@ -451,7 +458,7 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       openSlots: payload.openSlots,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${payload.openSlots} open slots.`,
+      summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${actualVacancies} open vacancies (headcount cap ${payload.openSlots}).`,
       status: 'succeeded',
       tags: ['enterprise', 'job-posting', enterprise.enterpriseId],
       sourceEventOffsets: [0],

@@ -263,6 +263,7 @@ import {
   isAiNativeToolSetEnabled,
   type AiNativeHooks,
 } from './aiNative';
+import { isSoleEnterpriseOwner } from './aiNative/executors/shared';
 import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
@@ -790,6 +791,90 @@ export class OpenSocietyRuntime {
   private readonly aiNativeToolSet: boolean;
   private aiNativeHooks(): AiNativeHooks {
     return {
+      onContributeEnterpriseInventory: ({
+        state,
+        actorId,
+        enterpriseId,
+        commodity,
+        quantity,
+        note,
+        requestId,
+      }) => {
+        const ent = state.world.enterprises[enterpriseId];
+        if (ent === undefined || ent.status !== 'active') {
+          return aiErr(
+            'enterprise-not-operational',
+            `企业「${enterpriseId}」不存在或已停业，无法补入物资。`,
+            '请先调用 query({topic:"business", scope:"mine"}) 核对企业 ID。',
+          );
+        }
+        if (!isSoleEnterpriseOwner(ent, actorId)) {
+          return aiErr(
+            'sole-owner-required',
+            `为避免多股东混账，仅 100% 独资企业主可将随身物资直接划入「${ent.name}」店仓。`,
+            `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 trade({act:"import"/"buy", ...})。`,
+          );
+        }
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return aiErr(
+            'invalid-quantity',
+            '划转数量必须是大于 0 的数字。',
+            `例如 pay({to:"enterprise:${enterpriseId}", commodity:"${commodity}", quantity:10})。`,
+          );
+        }
+        const me = state.world.agents[actorId];
+        const available = me?.inventory[commodity] ?? 0;
+        if (available < quantity) {
+          return aiErr(
+            `insufficient ${commodity}: required ${quantity}, available ${available}`,
+            `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
+            `请先核对随身数量或调用 trade({act:"import", item:"${commodity}", quantity:${quantity}, asEnterpriseId:"${enterpriseId}"}) 直接为企业补货。`,
+          );
+        }
+        const ev = createEventEnvelope({
+          id: `${requestId}:owner-inventory-in`,
+          simulationId: this.manifest.simulationId,
+          type: 'ResidentCommerceCommitted',
+          sequence: state.worldSequence + 1,
+          occurredAt: state.world.clock.now,
+          payload: {
+            policyVersion: 'resident-commerce-v1' as const,
+            actorId,
+            events: [],
+            transactions: [],
+            stockTransfers: [
+              {
+                from: actorId,
+                to: enterpriseId,
+                toKind: 'enterprise' as const,
+                commodity,
+                quantity,
+              },
+            ],
+          },
+        });
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.pay.contribute_inventory',
+          { worldEvents: [ev] },
+          { enterpriseId, commodity, quantity, ...(note === undefined ? {} : { note }) },
+        );
+        return aiOk(
+          'pay',
+          {
+            enterpriseId,
+            enterpriseName: ent.name,
+            commodity,
+            quantity,
+            personalRemaining: available - quantity,
+            enterpriseStockAfter: (ent.inventory[commodity] ?? 0) + quantity,
+          },
+          [
+            `已将随身 ${commodity} ×${quantity} 补入自家「${ent.name}」店仓（个人余 ${available - quantity}，店仓现 ${(ent.inventory[commodity] ?? 0) + quantity}）`,
+          ],
+        );
+      },
       onSetEnterprisePolicy: ({ state, actorId, enterpriseId, rawPolicy, requestId }) => {
         const existingFirm = state.world.enterprises[enterpriseId];
         const existingPolicy = existingFirm?.operatingPolicy;

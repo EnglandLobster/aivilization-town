@@ -6,6 +6,7 @@
 import { proficiencyWords } from '../workProficiency';
 import { dailyDepreciation } from '../equipment';
 import { isTimeWeightedBank, isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import { acceptRefusal, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { agreementAcceptBlockedReason, courtFactsFor } from '../agreements/agreementViews';
 import { commuteWindowsOverlap } from '../routines/routineSpec';
@@ -1055,7 +1056,7 @@ const jobs: AffordanceProvider = {
           unitPriceCents: Math.round(posting.wageOffer),
           priceSide: 'receive',
           label: withTravelFacts(
-            `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
+            `应聘 ${e.name} 的${e.occupationName}，日薪 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${netOpenJobSlots(e)} 人；店主 ${nameOf(c, e.ownerAgentId)} 答应才算，每天 08:00-16:00 上工，每 30 天结一次，先干 90 天）`,
             c,
             shop,
           ),

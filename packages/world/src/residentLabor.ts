@@ -555,12 +555,9 @@ export function handleResidentLabor(input: {
           });
         } else if (plan.status === 'rejected') {
           throw Error(plan.reason);
-        } else if (
-          factoryLine.kind === 'definition' ||
-          (p.recipeId !== undefined && factoryLine.kind === 'recipe')
-        ) {
+        } else if (factoryLine.kind === 'definition' || factoryLine.kind === 'recipe') {
           throw Error(
-            factoryLine.kind === 'recipe' && p.recipeId !== undefined
+            factoryLine.kind === 'recipe'
               ? `firm-lacks-inputs:${plan.reason.replace(/^factory-inputs-missing:?/u, '')}`
               : plan.reason,
           );

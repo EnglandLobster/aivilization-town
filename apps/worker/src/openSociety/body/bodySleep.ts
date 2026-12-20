@@ -31,6 +31,12 @@ import { bookedCityRide } from './cityLines';
 export const WARD_SLEEP_BELOW = 50;
 /** A resident with a mind is put to bed below this (the exhaustion line is 20). */
 export const ADULT_SLEEP_BELOW = 25;
+/**
+ * Grace window after a resident with a mind actively wakes themselves (`AgentStopRest`) during
+ * which the body-layer sleep safety net will not put them right back to sleep. This preserves
+ * bodily autonomy so they can eat, buy urgent supplies, or handle emergencies right after waking.
+ */
+export const ADULT_WAKE_GRACE_MS = 30 * 60_000;
 /** Energy a body rests up to: a child fully, an adult enough to carry on. */
 const WARD_REST_TO = 100;
 const ADULT_REST_TO = 70;
@@ -97,6 +103,19 @@ export function bodySleepForResident(input: {
   )
     return undefined;
   const ward = state.lifeCourse?.residents[residentId]?.brain === 'none';
+  // Respect an explicit wake by a resident with a mind: do not immediately force them back to sleep
+  // in the same turn/window so they can eat, seek care, or handle urgent business first.
+  if (
+    !ward &&
+    Object.values(state.world.residentRest.sessions).some(
+      (s) =>
+        s.actorId === residentId &&
+        s.status === 'interrupted' &&
+        now >= s.settledAt &&
+        now - s.settledAt < ADULT_WAKE_GRACE_MS,
+    )
+  )
+    return undefined;
   const energy = agent.physiology.energy;
   const floor = ward ? WARD_SLEEP_BELOW : ADULT_SLEEP_BELOW;
   const tired = energy < floor;

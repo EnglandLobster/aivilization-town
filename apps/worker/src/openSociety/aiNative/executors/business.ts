@@ -4,8 +4,10 @@
 import {
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
+  netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
+import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
 import {
   aiErr,
   aiOk,
@@ -251,23 +253,43 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           `例如 business({act:"post_job", firmId:"${firmId}", quantity:${Math.max(1, Math.round(quantity ?? 1))}, amountYuan:168})。`,
         );
       }
-      const openSlots = Math.max(0, Math.round(quantity ?? 1));
+      const requestedVacancies = Math.max(0, Math.round(quantity ?? 1));
+      const currentEmployees = firm?.employeeAgentIds.length ?? 0;
+      const maxEmployees = firm?.maxEmployees ?? requestedVacancies;
+      // Domain stores `jobPosting.openSlots` as the total target headcount cap, while residents
+      // pass `quantity` as the number of new vacancies they want to open (0 closes posting).
+      const targetHeadcountCap =
+        requestedVacancies === 0
+          ? 0
+          : Math.min(maxEmployees, currentEmployees + requestedVacancies);
       const postRes = call('world.post_job', {
         enterpriseId: firmId,
-        openSlots,
+        openSlots: targetHeadcountCap,
         wageOffer,
       });
+      const actualVacancies =
+        targetHeadcountCap === 0 ? 0 : Math.max(0, targetHeadcountCap - currentEmployees);
       if (postRes.ok && actingAsDelegatedManager) {
         input.hooks?.onRecordDelegatedAction?.({
           state: input.state,
           actorId: input.actorId,
           enterpriseId: firmId,
           action: 'post_job',
-          detail: `发布招聘 ${openSlots} 人（${wageOffer} 元/天）`,
+          detail: `发布招聘：空缺 ${actualVacancies} 人 / 编制上限 ${targetHeadcountCap} 人（${wageOffer} 元/天）`,
           requestId: input.requestId,
         });
       }
-      return wrapResult('business', postRes, `发布招聘 ${openSlots} 人（${wageOffer} 元/天）`);
+      const clampedNote =
+        requestedVacancies > 0 && actualVacancies < requestedVacancies
+          ? `（已按企业编制上限 ${maxEmployees} 人封顶，现有员工 ${currentEmployees} 人）`
+          : '';
+      return wrapResult(
+        'business',
+        postRes,
+        targetHeadcountCap === 0
+          ? `已关闭招聘岗位（剩余空缺 0）`
+          : `发布招聘：新增空缺 ${actualVacancies} 人（现有 ${currentEmployees} / 目标上限 ${targetHeadcountCap}，${wageOffer} 元/天）${clampedNote}`,
+      );
     }
     case 'layoff': {
       if (firmId === undefined || target === undefined) {
@@ -288,6 +310,50 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     }
     case 'apply_job': {
       if (firmId !== undefined && isPrivateEnterprise(input.state, firmId)) {
+        const myAgent = input.state.world.agents[input.actorId];
+        if (myAgent?.job !== null && myAgent?.job !== undefined) {
+          return aiErr(
+            `agent already has job ${myAgent.job}`,
+            `你当前已有工作「${myAgent.job}」，如需换岗请先调用 business({act:"leave"}) 离职。`,
+            '先调用 business({act:"leave"}) 离职，再重新申请该岗位。',
+          );
+        }
+        const targetFirm = input.state.world.enterprises[firmId];
+        if (targetFirm !== undefined) {
+          const capacity = legalCapacityOf(input.state, input.actorId);
+          const childWork = input.state.childhood?.work;
+          const ageDays = ageDaysOf(input.state, input.actorId);
+          if (capacity === 'none' || capacity === 'everyday') {
+            return aiErr(
+              'no-legal-capacity',
+              '你当前年龄尚未达到法定务工资格，无法入职正式岗位。',
+              '可先专注于学业、家庭照料或稍后再查 query({topic:"jobs"})。',
+            );
+          }
+          if (
+            capacity === 'everyday-and-work' &&
+            childWork !== undefined &&
+            ageDays !== undefined &&
+            ageDays < childWork.lightWorkUntilAgeDays &&
+            childWork.heavyOccupations.includes(targetFirm.occupationName)
+          ) {
+            const openLightJobs = openEnterpriseJobCandidates(input.state, input.actorId);
+            return aiErr(
+              'light-work-only',
+              `未成年人仅可从事轻体力工作（每日最多 4 小时），不能应聘「${targetFirm.occupationName}」（禁做：${childWork.heavyOccupations.join('、')}）。`,
+              openLightJobs.length > 0
+                ? '请改选下方适合未成年人的轻活岗位，或查看 query({topic:"jobs", scope:"open"}) 中的零工/跑腿任务。'
+                : '当前暂无适合未成年人的开放企业岗位；可查看 query({topic:"jobs"}) 中的跑腿配送零工（deliveryGigs）或发帖求轻活/零工。',
+              {
+                ...(openLightJobs.length > 0 ? { candidates: openLightJobs } : {}),
+                current: {
+                  occupation: targetFirm.occupationName,
+                  note: `Under 18 only light work: at most 4 hours a day, and not ${childWork.heavyOccupations.join(', ')}.`,
+                },
+              },
+            );
+          }
+        }
         const res = call('world.join_enterprise', { enterpriseId: firmId });
         if (
           !res.ok &&
@@ -295,11 +361,12 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
             String(res.error ?? '').includes('no open positions'))
         ) {
           const openJobs = openEnterpriseJobCandidates(input.state, input.actorId);
+          const actualOpen = targetFirm === undefined ? 0 : netOpenJobSlots(targetFirm);
           return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
             nextHint:
               openJobs.length > 0
-                ? '该企业岗位已招满（剩余空缺 0），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})，勿重复申请同一家满员店。'
-                : '该企业岗位已招满（剩余空缺 0），当前暂无其他开放企业岗位；可查看 query({topic:"jobs"}) 中的公职或外出务工。',
+                ? `该企业岗位已招满（剩余空缺 ${actualOpen}），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})，勿重复申请同一家满员店。`
+                : `该企业岗位已招满（剩余空缺 ${actualOpen}），当前暂无其他开放企业岗位；可查看 query({topic:"jobs"}) 中的公职、跑腿零工（deliveryGigs）或外出务工。`,
             ...(openJobs.length > 0 ? { candidates: openJobs } : {}),
           });
         }

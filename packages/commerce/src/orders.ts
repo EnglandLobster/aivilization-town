@@ -218,7 +218,8 @@ export function decideOrder(
     o.paid = o.total;
     o.status = 'paid';
   } else if (c.type === 'orders.deliver') {
-    if (!seller || o.status !== 'paid') return no('seller-paid-required');
+    if (!seller) return no(`wait-for-seller-delivery:${o.sellerAccount?.id ?? o.sellerId}`);
+    if (o.status !== 'paid') return no('seller-paid-required');
     if (o.deliveryMode === 'shipped') return no(`shipped-order-requires-parcel:${o.id}`);
     const handoverWith = o.sellerAccount ? a : o.sellerId;
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {

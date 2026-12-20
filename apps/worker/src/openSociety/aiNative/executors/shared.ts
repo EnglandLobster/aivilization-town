@@ -2,10 +2,12 @@
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
+import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { aiErr, centsToYuan, enrichRefusal, type AiToolResult } from '../selfHeal';
 
@@ -171,6 +173,13 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly agreementId: string;
     readonly reason: 'decline' | 'withdraw';
+    readonly requestId: string;
+  }) => void;
+  /** Mark delivered direct message IDs as read when `ai.query({ topic: 'messages' })` returns them. */
+  readonly onMarkMessagesRead?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly messageIds: readonly string[];
     readonly requestId: string;
   }) => void;
 };
@@ -366,17 +375,34 @@ export function resolveBoardSpace(
   };
 }
 
-/** Open enterprise job candidates (openSlots > 0) for self-healing when an application hits a full firm. */
-export function openEnterpriseJobCandidates(state: OpenSocietyState) {
+/** Open enterprise job candidates (net open slots > 0, matching `decideJoinEnterprise`). */
+export function openEnterpriseJobCandidates(state: OpenSocietyState, actorId?: string) {
+  const capacity = actorId === undefined ? 'full' : legalCapacityOf(state, actorId);
+  const ageDays = actorId === undefined ? undefined : ageDaysOf(state, actorId);
+  const childWork = state.childhood?.work;
+  const isLightWorkMinor =
+    childWork !== undefined && ageDays !== undefined && ageDays < childWork.lightWorkUntilAgeDays;
   return Object.values(state.world.enterprises)
-    .filter((e) => e.status === 'active' && (e.jobPosting?.openSlots ?? 0) > 0)
-    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))
+    .map((e) => ({ enterprise: e, open: netOpenJobSlots(e) }))
+    .filter(({ open }) => open > 0)
+    .filter(({ enterprise }) => {
+      if (actorId === undefined) return true;
+      if (capacity === 'none' || capacity === 'everyday') return false;
+      if (
+        capacity === 'everyday-and-work' &&
+        isLightWorkMinor &&
+        childWork.heavyOccupations.includes(enterprise.occupationName)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => a.enterprise.enterpriseId.localeCompare(b.enterprise.enterpriseId, 'en'))
     .slice(0, 6)
-    .map((e) => ({
+    .map(({ enterprise: e, open }) => ({
       id: e.enterpriseId,
       name: e.name,
       kind: 'enterprise',
-      detail: `空缺 ${e.jobPosting?.openSlots ?? 0} · 日薪 ${centsToYuan(e.jobPosting?.wageOffer ?? 0)} 元`,
+      detail: `空缺 ${open} · 日薪 ${centsToYuan(e.jobPosting?.wageOffer ?? 0)} 元`,
     }));
 }
 

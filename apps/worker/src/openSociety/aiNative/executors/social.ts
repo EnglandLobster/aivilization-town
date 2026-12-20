@@ -2,6 +2,7 @@
  * Executors for `ai.say`, `ai.propose`, and `ai.respond`.
  */
 import { freshId } from '../../mechanicalArguments';
+import { canMessage } from '../../communicationTools';
 import { aiErr, residentNameOf, resolveResident, type AiToolResult } from '../selfHeal';
 import {
   featureCall,
@@ -74,13 +75,22 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         const rid = resolvedIds[0]!;
         const meLoc = input.state.world.agents[input.actorId]?.locationId;
         const themLoc = input.state.world.agents[rid]?.locationId;
-        const themInTransit = input.state.world.transitByAgent?.[rid] !== undefined;
-        if (
+        const now = input.state.world.clock.now;
+        const meRide = input.state.world.publicTransit?.rides[input.actorId];
+        const themRide = input.state.world.publicTransit?.rides[rid];
+        const meInTransit =
+          input.state.world.transitByAgent?.[input.actorId] !== undefined ||
+          (meRide !== undefined && meRide.departureAt <= now);
+        const themInTransit =
+          input.state.world.transitByAgent?.[rid] !== undefined ||
+          (themRide !== undefined && themRide.departureAt <= now);
+        const colocated =
           meLoc !== undefined &&
+          meLoc !== null &&
           meLoc === themLoc &&
-          !themInTransit &&
-          input.state.nearby !== undefined
-        ) {
+          !meInTransit &&
+          !themInTransit;
+        if (colocated && input.state.nearby !== undefined) {
           return wrapResult(
             'say',
             call('nearby.speak', { content: text, recipientIds: [rid] }),
@@ -93,7 +103,9 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
             recipientId: rid,
             content: text,
           }),
-          `私信 ${residentNameOf(input.state, rid, input.manifest)}`,
+          colocated
+            ? `对 ${residentNameOf(input.state, rid, input.manifest)} 当面说`
+            : `私信 ${residentNameOf(input.state, rid, input.manifest)}`,
         );
       }
       return wrapResult(
@@ -191,11 +203,20 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ? undefined
           : resolveResident(input.state, to, { manifest: input.manifest });
       if (target !== undefined && !target.ok) return target.err;
-      return wrapResult(
-        'say',
-        featureCall(call, 'contacts.exchange', { otherId: target?.id ?? to }),
-        '交换联系方式',
-      );
+      const targetId = target?.id ?? to;
+      const targetName =
+        targetId === undefined ? '' : residentNameOf(input.state, targetId, input.manifest);
+      const res = featureCall(call, 'contacts.exchange', { otherId: targetId });
+      if (!res.ok) return wrapResult('say', res, '递出联系方式');
+      const canMsgNow = targetId !== undefined && canMessage(input.state, input.actorId, targetId);
+      const meLoc = input.state.world.agents[input.actorId]?.locationId;
+      const themLoc =
+        targetId === undefined ? undefined : input.state.world.agents[targetId]?.locationId;
+      const colocated = meLoc !== undefined && meLoc !== null && meLoc === themLoc;
+      const hint = canMsgNow
+        ? `已向 ${targetName} 递出你的联系方式，双方现在可以互发远端私信。`
+        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 say({kind:"talk", to:"${targetId}", text:"..."}) 当面交谈` : '如需远端私信请等对方回递，或 go 到对方身边当面交谈'}）。`;
+      return wrapResult('say', res, hint);
     }
     default:
       return aiErr(

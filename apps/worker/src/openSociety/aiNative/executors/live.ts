@@ -96,6 +96,23 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
 
   const how = str(input.args, 'how') ?? 'auto';
   const maxFareYuan = num(input.args, 'maxFareYuan');
+  // Put a freshly purchased electric bike from inventory into durable use on first ride so its
+  // lifetime and household charging meter track it cleanly (even before that, `hasOwnedEbike`
+  // recognizes inventory ownership so riding never fails).
+  const ebikeTerms = input.state.ebikes;
+  if (ebikeTerms !== undefined && (how === 'ebike' || how === 'auto')) {
+    const meAgent = input.state.world.agents[input.actorId];
+    const hasActiveLot =
+      meAgent?.durableGoods?.some(
+        (lot) =>
+          lot.commodityName === ebikeTerms.commodity &&
+          lot.quantity > 0 &&
+          lot.expiresAt > input.state.world.clock.now,
+      ) === true;
+    if (!hasActiveLot && (meAgent?.inventory[ebikeTerms.commodity] ?? 0) >= 1) {
+      call('world.consume', { commodityName: ebikeTerms.commodity, quantity: 1 });
+    }
+  }
   if (input.state.body !== undefined) {
     const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
     const maxLifeMs = input.manifest.policy.body?.maxIntentLifetimeMs ?? dayMs;
@@ -314,6 +331,19 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
     case 'work': {
       const laborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
       const ownFirms = ownEnterprisesOf(input.state, input.actorId);
+      const publicLaborCfg = input.state.world.publicLabor?.configuration;
+      const hasPrivateJob = Object.values(input.state.world.enterprises).some((e) =>
+        e.employeeAgentIds.some((id) => id === input.actorId),
+      );
+      const myPublicJob =
+        agent?.job !== undefined &&
+        agent.job !== null &&
+        publicLaborCfg !== undefined &&
+        Object.hasOwn(publicLaborCfg.occupationWages, agent.job) &&
+        !hasPrivateJob
+          ? agent.job
+          : undefined;
+      const targetPlaceMatch = target === undefined ? undefined : resolvePlace(input.state, target);
       const placeEnt =
         place === undefined
           ? undefined
@@ -336,7 +366,22 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       let occupationName: string | undefined;
       let recipeId: string | undefined;
 
-      if (target !== undefined && targetEnt === undefined) {
+      // Public-post employees (nurse, doctor, teacher, civil servant, sanitation worker) work at
+      // public facilities that are locations, not private enterprises. Passing the workplace name
+      // or ID (e.g. `target: "镇卫生院"` or `"county-clinic"`) must route to their own public post.
+      if (myPublicJob !== undefined && targetEnt === undefined) {
+        const targetIsPublicOcc =
+          target !== undefined && Object.hasOwn(publicLaborCfg!.occupationWages, target);
+        if (target === undefined || target === myPublicJob || targetPlaceMatch?.ok) {
+          occupationName = myPublicJob;
+          enterpriseId = undefined;
+        } else if (targetIsPublicOcc) {
+          occupationName = target;
+          enterpriseId = undefined;
+        } else {
+          occupationName = target;
+        }
+      } else if (target !== undefined && targetEnt === undefined) {
         const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
         const exactRecipe = firmRecipes.find((r) => r.id === target);
         const outputMatches = firmRecipes.filter((r) =>
@@ -372,7 +417,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       ) {
         occupationName = note;
       }
-      if (enterpriseId === undefined && defaultFirm !== undefined) {
+      if (enterpriseId === undefined && defaultFirm !== undefined && myPublicJob === undefined) {
         enterpriseId = defaultFirm.enterpriseId;
       }
       if (occupationName === undefined) {
@@ -381,6 +426,27 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           '当前无法自动确定你要从事的岗位，请先入职或指定岗位名称。',
           '先调用 query({topic:"jobs"}) 查看在招岗位并 business({act:"apply_job", ...}) 申请入职，或传 target:"<岗位名>"。',
         );
+      }
+      if (
+        myPublicJob !== undefined &&
+        enterpriseId === undefined &&
+        occupationName === myPublicJob &&
+        publicLaborCfg !== undefined
+      ) {
+        const workplaceIds =
+          publicLaborCfg.occupationPlaces?.[myPublicJob] ?? publicLaborCfg.locationIds;
+        const myLoc = agent?.locationId ?? undefined;
+        if (workplaceIds.length > 0 && (myLoc === undefined || !workplaceIds.includes(myLoc))) {
+          const firstPlaceId = workplaceIds[0]!;
+          const placeList = workplaceIds
+            .map((id) => `${placeNameOf(input.state, id)}（${id}）`)
+            .join('、');
+          return aiErr(
+            'not-at-public-workplace',
+            `你的公岗「${myPublicJob}」需在单位现场值班：${placeList}（你当前在 ${placeNameOf(input.state, myLoc)}）。`,
+            `请先调用 go({to:"${firstPlaceId}"}) 到岗后再调用 live({act:"work"})。`,
+          );
+        }
       }
       const workRes = call('world.work', {
         occupationName,
@@ -801,10 +867,39 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
     }
 
+    // `routines.set` / `habits.set` rejects existing `draft` routines with `routine-not-confirmed`.
+    // Route directly through `routines.confirm` with the supplied terms so `habit({action:"set"})`
+    // both updates and activates a founding draft routine in one call.
+    if (existing?.status === 'draft') {
+      const confirmed = call('routines.confirm', payload);
+      return wrapResult('habit', confirmed, `确认并激活习惯 ${kind}`);
+    }
     const res = call(
       input.manifest.enabledG2Features?.includes('habit-v2') ? 'habits.set' : 'routines.set',
       payload,
     );
+    if (res.ok) {
+      const saved = (
+        res.data as { routine?: { id?: string; revision?: number; status?: string } } | undefined
+      )?.routine;
+      if (
+        saved?.status === 'draft' &&
+        typeof saved.id === 'string' &&
+        typeof saved.revision === 'number'
+      ) {
+        const confirmed = call('routines.confirm', {
+          id: saved.id,
+          expectedRevision: saved.revision,
+        });
+        if (confirmed.ok) {
+          return wrapResult(
+            'habit',
+            confirmed,
+            `${existing === undefined ? '新增' : '更新'}并激活习惯 ${kind}`,
+          );
+        }
+      }
+    }
     return wrapResult('habit', res, `${existing === undefined ? '新增' : '更新'}习惯 ${kind}`);
   }
 
@@ -822,6 +917,11 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       `找不到待确认的习惯「${target}」。`,
       '请先查看当前习惯列表，确认习惯 ID 后重试。',
     );
+  }
+  if (action === 'confirm' && existing?.status === 'active') {
+    return aiOk('habit', { alreadyActive: true, routine: existing }, [
+      `习惯 ${target} 已处于激活（active）状态，无需重复确认。`,
+    ]);
   }
   const revArgs = existing === undefined ? {} : { expectedRevision: existing.revision };
   const cap = `routines.${action}`;

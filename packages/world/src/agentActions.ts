@@ -175,7 +175,11 @@ export {
   handleAgentRaiseMatterCommand,
   handleAgentRespondMatterCommand,
 } from './handlers/matters';
-export { handleAgentMoveToCommand, handleAgentObserveLocationCommand } from './handlers/movement';
+export {
+  handleAgentMoveToCommand,
+  handleAgentObserveLocationCommand,
+  hasOwnedEbike,
+} from './handlers/movement';
 export {
   handleAgentEatCommand,
   handleAgentProduceCommand,

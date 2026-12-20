@@ -23,6 +23,35 @@ import {
   stableUnique,
 } from './shared';
 
+/**
+ * Whether an agent currently owns a usable electric bike: either an active durable lot of
+ * `commodity` or an unactivated unit sitting in `agent.inventory` (e.g. just bought at a shop
+ * counter via `orders.buy-now`).
+ */
+export function hasOwnedEbike(
+  agent:
+    | {
+        readonly inventory?: Readonly<Record<string, number>>;
+        readonly durableGoods?: readonly {
+          readonly commodityName: string;
+          readonly quantity: number;
+          readonly expiresAt: number;
+        }[];
+      }
+    | undefined,
+  commodity: string,
+  now: number,
+): boolean {
+  if (agent === undefined) return false;
+  if (
+    agent.durableGoods?.some(
+      (lot) => lot.commodityName === commodity && lot.quantity > 0 && lot.expiresAt > now,
+    ) === true
+  )
+    return true;
+  return (agent.inventory?.[commodity] ?? 0) >= 1;
+}
+
 export function handleAgentMoveToCommand(input: {
   readonly command: CommandEnvelope<'AgentMoveTo', unknown>;
   readonly projection: WorldProjection;
@@ -91,13 +120,7 @@ export function handleAgentMoveToCommand(input: {
   if (ride) {
     if (input.ebike === undefined)
       return rejectCommand(input, 'AgentMoveTo', 'ebike-movement-not-enabled');
-    const hasBike =
-      agent.durableGoods?.some(
-        (lot) =>
-          lot.commodityName === input.ebike!.commodity &&
-          lot.quantity > 0 &&
-          lot.expiresAt > input.projection.clock.now,
-      ) === true;
+    const hasBike = hasOwnedEbike(agent, input.ebike.commodity, input.projection.clock.now);
     if (!hasBike)
       return rejectCommand(input, 'AgentMoveTo', `ebike-not-owned:${input.ebike.commodity}`);
     const ratio = TOWN_WALKING_SPEED_M_PER_SECOND / input.ebike.speedMPerSecond;

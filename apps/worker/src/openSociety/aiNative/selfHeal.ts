@@ -444,7 +444,7 @@ function defaultNextForTool(tool: string, reason: string): string {
     return '先调用 property({act:"permit_apply", parcelId:"<地块ID>", use:"residential", areaSqm:40}) 申请开发许可，获批后再开工。';
   }
   if (reason.includes('contact')) {
-    return '对方不在身边且未互换联系方式：可先 go({to:"<对方ID>"}) 当面沟通，或通过 say({kind:"contact_exchange", to:"<对方ID>", text:"你好"}) 交换联系方式。';
+    return '尚未获得对方远端联系方式（contact_exchange 为单向递名片，对方回递后才可远端私信）：若同处一地可直接 say({kind:"talk", to:"<对方ID>", text:"..."}) 当面沟通；若不在身边可先 go({to:"<对方ID>"}) 当面沟通。';
   }
   if (reason.includes('price') || reason.includes('max-total') || reason.includes('revision')) {
     return '先调用 query({topic:"market"}) 查看最新实时报价，再按当前价格重试 trade({act:"buy", ...})。';
@@ -563,6 +563,10 @@ function humanizeReason(reason: string): string {
     'enterprise job posting has no open slots':
       '该企业招聘岗位已招满（剩余空缺 0），请改选其他仍有空缺的岗位。',
     'enterprise has no open positions': '该企业当前未开放招聘名额（剩余空缺 0）。',
+    'current-public-employment-required':
+      '未匹配到你在编的公岗：在编公岗员工直接调用 live({act:"work"})（或传岗位名/单位地点）即可上班，无需传私人企业 ID。',
+    'public-labor-enterprise-owner':
+      '名下持有活跃私人企业时不能领取初始公岗财政薪资；请回自家企业上工或经营。',
     'owner-work-makes-a-recipe':
       '老板亲自上工需要指定本企业合法的配方 ID（零售/服务类无配方产线）。',
     'see-doctor-not-at-a-clinic': '当前不在卫生院，无法直接就诊。',

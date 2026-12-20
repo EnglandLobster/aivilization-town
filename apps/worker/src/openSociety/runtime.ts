@@ -255,6 +255,7 @@ import {
   type OpenToolResult,
 } from '@aivilization/agent-runtime';
 import { validInformationId } from '@aivilization/information';
+import { syncEnterpriseCounterShelvesNow } from './enterprise/restockCadence';
 import {
   AI_NATIVE_TOOLS,
   executeAiNativeTool,
@@ -917,6 +918,20 @@ export class OpenSocietyRuntime {
             }
           }
         }
+        const shelfSynced = syncEnterpriseCounterShelvesNow({
+          world: working,
+          simulationId: this.manifest.simulationId,
+          enterpriseId,
+          skus: handled.policy.skus,
+          at: working.clock.now,
+          nextSequence: nextSeq,
+          requestId,
+        });
+        for (const ev of shelfSynced.events) {
+          worldEvents.push(ev);
+        }
+        working = shelfSynced.world;
+        nextSeq = shelfSynced.nextSequence;
         const customServiceParsed = parseCustomServicePolicy(rawPolicy);
         if (!customServiceParsed.ok) {
           return enrichRefusal('business', customServiceParsed.reason);
@@ -982,6 +997,7 @@ export class OpenSocietyRuntime {
             enterpriseId,
             policy: handled.policy,
             clampedSkus: handled.clampedSkus,
+            ...(shelfSynced.shelved.length === 0 ? {} : { shelved: shelfSynced.shelved }),
             ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
           },
         );
@@ -993,10 +1009,16 @@ export class OpenSocietyRuntime {
             preferLocal: handled.policy.preferLocal,
             cashReserveYuan: centsToYuan(handled.policy.cashReserveCents),
             clampedSkus: handled.clampedSkus,
+            ...(shelfSynced.shelved.length === 0 ? {} : { shelved: shelfSynced.shelved }),
             ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
           },
           [
             `已更新企业 ${enterpriseId} 声明式经营策略（自动补货：${handled.policy.autoRestock ? '开' : '关'}）`,
+            ...(shelfSynced.shelved.length === 0
+              ? []
+              : [
+                  `已立即从库房上架：${shelfSynced.shelved.map((s) => `${s.commodity} ×${s.quantity}`).join('、')}`,
+                ]),
             ...(openedVenue === undefined
               ? []
               : [
@@ -1841,6 +1863,21 @@ export class OpenSocietyRuntime {
         }
         return effects;
       },
+      onMarkMessagesRead: ({ actorId, messageIds, requestId }) => {
+        const resident = this.state.residents[actorId];
+        if (resident === undefined || messageIds.length === 0) return;
+        const readSet = new Set(messageIds);
+        const nextUnread = resident.unreadMessageIds.filter((id) => !readSet.has(id));
+        if (nextUnread.length === resident.unreadMessageIds.length) return;
+        const cleared = resident.unreadMessageIds.filter((id) => readSet.has(id));
+        this.systemCommit(
+          actorId,
+          `${requestId}:messages-read`,
+          'ai.query.messages_read',
+          { residents: [{ ...resident, unreadMessageIds: nextUnread }] },
+          { markedRead: cleared },
+        );
+      },
       onAgreementClosed: ({ actorId, agreementId, requestId }) => {
         const linked = Object.values(readStandingSupplyContracts(this.state.world)).find(
           (c) => c.agreementId === agreementId && c.status === 'proposed',
@@ -2615,6 +2652,13 @@ export class OpenSocietyRuntime {
               this.interruptClock().dayLengthMs,
             ),
           };
+    const nextUnreadMessageIds =
+      this.manifest.toolSet === 'ai-native' && status !== 'provider-error'
+        ? resident.unreadMessageIds.filter((id) => {
+            const msg = this.state.information.messages[id];
+            return msg !== undefined && msg.sentAt > turn.startedAt;
+          })
+        : undefined;
     this.systemCommit(
       actorId,
       `${turn.id}-finished`,
@@ -2625,6 +2669,9 @@ export class OpenSocietyRuntime {
           {
             ...resident,
             ...(attention === undefined ? {} : { attention }),
+            ...(nextUnreadMessageIds === undefined
+              ? {}
+              : { unreadMessageIds: nextUnreadMessageIds }),
             nextWakeAt,
             wakeReason,
             lastFinishedTurnId: turn.id,

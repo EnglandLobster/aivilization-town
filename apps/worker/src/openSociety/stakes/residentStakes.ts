@@ -225,13 +225,16 @@ export function residentStakes(
           (good) => (enterprise.inventory[good] ?? 0) >= 1,
         );
         const soldOutEmpty = soldOutGoods.filter((good) => (enterprise.inventory[good] ?? 0) < 1);
+        const aiNative = manifest.toolSet === 'ai-native';
         if (soldOutWithBackroom.length > 0) {
           const detail = soldOutWithBackroom
             .map((good) => `${good}（库房 ${Math.floor(enterprise.inventory[good] ?? 0)}）`)
             .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（回店里「组织」可补上柜台，补不补由你定）`,
+            text: aiNative
+              ? `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（可用 business(set_policy) 设零售价与 targetShelf 自动上架库存，或 trade(sell) 上架，补不补由你定）`
+              : `柜台售空：你的 ${enterprise.name} 柜台已卖空 ${detail}（回店里「组织」可补上柜台，补不补由你定）`,
           });
         }
         if (soldOutEmpty.length > 0)
@@ -251,7 +254,9 @@ export function residentStakes(
             relation: 'firm-stock',
             text:
               backroom.length > 0
-                ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，回店里「组织」可上架，上不上由你定）`
+                ? aiNative
+                  ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，可用 business(set_policy) 设零售价与 targetShelf 自动上架库存，或 trade(sell) 上架，上不上由你定）`
+                  : `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，回店里「组织」可上架，上不上由你定）`
                 : `店里无货：你的 ${enterprise.name} 库房和柜台都空了（店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
           });
         }

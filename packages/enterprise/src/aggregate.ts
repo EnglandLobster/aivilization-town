@@ -383,6 +383,21 @@ export function decideRemoveEnterpriseProductionLine(input: {
   });
 }
 
+/**
+ * Net remaining joinable job slots at an enterprise, matching `decideJoinEnterprise` exactly.
+ *
+ * `jobPosting.openSlots` stores the total target headcount cap (not remaining vacancies), so the
+ * number of residents who can still join is `min(openSlots, maxEmployees) - employeeAgentIds.length`
+ * clamped at 0 (and 0 for non-active enterprises or enterprises without a posting).
+ */
+export function netOpenJobSlots(enterprise: EnterpriseState): number {
+  if (enterprise.status !== 'active') return 0;
+  const posting = enterprise.jobPosting;
+  if (posting === undefined) return 0;
+  const cap = Math.min(posting.openSlots, enterprise.maxEmployees);
+  return Math.max(0, cap - enterprise.employeeAgentIds.length);
+}
+
 export function decideJoinEnterprise(input: {
   readonly enterprise: EnterpriseState;
   readonly agentId: AgentId;
@@ -401,7 +416,7 @@ export function decideJoinEnterprise(input: {
   if (posting === undefined) {
     return rejected('enterprise has not published a job posting');
   }
-  if (posting.openSlots <= enterprise.employeeAgentIds.length) {
+  if (netOpenJobSlots(enterprise) <= 0) {
     return rejected('enterprise job posting has no open slots');
   }
   return accepted({

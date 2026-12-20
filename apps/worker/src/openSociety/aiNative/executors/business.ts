@@ -294,7 +294,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           (String(res.error ?? '').includes('no open slots') ||
             String(res.error ?? '').includes('no open positions'))
         ) {
-          const openJobs = openEnterpriseJobCandidates(input.state);
+          const openJobs = openEnterpriseJobCandidates(input.state, input.actorId);
           return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
             nextHint:
               openJobs.length > 0

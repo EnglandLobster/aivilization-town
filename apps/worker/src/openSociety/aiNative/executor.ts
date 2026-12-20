@@ -30,14 +30,41 @@ export function executeAiNativeTool(input: ExecuteAiNativeInput): AiToolResult {
   const call = makeDispatcher(requestId, dispatch);
 
   switch (capability) {
-    case 'ai.query':
-      return runAiQuery({
+    case 'ai.query': {
+      const result = runAiQuery({
         state: input.state,
         manifest: input.manifest,
         policies: input.policies,
         actorId: input.actorId,
         args,
       });
+      if (result.ok && args.topic === 'messages' && input.hooks?.onMarkMessagesRead !== undefined) {
+        const unreadSet = new Set(input.state.residents[input.actorId]?.unreadMessageIds ?? []);
+        const direct = (
+          result.data as { direct?: readonly { id?: unknown; to?: unknown }[] } | undefined
+        )?.direct;
+        if (unreadSet.size > 0 && Array.isArray(direct)) {
+          const readIds = direct
+            .filter((entry): entry is { id: string; to: string } => {
+              if (entry === null || typeof entry !== 'object') return false;
+              const rec = entry as { id?: unknown; to?: unknown };
+              return (
+                typeof rec.id === 'string' && rec.to === input.actorId && unreadSet.has(rec.id)
+              );
+            })
+            .map((entry) => entry.id);
+          if (readIds.length > 0) {
+            input.hooks.onMarkMessagesRead({
+              state: input.state,
+              actorId: input.actorId,
+              messageIds: readIds,
+              requestId,
+            });
+          }
+        }
+      }
+      return result;
+    }
     case 'ai.go':
       return execGo(input, call);
     case 'ai.live':

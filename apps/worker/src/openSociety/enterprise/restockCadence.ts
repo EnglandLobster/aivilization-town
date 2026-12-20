@@ -358,125 +358,241 @@ export function runEnterpriseAutoRestock(
       }
 
       // Step 3: Auto-refill or auto-open active counter shelf (warehouse -> escrow) and sync price.
-      const commerce = working.residentCommerce;
-      const firmNow = working.enterprises[initialFirm.enterpriseId];
-      if (
-        commerce?.counter === undefined ||
-        firmNow === undefined ||
-        firmNow.placeId === undefined ||
-        targetShelf <= 0
-      ) {
-        continue;
-      }
-      const activeOffer = findActiveCounter(working, firmNow.enterpriseId, commodity);
-      const warehouseNow = Math.floor(firmNow.inventory[commodity] ?? 0);
-      if (activeOffer !== undefined) {
-        const currentShelf = activeOffer.shelf ?? 0;
-        const nextPrice = effectiveRetailPriceCents ?? activeOffer.unitPrice;
-        const addShelf = Math.min(
-          warehouseNow,
-          Math.max(0, targetShelf - currentShelf),
-          Math.max(0, commerce.counter.maxShelf - currentShelf),
-        );
-        if (addShelf > 0 || nextPrice !== activeOffer.unitPrice) {
-          const nextShelf = currentShelf + addShelf;
-          emit(
-            createEventEnvelope({
-              id: `restock-shelf:${slotIndex}:${firmNow.enterpriseId}:${commodity}:${seq}`,
-              simulationId: manifest.simulationId,
-              commandId: `restock-shelf:${slotIndex}:${firmNow.enterpriseId}:${commodity}`,
-              type: 'ResidentCommerceCommitted',
-              occurredAt: boundary,
-              sequence: seq,
-              payload: {
-                policyVersion: 'resident-commerce-v1' as const,
-                events: [
-                  {
-                    type: 'OfferChanged' as const,
-                    offer: nextOfferWithRevision(activeOffer, {
-                      unitPrice: nextPrice,
-                      shelf: nextShelf,
-                      maxQuantity: Math.max(activeOffer.maxQuantity, nextShelf),
-                    }),
-                  },
-                ],
-                transactions: [],
-                stockTransfers:
-                  addShelf > 0
-                    ? [
-                        {
-                          commodity,
-                          from: firmNow.enterpriseId,
-                          fromKind: 'enterprise' as const,
-                          to: 'escrow',
-                          quantity: addShelf,
-                        },
-                      ]
-                    : [],
-              },
-            }),
-          );
-        }
-      } else if (warehouseNow > 0 && effectiveRetailPriceCents !== undefined) {
-        const openShelf = Math.min(warehouseNow, targetShelf, commerce.counter.maxShelf);
-        if (openShelf > 0) {
-          const baseId = canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity);
-          const offerId =
-            working.residentCommerce?.offers[baseId] === undefined
-              ? baseId
-              : canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity, slotIndex);
-          emit(
-            createEventEnvelope({
-              id: `restock-open:${slotIndex}:${firmNow.enterpriseId}:${commodity}:${seq}`,
-              simulationId: manifest.simulationId,
-              commandId: `restock-open:${slotIndex}:${firmNow.enterpriseId}:${commodity}`,
-              type: 'ResidentCommerceCommitted',
-              occurredAt: boundary,
-              sequence: seq,
-              payload: {
-                policyVersion: 'resident-commerce-v1' as const,
-                events: [
-                  {
-                    type: 'OfferChanged' as const,
-                    offer: {
-                      id: offerId,
-                      sellerId: firmNow.ownerAgentId,
-                      sellerAccount: { kind: 'enterprise' as const, id: firmNow.enterpriseId },
-                      kind: 'goods' as const,
-                      commodity,
-                      description: `${firmNow.name}现货 ${commodity}`,
-                      unitPrice: effectiveRetailPriceCents,
-                      maxQuantity: Math.max(openShelf, targetShelf * 4),
-                      placeId: firmNow.placeId,
-                      deliveryMode: 'in-person' as const,
-                      confirmationTimeoutMs: 86_400_000,
-                      counter: true as const,
-                      shelf: openShelf,
-                      revision: 1,
-                      active: true,
-                      at: boundary,
-                    },
-                  },
-                ],
-                transactions: [],
-                stockTransfers: [
-                  {
-                    commodity,
-                    from: firmNow.enterpriseId,
-                    fromKind: 'enterprise' as const,
-                    to: 'escrow',
-                    quantity: openShelf,
-                  },
-                ],
-              },
-            }),
-          );
-        }
-      }
+      const synced = syncEnterpriseSkuCounterShelf({
+        world: working,
+        simulationId: manifest.simulationId,
+        enterpriseId: initialFirm.enterpriseId,
+        commodity,
+        targetShelf,
+        ...(effectiveRetailPriceCents === undefined
+          ? {}
+          : { retailPriceCents: effectiveRetailPriceCents }),
+        at: boundary,
+        nextSequence: seq,
+        commandTag: `restock-shelf:${slotIndex}`,
+        openTag: `restock-open:${slotIndex}`,
+        openSuffix: slotIndex,
+      });
+      for (const ev of synced.events) emit(ev);
     }
   }
 
   return { world: working, events, nextSequence: seq, portUsage };
+}
+
+export type SyncEnterpriseSkuShelfResult = {
+  readonly events: readonly WorldEvent[];
+  readonly shelvedQty: number;
+  readonly offerId?: string;
+};
+
+/**
+ * Move existing warehouse stock onto the enterprise's `auto-counter` shelf (and optionally sync
+ * the active counter's retail price). Performs NO external procurement and NO money movement, so it
+ * can be called both on the 6-hour restock cadence and immediately inside `business(set_policy)`.
+ */
+export function syncEnterpriseSkuCounterShelf(input: {
+  readonly world: WorldProjection;
+  readonly simulationId: string;
+  readonly enterpriseId: string;
+  readonly commodity: string;
+  readonly targetShelf: number;
+  readonly retailPriceCents?: number;
+  readonly at: number;
+  readonly nextSequence: number;
+  readonly commandTag: string;
+  readonly openTag: string;
+  readonly openSuffix: number;
+}): SyncEnterpriseSkuShelfResult {
+  const {
+    world,
+    simulationId,
+    enterpriseId,
+    commodity,
+    targetShelf,
+    retailPriceCents,
+    at,
+    nextSequence,
+    commandTag,
+    openTag,
+    openSuffix,
+  } = input;
+  const commerce = world.residentCommerce;
+  const firmNow = world.enterprises[enterpriseId];
+  if (
+    commerce?.counter === undefined ||
+    firmNow === undefined ||
+    firmNow.status !== 'active' ||
+    firmNow.placeId === undefined ||
+    targetShelf <= 0
+  ) {
+    return { events: [], shelvedQty: 0 };
+  }
+  const activeOffer = findActiveCounter(world, firmNow.enterpriseId, commodity);
+  const warehouseNow = Math.floor(firmNow.inventory[commodity] ?? 0);
+  if (activeOffer !== undefined) {
+    const currentShelf = activeOffer.shelf ?? 0;
+    const nextPrice = retailPriceCents ?? activeOffer.unitPrice;
+    const addShelf = Math.min(
+      warehouseNow,
+      Math.max(0, targetShelf - currentShelf),
+      Math.max(0, commerce.counter.maxShelf - currentShelf),
+    );
+    if (addShelf <= 0 && nextPrice === activeOffer.unitPrice) {
+      return { events: [], shelvedQty: 0, offerId: activeOffer.id };
+    }
+    const nextShelf = currentShelf + addShelf;
+    const ev = createEventEnvelope({
+      id: `${commandTag}:${firmNow.enterpriseId}:${commodity}:${nextSequence}`,
+      simulationId,
+      commandId: `${commandTag}:${firmNow.enterpriseId}:${commodity}`,
+      type: 'ResidentCommerceCommitted',
+      occurredAt: at,
+      sequence: nextSequence,
+      payload: {
+        policyVersion: 'resident-commerce-v1' as const,
+        events: [
+          {
+            type: 'OfferChanged' as const,
+            offer: nextOfferWithRevision(activeOffer, {
+              unitPrice: nextPrice,
+              shelf: nextShelf,
+              maxQuantity: Math.max(activeOffer.maxQuantity, nextShelf),
+            }),
+          },
+        ],
+        transactions: [],
+        stockTransfers:
+          addShelf > 0
+            ? [
+                {
+                  commodity,
+                  from: firmNow.enterpriseId,
+                  fromKind: 'enterprise' as const,
+                  to: 'escrow',
+                  quantity: addShelf,
+                },
+              ]
+            : [],
+      },
+    });
+    return { events: [ev], shelvedQty: addShelf, offerId: activeOffer.id };
+  }
+  if (warehouseNow > 0 && retailPriceCents !== undefined && retailPriceCents > 0) {
+    const openShelf = Math.min(warehouseNow, targetShelf, commerce.counter.maxShelf);
+    if (openShelf > 0) {
+      const baseId = canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity);
+      const offerId =
+        world.residentCommerce?.offers[baseId] === undefined
+          ? baseId
+          : canonicalAutoCounterOfferId(firmNow.enterpriseId, commodity, openSuffix);
+      const ev = createEventEnvelope({
+        id: `${openTag}:${firmNow.enterpriseId}:${commodity}:${nextSequence}`,
+        simulationId,
+        commandId: `${openTag}:${firmNow.enterpriseId}:${commodity}`,
+        type: 'ResidentCommerceCommitted',
+        occurredAt: at,
+        sequence: nextSequence,
+        payload: {
+          policyVersion: 'resident-commerce-v1' as const,
+          events: [
+            {
+              type: 'OfferChanged' as const,
+              offer: {
+                id: offerId,
+                sellerId: firmNow.ownerAgentId,
+                sellerAccount: { kind: 'enterprise' as const, id: firmNow.enterpriseId },
+                kind: 'goods' as const,
+                commodity,
+                description: `${firmNow.name}现货 ${commodity}`,
+                unitPrice: retailPriceCents,
+                maxQuantity: Math.max(openShelf, targetShelf * 4),
+                placeId: firmNow.placeId,
+                deliveryMode: 'in-person' as const,
+                confirmationTimeoutMs: 86_400_000,
+                counter: true as const,
+                shelf: openShelf,
+                revision: 1,
+                active: true,
+                at,
+              },
+            },
+          ],
+          transactions: [],
+          stockTransfers: [
+            {
+              commodity,
+              from: firmNow.enterpriseId,
+              fromKind: 'enterprise' as const,
+              to: 'escrow',
+              quantity: openShelf,
+            },
+          ],
+        },
+      });
+      return { events: [ev], shelvedQty: openShelf, offerId };
+    }
+  }
+  return { events: [], shelvedQty: 0 };
+}
+
+/**
+ * Synchronously stock an enterprise's `auto-counter` shelves from its existing warehouse inventory
+ * for every SKU in `policy.skus` with `retailPriceCents > 0` and `targetShelf > 0`.
+ */
+export function syncEnterpriseCounterShelvesNow(input: {
+  readonly world: WorldProjection;
+  readonly simulationId: string;
+  readonly enterpriseId: string;
+  readonly skus: Readonly<
+    Record<string, { readonly retailPriceCents?: number; readonly targetShelf?: number }>
+  >;
+  readonly at: number;
+  readonly nextSequence: number;
+  readonly requestId: string;
+}): {
+  readonly world: WorldProjection;
+  readonly events: readonly WorldEvent[];
+  readonly nextSequence: number;
+  readonly shelved: readonly {
+    readonly commodity: string;
+    readonly quantity: number;
+    readonly offerId: string;
+  }[];
+} {
+  let working = input.world;
+  let seq = input.nextSequence;
+  const events: WorldEvent[] = [];
+  const shelved: { commodity: string; quantity: number; offerId: string }[] = [];
+  const slotSuffix = Math.floor(input.at / RESTOCK_CADENCE_INTERVAL_MS);
+  for (const commodity of Object.keys(input.skus).sort((a, b) => a.localeCompare(b, 'zh'))) {
+    const sku = input.skus[commodity];
+    const targetShelf = Math.max(0, Math.floor(sku?.targetShelf ?? 0));
+    const retailPriceCents = sku?.retailPriceCents;
+    if (targetShelf <= 0 || retailPriceCents === undefined || retailPriceCents <= 0) continue;
+    const synced = syncEnterpriseSkuCounterShelf({
+      world: working,
+      simulationId: input.simulationId,
+      enterpriseId: input.enterpriseId,
+      commodity,
+      targetShelf,
+      retailPriceCents,
+      at: input.at,
+      nextSequence: seq,
+      commandTag: `${input.requestId}:shelf`,
+      openTag: `${input.requestId}:open`,
+      openSuffix: slotSuffix * 10_000 + seq,
+    });
+    for (const ev of synced.events) {
+      working = applyWorldEvent(working, ev);
+      events.push(ev);
+      seq += 1;
+    }
+    if (synced.shelvedQty > 0 && synced.offerId !== undefined) {
+      shelved.push({ commodity, quantity: synced.shelvedQty, offerId: synced.offerId });
+    }
+  }
+  return { world: working, events, nextSequence: seq, shelved };
 }
 
 /**

@@ -518,6 +518,7 @@ export async function runResidentOpportunities(
                 ? autopilotDecision.reasons
                 : ['wake-reason-event'],
               fallbackFromAutopilot,
+              autopilotDecision?.kind === 'wake-llm' ? autopilotDecision.openBallotIds : undefined,
             );
         }
       }

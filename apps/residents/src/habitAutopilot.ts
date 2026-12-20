@@ -104,6 +104,7 @@ export type CalmHabitAutopilotDecision =
       readonly kind: 'wake-llm';
       readonly reasons: readonly InflectionReason[];
       readonly details: readonly string[];
+      readonly openBallotIds?: readonly string[];
     };
 
 export type CalmHabitAutopilotMetrics = {
@@ -302,7 +303,43 @@ export type EvaluateCalmHabitAutopilotInput = {
   readonly config: CalmHabitAutopilotConfig;
   /** Optional count of pending agreements precomputed by caller (e.g. from context). */
   readonly pendingAgreementCount?: number | undefined;
+  /** Ballot IDs (`proposal:<id>` / `election:<seatId>:<closesAt>`) this resident was already woken for. */
+  readonly seenBallotIds?: ReadonlySet<string> | undefined;
 };
+
+/**
+ * Stable identifiers for all currently open proposals and office elections where `actorId` has
+ * not yet cast a vote. Recording these once the LLM brain wakes prevents an intentional abstention
+ * from re-blocking calm habit autopilot on every subsequent turn of the same ballot.
+ */
+export function openBallotIdsFor(
+  state: Pick<OpenSocietyState, 'world'>,
+  actorId: string,
+  now: number,
+): readonly string[] {
+  const authority = state.world.publicGovernance?.authority;
+  if (authority === undefined) return [];
+  const ids: string[] = [];
+  for (const [proposalKey, proposal] of Object.entries(authority.proposals ?? {})) {
+    if (
+      proposal.status === 'voting' &&
+      proposal.closesAt > now &&
+      proposal.votes[actorId] === undefined
+    ) {
+      ids.push(`proposal:${proposal.id ?? proposalKey}`);
+    }
+  }
+  for (const [seatId, seat] of Object.entries(authority.offices?.seats ?? {})) {
+    if (
+      seat.electionClosesAt > now &&
+      Object.keys(seat.candidates).length > 0 &&
+      seat.ballots[actorId] === undefined
+    ) {
+      ids.push(`election:${seatId}:${seat.electionClosesAt}`);
+    }
+  }
+  return ids.sort((a, b) => a.localeCompare(b, 'en'));
+}
 
 type ParsedWindow = {
   readonly inWindow: boolean;
@@ -709,32 +746,25 @@ export function evaluateCalmHabitAutopilot(
     );
   }
 
-  const authority = state.world.publicGovernance?.authority;
-  const openProposal = Object.values(authority?.proposals ?? {}).some(
-    (proposal) =>
-      proposal.status === 'voting' &&
-      proposal.closesAt > now &&
-      proposal.votes[actorId] === undefined,
-  );
-  const openElection = Object.values(authority?.offices?.seats ?? {}).some(
-    (seat) =>
-      seat.electionClosesAt > now &&
-      Object.keys(seat.candidates).length > 0 &&
-      seat.ballots[actorId] === undefined,
-  );
-  if (
-    openProposal ||
-    openElection ||
+  const openBallotIds = openBallotIdsFor(state, actorId, now);
+  const unseenBallotIds = openBallotIds.filter((id) => !input.seenBallotIds?.has(id));
+  const hasVoteInterrupt =
     pendingInterrupts.some((sig) => sig.type === 'governance-vote') ||
-    (wakeReason !== undefined && wakeReason.includes('governance-vote'))
-  ) {
-    add('election-or-vote', `proposal=${String(openProposal)} election=${String(openElection)}`);
+    (wakeReason !== undefined && wakeReason.includes('governance-vote'));
+  const suppressedVoteWake =
+    hasVoteInterrupt && openBallotIds.length > 0 && unseenBallotIds.length === 0;
+  if (unseenBallotIds.length > 0 || (hasVoteInterrupt && openBallotIds.length === 0)) {
+    add(
+      'election-or-vote',
+      `unseenBallots=${unseenBallotIds.length} openBallots=${openBallotIds.length}`,
+    );
   }
 
   // Other non-calm explicit interrupts/wake reasons wake the LLM brain.
   if (
     wakeReason !== undefined &&
     !isCalmWakeReason(wakeReason) &&
+    !suppressedVoteWake &&
     !reasons.has('daily-review-due') &&
     !reasons.has('unread-message-or-social') &&
     !reasons.has('enterprise-alert') &&
@@ -789,6 +819,7 @@ export function evaluateCalmHabitAutopilot(
       kind: 'wake-llm',
       reasons: [...reasons],
       details,
+      ...(openBallotIds.length === 0 ? {} : { openBallotIds }),
     };
   }
 
@@ -1116,6 +1147,8 @@ export async function executeCalmHabitAutopilot(input: {
  */
 export class CalmHabitAutopilotTracker {
   private readonly lastLlmWakeAtByActor = new Map<string, number>();
+  private readonly seenBallotIdsByActor = new Map<string, Set<string>>();
+  private readonly lastEvaluatedBallotsByActor = new Map<string, readonly string[]>();
   private totalOpportunities = 0;
   private llmBrainWakes = 0;
   private calmAutopilotTurns = 0;
@@ -1129,13 +1162,20 @@ export class CalmHabitAutopilotTracker {
   }
 
   evaluate(
-    input: Omit<EvaluateCalmHabitAutopilotInput, 'config' | 'lastLlmWakeAt'>,
+    input: Omit<EvaluateCalmHabitAutopilotInput, 'config' | 'lastLlmWakeAt' | 'seenBallotIds'>,
   ): CalmHabitAutopilotDecision {
-    return evaluateCalmHabitAutopilot({
+    const decision = evaluateCalmHabitAutopilot({
       ...input,
       config: this.config,
       lastLlmWakeAt: this.lastLlmWakeAtByActor.get(input.actorId),
+      seenBallotIds: this.seenBallotIdsByActor.get(input.actorId),
     });
+    if (decision.kind === 'wake-llm' && decision.openBallotIds !== undefined) {
+      this.lastEvaluatedBallotsByActor.set(input.actorId, decision.openBallotIds);
+    } else {
+      this.lastEvaluatedBallotsByActor.delete(input.actorId);
+    }
+    return decision;
   }
 
   recordAutopilotTurn(): void {
@@ -1148,11 +1188,22 @@ export class CalmHabitAutopilotTracker {
     at: number,
     reasons: readonly InflectionReason[],
     fallbackFromAutopilot = false,
+    seenBallotIds?: readonly string[],
   ): void {
     this.totalOpportunities += 1;
     this.llmBrainWakes += 1;
     if (fallbackFromAutopilot) this.autopilotFallbacksToLlm += 1;
     this.lastLlmWakeAtByActor.set(actorId, at);
+    const ballotsToRemember = seenBallotIds ?? this.lastEvaluatedBallotsByActor.get(actorId) ?? [];
+    if (ballotsToRemember.length > 0) {
+      let seen = this.seenBallotIdsByActor.get(actorId);
+      if (seen === undefined) {
+        seen = new Set<string>();
+        this.seenBallotIdsByActor.set(actorId, seen);
+      }
+      for (const id of ballotsToRemember) seen.add(id);
+    }
+    this.lastEvaluatedBallotsByActor.delete(actorId);
     for (const reason of reasons) {
       this.inflectionReasons.set(reason, (this.inflectionReasons.get(reason) ?? 0) + 1);
     }

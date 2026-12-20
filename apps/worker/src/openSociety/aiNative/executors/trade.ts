@@ -418,15 +418,32 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           '例如 trade({act:"sell", item:"大米", quantity:10, priceYuan:6.5})。',
         );
       }
+      const maxQuantity = Math.max(1, Math.round(quantity));
+      let effectiveEnterpriseId = asEnterpriseId;
+      if (effectiveEnterpriseId === undefined) {
+        const personalStock = input.state.world.agents[input.actorId]?.inventory[item] ?? 0;
+        if (personalStock < maxQuantity) {
+          const stockedFirms = Object.values(input.state.world.enterprises)
+            .filter(
+              (e) =>
+                e.status === 'active' &&
+                enterpriseMayOperate(e, input.actorId, 'trade') &&
+                (e.inventory[item] ?? 0) > 0,
+            )
+            .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+          if (stockedFirms.length === 1) {
+            effectiveEnterpriseId = stockedFirms[0]!.enterpriseId;
+          }
+        }
+      }
       const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
       const entPlace =
-        asEnterpriseId === undefined
+        effectiveEnterpriseId === undefined
           ? undefined
-          : input.state.world.enterprises[asEnterpriseId]?.placeId;
+          : input.state.world.enterprises[effectiveEnterpriseId]?.placeId;
       const placeId = placeMatch?.ok
         ? placeMatch.id
         : (entPlace ?? input.state.world.agents[input.actorId]?.locationId ?? undefined);
-      const maxQuantity = Math.max(1, Math.round(quantity));
       return wrapResult(
         'trade',
         call('offers.publish', {
@@ -436,7 +453,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           maxQuantity,
           unitPrice: priceYuan,
           ...(placeId === undefined ? {} : { placeId }),
-          ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
+          ...(effectiveEnterpriseId === undefined ? {} : { asEnterpriseId: effectiveEnterpriseId }),
         }),
         `挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）`,
       );

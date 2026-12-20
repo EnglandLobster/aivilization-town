@@ -12,6 +12,7 @@ import {
   enterpriseMayOperate,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
+  netOpenJobSlots,
 } from '@aivilization/enterprise';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
@@ -45,6 +46,7 @@ import {
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { portDepthRemaining } from '@aivilization/economy';
+import { ageDaysOf, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
@@ -681,6 +683,26 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   const enterpriseJobs: Record<string, unknown>[] = [];
 
   const labor = w.publicLabor?.configuration;
+  const actorCapacity = legalCapacityOf(state, actorId);
+  const actorAgeDays = ageDaysOf(state, actorId);
+  const childWork = state.childhood?.work;
+  const isLightWorkMinor =
+    childWork !== undefined &&
+    actorAgeDays !== undefined &&
+    actorAgeDays < childWork.lightWorkUntilAgeDays;
+  const eligibilityForOccupation = (occ: string) => {
+    if (actorCapacity === 'none' || actorCapacity === 'everyday') {
+      return { eligible: false as const, reason: 'no-legal-capacity' as const };
+    }
+    if (
+      actorCapacity === 'everyday-and-work' &&
+      isLightWorkMinor &&
+      childWork.heavyOccupations.includes(occ)
+    ) {
+      return { eligible: false as const, reason: 'light-work-only' as const };
+    }
+    return { eligible: true as const };
+  };
   if (labor !== undefined && args.scope !== 'mine') {
     for (const post of labor.posts ?? []) {
       const places = post.locationIds;
@@ -705,6 +727,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
           open <= 0
         )
           continue;
+        const eligibility = eligibilityForOccupation(occ);
         publicPosts.push({
           service: post.service,
           occupation: occ,
@@ -712,6 +735,8 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
           seats: seats ?? null,
           filled,
           open,
+          eligible: eligibility.eligible,
+          ...(eligibility.eligible ? {} : { reason: eligibility.reason }),
           places: places.map((id) => ({
             id,
             name: placeNameOf(state, id),
@@ -739,10 +764,12 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       continue;
     if (!matchesPlace(state, firm.placeId, args.place)) continue;
     const posting = firm.jobPosting;
-    const openSlots = posting?.openSlots ?? 0;
-    // Only show genuinely open positions unless inspecting own firm or querying a specific target.
+    const openSlots = netOpenJobSlots(firm);
+    // Only show genuinely joinable positions (`min(openSlots, maxEmployees) - employeeCount > 0`)
+    // unless inspecting own firm or querying a specific target explicitly.
     if (openSlots <= 0 && !isMine && (args.scope !== 'all' || args.target === undefined)) continue;
     if (openSlots > 0 || isMine || args.scope === 'all') {
+      const eligibility = eligibilityForOccupation(firm.occupationName);
       enterpriseJobs.push({
         enterpriseId: firm.enterpriseId,
         enterpriseName: firm.name,
@@ -753,6 +780,9 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         openSlots,
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
         employeeCount: firm.employeeAgentIds.length,
+        maxEmployees: firm.maxEmployees,
+        eligible: isMine ? true : eligibility.eligible,
+        ...(isMine || eligibility.eligible ? {} : { reason: eligibility.reason }),
         isEmployee,
         isOwner,
       });
@@ -1020,7 +1050,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           name: residentNameOf(state, id),
           wageYuan: centsToYuan(firm.employeeWageOffers?.[id] ?? firm.jobPosting?.wageOffer ?? 0),
         })),
-        openJobSlots: firm.jobPosting?.openSlots ?? 0,
+        openJobSlots: netOpenJobSlots(firm),
         wageOfferYuan: centsToYuan(firm.jobPosting?.wageOffer ?? 0),
         operatingPolicy: rawPolicy ?? null,
         stateOwned:

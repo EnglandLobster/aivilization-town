@@ -811,6 +811,120 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     }
   });
 
+  test('same open election or proposal wakes LLM once, then abstention allows calm autopilot until a new ballot opens', () => {
+    const config = calmHabitAutopilotConfig({ mode: 'on' });
+    const tracker = new CalmHabitAutopilotTracker(config);
+    const now = 10 * HOUR;
+    const baseState = makeState({
+      actorId: 'r-1',
+      now,
+      balance: 200_000,
+      job: '工人',
+      satiety: 40,
+      energy: 90,
+      health: 95,
+      inventory: { 大米: 3 },
+      routines: [defaultEatHabit({ whenSatietyBelow: 80 })],
+      wakeReason: 'free-time',
+    });
+    const withElection = (proposals: Record<string, unknown>, seats: Record<string, unknown>) =>
+      ({
+        ...baseState,
+        world: {
+          ...baseState.world,
+          publicGovernance: {
+            authority: {
+              proposals,
+              offices: { seats },
+            },
+          },
+        },
+      }) as unknown as AutopilotEvalState;
+
+    const stateElection1 = withElection(
+      {},
+      {
+        mayor: {
+          electionClosesAt: now + 24 * HOUR,
+          candidates: { 'r-2': {} },
+          ballots: {},
+        },
+      },
+    );
+
+    // Seed prior LLM wake so `first-wake-or-no-habit` is cleared.
+    tracker.recordLlmWake('r-1', now - HOUR, ['first-wake-or-no-habit']);
+
+    // 1. First time seeing election `mayor` -> MUST wake LLM brain once.
+    const first = tracker.evaluate({
+      state: stateElection1,
+      actorId: 'r-1',
+      now,
+      wakeReason: 'free-time',
+    });
+    expect(first.kind).toBe('wake-llm');
+    if (first.kind === 'wake-llm') {
+      expect(first.reasons).toContain('election-or-vote');
+      expect(first.openBallotIds).toEqual([`election:mayor:${now + 24 * HOUR}`]);
+    }
+    tracker.recordLlmWake(
+      'r-1',
+      now,
+      first.kind === 'wake-llm' ? first.reasons : ['election-or-vote'],
+    );
+
+    // 2. Resident abstained; same election still open 1h later -> calm autopilot runs!
+    const second = tracker.evaluate({
+      state: stateElection1,
+      actorId: 'r-1',
+      now: now + HOUR,
+      wakeReason: 'free-time',
+    });
+    expect(second.kind).toBe('autopilot');
+    if (second.kind === 'autopilot') {
+      expect(second.habitKind).toBe('eat');
+    }
+
+    // 3. Stale `governance-vote` wakeReason while only seen ballots exist -> still autopilot.
+    const staleWake = tracker.evaluate({
+      state: stateElection1,
+      actorId: 'r-1',
+      now: now + 2 * HOUR,
+      wakeReason: 'interrupt:governance-vote',
+    });
+    expect(staleWake.kind).toBe('autopilot');
+
+    // 4. A brand-new proposal opens -> MUST wake LLM brain again!
+    const stateWithNewProposal = withElection(
+      {
+        'prop-2': {
+          id: 'prop-2',
+          status: 'voting',
+          closesAt: now + 48 * HOUR,
+          votes: {},
+        },
+      },
+      {
+        mayor: {
+          electionClosesAt: now + 24 * HOUR,
+          candidates: { 'r-2': {} },
+          ballots: {},
+        },
+      },
+    );
+    const third = tracker.evaluate({
+      state: stateWithNewProposal,
+      actorId: 'r-1',
+      now: now + 3 * HOUR,
+      wakeReason: 'free-time',
+    });
+    expect(third.kind).toBe('wake-llm');
+    if (third.kind === 'wake-llm') {
+      expect(third.reasons).toContain('election-or-vote');
+      expect(third.openBallotIds).toContain('proposal:prop-2');
+    }
+  });
+
   test('16-tool core and 17-tool debug prefix SHA-256 hashes remain byte-identical', () => {
     expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).toBe(
       '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275',

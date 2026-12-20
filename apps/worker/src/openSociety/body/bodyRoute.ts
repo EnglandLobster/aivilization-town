@@ -1,5 +1,6 @@
 import { asLocationId } from '@aivilization/sim-core';
 import {
+  hasOwnedEbike,
   travelSecondsFrom,
   TOWN_WALKING_SPEED_M_PER_SECOND,
   type WorldProjection,
@@ -71,19 +72,11 @@ export function walkMsBetween(
   return seconds === undefined ? undefined : seconds * 1000;
 }
 
-/** Whether the resident has an active electric bike in use now (ebike-mobility-v1). */
+/** Whether the resident owns a usable electric bike (durable lot or inventory, ebike-mobility-v1). */
 export function hasActiveEbike(state: OpenSocietyState, actorId: string): boolean {
   const terms = state.ebikes;
   if (terms === undefined) return false;
-  const agent = state.world.agents[actorId];
-  return (
-    agent?.durableGoods?.some(
-      (lot) =>
-        lot.commodityName === terms.commodity &&
-        lot.quantity > 0 &&
-        lot.expiresAt > state.world.clock.now,
-    ) === true
-  );
+  return hasOwnedEbike(state.world.agents[actorId], terms.commodity, state.world.clock.now);
 }
 
 /** Uncongested electric-bike milliseconds over the same road network (same route, faster speed). */

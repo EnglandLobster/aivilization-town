@@ -12,6 +12,7 @@ import {
   type ExternalTradePolicyV2,
   type OutsidePortV3Terms,
   type PortDepthUsage,
+  type PortExportOverride,
 } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -50,6 +51,8 @@ export type OutsidePortV3Execution = {
   readonly terms: OutsidePortV3Terms;
   readonly seed: string;
   readonly usage: PortDepthUsage;
+  /** Optional per-commodity export overrides from active Outside World Node 0 demand waves. */
+  readonly exportOverrides?: Readonly<Record<string, PortExportOverride>>;
 };
 
 export function handleAgentExportCommodityCommand(input: {
@@ -141,6 +144,10 @@ function settleOutsidePortTrade(
       terms: outsidePort.terms,
       seed: outsidePort.seed,
       usage: outsidePort.usage,
+      ...(direction === 'export' &&
+      outsidePort.exportOverrides?.[payload.commodityName] !== undefined
+        ? { exportOverride: outsidePort.exportOverrides[payload.commodityName]! }
+        : {}),
       ...(input.enterpriseAuthorization === undefined
         ? {}
         : { authorize: input.enterpriseAuthorization }),

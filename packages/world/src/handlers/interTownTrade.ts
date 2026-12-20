@@ -33,6 +33,7 @@ import type { CivEnvelope, CivReceiptWatermark } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms } from '../interTownTradeTerms';
+import { publicInfraAddedCapacityOf } from '../publicInfra';
 import { eventBuilder, rejected, type W3Command, type W3HandlerResult } from './custody';
 import {
   interTownEnvelope,
@@ -406,7 +407,8 @@ export function handleInterTownShipCommand(
     stockQuantity: seller?.inventory[contract.commodity] ?? 0,
     weightKg,
     capacityUsedKg: state.freightUsedKg[capacityKey] ?? 0,
-    dailyCapacityKg: route.freight.dailyCapacityKg,
+    dailyCapacityKg:
+      route.freight.dailyCapacityKg + publicInfraAddedCapacityOf(input.projection, 'road'),
     freightCents,
     sellerCashCents: seller === undefined ? 0 : seller.balance,
   });

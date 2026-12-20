@@ -37,6 +37,7 @@ export {
   type OutsideBopFold,
 } from './bopFold';
 export {
+  activeExportOverridesForState,
   computeOutsideDemandWaves,
   type DemandWaveItem,
   type OutsideDemandWavesSnapshot,
@@ -44,7 +45,9 @@ export {
 } from './demandWaves';
 export {
   computePopulationValve,
+  evaluateMigrantArrivalGate,
   planOutsideNodeTouristEvent,
+  type MigrantArrivalGateResult,
   type PopulationValveSnapshot,
 } from './populationValve';
 export {

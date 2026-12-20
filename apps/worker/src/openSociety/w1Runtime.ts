@@ -185,6 +185,17 @@ export function applyW1StateEvent(
         ),
       },
     };
+  } else if (event.type === 'PublicInfraUpgraded') {
+    const portImports = event.payload.importPurchases.filter((p) => p.mode === 'port-v3');
+    if (portImports.length > 0) {
+      let day = rollPortDayState(next.portDay, event.payload.at);
+      let usage = day.usage;
+      for (const imp of portImports) {
+        usage = addPortDepthUsage(usage, imp.commodity, 'import', imp.quantity);
+        day = { ...day, usage };
+      }
+      next = { ...next, portDay: day };
+    }
   } else if (event.type === 'OnlineSalesSettled') {
     if (event.payload.sales.length > 0) {
       let day = rollPortDayState(next.portDay, event.payload.at);

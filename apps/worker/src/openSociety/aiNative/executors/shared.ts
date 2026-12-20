@@ -132,6 +132,15 @@ export type AiNativeHooks = {
     readonly cardId: string;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Batch B1: tax-funded public infrastructure expansion (`gov.public_spend` `infra:<id>`). */
+  readonly onPublicInfraUpgrade?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly target: string;
+    readonly maxBudgetCents?: number;
+    readonly note?: string;
+    readonly requestId: string;
+  }) => AiToolResult;
 };
 
 export type ExecuteAiNativeInput = {

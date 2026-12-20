@@ -342,6 +342,7 @@ import {
   outsidePortV3TermsOf,
 } from './outsidePortV3Commands';
 import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
+import { planPublicInfraUpgrade } from './publicInfra';
 import {
   parseCustomServicePolicy,
   planBookCustomVenue,
@@ -1420,6 +1421,61 @@ export class OpenSocietyRuntime {
           enforced.report,
         );
         return enforced.report;
+      },
+      onPublicInfraUpgrade: ({ state, actorId, target, maxBudgetCents, note, requestId }) => {
+        const handled = planPublicInfraUpgrade({
+          state,
+          manifest: this.manifest,
+          actorId,
+          rawTarget: target,
+          ...(maxBudgetCents === undefined ? {} : { maxBudgetCents }),
+          ...(note === undefined ? {} : { note }),
+          requestId,
+          nextSequence: state.worldSequence + 1,
+        });
+        if (!handled.ok) {
+          return aiErr(
+            handled.error,
+            handled.message,
+            '先调用 query({topic:"gov"}) 或 query({topic:"utilities"}) 查看 infrastructureProjects 与今日剩余可拨限额。',
+            handled.detail === undefined ? undefined : { current: handled.detail },
+          );
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.gov.public_infra_upgrade',
+          { worldEvents: [handled.event] },
+          {
+            targetId: handled.targetId,
+            nextTier: handled.nextTier,
+            deltaCapacity: handled.deltaCapacity,
+            nextAddedCapacity: handled.nextAddedCapacity,
+            localSpendCents: handled.localSpendCents,
+            importSpendCents: handled.importSpendCents,
+            totalSpendCents: handled.totalSpendCents,
+            materials: handled.materials,
+          },
+        );
+        return aiOk(
+          'gov',
+          {
+            targetId: handled.targetId,
+            label: handled.label,
+            tier: handled.nextTier,
+            deltaCapacity: handled.deltaCapacity,
+            addedCapacity: handled.nextAddedCapacity,
+            unitLabel: handled.unitLabel,
+            localSpendYuan: centsToYuan(handled.localSpendCents),
+            importSpendYuan: centsToYuan(handled.importSpendCents),
+            totalSpendYuan: centsToYuan(handled.totalSpendCents),
+            remainingDailyCapYuan: centsToYuan(handled.remainingDailyCapCents),
+            materials: handled.materials,
+          },
+          [
+            `已完成「${handled.label}」第 ${handled.nextTier} 档扩容（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）`,
+          ],
+        );
       },
     };
   }

@@ -12,11 +12,16 @@
 import type { Offer } from '@aivilization/commerce';
 import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/economy';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
-import type { WorldEvent } from '@aivilization/world';
+import { readW3CityProjection, type WorldEvent } from '@aivilization/world';
 import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortV3Commands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import type { OutsideDemandWavesSnapshot } from './demandWaves';
-import { TOURIST_EXCLUDED_COMMODITIES, type OutsideWorldNodeConfig } from './config';
+import { computeOutsideBalanceOfPayments } from './bopFold';
+import { computeOutsideDemandWaves, type OutsideDemandWavesSnapshot } from './demandWaves';
+import {
+  resolveOutsideWorldNodeConfig,
+  TOURIST_EXCLUDED_COMMODITIES,
+  type OutsideWorldNodeConfig,
+} from './config';
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -76,6 +81,18 @@ export function computePopulationValve(input: {
           wageCount += 1;
         }
       }
+    }
+  }
+  // Also count active private enterprises' genuine open hiring slots (net of already hired staff).
+  for (const firm of Object.values(w.enterprises)) {
+    if (firm.status !== 'active') continue;
+    const posting = firm.jobPosting;
+    if (posting === undefined) continue;
+    const open = Math.max(0, Math.floor(posting.openSlots) - firm.employeeAgentIds.length);
+    if (open > 0) openJobSlots += open;
+    if (Number.isFinite(posting.wageOffer) && posting.wageOffer > 0) {
+      wageSumCents += posting.wageOffer;
+      wageCount += 1;
     }
   }
   const avgDailyWageYuan = wageCount > 0 ? round2(wageSumCents / wageCount / 100) : 160;
@@ -271,4 +288,60 @@ export function planOutsideNodeTouristEvent(input: {
     occurredAt: at,
     payload: { at, servings },
   });
+}
+
+const DAY_MS = 86_400_000;
+
+export type MigrantArrivalGateResult = {
+  readonly allowed: boolean;
+  readonly reason: 'ok' | 'migrant:outside-retired' | 'migrant:inflow-cap-reached';
+  readonly arrivedToday: number;
+  readonly migrantInflowCap: number;
+  readonly valve: PopulationValveSnapshot;
+};
+
+/**
+ * Gates `migrant-labor-v1` arrivals against the Outside World Node 0 population valve.
+ * Blocks immediately when `outsideScale <= 0` (`migrantInflowCap === 0`) or when today's
+ * arrivals already reached the town's job/housing-constrained cap.
+ */
+export function evaluateMigrantArrivalGate(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  configOverride?: Partial<OutsideWorldNodeConfig>,
+): MigrantArrivalGateResult {
+  const config = resolveOutsideWorldNodeConfig(manifest, configOverride);
+  const bop = computeOutsideBalanceOfPayments(state);
+  const waves = computeOutsideDemandWaves({ state, manifest, config, bop });
+  const valve = computePopulationValve({ state, manifest, config, waves });
+  const day = Math.floor(state.world.clock.now / DAY_MS);
+  const migrants = readW3CityProjection(state.world)?.migrants ?? {};
+  const arrivedToday = Object.values(migrants).filter(
+    (m) => Math.floor(m.arrivedAt / DAY_MS) === day,
+  ).length;
+  if (config.outsideScale <= 0) {
+    return {
+      allowed: false,
+      reason: 'migrant:outside-retired',
+      arrivedToday,
+      migrantInflowCap: 0,
+      valve,
+    };
+  }
+  if (arrivedToday >= valve.migrantInflowCap) {
+    return {
+      allowed: false,
+      reason: 'migrant:inflow-cap-reached',
+      arrivedToday,
+      migrantInflowCap: valve.migrantInflowCap,
+      valve,
+    };
+  }
+  return {
+    allowed: true,
+    reason: 'ok',
+    arrivedToday,
+    migrantInflowCap: valve.migrantInflowCap,
+    valve,
+  };
 }

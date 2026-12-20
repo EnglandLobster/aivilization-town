@@ -9,19 +9,21 @@ import {
   civG2EndowmentOf,
   CIV_G2_X10_TOWN_IDS,
 } from '@aivilization/content/civilization2024G2';
-import { portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
+import { decidePortTrade, portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { applyWorldEvent, type WorldEvent } from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {
+  activeExportOverridesForState,
   advanceOutsideWorldNodeCadence,
   computeOutsideBalanceOfPayments,
   computeOutsideDemandWaves,
   computePopulationValve,
   defaultOutsideScaleForDefinition,
   emptyOutsideBopBucket,
+  evaluateMigrantArrivalGate,
   foldOutsideBopWorldEvent,
   OUTSIDE_BOP_FOLD_VERSION,
   OUTSIDE_NODE_CADENCE_INTERVAL_MS,
@@ -621,5 +623,125 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
       dieselRefs.add(diesel.path.referencePrice);
     }
     expect(dieselRefs.size).toBeGreaterThanOrEqual(3);
+  });
+
+  test('demand wave export override boosts execution price & depth under strict anti-arbitrage cap', () => {
+    withTempTown(({ runtime }) => {
+      const overrides = activeExportOverridesForState(runtime.state, runtime.manifest, {
+        outsideScale: 1.0,
+      });
+      expect(overrides).toBeDefined();
+      const retiredOverrides = activeExportOverridesForState(runtime.state, runtime.manifest, {
+        outsideScale: 0,
+      });
+      expect(retiredOverrides).toBeUndefined();
+
+      const terms = runtime.manifest.townDefinition!.w1!.port;
+      const [commodity, override] = Object.entries(overrides!)[0]!;
+      const good = terms.goods.find((g) => g.commodity === commodity)!;
+      const ref = portReferencePriceAt(good, runtime.manifest.townDefinition!.id, 0);
+      const baseDecision = decidePortTrade({
+        terms,
+        commodity,
+        direction: 'export',
+        quantity: 1,
+        referencePrice: ref,
+        usage: {},
+        at: 0,
+      });
+      const waveDecision = decidePortTrade({
+        terms,
+        commodity,
+        direction: 'export',
+        quantity: 1,
+        referencePrice: ref,
+        usage: {},
+        at: 0,
+        exportOverride: override,
+      });
+      expect(baseDecision.accepted && waveDecision.accepted).toBe(true);
+      if (baseDecision.accepted && waveDecision.accepted) {
+        const importUnit = portUnitPrice(terms, good, 'import', ref);
+        expect(waveDecision.quote.unitPrice).toBeGreaterThanOrEqual(baseDecision.quote.unitPrice);
+        expect(waveDecision.quote.unitPrice).toBeLessThanOrEqual(
+          Math.max(baseDecision.quote.unitPrice, Math.floor(importUnit * 0.98)),
+        );
+      }
+
+      // Even a maliciously inflated override cannot breach 98% of import price.
+      const capped = decidePortTrade({
+        terms,
+        commodity,
+        direction: 'export',
+        quantity: 1,
+        referencePrice: ref,
+        usage: {},
+        at: 0,
+        exportOverride: { unitPriceCents: 999_999_999, dailyDepth: good.dailyExportDepth * 2 },
+      });
+      expect(capped.accepted).toBe(true);
+      if (capped.accepted) {
+        const importUnit = portUnitPrice(terms, good, 'import', ref);
+        expect(capped.quote.unitPrice).toBeLessThanOrEqual(Math.floor(importUnit * 0.98));
+        expect(capped.quote.depthRemaining).toBe(good.dailyExportDepth * 2 - 1);
+      }
+    });
+  });
+
+  test('population valve includes private enterprise openSlots and migrant gate respects outsideScale=0', () => {
+    withTempTown(({ runtime }) => {
+      const zeroLocs = Object.fromEntries(
+        Object.entries(runtime.state.world.locations).map(([id, loc]) => [
+          id,
+          { ...loc, capacity: 0 },
+        ]),
+      );
+      const emptyPublicLabor =
+        runtime.state.world.publicLabor === undefined
+          ? undefined
+          : {
+              ...runtime.state.world.publicLabor,
+              configuration: {
+                ...runtime.state.world.publicLabor.configuration,
+                occupationSeats: {},
+              },
+            };
+      const firstFirm = Object.values(runtime.state.world.enterprises)[0]!;
+      const filledCount = firstFirm.employeeAgentIds.length;
+      const privateHiringState = {
+        ...runtime.state,
+        world: {
+          ...runtime.state.world,
+          locations: zeroLocs,
+          ...(emptyPublicLabor === undefined ? {} : { publicLabor: emptyPublicLabor }),
+          enterprises: {
+            ...runtime.state.world.enterprises,
+            [firstFirm.enterpriseId]: {
+              ...firstFirm,
+              status: 'active' as const,
+              jobPosting: {
+                wageOffer: 20_000, // 200 yuan/day
+                openSlots: filledCount + 4, // 4 genuine net vacancies
+                postedAt: 0,
+              },
+            },
+          },
+        },
+      };
+
+      const gateActive = evaluateMigrantArrivalGate(privateHiringState, runtime.manifest, {
+        outsideScale: 1.0,
+      });
+      expect(gateActive.valve.openJobSlots).toBe(4);
+      expect(gateActive.valve.migrantInflowCap).toBeGreaterThan(0);
+      expect(gateActive.allowed).toBe(true);
+
+      const gateRetired = evaluateMigrantArrivalGate(privateHiringState, runtime.manifest, {
+        outsideScale: 0,
+      });
+      expect(gateRetired.allowed).toBe(false);
+      expect(gateRetired.reason).toBe('migrant:outside-retired');
+      expect(gateRetired.migrantInflowCap).toBe(0);
+    });
   });
 });

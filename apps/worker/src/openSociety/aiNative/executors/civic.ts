@@ -11,7 +11,9 @@ import {
   industryUseSpaceConfigOf,
   landAuctionSettings,
   nominalConstructionMaterials,
+  parsePublicInfraTarget,
   propertyRegistryOf,
+  publicInfraSpentWithinDay,
   readW4BankingState,
   w3PropertyStateOf,
 } from '@aivilization/world';
@@ -979,6 +981,27 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         }),
       );
     case 'public_spend': {
+      if (
+        parsePublicInfraTarget(target) !== undefined &&
+        input.hooks?.onPublicInfraUpgrade !== undefined
+      ) {
+        const maxBudgetCents = amountYuan === undefined ? undefined : yuanToCents(amountYuan);
+        if (amountYuan !== undefined && maxBudgetCents === undefined) {
+          return aiErr(
+            'invalid-amount',
+            `基建投资预算上限 ${amountYuan} 无效（需为正数且最多两位小数）。`,
+            `例如 gov({act:"public_spend", target:"${target}", amountYuan:5000})。`,
+          );
+        }
+        return input.hooks.onPublicInfraUpgrade({
+          state: input.state,
+          actorId: input.actorId,
+          target: target!,
+          ...(maxBudgetCents === undefined ? {} : { maxBudgetCents }),
+          ...(text === undefined ? {} : { note: text }),
+          requestId: input.requestId,
+        });
+      }
       const hasPublicDebt = input.manifest.townDefinition?.w3?.publicDebt !== undefined;
       const gov = input.state.world.publicGovernance;
       const offices = gov?.authority.offices;
@@ -1007,7 +1030,12 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       const paidTodayCents =
         offices === undefined
           ? 0
-          : officePaidWithinDay(offices, payOffice.id, input.state.world.clock.now);
+          : officePaidWithinDay(offices, payOffice.id, input.state.world.clock.now) +
+            publicInfraSpentWithinDay(
+              input.state.world,
+              input.state.world.clock.now,
+              offices.policy.dayMs,
+            );
       const remainingCapYuan =
         dailyCapCents === undefined
           ? undefined

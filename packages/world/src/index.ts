@@ -138,6 +138,7 @@ export * from './residentLogistics';
 export * from './publicCourts';
 export * from './agreementSettlement';
 export * from './clinicCare';
+export * from './publicInfra';
 export * from './residencePermit';
 export * from './residentEstateTitles';
 export * from './townDefinition';

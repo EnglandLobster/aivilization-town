@@ -54,6 +54,7 @@ import {
 } from './featureOperations';
 import { readSubscriptionsFamily } from './city/cityState';
 import { migrantRoomServiceFacts } from './housing/migrantRentOrder';
+import { evaluateMigrantArrivalGate } from './outsideNode';
 import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
 import { g2Enabled } from './g2FeatureSelection';
@@ -644,6 +645,10 @@ function migrantConsider(context: FeatureOperationContext): FeatureOperationOutc
       context.definition.w3?.districts?.townCentreDistrictId ?? ''
     ];
   if (arrival === undefined) return refuse('migrant:no-arrival-place');
+  if (decision === 'come') {
+    const gate = evaluateMigrantArrivalGate(context.state, context.manifest);
+    if (!gate.allowed) return refuse(gate.reason);
+  }
   const plan = planMigrantConsideration({
     projection: context.state.world,
     cohort,

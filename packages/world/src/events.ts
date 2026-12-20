@@ -13,6 +13,7 @@ import type {
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { StateOwnedSubsidySettledPayload } from './stateOwned';
+import type { PublicInfraUpgradedPayload } from './publicInfra';
 import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
 import type { EnterpriseOwnership, EnterpriseProductionLine } from '@aivilization/enterprise';
@@ -2269,6 +2270,7 @@ export type WorldEventPayloadByType = {
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
   readonly EnterpriseWageArrearsUpdated: EnterpriseWageArrearsUpdatedPayload;
   readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
+  readonly PublicInfraUpgraded: PublicInfraUpgradedPayload;
   readonly IncomeTaxCharged: IncomeTaxChargedPayload;
   readonly TradeTaxCharged: TradeTaxChargedPayload;
   readonly DividendTaxCharged: DividendTaxChargedPayload;

@@ -25,6 +25,7 @@ import { ToolRefusal } from './arguments';
 import { tradeReceiptFromWorldEvents } from './affordances/tradeReceipt';
 import { medicalReviewFact } from './facts/factIndex';
 import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts';
+import { activeExportOverridesForState } from './outsideNode';
 import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
@@ -51,6 +52,10 @@ export function dispatchOpenWorldCommand(input: {
       : undefined;
   const commandId = `open-${digest([input.actorId, input.requestId]).slice(0, 32)}`;
   const portTerms = outsidePortV3TermsOf(input.manifest);
+  const exportOverrides =
+    portTerms !== undefined && input.commandType === 'AgentExportCommodity'
+      ? activeExportOverridesForState(input.state, input.manifest)
+      : undefined;
   const outsidePort =
     portTerms === undefined
       ? undefined
@@ -58,6 +63,7 @@ export function dispatchOpenWorldCommand(input: {
           terms: portTerms,
           seed: outsidePortV3SeedOf(input.manifest),
           usage: currentPortDepthUsage(input.state),
+          ...(exportOverrides === undefined ? {} : { exportOverrides }),
         };
   const events = dispatchWorldCommand({
     ...(residencePermit === undefined ? {} : { residencePermit }),

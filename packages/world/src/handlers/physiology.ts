@@ -49,6 +49,7 @@ import {
 } from '../commands';
 import type { WorldEvent } from '../events';
 import { clinicFeePayload } from '../clinicCare';
+import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
 import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
@@ -577,6 +578,23 @@ function clinicRefusal(
   if (projection.treasury === undefined) return 'see-doctor-clinic-without-treasury';
   if (clinicStaffOnDuty(projection, here, clinic).length === 0)
     return 'see-doctor-no-staff-on-duty';
+  const capacity = effectiveClinicCapacity(projection, here);
+  if (capacity > 0) {
+    const now = projection.clock.now;
+    let activePatients = 0;
+    for (const [id, activity] of Object.entries(projection.activityTimeByAgent)) {
+      if (id === agentId) continue;
+      if (
+        activity !== undefined &&
+        activity.commandType === 'AgentSeeDoctor' &&
+        activity.availableAt > now &&
+        projection.agents[id]?.locationId === here
+      ) {
+        activePatients += 1;
+      }
+    }
+    if (activePatients >= capacity) return 'see-doctor-clinic-full';
+  }
   return undefined;
 }
 

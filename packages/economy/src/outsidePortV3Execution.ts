@@ -126,10 +126,19 @@ export function addPortDepthUsage(
   };
 }
 
+export type PortExportOverride = {
+  readonly unitPriceCents: number;
+  readonly dailyDepth: number;
+};
+
 /**
  * Decides one trade. The price always comes from the day's reference price and the definition's
  * freight and markup; depth is checked before any quantity is accepted, so a rejected trade
  * changes nothing and tells the caller what remains.
+ *
+ * When `exportOverride` is supplied for an export (e.g. an active Outside World Node 0 demand
+ * wave), the override can raise the export price and daily depth while enforcing the strict
+ * anti-arbitrage ceiling (`<= Math.max(baseExport, Math.floor(importPrice * 0.98))`).
  */
 export function decidePortTrade(input: {
   readonly terms: OutsidePortV3Terms;
@@ -139,6 +148,7 @@ export function decidePortTrade(input: {
   readonly referencePrice: number;
   readonly usage: PortDepthUsage;
   readonly at: number;
+  readonly exportOverride?: PortExportOverride;
 }): PortTradeDecision {
   if (!Number.isFinite(input.quantity) || input.quantity <= 0)
     return {
@@ -155,18 +165,33 @@ export function decidePortTrade(input: {
       detail: `the port does not trade ${input.commodity}`,
       remaining: 0,
     };
-  const remaining = portDepthRemaining(good, input.direction, input.usage);
+  const override = input.direction === 'export' ? input.exportOverride : undefined;
+  const effectiveDailyCap =
+    override !== undefined && Number.isFinite(override.dailyDepth)
+      ? Math.max(good.dailyExportDepth, override.dailyDepth)
+      : input.direction === 'import'
+        ? good.dailyImportDepth
+        : good.dailyExportDepth;
+  const used = input.usage[good.commodity]?.[input.direction] ?? 0;
+  if (!Number.isFinite(used) || used < 0) throw new Error('invalid-port-depth-usage');
+  const remaining = Math.max(0, effectiveDailyCap - used);
   if (input.quantity - remaining > EPSILON)
     return {
       accepted: false,
       reason: 'depth-exceeded',
       detail:
         `${input.direction} depth for ${input.commodity} is ${remaining} today ` +
-        `(daily cap ${input.direction === 'import' ? good.dailyImportDepth : good.dailyExportDepth}); ` +
+        `(daily cap ${effectiveDailyCap}); ` +
         `requested ${input.quantity}`,
       remaining,
     };
-  const unitPrice = portUnitPrice(input.terms, good, input.direction, input.referencePrice);
+  const baseUnitPrice = portUnitPrice(input.terms, good, input.direction, input.referencePrice);
+  const unitPrice = (() => {
+    if (override === undefined || !Number.isFinite(override.unitPriceCents)) return baseUnitPrice;
+    const importUnitPrice = portUnitPrice(input.terms, good, 'import', input.referencePrice);
+    const antiArbitrageCap = Math.max(baseUnitPrice, Math.floor(importUnitPrice * 0.98));
+    return Math.min(antiArbitrageCap, Math.max(baseUnitPrice, Math.round(override.unitPriceCents)));
+  })();
   return {
     accepted: true,
     quote: {

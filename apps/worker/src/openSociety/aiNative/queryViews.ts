@@ -21,6 +21,8 @@ import {
   onlineOrderPhase,
   outworkPhaseEtaAt,
   propertyRegistryOf,
+  publicInfraAddedCapacityOf,
+  publicInfraSpentWithinDay,
   readCivMigration,
   readInterTownTradeState,
   readMarketDayState,
@@ -38,6 +40,7 @@ import { portDepthRemaining } from '@aivilization/economy';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
+import { buildInfrastructureProjectsView } from '../publicInfra';
 import {
   buildBundleAndCardViews,
   buildCustomVenueRows,
@@ -523,17 +526,18 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     }
     const fed = interTownState.federation;
     const serviceDay = Math.floor((now - fed.startsAt) / fed.dayLengthMs);
+    const addedRoadCapKg = publicInfraAddedCapacityOf(w, 'road');
     const routes = fed.routes.map((route) => {
       const toTown = route.towns.find((t) => t !== interTownState.townId) ?? '';
       const usedKg = interTownState.freightUsedKg[`${route.routeId}:${serviceDay}`] ?? 0;
+      const effectiveCapKg = route.freight.dailyCapacityKg + addedRoadCapKg;
       return {
         routeId: route.routeId,
         toTown,
         distanceKm: route.distanceKm,
-        dailyCapacityKg: route.freight.dailyCapacityKg,
+        dailyCapacityKg: effectiveCapKg,
         freightUsedTodayKg: Math.round(usedKg * 1000) / 1000,
-        freightRemainingTodayKg:
-          Math.round(Math.max(0, route.freight.dailyCapacityKg - usedKg) * 1000) / 1000,
+        freightRemainingTodayKg: Math.round(Math.max(0, effectiveCapKg - usedKg) * 1000) / 1000,
         freightYuanPerKgKm: route.freight.feePerKgKm,
         messageLatencyMinutes: Math.max(1, Math.round(route.messageLatencyMs / 60_000)),
       };
@@ -1362,7 +1366,8 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   const paidTodayCents =
     gov?.authority.offices === undefined || payOffice === undefined
       ? 0
-      : officePaidWithinDay(gov.authority.offices, payOffice.id, w.clock.now);
+      : officePaidWithinDay(gov.authority.offices, payOffice.id, w.clock.now) +
+        publicInfraSpentWithinDay(w, w.clock.now, gov.authority.offices.policy.dayMs);
   const publicSpend =
     gov?.authority.grant.payments !== undefined && payOffice !== undefined
       ? {
@@ -1429,6 +1434,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     cases,
     dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
     rules: townRules === undefined ? [] : Object.values(townRules.rules),
+    infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
     outsideWorld: outsideWorldGovView(state, input.manifest),
   };
 }
@@ -1840,6 +1846,7 @@ function queryUtilities(input: AiQueryInput, args: AiQueryArgs) {
     suppliers,
     connections,
     wasteStocks: waste?.stocks ?? {},
+    infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
   };
 }
 

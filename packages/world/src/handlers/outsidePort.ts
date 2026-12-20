@@ -23,6 +23,7 @@ import {
   removeInventory,
   type OutsidePortV3Terms,
   type PortDepthUsage,
+  type PortExportOverride,
 } from '@aivilization/economy';
 import {
   applyProcessV2Event,
@@ -157,6 +158,8 @@ export function handleAgentTradePortCommand(input: {
   readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
   /** A collective controller's approved decision for the actor, when the enterprise has one. */
   readonly authorize?: ControlAuthorizationPort;
+  /** Optional Outside World Node 0 demand-wave export override (price & daily depth). */
+  readonly exportOverride?: PortExportOverride;
 }): PortTradeHandlerResult {
   let payload: PortTradeCommandPayload;
   try {
@@ -186,6 +189,7 @@ export function handleAgentTradePortCommand(input: {
     referencePrice,
     usage: input.usage,
     at,
+    ...(input.exportOverride === undefined ? {} : { exportOverride: input.exportOverride }),
   });
   if (!decision.accepted)
     return { status: 'rejected', reason: decision.detail, remaining: decision.remaining };

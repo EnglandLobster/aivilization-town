@@ -16,6 +16,7 @@ import {
   portDepthRemaining,
   portReferencePriceAt,
   portUnitPrice,
+  type PortExportOverride,
 } from '@aivilization/economy';
 import { createSeededRandom } from '@aivilization/sim-core';
 import {
@@ -24,10 +25,11 @@ import {
   outsidePortV3TermsOf,
 } from '../outsidePortV3Commands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import type { OutsideBalanceOfPayments } from './bopFold';
+import { computeOutsideBalanceOfPayments, type OutsideBalanceOfPayments } from './bopFold';
 import {
   BASE_INDUSTRIAL_RAW_MATERIALS,
   DEMAND_WAVE_THEMES,
+  resolveOutsideWorldNodeConfig,
   type OutsideWorldNodeConfig,
 } from './config';
 
@@ -230,4 +232,36 @@ export function computeOutsideDemandWaves(input: {
     rawMaterialFloor,
     demandWaves,
   };
+}
+
+/**
+ * Computes active per-commodity export overrides for `outsidePort` execution from the town's
+ * current demand waves. Returns `undefined` when `outsideScale <= 0` or no wave actually boosts
+ * price or daily depth above baseline (zero behavior change on inactive/retired towns).
+ */
+export function activeExportOverridesForState(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  configOverride?: Partial<OutsideWorldNodeConfig>,
+): Readonly<Record<string, PortExportOverride>> | undefined {
+  const config = resolveOutsideWorldNodeConfig(manifest, configOverride);
+  if (config.outsideScale <= 0) return undefined;
+  const portTerms = outsidePortV3TermsOf(manifest) ?? manifest.townDefinition?.w1?.port;
+  if (portTerms === undefined) return undefined;
+  const bop = computeOutsideBalanceOfPayments(state);
+  const waves = computeOutsideDemandWaves({ state, manifest, config, bop });
+  if (!waves.active || waves.demandWaves.length === 0) return undefined;
+  const baseDepthByGood = new Map(portTerms.goods.map((g) => [g.commodity, g.dailyExportDepth]));
+  const overrides: Record<string, PortExportOverride> = {};
+  for (const wave of waves.demandWaves) {
+    const baseDepth = baseDepthByGood.get(wave.commodity) ?? 0;
+    const boostsPrice = wave.waveExportPriceCents > wave.baseExportPriceCents;
+    const boostsDepth = wave.exportQuotaToday > baseDepth;
+    if (!boostsPrice && !boostsDepth) continue;
+    overrides[wave.commodity] = {
+      unitPriceCents: wave.waveExportPriceCents,
+      dailyDepth: Math.max(baseDepth, wave.exportQuotaToday),
+    };
+  }
+  return Object.keys(overrides).length === 0 ? undefined : overrides;
 }

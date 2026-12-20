@@ -15,6 +15,7 @@ import type { InterTownContract, InterTownOffer } from '@aivilization/commerce';
 import type { WorldProjection } from '../projection';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
+import { publicInfraAddedCapacityOf } from '../publicInfra';
 import { eventBuilder, rejected, type W3Command, type W3HandlerResult } from './custody';
 import {
   interTownEnvelope,
@@ -64,6 +65,7 @@ export function interTownV2Quote(input: {
   readonly route: InterTownRouteTerms;
   readonly unitWeightKg: number;
   readonly quantity?: number;
+  readonly addedDailyCapacityKg?: number;
 }): InterTownV2Quote | undefined {
   const quantity = input.quantity ?? input.offer.quantity;
   if (!isPositive(quantity)) return undefined;
@@ -91,7 +93,7 @@ export function interTownV2Quote(input: {
     distanceKm: input.route.distanceKm,
     freightPerKgKm: input.route.freight.feePerKgKm,
     unitWeightKg: input.unitWeightKg,
-    dailyCapacityKg: input.route.freight.dailyCapacityKg,
+    dailyCapacityKg: input.route.freight.dailyCapacityKg + (input.addedDailyCapacityKg ?? 0),
     ...(input.offer.expiresAt === undefined ? {} : { expiresAt: input.offer.expiresAt }),
   };
 }
@@ -122,7 +124,12 @@ export function interTownV2BoardView(input: {
     const quote =
       route === undefined || weight === undefined
         ? undefined
-        : interTownV2Quote({ offer: entry.offer, route, unitWeightKg: weight });
+        : interTownV2Quote({
+            offer: entry.offer,
+            route,
+            unitWeightKg: weight,
+            addedDailyCapacityKg: publicInfraAddedCapacityOf(input.projection, 'road'),
+          });
     entries.push({
       offer: entry.offer,
       ...(quote === undefined ? {} : { quote }),
@@ -505,8 +512,10 @@ export function receiveInterTownV2Envelope(input: {
         const weightKg = Math.round(weight * contract.quantity * 1000) / 1000;
         const day = Math.floor((at - federation.startsAt) / federation.dayLengthMs);
         const used = state.freightUsedKg[`${routeSeller.routeId}:${day}`] ?? 0;
-        if (used + weightKg > routeSeller.freight.dailyCapacityKg + 1e-9)
-          return 'trade:over-capacity';
+        const effectiveDailyCapacityKg =
+          routeSeller.freight.dailyCapacityKg +
+          publicInfraAddedCapacityOf(input.projection, 'road');
+        if (used + weightKg > effectiveDailyCapacityKg + 1e-9) return 'trade:over-capacity';
         return undefined;
       };
       const refusalReason = decideRefusal();

@@ -278,6 +278,7 @@ const IGNORED_WORLD_EVENTS = new Set([
   'PublicOfficeAppointed',
   'PublicReliefSettled',
   'StateOwnedSubsidySettled',
+  'PublicInfraUpgraded',
   'PublicTransitDeparturesSettled',
   'PublicTransitRideBooked',
   'PublicTransitRideCancelled',

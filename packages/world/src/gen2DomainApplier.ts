@@ -15,6 +15,7 @@ import { applyPublicInfraUpgradedEvent } from './publicInfra';
 import { applyPublicOfficeAppointedProjection } from './publicAppointments';
 import { applyMarketDayEvent } from './marketCalendar';
 import { applyEnterprisePolicyEvent } from './handlers/enterprise';
+import { applyEnterpriseOrgEvent } from './enterpriseOrg';
 
 registerWorldEventApplier(applyHProjectionEvent);
 registerWorldEventApplier(applyStandingCropEvent);
@@ -25,3 +26,4 @@ registerWorldEventApplier(applyPublicInfraUpgradedEvent);
 registerWorldEventApplier(applyPublicOfficeAppointedProjection);
 registerWorldEventApplier(applyMarketDayEvent);
 registerWorldEventApplier(applyEnterprisePolicyEvent);
+registerWorldEventApplier(applyEnterpriseOrgEvent);

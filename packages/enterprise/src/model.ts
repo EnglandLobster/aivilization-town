@@ -1,7 +1,7 @@
 import { assertEnterpriseControlState } from './control';
 import type { ResourceControl } from '@aivilization/authority';
 import type { Inventory } from '@aivilization/economy';
-import type { AgentId } from '@aivilization/sim-core';
+import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import { assertProductionEmployment, type ProductionEmploymentState } from './productionEmployment';
 import {
   assertEarnedPayrollState,
@@ -85,6 +85,12 @@ export type EnterpriseOperatingPolicy = {
   /** Prefer local active non-insider counters before falling back to outside port. */
   readonly preferLocal: boolean;
   readonly skus: Readonly<Record<string, EnterpriseSkuPolicy>>;
+  /** Optional active delegated managers appointed by the owner (omitted when empty for legacy parity). */
+  readonly managerIds?: readonly AgentId[];
+  /** Optional output piecework bonus rate in basis points `[0, 10000]` (omitted when 0/unset). */
+  readonly pieceBonusBps?: number;
+  /** Optional fixed bonus in integer cents paid per completed production batch/unit (omitted when 0/unset). */
+  readonly pieceBonusPerBatchCents?: number;
 };
 
 /**
@@ -224,6 +230,12 @@ export function normalizeEnterpriseOperatingPolicy(
         } satisfies EnterpriseSkuPolicy,
       ]),
   );
+  const managerIds =
+    policy.managerIds === undefined
+      ? undefined
+      : [...new Set(policy.managerIds.map((id) => String(id).trim()).filter(Boolean))].sort(
+          (left, right) => left.localeCompare(right, 'en'),
+        );
   return {
     version: policy.version,
     updatedAt: policy.updatedAt,
@@ -232,6 +244,15 @@ export function normalizeEnterpriseOperatingPolicy(
     autoRestock: policy.autoRestock,
     preferLocal: policy.preferLocal,
     skus,
+    ...(managerIds === undefined || managerIds.length === 0
+      ? {}
+      : { managerIds: managerIds.map((id) => asAgentId(id)) }),
+    ...(policy.pieceBonusBps === undefined || policy.pieceBonusBps <= 0
+      ? {}
+      : { pieceBonusBps: policy.pieceBonusBps }),
+    ...(policy.pieceBonusPerBatchCents === undefined || policy.pieceBonusPerBatchCents <= 0
+      ? {}
+      : { pieceBonusPerBatchCents: policy.pieceBonusPerBatchCents }),
   };
 }
 
@@ -276,6 +297,28 @@ export function assertValidEnterpriseOperatingPolicy(policy: EnterpriseOperating
       (!Number.isSafeInteger(sku.maxBuyPriceCents) || sku.maxBuyPriceCents < 1)
     )
       throw new Error(`invalid-enterprise-operating-policy:max-buy-price:${key}`);
+  }
+  if (policy.managerIds !== undefined) {
+    if (!Array.isArray(policy.managerIds))
+      throw new Error('invalid-enterprise-operating-policy:manager-ids');
+    for (const id of policy.managerIds) {
+      if (typeof id !== 'string' || id.trim().length === 0)
+        throw new Error('invalid-enterprise-operating-policy:manager-id');
+    }
+  }
+  if (
+    policy.pieceBonusBps !== undefined &&
+    (!Number.isSafeInteger(policy.pieceBonusBps) ||
+      policy.pieceBonusBps < 0 ||
+      policy.pieceBonusBps > 10_000)
+  ) {
+    throw new Error('invalid-enterprise-operating-policy:piece-bonus-bps');
+  }
+  if (
+    policy.pieceBonusPerBatchCents !== undefined &&
+    (!Number.isSafeInteger(policy.pieceBonusPerBatchCents) || policy.pieceBonusPerBatchCents < 0)
+  ) {
+    throw new Error('invalid-enterprise-operating-policy:piece-bonus-per-batch');
   }
 }
 

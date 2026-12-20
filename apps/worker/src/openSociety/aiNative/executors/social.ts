@@ -228,11 +228,55 @@ export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
       featureCall(call, 'service.order', { counterpartyId: to.id, note: text, ...(values ?? {}) }),
     );
   }
+  const wantsSupplyContract =
+    template === 'supply-contract' ||
+    ((template === 'sale' || template === 'credit-sale' || template === undefined) &&
+      values !== undefined &&
+      (values.everyDays !== undefined || values.supplyContract === true) &&
+      (values.sellerEnterpriseId !== undefined || values.buyerEnterpriseId !== undefined));
+  if (wantsSupplyContract && values !== undefined) {
+    if (input.hooks?.onProposeSupplyContract !== undefined) {
+      return input.hooks.onProposeSupplyContract({
+        state: input.state,
+        actorId: input.actorId,
+        counterpartyId: to.id,
+        text,
+        values,
+        requestId: input.requestId,
+        dispatch: call,
+      });
+    }
+    return aiErr(
+      'supply-contract-unavailable',
+      '当前运行时未接入长期供货契约处理器。',
+      '可先使用普通 sale 约定进行单次交易。',
+    );
+  }
+  let proposeText = text;
+  let proposeValues = values;
+  if (template === 'employ' && values !== undefined) {
+    const rawRole = typeof values.role === 'string' ? values.role.trim() : undefined;
+    const wantsManager =
+      values.manager === true ||
+      (rawRole !== undefined && /店长|管事|经理|manager/iu.test(rawRole));
+    if (wantsManager) {
+      const cleaned: Record<string, unknown> = { ...values };
+      delete cleaned.manager;
+      delete cleaned.role;
+      if (cleaned.occupation === undefined && rawRole !== undefined && rawRole !== '') {
+        cleaned.occupation = rawRole;
+      }
+      proposeValues = cleaned;
+      if (!/店长|管事|经理|manager/iu.test(proposeText)) {
+        proposeText = `${proposeText}（含店长代管授权）`;
+      }
+    }
+  }
   const res = call('agreements.propose', {
     to: to.id,
-    text,
+    text: proposeText,
     ...(template === undefined ? {} : { template }),
-    ...(values === undefined ? {} : { values }),
+    ...(proposeValues === undefined ? {} : { values: proposeValues }),
     ...(expires === undefined ? {} : { expires }),
     ...(counter === undefined ? {} : { counter }),
   });
@@ -280,10 +324,45 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
   }
   switch (answer) {
     case 'accept':
-    case 'decline':
-      return wrapResult('respond', call('agreements.respond', { ref, answer }));
-    case 'withdraw':
-      return wrapResult('respond', call('agreements.withdraw', { ref }));
+    case 'decline': {
+      const res = call('agreements.respond', { ref, answer });
+      if (res.ok && answer === 'accept') {
+        const extraEffects =
+          input.hooks?.onAgreementAccepted?.({
+            actorId: input.actorId,
+            agreementId: ref,
+            requestId: input.requestId,
+          }) ?? [];
+        if (extraEffects.length > 0) {
+          return {
+            ok: true,
+            tool: 'respond',
+            data: res.data ?? null,
+            effects: extraEffects,
+          };
+        }
+      } else if (res.ok && answer === 'decline') {
+        input.hooks?.onAgreementClosed?.({
+          actorId: input.actorId,
+          agreementId: ref,
+          reason: 'decline',
+          requestId: input.requestId,
+        });
+      }
+      return wrapResult('respond', res);
+    }
+    case 'withdraw': {
+      const res = call('agreements.withdraw', { ref });
+      if (res.ok) {
+        input.hooks?.onAgreementClosed?.({
+          actorId: input.actorId,
+          agreementId: ref,
+          reason: 'withdraw',
+          requestId: input.requestId,
+        });
+      }
+      return wrapResult('respond', res);
+    }
     case 'pay':
       return wrapResult('respond', call('obligations.settle', { ref }));
     case 'confirm':

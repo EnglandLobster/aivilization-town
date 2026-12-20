@@ -12,6 +12,7 @@ export type EnterpriseModuleStatus = {
 export * from './productionEmployment';
 
 export * from './control';
+export * from './organization';
 export * from './insiders';
 export * from './liquidation';
 export * from './closureTax';

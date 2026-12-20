@@ -14,6 +14,7 @@ import {
   type ControlAuthorizationPort,
 } from '@aivilization/authority';
 import type { EnterpriseState } from './model';
+import { DELEGATED_MANAGER_OPERATIONS, isDelegatedManager } from './organization';
 
 export const ENTERPRISE_CONTROL_VERSION = 'resident-enterprise-control-v1';
 export type EnterpriseControlEvent = {
@@ -184,6 +185,19 @@ export function assertEnterpriseControlState(e: EnterpriseState) {
     throw Error('invalid-enterprise-control-offer');
 }
 
+/** True when `actorId` is an active delegated manager authorized for a daily operating action. */
+export function enterpriseDelegatedAuthority(
+  e: EnterpriseState,
+  actorId: string,
+  operation: EnterpriseManagementOperation,
+): boolean {
+  return (
+    e.status !== 'closed' &&
+    DELEGATED_MANAGER_OPERATIONS.has(operation) &&
+    isDelegatedManager(e, actorId)
+  );
+}
+
 /** Legacy membership privileges stay on old firms; explicit control requires actual management authority. */
 export function enterpriseMayOperate(
   e: EnterpriseState,
@@ -191,6 +205,9 @@ export function enterpriseMayOperate(
   operation: EnterpriseManagementOperation,
   authorize?: ControlAuthorizationPort,
 ): boolean {
+  if (enterpriseDelegatedAuthority(e, actorId, operation)) return true;
+  // Delegated managers strictly never gain non-delegated authority (close, layoff, control, capital).
+  if (isDelegatedManager(e, actorId) && !DELEGATED_MANAGER_OPERATIONS.has(operation)) return false;
   return enterpriseRequiresManagement(e)
     ? !!enterpriseManagementAuthority(e, actorId, operation, authorize)
     : e.ownerAgentId === actorId || e.employeeAgentIds.some((id) => id === actorId);

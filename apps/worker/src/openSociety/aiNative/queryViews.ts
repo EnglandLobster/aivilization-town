@@ -7,7 +7,12 @@
  *
  * Pure read model: reuses `sourcing.ts` and `travelFacts.ts` directly without mutating state.
  */
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import {
+  activeDelegatedManagerIds,
+  enterpriseMayOperate,
+  isDelegatedManager,
+  isEnterpriseOwnerOrManager,
+} from '@aivilization/enterprise';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
@@ -24,10 +29,13 @@ import {
   publicInfraAddedCapacityOf,
   publicInfraSpentWithinDay,
   readCivMigration,
+  readEnterpriseDelegatedAuditFor,
   readInterTownTradeState,
   readMarketDayState,
   readOnlineTrade,
   readOutworkByAgent,
+  readStandingSupplyAlerts,
+  readStandingSupplyContracts,
   readStateOwnedState,
   readTownRulesState,
   readW4BankingState,
@@ -824,7 +832,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
     .filter((e) => {
       if (
         args.scope === 'mine' &&
-        e.ownerAgentId !== actorId &&
+        !isEnterpriseOwnerOrManager(e, actorId) &&
         !(e.employeeAgentIds as readonly string[]).includes(actorId)
       )
         return false;
@@ -890,12 +898,88 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
             ? 'retail'
             : 'service-order';
       const firmOrders = openOrderRowsFor(input, { enterpriseId: firm.enterpriseId });
+      const activeManagerIds = activeDelegatedManagerIds(firm);
+      const myRole =
+        firm.ownerAgentId === actorId
+          ? 'owner'
+          : isDelegatedManager(firm, actorId)
+            ? 'manager'
+            : (firm.employeeAgentIds as readonly string[]).includes(actorId)
+              ? 'employee'
+              : 'visitor';
+      const delegatedAudit = readEnterpriseDelegatedAuditFor(w, firm.enterpriseId).map((entry) => ({
+        at: formatTownTime(entry.at, dayMs),
+        actorId: entry.actorId,
+        actorName: residentNameOf(state, entry.actorId),
+        action: entry.action,
+        detail: entry.detail,
+      }));
+      const supplyContracts = Object.values(readStandingSupplyContracts(w))
+        .filter(
+          (sc) =>
+            sc.sellerEnterpriseId === firm.enterpriseId ||
+            sc.buyerEnterpriseId === firm.enterpriseId,
+        )
+        .sort((a, b) => a.contractId.localeCompare(b.contractId, 'en'))
+        .map((sc) => ({
+          contractId: sc.contractId,
+          agreementId: sc.agreementId ?? null,
+          role: sc.sellerEnterpriseId === firm.enterpriseId ? 'seller' : 'buyer',
+          status: sc.status,
+          sellerEnterpriseId: sc.sellerEnterpriseId,
+          buyerEnterpriseId: sc.buyerEnterpriseId,
+          commodity: sc.commodity,
+          quantityPerCycle: sc.quantityPerCycle,
+          unitPriceYuan: centsToYuan(sc.unitPriceCents),
+          everyDays: Math.round((sc.everyMs / dayMs) * 100) / 100,
+          nextDueAt: formatTownTime(sc.nextDueAt, dayMs),
+          completedCycles: sc.completedCycles,
+          defaultedCycles: sc.defaultedCycles,
+          remainingCycles: sc.remainingCycles ?? null,
+          lastAlertReason: sc.lastAlertReason ?? null,
+        }));
+      const supplyAlerts = readStandingSupplyAlerts(w)
+        .filter(
+          (al) =>
+            al.sellerEnterpriseId === firm.enterpriseId ||
+            al.buyerEnterpriseId === firm.enterpriseId,
+        )
+        .slice(-10)
+        .map((al) => ({
+          contractId: al.contractId,
+          commodity: al.commodity,
+          reason: al.reason,
+          neededQty: al.neededQty,
+          availableQty: al.availableQty,
+          neededYuan: centsToYuan(al.neededCents),
+          availableYuan: centsToYuan(al.availableCents),
+          cycleIndex: al.cycleIndex,
+          at: formatTownTime(al.at, dayMs),
+        }));
       return {
         enterpriseId: firm.enterpriseId,
         name: firm.name,
         status: firm.status,
+        myRole,
         ownerId: firm.ownerAgentId,
         ownerName: residentNameOf(state, firm.ownerAgentId),
+        ...(activeManagerIds.length === 0
+          ? {}
+          : {
+              managers: activeManagerIds.map((id) => ({
+                id,
+                name: residentNameOf(state, id),
+              })),
+            }),
+        ...(firm.operatingPolicy?.pieceBonusBps === undefined
+          ? {}
+          : { pieceBonusBps: firm.operatingPolicy.pieceBonusBps }),
+        ...(firm.operatingPolicy?.pieceBonusPerBatchCents === undefined
+          ? {}
+          : { pieceBonusPerBatchYuan: centsToYuan(firm.operatingPolicy.pieceBonusPerBatchCents) }),
+        ...(delegatedAudit.length === 0 ? {} : { delegatedAudit }),
+        ...(supplyContracts.length === 0 ? {} : { supplyContracts }),
+        ...(supplyAlerts.length === 0 ? {} : { supplyAlerts }),
         industryTag: firm.industryTag ?? null,
         placeId: firm.placeId ?? null,
         placeName: placeNameOf(state, firm.placeId),
@@ -1607,11 +1691,53 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
           : o.content,
       dueAt: formatTownTime(o.dueAt, dayMs),
     }));
+  const myFirmIds = new Set(
+    Object.values(state.world.enterprises)
+      .filter((e) => isEnterpriseOwnerOrManager(e, actorId))
+      .map((e) => e.enterpriseId),
+  );
+  const supplyContracts = Object.values(readStandingSupplyContracts(state.world))
+    .filter((sc) => {
+      if (args.scope === 'mine' || args.scope === 'open') {
+        const involvesMe =
+          sc.sellerActorId === actorId ||
+          sc.buyerActorId === actorId ||
+          myFirmIds.has(sc.sellerEnterpriseId) ||
+          myFirmIds.has(sc.buyerEnterpriseId);
+        if (!involvesMe) return false;
+      }
+      if (args.scope === 'open' && sc.status !== 'proposed' && sc.status !== 'active') return false;
+      if (
+        args.target !== undefined &&
+        sc.contractId !== args.target &&
+        sc.agreementId !== args.target
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => a.contractId.localeCompare(b.contractId, 'en'))
+    .map((sc) => ({
+      contractId: sc.contractId,
+      agreementId: sc.agreementId ?? null,
+      status: sc.status,
+      sellerEnterpriseId: sc.sellerEnterpriseId,
+      buyerEnterpriseId: sc.buyerEnterpriseId,
+      commodity: sc.commodity,
+      quantityPerCycle: sc.quantityPerCycle,
+      unitPriceYuan: centsToYuan(sc.unitPriceCents),
+      everyDays: Math.round((sc.everyMs / dayMs) * 100) / 100,
+      nextDueAt: formatTownTime(sc.nextDueAt, dayMs),
+      completedCycles: sc.completedCycles,
+      defaultedCycles: sc.defaultedCycles,
+      remainingCycles: sc.remainingCycles ?? null,
+      lastAlertReason: sc.lastAlertReason ?? null,
+    }));
   return {
     topic: 'agreements',
     asOf: formatTownTime(state.world.clock.now, dayMs),
     agreements,
     obligations,
+    ...(supplyContracts.length === 0 ? {} : { supplyContracts }),
   };
 }
 

@@ -141,6 +141,38 @@ export type AiNativeHooks = {
     readonly note?: string;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Batch B2: record a delegated manager operating action in the enterprise audit log. */
+  readonly onRecordDelegatedAction?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly action: string;
+    readonly detail: string;
+    readonly requestId: string;
+  }) => void;
+  /** Batch B2: propose a standing periodic B2B supply contract backed by a bilateral agreement. */
+  readonly onProposeSupplyContract?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly counterpartyId: string;
+    readonly text: string;
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly requestId: string;
+    readonly dispatch: AiNativeCallFn;
+  }) => AiToolResult;
+  /** Batch B2: post-accept hook for delegated manager employ agreements and B2B supply contracts. */
+  readonly onAgreementAccepted?: (input: {
+    readonly actorId: string;
+    readonly agreementId: string;
+    readonly requestId: string;
+  }) => readonly string[];
+  /** Batch B2: cancel linked standing supply contract when its agreement is declined/withdrawn. */
+  readonly onAgreementClosed?: (input: {
+    readonly actorId: string;
+    readonly agreementId: string;
+    readonly reason: 'decline' | 'withdraw';
+    readonly requestId: string;
+  }) => void;
 };
 
 export type ExecuteAiNativeInput = {

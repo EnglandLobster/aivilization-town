@@ -1,7 +1,11 @@
 /**
  * Executor for `ai.business` (including Circuit A declarative operating policy hook).
  */
-import { unpaidEarnedCents } from '@aivilization/enterprise';
+import {
+  isDelegatedManager,
+  isEnterpriseOwnerOrManager,
+  unpaidEarnedCents,
+} from '@aivilization/enterprise';
 import {
   aiErr,
   aiOk,
@@ -85,10 +89,21 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       act === 'dividend')
   ) {
     const owned = ownedEnterprisesOf(input.state, input.actorId);
-    if (owned.length === 1) firmId = owned[0]!.enterpriseId;
+    if (owned.length === 1) {
+      firmId = owned[0]!.enterpriseId;
+    } else if (
+      owned.length === 0 &&
+      (act === 'set_policy' || act === 'set_line' || act === 'post_job')
+    ) {
+      const managed = Object.values(input.state.world.enterprises)
+        .filter((e) => e.status === 'active' && isEnterpriseOwnerOrManager(e, input.actorId))
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+      if (managed.length === 1) firmId = managed[0]!.enterpriseId;
+    }
   }
 
   const firm = firmId === undefined ? undefined : input.state.world.enterprises[firmId];
+  const actingAsDelegatedManager = firm !== undefined && isDelegatedManager(firm, input.actorId);
 
   switch (act) {
     case 'set_policy': {
@@ -120,6 +135,13 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'missing-firm',
           '关闭企业需要指定 firmId。',
           '先调用 query({topic:"business", scope:"mine"}) 查看名下企业。',
+        );
+      }
+      if (actingAsDelegatedManager) {
+        return aiErr(
+          'delegated-manager-forbidden:close',
+          '店长/管事仅拥有日常经营权（调价、补货策略、排产线、招工、企业买卖），无权注销或关闭企业。',
+          '如需关店停业，请联系企业主本人处理。',
         );
       }
       return wrapResult('business', call('world.close_enterprise', { enterpriseId: firmId }));
@@ -193,11 +215,21 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           [`企业产线已设置为 ${resolvedRecipe.id}，无需重复设置。`],
         );
       }
-      return wrapResult(
-        'business',
-        call('world.set_production_line', { enterpriseId: firmId, recipeId: resolvedRecipe.id }),
-        `已将产线设为 ${resolvedRecipe.id}`,
-      );
+      const lineRes = call('world.set_production_line', {
+        enterpriseId: firmId,
+        recipeId: resolvedRecipe.id,
+      });
+      if (lineRes.ok && actingAsDelegatedManager) {
+        input.hooks?.onRecordDelegatedAction?.({
+          state: input.state,
+          actorId: input.actorId,
+          enterpriseId: firmId,
+          action: 'set_line',
+          detail: `设置产线为 ${resolvedRecipe.id}`,
+          requestId: input.requestId,
+        });
+      }
+      return wrapResult('business', lineRes, `已将产线设为 ${resolvedRecipe.id}`);
     }
     case 'post_job': {
       if (firmId === undefined) {
@@ -219,15 +251,23 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           `例如 business({act:"post_job", firmId:"${firmId}", quantity:${Math.max(1, Math.round(quantity ?? 1))}, amountYuan:168})。`,
         );
       }
-      return wrapResult(
-        'business',
-        call('world.post_job', {
+      const openSlots = Math.max(0, Math.round(quantity ?? 1));
+      const postRes = call('world.post_job', {
+        enterpriseId: firmId,
+        openSlots,
+        wageOffer,
+      });
+      if (postRes.ok && actingAsDelegatedManager) {
+        input.hooks?.onRecordDelegatedAction?.({
+          state: input.state,
+          actorId: input.actorId,
           enterpriseId: firmId,
-          openSlots: Math.max(0, Math.round(quantity ?? 1)),
-          wageOffer,
-        }),
-        `发布招聘 ${Math.max(0, Math.round(quantity ?? 1))} 人（${wageOffer} 元/天）`,
-      );
+          action: 'post_job',
+          detail: `发布招聘 ${openSlots} 人（${wageOffer} 元/天）`,
+          requestId: input.requestId,
+        });
+      }
+      return wrapResult('business', postRes, `发布招聘 ${openSlots} 人（${wageOffer} 元/天）`);
     }
     case 'layoff': {
       if (firmId === undefined || target === undefined) {
@@ -364,6 +404,13 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'missing-dividend-args',
           '分红需要 firmId 与大于 0 的 amountYuan。',
           '例如 business({act:"dividend", firmId:"<企业ID>", amountYuan:200})。',
+        );
+      }
+      if (actingAsDelegatedManager) {
+        return aiErr(
+          'delegated-manager-forbidden:dividend',
+          '店长/管事仅拥有日常经营权（调价、补货策略、排产线、招工、企业买卖），无权向自己或他人发起分红。',
+          '如需分红，请联系企业主本人处理。',
         );
       }
       return wrapResult(

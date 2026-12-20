@@ -987,6 +987,18 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
     ...(input.authorize === undefined ? {} : { authorize: input.authorize }),
   });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
+  // Delegated managers appointed by the owner must be active employees of the enterprise.
+  // Checked after authority verification so unauthorized callers receive the authority refusal.
+  if (normalized.managerIds !== undefined) {
+    const activeEmployees = new Set<string>(enterprise.employeeAgentIds);
+    const owner = String(enterprise.ownerAgentId);
+    const filteredManagers = normalized.managerIds.filter((id) => String(id) !== owner);
+    for (const id of filteredManagers) {
+      if (!activeEmployees.has(String(id))) {
+        return { accepted: false, reason: `delegated-manager-must-be-employee:${id}` };
+      }
+    }
+  }
   const payload: EnterpriseOperatingPolicyUpdatedPayload = {
     enterpriseId: enterprise.enterpriseId,
     policy: normalized,
@@ -997,6 +1009,7 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
     at: input.at,
     ...(clampedSkus.length === 0 ? {} : { clampedSkus }),
   };
+  // eslint-disable-next-line no-restricted-syntax -- validated enterprise-policy sidecar event envelope boundary.
   const event = createEventEnvelope({
     id: `${input.requestId}:enterprise-policy`,
     simulationId: input.simulationId,
@@ -1016,6 +1029,7 @@ export function applyEnterprisePolicyEvent(
 ): WorldProjection | undefined {
   const kind = (event as { readonly type: string }).type;
   if (kind === 'EnterpriseOperatingPolicyUpdated') {
+    // eslint-disable-next-line no-restricted-syntax -- validated enterprise-policy sidecar event payload boundary.
     const p = (event as unknown as { readonly payload: EnterpriseOperatingPolicyUpdatedPayload })
       .payload;
     const enterprise = projection.enterprises[p.enterpriseId];
@@ -1031,6 +1045,7 @@ export function applyEnterprisePolicyEvent(
     };
   }
   if (kind === 'EnterpriseAutoRestockAlerted') {
+    // eslint-disable-next-line no-restricted-syntax -- validated enterprise-policy sidecar event payload boundary.
     const p = (event as unknown as { readonly payload: EnterpriseAutoRestockAlertedPayload })
       .payload;
     const existing = readEnterpriseRestockAlerts(projection);

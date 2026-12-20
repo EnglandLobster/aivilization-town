@@ -1,4 +1,4 @@
-import { enterpriseRequiresManagement } from './control';
+import { enterpriseDelegatedAuthority, enterpriseRequiresManagement } from './control';
 import {
   applyEnterpriseControlEvent,
   enterpriseManagementAuthority,
@@ -216,7 +216,9 @@ export function decideSetProductionLine(input: {
     'produce',
     input.authorize,
   );
-  if (!authority)
+  const delegated =
+    !authority && enterpriseDelegatedAuthority(enterprise, input.actorAgentId, 'produce');
+  if (!authority && !delegated)
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
@@ -227,13 +229,14 @@ export function decideSetProductionLine(input: {
   return accepted({
     type: 'EnterpriseProductionLineSet',
     recipeId: input.recipeId,
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
+    ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
 }
 
 /**
  * enterprise-policy-v1: the owner or manager sets the firm's declarative operating policy
  * (retail prices, target shelves/stock, max buy prices, cash reserve, auto-restock toggle).
+ * Delegated managers may adjust daily pricing/restock, never manager appointments or bonus rates.
  */
 export function decideSetEnterpriseOperatingPolicy(input: {
   readonly enterprise: EnterpriseState;
@@ -249,7 +252,9 @@ export function decideSetEnterpriseOperatingPolicy(input: {
     'trade',
     input.authorize,
   );
-  if (!authority)
+  const delegated =
+    !authority && enterpriseDelegatedAuthority(enterprise, input.actorAgentId, 'trade');
+  if (!authority && !delegated)
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
@@ -260,10 +265,22 @@ export function decideSetEnterpriseOperatingPolicy(input: {
   } catch (error) {
     return rejected(error instanceof Error ? error.message : 'invalid-enterprise-operating-policy');
   }
+  const normalizedNext = normalizeEnterpriseOperatingPolicy(input.policy);
+  if (delegated) {
+    const prevManagers = (enterprise.operatingPolicy?.managerIds ?? []).join(',');
+    const nextManagers = (normalizedNext.managerIds ?? []).join(',');
+    if (prevManagers !== nextManagers) return rejected('only-owner-may-change-managers');
+    const prevBps = enterprise.operatingPolicy?.pieceBonusBps ?? 0;
+    const nextBps = normalizedNext.pieceBonusBps ?? 0;
+    const prevPerBatch = enterprise.operatingPolicy?.pieceBonusPerBatchCents ?? 0;
+    const nextPerBatch = normalizedNext.pieceBonusPerBatchCents ?? 0;
+    if (prevBps !== nextBps || prevPerBatch !== nextPerBatch)
+      return rejected('only-owner-may-change-piece-bonus');
+  }
   return accepted({
     type: 'EnterpriseOperatingPolicyUpdated',
-    policy: normalizeEnterpriseOperatingPolicy(input.policy),
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
+    policy: normalizedNext,
+    ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
   });
 }
 
@@ -411,7 +428,9 @@ export function decideSetEnterpriseJobPosting(input: {
     'post-job',
     input.authorize,
   );
-  if (!authority) {
+  const delegated =
+    !authority && enterpriseDelegatedAuthority(enterprise, input.actorAgentId, 'post-job');
+  if (!authority && !delegated) {
     return rejected(
       enterpriseRequiresManagement(enterprise)
         ? 'enterprise-management-authority-required'
@@ -429,7 +448,7 @@ export function decideSetEnterpriseJobPosting(input: {
   }
   return accepted({
     type: 'EnterpriseJobPostingUpdated',
-    ...(enterpriseRequiresManagement(enterprise) ? { authority } : {}),
+    ...(authority && enterpriseRequiresManagement(enterprise) ? { authority } : {}),
     wageOffer: input.wageOffer,
     openSlots: input.openSlots,
   });

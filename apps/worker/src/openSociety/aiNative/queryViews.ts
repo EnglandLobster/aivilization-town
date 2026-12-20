@@ -39,6 +39,12 @@ import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
 import {
+  buildBundleAndCardViews,
+  buildCustomVenueRows,
+  buildSellerReputationIndex,
+  sellerReputationFor,
+} from '../marketReputation/view';
+import {
   buildBankMortgageView,
   buildHouseholdLedgerSection,
   buildMortgagePlans,
@@ -288,6 +294,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const rows: Record<string, unknown>[] = [];
   const sideFilter = args.side ?? 'all';
   const mineOnly = args.scope === 'mine';
+  const reputationIndex = buildSellerReputationIndex(state, manifest, actorId, input.policies);
 
   // Local counters, market-day stalls, and personal secondhand offers — zero truncation.
   const offers = Object.values(w.residentCommerce?.offers ?? {}).sort(
@@ -346,6 +353,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       unitPriceYuan: centsToYuan(offer.unitPrice),
       available,
       isMine,
+      reputation: sellerReputationFor(reputationIndex, sellerId),
     });
   }
 
@@ -607,13 +615,39 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     (args.target === undefined || matchesText('运输服务 货运 搬运 logistics', args.target))
       ? buildFreightSupplyView(state)
       : undefined;
+  const customVenues =
+    sideFilter === 'buy'
+      ? []
+      : buildCustomVenueRows({
+          state,
+          manifest,
+          policies: input.policies,
+          actorId,
+          index: reputationIndex,
+          ...(args.target === undefined ? {} : { target: args.target }),
+          ...(args.place === undefined ? {} : { place: args.place }),
+        });
+  const { bundles, prepaidCards } =
+    sideFilter === 'buy'
+      ? { bundles: [], prepaidCards: [] }
+      : buildBundleAndCardViews({
+          state,
+          manifest,
+          policies: input.policies,
+          actorId,
+          ...(args.target === undefined ? {} : { target: args.target }),
+        });
 
   return {
     topic: 'market',
     ...(args.target === undefined ? {} : { commodity: args.target }),
     asOf: formatTownTime(now, dayMs),
+    hotPromosAndMovers: reputationIndex.hotPromosAndMovers,
     total: rows.length,
     rows,
+    ...(customVenues.length === 0 ? {} : { customVenues }),
+    ...(bundles.length === 0 ? {} : { bundles }),
+    ...(prepaidCards.length === 0 ? {} : { prepaidCards }),
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
     ...(freightSupply === undefined ? {} : { freightSupply }),
     ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
@@ -1634,9 +1668,10 @@ function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
 /* -------------------------------------------------------------------------- */
 
 function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
-  const { state, actorId } = input;
+  const { state, manifest, actorId } = input;
   const dayMs = dayMsOf(input.policies);
   const info = state.information;
+  const reputationIndex = buildSellerReputationIndex(state, manifest, actorId, input.policies);
   const spaces = Object.values(info.spaces)
     .filter((s) => canReadSpace(s, actorId))
     .filter(
@@ -1672,6 +1707,8 @@ function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
   return {
     topic: 'board',
     asOf: formatTownTime(state.world.clock.now, dayMs),
+    recentPromos: reputationIndex.hotPromosAndMovers.recentPromos,
+    merchantHighlights: reputationIndex.merchantHighlights,
     spaces,
     posts,
   };

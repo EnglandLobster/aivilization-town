@@ -1,7 +1,7 @@
 /**
  * Executors for `ai.go`, `ai.live`, and `ai.habit`.
  */
-import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
+import { commerceFreedomStateOf, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import {
   aiErr,
   aiOk,
@@ -116,6 +116,72 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
   return wrapResult('go', res, `前往 ${targetName}`);
 }
 
+function tryCustomVenueOrCardLive(
+  input: ExecuteAiNativeInput,
+  mode: 'consume' | 'play' | 'study',
+  target: string | undefined,
+  place: string | undefined,
+  quantity: number | undefined,
+): AiToolResult | undefined {
+  const freedom = commerceFreedomStateOf(input.state.world);
+  if (freedom === undefined) return undefined;
+  if (target !== undefined && input.hooks?.onRedeemPrepaidCard !== undefined) {
+    const cardId = target.startsWith('card:') ? target.slice(5).trim() : target;
+    if (freedom.bundles.cards[cardId] !== undefined) {
+      return input.hooks.onRedeemPrepaidCard({
+        state: input.state,
+        actorId: input.actorId,
+        cardId,
+        uses: Math.max(1, Math.round(quantity ?? 1)),
+        requestId: input.requestId,
+      });
+    }
+  }
+  if (input.hooks?.onBookCustomVenue === undefined) return undefined;
+  const activeVenues = Object.values(freedom.venues.venues).filter((v) => v.active);
+  if (activeVenues.length === 0) return undefined;
+  const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
+  const placeId = placeMatch?.ok ? placeMatch.id : place;
+  const strippedTarget = target?.startsWith('venue:') ? target.slice(6).trim() : target;
+  const matched =
+    strippedTarget === undefined
+      ? undefined
+      : (freedom.venues.venues[strippedTarget] ??
+        activeVenues.find((v) => v.serviceLabel === strippedTarget) ??
+        activeVenues.find((v) => v.serviceLabel.includes(strippedTarget)));
+  if (matched === undefined) return undefined;
+  const payee = freedom.venuePayees[matched.venueId];
+  const ent = payee?.kind === 'enterprise' ? input.state.world.enterprises[payee.id] : undefined;
+  const venuePlaceId = ent?.placeId ?? matched.premisesId;
+  const myPlaceId = input.state.world.agents[input.actorId]?.locationId;
+  if (
+    input.state.world.locations[venuePlaceId] !== undefined &&
+    myPlaceId !== undefined &&
+    myPlaceId !== venuePlaceId &&
+    (placeId === undefined || placeId === venuePlaceId)
+  ) {
+    return aiErr(
+      'not-at-venue',
+      `体验「${matched.serviceLabel}」需要到店：该场地在 ${placeNameOf(input.state, venuePlaceId)}（你当前在 ${placeNameOf(input.state, myPlaceId ?? undefined)}）。`,
+      `请先调用 go({to:"${venuePlaceId}"}) 到店后再调用 live({act:"${mode}", target:"${matched.venueId}"})。`,
+    );
+  }
+  const stayMinutes =
+    quantity === undefined
+      ? 60
+      : quantity <= 4
+        ? Math.max(15, Math.round(quantity * 60))
+        : Math.max(15, Math.min(240, Math.round(quantity)));
+  return input.hooks.onBookCustomVenue({
+    state: input.state,
+    actorId: input.actorId,
+    venueId: matched.venueId,
+    stayMinutes,
+    mode,
+    requestId: input.requestId,
+  });
+}
+
 export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const act = str(input.args, 'act');
   const target = str(input.args, 'target');
@@ -178,6 +244,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           '例如 live({act:"consume", target:"日用品", quantity:1})。',
         );
       }
+      const venueOrCard = tryCustomVenueOrCardLive(input, 'consume', target, place, quantity);
+      if (venueOrCard !== undefined) return venueOrCard;
       return wrapResult(
         'live',
         call('world.consume', { commodityName: target, quantity: quantity ?? 1 }),
@@ -224,6 +292,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       );
     }
     case 'study': {
+      const venueOrCard = tryCustomVenueOrCardLive(input, 'study', target, place, quantity);
+      if (venueOrCard !== undefined) return venueOrCard;
       const durationSeconds = hoursOrSecondsToSeconds(quantity, 7200);
       return wrapResult(
         'live',
@@ -351,7 +421,11 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         'live',
         call(input.state.body !== undefined ? 'body.stop' : 'world.stop_work', {}),
       );
-    case 'play':
+    case 'play': {
+      if (note !== 'leave' && note !== 'open') {
+        const venueOrCard = tryCustomVenueOrCardLive(input, 'play', target, place, quantity);
+        if (venueOrCard !== undefined) return venueOrCard;
+      }
       return wrapResult(
         'live',
         featureCall(
@@ -365,6 +439,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             : { ...(target === undefined ? {} : { gatheringId: target }) },
         ),
       );
+    }
     case 'repair':
       return wrapResult(
         'live',

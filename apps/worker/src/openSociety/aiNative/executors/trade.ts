@@ -11,10 +11,15 @@
  *   seamlessly dispatches `parcels.send` when fulfilling a `shipped` order.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { interTownV2BoardView, readInterTownTradeState } from '@aivilization/world';
+import {
+  commerceFreedomStateOf,
+  interTownV2BoardView,
+  readInterTownTradeState,
+} from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import { freshId } from '../../mechanicalArguments';
 import { buildDeliveryGigs, resolveOpenParcelId } from '../../logistics/view';
+import { parseBundleSellNote } from '../../marketReputation/commerceFreedomBridge';
 import {
   aiErr,
   aiOk,
@@ -237,6 +242,60 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           `口岸进口 ${item} ×${quantity}`,
         );
       }
+      // Batch B4: route prepaid cards (`card:<bundleId>`), bundles (`bundle:<id>` or exact id),
+      // and custom in-person venues (`venue:<id>` or exact id/label) before regular offers.
+      const freedom = commerceFreedomStateOf(input.state.world);
+      if (freedom !== undefined) {
+        if (rawItem?.startsWith('card:') && input.hooks?.onBuyPrepaidCard !== undefined) {
+          const bundleId = rawItem.slice(5).trim();
+          return input.hooks.onBuyPrepaidCard({
+            state: input.state,
+            actorId: input.actorId,
+            bundleId,
+            requestId: input.requestId,
+          });
+        }
+        const strippedBundleId = rawItem?.startsWith('bundle:') ? rawItem.slice(7).trim() : item;
+        if (
+          input.hooks?.onBuyBundle !== undefined &&
+          (rawItem?.startsWith('bundle:') ||
+            freedom.bundles.bundles[strippedBundleId] !== undefined)
+        ) {
+          return input.hooks.onBuyBundle({
+            state: input.state,
+            actorId: input.actorId,
+            bundleId: strippedBundleId,
+            quantity,
+            requestId: input.requestId,
+          });
+        }
+        const strippedVenueId = rawItem?.startsWith('venue:') ? rawItem.slice(6).trim() : item;
+        const venueMatch =
+          freedom.venues.venues[strippedVenueId] ??
+          Object.values(freedom.venues.venues).find(
+            (v) => v.active && (v.serviceLabel === item || v.serviceLabel.includes(item)),
+          );
+        if (
+          input.hooks?.onBookCustomVenue !== undefined &&
+          venueMatch !== undefined &&
+          (rawItem?.startsWith('venue:') ||
+            freedom.venues.venues[strippedVenueId] !== undefined ||
+            !Object.values(offers).some(
+              (o) =>
+                o.active && (o.id === item || o.commodity === item || o.commodity.includes(item)),
+            ))
+        ) {
+          const stayMinutes = quantity > 1 && quantity <= 240 ? Math.round(quantity) : 60;
+          return input.hooks.onBookCustomVenue({
+            state: input.state,
+            actorId: input.actorId,
+            venueId: venueMatch.venueId,
+            stayMinutes,
+            mode: 'buy',
+            requestId: input.requestId,
+          });
+        }
+      }
       const allActive = Object.values(offers)
         .filter((o) => {
           if (!o.active) return false;
@@ -324,6 +383,34 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       return wrapResult('trade', res, effectText);
     }
     case 'sell': {
+      // Batch B4: structured bundle / prepaid-card listing via `note` JSON (or `bundle:` prefix).
+      const bundleSpec = parseBundleSellNote(note);
+      if (bundleSpec !== undefined && input.hooks?.onPublishBundle !== undefined) {
+        const bundlePriceCents =
+          bundleSpec.priceCents ?? (priceYuan === undefined ? undefined : yuanToCents(priceYuan));
+        if (bundlePriceCents === undefined || bundleSpec.items.length === 0) {
+          return aiErr(
+            'invalid-bundle-args',
+            '发布套餐/次卡需要 priceYuan 与非空 items（真实商品库存清单）。',
+            '例如 trade({act:"sell", item:"茶饮套餐", priceYuan:28, note:JSON.stringify({kind:"bundle",items:[{commodity:"茶叶",quantity:1}],serviceText:"到店茶座1小时",card:{uses:5,priceYuan:120,validDays:30}})})。',
+          );
+        }
+        return input.hooks.onPublishBundle({
+          state: input.state,
+          actorId: input.actorId,
+          ...(asEnterpriseId === undefined ? {} : { enterpriseId: asEnterpriseId }),
+          ...(bundleSpec.bundleId === undefined
+            ? rawItem?.startsWith('bundle:')
+              ? { bundleId: rawItem.slice(7).trim() }
+              : {}
+            : { bundleId: bundleSpec.bundleId }),
+          items: bundleSpec.items,
+          serviceText: bundleSpec.serviceText || item || '套餐服务',
+          priceCents: bundlePriceCents,
+          ...(bundleSpec.card === undefined ? {} : { card: bundleSpec.card }),
+          requestId: input.requestId,
+        });
+      }
       if (item === undefined || priceYuan === undefined) {
         return aiErr(
           'missing-sell-args',
@@ -780,6 +867,20 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           '先调用 query({topic:"market", scope:"mine"}) 查看订单 ID。',
         );
       }
+      // Batch B4: redeem prepaid card uses via `trade({act:"order_confirm", item:"card-..."})`.
+      const strippedCardId = item.startsWith('card:') ? item.slice(5).trim() : item;
+      if (
+        input.hooks?.onRedeemPrepaidCard !== undefined &&
+        commerceFreedomStateOf(input.state.world)?.bundles.cards[strippedCardId] !== undefined
+      ) {
+        return input.hooks.onRedeemPrepaidCard({
+          state: input.state,
+          actorId: input.actorId,
+          cardId: strippedCardId,
+          uses: Math.max(1, Math.round(quantity)),
+          requestId: input.requestId,
+        });
+      }
       const order = orders[item];
       if (order === undefined) {
         const candidates = orderCandidatesFor(input.state, input.actorId, 'buyer');
@@ -808,6 +909,19 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'order_refund 需要指定订单 ID（item）。',
           '先调用 query({topic:"market", scope:"mine"}) 查看订单 ID。',
         );
+      }
+      // Batch B4: seller refunds remaining prepaid card value via `trade({act:"order_refund", item:"card-..."})`.
+      const strippedRefundCardId = item.startsWith('card:') ? item.slice(5).trim() : item;
+      if (
+        input.hooks?.onRefundPrepaidCard !== undefined &&
+        commerceFreedomStateOf(input.state.world)?.bundles.cards[strippedRefundCardId] !== undefined
+      ) {
+        return input.hooks.onRefundPrepaidCard({
+          state: input.state,
+          actorId: input.actorId,
+          cardId: strippedRefundCardId,
+          requestId: input.requestId,
+        });
       }
       const order = orders[item];
       if (order === undefined) {

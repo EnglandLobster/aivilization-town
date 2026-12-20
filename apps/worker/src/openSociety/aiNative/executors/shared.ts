@@ -77,6 +77,61 @@ export type AiNativeHooks = {
         readonly dishonestRegistered: boolean;
       }
     | undefined;
+  /** Batch B4: book a seat at a custom in-person venue with physical bounded recovery. */
+  readonly onBookCustomVenue?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly venueId: string;
+    readonly stayMinutes?: number;
+    readonly mode: 'consume' | 'play' | 'study' | 'buy';
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch B4: publish a freely composed bundle with optional prepaid card offer. */
+  readonly onPublishBundle?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly enterpriseId?: string;
+    readonly bundleId?: string;
+    readonly items: readonly { readonly commodity: string; readonly quantity: number }[];
+    readonly serviceText: string;
+    readonly priceCents: number;
+    readonly card?: {
+      readonly totalUses: number;
+      readonly priceCents: number;
+      readonly validityDays: number;
+    };
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch B4: buy a freely composed goods+service bundle. */
+  readonly onBuyBundle?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly bundleId: string;
+    readonly quantity: number;
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch B4: purchase a prepaid use-card from a bundle card offer. */
+  readonly onBuyPrepaidCard?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly bundleId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch B4: redeem uses from a held prepaid card. */
+  readonly onRedeemPrepaidCard?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly cardId: string;
+    readonly uses: number;
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch B4: seller refunds remaining uses of a prepaid card (floor-cents conserved). */
+  readonly onRefundPrepaidCard?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly cardId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
 };
 
 export type ExecuteAiNativeInput = {

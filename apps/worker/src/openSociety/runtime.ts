@@ -343,6 +343,16 @@ import {
 } from './outsidePortV3Commands';
 import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
 import {
+  parseCustomServicePolicy,
+  planBookCustomVenue,
+  planBuyBundle,
+  planBuyPrepaidCard,
+  planOpenCustomVenue,
+  planPublishBundle,
+  planRedeemPrepaidCard,
+  planRefundPrepaidCard,
+} from './marketReputation';
+import {
   isRegisteredFeatureOperation,
   runRegisteredFeatureOperation,
 } from './featureOperations/registry';
@@ -858,6 +868,46 @@ export class OpenSocietyRuntime {
             }
           }
         }
+        const customServiceParsed = parseCustomServicePolicy(rawPolicy);
+        if (!customServiceParsed.ok) {
+          return enrichRefusal('business', customServiceParsed.reason);
+        }
+        let openedVenue:
+          | {
+              readonly venueId: string;
+              readonly serviceLabel: string;
+              readonly unitPriceYuan: number;
+              readonly capacity: number;
+              readonly premisesId: string;
+            }
+          | undefined;
+        if (customServiceParsed.value !== undefined) {
+          const venueRes = planOpenCustomVenue({
+            state,
+            manifest: this.manifest,
+            workingWorld: working,
+            actorId,
+            enterpriseId,
+            spec: customServiceParsed.value,
+            requestId: `${requestId}:venue`,
+            nextSequence: nextSeq,
+          });
+          if (venueRes.status !== 'accepted') {
+            return enrichRefusal('business', venueRes.reason);
+          }
+          for (const ev of venueRes.events) {
+            worldEvents.push(ev);
+            working = applyWorldEvent(working, ev);
+            nextSeq += 1;
+          }
+          openedVenue = {
+            venueId: venueRes.venue.venueId,
+            serviceLabel: venueRes.venue.serviceLabel,
+            unitPriceYuan: centsToYuan(venueRes.venue.unitPrice),
+            capacity: venueRes.venue.capacity,
+            premisesId: venueRes.venue.premisesId,
+          };
+        }
         this.systemCommit(
           actorId,
           requestId,
@@ -867,6 +917,7 @@ export class OpenSocietyRuntime {
             enterpriseId,
             policy: handled.policy,
             clampedSkus: handled.clampedSkus,
+            ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
           },
         );
         return aiOk(
@@ -877,14 +928,206 @@ export class OpenSocietyRuntime {
             preferLocal: handled.policy.preferLocal,
             cashReserveYuan: centsToYuan(handled.policy.cashReserveCents),
             clampedSkus: handled.clampedSkus,
+            ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
           },
           [
             `已更新企业 ${enterpriseId} 声明式经营策略（自动补货：${handled.policy.autoRestock ? '开' : '关'}）`,
+            ...(openedVenue === undefined
+              ? []
+              : [
+                  `已开放自定义在场服务「${openedVenue.serviceLabel}」（场地 ${openedVenue.premisesId}，容量 ${openedVenue.capacity} 位，${openedVenue.unitPriceYuan} 元/次，venueId=${openedVenue.venueId}）`,
+                ]),
             ...(handled.clampedSkus.length > 0
               ? [`国营限价已自动夹紧：${handled.clampedSkus.join('、')}`]
               : []),
           ],
         );
+      },
+      onBookCustomVenue: ({ state, actorId, venueId, stayMinutes, mode, requestId }) => {
+        const policies = this.policies();
+        const res = planBookCustomVenue({
+          state,
+          manifest: this.manifest,
+          actorId,
+          venueId,
+          ...(stayMinutes === undefined ? {} : { stayMinutes }),
+          mode,
+          requestId,
+          ...(policies.mood?.version === undefined
+            ? {}
+            : { moodPolicyVersion: policies.mood.version }),
+          ...(policies.wellbeing?.policyVersion === undefined
+            ? {}
+            : { wellbeingPolicyVersion: policies.wellbeing.policyVersion }),
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal(mode === 'buy' ? 'trade' : 'live', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.venue.book',
+          { worldEvents: res.events },
+          {
+            venueId,
+            seat: res.seat,
+            priceCents: res.priceCents,
+            recovery: res.recovery,
+            mode,
+          },
+        );
+        return aiOk(
+          mode === 'buy' ? 'trade' : 'live',
+          {
+            venueId,
+            serviceLabel: res.venueLabel,
+            seat: res.seat,
+            priceYuan: centsToYuan(res.priceCents),
+            recovery: res.recovery,
+          },
+          [
+            `已在「${res.venueLabel}」完成到店体验（座位 #${res.seat}，实付 ${centsToYuan(res.priceCents)} 元）`,
+          ],
+        );
+      },
+      onPublishBundle: ({
+        state,
+        actorId,
+        enterpriseId,
+        bundleId,
+        items,
+        serviceText,
+        priceCents,
+        card,
+        requestId,
+      }) => {
+        const res = planPublishBundle({
+          state,
+          manifest: this.manifest,
+          actorId,
+          ...(enterpriseId === undefined ? {} : { enterpriseId }),
+          ...(bundleId === undefined ? {} : { bundleId }),
+          items,
+          serviceText,
+          priceCents,
+          ...(card === undefined ? {} : { card }),
+          requestId,
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal('trade', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.bundle.publish',
+          { worldEvents: res.events },
+          { bundleId: res.bundleId, priceCents, hasCard: card !== undefined },
+        );
+        return aiOk(
+          'trade',
+          {
+            bundleId: res.bundleId,
+            serviceText,
+            items,
+            priceYuan: centsToYuan(priceCents),
+            ...(card === undefined
+              ? {}
+              : {
+                  cardOffer: {
+                    totalUses: card.totalUses,
+                    priceYuan: centsToYuan(card.priceCents),
+                    validityDays: card.validityDays,
+                  },
+                }),
+          },
+          [
+            `已上架组合套餐「${serviceText}」（${centsToYuan(priceCents)} 元，bundleId=${res.bundleId}）${card === undefined ? '' : `并开放 ${card.totalUses} 次预付卡（${centsToYuan(card.priceCents)} 元）`}`,
+          ],
+        );
+      },
+      onBuyBundle: ({ state, actorId, bundleId, quantity, requestId }) => {
+        const res = planBuyBundle({
+          state,
+          manifest: this.manifest,
+          actorId,
+          bundleId,
+          quantity,
+          requestId,
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal('trade', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.bundle.buy',
+          { worldEvents: res.events },
+          { bundleId, quantity },
+        );
+        return aiOk('trade', { bundleId, quantity }, [`已购买套餐 ${bundleId} ×${quantity}`]);
+      },
+      onBuyPrepaidCard: ({ state, actorId, bundleId, requestId }) => {
+        const res = planBuyPrepaidCard({
+          state,
+          manifest: this.manifest,
+          actorId,
+          bundleId,
+          requestId,
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal('trade', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.card.buy',
+          { worldEvents: res.events },
+          { bundleId, cardId: res.cardId },
+        );
+        return aiOk('trade', { cardId: res.cardId, bundleId }, [
+          `已购买预付次卡 ${res.cardId}（套餐 ${bundleId}）`,
+        ]);
+      },
+      onRedeemPrepaidCard: ({ state, actorId, cardId, uses, requestId }) => {
+        const res = planRedeemPrepaidCard({
+          state,
+          manifest: this.manifest,
+          actorId,
+          cardId,
+          uses,
+          requestId,
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal('trade', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.card.redeem',
+          { worldEvents: res.events },
+          { cardId, uses },
+        );
+        return aiOk('trade', { cardId, uses }, [`已核销预付次卡 ${cardId}（${uses} 次）`]);
+      },
+      onRefundPrepaidCard: ({ state, actorId, cardId, requestId }) => {
+        const res = planRefundPrepaidCard({
+          state,
+          manifest: this.manifest,
+          actorId,
+          cardId,
+          requestId,
+        });
+        if (res.status !== 'accepted') {
+          return enrichRefusal('trade', res.reason);
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.card.refund',
+          { worldEvents: res.events },
+          { cardId },
+        );
+        return aiOk('trade', { cardId }, [`已退还预付次卡 ${cardId} 剩余未使用次数金额`]);
       },
       onTurnkeyBuild: ({
         state,

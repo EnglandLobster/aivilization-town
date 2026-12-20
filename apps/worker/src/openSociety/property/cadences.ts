@@ -22,6 +22,7 @@ import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { DEFAULT_INJURY_TERMS, INJURY_HEALTH_MAX, injuryConsequence } from '@aivilization/society';
 import {
   applyWorldEvent,
+  commerceFreedomStateOf,
   fireLossFact,
   franchiseSignWithdrawalFacts,
   handleNaturalStockSettleCommand,
@@ -282,7 +283,7 @@ function boundaryFacts(
   }
   if (readStandingCrops(world) !== undefined)
     for (const fact of standingCropCadenceFacts(world, boundary)) facts.push(fact);
-  if (on.bundles)
+  if (on.bundles || commerceFreedomStateOf(world) !== undefined)
     for (const fact of prepaidCardExpiryFacts(world, boundary - DAY_MS, boundary))
       facts.push({
         ...fact,

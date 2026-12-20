@@ -24,6 +24,7 @@ import {
 } from './residence';
 import {
   assertValidResidentialUpkeepPolicy,
+  type ResidentialTierUpgradeCost,
   type ResidentialTierUpgradePolicy,
   type ResidentialUpkeepCost,
   type ResidentialUpkeepPolicy,
@@ -112,6 +113,16 @@ export type JobApplicationTerms = {
 export type ResidentialUpgradeTerms = {
   readonly maxResidentialTier: number;
   readonly currencyCostPerTargetTier: number;
+  /**
+   * Optional explicit tier upgrade costs decoupled from the occupation `jobLadder`. When present,
+   * `residentialTierUpgradePolicy` uses these costs directly instead of deriving from `jobLadder`.
+   */
+  readonly costs?: readonly ResidentialTierUpgradeCost[];
+  /**
+   * Optional per-tier sleep energy recovery multipliers (keyed by residential tier, e.g.
+   * `{ 1: 1, 2: 1.08, 3: 1.16, 4: 1.24 }`). Absent keeps 1x recovery across all tiers.
+   */
+  readonly sleepRecoveryMultipliers?: Readonly<Record<number, number>>;
 };
 
 export type HousingTerms = {
@@ -142,11 +153,29 @@ export type SocietyTerms = {
   readonly openLabor?: OpenLaborPolicy;
 };
 
-/** The residential upgrade costs `terms` give on `jobLadder` (none without a ladder). */
+/**
+ * The residential upgrade costs `terms` give: explicit `terms.costs` when defined (decoupled from
+ * the occupation catalog), otherwise derived from `jobLadder` (none without a ladder).
+ */
 export function residentialTierUpgradePolicy(
   terms: ResidentialUpgradeTerms,
   jobLadder: readonly JobTierConfig[] | undefined,
 ): ResidentialTierUpgradePolicy {
+  if (terms.costs !== undefined) {
+    return {
+      maxResidentialTier: terms.maxResidentialTier,
+      costs: terms.costs.map((cost) => ({
+        targetResidentialTier: cost.targetResidentialTier,
+        ...(cost.currencyCost === undefined ? {} : { currencyCost: cost.currencyCost }),
+        ...(cost.minEducationScore === undefined
+          ? {}
+          : { minEducationScore: cost.minEducationScore }),
+        ...(cost.inventoryCosts === undefined
+          ? {}
+          : { inventoryCosts: { ...cost.inventoryCosts } }),
+      })),
+    };
+  }
   return {
     maxResidentialTier: terms.maxResidentialTier,
     costs: (jobLadder ?? [])
@@ -264,6 +293,36 @@ export function assertSocietyTerms(terms: SocietyTerms): void {
   if (!Number.isSafeInteger(upgrade.maxResidentialTier) || upgrade.maxResidentialTier < 1)
     fail('housing-upgrade-max-tier');
   atLeast(0, upgrade.currencyCostPerTargetTier, 'housing-upgrade-cost');
+  if (upgrade.costs !== undefined) {
+    for (const cost of upgrade.costs) {
+      if (
+        !Number.isSafeInteger(cost.targetResidentialTier) ||
+        cost.targetResidentialTier < 2 ||
+        cost.targetResidentialTier > upgrade.maxResidentialTier
+      )
+        fail('housing-upgrade-cost-tier');
+      if (cost.currencyCost !== undefined)
+        atLeast(0, cost.currencyCost, `housing-upgrade-currency:${cost.targetResidentialTier}`);
+      if (cost.minEducationScore !== undefined)
+        atLeast(
+          0,
+          cost.minEducationScore,
+          `housing-upgrade-education:${cost.targetResidentialTier}`,
+        );
+      if (cost.inventoryCosts !== undefined)
+        goodsQuantities(
+          cost.inventoryCosts,
+          `housing-upgrade-inventory:${cost.targetResidentialTier}`,
+        );
+    }
+  }
+  if (upgrade.sleepRecoveryMultipliers !== undefined) {
+    for (const [tierKey, multiplier] of Object.entries(upgrade.sleepRecoveryMultipliers)) {
+      const tier = Number(tierKey);
+      if (!Number.isSafeInteger(tier) || tier < 1) fail('housing-sleep-multiplier-tier');
+      positive(multiplier, `housing-sleep-multiplier:${tierKey}`);
+    }
+  }
 
   assertValidPublicBudgetPolicy(terms.publicBudget);
 

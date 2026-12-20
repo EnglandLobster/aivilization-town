@@ -28,6 +28,7 @@ import {
   type AiCandidate,
   type AiToolResult,
 } from '../selfHeal';
+import { parseMortgageRef } from '../../mortgage/mortgage';
 import {
   featureCall,
   num,
@@ -401,11 +402,30 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         explicitNum !== undefined && Number.isSafeInteger(explicitNum) && explicitNum >= 1
           ? explicitNum
           : currentTier + 1;
+      const nextCost = upgradePolicy?.costs.find(
+        (entry) => entry.targetResidentialTier === targetResidentialTier,
+      );
+      let aidedNote: string | undefined;
+      if (
+        nextCost?.currencyCost !== undefined &&
+        me !== undefined &&
+        me.balance < nextCost.currencyCost &&
+        input.hooks?.onHouseholdMutualAid !== undefined
+      ) {
+        const shortfallCents = Math.round(nextCost.currencyCost - me.balance);
+        const aid = input.hooks.onHouseholdMutualAid({
+          state: input.state,
+          actorId: input.actorId,
+          shortfallCents,
+          purposeNote: `家庭住宅升级至 ${targetResidentialTier} 档互济`,
+          requestId: input.requestId,
+        });
+        if (aid.ok) {
+          aidedNote = `配偶（${residentNameOf(input.state, aid.spouseId, input.manifest)}）共同家用分担 ${centsToYuan(aid.amountCents)} 元`;
+        }
+      }
       const upgradeRes = call('world.upgrade_home', { targetResidentialTier });
       if (!upgradeRes.ok) {
-        const nextCost = upgradePolicy?.costs.find(
-          (entry) => entry.targetResidentialTier === targetResidentialTier,
-        );
         const reqSummary =
           nextCost === undefined
             ? undefined
@@ -425,7 +445,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return wrapResult(
         'property',
         upgradeRes,
-        `居住档位由 ${currentTier} 级升至 ${targetResidentialTier} 级`,
+        `居住档位由 ${currentTier} 级升至 ${targetResidentialTier} 级${aidedNote === undefined ? '' : `（${aidedNote}）`}`,
       );
     }
     default:
@@ -459,9 +479,38 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return wrapResult('bank', call('world.deposit', { amount: amountYuan }));
       case 'withdraw':
         return wrapResult('bank', call('world.withdraw', { amount: amountYuan }));
-      case 'borrow':
+      case 'borrow': {
+        const mortgageRef = parseMortgageRef(note);
+        if (mortgageRef !== undefined && input.hooks?.onMortgageBorrow !== undefined) {
+          const principalCents = yuanToCents(amountYuan);
+          if (principalCents === undefined) {
+            return aiErr(
+              'invalid-amount',
+              '按揭贷款金额 amountYuan 必须是大于 0 的数字（单位：元）。',
+              `例如 bank({act:"borrow", amountYuan:30000, note:"mortgage:${mortgageRef}"})。`,
+            );
+          }
+          return input.hooks.onMortgageBorrow({
+            state: input.state,
+            actorId: input.actorId,
+            collateralRef: mortgageRef,
+            principalCents,
+            requestId: input.requestId,
+          });
+        }
         return wrapResult('bank', call('world.borrow', { amount: amountYuan }));
-      case 'repay':
+      }
+      case 'repay': {
+        if (input.hooks?.onMortgageRepay !== undefined) {
+          const amountCents = amountYuan === undefined ? undefined : yuanToCents(amountYuan);
+          return input.hooks.onMortgageRepay({
+            state: input.state,
+            actorId: input.actorId,
+            ...(target === undefined ? {} : { loanId: target }),
+            ...(amountCents === undefined ? {} : { amountCents }),
+            requestId: input.requestId,
+          });
+        }
         return wrapResult(
           'bank',
           call('world.repay_loan', {
@@ -469,6 +518,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             amount: amountYuan,
           }),
         );
+      }
       case 'deposit_lock':
         return wrapResult(
           'bank',

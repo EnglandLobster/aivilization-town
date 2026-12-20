@@ -448,12 +448,40 @@ function createStudyInvestmentSummary(input: {
   return `Studied for ${input.durationSeconds} seconds by investing ${investmentSummary}.`;
 }
 
+/** Resolve the per-tier sleep energy recovery multiplier (defaults to 1 when unconfigured). */
+export function resolveSleepRecoveryMultiplier(
+  residentialTier: number,
+  multipliers?: Readonly<Record<number, number>>,
+): number {
+  if (multipliers === undefined) return 1;
+  const exact = multipliers[residentialTier];
+  if (typeof exact === 'number' && Number.isFinite(exact) && exact > 0) return exact;
+  let bestTier = 0;
+  let best = 1;
+  for (const [k, v] of Object.entries(multipliers)) {
+    const t = Number(k);
+    if (
+      Number.isSafeInteger(t) &&
+      t <= residentialTier &&
+      t > bestTier &&
+      typeof v === 'number' &&
+      Number.isFinite(v) &&
+      v > 0
+    ) {
+      bestTier = t;
+      best = v;
+    }
+  }
+  return best;
+}
+
 export function handleAgentSleepCommand(input: {
   readonly command: CommandEnvelope<'AgentSleep', unknown>;
   readonly projection: WorldProjection;
   readonly energyRecoveryPerSecond: number;
   readonly maxEnergy: number;
   readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
+  readonly sleepRecoveryMultipliers?: Readonly<Record<number, number>>;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -471,11 +499,15 @@ export function handleAgentSleepCommand(input: {
     return rejectCommand(input, 'AgentSleep', maxEnergy.reason);
   }
 
+  const recoveryMultiplier = resolveSleepRecoveryMultiplier(
+    agent.residentialTier,
+    input.sleepRecoveryMultipliers,
+  );
   const physiologyResult = parsePayload(() =>
     applyEnergyRecovery({
       ...agent.physiology,
       durationSeconds: payloadResult.payload.durationSeconds,
-      energyRecoveryPerSecond: input.energyRecoveryPerSecond,
+      energyRecoveryPerSecond: input.energyRecoveryPerSecond * recoveryMultiplier,
       maxEnergy: maxEnergy.value,
     }),
   );

@@ -36,6 +36,32 @@ export type AiNativeHooks = {
     readonly maxBudgetCents: number;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Batch A3: cooperative spouse mutual-aid transfer (`payments.transfer`, purpose `family`). */
+  readonly onHouseholdMutualAid?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly shortfallCents: number;
+    readonly purposeNote: string;
+    readonly requestId: string;
+  }) =>
+    | { readonly ok: true; readonly spouseId: string; readonly amountCents: number }
+    | { readonly ok: false; readonly reason: string };
+  /** Batch A3: atomic town-bank mortgage origination (`LoanIssued` + `PropertyLienRegistered`). */
+  readonly onMortgageBorrow?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly collateralRef: string;
+    readonly principalCents: number;
+    readonly requestId: string;
+  }) => AiToolResult;
+  /** Batch A3: unified active+defaulted town-bank loan repayment with auto lien release. */
+  readonly onMortgageRepay?: (input: {
+    readonly state: OpenSocietyState;
+    readonly actorId: string;
+    readonly loanId?: string;
+    readonly amountCents?: number;
+    readonly requestId: string;
+  }) => AiToolResult;
 };
 
 export type ExecuteAiNativeInput = {

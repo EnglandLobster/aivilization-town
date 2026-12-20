@@ -272,6 +272,7 @@ export {
   townBankWithdrawableCents,
   townBankWithdrawRefusal,
 } from './handlers/credit';
+export { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 export * from './firmProduction';
 export * from './standingCrops';
 export * from './outwork';

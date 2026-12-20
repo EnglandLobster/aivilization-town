@@ -11,6 +11,7 @@ import type { InstitutionTerms, FeatureTerms } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { TOWN_DEFINITION_V0 } from '../definitions/aivilizationV0';
 import { COUNTY_GOODS } from './catalog';
+import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } from './housing';
 import { COUNTY_CAPACITY_TERMS, COUNTY_PREMISES_TERMS } from './premises';
 import { COUNTY_LEGACY_RECIPES, COUNTY_PROCESS_RECIPES } from './recipes';
 import { COUNTY_PORT } from './port';
@@ -165,12 +166,16 @@ export function countyTown2024DefinitionFor(
         ...v0.society.survival,
         residentialUpkeep: {
           ...v0.society.survival.residentialUpkeep,
-          costs: [{ residentialTier: 1, currencyCostPerHour: 0, source }],
+          costs: COUNTY_RESIDENTIAL_UPKEEP_COSTS,
         },
         physiologicalSafetyNet: {
           ...v0.society.survival.physiologicalSafetyNet,
           essentialInventoryTargets: { 大米: 1, 蔬菜: 0.5, 猪肉: 0.1, 药品: 0.1 },
         },
+      },
+      housing: {
+        ...v0.society.housing,
+        upgrade: COUNTY_RESIDENTIAL_UPGRADE_TERMS,
       },
     },
     spatial: {

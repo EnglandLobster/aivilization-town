@@ -18,6 +18,7 @@ import {
   resolveCommandAgent,
   resolveRecoveryMaximum,
 } from './handlers/shared';
+import { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 
 export function enableResidentRestEvent(input: {
   readonly projection: WorldProjection;
@@ -51,6 +52,7 @@ export function handleElapsedSleep(input: {
   readonly energyRecoveryPerSecond: number;
   readonly maxEnergy: number;
   readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
+  readonly sleepRecoveryMultipliers?: Readonly<Record<number, number>>;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const state = input.projection.residentRest;
@@ -67,6 +69,10 @@ export function handleElapsedSleep(input: {
     field: 'maxEnergy',
   });
   if (cap.status === 'rejected') return rejectCommand(input, 'AgentSleep', cap.reason);
+  const recoveryMultiplier = resolveSleepRecoveryMultiplier(
+    agent.residentialTier,
+    input.sleepRecoveryMultipliers,
+  );
   const decision = startResidentRest({
     state,
     actorId: agent.agentId,
@@ -74,7 +80,7 @@ export function handleElapsedSleep(input: {
     locationId: agent.locationId ?? '',
     at: input.projection.clock.now,
     durationMs: parsed.payload.durationSeconds * 1000,
-    energyPerSecond: input.energyRecoveryPerSecond,
+    energyPerSecond: input.energyRecoveryPerSecond * recoveryMultiplier,
     maximum: cap.value,
   });
   if (!decision.accepted) return rejectCommand(input, 'AgentSleep', decision.reason);

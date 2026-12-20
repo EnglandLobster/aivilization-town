@@ -13,6 +13,10 @@ import type { SectorTaxSchedule } from '@aivilization/economy';
 import { deepFreeze } from '../deepFreeze';
 import { TOWN_DEFINITION_V0 } from '../definitions/aivilizationV0';
 import { COUNTY_V2_GOODS, COUNTY_V2_GOOD_SPECS } from './catalog';
+import {
+  COUNTY_RESIDENTIAL_UPGRADE_TERMS,
+  COUNTY_RESIDENTIAL_UPKEEP_COSTS,
+} from '../countyTown2024/housing';
 import { COUNTY_V2_CAPACITY_TERMS, COUNTY_V2_PREMISES_TERMS } from './premises';
 import { COUNTY_V2_LEGACY_RECIPES, COUNTY_V2_PROCESS_RECIPES } from './recipes';
 import { COUNTY_V2_PORT } from './port';
@@ -242,12 +246,16 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         ...v0.society.survival,
         residentialUpkeep: {
           ...v0.society.survival.residentialUpkeep,
-          costs: [{ residentialTier: 1, currencyCostPerHour: 0, source }],
+          costs: COUNTY_RESIDENTIAL_UPKEEP_COSTS,
         },
         physiologicalSafetyNet: {
           ...v0.society.survival.physiologicalSafetyNet,
           essentialInventoryTargets: { 大米: 1, 蔬菜: 0.5, 猪肉: 0.1, 药品: 0.1 },
         },
+      },
+      housing: {
+        ...v0.society.housing,
+        upgrade: COUNTY_RESIDENTIAL_UPGRADE_TERMS,
       },
     },
     spatial: COUNTY_V2_SPATIAL,

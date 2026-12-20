@@ -22,3 +22,11 @@ export * from './timber';
 export * from './marketCalendar';
 export * from './townRules';
 export * from './leisure';
+export {
+  COUNTY_HOUSING_MAX_TIER,
+  COUNTY_RESIDENTIAL_SLEEP_MULTIPLIERS,
+  COUNTY_RESIDENTIAL_TIER_LABELS,
+  COUNTY_RESIDENTIAL_UPGRADE_COSTS,
+  COUNTY_RESIDENTIAL_UPGRADE_TERMS,
+  COUNTY_RESIDENTIAL_UPKEEP_COSTS,
+} from '../countyTown2024/housing';

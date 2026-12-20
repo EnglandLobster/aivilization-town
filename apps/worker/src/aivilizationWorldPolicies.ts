@@ -325,6 +325,13 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     sleep: {
       energyRecoveryPerSecond: physiology.sleepEnergyRecoveryPerSecond,
       maxEnergy: physiology.maximum.energy,
+      ...(society.housing.upgrade.sleepRecoveryMultipliers === undefined
+        ? {}
+        : {
+            sleepRecoveryMultipliers: {
+              ...society.housing.upgrade.sleepRecoveryMultipliers,
+            },
+          }),
     },
     seeDoctor: {
       healthRecoveryPerSecond: society.healthcare.healthRecoveryPerSecond,
@@ -747,6 +754,13 @@ export function createAivilizationWorldPolicyManifest(
       sleep: {
         energyRecoveryPerSecond: physiology.sleepEnergyRecoveryPerSecond,
         maxEnergy: physiology.maximum.energy,
+        ...(society.housing.upgrade.sleepRecoveryMultipliers === undefined
+          ? {}
+          : {
+              sleepRecoveryMultipliers: {
+                ...society.housing.upgrade.sleepRecoveryMultipliers,
+              },
+            }),
       },
       healthcare: {
         healthRecoveryPerSecond: society.healthcare.healthRecoveryPerSecond,
@@ -789,14 +803,26 @@ export function createAivilizationWorldPolicyManifest(
       },
       residentialUpgrade: {
         ...society.housing.upgrade,
-        costs: (society.occupations.jobLadder ?? [])
-          .filter((tier) => tier.tier > 1)
-          .map((tier) => ({
-            targetResidentialTier: tier.tier,
-            currencyCost: tier.tier * society.housing.upgrade.currencyCostPerTargetTier,
-            minEducationScore: tier.minEducationScore,
-            prerequisiteCommodity: tier.prerequisiteCommodity,
-          })),
+        costs:
+          society.housing.upgrade.costs !== undefined
+            ? society.housing.upgrade.costs.map((cost) => ({
+                targetResidentialTier: cost.targetResidentialTier,
+                ...(cost.currencyCost === undefined ? {} : { currencyCost: cost.currencyCost }),
+                ...(cost.minEducationScore === undefined
+                  ? {}
+                  : { minEducationScore: cost.minEducationScore }),
+                ...(cost.inventoryCosts === undefined
+                  ? {}
+                  : { inventoryCosts: { ...cost.inventoryCosts } }),
+              }))
+            : (society.occupations.jobLadder ?? [])
+                .filter((tier) => tier.tier > 1)
+                .map((tier) => ({
+                  targetResidentialTier: tier.tier,
+                  currencyCost: tier.tier * society.housing.upgrade.currencyCostPerTargetTier,
+                  minEducationScore: tier.minEducationScore,
+                  prerequisiteCommodity: tier.prerequisiteCommodity,
+                })),
       },
       residentialAssignment: { ...society.housing.assignment },
       // paper-occupation-catalog-v1 records the paper's rows: the wage regime is its tier's column.

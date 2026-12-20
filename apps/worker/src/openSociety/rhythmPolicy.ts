@@ -31,6 +31,10 @@ export function applyResidentRhythm(
     sleep: {
       energyRecoveryPerSecond: rhythm.sleepRecoveryPerSecond,
       maxEnergy: rhythm.physiologyMaximum,
+      // The rhythm sets base rates only; per-tier recovery bonuses stay the town's.
+      ...(base.sleep?.sleepRecoveryMultipliers === undefined
+        ? {}
+        : { sleepRecoveryMultipliers: base.sleep.sleepRecoveryMultipliers }),
     },
     seeDoctor: {
       healthRecoveryPerSecond: rhythm.healthRecoveryPerSecond,

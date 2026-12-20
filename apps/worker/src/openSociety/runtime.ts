@@ -1,5 +1,10 @@
 import { assertTownConsistency } from './townConsistency';
 import {
+  buildHouseholdMutualAidEvents,
+  decideTownBankLoanRepay,
+  decideTownBankMortgageBorrow,
+} from './mortgage';
+import {
   brainPlannedWakeAt,
   brainPromotions,
   brainRoutingAssignment,
@@ -995,6 +1000,158 @@ export class OpenSocietyRuntime {
           },
           [
             `包工包料开工 ${requestedArea}㎡（本地采购 ${centsToYuan(handled.data.localSpendCents)} 元，口岸补缺 ${centsToYuan(handled.data.importSpendCents)} 元，总计 ${centsToYuan(handled.data.totalSpendCents)} 元）`,
+          ],
+        );
+      },
+      onHouseholdMutualAid: ({ state, actorId, shortfallCents, purposeNote, requestId }) => {
+        const plan = buildHouseholdMutualAidEvents({
+          state,
+          manifest: this.manifest,
+          actorId,
+          shortfallCents,
+          purposeNote,
+          requestId,
+          nextSequence: state.worldSequence + 1,
+        });
+        if (!plan.ok) return { ok: false, reason: plan.reason };
+        this.systemCommit(
+          plan.spouseId,
+          `${requestId}:household-aid`,
+          'ai.household.mutual_aid',
+          { worldEvents: [...plan.events] },
+          { spouseId: plan.spouseId, recipientId: actorId, amountCents: plan.amountCents },
+        );
+        return { ok: true, spouseId: plan.spouseId, amountCents: plan.amountCents };
+      },
+      onMortgageBorrow: ({ state, actorId, collateralRef, principalCents, requestId }) => {
+        const handled = decideTownBankMortgageBorrow({
+          state,
+          manifest: this.manifest,
+          policies: this.policies(),
+          actorId,
+          collateralRef,
+          principalCents,
+          requestId,
+          nextSequence: state.worldSequence + 1,
+        });
+        if (!handled.ok) {
+          return aiErr(
+            handled.error,
+            handled.message,
+            '请调用 query({topic:"bank"}) 查看可贷额度、准备金与名下按揭方案。',
+          );
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.bank.mortgage_borrow',
+          { worldEvents: [...handled.events] },
+          {
+            loanId: handled.loanId,
+            propertyId: handled.propertyId,
+            parcelId: handled.parcelId,
+            lienId: handled.lienId,
+            principalCents: handled.principalCents,
+            dailyInterestRate: handled.dailyInterestRate,
+            termDays: handled.termDays,
+          },
+        );
+        const annualPct = Math.round(handled.dailyInterestRate * 365 * 1000) / 10;
+        return aiOk(
+          'bank',
+          {
+            loanId: handled.loanId,
+            propertyId: handled.propertyId,
+            parcelId: handled.parcelId,
+            lienId: handled.lienId,
+            principalYuan: centsToYuan(handled.principalCents),
+            annualRatePct: annualPct,
+            termDays: handled.termDays,
+          },
+          [
+            `已获批房产抵押按揭贷款 ${centsToYuan(handled.principalCents)} 元（年息 ${annualPct}%，期限 ${handled.termDays} 天，已登记抵押权 ${handled.lienId}）`,
+          ],
+        );
+      },
+      onMortgageRepay: ({ state, actorId, loanId, amountCents, requestId }) => {
+        // Transparent household spousal shortfall aid on explicit loan repayment when spouse can cover the gap.
+        let workingState = state;
+        const borrower = state.world.agents[actorId];
+        if (amountCents !== undefined && borrower !== undefined && amountCents > borrower.balance) {
+          const aidPlan = buildHouseholdMutualAidEvents({
+            state,
+            manifest: this.manifest,
+            actorId,
+            shortfallCents: Math.round(amountCents - borrower.balance),
+            purposeNote: `家庭按揭还款互济${loanId === undefined ? '' : `：${loanId}`}`,
+            requestId: `${requestId}:repay`,
+            nextSequence: state.worldSequence + 1,
+          });
+          if (aidPlan.ok) {
+            this.systemCommit(
+              aidPlan.spouseId,
+              `${requestId}:repay-household-aid`,
+              'ai.household.mutual_aid',
+              { worldEvents: [...aidPlan.events] },
+              {
+                spouseId: aidPlan.spouseId,
+                recipientId: actorId,
+                amountCents: aidPlan.amountCents,
+              },
+            );
+            workingState = this.state;
+          }
+        }
+        const handled = decideTownBankLoanRepay({
+          state: workingState,
+          manifest: this.manifest,
+          policies: this.policies(),
+          actorId,
+          ...(loanId === undefined ? {} : { loanId }),
+          ...(amountCents === undefined ? {} : { amountCents }),
+          requestId,
+          nextSequence: workingState.worldSequence + 1,
+        });
+        if (!handled.ok) {
+          return aiErr(
+            handled.error,
+            handled.message,
+            '请调用 query({topic:"bank", scope:"mine"}) 查看名下待还贷款 ID 与随身余额。',
+          );
+        }
+        this.systemCommit(
+          actorId,
+          requestId,
+          'ai.bank.repay',
+          { worldEvents: [...handled.events] },
+          {
+            loanId: handled.loanId,
+            paidCents: handled.paidCents,
+            interestPaidCents: handled.interestPaidCents,
+            principalPaidCents: handled.principalPaidCents,
+            remainingDebtCents: handled.remainingDebtCents,
+            status: handled.status,
+            releasedLienId: handled.releasedLienId,
+          },
+        );
+        return aiOk(
+          'bank',
+          {
+            loanId: handled.loanId,
+            paidYuan: centsToYuan(handled.paidCents),
+            interestPaidYuan: centsToYuan(handled.interestPaidCents),
+            principalPaidYuan: centsToYuan(handled.principalPaidCents),
+            remainingDebtYuan: centsToYuan(handled.remainingDebtCents),
+            status: handled.status,
+            ...(handled.releasedLienId === null
+              ? {}
+              : {
+                  releasedLienId: handled.releasedLienId,
+                  releasedPropertyId: handled.releasedPropertyId,
+                }),
+          },
+          [
+            `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
           ],
         );
       },

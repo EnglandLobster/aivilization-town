@@ -265,6 +265,7 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly sleep?: {
     readonly energyRecoveryPerSecond: number;
     readonly maxEnergy: number;
+    readonly sleepRecoveryMultipliers?: Readonly<Record<number, number>>;
   };
   readonly seeDoctor?: {
     readonly healthRecoveryPerSecond: number;
@@ -861,6 +862,9 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),
+        ...(input.policies.sleep.sleepRecoveryMultipliers === undefined
+          ? {}
+          : { sleepRecoveryMultipliers: input.policies.sleep.sleepRecoveryMultipliers }),
         nextSequence: input.nextSequence,
       });
     case 'AgentSeeDoctor': {

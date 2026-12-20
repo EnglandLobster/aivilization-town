@@ -429,6 +429,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     }
 
     // Also verify execProperty auto-derives targetResidentialTier = currentTier + 1 for multi-tier towns
+    const currentBeforeMock = runtime.state.world.agents[resident!]!.residentialTier;
     const dispatchedCalls: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
     const multiTierRes = execProperty(
       {
@@ -437,7 +438,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
         policies: {
           residentialTierUpgrade: {
             maxResidentialTier: 6,
-            costs: [{ targetResidentialTier: 2, currencyCost: 10_000, minEducationScore: 0 }],
+            costs: [
+              { targetResidentialTier: 2, currencyCost: 10_000, minEducationScore: 0 },
+              { targetResidentialTier: 3, currencyCost: 20_000, minEducationScore: 0 },
+            ],
           },
         } as never,
         actorId: resident!,
@@ -450,7 +454,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
         dispatchedCalls.push({ name, args });
         return {
           ok: true,
-          data: { nextResidentialTier: 2 },
+          data: { nextResidentialTier: currentBeforeMock + 1 },
           revision: 0,
           simulationTime: 0,
         };
@@ -458,7 +462,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     );
     expect(multiTierRes.ok).toBe(true);
     expect(dispatchedCalls).toEqual([
-      { name: 'world.upgrade_home', args: { targetResidentialTier: 2 } },
+      {
+        name: 'world.upgrade_home',
+        args: { targetResidentialTier: currentBeforeMock + 1 },
+      },
     ]);
 
     // And at max residential tier (6), returns already-max-residential-tier without dispatching

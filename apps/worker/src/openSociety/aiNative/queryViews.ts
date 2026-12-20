@@ -37,6 +37,12 @@ import {
 import { portDepthRemaining } from '@aivilization/economy';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import {
+  buildBankMortgageView,
+  buildHouseholdLedgerSection,
+  buildMortgagePlans,
+  enrichResidentialTierView,
+} from '../mortgage/view';
+import {
   outsidePortV3DisplayQuote,
   outsidePortV3TermsOf,
   outsidePortV3SeedOf,
@@ -1142,33 +1148,43 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     nextTier === null
       ? undefined
       : upgradePolicy?.costs.find((entry) => entry.targetResidentialTier === nextTier);
-  const myResidentialTier = {
-    currentTier,
-    maxTier: maxTier ?? null,
-    nextTier,
-    ...(nextCost === undefined
-      ? {}
-      : {
-          requirements: {
-            currencyCostYuan: centsToYuan(nextCost.currencyCost ?? 0),
-            minEducationScore: nextCost.minEducationScore ?? 0,
-            inventoryCosts: nextCost.inventoryCosts ?? {},
-          },
-          canUpgrade:
-            me !== undefined &&
-            me.balance >= (nextCost.currencyCost ?? 0) &&
-            me.educationScore >= (nextCost.minEducationScore ?? 0) &&
-            Object.entries(nextCost.inventoryCosts ?? {}).every(
-              ([good, need]) => (me.inventory[good] ?? 0) >= need,
-            ),
-        }),
-  };
+  const myResidentialTier = enrichResidentialTierView(
+    { state, manifest: input.manifest, policies: input.policies, actorId },
+    {
+      currentTier,
+      maxTier: maxTier ?? null,
+      nextTier,
+      ...(nextCost === undefined
+        ? {}
+        : {
+            requirements: {
+              currencyCostYuan: centsToYuan(nextCost.currencyCost ?? 0),
+              minEducationScore: nextCost.minEducationScore ?? 0,
+              inventoryCosts: nextCost.inventoryCosts ?? {},
+            },
+            canUpgrade:
+              me !== undefined &&
+              me.balance >= (nextCost.currencyCost ?? 0) &&
+              me.educationScore >= (nextCost.minEducationScore ?? 0) &&
+              Object.entries(nextCost.inventoryCosts ?? {}).every(
+                ([good, need]) => (me.inventory[good] ?? 0) >= need,
+              ),
+          }),
+    },
+  );
+  const mortgagePlans = buildMortgagePlans({
+    state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId,
+  });
 
   return {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
     minFloorAreaSqm,
     myResidentialTier,
+    mortgagePlans,
     availableParcels,
     heldUnbuiltParcels,
     buildSpecs,
@@ -1403,8 +1419,12 @@ function queryBank(input: AiQueryInput, args: AiQueryArgs) {
     }));
 
   const myDeposit = w.bank?.deposits[actorId] ?? 0;
-  const myLoanRecord = w.bank?.loans[actorId];
-  const myLoan = myLoanRecord === undefined ? 0 : myLoanRecord.principal;
+  const bankMortgage = buildBankMortgageView({
+    state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId,
+  });
   return {
     topic: 'bank',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -1416,8 +1436,12 @@ function queryBank(input: AiQueryInput, args: AiQueryArgs) {
             depositDailyRate: publicBank.terms.depositDailyInterestRate,
             loanDailyRate: publicBank.terms.loanDailyInterestRate,
             myDepositYuan: centsToYuan(myDeposit),
-            myLoanYuan: centsToYuan(myLoan),
+            myLoanYuan: bankMortgage.myLoanYuan,
+            maxLoanYuan: bankMortgage.maxLoanYuan,
+            reserveAvailableYuan: bankMortgage.reserveAvailableYuan,
+            loans: bankMortgage.loans,
           },
+    mortgagePlans: bankMortgage.mortgagePlans,
     commercialBanks,
   };
 }
@@ -1824,11 +1848,18 @@ function queryLedger(input: AiQueryInput, args: AiQueryArgs) {
         amountYuan: centsToYuan(line.amount),
       })),
     }));
+  const household = buildHouseholdLedgerSection({
+    state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId,
+  });
   return {
     topic: 'ledger',
     asOf: formatTownTime(w.clock.now, dayMs),
     myBalanceYuan,
     myFirms,
+    household,
     treasuryYuan: centsToYuan(w.treasury ?? 0),
     entries,
   };

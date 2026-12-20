@@ -6,6 +6,7 @@ import { personCardsOf, standingOf } from '../residentAgentBrief';
 import { capabilityFunctionName } from '@aivilization/worker';
 import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
 import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
+import { RESIDENT_FEEDBACK_TOOL_NAME } from '../residentFeedback';
 import {
   AI_NATIVE_MUTATING_TOOLS,
   AI_NATIVE_TOOL_NAMES,
@@ -194,6 +195,8 @@ function capabilityOf(
   call: { readonly name: string; readonly arguments: string },
   toolSet: boolean | 'gen2' | 'ai-native',
 ): { readonly name: string; readonly mutates: boolean } | undefined {
+  // Debug-phase local feedback box never becomes a resident experience/act.
+  if (call.name === RESIDENT_FEEDBACK_TOOL_NAME) return undefined;
   if (toolSet === AI_NATIVE_TOOL_SET && AI_NATIVE_TOOL_NAMES.has(call.name)) {
     if (call.name === 'remember' || call.name === 'recall')
       return { name: `memory.${call.name}`, mutates: false };
@@ -417,13 +420,22 @@ export function recentTranscript(
     const lines = [
       `— ${first.startsWith(WAKE_PREFIX) ? first.slice(WAKE_PREFIX.length) : '这段对话开头的醒来'}`,
     ];
+    const feedbackCallIds = new Set<string>();
     for (const message of rest) {
       if (message.role === 'assistant') {
         const text = message.content?.trim();
         if (text) lines.push(`我：${cut(text, 1_200)}`);
-        for (const call of message.toolCalls ?? [])
+        for (const call of message.toolCalls ?? []) {
+          if (call.name === RESIDENT_FEEDBACK_TOOL_NAME) {
+            feedbackCallIds.add(call.id);
+            continue;
+          }
           lines.push(`我调用 ${call.name} ${cut(call.arguments, 300)}`);
-      } else if (message.role === 'tool') lines.push(`  结果：${cut(message.content ?? '', 400)}`);
+        }
+      } else if (message.role === 'tool') {
+        if (feedbackCallIds.has(message.toolCallId)) continue;
+        lines.push(`  结果：${cut(message.content ?? '', 400)}`);
+      }
     }
     return lines.join('\n');
   });

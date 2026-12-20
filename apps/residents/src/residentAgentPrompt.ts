@@ -19,6 +19,7 @@ import {
 import { identityBrief, personCardsOf, personCardsText, statusHeader } from './residentAgentBrief';
 import {
   AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
   AI_NATIVE_TOOL_SET,
   RESIDENT_AGENT_TOOLS,
   RESIDENT_AGENT_TOOLS_G2,
@@ -27,6 +28,7 @@ import {
   toolAreas,
   type ResidentToolSet,
 } from './residentAgentTools';
+import { RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG_ADDENDUM } from './residentFeedback';
 import { ASSOCIATIVE_RECALL_GUIDANCE } from './associativeRecallText';
 
 export { toolAreas };
@@ -51,6 +53,9 @@ export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v26';
 export const RESIDENT_AGENT_PROMPT_VERSION_ASSOCIATIVE = 'resident-agent-prompt-v27';
 /** The AI-Native 16-tool first-person static prompt version. */
 export const RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE = 'resident-agent-prompt-v28-ainative';
+/** The AI-Native debug-phase 17-tool static prompt version (adds local `feedback`). */
+export const RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG =
+  'resident-agent-prompt-v28-ainative+debug-feedback';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
@@ -233,6 +238,12 @@ export const RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE = staticPromptSha256(
   RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
   AI_NATIVE_RESIDENT_TOOLS,
 );
+/** AI-Native system prompt with the fixed debug-phase `feedback` addendum appended. */
+export const RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG = `${RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE}\n\n${RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG_ADDENDUM}`;
+export const RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG = staticPromptSha256(
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
+);
 export const RESIDENT_AGENT_PROMPT_SHA256_GRAPH = staticPromptSha256(
   RESIDENT_AGENT_SYSTEM_PROMPT_G2_GRAPH,
   RESIDENT_AGENT_TOOLS_G2_V2_ASSOCIATIVE,
@@ -251,19 +262,28 @@ export function residentAgentStaticPrompt(
   memory?: ResidentMemoryPolicy,
   associativeRecall = false,
   experienceGraph = false,
+  debugFeedback = false,
 ): {
   readonly version: string;
   readonly sha256: string;
   readonly system: string;
   readonly tools: readonly ChatTool[];
 } {
-  if (toolSet === AI_NATIVE_TOOL_SET)
+  if (toolSet === AI_NATIVE_TOOL_SET) {
+    if (debugFeedback)
+      return {
+        version: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG,
+        sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
+        system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG,
+        tools: AI_NATIVE_RESIDENT_TOOLS_DEBUG,
+      };
     return {
       version: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
       sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
       system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
       tools: AI_NATIVE_RESIDENT_TOOLS,
     };
+  }
   if (toolSet !== 'gen2')
     return {
       version: RESIDENT_AGENT_PROMPT_VERSION,

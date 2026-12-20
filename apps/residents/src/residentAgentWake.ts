@@ -25,6 +25,7 @@ import {
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
 import type { ResidentMemorySession } from './memory/memorySession';
+import { RESIDENT_FEEDBACK_TOOL_NAME, type ResidentFeedbackSession } from './residentFeedback';
 import {
   HighRiskGate,
   type HighRiskActionCheckLoader,
@@ -320,6 +321,10 @@ type WakeInput = {
   readonly initialRequestClass?: RequestClass;
   /** Rebuild only the wire view. Original messages stay intact for checkpoints and memory. */
   readonly recoverOverflow?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
+  /** Debug-phase local `feedback` tool enabled for this wake (`ai-native`). */
+  readonly debugFeedback?: boolean;
+  /** Per-wake local side-channel session for `feedback` calls. */
+  readonly feedback?: ResidentFeedbackSession;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -648,7 +653,9 @@ export async function runResidentAgentWake(
   const tools = new Map<number, ToolTrace>();
   const memoryV2 = input.memory?.policy === 'resident-memory-v2';
   const aiNative = input.toolSet === AI_NATIVE_TOOL_SET;
-  const offered = input.tools ?? residentAgentToolsFor(input.toolSet, input.memory?.policy);
+  const offered =
+    input.tools ??
+    residentAgentToolsFor(input.toolSet, input.memory?.policy, false, input.debugFeedback === true);
   const capped = cappedAt(
     input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS,
     input.softCompact === true,
@@ -916,6 +923,8 @@ export async function runResidentAgentWake(
               ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
               ...(input.toolSet === 'gen2' ? { seenLines: seenNow } : {}),
               ...(input.memory === undefined ? {} : { memory: input.memory }),
+              ...(input.debugFeedback === undefined ? {} : { debugFeedback: input.debugFeedback }),
+              ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
             },
           );
           const hold = gate?.takeHold();
@@ -929,8 +938,17 @@ export async function runResidentAgentWake(
               const trace = tools.get(index);
               if (trace !== undefined) tools.set(index, { ...trace, output: content });
             }
-          } else if (successKey !== undefined && outcome.ok)
-            successfulCalls.set(successKey, outcome);
+          } else {
+            if (call.name !== RESIDENT_FEEDBACK_TOOL_NAME) {
+              input.feedback?.noteToolCall({
+                tool: call.name,
+                arguments: call.arguments,
+                ok: outcome.ok,
+                content: outcome.content,
+              });
+            }
+            if (successKey !== undefined && outcome.ok) successfulCalls.set(successKey, outcome);
+          }
         }
         if (outcome.capability !== undefined && !duplicate) commands++;
         tools.set(messages.length, {

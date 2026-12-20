@@ -65,6 +65,12 @@ import {
   resolveResidentToolSet,
   type ResidentToolSet,
 } from '../residentAgentToolsAiNative';
+import {
+  createResidentFeedbackSession,
+  extractFeedbackMetaFromContext,
+  resolveDebugFeedbackEnabled,
+  resolveTownRootFromDriverDirectory,
+} from '../residentFeedback';
 import { consolidationDue } from '../memory/consolidation';
 import { scheduleConsolidation } from '../memory/consolidationScheduler';
 import {
@@ -211,6 +217,10 @@ export type DossierDriverOptions = {
   readonly memory?: ResidentMemoryPolicy;
   /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
   readonly toolSet?: ResidentToolSet;
+  /** Debug-phase local `feedback` tool override (`ai-native`); defaults to env (`on`). */
+  readonly debugFeedback?: boolean;
+  /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
+  readonly townRoot?: string;
   readonly memoryBudget?: MemoryBudget;
 };
 
@@ -265,6 +275,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const associativeMode = associativeRecallModeOf(context);
       const associativeOn = isGen2Like && memoryV2 && associativeMode.graph;
       const spontaneousRecallOn = associativeOn && associativeMode.spontaneous;
+      const debugFeedback =
+        toolSet === AI_NATIVE_TOOL_SET && (options.debugFeedback ?? resolveDebugFeedbackEnabled());
       const prefix = dossierPrefix(
         toolSet,
         child === undefined ? undefined : 'light',
@@ -276,7 +288,17 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
               associativeRecall: associativeOn,
             }
           : undefined,
+        debugFeedback,
       );
+      const feedbackTownRoot =
+        options.townRoot ?? resolveTownRootFromDriverDirectory(options.directory);
+      const feedbackSession = debugFeedback
+        ? createResidentFeedbackSession({
+            ...extractFeedbackMetaFromContext(context, input.actorId, input.turnId),
+            ...(feedbackTownRoot === undefined ? {} : { townRoot: feedbackTownRoot }),
+            now,
+          })
+        : undefined;
       const system = prefix.system;
       const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       // One guardrail for every wake class, set by the town/run context (same source as the
@@ -496,6 +518,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           balanceOfPayments: balanceOfPaymentsFromContext(context),
           tools: prefix.tools,
           ...(toolSet === undefined ? {} : { toolSet }),
+          ...(debugFeedback ? { debugFeedback: true } : {}),
+          ...(feedbackSession === undefined ? {} : { feedback: feedbackSession }),
           ...(memorySession === undefined ? {} : { memory: memorySession }),
           maxToolOutputChars: budget.toolResultChars,
           fit: (all) => {

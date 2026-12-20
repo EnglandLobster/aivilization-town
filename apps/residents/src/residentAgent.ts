@@ -69,6 +69,12 @@ import {
   type ResidentAgentInvoke,
   type ResidentToolSet,
 } from './residentAgentTools';
+import {
+  createResidentFeedbackSession,
+  extractFeedbackMetaFromContext,
+  resolveDebugFeedbackEnabled,
+  resolveTownRootFromDriverDirectory,
+} from './residentFeedback';
 import { fetchHighRiskActionCheck } from './highRiskGate';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
@@ -307,6 +313,10 @@ export type ResidentAgentDriverOptions = {
   readonly memoryHook?: ResidentMemoryHook;
   /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
   readonly toolSet?: ResidentToolSet;
+  /** Debug-phase local `feedback` tool override (`ai-native`); defaults to env (`on`). */
+  readonly debugFeedback?: boolean;
+  /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
+  readonly townRoot?: string;
   readonly memoryBudget?: MemoryBudget;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
@@ -639,12 +649,24 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       // A damaged file is moved aside and the wake opens a new conversation.
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
+      const debugFeedback =
+        toolSet === AI_NATIVE_TOOL_SET && (options.debugFeedback ?? resolveDebugFeedbackEnabled());
       const promptStatic = residentAgentStaticPrompt(
         toolSet,
         memoryV2 ? RESIDENT_MEMORY_V2_VERSION : undefined,
         associativeOn,
         associativeOn && associativeMode.strategy === 'split',
+        debugFeedback,
       );
+      const feedbackTownRoot =
+        options.townRoot ?? resolveTownRootFromDriverDirectory(options.directory);
+      const feedbackSession = debugFeedback
+        ? createResidentFeedbackSession({
+            ...extractFeedbackMetaFromContext(context, input.actorId, input.turnId),
+            ...(feedbackTownRoot === undefined ? {} : { townRoot: feedbackTownRoot }),
+            now,
+          })
+        : undefined;
       const toolsStatic = promptStatic.tools;
       const system = promptStatic.system;
       // The trace names the actual static prefix used this wake, not just the generation-1 one.
@@ -977,6 +999,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             balanceOfPayments: balanceOfPaymentsFromContext(context),
             tools: toolsStatic,
             ...(toolSet === undefined ? {} : { toolSet }),
+            ...(debugFeedback ? { debugFeedback: true } : {}),
+            ...(feedbackSession === undefined ? {} : { feedback: feedbackSession }),
             ...(memorySession === undefined ? {} : { memory: memorySession }),
             // resident-experience-graph: the narrow pre-commit supply of a counterparty's
             // necessary facts (phase 2, lane B). Large means at least one day of the resident's

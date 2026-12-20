@@ -18,6 +18,16 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { ChatTool } from '@aivilization/llm';
+import {
+  AI_NATIVE_FEEDBACK_TOOL,
+  FEEDBACK_KINDS,
+  FEEDBACK_SUGGESTION_MAX_LEN,
+  FEEDBACK_TARGET_MAX_LEN,
+  FEEDBACK_WHAT_MAX_LEN,
+  isFeedbackKind,
+  RESIDENT_FEEDBACK_TOOL_NAME,
+  type ResidentFeedbackSession,
+} from './residentFeedback';
 import type { ResidentMemorySession } from './memory/memorySession';
 import type { TownConnection } from './townConnection';
 import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
@@ -646,6 +656,22 @@ export const AI_NATIVE_TOOL_NAMES: ReadonlySet<string> = new Set(
   AI_NATIVE_RESIDENT_TOOLS.map((tool) => tool.name),
 );
 
+/** Debug-phase 17-tool AI-Native surface (pure 16 core tools + local `feedback` box). */
+export const AI_NATIVE_RESIDENT_TOOLS_DEBUG: readonly ChatTool[] = [
+  ...AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_FEEDBACK_TOOL,
+];
+
+/** The 4 tools handled locally in Residents when debug feedback is enabled. */
+export const AI_NATIVE_DEBUG_LOCAL_TOOLS: ReadonlySet<string> = new Set([
+  ...AI_NATIVE_LOCAL_TOOLS,
+  RESIDENT_FEEDBACK_TOOL_NAME,
+]);
+
+export const AI_NATIVE_DEBUG_TOOL_NAMES: ReadonlySet<string> = new Set(
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG.map((tool) => tool.name),
+);
+
 /** Mutating AI-Native tools (used by memory logs to record committed acts). */
 export const AI_NATIVE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'go',
@@ -786,12 +812,91 @@ export async function executeAiNativeTool(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
   memory?: ResidentMemorySession,
+  options?: {
+    readonly debugFeedback?: boolean;
+    readonly feedback?: ResidentFeedbackSession;
+  },
 ): Promise<ResidentAgentToolOutcome> {
+  const feedbackEnabled = options?.feedback !== undefined || options?.debugFeedback === true;
+  if (name === RESIDENT_FEEDBACK_TOOL_NAME && feedbackEnabled) {
+    const kind = args.kind;
+    if (!isFeedbackKind(kind)) {
+      return aiErr(
+        'invalid-feedback-kind',
+        `feedback.kind 必须是 ${FEEDBACK_KINDS.join(' / ')} 之一。`,
+        '请指定正确的 kind 后再记录。',
+      );
+    }
+    const rawWhat = str(args.what);
+    if (rawWhat === undefined) {
+      return aiErr(
+        'invalid-feedback-what',
+        'feedback.what 不能为空。',
+        '请用简短的话写明想做什么以及哪里不合理、缺入口、别扭或卡住。',
+      );
+    }
+    if (args.target !== undefined && typeof args.target !== 'string') {
+      return aiErr(
+        'invalid-feedback-target',
+        'feedback.target 必须是字符串。',
+        '请省略或填入短标签。',
+      );
+    }
+    if (args.suggestion !== undefined && typeof args.suggestion !== 'string') {
+      return aiErr(
+        'invalid-feedback-suggestion',
+        'feedback.suggestion 必须是字符串。',
+        '请省略或填入简短建议。',
+      );
+    }
+    const target = (str(args.target) ?? 'general').slice(0, FEEDBACK_TARGET_MAX_LEN);
+    const what = rawWhat.slice(0, FEEDBACK_WHAT_MAX_LEN);
+    const rawSuggestion = str(args.suggestion);
+    const suggestion =
+      rawSuggestion === undefined ? undefined : rawSuggestion.slice(0, FEEDBACK_SUGGESTION_MAX_LEN);
+    if (options?.feedback === undefined) {
+      return {
+        ok: true,
+        content: JSON.stringify({
+          ok: true,
+          recorded: false,
+          note: '调试反馈未挂载落盘通道，本次仅作确认。',
+        }),
+      };
+    }
+    const saved = options.feedback.record({
+      kind,
+      target,
+      what,
+      ...(suggestion === undefined ? {} : { suggestion }),
+    });
+    if (!saved.recorded) {
+      return {
+        ok: true,
+        content: JSON.stringify({
+          ok: true,
+          recorded: false,
+          note: '本轮反馈已收悉，请继续其他行动或 wait 结束本轮',
+        }),
+      };
+    }
+    return {
+      ok: true,
+      content: JSON.stringify({
+        ok: true,
+        recorded: true,
+        message: '已记录，感谢反馈；可继续当前计划或调用 wait。',
+      }),
+    };
+  }
+
   if (!AI_NATIVE_TOOL_NAMES.has(name)) {
     return aiErr(
       `unknown-tool:${name}`,
       `没有名为 ${name} 的工具。`,
-      '请改用 16 个核心工具之一：query / recall / remember / go / live / habit / wait / say / pay / trade / propose / respond / business / property / bank / gov。',
+      feedbackEnabled
+        ? '请改用 16 个核心工具或 feedback：query / recall / remember / go / live / habit / wait / say / pay / trade / propose / respond / business / property / bank / gov / feedback。'
+        : '请改用 16 个核心工具之一：query / recall / remember / go / live / habit / wait / say / pay / trade / propose / respond / business / property / bank / gov。',
     );
   }
 

@@ -3,6 +3,7 @@ import type { ChatTool } from '@aivilization/llm';
 import { READ_GUIDE_TOOL, TOWN_TOOL } from '../commandForms';
 import {
   AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
   AI_NATIVE_TOOL_SET,
   RESIDENT_AGENT_TOOLS,
   RESIDENT_AGENT_TOOLS_G2,
@@ -11,8 +12,11 @@ import {
 } from '../residentAgentTools';
 import {
   RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
   RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
+  RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG,
   RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
+  RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG,
 } from '../residentAgentPrompt';
 import {
   g2ResidentToolsV2With,
@@ -458,19 +462,28 @@ export function dossierPrefix(
     readonly temperament?: boolean;
     readonly associativeRecall?: boolean;
   },
+  debugFeedback = false,
 ): {
   readonly version: string;
   readonly system: string;
   readonly tools: readonly ChatTool[];
   readonly sha256: string;
 } {
-  if (toolSet === AI_NATIVE_TOOL_SET)
+  if (toolSet === AI_NATIVE_TOOL_SET) {
+    if (debugFeedback)
+      return {
+        version: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE_DEBUG,
+        system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE_DEBUG,
+        tools: AI_NATIVE_RESIDENT_TOOLS_DEBUG,
+        sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE_DEBUG,
+      };
     return {
       version: RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE,
       system: RESIDENT_AGENT_SYSTEM_PROMPT_AI_NATIVE,
       tools: AI_NATIVE_RESIDENT_TOOLS,
       sha256: RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE,
     };
+  }
   if (toolSet !== 'gen2')
     return {
       version: RESIDENT_DOSSIER_PROMPT_VERSION,

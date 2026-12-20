@@ -20,11 +20,13 @@ import { readW3CityProjection } from '@aivilization/world';
 import { dossierPrefix } from './brainInput/dossierPrompt';
 import {
   AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
   AI_NATIVE_TOOL_SET,
   residentAgentToolsFor,
   resolveResidentToolSet,
   type ResidentToolSet,
 } from './residentAgentTools';
+import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import type { ResidentPromptPolicy } from './brainInput/dossierDriver';
 import type { ResidentMemoryPolicy } from './memory/workingMemory';
 
@@ -149,9 +151,12 @@ export async function runMigrantLightSessions(input: {
     toolSet === 'gen2' &&
     memory === 'resident-memory-v2' &&
     features.includes('resident-associative-recall');
+  const debugFeedback = toolSet === AI_NATIVE_TOOL_SET && resolveDebugFeedbackEnabled();
   const tools: readonly ChatTool[] =
     toolSet === AI_NATIVE_TOOL_SET
-      ? AI_NATIVE_RESIDENT_TOOLS
+      ? debugFeedback
+        ? AI_NATIVE_RESIDENT_TOOLS_DEBUG
+        : AI_NATIVE_RESIDENT_TOOLS
       : input.promptPolicy === 'dossier-v1'
         ? dossierPrefix(toolSet, undefined, memory, {
             intentions: features.includes('resident-intentions-v1'),

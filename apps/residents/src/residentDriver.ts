@@ -37,6 +37,7 @@ import {
   resolveResidentToolSet,
   type ResidentToolSet,
 } from './residentAgentToolsAiNative';
+import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import { DEFAULT_DOSSIER_BUDGET, type DossierBudget } from './brainInput/dossier';
 import {
   createDossierResidentDriver,
@@ -112,6 +113,10 @@ export type ResidentDriverConfig =
       }[];
       /** Resident tool surface (`ai-native` | `gen2` | legacy default). */
       readonly toolSet?: ResidentToolSet;
+      /** Debug-phase local `feedback` tool override (`ai-native`); defaults to env (`on`). */
+      readonly debugFeedback?: boolean;
+      /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
+      readonly townRoot?: string;
       /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
       readonly extraBody?: Readonly<Record<string, unknown>>;
     }
@@ -368,10 +373,13 @@ export function resolveResidentDriver(
   )
     throw new Error(`--tool-set (or ${RESIDENT_TOOL_SET_ENV}) must be ai-native or gen2`);
   const toolSet = resolveResidentToolSet(rawToolSet === '' ? undefined : rawToolSet, env);
+  const debugFeedback =
+    toolSet === AI_NATIVE_TOOL_SET ? resolveDebugFeedbackEnabled(undefined, env) : undefined;
   const common = {
     kind: 'agent' as const,
     model: model!,
     ...(toolSet === undefined ? {} : { toolSet }),
+    ...(debugFeedback === undefined ? {} : { debugFeedback }),
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
@@ -583,6 +591,9 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         ? RESIDENT_AGENT_PROMPT_VERSION_AI_NATIVE
         : RESIDENT_AGENT_PROMPT_VERSION,
     ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
+    ...(config.toolSet === AI_NATIVE_TOOL_SET
+      ? { debugFeedback: config.debugFeedback ?? resolveDebugFeedbackEnabled() }
+      : {}),
     townReference: config.townReference === false ? 'off' : 'on',
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
@@ -642,6 +653,8 @@ export function createResidentDriver(
       ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
       ...(config.memory === undefined ? {} : { memory: config.memory }),
       ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
+      ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
+      ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
       ...task,
     });
   if (config.kind === 'agent')
@@ -654,6 +667,8 @@ export function createResidentDriver(
       model: config.model,
       directory: input.directory,
       ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
+      ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
+      ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
       ...(config.townReference === false ? { townReference: false } : {}),
       ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
       ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),

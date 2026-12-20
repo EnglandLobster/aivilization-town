@@ -21,7 +21,10 @@ import {
   G2_TOOL_NAMES,
 } from './residentAgentToolsG2';
 import {
+  AI_NATIVE_DEBUG_LOCAL_TOOLS,
+  AI_NATIVE_DEBUG_TOOL_NAMES,
   AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
   AI_NATIVE_TOOL_NAMES,
   AI_NATIVE_TOOL_SET,
   executeAiNativeTool,
@@ -29,9 +32,13 @@ import {
   resolveResidentToolSet,
   type ResidentToolSet,
 } from './residentAgentToolsAiNative';
+import type { ResidentFeedbackSession } from './residentFeedback';
 
 export {
+  AI_NATIVE_DEBUG_LOCAL_TOOLS,
+  AI_NATIVE_DEBUG_TOOL_NAMES,
   AI_NATIVE_RESIDENT_TOOLS,
+  AI_NATIVE_RESIDENT_TOOLS_DEBUG,
   AI_NATIVE_TOOL_NAMES,
   AI_NATIVE_TOOL_SET,
   RESIDENT_TOOL_SET_ENV,
@@ -314,9 +321,12 @@ export const residentAgentToolsFor = (
   toolSet: ResidentToolSet,
   memory?: ResidentMemoryPolicy,
   associativeRecall = false,
+  debugFeedback = false,
 ): readonly ChatTool[] =>
   toolSet === AI_NATIVE_TOOL_SET
-    ? AI_NATIVE_RESIDENT_TOOLS
+    ? debugFeedback
+      ? AI_NATIVE_RESIDENT_TOOLS_DEBUG
+      : AI_NATIVE_RESIDENT_TOOLS
     : toolSet === 'gen2'
       ? memory === 'resident-memory-v2'
         ? associativeRecall
@@ -408,13 +418,20 @@ export async function executeResidentAgentTool(
     readonly seenLines?: readonly string[];
     /** resident-memory-v2: the per-wake frozen memory session (remember/recall). */
     readonly memory?: ResidentMemorySession;
+    /** Debug-phase local `feedback` tool enabled for this wake (`ai-native`). */
+    readonly debugFeedback?: boolean;
+    /** Per-wake side-channel session for local `feedback` recording. */
+    readonly feedback?: ResidentFeedbackSession;
   } = {},
 ): Promise<ResidentAgentToolOutcome> {
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
   if (options.toolSet === AI_NATIVE_TOOL_SET)
-    return executeAiNativeTool(call.name, args, connection, invoke, options.memory);
+    return executeAiNativeTool(call.name, args, connection, invoke, options.memory, {
+      ...(options.debugFeedback === undefined ? {} : { debugFeedback: options.debugFeedback }),
+      ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
+    });
   const tree = options.toolSet === 'gen2' ? townTreeHelpG2 : townTreeHelp;
   if (call.name === TOWN_TOOL)
     return runTown(args, connection, invoke, tree, options.seenLines, options.toolSet === 'gen2');

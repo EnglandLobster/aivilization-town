@@ -13,7 +13,8 @@ import {
 } from './residentAgentPrompt';
 import { MEMORY_SHADOW_VERSION } from './memory/shadowRecall';
 import type { ChatMessage } from '@aivilization/llm';
-import { resolveResidentToolSet } from './residentAgentToolsAiNative';
+import { AI_NATIVE_TOOL_SET, resolveResidentToolSet } from './residentAgentToolsAiNative';
+import { resolveDebugFeedbackEnabled } from './residentFeedback';
 import {
   createResidentDriver,
   describeResidentDriver,
@@ -182,10 +183,15 @@ export function benchConfig(options: BenchOptions, root: string, t: Trace = {}) 
   if (reasoning !== undefined && reasoning !== 'keep' && reasoning !== 'drop')
     throw new Error('invalid-reasoning-setting');
   const toolSet = resolveResidentToolSet(options.toolSet ?? run.toolSet ?? t.toolSet);
+  const debugFeedback =
+    toolSet === AI_NATIVE_TOOL_SET
+      ? (run.debugFeedback ?? resolveDebugFeedbackEnabled())
+      : undefined;
   return {
     memory,
     promptPolicy: policy,
     ...(toolSet === undefined ? {} : { toolSet }),
+    ...(debugFeedback === undefined ? {} : { debugFeedback }),
     ...limits,
     ...(reasoning === undefined ? {} : { reasoningAcrossWakes: reasoning }),
     townReference: (run.townReference ?? t.townReference) !== 'off' && run.townReference !== false,

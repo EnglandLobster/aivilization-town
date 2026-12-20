@@ -11,6 +11,7 @@ import { decisionTraceCommand } from './decisionTrace';
 import { ablationBenchCommand } from './ablationBench';
 import { memoryExamV2Command } from './memoryExamV2';
 import { diversityReportCommand } from './diversityReport';
+import { feedbackReportCommand } from './feedbackReport';
 import { associativeRecomputeCommand } from './associativeRecompute';
 import { associativeCompareCommand } from './associativeCompare';
 import { memoryArchCompareCommand } from './memoryArchCompare';
@@ -61,6 +62,7 @@ export const OPERATOR_HELP =
     ...ablationBenchCommand.help,
     ...memoryExamV2Command.help,
     ...diversityReportCommand.help,
+    ...feedbackReportCommand.help,
     ...associativeRecomputeCommand.help,
     ...associativeCompareCommand.help,
     ...memoryArchCompareCommand.help,

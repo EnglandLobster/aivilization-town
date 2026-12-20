@@ -30,6 +30,11 @@ import {
 import { residentReport, verifyResidentChain, writeResidentReportJson } from '../report';
 import { startResidentServer } from '../server';
 import {
+  calmHabitAutopilotSummary,
+  resolveCalmHabitAutopilotConfig,
+  type CalmHabitAutopilotMetrics,
+} from '../habitAutopilot';
+import {
   resolveWakeLocalityConfig,
   wakeLocalitySummary,
   type WakeLocalityStats,
@@ -179,6 +184,10 @@ export const runCommand: OperatorCommand = {
     '          bounded hot cohort (default ceil(concurrency*1.5); --wake-locality-hot-cohort-size N or',
     '          AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE overrides it) with frontier, deferral and overdue',
     '          fairness bounds; off keeps the town same-instant order exactly as before',
+    '          free mode: [--calm-autopilot on|off] (or AIVILIZATION_CALM_HABIT_AUTOPILOT; default on in free',
+    '          mode, off elsewhere): runs a resident own active habit (eat/buy/sleep/commute-work) with 0 LLM',
+    '          calls when zero life-inflection signals hold and wakes the full LLM brain immediately on any',
+    '          inflection, refusal or daily review window [--calm-autopilot-review-hours 24]',
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
@@ -213,6 +222,13 @@ export const runCommand: OperatorCommand = {
       hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
       runMode: values.mode,
       concurrency: concurrencyBeforeRun,
+    });
+    const calmHabitAutopilot = resolveCalmHabitAutopilotConfig({
+      flag: values['calm-autopilot'],
+      env: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT,
+      reviewHoursFlag: values['calm-autopilot-review-hours'],
+      reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
+      runMode: values.mode,
     });
     // heterogeneous-brain-v1: a model per tier is a run setting, resolved before the town opens.
     const routing = resolveBrainRouting({
@@ -250,7 +266,12 @@ export const runCommand: OperatorCommand = {
       ...describeResidentDriver(config),
       ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
       ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
-      ...(values.mode === 'free' ? { wakeLocality: wakeLocalitySummary(wakeLocality) } : {}),
+      ...(values.mode === 'free'
+        ? {
+            wakeLocality: wakeLocalitySummary(wakeLocality),
+            calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
+          }
+        : {}),
     });
     if (routing !== undefined) {
       if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
@@ -271,6 +292,7 @@ export const runCommand: OperatorCommand = {
       throw error;
     });
     let wakeLocalityStats: WakeLocalityStats | undefined;
+    let calmAutopilotStats: CalmHabitAutopilotMetrics | undefined;
     try {
       const turnCount = integer(values.turns, 1, 1000);
       const timeout = integer(values.timeout, 1000, 600_000);
@@ -326,6 +348,7 @@ export const runCommand: OperatorCommand = {
           ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
           : {}),
         ...(wakeLocality.mode === 'mru' ? { wakeLocality } : {}),
+        ...(calmHabitAutopilot.mode === 'on' ? { calmHabitAutopilot } : {}),
         signal: controller.signal,
         // W4 §7: a migrant's light session runs once a simulated day on the tier-C model.
         ...(config.kind === 'agent' && runtime.townDefinition.w3?.migrantLabor !== undefined
@@ -356,6 +379,7 @@ export const runCommand: OperatorCommand = {
           }),
       });
       wakeLocalityStats = outcome.wakeLocality;
+      calmAutopilotStats = outcome.calmAutopilot;
       if (outcome.status === 'stopped') print({ status: 'stopped' });
       if (outcome.status === 'until-reached')
         print({ status: 'until-reached', simulationTime: runtime.state.world.clock.now });
@@ -385,7 +409,13 @@ export const runCommand: OperatorCommand = {
           print(verification);
           if (!verification.passed) process.exitCode = 1;
         }
-        writeResidentReportJson(join(root, 'report.json'), report, { mode: 0o600 });
+        writeResidentReportJson(
+          join(root, 'report.json'),
+          calmAutopilotStats === undefined
+            ? report
+            : { ...report, calmAutopilot: calmAutopilotStats },
+          { mode: 0o600 },
+        );
         writeFileSync(
           join(root, 'report.md'),
           `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${config.model} (driver ${config.kind})\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +
@@ -402,6 +432,7 @@ export const runCommand: OperatorCommand = {
           report: join(root, 'report.json'),
           observerCommand: `pnpm residents serve --root ${root}`,
           ...(wakeLocalityStats === undefined ? {} : { wakeLocality: wakeLocalityStats }),
+          ...(calmAutopilotStats === undefined ? {} : { calmAutopilot: calmAutopilotStats }),
         });
       } finally {
         runtime.close();

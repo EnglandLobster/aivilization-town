@@ -40,6 +40,13 @@ import {
 } from '../residentDriver';
 import { brainRoutedDriverFactory } from '../brainRouting';
 import {
+  CalmHabitAutopilotTracker,
+  calmHabitAutopilotSummary,
+  resolveCalmHabitAutopilotConfig,
+  type CalmHabitAutopilotConfig,
+  type CalmHabitAutopilotMetrics,
+} from '../habitAutopilot';
+import {
   resolveWakeLocalityConfig,
   WakeLocalityScheduler,
   wakeLocalitySummary,
@@ -90,6 +97,13 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
     runMode: mode,
     concurrency,
   });
+  const calmHabitAutopilot: CalmHabitAutopilotConfig = resolveCalmHabitAutopilotConfig({
+    flag: values['calm-autopilot'],
+    env: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT,
+    reviewHoursFlag: values['calm-autopilot-review-hours'],
+    reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
+    runMode: mode,
+  });
   const timeout = integer(values.timeout, 1000, 600_000);
   const controller = new AbortController();
   const stop = () => controller.abort('civ-run-stopped');
@@ -97,6 +111,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
   process.once('SIGTERM', stop);
   const opened: { runtime: OpenSocietyRuntime; close: () => Promise<void> }[] = [];
   const wakeSchedulers = new Map<string, WakeLocalityScheduler>();
+  const autopilotTrackers = new Map<string, CalmHabitAutopilotTracker>();
   let describedConfig: ResidentDriverConfig | undefined;
   const townRootOf = (townId: string) => join(root, civ.towns[townId] ?? `towns/${townId}`);
   try {
@@ -134,6 +149,11 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
       const scheduler =
         wakeLocality.mode === 'mru' ? new WakeLocalityScheduler(wakeLocality) : undefined;
       if (scheduler !== undefined) wakeSchedulers.set(townId, scheduler);
+      const autopilotTracker =
+        calmHabitAutopilot.mode === 'on'
+          ? new CalmHabitAutopilotTracker(calmHabitAutopilot)
+          : undefined;
+      if (autopilotTracker !== undefined) autopilotTrackers.set(townId, autopilotTracker);
       const drive: CivTownDrive = async (town, untilMs) => {
         const outcome = await runResidentOpportunities({
           runtime: town,
@@ -153,6 +173,9 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
             },
           },
           ...(scheduler === undefined ? {} : { wakeLocalityScheduler: scheduler }),
+          ...(autopilotTracker === undefined
+            ? {}
+            : { calmHabitAutopilotTracker: autopilotTracker }),
           signal: controller.signal,
         });
         if (outcome.status !== 'until-reached' && outcome.status !== 'idle')
@@ -166,6 +189,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           ? {}
           : { driver: describeResidentDriver(describedConfig) }),
         wakeLocality: wakeLocalitySummary(wakeLocality),
+        calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
         towns: townIds,
       });
     let state = recoverCivCoordinator(ledger.records(), townIds);
@@ -190,6 +214,13 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
       const stats: Record<string, WakeLocalityStats> = {};
       for (const [townId, scheduler] of wakeSchedulers) stats[townId] = scheduler.stats();
       print({ wakeLocality: { config: wakeLocalitySummary(wakeLocality), towns: stats } });
+    }
+    if (autopilotTrackers.size > 0) {
+      const towns: Record<string, CalmHabitAutopilotMetrics> = {};
+      for (const [townId, tracker] of autopilotTrackers) towns[townId] = tracker.metrics();
+      print({
+        calmAutopilot: { config: calmHabitAutopilotSummary(calmHabitAutopilot), towns },
+      });
     }
   } finally {
     process.off('SIGINT', stop);

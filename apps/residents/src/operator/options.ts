@@ -90,6 +90,10 @@ export const OPERATOR_OPTIONS = {
   'wake-locality': { type: 'string' },
   // Free-mode hot cohort bound (run / civ run); default ceil(concurrency * 1.5).
   'wake-locality-hot-cohort-size': { type: 'string' },
+  // Free-mode calm-period habit zero-LLM autopilot (run / civ run): on|off (default on in free mode).
+  'calm-autopilot': { type: 'string' },
+  // Daily LLM reflection floor for calm-period habit autopilot, in simulated hours (default 24).
+  'calm-autopilot-review-hours': { type: 'string' },
   // brain-providers-v1 (run): a non-model brain behind the agent driver.
   brain: { type: 'string' },
   'brain-seed': { type: 'string' },

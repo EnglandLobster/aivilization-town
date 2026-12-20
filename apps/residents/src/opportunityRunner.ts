@@ -18,6 +18,12 @@ import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './res
 import type { TownConnection } from './townConnection';
 import { WakeBudget, type WakeClass } from './wakeBudget';
 import {
+  CalmHabitAutopilotTracker,
+  executeCalmHabitAutopilot,
+  type CalmHabitAutopilotConfig,
+  type CalmHabitAutopilotMetrics,
+} from './habitAutopilot';
+import {
   WakeLocalityScheduler,
   type WakeLocalityConfig,
   type WakeLocalityStats,
@@ -194,6 +200,8 @@ export type OpportunityEvent =
       readonly summary: string;
       /** The provider refused what this resident sent; their conversation was closed. */
       readonly requestRejected?: RequestRejection;
+      /** True when this turn executed a resident's calm habit with 0 LLM requests. */
+      readonly autopilot?: true;
     }
   | {
       /**
@@ -231,6 +239,8 @@ export type OpportunityRunResult = {
   readonly acted: number;
   /** Locality counters when `wakeLocality` enabled MRU ready-queue ordering; absent when off. */
   readonly wakeLocality?: WakeLocalityStats;
+  /** Calm-period habit autopilot metrics when enabled; absent when off. */
+  readonly calmAutopilot?: CalmHabitAutopilotMetrics;
 };
 
 export type OpportunityRunnerOptions = {
@@ -281,6 +291,13 @@ export type OpportunityRunnerOptions = {
   readonly wakeLocality?: WakeLocalityConfig;
   /** Reuse one scheduler across successive runs of a town (for example `civ run` epochs). */
   readonly wakeLocalityScheduler?: WakeLocalityScheduler;
+  /**
+   * Calm-period `habit` zero-LLM autopilot vs. life-inflection LLM wakeup (`habitAutopilot.ts`).
+   * Absent or `mode: 'off'` keeps existing full-LLM wake behavior unchanged.
+   */
+  readonly calmHabitAutopilot?: CalmHabitAutopilotConfig;
+  /** Reuse one tracker across successive runs of a town (for example `civ run` epochs). */
+  readonly calmHabitAutopilotTracker?: CalmHabitAutopilotTracker;
 };
 
 const MAX_ADVANCE_MS = 86_400_000;
@@ -352,6 +369,11 @@ export async function runResidentOpportunities(
     (options.wakeLocality?.mode === 'mru'
       ? new WakeLocalityScheduler(options.wakeLocality)
       : undefined);
+  const autopilot =
+    options.calmHabitAutopilotTracker ??
+    (options.calmHabitAutopilot?.mode === 'on'
+      ? new CalmHabitAutopilotTracker(options.calmHabitAutopilot)
+      : undefined);
   let started = 0;
   let acted = 0;
   let paused = false;
@@ -367,6 +389,7 @@ export async function runResidentOpportunities(
     started,
     acted,
     ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
+    ...(autopilot === undefined ? {} : { calmAutopilot: autopilot.metrics() }),
   });
   const slots = () => {
     let free = options.concurrency - inFlight.size;
@@ -405,52 +428,99 @@ export async function runResidentOpportunities(
     return arrivals.length === 0 ? 0 : Math.min(...arrivals) - now;
   };
   const start = (actorId: string, due: number) => {
+    const turnStartedAt = runtime.state.world.clock.now;
+    const autopilotDecision =
+      autopilot === undefined
+        ? undefined
+        : autopilot.evaluate({
+            state: runtime.state,
+            manifest: runtime.manifest,
+            actorId,
+            now: turnStartedAt,
+            wakeReason: runtime.state.residents[actorId]?.wakeReason,
+          });
     const sessionId = residentSessionId(runtime.state, actorId);
     const turn = runtime.beginTurn(actorId);
     const opportunity = ++started;
     const task = options.task?.(actorId);
-    const driver = options.createDriver({
-      actorId,
-      // A newcomer who arrived during this run gets their token before their first turn.
-      connection: { endpoint: options.endpoint, token: options.token(actorId) },
-      directory: options.directory(actorId),
-      ...(sessionId === undefined ? {} : { sessionId }),
-      ...(task === undefined ? {} : { task }),
-    });
     emit({
       kind: 'started',
       opportunity,
       actorId,
       turnId: turn.id,
       due,
-      simulationTime: runtime.state.world.clock.now,
+      simulationTime: turnStartedAt,
     });
-    const context = runtime.context(actorId);
     const wake = (async () => {
-      const outcome = await runResidentWake({
-        driver,
-        actorId,
-        turnId: turn.id,
-        context,
-        timeoutMs: options.timeoutMs,
-        wakeClass: wakeClassOf(turn),
-        signal: wakeSignal,
-        invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
-      });
+      let ranAutopilot = false;
+      let fallbackFromAutopilot = false;
+      let outcome: ResidentWakeResult | undefined;
+
+      if (autopilotDecision?.kind === 'autopilot') {
+        const autoRun = await executeCalmHabitAutopilot({
+          decision: autopilotDecision,
+          invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+          requestIdPrefix: `auto-${turn.id}`,
+        });
+        if (autoRun.ok) {
+          ranAutopilot = true;
+          outcome = { status: 'completed', summary: autoRun.summary };
+        } else {
+          // Seamless fallback: a refused/failed habit step wakes the full LLM brain immediately.
+          fallbackFromAutopilot = true;
+        }
+      }
+
+      if (outcome === undefined) {
+        const driver = options.createDriver({
+          actorId,
+          // A newcomer who arrived during this run gets their token before their first turn.
+          connection: { endpoint: options.endpoint, token: options.token(actorId) },
+          directory: options.directory(actorId),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(task === undefined ? {} : { task }),
+        });
+        const context = runtime.context(actorId);
+        outcome = await runResidentWake({
+          driver,
+          actorId,
+          turnId: turn.id,
+          context,
+          timeoutMs: options.timeoutMs,
+          wakeClass: wakeClassOf(turn),
+          signal: wakeSignal,
+          invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+        });
+      }
+
       // An access refusal stops the run below; the turn is handed back as usual.
       const isolated =
-        outage === undefined || outcome.rejected !== undefined
+        ranAutopilot || outage === undefined || outcome.rejected !== undefined
           ? undefined
           : failures.isolation(actorId, outcome, { at: runtime.state.world.clock.now });
       const finished = finishResidentWake(
         runtime,
         actorId,
         outcome,
-        outage !== undefined && isolated === undefined,
+        !ranAutopilot && outage !== undefined && isolated === undefined,
       );
       const requeued = finished.requeued === true;
       finishedSinceDrain = true;
-      if (!requeued) acted++;
+      if (!requeued) {
+        acted++;
+        if (autopilot !== undefined) {
+          if (ranAutopilot) autopilot.recordAutopilotTurn();
+          else
+            autopilot.recordLlmWake(
+              actorId,
+              turnStartedAt,
+              autopilotDecision?.kind === 'wake-llm'
+                ? autopilotDecision.reasons
+                : ['wake-reason-event'],
+              fallbackFromAutopilot,
+            );
+        }
+      }
       emit({
         kind: 'finished',
         opportunity,
@@ -460,6 +530,7 @@ export async function runResidentOpportunities(
         status: outcome.status,
         requeued,
         summary: outcome.summary,
+        ...(ranAutopilot ? { autopilot: true as const } : {}),
         ...(outcome.requestRejected === undefined
           ? {}
           : { requestRejected: outcome.requestRejected }),

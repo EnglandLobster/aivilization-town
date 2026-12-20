@@ -26,7 +26,11 @@ import {
   overLimitRetryText,
   selectConsolidationBatch,
 } from './consolidation';
-import { scheduleConsolidation } from './consolidationScheduler';
+import {
+  CONSOLIDATION_MAX_CONCURRENCY_ENV,
+  parseConsolidationMaxConcurrency,
+  scheduleConsolidation,
+} from './consolidationScheduler';
 import { appendMemoryEvent, loadWorkingMemory, readMemoryLog } from './memoryLog';
 import {
   CONSOLIDATION_DOORS_MAX,
@@ -1904,4 +1908,118 @@ test('bare ordered headings are accepted while missing headings fail; small cite
       },
     ),
   ).toMatchObject({ ok: false, reason: 'loss-limit' });
+});
+
+test('AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY serializes concurrent sleep consolidations and honors abort while queued', async () => {
+  expect(parseConsolidationMaxConcurrency(undefined)).toBeUndefined();
+  expect(parseConsolidationMaxConcurrency('')).toBeUndefined();
+  expect(parseConsolidationMaxConcurrency('1')).toBe(1);
+  expect(() => parseConsolidationMaxConcurrency('0')).toThrow(
+    'invalid-consolidation-max-concurrency',
+  );
+  expect(() => parseConsolidationMaxConcurrency('abc')).toThrow(
+    'invalid-consolidation-max-concurrency',
+  );
+
+  const prev = process.env[CONSOLIDATION_MAX_CONCURRENCY_ENV];
+  process.env[CONSOLIDATION_MAX_CONCURRENCY_ENV] = '1';
+  try {
+    const dirs = [directory(), directory(), directory()];
+    for (const dir of dirs) appendMemoryEvent(dir, episode(1, { text: '第一天出门。' }));
+    const roster = new Map<string, string>();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const order: string[] = [];
+    const releases: (() => void)[] = [];
+    const client: ChatCompletionClient = {
+      url: 'https://llm.example.test/v1/chat/completions',
+      complete: (request) => {
+        const tag = String(request.model);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        order.push(`start:${tag}`);
+        return new Promise((resolve) => {
+          releases.push(() => {
+            inFlight -= 1;
+            order.push(`end:${tag}`);
+            resolve({
+              model: tag,
+              message: {
+                role: 'assistant',
+                content:
+                  '## 我\n新增：安静整理。[E1]\n## 人\n（无）\n## 门道\n（无）\n## 心事\n（无）',
+              },
+              finishReason: 'stop',
+              attempts: 1,
+            });
+          });
+        });
+      },
+    };
+    const abortMiddle = new AbortController();
+    scheduleConsolidation({
+      directory: dirs[0]!,
+      client,
+      model: 'r1',
+      system: 'SYSTEM',
+      tools: [],
+      promptVersion: 'p',
+      turnId: 't1',
+      context: {},
+      memory: loadWorkingMemory(dirs[0]!),
+      at: 2_000,
+      dayLengthMs: 86_400_000,
+      nameOf: (id) => id,
+      roster,
+    });
+    scheduleConsolidation({
+      directory: dirs[1]!,
+      client,
+      model: 'r2',
+      system: 'SYSTEM',
+      tools: [],
+      promptVersion: 'p',
+      turnId: 't2',
+      context: {},
+      memory: loadWorkingMemory(dirs[1]!),
+      at: 2_000,
+      dayLengthMs: 86_400_000,
+      nameOf: (id) => id,
+      roster,
+      signal: abortMiddle.signal,
+    });
+    scheduleConsolidation({
+      directory: dirs[2]!,
+      client,
+      model: 'r3',
+      system: 'SYSTEM',
+      tools: [],
+      promptVersion: 'p',
+      turnId: 't3',
+      context: {},
+      memory: loadWorkingMemory(dirs[2]!),
+      at: 2_000,
+      dayLengthMs: 86_400_000,
+      nameOf: (id) => id,
+      roster,
+    });
+    await Promise.resolve();
+    expect(maxInFlight).toBe(1);
+    expect(order).toEqual(['start:r1']);
+    // Aborting the queued second request prevents it from ever calling client.complete.
+    abortMiddle.abort('cancelled-while-queued');
+    releases.shift()!();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(maxInFlight).toBe(1);
+    expect(order).toEqual(['start:r1', 'end:r1', 'start:r3']);
+    releases.shift()!();
+    await waitForPendingConsolidations();
+    expect(order).toEqual(['start:r1', 'end:r1', 'start:r3', 'end:r3']);
+    expect(readMemoryLog(dirs[1]!).events).toHaveLength(1);
+    expect(readMemoryLog(dirs[0]!).events.at(-1)?.type).toBe('consolidation');
+    expect(readMemoryLog(dirs[2]!).events.at(-1)?.type).toBe('consolidation');
+  } finally {
+    if (prev === undefined) delete process.env[CONSOLIDATION_MAX_CONCURRENCY_ENV];
+    else process.env[CONSOLIDATION_MAX_CONCURRENCY_ENV] = prev;
+  }
 });

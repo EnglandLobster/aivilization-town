@@ -289,6 +289,9 @@ async function runArm(
   const wakeLocality = resolveWakeLocalityConfig({
     env: process.env.AIVILIZATION_WAKE_LOCALITY,
     hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
+    hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
+    maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
+    fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
     runMode: 'free',
     concurrency: definition.concurrency,
   });

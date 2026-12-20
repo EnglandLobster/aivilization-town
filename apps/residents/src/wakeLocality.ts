@@ -16,6 +16,8 @@ export type WakeLocalityConfig = {
   readonly mode: WakeLocalityMode;
   /** Bound of the hot MRU cohort. */
   readonly hotCohortSize: number;
+  /** Lookahead window beyond the frontier due time in which hot residents may run first (ms). */
+  readonly hotWindowMs: number;
   /** A due resident deferred this many scheduling decisions becomes mandatory. */
   readonly maxDeferrals: number;
   /** A due resident overdue by this much simulated time becomes mandatory. */
@@ -33,6 +35,7 @@ export type WakeLocalityReady = {
 export type WakeLocalityStats = {
   readonly mode: WakeLocalityMode;
   readonly hotCohortSize: number;
+  readonly hotWindowMs: number;
   readonly maxDeferrals: number;
   readonly fairnessLagMs: number;
   readonly maxConsecutiveHotSteps: number;
@@ -45,6 +48,7 @@ export type WakeLocalityStats = {
 
 export const WAKE_LOCALITY_DEFAULTS = {
   hotCohortMultiplier: 1.5,
+  hotWindowMs: 0,
   maxDeferrals: 2,
   fairnessLagMs: 30 * 60_000,
   maxConsecutiveHotSteps: 16,
@@ -54,6 +58,7 @@ export type WakeLocalityConfigInput = {
   readonly mode: WakeLocalityMode;
   readonly concurrency: number;
   readonly hotCohortSize?: number;
+  readonly hotWindowMs?: number;
   readonly maxDeferrals?: number;
   readonly fairnessLagMs?: number;
   readonly maxConsecutiveHotSteps?: number;
@@ -77,6 +82,10 @@ export function wakeLocalityConfig(input: WakeLocalityConfigInput): WakeLocality
       input.hotCohortSize ??
         Math.max(1, Math.ceil(concurrency * WAKE_LOCALITY_DEFAULTS.hotCohortMultiplier)),
       'hotCohortSize',
+    ),
+    hotWindowMs: nonNegativeInt(
+      input.hotWindowMs ?? WAKE_LOCALITY_DEFAULTS.hotWindowMs,
+      'hotWindowMs',
     ),
     maxDeferrals: positiveInt(
       input.maxDeferrals ?? WAKE_LOCALITY_DEFAULTS.maxDeferrals,
@@ -112,19 +121,52 @@ export function parseWakeLocalityHotCohortSize(value: string | undefined): numbe
   return parsed;
 }
 
+/** Non-negative whole-number ms lookahead hot window from a CLI/env string; absent/empty means default 0. */
+export function parseWakeLocalityHotWindowMs(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error('invalid-wake-locality:hotWindowMs');
+  return parsed;
+}
+
+/** Positive whole-number deferral cap from a CLI/env string; absent/empty means default. */
+export function parseWakeLocalityMaxDeferrals(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 1)
+    throw new Error('invalid-wake-locality:maxDeferrals');
+  return parsed;
+}
+
+/** Non-negative whole-number ms fairness lag from a CLI/env string; absent/empty means default. */
+export function parseWakeLocalityFairnessLagMs(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error('invalid-wake-locality:fairnessLagMs');
+  return parsed;
+}
+
 /**
  * CLI flag wins over `AIVILIZATION_WAKE_LOCALITY`; absent defaults to `mru` only in free mode.
  * `--wake-locality-hot-cohort-size` wins over
  * `AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE`; absent derives `ceil(concurrency * 1.5)`.
+ * `AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS`, `AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS`, and
+ * `AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS` tune the lookahead hot window and fairness bounds.
  */
 export function resolveWakeLocalityConfig(input: {
   readonly flag?: string | undefined;
   readonly env?: string | undefined;
   readonly hotCohortSizeFlag?: string | undefined;
   readonly hotCohortSizeEnv?: string | undefined;
+  readonly hotWindowMsEnv?: string | undefined;
+  readonly maxDeferralsEnv?: string | undefined;
+  readonly fairnessLagMsEnv?: string | undefined;
   readonly runMode: string;
   readonly concurrency: number;
   readonly hotCohortSize?: number;
+  readonly hotWindowMs?: number;
   readonly maxDeferrals?: number;
   readonly fairnessLagMs?: number;
   readonly maxConsecutiveHotSteps?: number;
@@ -137,12 +179,17 @@ export function resolveWakeLocalityConfig(input: {
     parseWakeLocalityHotCohortSize(
       input.hotCohortSizeFlag !== undefined ? input.hotCohortSizeFlag : input.hotCohortSizeEnv,
     );
+  const hotWindowMs = input.hotWindowMs ?? parseWakeLocalityHotWindowMs(input.hotWindowMsEnv);
+  const maxDeferrals = input.maxDeferrals ?? parseWakeLocalityMaxDeferrals(input.maxDeferralsEnv);
+  const fairnessLagMs =
+    input.fairnessLagMs ?? parseWakeLocalityFairnessLagMs(input.fairnessLagMsEnv);
   return wakeLocalityConfig({
     mode,
     concurrency: input.concurrency,
     ...(hotCohortSize === undefined ? {} : { hotCohortSize }),
-    ...(input.maxDeferrals === undefined ? {} : { maxDeferrals: input.maxDeferrals }),
-    ...(input.fairnessLagMs === undefined ? {} : { fairnessLagMs: input.fairnessLagMs }),
+    ...(hotWindowMs === undefined ? {} : { hotWindowMs }),
+    ...(maxDeferrals === undefined ? {} : { maxDeferrals }),
+    ...(fairnessLagMs === undefined ? {} : { fairnessLagMs }),
     ...(input.maxConsecutiveHotSteps === undefined
       ? {}
       : { maxConsecutiveHotSteps: input.maxConsecutiveHotSteps }),
@@ -159,6 +206,7 @@ export function wakeLocalitySummary(
   return {
     mode: config.mode,
     hotCohortSize: config.hotCohortSize,
+    hotWindowMs: config.hotWindowMs,
     maxDeferrals: config.maxDeferrals,
     fairnessLagMs: config.fairnessLagMs,
     maxConsecutiveHotSteps: config.maxConsecutiveHotSteps,
@@ -189,6 +237,7 @@ export class WakeLocalityScheduler {
 
   constructor(readonly config: WakeLocalityConfig) {
     positiveInt(config.hotCohortSize, 'hotCohortSize');
+    nonNegativeInt(config.hotWindowMs, 'hotWindowMs');
     positiveInt(config.maxDeferrals, 'maxDeferrals');
     nonNegativeInt(config.fairnessLagMs, 'fairnessLagMs');
     nonNegativeInt(config.maxConsecutiveHotSteps, 'maxConsecutiveHotSteps');
@@ -222,26 +271,32 @@ export class WakeLocalityScheduler {
 
     while (selected.length < take && remaining.size > 0) {
       const alive = entries.filter((entry) => remaining.has(entry.actorId));
-      // Frontier: earliest due among what is still ready. Never let a hot later-due resident
-      // delay the opportunity that advances the clock.
+      // Frontier: earliest due among what is still ready.
       let frontierDue = Infinity;
       for (const entry of alive) if (entry.nextWakeAt < frontierDue) frontierDue = entry.nextWakeAt;
-      const pool = alive.filter((entry) => entry.nextWakeAt === frontierDue);
-      const mandatory = pool
+      const frontierPool = alive.filter((entry) => entry.nextWakeAt === frontierDue);
+      const mandatory = alive
         .filter((entry) => {
-          const deferred = this.deferrals.get(entry.actorId) ?? 0;
-          return (
-            deferred >= this.config.maxDeferrals ||
-            now - entry.nextWakeAt >= this.config.fairnessLagMs
-          );
+          if (entry.nextWakeAt === frontierDue) {
+            const deferred = this.deferrals.get(entry.actorId) ?? 0;
+            return (
+              deferred >= this.config.maxDeferrals ||
+              now - entry.nextWakeAt >= this.config.fairnessLagMs
+            );
+          }
+          return this.config.hotWindowMs > 0 && now - entry.nextWakeAt >= this.config.fairnessLagMs;
         })
         .sort(byDueThenBase);
-      const hotPool = pool.filter((entry) => hotRank.has(entry.actorId));
-      const coldPool = pool.filter((entry) => !hotRank.has(entry.actorId));
+      const windowPool =
+        this.config.hotWindowMs > 0
+          ? alive.filter((entry) => entry.nextWakeAt <= frontierDue + this.config.hotWindowMs)
+          : frontierPool;
+      const hotCandidates = windowPool.filter((entry) => hotRank.has(entry.actorId));
+      const coldPool = frontierPool.filter((entry) => !hotRank.has(entry.actorId));
       let pick: WakeLocalityReady;
       if (mandatory.length > 0) {
         pick = mandatory[0]!;
-      } else if (hotPool.length === 0) {
+      } else if (hotCandidates.length === 0) {
         pick = coldPool[0]!;
         this.hotConsecutive = 0;
       } else if (
@@ -253,8 +308,9 @@ export class WakeLocalityScheduler {
         pick = coldPool[0]!;
         this.hotConsecutive = 0;
       } else {
-        pick = [...hotPool].sort(
+        pick = [...hotCandidates].sort(
           (a, b) =>
+            a.nextWakeAt - b.nextWakeAt ||
             hotRank.get(a.actorId)! - hotRank.get(b.actorId)! ||
             baseIndex.get(a.actorId)! - baseIndex.get(b.actorId)!,
         )[0]!;

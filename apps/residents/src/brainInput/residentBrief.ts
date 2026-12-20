@@ -65,7 +65,7 @@ export const RESIDENT_BRIEF_VERSION = 'resident-brief-four-column-v1';
 export const RESIDENT_BATCH_CUE_ENV = 'AIVILIZATION_RESIDENT_BATCH_CUE';
 /** Concise one-line batching cue appended to the AI-Native four-column brief tail (default on). */
 export const AI_NATIVE_BATCH_CUE_LINE =
-  '行动节奏：查多项可同轮并列发多个 query；无依赖动作（remember、habit、发言/转账/买卖，末尾接 live/wait）请同轮一起发出，仅依赖查询结果时再分轮。';
+  '行动打包（重要）：简报已有事实直接动手，勿重复单发 query；需查多项同轮并发。决定后同轮并列「行动(go/trade/pay/say/business/propose) + 记事(remember/habit) + 收尾live(work/sleep/wait/consume)」共2~4工具，勿将live/remember留到下轮单发。';
 
 export function resolveResidentBatchCueEnabled(
   override?: boolean,

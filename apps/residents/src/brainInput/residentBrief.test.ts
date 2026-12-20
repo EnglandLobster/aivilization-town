@@ -545,6 +545,12 @@ describe('AI-Native batching cue', () => {
         RESIDENT_BRIEF_TITLES.scene,
       ]);
       expect(aiOn.text.endsWith(AI_NATIVE_BATCH_CUE_LINE)).toBe(true);
+      expect(estimateTokens(AI_NATIVE_BATCH_CUE_LINE)).toBeLessThanOrEqual(110);
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('remember/habit');
+      expect(AI_NATIVE_BATCH_CUE_LINE).toContain('live(work/sleep/wait/consume)');
+      expect(AI_NATIVE_BATCH_CUE_LINE).not.toMatch(
+        /\b(?:handle|expectedRevision|offerRevision|look|do|town|org|read_guide)\b/iu,
+      );
       expect(aiOn.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
       expect(aiOn.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2')).toBeTruthy();
 

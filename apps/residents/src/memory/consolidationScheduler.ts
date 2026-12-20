@@ -46,9 +46,106 @@ export function townChangeLines(context: Readonly<Record<string, unknown>>): rea
   return [...new Set(lines)];
 }
 
+export const CONSOLIDATION_MAX_CONCURRENCY_ENV = 'AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY';
+
+export function parseConsolidationMaxConcurrency(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 1)
+    throw new Error('invalid-consolidation-max-concurrency');
+  return parsed;
+}
+
+export function resolveConsolidationMaxConcurrency(
+  override?: number,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number | undefined {
+  if (override !== undefined) {
+    if (!Number.isSafeInteger(override) || override < 1)
+      throw new Error('invalid-consolidation-max-concurrency');
+    return override;
+  }
+  return parseConsolidationMaxConcurrency(env[CONSOLIDATION_MAX_CONCURRENCY_ENV]);
+}
+
 /** Background consolidations currently running, so a test or shutdown can wait for them. */
 const pendingConsolidations = new Set<Promise<void>>();
 const consolidatingDirectories = new Set<string>();
+
+type ConsolidationWaiter = {
+  readonly wake: () => void;
+  readonly cancel: (error: Error) => void;
+  readonly signal?: AbortSignal;
+  readonly onAbort?: () => void;
+};
+
+let activeConsolidationCalls = 0;
+const consolidationWaiters: ConsolidationWaiter[] = [];
+
+function abortErrorOf(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error(typeof signal.reason === 'string' ? signal.reason : 'consolidation-aborted');
+}
+
+function pumpConsolidationWaiters(maxConcurrency: number | undefined): void {
+  while (
+    consolidationWaiters.length > 0 &&
+    (maxConcurrency === undefined || activeConsolidationCalls < maxConcurrency)
+  ) {
+    const next = consolidationWaiters.shift()!;
+    if (next.signal !== undefined && next.onAbort !== undefined)
+      next.signal.removeEventListener('abort', next.onAbort);
+    if (next.signal?.aborted) {
+      next.cancel(abortErrorOf(next.signal));
+      continue;
+    }
+    activeConsolidationCalls += 1;
+    next.wake();
+  }
+}
+
+async function withConsolidationPermit<T>(
+  maxConcurrency: number | undefined,
+  signal: AbortSignal | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (signal?.aborted) throw abortErrorOf(signal);
+  if (maxConcurrency !== undefined) {
+    if (activeConsolidationCalls >= maxConcurrency || consolidationWaiters.length > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const waiter: ConsolidationWaiter = {
+          wake: () => resolve(),
+          cancel: (error) => reject(error),
+          ...(signal === undefined ? {} : { signal }),
+          ...(signal === undefined
+            ? {}
+            : {
+                onAbort: () => {
+                  const index = consolidationWaiters.indexOf(waiter);
+                  if (index >= 0) consolidationWaiters.splice(index, 1);
+                  reject(abortErrorOf(signal));
+                },
+              }),
+        };
+        consolidationWaiters.push(waiter);
+        if (signal !== undefined && waiter.onAbort !== undefined)
+          signal.addEventListener('abort', waiter.onAbort, { once: true });
+      });
+    } else {
+      activeConsolidationCalls += 1;
+    }
+  }
+  try {
+    signal?.throwIfAborted();
+    return await fn();
+  } finally {
+    if (maxConcurrency !== undefined) {
+      activeConsolidationCalls = Math.max(0, activeConsolidationCalls - 1);
+      pumpConsolidationWaiters(maxConcurrency);
+    }
+  }
+}
 
 /** Wait for all background sleep consolidations started so far (never blocks a wake itself). */
 export async function waitForPendingConsolidations(): Promise<void> {
@@ -59,6 +156,8 @@ export async function waitForPendingConsolidations(): Promise<void> {
  * Queue one sleep consolidation without blocking the wake. It uses the resident's own model with
  * the same system prefix and tools (provider prefix cache), admission priority `background` (behind
  * every wake at the gateway), and never counts in this wake's usage. One at a time per resident.
+ * When `maxConcurrency` or `AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY` is set, all residents in
+ * this process share that upper bound on in-flight consolidation requests.
  */
 export function scheduleConsolidation(input: {
   readonly directory: string;
@@ -75,9 +174,12 @@ export function scheduleConsolidation(input: {
   readonly dayLengthMs: number;
   readonly nameOf: (id: string) => string;
   readonly roster: ReadonlyMap<string, string>;
+  /** Optional process-wide cap on concurrent consolidation requests; defaults to env or uncapped. */
+  readonly maxConcurrency?: number;
   /** The run/wake signal: once aborted, no further request, retry or log entry. */
   readonly signal?: AbortSignal;
 }): void {
+  const maxConcurrency = resolveConsolidationMaxConcurrency(input.maxConcurrency);
   if (input.signal?.aborted) return;
   if (consolidatingDirectories.has(input.directory)) return;
   consolidatingDirectories.add(input.directory);
@@ -131,13 +233,15 @@ export function scheduleConsolidation(input: {
           { role: 'system', content: input.system },
           { role: 'user', content: extra === '' ? request : `${request}\n\n${extra}` },
         ];
-        const response = await input.client.complete({
-          model: input.model,
-          messages,
-          tools: [...input.tools],
-          admission: { priority: 'background' },
-          ...(input.signal === undefined ? {} : { signal: input.signal }),
-        });
+        const response = await withConsolidationPermit(maxConcurrency, input.signal, () =>
+          input.client.complete({
+            model: input.model,
+            messages,
+            tools: [...input.tools],
+            admission: { priority: 'background' },
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+          }),
+        );
         input.signal?.throwIfAborted();
         const toolCalls = response.message.toolCalls ?? [];
         reply = response.message.content ?? '';

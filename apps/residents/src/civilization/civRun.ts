@@ -53,6 +53,7 @@ import {
   type WakeLocalityConfig,
   type WakeLocalityStats,
 } from '../wakeLocality';
+import { resolveConsolidationMaxConcurrency } from '../memory/consolidationScheduler';
 import { startResidentServer } from '../server';
 import { integer, print } from '../operator/command';
 import { openOperatorRuntime } from '../operator/runtime';
@@ -89,11 +90,15 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
         })
       : undefined;
   const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+  const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
   const wakeLocality: WakeLocalityConfig = resolveWakeLocalityConfig({
     flag: values['wake-locality'],
     env: process.env.AIVILIZATION_WAKE_LOCALITY,
     hotCohortSizeFlag: values['wake-locality-hot-cohort-size'],
     hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
+    hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
+    maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
+    fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
     runMode: mode,
     concurrency,
   });
@@ -189,6 +194,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           ? {}
           : { driver: describeResidentDriver(describedConfig) }),
         wakeLocality: wakeLocalitySummary(wakeLocality),
+        ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
         calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
         towns: townIds,
       });

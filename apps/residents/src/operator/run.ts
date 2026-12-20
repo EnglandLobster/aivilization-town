@@ -14,7 +14,10 @@ import {
   describeBrainRouting,
   resolveBrainRouting,
 } from '../brainRouting';
-import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
+import {
+  resolveConsolidationMaxConcurrency,
+  waitForPendingConsolidations,
+} from '../memory/consolidationScheduler';
 import { runMigrantLightSessions } from '../migrantSessions';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
@@ -137,7 +140,7 @@ export const runCommand: OperatorCommand = {
     '  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]',
     '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
     '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
-    '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
+    '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
     '          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed.',
     '          Unified three-level soft compaction (one path for every model tier, tuned only by parameters):',
     '          1) below AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS (default 75% of compactTokens; or',
@@ -182,7 +185,8 @@ export const runCommand: OperatorCommand = {
     '          free mode: [--wake-locality mru|off] (or AIVILIZATION_WAKE_LOCALITY; default mru in free mode, off',
     '          elsewhere): ready-queue working-set locality reorders residents due at one instant to prefer the',
     '          bounded hot cohort (default ceil(concurrency*1.5); --wake-locality-hot-cohort-size N or',
-    '          AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE overrides it) with frontier, deferral and overdue',
+    '          AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE overrides it; _HOT_WINDOW_MS, _MAX_DEFERRALS,',
+    '          _FAIRNESS_LAG_MS tune lookahead pinning and fairness) with frontier, deferral and overdue',
     '          fairness bounds; off keeps the town same-instant order exactly as before',
     '          free mode: [--calm-autopilot on|off] (or AIVILIZATION_CALM_HABIT_AUTOPILOT; default on in free',
     '          mode, off elsewhere): runs a resident own active habit (eat/buy/sleep/commute-work) with 0 LLM',
@@ -215,11 +219,15 @@ export const runCommand: OperatorCommand = {
       brainSteps: values['brain-steps'],
     });
     const concurrencyBeforeRun = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+    const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
     const wakeLocality = resolveWakeLocalityConfig({
       flag: values['wake-locality'],
       env: process.env.AIVILIZATION_WAKE_LOCALITY,
       hotCohortSizeFlag: values['wake-locality-hot-cohort-size'],
       hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
+      hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
+      maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
+      fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
       runMode: values.mode,
       concurrency: concurrencyBeforeRun,
     });
@@ -270,6 +278,7 @@ export const runCommand: OperatorCommand = {
         ? {
             wakeLocality: wakeLocalitySummary(wakeLocality),
             calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
+            ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
           }
         : {}),
     });

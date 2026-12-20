@@ -5,11 +5,15 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { createTownManifest, OpenSocietyRuntime, TOWN_DEFINITION_V0 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
 import {
+  parseWakeLocalityFairnessLagMs,
   parseWakeLocalityHotCohortSize,
+  parseWakeLocalityHotWindowMs,
+  parseWakeLocalityMaxDeferrals,
   parseWakeLocalityMode,
   resolveWakeLocalityConfig,
   WakeLocalityScheduler,
   wakeLocalityConfig,
+  wakeLocalitySummary,
   type WakeLocalityConfig,
   type WakeLocalityReady,
 } from './wakeLocality';
@@ -26,9 +30,11 @@ describe('wakeLocality configuration', () => {
     const free = resolveWakeLocalityConfig({ runMode: 'free', concurrency: 40 });
     expect(free.mode).toBe('mru');
     expect(free.hotCohortSize).toBe(Math.ceil(40 * 1.5));
+    expect(free.hotWindowMs).toBe(0);
     expect(free.maxDeferrals).toBe(2);
     expect(free.fairnessLagMs).toBe(30 * MINUTE);
     expect(free.maxConsecutiveHotSteps).toBeGreaterThan(0);
+    expect(wakeLocalitySummary(free).hotWindowMs).toBe(0);
 
     expect(resolveWakeLocalityConfig({ runMode: 'verification', concurrency: 1 }).mode).toBe('off');
     expect(resolveWakeLocalityConfig({ runMode: 'clock', concurrency: 4 }).mode).toBe('off');
@@ -84,6 +90,31 @@ describe('wakeLocality configuration', () => {
       'invalid-wake-locality:hotCohortSize',
     );
     expect(parseWakeLocalityHotCohortSize('')).toBeUndefined();
+  });
+
+  test('hotWindowMs, maxDeferrals, and fairnessLagMs are parsed from env and reported in summary', () => {
+    const resolved = resolveWakeLocalityConfig({
+      runMode: 'free',
+      concurrency: 16,
+      hotWindowMsEnv: '3600000',
+      maxDeferralsEnv: '32',
+      fairnessLagMsEnv: '7200000',
+    });
+    expect(resolved.hotWindowMs).toBe(3_600_000);
+    expect(resolved.maxDeferrals).toBe(32);
+    expect(resolved.fairnessLagMs).toBe(7_200_000);
+    expect(wakeLocalitySummary(resolved)).toMatchObject({
+      hotWindowMs: 3_600_000,
+      maxDeferrals: 32,
+      fairnessLagMs: 7_200_000,
+    });
+    expect(parseWakeLocalityHotWindowMs('')).toBeUndefined();
+    expect(parseWakeLocalityHotWindowMs('0')).toBe(0);
+    expect(() => parseWakeLocalityHotWindowMs('-1')).toThrow('invalid-wake-locality:hotWindowMs');
+    expect(() => parseWakeLocalityMaxDeferrals('0')).toThrow('invalid-wake-locality:maxDeferrals');
+    expect(() => parseWakeLocalityFairnessLagMs('-5')).toThrow(
+      'invalid-wake-locality:fairnessLagMs',
+    );
   });
 });
 
@@ -190,6 +221,76 @@ describe('wakeLocality ready-queue ordering', () => {
     ];
     // The cold resident is both the frontier and overdue by 6 minutes > 5: mandatory.
     expect(scheduler.rank(ready, 100 * MINUTE, 1)).toEqual(['cold']);
+  });
+
+  test('hotWindowMs pins later-due hot residents within the window until maxDeferrals or fairnessLagMs fires', () => {
+    const scheduler = new WakeLocalityScheduler(
+      wakeLocalityConfig({
+        mode: 'mru',
+        concurrency: 4,
+        hotCohortSize: 2,
+        hotWindowMs: 60 * MINUTE,
+        maxDeferrals: 2,
+        fairnessLagMs: 120 * MINUTE,
+        maxConsecutiveHotSteps: 16,
+      }),
+    );
+    scheduler.finished('hot');
+    const base = 1_000;
+    const ready: WakeLocalityReady[] = [
+      { actorId: 'cold', nextWakeAt: base },
+      { actorId: 'hot', nextWakeAt: base + 5 * MINUTE },
+    ];
+    // Cold is deferred twice while hot (5 min later, inside 60-min window) keeps running.
+    expect(scheduler.rank(ready, base + 5 * MINUTE, 1)).toEqual(['hot']);
+    expect(scheduler.rank(ready, base + 5 * MINUTE, 1)).toEqual(['hot']);
+    // Third dispatch hits maxDeferrals=2 -> cold is mandatory and never starved.
+    expect(scheduler.rank(ready, base + 5 * MINUTE, 1)).toEqual(['cold']);
+    expect(scheduler.stats().maxObservedDeferrals).toBe(2);
+
+    // fairnessLagMs also forces cold ahead of a hot resident inside hotWindowMs.
+    const lagScheduler = new WakeLocalityScheduler(
+      wakeLocalityConfig({
+        mode: 'mru',
+        concurrency: 4,
+        hotCohortSize: 2,
+        hotWindowMs: 60 * MINUTE,
+        maxDeferrals: 99,
+        fairnessLagMs: 10 * MINUTE,
+      }),
+    );
+    lagScheduler.finished('hot');
+    expect(lagScheduler.rank(ready, base + 10 * MINUTE, 1)).toEqual(['cold']);
+
+    // A hot resident beyond frontierDue + hotWindowMs is NOT pulled ahead of the cold frontier.
+    const outside: WakeLocalityReady[] = [
+      { actorId: 'cold', nextWakeAt: base },
+      { actorId: 'hot-far', nextWakeAt: base + 61 * MINUTE },
+    ];
+    lagScheduler.finished('hot-far');
+    expect(lagScheduler.rank(outside, base + 5 * MINUTE, 1)).toEqual(['cold']);
+
+    // Even when hotWindowMs is enabled, an overdue non-frontier resident becomes mandatory.
+    const overdueNonFrontier: WakeLocalityReady[] = [
+      { actorId: 'cold-frontier', nextWakeAt: base },
+      { actorId: 'cold-overdue', nextWakeAt: base + 1_000 },
+      { actorId: 'hot', nextWakeAt: base + 5 * MINUTE },
+    ];
+    const overdueScheduler = new WakeLocalityScheduler(
+      wakeLocalityConfig({
+        mode: 'mru',
+        concurrency: 4,
+        hotCohortSize: 2,
+        hotWindowMs: 60 * MINUTE,
+        maxDeferrals: 99,
+        fairnessLagMs: 10 * MINUTE,
+      }),
+    );
+    overdueScheduler.finished('hot');
+    expect(overdueScheduler.rank(overdueNonFrontier, base + 10 * MINUTE + 1_000, 2)).toEqual([
+      'cold-frontier',
+      'cold-overdue',
+    ]);
   });
 
   test('150-resident multi-wake stream: mru raises hot-cohort hits over rotating FIFO and serves everyone in bounded turns', () => {

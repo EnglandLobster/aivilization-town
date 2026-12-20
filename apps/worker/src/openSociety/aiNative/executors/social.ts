@@ -402,8 +402,91 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
       );
     case 'start':
     case 'complete':
-    case 'dispute':
+    case 'dispute': {
+      // Agreements / obligations (e.g. `A19` or `A19.1`) live in the `agreements` context, not
+      // `service-orders-v1`. Route creditor deed confirmations cleanly and give exact role-aware
+      // guidance instead of falling through to a misleading `service:unknown-order:<ref>`.
+      const ob = input.state.agreements?.obligations[ref];
+      if (ob !== undefined) {
+        const isCreditor = ob.creditorId === input.actorId;
+        const isDebtor = ob.debtorId === input.actorId;
+        if (ob.content.kind === 'deed') {
+          if (answer === 'complete' && isCreditor) {
+            return wrapResult(
+              'respond',
+              call('obligations.release', { ref, act: 'confirm' }),
+              `已确认对方完成约定行为义务 ${ref}`,
+            );
+          }
+          if (answer === 'dispute') {
+            const counterparty = isDebtor ? ob.creditorId : ob.debtorId;
+            return aiErr(
+              'agreement-dispute-uses-case',
+              `「${ref}」是私人约定行为义务（「${ob.content.text}」），争议请走法院立案而非 service-order 争议通道。`,
+              `请调用 gov({act:"file_case", target:"${counterparty}", ref:"${ref}", text:"<争议事实与诉求>"}) 立案处理。`,
+            );
+          }
+          const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
+            (o) =>
+              o.source.id === ob.source.id &&
+              o.status === 'open' &&
+              o.content.kind === 'money' &&
+              o.creditorId === ob.debtorId,
+          );
+          const payNote =
+            siblingMoney !== undefined
+              ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond({ref:"${siblingMoney.id}", answer:"pay"}) 支付）。`
+              : '';
+          return aiErr(
+            'agreement-deed-requires-creditor-confirm',
+            `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是 service-order 订单或正式雇佣，不能调用 service.${answer}。`,
+            isDebtor
+              ? `你作为承诺人完成约定事项后，请用 say 通知对方（${ob.creditorId}）调用 respond({ref:"${ref}", answer:"confirm"}) 确认完工。${payNote}`
+              : isCreditor
+                ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond({ref:"${ref}", answer:"confirm"}) 确认完工。${payNote}`
+                : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
+          );
+        }
+        if (answer === 'dispute') {
+          const counterparty = isDebtor ? ob.creditorId : ob.debtorId;
+          return aiErr(
+            'agreement-dispute-uses-case',
+            `「${ref}」是私人约定债务义务，争议请走法院立案而非 service-order 争议通道。`,
+            `请调用 gov({act:"file_case", target:"${counterparty}", ref:"${ref}", text:"<争议事实与诉求>"}) 立案处理。`,
+          );
+        }
+        return aiErr(
+          'agreement-obligation-uses-pay-or-confirm',
+          `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是 service-order 订单。`,
+          isDebtor
+            ? `请调用 respond({ref:"${ref}", answer:"pay"}) 主动履约支付。`
+            : `请等待到期自动结算，或用 say 提醒对方（${ob.debtorId}）调用 respond({ref:"${ref}", answer:"pay"})；若逾期未付可调用 gov({act:"file_case", ...})。`,
+        );
+      }
+      const ag = input.state.agreements?.agreements[ref];
+      if (ag !== undefined) {
+        const openObs = Object.values(input.state.agreements?.obligations ?? {})
+          .filter((o) => o.source.id === ag.id && o.status === 'open')
+          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+        const summary = openObs
+          .map((o) =>
+            o.content.kind === 'deed'
+              ? `${o.id}（行为义务：${o.content.text}，由验收人 ${o.creditorId} confirm）`
+              : o.content.kind === 'money'
+                ? `${o.id}（金钱义务：由付款方 ${o.debtorId} pay 或到期结算）`
+                : `${o.id}（${o.content.kind} 义务）`,
+          )
+          .join('；');
+        return aiErr(
+          'agreement-ref-is-not-service-order',
+          `「${ref}」是私人约定（状态：${ag.status}），不是 service-order 订单，请针对具体义务编号操作。`,
+          openObs.length > 0
+            ? `当前待履约义务：${summary}。`
+            : '当前该约定下没有待履约的 open 义务。',
+        );
+      }
       return wrapResult('respond', featureCall(call, `service.${answer}`, { orderId: ref }));
+    }
     default:
       return aiErr(
         'invalid-respond-answer',

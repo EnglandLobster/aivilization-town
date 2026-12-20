@@ -60,7 +60,11 @@ export * from './handlers/sectorTax';
 export * from './handlers/skillTiers';
 export * from './handlers/reports';
 export * from './handlers/diningService';
-export { clinicStaffOnDuty, commoditySatietyRecovery } from './handlers/physiology';
+export {
+  clinicOnCallRoster,
+  clinicStaffOnDuty,
+  commoditySatietyRecovery,
+} from './handlers/physiology';
 export * from './residentStudy';
 export * from './residentStudyModel';
 export * from './residentLabor';

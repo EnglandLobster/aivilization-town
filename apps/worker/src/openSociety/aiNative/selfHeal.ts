@@ -373,10 +373,14 @@ export function enrichRefusal(
   tool: string,
   reason: string,
   rawData?: unknown,
-  context?: { readonly nextHint?: string; readonly candidates?: readonly AiCandidate[] },
+  context?: {
+    readonly message?: string;
+    readonly nextHint?: string;
+    readonly candidates?: readonly AiCandidate[];
+  },
 ): AiToolErr {
   const defaultNext = context?.nextHint ?? defaultNextForTool(tool, reason);
-  const message = humanizeReason(reason);
+  const message = context?.message ?? humanizeReason(reason);
   const current = sanitizeAiRefusalData(rawData);
   return aiErr(reason, message, defaultNext, {
     ...(context?.candidates === undefined ? {} : { candidates: context.candidates }),

@@ -2,7 +2,11 @@ import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/eco
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import { residentProduct } from '@aivilization/materials';
-import { resolveCommodityConsumptionRule, type ConsumptionPolicy } from '@aivilization/society';
+import {
+  resolveCommodityConsumptionRule,
+  type ConsumptionPolicy,
+  type ResidentialPhysiologyCapPolicy,
+} from '@aivilization/society';
 import { useSpaceConsumptionRule } from '../useSpace';
 import { assertAgentConsumePayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -13,13 +17,24 @@ import {
   parsePayload,
   rejectCommand,
   resolveCommandAgent,
+  resolveRecoveryMaximum,
 } from './shared';
+
+/** Bounded per-unit health relief for self-administered OTC medicine (`药品` / `medicine`). */
+const OTC_MEDICINE_HEALTH_PER_UNIT = 10;
+
+function isMedicineCommodity(commodityName: string): boolean {
+  const normalized = commodityName.trim().toLowerCase();
+  return commodityName.trim() === '药品' || normalized === 'medicine';
+}
 
 export function handleAgentConsumeCommand(input: {
   readonly command: CommandEnvelope<'AgentConsume', unknown>;
   readonly projection: WorldProjection;
   readonly policy: ConsumptionPolicy;
   readonly useSpace?: UseSpaceConfig;
+  readonly maxHealth?: number;
+  readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -83,15 +98,49 @@ export function handleAgentConsumeCommand(input: {
         : {}),
     }),
   ];
+  const sourceEventOffsets = [0];
+  let medicineHealthNote = '';
+  if (isMedicineCommodity(payload.commodityName)) {
+    const capResult = resolveRecoveryMaximum({
+      agent,
+      policy: input.residentialPhysiologyCaps,
+      fallback: input.maxHealth ?? 100,
+      field: 'maxHealth',
+    });
+    if (capResult.status === 'accepted') {
+      const prevHealth = agent.physiology.health;
+      const nextHealth = Math.min(
+        capResult.value,
+        prevHealth + OTC_MEDICINE_HEALTH_PER_UNIT * resolved.quantity,
+      );
+      if (nextHealth > prevHealth) {
+        events.push(
+          makeEvent(input, events.length, 'PhysiologyChanged', {
+            agentId: agent.agentId,
+            previous: agent.physiology,
+            next: { ...agent.physiology, health: nextHealth },
+            reason: 'medicine',
+          }),
+        );
+        sourceEventOffsets.push(events.length - 1);
+      }
+      const roundedPrev = Math.round(prevHealth * 10) / 10;
+      const roundedNext = Math.round(nextHealth * 10) / 10;
+      medicineHealthNote =
+        nextHealth > prevHealth
+          ? ` Health recovered from ${roundedPrev} to ${roundedNext}.`
+          : ` Health was already at maximum (${roundedNext}).`;
+    }
+  }
   events.push(
-    makeMemoryEvent(input, 1, {
+    makeMemoryEvent(input, events.length, {
       summary:
         rule.kind === 'durable'
           ? `Put ${resolved.quantity} ${payload.commodityName} into use.`
-          : `Consumed ${resolved.quantity} ${payload.commodityName}.`,
+          : `Consumed ${resolved.quantity} ${payload.commodityName}.${medicineHealthNote}`,
       status: 'succeeded',
       tags: ['consume', rule.kind, payload.commodityName],
-      sourceEventOffsets: [0],
+      sourceEventOffsets,
     }),
   );
   return events;

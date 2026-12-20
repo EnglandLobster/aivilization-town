@@ -56,6 +56,7 @@ import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServic
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
 import { agentMoodEfficiency } from '../mood';
+import { readOutworkByAgent } from '../outwork';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -567,6 +568,31 @@ export function clinicStaffOnDuty(
     .sort();
 }
 
+/**
+ * town-clinic-v1: the living clinic establishment (doctors/nurses currently on payroll and not away
+ * on outwork), sorted. When a town clinic has active establishment staff, rotating on-call/emergency
+ * duty keeps healthcare accessible even if no staff member happens to be standing at the desk at
+ * this exact instant; if all staff resign, depart, or go away on outwork, the clinic closes.
+ */
+export function clinicOnCallRoster(
+  projection: WorldProjection,
+  placeId: string | null | undefined,
+  clinic: ClinicTerms,
+): string[] {
+  if (placeId === null || placeId === undefined) return [];
+  if (projection.locations[placeId]?.kind !== 'healthcare') return [];
+  const outwork = readOutworkByAgent(projection);
+  return Object.values(projection.agents)
+    .filter(
+      (a) =>
+        a.job !== null &&
+        clinic.staffOccupations.includes(a.job) &&
+        outwork?.[a.agentId] === undefined,
+    )
+    .map((a) => a.agentId)
+    .sort();
+}
+
 function clinicRefusal(
   projection: WorldProjection,
   agentId: string,
@@ -576,7 +602,10 @@ function clinicRefusal(
   if (here === null || here === undefined || projection.locations[here]?.kind !== 'healthcare')
     return 'see-doctor-not-at-a-clinic';
   if (projection.treasury === undefined) return 'see-doctor-clinic-without-treasury';
-  if (clinicStaffOnDuty(projection, here, clinic).length === 0)
+  if (
+    clinicStaffOnDuty(projection, here, clinic).length === 0 &&
+    clinicOnCallRoster(projection, here, clinic).length === 0
+  )
     return 'see-doctor-no-staff-on-duty';
   const capacity = effectiveClinicCapacity(projection, here);
   if (capacity > 0) {

@@ -1,7 +1,13 @@
 /**
  * Executors for `ai.go`, `ai.live`, and `ai.habit`.
  */
-import { commerceFreedomStateOf, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
+import {
+  commerceFreedomStateOf,
+  outworkPhaseEtaAt,
+  ownsFirmWithoutPayroll,
+  readOutworkByAgent,
+  residentStudyPlace,
+} from '@aivilization/world';
 import {
   aiErr,
   aiOk,
@@ -286,11 +292,38 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       }
       const venueOrCard = tryCustomVenueOrCardLive(input, 'consume', target, place, quantity);
       if (venueOrCard !== undefined) return venueOrCard;
-      return wrapResult(
-        'live',
-        call('world.consume', { commodityName: target, quantity: quantity ?? 1 }),
-        `使用 ${target} ×${quantity ?? 1}`,
-      );
+      const qty = quantity ?? 1;
+      const res = call('world.consume', { commodityName: target, quantity: qty });
+      const normalizedTarget = target.trim().toLowerCase();
+      if (res.ok && (target.trim() === '药品' || normalizedTarget === 'medicine')) {
+        const beforeHealth = agent?.physiology.health;
+        const maxHealth = input.policies.seeDoctor?.maxHealth ?? 100;
+        const evList =
+          res.data !== null && typeof res.data === 'object'
+            ? ((res.data as { readonly events?: readonly { readonly type?: string }[] }).events ??
+              [])
+            : [];
+        const changedHealth = evList.some((e) => e.type === 'PhysiologyChanged');
+        const round1 = (v: number) => Math.round(v * 10) / 10;
+        const afterHealth =
+          beforeHealth === undefined
+            ? undefined
+            : changedHealth
+              ? Math.min(maxHealth, beforeHealth + 10 * qty)
+              : beforeHealth;
+        const healthDetail =
+          beforeHealth === undefined || afterHealth === undefined
+            ? ''
+            : afterHealth > beforeHealth
+              ? `（健康 ${round1(beforeHealth)} → ${round1(afterHealth)}，+${round1(afterHealth - beforeHealth)}）`
+              : `（健康已达上限 ${round1(afterHealth)}）`;
+        const stillIll = input.state.world.moodByAgent?.[input.actorId]?.illness !== undefined;
+        const effectText = stillIll
+          ? `服用 药品 ×${qty}${healthDetail}。说明：自服非处方药品可补充健康并缓解不适，但不能替代医生诊疗根治当前「正在生病」状态；如需解除病症请前往镇卫生院（county-clinic）调用 live({act:"doctor"})。`
+          : `服用 药品 ×${qty}${healthDetail}（当前未处于生病状态）。`;
+        return wrapResult('live', res, effectText);
+      }
+      return wrapResult('live', res, `使用 ${target} ×${qty}`);
     }
     case 'sleep': {
       const numericTarget =
@@ -342,10 +375,77 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
     case 'study': {
       const venueOrCard = tryCustomVenueOrCardLive(input, 'study', target, place, quantity);
       if (venueOrCard !== undefined) return venueOrCard;
+      const transitRefusal = transitRefusalIfMoving(
+        input.state,
+        input.actorId,
+        dayMs,
+        'live',
+        '进修学习',
+      );
+      if (transitRefusal !== undefined) return transitRefusal;
+      const studyPlaceIds = Object.keys(input.state.world.locations)
+        .filter((id) => residentStudyPlace(input.state.world, id))
+        .sort((a, b) => a.localeCompare(b, 'en'));
+      const fallbackStudyIds =
+        studyPlaceIds.length > 0
+          ? studyPlaceIds
+          : Object.values(input.state.world.locations)
+              .filter((l) => l.kind === 'education')
+              .map((l) => String(l.locationId))
+              .sort((a, b) => a.localeCompare(b, 'en'));
+      const studyCandidates = fallbackStudyIds.map((id) => ({
+        id,
+        name: placeNameOf(input.state, id),
+        kind: 'place' as const,
+        detail: '教学场所，到店后调用 live({act:"study"}) 进修',
+      }));
+      const myLoc = agent?.locationId ?? undefined;
+      const targetPlaceRef = target === undefined ? undefined : resolvePlace(input.state, target);
+      if (
+        targetPlaceRef?.ok &&
+        fallbackStudyIds.includes(targetPlaceRef.id) &&
+        myLoc !== targetPlaceRef.id
+      ) {
+        return aiErr(
+          'not-at-study-location',
+          `你当前在 ${placeNameOf(input.state, myLoc)}，需先前往 ${placeNameOf(input.state, targetPlaceRef.id)}（${targetPlaceRef.id}）才能上课进修。`,
+          `请先调用 go({to:"${targetPlaceRef.id}"}) 到达后再调用 live({act:"study"})。`,
+          { candidates: studyCandidates },
+        );
+      }
       const durationSeconds = hoursOrSecondsToSeconds(quantity, 7200);
+      const studyRes = call('world.study', { durationSeconds });
+      if (
+        !studyRes.ok &&
+        (String(studyRes.error ?? '').includes('actual-scenario-course-location-required') ||
+          String(studyRes.error ?? '').includes('study-requires-teaching-station'))
+      ) {
+        const firstId = fallbackStudyIds[0];
+        const placesDesc =
+          fallbackStudyIds.length > 0
+            ? fallbackStudyIds.map((id) => `${placeNameOf(input.state, id)}（${id}）`).join('、')
+            : '暂无可用教学场所';
+        const missingTargetNote =
+          target !== undefined && !targetPlaceRef?.ok
+            ? `（本镇不存在名为「${target}」的学校地点）`
+            : '';
+        return enrichRefusal(
+          'live',
+          studyRes.error ?? 'actual-scenario-course-location-required',
+          studyRes.data,
+          {
+            message: `当前所在地点（${placeNameOf(input.state, myLoc)}）不能直接进修${missingTargetNote}；请前往本镇教学场所：${placesDesc}。`,
+            nextHint:
+              firstId !== undefined
+                ? `请先调用 go({to:"${firstId}"}) 到达教学场所后再直接调用 live({act:"study"})（无需传不存在的学校名）。`
+                : '请先调用 query({topic:"places"}) 查看地点列表。',
+            ...(studyCandidates.length > 0 ? { candidates: studyCandidates } : {}),
+          },
+        );
+      }
       return wrapResult(
         'live',
-        call('world.study', { durationSeconds }),
+        studyRes,
         `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`,
       );
     }
@@ -370,10 +470,14 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       if (transitRefusal !== undefined) return transitRefusal;
       const laborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
       const ownFirms = ownEnterprisesOf(input.state, input.actorId);
+      const employedFirms = Object.values(input.state.world.enterprises)
+        .filter(
+          (e) => e.status === 'active' && e.employeeAgentIds.some((id) => id === input.actorId),
+        )
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+      const affiliatedFirms = [...employedFirms, ...ownFirms];
       const publicLaborCfg = input.state.world.publicLabor?.configuration;
-      const hasPrivateJob = Object.values(input.state.world.enterprises).some((e) =>
-        e.employeeAgentIds.some((id) => id === input.actorId),
-      );
+      const hasPrivateJob = employedFirms.length > 0;
       const myPublicJob =
         agent?.job !== undefined &&
         agent.job !== null &&
@@ -383,12 +487,16 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           ? agent.job
           : undefined;
       const targetPlaceMatch = target === undefined ? undefined : resolvePlace(input.state, target);
+      const targetPlaceEnt =
+        targetPlaceMatch?.ok === true
+          ? affiliatedFirms.find((e) => e.placeId === targetPlaceMatch.id)
+          : undefined;
       const placeEnt =
         place === undefined
           ? undefined
           : (() => {
               const p = resolvePlace(input.state, place);
-              if (p.ok) return ownFirms.find((e) => e.placeId === p.id);
+              if (p.ok) return affiliatedFirms.find((e) => e.placeId === p.id);
               const e = resolveEnterprise(input.state, place);
               return e.ok ? input.state.world.enterprises[e.id] : undefined;
             })();
@@ -400,7 +508,42 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
               const e = resolveEnterprise(input.state, target);
               return e.ok ? input.state.world.enterprises[e.id] : undefined;
             })());
-      const defaultFirm = targetEnt ?? placeEnt ?? ownFirms[0];
+      // When an unattached resident tries `live({act:"work", target:"A19" | "A19.1"})` for a
+      // private temporary deed agreement, guide them to the agreement confirmation path instead
+      // of returning a misleading public-employment error.
+      if (
+        myPublicJob === undefined &&
+        affiliatedFirms.length === 0 &&
+        target !== undefined &&
+        input.state.agreements !== undefined
+      ) {
+        const ag = input.state.agreements.agreements[target];
+        const ob = input.state.agreements.obligations[target];
+        const matchedDeed =
+          ob !== undefined && ob.content.kind === 'deed'
+            ? ob
+            : ag !== undefined
+              ? Object.values(input.state.agreements.obligations).find(
+                  (o) =>
+                    o.source.id === ag.id &&
+                    o.status === 'open' &&
+                    o.content.kind === 'deed' &&
+                    (o.debtorId === input.actorId || o.creditorId === input.actorId),
+                )
+              : undefined;
+        if (matchedDeed !== undefined && matchedDeed.content.kind === 'deed') {
+          const isDebtor = matchedDeed.debtorId === input.actorId;
+          return aiErr(
+            'agreement-deed-not-formal-employment',
+            `「${matchedDeed.id}」是私人约定行为义务（「${matchedDeed.content.text}」），不属于正式受雇岗位或公岗，无需通过 live({act:"work"}) 打卡。`,
+            isDebtor
+              ? `请按约定在现场完成事项后，用 say 通知对方（${matchedDeed.creditorId}）调用 respond({ref:"${matchedDeed.id}", answer:"confirm"}) 确认完工；约定报酬会在到期后自动结算（或由对方提前 pay）。`
+              : `若对方（${matchedDeed.debtorId}）已完成约定事项，请直接调用 respond({ref:"${matchedDeed.id}", answer:"confirm"}) 确认完工。`,
+          );
+        }
+      }
+      const defaultFirm =
+        targetEnt ?? targetPlaceEnt ?? placeEnt ?? employedFirms[0] ?? ownFirms[0];
       let enterpriseId = defaultFirm?.enterpriseId;
       let occupationName: string | undefined;
       let recipeId: string | undefined;
@@ -411,7 +554,12 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       if (myPublicJob !== undefined && targetEnt === undefined) {
         const targetIsPublicOcc =
           target !== undefined && Object.hasOwn(publicLaborCfg!.occupationWages, target);
-        if (target === undefined || target === myPublicJob || targetPlaceMatch?.ok) {
+        if (
+          target === undefined ||
+          target === myPublicJob ||
+          target === input.actorId ||
+          targetPlaceMatch?.ok
+        ) {
           occupationName = myPublicJob;
           enterpriseId = undefined;
         } else if (targetIsPublicOcc) {
@@ -421,28 +569,43 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           occupationName = target;
         }
       } else if (target !== undefined && targetEnt === undefined) {
-        const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
-        const exactRecipe = firmRecipes.find((r) => r.id === target);
-        const outputMatches = firmRecipes.filter((r) =>
-          Object.keys(r.outputs).some((out) => out === target),
-        );
-        const isKnownRecipe =
-          exactRecipe !== undefined ||
-          Object.values(input.state.world.enterprises).some(
-            (e) => e.productionRecipeId === target,
-          ) ||
-          /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target);
-        if (exactRecipe !== undefined && defaultFirm !== undefined) {
-          recipeId = exactRecipe.id;
-          occupationName = agent?.job ?? defaultFirm.occupationName;
-        } else if (outputMatches.length === 1 && defaultFirm !== undefined) {
-          recipeId = outputMatches[0]!.id;
-          occupationName = agent?.job ?? defaultFirm.occupationName;
-        } else if (isKnownRecipe && defaultFirm !== undefined) {
-          recipeId = target;
-          occupationName = agent?.job ?? defaultFirm.occupationName;
+        const targetIsSelf =
+          target === input.actorId || input.state.world.agents[target] !== undefined;
+        const targetIsPlace = targetPlaceMatch?.ok === true;
+        const targetIsMyJob = target === agent?.job || target === defaultFirm?.occupationName;
+        if (targetIsSelf || targetIsPlace || targetIsMyJob) {
+          // Disambiguate workplace place IDs (e.g. `county-supermarket`), own actor IDs
+          // (e.g. `ctv2-r104`), and occupation names so they are never misread as recipe IDs.
+          occupationName = agent?.job ?? defaultFirm?.occupationName;
         } else {
-          occupationName = target;
+          const firmRecipes = availableRecipesForFirm(input.policies, defaultFirm?.industryTag);
+          const exactRecipe = firmRecipes.find((r) => r.id === target);
+          const outputMatches = firmRecipes.filter((r) =>
+            Object.keys(r.outputs).some((out) => out === target),
+          );
+          const isKnownRecipe =
+            exactRecipe !== undefined ||
+            Object.values(input.state.world.enterprises).some(
+              (e) =>
+                e.productionRecipeId === target ||
+                (e.productionLines ?? []).some(
+                  (line) => line.lineId === target || line.recipeId === target,
+                ),
+            ) ||
+            (/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u.test(target) &&
+              input.state.world.enterprises[target] === undefined);
+          if (exactRecipe !== undefined && defaultFirm !== undefined) {
+            recipeId = exactRecipe.id;
+            occupationName = agent?.job ?? defaultFirm.occupationName;
+          } else if (outputMatches.length === 1 && defaultFirm !== undefined) {
+            recipeId = outputMatches[0]!.id;
+            occupationName = agent?.job ?? defaultFirm.occupationName;
+          } else if (isKnownRecipe && defaultFirm !== undefined) {
+            recipeId = target;
+            occupationName = agent?.job ?? defaultFirm.occupationName;
+          } else {
+            occupationName = target;
+          }
         }
       }
       if (occupationName === undefined) {
@@ -507,11 +670,17 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             .map(([k, v]) => `${k}×${v}`)
             .join('、')}`,
         }));
+        const fullFirm =
+          enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
+        const isNonPayrollOwner =
+          fullFirm !== undefined && ownsFirmWithoutPayroll(fullFirm, input.actorId);
         return enrichRefusal('live', workRes.error ?? 'owner-work-makes-a-recipe', workRes.data, {
           nextHint:
             candidates.length > 0
               ? `请从下方合法配方中选择 recipeId 传入 live({act:"work", target:"<recipeId>"})。`
-              : '该企业属零售或服务类，无配方产线；请改用 business({act:"set_policy", ...}) 管理货架或通过服务约定接单。',
+              : isNonPayrollOwner
+                ? '该企业属零售或服务类，店主本人无配方产线可开；请改用 business({act:"set_policy", ...}) 管理货架或通过服务约定接单（受雇店员仍可到店直接调用 live({act:"work"}) 值班计薪）。'
+                : '零售或服务类门店员工值班无需传配方 ID，请到门店后直接调用 live({act:"work"}) 正常上工计薪。',
           ...(candidates.length > 0 ? { candidates } : {}),
         });
       }
@@ -552,6 +721,20 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           '上工',
         );
         if (transitErr !== undefined) return transitErr;
+        const fullFirm =
+          enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
+        const workplaceId = fullFirm?.placeId ?? defaultFirm?.placeId;
+        if (workplaceId !== undefined) {
+          return enrichRefusal(
+            'live',
+            workRes.error ?? 'actual-initial-workplace-required',
+            workRes.data,
+            {
+              message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到门店现场上工：${placeNameOf(input.state, workplaceId)}（${workplaceId}）（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
+              nextHint: `请先调用 go({to:"${workplaceId}"}) 到店后再直接调用 live({act:"work"}) 上工计薪。`,
+            },
+          );
+        }
       }
       return wrapResult(
         'live',

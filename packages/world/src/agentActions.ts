@@ -789,6 +789,12 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
         projection: input.projection,
         policy: input.policies.consumption,
         ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
+        ...(input.policies.seeDoctor === undefined
+          ? {}
+          : { maxHealth: input.policies.seeDoctor.maxHealth }),
+        ...(input.policies.residentialPhysiologyCaps === undefined
+          ? {}
+          : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),
         nextSequence: input.nextSequence,
       });
     case 'AgentMoveTo':

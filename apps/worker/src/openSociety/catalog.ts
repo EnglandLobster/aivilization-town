@@ -541,6 +541,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
         'request_delivery',
         'start_delivery',
         'complete_delivery',
+        'gig_deliver',
         'return',
         'list',
         'withdraw_listing',

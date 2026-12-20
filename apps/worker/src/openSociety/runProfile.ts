@@ -255,6 +255,7 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   enterpriseClosureTax: true,
   liquidAssets: true,
   residentProvision: true,
+  logistics: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,

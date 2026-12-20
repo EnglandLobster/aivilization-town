@@ -7,6 +7,7 @@ import {
 } from '@aivilization/world';
 import { commonAccountsBalance, estateCashBalance } from '@aivilization/economy';
 import { commerceEscrowBalance } from '@aivilization/commerce';
+import { logisticsBountyEscrowBalance } from '@aivilization/society';
 import {
   calculateGiniCoefficient,
   calculateNetWorth,
@@ -168,6 +169,7 @@ export function createEconomicCompositionPayload(input: {
       publicServices: Object.values(projection.publicBudget?.serviceBalances ?? {}).reduce(
         (total, balance) => total + balance,
         (projection.residentCommerce ? commerceEscrowBalance(projection.residentCommerce) : 0) +
+          logisticsBountyEscrowBalance(projection.residentLogistics) +
           residentStudyEscrowBalance(projection.residentStudy) +
           publicLaborEscrowBalance(projection.publicLabor?.process) +
           publicTransitEscrowBalance(projection) +

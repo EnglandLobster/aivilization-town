@@ -669,13 +669,56 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(row!.counterpartyPlaceId).toBe(buyerPlace);
     expect(row!.handoverHint).toContain(buyerPlace);
 
-    const deliverFail = runtime.invoke(seller!, {
+    const deliverRes = runtime.invoke(seller!, {
       name: 'ai.trade',
       arguments: { act: 'order_deliver', item: orderId },
       requestId: 'ord-deliver-coloc',
     });
-    expect(deliverFail.ok).toBe(false);
-    const err = deliverFail.data as AiToolErr;
+    // Item 127: non-colocated paid goods orders in logistics-enabled towns auto-dispatch to gig queue.
+    expect(deliverRes.ok, JSON.stringify(deliverRes)).toBe(true);
+    expect(runtime.state.world.residentCommerce!.orders[orderId]!.status).toBe('shipped');
+    expect(runtime.state.world.residentCommerce!.orders[orderId]!.parcelId).toBeDefined();
+
+    // Non-colocated service orders still refuse with participants-must-be-idle-and-colocated guidance.
+    const serviceOrderId = 'ord-item122-service';
+    const w2 = runtime.state.world;
+    (runtime.state as { world: WorldProjection }).world = {
+      ...w2,
+      residentCommerce: {
+        ...w2.residentCommerce!,
+        orders: {
+          ...w2.residentCommerce!.orders,
+          [serviceOrderId]: {
+            id: serviceOrderId,
+            offerId: 'offer-inperson-svc',
+            buyerId: buyer!,
+            sellerId: seller!,
+            kind: 'service',
+            commodity: '修理服务',
+            quantity: 1,
+            unitPrice: 500,
+            total: 500,
+            escrow: 500,
+            paid: 500,
+            refunded: 0,
+            stockHeld: 0,
+            delivered: false,
+            status: 'paid',
+            revision: 1,
+            at: now,
+            placeId: sellerPlace,
+            statements: [],
+          } as never,
+        },
+      },
+    };
+    const svcFail = runtime.invoke(seller!, {
+      name: 'ai.trade',
+      arguments: { act: 'order_deliver', item: serviceOrderId },
+      requestId: 'ord-deliver-svc-coloc',
+    });
+    expect(svcFail.ok).toBe(false);
+    const err = svcFail.data as AiToolErr;
     expect(err.error).toBe('participants-must-be-idle-and-colocated');
     expect(err.next).toContain(buyerPlace);
     expect(err.candidates?.[0]?.id).toBe(buyerPlace);

@@ -189,6 +189,12 @@ export type Parcel = {
   readonly collectedBy?: string;
   /** The sender side took the returned goods back; the parcel is no longer on its way. */
   readonly returnedToSender?: true;
+  /** Gig delivery bounty funded by sender into `public-service:resident-logistics` (cents). */
+  readonly bountyCents?: number;
+  /** Unpaid portion of `bountyCents` currently held in `public-service:resident-logistics`. */
+  readonly bountyHeld?: number;
+  /** True when a third-party crowdsourced courier delivered the parcel. */
+  readonly deliveredByCourier?: true;
   /** Cancelled with an enterprise's estate: no collection is possible after this. */
   readonly cancelledAt?: number;
   readonly cancelledReason?: string;
@@ -250,11 +256,29 @@ export type LogisticsEvent =
       readonly parcelId: string;
       readonly previousRevision: number;
       readonly by: string;
-      readonly role: 'recipient' | 'sender';
+      readonly role: 'recipient' | 'sender' | 'courier';
       readonly at: number;
       /** The sender account's current manager collected, not the recorded signer. */
       readonly senderMayCollect?: true;
     };
+
+/** Recommended local gig delivery bounty in whole cents (2–5元) from real street travel seconds. */
+export function computeGigBountyCents(travelSeconds: number): number {
+  const safeSeconds = Number.isFinite(travelSeconds) && travelSeconds > 0 ? travelSeconds : 0;
+  const raw = Math.round(200 + (safeSeconds / 60) * 25);
+  return Math.max(200, Math.min(500, raw));
+}
+
+/** Total unpaid gig delivery bounty held in `public-service:resident-logistics` (cents). */
+export function logisticsBountyEscrowBalance(state: TownLogisticsState | undefined): number {
+  if (state === undefined) return 0;
+  let total = 0;
+  for (const parcel of Object.values(state.parcels)) {
+    const held = parcel.bountyHeld;
+    if (held !== undefined && held > 0) total += held;
+  }
+  return total;
+}
 
 /** The network as founded on `founding` (`logisticsTermsForSettlements` of the town's terms). */
 export function createTownLogisticsState(at: number, founding: LogisticsTerms): TownLogisticsState {
@@ -350,6 +374,8 @@ export type ParcelSendInput = {
   readonly at: number;
   readonly orderId?: string;
   readonly note?: string;
+  /** Optional gig delivery bounty (cents) funded by sender into `public-service:resident-logistics`. */
+  readonly bountyCents?: number;
 };
 type Refusal = { readonly accepted: false; readonly reason: string };
 const no = (reason: string): Refusal => ({ accepted: false, reason });
@@ -390,7 +416,17 @@ export function decideParcelSend(
       `logistics-capacity-full:${input.tier}:${room.left}-of-${room.capacity}-units-left-today:resets-at:${room.resetsAt}`,
     );
   const terms = s.current.terms;
-  const { fee, transitMs } = quoteParcel(terms, input.tier, input.travelSeconds, input.quantity);
+  const { fee: rawFee, transitMs } = quoteParcel(
+    terms,
+    input.tier,
+    input.travelSeconds,
+    input.quantity,
+  );
+  const bountyCents = input.bountyCents;
+  if (bountyCents !== undefined && (!Number.isSafeInteger(bountyCents) || bountyCents < 0))
+    return no('logistics-invalid-bounty');
+  // Gig bounty parcels do not double-charge the treasury parcel fee; the sender funds the rider bounty.
+  const fee = bountyCents !== undefined ? 0 : rawFee;
   const arrivesAt = input.at + transitMs;
   const holdUntil = arrivesAt + terms.holdingMs;
   const day = logisticsDay(s, input.at);
@@ -419,6 +455,11 @@ export function decideParcelSend(
         returnsAt: holdUntil + transitMs,
         ...(input.orderId === undefined ? {} : { orderId: input.orderId }),
         ...(input.note === undefined ? {} : { note: input.note }),
+        ...(bountyCents !== undefined && bountyCents > 0
+          ? { bountyCents, bountyHeld: bountyCents }
+          : bountyCents === 0
+            ? { bountyCents: 0, bountyHeld: 0 }
+            : {}),
         status: 'sent',
       },
       usage: { ...today, [input.tier]: today[input.tier] + input.quantity },
@@ -488,6 +529,46 @@ export function decideParcelCollection(
   };
 }
 
+export const LOGISTICS_BOUNTY_ESCROW_SERVICE = 'resident-logistics' as const;
+
+/** Decide a crowdsourced courier pickup-and-delivery of an open parcel. */
+export function decideParcelGigDelivery(
+  s: TownLogisticsState,
+  input: {
+    readonly parcelId: string;
+    readonly courierId: string;
+    readonly at: number;
+  },
+):
+  | {
+      readonly accepted: true;
+      readonly event: Extract<LogisticsEvent, { type: 'ParcelCollected' }>;
+      readonly parcel: Parcel;
+      readonly bountyPaid: number;
+    }
+  | Refusal {
+  const p = Object.hasOwn(s.parcels, input.parcelId) ? s.parcels[input.parcelId] : undefined;
+  if (!p) return no('parcel-not-found');
+  if (p.recipientId === input.courierId) return no('recipient-should-pickup-own-parcel');
+  const phase = parcelPhase(p, input.at);
+  if (phase === 'collected') return no('parcel-already-collected');
+  if (phase === 'returning' || phase === 'returned')
+    return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
+  return {
+    accepted: true,
+    parcel: p,
+    bountyPaid: p.bountyHeld !== undefined && p.bountyHeld > 0 ? p.bountyHeld : 0,
+    event: {
+      type: 'ParcelCollected',
+      parcelId: p.id,
+      previousRevision: p.revision,
+      by: input.courierId,
+      role: 'courier',
+      at: input.at,
+    },
+  };
+}
+
 const push = (
   table: Readonly<Record<string, readonly string[]>>,
   ids: readonly string[],
@@ -541,6 +622,8 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
   const phase = parcelPhase(p, e.at);
   if (
     (e.role === 'recipient' && (phase !== 'waiting' || e.by !== p.recipientId)) ||
+    (e.role === 'courier' &&
+      ((phase !== 'waiting' && phase !== 'in-transit') || e.by === p.recipientId)) ||
     (e.role === 'sender' &&
       (phase !== 'returned' ||
         (e.by !== p.senderId && !(p.senderAccount !== undefined && e.senderMayCollect === true)) ||
@@ -568,6 +651,8 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
         status: 'collected',
         collectedAt: e.at,
         collectedBy: e.by,
+        ...(p.bountyHeld !== undefined && p.bountyHeld > 0 ? { bountyHeld: 0 } : {}),
+        ...(e.role === 'courier' ? { deliveredByCourier: true as const } : {}),
         ...(e.role === 'sender' && p.senderAccount !== undefined
           ? { returnedToSender: true as const }
           : {}),
@@ -577,9 +662,9 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
     custody,
     totals: {
       ...s.totals,
-      ...(e.role === 'recipient'
-        ? { collectedByRecipient: s.totals.collectedByRecipient + 1 }
-        : { collectedBySender: s.totals.collectedBySender + 1 }),
+      ...(e.role === 'sender'
+        ? { collectedBySender: s.totals.collectedBySender + 1 }
+        : { collectedByRecipient: s.totals.collectedByRecipient + 1 }),
     },
   };
 }

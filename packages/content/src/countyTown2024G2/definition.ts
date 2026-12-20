@@ -165,9 +165,28 @@ function g2Scale(base: TownDefinition['scale']): NonNullable<TownDefinition['sca
   return { ...base, officeChecks: { maxDailyPayShare: 0.1, maxParameterStep: 1_000 } };
 }
 
-/** The g2 institutions on top of a base: the appointed offices. */
+/** Founding parcel-network terms (`town-logistics-v1`) for `county-g2` towns. */
+const G2_LOGISTICS: NonNullable<NonNullable<TownDefinition['institutions']>['logistics']> = {
+  standard: {
+    baseFee: 200,
+    feePerMinute: 5,
+    feePerUnit: 20,
+    speedFactor: 3,
+    dailyCapacityUnitsPerSettlement: 200,
+  },
+  express: {
+    baseFee: 500,
+    feePerMinute: 15,
+    feePerUnit: 50,
+    speedFactor: 1,
+    dailyCapacityUnitsPerSettlement: 50,
+  },
+  holdingMs: 3 * 86_400_000,
+};
+
+/** The g2 institutions on top of a base: the appointed offices and the parcel network. */
 function g2Institutions(base: TownDefinition['institutions']): TownDefinition['institutions'] {
-  return { ...base, offices: G2_OFFICES };
+  return { ...base, offices: G2_OFFICES, logistics: base.logistics ?? G2_LOGISTICS };
 }
 
 /**

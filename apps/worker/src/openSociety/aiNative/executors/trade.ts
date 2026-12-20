@@ -14,6 +14,7 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { interTownV2BoardView, readInterTownTradeState } from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import { freshId } from '../../mechanicalArguments';
+import { buildDeliveryGigs, resolveOpenParcelId } from '../../logistics/view';
 import {
   aiErr,
   aiOk,
@@ -575,7 +576,15 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         `网购 ${item} ×${quantity}`,
       );
     }
-    case 'online_pickup':
+    case 'online_pickup': {
+      const parcelId = resolveOpenParcelId(input.state, item);
+      if (parcelId !== undefined) {
+        return wrapResult(
+          'trade',
+          call('parcels.collect', { id: parcelId }),
+          `自提包裹 ${parcelId}`,
+        );
+      }
       return wrapResult(
         'trade',
         call('world.online_trade', {
@@ -583,14 +592,61 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           ...(item === undefined ? {} : { orderId: item }),
         }),
       );
-    case 'online_deliver':
+    }
+    case 'online_deliver': {
+      const chosenItem =
+        item ??
+        buildDeliveryGigs({
+          state: input.state,
+          manifest: input.manifest,
+          actorId: input.actorId,
+        }).find((g) => g.canAccept)?.id;
+      if (chosenItem === undefined) {
+        return aiErr(
+          'no-delivery-gig',
+          '当前镇上没有可接的待派送包裹或跑腿零工单。',
+          '可稍后再调 query({topic:"jobs"}) 查看 deliveryGigs，或先找其他工作。',
+        );
+      }
+      const parcelId = resolveOpenParcelId(input.state, chosenItem);
+      if (parcelId !== undefined) {
+        const parcel = input.state.world.residentLogistics?.parcels[parcelId];
+        const bountyYuan =
+          parcel?.bountyHeld !== undefined && parcel.bountyHeld > 0
+            ? centsToYuan(parcel.bountyHeld)
+            : 0;
+        return wrapResult(
+          'trade',
+          call('parcels.collect', { id: parcelId, gigDeliver: true }),
+          bountyYuan > 0
+            ? `跑腿送达包裹 ${parcelId}，挣到赏金 ${bountyYuan} 元`
+            : `跑腿送达包裹 ${parcelId}`,
+        );
+      }
+      const onlineOrder = input.state.world.onlineTrade?.orders[chosenItem];
+      if (
+        onlineOrder?.delivery?.status === 'in-transit' &&
+        onlineOrder.delivery.courierId === input.actorId &&
+        (onlineOrder.delivery.arrivesAt ?? 0) <= input.state.world.clock.now
+      ) {
+        return wrapResult(
+          'trade',
+          call('world.online_trade', {
+            action: 'complete_delivery',
+            orderId: chosenItem,
+          }),
+          `完成网购包裹 ${chosenItem} 派送`,
+        );
+      }
       return wrapResult(
         'trade',
         call('world.online_trade', {
-          action: 'start_delivery',
-          ...(item === undefined ? {} : { orderId: item }),
+          action: 'gig_deliver',
+          orderId: chosenItem,
         }),
+        `众包跑腿送达网购订单 ${chosenItem}`,
       );
+    }
     case 'online_return':
       return wrapResult(
         'trade',
@@ -652,6 +708,44 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         const hasLogistics = input.state.world.residentLogistics !== undefined;
         const isColocated =
           myPlaceId !== undefined && buyerPlaceId !== undefined && myPlaceId === buyerPlaceId;
+        const destinationId =
+          order.pickupPointId ??
+          buyerPlaceId ??
+          input.state.world.agents[order.buyerId]?.residenceLocationId ??
+          undefined;
+        if (
+          !isColocated &&
+          hasLogistics &&
+          order.kind === 'goods' &&
+          order.status === 'paid' &&
+          order.stockHeld > 0 &&
+          destinationId !== undefined
+        ) {
+          const gigRes = call('parcels.send', {
+            orderId: order.id,
+            expectedRevision: order.revision,
+            tier: 'standard',
+            pickupPointId: destinationId,
+            gigDelivery: true,
+            ...(note === undefined ? {} : { note }),
+          });
+          if (gigRes.ok) {
+            const parcelData = (
+              gigRes.data as {
+                readonly parcel?: { readonly id?: string; readonly bountyHeld?: number };
+              } | null
+            )?.parcel;
+            const pid = parcelData?.id ?? order.id;
+            const bountyYuan = centsToYuan(parcelData?.bountyHeld ?? 0);
+            return wrapResult(
+              'trade',
+              gigRes,
+              bountyYuan > 0
+                ? `双方不在同地，已自动转入同城跑腿配送单 ${pid}（锁定跑腿赏金 ${bountyYuan} 元，送往 ${placeNameOf(input.state, destinationId)}）；买家可自提或等待骑手接单送达`
+                : `双方不在同地，已自动转入同城包裹待派单 ${pid}（送往 ${placeNameOf(input.state, destinationId)}）；买家可调 online_pickup 自提或等待骑手配送`,
+            );
+          }
+        }
         const hint = isColocated
           ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 trade({act:"order_deliver", item:"${order.id}"})。`
           : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go({to:"${buyerPlaceId ?? order.buyerId}"}) 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 trade({act:"order_deliver", item:"${order.id}"})${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;

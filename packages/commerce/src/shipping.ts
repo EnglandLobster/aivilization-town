@@ -19,6 +19,10 @@ export function decideOrderShipment(
     readonly enterpriseMayAct?: (actorId: string, enterpriseId: string) => boolean;
     /** Old personal shipment records: the signing seller acted personally, before senderAccount. */
     readonly legacySellerIdOnly?: boolean;
+    /** Allows dispatching a paid in-person goods order into local gig parcel delivery. */
+    readonly allowGigDispatch?: boolean;
+    /** Destination pickup point when upgrading an in-person order to gig parcel delivery. */
+    readonly pickupPointId?: string;
   },
 ):
   | {
@@ -44,7 +48,12 @@ export function decideOrderShipment(
   if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');
   if (!sellerParty) return no('only-the-seller-ships');
   if (o.revision !== input.expectedRevision) return no('revision-conflict');
-  if (o.deliveryMode !== 'shipped' || o.pickupPointId === undefined)
+  const destinationId =
+    input.allowGigDispatch === true ? (o.pickupPointId ?? input.pickupPointId) : o.pickupPointId;
+  if (
+    destinationId === undefined ||
+    (input.allowGigDispatch !== true && o.deliveryMode !== 'shipped')
+  )
     return no('order-is-not-shipped-delivery');
   if (o.status !== 'paid') return no('seller-paid-required');
   if (o.kind !== 'goods' || !(o.stockHeld > 0)) return no('order-holds-no-goods');
@@ -52,11 +61,14 @@ export function decideOrderShipment(
     accepted: true,
     commodity: o.commodity,
     quantity: o.stockHeld,
-    destinationId: o.pickupPointId,
+    destinationId,
     order: {
       ...o,
       revision: o.revision + 1,
       status: 'shipped',
+      ...(input.allowGigDispatch === true
+        ? { deliveryMode: 'shipped' as const, pickupPointId: destinationId }
+        : {}),
       stockHeld: 0,
       parcelId: input.parcelId,
       statements: [
@@ -67,13 +79,19 @@ export function decideOrderShipment(
   };
 }
 
-/** The buyer collected the order's parcel: delivered. Undefined when the order no longer waits on it. */
+/** The buyer collected the order's parcel (or a gig courier delivered it): delivered. */
 export function shippedOrderCollected(
   o: Order,
-  input: { readonly parcelId: string; readonly by: string; readonly at: number },
+  input: {
+    readonly parcelId: string;
+    readonly by: string;
+    readonly at: number;
+    readonly deliveredByCourier?: true;
+  },
 ): Order | undefined {
-  if (o.status !== 'shipped' || o.parcelId !== input.parcelId || o.buyerId !== input.by)
-    return undefined;
+  const validParty =
+    input.deliveredByCourier === true ? input.by !== o.buyerId : o.buyerId === input.by;
+  if (o.status !== 'shipped' || o.parcelId !== input.parcelId || !validParty) return undefined;
   return {
     ...o,
     revision: o.revision + 1,
@@ -85,7 +103,7 @@ export function shippedOrderCollected(
       ...o.statements,
       {
         authorId: input.by,
-        kind: 'parcel-collected',
+        kind: input.deliveredByCourier === true ? 'parcel-delivered' : 'parcel-collected',
         content: `parcel ${input.parcelId}`,
         at: input.at,
       },

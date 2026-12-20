@@ -36,6 +36,7 @@ import {
 } from '@aivilization/world';
 import { portDepthRemaining } from '@aivilization/economy';
 import { ledgerMoneyEntries } from '../ledger/ledger';
+import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import {
   buildBankMortgageView,
   buildHouseholdLedgerSection,
@@ -595,6 +596,11 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const openOrders = openOrderRowsFor(input, {
     ...(args.target === undefined ? {} : { target: args.target }),
   });
+  const freightSupply =
+    !mineOnly &&
+    (args.target === undefined || matchesText('运输服务 货运 搬运 logistics', args.target))
+      ? buildFreightSupplyView(state)
+      : undefined;
 
   return {
     topic: 'market',
@@ -603,6 +609,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     total: rows.length,
     rows,
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
+    ...(freightSupply === undefined ? {} : { freightSupply }),
     ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
   };
 }
@@ -731,6 +738,15 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
                 : '你正在外出务工往返途中，暂不能申请镇内岗位；请 wait 等待抵达。',
         };
 
+  const deliveryGigs = buildDeliveryGigs({
+    state,
+    manifest: input.manifest,
+    actorId,
+    ...(args.target === undefined ? {} : { target: args.target }),
+    ...(args.place === undefined ? {} : { place: args.place }),
+    mineOnly: args.scope === 'mine',
+  });
+
   return {
     topic: 'jobs',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -743,6 +759,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     publicPosts,
     enterpriseJobs,
     outworkJobs,
+    deliveryGigs,
   };
 }
 
@@ -857,6 +874,17 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
               productionNote:
                 '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_policy / sell，服务请用服务约定或柜台售卖。',
             }),
+        ...(firm.industryTag === 'logistics'
+          ? {
+              freightSupplyNote:
+                (firm.inventory['运输服务'] ?? 0) > 0 &&
+                !shelves.some(
+                  (sh) => sh.commodity === '运输服务' && (sh.shelf > 0 || sh.maxQuantity > 0),
+                )
+                  ? `仓库有 ${firm.inventory['运输服务']} 份「运输服务」待上架；用 trade({act:"sell", item:"运输服务", asEnterpriseId:"${firm.enterpriseId}", ...}) 或 business({act:"set_policy"}) 供全镇商家采购。`
+                  : '货运企业产出「运输服务」（配方 haul-freight），供本镇生产、出口及跨镇贸易商家采购。',
+            }
+          : {}),
         recipeShortages,
         employees: firm.employeeAgentIds.map((id) => ({
           id,
@@ -1775,6 +1803,14 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       pickupLocationId: o.pickupLocationId,
       pickupPlaceName: placeNameOf(state, o.pickupLocationId),
     }));
+  const deliveryGigs = buildDeliveryGigs({
+    state,
+    manifest,
+    actorId,
+    ...(args.target === undefined ? {} : { target: args.target }),
+    ...(args.place === undefined ? {} : { place: args.place }),
+    mineOnly: args.scope === 'mine',
+  });
   return {
     topic: 'online',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -1791,6 +1827,7 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     stations,
     listings,
     orders,
+    deliveryGigs,
   };
 }
 

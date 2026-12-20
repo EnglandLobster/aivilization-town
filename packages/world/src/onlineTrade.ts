@@ -48,10 +48,11 @@ import {
   type CommandEnvelope,
 } from '@aivilization/sim-core';
 import type { Inventory } from '@aivilization/economy';
-import type { WorldEvent } from './events';
+import { type WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import type { WorldEnterpriseState } from './enterprise';
 import { rejectCommand } from './handlers/shared';
+import { isAgentOnOutwork } from './outwork';
 import { travelSecondsFrom } from './spatial';
 import {
   parcelDeliveryArrivalAt,
@@ -299,8 +300,13 @@ export type OnlineDeliveryCompletedPayload = {
   readonly courierId: string;
   readonly at: number;
   readonly wageCents: number;
-  readonly stationEnterpriseId: string;
+  readonly stationEnterpriseId?: string;
   readonly transaction?: AccountingTransaction;
+  /** True when completed by a crowdsourced gig courier without pre-hiring at a station. */
+  readonly gig?: true;
+  readonly destinationLocationId?: string;
+  readonly durationSeconds?: number;
+  readonly energyCost?: number;
 };
 export type OnlineOrderReturnedPayload = {
   readonly orderId: string;
@@ -360,6 +366,7 @@ export type AgentOnlineTradePayload =
   | { readonly action: 'request_delivery'; readonly orderId: string }
   | { readonly action: 'start_delivery'; readonly orderId: string }
   | { readonly action: 'complete_delivery'; readonly orderId: string }
+  | { readonly action: 'gig_deliver'; readonly orderId: string }
   | { readonly action: 'return'; readonly orderId: string }
   | {
       readonly action: 'list';
@@ -402,6 +409,7 @@ export function assertAgentOnlineTradePayload(payload: unknown): AgentOnlineTrad
     action === 'request_delivery' ||
     action === 'start_delivery' ||
     action === 'complete_delivery' ||
+    action === 'gig_deliver' ||
     action === 'return'
   )
     return { action, orderId: name('orderId') };
@@ -921,6 +929,94 @@ export function handleAgentOnlineTradeCommand(input: {
     ];
   }
 
+  if (parsed.action === 'gig_deliver') {
+    const order = state.orders[parsed.orderId];
+    if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
+    if (order.buyerId === actorId)
+      return reject('only another resident may gig-deliver; buyer should call online_pickup');
+    if (onlineOrderPhase(order, now) !== 'ready')
+      return reject(`order is not ready for delivery: ${onlineOrderPhase(order, now)}`);
+    if (order.delivery?.status === 'delivered') return reject('delivery is already delivered');
+    if (input.projection.transitByAgent?.[actorId] !== undefined)
+      return reject('resident is in transit');
+    const busy = input.projection.activityTimeByAgent[actorId];
+    if (busy !== undefined && busy.availableAt > now)
+      return reject('resident is busy with an activity');
+    if (isAgentOnOutwork(input.projection, actorId)) return reject('resident is on outwork');
+    if (agent.locationId === null) return reject('courier has no location in town');
+    const buyer = input.projection.agents[order.buyerId];
+    if (buyer === undefined) return reject('order buyer is not in town');
+    const pickup = onlineOrderPickupTerms(input.projection, terms, order);
+    const destinationLocationId =
+      order.delivery?.destinationLocationId ??
+      buyer.locationId ??
+      buyer.residenceLocationId ??
+      pickup.locationId;
+    const leg1 =
+      agent.locationId === pickup.locationId
+        ? 0
+        : travelSeconds(input.projection, agent.locationId, pickup.locationId);
+    const leg2 =
+      pickup.locationId === destinationLocationId
+        ? 0
+        : travelSeconds(input.projection, pickup.locationId, destinationLocationId);
+    if (leg1 === undefined || leg2 === undefined) return reject('no route to delivery destination');
+    const totalSeconds = leg1 + leg2;
+    const durationSeconds = Math.max(60, Math.round(totalSeconds));
+    const energyCost = Math.min(12, Math.max(1, Math.round(totalSeconds / 180)));
+    const stationEnterprise =
+      pickup.stationEnterpriseId === undefined
+        ? undefined
+        : input.projection.enterprises[pickup.stationEnterpriseId];
+    const station =
+      pickup.stationEnterpriseId === undefined
+        ? undefined
+        : state.stations[pickup.stationEnterpriseId];
+    const activeStation =
+      stationEnterprise !== undefined &&
+      station !== undefined &&
+      stationEnterprise.status === 'active' &&
+      stationEnterprise.industryTag === terms.stationIndustryTag;
+    const preferredWage = !activeStation
+      ? 0
+      : station.courierPieceWageCents > 0
+        ? station.courierPieceWageCents
+        : (order.delivery?.feeCents ?? 0);
+    const wageCents =
+      activeStation && preferredWage > 0
+        ? Math.max(0, Math.min(preferredWage, stationEnterprise.balance))
+        : 0;
+    const transaction =
+      wageCents > 0 && pickup.stationEnterpriseId !== undefined
+        ? createMoneyTransfer({
+            transactionId: `${input.command.id}:online-gig-courier-wage`,
+            reason: 'online-courier-wage',
+            from: economicAccount('enterprise', pickup.stationEnterpriseId),
+            to: agentPartyAccount(actorId),
+            amount: wageCents,
+          })
+        : undefined;
+    return [
+      event('OnlineDeliveryCompleted', {
+        orderId: order.id,
+        buyerId: order.buyerId,
+        commodity: order.commodity,
+        quantity: order.quantity,
+        courierId: actorId,
+        at: now,
+        wageCents,
+        ...(pickup.stationEnterpriseId === undefined
+          ? {}
+          : { stationEnterpriseId: pickup.stationEnterpriseId }),
+        ...(transaction === undefined ? {} : { transaction }),
+        gig: true,
+        destinationLocationId,
+        durationSeconds,
+        energyCost,
+      }),
+    ];
+  }
+
   if (parsed.action === 'return') {
     const order = state.orders[parsed.orderId];
     if (order === undefined) return reject(`unknown online order: ${parsed.orderId}`);
@@ -1344,37 +1440,99 @@ export function applyOnlineTradeEvent(
       const order = state?.orders[p.orderId];
       const buyer = projection.agents[p.buyerId];
       const courier = projection.agents[p.courierId];
-      const enterprise = projection.enterprises[p.stationEnterpriseId];
+      const enterprise =
+        p.stationEnterpriseId === undefined
+          ? undefined
+          : projection.enterprises[p.stationEnterpriseId];
       if (
         state === undefined ||
         order === undefined ||
-        order.delivery === undefined ||
         buyer === undefined ||
-        courier === undefined ||
-        enterprise === undefined
+        courier === undefined
       )
+        throw new Error('online-delivery-complete-missing');
+      if (p.gig !== true && (order.delivery === undefined || enterprise === undefined))
+        throw new Error('online-delivery-complete-missing');
+      if (p.wageCents > 0 && (enterprise === undefined || p.transaction === undefined))
         throw new Error('online-delivery-complete-missing');
       if (p.transaction !== undefined) {
         if (calculateCirculatingMoneyDelta(p.transaction) !== 0)
           throw new Error('online-courier-wage-transfer');
       }
+      const nextDelivery: ParcelDeliveryTask =
+        order.delivery !== undefined
+          ? {
+              ...order.delivery,
+              status: 'delivered',
+              courierId: p.courierId,
+              wageCents: p.wageCents,
+              completedAt: p.at,
+            }
+          : {
+              requestedAt: p.at,
+              destinationLocationId: p.destinationLocationId ?? order.pickupLocationId,
+              feeCents: p.wageCents,
+              status: 'delivered',
+              courierId: p.courierId,
+              startedAt: p.at,
+              arrivesAt: p.at,
+              completedAt: p.at,
+              wageCents: p.wageCents,
+            };
+      const enterprises =
+        enterprise === undefined || p.wageCents === 0
+          ? projection.enterprises
+          : {
+              ...projection.enterprises,
+              [enterprise.enterpriseId]: {
+                ...enterprise,
+                balance: enterprise.balance - p.wageCents,
+              } satisfies WorldEnterpriseState,
+            };
+      const activityTimeByAgent =
+        p.gig === true && p.durationSeconds !== undefined
+          ? {
+              ...projection.activityTimeByAgent,
+              [p.courierId]: {
+                agentId: p.courierId as never,
+                activity: 'travel' as const,
+                commandType: 'AgentOnlineTrade' as const,
+                policyVersion: 'exclusive-agent-activity-time-v2' as const,
+                settlementTiming: 'effects-at-commit' as const,
+                startedAt: p.at,
+                durationSeconds: p.durationSeconds,
+                availableAt: p.at + p.durationSeconds * 1000,
+                committedAt: p.at,
+              },
+            }
+          : projection.activityTimeByAgent;
+      const nextCourier = {
+        ...courier,
+        balance: courier.balance + p.wageCents,
+        ...(p.gig === true && p.destinationLocationId !== undefined
+          ? { locationId: asLocationId(p.destinationLocationId) }
+          : {}),
+        ...(p.gig === true && p.energyCost !== undefined
+          ? {
+              physiology: {
+                ...courier.physiology,
+                energy: Math.max(0, courier.physiology.energy - p.energyCost),
+              },
+            }
+          : {}),
+      };
       return {
         ...projection,
         agents: {
           ...projection.agents,
-          [p.courierId]: { ...courier, balance: courier.balance + p.wageCents },
+          [p.courierId]: nextCourier,
           [p.buyerId]: {
             ...buyer,
             inventory: addInventory(buyer.inventory, p.commodity, p.quantity),
           },
         },
-        enterprises: {
-          ...projection.enterprises,
-          [p.stationEnterpriseId]: {
-            ...enterprise,
-            balance: enterprise.balance - p.wageCents,
-          } satisfies WorldEnterpriseState,
-        },
+        enterprises,
+        activityTimeByAgent,
         moneySupply: projection.moneySupply,
         onlineTrade: {
           ...state,
@@ -1385,7 +1543,7 @@ export function applyOnlineTradeEvent(
               status: 'delivered',
               deliveredAt: p.at,
               returnUntil: p.at + order.returnWindowMs,
-              delivery: { ...order.delivery, status: 'delivered', completedAt: p.at },
+              delivery: nextDelivery,
             },
           },
           totals: {

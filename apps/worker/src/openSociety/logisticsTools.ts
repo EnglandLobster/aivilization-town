@@ -134,8 +134,12 @@ export function executeLogisticsTool(
   let command: ResidentLogisticsCommand;
   let before = state;
   let worldEvents: WorldEvent[] = [];
-  if (name === 'parcels.collect') command = { type: 'collect', parcelId: stringArg(args, 'id') };
-  else if (name === 'parcels.send') {
+  if (name === 'parcels.collect') {
+    command =
+      args.gigDeliver === true
+        ? { type: 'gig-deliver', parcelId: stringArg(args, 'id') }
+        : { type: 'collect', parcelId: stringArg(args, 'id') };
+  } else if (name === 'parcels.send') {
     const note = args.note === undefined ? {} : { note: stringArg(args, 'note') };
     const orderId = stringArg(args, 'orderId');
     if (orderId) {
@@ -143,16 +147,31 @@ export function executeLogisticsTool(
         throw new ToolRefusal('order-parcel-takes-order-id-expected-revision-tier-and-note-only');
       const order = state.world.residentCommerce?.orders[orderId];
       const to = stringArg(args, 'pickupPointId');
-      if (to && order?.pickupPointId !== undefined && to !== order.pickupPointId)
-        throw new ToolRefusal(`order-goes-to-the-buyer-pickup-point:${order.pickupPointId}`);
       if (args.expectedRevision === undefined) throw new ToolRefusal('expected-revision-required');
-      command = {
-        type: 'ship-order',
-        orderId,
-        expectedRevision: numberArg(args, 'expectedRevision'),
-        tier: tierArg(args),
-        ...note,
-      };
+      if (args.gigDelivery === true) {
+        const destinationId = to || order?.pickupPointId || '';
+        if (!destinationId) throw new ToolRefusal('pickup-point-id-required');
+        command = {
+          type: 'dispatch-gig',
+          orderId,
+          expectedRevision: numberArg(args, 'expectedRevision'),
+          destinationId,
+          ...(args.bountyCents === undefined
+            ? {}
+            : { bountyCents: numberArg(args, 'bountyCents') }),
+          ...note,
+        };
+      } else {
+        if (to && order?.pickupPointId !== undefined && to !== order.pickupPointId)
+          throw new ToolRefusal(`order-goes-to-the-buyer-pickup-point:${order.pickupPointId}`);
+        command = {
+          type: 'ship-order',
+          orderId,
+          expectedRevision: numberArg(args, 'expectedRevision'),
+          tier: tierArg(args),
+          ...note,
+        };
+      }
     } else {
       for (const k of ['recipientId', 'pickupPointId', 'commodity', 'quantity'])
         if (args[k] === undefined) throw new ToolRefusal(`${k}-required`);

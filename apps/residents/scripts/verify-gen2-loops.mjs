@@ -53,9 +53,12 @@ if (workerMode) {
   process.exit(0);
 }
 
-const defaultConcurrency = Math.min(Math.max(1, availableParallelism()), 8);
+// Each child runs a CPU- and GC-intensive simulation; leaving headroom for V8 GC/JIT threads avoids
+// 3-4x tail-latency blowups on small 2-4 vCPU CI runners while keeping 8-way speed on 16-core hosts.
+const cpus = Math.max(1, availableParallelism());
+const defaultConcurrency = cpus <= 2 ? 1 : cpus <= 4 ? 2 : Math.min(Math.floor(cpus / 2), 8);
 const concurrency = Math.max(1, Number(concurrencyArg ?? defaultConcurrency) || defaultConcurrency);
-const perLoopTimeoutMs = Math.max(10_000, Number(timeoutArg ?? 240_000) || 240_000);
+const perLoopTimeoutMs = Math.max(10_000, Number(timeoutArg ?? 360_000) || 360_000);
 
 const heavyRank = (loop) => {
   if (
@@ -106,6 +109,7 @@ const scriptPath = fileURLToPath(import.meta.url);
 
 function runSingleLoopInChild(loop) {
   return new Promise((resolve) => {
+    const startedAt = Date.now();
     const args = [scriptPath, '--worker', '--loop', loop.id];
     if (seed !== undefined) args.push('--seed', seed);
     const child = spawn(process.execPath, args, {
@@ -126,14 +130,17 @@ function runSingleLoopInChild(loop) {
       settled = true;
       child.kill('SIGKILL');
       resolve({
-        id: loop.id,
-        domain: loop.domain,
-        title: loop.title,
-        role: loop.role,
-        outcome: 'failed',
-        brokenAtStep: 'timeout',
-        reason: `per-loop-timeout-${perLoopTimeoutMs}ms`,
-        steps: [],
+        result: {
+          id: loop.id,
+          domain: loop.domain,
+          title: loop.title,
+          role: loop.role,
+          outcome: 'failed',
+          brokenAtStep: 'timeout',
+          reason: `per-loop-timeout-${perLoopTimeoutMs}ms`,
+          steps: [],
+        },
+        elapsedMs: Date.now() - startedAt,
       });
     }, perLoopTimeoutMs);
     child.on('error', (error) => {
@@ -141,14 +148,17 @@ function runSingleLoopInChild(loop) {
       settled = true;
       clearTimeout(timer);
       resolve({
-        id: loop.id,
-        domain: loop.domain,
-        title: loop.title,
-        role: loop.role,
-        outcome: 'failed',
-        brokenAtStep: 'spawn-error',
-        reason: error.message,
-        steps: [],
+        result: {
+          id: loop.id,
+          domain: loop.domain,
+          title: loop.title,
+          role: loop.role,
+          outcome: 'failed',
+          brokenAtStep: 'spawn-error',
+          reason: error.message,
+          steps: [],
+        },
+        elapsedMs: Date.now() - startedAt,
       });
     });
     child.on('close', (code, signal) => {
@@ -160,7 +170,7 @@ function runSingleLoopInChild(loop) {
         try {
           const parsed = JSON.parse(line.slice(RESULT_PREFIX.length));
           if (Array.isArray(parsed) && parsed.length === 1) {
-            resolve(parsed[0]);
+            resolve({ result: parsed[0], elapsedMs: Date.now() - startedAt });
             return;
           }
         } catch {
@@ -168,14 +178,17 @@ function runSingleLoopInChild(loop) {
         }
       }
       resolve({
-        id: loop.id,
-        domain: loop.domain,
-        title: loop.title,
-        role: loop.role,
-        outcome: 'failed',
-        brokenAtStep: 'worker-exit',
-        reason: `exit=${code ?? 'null'} signal=${signal ?? 'none'}${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : ''}`,
-        steps: [],
+        result: {
+          id: loop.id,
+          domain: loop.domain,
+          title: loop.title,
+          role: loop.role,
+          outcome: 'failed',
+          brokenAtStep: 'worker-exit',
+          reason: `exit=${code ?? 'null'} signal=${signal ?? 'none'}${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : ''}`,
+          steps: [],
+        },
+        elapsedMs: Date.now() - startedAt,
       });
     });
   });
@@ -183,6 +196,7 @@ function runSingleLoopInChild(loop) {
 
 async function runParallel(loops) {
   const results = new Array(loops.length);
+  const timings = [];
   // Schedule heavier multi-day / larger-town loops first (LPT) so they do not sit at the tail
   // while other worker slots go idle; results are still stored in original catalog order.
   const order = loops
@@ -190,16 +204,27 @@ async function runParallel(loops) {
     .sort((a, b) => a.rank - b.rank || a.index - b.index);
   let nextPos = 0;
   const workerCount = Math.min(concurrency, loops.length);
+  console.error(
+    `[verify-gen2-loops] cpus=${cpus} concurrency=${workerCount} timeoutMs=${perLoopTimeoutMs} loops=${loops.length}${shardArg === undefined ? '' : ` shard=${shardArg}`}`,
+  );
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (true) {
         const pos = nextPos++;
         if (pos >= order.length) return;
         const { loop, index } = order[pos];
-        results[index] = await runSingleLoopInChild(loop);
+        const { result, elapsedMs } = await runSingleLoopInChild(loop);
+        results[index] = result;
+        timings.push({ id: loop.id, elapsedMs });
       }
     }),
   );
+  const slowest = timings
+    .sort((a, b) => b.elapsedMs - a.elapsedMs)
+    .slice(0, 5)
+    .map((t) => `${t.id}=${Math.round(t.elapsedMs / 1000)}s`)
+    .join(', ');
+  console.error(`[verify-gen2-loops] slowest: ${slowest}`);
   return {
     profile: 'county-g2',
     seed: seed ?? 'loop-audit-s0',
@@ -212,8 +237,9 @@ async function runParallel(loops) {
   };
 }
 
+// Keep child-process memory/timeout isolation whenever running multiple loops, even at concurrency=1.
 const report =
-  concurrency <= 1 || selected.length <= 1
+  selected.length <= 1
     ? await runGen2LoopAudit({
         ...(seed === undefined ? {} : { seed }),
         ...(loopIds.length === 0 ? {} : { loopIds }),

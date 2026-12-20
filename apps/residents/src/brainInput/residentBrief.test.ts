@@ -14,8 +14,10 @@ import { runResidentAgentWake } from '../residentAgentWake';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 import type { StructuredDossierMemory } from '../memory/structuredScene';
 import {
+  AI_NATIVE_BATCH_CUE_LINE,
   attachBriefDeliveryMarks,
   layoutResidentBrief,
+  RESIDENT_BATCH_CUE_ENV,
   RESIDENT_BRIEF_BUDGET,
   RESIDENT_BRIEF_TITLES,
 } from './residentBrief';
@@ -389,9 +391,9 @@ describe('four-column brief (resident-experience-graph)', () => {
     attachBriefDeliveryMarks(userMessage, layout);
 
     const invoked: string[] = [];
-    const invoke: ResidentAgentInvoke = async (request) => {
+    const invoke: ResidentAgentInvoke = (request) => {
       invoked.push(`${request.name}:${String(request.arguments.to)}`);
-      return { ok: true, data: { agreementId: 'A-new' } };
+      return Promise.resolve({ ok: true, data: { agreementId: 'A-new' } });
     };
     const calls: ChatToolCall[][] = [
       [
@@ -500,5 +502,72 @@ describe('graph strategy shared prefix', () => {
     });
     expect(layout.text).not.toContain('remember 记下原话');
     expect(layout.text).not.toContain('【记忆】');
+  });
+});
+
+describe('AI-Native batching cue', () => {
+  test('appends concise tail cue by default only for ai-native, respects env/override, stays within 2400 tokens and preserves hashes', async () => {
+    const { createHash } = await import('node:crypto');
+    const prompt = await import('../residentAgentPrompt');
+    const tools = await import('../residentAgentToolsAiNative');
+    const sha256 = (value: unknown) =>
+      createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+    // Static prompt & tool table remain 100% byte-identical.
+    expect(sha256(tools.AI_NATIVE_RESIDENT_TOOLS)).toBe(
+      '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275',
+    );
+    expect(prompt.RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE).toBe(
+      'bf6c2bf4c3c571603575d5d5bf7dd0cd209aedc86b99ca2288e16ef7b6723614',
+    );
+
+    // gen2 does NOT get the AI-Native batch cue.
+    const gen2 = layoutResidentBrief({
+      context: context({ toolSet: 'gen2' }),
+      mode: 'wake',
+      structured: emptyStructured,
+    });
+    expect(gen2.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
+
+    // ai-native gets it by default at the tail of the scene column, within 2,400 tokens.
+    const prev = process.env[RESIDENT_BATCH_CUE_ENV];
+    delete process.env[RESIDENT_BATCH_CUE_ENV];
+    try {
+      const aiOn = layoutResidentBrief({
+        context: context({ toolSet: 'ai-native' }),
+        mode: 'wake',
+        structured: emptyStructured,
+        necessary: necessary([item(1)]),
+      });
+      expect(titlesOf(aiOn.text)).toEqual([
+        RESIDENT_BRIEF_TITLES.facts,
+        RESIDENT_BRIEF_TITLES.self,
+        RESIDENT_BRIEF_TITLES.scene,
+      ]);
+      expect(aiOn.text.endsWith(AI_NATIVE_BATCH_CUE_LINE)).toBe(true);
+      expect(aiOn.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
+      expect(aiOn.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2')).toBeTruthy();
+
+      // Explicit override disables it.
+      const aiOverrideOff = layoutResidentBrief({
+        context: context({ toolSet: 'ai-native' }),
+        mode: 'wake',
+        structured: emptyStructured,
+        batchCue: false,
+      });
+      expect(aiOverrideOff.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
+
+      // Env switch disables it.
+      process.env[RESIDENT_BATCH_CUE_ENV] = 'off';
+      const aiEnvOff = layoutResidentBrief({
+        context: context({ toolSet: 'ai-native' }),
+        mode: 'wake',
+        structured: emptyStructured,
+      });
+      expect(aiEnvOff.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
+    } finally {
+      if (prev === undefined) delete process.env[RESIDENT_BATCH_CUE_ENV];
+      else process.env[RESIDENT_BATCH_CUE_ENV] = prev;
+    }
   });
 });

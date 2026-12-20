@@ -6,7 +6,12 @@ import {
   residentCliContext,
   residentSkillVersionForContext,
 } from '../cliContext';
-import { fetchTownReference, RESIDENT_AGENT_DRIVER_VERSION } from '../residentAgent';
+import {
+  fetchTownReference,
+  RESIDENT_AGENT_DRIVER_VERSION,
+  resolveLlmSessionId,
+  type ResidentLlmSessionScope,
+} from '../residentAgent';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from '../residentAgentTrace';
 import { DEFAULT_WAKE_STEP_GUARDRAIL, runResidentAgentWake } from '../residentAgentWake';
@@ -222,6 +227,8 @@ export type DossierDriverOptions = {
   /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
   readonly townRoot?: string;
   readonly memoryBudget?: MemoryBudget;
+  /** Provider sticky session scope: `conversation` (default) or `resident`. */
+  readonly sessionScope?: ResidentLlmSessionScope;
 };
 
 export function createDossierResidentDriver(options: DossierDriverOptions): ResidentDriver {
@@ -496,11 +503,13 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const wake = await runResidentAgentWake(
         {
           client: options.client,
-          // One provider session per wake: nothing of a wake continues into the next.
-          sessionId: createHash('sha256')
-            .update(`${options.directory}\n${input.turnId}`)
-            .digest('hex')
-            .slice(0, 32),
+          // One provider session per wake (default) or sticky per resident (`sessionScope: 'resident'`).
+          sessionId: resolveLlmSessionId({
+            scope: options.sessionScope,
+            directory: options.directory,
+            actorId: input.actorId,
+            conversationId: input.turnId,
+          }),
           model: options.model,
           connection: options.connection,
           invoke: options.invoke,

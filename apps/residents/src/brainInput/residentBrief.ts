@@ -62,6 +62,19 @@ import { wakeReasonText } from './plainText';
 import { cutToTokens, estimateTokens } from './tokens';
 
 export const RESIDENT_BRIEF_VERSION = 'resident-brief-four-column-v1';
+export const RESIDENT_BATCH_CUE_ENV = 'AIVILIZATION_RESIDENT_BATCH_CUE';
+/** Concise one-line batching cue appended to the AI-Native four-column brief tail (default on). */
+export const AI_NATIVE_BATCH_CUE_LINE =
+  '行动节奏：查多项可同轮并列发多个 query；无依赖动作（remember、habit、发言/转账/买卖，末尾接 live/wait）请同轮一起发出，仅依赖查询结果时再分轮。';
+
+export function resolveResidentBatchCueEnabled(
+  override?: boolean,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (override !== undefined) return override;
+  const raw = env[RESIDENT_BATCH_CUE_ENV]?.trim().toLowerCase();
+  return raw !== 'off' && raw !== 'false' && raw !== '0';
+}
 
 export const RESIDENT_BRIEF_TITLES = {
   facts: '【此刻有关的事实】',
@@ -130,6 +143,8 @@ export type ResidentBriefInput = {
   readonly task?: string;
   /** The whole message limit (default `RESIDENT_BRIEF_BUDGET.totalTokens`). */
   readonly limitTokens?: number;
+  /** Override the AI-Native tail batching cue (defaults to `AIVILIZATION_RESIDENT_BATCH_CUE !== 'off'`). */
+  readonly batchCue?: boolean;
 };
 
 /** Why a line is not in the message. */
@@ -266,8 +281,8 @@ function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>):
     perception !== undefined && isObject(perception.attention) ? perception.attention : undefined;
   for (const item of list(attention?.items)) {
     const kind = typeof item.kind === 'string' ? item.kind : 'other';
-    if (item.critical === true) push('critical', String(item.text ?? ''));
-    else if (PERCEPTION_FACT_KINDS.has(kind)) push('context', String(item.text ?? ''));
+    if (item.critical === true) push('critical', str(item.text) ?? '');
+    else if (PERCEPTION_FACT_KINDS.has(kind)) push('context', str(item.text) ?? '');
   }
   for (const change of input.standingChanges ?? []) push('critical', `变化：${change}`);
   const items = orderedNecessary(input.necessary, scenePeople);
@@ -287,7 +302,7 @@ function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>):
     for (const appointment of list(
       isObject(context.appointments) ? context.appointments.items : [],
     ))
-      push('necessary', `约见：${String(appointment.summary ?? '')}`);
+      push('necessary', `约见：${str(appointment.summary) ?? ''}`);
   }
   return lines;
 }
@@ -446,7 +461,7 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   if (previousWakeNote !== undefined) push('critical', `上次醒来：${previousWakeNote}`);
   for (const item of list(isObject(context.interrupts) ? context.interrupts.pending : []))
     if (typeof item.type === 'string' && URGENT_INTERRUPTS.has(item.type))
-      push('critical', String(item.summary ?? ''));
+      push('critical', str(item.summary) ?? '');
   if (isObject(context.replyWake))
     push(
       'action',
@@ -490,6 +505,8 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   for (const line of signpostLines(context))
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);
   if (input.task !== undefined && input.task.trim() !== '') push('action', input.task);
+  if (aiNative && resolveResidentBatchCueEnabled(input.batchCue))
+    push('action', AI_NATIVE_BATCH_CUE_LINE);
   return lines;
 }
 

@@ -450,8 +450,53 @@ test('request measurement counts transport extras and distinguishes absent cache
   );
   for (const cacheReported of [false, true]) {
     const result = await instance.complete({ ...request, measureRequest: true });
-    const body = String(calls.at(-1)!.init.body);
+    const body = calls.at(-1)!.init.body as string;
     expect(body).not.toContain('measureRequest');
     expect(result.measurement).toEqual({ serializedChars: body.length, cacheReported });
   }
+});
+
+describe('maxTokens and parallelToolCalls', () => {
+  test('omits max_tokens and parallel_tool_calls when unset; client defaults apply and request overrides', async () => {
+    const ok = () => reply({ content: 'ok' });
+    const plain = client([ok]);
+    await plain.instance.complete(request);
+    const plainBody = JSON.parse(plain.calls[0]!.init.body as string) as Record<string, unknown>;
+    expect(plainBody).not.toHaveProperty('max_tokens');
+    expect(plainBody).not.toHaveProperty('parallel_tool_calls');
+
+    const configured = client([ok, ok], {
+      maxTokens: 1024,
+      parallelToolCalls: true,
+      extraBody: { max_tokens: 999, parallel_tool_calls: false },
+    });
+    await configured.instance.complete(request);
+    expect(JSON.parse(configured.calls[0]!.init.body as string)).toMatchObject({
+      max_tokens: 1024,
+      parallel_tool_calls: true,
+    });
+    // Per-request values override client defaults.
+    await configured.instance.complete({ ...request, maxTokens: 512, parallelToolCalls: false });
+    expect(JSON.parse(configured.calls[1]!.init.body as string)).toMatchObject({
+      max_tokens: 512,
+      parallel_tool_calls: false,
+    });
+    // parallel_tool_calls is omitted when tools is empty.
+    const noTools = client([ok], { maxTokens: 1024, parallelToolCalls: true });
+    await noTools.instance.complete({ ...request, tools: [] });
+    const noToolsBody = JSON.parse(noTools.calls[0]!.init.body as string) as Record<
+      string,
+      unknown
+    >;
+    expect(noToolsBody.max_tokens).toBe(1024);
+    expect(noToolsBody).not.toHaveProperty('parallel_tool_calls');
+
+    // Invalid maxTokens fails fast on config or request.
+    expect(() => client([], { maxTokens: 0 })).toThrow(/positive integer/u);
+    expect(() => client([], { maxTokens: 1.5 })).toThrow(/positive integer/u);
+    const checker = client([ok]);
+    await expect(checker.instance.complete({ ...request, maxTokens: -1 })).rejects.toThrow(
+      /positive integer/u,
+    );
+  });
 });

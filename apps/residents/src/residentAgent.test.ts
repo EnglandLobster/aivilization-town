@@ -24,10 +24,13 @@ import {
   createResidentAgentDriver,
   loadResidentConversation,
   residentConversationPath,
+  residentStickySessionId,
   RESIDENT_AGENT_DRIVER_VERSION,
   type ResidentAgentDriverOptions,
   type TownReferenceText,
 } from './residentAgent';
+import { createDossierResidentDriver } from './brainInput/dossierDriver';
+import { AI_NATIVE_TOOL_SET } from './residentAgentToolsAiNative';
 import { completedPrefix } from './residentConversation';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
@@ -2288,5 +2291,282 @@ test('model switch protocol mismatch: a non-standard saved message format resets
         reason: 'protocol-incompatible',
       },
     },
+  });
+});
+
+test('sessionScope resident yields readable town-isolated sticky sessionId across wakes and compactions/reopens', async () => {
+  const root = tempDir();
+  const townA = join(root, 'chengguan', 'agent', 'r001');
+  const townB = join(root, 'hewan', 'agent', 'r001');
+  const townSameName = join(root, 'other', 'chengguan', 'agent', 'r001');
+  const idA = residentStickySessionId(townA, 'r001');
+  const idB = residentStickySessionId(townB, 'r001');
+  const idSame = residentStickySessionId(townSameName, 'r001');
+  expect(idA).toMatch(/^resident-chengguan-[0-9a-f]{6}-r001$/);
+  expect(idB).toMatch(/^resident-hewan-[0-9a-f]{6}-r001$/);
+  expect(idSame).toMatch(/^resident-chengguan-[0-9a-f]{6}-r001$/);
+  expect(new Set([idA, idB, idSame]).size).toBe(3);
+  expect(residentStickySessionId(`${townA}/`, 'r001')).toBe(idA);
+
+  const sessions: (string | undefined)[] = [];
+  const modelClient = createChatCompletionClient({
+    endpoint: 'http://127.0.0.1:9/v1',
+    apiKey: 'k',
+    sessionHeader: 'x-session',
+    fetch: (_url, init) => {
+      sessions.push(new Headers(init?.headers).get('x-session') ?? undefined);
+      return Promise.resolve(
+        Response.json({
+          choices: [{ finish_reason: 'stop', message: { content: '好' } }],
+        }),
+      );
+    },
+  });
+  const runTurn = (directory: string, turnId: string, model = 'model-a') =>
+    createResidentAgentDriver({
+      connection,
+      client: modelClient,
+      model,
+      directory,
+      townReference: false,
+      sessionScope: 'resident',
+    }).run({
+      actorId: 'r001',
+      turnId,
+      context: context(40, { simulationTime: 1000 }),
+      signal: new AbortController().signal,
+      invoke: () => Promise.reject(new Error('unused')),
+    });
+  await runTurn(townA, 't1');
+  await runTurn(townA, 't2');
+  // Reopen via conversation file removal (simulates post-compaction / recovery reopen).
+  rmSync(residentConversationPath(townA), { force: true });
+  await runTurn(townA, 't3');
+  // Same actorId in another town gets a distinct sticky sessionId.
+  await runTurn(townB, 't1');
+  // Dossier driver honors sessionScope too.
+  await createDossierResidentDriver({
+    connection,
+    client: modelClient,
+    model: 'model-a',
+    directory: townA,
+    sessionScope: 'resident',
+    loadTownReference: () => Promise.reject(new Error('skip')),
+  }).run({
+    actorId: 'r001',
+    turnId: 't4',
+    context: context(40, { simulationTime: 2000 }),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(sessions).toEqual([idA, idA, idA, idB, idA]);
+});
+
+test('multi-tool batch in one assistant message runs sequentially, handles wait/maxCalls/duplicates/cut cleanly', async () => {
+  const toolCall = (name: string, args: unknown, id: string) => ({
+    id,
+    name,
+    arguments: JSON.stringify(args),
+  });
+  // 1) Parallel queries + batched actions ending in wait run in exact order.
+  const executed: string[] = [];
+  const invoke = (req: OpenToolRequest) => {
+    executed.push(`${req.name}:${JSON.stringify(req.arguments)}`);
+    return Promise.resolve({
+      ok: true,
+      data: { seen: req.name },
+      revision: 1,
+      simulationTime: 100,
+    });
+  };
+  const batch1 = scripted([
+    say('一次办完', [
+      toolCall('query', { topic: 'market' }, 'q1'),
+      toolCall('query', { topic: 'jobs' }, 'q2'),
+      toolCall('habit', { action: 'set', kind: 'sleep', at: '22:00', until: '06:00' }, 'h1'),
+      toolCall('pay', { to: 'r2', amountYuan: 10 }, 'p1'),
+      toolCall('pay', { to: 'r2', amountYuan: 10 }, 'p2'),
+      toolCall('wait', { summary: '忙完睡觉' }, 'w1'),
+      toolCall('query', { topic: 'gov' }, 'q_after_wait'),
+    ]),
+  ]);
+  const messages1: ChatMessage[] = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'wake' },
+  ];
+  const outcome1 = await runResidentAgentWake(
+    {
+      client: batch1.client,
+      model: 'm',
+      connection,
+      invoke,
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlinePassed: undefined,
+      now: () => 100,
+      maxSteps: 10,
+      maxCalls: 10,
+      compactTokens: 100_000,
+      hardLimitTokens: 200_000,
+      toolSet: AI_NATIVE_TOOL_SET,
+    },
+    messages1,
+  );
+  expect(outcome1.end).toBe('waiting');
+  expect(outcome1.summary).toBe('忙完睡觉');
+  // Duplicate pay (p2) did not re-execute; q_after_wait did not execute after wait.
+  expect(executed).toEqual([
+    'ai.query:{"topic":"market"}',
+    'ai.query:{"topic":"jobs"}',
+    'ai.habit:{"action":"set","kind":"sleep","at":"22:00","until":"06:00"}',
+    'ai.pay:{"to":"r2","amountYuan":10}',
+    'schedule.wait:{"summary":"忙完睡觉","untilTime":"1 天后"}',
+  ]);
+  const toolReplies1 = toolMessages(messages1);
+  expect(toolReplies1.map((m) => m.toolCallId)).toEqual([
+    'q1',
+    'q2',
+    'h1',
+    'p1',
+    'p2',
+    'w1',
+    'q_after_wait',
+  ]);
+  expect(JSON.parse(toolReplies1[4]!.content)).toMatchObject({ duplicate: true });
+  expect(JSON.parse(toolReplies1[6]!.content)).toMatchObject({ error: 'not-run-wake-ended' });
+
+  // 2) Identical read-only queries in one batch collapse the second reply to unchanged.
+  const batch2 = scripted([
+    say(null, [
+      toolCall('query', { topic: 'market' }, 'r1'),
+      toolCall('query', { topic: 'market' }, 'r2'),
+    ]),
+    say('好了'),
+  ]);
+  const messages2: ChatMessage[] = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'wake' },
+  ];
+  await runResidentAgentWake(
+    {
+      client: batch2.client,
+      model: 'm',
+      connection,
+      invoke: () =>
+        Promise.resolve({ ok: true, data: { items: ['flour'] }, revision: 1, simulationTime: 100 }),
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlinePassed: undefined,
+      now: () => 100,
+      maxSteps: 10,
+      maxCalls: 10,
+      compactTokens: 100_000,
+      hardLimitTokens: 200_000,
+      toolSet: AI_NATIVE_TOOL_SET,
+    },
+    messages2,
+  );
+  const toolReplies2 = toolMessages(messages2);
+  expect(toolReplies2).toHaveLength(2);
+  expect(JSON.parse(toolReplies2[1]!.content)).toMatchObject({ ok: true, unchanged: true });
+
+  // 3) maxCalls hit mid-batch answers remaining calls with not-run-wake-ended and closes wake.
+  let count3 = 0;
+  const batch3 = scripted([
+    say(null, [
+      toolCall('query', { topic: 'market' }, 'c1'),
+      toolCall('query', { topic: 'jobs' }, 'c2'),
+      toolCall('query', { topic: 'bank' }, 'c3'),
+    ]),
+    say('交接'),
+  ]);
+  const messages3: ChatMessage[] = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'wake' },
+  ];
+  const outcome3 = await runResidentAgentWake(
+    {
+      client: batch3.client,
+      model: 'm',
+      connection,
+      invoke: () => {
+        count3++;
+        return Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 100 });
+      },
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlinePassed: undefined,
+      now: () => 100,
+      maxSteps: 10,
+      maxCalls: 1,
+      compactTokens: 100_000,
+      hardLimitTokens: 200_000,
+      toolSet: AI_NATIVE_TOOL_SET,
+    },
+    messages3,
+  );
+  expect(outcome3.end).toBe('step-limit');
+  expect(count3).toBe(1);
+  const toolReplies3 = toolMessages(messages3);
+  expect(toolReplies3.map((m) => m.toolCallId)).toEqual(['c1', 'c2', 'c3']);
+  expect(JSON.parse(toolReplies3[1]!.content)).toMatchObject({ error: 'not-run-wake-ended' });
+  expect(JSON.parse(toolReplies3[2]!.content)).toMatchObject({ error: 'not-run-wake-ended' });
+
+  // 4) Output-limit cut reply executes none of its tool calls and answers all cleanly.
+  let count4 = 0;
+  const cutClient: ChatCompletionClient = {
+    url: 'http://127.0.0.1:9/v1/chat/completions',
+    complete: (() => {
+      let step = 0;
+      return () => {
+        step++;
+        return Promise.resolve({
+          model: 'm',
+          attempts: 1,
+          finishReason: step === 1 ? 'length' : 'stop',
+          message:
+            step === 1
+              ? say(null, [
+                  toolCall('query', { topic: 'market' }, 'cut1'),
+                  toolCall('query', { topic: 'jobs' }, 'cut2'),
+                ])
+              : say('重试完毕'),
+        });
+      };
+    })(),
+  };
+  const messages4: ChatMessage[] = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'wake' },
+  ];
+  await runResidentAgentWake(
+    {
+      client: cutClient,
+      model: 'm',
+      connection,
+      invoke: () => {
+        count4++;
+        return Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 100 });
+      },
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlinePassed: undefined,
+      now: () => 100,
+      maxSteps: 10,
+      maxCalls: 10,
+      compactTokens: 100_000,
+      hardLimitTokens: 200_000,
+      toolSet: AI_NATIVE_TOOL_SET,
+    },
+    messages4,
+  );
+  expect(count4).toBe(0);
+  const toolReplies4 = toolMessages(messages4);
+  expect(toolReplies4.map((m) => m.toolCallId)).toEqual(['cut1', 'cut2']);
+  expect(JSON.parse(toolReplies4[0]!.content)).toMatchObject({
+    error: 'not-run-reply-cut-at-output-limit',
+  });
+  expect(JSON.parse(toolReplies4[1]!.content)).toMatchObject({
+    error: 'not-run-reply-cut-at-output-limit',
   });
 });

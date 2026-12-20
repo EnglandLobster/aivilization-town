@@ -23,8 +23,10 @@ import {
   defaultSoftCompactTokens,
   REASONING_ACROSS_WAKES,
   RESIDENT_AGENT_DRIVER_VERSION,
+  RESIDENT_LLM_SESSION_SCOPES,
   softCompactLevel1Mode,
   type ReasoningAcrossWakes,
+  type ResidentLlmSessionScope,
 } from './residentAgent';
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import {
@@ -119,6 +121,12 @@ export type ResidentDriverConfig =
       readonly townRoot?: string;
       /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
       readonly extraBody?: Readonly<Record<string, unknown>>;
+      /** Optional default `max_tokens` (AIVILIZATION_LLM_MAX_TOKENS), for the record. */
+      readonly maxTokens?: number;
+      /** Optional default `parallel_tool_calls` (AIVILIZATION_LLM_PARALLEL_TOOL_CALLS), for the record. */
+      readonly parallelToolCalls?: boolean;
+      /** Provider sticky session scope: `conversation` (default) or `resident`. */
+      readonly sessionScope?: ResidentLlmSessionScope;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
@@ -148,6 +156,12 @@ const nonNegative = (value: string | undefined, name: string) => {
   if (!Number.isSafeInteger(parsed) || parsed < 0)
     throw new Error(`${name} must be a non-negative integer`);
   return parsed;
+};
+const optionalBoolean = (value: string | undefined, name: string): boolean | undefined => {
+  if (value === undefined || value === '') return undefined;
+  if (value === 'on' || value === 'true') return true;
+  if (value === 'off' || value === 'false') return false;
+  throw new Error(`${name} must be on, true, off or false`);
 };
 /**
  * A generation-2 town's default memory is chosen by its founding switch: `resident-memory-v2`
@@ -274,6 +288,19 @@ export function resolveResidentDriver(
   const sessionField = env.AIVILIZATION_LLM_SESSION_FIELD || undefined;
   if (sessionField !== undefined && !/^[a-z_][a-z0-9_]*$/.test(sessionField))
     throw new Error('AIVILIZATION_LLM_SESSION_FIELD must be a lower-case JSON field name');
+  const sessionScope = env.AIVILIZATION_LLM_SESSION_SCOPE || undefined;
+  if (
+    sessionScope !== undefined &&
+    !(RESIDENT_LLM_SESSION_SCOPES as readonly string[]).includes(sessionScope)
+  )
+    throw new Error(
+      `AIVILIZATION_LLM_SESSION_SCOPE must be ${RESIDENT_LLM_SESSION_SCOPES.join(' or ')}`,
+    );
+  const maxTokens = positive(env.AIVILIZATION_LLM_MAX_TOKENS, 'AIVILIZATION_LLM_MAX_TOKENS');
+  const parallelToolCalls = optionalBoolean(
+    env.AIVILIZATION_LLM_PARALLEL_TOOL_CALLS,
+    'AIVILIZATION_LLM_PARALLEL_TOOL_CALLS',
+  );
   const extraBody = jsonObject(env.AIVILIZATION_LLM_EXTRA_BODY, 'AIVILIZATION_LLM_EXTRA_BODY');
   const maxBackpressureMs = positive(
     env.AIVILIZATION_LLM_MAX_BACKPRESSURE_MS,
@@ -393,6 +420,11 @@ export function resolveResidentDriver(
     ...(dossierBudget === undefined ? {} : { dossierBudget }),
     ...(memory === undefined ? {} : { memory: memory as ResidentMemoryPolicy }),
     ...(extraBody === undefined ? {} : { extraBody }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
+    ...(sessionScope === undefined
+      ? {}
+      : { sessionScope: sessionScope as ResidentLlmSessionScope }),
   };
   if (brainClient !== undefined)
     return { ...common, client: brainClient, brain: brainClient.brain };
@@ -415,6 +447,8 @@ export function resolveResidentDriver(
             ...(sessionHeader === undefined ? {} : { sessionHeader }),
             ...(sessionField === undefined ? {} : { sessionField }),
             ...(extraBody === undefined ? {} : { extraBody }),
+            ...(maxTokens === undefined ? {} : { maxTokens }),
+            ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
             ...(maxBackpressureMs === undefined ? {} : { maxBackpressureMs }),
             onBackpressure: (retryAfterMs) =>
               routing.router?.cool(index, backpressureCoolingMs(retryAfterMs)),
@@ -617,6 +651,11 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
       : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
     ...(config.endpoints === undefined ? {} : { endpoints: config.endpoints }),
     ...(config.extraBody === undefined ? {} : { extraBody: config.extraBody }),
+    ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
+    ...(config.parallelToolCalls === undefined
+      ? {}
+      : { parallelToolCalls: config.parallelToolCalls }),
+    ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
   };
 }
 export function createResidentDriver(
@@ -655,11 +694,12 @@ export function createResidentDriver(
       ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
       ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
       ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
+      ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
       ...task,
     });
   if (config.kind === 'agent')
-    // The resident's conversation continues from its file in `directory`; provider sessions are
-    // not used.
+    // The resident's conversation continues from its file in `directory`; provider session IDs
+    // are per conversation by default, or sticky per resident when `sessionScope` is `resident`.
     return createResidentAgentDriver({
       connection: input.connection,
       client: config.client,
@@ -669,6 +709,7 @@ export function createResidentDriver(
       ...(config.toolSet === undefined ? {} : { toolSet: config.toolSet }),
       ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
       ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
+      ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
       ...(config.townReference === false ? { townReference: false } : {}),
       ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
       ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),

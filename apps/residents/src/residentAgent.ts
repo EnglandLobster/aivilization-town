@@ -1,5 +1,6 @@
 import type { RequestClass } from './requestMeasurement';
 import { createHash } from 'node:crypto';
+import { basename, dirname } from 'node:path';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION } from './cliCatalog';
 import {
@@ -318,9 +319,53 @@ export type ResidentAgentDriverOptions = {
   /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
   readonly townRoot?: string;
   readonly memoryBudget?: MemoryBudget;
+  /**
+   * Provider sticky session scope: `conversation` (default, 32-char hex per conversationId) or
+   * `resident` (readable `resident-<town>-<hash6>-<actorId>` stable across wakes and compactions).
+   */
+  readonly sessionScope?: ResidentLlmSessionScope;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
 export type ReasoningAcrossWakes = (typeof REASONING_ACROSS_WAKES)[number];
+export const RESIDENT_LLM_SESSION_SCOPES = ['conversation', 'resident'] as const;
+export type ResidentLlmSessionScope = (typeof RESIDENT_LLM_SESSION_SCOPES)[number];
+
+/**
+ * Derive a readable, town-isolated sticky session ID for resident-level routing/prefix-cache
+ * affinity: `resident-<townSlug>-<hash6>-<actorId>` (only `[a-zA-Z0-9_-]`).
+ *
+ * The 6-char SHA-256 fingerprint of the normalized resident directory keeps same-basename towns
+ * and same-ID residents (e.g. `r001` in three towns) strictly isolated.
+ */
+export function residentStickySessionId(directory: string, actorId: string): string {
+  const normalized = directory.replace(/[\\/]+$/u, '') || directory;
+  const townRoot = resolveTownRootFromDriverDirectory(normalized) ?? dirname(normalized);
+  const townSlug =
+    basename(townRoot)
+      .replace(/[^a-zA-Z0-9_-]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 32) || 'town';
+  const safeActor =
+    actorId
+      .replace(/[^a-zA-Z0-9_-]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 48) || 'resident';
+  const fingerprint = createHash('sha256').update(normalized).digest('hex').slice(0, 6);
+  return `resident-${townSlug}-${fingerprint}-${safeActor}`;
+}
+
+export function resolveLlmSessionId(input: {
+  readonly scope: ResidentLlmSessionScope | undefined;
+  readonly directory: string;
+  readonly actorId: string;
+  readonly conversationId: string;
+}): string {
+  if (input.scope === 'resident') return residentStickySessionId(input.directory, input.actorId);
+  return createHash('sha256')
+    .update(`${input.directory}\n${input.conversationId}`)
+    .digest('hex')
+    .slice(0, 32);
+}
 /** The town's reference as served; refused unless its digest matches its text. */
 export async function fetchTownReference(connection: TownConnection): Promise<TownReferenceText> {
   const value = (await townRequest(connection, '/reference')) as Partial<TownReferenceText> | null;
@@ -976,12 +1021,14 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         wake = await runResidentAgentWake(
           {
             client: options.client,
-            // Stable for the conversation and distinct between towns (the directory is the
-            // resident's own in this town).
-            sessionId: createHash('sha256')
-              .update(`${options.directory}\n${conversationId}`)
-              .digest('hex')
-              .slice(0, 32),
+            // Stable for the conversation (default) or for the resident across compactions
+            // (`sessionScope: 'resident'`), and distinct between towns.
+            sessionId: resolveLlmSessionId({
+              scope: options.sessionScope,
+              directory: options.directory,
+              actorId: input.actorId,
+              conversationId,
+            }),
             model: options.model,
             connection: options.connection,
             invoke: options.invoke,

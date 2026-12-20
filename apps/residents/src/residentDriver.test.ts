@@ -248,3 +248,57 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     ),
   ).toThrow(/need continuing-v1/u);
 });
+
+test('AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS and AIVILIZATION_LLM_SESSION_SCOPE parse, validate and record cleanly', () => {
+  const defaults = resolveResidentDriver({ model: 'qwen', endpoint: 'http://a.test/v1' }, base);
+  expect(describeResidentDriver(defaults)).not.toHaveProperty('maxTokens');
+  expect(describeResidentDriver(defaults)).not.toHaveProperty('parallelToolCalls');
+  expect(describeResidentDriver(defaults)).not.toHaveProperty('sessionScope');
+
+  const enabled = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_LLM_MAX_TOKENS: '2048',
+      AIVILIZATION_LLM_PARALLEL_TOOL_CALLS: 'on',
+      AIVILIZATION_LLM_SESSION_SCOPE: 'resident',
+    },
+  );
+  expect(describeResidentDriver(enabled)).toMatchObject({
+    maxTokens: 2048,
+    parallelToolCalls: true,
+    sessionScope: 'resident',
+  });
+
+  const disabledParallel = resolveResidentDriver(
+    { model: 'qwen', endpoint: 'http://a.test/v1' },
+    {
+      ...base,
+      AIVILIZATION_LLM_PARALLEL_TOOL_CALLS: 'false',
+      AIVILIZATION_LLM_SESSION_SCOPE: 'conversation',
+    },
+  );
+  expect(describeResidentDriver(disabledParallel)).toMatchObject({
+    parallelToolCalls: false,
+    sessionScope: 'conversation',
+  });
+
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      { ...base, AIVILIZATION_LLM_MAX_TOKENS: '0' },
+    ),
+  ).toThrow(/positive integer/u);
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      { ...base, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS: 'maybe' },
+    ),
+  ).toThrow(/on, true, off or false/u);
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'qwen', endpoint: 'http://a.test/v1' },
+      { ...base, AIVILIZATION_LLM_SESSION_SCOPE: 'global' },
+    ),
+  ).toThrow(/conversation or resident/u);
+});

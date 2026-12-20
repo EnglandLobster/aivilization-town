@@ -51,6 +51,10 @@ export type ChatCompletionRequest = {
   readonly sessionId?: string;
   /** Its class and admission clock at the client's gateway (default: a scheduled request). */
   readonly admission?: ModelAdmission;
+  /** Optional output-token cap (`max_tokens`); omitted from the body when unset. */
+  readonly maxTokens?: number;
+  /** Optional `parallel_tool_calls` flag; sent only when defined and `tools` is non-empty. */
+  readonly parallelToolCalls?: boolean;
 };
 export type ChatCompletionUsage = {
   readonly promptTokens: number;
@@ -111,6 +115,16 @@ export type ChatCompletionClientConfig = {
   readonly random?: () => number;
   /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /**
+   * Default `max_tokens` for every request unless the request overrides it (positive integer).
+   * Omitted from the wire body when unset.
+   */
+  readonly maxTokens?: number;
+  /**
+   * Default `parallel_tool_calls` for every tool-bearing request unless the request overrides it.
+   * Omitted from the wire body when unset or when `request.tools` is empty.
+   */
+  readonly parallelToolCalls?: boolean;
   /**
    * The slot pool every caller of this client shares (default: none, nothing waits). Each
    * attempt, a retry included, waits for a slot by the request's admission class; the per-request
@@ -239,6 +253,7 @@ export function createChatCompletionClient(
   const retryBaseMs = config.retryBaseMs ?? 1000;
   if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20)
     throw new Error('maxAttempts must be an integer in [1, 20]');
+  assertPositiveSafeInteger(config.maxTokens, 'maxTokens');
   if (config.apiKey !== undefined && !config.apiKey.trim()) throw new Error('apiKey is empty');
   const fetchImplementation = config.fetch ?? fetch;
   const random = config.random ?? Math.random;
@@ -256,12 +271,21 @@ export function createChatCompletionClient(
   return {
     url,
     complete: async (request) => {
+      const effectiveRequest: ChatCompletionRequest = {
+        ...request,
+        ...(request.maxTokens === undefined && config.maxTokens !== undefined
+          ? { maxTokens: config.maxTokens }
+          : {}),
+        ...(request.parallelToolCalls === undefined && config.parallelToolCalls !== undefined
+          ? { parallelToolCalls: config.parallelToolCalls }
+          : {}),
+      };
       const body = JSON.stringify({
         ...config.extraBody,
         ...(config.sessionField === undefined || request.sessionId === undefined
           ? {}
           : { [config.sessionField]: request.sessionId }),
-        ...chatCompletionRequestBody(request),
+        ...chatCompletionRequestBody(effectiveRequest),
       });
       type Sent =
         | { readonly ok: true; readonly result: Omit<ChatCompletionResult, 'attempts'> }
@@ -476,7 +500,13 @@ function statedRetryDelayMs(headers: Headers): number | undefined {
   return seconds === undefined ? undefined : seconds * 1000;
 }
 
+function assertPositiveSafeInteger(value: number | undefined, name: string): void {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value < 1))
+    throw new Error(`${name} must be a positive integer`);
+}
+
 export function chatCompletionRequestBody(request: ChatCompletionRequest) {
+  assertPositiveSafeInteger(request.maxTokens, 'maxTokens');
   return {
     model: request.model,
     messages: request.messages.map((message) => {
@@ -500,6 +530,7 @@ export function chatCompletionRequestBody(request: ChatCompletionRequest) {
           : { reasoning_content: message.reasoningContent }),
       };
     }),
+    ...(request.maxTokens === undefined ? {} : { max_tokens: request.maxTokens }),
     ...(request.tools.length === 0
       ? {}
       : {
@@ -514,6 +545,9 @@ export function chatCompletionRequestBody(request: ChatCompletionRequest) {
           // Always `auto`, even if an old caller passes the removed `none` through an untyped
           // boundary: `none` clears the tools block at the engine and breaks the shared prefix.
           tool_choice: 'auto',
+          ...(request.parallelToolCalls === undefined
+            ? {}
+            : { parallel_tool_calls: request.parallelToolCalls }),
         }),
   };
 }

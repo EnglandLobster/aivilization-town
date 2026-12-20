@@ -28,13 +28,19 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 
 const DEFAULT_DAY_MS = 86_400_000;
 
-/** Earliest future `nextDueAt` among active standing B2B supply contracts. */
+/** Earliest future `nextDueAt` among active standing B2B supply contracts. O(1) when absent. */
 export function nextEnterpriseOrgBoundary(world: WorldProjection): number | undefined {
-  const contracts = readStandingSupplyContracts(world);
+  const raw = (
+    world as WorldProjection & {
+      readonly standingSupplyContracts?: Readonly<Record<string, StandingSupplyContract>>;
+    }
+  ).standingSupplyContracts;
+  if (raw === undefined) return undefined;
   const now = world.clock.now;
   let next: number | undefined;
-  for (const contract of Object.values(contracts)) {
-    if (contract.status !== 'active') continue;
+  for (const key in raw) {
+    const contract = raw[key];
+    if (contract === undefined || contract.status !== 'active') continue;
     if (contract.nextDueAt > now && (next === undefined || contract.nextDueAt < next)) {
       next = contract.nextDueAt;
     }
@@ -121,6 +127,7 @@ export function settlePieceworkBonusesForEvents(input: {
   readonly manifest: OpenSocietyManifest;
   readonly requestId: string;
   readonly emittedEvents: readonly WorldEvent[];
+  readonly emittedStartIndex?: number;
   readonly nextSequence: number;
   readonly dayLengthMs?: number;
 }): {
@@ -128,14 +135,16 @@ export function settlePieceworkBonusesForEvents(input: {
   readonly events: readonly WorldEvent[];
   readonly nextSequence: number;
 } {
-  if (input.emittedEvents.length === 0) {
+  const startIndex = input.emittedStartIndex ?? 0;
+  if (startIndex >= input.emittedEvents.length) {
     return { world: input.world, events: [], nextSequence: input.nextSequence };
   }
   const dayLengthMs = input.dayLengthMs ?? DEFAULT_DAY_MS;
   let working = input.world;
   let seq = input.nextSequence;
-  const outEvents: WorldEvent[] = [];
-  const seenSources = new Set<string>(readEnterprisePieceBonusSettled(working));
+  let outEvents: WorldEvent[] | undefined;
+  // Lazy-allocated only when an eligible completion hits an enterprise with piecework bonus enabled.
+  let seenSources: Set<string> | undefined;
 
   const tryPayBonus = (params: {
     readonly enterpriseId: string;
@@ -147,14 +156,9 @@ export function settlePieceworkBonusesForEvents(input: {
     readonly durationMs: number;
     readonly at: number;
   }) => {
-    if (seenSources.has(params.sourceId)) return;
     if (params.completedBatches <= 0) return;
     const enterprise = working.enterprises[params.enterpriseId];
-    const worker = working.agents[params.workerId];
-    if (enterprise === undefined || worker === undefined) return;
-    if (enterprise.status !== 'active' && enterprise.status !== 'insolvent') return;
-    // Owners capture residual profit rather than paying themselves piecework bonuses.
-    if (String(enterprise.ownerAgentId) === params.workerId) return;
+    if (enterprise === undefined) return;
     const policy = enterprise.operatingPolicy;
     if (
       policy === undefined ||
@@ -162,6 +166,15 @@ export function settlePieceworkBonusesForEvents(input: {
     ) {
       return;
     }
+    const worker = working.agents[params.workerId];
+    if (worker === undefined) return;
+    if (enterprise.status !== 'active' && enterprise.status !== 'insolvent') return;
+    // Owners capture residual profit rather than paying themselves piecework bonuses.
+    if (String(enterprise.ownerAgentId) === params.workerId) return;
+    if (seenSources === undefined) {
+      seenSources = new Set<string>(readEnterprisePieceBonusSettled(working));
+    }
+    if (seenSources.has(params.sourceId)) return;
     const baseAmountCents = computePieceworkBaseCents({
       world: working,
       enterpriseId: params.enterpriseId,
@@ -208,13 +221,15 @@ export function settlePieceworkBonusesForEvents(input: {
         at: params.at,
       },
     });
+    if (outEvents === undefined) outEvents = [];
     outEvents.push(ev);
     working = applyWorldEvent(working, ev);
     seenSources.add(params.sourceId);
     seq += 1;
   };
 
-  for (const event of input.emittedEvents) {
+  for (let i = startIndex; i < input.emittedEvents.length; i += 1) {
+    const event = input.emittedEvents[i]!;
     if (event.type === 'FactoryBatchCompleted') {
       const payload = event.payload as {
         readonly sessionId: string;
@@ -274,13 +289,13 @@ export function settlePieceworkBonusesForEvents(input: {
     }
   }
 
-  return { world: working, events: outEvents, nextSequence: seq };
+  return { world: working, events: outEvents ?? [], nextSequence: seq };
 }
 
 /**
  * Advance all due standing B2B supply contracts strictly inside `(from, now]` (boundary by boundary)
  * AND settle piecework bonuses for any production completions emitted in this step.
- * Zero-cost no-op when there are no active contracts and no eligible production events.
+ * Strict O(1) zero-allocation no-op when there are no active contracts and no eligible production events.
  */
 export function advanceEnterpriseOrgCadences(input: {
   readonly state: OpenSocietyState;
@@ -289,20 +304,31 @@ export function advanceEnterpriseOrgCadences(input: {
   readonly from: number;
   readonly now: number;
   readonly emittedEvents?: readonly WorldEvent[];
+  readonly emittedStartIndex?: number;
   readonly dayLengthMs?: number;
 }): OpenSocietyEffects | undefined {
   let working = input.state.world;
+  const startIndex = input.emittedStartIndex ?? 0;
+  const hasEmitted = input.emittedEvents !== undefined && startIndex < input.emittedEvents.length;
+  const rawContracts = (
+    working as WorldProjection & {
+      readonly standingSupplyContracts?: Readonly<Record<string, StandingSupplyContract>>;
+    }
+  ).standingSupplyContracts;
+  if (!hasEmitted && rawContracts === undefined) return undefined;
+
   let seq = input.state.worldSequence + 1;
   const worldEvents: WorldEvent[] = [];
   const informationEvents: InformationEvent[] = [];
 
   // 1. Settle piecework bonuses on production completion events from this step.
-  if (input.emittedEvents !== undefined && input.emittedEvents.length > 0) {
+  if (hasEmitted && input.emittedEvents !== undefined) {
     const bonusOut = settlePieceworkBonusesForEvents({
       world: working,
       manifest: input.manifest,
       requestId: input.requestId,
       emittedEvents: input.emittedEvents,
+      emittedStartIndex: startIndex,
       nextSequence: seq,
       ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
     });
@@ -314,7 +340,10 @@ export function advanceEnterpriseOrgCadences(input: {
   }
 
   // 2. Settle due standing B2B supply contracts strictly boundary-by-boundary.
-  const contractIds = Object.values(readStandingSupplyContracts(working))
+  if (rawContracts === undefined) {
+    return worldEvents.length === 0 ? undefined : { worldEvents };
+  }
+  const contractIds = Object.values(rawContracts)
     .filter((c) => c.status === 'active' && c.nextDueAt <= input.now)
     .sort((a, b) => a.nextDueAt - b.nextDueAt || a.contractId.localeCompare(b.contractId, 'en'))
     .map((c) => c.contractId);

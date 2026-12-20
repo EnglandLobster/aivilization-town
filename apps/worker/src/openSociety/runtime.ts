@@ -3978,6 +3978,7 @@ export class OpenSocietyRuntime {
     // advance at the last boundary within budget, and the caller's next advance continues from
     // there; admission keeps every single instant within the budget, so time always progresses.
     let programRuns = 0;
+    const orgDayLengthMs = dayLengthOf(this.policies());
     const initialEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
       ? { effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }
       : {};
@@ -4179,8 +4180,9 @@ export class OpenSocietyRuntime {
         requestId,
         from: stepFrom,
         now: working.world.clock.now,
-        emittedEvents: events.slice(stepEventStart),
-        dayLengthMs: dayLengthOf(this.policies()),
+        emittedEvents: events,
+        emittedStartIndex: stepEventStart,
+        dayLengthMs: orgDayLengthMs,
       });
       if (orgCadenceEffects !== undefined) appendEffects(orgCadenceEffects);
       // Outside World Node 0 (outside-world-node-v1): retirable boundary valve (retired when

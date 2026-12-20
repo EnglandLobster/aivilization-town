@@ -186,8 +186,8 @@ export const runCommand: OperatorCommand = {
     '          elsewhere): ready-queue working-set locality reorders residents due at one instant to prefer the',
     '          bounded hot cohort (default ceil(concurrency*1.5); --wake-locality-hot-cohort-size N or',
     '          AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE overrides it; _HOT_WINDOW_MS, _MAX_DEFERRALS,',
-    '          _FAIRNESS_LAG_MS tune lookahead pinning and fairness) with frontier, deferral and overdue',
-    '          fairness bounds; off keeps the town same-instant order exactly as before',
+    '          _FAIRNESS_LAG_MS, _MAX_CONSECUTIVE_HOT tune lookahead pinning and fairness) with frontier,',
+    '          deferral and overdue fairness bounds; off keeps the town same-instant order exactly as before',
     '          free mode: [--calm-autopilot on|off] (or AIVILIZATION_CALM_HABIT_AUTOPILOT; default on in free',
     '          mode, off elsewhere): runs a resident own active habit (eat/buy/sleep/commute-work) with 0 LLM',
     '          calls when zero life-inflection signals hold and wakes the full LLM brain immediately on any',
@@ -228,6 +228,7 @@ export const runCommand: OperatorCommand = {
       hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
       maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
       fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
+      maxConsecutiveHotStepsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_CONSECUTIVE_HOT,
       runMode: values.mode,
       concurrency: concurrencyBeforeRun,
     });

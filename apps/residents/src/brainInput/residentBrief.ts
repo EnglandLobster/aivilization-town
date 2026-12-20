@@ -63,9 +63,9 @@ import { cutToTokens, estimateTokens } from './tokens';
 
 export const RESIDENT_BRIEF_VERSION = 'resident-brief-four-column-v1';
 export const RESIDENT_BATCH_CUE_ENV = 'AIVILIZATION_RESIDENT_BATCH_CUE';
-/** Concise one-line batching cue appended to the AI-Native four-column brief tail (default on). */
+/** Strong batching rule and one full few-shot call chain appended to the AI-Native brief tail (default on). */
 export const AI_NATIVE_BATCH_CUE_LINE =
-  '行动打包（重要）：简报已有事实直接动手，勿重复单发 query；需查多项同轮并发。决定后同轮并列「行动(go/trade/pay/say/business/propose) + 记事(remember/habit) + 收尾live(work/sleep/wait/consume)」共2~4工具，勿将live/remember留到下轮单发。';
+  '〖多工具并列铁律〗严禁每轮只调 1 个工具（尤其严禁单独一轮只调 remember 或 wait）！除必须先看 query 结果才能定下一步外，每步必须把所有无依赖连续动作与收尾 wait 放在同一轮回复里并列发出（≥2 个 tool_calls，引擎会按顺序依次执行）。并列示例：查信息同轮发 [query(market), query(jobs)]；行动收尾同轮一次发 [go(目的地), trade(buy)/say/pay, live(eat), live(work或sleep), remember(记事), wait(结束本轮)]，一轮直接办完！';
 
 export function resolveResidentBatchCueEnabled(
   override?: boolean,
@@ -214,6 +214,8 @@ type BriefLine = {
   readonly item?: NecessaryFactItem;
   /** Route of an action line, for its overflow notice. */
   readonly route?: string;
+  /** Optional per-line token cap override (e.g. for the AI-Native tail batching cue). */
+  readonly maxTokens?: number;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -233,7 +235,13 @@ export const escapeColumnBounds = (text: string): string =>
 
 // A necessary item is one whole line: only an extreme one is cut (with its recall route); one
 // that does not fit moves whole behind the facts column's notice instead.
-const LINE_TOKENS = { necessary: 400, action: 110, context: 90, optional: 60 } as const;
+const LINE_TOKENS = {
+  necessary: 400,
+  action: 110,
+  batchCue: 220,
+  context: 90,
+  optional: 60,
+} as const;
 const cutLine = (text: string, tokens: number) => cutToTokens(oneLine(text), tokens);
 
 const ROUTES = {
@@ -506,7 +514,12 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
     push(line.startsWith('利害提醒：') ? 'action' : 'context', line);
   if (input.task !== undefined && input.task.trim() !== '') push('action', input.task);
   if (aiNative && resolveResidentBatchCueEnabled(input.batchCue))
-    push('action', AI_NATIVE_BATCH_CUE_LINE);
+    lines.push({
+      column: 'scene',
+      kind: 'action',
+      text: oneLine(AI_NATIVE_BATCH_CUE_LINE),
+      maxTokens: LINE_TOKENS.batchCue,
+    });
   return lines;
 }
 
@@ -706,13 +719,14 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
   const activeRoutes = routesFor(context);
   const capped = (line: BriefLine): BriefLine => {
     const tokens =
-      line.kind === 'necessary'
+      line.maxTokens ??
+      (line.kind === 'necessary'
         ? LINE_TOKENS.necessary
         : line.kind === 'optional'
           ? LINE_TOKENS.optional
           : line.kind === 'context'
             ? LINE_TOKENS.context
-            : LINE_TOKENS.action;
+            : LINE_TOKENS.action);
     const escaped = escapeColumnBounds(line.text);
     if (estimateTokens(escaped) <= tokens) return { ...line, text: escaped };
     const head = cutToTokens(escaped, tokens);

@@ -148,12 +148,24 @@ export function parseWakeLocalityFairnessLagMs(value: string | undefined): numbe
   return parsed;
 }
 
+/** Non-negative whole-number consecutive hot picks cap from env; absent/empty means default, 0 disables. */
+export function parseWakeLocalityMaxConsecutiveHotSteps(
+  value: string | undefined,
+): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error('invalid-wake-locality:maxConsecutiveHotSteps');
+  return parsed;
+}
+
 /**
  * CLI flag wins over `AIVILIZATION_WAKE_LOCALITY`; absent defaults to `mru` only in free mode.
  * `--wake-locality-hot-cohort-size` wins over
  * `AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE`; absent derives `ceil(concurrency * 1.5)`.
- * `AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS`, `AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS`, and
- * `AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS` tune the lookahead hot window and fairness bounds.
+ * `AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS`, `AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS`,
+ * `AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS`, and
+ * `AIVILIZATION_WAKE_LOCALITY_MAX_CONSECUTIVE_HOT` tune the lookahead hot window and fairness bounds.
  */
 export function resolveWakeLocalityConfig(input: {
   readonly flag?: string | undefined;
@@ -163,6 +175,7 @@ export function resolveWakeLocalityConfig(input: {
   readonly hotWindowMsEnv?: string | undefined;
   readonly maxDeferralsEnv?: string | undefined;
   readonly fairnessLagMsEnv?: string | undefined;
+  readonly maxConsecutiveHotStepsEnv?: string | undefined;
   readonly runMode: string;
   readonly concurrency: number;
   readonly hotCohortSize?: number;
@@ -183,6 +196,9 @@ export function resolveWakeLocalityConfig(input: {
   const maxDeferrals = input.maxDeferrals ?? parseWakeLocalityMaxDeferrals(input.maxDeferralsEnv);
   const fairnessLagMs =
     input.fairnessLagMs ?? parseWakeLocalityFairnessLagMs(input.fairnessLagMsEnv);
+  const maxConsecutiveHotSteps =
+    input.maxConsecutiveHotSteps ??
+    parseWakeLocalityMaxConsecutiveHotSteps(input.maxConsecutiveHotStepsEnv);
   return wakeLocalityConfig({
     mode,
     concurrency: input.concurrency,
@@ -190,9 +206,7 @@ export function resolveWakeLocalityConfig(input: {
     ...(hotWindowMs === undefined ? {} : { hotWindowMs }),
     ...(maxDeferrals === undefined ? {} : { maxDeferrals }),
     ...(fairnessLagMs === undefined ? {} : { fairnessLagMs }),
-    ...(input.maxConsecutiveHotSteps === undefined
-      ? {}
-      : { maxConsecutiveHotSteps: input.maxConsecutiveHotSteps }),
+    ...(maxConsecutiveHotSteps === undefined ? {} : { maxConsecutiveHotSteps }),
   });
 }
 

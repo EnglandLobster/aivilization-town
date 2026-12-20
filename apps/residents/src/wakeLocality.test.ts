@@ -8,6 +8,7 @@ import {
   parseWakeLocalityFairnessLagMs,
   parseWakeLocalityHotCohortSize,
   parseWakeLocalityHotWindowMs,
+  parseWakeLocalityMaxConsecutiveHotSteps,
   parseWakeLocalityMaxDeferrals,
   parseWakeLocalityMode,
   resolveWakeLocalityConfig,
@@ -114,6 +115,46 @@ describe('wakeLocality configuration', () => {
     expect(() => parseWakeLocalityMaxDeferrals('0')).toThrow('invalid-wake-locality:maxDeferrals');
     expect(() => parseWakeLocalityFairnessLagMs('-5')).toThrow(
       'invalid-wake-locality:fairnessLagMs',
+    );
+  });
+
+  test('maxConsecutiveHotSteps is parsed from env, defaults to 16, and allows 0 or large caps', () => {
+    expect(
+      resolveWakeLocalityConfig({ runMode: 'free', concurrency: 16 }).maxConsecutiveHotSteps,
+    ).toBe(16);
+    const resolved = resolveWakeLocalityConfig({
+      runMode: 'free',
+      concurrency: 16,
+      maxConsecutiveHotStepsEnv: '256',
+    });
+    expect(resolved.maxConsecutiveHotSteps).toBe(256);
+    expect(wakeLocalitySummary(resolved).maxConsecutiveHotSteps).toBe(256);
+    expect(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 16,
+        maxConsecutiveHotStepsEnv: '0',
+      }).maxConsecutiveHotSteps,
+    ).toBe(0);
+    expect(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 16,
+        maxConsecutiveHotSteps: 32,
+        maxConsecutiveHotStepsEnv: '256',
+      }).maxConsecutiveHotSteps,
+    ).toBe(32);
+    expect(parseWakeLocalityMaxConsecutiveHotSteps('')).toBeUndefined();
+    expect(parseWakeLocalityMaxConsecutiveHotSteps('0')).toBe(0);
+    expect(parseWakeLocalityMaxConsecutiveHotSteps('256')).toBe(256);
+    expect(() => parseWakeLocalityMaxConsecutiveHotSteps('-1')).toThrow(
+      'invalid-wake-locality:maxConsecutiveHotSteps',
+    );
+    expect(() => parseWakeLocalityMaxConsecutiveHotSteps('1.5')).toThrow(
+      'invalid-wake-locality:maxConsecutiveHotSteps',
+    );
+    expect(() => parseWakeLocalityMaxConsecutiveHotSteps('many')).toThrow(
+      'invalid-wake-locality:maxConsecutiveHotSteps',
     );
   });
 });
@@ -291,6 +332,68 @@ describe('wakeLocality ready-queue ordering', () => {
       'cold-frontier',
       'cold-overdue',
     ]);
+  });
+
+  test('maxConsecutiveHotSteps=256 keeps hot cohort pinned past step 16 and replaces due cold residents one by one', () => {
+    const scheduler = new WakeLocalityScheduler(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 4,
+        hotCohortSizeEnv: '3',
+        hotWindowMsEnv: String(60 * MINUTE),
+        maxDeferralsEnv: '20',
+        fairnessLagMsEnv: String(120 * MINUTE),
+        maxConsecutiveHotStepsEnv: '256',
+      }),
+    );
+    scheduler.finished('hot-1');
+    scheduler.finished('hot-2');
+    scheduler.finished('hot-3');
+    const base = 1_000;
+    const ready: WakeLocalityReady[] = [
+      { actorId: 'cold-1', nextWakeAt: base },
+      { actorId: 'hot-1', nextWakeAt: base + MINUTE },
+      { actorId: 'hot-2', nextWakeAt: base + MINUTE },
+      { actorId: 'hot-3', nextWakeAt: base + MINUTE },
+    ];
+    // For 20 consecutive steps (> default 16), hot residents stay pinned without forced cold eviction.
+    for (let step = 0; step < 20; step++) {
+      const picked = scheduler.rank(ready, base + MINUTE, 1);
+      expect(picked[0]).toMatch(/^hot-/u);
+      expect(scheduler.hotActors()).toHaveLength(3);
+      expect(scheduler.hotActors()).not.toContain('cold-1');
+    }
+    // Step 21 reaches maxDeferrals=20 -> cold-1 enters as a single replacement, not clearing the cohort.
+    const before = scheduler.hotActors();
+    expect(scheduler.rank(ready, base + MINUTE, 1)).toEqual(['cold-1']);
+    const after = scheduler.hotActors();
+    expect(after).toHaveLength(3);
+    expect(after[0]).toBe('cold-1');
+    expect(after.slice(1)).toEqual(before.slice(0, 2));
+
+    // Also verify fairnessLagMs triggers single-resident replacement while keeping the rest of hot intact.
+    const lagScheduler = new WakeLocalityScheduler(
+      resolveWakeLocalityConfig({
+        runMode: 'free',
+        concurrency: 4,
+        hotCohortSizeEnv: '3',
+        hotWindowMsEnv: String(60 * MINUTE),
+        maxDeferralsEnv: '100',
+        fairnessLagMsEnv: String(10 * MINUTE),
+        maxConsecutiveHotStepsEnv: '256',
+      }),
+    );
+    lagScheduler.finished('hot-a');
+    lagScheduler.finished('hot-b');
+    lagScheduler.finished('hot-c');
+    const lagReady: WakeLocalityReady[] = [
+      { actorId: 'cold-due', nextWakeAt: base },
+      { actorId: 'hot-a', nextWakeAt: base + 12 * MINUTE },
+      { actorId: 'hot-b', nextWakeAt: base + 12 * MINUTE },
+      { actorId: 'hot-c', nextWakeAt: base + 12 * MINUTE },
+    ];
+    expect(lagScheduler.rank(lagReady, base + 12 * MINUTE, 1)).toEqual(['cold-due']);
+    expect(lagScheduler.hotActors()).toEqual(['cold-due', 'hot-c', 'hot-b']);
   });
 
   test('150-resident multi-wake stream: mru raises hot-cohort hits over rotating FIFO and serves everyone in bounded turns', () => {

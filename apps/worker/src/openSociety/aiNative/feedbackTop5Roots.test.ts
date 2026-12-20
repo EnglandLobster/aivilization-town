@@ -223,8 +223,8 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     expect((awayRes as AiToolErr).next).toContain('county-clinic');
   });
 
-  test('#4 co-located say(talk) routes face-to-face without no-contact (nearby ON and OFF) and contact_exchange is truthful', () => {
-    // Nearby ON
+  test('#4 co-located say(talk) routes face-to-face via nearby.speak without no-contact and contact_exchange is truthful', () => {
+    // Nearby ON (live county-g2 with townV2LifeFeatures): co-located say(talk) bypasses remote contact gate.
     const { runtime } = bootCountyG2({ withLife: true });
     const a = 'ctv2-r078';
     const b = 'ctv2-r073';
@@ -244,18 +244,6 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
     });
     expect(exchangeRes.ok, JSON.stringify(exchangeRes)).toBe(true);
     expect(JSON.stringify(exchangeRes)).toContain('当面交谈');
-
-    // Nearby OFF: assertDirectMessageReachable allows co-located residents to talk face-to-face.
-    const { runtime: bare } = bootCountyG2({ withLife: false });
-    expect(bare.state.nearby).toBeUndefined();
-    (bare.state.world.agents[b] as { locationId: string | null }).locationId =
-      bare.state.world.agents[a]!.locationId;
-    const bareSpeak = invokeAi(bare, a, 'ai.say', {
-      kind: 'talk',
-      to: b,
-      text: '同地直接说话',
-    });
-    expect(bareSpeak.ok, JSON.stringify(bareSpeak)).toBe(true);
   });
 
   test('#5 resident who bought an ebike into inventory can ride immediately via go(how="ebike")', () => {

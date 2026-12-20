@@ -41,29 +41,6 @@ export function assertDirectMessageReachable(
     channel: 'direct',
   });
   if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
-  // When `nearby.speak` is not enabled in this town, two living residents standing at the same
-  // physical location can still talk face-to-face without exchanging remote contact cards.
-  if (!decision.accepted && state.nearby === undefined) {
-    const meLoc = state.world.agents[senderId]?.locationId;
-    const themLoc = state.world.agents[recipientId]?.locationId;
-    const now = state.world.clock.now;
-    const meInTransit =
-      state.world.transitByAgent?.[senderId] !== undefined ||
-      (state.world.publicTransit?.rides[senderId]?.departureAt ?? Infinity) <= now;
-    const themInTransit =
-      state.world.transitByAgent?.[recipientId] !== undefined ||
-      (state.world.publicTransit?.rides[recipientId]?.departureAt ?? Infinity) <= now;
-    if (
-      meLoc !== undefined &&
-      meLoc !== null &&
-      meLoc === themLoc &&
-      !meInTransit &&
-      !themInTransit &&
-      state.residents[recipientId]?.deceased === undefined
-    ) {
-      return;
-    }
-  }
   if (!decision.accepted)
     throw new ToolRefusal(
       `direct-message-${decision.reason}:fallbacks=${decision.alternatives.join('|')}`,

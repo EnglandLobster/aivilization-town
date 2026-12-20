@@ -20,6 +20,7 @@ import {
   RESIDENT_BATCH_CUE_ENV,
   RESIDENT_BRIEF_BUDGET,
   RESIDENT_BRIEF_TITLES,
+  resolveResidentBatchCueEnabled,
 } from './residentBrief';
 import { estimateTokens } from './tokens';
 
@@ -506,7 +507,7 @@ describe('graph strategy shared prefix', () => {
 });
 
 describe('AI-Native batching cue', () => {
-  test('appends concise tail cue by default only for ai-native, respects env/override, stays within 2400 tokens and preserves hashes', async () => {
+  test('is off by default for natural briefs, opts in via env (on|1|true) or batchCue: true only for ai-native, stays within 2400 tokens and preserves hashes', async () => {
     const { createHash } = await import('node:crypto');
     const prompt = await import('../residentAgentPrompt');
     const tools = await import('../residentAgentToolsAiNative');
@@ -521,23 +522,71 @@ describe('AI-Native batching cue', () => {
       'bf6c2bf4c3c571603575d5d5bf7dd0cd209aedc86b99ca2288e16ef7b6723614',
     );
 
-    // gen2 does NOT get the AI-Native batch cue.
+    // Helper contract: default off, only explicit on|1|true or override true enables it.
+    expect(resolveResidentBatchCueEnabled(undefined, {})).toBe(false);
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: '' })).toBe(false);
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'off' })).toBe(
+      false,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: '0' })).toBe(
+      false,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'false' })).toBe(
+      false,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'yes' })).toBe(
+      false,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'on' })).toBe(
+      true,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: ' 1 ' })).toBe(
+      true,
+    );
+    expect(resolveResidentBatchCueEnabled(undefined, { [RESIDENT_BATCH_CUE_ENV]: 'TRUE' })).toBe(
+      true,
+    );
+    expect(resolveResidentBatchCueEnabled(false, { [RESIDENT_BATCH_CUE_ENV]: 'on' })).toBe(false);
+    expect(resolveResidentBatchCueEnabled(true, { [RESIDENT_BATCH_CUE_ENV]: 'off' })).toBe(true);
+
+    // gen2 never gets the AI-Native batch cue, even if opted in.
     const gen2 = layoutResidentBrief({
       context: context({ toolSet: 'gen2' }),
       mode: 'wake',
       structured: emptyStructured,
+      batchCue: true,
     });
     expect(gen2.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
 
-    // ai-native gets it by default at the tail of the scene column, within 2,400 tokens.
+    // ai-native defaults to a clean natural four-column brief with no batching coercion.
     const prev = process.env[RESIDENT_BATCH_CUE_ENV];
     delete process.env[RESIDENT_BATCH_CUE_ENV];
     try {
+      const aiDefault = layoutResidentBrief({
+        context: context({ toolSet: 'ai-native' }),
+        mode: 'wake',
+        structured: emptyStructured,
+        necessary: necessary([item(1)]),
+      });
+      expect(titlesOf(aiDefault.text)).toEqual([
+        RESIDENT_BRIEF_TITLES.facts,
+        RESIDENT_BRIEF_TITLES.self,
+        RESIDENT_BRIEF_TITLES.scene,
+      ]);
+      expect(aiDefault.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
+      expect(aiDefault.text).not.toContain('多工具并列铁律');
+      expect(aiDefault.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
+      expect(
+        aiDefault.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2'),
+      ).toBeTruthy();
+
+      // Explicit override enables it at the tail of the scene column, within 2,400 tokens.
       const aiOn = layoutResidentBrief({
         context: context({ toolSet: 'ai-native' }),
         mode: 'wake',
         structured: emptyStructured,
         necessary: necessary([item(1)]),
+        batchCue: true,
       });
       expect(titlesOf(aiOn.text)).toEqual([
         RESIDENT_BRIEF_TITLES.facts,
@@ -561,7 +610,19 @@ describe('AI-Native batching cue', () => {
       expect(aiOn.tokens).toBeLessThanOrEqual(RESIDENT_BRIEF_BUDGET.totalTokens);
       expect(aiOn.rendered.deliveryMarks.marks.find((m) => m.counterpartyId === 'r2')).toBeTruthy();
 
-      // Explicit override disables it.
+      // Explicit env opt-in ('on' | '1' | 'true') enables it.
+      for (const value of ['on', '1', 'true']) {
+        process.env[RESIDENT_BATCH_CUE_ENV] = value;
+        const aiEnvOn = layoutResidentBrief({
+          context: context({ toolSet: 'ai-native' }),
+          mode: 'wake',
+          structured: emptyStructured,
+        });
+        expect(aiEnvOn.text.endsWith(AI_NATIVE_BATCH_CUE_LINE)).toBe(true);
+      }
+
+      // Explicit override disables it even when env is 'on'.
+      process.env[RESIDENT_BATCH_CUE_ENV] = 'on';
       const aiOverrideOff = layoutResidentBrief({
         context: context({ toolSet: 'ai-native' }),
         mode: 'wake',
@@ -570,7 +631,7 @@ describe('AI-Native batching cue', () => {
       });
       expect(aiOverrideOff.text).not.toContain(AI_NATIVE_BATCH_CUE_LINE);
 
-      // Env switch disables it.
+      // Env 'off' keeps it disabled.
       process.env[RESIDENT_BATCH_CUE_ENV] = 'off';
       const aiEnvOff = layoutResidentBrief({
         context: context({ toolSet: 'ai-native' }),

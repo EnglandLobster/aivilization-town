@@ -63,7 +63,7 @@ import { cutToTokens, estimateTokens } from './tokens';
 
 export const RESIDENT_BRIEF_VERSION = 'resident-brief-four-column-v1';
 export const RESIDENT_BATCH_CUE_ENV = 'AIVILIZATION_RESIDENT_BATCH_CUE';
-/** Strong batching rule and one full few-shot call chain appended to the AI-Native brief tail (default on). */
+/** Strong batching rule and one full few-shot call chain optionally appended to the AI-Native brief tail (default off; opt in via `AIVILIZATION_RESIDENT_BATCH_CUE=on|1|true` or `batchCue: true`). */
 export const AI_NATIVE_BATCH_CUE_LINE =
   '〖多工具并列铁律〗严禁每轮只调 1 个工具（尤其严禁单独一轮只调 remember 或 wait）！除必须先看 query 结果才能定下一步外，每步必须把所有无依赖连续动作与收尾 wait 放在同一轮回复里并列发出（≥2 个 tool_calls，引擎会按顺序依次执行）。并列示例：查信息同轮发 [query(market), query(jobs)]；行动收尾同轮一次发 [go(目的地), trade(buy)/say/pay, live(eat), live(work或sleep), remember(记事), wait(结束本轮)]，一轮直接办完！';
 
@@ -73,7 +73,7 @@ export function resolveResidentBatchCueEnabled(
 ): boolean {
   if (override !== undefined) return override;
   const raw = env[RESIDENT_BATCH_CUE_ENV]?.trim().toLowerCase();
-  return raw !== 'off' && raw !== 'false' && raw !== '0';
+  return raw === 'on' || raw === '1' || raw === 'true';
 }
 
 export const RESIDENT_BRIEF_TITLES = {
@@ -143,7 +143,7 @@ export type ResidentBriefInput = {
   readonly task?: string;
   /** The whole message limit (default `RESIDENT_BRIEF_BUDGET.totalTokens`). */
   readonly limitTokens?: number;
-  /** Override the AI-Native tail batching cue (defaults to `AIVILIZATION_RESIDENT_BATCH_CUE !== 'off'`). */
+  /** Override the AI-Native tail batching cue (default off; opt in via `AIVILIZATION_RESIDENT_BATCH_CUE=on|1|true`). */
   readonly batchCue?: boolean;
 };
 

@@ -1,13 +1,14 @@
 /**
  * Executors for `ai.go`, `ai.live`, and `ai.habit`.
  */
-import { readOutworkByAgent } from '@aivilization/world';
+import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import {
   aiErr,
   aiOk,
   centsToYuan,
   dayLengthOfState,
   enrichRefusal,
+  formatTownTime,
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
@@ -384,17 +385,122 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         `外出务工 ${days} 天`,
       );
     }
-    case 'outwork_leave':
+    case 'outwork_leave': {
+      const rec = readOutworkByAgent(input.state.world)?.[input.actorId];
+      if (rec === undefined) {
+        return aiErr(
+          'not-on-outwork',
+          '你当前不在外出务工中，无需申请探亲。',
+          '如需外出打工，先调用 query({topic:"jobs"}) 查看 outworkJobs 再调用 live({act:"outwork_depart", target:"<目的地ID>"})。',
+        );
+      }
+      if (rec.phase !== 'working') {
+        const etaAt = outworkPhaseEtaAt(rec);
+        const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+        return aiErr(
+          rec.phase === 'departing' || rec.phase === 'returning-to-work'
+            ? 'outwork-in-transit-outbound'
+            : rec.phase === 'on-leave'
+              ? 'outwork-already-on-leave'
+              : 'outwork-already-returning',
+          rec.phase === 'departing'
+            ? `你正在去外地「${rec.destinationName}」的路上，尚未到达，暂不能申请探亲。`
+            : rec.phase === 'on-leave'
+              ? `你已经在镇上临时探亲了（外地「${rec.destinationName}」工位保留）。`
+              : rec.phase === 'returning-to-work'
+                ? `你正在回外地「${rec.destinationName}」继续打工的路上，尚未到岗。`
+                : `你已经在回镇的路上了（外地「${rec.destinationName}」）。`,
+          rec.phase === 'on-leave'
+            ? '可调用 live({act:"outwork_return"}) 回去继续打工，或 live({act:"outwork_stay"}) 留在镇上结束打工。'
+            : `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
+          {
+            current: {
+              phase: rec.phase,
+              destinationId: rec.destinationId,
+              destinationName: rec.destinationName,
+              ...(etaAt === undefined ? {} : { etaAt }),
+              ...(etaText === undefined ? {} : { etaText }),
+            },
+          },
+        );
+      }
       return wrapResult('live', call('world.outwork', { action: 'leave' }));
-    case 'outwork_return': {
-      const phase = readOutworkByAgent(input.state.world)?.[input.actorId]?.phase;
-      return wrapResult(
-        'live',
-        call('world.outwork', { action: phase === 'on-leave' ? 'return-to-work' : 'return' }),
-      );
     }
-    case 'outwork_stay':
+    case 'outwork_return': {
+      const rec = readOutworkByAgent(input.state.world)?.[input.actorId];
+      if (rec === undefined) {
+        return aiErr(
+          'not-on-outwork',
+          '你当前不在外出务工中，已在镇上。',
+          '无需调用 outwork_return；可直接调用 query({topic:"places"}) 或 go/live 在镇内活动。',
+        );
+      }
+      if (rec.phase === 'on-leave') {
+        return wrapResult('live', call('world.outwork', { action: 'return-to-work' }));
+      }
+      if (rec.phase !== 'working') {
+        const etaAt = outworkPhaseEtaAt(rec);
+        const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+        return aiErr(
+          rec.phase === 'departing' || rec.phase === 'returning-to-work'
+            ? 'outwork-in-transit-outbound'
+            : 'outwork-already-returning',
+          rec.phase === 'departing'
+            ? `你正在去外地「${rec.destinationName}」的路上，尚未到达，暂不能提前回镇。`
+            : rec.phase === 'returning-to-work'
+              ? `你正在回外地「${rec.destinationName}」继续打工的路上，尚未到岗，暂不能提前回镇。`
+              : rec.phase === 'homeward'
+                ? `你已经在从外地「${rec.destinationName}」坐车回镇探亲的路上了，无需重复调用 outwork_return。`
+                : `你已经在从外地「${rec.destinationName}」坐车回镇的路上了，无需重复调用 outwork_return。`,
+          rec.phase === 'departing' || rec.phase === 'returning-to-work'
+            ? `${etaText === undefined ? '' : `预计 ${etaText} 到达；`}请用 wait 等到到达后再决定是否调用 live({act:"outwork_return"})。`
+            : `${etaText === undefined ? '' : `预计 ${etaText} 回到镇口；`}请用 wait 等待抵达。`,
+          {
+            current: {
+              phase: rec.phase,
+              destinationId: rec.destinationId,
+              destinationName: rec.destinationName,
+              ...(etaAt === undefined ? {} : { etaAt }),
+              ...(etaText === undefined ? {} : { etaText }),
+            },
+          },
+        );
+      }
+      return wrapResult('live', call('world.outwork', { action: 'return' }));
+    }
+    case 'outwork_stay': {
+      const rec = readOutworkByAgent(input.state.world)?.[input.actorId];
+      if (rec === undefined) {
+        return aiErr(
+          'not-on-outwork',
+          '你当前不在外出务工中，已在镇上。',
+          '无需调用 outwork_stay；可直接在镇内活动。',
+        );
+      }
+      if (rec.phase !== 'on-leave') {
+        const etaAt = outworkPhaseEtaAt(rec);
+        const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+        return aiErr(
+          rec.phase === 'working' ? 'outwork-not-on-leave' : 'outwork-in-transit',
+          rec.phase === 'working'
+            ? `你当前在外地「${rec.destinationName}」打工，不在镇上探亲期，无法直接 stay。`
+            : `你正处于外地务工「${rec.phase}」行程途中（${rec.destinationName}），暂不能执行 stay。`,
+          rec.phase === 'working'
+            ? '如需永久回镇请调 live({act:"outwork_return"})；如需临时回家保留工位请调 live({act:"outwork_leave"})。'
+            : `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
+          {
+            current: {
+              phase: rec.phase,
+              destinationId: rec.destinationId,
+              destinationName: rec.destinationName,
+              ...(etaAt === undefined ? {} : { etaAt }),
+              ...(etaText === undefined ? {} : { etaText }),
+            },
+          },
+        );
+      }
       return wrapResult('live', call('world.outwork', { action: 'stay' }));
+    }
     case 'home_move': {
       const rawLoc = place ?? target;
       const locMatch = rawLoc === undefined ? undefined : resolvePlace(input.state, rawLoc);

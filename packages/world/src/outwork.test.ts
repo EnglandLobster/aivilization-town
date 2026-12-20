@@ -17,6 +17,8 @@ import {
   OUTWORK_V1_VERSION,
   OUTWORK_VERSION,
   outworkCadenceFacts,
+  outworkNextMilestone,
+  outworkPhaseEtaAt,
   readOutworkByAgent,
   writeOutworkByAgent,
   type OutworkTerms,
@@ -586,5 +588,71 @@ describe('outwork-v2 (new gen2 towns)', () => {
         }),
       }),
     ).toThrow(/remitFeeCents must be non-negative cents/u);
+  });
+
+  test('outworkNextMilestone and outworkCadenceFacts self-heal missing or malformed phase timestamps without limbo', () => {
+    const start = makeWorld();
+    const { next: departed } = dispatch(
+      start,
+      'worker',
+      'AgentOutwork',
+      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
+      1,
+      V2_TERMS,
+    );
+    const baseRec = readOutworkByAgent(departed)!['worker']!;
+
+    // Replicate a malformed returning record missing returnsAt: must still advance to returned!
+    const returningNoEta = writeOutworkByAgent(departed, {
+      worker: {
+        ...baseRec,
+        phase: 'returning',
+        returningAt: 10 * 3_600_000,
+        returnsAt: undefined,
+      } as unknown as typeof baseRec,
+    });
+    const expectedReturnAt = 10 * 3_600_000 + baseRec.oneWayTravelMs;
+    expect(outworkPhaseEtaAt(readOutworkByAgent(returningNoEta)!['worker']!)).toBe(
+      expectedReturnAt,
+    );
+    expect(outworkNextMilestone(readOutworkByAgent(returningNoEta)!['worker']!)).toEqual({
+      at: expectedReturnAt,
+      kind: 'returned',
+    });
+    const healedReturn = settleCadence(returningNoEta, 0, expectedReturnAt);
+    expect(healedReturn.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkReturned']);
+    expect(readOutworkByAgent(healedReturn.next)?.['worker']).toBeUndefined();
+    expect(isAgentOnOutwork(healedReturn.next, 'worker')).toBe(false);
+    expect(healedReturn.next.agents['worker']?.locationId).toBe('county-gate');
+    expect(healedReturn.next.moneySupply).toBe(returningNoEta.moneySupply);
+
+    // Replicate a malformed v2 homeward record missing arrivesHomeAt: advances cleanly to on-leave.
+    const homewardNoEta = writeOutworkByAgent(departed, {
+      worker: {
+        ...baseRec,
+        phase: 'homeward',
+        homeLeaveStartedAt: 20 * 3_600_000,
+        arrivesHomeAt: undefined,
+      } as unknown as typeof baseRec,
+    });
+    const expectedHomeAt = 20 * 3_600_000 + baseRec.oneWayTravelMs;
+    const healedHome = settleCadence(homewardNoEta, 0, expectedHomeAt);
+    expect(healedHome.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkArrivedHome']);
+    expect(readOutworkByAgent(healedHome.next)?.['worker']?.phase).toBe('on-leave');
+    expect(isAgentOnOutwork(healedHome.next, 'worker')).toBe(false);
+
+    // Replicate a malformed v2 returning-to-work record missing returnsToWorkAt: advances to working.
+    const rtwNoEta = writeOutworkByAgent(departed, {
+      worker: {
+        ...baseRec,
+        phase: 'returning-to-work',
+        returnToWorkStartedAt: 30 * 3_600_000,
+        returnsToWorkAt: undefined,
+      } as unknown as typeof baseRec,
+    });
+    const expectedRtwAt = 30 * 3_600_000 + baseRec.oneWayTravelMs;
+    const healedRtw = settleCadence(rtwNoEta, 0, expectedRtwAt);
+    expect(healedRtw.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkReturnedToWork']);
+    expect(readOutworkByAgent(healedRtw.next)?.['worker']?.phase).toBe('working');
   });
 });

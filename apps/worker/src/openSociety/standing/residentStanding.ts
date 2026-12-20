@@ -19,6 +19,9 @@ import { formatTownClock, residentAgeDays, residentStage } from '@aivilization/s
 import {
   activeLoansByBorrower,
   charterProjectionOf,
+  isAgentOnOutwork,
+  outworkPhaseEtaAt,
+  readOutworkByAgent,
   readW4BankingState,
   readW4MetroState,
   resolveAgentResidenceLocationId,
@@ -257,6 +260,9 @@ export function residentStanding(
   const debt = loans.reduce((sum, loan) => sum + loan.principal + loan.accruedInterest, 0);
   const deposit = bank?.deposits[actorId] ?? 0;
   const now = w.clock.now;
+  const outworkRec = readOutworkByAgent(w)?.[actorId];
+  const outworkEtaAt = outworkRec === undefined ? undefined : outworkPhaseEtaAt(outworkRec);
+  const awayOnOutwork = isAgentOnOutwork(w, actorId);
   return {
     version: RESIDENT_STANDING_VERSION,
     name: identity?.displayName ?? actorId,
@@ -274,7 +280,29 @@ export function residentStanding(
         }),
     now: policies.calendar === undefined ? now : formatTownClock(now, dayLengthMs).label,
     day: dayOf(now, dayLengthMs),
-    place: w.transitByAgent?.[actorId] !== undefined ? null : placeOf(state, agent.locationId),
+    place:
+      awayOnOutwork || w.transitByAgent?.[actorId] !== undefined
+        ? null
+        : placeOf(state, agent.locationId),
+    ...(outworkRec === undefined
+      ? {}
+      : {
+          outwork: {
+            phase: outworkRec.phase,
+            destinationId: outworkRec.destinationId,
+            destinationName: outworkRec.destinationName,
+            settledDays: outworkRec.settledDays,
+            stayDays: outworkRec.stayDays,
+            ...(outworkEtaAt === undefined
+              ? {}
+              : {
+                  etaAt: outworkEtaAt,
+                  ...(policies.calendar === undefined
+                    ? {}
+                    : { etaText: formatTownClock(outworkEtaAt, dayLengthMs).label }),
+                }),
+          },
+        }),
     residence: placeOf(state, resolveAgentResidenceLocationId(w, agent)),
     body: {
       energy: round(agent.physiology.energy, 1),

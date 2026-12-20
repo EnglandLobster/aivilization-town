@@ -9,6 +9,9 @@ import type { ResidentMoodSocialInputs } from '@aivilization/society';
 import {
   commoditySatietyRecovery,
   dispatchWorldCommand,
+  isAgentOnOutwork,
+  outworkPhaseEtaAt,
+  readOutworkByAgent,
   resolveAgentRegion,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -217,6 +220,16 @@ export function executeOpenWorldTool(input: {
             : { currency: input.manifest.townDefinition.currencyUnit }),
         })
       : undefined;
+  const outworkRecord = readOutworkByAgent(next.world)?.[input.actorId];
+  const rawActivity = next.world.activityTimeByAgent[input.actorId] ?? null;
+  // When away on outwork, do not echo a stale expired in-town activity (e.g. the walk to the gate).
+  const activity =
+    outworkRecord !== undefined &&
+    isAgentOnOutwork(next.world, input.actorId) &&
+    rawActivity !== null &&
+    rawActivity.availableAt <= next.world.clock.now
+      ? null
+      : rawActivity;
   return {
     effects: {
       worldEvents: events,
@@ -234,8 +247,22 @@ export function executeOpenWorldTool(input: {
       events: events
         .filter((event) => event.type !== 'ShortTermMemoryRecorded')
         .map((event) => ({ id: event.id, type: event.type })),
-      activity: next.world.activityTimeByAgent[input.actorId] ?? null,
+      activity,
       travel: next.world.transitByAgent?.[input.actorId] ?? null,
+      ...(outworkRecord === undefined
+        ? {}
+        : {
+            outwork: {
+              phase: outworkRecord.phase,
+              destinationId: outworkRecord.destinationId,
+              destinationName: outworkRecord.destinationName,
+              settledDays: outworkRecord.settledDays,
+              stayDays: outworkRecord.stayDays,
+              ...(outworkPhaseEtaAt(outworkRecord) === undefined
+                ? {}
+                : { etaAt: outworkPhaseEtaAt(outworkRecord) }),
+            },
+          }),
       ...(next.world.residentRest ? { rest: ownRestContext(next.world, input.actorId) } : {}),
       ...(next.world.residentStudy ? { study: ownStudyContext(next.world, input.actorId) } : {}),
       ...(next.world.residentLabor ? { labor: ownLaborContext(next.world, input.actorId) } : {}),

@@ -122,6 +122,34 @@ const people = (
  * The status header (3–6 lines plus one per role, at most five roles): the full state, every wake.
  * `mood` is the resident's own mood slice when the town has one.
  */
+function outworkLine(standing: ResidentStanding, aiNative: boolean): string | undefined {
+  const ow = 'outwork' in standing ? standing.outwork : undefined;
+  if (ow === undefined) return undefined;
+  const eta = ow.etaText ?? (ow.etaAt === undefined ? undefined : `simulationTime ${ow.etaAt}`);
+  if (ow.phase === 'departing') {
+    return `外出务工：正在去外地「${ow.destinationName}」的路上${eta === undefined ? '' : `，预计 ${eta} 到达`}（计划干 ${ow.stayDays} 天）；离镇期间不在镇上，请用 wait 等待到达，到达后方可提前回镇或探亲。`;
+  }
+  if (ow.phase === 'working') {
+    const how = aiNative
+      ? '若想提前回镇可调 live({act:"outwork_return"})，临时回家探亲可调 live({act:"outwork_leave"})，或 wait 等打工期满'
+      : '若想提前回镇或探亲可在「外地」菜单操作，或等待打工期满';
+    return `外出务工：正在外地「${ow.destinationName}」打工（已结 ${ow.settledDays}/${ow.stayDays} 天工钱${eta === undefined ? '' : `，预计 ${eta} 返乡`}）；离镇期间不在镇上，${how}。`;
+  }
+  if (ow.phase === 'returning') {
+    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇途中${eta === undefined ? '' : `，预计 ${eta} 回到镇口`}；无需重复调用 outwork_return，请用 wait 等待抵达。`;
+  }
+  if (ow.phase === 'homeward') {
+    return `外出务工：正在从外地「${ow.destinationName}」坐车回镇探亲途中${eta === undefined ? '' : `，预计 ${eta} 到镇口`}（外地工位保留）；请用 wait 等待抵达。`;
+  }
+  if (ow.phase === 'returning-to-work') {
+    return `外出务工：正在从镇上坐车回外地「${ow.destinationName}」继续打工途中${eta === undefined ? '' : `，预计 ${eta} 到岗`}；请用 wait 等待抵达。`;
+  }
+  const leaveHow = aiNative
+    ? '可调 live({act:"outwork_return"}) 回去继续打工，或 live({act:"outwork_stay"}) 留在镇上结束打工'
+    : '可在「外地」菜单选择回去上工或留在镇上';
+  return `外出务工：正在镇上临时探亲（外地「${ow.destinationName}」工位保留，已结 ${ow.settledDays}/${ow.stayDays} 天工钱）；${leaveHow}。`;
+}
+
 export function statusHeader(
   context: Readonly<Record<string, unknown>>,
   aiNative = context.toolSet === 'ai-native',
@@ -149,9 +177,18 @@ export function statusHeader(
       : []),
   ];
   const social = companyLine(self.social, context.simulationTime);
+  const ow = 'outwork' in standing ? standing.outwork : undefined;
+  const placeText =
+    ow !== undefined && ow.phase !== 'on-leave'
+      ? ow.phase === 'working'
+        ? `外地·${ow.destinationName}`
+        : `路上（外地务工·${ow.destinationName}）`
+      : place(standing.place);
+  const owLine = outworkLine(standing, aiNative);
   return [
-    `时间：${time}；地点：${place(standing.place)}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
+    `时间：${time}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
+    ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
     `工作：${jobText(standing)}`,
     ...(standing.householdTotal === 0

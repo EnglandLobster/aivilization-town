@@ -347,6 +347,100 @@ export function isAgentOnOutwork(projection: WorldProjection, actorId: string): 
   return record !== undefined && record.phase !== 'on-leave';
 }
 
+export type OutworkMilestoneKind =
+  | 'arrive'
+  | 'wage'
+  | 'start-return'
+  | 'returned'
+  | 'arrive-home'
+  | 'returned-to-work';
+
+const finiteOr = (value: number | undefined, fallback: number): number =>
+  value !== undefined && Number.isFinite(value) ? value : fallback;
+
+/**
+ * Pure total next-milestone selector for an active outwork record.
+ *
+ * Every non-`on-leave` phase always yields a finite milestone (deriving a deterministic fallback
+ * only when a persisted timestamp is missing or non-finite), guaranteeing the state machine can
+ * never stall in permanent limbo while remaining byte-identical on all valid historical records.
+ */
+export function outworkNextMilestone(
+  rec: OutworkRecord,
+): { readonly at: number; readonly kind: OutworkMilestoneKind } | undefined {
+  const travelMs =
+    Number.isFinite(rec.oneWayTravelMs) && rec.oneWayTravelMs >= 0 ? rec.oneWayTravelMs : 0;
+  const baseDepartedAt = Number.isFinite(rec.departedAt) ? rec.departedAt : 0;
+  if (rec.phase === 'departing') {
+    return {
+      at: finiteOr(rec.arrivedOutsideAt, baseDepartedAt + travelMs),
+      kind: 'arrive',
+    };
+  }
+  if (rec.phase === 'working') {
+    if (rec.settledDays < rec.stayDays) {
+      const segmentStart = finiteOr(
+        rec.workSegmentStartedAt,
+        finiteOr(rec.arrivedOutsideAt, baseDepartedAt + travelMs),
+      );
+      const baseSettled = rec.settledDaysBeforeSegment ?? 0;
+      return {
+        at: segmentStart + (rec.settledDays - baseSettled + 1) * DAY_MS,
+        kind: 'wage',
+      };
+    }
+    const segmentStart = finiteOr(
+      rec.workSegmentStartedAt,
+      finiteOr(rec.arrivedOutsideAt, baseDepartedAt + travelMs),
+    );
+    const remainingFromSegment = Math.max(0, rec.stayDays - (rec.settledDaysBeforeSegment ?? 0));
+    return {
+      at: finiteOr(rec.plannedReturnDepartAt, segmentStart + remainingFromSegment * DAY_MS),
+      kind: 'start-return',
+    };
+  }
+  if (rec.phase === 'returning') {
+    return {
+      at: finiteOr(
+        rec.returnsAt,
+        finiteOr(rec.returningAt, finiteOr(rec.plannedReturnDepartAt, baseDepartedAt)) + travelMs,
+      ),
+      kind: 'returned',
+    };
+  }
+  if (rec.phase === 'homeward') {
+    const fallbackAt = finiteOr(rec.homeLeaveStartedAt, baseDepartedAt) + travelMs;
+    if (isOutworkV2Record(rec)) {
+      return { at: finiteOr(rec.arrivesHomeAt, fallbackAt), kind: 'arrive-home' };
+    }
+    return { at: fallbackAt, kind: 'returned' };
+  }
+  if (rec.phase === 'returning-to-work') {
+    const fallbackAt =
+      finiteOr(rec.returnToWorkStartedAt, finiteOr(rec.arrivesHomeAt, baseDepartedAt)) + travelMs;
+    if (isOutworkV2Record(rec)) {
+      return { at: finiteOr(rec.returnsToWorkAt, fallbackAt), kind: 'returned-to-work' };
+    }
+    return { at: fallbackAt, kind: 'returned' };
+  }
+  return undefined;
+}
+
+/**
+ * Expected completion timestamp for the resident's current outwork phase (`undefined` when
+ * `on-leave` in town). Derived from the exact same milestone rules as `outworkCadenceFacts`.
+ */
+export function outworkPhaseEtaAt(rec: OutworkRecord): number | undefined {
+  if (rec.phase === 'working') {
+    return finiteOr(
+      rec.plannedReturnDepartAt,
+      finiteOr(rec.workSegmentStartedAt, finiteOr(rec.arrivedOutsideAt, rec.departedAt)) +
+        Math.max(0, rec.stayDays - (rec.settledDaysBeforeSegment ?? 0)) * DAY_MS,
+    );
+  }
+  return outworkNextMilestone(rec)?.at;
+}
+
 export function handleAgentOutworkCommand(input: {
   readonly command: CommandEnvelope<'AgentOutwork', unknown>;
   readonly projection: WorldProjection;
@@ -1098,40 +1192,9 @@ export function outworkCadenceFacts(
 
     for (const [agentId, rec] of records) {
       if (!balances.has(agentId)) continue;
-      let candidateAt = Infinity;
-      let candidateKind: typeof nextKind;
-
-      if (rec.phase === 'departing') {
-        candidateAt = rec.arrivedOutsideAt;
-        candidateKind = 'arrive';
-      } else if (rec.phase === 'working') {
-        if (rec.settledDays < rec.stayDays) {
-          const segmentStart = rec.workSegmentStartedAt ?? rec.arrivedOutsideAt;
-          const baseSettled = rec.settledDaysBeforeSegment ?? 0;
-          candidateAt = segmentStart + (rec.settledDays - baseSettled + 1) * DAY_MS;
-          candidateKind = 'wage';
-        } else {
-          candidateAt = rec.plannedReturnDepartAt;
-          candidateKind = 'start-return';
-        }
-      } else if (rec.phase === 'returning' && rec.returnsAt !== undefined) {
-        candidateAt = rec.returnsAt;
-        candidateKind = 'returned';
-      } else if (
-        rec.phase === 'homeward' &&
-        rec.arrivesHomeAt !== undefined &&
-        isOutworkV2Record(rec)
-      ) {
-        candidateAt = rec.arrivesHomeAt;
-        candidateKind = 'arrive-home';
-      } else if (
-        rec.phase === 'returning-to-work' &&
-        rec.returnsToWorkAt !== undefined &&
-        isOutworkV2Record(rec)
-      ) {
-        candidateAt = rec.returnsToWorkAt;
-        candidateKind = 'returned-to-work';
-      }
+      const milestone = outworkNextMilestone(rec);
+      const candidateAt = milestone?.at ?? Infinity;
+      const candidateKind = milestone?.kind;
 
       if (
         candidateKind !== undefined &&

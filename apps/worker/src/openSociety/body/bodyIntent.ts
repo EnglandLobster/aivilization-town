@@ -3,7 +3,8 @@ import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
-import { isAgentOnOutwork } from '@aivilization/world';
+import { isAgentOnOutwork, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
+import { timeText } from '../units/humanUnits';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
 import {
@@ -658,15 +659,40 @@ export function validateBodyIntent(
   if (
     isAgentOnOutwork(state.world, actorId) &&
     (legsInput as readonly BodyLeg[]).some((leg) => leg.kind === 'go')
-  )
+  ) {
+    const rec = readOutworkByAgent(state.world)?.[actorId];
+    const etaAt = rec === undefined ? undefined : outworkPhaseEtaAt(rec);
+    const etaText = etaAt === undefined ? undefined : timeText(etaAt, dayLengthMs ?? 86_400_000);
+    const note =
+      rec?.phase === 'departing'
+        ? `你正在去外地「${rec.destinationName}」打工的路上${etaText === undefined ? '' : `，预计 ${etaText} 到达`}；离镇期间不能在镇里走动。到达后才可提前回镇或探亲，现在请 wait 等待抵达。`
+        : rec?.phase === 'returning'
+          ? `你正在从外地「${rec.destinationName}」坐车回镇途中${etaText === undefined ? '' : `，预计 ${etaText} 回到镇口`}；无需重复申请回镇，请 wait 等待抵达。`
+          : rec?.phase === 'homeward'
+            ? `你正在从外地「${rec.destinationName}」坐车回镇探亲途中${etaText === undefined ? '' : `，预计 ${etaText} 到镇口`}（外地工位保留）；请 wait 等待抵达。`
+            : rec?.phase === 'returning-to-work'
+              ? `你正在回外地「${rec.destinationName}」继续打工的路上${etaText === undefined ? '' : `，预计 ${etaText} 到岗`}；请 wait 等待抵达。`
+              : rec?.phase === 'working'
+                ? `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱${etaText === undefined ? '' : `，预计 ${etaText} 返乡`}），不在镇上，不能在镇里走动。想提前回镇可调 live({act:"outwork_return"})（或打开「外地」），或 wait 等打工期满；给他人转钱用普通转账（give）。`
+                : '你正在外地打工，不在镇上，不能在镇里走动。打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。';
     return {
       ok: false,
       reason: 'outwork-away',
       facts: { missing: [] },
       data: {
-        note: '你正在外地打工，不在镇上，不能在镇里走动。打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。',
+        note,
+        ...(rec === undefined
+          ? {}
+          : {
+              phase: rec.phase,
+              destinationId: rec.destinationId,
+              destinationName: rec.destinationName,
+              ...(etaAt === undefined ? {} : { etaAt }),
+              ...(etaText === undefined ? {} : { etaText }),
+            }),
       },
     };
+  }
   const resolvedLegs: BodyLeg[] = [];
   for (const leg of legsInput as readonly BodyLeg[]) {
     if (state.gen2 !== undefined && leg.kind === 'go') {

@@ -591,6 +591,19 @@ function humanizeReason(reason: string): string {
     'public-office-candidate-not-standing': '该居民当前未在参选该公职，请核对候选人名单。',
     'public-office-ballot-unchanged': '你已经投给该候选人了，无需重复投票。',
     'public-office-election-closing': '本届选举正在截止结算中，请稍后再试。',
+    'public-office-holder-required': '只有现任对应公职人员（如镇长）才能动用镇财政拨款。',
+    'public-office-term-ended': '该公职任期已结束，不能继续行使拨款权限。',
+    'public-office-action-not-held': '该公职没有此项拨款权限。',
+    'public-office-self-payment': '镇财政禁止向公职人员本人、本人控制的企业或所属集体直接拨款。',
+    'public-office-daily-pay-limit': '本次拨款加上今日已支总额超过了镇财政单日拨款限额。',
+    'public-payment-source-insufficient': '镇财政账户余额不足以支付该笔拨款，未产生任何扣款。',
+    'public-payment-source-not-found': '找不到对应的公共财政账户。',
+    'public-payment-recipient-not-available': '收款对象当前不可接收拨款（不存在或已破产）。',
+    'resident is away on outwork and cannot act in town until returning':
+      '你当前正在外出务工（或往返途中），不在镇上，暂不能执行镇内操作；可 wait 等待抵达/期满，或在到达外地后调用 live({act:"outwork_return"}) 提前回镇。',
+    'can only start early return while working at the outside destination':
+      '只有到达外地并处于打工阶段（working）时才能发起提前回镇；在去程或返程途中请 wait 等待抵达。',
+    'already away on outwork': '你当前已在外出务工记录中，无需重复出发。',
   };
   if (reason.startsWith('shipped-order-requires-parcel')) {
     return '该订单为寄送包裹单，需通过驿站寄出包裹完成交付。';

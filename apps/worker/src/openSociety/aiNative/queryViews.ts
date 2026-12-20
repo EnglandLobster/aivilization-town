@@ -8,6 +8,7 @@
  * Pure read model: reuses `sourcing.ts` and `travelFacts.ts` directly without mutating state.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import {
@@ -18,11 +19,13 @@ import {
   landAuctionSettings,
   nominalConstructionMaterials,
   onlineOrderPhase,
+  outworkPhaseEtaAt,
   propertyRegistryOf,
   readCivMigration,
   readInterTownTradeState,
   readMarketDayState,
   readOnlineTrade,
+  readOutworkByAgent,
   readStateOwnedState,
   readTownRulesState,
   readW4BankingState,
@@ -700,6 +703,28 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
           wagePerDayYuan: centsToYuan(dest.dailyWageCents),
         }));
 
+  const myOutworkRec = readOutworkByAgent(w)?.[actorId];
+  const myOutworkEtaAt = myOutworkRec === undefined ? undefined : outworkPhaseEtaAt(myOutworkRec);
+  const myOutwork =
+    myOutworkRec === undefined
+      ? undefined
+      : {
+          phase: myOutworkRec.phase,
+          destinationId: myOutworkRec.destinationId,
+          destinationName: myOutworkRec.destinationName,
+          settledDays: myOutworkRec.settledDays,
+          stayDays: myOutworkRec.stayDays,
+          ...(myOutworkEtaAt === undefined
+            ? {}
+            : { etaAt: myOutworkEtaAt, etaText: formatTownTime(myOutworkEtaAt, dayMs) }),
+          note:
+            myOutworkRec.phase === 'on-leave'
+              ? '你正在镇上临时探亲（外地工位保留）；可 live({act:"outwork_return"}) 回去上工或 live({act:"outwork_stay"}) 留在镇上。'
+              : myOutworkRec.phase === 'working'
+                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 live({act:"outwork_return"}) 或 wait 等期满。'
+                : '你正在外出务工往返途中，暂不能申请镇内岗位；请 wait 等待抵达。',
+        };
+
   return {
     topic: 'jobs',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -708,6 +733,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       Object.values(w.enterprises).find(
         (e) => e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(actorId),
       )?.enterpriseId ?? null,
+    ...(myOutwork === undefined ? {} : { myOutwork }),
     publicPosts,
     enterpriseJobs,
     outworkJobs,
@@ -1240,6 +1266,49 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       };
     });
 
+  const payOffice = gov?.authority.offices?.offices.find((o) => o.actions.includes('pay'));
+  const payChecks =
+    gov?.authority.offices === undefined ? undefined : officeChecksOf(gov.authority.offices.policy);
+  const treasuryCents = w.treasury ?? 0;
+  const dailyCapCents =
+    payChecks === undefined
+      ? undefined
+      : Math.floor(payChecks.maxDailyPayShare * Math.max(0, treasuryCents));
+  const paidTodayCents =
+    gov?.authority.offices === undefined || payOffice === undefined
+      ? 0
+      : officePaidWithinDay(gov.authority.offices, payOffice.id, w.clock.now);
+  const publicSpend =
+    gov?.authority.grant.payments !== undefined && payOffice !== undefined
+      ? {
+          enabled: true,
+          mode: 'office-pay' as const,
+          officeId: payOffice.id,
+          treasuryBalanceYuan: centsToYuan(treasuryCents),
+          ...(dailyCapCents === undefined
+            ? {}
+            : {
+                dailyPayShare: payChecks!.maxDailyPayShare,
+                dailyCapYuan: centsToYuan(dailyCapCents),
+                paidTodayYuan: centsToYuan(paidTodayCents),
+                remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
+              }),
+          usage:
+            'gov({act:"public_spend", target:"<受助居民或企业ID>", amountYuan:<元>, text:"临时困难救济/拨款用途"})',
+        }
+      : undefined;
+  const relief =
+    w.publicRelief === undefined
+      ? undefined
+      : {
+          revision: w.publicRelief.current.revision,
+          axis: w.publicRelief.current.terms.axis,
+          below: w.publicRelief.current.terms.below,
+          amountYuan: centsToYuan(w.publicRelief.current.terms.amount),
+          paidCount: w.publicRelief.paid,
+          lapsedCount: w.publicRelief.lapsed,
+        };
+
   const proposalActionKinds = [
     {
       kind: 'remove-officer',
@@ -1250,15 +1319,25 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       use: 'gov({act:"petition_overturn", target:"<proposalId>", text:"理由"})',
     },
     {
-      kind: 'set-tax / set-budget / set-subsidy / set-relief / set-transit / set-services / pay',
-      note: '需要完整结构化 action（含 kind、expectedRevision 与 terms）；当前简洁 gov.propose 接口不接收自由文本自动生成税率或拨款。',
+      kind: 'pay',
+      use:
+        publicSpend === undefined
+          ? '需要完整结构化 action（kind:"pay", source, recipient, amount, purpose）。'
+          : publicSpend.usage,
+    },
+    {
+      kind: 'set-tax / set-budget / set-subsidy / set-relief / set-transit / set-services',
+      note: '需要完整结构化 action（含 kind、expectedRevision 与 terms）；当前简洁 gov.propose 接口不接收自由文本自动生成税率或预算条款。',
     },
   ];
 
   return {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
-    treasuryYuan: centsToYuan(w.treasury ?? 0),
+    treasuryYuan: centsToYuan(treasuryCents),
+    treasuryBalanceYuan: centsToYuan(treasuryCents),
+    ...(publicSpend === undefined ? {} : { publicSpend }),
+    ...(relief === undefined ? {} : { relief }),
     offices,
     proposals,
     proposalActionKinds,

@@ -1,6 +1,11 @@
 /**
  * Executors for `ai.property` (including Circuit B turnkey build hook), `ai.bank`, and `ai.gov`.
  */
+import {
+  officeChecksOf,
+  officePaidWithinDay,
+  type PublicPaymentRecipient,
+} from '@aivilization/governance';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import {
   industryUseSpaceConfigOf,
@@ -17,6 +22,8 @@ import {
   centsToYuan,
   enrichRefusal,
   residentNameOf,
+  resolveEnterprise,
+  resolveResident,
   yuanToCents,
   type AiCandidate,
   type AiToolResult,
@@ -914,15 +921,127 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ...(amountYuan === undefined ? {} : { amount: amountYuan }),
         }),
       );
-    case 'public_spend':
+    case 'public_spend': {
+      const hasPublicDebt = input.manifest.townDefinition?.w3?.publicDebt !== undefined;
+      const gov = input.state.world.publicGovernance;
+      const offices = gov?.authority.offices;
+      const payOffices = offices?.offices.filter((o) => o.actions.includes('pay')) ?? [];
+      if (hasPublicDebt || gov?.authority.grant.payments === undefined || payOffices.length === 0) {
+        return wrapResult(
+          'gov',
+          featureCall(call, 'public.spend', {
+            service: text ?? 'general',
+            ...(target === undefined ? {} : { payeeId: target }),
+            ...(amountYuan === undefined ? {} : { amount: amountYuan }),
+          }),
+        );
+      }
+      const heldPayOffice = payOffices.find(
+        (o) => offices?.seats[o.id]?.holder?.residentId === input.actorId,
+      );
+      const payOffice = heldPayOffice ?? payOffices[0]!;
+      const treasuryCents = input.state.world.treasury ?? 0;
+      const treasuryYuan = centsToYuan(treasuryCents);
+      const checks = offices === undefined ? undefined : officeChecksOf(offices.policy);
+      const dailyCapCents =
+        checks === undefined
+          ? undefined
+          : Math.floor(checks.maxDailyPayShare * Math.max(0, treasuryCents));
+      const paidTodayCents =
+        offices === undefined
+          ? 0
+          : officePaidWithinDay(offices, payOffice.id, input.state.world.clock.now);
+      const remainingCapYuan =
+        dailyCapCents === undefined
+          ? undefined
+          : centsToYuan(Math.max(0, dailyCapCents - paidTodayCents));
+      const reliefNote =
+        input.state.world.publicRelief === undefined
+          ? ''
+          : `；每日自动救济规则当前为 ${input.state.world.publicRelief.current.terms.amount > 0 ? `${input.state.world.publicRelief.current.terms.axis}<${input.state.world.publicRelief.current.terms.below} 发 ${centsToYuan(input.state.world.publicRelief.current.terms.amount)} 元` : '关闭'}`;
+      const budgetFacts = `当前镇财政余额 ${treasuryYuan} 元${remainingCapYuan === undefined ? '' : `，今日剩余可拨限额 ${remainingCapYuan} 元`}${reliefNote}`;
+      if (target === undefined) {
+        return aiErr(
+          'recipient-required',
+          `镇财政拨款必须指定具体受助对象 target（居民 ID/姓名、企业 ID/名称或集体账户 ID）。${budgetFacts}。`,
+          '请填具体受助人后重试，例如 gov({act:"public_spend", target:"<受助居民ID>", amountYuan:500, text:"临时困难救济"})；要看财政余额与今日限额可调 query({topic:"gov"})。',
+          {
+            current: {
+              treasuryBalanceYuan: treasuryYuan,
+              ...(remainingCapYuan === undefined ? {} : { remainingCapYuan }),
+              officeId: payOffice.id,
+            },
+          },
+        );
+      }
+      if (amountYuan === undefined || !Number.isFinite(amountYuan) || amountYuan <= 0) {
+        return aiErr(
+          'missing-amount',
+          `镇财政拨款必须提供大于 0 的 amountYuan（元）。${budgetFacts}。`,
+          `例如 gov({act:"public_spend", target:"${target}", amountYuan:500, text:"${text ?? '临时困难救济'}"})。`,
+          {
+            current: {
+              treasuryBalanceYuan: treasuryYuan,
+              ...(remainingCapYuan === undefined ? {} : { remainingCapYuan }),
+            },
+          },
+        );
+      }
+      const amountCents = yuanToCents(amountYuan);
+      if (amountCents === undefined) {
+        return aiErr(
+          'invalid-amount',
+          `拨款金额 ${amountYuan} 无效（需为正数且最多两位小数）。`,
+          `例如 gov({act:"public_spend", target:"${target}", amountYuan:500, text:"${text ?? '临时困难救济'}"})。`,
+        );
+      }
+      let recipient: PublicPaymentRecipient | undefined;
+      if (input.state.world.commonAccounts?.accounts[target] !== undefined) {
+        recipient = { kind: 'common-account', id: target };
+      } else if (
+        input.state.world.publicBudget?.serviceBalances !== undefined &&
+        Object.hasOwn(input.state.world.publicBudget.serviceBalances, target)
+      ) {
+        recipient = { kind: 'budget', service: target };
+      } else {
+        const resMatch = resolveResident(input.state, target, { manifest: input.manifest });
+        if (resMatch.ok) {
+          recipient = { kind: 'resident', id: resMatch.id };
+        } else if (resMatch.err.error === 'ambiguous-resident') {
+          return resMatch.err;
+        } else {
+          const entMatch = resolveEnterprise(input.state, target);
+          if (entMatch.ok) {
+            recipient = { kind: 'enterprise', id: entMatch.id };
+          } else if (entMatch.err.error === 'ambiguous-enterprise') {
+            return entMatch.err;
+          }
+        }
+      }
+      if (recipient === undefined) {
+        return aiErr(
+          'recipient-not-found',
+          `找不到收款对象「${target}」（既不是本镇居民，也不是企业、集体账户或预算科目）。`,
+          '请先调用 query({topic:"people"}) 或 query({topic:"business"}) 核对准确 ID 后重试。',
+        );
+      }
+      const purpose = (text ?? '公共财政拨款').slice(0, 500);
       return wrapResult(
         'gov',
-        featureCall(call, 'public.spend', {
-          service: text ?? 'general',
-          ...(target === undefined ? {} : { payeeId: target }),
-          ...(amountYuan === undefined ? {} : { amount: amountYuan }),
+        call('governance.act', {
+          office: payOffice.id,
+          action: {
+            kind: 'pay',
+            source: { kind: 'treasury' },
+            recipient,
+            amount: amountYuan,
+            purpose,
+          },
+          text: purpose,
         }),
+        `从镇财政拨款 ${amountYuan} 元给 ${target}（${purpose}）`,
       );
+    }
     case 'case_file':
       return wrapResult(
         'gov',

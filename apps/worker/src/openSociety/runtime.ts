@@ -2653,7 +2653,7 @@ export class OpenSocietyRuntime {
             ),
           };
     const nextUnreadMessageIds =
-      this.manifest.toolSet === 'ai-native' && status !== 'provider-error'
+      this.aiNativeToolSet && status !== 'provider-error'
         ? resident.unreadMessageIds.filter((id) => {
             const msg = this.state.information.messages[id];
             return msg !== undefined && msg.sentAt > turn.startedAt;

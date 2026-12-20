@@ -8,7 +8,8 @@
  */
 import type { Agreement, Obligation, ObligationContent } from '@aivilization/agreements';
 import { canReadProgram } from '@aivilization/collaboration';
-import { enterpriseController } from '@aivilization/enterprise';
+import { enterpriseController, enterpriseRoleLabel } from '@aivilization/enterprise';
+import { asAgentId } from '@aivilization/sim-core';
 import { canReadScopedItem, canReadSpace, type ScopedVisibility } from '@aivilization/information';
 import { publicLaborQuotedWage } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
@@ -697,6 +698,7 @@ function addEmploymentWageFacts(
         const postingWage = recordJobPostingWage(firmRecord) ?? recordJobPostingWage(initialFirm);
         const wageCents = offer ?? postingWage ?? occupationBaseWage(manifest, occupation);
         if (wageCents !== undefined) {
+          const roleLabel = enterpriseRoleLabel(firm, viewerId, occupation);
           const peerId = residentPeerOf(state, manifest, viewerId, ownerId);
           const occurredAt = firm.foundedAt;
           add({
@@ -713,7 +715,7 @@ function addEmploymentWageFacts(
             },
             occurredAt,
             defaultLearnedAt: occurredAt,
-            summary: `工作与工资条款：${occupation}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
+            summary: `工作与工资条款：${roleLabel}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
           });
         }
       }
@@ -727,6 +729,7 @@ function addEmploymentWageFacts(
       const openSlots =
         recordJobPostingOpenSlots(firmRecord) ?? recordJobPostingOpenSlots(initialFirm);
       if (postingWage !== undefined && openSlots !== undefined && openSlots > 0) {
+        const hiringRole = firm.occupationName === '店主' ? '店员' : firm.occupationName;
         add({
           role: 'owner',
           participantIds: uniqueIds([viewerId, enterpriseId]),
@@ -738,7 +741,7 @@ function addEmploymentWageFacts(
           },
           occurredAt: firm.foundedAt,
           defaultLearnedAt: firm.foundedAt,
-          summary: `招聘工资条款：「${firmName}」（${enterpriseId}）招聘${firm.occupationName}，日薪 ${yuanText(postingWage)}（开放 ${openSlots} 个岗位）`,
+          summary: `招聘工资条款：「${firmName}」（${enterpriseId}）招聘${hiringRole}，日薪 ${yuanText(postingWage)}（开放 ${openSlots} 个岗位）`,
         });
       }
     }
@@ -759,6 +762,18 @@ function addEmploymentWageFacts(
     inPrivateRoster = true;
     const firmName = recordString(rawInitial, 'name') ?? enterpriseId;
     const ownerId = recordString(rawInitial, 'ownerAgentId');
+    const liveFirm = state.world.enterprises[enterpriseId];
+    const roleLabel =
+      liveFirm !== undefined
+        ? enterpriseRoleLabel(liveFirm, viewerId, occupation)
+        : enterpriseRoleLabel(
+            {
+              ownerAgentId: asAgentId(ownerId ?? ''),
+              employeeAgentIds: employeeIds.map(asAgentId),
+            },
+            viewerId,
+            occupation,
+          );
     const peerId =
       ownerId === undefined ? undefined : residentPeerOf(state, manifest, viewerId, ownerId);
     add({
@@ -773,7 +788,7 @@ function addEmploymentWageFacts(
       },
       occurredAt: initialNow,
       defaultLearnedAt: initialNow,
-      summary: `工作与工资条款：${occupation}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
+      summary: `工作与工资条款：${roleLabel}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
     });
   }
 

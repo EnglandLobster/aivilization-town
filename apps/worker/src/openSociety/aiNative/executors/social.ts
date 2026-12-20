@@ -63,16 +63,23 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         .map((s) => s.trim())
         .filter(Boolean);
       const resolvedIds: string[] = [];
+      const disambiguatedLabels = new Map<string, string>();
       for (const r of recipients) {
         const match = resolveResident(input.state, r, {
           excludeDeceased: true,
           manifest: input.manifest,
+          preferColocatedFor: input.actorId,
         });
         if (!match.ok) return match.err;
         resolvedIds.push(match.id);
+        if (match.disambiguatedColocated === true) {
+          disambiguatedLabels.set(match.id, `${match.name}（${match.id}）`);
+        }
       }
       if (resolvedIds.length === 1) {
         const rid = resolvedIds[0]!;
+        const targetLabel =
+          disambiguatedLabels.get(rid) ?? residentNameOf(input.state, rid, input.manifest);
         const meLoc = input.state.world.agents[input.actorId]?.locationId;
         const themLoc = input.state.world.agents[rid]?.locationId;
         const now = input.state.world.clock.now;
@@ -94,7 +101,7 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           return wrapResult(
             'say',
             call('nearby.speak', { content: text, recipientIds: [rid] }),
-            `对 ${residentNameOf(input.state, rid, input.manifest)} 说`,
+            `对 ${targetLabel} 说`,
           );
         }
         return wrapResult(
@@ -103,15 +110,22 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
             recipientId: rid,
             content: text,
           }),
-          colocated
-            ? `对 ${residentNameOf(input.state, rid, input.manifest)} 当面说`
-            : `私信 ${residentNameOf(input.state, rid, input.manifest)}`,
+          colocated ? `对 ${targetLabel} 当面说` : `私信 ${targetLabel}`,
         );
       }
+      const multiLabel =
+        disambiguatedLabels.size > 0
+          ? `当面发言（${resolvedIds
+              .map(
+                (rid) =>
+                  disambiguatedLabels.get(rid) ?? residentNameOf(input.state, rid, input.manifest),
+              )
+              .join('、')}）`
+          : '当面发言';
       return wrapResult(
         'say',
         call('nearby.speak', { content: text, recipientIds: resolvedIds }),
-        '当面发言',
+        multiLabel,
       );
     }
     case 'post': {
@@ -328,7 +342,29 @@ export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
       { current: res.data },
     );
   }
-  return wrapResult('propose', res, `已向 ${to.name} 发起约定`);
+  const newId =
+    res.ok && res.data !== null && typeof res.data === 'object'
+      ? (res.data as { readonly proposed?: string }).proposed
+      : undefined;
+  const overlappingOpenIds =
+    res.ok && template !== undefined && input.state.agreements !== undefined
+      ? Object.values(input.state.agreements.agreements)
+          .filter((a) => {
+            if (a.status !== 'open' || a.id === newId) return false;
+            if (a.templateId !== template) return false;
+            return (
+              (a.proposerId === input.actorId && a.counterpartyId === to.id) ||
+              (a.proposerId === to.id && a.counterpartyId === input.actorId)
+            );
+          })
+          .map((a) => a.id)
+          .sort((a, b) => a.localeCompare(b, 'en'))
+      : [];
+  const effectLine =
+    overlappingOpenIds.length > 0
+      ? `已向 ${to.name} 发起约定（提示：你们之间另有待回应的同类型约定 ${overlappingOpenIds.join('、')}，如只需保留一份可用 respond 拒绝或撤回另一份）`
+      : `已向 ${to.name} 发起约定`;
+  return wrapResult('propose', res, effectLine);
 }
 
 export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {

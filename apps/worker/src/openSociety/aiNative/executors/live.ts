@@ -228,6 +228,61 @@ function tryCustomVenueOrCardLive(
   });
 }
 
+function isMedicineTarget(target: string): boolean {
+  const trimmed = target.trim();
+  return trimmed === '药品' || trimmed.toLowerCase() === 'medicine';
+}
+
+function executeConsume(
+  input: ExecuteAiNativeInput,
+  call: AiNativeCallFn,
+  target: string,
+  place: string | undefined,
+  quantity: number | undefined,
+  agent: ExecuteAiNativeInput['state']['world']['agents'][string] | undefined,
+): AiToolResult {
+  const venueOrCard = tryCustomVenueOrCardLive(input, 'consume', target, place, quantity);
+  if (venueOrCard !== undefined) return venueOrCard;
+  const qty = quantity ?? 1;
+  const res = call('world.consume', { commodityName: target, quantity: qty });
+  if (isMedicineTarget(target)) {
+    if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
+      return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
+        nextHint:
+          '你随身库存没有「药品」；可先调用 query({topic:"market", target:"药品"}) 购买后再服用（live({act:"consume", target:"药品"}) 或 live({act:"eat", target:"药品"})），或前往镇卫生院（county-clinic）调用 live({act:"doctor"}) 就医。',
+      });
+    }
+    if (res.ok) {
+      const beforeHealth = agent?.physiology.health;
+      const maxHealth = input.policies.seeDoctor?.maxHealth ?? 100;
+      const evList =
+        res.data !== null && typeof res.data === 'object'
+          ? ((res.data as { readonly events?: readonly { readonly type?: string }[] }).events ?? [])
+          : [];
+      const changedHealth = evList.some((e) => e.type === 'PhysiologyChanged');
+      const round1 = (v: number) => Math.round(v * 10) / 10;
+      const afterHealth =
+        beforeHealth === undefined
+          ? undefined
+          : changedHealth
+            ? Math.min(maxHealth, beforeHealth + 10 * qty)
+            : beforeHealth;
+      const healthDetail =
+        beforeHealth === undefined || afterHealth === undefined
+          ? ''
+          : afterHealth > beforeHealth
+            ? `（健康 ${round1(beforeHealth)} → ${round1(afterHealth)}，+${round1(afterHealth - beforeHealth)}）`
+            : `（健康已达上限 ${round1(afterHealth)}）`;
+      const stillIll = input.state.world.moodByAgent?.[input.actorId]?.illness !== undefined;
+      const effectText = stillIll
+        ? `服用 药品 ×${qty}${healthDetail}。说明：自服非处方药品可补充健康并缓解不适，但不能替代医生诊疗根治当前「正在生病」状态；如需解除病症请前往镇卫生院（county-clinic）调用 live({act:"doctor"})。`
+        : `服用 药品 ×${qty}${healthDetail}（当前未处于生病状态）。`;
+      return wrapResult('live', res, effectText);
+    }
+  }
+  return wrapResult('live', res, `使用 ${target} ×${qty}`);
+}
+
 export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const act = str(input.args, 'act');
   const target = str(input.args, 'target');
@@ -265,7 +320,18 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           hereFood.length > 0 ? { candidates: hereFood } : undefined,
         );
       }
+      if (isMedicineTarget(commodityName)) {
+        return executeConsume(input, call, commodityName, place, quantity, agent);
+      }
       const res = call('world.eat', { commodityName, quantity: quantity ?? 1 });
+      if (
+        !res.ok &&
+        String(res.error ?? '').startsWith('missing satiety recovery') &&
+        (myInv[commodityName] ?? 0) > 0
+      ) {
+        const consumed = executeConsume(input, call, commodityName, place, quantity, agent);
+        if (consumed.ok) return consumed;
+      }
       if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
         const isPlace = Object.values(input.state.world.locations).some(
           (l) => l.name === commodityName || l.locationId === commodityName,
@@ -290,40 +356,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           '例如 live({act:"consume", target:"日用品", quantity:1})。',
         );
       }
-      const venueOrCard = tryCustomVenueOrCardLive(input, 'consume', target, place, quantity);
-      if (venueOrCard !== undefined) return venueOrCard;
-      const qty = quantity ?? 1;
-      const res = call('world.consume', { commodityName: target, quantity: qty });
-      const normalizedTarget = target.trim().toLowerCase();
-      if (res.ok && (target.trim() === '药品' || normalizedTarget === 'medicine')) {
-        const beforeHealth = agent?.physiology.health;
-        const maxHealth = input.policies.seeDoctor?.maxHealth ?? 100;
-        const evList =
-          res.data !== null && typeof res.data === 'object'
-            ? ((res.data as { readonly events?: readonly { readonly type?: string }[] }).events ??
-              [])
-            : [];
-        const changedHealth = evList.some((e) => e.type === 'PhysiologyChanged');
-        const round1 = (v: number) => Math.round(v * 10) / 10;
-        const afterHealth =
-          beforeHealth === undefined
-            ? undefined
-            : changedHealth
-              ? Math.min(maxHealth, beforeHealth + 10 * qty)
-              : beforeHealth;
-        const healthDetail =
-          beforeHealth === undefined || afterHealth === undefined
-            ? ''
-            : afterHealth > beforeHealth
-              ? `（健康 ${round1(beforeHealth)} → ${round1(afterHealth)}，+${round1(afterHealth - beforeHealth)}）`
-              : `（健康已达上限 ${round1(afterHealth)}）`;
-        const stillIll = input.state.world.moodByAgent?.[input.actorId]?.illness !== undefined;
-        const effectText = stillIll
-          ? `服用 药品 ×${qty}${healthDetail}。说明：自服非处方药品可补充健康并缓解不适，但不能替代医生诊疗根治当前「正在生病」状态；如需解除病症请前往镇卫生院（county-clinic）调用 live({act:"doctor"})。`
-          : `服用 药品 ×${qty}${healthDetail}（当前未处于生病状态）。`;
-        return wrapResult('live', res, effectText);
-      }
-      return wrapResult('live', res, `使用 ${target} ×${qty}`);
+      return executeConsume(input, call, target, place, quantity, agent);
     }
     case 'sleep': {
       const numericTarget =

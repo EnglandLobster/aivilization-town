@@ -84,6 +84,9 @@ export type TopMoverEntry = {
   readonly sellerName: string;
   readonly recentSalesCount: number;
   readonly latestUnitPriceYuan: number;
+  readonly availableNow: number;
+  readonly inStock: boolean;
+  readonly status?: 'sold-out';
   readonly offerId?: string;
 };
 
@@ -455,24 +458,28 @@ export function buildSellerReputationIndex(
   // Only expose `offerId` when it points to a currently active offer with live available stock
   // so residents never waste calls on sold-out or replaced offers.
   const allOffersList = Object.values(state.world.residentCommerce?.offers ?? {});
-  const resolveLiveOfferId = (
+  const resolveLiveOfferInfo = (
     sellerKey: string,
     commodity: string,
     preferredOfferId: string | undefined,
-  ): string | undefined => {
+  ): { readonly offerId?: string; readonly availableNow: number } => {
+    const matching = allOffersList.filter((o) => {
+      if (!o.active || o.commodity !== commodity) return false;
+      const key =
+        o.sellerAccount?.kind === 'enterprise' ? `enterprise:${o.sellerAccount.id}` : o.sellerId;
+      return key === sellerKey;
+    });
+    const availableNow = matching.reduce((sum, o) => sum + liveOfferAvailable(state, o), 0);
     if (preferredOfferId !== undefined) {
       const pref = state.world.residentCommerce?.offers[preferredOfferId];
-      if (pref !== undefined && liveOfferAvailable(state, pref) > 0) return pref.id;
+      if (pref !== undefined && liveOfferAvailable(state, pref) > 0) {
+        return { offerId: pref.id, availableNow };
+      }
     }
-    const fallback = allOffersList
-      .filter((o) => {
-        if (!o.active || o.commodity !== commodity) return false;
-        const key =
-          o.sellerAccount?.kind === 'enterprise' ? `enterprise:${o.sellerAccount.id}` : o.sellerId;
-        return key === sellerKey && liveOfferAvailable(state, o) > 0;
-      })
+    const fallback = matching
+      .filter((o) => liveOfferAvailable(state, o) > 0)
       .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
-    return fallback?.id;
+    return fallback === undefined ? { availableNow } : { offerId: fallback.id, availableNow };
   };
   const topMovers: TopMoverEntry[] = [...movers.values()]
     .sort(
@@ -483,13 +490,20 @@ export function buildSellerReputationIndex(
     )
     .slice(0, MAX_TOP_MOVERS)
     .map((m) => {
-      const liveOfferId = resolveLiveOfferId(m.sellerId, m.commodity, m.offerId);
+      const { offerId: liveOfferId, availableNow } = resolveLiveOfferInfo(
+        m.sellerId,
+        m.commodity,
+        m.offerId,
+      );
       return {
         commodity: m.commodity,
         sellerId: m.sellerId,
         sellerName: m.sellerName,
         recentSalesCount: m.count,
         latestUnitPriceYuan: centsToYuan(m.latestUnitPriceCents),
+        availableNow,
+        inStock: availableNow > 0,
+        ...(availableNow <= 0 ? { status: 'sold-out' as const } : {}),
         ...(liveOfferId === undefined ? {} : { offerId: liveOfferId }),
       };
     });

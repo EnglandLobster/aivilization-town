@@ -429,10 +429,9 @@ export function foodOffersHere(input: ExecuteAiNativeInput) {
   if (meLoc === undefined) return [];
   const offers = input.state.world.residentCommerce?.offers ?? {};
   return Object.values(offers)
-    .filter((o) => {
-      if (!o.active || o.placeId !== meLoc) return false;
-      const avail = o.counter === true ? (o.shelf ?? 0) : o.maxQuantity;
-      if (avail <= 0) return false;
+    .map((o) => ({ offer: o, avail: liveOfferAvailable(input.state, o) }))
+    .filter(({ offer: o, avail }) => {
+      if (!o.active || o.placeId !== meLoc || avail <= 0) return false;
       const sat = commoditySatietyRecovery(
         input.state.world,
         input.policies.satietyRecoveryByCommodity,
@@ -441,13 +440,15 @@ export function foodOffersHere(input: ExecuteAiNativeInput) {
       );
       return sat !== undefined && sat > 0;
     })
-    .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))
+    .sort(
+      (a, b) => a.offer.unitPrice - b.offer.unitPrice || a.offer.id.localeCompare(b.offer.id, 'en'),
+    )
     .slice(0, 5)
-    .map((o) => ({
+    .map(({ offer: o, avail }) => ({
       id: o.id,
       name: o.commodity,
       kind: o.counter === true ? 'counter' : 'secondhand',
-      detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${o.counter === true ? (o.shelf ?? 0) : o.maxQuantity} 份`,
+      detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${avail} 份`,
     }));
 }
 
@@ -529,9 +530,9 @@ export function filePathSlug(prefix: string, actorId: string, requestId: string)
   return `${prefix}/${digest([actorId, requestId]).slice(0, 12)}.md`;
 }
 
-/** Read a raw item identifier from `item` (canonical) or `commodity` (common LLM slip). */
+/** Read a raw item identifier from `item` (canonical) or common LLM slips (`offerId`/`commodity`/`target`). */
 export function readTradeItem(args: Readonly<Record<string, unknown>>): string | undefined {
-  return str(args, 'item') ?? str(args, 'commodity');
+  return str(args, 'item') ?? str(args, 'offerId') ?? str(args, 'commodity') ?? str(args, 'target');
 }
 
 /** Build a stable valid enterpriseId slug when `business.found` omits an ID. */

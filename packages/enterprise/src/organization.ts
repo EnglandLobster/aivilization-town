@@ -55,6 +55,29 @@ export function isEnterpriseOwnerOrManager(
   return actorId === String(enterprise.ownerAgentId) || isDelegatedManager(enterprise, actorId);
 }
 
+/**
+ * Resolve an honest human-readable role title for a resident at an enterprise.
+ * Retail/hospitality firms carry `occupationName: '店主'` historically, so hired staff must be
+ * labeled `'店员'` (or `'店长'` when holding delegated management authority, `'股东'` for minority
+ * equity holders) rather than mislabeling non-owners as `'店主'`.
+ */
+export function enterpriseRoleLabel(
+  enterprise: Pick<
+    EnterpriseState,
+    'ownerAgentId' | 'employeeAgentIds' | 'operatingPolicy' | 'ownershipShares'
+  >,
+  actorId: string,
+  rawOccupation: string,
+): string {
+  const trimmed = rawOccupation.trim();
+  if (trimmed !== '店主') return trimmed || '雇员';
+  if (String(enterprise.ownerAgentId) === actorId) return '店主';
+  const share = enterprise.ownershipShares?.[actorId];
+  if (typeof share === 'number' && share > 0) return '股东';
+  if (isDelegatedManager(enterprise, actorId)) return '店长';
+  return '店员';
+}
+
 export type PieceworkBonusQuote = {
   readonly rawBonusCents: number;
   readonly payableBonusCents: number;

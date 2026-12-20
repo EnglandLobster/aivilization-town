@@ -6,6 +6,8 @@
  * (`do {"handle":...}`, `[hxxxxxx]`), `look`, `org`, `town`, `world.build_housing`, or
  * `world.produce`.
  */
+import { enterpriseRoleLabel } from '@aivilization/enterprise';
+import { isAgentOnOutwork } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { residentIdentity } from '../residentIdentity';
 import { readTime, timeText } from '../units/humanUnits';
@@ -131,13 +133,91 @@ export function placeNameOf(state: OpenSocietyState, placeId: string | undefined
   return state.world.locations[placeId]?.name ?? placeId;
 }
 
+function isResidentInTransitNow(state: OpenSocietyState, residentId: string): boolean {
+  const now = state.world.clock.now;
+  const journey = state.world.transitByAgent?.[residentId];
+  if (journey !== undefined && journey.arrivesAt > now) return true;
+  const ride = state.world.publicTransit?.rides[residentId];
+  if (ride !== undefined && ride.departureAt <= now) return true;
+  const intent = state.residents[residentId]?.body?.intent;
+  if (
+    intent !== undefined &&
+    intent.status === 'active' &&
+    (intent.stage === 'leaving' ||
+      intent.stage === 'walking' ||
+      intent.stage === 'waiting-transit' ||
+      intent.stage === 'riding')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isResidentColocatedWith(
+  state: OpenSocietyState,
+  callerId: string,
+  targetId: string,
+): boolean {
+  if (callerId === targetId) return false;
+  const callerLoc = state.world.agents[callerId]?.locationId;
+  const targetLoc = state.world.agents[targetId]?.locationId;
+  if (callerLoc === undefined || callerLoc === null || callerLoc !== targetLoc) return false;
+  if (isResidentInTransitNow(state, callerId) || isResidentInTransitNow(state, targetId)) {
+    return false;
+  }
+  if (isAgentOnOutwork(state.world, callerId) || isAgentOnOutwork(state.world, targetId)) {
+    return false;
+  }
+  return true;
+}
+
+function residentRoleDetail(state: OpenSocietyState, agentId: string): string | undefined {
+  const firms = Object.values(state.world.enterprises)
+    .filter(
+      (e) =>
+        e.status === 'active' &&
+        (String(e.ownerAgentId) === agentId ||
+          e.employeeAgentIds.some((id) => String(id) === agentId)),
+    )
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
+  if (firms.length > 0) {
+    const firm = firms[0]!;
+    const role = enterpriseRoleLabel(firm, agentId, firm.occupationName);
+    return `${firm.name}${role}`;
+  }
+  return state.world.agents[agentId]?.job ?? undefined;
+}
+
+function residentCandidateDetail(
+  state: OpenSocietyState,
+  agent: OpenSocietyState['world']['agents'][string],
+  callerId: string | undefined,
+): string {
+  const placeName = placeNameOf(state, agent.locationId ?? undefined);
+  const placeLabel =
+    callerId !== undefined && isResidentColocatedWith(state, callerId, agent.agentId)
+      ? `同在${placeName}`
+      : placeName;
+  const role = residentRoleDetail(state, agent.agentId);
+  return [placeLabel, role].filter(Boolean).join(' · ');
+}
+
 /** Resolve a resident by exact ID, display name, or unambiguous substring. */
 export function resolveResident(
   state: OpenSocietyState,
   rawRef: string,
-  options?: { readonly excludeDeceased?: boolean; readonly manifest?: OpenSocietyManifest },
+  options?: {
+    readonly excludeDeceased?: boolean;
+    readonly manifest?: OpenSocietyManifest;
+    readonly preferColocatedFor?: string;
+  },
 ):
-  | { readonly ok: true; readonly id: string; readonly name: string }
+  | {
+      readonly ok: true;
+      readonly id: string;
+      readonly name: string;
+      readonly disambiguatedColocated?: boolean;
+    }
   | { readonly ok: false; readonly err: AiToolErr } {
   const ref = rawRef.trim();
   if (ref === '') {
@@ -152,6 +232,7 @@ export function resolveResident(
   }
   const normalized = ref.startsWith('agent:') ? ref.slice('agent:'.length) : ref;
   const agents = state.world.agents;
+  const callerId = options?.preferColocatedFor;
   const alive = (id: string) =>
     options?.excludeDeceased !== true || state.residents[id]?.deceased === undefined;
 
@@ -174,6 +255,17 @@ export function resolveResident(
     };
   }
   if (exact.length > 1) {
+    if (callerId !== undefined) {
+      const colocated = exact.filter((a) => isResidentColocatedWith(state, callerId, a.agentId));
+      if (colocated.length === 1) {
+        return {
+          ok: true,
+          id: colocated[0]!.agentId,
+          name: residentNameOf(state, colocated[0]!.agentId, options?.manifest),
+          disambiguatedColocated: true,
+        };
+      }
+    }
     return {
       ok: false,
       err: aiErr(
@@ -185,9 +277,7 @@ export function resolveResident(
             id: a.agentId,
             name: residentNameOf(state, a.agentId, options?.manifest),
             kind: 'resident',
-            detail: [placeNameOf(state, a.locationId ?? undefined), a.job ?? undefined]
-              .filter(Boolean)
-              .join(' · '),
+            detail: residentCandidateDetail(state, a, callerId),
           })),
         },
       ),
@@ -208,6 +298,17 @@ export function resolveResident(
       name: residentNameOf(state, partial[0]!.agentId, options?.manifest),
     };
   }
+  if (partial.length > 1 && callerId !== undefined) {
+    const colocated = partial.filter((a) => isResidentColocatedWith(state, callerId, a.agentId));
+    if (colocated.length === 1) {
+      return {
+        ok: true,
+        id: colocated[0]!.agentId,
+        name: residentNameOf(state, colocated[0]!.agentId, options?.manifest),
+        disambiguatedColocated: true,
+      };
+    }
+  }
   return {
     ok: false,
     err: aiErr(
@@ -222,7 +323,7 @@ export function resolveResident(
               id: a.agentId,
               name: residentNameOf(state, a.agentId, options?.manifest),
               kind: 'resident',
-              detail: placeNameOf(state, a.locationId ?? undefined),
+              detail: residentCandidateDetail(state, a, callerId),
             })),
           }
         : undefined,

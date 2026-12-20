@@ -348,20 +348,43 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const candidates = inStockHere;
 
       if (candidates.length === 0) {
-        const altCandidates = inStockElsewhere.slice(0, 8).map((o) => ({
+        const exactOffer = offers[item];
+        const fallbackQuery =
+          exactOffer !== undefined && exactOffer.commodity !== item ? exactOffer.commodity : item;
+        const altPool =
+          inStockElsewhere.length > 0
+            ? inStockElsewhere
+            : exactOffer !== undefined
+              ? Object.values(offers)
+                  .filter(
+                    (o) =>
+                      o.active &&
+                      o.id !== exactOffer.id &&
+                      o.commodity === exactOffer.commodity &&
+                      availableOf(o) > 0,
+                  )
+                  .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))
+              : [];
+        const altCandidates = altPool.slice(0, 8).map((o) => ({
           id: o.id,
           name: `${o.commodity} @ ${placeNameOf(input.state, o.placeId)}`,
           kind: o.counter === true ? 'counter' : 'secondhand',
-          detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${availableOf(o)} 份`,
+          detail: `${centsToYuan(o.unitPrice)} 元/份 · 剩 ${availableOf(o)} 份${o.counter === true || o.deliveryMode === 'in-person' ? ` · 需到 ${o.placeId}` : ''}`,
         }));
         const whereText =
           place === undefined ? '当前市场' : `${placeNameOf(input.state, placeIdFilter)}`;
+        const message =
+          exactOffer !== undefined
+            ? exactOffer.active
+              ? `挂单「${item}」（${exactOffer.commodity} @ ${placeNameOf(input.state, exactOffer.placeId)}）当前已售罄（实时可买库存 0），无法购买。`
+              : `挂单「${item}」（${exactOffer.commodity} @ ${placeNameOf(input.state, exactOffer.placeId)}）已下架或关闭，无法购买。`
+            : `${whereText}没有找到「${item}」的现货在售挂单或柜台。`;
         return aiErr(
           'offer-not-found',
-          `${whereText}没有找到「${item}」的现货在售挂单或柜台。`,
+          message,
           altCandidates.length > 0
-            ? `其他地点有现货，可参考下方 candidates（或先 go 过去再用 trade({act:"buy", item:"${altCandidates[0]!.id}", quantity:${quantity}})）；也可调用 query({topic:"market", target:"${item}"})。`
-            : `调用 query({topic:"market", target:"${item}"}) 查看全渠道报价（含网购与外地口岸），或用 trade({act:"import", item:"${item}", quantity:${quantity}}) 从口岸补货。`,
+            ? `其他地点有现货，可参考下方 candidates（或先 go 到对应地点再用 trade({act:"buy", item:"${altCandidates[0]!.id}", quantity:${quantity}})）；也可调用 query({topic:"market", target:"${fallbackQuery}"})。`
+            : `调用 query({topic:"market", target:"${fallbackQuery}"}) 查看全渠道报价（含网购与外地口岸），或用 trade({act:"import", item:"${fallbackQuery}", quantity:${quantity}}) 从口岸补货。`,
           altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
         );
       }
@@ -407,6 +430,9 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           `购买 ${best.commodity}`,
         );
         if (transitErr !== undefined) return transitErr;
+        return enrichRefusal('trade', res.error ?? 'counter-buyer-must-be-at', res.data, {
+          nextHint: `该商品需到店购买，请先调用 go({to:"${best.placeId}"}) 到 ${placeNameOf(input.state, best.placeId)} 后再执行 trade({act:"buy", item:"${best.id}", quantity:${quantity}})。`,
+        });
       }
       const orderStatus =
         res.ok && res.data !== null && typeof res.data === 'object'

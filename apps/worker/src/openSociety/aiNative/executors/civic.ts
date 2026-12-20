@@ -1,9 +1,26 @@
 /**
  * Executors for `ai.property` (including Circuit B turnkey build hook), `ai.bank`, and `ai.gov`.
  */
-import { readW4BankingState } from '@aivilization/world';
+import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
+import {
+  industryUseSpaceConfigOf,
+  landAuctionSettings,
+  nominalConstructionMaterials,
+  propertyRegistryOf,
+  readW4BankingState,
+  w3PropertyStateOf,
+} from '@aivilization/world';
+import { localLowestCounterPriceCents, outsideAskCents } from '../../affordances/sourcing';
 import { freshId } from '../../mechanicalArguments';
-import { aiErr, yuanToCents, type AiToolResult } from '../selfHeal';
+import {
+  aiErr,
+  centsToYuan,
+  enrichRefusal,
+  residentNameOf,
+  yuanToCents,
+  type AiCandidate,
+  type AiToolResult,
+} from '../selfHeal';
 import {
   featureCall,
   num,
@@ -12,6 +29,150 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
+
+const OFFICE_ALIASES: Readonly<Record<string, string>> = {
+  mayor: 'mayor',
+  镇长: 'mayor',
+  市长: 'mayor',
+  县长: 'mayor',
+  judge: 'judge',
+  法官: 'judge',
+  审判长: 'judge',
+  裁判: 'judge',
+};
+
+const OFFICE_LABELS: Readonly<Record<string, string>> = {
+  mayor: '镇长',
+  judge: '法官',
+};
+
+function resolveOfficeId(
+  seats: Readonly<Record<string, unknown>>,
+  raw: string | undefined,
+): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+  if (Object.hasOwn(seats, trimmed)) return trimmed;
+  const lower = trimmed.toLowerCase();
+  const exactInsensitive = Object.keys(seats).find((k) => k.toLowerCase() === lower);
+  if (exactInsensitive !== undefined) return exactInsensitive;
+  const mapped = OFFICE_ALIASES[trimmed] ?? OFFICE_ALIASES[lower];
+  if (mapped !== undefined && Object.hasOwn(seats, mapped)) return mapped;
+  return undefined;
+}
+
+function estimateBuildYuan(input: ExecuteAiNativeInput, areaSqm: number, specId?: string) {
+  const law = input.manifest.townDefinition?.w2?.builtStock;
+  if (law === undefined) return undefined;
+  const spec =
+    (specId === undefined ? undefined : law.specs.find((s) => s.specId === specId)) ?? law.specs[0];
+  if (spec === undefined) return undefined;
+  const useSpace = industryUseSpaceConfigOf(input.manifest.townDefinition?.industry);
+  const materials = nominalConstructionMaterials({
+    spec,
+    floorAreaSqm: areaSqm,
+    ...(useSpace === undefined ? {} : { useSpace }),
+  });
+  const ctx = {
+    state: input.state,
+    manifest: input.manifest,
+    policies: input.policies,
+    actorId: input.actorId,
+  };
+  let localCents = 0;
+  let outsideCents = 0;
+  let hasLocal = true;
+  let hasOutside = true;
+  for (const [good, qty] of Object.entries(materials)) {
+    if (qty <= 0) continue;
+    const local = localLowestCounterPriceCents(ctx, good);
+    if (local === undefined) hasLocal = false;
+    else localCents += qty * local;
+    const outside = outsideAskCents(ctx, good);
+    if (outside === undefined) hasOutside = false;
+    else outsideCents += qty * outside;
+  }
+  const best = hasLocal ? localCents : hasOutside ? outsideCents : undefined;
+  return best === undefined ? undefined : Math.ceil(best / 100);
+}
+
+function availableParcelCandidates(input: ExecuteAiNativeInput, useFilter?: string): AiCandidate[] {
+  const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+  if (landTerms === undefined) return [];
+  const granted = w3PropertyStateOf(input.state.world).landGrants ?? {};
+  const auctionCfg = landAuctionSettings(landTerms);
+  const now = input.state.world.clock.now;
+  return (landTerms.parcels ?? [])
+    .filter((entry) => granted[entry.parcelId] === undefined)
+    .filter((entry) => landTerms.methods.includes(entry.method))
+    .filter((entry) => useFilter === undefined || entry.use === useFilter)
+    .map((entry) => {
+      const askCents =
+        entry.method === 'judicial-auction'
+          ? landAuctionAsk(entry, auctionCfg, now)
+          : entry.floorPrice;
+      return {
+        id: entry.parcelId,
+        name: `${entry.parcelId}（${entry.areaSqm}㎡ · ${entry.use}）`,
+        kind: 'parcel',
+        detail: `${entry.method} · ${centsToYuan(askCents)} 元${entry.districtId === undefined ? '' : ` · ${entry.districtId}`}`,
+      };
+    });
+}
+
+function heldParcelCandidates(input: ExecuteAiNativeInput): AiCandidate[] {
+  const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+  const permitTerms = input.manifest.townDefinition?.w3?.permits;
+  const registry = propertyRegistryOf(input.state.world);
+  const seen = new Set<string>();
+  const all = [
+    ...(landTerms?.parcels ?? []).map((p) => ({
+      parcelId: p.parcelId,
+      areaSqm: p.areaSqm,
+      use: p.use,
+      districtId: p.districtId,
+    })),
+    ...(input.manifest.townDefinition?.w1?.land.parcels ?? []).map((p) => ({
+      parcelId: p.parcelId,
+      areaSqm: p.areaSqm,
+      use: permitTerms?.defaultUse ?? 'residential',
+      districtId: undefined,
+    })),
+  ];
+  const out: AiCandidate[] = [];
+  for (const entry of all) {
+    if (seen.has(entry.parcelId)) continue;
+    if (parcelRightHolder(registry, entry.parcelId, 'use-right') !== input.actorId) continue;
+    seen.add(entry.parcelId);
+    out.push({
+      id: entry.parcelId,
+      name: `${entry.parcelId}（${entry.areaSqm}㎡ · ${entry.use}）`,
+      kind: 'parcel',
+      detail: `本人持使用权${entry.districtId === undefined ? '' : ` · ${entry.districtId}`}`,
+    });
+  }
+  return out;
+}
+
+function resolveParcelId(
+  rawParcelId: string,
+  candidates: readonly { readonly parcelId: string; readonly districtId?: string }[],
+):
+  | { readonly ok: true; readonly parcelId: string }
+  | { readonly ok: false; readonly matches: readonly string[] } {
+  const exact = candidates.find((c) => c.parcelId === rawParcelId);
+  if (exact !== undefined) return { ok: true, parcelId: exact.parcelId };
+  const lower = rawParcelId.toLowerCase();
+  const partial = candidates.filter(
+    (c) =>
+      c.parcelId.toLowerCase().includes(lower) ||
+      (c.districtId !== undefined && c.districtId.toLowerCase().includes(lower)),
+  );
+  const uniqueIds = [...new Set(partial.map((c) => c.parcelId))];
+  if (uniqueIds.length === 1) return { ok: true, parcelId: uniqueIds[0]! };
+  return { ok: false, matches: uniqueIds };
+}
 
 export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const act = str(input.args, 'act');
@@ -31,19 +192,29 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
 
   switch (act) {
     case 'build': {
+      const held = heldParcelCandidates(input);
       if (parcelId === undefined) {
         return aiErr(
           'missing-parcel',
           '开工建房必须提供 parcelId。',
-          '先调用 query({topic:"property"}) 查看已获许可的地块 ID，再调用 property({act:"build", parcelId:"<id>", areaSqm:40, maxBudgetYuan:50000})。',
+          held.length > 0
+            ? `请从下方 candidates 选择你名下的地块调用 property({act:"build", parcelId:"${held[0]!.id}", areaSqm:${areaSqm ?? 40}, maxBudgetYuan:50000})。`
+            : '你名下暂无可用地块；先调用 query({topic:"property"}) 查看可申请公地并用 property({act:"land_grant", parcelId:"<id>"}) 拿地。',
+          held.length > 0 ? { candidates: held } : undefined,
         );
       }
+      const permitTerms = input.manifest.townDefinition?.w3?.permits;
+      const minArea =
+        (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40;
+      const requestedArea = areaSqm ?? minArea;
       const maxBudgetCents = yuanToCents(maxBudgetYuan);
       if (maxBudgetCents === undefined) {
+        const estYuan = estimateBuildYuan(input, requestedArea, spec);
+        const suggestedBudget = estYuan ?? 50000;
         return aiErr(
           'missing-budget',
           '包工包料建房必须提供大于 0 的 maxBudgetYuan 预算上限（元）。',
-          `例如 property({act:"build", parcelId:"${parcelId}", areaSqm:${areaSqm ?? 40}, spec:"${spec ?? 'old-brick'}", maxBudgetYuan:50000})。`,
+          `例如 property({act:"build", parcelId:"${parcelId}", areaSqm:${requestedArea}, spec:"${spec ?? 'old-brick'}", maxBudgetYuan:${suggestedBudget}})${estYuan === undefined ? '' : `（当前 ${requestedArea}㎡ 估算建材成本约 ${estYuan} 元）`}。`,
         );
       }
       if (input.hooks?.onTurnkeyBuild !== undefined) {
@@ -61,29 +232,96 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'turnkey-build-unavailable',
         '当前运行时未接入包工包料建房处理器。',
-        `可先调用 property({act:"permit_apply", parcelId:"${parcelId}", areaSqm:${areaSqm ?? 40}}) 准备开发许可。`,
+        `可先调用 property({act:"permit_apply", parcelId:"${parcelId}", areaSqm:${requestedArea}}) 准备开发许可。`,
       );
     }
     case 'build_complete':
       return wrapResult('property', featureCall(call, 'build.complete', { processId: parcelId }));
-    case 'land_grant':
+    case 'land_grant': {
+      const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+      const openParcels = availableParcelCandidates(input, use);
+      if (parcelId === undefined) {
+        return aiErr(
+          'missing-parcel',
+          '申请批地需要指定地块编号 parcelId。',
+          openParcels.length > 0
+            ? `请从下方 candidates 选择可用地块并重试，例如 property({act:"land_grant", parcelId:"${openParcels[0]!.id}"})。`
+            : '当前镇上没有可申请的空闲公地，请调用 query({topic:"property"}) 查看详情。',
+          openParcels.length > 0 ? { candidates: openParcels } : undefined,
+        );
+      }
+      const allGrantable = landTerms?.parcels ?? [];
+      const resolved = resolveParcelId(
+        parcelId,
+        allGrantable.map((p) => ({
+          parcelId: p.parcelId,
+          ...(p.districtId === undefined ? {} : { districtId: p.districtId }),
+        })),
+      );
+      if (!resolved.ok) {
+        return aiErr(
+          resolved.matches.length > 1 ? 'ambiguous-parcel' : 'land-grant:unknown-parcel',
+          resolved.matches.length > 1
+            ? `「${parcelId}」匹配到多个地块，请改传唯一 parcelId。`
+            : `找不到名为「${parcelId}」的可申请公地。`,
+          openParcels.length > 0
+            ? `请从下方 candidates 选择真实 parcelId 调用 property({act:"land_grant", parcelId:"${openParcels[0]!.id}"})。`
+            : '请先调用 query({topic:"property"}) 查看可申请公地。',
+          openParcels.length > 0 ? { candidates: openParcels } : undefined,
+        );
+      }
+      const parcel = allGrantable.find((p) => p.parcelId === resolved.parcelId);
+      const autoOfferYuan =
+        parcel === undefined || landTerms === undefined
+          ? undefined
+          : parcel.method === 'judicial-auction'
+            ? centsToYuan(
+                landAuctionAsk(parcel, landAuctionSettings(landTerms), input.state.world.clock.now),
+              )
+            : centsToYuan(parcel.floorPrice);
+      const offerYuan = maxBudgetYuan ?? autoOfferYuan;
+      const grantRes = featureCall(call, 'land.grant', {
+        parcelId: resolved.parcelId,
+        ...(offerYuan === undefined ? {} : { offer: offerYuan }),
+        ...(parcel?.method === 'homestead-allocation' ? { homestead: true } : {}),
+        ...(to === undefined ? {} : { granteeId: to }),
+      });
       return wrapResult(
         'property',
-        featureCall(call, 'land.grant', {
-          parcelId,
-          ...(maxBudgetYuan === undefined ? {} : { offer: maxBudgetYuan }),
-          ...(to === undefined ? {} : { granteeId: to }),
-        }),
+        grantRes,
+        `申请批地 ${resolved.parcelId}${offerYuan === undefined ? '' : `（报价 ${offerYuan} 元）`}`,
       );
-    case 'permit_apply':
+    }
+    case 'permit_apply': {
+      const permitTerms = input.manifest.townDefinition?.w3?.permits;
+      const held = heldParcelCandidates(input);
+      if (parcelId === undefined) {
+        return aiErr(
+          'missing-parcel',
+          '申请开发许可需要指定你名下地块的 parcelId。',
+          held.length > 0
+            ? `请从下方 candidates 选择你的地块，例如 property({act:"permit_apply", parcelId:"${held[0]!.id}", areaSqm:${areaSqm ?? 40}})。`
+            : '你名下暂无地块；请先调用 query({topic:"property"}) 并通过 property({act:"land_grant", ...}) 获取地块。',
+          held.length > 0 ? { candidates: held } : undefined,
+        );
+      }
+      const minArea =
+        (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40;
+      const floorAreaSqm = areaSqm ?? minArea;
+      const maxHeightM =
+        (permitTerms as { readonly maxHeightM?: number } | undefined)?.maxHeightM ?? 6;
+      const heightM = Math.min(3, maxHeightM);
       return wrapResult(
         'property',
         featureCall(call, 'permit.apply', {
           parcelId,
           ...(use === undefined ? {} : { use }),
-          ...(areaSqm === undefined ? {} : { floorAreaSqm: areaSqm }),
+          floorAreaSqm,
+          heightM,
         }),
+        `申请地块 ${parcelId} 开发许可（${floorAreaSqm}㎡）`,
       );
+    }
     case 'permit_decide':
       return wrapResult(
         'property',
@@ -127,8 +365,62 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           rentPerPeriod: maxBudgetYuan,
         }),
       );
-    case 'upgrade_home':
-      return wrapResult('property', call('world.upgrade_home', {}));
+    case 'upgrade_home': {
+      const me = input.state.world.agents[input.actorId];
+      const currentTier = me?.residentialTier ?? 1;
+      const upgradePolicy = input.policies.residentialTierUpgrade;
+      const maxTier =
+        upgradePolicy?.maxResidentialTier ??
+        (upgradePolicy !== undefined && upgradePolicy.costs.length > 0
+          ? Math.max(...upgradePolicy.costs.map((entry) => entry.targetResidentialTier))
+          : undefined);
+      const rawExplicit =
+        str(input.args, 'value') ?? str(input.args, 'target') ?? str(input.args, 'spec');
+      const explicitNum =
+        num(input.args, 'value') ??
+        num(input.args, 'target') ??
+        (rawExplicit !== undefined && /^\d+$/u.test(rawExplicit)
+          ? Number.parseInt(rawExplicit, 10)
+          : undefined);
+      if (explicitNum === undefined && maxTier !== undefined && currentTier >= maxTier) {
+        return aiErr(
+          'already-max-residential-tier',
+          `你当前已处于最高居住档位（${currentTier} 级），无需继续升级。`,
+          '可调用 query({topic:"property"}) 查看名下房产与可开发地块。',
+          { current: { residentialTier: currentTier, maxResidentialTier: maxTier } },
+        );
+      }
+      const targetResidentialTier =
+        explicitNum !== undefined && Number.isSafeInteger(explicitNum) && explicitNum >= 1
+          ? explicitNum
+          : currentTier + 1;
+      const upgradeRes = call('world.upgrade_home', { targetResidentialTier });
+      if (!upgradeRes.ok) {
+        const nextCost = upgradePolicy?.costs.find(
+          (entry) => entry.targetResidentialTier === targetResidentialTier,
+        );
+        const reqSummary =
+          nextCost === undefined
+            ? undefined
+            : `升至 ${targetResidentialTier} 级需要：费用 ${centsToYuan(nextCost.currencyCost ?? 0)} 元 · 学历分≥${nextCost.minEducationScore ?? 0}${
+                Object.keys(nextCost.inventoryCosts ?? {}).length === 0
+                  ? ''
+                  : ` · 物品 ${Object.entries(nextCost.inventoryCosts ?? {})
+                      .map(([k, v]) => `${k}×${v}`)
+                      .join('、')}`
+              }`;
+        return enrichRefusal('property', upgradeRes.error ?? 'upgrade-refused', upgradeRes.data, {
+          ...(reqSummary === undefined
+            ? {}
+            : { nextHint: `${reqSummary}。调用 query({topic:"property"}) 可查看完整升级条件。` }),
+        });
+      }
+      return wrapResult(
+        'property',
+        upgradeRes,
+        `居住档位由 ${currentTier} 级升至 ${targetResidentialTier} 级`,
+      );
+    }
     default:
       return aiErr(
         'invalid-property-act',
@@ -349,54 +641,230 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     );
   }
 
+  const gov = input.state.world.publicGovernance;
+  const seats = gov?.authority.offices?.seats ?? {};
+  const proposals = gov?.authority.proposals ?? {};
+
+  const resolveCandidatesFor = (rawRef: string | undefined, officeFilter?: string) => {
+    if (rawRef === undefined) return [];
+    const cleaned = rawRef.startsWith('agent:')
+      ? rawRef.slice('agent:'.length).trim()
+      : rawRef.trim();
+    if (cleaned === '') return [];
+    const entries: {
+      readonly officeId: string;
+      readonly candidateId: string;
+      readonly candidateName: string;
+      readonly statement: string;
+    }[] = [];
+    for (const [seatId, seat] of Object.entries(seats)) {
+      if (officeFilter !== undefined && seatId !== officeFilter) continue;
+      for (const cand of Object.values(seat.candidates ?? {})) {
+        entries.push({
+          officeId: seatId,
+          candidateId: cand.residentId,
+          candidateName: residentNameOf(input.state, cand.residentId, input.manifest),
+          statement: cand.statement,
+        });
+      }
+    }
+    const exactId = entries.filter((e) => e.candidateId === cleaned);
+    if (exactId.length > 0) return exactId;
+    const exactName = entries.filter((e) => e.candidateName === cleaned);
+    if (exactName.length > 0) return exactName;
+    const lower = cleaned.toLowerCase();
+    return entries.filter(
+      (e) => e.candidateName.includes(cleaned) || e.candidateId.toLowerCase().includes(lower),
+    );
+  };
+
+  const seatCandidateList = (officeId: string): AiCandidate[] => {
+    const seat = seats[officeId];
+    if (seat === undefined) return [];
+    return Object.values(seat.candidates ?? {})
+      .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))
+      .map((cand) => ({
+        id: cand.residentId,
+        name: residentNameOf(input.state, cand.residentId, input.manifest),
+        kind: 'candidate',
+        detail: `参选 ${OFFICE_LABELS[officeId] ?? officeId}（${officeId}） · 宣言：${cand.statement}`,
+      }));
+  };
+
+  const allBallotTargets = (): AiCandidate[] => {
+    const out: AiCandidate[] = [];
+    for (const prop of Object.values(proposals)) {
+      if (prop.status === 'voting') {
+        out.push({
+          id: prop.id,
+          name: prop.text.slice(0, 40),
+          kind: 'proposal',
+          detail: '表决中提案',
+        });
+      }
+    }
+    for (const [seatId, seat] of Object.entries(seats)) {
+      for (const cand of Object.values(seat.candidates ?? {})) {
+        out.push({
+          id: cand.residentId,
+          name: residentNameOf(input.state, cand.residentId, input.manifest),
+          kind: 'candidate',
+          detail: `参选 ${OFFICE_LABELS[seatId] ?? seatId}（${seatId}）`,
+        });
+      }
+    }
+    return out;
+  };
+
   switch (act) {
-    case 'stand':
+    case 'stand': {
+      const seatKeys = Object.keys(seats);
+      const officeId =
+        resolveOfficeId(seats, target) ??
+        (target === undefined && seatKeys.length === 1 ? seatKeys[0] : target);
+      if (officeId === undefined) {
+        return aiErr(
+          'missing-office',
+          '参选需要指定公职 target（如 mayor / judge / 镇长 / 法官）。',
+          '请从下方 candidates 选择公职 ID 后重试。',
+          seatKeys.length > 0
+            ? {
+                candidates: seatKeys.map((id) => ({
+                  id,
+                  name: OFFICE_LABELS[id] ?? id,
+                  kind: 'office',
+                })),
+              }
+            : undefined,
+        );
+      }
+      const label = OFFICE_LABELS[officeId] ?? officeId;
+      const statement = text !== undefined && text.trim() !== '' ? text.trim() : `申请参选${label}`;
       return wrapResult(
         'gov',
-        call('governance.stand', {
-          ...(target === undefined ? {} : { office: target }),
-          ...(text === undefined ? {} : { statement: text }),
-        }),
+        call('governance.stand', { office: officeId, statement }),
+        `报名参选 ${label}（${officeId}）`,
       );
-    case 'withdraw_candidacy':
+    }
+    case 'withdraw_candidacy': {
+      const officeId = resolveOfficeId(seats, target) ?? target;
       return wrapResult(
         'gov',
         call('governance.withdraw-candidacy', {
-          ...(target === undefined ? {} : { office: target }),
+          ...(officeId === undefined ? {} : { office: officeId }),
         }),
+        officeId === undefined ? '退出参选' : `退出参选 ${OFFICE_LABELS[officeId] ?? officeId}`,
       );
+    }
     case 'elect':
-      return wrapResult(
-        'gov',
-        call('governance.elect', {
-          ...(target === undefined ? {} : { candidate: target }),
-          ...(value === undefined ? {} : { office: value }),
-        }),
-      );
     case 'vote': {
-      if (target === undefined) {
+      if (target === undefined && value === undefined) {
+        const targets = allBallotTargets();
         return aiErr(
-          'missing-proposal-id',
-          '投票需要指定提案 ID（target）。',
-          '先调用 query({topic:"gov"}) 查看当前提案 ID。',
+          'missing-vote-target',
+          '投票需要指定提案 ID，或公职/候选人。',
+          '先调用 query({topic:"gov"}) 查看当前投票中提案与各公职候选人名单。',
+          targets.length > 0 ? { candidates: targets } : undefined,
         );
       }
-      const proposal = input.state.world.publicGovernance?.authority.proposals[target];
-      if (proposal === undefined) {
-        return aiErr(
-          'public-proposal-not-found',
-          `找不到提案「${target}」。`,
-          '请先调用 query({topic:"gov"}) 查看当前有效提案 ID。',
+      // 1. Exact proposal ID -> route to governance.vote with expectedRevision.
+      const proposal = target === undefined ? undefined : proposals[target];
+      if (proposal !== undefined) {
+        const normalizedVal = value?.trim().toLowerCase();
+        const choice =
+          normalizedVal === 'no' || normalizedVal === 'false' || value === '反对'
+            ? 'no'
+            : normalizedVal === 'abstain' || value === '弃权'
+              ? 'abstain'
+              : 'yes';
+        return wrapResult(
+          'gov',
+          call('governance.vote', {
+            id: proposal.id,
+            expectedRevision: proposal.revision,
+            choice,
+          }),
+          `已对提案 ${proposal.id} 投出 ${choice}`,
         );
       }
-      return wrapResult(
-        'gov',
-        call('governance.vote', {
-          id: proposal.id,
-          expectedRevision: proposal.revision,
-          choice:
-            value === 'no' || value === 'false' ? 'no' : value === 'abstain' ? 'abstain' : 'yes',
-        }),
+      // 2. Election routing by real entity type (handles both target/value orders & Chinese aliases).
+      const targetOffice = resolveOfficeId(seats, target);
+      const valueOffice = resolveOfficeId(seats, value);
+      const isVoteWord = (s: string | undefined): boolean =>
+        s === undefined ||
+        ['yes', 'no', 'abstain', 'true', 'false', '支持', '赞成', '反对', '弃权', '同意'].includes(
+          s.trim().toLowerCase(),
+        );
+
+      let officeId: string | undefined;
+      let candidateMatches: ReturnType<typeof resolveCandidatesFor> = [];
+      if (targetOffice !== undefined && valueOffice === undefined) {
+        officeId = targetOffice;
+        if (value !== undefined && !isVoteWord(value)) {
+          candidateMatches = resolveCandidatesFor(value, officeId);
+        }
+      } else if (valueOffice !== undefined && targetOffice === undefined) {
+        officeId = valueOffice;
+        if (target !== undefined && !isVoteWord(target)) {
+          candidateMatches = resolveCandidatesFor(target, officeId);
+        }
+      } else if (targetOffice !== undefined && valueOffice !== undefined) {
+        officeId = targetOffice;
+      } else {
+        candidateMatches = resolveCandidatesFor(target);
+        if (candidateMatches.length === 0 && value !== undefined && !isVoteWord(value)) {
+          candidateMatches = resolveCandidatesFor(value);
+        }
+      }
+
+      if (candidateMatches.length === 1) {
+        const chosen = candidateMatches[0]!;
+        return wrapResult(
+          'gov',
+          call('governance.elect', {
+            office: chosen.officeId,
+            candidate: chosen.candidateId,
+          }),
+          `已为 ${OFFICE_LABELS[chosen.officeId] ?? chosen.officeId}（${chosen.officeId}）投票给 ${chosen.candidateName}（${chosen.candidateId}）`,
+        );
+      }
+      if (candidateMatches.length > 1) {
+        return aiErr(
+          'ambiguous-candidate',
+          '匹配到多个参选公职或候选人，请明确指定公职与唯一候选人 ID。',
+          `例如 gov({act:"elect", target:"${candidateMatches[0]!.officeId}", value:"${candidateMatches[0]!.candidateId}"})。`,
+          {
+            candidates: candidateMatches.map((m) => ({
+              id: m.candidateId,
+              name: m.candidateName,
+              kind: 'candidate',
+              detail: `参选 ${OFFICE_LABELS[m.officeId] ?? m.officeId}（${m.officeId}）`,
+            })),
+          },
+        );
+      }
+      if (officeId !== undefined) {
+        const cands = seatCandidateList(officeId);
+        const label = OFFICE_LABELS[officeId] ?? officeId;
+        return aiErr(
+          'candidate-required',
+          cands.length > 0
+            ? `投票选${label}（${officeId}）需要明确指明候选人 ID，系统不会替你选人。`
+            : `目前还没有居民报名参选${label}（${officeId}）。`,
+          cands.length > 0
+            ? `请从下方 candidates 中选择候选人，例如 gov({act:"elect", target:"${officeId}", value:"${cands[0]!.id}"})。`
+            : `如想参选，请调用 gov({act:"stand", target:"${officeId}", text:"申请参选${label}"})。`,
+          cands.length > 0 ? { candidates: cands } : undefined,
+        );
+      }
+      const targets = allBallotTargets();
+      return aiErr(
+        'public-proposal-not-found',
+        `找不到提案或当前在选候选人「${target ?? value ?? ''}」。`,
+        targets.length > 0
+          ? '请先核对下方当前有效提案或候选人名单后再投票（query({topic:"gov"})）。'
+          : '请先调用 query({topic:"gov"}) 查看当前有效提案 ID 与各公职候选人。',
+        targets.length > 0 ? { candidates: targets } : undefined,
       );
     }
     case 'propose':

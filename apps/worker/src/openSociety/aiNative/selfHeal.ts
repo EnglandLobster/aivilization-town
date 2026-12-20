@@ -491,6 +491,20 @@ function defaultNextForTool(tool: string, reason: string): string {
   if (reason.startsWith('shipped-order-requires-parcel')) {
     return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 trade({act:"order_deliver", item:"<orderId>"}) 由引擎自动发包裹。';
   }
+  if (reason.includes('participants-must-be-idle-and-colocated')) {
+    return '当面交割要求买卖双方处于同一地点且都保持空闲；请先调用 query({topic:"market", scope:"mine"}) 查看对方当前位置，再 go 过去碰头后重试 trade({act:"order_deliver", item:"<orderId>"})。';
+  }
+  if (reason.startsWith('trade:')) {
+    if (reason === 'trade:offer-unknown') {
+      return '找不到该跨镇挂单 ID（可能尚未同步到本镇或已撤单/成交）；先调用 query({topic:"market"}) 查看当前可见的跨镇挂单 offerId。';
+    }
+    if (reason === 'trade:escrow-insufficient') {
+      return '可用余额不足以支付货款加跨镇运费总价；先调用 query({topic:"bank", scope:"mine"}) 或 query({topic:"market"}) 核对 landed price。';
+    }
+    if (reason === 'trade:stock-short') {
+      return '自身或所属企业库存不足，无法挂出该数量的跨镇卖单。';
+    }
+  }
   if (reason.includes('seller-paid-required')) {
     return '该订单为未付款草稿单（买家尚未付款托管），无法发货；无需再试，可调用 trade({act:"order_refund", item:"<orderId>"}) 关闭释放。';
   }
@@ -556,6 +570,27 @@ function humanizeReason(reason: string): string {
     'no-active-intent': '当前没有进行中的移动或劳作意图，无需停止。',
     'insufficient-stock': '卖家当前可用库存不足，无法完成本次购买。',
     'cannot-buy-own-offer': '不能购买自己名下或所属企业的挂单。',
+    'participants-must-be-idle-and-colocated': '当面交割需要买卖双方在同一地点且都处于空闲状态。',
+    'trade:offer-unknown': '找不到对应的跨镇挂单（可能尚未同步到本镇或已下架）。',
+    'trade:offer-taken': '该跨镇挂单已被其他买家买走。',
+    'trade:offer-withdrawn': '该跨镇挂单已被卖家撤回。',
+    'trade:offer-expired': '该跨镇挂单已过期。',
+    'trade:escrow-insufficient': '余额不足以支付跨镇货款与运费落地总价。',
+    'trade:stock-short': '当前可用库存不足以挂出该数量的跨镇卖单。',
+    'trade:commodity-unweighable': '该商品未配置单位重量，无法走跨镇货运。',
+    'trade:over-capacity': '跨镇线路今日剩余运力不足。',
+    'trade:route-unknown': '当前未配置通往目标镇的跨镇贸易线路。',
+    'trade:not-authorized': '你无权以该账户进行跨镇贸易。',
+    'already-max-residential-tier': '已处于最高居住档位，无需继续升级。',
+    'land-grant:unknown-parcel':
+      '找不到该公地编号，请先在 query({topic:"property"}) 中查看可申请地块。',
+    'land-grant:already-granted': '该地块已被批出，请选择其他可申请地块。',
+    'land-grant:grantee-cannot-pay': '可用余额不足以支付该地块批地费用。',
+    'public-office-already-standing': '你已在参选该公职，无需重复报名。',
+    'public-office-not-standing': '你当前未参选该公职。',
+    'public-office-candidate-not-standing': '该居民当前未在参选该公职，请核对候选人名单。',
+    'public-office-ballot-unchanged': '你已经投给该候选人了，无需重复投票。',
+    'public-office-election-closing': '本届选举正在截止结算中，请稍后再试。',
   };
   if (reason.startsWith('shipped-order-requires-parcel')) {
     return '该订单为寄送包裹单，需通过驿站寄出包裹完成交付。';

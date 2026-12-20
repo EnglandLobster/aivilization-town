@@ -11,12 +11,14 @@
  *   seamlessly dispatches `parcels.send` when fulfilling a `shipped` order.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { interTownV2BoardView, readInterTownTradeState } from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import { freshId } from '../../mechanicalArguments';
 import {
   aiErr,
   aiOk,
   centsToYuan,
+  enrichRefusal,
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
@@ -430,24 +432,130 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         `口岸出口 ${item} ×${quantity}`,
       );
     }
-    case 'intertown_buy':
+    case 'intertown_buy': {
+      const sidecar = readInterTownTradeState(input.state.world);
+      const definition = input.manifest.townDefinition;
+      const enabled =
+        definition !== undefined &&
+        (input.manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
+        sidecar?.version === 'inter-town-trade-state-v2';
+      if (!enabled) {
+        return aiErr(
+          'intertown-not-enabled',
+          '当前为单镇，未开启跨镇贸易；外地进出货请用 trade({act:"import"/"export", ...})。',
+          '例如 trade({act:"import", item:"大米", quantity:10}) 或 trade({act:"export", item:"大米", quantity:10})。',
+        );
+      }
+      const board = interTownV2BoardView({
+        projection: input.state.world,
+        definition,
+        townId: sidecar.townId,
+        limit: Number.MAX_SAFE_INTEGER,
+      });
+      const toCandidates = (entries: typeof board) =>
+        entries.slice(0, 8).map((entry) => ({
+          id: entry.offer.offerId,
+          name: `${entry.offer.commodity} ×${entry.offer.quantity}（来自 ${entry.offer.sellerTown}）`,
+          kind: 'intertown-offer',
+          detail:
+            entry.quote === undefined
+              ? `单价 ${centsToYuan(entry.offer.unitPriceCents)} 元`
+              : `货价 ${centsToYuan(entry.offer.unitPriceCents)} 元/份 · 运费 ${centsToYuan(entry.quote.freightCents)} 元 · 落地合计 ${centsToYuan(entry.quote.totalCents)} 元`,
+        }));
+      if (item === undefined) {
+        return aiErr(
+          'missing-item',
+          '跨镇购买需要指定 offerId 或无歧义的商品名（item）。',
+          board.length > 0
+            ? `请从下方 candidates 选择 offerId，例如 trade({act:"intertown_buy", item:"${board[0]!.offer.offerId}"})。`
+            : '当前暂未收到邻镇挂出的跨镇卖单；可先调用 query({topic:"market"}) 查看，或改用 trade({act:"import", ...}) 从口岸补货。',
+          board.length > 0 ? { candidates: toCandidates(board) } : undefined,
+        );
+      }
+      let resolvedOfferId: string | undefined;
+      if (sidecar.board[item] !== undefined) {
+        resolvedOfferId = item;
+      } else {
+        const exactCommodity = board.filter((entry) => entry.offer.commodity === item);
+        const matches =
+          exactCommodity.length > 0
+            ? exactCommodity
+            : board.filter((entry) => entry.offer.commodity.includes(item));
+        if (matches.length === 1) {
+          resolvedOfferId = matches[0]!.offer.offerId;
+        } else if (matches.length > 1) {
+          return aiErr(
+            'ambiguous-intertown-offer',
+            `邻镇有 ${matches.length} 笔「${item}」跨镇挂单，请改传唯一 offerId。`,
+            `请从下方 candidates 中选择 offerId 调用 trade({act:"intertown_buy", item:"${matches[0]!.offer.offerId}"})。`,
+            { candidates: toCandidates(matches) },
+          );
+        } else {
+          return aiErr(
+            'intertown-offer-not-found',
+            `本镇目前没有收到与「${item}」匹配的在售跨镇挂单。`,
+            board.length > 0
+              ? '请参考下方 candidates 中的真实跨镇 offerId，或调用 query({topic:"market"}) 查看完整跨镇挂单表。'
+              : '目前没有邻镇挂出的跨镇卖单（跨镇消息需等待线路延迟同步）；你可先用 trade({act:"import", item:"' +
+                  item +
+                  '", quantity:' +
+                  quantity +
+                  '}) 从口岸进货，或等邻镇发布后再买。',
+            board.length > 0 ? { candidates: toCandidates(board) } : undefined,
+          );
+        }
+      }
+      const matchedEntry = board.find((entry) => entry.offer.offerId === resolvedOfferId);
+      const buyRes = featureCall(call, 'trade.v2.buy', {
+        offerId: resolvedOfferId,
+        ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
+      });
       return wrapResult(
         'trade',
-        featureCall(call, 'trade.v2.buy', {
-          ...(item === undefined ? {} : { offerId: item }),
-          ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
-        }),
+        buyRes,
+        matchedEntry === undefined
+          ? `接受跨镇挂单 ${resolvedOfferId}`
+          : `跨镇买入 ${matchedEntry.offer.commodity} ×${matchedEntry.offer.quantity}（来自 ${matchedEntry.offer.sellerTown}${matchedEntry.quote === undefined ? '' : `，落地合计 ${centsToYuan(matchedEntry.quote.totalCents)} 元`}）`,
       );
-    case 'intertown_sell':
+    }
+    case 'intertown_sell': {
+      const sidecar = readInterTownTradeState(input.state.world);
+      const enabled =
+        input.manifest.townDefinition !== undefined &&
+        (input.manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
+        sidecar?.version === 'inter-town-trade-state-v2';
+      if (!enabled) {
+        return aiErr(
+          'intertown-not-enabled',
+          '当前为单镇，未开启跨镇贸易；外地进出货请用 trade({act:"import"/"export", ...})。',
+          '例如 trade({act:"export", item:"水泥", quantity:10}) 或 trade({act:"import", item:"大米", quantity:10})。',
+        );
+      }
+      if (item === undefined || priceYuan === undefined) {
+        return aiErr(
+          'missing-sell-args',
+          '挂出跨镇卖单必须指定 item（商品名）与 priceYuan（单价，元）。',
+          '例如 trade({act:"intertown_sell", item:"大米", quantity:10, priceYuan:6.5})。',
+        );
+      }
+      if (yuanToCents(priceYuan) === undefined) {
+        return aiErr(
+          'invalid-price',
+          '跨镇卖单单价 priceYuan 必须是大于 0 的合法金额（元，最多两位小数）。',
+          `例如 trade({act:"intertown_sell", item:"${item}", quantity:${quantity}, priceYuan:6.5})。`,
+        );
+      }
       return wrapResult(
         'trade',
         featureCall(call, 'trade.v2.offer', {
-          ...(item === undefined ? {} : { commodity: item }),
+          commodity: item,
           quantity,
-          ...(priceYuan === undefined ? {} : { unitPrice: priceYuan }),
+          unitPrice: priceYuan,
           ...(asEnterpriseId === undefined ? {} : { asEnterpriseId }),
         }),
+        `向邻镇挂出跨镇卖单 ${item} ×${quantity}（${priceYuan} 元/份）`,
       );
+    }
     case 'online_buy': {
       if (item === undefined) {
         return aiErr(
@@ -524,15 +632,51 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
       }
       const deliveryContent = note ?? `已交付 ${order.commodity} ×${order.quantity}`;
-      return wrapResult(
-        'trade',
-        call('orders.deliver', {
-          id: order.id,
-          expectedRevision: order.revision,
-          content: deliveryContent,
-        }),
-        `已交付订单 ${order.id}`,
-      );
+      const deliverRes = call('orders.deliver', {
+        id: order.id,
+        expectedRevision: order.revision,
+        content: deliveryContent,
+      });
+      if (
+        !deliverRes.ok &&
+        String(deliverRes.error ?? '').includes('participants-must-be-idle-and-colocated')
+      ) {
+        const buyerName =
+          input.state.arrivedResidents?.[order.buyerId]?.displayName ?? order.buyerId;
+        const buyerPlaceId = input.state.world.agents[order.buyerId]?.locationId ?? undefined;
+        const buyerPlaceName =
+          buyerPlaceId === undefined ? '位置未知' : placeNameOf(input.state, buyerPlaceId);
+        const myPlaceId = input.state.world.agents[input.actorId]?.locationId ?? undefined;
+        const myPlaceName =
+          myPlaceId === undefined ? '位置未知' : placeNameOf(input.state, myPlaceId);
+        const hasLogistics = input.state.world.residentLogistics !== undefined;
+        const isColocated =
+          myPlaceId !== undefined && buyerPlaceId !== undefined && myPlaceId === buyerPlaceId;
+        const hint = isColocated
+          ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 trade({act:"order_deliver", item:"${order.id}"})。`
+          : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go({to:"${buyerPlaceId ?? order.buyerId}"}) 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 trade({act:"order_deliver", item:"${order.id}"})${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;
+        return enrichRefusal(
+          'trade',
+          deliverRes.error ?? 'participants-must-be-idle-and-colocated',
+          deliverRes.data,
+          {
+            nextHint: hint,
+            ...(buyerPlaceId === undefined
+              ? {}
+              : {
+                  candidates: [
+                    {
+                      id: buyerPlaceId,
+                      name: `${buyerName} 当前所在：${buyerPlaceName}`,
+                      kind: 'place',
+                      detail: `订单 ${order.id}（${order.commodity} ×${order.quantity}）当面交割地点`,
+                    },
+                  ],
+                }),
+          },
+        );
+      }
+      return wrapResult('trade', deliverRes, `已交付订单 ${order.id}`);
     }
     case 'order_confirm': {
       if (item === undefined) {

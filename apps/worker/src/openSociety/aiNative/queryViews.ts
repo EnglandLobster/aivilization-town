@@ -7,11 +7,20 @@
  *
  * Pure read model: reuses `sourcing.ts` and `travelFacts.ts` directly without mutating state.
  */
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { canReadSpace } from '@aivilization/information';
+import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import {
   firmRecipeUnitsInStock,
+  industryUseSpaceConfigOf,
   interTownV2BoardView,
+  interTownV2ContractsView,
+  landAuctionSettings,
+  nominalConstructionMaterials,
   onlineOrderPhase,
+  propertyRegistryOf,
+  readCivMigration,
+  readInterTownTradeState,
   readMarketDayState,
   readOnlineTrade,
   readStateOwnedState,
@@ -30,7 +39,14 @@ import {
   outsidePortV3SeedOf,
   currentPortDepthUsage,
 } from '../outsidePortV3Commands';
-import { outsidePoolForCommodity, portQuote } from '../affordances/sourcing';
+import { officeHolder } from '../property/context';
+import {
+  localLowestCounterPriceCents,
+  materialCostFacts,
+  outsideAskCents,
+  outsidePoolForCommodity,
+  portQuote,
+} from '../affordances/sourcing';
 import { travelMinutesFrom } from '../affordances/travelFacts';
 import type { AffordanceContext } from '../affordances/affordances';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -156,6 +172,91 @@ export function runAiQuery(input: AiQueryInput): AiToolResult {
     case 'ledger':
       return aiOk('query', queryLedger(input, args));
   }
+}
+
+/** Build compact actionable order views with in-person handover locations and counterparty hints. */
+function openOrderRowsFor(
+  input: AiQueryInput,
+  options?: { readonly target?: string; readonly enterpriseId?: string },
+): Record<string, unknown>[] {
+  const { state, actorId, manifest } = input;
+  const c = asContext(input);
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const orders = w.residentCommerce?.orders ?? {};
+  const hasLogistics = w.residentLogistics !== undefined;
+  const actsFor = (entId: string | undefined) => {
+    if (entId === undefined) return false;
+    const ent = w.enterprises[entId];
+    return ent !== undefined && enterpriseMayOperate(ent, actorId, 'trade');
+  };
+  return Object.values(orders)
+    .filter((o) => {
+      if (['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)) return false;
+      if (options?.enterpriseId !== undefined) {
+        return (
+          o.buyerAccount?.id === options.enterpriseId ||
+          o.sellerAccount?.id === options.enterpriseId
+        );
+      }
+      const isBuyer = o.buyerId === actorId || actsFor(o.buyerAccount?.id);
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      if (!isBuyer && !isSeller) return false;
+      if (
+        options?.target !== undefined &&
+        o.id !== options.target &&
+        !matchesText(o.commodity, options.target)
+      )
+        return false;
+      return true;
+    })
+    .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))
+    .map((o) => {
+      const isSeller = o.sellerId === actorId || actsFor(o.sellerAccount?.id);
+      const role = isSeller ? 'seller' : 'buyer';
+      const counterpartyId = isSeller ? o.buyerId : o.sellerId;
+      const counterpartyName = residentNameOf(state, counterpartyId, manifest);
+      const counterpartyPlaceId = w.agents[counterpartyId]?.locationId ?? undefined;
+      const actorPlaceId = w.agents[actorId]?.locationId ?? undefined;
+      const deliveryMode = o.deliveryMode ?? 'in-person';
+      const isInPerson = deliveryMode !== 'shipped' && deliveryMode !== 'remote';
+      const colocated =
+        actorPlaceId !== undefined &&
+        counterpartyPlaceId !== undefined &&
+        actorPlaceId === counterpartyPlaceId;
+      const handoverPlaceId = o.placeId ?? counterpartyPlaceId;
+      const handoverHint = isInPerson
+        ? colocated
+          ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 trade({act:"order_deliver", item:"${o.id}"})` : '等待卖家交货'}。`
+          : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go({to:"${counterpartyPlaceId ?? counterpartyId}"}) 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
+        : deliveryMode === 'shipped'
+          ? `寄送包裹单：${isSeller ? `前往驿站调用 trade({act:"order_deliver", item:"${o.id}"}) 寄出包裹` : '等待卖家寄出包裹并签收'}。`
+          : '远程交割单：无需当面碰头。';
+      return {
+        orderId: o.id,
+        role,
+        status: o.status,
+        commodity: o.commodity,
+        quantity: o.quantity,
+        totalYuan: centsToYuan(o.total),
+        deliveryMode,
+        ...(handoverPlaceId === undefined
+          ? {}
+          : {
+              handoverPlaceId,
+              handoverPlaceName: placeNameOf(state, handoverPlaceId),
+            }),
+        counterpartyId,
+        counterpartyName,
+        counterpartyPlaceId: counterpartyPlaceId ?? null,
+        counterpartyPlaceName:
+          counterpartyPlaceId === undefined ? null : placeNameOf(state, counterpartyPlaceId),
+        counterpartyWalkMin: walkMinOf(c, counterpartyPlaceId) ?? null,
+        colocated,
+        handoverHint,
+        createdAt: formatTownTime(o.at, dayMs),
+      };
+    });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -342,44 +443,149 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     }
   }
 
-  // Inter-town v2 trade offers (multi-town growth trunk).
+  // Inter-town v2 trade offers (multi-town growth trunk). Zero bytes added for single towns.
   const definition = manifest.townDefinition;
-  if (
+  const interTownState = readInterTownTradeState(w);
+  const interTownEnabled =
     definition !== undefined &&
     (manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
-    sideFilter !== 'buy'
-  ) {
+    interTownState?.version === 'inter-town-trade-state-v2';
+  let interTownSummary: Record<string, unknown> | undefined;
+  if (interTownEnabled) {
     const board = interTownV2BoardView({
       projection: w,
       definition,
-      townId: definition.id,
+      townId: interTownState.townId,
       limit: Number.MAX_SAFE_INTEGER,
     });
-    for (const entry of board) {
-      const offer = entry.offer;
-      if (args.target !== undefined && !matchesText(offer.commodity, args.target)) continue;
-      const isMine = offer.sellerId === actorId;
-      if (mineOnly && !isMine) continue;
-      rows.push({
-        channel: 'intertown',
-        offerId: offer.offerId,
-        fromTown: offer.sellerTown,
-        commodity: offer.commodity,
-        quantity: offer.quantity,
-        sellerId: offer.sellerId,
-        side: 'sell',
-        unitPriceYuan: centsToYuan(offer.unitPriceCents),
-        ...(entry.quote === undefined
-          ? {}
-          : {
-              freightYuan: centsToYuan(entry.quote.freightCents),
-              landedUnitPriceYuan: centsToYuan(entry.quote.landedUnitPriceCents),
-              goodsYuan: centsToYuan(entry.quote.goodsCents),
-            }),
-        isMine,
-      });
+    if (sideFilter !== 'buy') {
+      for (const entry of board) {
+        const offer = entry.offer;
+        if (
+          args.target !== undefined &&
+          !matchesText(offer.commodity, args.target) &&
+          offer.offerId !== args.target
+        )
+          continue;
+        const isMine = offer.sellerId === actorId;
+        if (mineOnly && !isMine) continue;
+        rows.push({
+          channel: 'intertown',
+          offerId: offer.offerId,
+          fromTown: offer.sellerTown,
+          commodity: offer.commodity,
+          quantity: offer.quantity,
+          sellerId: offer.sellerId,
+          side: 'sell',
+          unitPriceYuan: centsToYuan(offer.unitPriceCents),
+          ...(offer.expiresAt === undefined
+            ? {}
+            : { expiresAt: formatTownTime(offer.expiresAt, dayMs) }),
+          ...(entry.quote === undefined
+            ? {}
+            : {
+                freightYuan: centsToYuan(entry.quote.freightCents),
+                goodsYuan: centsToYuan(entry.quote.goodsCents),
+                totalYuan: centsToYuan(entry.quote.totalCents),
+                landedUnitPriceYuan: centsToYuan(entry.quote.landedUnitPriceCents),
+                weightKg: Math.round(entry.quote.unitWeightKg * entry.quote.quantity * 1000) / 1000,
+                distanceKm: entry.quote.distanceKm,
+                freightYuanPerKgKm: entry.quote.freightPerKgKm,
+                dailyCapacityKg: entry.quote.dailyCapacityKg,
+              }),
+          isMine,
+        });
+      }
     }
+    const fed = interTownState.federation;
+    const serviceDay = Math.floor((now - fed.startsAt) / fed.dayLengthMs);
+    const routes = fed.routes.map((route) => {
+      const toTown = route.towns.find((t) => t !== interTownState.townId) ?? '';
+      const usedKg = interTownState.freightUsedKg[`${route.routeId}:${serviceDay}`] ?? 0;
+      return {
+        routeId: route.routeId,
+        toTown,
+        distanceKm: route.distanceKm,
+        dailyCapacityKg: route.freight.dailyCapacityKg,
+        freightUsedTodayKg: Math.round(usedKg * 1000) / 1000,
+        freightRemainingTodayKg:
+          Math.round(Math.max(0, route.freight.dailyCapacityKg - usedKg) * 1000) / 1000,
+        freightYuanPerKgKm: route.freight.feePerKgKm,
+        messageLatencyMinutes: Math.max(1, Math.round(route.messageLatencyMs / 60_000)),
+      };
+    });
+    const myOffers = Object.values(interTownState.offers)
+      .filter(
+        (rec) =>
+          rec.offer.sellerId === actorId &&
+          (args.target === undefined ||
+            matchesText(rec.offer.commodity, args.target) ||
+            rec.offer.offerId === args.target),
+      )
+      .sort((a, b) => b.offer.postedAt - a.offer.postedAt)
+      .map((rec) => ({
+        offerId: rec.offer.offerId,
+        status: rec.status,
+        commodity: rec.offer.commodity,
+        quantity: rec.offer.quantity,
+        unitPriceYuan: centsToYuan(rec.offer.unitPriceCents),
+        toTowns: rec.offer.toTowns,
+        postedAt: formatTownTime(rec.offer.postedAt, dayMs),
+        ...(rec.offer.expiresAt === undefined
+          ? {}
+          : { expiresAt: formatTownTime(rec.offer.expiresAt, dayMs) }),
+      }));
+    const myContracts = interTownV2ContractsView(w, actorId).map((ct) => ({
+      contractId: ct.contractId,
+      offerId: ct.offerId,
+      status: ct.status,
+      sellerTown: ct.sellerTown,
+      buyerTown: ct.buyerTown,
+      commodity: ct.commodity,
+      quantity: ct.quantity,
+      unitPriceYuan: centsToYuan(ct.unitPriceCents),
+      escrowYuan: centsToYuan(ct.escrowCents),
+      ...(ct.freightCents === undefined ? {} : { freightYuan: centsToYuan(ct.freightCents) }),
+      ...(ct.totalCents === undefined ? {} : { totalYuan: centsToYuan(ct.totalCents) }),
+    }));
+    const gazetteReceived = readCivMigration(w)?.gazettes.received ?? {};
+    const gazettes = Object.entries(gazetteReceived)
+      .map(([townId, byDay]) => {
+        const latest = Object.values(byDay).sort((a, b) => b.day - a.day)[0];
+        if (latest === undefined) return undefined;
+        return {
+          townId,
+          day: latest.day,
+          ...(latest.values.population === undefined
+            ? {}
+            : { population: latest.values.population }),
+          ...(latest.values.medianWageCents === undefined
+            ? {}
+            : { medianWageYuan: centsToYuan(latest.values.medianWageCents) }),
+          ...(latest.values.medianRentCents === undefined
+            ? {}
+            : { medianRentYuan: centsToYuan(latest.values.medianRentCents) }),
+          ...(latest.values.cpiIndex === undefined ? {} : { cpiIndex: latest.values.cpiIndex }),
+          ...(latest.values.openJobs === undefined ? {} : { openJobs: latest.values.openJobs }),
+          ...(latest.values.immigrationVacancies === undefined
+            ? {}
+            : { immigrationVacancies: latest.values.immigrationVacancies }),
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+      .sort((a, b) => a.townId.localeCompare(b.townId, 'en'));
+    interTownSummary = {
+      townId: interTownState.townId,
+      routes,
+      myOffers,
+      myContracts,
+      ...(gazettes.length === 0 ? {} : { gazettes }),
+    };
   }
+
+  const openOrders = openOrderRowsFor(input, {
+    ...(args.target === undefined ? {} : { target: args.target }),
+  });
 
   return {
     topic: 'market',
@@ -387,6 +593,8 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     asOf: formatTownTime(now, dayMs),
     total: rows.length,
     rows,
+    ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
+    ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
   };
 }
 
@@ -587,6 +795,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           : firm.industryTag === 'retail'
             ? 'retail'
             : 'service-order';
+      const firmOrders = openOrderRowsFor(input, { enterpriseId: firm.enterpriseId });
       return {
         enterpriseId: firm.enterpriseId,
         name: firm.name,
@@ -601,6 +810,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         wageArrearsYuan,
         inventory: firm.inventory,
         shelves,
+        ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
         productionMode,
         productionRecipeId: activeRecipe?.id ?? null,
         availableRecipes: availableRecipes.map((r) => ({
@@ -757,11 +967,185 @@ function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     }));
 
   const permitTerms = input.manifest.townDefinition?.w3?.permits;
+  const minFloorAreaSqm =
+    (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40;
+  const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+  const grantedMap = p.landGrants ?? {};
+  const myBalance = w.agents[actorId]?.balance ?? 0;
+  const c = asContext(input);
+  const approverId =
+    landTerms === undefined ? undefined : officeHolder(w, landTerms.grantOfficeIds);
+  const auctionCfg = landTerms === undefined ? undefined : landAuctionSettings(landTerms);
+  const availableParcels =
+    landTerms === undefined || auctionCfg === undefined
+      ? []
+      : (landTerms.parcels ?? [])
+          .filter((parcel) => grantedMap[parcel.parcelId] === undefined)
+          .filter((parcel) => landTerms.methods.includes(parcel.method))
+          .filter(
+            (parcel) =>
+              args.target === undefined ||
+              matchesText(parcel.parcelId, args.target) ||
+              matchesText(parcel.districtId, args.target) ||
+              matchesText(parcel.use, args.target),
+          )
+          .map((parcel) => {
+            const currentAskCents =
+              parcel.method === 'judicial-auction'
+                ? landAuctionAsk(parcel, auctionCfg, w.clock.now)
+                : parcel.floorPrice;
+            const requiresOfficeConsent =
+              parcel.method === 'negotiated-lease' || parcel.method === 'homestead-allocation';
+            return {
+              parcelId: parcel.parcelId,
+              areaSqm: parcel.areaSqm,
+              use: parcel.use,
+              ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
+              method: parcel.method,
+              floorPriceYuan: centsToYuan(parcel.floorPrice),
+              currentAskYuan: centsToYuan(currentAskCents),
+              affordable: myBalance + 1e-9 >= currentAskCents,
+              requiresOfficeConsent,
+              ...(requiresOfficeConsent && approverId !== undefined
+                ? {
+                    approverOfficeHolderId: approverId,
+                    approverOfficeHolderName: residentNameOf(state, approverId),
+                  }
+                : {}),
+            };
+          });
+
+  const registry = propertyRegistryOf(w);
+  const heldParcelIds = new Set<string>();
+  const allPublishedParcels = [
+    ...(landTerms?.parcels ?? []).map((entry) => ({
+      parcelId: entry.parcelId,
+      areaSqm: entry.areaSqm,
+      use: entry.use,
+      districtId: entry.districtId,
+    })),
+    ...(input.manifest.townDefinition?.w1?.land.parcels ?? []).map((entry) => ({
+      parcelId: entry.parcelId,
+      areaSqm: entry.areaSqm,
+      use: permitTerms?.defaultUse ?? 'residential',
+      districtId: undefined,
+    })),
+  ];
+  const heldUnbuiltParcels = allPublishedParcels
+    .filter((entry) => {
+      if (heldParcelIds.has(entry.parcelId)) return false;
+      const holder = parcelRightHolder(registry, entry.parcelId, 'use-right');
+      if (holder !== actorId) return false;
+      heldParcelIds.add(entry.parcelId);
+      return true;
+    })
+    .map((entry) => {
+      const activePermit = Object.values(p.permits ?? {}).find(
+        (perm) =>
+          perm.parcelId === entry.parcelId &&
+          perm.applicantId === actorId &&
+          (perm.status === 'applied' || perm.status === 'granted') &&
+          p.construction?.usedPermits?.[perm.permitId] === undefined,
+      );
+      return {
+        parcelId: entry.parcelId,
+        areaSqm: entry.areaSqm,
+        use: entry.use,
+        ...(entry.districtId === undefined ? {} : { districtId: entry.districtId }),
+        permitStatus: activePermit?.status ?? 'none',
+        ...(activePermit === undefined ? {} : { permitId: activePermit.permitId }),
+      };
+    });
+
+  const builtLaw = input.manifest.townDefinition?.w2?.builtStock;
+  const useSpace = industryUseSpaceConfigOf(input.manifest.townDefinition?.industry);
+  const buildSpecs =
+    builtLaw === undefined
+      ? []
+      : builtLaw.specs.map((spec) => {
+          const areaPresets = [40, 60, 100].filter(
+            (sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors,
+          );
+          const estimates = areaPresets.map((areaSqm) => {
+            const materials = nominalConstructionMaterials({
+              spec,
+              floorAreaSqm: areaSqm,
+              ...(useSpace === undefined ? {} : { useSpace }),
+            });
+            let localTotalCents = 0;
+            let outsideTotalCents = 0;
+            let missingLocal = false;
+            let missingOutside = false;
+            for (const [good, qty] of Object.entries(materials)) {
+              if (qty <= 0) continue;
+              const local = localLowestCounterPriceCents(c, good);
+              if (local === undefined) missingLocal = true;
+              else localTotalCents += qty * local;
+              const outside = outsideAskCents(c, good);
+              if (outside === undefined) missingOutside = true;
+              else outsideTotalCents += qty * outside;
+            }
+            return {
+              areaSqm,
+              materials,
+              estimatedLocalYuan: missingLocal ? null : centsToYuan(Math.round(localTotalCents)),
+              estimatedOutsideYuan: missingOutside
+                ? null
+                : centsToYuan(Math.round(outsideTotalCents)),
+              costSummary: materialCostFacts(c, materials, { compact: true }),
+            };
+          });
+          return {
+            specId: spec.specId,
+            maxFloors: spec.maxFloors,
+            maxFloorAreaM2: spec.maxFloorAreaM2,
+            estimates,
+          };
+        });
+
+  const me = w.agents[actorId];
+  const upgradePolicy = input.policies.residentialTierUpgrade;
+  const currentTier = me?.residentialTier ?? 1;
+  const maxTier =
+    upgradePolicy?.maxResidentialTier ??
+    (upgradePolicy !== undefined && upgradePolicy.costs.length > 0
+      ? Math.max(...upgradePolicy.costs.map((entry) => entry.targetResidentialTier))
+      : undefined);
+  const nextTier = maxTier !== undefined && currentTier >= maxTier ? null : currentTier + 1;
+  const nextCost =
+    nextTier === null
+      ? undefined
+      : upgradePolicy?.costs.find((entry) => entry.targetResidentialTier === nextTier);
+  const myResidentialTier = {
+    currentTier,
+    maxTier: maxTier ?? null,
+    nextTier,
+    ...(nextCost === undefined
+      ? {}
+      : {
+          requirements: {
+            currencyCostYuan: centsToYuan(nextCost.currencyCost ?? 0),
+            minEducationScore: nextCost.minEducationScore ?? 0,
+            inventoryCosts: nextCost.inventoryCosts ?? {},
+          },
+          canUpgrade:
+            me !== undefined &&
+            me.balance >= (nextCost.currencyCost ?? 0) &&
+            me.educationScore >= (nextCost.minEducationScore ?? 0) &&
+            Object.entries(nextCost.inventoryCosts ?? {}).every(
+              ([good, need]) => (me.inventory[good] ?? 0) >= need,
+            ),
+        }),
+  };
+
   return {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
-    minFloorAreaSqm:
-      (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40,
+    minFloorAreaSqm,
+    myResidentialTier,
+    availableParcels,
+    heldUnbuiltParcels,
+    buildSpecs,
     grants,
     permits,
     properties,
@@ -779,11 +1163,32 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
   const gov = w.publicGovernance;
-  const offices = Object.entries(gov?.authority.offices?.seats ?? {}).map(([seatId, seat]) => ({
-    seatId,
-    holderId: seat.holder?.residentId ?? null,
-    holderName: seat.holder === undefined ? null : residentNameOf(state, seat.holder.residentId),
-  }));
+  const offices = Object.entries(gov?.authority.offices?.seats ?? {}).map(([seatId, seat]) => {
+    const voteCounts: Record<string, number> = {};
+    for (const ballot of Object.values(seat.ballots ?? {})) {
+      voteCounts[ballot.candidateId] = (voteCounts[ballot.candidateId] ?? 0) + 1;
+    }
+    const candidates = Object.values(seat.candidates ?? {})
+      .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))
+      .map((cand) => ({
+        residentId: cand.residentId,
+        name: residentNameOf(state, cand.residentId, input.manifest),
+        statement: cand.statement,
+        voteCount: voteCounts[cand.residentId] ?? 0,
+      }));
+    return {
+      seatId,
+      holderId: seat.holder?.residentId ?? null,
+      holderName:
+        seat.holder === undefined
+          ? null
+          : residentNameOf(state, seat.holder.residentId, input.manifest),
+      electionClosesAt: formatTownTime(seat.electionClosesAt, dayMs),
+      candidates,
+      totalBallots: Object.keys(seat.ballots ?? {}).length,
+      myVote: seat.ballots?.[actorId]?.candidateId ?? null,
+    };
+  });
   const cases = Object.values(state.agreements?.cases ?? {})
     .filter((kase) => {
       if (args.scope === 'open' && kase.status !== 'open') return false;
@@ -816,14 +1221,24 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       if (args.target !== undefined && prop.id !== args.target) return false;
       return true;
     })
-    .map((prop) => ({
-      id: prop.id,
-      proposerId: prop.authorId,
-      text: prop.text,
-      status: prop.status,
-      votes: prop.votes ?? {},
-      closesAt: formatTownTime(prop.closesAt, dayMs),
-    }));
+    .map((prop) => {
+      const votes = prop.votes ?? {};
+      const counts = { yes: 0, no: 0, abstain: 0 };
+      for (const v of Object.values(votes)) {
+        if (v.choice === 'yes' || v.choice === 'no' || v.choice === 'abstain')
+          counts[v.choice] += 1;
+      }
+      return {
+        id: prop.id,
+        revision: prop.revision,
+        proposerId: prop.authorId,
+        text: prop.text,
+        status: prop.status,
+        votes,
+        counts,
+        closesAt: formatTownTime(prop.closesAt, dayMs),
+      };
+    });
 
   const proposalActionKinds = [
     {

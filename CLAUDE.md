@@ -3,6 +3,19 @@
 Quick orientation for agents. The judgment rules automated checks cannot catch are in `AGENTS.md`
 (read it before adding a domain concept); everything else is enforced by `pnpm check`.
 
+## Engineering mindset
+
+Core operating principles (see `AGENTS.md` §0):
+
+- **Zoom Out & Theory of Constraints (TOC):** Guard against local overfitting and tunnel vision.
+  Before designing or editing, step back to benchmark against how large-scale human societies work
+  and the project's north star. Identify the tightest bottleneck capping global progress; do not
+  over-polish or locally fit non-bottleneck details.
+- **First-Principles Root-Cause Fix (no patches):** Sink every bug or blocker down to the
+  underlying domain model to fix the true root cause. Whenever a fix would stack `if-else` bypasses
+  in adapters/converters or stuff workarounds into error prompts, stop, fix the domain contract
+  itself, and delete the old detour code.
+
 ## What this project is
 
 AIvilization Town is an open, living AI world: a town of autonomous LLM-driven agents who plan,

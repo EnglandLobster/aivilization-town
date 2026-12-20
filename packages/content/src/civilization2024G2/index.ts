@@ -2,4 +2,5 @@
 export * from './namespace';
 export * from './blueprints';
 export * from './opening';
+export * from './endowments';
 export * from './civilization';

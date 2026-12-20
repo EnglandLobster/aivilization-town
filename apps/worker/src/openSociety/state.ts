@@ -53,6 +53,7 @@ import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
+import { foldOutsideBopWorldEvent } from './outsideNode/bopFold';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import { emptyInPersonState } from './nearby/nearbyTypes';
 import {
@@ -614,6 +615,7 @@ function applyUnorderedSocietyEffects(
 ): OpenSocietyState {
   let world = state.world;
   let balanceOfPayments = state.balanceOfPayments;
+  let outsideBop = state.outsideBop;
   let townStats = state.townStats;
   const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
@@ -638,6 +640,11 @@ function applyUnorderedSocietyEffects(
             before,
             after: world,
           });
+        outsideBop = foldOutsideBopWorldEvent(outsideBop, {
+          event,
+          before,
+          after: world,
+        });
         if (townStats !== undefined)
           townStats = applyTownStatsWorldEvent(townStats, {
             event,
@@ -867,6 +874,7 @@ function applyUnorderedSocietyEffects(
     ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
+    ...(outsideBop === undefined || outsideBop === state.outsideBop ? {} : { outsideBop }),
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
     ...(gen2 === state.gen2 ? {} : { gen2 }),

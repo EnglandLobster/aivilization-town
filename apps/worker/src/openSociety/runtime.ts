@@ -317,7 +317,11 @@ import {
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
 import { advanceW4Cadences } from './w4Cadences';
-import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './cadences/registry';
+import {
+  advanceDomainCadences,
+  advanceEnterpriseRestockCadences,
+  advanceOutsideWorldNodeCadence,
+} from './cadences/registry';
 import {
   ENTERPRISE_OPERATING_POLICY_VERSION,
   type EnterpriseOperatingPolicy,
@@ -3456,6 +3460,16 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
       });
       if (restockCadenceEffects !== undefined) appendEffects(restockCadenceEffects);
+      // Outside World Node 0 (outside-world-node-v1): retirable boundary valve (retired when
+      // outsideScale === 0).
+      const outsideNodeEffects = advanceOutsideWorldNodeCadence({
+        state: working,
+        manifest: this.manifest,
+        requestId,
+        from: stepFrom,
+        now: working.world.clock.now,
+      });
+      if (outsideNodeEffects !== undefined) appendEffects(outsideNodeEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];

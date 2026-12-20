@@ -35,6 +35,7 @@ import {
   type CivG2TownId,
 } from './namespace';
 import { civG2TownOpening } from './opening';
+import { applyCivG2PortEndowment } from './endowments';
 
 export const CIV_G2_DEFAULT_SEED = 'civ-g2-default';
 
@@ -237,8 +238,9 @@ export function civG2TownDefinitionFor(
   });
   const federation = civG2FederationTerms(townId, civilizationId);
   const stationDefinition = withStations(base, townId, civilizationId);
+  const endowedDefinition = applyCivG2PortEndowment(stationDefinition, townId, civilizationId);
   return deepFreeze({
-    ...stationDefinition,
+    ...endowedDefinition,
     id: civG2TownDefinitionId(townId, seed, civilizationId),
     civ: {
       trade: {

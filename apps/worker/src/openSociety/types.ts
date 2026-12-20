@@ -1,4 +1,5 @@
 import type { OpenSocietyGen2State } from './gen2/earnings';
+import type { OutsideBopFold } from './outsideNode/bopFold';
 import type { TownStatsState } from './gen2/townStats';
 import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
@@ -407,6 +408,8 @@ export type OpenSocietyState = {
   readonly townArchive?: TownArchiveState;
   /** balance-of-payments-v1: present exactly when the manifest enables the policy. */
   readonly balanceOfPayments?: BalanceOfPaymentsState;
+  /** outside-world-node-v1: exact O(1) boundary-flow fold (lifetime + rolling 24h), lazy. */
+  readonly outsideBop?: OutsideBopFold;
   /** W1 application ledgers; present exactly when the manifest explicitly enables W1 features. */
   readonly w1?: OpenSocietyW1State;
   /**

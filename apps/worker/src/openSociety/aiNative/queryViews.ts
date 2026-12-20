@@ -37,6 +37,7 @@ import {
 import { portDepthRemaining } from '@aivilization/economy';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
+import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
 import {
   buildBankMortgageView,
   buildHouseholdLedgerSection,
@@ -611,6 +612,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
     ...(freightSupply === undefined ? {} : { freightSupply }),
     ...(interTownSummary === undefined ? {} : { interTown: interTownSummary }),
+    outsideWorld: outsideWorldMarketView(state, manifest),
   };
 }
 
@@ -1387,6 +1389,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     proposalActionKinds,
     cases,
     rules: townRules === undefined ? [] : Object.values(townRules.rules),
+    outsideWorld: outsideWorldGovView(state, input.manifest),
   };
 }
 

@@ -247,6 +247,51 @@ const NOT_DIFFED = new Set([
   'associativeRecall',
 ]);
 
+export type BackendCompactionTier = {
+  readonly compactTokens: number;
+  readonly hardLimitTokens: number;
+  readonly contextWindowTokens: number;
+};
+
+export function validateBackendCompactionTier(
+  tier: BackendCompactionTier,
+  name = 'backendCompaction tier',
+): void {
+  if (
+    !Number.isSafeInteger(tier.compactTokens) ||
+    tier.compactTokens < 1 ||
+    !Number.isSafeInteger(tier.hardLimitTokens) ||
+    tier.hardLimitTokens < 1 ||
+    !Number.isSafeInteger(tier.contextWindowTokens) ||
+    tier.contextWindowTokens < 1
+  )
+    throw new Error(`${name} thresholds must be positive integers`);
+  if (tier.compactTokens >= tier.hardLimitTokens)
+    throw new Error(`${name} compactTokens must be below hardLimitTokens`);
+  if (tier.hardLimitTokens > tier.contextWindowTokens)
+    throw new Error(`${name} hardLimitTokens must not exceed contextWindowTokens`);
+}
+
+export function resolveBackendCompactionLimits(
+  baseLimits: BackendCompactionTier,
+  backendCompaction: Readonly<Record<string, BackendCompactionTier>> | undefined,
+  backend: string | undefined,
+  responseModel: string | undefined,
+): BackendCompactionTier {
+  if (backendCompaction === undefined) return baseLimits;
+  if (backend !== undefined && Object.hasOwn(backendCompaction, backend)) {
+    const byBackend = backendCompaction[backend];
+    if (byBackend !== undefined) return byBackend;
+  } else if (backend === undefined && responseModel !== undefined) {
+    const modelKey = `model:${responseModel}`;
+    if (Object.hasOwn(backendCompaction, modelKey)) {
+      const byModel = backendCompaction[modelKey];
+      if (byModel !== undefined) return byModel;
+    }
+  }
+  return baseLimits;
+}
+
 export type ResidentAgentDriverOptions = {
   readonly connection: TownConnection;
   readonly client: ChatCompletionClient;
@@ -261,6 +306,12 @@ export type ResidentAgentDriverOptions = {
   readonly hardLimitTokens?: number;
   /** Model context window in tokens; `hardLimitTokens` may not exceed it (default 1,000,000). */
   readonly contextWindowTokens?: number;
+  /**
+   * Optional per-backend compaction thresholds keyed by `x-strata-backend` header value (or
+   * `model:<responseModel>` fallback when the header is absent). Unmatched backends fall back to
+   * `compactTokens` / `hardLimitTokens` / `contextWindowTokens`.
+   */
+  readonly backendCompaction?: Readonly<Record<string, BackendCompactionTier>>;
   /** Level-1 in-place tool-result compaction watermark in prompt tokens (default 75% of compactTokens). */
   readonly softCompactTokens?: number;
   /**
@@ -617,6 +668,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     throw new Error('compactTokens must be below hardLimitTokens');
   if (hardLimitTokens > contextWindowTokens)
     throw new Error('hardLimitTokens must not exceed contextWindowTokens');
+  const baseLimits: BackendCompactionTier = {
+    compactTokens,
+    hardLimitTokens,
+    contextWindowTokens,
+  };
+  if (options.backendCompaction !== undefined) {
+    for (const [tierKey, tier] of Object.entries(options.backendCompaction))
+      validateBackendCompactionTier(tier, `backendCompaction[${tierKey}]`);
+  }
   const softCompactTokens = options.softCompactTokens ?? defaultSoftCompactTokens(compactTokens);
   if (!Number.isSafeInteger(softCompactTokens) || softCompactTokens < 0)
     throw new Error('softCompactTokens must be a non-negative integer');
@@ -628,7 +688,18 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   // the emergency target at the hard limit; otherwise it must not exceed the soft watermark.
   if (softCompactTokens > 0 && softCompactLowTokens > softCompactTokens)
     throw new Error('softCompactLowTokens must not exceed softCompactTokens');
-  const softCompactL1 = softCompactLevel1Mode(softCompactTokens, compactTokens);
+  const softCompactFor = (limits: BackendCompactionTier) => {
+    const tokens =
+      options.softCompactTokens === undefined
+        ? defaultSoftCompactTokens(limits.compactTokens)
+        : softCompactTokens;
+    const lowTokens =
+      options.softCompactLowTokens === undefined
+        ? defaultSoftCompactLowTokens(tokens)
+        : softCompactLowTokens;
+    const mode = softCompactLevel1Mode(tokens, limits.compactTokens);
+    return { tokens, lowTokens, mode };
+  };
   const tailTokens = options.tailTokens ?? options.memoryBudget?.tailTokens ?? DEFAULT_TAIL_TOKENS;
   const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
@@ -730,10 +801,20 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         promptSha256 !== RESIDENT_AGENT_PROMPT_SHA256
           ? { ...saved, promptSha256 }
           : saved;
+      const initialBackend = savedConversation?.lastBackend;
+      const initialLimits = resolveBackendCompactionLimits(
+        baseLimits,
+        options.backendCompaction,
+        initialBackend,
+        undefined,
+      );
+      let activeLimits: BackendCompactionTier = initialLimits;
+      let wakeLastBackend: string | undefined = initialBackend;
+      const initialSoft = softCompactFor(initialLimits);
       const plan = planConversation(savedConversation, conversationKey, {
-        contextWindowTokens,
-        hardLimitTokens,
-        softCompactTokens,
+        contextWindowTokens: initialLimits.contextWindowTokens,
+        hardLimitTokens: initialLimits.hardLimitTokens,
+        softCompactTokens: initialSoft.tokens,
       });
 
       let openReason: ConversationOpenReason | undefined =
@@ -864,7 +945,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let startIndex = 0;
 
       let softCompactedToolResults = 0;
-      let softCompactNextTokens = softCompactTokens;
+      let softCompactNextTokens = initialSoft.tokens;
       saveResidentConversation(
         options.directory,
         withRecallState(
@@ -881,37 +962,43 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         sizeTokens: number,
         compactNext: boolean,
         calls: readonly HeldCall[],
-      ): ResidentConversation => ({
-        version: RESIDENT_CONVERSATION_VERSION,
-        id: conversationId,
-        ...conversationKey,
-        messages: reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept,
-        lastContext: context,
-        // What the resident now holds: this wake's reference, else the one they had.
-        lastReference: reference ?? continued?.lastReference ?? null,
-        wakes: (continued?.wakes ?? 0) + 1,
-        sizeTokens,
-        compactNext,
-        // Calls whose result `kept` holds: earlier wakes' and this one's, none of a dropped step.
-        heldCalls: heldCallsIn(kept, [...(continued?.heldCalls ?? []), ...calls]),
-        // The cards this wake's message showed are in `kept` once its opening message is.
-        deliveredCards:
-          kept.length > startIndex ? deliveredCards : (continued?.deliveredCards ?? {}),
-        // The memory entries the conversation holds: this wake's once its opening message is kept.
-        ...(memory === undefined
-          ? {}
-          : {
-              memoryThrough:
-                kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
-            }),
-        ...(recallStateForSave === undefined ? {} : { associativeRecallState: recallStateForSave }),
-        // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
-        // watermark; absent (old files) means trigger at softCompactTokens. Modes with level 1
-        // off never persist or resume a debounce threshold.
-        ...(softCompactL1 === 'on' && softCompactNextTokens > softCompactTokens
-          ? { softCompactNextTokens }
-          : {}),
-      });
+      ): ResidentConversation => {
+        const currentSoft = softCompactFor(activeLimits);
+        return {
+          version: RESIDENT_CONVERSATION_VERSION,
+          id: conversationId,
+          ...conversationKey,
+          messages: reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept,
+          lastContext: context,
+          // What the resident now holds: this wake's reference, else the one they had.
+          lastReference: reference ?? continued?.lastReference ?? null,
+          wakes: (continued?.wakes ?? 0) + 1,
+          sizeTokens,
+          compactNext,
+          // Calls whose result `kept` holds: earlier wakes' and this one's, none of a dropped step.
+          heldCalls: heldCallsIn(kept, [...(continued?.heldCalls ?? []), ...calls]),
+          // The cards this wake's message showed are in `kept` once its opening message is.
+          deliveredCards:
+            kept.length > startIndex ? deliveredCards : (continued?.deliveredCards ?? {}),
+          // The memory entries the conversation holds: this wake's once its opening message is kept.
+          ...(memory === undefined
+            ? {}
+            : {
+                memoryThrough:
+                  kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
+              }),
+          ...(recallStateForSave === undefined
+            ? {}
+            : { associativeRecallState: recallStateForSave }),
+          // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
+          // watermark; absent (old files) means trigger at softCompactTokens. Modes with level 1
+          // off never persist or resume a debounce threshold.
+          ...(currentSoft.mode === 'on' && softCompactNextTokens > currentSoft.tokens
+            ? { softCompactNextTokens }
+            : {}),
+          ...(wakeLastBackend === undefined ? {} : { lastBackend: wakeLastBackend }),
+        };
+      };
       // Completed tool steps of this wake within the first `end` messages.
       const stepsUpTo = (end: number) =>
         messages.slice(startIndex, end).filter((m) => m.role === 'assistant').length;
@@ -921,7 +1008,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const kept = completedPrefix(messages, end);
         return kept === undefined
           ? undefined
-          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens, calls);
+          : holding(kept, sizeTokens, sizeTokens >= activeLimits.hardLimitTokens, calls);
       };
 
       let wake: WakeOutcome;
@@ -935,10 +1022,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : continued
               ? 'continuation'
               : 'first';
+        const loopSoft = softCompactFor(activeLimits);
         softCompactNextTokens =
-          softCompactL1 === 'on'
-            ? (continued?.softCompactNextTokens ?? softCompactTokens)
-            : softCompactTokens;
+          loopSoft.mode === 'on'
+            ? (continued?.softCompactNextTokens ?? loopSoft.tokens)
+            : loopSoft.tokens;
         notes = [
           ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
           ...(plan.resetNote === undefined || continued !== undefined ? [] : [plan.resetNote]),
@@ -1040,8 +1128,32 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             now,
             maxSteps,
             maxCalls: maxSteps,
-            compactTokens,
-            hardLimitTokens,
+            compactTokens: activeLimits.compactTokens,
+            hardLimitTokens: activeLimits.hardLimitTokens,
+            ...(wakeLastBackend === undefined ? {} : { initialLastBackend: wakeLastBackend }),
+            ...(options.backendCompaction === undefined
+              ? {}
+              : {
+                  resolveCompactionLimits: (backend, responseModel) => {
+                    if (backend !== undefined) wakeLastBackend = backend;
+                    const next = resolveBackendCompactionLimits(
+                      baseLimits,
+                      options.backendCompaction,
+                      backend,
+                      responseModel,
+                    );
+                    if (
+                      next.compactTokens !== activeLimits.compactTokens ||
+                      next.hardLimitTokens !== activeLimits.hardLimitTokens ||
+                      next.contextWindowTokens !== activeLimits.contextWindowTokens
+                    ) {
+                      activeLimits = next;
+                      if (options.softCompactTokens === undefined)
+                        softCompactNextTokens = defaultSoftCompactTokens(next.compactTokens);
+                    }
+                    return next;
+                  },
+                }),
             softCompact: true,
             balanceOfPayments: balanceOfPaymentsFromContext(context),
             tools: toolsStatic,
@@ -1106,7 +1218,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             // messages are mutated so the compaction is saved with the conversation.
             fit: (current) => {
               const estimate = estimateRequestTokens(current, toolsStatic);
-              if (softCompactL1 !== 'on') {
+              const currentSoft = softCompactFor(activeLimits);
+              if (currentSoft.mode !== 'on') {
                 // Level 1 is disabled (`softCompactTokens === 0`) or reserved until after level 2
                 // (`softCompactTokens >= compactTokens`). Normal requests stay strictly
                 // append-only even when their estimate passes the compact threshold, letting the
@@ -1114,10 +1227,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 // Only an emergency at the hard limit compacts older tool results in place.
                 // Split new policy with level 1 off is strictly append-only: never rewrite
                 // earlier sent dialogue (level 3 rebuilds the unfinished request instead).
-                if (!splitGraphOn && estimate >= hardLimitTokens) {
+                if (!splitGraphOn && estimate >= activeLimits.hardLimitTokens) {
                   const result = softCompactOldToolResults(current, {
                     thresholdChars: toolSoftCompactChars,
-                    tokenBudget: softCompactLowTokens,
+                    tokenBudget: currentSoft.lowTokens,
                     tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
                   });
                   softCompactedToolResults += result.compacted;
@@ -1127,27 +1240,29 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               if (estimate >= softCompactNextTokens) {
                 const result = softCompactOldToolResults(current, {
                   thresholdChars: toolSoftCompactChars,
-                  tokenBudget: softCompactLowTokens,
+                  tokenBudget: currentSoft.lowTokens,
                   tokenEstimate: (messages) => estimateRequestTokens(messages, toolsStatic),
                   ...(splitGraphOn ? { preserveOutcomeFields: true } : {}),
                 });
                 softCompactedToolResults += result.compacted;
                 const after = estimateRequestTokens(current, toolsStatic);
-                const headroom = Math.max(1, softCompactTokens - softCompactLowTokens);
+                const headroom = Math.max(1, currentSoft.tokens - currentSoft.lowTokens);
                 // A normal batch that reached the low watermark resets to the soft watermark.
                 // If the uncompactable floor is still above the soft watermark (or no candidate
                 // could be compacted), wait for one headroom of new content before another
                 // batch, so a newly produced single result is not rewritten every step.
                 softCompactNextTokens =
-                  after > softCompactTokens || result.compacted === 0
+                  after > currentSoft.tokens || result.compacted === 0
                     ? after + headroom
-                    : softCompactTokens;
+                    : currentSoft.tokens;
               }
               return current;
             },
             // Each completed step is saved, so a runner killed mid-wake leaves it in the
             // conversation too.
             onStep: (step) => {
+              if (step.lastBackend !== undefined) wakeLastBackend = step.lastBackend;
+              if (step.activeLimits !== undefined) activeLimits = step.activeLimits;
               const kept = keptConversation(step.completeAt, step.sizeTokens, step.heldCalls);
               if (kept !== undefined)
                 saveResidentConversation(
@@ -1177,6 +1292,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         openReason = 'context-overflow';
       }
       const { end, error, sizeTokens, compactNext, handoff, usage, commands, compaction } = wake;
+      if (wake.lastBackend !== undefined) wakeLastBackend = wake.lastBackend;
+      if (wake.activeLimits !== undefined) activeLimits = wake.activeLimits;
+      const finalSoft = softCompactFor(activeLimits);
       // The handoff this wake began with. The turn's summary is the next wake's previousHandoff,
       // which a new conversation opens with: a wake that leaves none must not erase it.
       const previousHandoff =
@@ -1395,7 +1513,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const compactedSizeTokens = estimateRequestTokens(keptForFile, toolsStatic);
         const memoryThroughForConversation =
           memoryEpisodeSeq ?? (memory === undefined ? undefined : memory.nextSeq);
-        const compactedHeadroom = Math.max(1, softCompactTokens - softCompactLowTokens);
+        const compactedHeadroom = Math.max(1, finalSoft.tokens - finalSoft.lowTokens);
         const compactedConversation: ResidentConversation = {
           version: RESIDENT_CONVERSATION_VERSION,
           id: conversationId,
@@ -1413,13 +1531,14 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             : { memoryThrough: memoryThroughForConversation }),
           // The refreshed opening + verbatim tail can still sit above the soft watermark (the
           // static reference/tools alone may); wait one headroom before re-running level 1.
-          ...(softCompactL1 === 'on' && compactedSizeTokens > softCompactTokens
+          ...(finalSoft.mode === 'on' && compactedSizeTokens > finalSoft.tokens
             ? { softCompactNextTokens: compactedSizeTokens + compactedHeadroom }
             : {}),
           ...(recallStateForSave === undefined
             ? {}
             : { associativeRecallState: recallStateForSave }),
           ...(splitGraphOn ? { compactionRebuildPending: true as const } : {}),
+          ...(wakeLastBackend === undefined ? {} : { lastBackend: wakeLastBackend }),
         };
         saveResidentConversation(options.directory, withRecallState(compactedConversation));
         compactionTrace = {
@@ -1528,12 +1647,13 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             reasoningAcrossWakes,
             sizeTokens,
             compactNext,
-            softCompactTokens,
-            softCompactLowTokens,
-            softCompactL1,
-            compactTokens,
-            hardLimitTokens,
-            contextWindowTokens,
+            softCompactTokens: finalSoft.tokens,
+            softCompactLowTokens: finalSoft.lowTokens,
+            softCompactL1: finalSoft.mode,
+            compactTokens: activeLimits.compactTokens,
+            hardLimitTokens: activeLimits.hardLimitTokens,
+            contextWindowTokens: activeLimits.contextWindowTokens,
+            ...(wakeLastBackend === undefined ? {} : { lastBackend: wakeLastBackend }),
             tailTokens,
             toolSoftCompactChars,
             ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),

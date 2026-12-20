@@ -2570,3 +2570,201 @@ test('multi-tool batch in one assistant message runs sequentially, handles wait/
     error: 'not-run-reply-cut-at-output-limit',
   });
 });
+
+test('per-backend compaction thresholds adapt dynamically across local 48K/64K, cloud 256K/300K, and mid-wake fallback', async () => {
+  const localTier = {
+    compactTokens: 48_000,
+    hardLimitTokens: 64_000,
+    contextWindowTokens: 131_072,
+  };
+  const cloudTier = {
+    compactTokens: 256_000,
+    hardLimitTokens: 300_000,
+    contextWindowTokens: 1_048_576,
+  };
+  const backendCompaction = {
+    'aliyun-tokenplan-qwen4': cloudTier,
+    'opencode-hy4-flash': cloudTier,
+    'minimax-m31-flash': cloudTier,
+    '8259cl-split': localTier,
+    'i9-gpu0': localTier,
+  };
+  const readTrace = (dir: string, turnId: string) =>
+    JSON.parse(readFileSync(join(dir, `${turnId}.json`), 'utf8')) as {
+      conversation: Record<string, unknown>;
+      steps: Record<string, unknown>[];
+    };
+  const withBackend = (
+    message: ChatAssistantMessage,
+    promptTokens: number,
+    backend?: string,
+  ): (() => Promise<ChatCompletionResult>) => {
+    return () =>
+      Promise.resolve({
+        model: 'served-model',
+        ...(backend === undefined ? {} : { backend }),
+        message,
+        finishReason: message.toolCalls ? 'tool_calls' : 'stop',
+        usage: { promptTokens, cachedPromptTokens: 0, completionTokens: 0 },
+        attempts: 1,
+      });
+  };
+  const makeDriver = (
+    dir: string,
+    client: ChatCompletionClient,
+    extra: Partial<ResidentAgentDriverOptions> = {},
+  ) =>
+    createResidentAgentDriver({
+      connection,
+      client,
+      model: 'mixed-gateway',
+      directory: dir,
+      townReference: false,
+      toolSet: AI_NATIVE_TOOL_SET,
+      debugFeedback: false,
+      compactTokens: localTier.compactTokens,
+      hardLimitTokens: localTier.hardLimitTokens,
+      contextWindowTokens: localTier.contextWindowTokens,
+      backendCompaction,
+      invoke: () =>
+        Promise.resolve({ ok: true, data: { ok: true }, revision: 1, simulationTime: 1000 }),
+      now: () => 1_000,
+      ...extra,
+    });
+
+  const noopInvoke = () =>
+    Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 1000 });
+  const runTurn = (
+    driver: ReturnType<typeof createResidentAgentDriver>,
+    turnId: string,
+    simulationTime: number,
+    revision: number,
+  ) =>
+    driver.run({
+      actorId: 'r1',
+      turnId,
+      context: context(40, { simulationTime, revision }),
+      signal: new AbortController().signal,
+      invoke: noopInvoke,
+    });
+
+  // 1) Local backend 8259cl-split triggers L2 compaction at >= 48000 and persists lastBackend.
+  const localDir = tempDir();
+  const localClient = scripted([
+    withBackend(say('本地答复'), 48_000, '8259cl-split'),
+    withBackend(say('本地压缩交接'), 48_000, '8259cl-split'),
+  ]);
+  const localDriver = makeDriver(localDir, localClient.client);
+  await runTurn(localDriver, 'turn-local-1', 1_000, 1);
+  const localTrace = readTrace(localDir, 'turn-local-1');
+  expect(localTrace.conversation).toMatchObject({
+    lastBackend: '8259cl-split',
+    compactTokens: 48_000,
+    hardLimitTokens: 64_000,
+    contextWindowTokens: 131_072,
+    compaction: { reason: 'threshold' },
+  });
+  expect(localTrace.steps[0]?.backend).toBe('8259cl-split');
+  expect(loadResidentConversation(localDir)?.lastBackend).toBe('8259cl-split');
+
+  // 2) Cloud backend aliyun-tokenplan-qwen4 continues cleanly at 60K and 150K, compacts at 256K.
+  const cloudDir = tempDir();
+  const cloudClient = scripted([
+    withBackend(say('云端60K'), 60_000, 'aliyun-tokenplan-qwen4'),
+    withBackend(say('云端150K'), 150_000, 'aliyun-tokenplan-qwen4'),
+    withBackend(say('云端256K'), 256_000, 'aliyun-tokenplan-qwen4'),
+    withBackend(say('云端压缩交接'), 256_000, 'aliyun-tokenplan-qwen4'),
+  ]);
+  const cloudDriver = makeDriver(cloudDir, cloudClient.client);
+
+  await runTurn(cloudDriver, 'turn-cloud-1', 1_000, 1);
+  const cloudTrace1 = readTrace(cloudDir, 'turn-cloud-1');
+  expect(cloudTrace1.conversation).toMatchObject({
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    compactTokens: 256_000,
+    hardLimitTokens: 300_000,
+    contextWindowTokens: 1_048_576,
+    kept: true,
+    compactNext: false,
+  });
+  expect(cloudTrace1.conversation).not.toHaveProperty('compaction');
+  expect(loadResidentConversation(cloudDir)).toMatchObject({
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    sizeTokens: 60_000,
+    compactNext: false,
+  });
+
+  await runTurn(cloudDriver, 'turn-cloud-2', 2_000, 2);
+  const cloudTrace2 = readTrace(cloudDir, 'turn-cloud-2');
+  expect(cloudTrace2.conversation).toMatchObject({
+    opened: null,
+    kept: true,
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    compactTokens: 256_000,
+    hardLimitTokens: 300_000,
+    contextWindowTokens: 1_048_576,
+    compactNext: false,
+  });
+  expect(cloudTrace2.conversation).not.toHaveProperty('compaction');
+  expect(loadResidentConversation(cloudDir)).toMatchObject({
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    sizeTokens: 150_000,
+    compactNext: false,
+  });
+
+  await runTurn(cloudDriver, 'turn-cloud-3', 3_000, 3);
+  const cloudTrace3 = readTrace(cloudDir, 'turn-cloud-3');
+  expect(cloudTrace3.conversation).toMatchObject({
+    opened: null,
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    compactTokens: 256_000,
+    hardLimitTokens: 300_000,
+    contextWindowTokens: 1_048_576,
+    compaction: { reason: 'threshold' },
+  });
+
+  // 3) High-water cloud conversation (90K) routed to 8259cl-split mid-wake compacts immediately at hard limit.
+  const switchDir = tempDir();
+  const switchClient = scripted([
+    withBackend(say('云端90K'), 90_000, 'aliyun-tokenplan-qwen4'),
+    withBackend(say(null, [call('query', { topic: 'market' })]), 90_000, '8259cl-split'),
+    withBackend(say('本地硬上限交接'), 90_000, '8259cl-split'),
+  ]);
+  const switchDriver = makeDriver(switchDir, switchClient.client);
+  await runTurn(switchDriver, 'turn-switch-1', 1_000, 1);
+  expect(loadResidentConversation(switchDir)).toMatchObject({
+    lastBackend: 'aliyun-tokenplan-qwen4',
+    sizeTokens: 90_000,
+    compactNext: false,
+  });
+
+  await runTurn(switchDriver, 'turn-switch-2', 2_000, 2);
+  const switchTrace2 = readTrace(switchDir, 'turn-switch-2');
+  expect(switchTrace2.conversation).toMatchObject({
+    opened: null,
+    lastBackend: '8259cl-split',
+    compactTokens: 48_000,
+    hardLimitTokens: 64_000,
+    contextWindowTokens: 131_072,
+    compaction: { reason: 'hard-limit' },
+  });
+  expect(switchTrace2.steps[0]?.backend).toBe('8259cl-split');
+  expect(loadResidentConversation(switchDir)?.lastBackend).toBe('8259cl-split');
+
+  // 4) Without backend header or backendCompaction, lastBackend/backend fields stay omitted.
+  const plainDir = tempDir();
+  const plainClient = scripted([withBackend(say('无头答复'), 100, undefined)]);
+  const plainDriver = createResidentAgentDriver({
+    connection,
+    client: plainClient.client,
+    model: 'plain-model',
+    directory: plainDir,
+    townReference: false,
+    now: () => 1_000,
+  });
+  await runTurn(plainDriver, 'turn-plain-1', 1_000, 1);
+  const plainTrace = readTrace(plainDir, 'turn-plain-1');
+  expect(plainTrace.conversation).not.toHaveProperty('lastBackend');
+  expect(plainTrace.steps[0]).not.toHaveProperty('backend');
+  expect(loadResidentConversation(plainDir)).not.toHaveProperty('lastBackend');
+});

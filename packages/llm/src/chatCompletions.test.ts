@@ -500,3 +500,48 @@ describe('maxTokens and parallelToolCalls', () => {
     );
   });
 });
+
+describe('x-strata-backend response header', () => {
+  test('extracts trimmed x-strata-backend when present and omits backend when absent or blank', async () => {
+    const { instance } = client([
+      () =>
+        json(
+          {
+            model: 'served-model',
+            choices: [{ finish_reason: 'stop', message: { content: 'a' } }],
+          },
+          200,
+          { 'X-Strata-Backend': 'aliyun-tokenplan-qwen4' },
+        ),
+      () =>
+        json(
+          {
+            model: 'served-model',
+            choices: [{ finish_reason: 'stop', message: { content: 'b' } }],
+          },
+          200,
+          { 'x-strata-backend': '  8259cl-split  ' },
+        ),
+      () => reply({ content: 'c' }),
+      () =>
+        json(
+          {
+            model: 'served-model',
+            choices: [{ finish_reason: 'stop', message: { content: 'd' } }],
+          },
+          200,
+          { 'x-strata-backend': '   ' },
+        ),
+    ]);
+    const r1 = await instance.complete(request);
+    expect(r1.backend).toBe('aliyun-tokenplan-qwen4');
+    const r2 = await instance.complete(request);
+    expect(r2.backend).toBe('8259cl-split');
+    const r3 = await instance.complete(request);
+    expect(r3.backend).toBeUndefined();
+    expect(Object.hasOwn(r3, 'backend')).toBe(false);
+    const r4 = await instance.complete(request);
+    expect(r4.backend).toBeUndefined();
+    expect(Object.hasOwn(r4, 'backend')).toBe(false);
+  });
+});

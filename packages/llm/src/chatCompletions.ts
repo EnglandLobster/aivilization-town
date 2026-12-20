@@ -65,6 +65,8 @@ export type ChatCompletionUsage = {
 export type ChatCompletionResult = {
   readonly measurement?: { readonly serializedChars: number; readonly cacheReported: boolean };
   readonly model: string;
+  /** Serving backend ID reported by the gateway via `x-strata-backend`, when present. */
+  readonly backend?: string;
   readonly message: ChatAssistantMessage;
   readonly finishReason: string;
   readonly usage?: ChatCompletionUsage;
@@ -321,15 +323,18 @@ export function createChatCompletionClient(
           });
           if (response.ok) {
             const text = await response.text();
+            const backendHeader = response.headers.get('x-strata-backend')?.trim();
+            const backend = backendHeader ? backendHeader : undefined;
             settled = true;
             try {
+              const parsed = parseResponse(
+                JSON.parse(text) as unknown,
+                request.model,
+                request.measureRequest ? body.length : undefined,
+              );
               return {
                 ok: true,
-                result: parseResponse(
-                  JSON.parse(text) as unknown,
-                  request.model,
-                  request.measureRequest ? body.length : undefined,
-                ),
+                result: backend === undefined ? parsed : { ...parsed, backend },
               };
             } catch (error) {
               return {

@@ -14,6 +14,9 @@ import {
 import { createOpenCodeResidentDriver } from './openCode';
 import {
   createResidentAgentDriver,
+  resolveBackendCompactionLimits,
+  validateBackendCompactionTier,
+  type BackendCompactionTier,
   type ResidentAgentDriverOptions,
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -28,6 +31,7 @@ import {
   type ReasoningAcrossWakes,
   type ResidentLlmSessionScope,
 } from './residentAgent';
+export { resolveBackendCompactionLimits, type BackendCompactionTier };
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import {
   RESIDENT_AGENT_PROMPT_VERSION,
@@ -79,6 +83,11 @@ export type ResidentDriverConfig =
       readonly hardLimitTokens?: number;
       /** Model context window in tokens; the driver's default (1M) otherwise. */
       readonly contextWindowTokens?: number;
+      /**
+       * Optional per-backend compaction thresholds (AIVILIZATION_RESIDENT_BACKEND_COMPACTION)
+       * keyed by `x-strata-backend` (or `model:<responseModel>` fallback when header is absent).
+       */
+      readonly backendCompaction?: Readonly<Record<string, BackendCompactionTier>>;
       /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
       readonly softCompactTokens?: number;
       /** Level-1 batch-compaction low watermark; default 50% of softCompactTokens. */
@@ -163,6 +172,46 @@ const optionalBoolean = (value: string | undefined, name: string): boolean | und
   if (value === 'off' || value === 'false') return false;
   throw new Error(`${name} must be on, true, off or false`);
 };
+/**
+ * Parses `AIVILIZATION_RESIDENT_BACKEND_COMPACTION`, a JSON object mapping `x-strata-backend`
+ * IDs (or `model:<responseModel>`) to `{ compactTokens, hardLimitTokens, contextWindowTokens }`.
+ */
+function backendCompactionFrom(
+  env: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, BackendCompactionTier>> | undefined {
+  const name = 'AIVILIZATION_RESIDENT_BACKEND_COMPACTION';
+  const raw = jsonObject(env[name], name);
+  if (raw === undefined) return undefined;
+  const result: Record<string, BackendCompactionTier> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!key.trim() || key !== key.trim())
+      throw new Error(`${name} keys must be non-empty trimmed backend IDs`);
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+      throw new Error(`${name}[${key}] must be an object`);
+    const { compactTokens, hardLimitTokens, contextWindowTokens, ...rest } = value as Record<
+      string,
+      unknown
+    >;
+    if (Object.keys(rest).length > 0)
+      throw new Error(`${name}[${key}] has unexpected keys: ${Object.keys(rest).join(', ')}`);
+    if (
+      typeof compactTokens !== 'number' ||
+      typeof hardLimitTokens !== 'number' ||
+      typeof contextWindowTokens !== 'number'
+    )
+      throw new Error(
+        `${name}[${key}] must define numeric compactTokens, hardLimitTokens and contextWindowTokens`,
+      );
+    const tier: BackendCompactionTier = {
+      compactTokens,
+      hardLimitTokens,
+      contextWindowTokens,
+    };
+    validateBackendCompactionTier(tier, `${name}[${key}]`);
+    result[key] = tier;
+  }
+  return result;
+}
 /**
  * A generation-2 town's default memory is chosen by its founding switch: `resident-memory-v2`
  * towns default to `resident-memory-v2`; older generation-2 towns keep `memory-continuity-v1`
@@ -318,6 +367,7 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS,
     'AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
   );
+  const backendCompaction = backendCompactionFrom(env);
   const softCompactTokens =
     input.softCompactTokens !== undefined
       ? nonNegative(input.softCompactTokens, '--soft-compact-tokens')
@@ -360,6 +410,7 @@ export function resolveResidentDriver(
     throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
   if (
     (contextWindowTokens !== undefined ||
+      backendCompaction !== undefined ||
       softCompactTokens !== undefined ||
       softCompactLowTokens !== undefined ||
       tailTokens !== undefined ||
@@ -411,6 +462,7 @@ export function resolveResidentDriver(
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+    ...(backendCompaction === undefined ? {} : { backendCompaction }),
     ...(softCompactTokens === undefined ? {} : { softCompactTokens }),
     ...(softCompactLowTokens === undefined ? {} : { softCompactLowTokens }),
     ...(tailTokens === undefined ? {} : { tailTokens }),
@@ -632,6 +684,9 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     compactTokens,
     hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
     contextWindowTokens: config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
+    ...(config.backendCompaction === undefined
+      ? {}
+      : { backendCompaction: config.backendCompaction }),
     softCompactTokens,
     softCompactLowTokens,
     softCompactL1: softCompactLevel1Mode(softCompactTokens, compactTokens),
@@ -716,6 +771,9 @@ export function createResidentDriver(
       ...(config.contextWindowTokens === undefined
         ? {}
         : { contextWindowTokens: config.contextWindowTokens }),
+      ...(config.backendCompaction === undefined
+        ? {}
+        : { backendCompaction: config.backendCompaction }),
       ...(config.softCompactTokens === undefined
         ? {}
         : { softCompactTokens: config.softCompactTokens }),

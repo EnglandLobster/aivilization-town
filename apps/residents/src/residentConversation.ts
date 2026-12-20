@@ -75,6 +75,12 @@ export type ResidentConversation = {
    * Optional additive field; cleared on the next ordinary save.
    */
   readonly compactionRebuildPending?: true;
+  /**
+   * Last serving backend ID reported by the gateway (`x-strata-backend` response header), used
+   * to pick per-backend compaction thresholds before the next wake's first response.
+   * Absent in older files or when the provider does not send the header.
+   */
+  readonly lastBackend?: string;
 };
 export type ConversationCutOff = {
   readonly turnId: string;

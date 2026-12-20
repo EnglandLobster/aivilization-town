@@ -272,6 +272,17 @@ type WakeInput = {
   readonly maxSteps: number;
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
+  /** Previous backend ID persisted on the conversation, if any. */
+  readonly initialLastBackend?: string;
+  /** Resolves live compaction thresholds after each provider response. */
+  readonly resolveCompactionLimits?: (
+    backend: string | undefined,
+    responseModel: string | undefined,
+  ) => {
+    readonly compactTokens: number;
+    readonly hardLimitTokens: number;
+    readonly contextWindowTokens: number;
+  };
   /** Called after each completed tool step the wake goes on from, so the caller can save it. */
   readonly onStep?: (step: WakeStep) => void;
   /** The town explicitly enabled the read-only balance-of-payments view. */
@@ -367,12 +378,26 @@ export type WakeOutcome = {
   readonly requestMeasurements: readonly RequestMeasurement[];
   /** Number of in-place overflow rebuilds that retried an unfinished request. */
   readonly overflowRebuilds?: number;
+  /** Latest serving backend ID observed during this wake (or inherited from conversation). */
+  readonly lastBackend?: string;
+  /** Active compaction limits in effect at the end of this wake, when dynamic resolution is enabled. */
+  readonly activeLimits?: {
+    readonly compactTokens: number;
+    readonly hardLimitTokens: number;
+    readonly contextWindowTokens: number;
+  };
 };
 type WakeStep = {
   readonly completeAt: number;
   readonly sizeTokens: number;
   readonly commands: number;
   readonly heldCalls: readonly HeldCall[];
+  readonly lastBackend?: string;
+  readonly activeLimits?: {
+    readonly compactTokens: number;
+    readonly hardLimitTokens: number;
+    readonly contextWindowTokens: number;
+  };
 };
 
 const requestChars = (messages: readonly ChatMessage[], tools: readonly ChatTool[]) =>
@@ -680,6 +705,10 @@ export async function runResidentAgentWake(
   let handoff: 'written' | 'failed' | undefined;
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
+  let lastBackend = input.initialLastBackend;
+  let activeLimits = input.resolveCompactionLimits?.(lastBackend, undefined);
+  let activeCompactTokens = activeLimits?.compactTokens ?? input.compactTokens;
+  let activeHardLimitTokens = activeLimits?.hardLimitTokens ?? input.hardLimitTokens;
   const heldCalls: HeldCall[] = [];
   /** Successful money/goods calls already run in this wake, keyed by recipient/amount or handle. */
   const successfulCalls = new Map<string, ResidentAgentToolOutcome>();
@@ -795,6 +824,16 @@ export async function runResidentAgentWake(
       }
       addUsage(usage, result.usage);
       sizeTokens = sizeOf(result.usage, sent, offered);
+      if (result.backend !== undefined) lastBackend = result.backend;
+      if (input.resolveCompactionLimits !== undefined) {
+        const nextLimits = input.resolveCompactionLimits(
+          result.backend ?? lastBackend,
+          result.model,
+        );
+        activeLimits = nextLimits;
+        activeCompactTokens = nextLimits.compactTokens;
+        activeHardLimitTokens = nextLimits.hardLimitTokens;
+      }
       if (deterministic)
         requestMeasurements.push(
           measureRequest({
@@ -821,6 +860,7 @@ export async function runResidentAgentWake(
         latencyMs: input.now() - from,
         attempts: result.attempts,
         model: result.model,
+        ...(result.backend === undefined ? {} : { backend: result.backend }),
         finishReason: result.finishReason,
         usage: result.usage ?? null,
         toolCalls: message.toolCalls?.length ?? 0,
@@ -1028,8 +1068,15 @@ export async function runResidentAgentWake(
         break;
       }
       input.signal.throwIfAborted();
-      input.onStep?.({ completeAt, sizeTokens, commands, heldCalls: [...heldCalls] });
-      if (sizeTokens >= input.hardLimitTokens) {
+      input.onStep?.({
+        completeAt,
+        sizeTokens,
+        commands,
+        heldCalls: [...heldCalls],
+        ...(lastBackend === undefined ? {} : { lastBackend }),
+        ...(activeLimits === undefined ? {} : { activeLimits }),
+      });
+      if (sizeTokens >= activeHardLimitTokens) {
         if (deterministic) {
           // Split new policy: rebuild the conversation deterministically from raw material at
           // the hard limit; never send a closing request with tool_choice none or rewrite old
@@ -1074,7 +1121,7 @@ export async function runResidentAgentWake(
     if (closing === 'conversation-full') handoff = 'written';
     else if (
       compaction === undefined &&
-      (recovered !== undefined || sizeTokens >= input.compactTokens)
+      (recovered !== undefined || sizeTokens >= activeCompactTokens)
     ) {
       // Over the threshold: the resident writes the handoff/memory flush the next conversation
       // opens with, or (unified pipeline) the compaction that continues this conversation in place.
@@ -1163,5 +1210,7 @@ export async function runResidentAgentWake(
     ...(gate === undefined ? {} : { necessaryChecks: { ...gate.stats } }),
     requestMeasurements,
     ...(overflowRebuilds > 0 ? { overflowRebuilds } : {}),
+    ...(lastBackend === undefined ? {} : { lastBackend }),
+    ...(activeLimits === undefined ? {} : { activeLimits }),
   };
 }

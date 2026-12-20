@@ -156,6 +156,8 @@ export const runCommand: OperatorCommand = {
     '          3) AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 220000) closes the wake safely and compacts in place,',
     '          with provider overflow/reopening as the fallback; ..._CONTEXT_WINDOW_TOKENS (default 1000000) bounds all',
     '          thresholds (e.g. a 128k deployment sets context 128000, compact 80000, hard 110000);',
+    '          optional AIVILIZATION_RESIDENT_BACKEND_COMPACTION (JSON object keyed by x-strata-backend or model:<name>)',
+    '          overrides compactTokens/hardLimitTokens/contextWindowTokens dynamically per serving backend;',
     '          AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished',
     '          wakes out of the saved conversation',
     '          AIVILIZATION_RESIDENT_PROMPT_POLICY=continuing-v1|dossier-v1 (default continuing-v1): dossier-v1 is kept ONLY as',

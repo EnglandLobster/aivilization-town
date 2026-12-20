@@ -22,6 +22,7 @@ import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isMigrantRoomRent, migrantRentPayment } from '../housing/migrantRent';
 import { isTownDebt, townDebtInstallment } from './townDebt';
+import { buildPartialJudgmentSweepEffects } from '../justiceCredit/enforcement';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
@@ -188,7 +189,34 @@ export function settleAgreementsNow(input: {
       }).effects;
     } catch (error) {
       if (!(error instanceof ToolRefusal)) throw error;
-      step = lapsedIds.has(o.id) ? { agreementEvents: [obligationDefaulted(o, at)] } : undefined;
+      const partialSweep =
+        o.source.kind === 'case' && o.content.kind === 'money'
+          ? buildPartialJudgmentSweepEffects({
+              state: running,
+              manifest: input.manifest,
+              obligation: o,
+              requestId: `${input.requestId}:${o.id}`,
+            })
+          : undefined;
+      if (partialSweep !== undefined) {
+        step = lapsedIds.has(o.id)
+          ? {
+              ...partialSweep,
+              agreementEvents: (partialSweep.agreementEvents ?? []).map((ev) =>
+                ev.type === 'ObligationChanged' &&
+                ev.change === 'created' &&
+                ev.obligation.status === 'open'
+                  ? {
+                      ...ev,
+                      obligation: { ...ev.obligation, status: 'defaulted', defaultedAt: at },
+                    }
+                  : ev,
+              ),
+            }
+          : partialSweep;
+      } else {
+        step = lapsedIds.has(o.id) ? { agreementEvents: [obligationDefaulted(o, at)] } : undefined;
+      }
     }
     if (step === undefined) continue;
     effects = mergeStepEffects(effects, step);

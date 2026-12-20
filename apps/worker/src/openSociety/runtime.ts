@@ -262,6 +262,7 @@ import {
   isAiNativeToolSetEnabled,
   type AiNativeHooks,
 } from './aiNative';
+import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { prepareCityChannelInstallation } from './cityChannels';
@@ -1158,6 +1159,24 @@ export class OpenSocietyRuntime {
             `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
           ],
         );
+      },
+      onAfterCaseRule: ({ actorId, caseId, requestId }) => {
+        const enforced = buildPostRulingEnforcementEffects({
+          state: this.state,
+          manifest: this.manifest,
+          policies: this.policies(),
+          caseId,
+          requestId: `${requestId}:enforce`,
+        });
+        if (enforced === undefined) return undefined;
+        this.systemCommit(
+          actorId,
+          `${requestId}:enforce`,
+          'ai.gov.case_enforce',
+          enforced.effects,
+          enforced.report,
+        );
+        return enforced.report;
       },
     };
   }

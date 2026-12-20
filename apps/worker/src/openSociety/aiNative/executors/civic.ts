@@ -30,6 +30,11 @@ import {
 } from '../selfHeal';
 import { parseMortgageRef } from '../../mortgage/mortgage';
 import {
+  buildCreditRefusalForUnsecuredLoan,
+  executePlainCaseFile,
+  normalizeGovRemedies,
+} from '../../justiceCredit';
+import {
   featureCall,
   num,
   str,
@@ -498,6 +503,8 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             requestId: input.requestId,
           });
         }
+        const creditBlock = buildCreditRefusalForUnsecuredLoan(input.state, input.actorId);
+        if (creditBlock !== undefined) return creditBlock;
         return wrapResult('bank', call('world.borrow', { amount: amountYuan }));
       }
       case 'repay': {
@@ -1093,21 +1100,66 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       );
     }
     case 'case_file':
-      return wrapResult(
-        'gov',
-        call('cases.file', { ...(target === undefined ? {} : { ref: target }), claim: text ?? '' }),
-      );
+      return executePlainCaseFile({
+        state: input.state,
+        manifest: input.manifest,
+        actorId: input.actorId,
+        ...(target === undefined ? {} : { target }),
+        ...(amountYuan === undefined ? {} : { amountYuan }),
+        ...(text === undefined ? {} : { text }),
+        call,
+      });
     case 'case_answer':
       return wrapResult('gov', call('cases.answer', { ref: target, text: text ?? '' }));
-    case 'case_rule':
-      return wrapResult(
-        'gov',
-        call('cases.rule', {
-          ref: target,
-          text: text ?? '',
-          remedies: remedies ?? [{ kind: 'dismiss' }],
-        }),
-      );
+    case 'case_rule': {
+      const normalizedRemedies = normalizeGovRemedies({
+        state: input.state,
+        ...(target === undefined ? {} : { caseId: target }),
+        ...(remedies === undefined ? {} : { remedies }),
+      });
+      const ruleRes = call('cases.rule', {
+        ref: target,
+        text: text ?? '',
+        remedies: normalizedRemedies ?? [{ kind: 'dismiss' }],
+      });
+      if (!ruleRes.ok) return wrapResult('gov', ruleRes);
+      const enforcement =
+        target === undefined
+          ? undefined
+          : input.hooks?.onAfterCaseRule?.({
+              actorId: input.actorId,
+              caseId: target,
+              requestId: input.requestId,
+            });
+      const enforcementNote =
+        enforcement === undefined
+          ? undefined
+          : `强制执行完成：追回 ${centsToYuan(enforcement.totalRecoveredCents)} 元` +
+            `${enforcement.wageClaimedCents > 0 ? `（含欠薪结清 ${centsToYuan(enforcement.wageClaimedCents)} 元）` : ''}` +
+            `${enforcement.enterpriseCashSeizedCents > 0 ? `（含扣划企业现金 ${centsToYuan(enforcement.enterpriseCashSeizedCents)} 元）` : ''}` +
+            `${enforcement.inventoryValueSeizedCents > 0 ? `（含查封抵债库存折价 ${centsToYuan(enforcement.inventoryValueSeizedCents)} 元）` : ''}` +
+            `${enforcement.remainingJudgmentDebtCents > 0 ? `；尚余失信欠款 ${centsToYuan(enforcement.remainingJudgmentDebtCents)} 元已登记入征信失信账` : '；判决已全部履行完毕'}`;
+      const enrichedData =
+        enforcement === undefined || ruleRes.data === null || typeof ruleRes.data !== 'object'
+          ? ruleRes.data
+          : {
+              ...(ruleRes.data as Record<string, unknown>),
+              enforcement: {
+                wageClaimedYuan: centsToYuan(enforcement.wageClaimedCents),
+                enterpriseCashSeizedYuan: centsToYuan(enforcement.enterpriseCashSeizedCents),
+                inventoryValueSeizedYuan: centsToYuan(enforcement.inventoryValueSeizedCents),
+                totalRecoveredYuan: centsToYuan(enforcement.totalRecoveredCents),
+                remainingJudgmentDebtYuan: centsToYuan(enforcement.remainingJudgmentDebtCents),
+                dishonestRegistered: enforcement.dishonestRegistered,
+              },
+            };
+      return {
+        ok: true,
+        tool: 'gov',
+        data: enrichedData,
+        ...(enforcementNote === undefined ? {} : { effects: [enforcementNote] }),
+      };
+    }
     case 'case_withdraw':
       return wrapResult('gov', call('cases.withdraw', { ref: target }));
     default:

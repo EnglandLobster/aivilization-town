@@ -62,6 +62,21 @@ export type AiNativeHooks = {
     readonly amountCents?: number;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Batch B3: immediate money-conserving forced enforcement after a court ruling commits. */
+  readonly onAfterCaseRule?: (input: {
+    readonly actorId: string;
+    readonly caseId: string;
+    readonly requestId: string;
+  }) =>
+    | {
+        readonly totalRecoveredCents: number;
+        readonly remainingJudgmentDebtCents: number;
+        readonly wageClaimedCents: number;
+        readonly enterpriseCashSeizedCents: number;
+        readonly inventoryValueSeizedCents: number;
+        readonly dishonestRegistered: boolean;
+      }
+    | undefined;
 };
 
 export type ExecuteAiNativeInput = {

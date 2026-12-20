@@ -45,6 +45,11 @@ import {
   enrichResidentialTierView,
 } from '../mortgage/view';
 import {
+  buildCaseJudgeDossier,
+  buildPublicDishonestRegistry,
+  computeActorCreditFacts,
+} from '../justiceCredit';
+import {
   outsidePortV3DisplayQuote,
   outsidePortV3TermsOf,
   outsidePortV3SeedOf,
@@ -1275,15 +1280,15 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       return true;
     })
     .sort((a, b) => b.filedAt - a.filedAt)
-    .map((kase) => ({
-      id: kase.id,
-      status: kase.status,
-      filerId: kase.filerId,
-      respondentId: kase.respondentId,
-      judgeId: kase.judgeId ?? null,
-      claim: kase.claim,
-      filedAt: formatTownTime(kase.filedAt, dayMs),
-    }));
+    .map((kase) =>
+      buildCaseJudgeDossier({
+        state,
+        manifest: input.manifest,
+        policies: input.policies,
+        kase,
+        dayMs,
+      }),
+    );
   const townRules = readTownRulesState(w);
   const proposalsRaw = gov?.authority.proposals ?? {};
   const proposals = Object.values(proposalsRaw)
@@ -1388,6 +1393,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     proposals,
     proposalActionKinds,
     cases,
+    dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
     rules: townRules === undefined ? [] : Object.values(townRules.rules),
     outsideWorld: outsideWorldGovView(state, input.manifest),
   };
@@ -1456,10 +1462,18 @@ function queryBank(input: AiQueryInput, args: AiQueryArgs) {
     policies: input.policies,
     actorId,
   });
+  const creditRecord = computeActorCreditFacts(state, actorId);
+  const counterpartyCreditRecord =
+    args.target !== undefined && args.target !== actorId && w.agents[args.target] !== undefined
+      ? computeActorCreditFacts(state, args.target)
+      : undefined;
   return {
     topic: 'bank',
     asOf: formatTownTime(w.clock.now, dayMs),
     myCashYuan: centsToYuan(w.agents[actorId]?.balance ?? 0),
+    creditRecord,
+    unsecuredLoanBlockedByJudgmentDebt: creditRecord.hasDishonestRecord,
+    ...(counterpartyCreditRecord === undefined ? {} : { counterpartyCreditRecord }),
     townBank:
       publicBank === undefined
         ? null
@@ -1503,16 +1517,35 @@ function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
       return true;
     })
     .sort((a, b) => b.proposedAt - a.proposedAt)
-    .map((a) => ({
-      id: a.id,
-      status: a.status,
-      from: a.proposerId,
-      fromName: residentNameOf(state, a.proposerId),
-      to: a.counterpartyId,
-      toName: residentNameOf(state, a.counterpartyId),
-      text: a.text,
-      proposedAt: formatTownTime(a.proposedAt, dayMs),
-    }));
+    .map((a) => {
+      const counterpartyId = a.proposerId === actorId ? a.counterpartyId : a.proposerId;
+      const cpCredit =
+        state.world.agents[counterpartyId] === undefined
+          ? undefined
+          : computeActorCreditFacts(state, counterpartyId);
+      return {
+        id: a.id,
+        status: a.status,
+        from: a.proposerId,
+        fromName: residentNameOf(state, a.proposerId),
+        to: a.counterpartyId,
+        toName: residentNameOf(state, a.counterpartyId),
+        text: a.text,
+        proposedAt: formatTownTime(a.proposedAt, dayMs),
+        ...(cpCredit === undefined
+          ? {}
+          : {
+              counterpartyCreditRecord: {
+                onTimeFulfilledCount: cpCredit.onTimeFulfilledCount,
+                defaultedCount: cpCredit.defaultedCount,
+                courtLostCount: cpCredit.courtLostCount,
+                unpaidJudgmentDebtYuan: cpCredit.unpaidJudgmentDebtYuan,
+                totalOutstandingDebtYuan: cpCredit.totalOutstandingDebtYuan,
+                hasDishonestRecord: cpCredit.hasDishonestRecord,
+              },
+            }),
+      };
+    });
   const obligations = Object.values(ag.obligations)
     .filter((o) => {
       if (!mineOrAll([o.debtorId, o.creditorId])) return false;
@@ -1668,21 +1701,34 @@ function queryPeople(input: AiQueryInput, args: AiQueryArgs) {
       return true;
     })
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'))
-    .map((a) => ({
-      id: a.agentId,
-      name: residentNameOf(state, a.agentId, input.manifest),
-      placeId: a.locationId ?? null,
-      placeName: placeNameOf(state, a.locationId ?? undefined),
-      here: me?.locationId !== undefined && a.locationId === me.locationId,
-      walkMin: walkMinOf(c, a.locationId ?? undefined) ?? null,
-      job: a.job ?? null,
-      deceased: state.residents[a.agentId]?.deceased !== undefined,
-    }));
+    .map((a) => {
+      const credit = computeActorCreditFacts(state, a.agentId);
+      return {
+        id: a.agentId,
+        name: residentNameOf(state, a.agentId, input.manifest),
+        placeId: a.locationId ?? null,
+        placeName: placeNameOf(state, a.locationId ?? undefined),
+        here: me?.locationId !== undefined && a.locationId === me.locationId,
+        walkMin: walkMinOf(c, a.locationId ?? undefined) ?? null,
+        job: a.job ?? null,
+        deceased: state.residents[a.agentId]?.deceased !== undefined,
+        creditRecord: {
+          onTimeFulfilledCount: credit.onTimeFulfilledCount,
+          defaultedCount: credit.defaultedCount,
+          courtLostCount: credit.courtLostCount,
+          unpaidJudgmentDebtYuan: credit.unpaidJudgmentDebtYuan,
+          totalOutstandingDebtYuan: credit.totalOutstandingDebtYuan,
+          hasDishonestRecord: credit.hasDishonestRecord,
+        },
+      };
+    });
+  const dishonestRegistry = buildPublicDishonestRegistry(state, input.manifest);
   return {
     topic: 'people',
     asOf: formatTownTime(w.clock.now, dayMsOf(input.policies)),
     total: people.length,
     people,
+    ...(dishonestRegistry.length === 0 ? {} : { dishonestRegistry }),
   };
 }
 

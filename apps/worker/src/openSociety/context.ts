@@ -62,6 +62,7 @@ import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { foundingTemperament } from './identity/temperament';
 import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
 import { buildPeerFactsContext } from './ledger/peerFactsContext';
+import { enabledG2FeaturesOf } from './manifestFeatures';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -392,7 +393,7 @@ export function buildOpenResidentContext(
   const associativeOn = true;
   // Owner-retained runtime toggle: spontaneous recall on top of the experience graph.
   const spontaneousRecallOn =
-    manifest.enabledG2Features?.includes('resident-spontaneous-recall') ?? false;
+    enabledG2FeaturesOf(manifest).includes('resident-spontaneous-recall') ?? false;
   const associativeRecallView = buildAssociativeRecallContext(state, manifest, policies, actorId, {
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
     selfFragments,

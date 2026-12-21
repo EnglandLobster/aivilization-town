@@ -29,7 +29,6 @@ function manifest() {
         },
       },
     },
-    enabledG2Features: [...(base.enabledG2Features ?? []), 'renqing-customs-v1' as const],
   };
 }
 

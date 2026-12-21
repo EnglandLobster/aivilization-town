@@ -43,6 +43,7 @@ import {
 } from '@aivilization/credit';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { outcomeOf, read, refuse, w3Command } from '../institutions/context';
+import { enabledW5FeaturesOf } from '../manifestFeatures';
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -455,7 +456,7 @@ function bankDividend(context: FeatureOperationContext): FeatureOperationOutcome
 
 /** `bank-capital-distribution-v1` (RFC W5 §7.2): chosen at founding, never implied. */
 function distributionGuarded(context: FeatureOperationContext): boolean {
-  return (context.manifest.enabledW5Features ?? []).includes('bank-capital-distribution-v1');
+  return enabledW5FeaturesOf(context.manifest).includes('bank-capital-distribution-v1');
 }
 
 /** With the guard on, an officer reads what a dividend may pay now (retained earnings). */

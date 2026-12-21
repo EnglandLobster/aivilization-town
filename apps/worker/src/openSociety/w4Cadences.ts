@@ -19,6 +19,7 @@ import type {
   W4CadenceAdvanceInput,
   W4CadenceEntry,
 } from './w4CadenceTypes';
+import { enabledW4FeaturesOf } from './manifestFeatures';
 
 /** Block Ⅰ's seven entries, then block Ⅱ's five, in a fixed order. */
 export const W4_CADENCE_REGISTRY: readonly W4CadenceEntry[] = [
@@ -37,7 +38,7 @@ const BLOCKS: readonly {
 /** The entries a manifest runs: implemented, with live cadences and the entry's key both on. */
 export function dueW4Cadences(manifest: OpenSocietyManifest): readonly W4CadenceEntry[] {
   if (!liveCadencesEnabled(manifest)) return [];
-  const enabled = new Set<string>(manifest.enabledW4Features ?? []);
+  const enabled = new Set<string>(enabledW4FeaturesOf(manifest));
   return W4_CADENCE_REGISTRY.filter((entry) => entry.implemented && enabled.has(entry.feature));
 }
 

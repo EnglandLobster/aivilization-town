@@ -58,6 +58,7 @@ import { evaluateMigrantArrivalGate } from './outsideNode';
 import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
 import type { AgreementLeg } from '@aivilization/agreements';
+import { enabledIndustryFeaturesOf, enabledW3FeaturesOf } from './manifestFeatures';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
@@ -776,9 +777,7 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
   const facts: { readonly type: string; readonly payload: unknown }[] = [
     { type: 'MigrantHoused', payload: plan.payload },
   ];
-  const serviceOrders = (context.manifest.enabledIndustryFeatures ?? []).includes(
-    'service-orders-v1',
-  );
+  const serviceOrders = enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1');
   if (serviceOrders && context.agreementId !== undefined) {
     const trial = context.agreementId === 'trial';
     if (!trial) {
@@ -1085,13 +1084,13 @@ export function runW3CityFeatureOperation(
 ): FeatureOperationOutcome | undefined {
   if (!isW3CityFeatureOperation(operation)) return undefined;
   const feature = W3_CITY_FEATURE_OPERATION_KEYS[operation];
-  if (!(context.manifest.enabledW3Features ?? []).includes(feature))
+  if (!enabledW3FeaturesOf(context.manifest).includes(feature))
     return refuse('feature-not-enabled');
   // S6: generation-2 towns with unified service orders use `service.order` (relocate) instead of
   // the independent carriage quote/consign/deliver operations; generation-1 towns keep them.
   if (
     operation.startsWith('carriage.') &&
-    (context.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1')
+    enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1')
   )
     return refuse('carriage:replaced-by-service-order');
   return HANDLERS[operation](context);

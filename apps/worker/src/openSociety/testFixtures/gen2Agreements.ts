@@ -19,7 +19,6 @@ export function withAgreementsClause(manifest: OpenSocietyManifest): OpenSociety
     ...manifest,
     townDefinition,
     provenance: { ...manifest.provenance, townDefinition: townDefinitionReference(townDefinition) },
-    enabledG2Features: ['agreements-v1'],
   };
 }
 

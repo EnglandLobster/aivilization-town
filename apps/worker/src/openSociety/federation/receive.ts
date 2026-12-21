@@ -13,6 +13,7 @@ import type { EnvelopeHandlerPort, TownDefinition } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { TRADE_ENVELOPE_HANDLER } from '../trade/receive';
 import { MIGRATION_ENVELOPE_HANDLER } from '../migration/receive';
+import { enabledW5FeaturesOf } from '../manifestFeatures';
 
 export type EnvelopeReceipt =
   | { readonly kind: 'effects'; readonly effects: OpenSocietyEffects }
@@ -34,7 +35,7 @@ export function receiveFederationEnvelope(input: {
   } catch (error) {
     return { kind: 'refused', reason: error instanceof Error ? error.message : 'invalid-envelope' };
   }
-  if (!(input.manifest.enabledW5Features ?? []).includes('civilization-federation-v1'))
+  if (!enabledW5FeaturesOf(input.manifest).includes('civilization-federation-v1'))
     return { kind: 'refused', reason: 'feature-not-enabled' };
   const federation = input.definition.civ?.trade?.federation;
   if (federation === undefined || envelope.toTown !== federation.townId)

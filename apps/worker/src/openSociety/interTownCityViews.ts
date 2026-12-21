@@ -5,6 +5,7 @@
  * `cityChannels.ts` re-exports `interTownCityViewsFor` (its one W5 line).
  */
 import type { OpenSocietyManifest } from './types';
+import { enabledW5FeaturesOf } from './manifestFeatures';
 
 export type InterTownCityView = {
   readonly id: string;
@@ -38,8 +39,8 @@ export const INTER_TOWN_CITY_VIEWS: readonly InterTownCityView[] = [
 
 /** The views a town's manifest enabled, in table order. */
 export function interTownCityViewsFor(
-  manifest: Pick<OpenSocietyManifest, 'enabledW5Features'>,
+  manifest: Pick<OpenSocietyManifest, 'townDefinition' | 'policy'>,
 ): readonly InterTownCityView[] {
-  const enabled = new Set<string>(manifest.enabledW5Features ?? []);
+  const enabled = new Set<string>(enabledW5FeaturesOf(manifest));
   return INTER_TOWN_CITY_VIEWS.filter((view) => enabled.has(view.feature));
 }

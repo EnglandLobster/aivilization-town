@@ -14,6 +14,7 @@ import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
 import type { OpenSocietyState } from '../types';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { enabledG2FeaturesOf, type ManifestFeatureSource } from '../manifestFeatures';
 import {
   activeKinIdsOf,
   activeKinOf,
@@ -323,10 +324,7 @@ function drainDueAgreements(input: {
   readonly state: OpenSocietyState;
   readonly registry: HouseholdRegistryState;
   readonly at: number;
-  readonly manifest: {
-    readonly simulationId: string;
-    readonly enabledG2Features?: readonly string[];
-  };
+  readonly manifest: ManifestFeatureSource & { readonly simulationId: string };
   readonly requestId: string;
   readonly agreementIds: readonly string[];
 }) {
@@ -345,7 +343,7 @@ function drainDueAgreements(input: {
       requestId: `${input.requestId}:due:${batch}`,
       nextSequence,
       agreementIds: input.agreementIds,
-      legacyCostShare: input.manifest.enabledG2Features?.includes('recurring-payments-v1') !== true,
+      legacyCostShare: !enabledG2FeaturesOf(input.manifest).includes('recurring-payments-v1'),
     });
     if (!plan.worldEvents.length && !plan.householdEvents.length) {
       complete = true;
@@ -363,7 +361,7 @@ function drainDueAgreements(input: {
 
 export function executeHouseholdTool(
   state: OpenSocietyState,
-  manifest: { readonly simulationId: string; readonly enabledG2Features?: readonly string[] },
+  manifest: ManifestFeatureSource & { readonly simulationId: string },
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
@@ -587,7 +585,7 @@ export function executeHouseholdTool(
     const other = members.find((id) => id !== actorId)!;
     const terms: Record<string, number> = {};
     if (kind === 'cost-share') {
-      if (manifest.enabledG2Features?.includes('recurring-payments-v1') === true)
+      if (enabledG2FeaturesOf(manifest).includes('recurring-payments-v1'))
         throw new ToolRefusal('household-cost-share-retired');
       if (args.dueAt === undefined) throw new ToolRefusal('household-cost-share-due-required');
       const amount = numberArg(args, 'amount');

@@ -47,6 +47,7 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
+import { enabledG2FeaturesOf } from '../../manifestFeatures';
 
 export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const toRaw = str(input.args, 'to');
@@ -1558,7 +1559,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       return wrapResult('habit', confirmed, `确认并激活习惯 ${kind}`);
     }
     const res = call(
-      input.manifest.enabledG2Features?.includes('habit-v2') ? 'habits.set' : 'routines.set',
+      enabledG2FeaturesOf(input.manifest).includes('habit-v2') ? 'habits.set' : 'routines.set',
       payload,
     );
     if (res.ok) {

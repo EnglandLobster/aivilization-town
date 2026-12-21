@@ -30,6 +30,7 @@ import {
 } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { enabledG2FeaturesOf } from '../manifestFeatures';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {
@@ -80,9 +81,9 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const { runtime, manifest } = freshDefaultCountyG2(150);
 
     // 1. Default manifest flags.
-    expect(manifest.enabledG2Features).toContain('resident-experience-graph');
+    expect(enabledG2FeaturesOf(manifest)).toContain('resident-experience-graph');
     for (const sw of OFF_BRANCH_SWITCHES) {
-      expect(manifest.enabledG2Features).not.toContain(sw);
+      expect(enabledG2FeaturesOf(manifest)).not.toContain(sw);
     }
 
     // 2. Water-works mounts supply-water recipe and default operatingPolicy.
@@ -333,9 +334,9 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const root = mkdtempSync(join(tmpdir(), 'ainative-civ-e2e-'));
     roots.push(root);
     const manifest = createTownManifest({ definition: firstDef });
-    expect(manifest.enabledG2Features).toContain('resident-experience-graph');
+    expect(enabledG2FeaturesOf(manifest)).toContain('resident-experience-graph');
     for (const sw of OFF_BRANCH_SWITCHES) {
-      expect(manifest.enabledG2Features).not.toContain(sw);
+      expect(enabledG2FeaturesOf(manifest)).not.toContain(sw);
     }
 
     const runtime = new OpenSocietyRuntime(root, manifest);

@@ -22,10 +22,11 @@ import {
   advanceDebtServiceCadence,
   advanceInsolvencyDeadlineCadence,
 } from './institutions/cadences';
+import { enabledW3FeaturesOf } from './manifestFeatures';
 
 /** True when the manifest turned the scheduler on. */
 export function liveCadencesEnabled(manifest: OpenSocietyManifest): boolean {
-  return manifest.enabledW3Features?.includes('live-cadences-v1') ?? false;
+  return enabledW3FeaturesOf(manifest).includes('live-cadences-v1') ?? false;
 }
 
 type W3CadenceAdvanceInput = {

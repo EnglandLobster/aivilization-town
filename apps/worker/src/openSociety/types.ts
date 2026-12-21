@@ -125,47 +125,6 @@ export type OpenSocietyManifest = {
    * written before this policy) keeps one fsync per commit and its manifest bytes unchanged.
    */
   readonly journalPolicy?: JournalPolicy;
-  /**
-   * The W1 features this town explicitly enabled. Present only when its definition carries `w1`:
-   * absent keeps every pre-W1 manifest byte identical, and the runtime runs no W1 cadence.
-   */
-  readonly enabledW1Features?: readonly string[];
-  /**
-   * The W2a features a definition's `w2` clauses enable (integration wiring). Present only when a
-   * definition carries `w2`; absent keeps every v0 and county-v1 manifest byte identical.
-   */
-  readonly enabledW2aFeatures?: readonly string[];
-  /**
-   * The W2b features (and the two commercial-freedom keys) a definition's `w2b` clauses enable.
-   * Present only when a definition carries `w2b`; absent keeps every earlier manifest identical.
-   */
-  readonly enabledW2bFeatures?: readonly string[];
-  /**
-   * The W3 features a definition's `w3` clauses enable. Present only when a definition carries
-   * `w3`; absent keeps every earlier manifest byte identical.
-   */
-  readonly enabledW3Features?: readonly string[];
-  /**
-   * The W4 features a definition's `w4` clauses enable, chosen at founding only. Present only when
-   * a definition carries `w4`; absent keeps every earlier manifest byte identical.
-   */
-  readonly enabledW4Features?: readonly string[];
-  /**
-   * The W5 features this town founded with: its definition's `civ` clauses plus the founding-time
-   * policies (`policy.bankDistribution`, `policy.scaleEngine`, `policy.body.inputTolerance`).
-   * Present only when at least one is on; absent keeps every earlier manifest byte identical.
-   */
-  readonly enabledW5Features?: readonly string[];
-  /**
-   * The generation-2 features this town founded with, from its definition's `gen2` clauses.
-   * Present only when at least one is on; absent keeps every generation-1 manifest byte identical.
-   */
-  readonly enabledG2Features?: readonly string[];
-  /**
-   * The Industry S0 features a town explicitly enabled. Present only when at least one is on;
-   * absent keeps every existing manifest byte identical. S0 writes no town with this field.
-   */
-  readonly enabledIndustryFeatures?: readonly string[];
   /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
   readonly industryCatalog?: IndustryCatalogFreeze;
   /**

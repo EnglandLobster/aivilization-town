@@ -44,6 +44,11 @@ import { verifiedTownDefinition } from '../townDefinition';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { CITY_DAY_MS } from './founding';
 import { periodAccumulator, periodLabel, periodReceipts, readCityLedgerFamily } from './cityState';
+import {
+  enabledW2bFeaturesOf,
+  enabledW3FeaturesOf,
+  enabledW4FeaturesOf,
+} from '../manifestFeatures';
 
 type W3CityCadenceInput = {
   readonly state: OpenSocietyState;
@@ -106,8 +111,7 @@ function departureCostOf(
   input: W3CityCadenceInput,
   definition: TownDefinition,
 ): number | undefined {
-  if (!(input.manifest.enabledW4Features ?? []).includes('tiered-public-services-v1'))
-    return undefined;
+  if (!enabledW4FeaturesOf(input.manifest).includes('tiered-public-services-v1')) return undefined;
   return definition.w4?.metro?.publicServices?.transitDepartureCost;
 }
 
@@ -424,7 +428,7 @@ function encounters(
   definition: TownDefinition,
   push: ReturnType<typeof eventSink>['push'],
 ) {
-  if (!(input.manifest.enabledW2bFeatures ?? []).includes('encounter-recall-v1')) return;
+  if (!enabledW2bFeaturesOf(input.manifest).includes('encounter-recall-v1')) return;
   const clause = (definition.w2b?.information as Readonly<Record<string, unknown>> | undefined)?.[
     'encounterRecall'
   ] as { readonly maxFragments?: number } | undefined;
@@ -480,7 +484,7 @@ export function advanceW3CityCadences(
   implemented: ReadonlySet<string> = new Set(W3_CITY_CADENCE_IDS),
 ): OpenSocietyEffects | undefined {
   if (input.now <= input.from) return undefined;
-  const enabled = new Set<string>(input.manifest.enabledW3Features ?? []);
+  const enabled = new Set<string>(enabledW3FeaturesOf(input.manifest));
   if (!enabled.has('live-cadences-v1')) return undefined;
   if (readW3CityProjection(input.state.world) === undefined) return undefined;
   const definition = definitionOf(input);

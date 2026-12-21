@@ -71,6 +71,7 @@ import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
 import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
+import { enabledIndustryFeaturesOf } from './manifestFeatures';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -595,7 +596,7 @@ function knowledgeTransfer(
 ): FeatureOperationOutcome {
   // S6: generation-2 towns teach through `service-orders-v1` (knowledge-access class or copy);
   // the old direct teach/licence operations remain for generation-1 towns.
-  if ((context.manifest.enabledIndustryFeatures ?? []).includes('service-orders-v1'))
+  if (enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1'))
     return refuse('knowledge:replaced-by-service-order');
   const transferTerms = context.definition.w2b?.knowledgeTransfer;
   if (transferTerms === undefined) return refuse('feature-not-defined');

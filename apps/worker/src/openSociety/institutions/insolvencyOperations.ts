@@ -39,6 +39,7 @@ import {
   w3Command,
   w3Of,
 } from './context';
+import { enabledW4FeaturesOf } from '../manifestFeatures';
 
 function terms(context: FeatureOperationContext) {
   return w3Of(context)?.insolvency;
@@ -74,7 +75,7 @@ export function insolvencyFile(context: FeatureOperationContext): FeatureOperati
       debtorId: p['debtorId'],
       verifiedDefaultFactRefs: checked.verified,
       // W4.F: a filing against a commercial bank opens its resolution (the creditor path, D7).
-      ...((context.manifest.enabledW4Features ?? []).includes('bank-resolution-v1') &&
+      ...(enabledW4FeaturesOf(context.manifest).includes('bank-resolution-v1') &&
       context.definition.w4?.banking?.bankResolution !== undefined
         ? { bankResolution: true }
         : {}),

@@ -411,28 +411,9 @@ export function featureOperationNames(enabled: readonly string[]): readonly stri
   return names.length === 0 ? ['lease.sign', 'report.period', 'attributes.reveal'] : names;
 }
 
+import { allEnabledFeaturesOf, type ManifestFeatureSource } from './manifestFeatures';
+
 /** Every feature key the manifest enabled, across the waves, in wave order. */
-export function manifestEnabledFeatures(manifest: {
-  readonly enabledW1Features?: readonly string[];
-  readonly enabledW2aFeatures?: readonly string[];
-  readonly enabledW2bFeatures?: readonly string[];
-  readonly enabledW3Features?: readonly string[];
-  readonly enabledW4Features?: readonly string[];
-  readonly enabledW5Features?: readonly string[];
-  readonly enabledG2Features?: readonly string[];
-  readonly enabledIndustryFeatures?: readonly string[];
-  /** Founding-time policies whose operations ride the same entry (appointments-v1). */
-  readonly policy?: { readonly appointments?: unknown };
-}): readonly string[] {
-  return [
-    ...(manifest.enabledW1Features ?? []),
-    ...(manifest.enabledW2aFeatures ?? []),
-    ...(manifest.enabledW2bFeatures ?? []),
-    ...(manifest.enabledW3Features ?? []),
-    ...(manifest.enabledW4Features ?? []),
-    ...(manifest.enabledW5Features ?? []),
-    ...(manifest.enabledG2Features ?? []),
-    ...(manifest.enabledIndustryFeatures ?? []),
-    ...(manifest.policy?.appointments === undefined ? [] : ['appointments-v1']),
-  ];
+export function manifestEnabledFeatures(manifest: ManifestFeatureSource): readonly string[] {
+  return allEnabledFeaturesOf(manifest);
 }

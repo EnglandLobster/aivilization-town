@@ -52,9 +52,6 @@ function freshWithRoot(options: { readonly legacy?: boolean; readonly life?: boo
         ...manifest.provenance,
         townDefinition: townDefinitionReference(oldDefinition),
       },
-      enabledG2Features: (manifest.enabledG2Features ?? []).filter(
-        (key) => key !== 'recurring-payments-v1',
-      ),
     };
   }
   const runtime = new OpenSocietyRuntime(root, manifest);

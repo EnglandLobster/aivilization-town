@@ -72,6 +72,7 @@ import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { enabledW1FeaturesOf, enabledW2aFeaturesOf } from '../manifestFeatures';
 
 const DAY_MS = 86_400_000;
 const MONTH_DAYS = 30;
@@ -251,8 +252,8 @@ export function advanceFiscalCadences(input: {
   const definition = input.manifest.townDefinition;
   if (definition?.gen2 === undefined) return undefined;
 
-  const w1 = new Set<string>(input.manifest.enabledW1Features ?? []);
-  const w2a = new Set<string>(input.manifest.enabledW2aFeatures ?? []);
+  const w1 = new Set<string>(enabledW1FeaturesOf(input.manifest));
+  const w2a = new Set<string>(enabledW2aFeaturesOf(input.manifest));
   const envOn =
     w2a.has('environment-field-v1') && environmentFieldLedgerOf(input.state.world) !== undefined;
   const utilityOn =

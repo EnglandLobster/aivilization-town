@@ -33,6 +33,7 @@ import {
 import type { AffordanceContext } from './affordanceContext';
 const handleOf = (_value: unknown): string => '';
 import { travelFactsFrom } from './travelFacts';
+import { enabledW3FeaturesOf } from '../manifestFeatures';
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 
@@ -77,7 +78,7 @@ function plannedConstruction(c: AffordanceContext): PlannedConstruction[] {
   if (
     law === undefined ||
     definition?.w3?.constructionLedger === undefined ||
-    !(c.manifest.enabledW3Features ?? []).includes('development-permit-v1')
+    !enabledW3FeaturesOf(c.manifest).includes('development-permit-v1')
   )
     return [];
   const w = c.state.world;

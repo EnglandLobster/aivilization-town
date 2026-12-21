@@ -17,6 +17,7 @@ import {
   type FeatureOperationOutcome,
 } from '../featureOperations';
 import type { OpenSocietyEffects } from '../types';
+import { enabledW3FeaturesOf } from '../manifestFeatures';
 
 export const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -41,9 +42,7 @@ export const nowOf = (context: FeatureOperationContext): number => context.state
 
 /** True when the town's manifest enabled the W3 key. */
 export function w3KeyEnabled(context: FeatureOperationContext, key: string): boolean {
-  return (
-    (context.manifest.enabledW3Features as readonly string[] | undefined)?.includes(key) ?? false
-  );
+  return enabledW3FeaturesOf(context.manifest).includes(key) ?? false;
 }
 
 /** The resident a party acts through: an enterprise's owner, or the resident itself. */

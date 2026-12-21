@@ -33,12 +33,7 @@ function town(count: number, memoryOn: boolean) {
   const root = mkdtempSync(join(tmpdir(), 'peer-facts-context-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({ count, continuity: true });
-  const manifest = memoryOn
-    ? {
-        ...base,
-        enabledG2Features: [...(base.enabledG2Features ?? []), 'resident-memory-v2' as const],
-      }
-    : base;
+  const manifest = base;
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());
   const ids = manifest.residents.map((resident) => resident.id);

@@ -30,6 +30,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { W4BlockCadenceAdvance, W4CadenceEntry } from '../w4CadenceTypes';
+import { enabledW4FeaturesOf } from '../manifestFeatures';
 
 export const W4_BANKING_CADENCE_ENTRIES = [
   {
@@ -98,7 +99,7 @@ export const W4_BANKING_CADENCE_ENTRIES = [
 export const advanceW4BankingCadences: W4BlockCadenceAdvance = (input) => {
   const banking = input.manifest.townDefinition?.w4?.banking;
   if (banking === undefined) return [];
-  const enabled = new Set<string>(input.manifest.enabledW4Features ?? []);
+  const enabled = new Set<string>(enabledW4FeaturesOf(input.manifest));
   const on = (key: string) => enabled.has(key);
   const banksOn = on('local-commercial-bank-v1') && banking.bank !== undefined;
   const events: WorldEvent[] = [];

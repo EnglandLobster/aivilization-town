@@ -1,3 +1,4 @@
+import { enabledG2FeaturesOf, enabledW1FeaturesOf, enabledW2aFeaturesOf } from './manifestFeatures';
 import { assertTownConsistency } from './townConsistency';
 import {
   buildHouseholdMutualAidEvents,
@@ -414,7 +415,7 @@ function applyLegacyAssociativeOverride(
 ): OpenSocietyManifest {
   const on = choice !== false;
   const variant = typeof choice === 'object' && choice !== null ? choice.variant : undefined;
-  const enabled = manifest.enabledG2Features ?? [];
+  const enabled = enabledG2FeaturesOf(manifest);
   const alreadyOn = enabled.includes('resident-associative-recall');
   const currentTerms = manifest.townDefinition?.gen2?.associativeRecall;
   if (!on && !alreadyOn && currentTerms === undefined) return manifest;
@@ -422,11 +423,6 @@ function applyLegacyAssociativeOverride(
     throw new Error('associative-override-needs-gen2-definition');
   if (on && manifest.townDefinition?.gen2?.memory === undefined)
     throw new Error('associative-override-needs-resident-memory-v2');
-  const nextEnabled = on
-    ? alreadyOn
-      ? enabled
-      : [...enabled, 'resident-associative-recall' as const]
-    : enabled.filter((key) => key !== 'resident-associative-recall');
   const townDefinition =
     manifest.townDefinition === undefined
       ? undefined
@@ -453,11 +449,9 @@ function applyLegacyAssociativeOverride(
           };
         })();
   const rest = { ...manifest };
-  delete rest.enabledG2Features;
   delete rest.townDefinition;
   return {
     ...rest,
-    ...(nextEnabled.length === 0 ? {} : { enabledG2Features: nextEnabled }),
     ...(townDefinition === undefined ? {} : { townDefinition }),
   };
 }
@@ -469,7 +463,7 @@ function applySplitRecallOverrides(
   const graphChoice = override.experienceGraph;
   const spontChoice = override.spontaneousRecall;
   if (graphChoice === undefined && spontChoice === undefined) return manifest;
-  const enabled = manifest.enabledG2Features ?? [];
+  const enabled = enabledG2FeaturesOf(manifest);
   const gen2 = manifest.townDefinition?.gen2;
   const keyLegacy = 'resident-associative-recall' as const;
   const keyGraph = 'resident-experience-graph' as const;
@@ -539,14 +533,6 @@ function applySplitRecallOverrides(
     manifest.townDefinition?.gen2?.memory === undefined
   )
     throw new Error('experience-graph-override-needs-resident-memory-v2');
-  let nextEnabled = [...enabled];
-  const setKey = (key: typeof keyLegacy | typeof keyGraph | typeof keySpont, on: boolean) => {
-    if (on && !nextEnabled.includes(key)) nextEnabled = [...nextEnabled, key];
-    if (!on) nextEnabled = nextEnabled.filter((entry) => entry !== key);
-  };
-  setKey(keyLegacy, wantLegacy);
-  setKey(keyGraph, wantGraphClause);
-  setKey(keySpont, wantSpontClause);
   const townDefinition =
     manifest.townDefinition === undefined
       ? undefined
@@ -576,11 +562,9 @@ function applySplitRecallOverrides(
           return { ...manifest.townDefinition, gen2: nextGen2 };
         })();
   const rest = { ...manifest };
-  delete rest.enabledG2Features;
   delete rest.townDefinition;
   return {
     ...rest,
-    ...(nextEnabled.length === 0 ? {} : { enabledG2Features: nextEnabled }),
     ...(townDefinition === undefined ? {} : { townDefinition }),
   };
 }
@@ -2081,14 +2065,14 @@ export class OpenSocietyRuntime {
   }
   /** Whether this town explicitly enabled any W1 feature in its manifest/definition. */
   get w1Enabled(): boolean {
-    return (this.manifest.enabledW1Features?.length ?? 0) > 0;
+    return enabledW1FeaturesOf(this.manifest).length > 0;
   }
   /**
    * A town founded on a W1 definition starts with process-v2 enabled. This is a normal journaled
    * fact (`ResidentMaterialsCommitted`), not a runtime-only field, so a reopen replays it.
    */
   private ensureW1ProcessProduction(): void {
-    if (!this.manifest.enabledW1Features?.includes('production-process-v2')) return;
+    if (!enabledW1FeaturesOf(this.manifest).includes('production-process-v2')) return;
     if (this.state.world.materials === undefined) return;
     if (this.state.world.materials.processV2 !== undefined) return;
     const policy = productionProcessV2PolicyOf(this.townDefinition);
@@ -5841,7 +5825,7 @@ export class OpenSocietyRuntime {
         return this.failure('feature-payload-invalid-json');
       }
     }
-    const w1 = this.manifest.enabledW1Features ?? [];
+    const w1 = enabledW1FeaturesOf(this.manifest);
     // `list`: every operation this town enabled, with its payload; a town with none has no entry.
     if (operation === 'list') {
       const enabled = manifestEnabledFeatures(this.manifest);
@@ -5866,7 +5850,7 @@ export class OpenSocietyRuntime {
       };
     }
     if (operation === 'attributes.reveal') return this.failure('feature-not-enabled');
-    const w2a = this.manifest.enabledW2aFeatures ?? [];
+    const w2a = enabledW2aFeaturesOf(this.manifest);
     const definition = this.townDefinition;
     const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
       this.systemCommit(

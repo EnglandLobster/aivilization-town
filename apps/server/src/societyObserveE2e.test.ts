@@ -13,7 +13,7 @@ import {
   residentIds,
   townV2LifeFeatures,
 } from '@aivilization/worker';
-import { readObservationFactsV3 } from '@aivilization/worker/observation';
+import { readObservationFactsV7 } from '@aivilization/worker/observation';
 import {
   loadResidentCredentials,
   startResidentServer,
@@ -124,9 +124,9 @@ describe('society observe end to end', () => {
   test('serves the built microscope page and a real five-sector replay document', async () => {
     const town = goldenTown();
     writeTrace(town.root);
-    // The observer's v3 ACL must know the whole journal vocabulary; a hidden gap is a failure.
-    const factsV3 = readObservationFactsV3(town.root);
-    expect(factsV3.stream.untranslated.total).toBe(0);
+    // The observer's latest ACL (v7) must know the whole journal vocabulary; a hidden gap is a failure.
+    const factsV7 = readObservationFactsV7(town.root);
+    expect(factsV7.stream.untranslated.total).toBe(0);
     const credentials = loadResidentCredentials(town.root, residentIds(town.runtime.state));
     const observerToken = credentials.ensureObserver();
 

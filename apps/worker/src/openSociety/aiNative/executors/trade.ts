@@ -48,6 +48,7 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
+import { enabledW5FeaturesOf } from '../../manifestFeatures';
 
 function orderCandidatesFor(
   state: OpenSocietyState,
@@ -727,7 +728,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const definition = input.manifest.townDefinition;
       const enabled =
         definition !== undefined &&
-        (input.manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
+        enabledW5FeaturesOf(input.manifest).includes('inter-town-trade-v2') &&
         sidecar?.version === 'inter-town-trade-state-v2';
       if (!enabled) {
         return aiErr(
@@ -812,7 +813,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const sidecar = readInterTownTradeState(input.state.world);
       const enabled =
         input.manifest.townDefinition !== undefined &&
-        (input.manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
+        enabledW5FeaturesOf(input.manifest).includes('inter-town-trade-v2') &&
         sidecar?.version === 'inter-town-trade-state-v2';
       if (!enabled) {
         return aiErr(

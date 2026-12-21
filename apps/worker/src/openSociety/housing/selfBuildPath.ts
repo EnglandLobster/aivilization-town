@@ -20,6 +20,7 @@ import {
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { durationText, yuanText } from '../units/humanUnits';
+import { enabledW2aFeaturesOf, enabledW3FeaturesOf } from '../manifestFeatures';
 
 type SelfBuildContext = {
   readonly state: OpenSocietyState;
@@ -58,8 +59,8 @@ export function selfBuildPathLines(context: SelfBuildContext): readonly string[]
     permitTerms === undefined ||
     law === undefined ||
     definition?.w3?.constructionLedger === undefined ||
-    !enabled(manifest.enabledW3Features, 'development-permit-v1') ||
-    !enabled(manifest.enabledW2aFeatures, 'built-stock-v1')
+    !enabledW3FeaturesOf(manifest).includes('development-permit-v1') ||
+    !enabledW2aFeaturesOf(manifest).includes('built-stock-v1')
   )
     return [];
   const world = state.world;

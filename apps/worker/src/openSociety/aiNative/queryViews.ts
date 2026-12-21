@@ -104,6 +104,7 @@ import {
   type AiToolResult,
 } from './selfHeal';
 import { canContributeEnterpriseInventory, liveOfferAvailable } from './executors/shared';
+import { enabledW5FeaturesOf } from '../manifestFeatures';
 
 export type AiQueryArgs = {
   readonly topic: AiNativeTopic;
@@ -508,7 +509,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const interTownState = readInterTownTradeState(w);
   const interTownEnabled =
     definition !== undefined &&
-    (manifest.enabledW5Features ?? []).includes('inter-town-trade-v2') &&
+    enabledW5FeaturesOf(manifest).includes('inter-town-trade-v2') &&
     interTownState?.version === 'inter-town-trade-state-v2';
   let interTownSummary: Record<string, unknown> | undefined;
   if (interTownEnabled) {

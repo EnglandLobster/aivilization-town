@@ -28,12 +28,6 @@ function town(on: boolean) {
   const manifest = on
     ? {
         ...base,
-        enabledG2Features: [
-          ...(base.enabledG2Features ?? []),
-          'resident-memory-v2' as const,
-          'resident-temperament-v1' as const,
-          'resident-intentions-v1' as const,
-        ],
         policy: {
           ...base.policy,
           temperament: { version: 'resident-temperament-v1' as const },

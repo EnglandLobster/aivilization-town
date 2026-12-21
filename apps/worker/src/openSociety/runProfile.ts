@@ -66,22 +66,6 @@ export const TOWN_FEATURES = {
   wakeGrid: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /**
- * Every infrastructure policy (SOCIETY_ARCHITECTURE §4.1) with the flags each implies: transit,
- * logistics, public services, the court (needs offices, which need payments) and the archive
- * (needs registries). The `init --infrastructure` umbrella; still off unless given. Transit needs
- * two or more districts.
- */
-export const TOWN_INFRASTRUCTURE = {
-  transit: true,
-  logistics: true,
-  publicServices: true,
-  publicPayments: true,
-  publicOffices: true,
-  courts: true,
-  publicRegistries: true,
-  townArchive: true,
-} as const;
-/**
  * What town-v2 adds to the town-v1 features. Each is a reviewed, versioned policy that is off in
  * every other profile (see the manifest input for what each one does):
  * amm-twap-v1, external-trade-v2, amm-execution-v1, outside-market-trader-v2,

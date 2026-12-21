@@ -41,13 +41,14 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { enabledW2bFeaturesOf, enabledW3FeaturesOf } from '../manifestFeatures';
 
 const DAY_MS = 86_400_000;
 const MONTH_MS = 30 * DAY_MS;
 
 const enabled = (manifest: OpenSocietyManifest) => {
-  const w2b = (manifest.enabledW2bFeatures ?? []) as readonly string[];
-  const w3 = (manifest.enabledW3Features ?? []) as readonly string[];
+  const w2b = enabledW2bFeaturesOf(manifest);
+  const w3 = enabledW3FeaturesOf(manifest);
   return {
     hazard: w2b.includes('hazard-physics-v1'),
     mastery: w2b.includes('craft-mastery-v1'),

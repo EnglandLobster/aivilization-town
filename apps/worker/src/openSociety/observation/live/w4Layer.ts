@@ -20,6 +20,7 @@ import type {
   SocietyW4MoneyPanel,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
+import { enabledW4FeaturesOf } from '../../manifestFeatures';
 
 const BANKING_KEYS = new Set([
   'local-commercial-bank-v1',
@@ -168,7 +169,7 @@ export function buildW4Layer(input: {
   readonly reserves: number;
   readonly brainCost?: SocietyW4BrainCostPanel;
 }): SocietyW4Layer | undefined {
-  const keys = new Set<string>(input.manifest.enabledW4Features ?? []);
+  const keys = new Set<string>(enabledW4FeaturesOf(input.manifest));
   const money = [...BANKING_KEYS].some((key) => keys.has(key));
   const fiscal = [...FISCAL_KEYS].some((key) => keys.has(key));
   if (!money && !fiscal && input.brainCost === undefined) return undefined;

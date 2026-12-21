@@ -56,9 +56,6 @@ function enrichedGen2Town(prefix: string) {
   const legacyBase = {
     ...base,
     townDefinition: legacyDef,
-    enabledG2Features: (base.enabledG2Features ?? []).filter(
-      (key) => key !== 'resident-experience-graph',
-    ),
     toolSet: 'gen2' as const,
   };
   const overridden = effectiveManifestWithOverrides(legacyBase, {

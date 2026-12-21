@@ -243,24 +243,21 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
     }
   });
 
-  test('unwraps double-nested JSON and saves >=45% chars across query/mutation/error receipts', () => {
+  test('formats single-layer OpenToolResult cleanly and saves >=45% chars across query/mutation/error receipts', () => {
     const cases: { name: string; args: Record<string, unknown>; raw: Record<string, unknown> }[] = [
       {
         name: 'sleep_or_rest',
         args: { action: 'sleep', hours: 8 },
         raw: {
           ok: true,
+          tool: 'live',
           data: {
-            ok: true,
-            tool: 'live',
-            data: {
-              status: 'sleeping',
-              hours: 8,
-              wakeAt: 403_200_000,
-              wakeAtText: '第 5 天 08:00',
-            },
-            effects: ['已开始休息，预计第 5 天 08:00 醒来。'],
+            status: 'sleeping',
+            hours: 8,
+            wakeAt: 403_200_000,
+            wakeAtText: '第 5 天 08:00',
           },
+          effects: ['已开始休息，预计第 5 天 08:00 醒来。'],
           revision: 412,
           simulationTime: 374_400_000,
         },
@@ -270,12 +267,9 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
         args: { item: '大米饭', quantity: 1 },
         raw: {
           ok: true,
-          data: {
-            ok: true,
-            tool: 'live',
-            data: { item: '大米饭', quantity: 1, satiety: 88 },
-            effects: ['已吃下大米饭 1 份，饱腹 88。'],
-          },
+          tool: 'live',
+          data: { item: '大米饭', quantity: 1, satiety: 88 },
+          effects: ['已吃下大米饭 1 份，饱腹 88。'],
           revision: 413,
           simulationTime: 374_400_000,
         },
@@ -285,12 +279,9 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
         args: { destination: 'county-clinic' },
         raw: {
           ok: true,
-          data: {
-            ok: true,
-            tool: 'go',
-            data: { placeId: 'county-clinic', placeName: '卫生院', arrivesAtText: '第 5 天 08:15' },
-            effects: ['已动身前往卫生院，预计第 5 天 08:15 抵达。'],
-          },
+          tool: 'go',
+          data: { placeId: 'county-clinic', placeName: '卫生院', arrivesAtText: '第 5 天 08:15' },
+          effects: ['已动身前往卫生院，预计第 5 天 08:15 抵达。'],
           revision: 414,
           simulationTime: 374_400_000,
         },
@@ -300,20 +291,17 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
         args: { topic: 'market' },
         raw: {
           ok: true,
+          tool: 'query',
           data: {
-            ok: true,
-            tool: 'query',
-            data: {
-              offers: Array.from({ length: 8 }, (_, i) => ({
-                id: `offer-${i + 1}`,
-                commodity: i % 2 === 0 ? '大米' : '小麦',
-                unitPriceYuan: 5.5 + i * 0.2,
-                quantity: 10 + i,
-                placeName: '中心集市',
-                sellerName: `商户${i + 1}`,
-                emptyField: null,
-              })),
-            },
+            offers: Array.from({ length: 8 }, (_, i) => ({
+              id: `offer-${i + 1}`,
+              commodity: i % 2 === 0 ? '大米' : '小麦',
+              unitPriceYuan: 5.5 + i * 0.2,
+              quantity: 10 + i,
+              placeName: '中心集市',
+              sellerName: `商户${i + 1}`,
+              emptyField: null,
+            })),
           },
           revision: 415,
           simulationTime: 374_400_000,
@@ -325,15 +313,11 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
         raw: {
           ok: false,
           error: 'not-at-location',
-          data: {
-            ok: false,
-            error: 'not-at-location',
-            message: '当前不在中心集市',
-            next: '先调用 go({to:"county-market"}) 再重试 trade({act:"buy", item:"offer-1", priceYuan:5.5})',
-            candidates: [
-              { id: 'county-market', name: '中心集市', kind: 'place', detail: '距 200 米' },
-            ],
-          },
+          message: '当前不在中心集市',
+          next: '先调用 go({to:"county-market"}) 再重试 trade({act:"buy", item:"offer-1", priceYuan:5.5})',
+          candidates: [
+            { id: 'county-market', name: '中心集市', kind: 'place', detail: '距 200 米' },
+          ],
           revision: 416,
           simulationTime: 374_400_000,
         },
@@ -364,16 +348,13 @@ describe('Coercion tolerance, validation & receipt compression (>=45%)', () => {
       'query_table',
       {
         ok: true,
+        tool: 'query',
         data: {
-          ok: true,
-          tool: 'query',
-          data: {
-            rows: Array.from({ length: 20 }, (_, i) => ({
-              id: `row-${i}`,
-              name: `商品名称很长很长的条目-${i}`,
-              note: '用于测试软压缩保留尾注信息',
-            })),
-          },
+          rows: Array.from({ length: 20 }, (_, i) => ({
+            id: `row-${i}`,
+            name: `商品名称很长很长的条目-${i}`,
+            note: '用于测试软压缩保留尾注信息',
+          })),
         },
       },
       { topic: 'market' },
@@ -425,12 +406,8 @@ describe('Kimi-style loop breaker, brief isolation, HighRiskGate & memoryLog', (
           Promise.resolve({
             ok: false,
             error: 'not-at-location',
-            data: {
-              ok: false,
-              error: 'not-at-location',
-              message: '不在集市',
-              next: 'go({to:"county-market"})',
-            },
+            message: '不在集市',
+            next: 'go({to:"county-market"})',
           }),
         actorId: 'r1',
         signal: new AbortController().signal,

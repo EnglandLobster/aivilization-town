@@ -13,7 +13,7 @@ import {
   createTownManifest,
   digest,
   OpenSocietyRuntime,
-  TOWN_DEFINITION_V0,
+  COUNTY_TOWN_2024_G2_DEFINITION,
 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
 
@@ -30,13 +30,14 @@ function town(count: number) {
   const root = mkdtempSync(join(tmpdir(), 'wake-window-'));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'town-interdependent-v1',
+    profile: 'county-g2',
     count,
     initialization: 'settled',
     definition: {
-      ...TOWN_DEFINITION_V0,
+      ...COUNTY_TOWN_2024_G2_DEFINITION,
       id: 'test-gen2-scheduling',
       gen2: {
+        ...COUNTY_TOWN_2024_G2_DEFINITION.gen2,
         version: 'gen2-v1',
         scheduling: {
           wakeWindow: { lookaheadMs: LOOKAHEAD, holdAtPlace: true, openingSpreadMs: SPREAD },
@@ -46,12 +47,15 @@ function town(count: number) {
   });
   // Half the town at one place, half at another: the place rule has someone to hold.
   const ids = manifest.residents.map((resident) => resident.id);
+  const places = Object.keys(manifest.initialWorld.locations).sort();
+  const placeA = places[0]!;
+  const placeB = places[1] ?? placeA;
   const agents = Object.fromEntries(
     Object.entries(manifest.initialWorld.agents).map(([id, agent]) => [
       id,
       {
         ...agent,
-        locationId: asLocationId(ids.indexOf(id) % 2 === 0 ? 'workshop' : 'market'),
+        locationId: asLocationId(ids.indexOf(id) % 2 === 0 ? placeA : placeB),
       },
     ]),
   );
@@ -63,7 +67,7 @@ function town(count: number) {
 }
 
 test('the clock moves under running wakes within the window; a place keeps time order; replay is exact', async () => {
-  const { root, runtime } = town(8);
+  const { root, runtime } = town(150);
   const opening = runtime.state.world.clock.now;
   const policy = runtime.manifest.policy;
   expect(policy.wakeWindow).toEqual({
@@ -137,4 +141,4 @@ test('the clock moves under running wakes within the window; a place keeps time 
   } finally {
     replayed.close();
   }
-});
+}, 60_000);

@@ -988,7 +988,7 @@ async function replayOneWake(input: {
         sample.turnId,
         capture.startedAt,
         { client, model: modelName, ...(budget && { dossierBudget: budget }) },
-        { ...options, directory, gen2: wakeContext.toolSet === 'gen2' },
+        { ...options, directory, gen2: false },
         sample.traceFile,
       );
       const outcome = await runResidentWake({

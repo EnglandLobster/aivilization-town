@@ -21,7 +21,11 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createTownManifest, OpenSocietyRuntime, TOWN_DEFINITION_V0 } from '@aivilization/worker';
+import {
+  COUNTY_TOWN_2024_G2_DEFINITION,
+  createTownManifest,
+  OpenSocietyRuntime,
+} from '@aivilization/worker';
 import { runResidentOpportunities } from '../dist/index.js';
 
 const { values } = parseArgs({
@@ -74,13 +78,13 @@ async function run({ residents, slots, arm, dist }) {
   const root = mkdtempSync(join(tmpdir(), 'bench-scheduler-'));
   const gen2 = armTerms(arm);
   const manifest = createTownManifest({
-    profile: 'town-v2',
+    profile: 'county-g2',
     count: residents,
     initialization: 'settled',
     seed: `bench-scheduler-${residents}`,
     ...(gen2 === undefined
       ? {}
-      : { definition: { ...TOWN_DEFINITION_V0, id: `bench-${arm}`, gen2 } }),
+      : { definition: { ...COUNTY_TOWN_2024_G2_DEFINITION, id: `bench-${arm}`, gen2 } }),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   const r = rng(residents * 7919 + (dist === 'spread' ? 1 : 0));

@@ -245,7 +245,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
 
     const marketRes = callAi(rt, buyer, 'ai.query', { topic: 'market' }, 'b4-rep-query-market');
     expect(marketRes.ok).toBe(true);
-    const marketData = (marketRes.data as AiToolOk<Record<string, unknown>>).data;
+    const marketData = (marketRes as unknown as AiToolOk<Record<string, unknown>>).data;
     const hot = marketData.hotPromosAndMovers as {
       readonly recentPromos: readonly Record<string, unknown>[];
       readonly topMovers: readonly Record<string, unknown>[];
@@ -283,7 +283,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
 
     const boardRes = callAi(rt, buyer, 'ai.query', { topic: 'board' }, 'b4-rep-query-board');
     expect(boardRes.ok).toBe(true);
-    const boardData = (boardRes.data as AiToolOk<Record<string, unknown>>).data;
+    const boardData = (boardRes as unknown as AiToolOk<Record<string, unknown>>).data;
     const boardPromos = boardData.recentPromos as readonly Record<string, unknown>[];
     const highlights = boardData.merchantHighlights as readonly Record<string, unknown>[];
     expect(boardPromos.some((p) => String(p.title).includes('降价促销'))).toBe(true);
@@ -337,7 +337,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     );
     expect(openRes.ok, JSON.stringify(openRes)).toBe(true);
     const opened = (
-      openRes.data as AiToolOk<{
+      openRes as unknown as AiToolOk<{
         readonly customVenue: { readonly venueId: string; readonly capacity: number };
       }>
     ).data.customVenue;
@@ -353,7 +353,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     );
     expect(mkt.ok).toBe(true);
     const mktData = (
-      mkt.data as AiToolOk<{
+      mkt as unknown as AiToolOk<{
         readonly customVenues: readonly {
           readonly venueId: string;
           readonly unitPriceYuan: number;
@@ -468,7 +468,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-bundle-pub',
     );
     expect(pubRes.ok, JSON.stringify(pubRes)).toBe(true);
-    const bundleId = (pubRes.data as AiToolOk<{ readonly bundleId: string }>).data.bundleId;
+    const bundleId = (pubRes as unknown as AiToolOk<{ readonly bundleId: string }>).data.bundleId;
 
     // 1. Buy 1 bundle -> exact money & inventory conserved.
     const buyerGoodsBefore = rt.state.world.agents[buyer]!.inventory[commodity] ?? 0;
@@ -492,7 +492,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-card-buy',
     );
     expect(cardBuyRes.ok, JSON.stringify(cardBuyRes)).toBe(true);
-    const cardId = (cardBuyRes.data as AiToolOk<{ readonly cardId: string }>).data.cardId;
+    const cardId = (cardBuyRes as unknown as AiToolOk<{ readonly cardId: string }>).data.cardId;
     expect(totalDomesticCash(rt)).toBe(initialCash);
 
     // 3. Redeem 2 uses via trade(order_confirm).
@@ -550,7 +550,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       'b4-card-buy-2',
     );
     expect(cardBuy2.ok, JSON.stringify(cardBuy2)).toBe(true);
-    const cardId2 = (cardBuy2.data as AiToolOk<{ readonly cardId: string }>).data.cardId;
+    const cardId2 = (cardBuy2 as unknown as AiToolOk<{ readonly cardId: string }>).data.cardId;
     const card2 = commerceFreedomStateOf(rt.state.world)!.bundles.cards[cardId2]!;
     const expiryFacts = prepaidCardExpiryFacts(
       rt.state.world,

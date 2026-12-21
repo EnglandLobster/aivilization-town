@@ -83,7 +83,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'single-market',
     });
     expect(singleMarket.ok).toBe(true);
-    expect((singleMarket.data as AiToolOk<Record<string, unknown>>).data.interTown).toBeUndefined();
+    expect((singleMarket as unknown as AiToolOk<Record<string, unknown>>).data.interTown).toBeUndefined();
 
     const singleBuy = single.runtime.invoke(singleActor, {
       name: 'ai.trade',
@@ -91,8 +91,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'single-intertown-buy',
     });
     expect(singleBuy.ok).toBe(false);
-    expect((singleBuy.data as AiToolErr).error).toBe('intertown-not-enabled');
-    expect((singleBuy.data as AiToolErr).message).toContain('import');
+    expect((singleBuy as unknown as AiToolErr).error).toBe('intertown-not-enabled');
+    expect((singleBuy as unknown as AiToolErr).message).toContain('import');
 
     const singleSell = single.runtime.invoke(singleActor, {
       name: 'ai.trade',
@@ -100,7 +100,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'single-intertown-sell',
     });
     expect(singleSell.ok).toBe(false);
-    expect((singleSell.data as AiToolErr).error).toBe('intertown-not-enabled');
+    expect((singleSell as unknown as AiToolErr).error).toBe('intertown-not-enabled');
     single.runtime.finishTurn(singleActor, { summary: 'single-done' });
 
     // Part B: dual-town end-to-end trade using purely AI-Native tools
@@ -175,7 +175,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'it-sell-1',
     });
     expect(sellRes1.ok, JSON.stringify(sellRes1)).toBe(true);
-    const offerId1 = (sellRes1.data as AiToolOk<{ offerId: string }>).data.offerId;
+    const offerId1 = (sellRes1 as unknown as AiToolOk<{ offerId: string }>).data.offerId;
     expect(offerId1).toBeTruthy();
 
     // Seller sees own posted offer in query(market, scope='mine')
@@ -186,7 +186,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     expect(sellerMarket.ok).toBe(true);
     const sellerInterTown = (
-      sellerMarket.data as AiToolOk<{
+      sellerMarket as unknown as AiToolOk<{
         interTown: { myOffers: { offerId: string; status: string }[]; routes: unknown[] };
       }>
     ).data.interTown;
@@ -216,7 +216,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     expect(buyerMarket.ok).toBe(true);
     const bMarketData = (
-      buyerMarket.data as AiToolOk<{
+      buyerMarket as unknown as AiToolOk<{
         rows: Record<string, unknown>[];
         interTown: { routes: Record<string, unknown>[] };
       }>
@@ -269,9 +269,10 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     expect(settleEnvs.length).toBe(1);
     const settleEnv = settleEnvs[0]!;
     advanceTo(townA.runtime, settleEnv.deliverAt, 'it-deliver-settlement');
+    const sellerCashBeforeSettle = townA.runtime.state.world.agents[seller]!.balance;
     const [recvSettle] = townA.runtime.receiveFederationEnvelopes([settleEnv]);
     expect(recvSettle?.ok, JSON.stringify(recvSettle)).toBe(true);
-    expect(townA.runtime.state.world.agents[seller]!.balance).toBe(sellerCashBefore + 5000);
+    expect(townA.runtime.state.world.agents[seller]!.balance).toBe(sellerCashBeforeSettle + 5000);
   });
 
   test('Property full loop: query -> land_grant -> permit_apply -> turnkey build -> upgrade_home', () => {
@@ -288,7 +289,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     expect(qProp.ok).toBe(true);
     const propData = (
-      qProp.data as AiToolOk<{
+      qProp as unknown as AiToolOk<{
         availableParcels: {
           parcelId: string;
           method: string;
@@ -346,7 +347,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'prop-grant-missing',
     });
     expect(missingGrant.ok).toBe(false);
-    expect((missingGrant.data as AiToolErr).error).toBe('missing-parcel');
+    expect((missingGrant as unknown as AiToolErr).error).toBe('missing-parcel');
 
     // Pick a self-serve listed/auction parcel if present; otherwise verify upgrade_home loop.
     const selfServe = propData.availableParcels.find(
@@ -418,7 +419,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     if (propData.myResidentialTier.nextTier === null) {
       expect(upRes.ok).toBe(false);
-      expect((upRes.data as AiToolErr).error).toBe('already-max-residential-tier');
+      expect((upRes as unknown as AiToolErr).error).toBe('already-max-residential-tier');
     } else {
       expect(upRes.ok, JSON.stringify(upRes)).toBe(true);
       expect(runtime.state.world.agents[resident!]!.residentialTier).toBe(2);
@@ -480,7 +481,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'prop-upgrade-max',
     });
     expect(upMax.ok).toBe(false);
-    expect((upMax.data as AiToolErr).error).toBe('already-max-residential-tier');
+    expect((upMax as unknown as AiToolErr).error).toBe('already-max-residential-tier');
     runtime.finishTurn(resident!, { summary: 'prop-loop-done' });
   });
 
@@ -520,7 +521,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     expect(qGov.ok).toBe(true);
     const govData = (
-      qGov.data as AiToolOk<{
+      qGov as unknown as AiToolOk<{
         offices: {
           seatId: string;
           candidates: { residentId: string; statement: string; voteCount: number }[];
@@ -537,8 +538,8 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'gov-vote-no-cand',
     });
     expect(missingCand.ok).toBe(false);
-    expect((missingCand.data as AiToolErr).error).toBe('candidate-required');
-    expect((missingCand.data as AiToolErr).candidates?.length).toBe(2);
+    expect((missingCand as unknown as AiToolErr).error).toBe('candidate-required');
+    expect((missingCand as unknown as AiToolErr).candidates?.length).toBe(2);
 
     // 4. vote(target: cand1, value: "镇长") works (reversed order + Chinese alias + act=vote!)
     const v1 = runtime.invoke(voter1!, {
@@ -656,7 +657,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
     });
     expect(qMarket.ok).toBe(true);
     const orders = (
-      qMarket.data as AiToolOk<{
+      qMarket as unknown as AiToolOk<{
         orders: { orderId: string; counterpartyPlaceId: string; handoverHint: string }[];
       }>
     ).data.orders;
@@ -714,7 +715,7 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'ord-deliver-svc-coloc',
     });
     expect(svcFail.ok).toBe(false);
-    const err = svcFail.data as AiToolErr;
+    const err = svcFail as unknown as AiToolErr;
     expect(err.error).toBe('participants-must-be-idle-and-colocated');
     expect(err.next).toContain(buyerPlace);
     expect(err.candidates?.[0]?.id).toBe(buyerPlace);

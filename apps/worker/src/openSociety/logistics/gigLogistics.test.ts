@@ -203,7 +203,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const jobsRes = runTool(runtime, rider!, 'ai.query', { topic: 'jobs' }, 'gig-query-jobs');
     expect(jobsRes.ok).toBe(true);
     const jobGigs = (
-      jobsRes.data as AiToolOk<{
+      jobsRes as unknown as AiToolOk<{
         deliveryGigs: { id: string; canAccept: boolean; rewardYuan: number; actionHint: string }[];
       }>
     ).data.deliveryGigs;
@@ -403,7 +403,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const qOnline = runTool(runtime, rider!, 'ai.query', { topic: 'online' }, 'on-q');
     expect(qOnline.ok).toBe(true);
     const onlineGigs = (
-      qOnline.data as AiToolOk<{ deliveryGigs: { id: string; kind: string; canAccept: boolean }[] }>
+      qOnline as unknown as AiToolOk<{ deliveryGigs: { id: string; kind: string; canAccept: boolean }[] }>
     ).data.deliveryGigs;
     expect(
       onlineGigs.some((g) => g.id === ordDeliver.id && g.kind === 'online' && g.canAccept),
@@ -459,7 +459,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     );
     expect(qMarket.ok).toBe(true);
     const freight = (
-      qMarket.data as AiToolOk<{
+      qMarket as unknown as AiToolOk<{
         freightSupply?: { commodity: string; totalWarehouseStock: number; firms: unknown[] };
       }>
     ).data.freightSupply;
@@ -476,7 +476,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     );
     expect(qBiz.ok).toBe(true);
     const firms = (
-      qBiz.data as AiToolOk<{ firms: { industryTag: string; freightSupplyNote?: string }[] }>
+      qBiz as unknown as AiToolOk<{ firms: { industryTag: string; freightSupplyNote?: string }[] }>
     ).data.firms;
     const transportFirm = firms.find((f) => f.industryTag === 'logistics');
     expect(transportFirm).toBeDefined();

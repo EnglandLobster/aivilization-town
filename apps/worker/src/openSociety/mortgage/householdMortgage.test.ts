@@ -165,7 +165,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qProp1.ok).toBe(true);
     const prop1 = (
-      qProp1.data as AiToolOk<{
+      qProp1 as unknown as AiToolOk<{
         myResidentialTier: {
           currentTier: number;
           maxTier: number;
@@ -220,7 +220,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qSpouseProp.ok).toBe(true);
     const spProp = (
-      qSpouseProp.data as AiToolOk<{
+      qSpouseProp as unknown as AiToolOk<{
         myResidentialTier: {
           currentTier: number;
           sharedHouseholdTier: number;
@@ -239,7 +239,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qSpouseLedger.ok).toBe(true);
     const ledgerData = (
-      qSpouseLedger.data as AiToolOk<{
+      qSpouseLedger as unknown as AiToolOk<{
         household: {
           spouse: { id: string; residentialTier: number } | null;
           totalCashYuan: number;
@@ -337,7 +337,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qProp.ok).toBe(true);
     const propData = (
-      qProp.data as AiToolOk<{
+      qProp as unknown as AiToolOk<{
         availableParcels: { parcelId: string; method: string; currentAskYuan: number }[];
         buildSpecs: { specId: string }[];
       }>
@@ -364,7 +364,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qBank.ok).toBe(true);
     const bankData = (
-      qBank.data as AiToolOk<{
+      qBank as unknown as AiToolOk<{
         mortgagePlans: {
           parcelId: string;
           propertyId: string | null;
@@ -399,7 +399,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(borrowed.ok, JSON.stringify(borrowed)).toBe(true);
     const loanInfo = (
-      borrowed.data as AiToolOk<{ loanId: string; propertyId: string; lienId: string }>
+      borrowed as unknown as AiToolOk<{ loanId: string; propertyId: string; lienId: string }>
     ).data;
 
     // Money supply MUST remain identical after loan disbursement.
@@ -430,7 +430,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(qBankAfter.ok).toBe(true);
     const afterBank = (
-      qBankAfter.data as AiToolOk<{
+      qBankAfter as unknown as AiToolOk<{
         townBank: {
           myLoanYuan: number;
           loans: { loanId: string; isMortgage: boolean; outstandingYuan: number }[];
@@ -494,7 +494,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     });
     expect(repaid.ok, JSON.stringify(repaid)).toBe(true);
     const repaidData = (
-      repaid.data as AiToolOk<{
+      repaid as unknown as AiToolOk<{
         status: string;
         remainingDebtYuan: number;
         releasedLienId?: string;
@@ -603,7 +603,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       requestId: 'a3-refuse-unheld',
     });
     expect(unheld.ok).toBe(false);
-    expect((unheld.data as AiToolErr).error).toBe('collateral-not-held');
+    expect((unheld as unknown as AiToolErr).error).toBe('collateral-not-held');
     runtime.finishTurn(borrower, { summary: 'checked-refusal' });
   });
 });

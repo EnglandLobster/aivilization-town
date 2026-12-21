@@ -296,7 +296,7 @@ import {
 } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
-import { CITY_CHANNELS_VERSION } from '@aivilization/content';
+import { CITY_CHANNELS_VERSION, V0_RESIDENT_POPULATION } from '@aivilization/content';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertTownDefinition,
@@ -928,7 +928,52 @@ export function createOpenSocietyManifest(input: {
       input.programActions === false)
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
-  const definition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
+  const defaultPop = COUNTY_TOWN_2024_G2_DEFINITION.founding.population;
+  const firstCountyOcc =
+    COUNTY_TOWN_2024_G2_DEFINITION.society?.occupations.occupations[0]?.name ?? '农民';
+  const definition =
+    input.definition ??
+    (input.count !== undefined &&
+    defaultPop.kind === 'explicit' &&
+    input.count !== defaultPop.residents.length
+      ? (() => {
+          const {
+            gen2: rawGen2,
+            w2b: _w2b,
+            ...baseDef
+          } = COUNTY_TOWN_2024_G2_DEFINITION as TownDefinition & {
+            readonly households?: unknown;
+          };
+          void _w2b;
+          const cleanGen2 =
+            rawGen2 === undefined
+              ? undefined
+              : (() => {
+                  const { opening: _opening, scheduling: _scheduling, ...restGen2 } = rawGen2;
+                  void _opening;
+                  void _scheduling;
+                  return restGen2;
+                })();
+          return {
+            ...baseDef,
+            id: 'generated-county-g2',
+            ...(cleanGen2 === undefined ? {} : { gen2: cleanGen2 }),
+            founding: {
+              ...baseDef.founding,
+              population: {
+                ...V0_RESIDENT_POPULATION,
+                settled: {
+                  ...V0_RESIDENT_POPULATION.settled,
+                  jobsByMinimumEducation: [
+                    { minimumEducation: 0, options: [{ occupation: firstCountyOcc, share: 1 }] },
+                  ],
+                  inventory: [],
+                },
+              },
+            },
+          } as TownDefinition;
+        })()
+      : COUNTY_TOWN_2024_G2_DEFINITION);
   const outsidePortV3Commands =
     input.outsidePortV3Commands ??
     (definition.gen2 !== undefined && definition.w1?.port !== undefined);

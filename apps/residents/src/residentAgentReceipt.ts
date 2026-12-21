@@ -346,33 +346,7 @@ export function unwrapWorkerEnvelope(raw: Record<string, unknown>): {
   readonly effects: readonly string[];
   readonly errorObj: Record<string, unknown> | undefined;
 } {
-  const outerOk = raw.ok === true;
-  const inner = isRecord(raw.data) ? raw.data : undefined;
-
-  if (inner !== undefined && typeof inner.ok === 'boolean') {
-    const innerOk = inner.ok === true;
-    const effects = Array.isArray(inner.effects)
-      ? inner.effects.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-      : [];
-    if (!innerOk) {
-      return {
-        ok: false,
-        innerOk: false,
-        data: inner.data,
-        effects,
-        errorObj: inner,
-      };
-    }
-    return {
-      ok: outerOk && innerOk,
-      innerOk: true,
-      data: inner.data,
-      effects,
-      errorObj: undefined,
-    };
-  }
-
-  if (!outerOk) {
+  if (raw.ok !== true) {
     return {
       ok: false,
       innerOk: false,

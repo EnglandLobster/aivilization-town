@@ -55,7 +55,7 @@ import {
   planResidentRound,
   postRoundAdvanceMs,
   residentIds,
-  TOWN_DEFINITION_V0,
+  COUNTY_TOWN_2024_G2_DEFINITION,
   townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
@@ -197,9 +197,9 @@ const definition = metro
   : capacity === undefined
     ? undefined
     : {
-        ...TOWN_DEFINITION_V0,
+        ...COUNTY_TOWN_2024_G2_DEFINITION,
         scale: {
-          ...(TOWN_DEFINITION_V0.scale ?? {}),
+          ...(COUNTY_TOWN_2024_G2_DEFINITION.scale ?? {}),
           capacity: {
             districtMaxResidents: Math.min(capacity, 200),
             townMaxResidents: capacity,

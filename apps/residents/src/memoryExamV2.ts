@@ -1189,7 +1189,7 @@ async function runArm(input: {
           model: armClient.modelName,
           ...(armClient.budget && { dossierBudget: armClient.budget }),
         },
-        { ...options, directory, gen2: wakeContext.toolSet === 'gen2' },
+        { ...options, directory, gen2: false },
       );
       let abortReason: string | null = null,
         lastModelText: string | null = null;

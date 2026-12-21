@@ -48,7 +48,6 @@ const CANDIDATES: ReadonlySet<string> = new Set([
   'payments.transfer',
   'world.join_enterprise',
   'feature.invoke',
-  'affordances.do',
   'city.act',
   'ai.propose',
   'ai.respond',

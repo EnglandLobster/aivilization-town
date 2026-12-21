@@ -114,7 +114,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'lk-depart',
     });
     expect(depart.ok, JSON.stringify(depart)).toBe(true);
-    const departData = (depart.data as AiToolOk<Record<string, unknown>>).data;
+    const departData = (depart as unknown as AiToolOk<Record<string, unknown>>).data;
     expect(departData.activity).toBeNull();
     expect((departData.outwork as Record<string, unknown>).phase).toBe('departing');
     const recDeparting = readOutworkByAgent(runtime.state.world)![worker]!;
@@ -147,8 +147,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'lk-ret-departing',
     });
     expect(retDeparting.ok).toBe(false);
-    expect((retDeparting.data as AiToolErr).error).toBe('outwork-in-transit-outbound');
-    expect((retDeparting.data as AiToolErr).message).toContain('省城建筑工地');
+    expect((retDeparting as unknown as AiToolErr).error).toBe('outwork-in-transit-outbound');
+    expect((retDeparting as unknown as AiToolErr).message).toContain('省城建筑工地');
 
     // Standing & statusHeader clearly show departing state and hide county-gate.
     const departingStanding = residentStanding(runtime.state, manifest, worker, policies);
@@ -171,7 +171,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect(jobsDuring.ok).toBe(true);
     expect(
       (
-        (jobsDuring.data as AiToolOk<Record<string, unknown>>).data.myOutwork as Record<
+        (jobsDuring as unknown as AiToolOk<Record<string, unknown>>).data.myOutwork as Record<
           string,
           unknown
         >
@@ -208,8 +208,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'lk-ret-again',
     });
     expect(retAgain.ok).toBe(false);
-    expect((retAgain.data as AiToolErr).error).toBe('outwork-already-returning');
-    expect((retAgain.data as AiToolErr).message).toContain('无需重复调用 outwork_return');
+    expect((retAgain as unknown as AiToolErr).error).toBe('outwork-already-returning');
+    expect((retAgain as unknown as AiToolErr).message).toContain('无需重复调用 outwork_return');
 
     // Advance past 12h return travel -> cleanly back in town!
     advanceTo(runtime, recReturning.returnsAt!, 'return-home');
@@ -250,7 +250,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'gov-query-1',
     });
     expect(govQuery.ok).toBe(true);
-    const govData = (govQuery.data as AiToolOk<Record<string, unknown>>).data;
+    const govData = (govQuery as unknown as AiToolOk<Record<string, unknown>>).data;
     expect(govData.treasuryBalanceYuan).toBe(100_000);
     expect((govData.publicSpend as Record<string, unknown>).enabled).toBe(true);
     expect((govData.publicSpend as Record<string, unknown>).dailyCapYuan).toBe(10_000);
@@ -263,8 +263,8 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'spend-no-target',
     });
     expect(noTarget.ok).toBe(false);
-    expect((noTarget.data as AiToolErr).error).toBe('recipient-required');
-    expect((noTarget.data as AiToolErr).message).toContain('100000');
+    expect((noTarget as unknown as AiToolErr).error).toBe('recipient-required');
+    expect((noTarget as unknown as AiToolErr).message).toContain('100000');
     expect(runtime.state.world.treasury).toBe(treasuryBefore);
 
     // 3. Valid relief payment transfers exact cents from treasury to resident; moneySupply invariant!
@@ -290,7 +290,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'spend-self',
     });
     expect(selfPay.ok).toBe(false);
-    expect((selfPay.data as AiToolErr).error).toBe('public-office-self-payment');
+    expect((selfPay as unknown as AiToolErr).error).toBe('public-office-self-payment');
     expect(runtime.state.world.treasury).toBe(treasuryBefore - 50_000);
 
     // 5. Exceeding daily pay cap rejected with zero balance change.
@@ -300,7 +300,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'spend-over-cap',
     });
     expect(overCap.ok).toBe(false);
-    expect((overCap.data as AiToolErr).error).toBe('public-office-daily-pay-limit');
+    expect((overCap as unknown as AiToolErr).error).toBe('public-office-daily-pay-limit');
     expect(runtime.state.world.treasury).toBe(treasuryBefore - 50_000);
 
     // 6. Non-mayor rejected with zero balance change.
@@ -311,7 +311,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       requestId: 'spend-non-mayor',
     });
     expect(nonMayor.ok).toBe(false);
-    expect((nonMayor.data as AiToolErr).error).toBe('public-office-holder-required');
+    expect((nonMayor as unknown as AiToolErr).error).toBe('public-office-holder-required');
     expect(runtime.state.world.treasury).toBe(treasuryBefore - 50_000);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
   });
@@ -384,7 +384,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
       requestId: 'i152-live-work',
     });
     expect(workAttempt.ok).toBe(false);
-    const workErr = workAttempt.data as AiToolErr;
+    const workErr = workAttempt as unknown as AiToolErr;
     expect(workErr.error).toBe('outwork-already-working');
     expect(workErr.message).toContain('省城建筑工地');
     expect(workErr.message).toContain('自动打工');
@@ -415,7 +415,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     const expectedDelta = halfDayNet - recWorking.oneWayFareCents;
     expect(runtime.state.world.agents[worker]!.balance).toBe(balanceBefore + expectedDelta);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore + expectedDelta);
-    const retSummary = JSON.stringify(ret.data);
+    const retSummary = JSON.stringify(ret);
     expect(retSummary).toContain('按实干时间结算');
     const bop = computeOutsideBalanceOfPayments(runtime.state);
     expect(bop.reconciled).toBe(true);
@@ -458,7 +458,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
       requestId: 'i152-buy',
     });
     expect(buy.ok, JSON.stringify(buy)).toBe(true);
-    const buyOk = buy.data as AiToolOk<Record<string, unknown>>;
+    const buyOk = buy as unknown as AiToolOk<Record<string, unknown>>;
     const buyEffect = (buyOk.effects ?? []).join('\n');
     expect(buyEffect).toContain('货款已托管');
     expect(buyEffect).toContain('尚未进入随身库存');

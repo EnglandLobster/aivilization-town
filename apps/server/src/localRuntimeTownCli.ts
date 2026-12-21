@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import { acquireCanonicalRuntimeOwnership } from './canonicalRuntimeOwnership';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
@@ -347,8 +347,8 @@ export function createCanonicalLocalRuntimeTownServerInput(
     educationSystemOverride === undefined
       ? undefined
       : { educationSystem: educationSystemOverride },
-    // The canonical runtime is the v0 town.
-    TOWN_DEFINITION_V0,
+    // The canonical runtime is the county-g2 town.
+    COUNTY_TOWN_2024_G2_DEFINITION,
   );
   const survivalMarketMetrics =
     config.profileId === 'survival-town-100'

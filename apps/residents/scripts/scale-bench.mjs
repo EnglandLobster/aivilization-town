@@ -47,7 +47,7 @@ import {
   recoverCivCoordinator,
   residentIds,
   runCivEpoch,
-  TOWN_DEFINITION_V0,
+  COUNTY_TOWN_2024_G2_DEFINITION,
   townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
@@ -193,9 +193,9 @@ async function runSingleChild() {
   let runtime;
   try {
     const definition = {
-      ...TOWN_DEFINITION_V0,
+      ...COUNTY_TOWN_2024_G2_DEFINITION,
       scale: {
-        ...(TOWN_DEFINITION_V0.scale ?? {}),
+        ...(COUNTY_TOWN_2024_G2_DEFINITION.scale ?? {}),
         capacity: {
           districtMaxResidents: Math.min(count, 200),
           townMaxResidents: count,

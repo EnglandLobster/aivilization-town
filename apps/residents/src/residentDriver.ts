@@ -205,9 +205,7 @@ function backendCompactionFrom(
  */
 export function withTownMemoryDefault<T extends ResidentDriverConfig>(
   config: T,
-  _manifest?: {
-    readonly toolSet?: string;
-  },
+  _manifest?: unknown,
   _env: Readonly<Record<string, string | undefined>> = process.env,
 ): T {
   if (config.kind !== 'agent') return config;

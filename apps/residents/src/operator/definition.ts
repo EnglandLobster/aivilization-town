@@ -1,10 +1,8 @@
 import { resolve } from 'node:path';
 import {
   auditTownDefinition,
-  auditTownDefinitionV2,
+  COUNTY_TOWN_2024_G2_DEFINITION,
   formatDefinitionAuditReport,
-  formatDefinitionAuditV2Report,
-  TOWN_DEFINITION_V0,
 } from '@aivilization/worker';
 import {
   formatTownDefinition,
@@ -34,7 +32,8 @@ export const definitionCommand: OperatorCommand = {
     if (values.json === true && action !== 'audit')
       throw new Error('json-option-requires-definition-audit');
     if (action === 'show' && (argument === undefined || argument === 'v0') && extra === undefined) {
-      const definition = argument === 'v0' ? TOWN_DEFINITION_V0 : readTownDirectoryDefinition(root);
+      const definition =
+        argument === 'v0' ? COUNTY_TOWN_2024_G2_DEFINITION : readTownDirectoryDefinition(root);
       process.stdout.write(formatTownDefinition(definition, values.digest === true));
       return;
     }
@@ -47,21 +46,15 @@ export const definitionCommand: OperatorCommand = {
         throw new Error('definition-audit-usage: --digest is for show/check');
       const auditInput =
         argument === 'v0'
-          ? { definition: TOWN_DEFINITION_V0 }
+          ? { definition: COUNTY_TOWN_2024_G2_DEFINITION }
           : argument !== undefined
             ? { definition: readTownDefinitionFile(resolve(argument)) }
             : readTownDirectoryAuditInput(root);
-      // A definition that declares the gate is audited with the rules the gate enforces.
-      const report =
-        auditInput.definition.w1?.auditGate === undefined
-          ? auditTownDefinition(auditInput)
-          : auditTownDefinitionV2(auditInput);
+      const report = auditTownDefinition(auditInput);
       process.stdout.write(
         values.json === true
           ? `${JSON.stringify(report, null, 2)}\n`
-          : report.version === 'definition-audit-v2'
-            ? formatDefinitionAuditV2Report(report)
-            : formatDefinitionAuditReport(report),
+          : formatDefinitionAuditReport(report),
       );
       return;
     }

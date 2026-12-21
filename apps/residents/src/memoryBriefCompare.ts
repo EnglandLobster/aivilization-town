@@ -15,7 +15,6 @@ import {
   buildAuthorizedFactProjection,
   buildOpenResidentContext,
   effectiveManifestWithOverrides,
-  g2Enabled,
   lifeSpineSourceEventsOfCommit,
   openWorldPolicies,
   projectLifeSpine,
@@ -188,7 +187,7 @@ export function compareMemoryBriefs(options: MemoryBriefCompareOptions): MemoryB
           const context = residentCliContext(
             residentMoneyView(
               rawContext,
-              g2Enabled(manifest, 'human-units-v1')
+              true
                 ? { kind: 'text', currency: storedManifest.townDefinition?.currencyUnit ?? '元' }
                 : { kind: 'number' },
             ),

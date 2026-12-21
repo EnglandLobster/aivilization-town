@@ -1,4 +1,4 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertReproducibleSourceRevision,
   createFileEventStoreRuntimeIndexPolicyManifest,
@@ -94,8 +94,8 @@ export function createCanonicalLocalRuntimeTownResolvedRunManifest(
         ? {}
         : { educationSystem: educationSystemOverride }),
     },
-    // The canonical runtime is the v0 town.
-    TOWN_DEFINITION_V0,
+    // The canonical runtime is the county-g2 town.
+    COUNTY_TOWN_2024_G2_DEFINITION,
   );
 
   return createLocalSimulationRuntimeResolvedRunManifest({

@@ -2089,7 +2089,8 @@ export class OpenSocietyRuntime {
    */
   private ensureW1ProcessProduction(): void {
     if (!this.manifest.enabledW1Features?.includes('production-process-v2')) return;
-    if (this.state.world.materials?.processV2 !== undefined) return;
+    if (this.state.world.materials === undefined) return;
+    if (this.state.world.materials.processV2 !== undefined) return;
     const policy = productionProcessV2PolicyOf(this.townDefinition);
     if (policy === undefined) return;
     const requestId = 'w1-initial-process-v2';
@@ -2920,13 +2921,26 @@ export class OpenSocietyRuntime {
         dispatch: (child) => this.invoke(actorId, child, options),
         hooks: this.aiNativeHooks(),
       });
-      return {
-        ok: aiResult.ok,
-        data: aiResult,
-        ...(aiResult.ok ? {} : { error: aiResult.error }),
-        revision: this.state.revision,
-        simulationTime: this.state.world.clock.now,
-      };
+      return aiResult.ok
+        ? {
+            ok: true,
+            tool: aiResult.tool,
+            data: aiResult.data,
+            ...(aiResult.effects !== undefined && aiResult.effects.length > 0
+              ? { effects: aiResult.effects }
+              : {}),
+            revision: this.state.revision,
+            simulationTime: this.state.world.clock.now,
+          }
+        : {
+            ok: false,
+            error: aiResult.error,
+            message: aiResult.message,
+            ...(aiResult.next === undefined ? {} : { next: aiResult.next }),
+            ...(aiResult.candidates === undefined ? {} : { candidates: aiResult.candidates }),
+            revision: this.state.revision,
+            simulationTime: this.state.world.clock.now,
+          };
     }
     const resolved = this.resolveInvokeRequest(actorId, request, true);
     if ('failure' in resolved) return resolved.failure;

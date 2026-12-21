@@ -195,7 +195,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-plain-file',
     );
     expect(fileRes.ok).toBe(true);
-    const filedPayload = (fileRes.data as AiToolOk<{ case: string; mode: string }>).data;
+    const filedPayload = (fileRes as unknown as AiToolOk<{ case: string; mode: string }>).data;
     expect(filedPayload.mode).toBe('plain-civil-filing');
     const caseId = filedPayload.case;
     expect(caseId).toMatch(/^C\d+$/u);
@@ -223,7 +223,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-judge-query',
     );
     expect(govQuery.ok).toBe(true);
-    const govData = (govQuery.data as AiToolOk<{ cases: Record<string, unknown>[] }>).data;
+    const govData = (govQuery as unknown as AiToolOk<{ cases: Record<string, unknown>[] }>).data;
     expect(govData.cases).toHaveLength(1);
     const dossier = govData.cases[0]!;
     expect(dossier.id).toBe(caseId);
@@ -262,7 +262,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     // 6. query(bank), query(people) & query(gov) surface dishonest record objectively.
     const bankQuery = invokeAi(runtime, defendant, 'ai.query', { topic: 'bank' }, 'b3-bank-query');
     const bankData = (
-      bankQuery.data as AiToolOk<{
+      bankQuery as unknown as AiToolOk<{
         unsecuredLoanBlockedByJudgmentDebt: boolean;
         creditRecord: { unpaidJudgmentDebtYuan: number; courtLostCount: number };
       }>
@@ -279,7 +279,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-people-query',
     );
     const peopleData = (
-      peopleQuery.data as AiToolOk<{
+      peopleQuery as unknown as AiToolOk<{
         dishonestRegistry: { actorId: string; unpaidJudgmentDebtYuan: number }[];
       }>
     ).data;
@@ -298,7 +298,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-borrow-blocked',
     );
     expect(blockedBorrow.ok).toBe(false);
-    const err = blockedBorrow.data as AiToolErr;
+    const err = blockedBorrow as unknown as AiToolErr;
     expect(err.error).toBe('dishonest-judgment-debt-block');
     expect(err.message).toContain('400');
     expect(err.next).toContain('mortgage:');
@@ -402,7 +402,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-wage-file',
     );
     expect(fileRes.ok).toBe(true);
-    const filed = (fileRes.data as AiToolOk<{ case: string; citedRefs: string[] }>).data;
+    const filed = (fileRes as unknown as AiToolOk<{ case: string; citedRefs: string[] }>).data;
     expect(filed.citedRefs).toContain(`wage:${claimId}`);
 
     // Rule order_pay 50 Yuan: firm has 0 cash, so engine seizes commercial Apple inventory by title!
@@ -420,7 +420,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     );
     expect(ruleRes.ok).toBe(true);
     const ruleData = (
-      ruleRes.data as AiToolOk<{
+      ruleRes as unknown as AiToolOk<{
         enforcement?: { inventoryValueSeizedYuan: number; totalRecoveredYuan: number };
       }>
     ).data;
@@ -502,7 +502,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       'b3-firm-file',
     );
     expect(fileRes.ok).toBe(true);
-    const caseId = (fileRes.data as AiToolOk<{ case: string }>).data.case;
+    const caseId = (fileRes as unknown as AiToolOk<{ case: string }>).data.case;
 
     const ruleRes = invokeAi(
       runtime,
@@ -519,7 +519,7 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
     expect(ruleRes.ok).toBe(true);
 
     const ruleData = (
-      ruleRes.data as AiToolOk<{
+      ruleRes as unknown as AiToolOk<{
         enforcement?: { enterpriseCashSeizedYuan: number; totalRecoveredYuan: number };
       }>
     ).data;

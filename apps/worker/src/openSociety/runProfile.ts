@@ -382,6 +382,8 @@ export function createTownManifest(
     >;
     /** county-v2b only: false founds the control arm without the contact book. Default on. */
     readonly contactBook?: boolean;
+    /** Enable material production expertise tracking. */
+    readonly materialGrowth?: boolean;
     /** county-g2 at 40 only: experiment variants of the fishbowl (`CountyG2Variant`), applied in order. */
     readonly g2Variant?: readonly CountyG2Variant[];
     /** The one wake step guardrail for every wake class (default 40). */

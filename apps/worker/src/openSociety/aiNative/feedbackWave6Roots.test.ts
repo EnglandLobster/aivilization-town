@@ -65,7 +65,7 @@ function invokeAi(
     name: capability,
     arguments: args,
   });
-  return res.data as AiToolOk | AiToolErr;
+  return res as unknown as AiToolOk | AiToolErr;
 }
 
 function adultIds(runtime: OpenSocietyRuntime, exclude: readonly string[] = []): string[] {

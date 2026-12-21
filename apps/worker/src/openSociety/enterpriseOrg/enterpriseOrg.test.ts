@@ -83,7 +83,7 @@ const pickPrivateFirmWithRecipe = (runtime: OpenSocietyRuntime) => {
     }),
   );
   const rows = (
-    biz.data as AiToolOk<{
+    biz as unknown as AiToolOk<{
       readonly firms: readonly {
         readonly enterpriseId: string;
         readonly availableRecipes: readonly { readonly recipeId: string }[];
@@ -169,7 +169,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-appoint-non-emp',
       });
       expect(bad.ok).toBe(false);
-      expect((bad.data as AiToolErr).error).toContain('delegated-manager-must-be-employee');
+      expect((bad as unknown as AiToolErr).error).toContain('delegated-manager-must-be-employee');
     });
 
     ensureEmployee(runtime, firm.enterpriseId, candidate);
@@ -213,7 +213,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       });
       expect(bizQuery.ok, bizQuery.error).toBe(true);
       const firms = (
-        bizQuery.data as AiToolOk<{ readonly firms: readonly Record<string, unknown>[] }>
+        bizQuery as unknown as AiToolOk<{ readonly firms: readonly Record<string, unknown>[] }>
       ).data.firms;
       const mine = firms.find((f) => f.enterpriseId === firm.enterpriseId);
       expect(mine).toBeDefined();
@@ -278,7 +278,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-edit-bonus-deny',
       });
       expect(editBonus.ok).toBe(false);
-      expect((editBonus.data as AiToolErr).error).toContain('only-owner-may-change-piece-bonus');
+      expect((editBonus as unknown as AiToolErr).error).toContain('only-owner-may-change-piece-bonus');
 
       const editMgrs = runtime.invoke(candidate, {
         name: 'ai.business',
@@ -290,7 +290,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-edit-mgrs-deny',
       });
       expect(editMgrs.ok).toBe(false);
-      expect((editMgrs.data as AiToolErr).error).toContain('only-owner-may-change-managers');
+      expect((editMgrs as unknown as AiToolErr).error).toContain('only-owner-may-change-managers');
 
       // Manager CANNOT pay dividend or close the enterprise (both AI-Native and raw world commands).
       const divRes = runtime.invoke(candidate, {
@@ -299,7 +299,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-div-deny',
       });
       expect(divRes.ok).toBe(false);
-      expect((divRes.data as AiToolErr).error).toContain('delegated-manager-forbidden:dividend');
+      expect((divRes as unknown as AiToolErr).error).toContain('delegated-manager-forbidden:dividend');
 
       const rawDiv = runtime.invoke(candidate, {
         name: 'world.pay_dividend',
@@ -314,7 +314,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-close-deny',
       });
       expect(closeRes.ok).toBe(false);
-      expect((closeRes.data as AiToolErr).error).toContain('delegated-manager-forbidden:close');
+      expect((closeRes as unknown as AiToolErr).error).toContain('delegated-manager-forbidden:close');
 
       const rawClose = runtime.invoke(candidate, {
         name: 'world.close_enterprise',
@@ -540,7 +540,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'b2b-propose',
       });
       expect(prop.ok, prop.error).toBe(true);
-      const data = (prop.data as AiToolOk<{ contractId: string; agreementId: string }>).data;
+      const data = (prop as unknown as AiToolOk<{ contractId: string; agreementId: string }>).data;
       agreementId = data.agreementId;
       contractId = data.contractId;
       expect(contractId).toBeTruthy();
@@ -556,7 +556,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       });
       expect(agView.ok, agView.error).toBe(true);
       const scRows = (
-        agView.data as AiToolOk<{ readonly supplyContracts?: readonly Record<string, unknown>[] }>
+        agView as unknown as AiToolOk<{ readonly supplyContracts?: readonly Record<string, unknown>[] }>
       ).data.supplyContracts;
       expect(scRows?.some((r) => r.contractId === contractId && r.status === 'proposed')).toBe(
         true,
@@ -726,7 +726,7 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'employ-mgr-propose',
       });
       expect(prop.ok, prop.error).toBe(true);
-      const data = (prop.data as AiToolOk<{ readonly proposed?: string }>).data;
+      const data = (prop as unknown as AiToolOk<{ readonly proposed?: string }>).data;
       agreementId = data.proposed ?? '';
       expect(agreementId).toBeTruthy();
     });

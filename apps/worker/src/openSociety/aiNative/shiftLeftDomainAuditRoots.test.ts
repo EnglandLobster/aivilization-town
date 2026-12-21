@@ -92,7 +92,7 @@ function invokeAi(
   args: Record<string, unknown>,
 ) {
   const res = runtime.invoke(actorId, { name, arguments: args, requestId: reqId(name) });
-  return res.data as AiToolOk<Record<string, unknown>> | AiToolErr;
+  return res as unknown as AiToolOk<Record<string, unknown>> | AiToolErr;
 }
 
 describe('Item 155 Shift-Left domain audit root fixes', () => {

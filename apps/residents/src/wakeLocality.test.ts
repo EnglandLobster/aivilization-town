@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createTownManifest, OpenSocietyRuntime, TOWN_DEFINITION_V0 } from '@aivilization/worker';
+import {
+  COUNTY_TOWN_2024_G2_DEFINITION,
+  createTownManifest,
+  OpenSocietyRuntime,
+} from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
 import {
   parseWakeLocalityFairnessLagMs,
@@ -531,13 +535,14 @@ describe('wakeLocality ready-queue ordering', () => {
       const root = mkdtempSync(join(tmpdir(), 'wake-locality-runner-'));
       roots.push(root);
       const manifest = createTownManifest({
-        profile: 'town-interdependent-v1',
-        count: 8,
+        profile: 'county-g2',
+        count: 150,
         initialization: 'settled',
         definition: {
-          ...TOWN_DEFINITION_V0,
+          ...COUNTY_TOWN_2024_G2_DEFINITION,
           id: 'test-wake-locality',
           gen2: {
+            ...COUNTY_TOWN_2024_G2_DEFINITION.gen2,
             version: 'gen2-v1',
             scheduling: {
               wakeWindow: { lookaheadMs: 30 * MINUTE, holdAtPlace: true, openingSpreadMs: 0 },
@@ -594,5 +599,5 @@ describe('wakeLocality ready-queue ordering', () => {
     expect(mru.outcome.status).toBe('until-reached');
     expect(mru.outcome.wakeLocality?.mode).toBe('mru');
     expect(mru.outcome.wakeLocality?.dispatched).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });

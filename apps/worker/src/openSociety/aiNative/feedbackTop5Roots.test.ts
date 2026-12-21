@@ -51,7 +51,7 @@ function invokeAi(
     name: capability,
     arguments: args,
   });
-  return res.data as AiToolOk | AiToolErr;
+  return res as unknown as AiToolOk | AiToolErr;
 }
 
 describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => {

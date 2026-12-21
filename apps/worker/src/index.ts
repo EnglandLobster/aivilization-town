@@ -1,5 +1,6 @@
 import type { AgentRuntimeModuleStatus } from '@aivilization/agent-runtime';
 import type { CommodityConfig } from '@aivilization/economy';
+export { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 
 export * from './commandDispatch';
 export * from './actionSynthesisPolicy';

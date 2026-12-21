@@ -235,7 +235,7 @@ describe('runtime integration and zero-truncation 15-topic query', () => {
         requestId: reqId(`q-${topic}`),
       });
       expect(res.ok, `${topic}: ${res.error}`).toBe(true);
-      const envelope = res.data as AiToolOk<Record<string, unknown>>;
+      const envelope = res as unknown as AiToolOk<Record<string, unknown>>;
       expect(envelope.ok).toBe(true);
       expect(envelope.tool).toBe('query');
       expect(envelope.data.topic).toBe(topic);
@@ -654,7 +654,7 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
       requestId: reqId('reg-go-here'),
     });
     expect(already.ok).toBe(true);
-    expect((already.data as AiToolOk<{ alreadyHere: boolean }>).data.alreadyHere).toBe(true);
+    expect((already.data as { alreadyHere: boolean }).alreadyHere).toBe(true);
 
     // 2. Real lr40 payload against strict body town (NO body-input-v2!).
     const goRes = runtime.invoke(actor, {
@@ -674,7 +674,7 @@ describe('lr40/lr41 real Qwen4 payload regression suite', () => {
       });
       if (!entGo.ok) {
         expect(entGo.error).toBe('walk-leg-exceeds-checkpoint-bound');
-        expect((entGo.data as AiToolErr).next).toContain('分段前往');
+        expect((entGo as unknown as AiToolErr).next).toContain('分段前往');
       } else {
         expect(entGo.ok).toBe(true);
       }

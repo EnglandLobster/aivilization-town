@@ -121,7 +121,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
         requestId: `e2e-q-${topic}`,
       });
       expect(res.ok, `${topic}: ${res.error}`).toBe(true);
-      const envelope = res.data as AiToolOk<Record<string, unknown>>;
+      const envelope = res as unknown as AiToolOk<Record<string, unknown>>;
       expect(envelope.ok).toBe(true);
       const serialized = JSON.stringify(envelope);
       expect(serialized).not.toContain('"truncated":true');
@@ -134,7 +134,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
         name: 'ai.property',
         arguments: { act: 'build', parcelId: 'nonexistent-parcel', areaSqm: 60 },
         requestId: 'e2e-err-budget',
-      }).data as AiToolErr,
+      }) as unknown as AiToolErr,
       runtime.invoke(actor, {
         name: 'ai.property',
         arguments: {
@@ -144,12 +144,12 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
           maxBudgetYuan: 50000,
         },
         requestId: 'e2e-err-parcel',
-      }).data as AiToolErr,
+      }) as unknown as AiToolErr,
       runtime.invoke(actor, {
         name: 'ai.trade',
         arguments: { act: 'buy', item: 'nonexistent-item-xyz', quantity: 1 },
         requestId: 'e2e-err-offer',
-      }).data as AiToolErr,
+      }) as unknown as AiToolErr,
     ];
     for (const err of errors) {
       expect(err.ok).toBe(false);
@@ -309,15 +309,13 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       requestId: 'e2e-turnkey-60-build',
     });
     expect(buildRes.ok, JSON.stringify(buildRes)).toBe(true);
-    const okData = (
-      buildRes.data as AiToolOk<{
-        processId: string;
-        buildingId: string;
-        localSpendYuan: number;
-        importSpendYuan: number;
-        totalSpendYuan: number;
-      }>
-    ).data;
+    const okData = buildRes.data as {
+      processId: string;
+      buildingId: string;
+      localSpendYuan: number;
+      importSpendYuan: number;
+      totalSpendYuan: number;
+    };
     expect(okData.totalSpendYuan).toBeGreaterThan(0);
     expect(okData.totalSpendYuan).toBeCloseTo(okData.localSpendYuan + okData.importSpendYuan, 2);
 
@@ -423,7 +421,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       requestId: 'ddd-sell-stall',
     });
     expect(sellStall.ok, JSON.stringify(sellStall)).toBe(true);
-    const stallOfferId = (sellStall.data as AiToolOk<{ id: string }>).data.id;
+    const stallOfferId = (sellStall.data as { id: string }).id;
     runtime.finishTurn(owner, { summary: 'ddd-sell-stall' });
 
     // 2. Buyer stands on site -> trade.buy completes atomically in 1 step!
@@ -434,7 +432,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       requestId: 'ddd-spot-buy',
     });
     expect(spotBuy.ok, JSON.stringify(spotBuy)).toBe(true);
-    const spotOrder = (spotBuy.data as AiToolOk<{ id: string; status: string }>).data;
+    const spotOrder = spotBuy.data as { id: string; status: string };
     expect(spotOrder.status).toBe('completed');
     expect(runtime.state.world.residentCommerce?.orders[spotOrder.id]?.status).toBe('completed');
     runtime.finishTurn(buyer, { summary: 'ddd-spot-buy' });
@@ -458,7 +456,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       requestId: 'ddd-remote-buy',
     });
     expect(remoteBuy.ok, JSON.stringify(remoteBuy)).toBe(true);
-    const remoteOrder = (remoteBuy.data as AiToolOk<{ id: string; status: string }>).data;
+    const remoteOrder = remoteBuy.data as { id: string; status: string };
     expect(remoteOrder.status).toBe('paid');
     expect(runtime.state.world.agents[buyer]!.balance).toBe(buyerCashBeforeEscrow - 2400);
     expect(runtime.state.world.residentCommerce?.orders[remoteOrder.id]?.escrow).toBe(2400);
@@ -587,7 +585,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
       name: 'ai.trade',
       arguments: { act: 'order_deliver', item: 'nonexistent-order' },
       requestId: 'ddd-no-cli-deliver',
-    }).data as AiToolErr;
+    }) as unknown as AiToolErr;
     expect(shippedErr.ok).toBe(false);
     expect(findForbiddenLegacyTerms(JSON.stringify(shippedErr))).toEqual([]);
     runtime.finishTurn(actor, { summary: 'ddd-no-cli' });

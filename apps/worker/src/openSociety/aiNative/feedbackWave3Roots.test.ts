@@ -52,7 +52,7 @@ function invokeAi(
     name: capability,
     arguments: args,
   });
-  return res.data as AiToolOk | AiToolErr;
+  return res as unknown as AiToolOk | AiToolErr;
 }
 
 describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {

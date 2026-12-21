@@ -93,12 +93,12 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(govQ.ok).toBe(true);
     expect(utilQ.ok).toBe(true);
     const govProjects = (
-      govQ.data as AiToolOk<{
+      govQ as unknown as AiToolOk<{
         readonly infrastructureProjects: readonly InfrastructureProjectView[];
       }>
     ).data.infrastructureProjects;
     const utilProjects = (
-      utilQ.data as AiToolOk<{
+      utilQ as unknown as AiToolOk<{
         readonly infrastructureProjects: readonly InfrastructureProjectView[];
       }>
     ).data.infrastructureProjects;
@@ -136,7 +136,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     runtime.finishTurn(citizen, { summary: 'unauthorized-infra' });
 
     expect(res.ok).toBe(false);
-    expect((res.data as AiToolErr).error).toBe('public-office-holder-required');
+    expect(res.error).toBe('public-office-holder-required');
     expect(runtime.state.world.treasury).toBe(treasuryBefore);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
     expect(publicInfraTierOf(runtime.state.world, 'clinic')).toBe(0);
@@ -219,7 +219,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     runtime.finishTurn(mayorId, { summary: 'upgrade-clinic' });
 
     expect(upgradeRes.ok, JSON.stringify(upgradeRes)).toBe(true);
-    const data = (upgradeRes.data as AiToolOk<Record<string, unknown>>).data;
+    const data = (upgradeRes as unknown as AiToolOk<Record<string, unknown>>).data;
     expect(data.targetId).toBe('clinic');
     expect(data.tier).toBe(1);
     expect(data.deltaCapacity).toBe(15);
@@ -338,7 +338,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
 
     expect(first.ok, JSON.stringify(first)).toBe(true);
     expect(second.ok).toBe(false);
-    expect((second.data as AiToolErr).error).toBe('public-office-daily-pay-limit');
+    expect((second as unknown as AiToolErr).error).toBe('public-office-daily-pay-limit');
     expect(publicInfraTierOf(runtime.state.world, 'clinic')).toBe(1);
   });
 });

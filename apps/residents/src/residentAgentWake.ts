@@ -501,7 +501,6 @@ export function successfulCallKey(name: string, rawArguments: string): string | 
 /** Capabilities with a built-in read-only meaning for tools the static tree does not name. */
 const READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set([
   'ai.query',
-  'affordances.look',
   'cognition.list',
   'memory.search',
   'memory.recall',

@@ -961,8 +961,13 @@ export type OpenToolDefinition = {
 };
 export type OpenToolResult = {
   readonly ok: boolean;
+  readonly tool?: string;
   readonly data?: unknown;
+  readonly effects?: readonly string[];
   readonly error?: string;
+  readonly message?: string;
+  readonly next?: string;
+  readonly candidates?: readonly unknown[];
   readonly revision: number;
   readonly simulationTime: number;
 };

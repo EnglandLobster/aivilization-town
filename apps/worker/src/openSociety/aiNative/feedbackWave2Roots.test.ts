@@ -50,7 +50,7 @@ function invokeAi(
     name: capability,
     arguments: args,
   });
-  return res.data as AiToolOk | AiToolErr;
+  return res as unknown as AiToolOk | AiToolErr;
 }
 
 describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {

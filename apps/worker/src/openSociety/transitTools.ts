@@ -122,8 +122,6 @@ export function executeTransitTool(
         ...departuresView(w, transit, actorId, args),
         statistics: { ...transit.stats },
         yourRide: ownPublicTransitRide(w, actorId),
-        rideWith: 'town transit ride --to-stop-id <stop>',
-        termsWith: 'town governance propose (set-transit)',
       },
       effects: {},
     };

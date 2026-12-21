@@ -39,7 +39,6 @@ export function executeHousingChoiceTool(
           ? {
               publicHousingRevision: w.publicHousing.revisions.at(-1)!.revision,
               arrearsMode: w.publicHousing.arrearsMode,
-              institutionalRulesWith: 'town governance housing',
             }
           : {}),
         upkeepSource: policies.residentialUpkeep?.policyVersion ?? 'inherited-scenario-upkeep',
@@ -57,10 +56,6 @@ export function executeHousingChoiceTool(
           })),
           args,
         ),
-        lowerWith: 'town housing lower --target-tier <tier> --expected-revision <revision>',
-        upgradeWith: 'town housing upgrade',
-        actualSpaceWith: 'town housing list',
-        privateContractsWith: 'town leases list',
         scope:
           'Personal historical service standard, not physical building quality or ownership. Rates are current, not future guaranteed prices. Past arrears and private rent are separate. Lowering does not change body values now; later actions use the registered physiological assumptions. Existing qualifications, jobs and submitted applications remain facts.',
       },
@@ -79,7 +74,7 @@ export function executeHousingChoiceTool(
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);
   return {
-    data: { changes: d.events.map((e) => e.payload), readWith: 'town housing standard' },
+    data: { changes: d.events.map((e) => e.payload) },
     effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, actorId) },
   };
 }

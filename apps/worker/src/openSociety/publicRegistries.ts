@@ -1,5 +1,5 @@
 import { roundCents } from '@aivilization/economy';
-import { CITY_DIRECTORY_SPACE, CITY_SERVICES_AUTHOR } from '@aivilization/content';
+import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { canReadGroup, reviewsOfSubject } from '@aivilization/information';
 import type { Order } from '@aivilization/commerce';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
@@ -379,9 +379,9 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
   const r = state.publicRegistries;
   if (!r) return undefined;
   const seen = r.cursors[actorId] ?? {};
-  const line = (place: PublicPlace, what: string, readWith: string) => {
+  const line = (place: PublicPlace, what: string) => {
     const total = placeTotal(state, r, place, actorId);
-    return { place, what, total, newSinceYourLastLook: total - (seen[place] ?? 0), readWith };
+    return { place, what, total, newSinceYourLastLook: total - (seen[place] ?? 0) };
   };
   let groupNew = 0,
     groupsWithNew = 0;
@@ -396,19 +396,12 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
   return {
     version: r.policy.version,
     places: [
-      line(
-        'posts',
-        'Resident posts in public spaces: claims in their authors’ words, by time',
-        state.cityChannels
-          ? `town files index (the apps: town files read --space-id ${CITY_DIRECTORY_SPACE} --path index.md)`
-          : 'town files index',
-      ),
+      line('posts', 'Resident posts in public spaces: claims in their authors’ words, by time'),
       ...(state.collectives
         ? [
             line(
               'associations',
               'Official register: associations that list themselves, their purpose as written and how to apply',
-              'town collectives directory',
             ),
           ]
         : []),
@@ -417,7 +410,6 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
             line(
               'commerce',
               'Official register: completed orders, orders cancelled or refunded after payment, loan defaults',
-              'town orders registry [--resident-id ID]',
             ),
           ]
         : []),
@@ -428,30 +420,16 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
               state.reviews === undefined
                 ? 'Residents’ reviews of orders they completed, with sellers’ replies: their own words and stars, by time'
                 : 'Residents’ reviews of orders and of their own verified facts, with replies: their own words and stars, by time',
-              state.reviews === undefined
-                ? 'town orders reviews (a seller’s shop: town offers storefront --seller-id ID; offers: town offers list --query WORD)'
-                : 'town reviews list (a seller’s shop: town offers storefront --seller-id ID)',
             ),
           ]
         : []),
-      ...(governance
-        ? [line('decisions', 'Public proposals and their votes', 'town governance list')]
-        : []),
-      ...(governance?.offices
-        ? [
-            line(
-              'office-acts',
-              'Acts of elected office holders',
-              'town governance offices --section acts',
-            ),
-          ]
-        : []),
+      ...(governance ? [line('decisions', 'Public proposals and their votes')] : []),
+      ...(governance?.offices ? [line('office-acts', 'Acts of elected office holders')] : []),
       ...(state.townArchive
         ? [
             line(
               'history',
               'Official archive: elections, office acts, public decisions and reversals, rulings, arrivals and deaths, enterprises, associations and shops, one line each',
-              'town history list [--kind KIND] [--resident-id ID]',
             ),
           ]
         : []),
@@ -462,7 +440,6 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
               what: 'Messages in groups you belong to (not pushed; an @your-id mention is)',
               newSinceYourLastLook: groupNew,
               groupsWithNew,
-              readWith: 'town groups messages --group-id GROUP (your groups: town groups list)',
             },
           ]
         : []),
@@ -675,8 +652,7 @@ export function executeRegistryTool(
       foundedAt: c.at,
       listedAt: r.associations.listedAt[id]!,
       youAreAMember: c.members.includes(actorId),
-      applyWith: `town collectives apply --id ${c.id} --content '...'`,
-      ...(full ? {} : { readWith: `town collectives directory --id ${c.id}` }),
+      ...(full ? {} : {}),
     };
   };
   const id = stringArg(args, 'id');

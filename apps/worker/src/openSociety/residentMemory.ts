@@ -150,6 +150,5 @@ export function residentNotebook(
       note: 'Your notes about people this opportunity involves (an unread message from them, something pending with them, or here with you); only notes you tagged with --people. Read a whole page with town cognition list --key KEY, or all with --person-id ID.',
     },
     activePages: pages.length,
-    archiveWith: 'town memory search / town memory read',
   };
 }

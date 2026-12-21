@@ -137,7 +137,6 @@ export function readFiscalObservation(input: {
       maxEvents: MAX_EVENTS,
     },
     nextCursor,
-    readWith: 'town city observe --view fiscal',
     notes: [
       'Amounts and counts cover this page only. A zero current balance does not describe past receipts or payments.',
       'Not a complete treasury ledger: wages, budgets, escrow and tax within other composite settlements are excluded. Do not reconcile this subset against the balance.',

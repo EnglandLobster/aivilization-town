@@ -96,7 +96,6 @@ function execute(
         kind: r.resourceKind,
         id: r.resourceId,
         events: d.events.map((e) => ({ id: e.id, type: e.type })),
-        readWith: `town principals read --kind ${r.resourceKind} --id ${r.resourceId}`,
       },
       effects: { worldEvents: d.events },
     };
@@ -109,7 +108,6 @@ function execute(
         kind: r.resourceKind,
         id: r.resourceId,
         events: d.events.map((e) => ({ id: e.id, type: e.type })),
-        readWith: `town principals read --kind ${r.resourceKind} --id ${r.resourceId}`,
       },
       effects: { worldEvents: d.events },
     };
@@ -140,7 +138,6 @@ function execute(
       kind: r.resourceKind,
       id: r.resourceId,
       events: d.events.map((e) => ({ id: e.id, type: e.type })),
-      readWith: 'town principals read --kind stock --id ' + r.resourceId,
     },
     effects: { worldEvents: d.events },
   };
@@ -236,8 +233,6 @@ export function executeResourcePrincipalTool(
             controlVersion: p.landUsePolicy.revision,
           },
           operation: 'premises.create-construction',
-          queryBlueprintWith: 'town sites estimate',
-          queryMaterialsWith: 'town materials list',
           limitation:
             'A source reservation does not accept a project or authorize labor. Exact independent principal authorization is required.',
         },
@@ -259,7 +254,6 @@ export function executeResourcePrincipalTool(
             controlVersion: 1,
           },
           operation: 'premises.cancel-construction',
-          personalWorkWith: `town construction read --id ${id}`,
         },
         effects: {},
       };
@@ -286,7 +280,6 @@ export function executeResourcePrincipalTool(
           controller: b.control.controller,
           ...(b.control.offer ? { offer: b.control.offer } : {}),
           controlPolicyVersion: b.control.policyVersion,
-          controlWith: 'town principals control --request <requestBase + command>',
           access: b.access,
           condition: b.condition,
           blueprint: b.blueprint,

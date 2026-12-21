@@ -118,7 +118,7 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
               ? `${x.officeId} election closed with no one seated (${x.validBallots} valid ballots); it closes again at ${x.electionClosesAt}`
               : `${x.officeId} election closed: ${x.winnerId} elected with ${winner?.votes ?? 0} of ${x.validBallots} valid ballots, term until ${x.electionClosesAt}`,
           people: x.tally.map((t) => t.candidateId),
-          record: { id: x.officeId, readWith: 'town governance offices' },
+          record: { id: x.officeId },
         });
       }
       return out;
@@ -179,7 +179,7 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
           kind: 'ruling',
           fact: `${c.id} (${c.filerId} v ${c.respondentId}, ${c.record.kind} ${c.record.id}) ruled by ${r.judgeId} in ${r.actId}: ${what}`,
           people: [r.judgeId, c.filerId, c.respondentId],
-          record: { id: c.id, readWith: `town courts read --id ${c.id}` },
+          record: { id: c.id },
         });
       }
       return out;
@@ -208,7 +208,7 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
           kind: 'enterprise-founded',
           fact: `${e.payload.ownerAgentId} founded ${e.payload.enterpriseId} (${e.payload.name}, ${e.payload.occupationName})`,
           people: [e.payload.ownerAgentId],
-          record: { id: e.payload.enterpriseId, readWith: 'town city observe --view enterprises' },
+          record: { id: e.payload.enterpriseId },
         },
       ];
     case 'EnterpriseClosed':
@@ -217,7 +217,7 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
           kind: 'enterprise-closed',
           fact: `${e.payload.enterpriseId} of ${e.payload.ownerAgentId} closed (${e.payload.reason})`,
           people: [e.payload.ownerAgentId],
-          record: { id: e.payload.enterpriseId, readWith: 'town city observe --view enterprises' },
+          record: { id: e.payload.enterpriseId },
         },
       ];
     case 'ResidentCommerceCommitted': {
@@ -240,7 +240,7 @@ function worldFacts(before: OpenSocietyState, e: WorldEvent): Fact[] {
           kind: 'shop-opened',
           fact: `${o.sellerId} opened a place of sale at ${o.placeId} (offer ${o.id}: ${o.commodity})`,
           people: [o.sellerId],
-          record: { id: o.id, readWith: `town offers storefront --seller-id ${o.sellerId}` },
+          record: { id: o.id },
         });
       }
       return out;
@@ -276,7 +276,7 @@ export function recordArchiveFacts(
         kind: 'organization-listed',
         fact: `association ${c.id} (${c.title}) listed in the directory with ${c.members.length} members`,
         people: [...c.members],
-        record: { id: c.id, readWith: `town collectives directory --id ${c.id}` },
+        record: { id: c.id },
       },
     });
   }

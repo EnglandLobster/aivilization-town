@@ -1,10 +1,10 @@
-import type { evaluateDailyCreditAccrual } from '../credit';
 import { type CreditPolicy, type WorldBankState } from '../credit';
 import { calculateCompletedRecruitmentCycleNumbers } from '@aivilization/society';
 import {
   applyCreditEvent,
   CREDIT_RISK_POLICY,
   type CREDIT_SHARED_CASH_BUDGET_POLICY,
+  type DailyCreditAccrualInput,
   evaluateDailyCreditAccrualTimed,
 } from '@aivilization/credit';
 import type { AgentId, CommandEnvelope } from '@aivilization/sim-core';
@@ -73,7 +73,7 @@ export function appendCreditAccrualEvents(input: {
 function appendCreditV2AccrualEvents(
   input: Parameters<typeof appendCreditAccrualEvents>[0],
   initial: WorldBankState,
-  decisionInput: Parameters<typeof evaluateDailyCreditAccrual>[0],
+  decisionInput: DailyCreditAccrualInput,
 ): WorldBankState {
   let bank = initial;
   const riskPolicyVersion = CREDIT_RISK_POLICY.version;

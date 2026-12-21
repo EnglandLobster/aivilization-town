@@ -93,16 +93,13 @@ export function residentPresentSelf(
     job: agent.job,
     educationScore: agent.educationScore,
     residentialTier: agent.residentialTier,
-    ...(state.world.materials?.resourcePrincipals
-      ? { resourcePrincipalsWith: 'town principals list' }
-      : {}),
-    ...(state.world.housingOccupancy ? { housingOccupancyWith: 'town housing occupancy' } : {}),
-    ...(state.world.housingChoice ? { housingStandardWith: 'town housing standard' } : {}),
+    ...(state.world.materials?.resourcePrincipals ? {} : {}),
+    ...(state.world.housingOccupancy ? {} : {}),
+    ...(state.world.housingChoice ? {} : {}),
     upkeepArrears: agent.upkeepArrears ?? 0,
     inventory: Object.fromEntries(inventory.slice(0, RESIDENT_CONTEXT_DELIVERY.inventoryItems)),
     inventoryTotal: inventory.length,
     inventoryTruncated: inventory.length > RESIDENT_CONTEXT_DELIVERY.inventoryItems,
-    expandedBy: 'town city observe --view self',
     provenance: 'world-fact',
   };
 }

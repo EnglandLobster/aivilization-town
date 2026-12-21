@@ -116,7 +116,6 @@ function list(state: OpenSocietyState, actorId: string, args: Readonly<Record<st
     total: matching.length,
     nextOffset: offset + limit < matching.length ? offset + limit : null,
     note: 'Newest first. A parcel waits for its recipient at its pickup point until holdUntil, then goes back free and waits at its origin for its sender (returnsAt). Collect it there, while idle.',
-    collectWith: 'town parcels collect --id ID',
   };
 }
 
@@ -231,7 +230,6 @@ export function executeLogisticsTool(
     data: {
       parcel: parcel && parcelView(parcel, after.clock.now),
       ...(orderId === undefined ? {} : { order: after.residentCommerce?.orders[orderId] }),
-      readWith: 'town parcels list',
     },
     effects: { worldEvents },
   };
@@ -289,7 +287,5 @@ export function residentParcels(state: OpenSocietyState, actorId: string) {
     waitingForYou: waiting.sort(byUntil).slice(0, PARCEL_CONTEXT_ITEMS),
     underWay: underWay.slice(0, PARCEL_CONTEXT_ITEMS),
     total: { waitingForYou: waiting.length, underWay: underWay.length },
-    collectWith: 'town parcels collect --id ID (where it waits, idle)',
-    readWith: 'town parcels list',
   };
 }

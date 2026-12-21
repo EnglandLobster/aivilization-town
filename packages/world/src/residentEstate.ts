@@ -624,9 +624,7 @@ function settlementPayload(
     const reason =
       !w.materials?.resourcePrincipals || !publicCanControl
         ? 'public-cannot-control-stocks'
-        : s.control.offer && s.control.policyVersion !== 'resource-principals-v2'
-          ? 'legacy-control-offer-unresolved'
-          : undefined;
+        : undefined;
     if (reason) kept.push({ kind: 'stock', id: s.id, reason });
     else
       control.push(
@@ -646,13 +644,11 @@ function settlementPayload(
     const reason =
       !w.premises?.resourcePrincipals || !publicCanControl
         ? 'public-cannot-control-buildings'
-        : b.control.offer && b.control.policyVersion !== 'resource-principals-v2'
-          ? 'legacy-control-offer-unresolved'
-          : Object.values(w.premises.projects).some(
-                (p) => p.buildingId === b.id && p.status === 'open',
-              )
-            ? 'premises-construction-in-progress'
-            : undefined;
+        : Object.values(w.premises.projects).some(
+              (p) => p.buildingId === b.id && p.status === 'open',
+            )
+          ? 'premises-construction-in-progress'
+          : undefined;
     if (reason) kept.push({ kind: 'premises', id: b.id, reason });
     else
       control.push(

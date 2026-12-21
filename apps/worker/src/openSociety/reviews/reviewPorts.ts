@@ -115,7 +115,6 @@ export function reviewsContext(state: OpenSocietyState, actorId: string) {
     yourReviews: mine.length,
     aboutYou: about.length,
     awaitingYourReply: waiting.size,
-    readWith: 'town reviews list (yours: --author-id; about you: --subject-id)',
     note: 'Reviews are their authors’ own words. Only how many gave each star level is shown; nothing is averaged, scored, ranked or recommended.',
   };
 }

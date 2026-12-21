@@ -10,9 +10,6 @@ export function productiveLaborDetails(w: WorldProjection, id: string) {
     terms: record.terms,
     claim: w.enterprises[record.enterpriseId]?.earnedPayroll?.claims[id],
     withheldCents: record.withheldCents,
-    readProductionWith: `town production read --id ${record.productionId}`,
-    stopWith: `town production leave --id ${record.productionId} --expected-revision PRODUCTION_REVISION`,
-    claimWith: 'town business claim-wage --id ID --expected-revision CLAIM_REVISION',
   };
 }
 export function activeProductiveLaborContext(w: WorldProjection, actorId: string) {
@@ -36,6 +33,5 @@ export function activeProductiveLaborContext(w: WorldProjection, actorId: string
     elapsedMs: claim.elapsedMs,
     earned: claim.earnedCents,
     paidGross: claim.paidCents,
-    stopWith: `town production leave --id ${c.productionId} --expected-revision ${job.revision}`,
   };
 }

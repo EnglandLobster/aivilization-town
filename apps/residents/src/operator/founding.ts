@@ -90,14 +90,10 @@ export const PHASE_B_FLAGS = [
 
 /** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
 export const SAFEGUARD_FLAGS = [
-  ['amm-twap', 'ammTwap'],
-  ['external-trade-v2', 'externalTradeV2'],
   ['amm-execution', 'ammExecution'],
   ['price-index-winsor', 'priceIndexWinsor'],
   ['enterprise-closure-tax', 'enterpriseClosureTax'],
   ['liquid-assets', 'liquidAssets'],
-  ['outside-trader-v2', 'outsideTraderV2'],
-  ['office-checks', 'officeChecks'],
   ['order-settlement', 'orderSettlement'],
   ['transit-demand', 'transitDemand'],
 ] as const;
@@ -251,7 +247,6 @@ export function foundingManifest(
     ...(Object.fromEntries(
       PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
     ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
-    ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
     ...(memberFeatures ?? {}),
   });
 }

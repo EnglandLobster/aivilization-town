@@ -411,7 +411,6 @@ export function buildOpenResidentContext(
     pendingCounterparties: pendingPeople,
   });
   const contextToolSet = 'ai-native' as const;
-  const aiNative = true;
   const pendingFound =
     state.agreements === undefined
       ? undefined
@@ -495,43 +494,19 @@ export function buildOpenResidentContext(
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
       : {}),
     contextVersion: policy.contextVersion,
-    societyKernel: aiNative
-      ? {
-          enabled: !!state.sharedRecords && !!state.coordination,
-          discover: 'query_table(topic="gov")',
-          rules: 'query_table(topic="gov")',
-          collectivesEnabled: !!state.collectives,
-          materialsEnabled: !!state.world.materials,
-          premisesEnabled: !!state.world.premises,
-          groupControlEnabled: !!state.communication?.groupControlPolicy,
-          resourceControlEnabled: !!state.resourceControlPolicy,
-          programConditionsEnabled: !!state.coordination?.conditionsPolicy,
-          commonAccountsEnabled: !!state.world.commonAccounts,
-          note: 'Use query() for complete structured tables; no prescribed social goals.',
-        }
-      : {
-          enabled: !!state.sharedRecords && !!state.coordination,
-          discover: 'town wiki society/index.md',
-          rules: 'town rules list',
-          currentCapabilitiesWith: 'town rules capabilities',
-          availabilityNote:
-            'Documentation includes disabled adapters. Read current availability before planning; enabled does not mean authorized or supplied with resources.',
-          worldRules: 'town city observe --view rules --section index',
-          ownQualifications: 'town city observe --view qualifications',
-          ownPrograms: 'town programs list',
-          collectivesEnabled: !!state.collectives,
-          materialsEnabled: !!state.world.materials,
-          premisesEnabled: !!state.world.premises,
-          groupControlEnabled: !!state.communication?.groupControlPolicy,
-          resourceControlEnabled: !!state.resourceControlPolicy,
-          programConditionsEnabled: !!state.coordination?.conditionsPolicy,
-          commonAccountsEnabled: !!state.world.commonAccounts,
-          commonResources: 'town funds list',
-          collectiveDecisions: 'town collectives list',
-          ownDataApplications: 'town views list',
-          pendingAuthority: 'town mandates list',
-          note: 'Optional shared records and exact, revocable procedures; no prescribed social goals.',
-        },
+    societyKernel: {
+      enabled: !!state.sharedRecords && !!state.coordination,
+      discover: 'query_table(topic="gov")',
+      rules: 'query_table(topic="gov")',
+      collectivesEnabled: !!state.collectives,
+      materialsEnabled: !!state.world.materials,
+      premisesEnabled: !!state.world.premises,
+      groupControlEnabled: !!state.communication?.groupControlPolicy,
+      resourceControlEnabled: !!state.resourceControlPolicy,
+      programConditionsEnabled: !!state.coordination?.conditionsPolicy,
+      commonAccountsEnabled: !!state.world.commonAccounts,
+      note: 'Use query() for complete structured tables; no prescribed social goals.',
+    },
     delivery: {
       ...delivery,
       stage: 'opportunity-start-or-explicit-refresh',
@@ -615,11 +590,11 @@ export function buildOpenResidentContext(
           ...entry,
           summary: entry.summary.slice(0, delivery.textPreviewChars),
           truncated: entry.summary.length > delivery.textPreviewChars,
-          readWith: aiNative ? 'recall' : 'town memory read',
+          readWith: 'recall',
         })),
       total: own?.total ?? 0,
       ...(own?.historical ? { historicalRecords: own.historical } : {}),
-      expandedBy: aiNative ? 'recall' : 'memory.search/read',
+      expandedBy: 'recall',
     },
     inbox: {
       items: unread.slice(0, policy.contextMessages).map((message) => ({
@@ -631,8 +606,6 @@ export function buildOpenResidentContext(
         provenance: 'message-claim',
       })),
       total: unread.length,
-      readWith: 'town messages read',
-      expandedBy: 'town messages list',
     },
     nearbyPeople: {
       // childhood-v1: a hungry child crying is what anyone there sees and hears.
@@ -642,7 +615,6 @@ export function buildOpenResidentContext(
           visiblyHungry(state, person.id) ? { ...person, crying: 'hungry' } : person,
         ),
       total: people.length,
-      expandedBy: 'town city observe --view location',
     },
     reminders: reminders.slice(0, policy.contextMessages).map((reminder) => ({
       ...reminder,
@@ -651,7 +623,7 @@ export function buildOpenResidentContext(
     })),
     reminderIndex: {
       total: reminders.length,
-      expandedBy: aiNative ? 'recall' : 'town schedule list',
+      expandedBy: 'recall',
     },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
     // childhood-v1: a child's mind wakes small (the dossier size and steps).
@@ -684,9 +656,7 @@ export function buildOpenResidentContext(
       ? {
           messageWake: {
             ...policy.messageWake,
-            note: aiNative
-              ? 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, call wait with an earlier until time.'
-              : 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, choose a nearer time with town schedule wait.',
+            note: 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, call wait with an earlier until time.',
           },
         }
       : {}),
@@ -780,49 +750,9 @@ export function buildOpenResidentContext(
   };
   // resident-readable-time-v1: labels only in a readable-time town; every other town returns the
   // exact same object, byte for byte.
-  const built =
-    clock === undefined ? context : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
-  return aiNative ? (stripLegacyCliHints(built) as typeof built) : built;
-}
-
-const LEGACY_CLI_HINT_KEYS = new Set([
-  'readWith',
-  'rulesWith',
-  'claimWith',
-  'expandedBy',
-  'applicationsWith',
-  'historyWith',
-  'procedureWith',
-  'termsWith',
-  'with',
-  'discover',
-  'rules',
-  'currentCapabilitiesWith',
-  'worldRules',
-  'ownQualifications',
-  'ownPrograms',
-  'commonResources',
-  'collectiveDecisions',
-  'ownDataApplications',
-  'pendingAuthority',
-]);
-
-/** Remove legacy `town <cmd>` CLI hint properties from AI-Native resident context. */
-function stripLegacyCliHints(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripLegacyCliHints);
-  if (value === null || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (
-      (key.endsWith('With') || LEGACY_CLI_HINT_KEYS.has(key)) &&
-      typeof entry === 'string' &&
-      /^town\s+[a-z]/iu.test(entry.trim())
-    ) {
-      continue;
-    }
-    out[key] = stripLegacyCliHints(entry);
-  }
-  return out;
+  return clock === undefined
+    ? context
+    : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
 }
 
 /**
@@ -880,8 +810,6 @@ export function observeResidentWorld(
         ruleSource: policies.educationSystem?.source,
         rulePolicyVersion: policies.educationSystem?.policyVersion,
         compulsoryLevels: policies.educationSystem?.compulsoryLevels,
-        educationRulesWith: 'town city observe --view rules --section education',
-        applyWith: 'town education apply-exam --target-level LEVEL',
         note: 'Learning, institution-recognized qualifications, and resident-authored certificates are separate facts. Initial qualifications do not assert a lived examination.',
       };
     }
@@ -907,7 +835,6 @@ export function observeResidentWorld(
             elapsedMs: s.elapsedMs,
             startedAt: s.startedAt,
             until: s.until,
-            readWith: `town city observe --view study --section ${s.id}`,
           })),
         args,
       );
@@ -966,7 +893,6 @@ export function observeResidentWorld(
           ownerAgentId: enterprise.ownerAgentId,
           controller: enterpriseController(enterprise),
           controlVersion: enterpriseControlVersion(enterprise),
-          controlReadWith: `town resources read --kind enterprise --id ${enterprise.enterpriseId}`,
           occupationName: enterprise.occupationName,
           status: enterprise.status,
           maxEmployees: enterprise.maxEmployees,
@@ -992,7 +918,6 @@ export function observeResidentWorld(
               education: {
                 ...policies.educationSystem,
                 authority: state.world.educationAuthority?.policyVersion ?? 'legacy-score-fallback',
-                qualificationsWith: 'town city observe --view qualifications',
               },
             }
           : {}),
@@ -1004,7 +929,6 @@ export function observeResidentWorld(
                   ? {
                       publicEmployment: {
                         ...state.world.publicLabor.configuration,
-                        readWith: 'town city observe --view labor',
                         initialInstitution: true,
                       },
                     }
@@ -1014,18 +938,11 @@ export function observeResidentWorld(
                   : 'enterprise-employment-only-public-scenario-work-retains-its-recorded-policy',
                 source: 'employment-offer-or-declared-initial-wage-regime',
                 withholding: 'labor-reference-period-withholding-v1',
-                startWith: 'town business work',
-                stopWith: 'town life stop-work',
-                claimsWith: 'town city observe --view labor',
-                claimWith: 'town business claim-wage',
                 ...(state.world.productiveEmployment
                   ? {
                       productiveEmployment: {
                         policyVersion: state.world.productiveEmployment.policyVersion,
                         clearingOrder: state.world.productiveEmployment.clearingOrder,
-                        assignWith: 'town production create / gather --enterprise-id ENTERPRISE',
-                        startWith: 'town production start',
-                        stopWith: 'town production leave',
                         source:
                           'Actual production receipts; one body time and one effort deduction; wages do not change stock ownership.',
                       },
@@ -1041,9 +958,6 @@ export function observeResidentWorld(
           ? {
               study: {
                 ...state.world.residentStudy.configuration,
-                startWith: 'town education study',
-                stopWith: 'town education stop',
-                residentTeachersWith: 'town engagements models / offer',
               },
             }
           : {}),
@@ -1056,7 +970,6 @@ export function observeResidentWorld(
           sections: entries.map(([name, value]) => ({
             name,
             count: Array.isArray(value) ? value.length : 1,
-            readWith: `town city observe --view rules --section ${name}`,
           })),
           instruction: 'Use section to read one rule group.',
         };

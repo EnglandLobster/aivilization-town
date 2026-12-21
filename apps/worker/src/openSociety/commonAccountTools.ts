@@ -150,7 +150,6 @@ export function executeCommonAccountTool(
           .map((a) => ({
             ...metadata(a),
             balance: a.balance,
-            readWith: `town funds read --id ${a.id}`,
           })),
         args,
       ),
@@ -162,9 +161,7 @@ export function executeCommonAccountTool(
     if (name === 'funds.read')
       return result({
         ...metadata(a),
-        ...(authorized
-          ? { balance: a.balance, ledgerWith: `town funds ledger --id ${id}` }
-          : { balanceVisible: false }),
+        ...(authorized ? { balance: a.balance } : { balanceVisible: false }),
       });
     if (!authorized) throw new ToolRefusal('common-account-ledger-not-authorized');
     return result(

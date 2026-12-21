@@ -33,7 +33,6 @@ export function publicGovernanceContext(world: WorldProjection, actorId: string,
           id: a.id,
           kind: a.action.kind,
           effectiveAt: a.effectiveAt,
-          readWith: 'town governance offices',
         }))
     : [];
   const electSeats = offices
@@ -42,7 +41,6 @@ export function publicGovernanceContext(world: WorldProjection, actorId: string,
         .map((o) => ({
           officeId: o.id,
           seatsAt: offices.seats[o.id]!.elect!.seatsAt,
-          readWith: 'town governance offices',
         }))
     : [];
   return {
@@ -57,14 +55,10 @@ export function publicGovernanceContext(world: WorldProjection, actorId: string,
       kind: p.action.kind,
       closesAt: p.closesAt,
       expiresAt: p.expiresAt,
-      readWith: 'town governance read',
     })),
     total: pending.length,
-    expandedBy: 'town governance list',
-    rulesWith: 'town governance status',
-    fiscalWith: 'town city observe --view fiscal',
-    ...(world.publicHousing ? { housingRulesWith: 'town governance housing' } : {}),
-    ...(world.publicEmployment ? { employmentRulesWith: 'town governance employment' } : {}),
+    ...(world.publicHousing ? {} : {}),
+    ...(world.publicEmployment ? {} : {}),
     note: 'Procedure facts only. Participation is optional; read exact terms before choosing.',
     ...(s.offices ? { offices: publicOfficesContext(world, actorId) } : {}),
     ...(noticeActs.length ? { pendingOfficeActs: noticeActs.slice(0, 3) } : {}),

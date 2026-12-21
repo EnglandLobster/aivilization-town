@@ -16,9 +16,7 @@ export function ownRestContext(world: WorldProjection, actorId: string) {
           until: session.until,
           settledAt: session.settledAt,
           elapsedMs: session.elapsedMs,
-          wakeWith: 'town life wake',
         }
       : null,
-    readWith: 'town city observe --view action',
   };
 }

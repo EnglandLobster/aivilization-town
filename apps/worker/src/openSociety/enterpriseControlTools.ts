@@ -30,7 +30,6 @@ function enterpriseControlMetadata(e: EnterpriseState) {
     status: e.status,
     ...(e.control?.offer ? { offer: e.control.offer } : {}),
     note: 'Revision here means management control. Assets, capital rights, employees and earned wages do not transfer with management.',
-    readWith: `town resources read --kind enterprise --id ${e.enterpriseId}`,
   };
 }
 const visible = (s: OpenSocietyState, e: EnterpriseState, a: string) =>

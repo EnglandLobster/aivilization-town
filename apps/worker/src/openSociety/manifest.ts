@@ -504,8 +504,7 @@ export function createOpenSocietyManifest(input: {
   /**
    * W5 founding-time policies (RFC W5 §3), each default-off and never implied by a profile:
    * `bankDistributionGuard` (bank-capital-distribution-v1: a dividend may not exceed retained
-   * earnings), `bodyInputV2` (body-input-v2: the body input layer's shape tolerance; needs a body)
-   * and `engine` (`scale-engine-v3`: the engine's execution path only).
+   * earnings) and `engine` (`scale-engine-v3`: the engine's execution path only).
    */
   bankDistributionGuard?: boolean;
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
@@ -606,7 +605,7 @@ export function createOpenSocietyManifest(input: {
    * outside-directional-fee-v1: the outside charges more on trades that push its price away from
    * the reference and less on trades that bring it back, within the static band; its pools are
    * topped up by a factor that leaves the spot unchanged (external-market-liquidity-v2). Requires
-   * outsideTrader and outsideTraderV2; absent: the static spread.
+   * outsideTrader; absent: the static spread.
    */
   outsideDirectionalFee?: boolean;
   /** commerce-enterprise-sellers-v1: an enterprise's current management may publish offers. */
@@ -645,40 +644,22 @@ export function createOpenSocietyManifest(input: {
   balanceOfPayments?: boolean | typeof BALANCE_OF_PAYMENTS_VERSION | BalanceOfPaymentsPolicy;
   /**
    * Phase A safeguards, each its own opt-in policy version (none is enabled unless given):
-   * - ammTwap (amm-twap-v1): every market pool keeps a time-weighted price.
-   * - externalTradeV2 (external-trade-v2): exports and imports priced over the balance path from
-   *   the outside's reference price (with the outside trader) or the TWAP (needs ammTwap), the
-   *   same anchor in every region.
    * - ammExecution (amm-execution-v1): trades round against the trader and honor price limits.
    * - priceIndexWinsor (price-index-winsorized-v1): bounded commodity ratios in the price index.
    * - enterpriseClosureTax (enterprise-closure-dividend-tax-v1): an owner's closure pays dividend
    *   tax on the profit it returns.
    * - liquidAssets (liquid-asset-assessment-v1): the safety net counts withdrawable deposits.
-   * - outsideTraderV2 (outside-market-trader-v2, needs outsideTrader): log-symmetric shocks that
-   *   end without a step.
-   * - officeChecks (public-offices-v3, needs publicOffices): no paying firms or collectives the
-   *   holder belongs to, a daily pay cap, a bounded parameter step, no seat without a ballot.
    * - orderSettlement (order-settlement-v2, needs commerce): delivered orders confirm themselves
    *   after their window; goods default to parcel delivery where the network runs.
    * - transitDemand (town-transit-v3, needs transit): departures nobody booked do not run.
    */
-  ammTwap?: boolean;
-  externalTradeV2?: boolean;
   ammExecution?: boolean;
   priceIndexWinsor?: boolean;
   enterpriseClosureTax?: boolean;
   liquidAssets?: boolean;
-  outsideTraderV2?: boolean;
-  officeChecks?: boolean;
   orderSettlement?: boolean;
   transitDemand?: boolean;
 }): OpenSocietyManifest {
-  if (input.outsideTraderV2 && !input.outsideTrader)
-    throw Error('outside-trader-v2-requires-outside-trader');
-  if (input.externalTradeV2 && !input.outsideTrader && !input.ammTwap)
-    throw Error('external-trade-v2-requires-outside-trader-or-amm-twap');
-  if (input.officeChecks && !input.publicOffices)
-    throw Error('office-checks-require-public-offices');
   if (input.orderSettlement && input.life === false)
     throw Error('order-settlement-requires-commerce');
   if (input.transitDemand && !input.transit) throw Error('transit-demand-requires-transit');
@@ -712,16 +693,16 @@ export function createOpenSocietyManifest(input: {
     throw Error('public-services-require-public-governance');
   if (input.publicServiceProvision && (!input.publicServices || !input.publicLabor))
     throw Error('public-service-provision-requires-public-services-and-public-labor');
-  if (input.outsideDirectionalFee && (!input.outsideTrader || !input.outsideTraderV2))
-    throw Error('outside-directional-fee-requires-outside-trader-and-outside-trader-v2');
+  if (input.outsideDirectionalFee && !input.outsideTrader)
+    throw Error('outside-directional-fee-requires-outside-trader');
   if (input.enterpriseSellers && input.life === false)
     throw Error('enterprise-sellers-requires-commerce');
   if (input.counterSales && (input.life === false || !input.marketStreet))
     throw Error('counter-sales-requires-market-street');
   if (input.liveElectorate && !input.publicGovernance)
     throw Error('live-electorate-requires-public-governance');
-  if (input.officeNotice && !input.officeChecks)
-    throw Error('office-notice-requires-office-checks');
+  if (input.officeNotice && !input.publicOffices)
+    throw Error('office-notice-requires-public-offices');
   if (input.logistics && (!input.publicGovernance || input.life === false))
     throw Error('logistics-requires-public-governance-and-commerce');
   if (input.openLabor && !input.publicEmployment)
@@ -932,7 +913,7 @@ export function createOpenSocietyManifest(input: {
               services: input.publicServices === true,
               logistics: input.logistics === true,
               courts: input.courts === true,
-              ...(input.officeChecks ? { officeChecks: townOfficeChecks(definition) } : {}),
+              ...(input.publicOffices ? { officeChecks: townOfficeChecks(definition) } : {}),
               ...(input.officeNotice
                 ? {
                     officeNotice: definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice,
@@ -1499,9 +1480,10 @@ export function createOpenSocietyManifest(input: {
       world,
       enableOutsideTraderEvent({
         projection: world,
-        policy: input.outsideTraderV2
-          ? { ...requireOutsideTraderTerms(definition), version: OUTSIDE_MARKET_TRADER_V2_VERSION }
-          : requireOutsideTraderTerms(definition),
+        policy: {
+          ...requireOutsideTraderTerms(definition),
+          version: OUTSIDE_MARKET_TRADER_V2_VERSION,
+        },
         seed,
         ...(input.outsideDirectionalFee ? { fee: townOutsideDirectionalFee(definition) } : {}),
         requestId: 'seed-outside-trader-v1',
@@ -1531,7 +1513,7 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   }
-  const safeguards = townSafeguardsPolicy(input, definition, world);
+  const safeguards = townSafeguardsPolicy(input, definition);
   if (safeguards)
     world = applyWorldEvent(
       world,
@@ -1868,7 +1850,7 @@ export function createOpenSocietyManifest(input: {
               ? {
                   publicOffices: publicOfficesPolicy(
                     definition.scale?.offices,
-                    input.officeChecks ? townOfficeChecks(definition) : undefined,
+                    townOfficeChecks(definition),
                     input.officeNotice
                       ? (definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice)
                       : undefined,
@@ -1933,10 +1915,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
       ...(input.outsideTrader
         ? {
-            // The policy the outside actually runs (v2 when the town opted into it).
-            outsideTrader: input.outsideTraderV2
-              ? OUTSIDE_MARKET_TRADER_V2_VERSION
-              : OUTSIDE_MARKET_TRADER_VERSION,
+            outsideTrader: OUTSIDE_MARKET_TRADER_V2_VERSION,
             ...(input.outsideDirectionalFee
               ? {
                   outsideDirectionalFee: OUTSIDE_DIRECTIONAL_FEE_VERSION,
@@ -2266,10 +2245,7 @@ import {
 } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
-import {
-  deriveValueAddedReferencePrices,
-  OUTSIDE_MARKET_TRADER_VERSION,
-} from '@aivilization/economy';
+import { deriveValueAddedReferencePrices } from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
 import { TOWN_ARCHIVE_POLICY } from './townArchive';
 import {
@@ -2329,19 +2305,11 @@ export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): Off
 export function townSafeguardsPolicy(
   input: Pick<
     Parameters<typeof createOpenSocietyManifest>[0],
-    | 'ammTwap'
-    | 'externalTradeV2'
-    | 'ammExecution'
-    | 'priceIndexWinsor'
-    | 'enterpriseClosureTax'
-    | 'liquidAssets'
+    'ammExecution' | 'priceIndexWinsor' | 'enterpriseClosureTax' | 'liquidAssets'
   >,
   definition: Pick<TownDefinition, 'economy'>,
-  world: Pick<WorldProjection, 'outsideTrader'>,
 ): TownSafeguardsPolicy | undefined {
   if (
-    !input.ammTwap &&
-    !input.externalTradeV2 &&
     !input.ammExecution &&
     !input.priceIndexWinsor &&
     !input.enterpriseClosureTax &&
@@ -2349,20 +2317,8 @@ export function townSafeguardsPolicy(
   )
     return undefined;
   const economy = definition.economy;
-  const externalTrade = (): ExternalTradePolicy => {
-    const terms = economy.externalTrade;
-    if (terms.referenceAnchor !== undefined) return { ...terms };
-    return {
-      ...terms,
-      policyVersion: EXTERNAL_TRADE_VERSION,
-      // The outside's reference when it trades (a price no resident can move), else the TWAP.
-      referenceAnchor: world.outsideTrader ? 'outside-reference' : 'twap',
-    };
-  };
   return {
     version: TOWN_SAFEGUARDS_VERSION,
-    ...(input.ammTwap ? { twap: { ...(economy.twap ?? TOWN_SAFEGUARD_TERMS.twap) } } : {}),
-    ...(input.externalTradeV2 ? { externalTrade: externalTrade() } : {}),
     ...(input.ammExecution ? { ammExecution: AMM_EXECUTION_VERSION } : {}),
     ...(input.priceIndexWinsor
       ? {
@@ -2377,12 +2333,7 @@ export function townSafeguardsPolicy(
     ...(input.liquidAssets ? { liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY } } : {}),
   };
 }
-import {
-  AMM_EXECUTION_VERSION,
-  EXTERNAL_TRADE_VERSION,
-  OUTSIDE_MARKET_TRADER_V2_VERSION,
-  type ExternalTradePolicy,
-} from '@aivilization/economy';
+import { AMM_EXECUTION_VERSION, OUTSIDE_MARKET_TRADER_V2_VERSION } from '@aivilization/economy';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
 import {

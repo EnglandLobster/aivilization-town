@@ -94,7 +94,6 @@ export const COUNTY_G2_PUBLIC_OFFICES = {
   publicPayments: true,
   publicOffices: true,
   residentSpending: true,
-  officeChecks: true,
   officeNotice: true,
   liveElectorate: true,
   enterpriseClosureTax: true,
@@ -211,14 +210,10 @@ export function createTownManifest(
      * Phase A safeguards, each off unless given (the town-v2 profile gives them all): see the
      * manifest input of the same names.
      */
-    readonly ammTwap?: boolean;
-    readonly externalTradeV2?: boolean;
     readonly ammExecution?: boolean;
     readonly priceIndexWinsor?: boolean;
     readonly enterpriseClosureTax?: boolean;
     readonly liquidAssets?: boolean;
-    readonly outsideTraderV2?: boolean;
-    readonly officeChecks?: boolean;
     readonly orderSettlement?: boolean;
     readonly transitDemand?: boolean;
     /**
@@ -239,7 +234,6 @@ export function createTownManifest(
      * scale-engine-v3`. See the manifest input of the same names.
      */
     readonly bankDistributionGuard?: boolean;
-    readonly bodyInputV2?: boolean;
     readonly engine?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['engine']>;
     /** Body layer bundle; all off unless given (see `TOWN_BODY_FEATURES`). */
     readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;

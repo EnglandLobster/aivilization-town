@@ -20,9 +20,7 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
       serviceAccountBalance: publicServiceBalance(w, service ?? ''),
       treasuryBackstop: backstop,
       paidFromAccount: s.paidFromAccountCents ?? 0,
-      ...(s.status === 'active'
-        ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
-        : {}),
+      ...(s.status === 'active' ? {} : {}),
       note: `Public work at a service post is paid from ${account} as it happens, at each settlement; nothing is reserved. ${
         backstop
           ? 'The treasury tops up what the account cannot pay, and the session keeps running; only what neither the account nor the treasury can pay lapses, and it is never owed.'
@@ -40,9 +38,7 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
       paidNet: s.paidCents - s.withheldCents,
       tax: s.withheldCents,
       lapsed: s.lapsedCents ?? 0,
-      ...(s.status === 'active'
-        ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
-        : {}),
+      ...(s.status === 'active' ? {} : {}),
       note: 'Public work is paid from the treasury as it happens, at each settlement; nothing is reserved. If the treasury cannot pay, the work ends there and the unpaid part lapses: it is not owed.',
     };
   return {
@@ -54,7 +50,6 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
     paidNet: s.paidCents - s.withheldCents,
     tax: s.withheldCents,
     returnedToTreasury: s.refundedCents,
-    stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}`,
     note: 'Initial public employment, not resident-created procurement. Gross wage is protected in treasury-funded escrow before work. Actual wages pay automatically; no separate claim or product is created.',
   };
 }
@@ -84,7 +79,5 @@ export function activePublicLaborContext(w: WorldProjection, actorId: string) {
       : paidAsEarned(state!.process.policy)
         ? { paidFrom: 'treasury-as-earned', lapsed: s.lapsedCents ?? 0 }
         : { protectedGrossRemaining: s.terms.grossCents - s.paidCents }),
-    readWith: `town city observe --view labor --section ${s.id}`,
-    stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}`,
   };
 }

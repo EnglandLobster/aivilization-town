@@ -92,7 +92,6 @@ export function marketOfferCatalog(
     ...page,
     items: page.items.map((id) => offerEntry(s.offers[id]!)),
     note: 'Active offers, newest first. Terms are the seller’s own; readWith reads the whole offer.',
-    readWith: 'town offers read --id ID',
   };
 }
 

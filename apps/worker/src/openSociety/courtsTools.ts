@@ -364,11 +364,9 @@ export function publicCourtsContext(world: WorldProjection, actorId: string) {
           asJudge: {
             pending: courts.pending.length,
             nextLapseAt: courts.pending[0]?.lapsesAt ?? null,
-            readWith: 'town courts cases --status pending',
           },
         }
       : {}),
-    readWith: 'town courts read --id CASE',
     termsIn: 'the town reference (COURTS)',
   };
 }

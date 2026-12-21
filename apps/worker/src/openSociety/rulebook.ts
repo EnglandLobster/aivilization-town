@@ -50,7 +50,6 @@ export function executeRulebookTool(
               participation: c.participation,
               delegation: c.delegation,
               adapterEnabled: boundaryAvailability(t, state).adapterEnabled,
-              readWith: `town rules capability --name ${t.name}`,
             };
           }),
         args,
@@ -120,7 +119,6 @@ export function executeRulebookTool(
         publicEmployment: state.world.publicEmployment
           ? {
               policyVersion: state.world.publicEmployment.policyVersion,
-              readWith: 'town governance employment',
             }
           : null,
         publicGovernance: state.world.publicGovernance?.authority.policy ?? null,

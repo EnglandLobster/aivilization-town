@@ -1,12 +1,6 @@
 import { asAgentId, asLoanId, type AgentId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
-import {
-  applyCreditDomainEvent,
-  decideDeposit,
-  decideIssueLoan,
-  decideWithdraw,
-  type CreditDecision,
-} from './aggregate';
+import { applyCreditDomainEvent, type CreditDecision } from './aggregate';
 import {
   applyCreditEvent,
   assertCreditRiskPolicy,
@@ -28,7 +22,6 @@ import {
   type CreditEvent,
   type CreditRiskPolicy,
 } from './credit';
-import { evaluateDailyCreditAccrual } from './lifecycle';
 import { createBankState, normalizeBankState, type BankState, type LoanState } from './model';
 import { resolveCreditLimit, type CreditPolicy } from './policy';
 
@@ -137,17 +130,6 @@ class Town {
     expect(this.moneySupply()).toBeCloseTo(this.supply, 6);
   }
 
-  cadenceV1(now: number): readonly CreditEvent[] {
-    const decision = evaluateDailyCreditAccrual({
-      bank: this.mustBank(),
-      now,
-      policy,
-      borrowerBalance: (id) => this.wallet(id),
-    });
-    for (const event of decision.events) this.apply(event);
-    return decision.events;
-  }
-
   cadenceV2(now: number, settles?: (id: AgentId) => boolean): readonly CreditEvent[] {
     const decision = evaluateDailyCreditAccrualTimed({
       bank: this.mustBank(),
@@ -185,48 +167,6 @@ function loanOf(town: Town, loanId: string): LoanState {
   if (loan === undefined) throw new Error(`no loan ${loanId}`);
   return loan;
 }
-
-describe('E-02 reproduction: v1 lets a defaulter borrow again and withdraw the deposit', () => {
-  test('borrow → deposit at the same bank → default after 4 days → re-borrow → withdraw all', () => {
-    const town = new Town(createBankState({ reserves: 10_000 }), { [borrower]: 0 });
-    town.accept(
-      decideIssueLoan({
-        bank: town.bank,
-        loanId: asLoanId('loan-1'),
-        borrowerAgentId: borrower,
-        amount: 5000,
-        issuedAt: 0,
-        policy,
-      }),
-    );
-    town.accept(decideDeposit({ bank: town.bank, agentId: borrower, amount: 5000 }));
-
-    for (let day = 1; day <= 4; day += 1) town.cadenceV1(day * DAY);
-    expect(loanOf(town, 'loan-1').status).toBe('defaulted');
-    // The deposit was never touched by collection, and kept earning interest.
-    expect(town.mustBank().deposits[borrower]).toBe(5000);
-    expect(town.log.filter((event) => event.type === 'DepositInterestPaid')).toHaveLength(4);
-    // The default leaves a 0.5× limit (min multiplier keeps it above 0) and
-    // the cap counts only active loans, so the same borrower borrows again.
-    expect(
-      resolveCreditLimit({ history: town.mustBank().creditHistoryByAgent[borrower], policy }),
-    ).toBe(2500);
-    town.accept(
-      decideIssueLoan({
-        bank: town.bank,
-        loanId: asLoanId('loan-2'),
-        borrowerAgentId: borrower,
-        amount: 2500,
-        issuedAt: 4 * DAY,
-        policy,
-      }),
-    );
-    // ...and the whole deposit walks out while 5000+ of defaulted debt stays unpaid.
-    town.accept(decideWithdraw({ bank: town.bank, agentId: borrower, amount: 5000 }));
-    expect(town.wallet(borrower)).toBeGreaterThan(7500);
-    expect(unresolvedDefaultedDebt(town.mustBank(), borrower)).toBeGreaterThan(5000);
-  });
-});
 
 describe('credit-v2 closes the default loop', () => {
   test('set-off collects installments from the same-bank deposit, so parking the loan cannot default', () => {
@@ -566,14 +506,6 @@ describe('credit-v2 closes the default loop', () => {
 });
 
 describe('E-07: deposit interest on time-weighted balance', () => {
-  test('v1 pays a full day of interest on a 1 ms snapshot', () => {
-    const town = new Town(createBankState({ reserves: 1000 }), rich);
-    town.accept(decideDeposit({ bank: town.bank, agentId: saver, amount: 100_000 }));
-    town.cadenceV1(DAY);
-    town.accept(decideWithdraw({ bank: town.bank, agentId: saver, amount: 100_000 }));
-    expect(town.wallet(saver)).toBeCloseTo(100_100, 9);
-  });
-
   test('credit-v2: deposit 1 ms before the boundary and withdraw 1 ms after earns ~0', () => {
     const town = v2Town(rich, 1000);
     town.accept(
@@ -714,17 +646,6 @@ describe('E-07: deposit interest on time-weighted balance', () => {
 });
 
 describe('credit-v2 guards and replay checks', () => {
-  test('v1 banks are byte-identical: no depositAccrual key appears', () => {
-    const bank = normalizeBankState(createBankState({ reserves: 10 }));
-    expect(Object.keys(bank)).toEqual(['balance', 'deposits', 'loans', 'creditHistoryByAgent']);
-    const after = applyCreditEvent(bank, {
-      type: 'DepositMade',
-      agentId: saver,
-      amount: 5,
-    });
-    expect('depositAccrual' in after).toBe(false);
-  });
-
   test('untimed v1 deposit facts fail closed on a time-weighted bank', () => {
     const town = v2Town(rich, 1000);
     for (const event of [
@@ -1047,11 +968,5 @@ describe('leaving the town with a time-weighted position', () => {
     expect(settled.loans.d1).toMatchObject({ status: 'written-off' });
     expect(unresolvedDefaultedDebt(settled, shop)).toBe(0);
     expect(settled.depositAccrual).toEqual({});
-  });
-
-  test('a v1 bank is liquidated exactly as before', () => {
-    const v1 = createBankState({ reserves: 100 });
-    const decision = decideLiquidateCustomer({ bank: v1, agentId: shop, settledAt: 1 });
-    expect(decision).toEqual({ status: 'accepted', events: [] });
   });
 });

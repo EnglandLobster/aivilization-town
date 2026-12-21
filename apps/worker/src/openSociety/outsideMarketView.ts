@@ -140,7 +140,6 @@ export function outsideMarketView(w: WorldProjection, section: string | undefine
             recorded: entries.length,
           };
         }),
-      readWith: 'town city observe --view market --section GOOD (or service)',
       note: `Completed orders between residents: unit price actually paid, quantity, time; no names. The latest ${p.priceRecordLimit} per good are kept.`,
     },
   };

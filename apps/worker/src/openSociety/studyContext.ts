@@ -29,10 +29,7 @@ export function ownStudyContext(world: WorldProjection, actorId: string) {
                 },
               }),
           actualLearning: s.applied.educationNanoPoints / 1e9,
-          stopWith: 'town education stop',
         }
       : null,
-    readWith: 'town city observe --view study',
-    rulesWith: 'town city observe --view rules --section study',
   };
 }

@@ -27,8 +27,5 @@ export function publicHousingQuery(w: WorldProjection, args: Record<string, unkn
     },
     scope:
       'Initial external housing service tariff and upgrade eligibility only. Effective on approved execution. No private rent, physical capacity, body, debt forgiveness or new service tiers.',
-    ownStandardWith: 'town housing standard',
-    historyWith: 'town governance housing --revision <revision>',
-    procedureWith: 'town governance status',
   };
 }

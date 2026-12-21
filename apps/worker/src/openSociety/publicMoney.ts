@@ -42,8 +42,6 @@ export function publicMoneyView(world: WorldProjection) {
         : {}),
     })),
     paymentsExecuted: payments.length,
-    spendWith:
-      'town governance propose with action {"kind":"pay","source":{...},"recipient":{...},"amount":N,"purpose":"..."}',
     notes: [
       'Budget accounts hold what the public budget allocated; that money stays public until an approved payment moves it.',
       'A payment moves the whole amount at execution or is refused; it never makes a balance negative.',
@@ -78,6 +76,5 @@ export function publicServicesView(world: WorldProjection) {
         .map(([payer, byUse]) => [payer, { ...byUse }]),
     ),
     publicWages: { paid: s.wages.paid, lapsed: s.wages.lapsed },
-    termsWith: 'town governance status (enacted.services)',
   };
 }

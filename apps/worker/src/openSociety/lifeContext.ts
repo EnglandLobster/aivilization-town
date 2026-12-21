@@ -15,7 +15,6 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
     kind: string;
     id: string;
     at: number;
-    readWith: string;
     section?: 'decisions' | 'appointments' | 'messages';
     dueAt?: number;
   }[] = [];
@@ -25,7 +24,6 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         kind: 'group-invitation',
         id: i.id,
         at: i.at,
-        readWith: 'town groups invitations',
       });
   // public-registries-v1: only a group message that names me is pushed; the rest are a count in
   // the signposts. Without it, every unread message of my groups is listed (historical behavior).
@@ -35,7 +33,6 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         kind: 'group-mention',
         id: m.id,
         at: m.at,
-        readWith: `town groups messages --group-id ${m.groupId}`,
       });
   else
     for (const m of Object.values(s.communication?.messages ?? {}))
@@ -50,7 +47,6 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
           kind: 'group-message',
           id: m.id,
           at: m.at,
-          readWith: `town groups messages --group-id ${m.groupId}`,
         });
   // market-street-v1: a new review of something I sold is addressed to me (it does not wake me).
   for (const r of newReviewsOfMe(s, actorId, 6))
@@ -59,10 +55,6 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
       id: r.id,
       at: r.at,
       section: 'messages',
-      readWith:
-        s.reviews === undefined
-          ? `town orders reviews --seller-id ${actorId}`
-          : `town reviews list --subject-id ${actorId}`,
     });
   for (const p of openProposalsOf(s, actorId))
     if (p.consents[actorId] !== true)
@@ -71,17 +63,14 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         id: p.id,
         at: p.at,
         dueAt: p.expiresAt,
-        readWith: `town proposals read --id ${p.id}`,
       });
-  for (const o of liveOrdersOf(s.world, actorId))
-    items.push({ kind: 'order', id: o.id, at: o.at, readWith: `town orders read --id ${o.id}` });
+  for (const o of liveOrdersOf(s.world, actorId)) items.push({ kind: 'order', id: o.id, at: o.at });
   for (const r of openRequestsOf(s.world, actorId))
     if (!r.paidBy.includes(actorId))
       items.push({
         kind: 'payment-request',
         id: r.id,
         at: r.at,
-        readWith: `town payments read --id ${r.id}`,
       });
   const sections = ['decisions', 'appointments', 'messages'] as const;
   const queues = sections.map((section) =>

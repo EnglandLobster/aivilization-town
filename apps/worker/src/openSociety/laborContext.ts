@@ -31,15 +31,11 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
           elapsedMs: s.elapsedMs,
           earned: claim?.earnedCents ?? 0,
           paidGross: claim?.paidCents ?? 0,
-          stopWith: 'town life stop-work',
         }
       : (activePublicLaborContext(world, actorId) ??
         activeProductiveLaborContext(world, actorId) ??
         null),
     ownUnpaid: unpaidCents,
-    readWith: 'town city observe --view labor',
-    rulesWith: 'town city observe --view rules --section labor',
-    claimWith: 'town business claim-wage',
   };
 }
 
@@ -59,7 +55,6 @@ export function readOwnLabor(
         terms: labor!.termsBySession[s.id],
         claim: world.enterprises[s.enterpriseId]?.earnedPayroll?.claims[s.id],
         withheldCents: labor!.withheldCentsBySession[s.id] ?? 0,
-        claimWith: 'town business claim-wage --id ID --expected-revision CLAIM_REVISION',
       };
     const publicWork = publicLaborDetails(world, id);
     if (publicWork?.session.actorId === actorId) return publicWork;
@@ -107,7 +102,7 @@ export function readOwnLabor(
       .sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map(({ startedAt: _, ...entry }) => {
         void _;
-        return { ...entry, readWith: `town city observe --view labor --section ${entry.id}` };
+        return { ...entry };
       }),
     args,
   );

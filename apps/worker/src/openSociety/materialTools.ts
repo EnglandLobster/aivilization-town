@@ -191,8 +191,6 @@ export function executeMaterialTool(
             args,
           )
         : { source: sourceMetadata(source!) }),
-      gatherWith: 'town production gather',
-      workWith: 'town production start',
       capacityMeaning:
         'Raw-source labor slots are separate from indoor workstations. Buildings do not increase these slots; counts are current facts, not reservations or a promise of future availability.',
     });
@@ -228,7 +226,6 @@ export function executeMaterialTool(
     return {
       data: {
         product: residentProduct(d.events.reduce(applyWorldEvent, s.world).materials, id),
-        makeWith: `town production create --recipe-id ${id}`,
       },
       effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, a) },
     };
@@ -241,7 +238,6 @@ export function executeMaterialTool(
       if (!product) throw new ToolRefusal('product-not-found');
       return result({
         product: paced ? { ...product, yourPace: ownPace(product.recipe) } : product,
-        makeWith: `town production create --recipe-id ${id}`,
       });
     }
     return result({
@@ -256,7 +252,6 @@ export function executeMaterialTool(
         depth: products.policy.maxDepth,
       },
       seededGoods: products.policy.seededGoods,
-      defineWith: 'town production define',
       // In the order they were defined; one product by ID with --id.
       ...pageItems(
         Object.values(products.products).sort(
@@ -272,7 +267,6 @@ export function executeMaterialTool(
       ...(state.extraction
         ? {
             sourcePolicy: state.extraction.policy.version,
-            rawMaterialsWith: 'town sources list',
             legacyProduction: 'disabled',
           }
         : {}),
@@ -298,8 +292,6 @@ export function executeMaterialTool(
         ? {
             residentProducts: {
               policy: state.products.policy.version,
-              listWith: 'town production products',
-              defineWith: 'town production define',
             },
           }
         : {}),
@@ -390,9 +382,6 @@ export function executeMaterialTool(
               stockController: effectiveController(state.stocks[j.stockId]!),
               propertyEffect:
                 'Wages fund labor; output remains in the named stock under its actual controller.',
-              wageHistoryWith: 'town city observe --view labor',
-              claimWith: 'town business claim-wage',
-              stopWith: 'town production leave',
               bodyAndPay:
                 'One real material participation earns wages; do not separately start business work.',
             },
@@ -403,7 +392,6 @@ export function executeMaterialTool(
             sourceWork: {
               sourceId: j.sourceId,
               laborSlots: materialSourceLaborCapacity(state, j.sourceId, s.world.clock.now),
-              readWith: `town sources read --id ${j.sourceId}`,
               capacityMeaning:
                 'Raw-source labor slots, not indoor workstations. Personal body, location and time permissions are still checked.',
             },

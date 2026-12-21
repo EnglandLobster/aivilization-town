@@ -58,7 +58,6 @@ export function publicOfficesContext(w: WorldProjection, actorId: string) {
     yours,
     nextElectionClosesAt,
     actsTotal: o.actCount,
-    readWith: 'town governance offices [--section seats|candidates|acts]',
     note: 'Seats, holders, candidates and acts are public: read them when you want to. Elections and acts wake nobody.',
   };
 }
@@ -155,7 +154,6 @@ export function officeStepAdvice(
       measuredFrom === 0
         ? 'An office act cannot move a setting off 0 or across 0, by any step.'
         : 'Every act of this kind within a rolling day is measured from the setting before the first of them, not from the last act.',
-    proposeWith: 'town governance propose',
   };
 }
 
@@ -175,8 +173,6 @@ export function publicOfficesQuery(
       items: latestActs(o, limit, offset),
       total: o.actCount,
       nextOffset: offset + limit < o.actCount ? offset + limit : null,
-      reverseWith:
-        'town governance propose with action {"kind":"invalidate-decision","proposalId":ACT_ID,"expectedRevision":ACT_REVISION,"reason":"..."}',
     };
   }
   if (section === 'candidates') {
@@ -263,11 +259,5 @@ export function publicOfficesQuery(
           },
         }
       : null,
-    commands: {
-      stand: 'town governance stand --office OFFICE --statement "..."',
-      withdraw: 'town governance withdraw-candidacy --office OFFICE',
-      elect: 'town governance elect --office OFFICE --candidate RESIDENT',
-      act: "town governance act --office OFFICE --action '{...}'",
-    },
   };
 }

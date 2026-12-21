@@ -680,9 +680,6 @@ export function bodyContext(state: OpenSocietyState, actorId: string) {
           },
     stage: view,
     ...(nextAt === undefined ? {} : { nextAt }),
-    planWith: 'town body plan',
-    stopWith: 'town body stop',
-    cancelWith: 'town body cancel',
   };
 }
 

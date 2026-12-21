@@ -36,7 +36,6 @@ export function publicEmploymentQuery(
       ),
       scope:
         'Your recorded public job applications only. Pending is not admission; missing historical fields remain unknown. Policy revision selection does not reinterpret applications.',
-      rulesWith: 'town governance employment',
     };
   }
   const revision = numberArg(args, 'revision', active.revision),
@@ -64,7 +63,6 @@ export function publicEmploymentQuery(
       used: w.jobApplications.filter((a) => a.agentId === actorId && a.cycleNumber === cycle)
         .length,
     },
-    applicationsWith: 'town governance employment --section applications',
     proposalShape: {
       kind: 'set-employment',
       expectedRevision: latest.revision,
@@ -73,7 +71,5 @@ export function publicEmploymentQuery(
     },
     scope:
       'Initial public jobs only. Changes start next cycle; they neither retry an application nor change qualifications, private employment or wages.',
-    historyWith: 'town governance employment --revision <revision>',
-    procedureWith: 'town governance status',
   };
 }

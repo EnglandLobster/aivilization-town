@@ -78,14 +78,9 @@ export function executePublicGovernanceTool(
       liveElectorate: a.procedure.electorateRule ?? null,
       residentsInTown: members(Object.keys(s.world.agents).sort(), actorId),
       institutionLimits: state.institutionPolicy,
-      housing: a.grant.housing
-        ? { grant: a.grant.housing, rulesWith: 'town governance housing' }
-        : null,
-      employment: a.grant.employment
-        ? { grant: a.grant.employment, rulesWith: 'town governance employment' }
-        : null,
+      housing: a.grant.housing ? { grant: a.grant.housing } : null,
+      employment: a.grant.employment ? { grant: a.grant.employment } : null,
       currentPolicyRevision: s.world.governance?.revision ?? 0,
-      fiscalWith: 'town city observe --view fiscal',
       ...(publicMoney === undefined ? {} : { publicMoney }),
       enacted: {
         tax: policies.tax ?? null,
@@ -100,7 +95,6 @@ export function executePublicGovernanceTool(
               transit: {
                 current: s.world.publicTransit.current,
                 statistics: s.world.publicTransit.stats,
-                readWith: 'town transit departures',
               },
             }
           : {}),
@@ -110,7 +104,6 @@ export function executePublicGovernanceTool(
               services: {
                 policy: s.world.publicServices.policy,
                 current: s.world.publicServices.current,
-                spentWith: 'town city observe --view fiscal',
               },
             }
           : {}),
@@ -124,7 +117,7 @@ export function executePublicGovernanceTool(
             }
           : {}),
       },
-      ...(a.offices ? { officesWith: 'town governance offices' } : {}),
+      ...(a.offices ? {} : {}),
       notes: [
         'Only an explicitly granted initial institution; not resident-created authority.',
         'Procedure changes use the current rules and invalidate unused authority under superseded procedures.',
@@ -147,7 +140,6 @@ export function executePublicGovernanceTool(
             expiresAt: p.expiresAt,
             executionExpired: at >= p.expiresAt,
             procedureSuperseded: p.procedureRevision !== a.procedureRevision,
-            readWith: 'town governance read',
           })),
         args,
       ),
@@ -190,8 +182,6 @@ export function executePublicGovernanceTool(
       voteCount: Object.keys(votes).length,
       executionExpired: at >= p.expiresAt,
       procedureSuperseded: p.procedureRevision !== a.procedureRevision,
-      votesWith: 'town governance votes',
-      objectionsWith: 'town governance objections',
     });
   }
   let command: ResidentPublicGovernanceCommand;
@@ -371,7 +361,6 @@ export function executePublicGovernanceTool(
         command.type === 'act'
           ? 'town governance offices'
           : 'town governance read',
-      policyWith: 'town governance status',
     },
     effects: { worldEvents: d.events },
   };

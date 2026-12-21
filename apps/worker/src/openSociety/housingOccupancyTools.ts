@@ -31,17 +31,11 @@ export function executeHousingOccupancyTool(
               physicalRest: {
                 policy: s.world.physicalHousingRest,
                 source: residentPhysicalRestSource(s.world, actorId),
-                sleepWith: 'town life sleep',
                 limits:
                   'Actual location and structure determine elapsed recovery; permission, registration, rent and legacy service caps remain separate.',
               },
             }
           : {}),
-        leaveWith:
-          'town housing leave --expected-residence-id <residenceId> --expected-revision <revision>',
-        moveWith: 'town travel go',
-        chooseWith: 'town housing choose',
-        standardsWith: 'town housing standard',
         limits:
           'Actual location, registered residence, use permission, title and private contracts are distinct. Expired rights do not teleport you or erase belongings. Leaving registration does not settle contracts or make the building yours.',
       },
@@ -60,7 +54,7 @@ export function executeHousingOccupancyTool(
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);
   return {
-    data: { changes: d.events.map((e) => e.payload), readWith: 'town housing occupancy' },
+    data: { changes: d.events.map((e) => e.payload) },
     effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, actorId) },
   };
 }

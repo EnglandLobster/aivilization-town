@@ -9,10 +9,14 @@
  */
 import {
   activeDelegatedManagerIds,
+  activePayrollReserveCents,
+  earnedPayrollArrears,
   enterpriseMayOperate,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
+  maxDividendCashCents,
   netOpenJobSlots,
+  unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { canReadSpace } from '@aivilization/information';
@@ -23,6 +27,7 @@ import {
   interTownV2BoardView,
   interTownV2ContractsView,
   landAuctionSettings,
+  maxAvailableLaborSeconds,
   nominalConstructionMaterials,
   onlineOrderPhase,
   outworkPhaseEtaAt,
@@ -849,6 +854,28 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     mineOnly: args.scope === 'mine',
   });
 
+  const myLaborBudget =
+    me === undefined || w.residentLabor === undefined
+      ? undefined
+      : {
+          remainingHours:
+            Math.round(
+              (maxAvailableLaborSeconds({
+                projection: w,
+                actorId,
+                maxSeconds: 28_800,
+                minSeconds: 1800,
+                policies: input.policies,
+              }) /
+                3600) *
+                10,
+            ) / 10,
+          energy: Math.round(me.physiology.energy),
+          health: Math.round(me.physiology.health),
+          energyCostPerHour: w.residentLabor.configuration.effort.energyCostPerHour,
+          note: '工时额度随精力恢复（睡觉/休息）动态回升；默认或8小时上工超过余额时会自动按剩余额度排班。',
+        };
+
   return {
     topic: 'jobs',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -858,6 +885,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         (e) => e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(actorId),
       )?.enterpriseId ?? null,
     ...(myOutwork === undefined ? {} : { myOutwork }),
+    ...(myLaborBudget === undefined ? {} : { myLaborBudget }),
     publicPosts,
     enterpriseJobs,
     outworkJobs,
@@ -952,6 +980,25 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const so = stateOwned?.enterprises[firm.enterpriseId];
       const rawPolicy = (firm as { readonly operatingPolicy?: unknown }).operatingPolicy;
       const wageArrearsYuan = centsToYuan(firm.wageArrears ?? 0);
+      const earnedPayrollArrearsCents =
+        firm.earnedPayroll === undefined ? 0 : earnedPayrollArrears(firm.earnedPayroll);
+      const activePayrollReserve = activePayrollReserveCents(firm);
+      const maxDividendYuan = centsToYuan(maxDividendCashCents(firm));
+      const unpaidEarnedWorkers =
+        firm.earnedPayroll === undefined
+          ? []
+          : Object.values(firm.earnedPayroll.claims)
+              .filter((c) => unpaidEarnedCents(c) > 0)
+              .sort(
+                (a, b) =>
+                  a.actorId.localeCompare(b.actorId, 'en') || a.id.localeCompare(b.id, 'en'),
+              )
+              .map((c) => ({
+                actorId: c.actorId,
+                actorName: residentNameOf(state, c.actorId),
+                unpaidYuan: centsToYuan(unpaidEarnedCents(c)),
+                status: c.status,
+              }));
       const productionMode =
         availableRecipes.length > 0
           ? 'recipe'
@@ -1047,6 +1094,10 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         walkMin: walkMinOf(c, firm.placeId) ?? null,
         cashYuan: centsToYuan(firm.balance),
         wageArrearsYuan,
+        earnedPayrollYuan: centsToYuan(earnedPayrollArrearsCents),
+        activeShiftPayrollReserveYuan: centsToYuan(activePayrollReserve),
+        maxDividendYuan,
+        ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
@@ -1113,9 +1164,33 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       };
     });
 
+  const myAgent = w.agents[actorId];
+  const myLaborBudget =
+    myAgent === undefined || w.residentLabor === undefined
+      ? undefined
+      : {
+          remainingHours:
+            Math.round(
+              (maxAvailableLaborSeconds({
+                projection: w,
+                actorId,
+                maxSeconds: 28_800,
+                minSeconds: 1800,
+                policies: input.policies,
+              }) /
+                3600) *
+                10,
+            ) / 10,
+          energy: Math.round(myAgent.physiology.energy),
+          health: Math.round(myAgent.physiology.health),
+          energyCostPerHour: w.residentLabor.configuration.effort.energyCostPerHour,
+          note: '工时额度随精力恢复（睡觉/休息）动态回升；默认或8小时上工超过余额时会自动按剩余额度排班。',
+        };
+
   return {
     topic: 'business',
     asOf: formatTownTime(w.clock.now, dayMs),
+    ...(myLaborBudget === undefined ? {} : { myLaborBudget }),
     total: firms.length,
     firms,
   };

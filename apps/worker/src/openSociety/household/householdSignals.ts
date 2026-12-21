@@ -1,22 +1,51 @@
+import { isAgentOnOutwork } from '@aivilization/world';
 import type { InterruptSource } from '../interrupts/interruptTypes';
+import { residentIdentity } from '../residentIdentity';
 
 /**
  * Stage 2 care signal (`household-registry-v1`), exported for Wave 2 to append to the interrupt
  * source V2 array. It is only a source: the existing hook owns deduplication, pacing, persistence
- * and delivery. The signal says one fact only — a registered family member is ill or in physical
- * distress and may need care — never a diagnosis, a value or private content.
+ * and delivery.
  *
- * Wave 1 does not edit `interrupts/sources.ts`.
+ * Wave 6 (Item 148) first-principles calibration:
+ * - Only real physical distress or illness with impaired health wakes relatives (mere sleepiness
+ *   `energy <= 15` or a mild illness at `health > 75` never triggers midnight household alarms).
+ * - Caregivers currently away on outwork cannot provide on-site care, so they are skipped.
+ * - Summaries name the exact family member (name + ID) and concrete condition so residents never
+ *   wake up guessing who is unwell.
  *
  * Evidence level: `脚本`.
  */
 
-/** A family member is signalled when any of these physical facts falls to the threshold. */
+/** A family member is signalled when a real care condition below holds. */
 export const HOUSEHOLD_CARE_HEALTH_THRESHOLD = 50;
-export const HOUSEHOLD_CARE_ENERGY_THRESHOLD = 15;
+export const HOUSEHOLD_CARE_ILLNESS_HEALTH_THRESHOLD = 75;
+export const HOUSEHOLD_CARE_ENERGY_THRESHOLD = 5;
+export const HOUSEHOLD_CARE_ENERGY_HEALTH_THRESHOLD = 60;
 export const HOUSEHOLD_CARE_SATIETY_THRESHOLD = 15;
 
 type Physical = { readonly energy: number; readonly satiety: number; readonly health: number };
+
+/** Concrete reasons a registered household member genuinely needs family care; empty = no alert. */
+export function householdCareReasons(body: Physical | undefined, hasIllness: boolean): string[] {
+  if (body === undefined) return hasIllness ? ['正在生病'] : [];
+  const reasons: string[] = [];
+  if (hasIllness && body.health <= HOUSEHOLD_CARE_ILLNESS_HEALTH_THRESHOLD) {
+    reasons.push(`正在生病（健康 ${Math.round(body.health)}）`);
+  } else if (body.health <= HOUSEHOLD_CARE_HEALTH_THRESHOLD) {
+    reasons.push(`健康偏低（${Math.round(body.health)}）`);
+  }
+  if (body.satiety <= HOUSEHOLD_CARE_SATIETY_THRESHOLD) {
+    reasons.push(`饱腹偏低（${Math.round(body.satiety)}）`);
+  }
+  if (
+    body.energy <= HOUSEHOLD_CARE_ENERGY_THRESHOLD &&
+    body.health <= HOUSEHOLD_CARE_ENERGY_HEALTH_THRESHOLD
+  ) {
+    reasons.push(`严重透支（精力 ${Math.round(body.energy)}，健康 ${Math.round(body.health)}）`);
+  }
+  return reasons;
+}
 
 /** A private, opaque episode token: no illness ID, condition or timestamp is exposed in the key. */
 function careEpisodeToken(householdId: string, patientId: string, sequence: number) {
@@ -29,20 +58,12 @@ function careEpisodeToken(householdId: string, patientId: string, sequence: numb
   return hash.toString(16).padStart(8, '0');
 }
 
-function needsCare(body: Physical | undefined): boolean {
-  return (
-    body !== undefined &&
-    (body.health <= HOUSEHOLD_CARE_HEALTH_THRESHOLD ||
-      body.energy <= HOUSEHOLD_CARE_ENERGY_THRESHOLD ||
-      body.satiety <= HOUSEHOLD_CARE_SATIETY_THRESHOLD)
-  );
-}
-
 export const householdCareInterruptSource: InterruptSource = {
   type: 'household-care',
   urgency: 'next-checkpoint',
-  detect: ({ state, after, at }) => {
+  detect: ({ state, after, at, manifest }) => {
     if (!state.household) return [];
+    const current = after ?? state;
     const households = after?.households ?? state.households;
     if (!households) return [];
     const world = after?.world ?? state.world;
@@ -56,7 +77,12 @@ export const householdCareInterruptSource: InterruptSource = {
       };
     }[] = [];
     const seen = new Set<string>();
-    const add = (caregiverId: string, patientId: string, householdId: string) => {
+    const add = (
+      caregiverId: string,
+      patientId: string,
+      householdId: string,
+      reasons: readonly string[],
+    ) => {
       // The opaque sequence is advanced by the reducer on the healthy→distress/illness transition
       // and cleared on full recovery. It never contains the trigger, a timestamp or an illness ID.
       const previous = households.careEpisodes?.[patientId];
@@ -65,13 +91,20 @@ export const householdCareInterruptSource: InterruptSource = {
       const dedupe = `${caregiverId}|${key}`;
       if (seen.has(dedupe)) return;
       seen.add(dedupe);
+      const patientName =
+        (manifest === undefined
+          ? undefined
+          : residentIdentity(current, manifest, patientId)?.displayName) ??
+        current.arrivedResidents?.[patientId]?.displayName ??
+        world.agents[patientId]?.registration?.displayName ??
+        patientId;
+      const patientLabel = patientName === patientId ? patientId : `${patientName}（${patientId}）`;
       signals.push({
         residentId: caregiverId,
         signal: {
           key,
           detectedAt: at,
-          // Only the fact: no condition name, health value or private record.
-          summary: 'A registered family member is ill or in physical distress and may need care.',
+          summary: `家人照料：${patientLabel}${reasons.join('、')}`,
           sourceIds: [householdId, patientId],
         },
       });
@@ -83,14 +116,17 @@ export const householdCareInterruptSource: InterruptSource = {
     ]) {
       if (household.status !== 'active') continue;
       for (const patientId of household.memberIds) {
-        // resident-mood-v1: an active illness is a body fact of the registered member; the signal
-        // still says only that a family member may need care, never a diagnosis, a value or a
-        // private record. Without mood the physical thresholds alone apply.
         const illness = world.moodByAgent?.[patientId]?.illness;
-        if (illness === undefined && !needsCare(identity(patientId)?.physiology)) continue;
+        const reasons = householdCareReasons(
+          identity(patientId)?.physiology,
+          illness !== undefined,
+        );
+        if (reasons.length === 0) continue;
         for (const caregiverId of household.memberIds) {
           if (caregiverId === patientId || identity(caregiverId) === undefined) continue;
-          add(caregiverId, patientId, household.id);
+          // Migrant workers away on outwork cannot provide on-site care.
+          if (isAgentOnOutwork(world, caregiverId)) continue;
+          add(caregiverId, patientId, household.id, reasons);
         }
       }
     }

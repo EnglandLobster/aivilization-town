@@ -314,6 +314,41 @@ export function laborEffortBudgetRefusal(input: {
   return undefined;
 }
 
+/**
+ * Exact maximum feasible labor duration (whole minutes, clamped to `maxSeconds`) using the
+ * authoritative `laborEffortBudgetRefusal` predicate so callers never duplicate physiology math.
+ */
+export function maxAvailableLaborSeconds(input: {
+  readonly projection: WorldProjection;
+  readonly actorId: string;
+  readonly maxSeconds: number;
+  readonly minSeconds?: number;
+  readonly policies: Pick<WorldCommandPolicies, 'calendar' | 'sleepDeprivation'>;
+  readonly publicPost?: boolean;
+}): number {
+  const minSeconds = Math.max(60, input.minSeconds ?? 1800);
+  const maxSeconds = Math.max(0, Math.floor(input.maxSeconds));
+  if (maxSeconds < minSeconds) return 0;
+  const check = (seconds: number) =>
+    laborEffortBudgetRefusal({
+      projection: input.projection,
+      actorId: input.actorId,
+      laborSeconds: seconds,
+      policies: input.policies,
+      ...(input.publicPost === undefined ? {} : { publicPost: input.publicPost }),
+    }) === undefined;
+  if (!check(minSeconds)) return 0;
+  if (check(maxSeconds)) return maxSeconds;
+  let lo = Math.floor(minSeconds / 60);
+  let hi = Math.floor(maxSeconds / 60);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (check(mid * 60)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo * 60;
+}
+
 /** True for private employment in the explicit mode; omitted employer cannot bypass into public wages. */
 export function usesResidentLabor(w: WorldProjection, actorId: string, payload: unknown): boolean {
   return (

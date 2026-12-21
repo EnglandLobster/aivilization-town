@@ -6,6 +6,7 @@ import type { OpenSocietyState } from '../types';
 import { CRITICAL_WARD_SATIETY, wardsWithoutMind } from './wardCare';
 import { activeKinIdsOf } from './householdRegistry';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { residentIdentity } from '../residentIdentity';
 
 const WARD_CRITICAL_HEALTH = 50;
 const WARD_DYING_HEALTH = 25;
@@ -28,10 +29,18 @@ function guardiansToAlert(state: OpenSocietyState, wardId: string): string[] {
   const ledger = state.lifeCourse;
   const recorded = ledger === undefined ? undefined : guardianOf(ledger.guardianships, wardId);
   if (recorded === TOWN_PARTY) return [];
-  if (recorded !== undefined && livingAdult(recorded)) return [recorded];
-
-  if (state.households === undefined) return [];
-  const kin = [...activeKinIdsOf(state.households, wardId)].filter(livingAdult).sort();
+  const kin =
+    state.households === undefined
+      ? []
+      : [...activeKinIdsOf(state.households, wardId)].filter(livingAdult).sort();
+  if (recorded !== undefined && livingAdult(recorded)) {
+    if (!isAgentOnOutwork(state.world, recorded)) return [recorded];
+    // Prefer an at-home adult kin over waking an out-of-town guardian who cannot act on site.
+    const atHomeKin = kin.filter((id) => id !== recorded && !isAgentOnOutwork(state.world, id));
+    return atHomeKin.length > 0 ? [atHomeKin[0]!] : [recorded];
+  }
+  const atHomeKin = kin.filter((id) => !isAgentOnOutwork(state.world, id));
+  if (atHomeKin.length > 0) return [atHomeKin[0]!];
   return kin.length > 0 ? [kin[0]!] : [];
 }
 
@@ -63,7 +72,7 @@ function whyUnfedText(state: OpenSocietyState, guardianId: string, wardId: strin
 export const wardCareUrgentSource: InterruptSource = {
   type: 'household-care',
   urgency: 'immediate',
-  detect: ({ state, after, at, clock }) => {
+  detect: ({ state, after, at, clock, manifest }) => {
     const current = after ?? state;
     const care = current.childhood?.care;
     if (care === undefined) return [];
@@ -103,6 +112,14 @@ export const wardCareUrgentSource: InterruptSource = {
       const placeText = locName === locId ? locId : `${locName}（${locId}）`;
       const satRound = Math.round(sat);
       const hpRound = Math.round(hp);
+      const wardName =
+        (manifest === undefined
+          ? undefined
+          : residentIdentity(current, manifest, wardId)?.displayName) ??
+        current.arrivedResidents?.[wardId]?.displayName ??
+        current.world.agents[wardId]?.registration?.displayName ??
+        wardId;
+      const wardLabel = wardName === wardId ? wardId : `${wardName}（${wardId}）`;
 
       if (!hungry) {
         // Fed, but ill or worn out: the body layer feeds and puts the child to bed; a doctor (the
@@ -113,7 +130,7 @@ export const wardCareUrgentSource: InterruptSource = {
             signal: {
               key: `ward-sick:${wardId}:day-${day}`,
               detectedAt: at,
-              summary: `你照看的孩子（${wardId}）在 ${placeText} 健康只剩 ${hpRound}（饱腹 ${satRound}，精力 ${Math.round(ward.physiology.energy)}）：不是饿的，是病了或累着了，需要你带到镇卫生院看病或另想办法。`,
+              summary: `你照看的孩子 ${wardLabel} 在 ${placeText} 健康只剩 ${hpRound}（饱腹 ${satRound}，精力 ${Math.round(ward.physiology.energy)}）：不是饿的，是病了或累着了，需要你带到镇卫生院看病或另想办法。`,
               sourceIds: [wardId],
             },
           });
@@ -121,10 +138,12 @@ export const wardCareUrgentSource: InterruptSource = {
       }
       for (const guardianId of guardiansToAlert(current, wardId)) {
         const why = whyUnfedText(current, guardianId, wardId);
+        // Do not spam mild ward-hungry wakes to a guardian away on outwork who has no one at home.
+        if (stage === 'ward-hungry' && isAgentOnOutwork(current.world, guardianId)) continue;
         const summary =
           stage === 'ward-hungry'
-            ? `你照看的孩子（${wardId}）在 ${placeText} 饱腹降到 ${satRound}，饿得直哭（${why}）。`
-            : `危急：你照看的孩子（${wardId}）在 ${placeText} 饱腹仅 ${satRound}、健康 ${hpRound}，再不喂食会饿死（${why}）。`;
+            ? `你照看的孩子 ${wardLabel} 在 ${placeText} 饱腹降到 ${satRound}，饿得直哭（${why}）。`
+            : `危急：你照看的孩子 ${wardLabel} 在 ${placeText} 饱腹仅 ${satRound}、健康 ${hpRound}，再不喂食会饿死（${why}）。`;
         out.push({
           residentId: guardianId,
           signal: {

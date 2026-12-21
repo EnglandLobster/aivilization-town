@@ -307,11 +307,7 @@ import { HIGH_RISK_ACTION_CHECK_VERSION, type HighRiskActionCheck } from '@aivil
 import { executeScheduleTool } from './scheduleTools';
 import { HOUSEHOLD_TOOLS_BY_NAME_V1, executeHouseholdTool } from './household/householdTools';
 import type { HouseholdEvent } from './household/householdTypes';
-import {
-  HOUSEHOLD_CARE_ENERGY_THRESHOLD,
-  HOUSEHOLD_CARE_HEALTH_THRESHOLD,
-  HOUSEHOLD_CARE_SATIETY_THRESHOLD,
-} from './household/householdSignals';
+import { householdCareReasons } from './household/householdSignals';
 import {
   householdEstateSuccession,
   nextHouseholdDueAt,
@@ -331,10 +327,13 @@ import {
   nextEnterpriseOrgBoundary,
 } from './enterpriseOrg';
 import {
+  activePayrollReserveCents,
+  earnedPayrollArrears,
   ENTERPRISE_OPERATING_POLICY_VERSION,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
   STANDING_SUPPLY_CONTRACT_VERSION,
+  unpaidEarnedCents,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
   type StandingSupplyContract,
@@ -1615,6 +1614,85 @@ export class OpenSocietyRuntime {
           enforced.report,
         );
         return enforced.report;
+      },
+      onSettleEarnedWagesForDividend: ({
+        actorId,
+        enterpriseId,
+        requestedDividendCents,
+        requestId,
+      }) => {
+        const startState = this.state;
+        const ent = startState.world.enterprises[enterpriseId];
+        if (ent === undefined || ent.earnedPayroll === undefined) {
+          return { ok: false, reason: 'enterprise-or-payroll-missing' };
+        }
+        if (ent.ownerAgentId !== actorId) {
+          return { ok: false, reason: 'only-owner-may-settle-for-dividend' };
+        }
+        if (ent.earnedPayroll.legacyUnattributedAmount > 0) {
+          return { ok: false, reason: 'legacy-unattributed-wage-arrears-present' };
+        }
+        const arrearsCents = earnedPayrollArrears(ent.earnedPayroll);
+        const reserveCents = activePayrollReserveCents(ent);
+        if (arrearsCents <= 0) return { ok: true, settledCents: 0, paidCount: 0 };
+        if (ent.balance < arrearsCents + reserveCents + requestedDividendCents) {
+          return { ok: false, reason: 'insufficient-cash-for-wages-and-dividend' };
+        }
+        const claims = Object.values(ent.earnedPayroll.claims)
+          .filter((c) => unpaidEarnedCents(c) > 0)
+          .sort(
+            (a, b) => a.actorId.localeCompare(b.actorId, 'en') || a.id.localeCompare(b.id, 'en'),
+          );
+        const policies = this.policies();
+        let running = startState;
+        const allEvents: WorldEvent[] = [];
+        let settledCents = 0;
+        let paidCount = 0;
+        for (const claim of claims) {
+          const currentClaim =
+            running.world.enterprises[enterpriseId]?.earnedPayroll?.claims[claim.id];
+          if (currentClaim === undefined) continue;
+          const owed = unpaidEarnedCents(currentClaim);
+          if (owed <= 0) continue;
+          const events = dispatchOpenWorldCommand({
+            state: running,
+            manifest: this.manifest,
+            policies,
+            actorId: currentClaim.actorId,
+            requestId: `${requestId}:settle-wage-${currentClaim.id}`,
+            commandType: 'AgentClaimWage',
+            payload: { id: currentClaim.id, expectedRevision: currentClaim.revision },
+          });
+          const rejected = events.find((e) => e.type === 'ActionRejected');
+          if (rejected !== undefined) {
+            return {
+              ok: false,
+              reason:
+                rejected.type === 'ActionRejected'
+                  ? rejected.payload.reason
+                  : 'wage-settlement-rejected',
+            };
+          }
+          allEvents.push(...events);
+          running = applyOpenSocietyEffects(running, { worldEvents: events });
+          const afterClaim =
+            running.world.enterprises[enterpriseId]?.earnedPayroll?.claims[claim.id];
+          const paidNow = Math.max(0, owed - (afterClaim ? unpaidEarnedCents(afterClaim) : 0));
+          if (paidNow > 0) {
+            settledCents += paidNow;
+            paidCount += 1;
+          }
+        }
+        if (allEvents.length > 0) {
+          this.systemCommit(
+            actorId,
+            `${requestId}:settle-wages`,
+            'ai.business.settle_wages_for_dividend',
+            { worldEvents: allEvents },
+            { enterpriseId, settledCents, paidCount },
+          );
+        }
+        return { ok: true, settledCents, paidCount };
       },
       onPublicInfraUpgrade: ({ state, actorId, target, maxBudgetCents, note, requestId }) => {
         const handled = planPublicInfraUpgrade({
@@ -3637,6 +3715,7 @@ export class OpenSocietyRuntime {
             this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
             this.dueIndexes,
             this.policies().firmRecipes,
+            this.manifest,
           )
         : withCare;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
@@ -3856,11 +3935,8 @@ export class OpenSocietyRuntime {
         seen.add(patientId);
         const body = after.world.agents[patientId]?.physiology;
         const active =
-          after.world.moodByAgent?.[patientId]?.illness !== undefined ||
-          (body !== undefined &&
-            (body.health <= HOUSEHOLD_CARE_HEALTH_THRESHOLD ||
-              body.energy <= HOUSEHOLD_CARE_ENERGY_THRESHOLD ||
-              body.satiety <= HOUSEHOLD_CARE_SATIETY_THRESHOLD));
+          householdCareReasons(body, after.world.moodByAgent?.[patientId]?.illness !== undefined)
+            .length > 0;
         const previous = households.careEpisodes?.[patientId]?.active ?? false;
         if (active !== previous)
           events.push({
@@ -4466,6 +4542,7 @@ export class OpenSocietyRuntime {
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
         this.dueIndexes,
         this.policies().firmRecipes,
+        this.manifest,
       ),
       result: {
         ok: true,

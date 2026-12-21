@@ -2,10 +2,11 @@ import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import {
+  activePayrollReserveCents,
   assertValidEnterpriseOperatingPolicy,
   decideSetEnterpriseOperatingPolicy,
+  earnedPayrollArrears,
   enterpriseRequiresManagement,
-  hasProtectedEarnedLabor,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
@@ -165,10 +166,14 @@ export function payDividendRefusal(input: {
     return 'charter-grant-suspended';
   if (enterprise.ownerAgentId !== input.actorId || enterpriseRequiresManagement(enterprise))
     return 'only the enterprise owner may pay a dividend';
-  if (hasProtectedEarnedLabor(enterprise)) return 'pay-earned-wages-first';
+  if (enterprise.earnedPayroll !== undefined && earnedPayrollArrears(enterprise.earnedPayroll) > 0)
+    return 'pay-earned-wages-first';
   const total = input.amount === undefined ? 1 : Math.round(input.amount);
   if (!(total > 0) || total > enterprise.balance)
     return `dividend-above-cash: ${formatYuan(enterprise.balance)}`;
+  const reserve = activePayrollReserveCents(enterprise);
+  if (reserve > 0 && enterprise.balance - total < reserve)
+    return `dividend-below-active-payroll-reserve: cash ${formatYuan(enterprise.balance)}, activePayrollReserve ${formatYuan(reserve)}, maxDividend ${formatYuan(Math.max(0, enterprise.balance - reserve))}`;
   const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {});
   if (holders.some(([id]) => !input.projection.agents[id])) return 'a-holder-is-not-in-town';
   return undefined;
@@ -746,7 +751,8 @@ export function handleAgentPayDividendCommand(input: {
       ? 0
       : evaluateDividendTax({ amount: total, policy: input.tax });
   const after = enterprise.balance - total;
-  if (tax > 0 && input.tax !== undefined && after >= tax) {
+  const reserve = activePayrollReserveCents(enterprise);
+  if (tax > 0 && input.tax !== undefined && after - reserve >= tax) {
     const treasury = input.projection.treasury ?? 0;
     events.push(
       makeEvent(input, 1, 'DividendTaxCharged', {

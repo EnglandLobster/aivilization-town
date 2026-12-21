@@ -1,7 +1,7 @@
 import type { OpenAgentInterruptsPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type { EmergencyCategory } from '@aivilization/society';
 import type { FirmRecipe } from '@aivilization/world';
-import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import type { ReplyWakeLedger } from './replyWake';
 import type { InterruptDueIndexes } from './dueIndexes';
 
@@ -55,6 +55,8 @@ export type InterruptDetection = {
   readonly indexes?: InterruptDueIndexes;
   /** Firm production recipes from world policies, so `firm-stockout` detects fractional input exhaustion. */
   readonly firmRecipes?: readonly FirmRecipe[];
+  /** Optional manifest so care signals can resolve founding residents' real display names. */
+  readonly manifest?: OpenSocietyManifest;
 };
 
 /**

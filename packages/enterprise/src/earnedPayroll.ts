@@ -359,6 +359,21 @@ export function applyEarnedPayrollEvent(
   };
 }
 
+export function activePayrollReserveCents(e: EnterpriseState): number {
+  if (e.earnedPayroll === undefined) return 0;
+  let reserve = 0;
+  for (const c of Object.values(e.earnedPayroll.claims)) {
+    if (c.status !== 'active') continue;
+    reserve += Math.max(0, c.totalWageCents - c.earnedCents);
+  }
+  return reserve;
+}
+
+export function maxDividendCashCents(e: EnterpriseState): number {
+  if (e.earnedPayroll !== undefined && earnedPayrollArrears(e.earnedPayroll) > 0) return 0;
+  return Math.max(0, e.balance - activePayrollReserveCents(e));
+}
+
 export function hasProtectedEarnedLabor(e: EnterpriseState): boolean {
   return (
     e.earnedPayroll !== undefined &&

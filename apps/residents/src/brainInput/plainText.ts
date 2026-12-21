@@ -90,6 +90,15 @@ export function wakeReasonText(
         fourth !== undefined
       )
         return `危急：你照看的孩子 ${nameOf(fourth)} 饿得需要你立刻照料`;
+      if (third === 'ward-sick' && fourth !== undefined)
+        return `你照看的孩子 ${nameOf(fourth)} 身体不适或疲惫，需要照料`;
+      if (third === 'care' && parts[4] !== undefined) {
+        const patientId = parts[4];
+        const patientName = nameOf(patientId);
+        return patientName === patientId
+          ? `家人 ${patientId} 身体不适或挨饿，需要照料`
+          : `家人 ${patientName}（${patientId}）身体不适或挨饿，需要照料`;
+      }
       return '家里有人身体不适或挨饿，需要照料';
     }
     if (second === 'food-out') return '你饿了，手上和自己存货里没有吃的';

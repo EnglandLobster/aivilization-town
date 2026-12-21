@@ -90,6 +90,15 @@ export type AiNativeHooks = {
         readonly dishonestRegistered: boolean;
       }
     | undefined;
+  /** Wave 6 (Item 148): settle unpaid earned-wage claims via legitimate AgentClaimWage before dividend. */
+  readonly onSettleEarnedWagesForDividend?: (input: {
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly requestedDividendCents: number;
+    readonly requestId: string;
+  }) =>
+    | { readonly ok: true; readonly settledCents: number; readonly paidCount: number }
+    | { readonly ok: false; readonly reason: string };
   /** Batch B4: book a seat at a custom in-person venue with physical bounded recovery. */
   readonly onBookCustomVenue?: (input: {
     readonly state: OpenSocietyState;

@@ -4,6 +4,8 @@
 import {
   commerceFreedomStateOf,
   commoditySatietyRecovery,
+  laborEffortBudgetRefusal,
+  maxAvailableLaborSeconds,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
@@ -630,7 +632,9 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         '上工',
       );
       if (transitRefusal !== undefined) return transitRefusal;
-      const laborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
+      const requestedLaborSeconds = hoursOrSecondsToSeconds(quantity, 14_400);
+      let laborSeconds = requestedLaborSeconds;
+      let autoFitNote = '';
       const ownFirms = ownEnterprisesOf(input.state, input.actorId);
       const employedFirms = Object.values(input.state.world.enterprises)
         .filter(
@@ -812,6 +816,66 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           );
         }
       }
+      const isPublicWork =
+        myPublicJob !== undefined && enterpriseId === undefined && occupationName === myPublicJob;
+      if (!isPublicWork && input.state.world.residentLabor !== undefined) {
+        const minSliceSeconds = 1800; // 0.5h
+        const budgetErr = laborEffortBudgetRefusal({
+          projection: input.state.world,
+          actorId: input.actorId,
+          laborSeconds: requestedLaborSeconds,
+          policies: input.policies,
+        });
+        if (budgetErr !== undefined) {
+          const maxFeasibleSeconds = maxAvailableLaborSeconds({
+            projection: input.state.world,
+            actorId: input.actorId,
+            maxSeconds: Math.max(requestedLaborSeconds, 28_800),
+            minSeconds: minSliceSeconds,
+            policies: input.policies,
+          });
+          const remainingHours = Math.round((maxFeasibleSeconds / 3600) * 10) / 10;
+          const requestedHours = Math.round((requestedLaborSeconds / 3600) * 10) / 10;
+          const curEnergy = Math.round(agent?.physiology.energy ?? 0);
+          const curHealth = Math.round(agent?.physiology.health ?? 0);
+          if (
+            (quantity === undefined || quantity === 8 || quantity === 28_800) &&
+            maxFeasibleSeconds >= minSliceSeconds
+          ) {
+            laborSeconds = maxFeasibleSeconds;
+            autoFitNote = `（原拟 ${requestedHours} 小时超出当前体力余量，已按今日剩余可劳作额度排班 ${remainingHours} 小时）`;
+          } else if (maxFeasibleSeconds >= minSliceSeconds) {
+            const safeQty = Math.floor((maxFeasibleSeconds / 3600) * 2) / 2;
+            return aiErr(
+              'insufficient-labor-effort-budget',
+              `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以支撑请求的 ${requestedHours} 小时班次。`,
+              `请改传 quantity:${safeQty} 按剩余额度上工，或先调用 live({act:"sleep"}) 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
+              {
+                current: {
+                  remainingHours,
+                  requestedHours,
+                  energy: curEnergy,
+                  health: curHealth,
+                },
+              },
+            );
+          } else {
+            return aiErr(
+              'insufficient-labor-effort-budget',
+              `当前剩余可劳作额度不足 0.5 小时（精力 ${curEnergy}，健康 ${curHealth}），体力已接近警戒线，暂时无法继续上工。`,
+              '请先调用 live({act:"sleep"}) 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
+              {
+                current: {
+                  remainingHours: 0,
+                  requestedHours,
+                  energy: curEnergy,
+                  health: curHealth,
+                },
+              },
+            );
+          }
+        }
+      }
       const workRes = call('world.work', {
         occupationName,
         laborSeconds,
@@ -848,6 +912,13 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       }
       if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
         const missingRaw = String(workRes.error ?? '').replace(/^.*firm-lacks-inputs:?/u, '');
+        if (missingRaw.includes('factory-shift-too-short')) {
+          return enrichRefusal('live', workRes.error ?? 'factory-shift-too-short', workRes.data, {
+            message: `本次排班时长（${Math.round((laborSeconds / 3600) * 10) / 10} 小时）短于该产线完成 1 批产品所需时间，未能开工。`,
+            nextHint:
+              '请先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
+          });
+        }
         const missingItems = missingRaw
           .split(',')
           .map((s) => s.trim())
@@ -898,10 +969,37 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           );
         }
       }
+      if (!workRes.ok && String(workRes.error ?? '').includes('insufficient-labor-effort-budget')) {
+        const maxFeasibleSeconds =
+          input.state.world.residentLabor === undefined
+            ? 0
+            : maxAvailableLaborSeconds({
+                projection: input.state.world,
+                actorId: input.actorId,
+                maxSeconds: 28_800,
+                minSeconds: 1800,
+                policies: input.policies,
+              });
+        const remainingHours = Math.round((maxFeasibleSeconds / 3600) * 10) / 10;
+        const curEnergy = Math.round(agent?.physiology.energy ?? 0);
+        const curHealth = Math.round(agent?.physiology.health ?? 0);
+        return enrichRefusal(
+          'live',
+          workRes.error ?? 'insufficient-labor-effort-budget',
+          workRes.data,
+          {
+            message: `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以完成本次请求班次。`,
+            nextHint:
+              maxFeasibleSeconds >= 1800
+                ? `请改传 quantity:${Math.floor((maxFeasibleSeconds / 3600) * 2) / 2} 按剩余额度上工，或先调用 live({act:"sleep"}) 休息恢复精力。`
+                : '请先调用 live({act:"sleep"}) 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
+          },
+        );
+      }
       return wrapResult(
         'live',
         workRes,
-        `上工（${occupationName} · ${Math.round((laborSeconds / 3600) * 10) / 10} 小时）`,
+        `上工（${occupationName} · ${Math.round((laborSeconds / 3600) * 10) / 10} 小时）${autoFitNote}`,
       );
     }
     case 'stop': {

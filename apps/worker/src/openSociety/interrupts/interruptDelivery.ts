@@ -3,6 +3,7 @@ import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { isResidentPresent, type FirmRecipe } from '@aivilization/world';
 import type {
   OpenSocietyEffects,
+  OpenSocietyManifest,
   OpenSocietyState,
   ResidentExperience,
   ResidentRuntimeState,
@@ -142,6 +143,8 @@ export function withInterruptSignals(
   indexes?: InterruptDueIndexes,
   /** Firm recipes so `firm-stockout` detects fractional input exhaustion below 1 batch. */
   firmRecipes?: readonly FirmRecipe[],
+  /** Optional manifest so care signals can resolve founding residents' real display names. */
+  manifest?: OpenSocietyManifest,
 ): OpenSocietyEffects {
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
   const lifeScheduler = lifeSchedulerEnabled(policy);
@@ -158,6 +161,7 @@ export function withInterruptSignals(
       clock,
       ...(indexes === undefined ? {} : { indexes }),
       ...(firmRecipes === undefined ? {} : { firmRecipes }),
+      ...(manifest === undefined ? {} : { manifest }),
     })) {
       const resident = state.residents[hit.residentId];
       if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;

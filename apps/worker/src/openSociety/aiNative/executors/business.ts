@@ -2,6 +2,8 @@
  * Executor for `ai.business` (including Circuit A declarative operating policy hook).
  */
 import {
+  activePayrollReserveCents,
+  earnedPayrollArrears,
   isDelegatedManager,
   isEnterpriseOwnerOrManager,
   netOpenJobSlots,
@@ -14,9 +16,11 @@ import {
   centsToYuan,
   enrichRefusal,
   placeNameOf,
+  residentNameOf,
   resolveEnterprise,
   resolvePlace,
   resolveResident,
+  yuanToCents,
   type AiToolResult,
 } from '../selfHeal';
 import { execLive } from './live';
@@ -605,7 +609,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         'business',
         call('world.fund_enterprise', { enterpriseId: firmId, amount: amountYuan }),
       );
-    case 'dividend':
+    case 'dividend': {
       if (firmId === undefined || amountYuan === undefined || amountYuan <= 0) {
         return aiErr(
           'missing-dividend-args',
@@ -620,10 +624,81 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           '如需分红，请联系企业主本人处理。',
         );
       }
-      return wrapResult(
-        'business',
-        call('world.pay_dividend', { enterpriseId: firmId, amount: amountYuan }),
-      );
+      const requestedDividendCents = yuanToCents(amountYuan) ?? Math.round(amountYuan * 100);
+      let settledWagesNote = '';
+      if (firm?.earnedPayroll !== undefined) {
+        const arrearsCents = earnedPayrollArrears(firm.earnedPayroll);
+        const reserveCents = activePayrollReserveCents(firm);
+        if (arrearsCents > 0) {
+          const unpaidClaims = Object.values(firm.earnedPayroll.claims)
+            .filter((c) => unpaidEarnedCents(c) > 0)
+            .sort(
+              (a, b) => a.actorId.localeCompare(b.actorId, 'en') || a.id.localeCompare(b.id, 'en'),
+            );
+          const detailParts = unpaidClaims.map(
+            (c) =>
+              `${residentNameOf(input.state, c.actorId, input.manifest)}（${c.actorId}）${centsToYuan(unpaidEarnedCents(c))}元`,
+          );
+          if (firm.earnedPayroll.legacyUnattributedAmount > 0) {
+            detailParts.push(
+              `历史未归属欠薪 ${centsToYuan(firm.earnedPayroll.legacyUnattributedAmount)}元`,
+            );
+          }
+          const detailText =
+            detailParts.length > 0 ? detailParts.join('、') : `${centsToYuan(arrearsCents)}元`;
+          const canAutoSettle =
+            firm.earnedPayroll.legacyUnattributedAmount === 0 &&
+            firm.ownerAgentId === input.actorId &&
+            firm.balance >= arrearsCents + reserveCents + requestedDividendCents &&
+            input.hooks?.onSettleEarnedWagesForDividend !== undefined;
+          if (canAutoSettle) {
+            const settled = input.hooks.onSettleEarnedWagesForDividend({
+              actorId: input.actorId,
+              enterpriseId: firmId,
+              requestedDividendCents,
+              requestId: input.requestId,
+            });
+            if (settled.ok && settled.settledCents > 0) {
+              settledWagesNote = `已自动先结清员工当期已赚工资 ${centsToYuan(settled.settledCents)} 元（${settled.paidCount} 笔），再`;
+            } else if (!settled.ok) {
+              return aiErr(
+                'pay-earned-wages-first',
+                `分红前需先结清员工已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}），自动结薪未成功：${settled.reason}。`,
+                `请核对企业现金（${centsToYuan(firm.balance)} 元）与欠薪明细（query({topic:"business", scope:"mine"})）后重试。`,
+              );
+            }
+          } else {
+            const maxAfterPay = Math.max(0, firm.balance - arrearsCents - reserveCents);
+            return aiErr(
+              'pay-earned-wages-first',
+              `企业当前有未结清已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}）${reserveCents > 0 ? `，另有在岗班次预留工资 ${centsToYuan(reserveCents)} 元` : ''}；当前现金 ${centsToYuan(firm.balance)} 元，结清后最大可分红约 ${centsToYuan(maxAfterPay)} 元。`,
+              maxAfterPay > 0
+                ? `请将分红金额调整为不超过 ${centsToYuan(maxAfterPay)} 元后重试。`
+                : '企业现金不足以同时结清员工工资并分红，请先通过经营回款或注资补充现金。',
+            );
+          }
+        }
+      }
+      const divRes = call('world.pay_dividend', { enterpriseId: firmId, amount: amountYuan });
+      if (
+        !divRes.ok &&
+        String(divRes.error ?? '').includes('dividend-below-active-payroll-reserve')
+      ) {
+        const reserveCents = firm === undefined ? 0 : activePayrollReserveCents(firm);
+        const cashCents = firm?.balance ?? 0;
+        const maxDivYuan = centsToYuan(Math.max(0, cashCents - reserveCents));
+        return enrichRefusal(
+          'business',
+          divRes.error ?? 'dividend-below-active-payroll-reserve',
+          divRes.data,
+          {
+            message: `分红金额（${amountYuan} 元）需保留在岗员工当前班次预留工资 ${centsToYuan(reserveCents)} 元；企业账上现金 ${centsToYuan(cashCents)} 元，当前最大可分红 ${maxDivYuan} 元。`,
+            nextHint: `请调低 amountYuan 至不超过 ${maxDivYuan} 元后重试 business({act:"dividend", firmId:"${firmId}", amountYuan:${Math.floor(maxDivYuan)}})`,
+          },
+        );
+      }
+      return wrapResult('business', divRes, `${settledWagesNote}分红 ${amountYuan} 元`);
+    }
     default:
       return aiErr(
         'invalid-business-act',

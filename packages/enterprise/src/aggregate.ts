@@ -14,7 +14,9 @@ import {
 } from './productionEmployment';
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import {
+  activePayrollReserveCents,
   applyEarnedPayrollEvent,
+  earnedPayrollArrears,
   hasProtectedEarnedLabor,
   type EarnedPayrollEvent,
 } from './earnedPayroll';
@@ -940,7 +942,12 @@ function applyDividendFact(
   current: EnterpriseState,
   event: { totalAmount: number; paidAt: number },
 ): EnterpriseState {
-  if (hasProtectedEarnedLabor(current)) throw Error('enterprise-earned-obligations-block-dividend');
+  if (current.earnedPayroll !== undefined) {
+    if (earnedPayrollArrears(current.earnedPayroll) > 0)
+      throw Error('enterprise-earned-obligations-block-dividend');
+    if (current.balance - event.totalAmount < activePayrollReserveCents(current))
+      throw Error('enterprise-dividend-below-active-payroll-reserve');
+  }
   return normalizeEnterpriseState({
     ...current,
     balance: current.balance - event.totalAmount,

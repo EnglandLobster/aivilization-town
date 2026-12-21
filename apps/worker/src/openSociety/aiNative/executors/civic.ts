@@ -484,8 +484,29 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
     switch (act) {
       case 'deposit':
         return wrapResult('bank', call('world.deposit', { amount: amountYuan }));
-      case 'withdraw':
-        return wrapResult('bank', call('world.withdraw', { amount: amountYuan }));
+      case 'withdraw': {
+        const res = call('world.withdraw', { amount: amountYuan });
+        if (!res.ok && String(res.error ?? '').includes('withdrawal exceeds deposit balance')) {
+          const richFirm = Object.values(input.state.world.enterprises)
+            .filter(
+              (e) => e.status === 'active' && e.ownerAgentId === input.actorId && e.balance >= 100,
+            )
+            .sort(
+              (a, b) => b.balance - a.balance || a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+            )[0];
+          if (richFirm !== undefined) {
+            return enrichRefusal(
+              'bank',
+              res.error ?? 'withdrawal exceeds deposit balance',
+              res.data,
+              {
+                nextHint: `bank.withdraw 仅支取个人银行储蓄；你名下企业「${richFirm.name}」（${richFirm.enterpriseId}）账上有 ${centsToYuan(richFirm.balance)} 元现金，提取企业经营利润请调用 business({act:"dividend", firmId:"${richFirm.enterpriseId}", amountYuan:<金额>})。`,
+              },
+            );
+          }
+        }
+        return wrapResult('bank', res);
+      }
       case 'borrow': {
         const mortgageRef = parseMortgageRef(note);
         if (mortgageRef !== undefined && input.hooks?.onMortgageBorrow !== undefined) {

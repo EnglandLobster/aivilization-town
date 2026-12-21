@@ -461,20 +461,53 @@ function sceneLines(input: ResidentBriefInput): BriefLine[] {
   };
   const reason = typeof context.wakeReason === 'string' ? context.wakeReason : '';
   const scheduler = isObject(context.lifeScheduler) ? context.lifeScheduler : undefined;
+  const nearbyPeopleObj = isObject(context.nearbyPeople) ? context.nearbyPeople : undefined;
+  const nearbyItems = nearbyPeopleObj === undefined ? [] : list(nearbyPeopleObj.items);
+  const nearbyTotal = nearbyPeopleObj === undefined ? 0 : Number(nearbyPeopleObj.total ?? 0);
+  const presentComplete = nearbyPeopleObj !== undefined && nearbyTotal === nearbyItems.length;
+  const presentIds = new Set(
+    nearbyItems.map((p) => (typeof p.id === 'string' ? p.id : '')).filter((id) => id !== ''),
+  );
+  const isDefinitelyAbsent = (id: string | undefined) =>
+    id !== undefined && id !== '' && presentComplete && !presentIds.has(id);
+  const inPersonSpeakerId = reason.startsWith('interrupt:in-person:speaker:')
+    ? reason.slice('interrupt:in-person:speaker:'.length).replace(/:spk-[0-9a-f]+$/u, '') ||
+      undefined
+    : undefined;
+  const speakerAbsent = isDefinitelyAbsent(inPersonSpeakerId);
+  const hasInboxFromSpeaker =
+    inPersonSpeakerId !== undefined &&
+    isObject(context.inbox) &&
+    list(context.inbox.items).some(
+      (m) => (typeof m.senderId === 'string' ? m.senderId : '') === inPersonSpeakerId,
+    );
+  const baseWakeText = wakeReasonText(
+    context.wakeReason,
+    nameOf,
+    scheduler?.version === 'life-scheduler-v1',
+  );
+  const annotatedWakeText = speakerAbsent
+    ? `${baseWakeText}${hasInboxFromSpeaker ? '（已离开，另发有私信）' : '（已离开）'}`
+    : baseWakeText;
   push(
     URGENT_REASONS.some((prefix) => reason.startsWith(prefix)) ? 'critical' : 'action',
-    `为什么醒：${wakeReasonText(context.wakeReason, nameOf, scheduler?.version === 'life-scheduler-v1')}`,
+    `为什么醒：${annotatedWakeText}`,
   );
   const previousWakeNote = str(context.previousWakeNote);
   if (previousWakeNote !== undefined) push('critical', `上次醒来：${previousWakeNote}`);
   for (const item of list(isObject(context.interrupts) ? context.interrupts.pending : []))
     if (typeof item.type === 'string' && URGENT_INTERRUPTS.has(item.type))
       push('critical', str(item.summary) ?? '');
-  if (isObject(context.replyWake))
+  if (isObject(context.replyWake)) {
+    const replySpeakerId =
+      typeof context.replyWake.speakerId === 'string' ? context.replyWake.speakerId : undefined;
     push(
       'action',
-      '这是一次回话醒来：可以当面回话（say），可以记一笔，也可以不回；不回时对方只看到我没说话。',
+      isDefinitelyAbsent(replySpeakerId)
+        ? `这是一次回话醒来（对方已离开，此刻不在你身边；如需联系请发私信 say({to:"${replySpeakerId}"}) 或先 go 去找对方），也可以记一笔或不回。`
+        : '这是一次回话醒来：可以当面回话（say），可以记一笔，也可以不回；不回时对方只看到我没说话。',
     );
+  }
   for (const note of input.notes ?? []) push('action', `说明：${note}`);
   const aiNative = isAiNative(context);
   const activeRoutes = routesFor(context);
@@ -541,6 +574,13 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
   const lines: BriefLine[] = [];
   const add = (text: string, key: string) =>
     lines.push({ column: 'scene', kind: 'optional', text: oneLine(text), key });
+  const nearbyPeopleObj = isObject(context.nearbyPeople) ? context.nearbyPeople : undefined;
+  const nearbyItems = nearbyPeopleObj === undefined ? [] : list(nearbyPeopleObj.items);
+  const nearbyTotal = nearbyPeopleObj === undefined ? 0 : Number(nearbyPeopleObj.total ?? 0);
+  const presentComplete = nearbyPeopleObj !== undefined && nearbyTotal === nearbyItems.length;
+  const presentIds = new Set(
+    nearbyItems.map((p) => (typeof p.id === 'string' ? p.id : '')).filter((id) => id !== ''),
+  );
   for (const person of structured.people) {
     const parts: { text: string; key: string }[] = [];
     if (person.card !== undefined)
@@ -549,11 +589,14 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
         key: memorySourceKeyId(person.card.sourceKey),
       });
     const recent = person.recent[0];
-    if (recent !== undefined)
+    if (recent !== undefined) {
+      const recentAbsent =
+        presentComplete && !presentIds.has(person.id) && recent.summary.includes('当面对你说');
       parts.push({
-        text: `和${person.name}最近一次：${fragment(recent, 30)}`,
+        text: `和${person.name}最近一次${recentAbsent ? '（已离开）' : ''}：${fragment(recent, 30)}`,
         key: memorySourceKeyId(recent.sourceKey),
       });
+    }
     if (person.townRecords > 0)
       parts.push({
         text: `镇上记着我和${person.name}的往来 ${person.townRecords} 笔（recall person=${person.name} 可逐笔翻）`,

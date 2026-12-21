@@ -246,7 +246,9 @@ export function decideOrder(
     o.status = 'delivered';
     if (s.orderSettlement) o.deliveredAt = at;
   } else if (c.type === 'orders.confirm') {
-    if (!buyer || o.status !== 'delivered') return no('buyer-delivered-required');
+    if (!buyer) return no('buyer-confirm-required');
+    if (o.status !== 'delivered')
+      return no(o.status === 'shipped' ? 'order-parcel-in-transit' : 'order-not-delivered');
     if (o.servedOnSite) {
       if (!ports.isAt?.(a, o.placeId!)) return no(`served-on-site:confirm-at:${o.placeId}`);
       if (o.stockHeld > 0)

@@ -96,7 +96,7 @@ import {
   residentNameOf,
   type AiToolResult,
 } from './selfHeal';
-import { isSoleEnterpriseOwner, liveOfferAvailable } from './executors/shared';
+import { canContributeEnterpriseInventory, liveOfferAvailable } from './executors/shared';
 
 export type AiQueryArgs = {
   readonly topic: AiNativeTopic;
@@ -914,8 +914,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           maxQuantity: o.maxQuantity,
           counter: o.counter === true,
         }));
+      const isUntaggedStartup = firm.industryTag === undefined || firm.industryTag === '';
       const availableRecipes = (policies.firmRecipes ?? [])
-        .filter((r) => r.industryTag === firm.industryTag)
+        .filter((r) => isUntaggedStartup || r.industryTag === firm.industryTag)
         .sort((a, b) => a.id.localeCompare(b.id, 'en'));
       const activeRecipe = availableRecipes.find((r) => r.id === firm.productionRecipeId);
       const staleServiceRecipe =
@@ -938,7 +939,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
               }))
               .filter((row) => row.inStock < row.needPerBatch);
       const personalStockHints =
-        isSoleEnterpriseOwner(firm, actorId) && recipeShortages.length > 0
+        canContributeEnterpriseInventory(w, firm, actorId) && recipeShortages.length > 0
           ? recipeShortages
               .map((row) => {
                 const ownedQty = w.agents[actorId]?.inventory[row.commodity] ?? 0;
@@ -1058,11 +1059,23 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           workMinutes: Math.max(1, Math.round(r.workMs / 60_000)),
         })),
         ...(staleServiceRecipe === undefined
-          ? {}
+          ? isUntaggedStartup && availableRecipes.length > 0
+            ? {
+                productionNote:
+                  '该初创企业尚未绑定行业；直接调用 business({act:"set_line", firmId:"' +
+                  firm.enterpriseId +
+                  '", target:"<recipeId>"}) 选定任意合法配方即可自动绑定对应行业并启用产线。',
+              }
+            : {}
           : {
               productionNote:
                 '该企业属零售或服务类，原旧配方已下线，无需调用 set_line；零售请用 set_policy / sell，服务请用服务约定或柜台售卖。',
             }),
+        ...(firm.operatingPolicy?.autoRestock === true && recipeShortages.length > 0
+          ? {
+              restockNote: `autoRestock 仅补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 trade({act:"import", item:"${recipeShortages[0]!.commodity}", quantity:10, asEnterpriseId:"${firm.enterpriseId}"}) 以企业名义采购，或用 pay({to:"enterprise:${firm.enterpriseId}", commodity:"${recipeShortages[0]!.commodity}", quantity:<N>}) 将随身原料补入仓。`,
+            }
+          : {}),
         ...(firm.industryTag === 'logistics'
           ? {
               freightSupplyNote:

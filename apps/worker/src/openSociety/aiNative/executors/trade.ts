@@ -11,6 +11,7 @@
  *   seamlessly dispatches `parcels.send` when fulfilling a `shipped` order.
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { parcelPhase } from '@aivilization/society';
 import {
   commerceFreedomStateOf,
   interTownV2BoardView,
@@ -27,6 +28,7 @@ import {
   dayLengthOfState,
   enrichRefusal,
   placeNameOf,
+  residentNameOf,
   resolveEnterprise,
   resolvePlace,
   resolveResident,
@@ -136,26 +138,44 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     }
   }
 
-  if (commodity !== undefined && quantity !== undefined && amountYuan === undefined) {
-    if (payeeId.startsWith('enterprise:')) {
-      const enterpriseId = payeeId.slice('enterprise:'.length);
-      if (input.hooks?.onContributeEnterpriseInventory !== undefined) {
-        return input.hooks.onContributeEnterpriseInventory({
-          state: input.state,
-          actorId: input.actorId,
-          enterpriseId,
-          commodity,
-          quantity,
-          ...(purpose === undefined ? {} : { note: purpose }),
-          requestId: input.requestId,
-        });
-      }
+  if (commodity !== undefined && payeeId.startsWith('enterprise:')) {
+    const enterpriseId = payeeId.slice('enterprise:'.length);
+    if (quantity === undefined || !Number.isFinite(quantity) || quantity <= 0) {
       return aiErr(
-        'enterprise-inventory-transfer-unavailable',
-        '当前运行时未接入个人物资补入企业仓通道。',
-        `可先在下次进货时传 asEnterpriseId:"${enterpriseId}" 直接记入企业仓。`,
+        'invalid-quantity',
+        '向企业补入物资需要正整数或正数数量 quantity。',
+        `例如 pay({to:"enterprise:${enterpriseId}", commodity:"${commodity}", quantity:10})。`,
       );
     }
+    if (input.hooks?.onContributeEnterpriseInventory !== undefined) {
+      const contrib = input.hooks.onContributeEnterpriseInventory({
+        state: input.state,
+        actorId: input.actorId,
+        enterpriseId,
+        commodity,
+        quantity,
+        ...(purpose === undefined ? {} : { note: purpose }),
+        requestId: input.requestId,
+      });
+      if (contrib.ok && amountYuan !== undefined && amountYuan > 0) {
+        return {
+          ...contrib,
+          effects: [
+            ...(contrib.effects ?? []),
+            `已按物资补入执行，忽略同时传入的 amountYuan=${amountYuan}（未额外划扣现金；如需另行注资请单独调用 pay({to:"enterprise:${enterpriseId}", amountYuan:${amountYuan}})）。`,
+          ],
+        };
+      }
+      return contrib;
+    }
+    return aiErr(
+      'enterprise-inventory-transfer-unavailable',
+      '当前运行时未接入个人物资补入企业仓通道。',
+      `可先在下次进货时传 asEnterpriseId:"${enterpriseId}" 直接记入企业仓。`,
+    );
+  }
+
+  if (commodity !== undefined && quantity !== undefined && amountYuan === undefined) {
     const res = call('world.give', {
       targetAgentId: payeeId,
       commodityName: commodity,
@@ -432,6 +452,11 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         if (transitErr !== undefined) return transitErr;
         return enrichRefusal('trade', res.error ?? 'counter-buyer-must-be-at', res.data, {
           nextHint: `该商品需到店购买，请先调用 go({to:"${best.placeId}"}) 到 ${placeNameOf(input.state, best.placeId)} 后再执行 trade({act:"buy", item:"${best.id}", quantity:${quantity}})。`,
+        });
+      }
+      if (!res.ok && String(res.error ?? '').includes('cannot-buy-own-offer')) {
+        return enrichRefusal('trade', res.error ?? 'cannot-buy-own-offer', res.data, {
+          nextHint: `不能购买自己名下或所属企业的挂单；如需自用取回库存，请先调用 trade({act:"withdraw", item:"${best.id}"}) 撤下挂单，或核对随身库存。`,
         });
       }
       const orderStatus =
@@ -1042,6 +1067,98 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_confirm", item:"${candidates[0]!.id}"})。`
             : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
           candidates.length > 0 ? { candidates } : undefined,
+        );
+      }
+      const actsForEnt = (entId: string | undefined) => {
+        if (entId === undefined) return false;
+        const ent = input.state.world.enterprises[entId];
+        return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
+      };
+      const isBuyer = order.buyerId === input.actorId || actsForEnt(order.buyerAccount?.id);
+      const isSeller = order.sellerId === input.actorId || actsForEnt(order.sellerAccount?.id);
+      const buyerName = residentNameOf(input.state, order.buyerId, input.manifest);
+      const sellerRef =
+        order.sellerAccount?.kind === 'enterprise'
+          ? (input.state.world.enterprises[order.sellerAccount.id]?.name ?? order.sellerAccount.id)
+          : residentNameOf(input.state, order.sellerId, input.manifest);
+      const sellerIdHint =
+        order.sellerAccount?.kind === 'enterprise' ? order.sellerAccount.id : order.sellerId;
+      if (['completed', 'settled', 'refunded', 'cancelled'].includes(order.status)) {
+        return aiErr(
+          `order-already-${order.status}`,
+          `订单 ${order.id} 已处于终态「${order.status}」，无需再次确认。`,
+          '可调用 query({topic:"market", scope:"mine"}) 查看其他待处理订单。',
+        );
+      }
+      if (!isBuyer && isSeller) {
+        if (order.status === 'delivered') {
+          return aiErr(
+            'wait-for-buyer-confirm',
+            `你已发货成功（订单 ${order.id} 当前状态为 delivered），卖家无需再调 order_confirm；正等待买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款 ${centsToYuan(order.total)} 元。`,
+            `可用 say({to:"${order.buyerId}", text:"订单 ${order.id} 已发货，请调用 trade({act:\\"order_confirm\\", item:\\"${order.id}\\"}) 确认收货。"}) 提醒买家确认。`,
+          );
+        }
+        if (order.status === 'paid') {
+          return aiErr(
+            'seller-must-deliver-first',
+            `你作为卖家尚未完成订单 ${order.id} 的发货（当前状态为 paid），不能确认收货。`,
+            `请先调用 trade({act:"order_deliver", item:"${order.id}"}) 发货（寄送单将自动发包裹）。`,
+          );
+        }
+        if (order.status === 'shipped') {
+          return aiErr(
+            'wait-for-buyer-confirm',
+            `订单 ${order.id} 包裹已寄出（状态 shipped），需等待骑手送达且买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款。`,
+            `可调用 query({topic:"market", scope:"mine"}) 跟踪订单状态。`,
+          );
+        }
+      }
+      if (isBuyer && order.status !== 'delivered') {
+        const parcel =
+          order.parcelId === undefined
+            ? undefined
+            : input.state.world.residentLogistics?.parcels[order.parcelId];
+        if (parcel !== undefined) {
+          const now = input.state.world.clock.now;
+          const phase = parcelPhase(parcel, now);
+          const phaseLabel =
+            phase === 'in-transit'
+              ? '在途配送中'
+              : phase === 'waiting'
+                ? `已抵达 ${placeNameOf(input.state, parcel.destinationId)} 待签收/跑腿配送`
+                : phase === 'returning'
+                  ? '退回中'
+                  : phase === 'returned'
+                    ? '已退回发货点'
+                    : '已签收';
+          const pickupHint =
+            phase === 'waiting'
+              ? `请前往 ${placeNameOf(input.state, parcel.destinationId)}（${parcel.destinationId}）自提签收（trade({act:"online_pickup", item:"${parcel.id}"})），或等待骑手送达`
+              : `请等待包裹送达后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货；如需查跑腿队列可调 query({topic:"jobs"})`;
+          return aiErr(
+            'order-parcel-in-transit',
+            `订单 ${order.id} 对应的同城包裹（${parcel.id}）当前状态为「${phaseLabel}」（起点 ${placeNameOf(input.state, parcel.originId)} → 终点 ${placeNameOf(input.state, parcel.destinationId)}），暂未完成收货交割，尚不能确认收货。`,
+            pickupHint,
+          );
+        }
+        if (order.status === 'shipped') {
+          return aiErr(
+            'order-parcel-in-transit',
+            `订单 ${order.id} 已寄出包裹${order.parcelId ? `（${order.parcelId}）` : ''}，正在等待送达完成交割，暂不能确认收货。`,
+            `送达后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货。`,
+          );
+        }
+        if (order.status === 'paid') {
+          return aiErr(
+            `wait-for-seller-delivery:${sellerIdHint}`,
+            `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未调用 order_deliver 完成发货，暂不能确认收货。`,
+            `请等待卖家「${sellerRef}」调用 trade({act:"order_deliver", item:"${order.id}"}) 发货（可用 say 提醒对方）；如需放弃可调用 trade({act:"order_refund", item:"${order.id}"}) 取消退款。`,
+          );
+        }
+        return aiErr(
+          'order-not-delivered',
+          `订单 ${order.id} 当前状态为「${order.status}」，尚未进入可确认收货的 delivered 状态。`,
+          `可调用 query({topic:"market", scope:"mine"}) 核对订单进度。`,
         );
       }
       return wrapResult(

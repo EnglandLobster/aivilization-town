@@ -64,6 +64,7 @@ export type EnterpriseDomainEvent =
   | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
+      readonly industryTag?: string;
       readonly authority?: EnterpriseManagementAuthority;
     }
   /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy. */
@@ -765,7 +766,13 @@ export function applyEnterpriseDomainEvent(
     case 'EnterpriseProductionLineSet':
       if (typeof event.recipeId !== 'string' || event.recipeId === '')
         throw Error('invalid-production-line');
-      return normalizeEnterpriseState({ ...current, productionRecipeId: event.recipeId });
+      return normalizeEnterpriseState({
+        ...current,
+        productionRecipeId: event.recipeId,
+        ...(event.industryTag === undefined || event.industryTag === ''
+          ? {}
+          : { industryTag: event.industryTag }),
+      });
     case 'EnterpriseOperatingPolicyUpdated':
       assertValidEnterpriseOperatingPolicy(event.policy);
       return normalizeEnterpriseState({

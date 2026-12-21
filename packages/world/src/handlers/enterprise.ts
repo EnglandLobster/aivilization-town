@@ -497,6 +497,7 @@ export function handleAgentSetProductionLineCommand(input: {
     return reject('charter-grant-suspended');
   const standingCropId = standingCropIdFromRecipe(payload.recipeId);
   let recipe = input.firmRecipes.find((candidate) => candidate.id === payload.recipeId);
+  let bindsInitialIndustry = false;
   let availableUnits = 0;
   if (standingCropId !== undefined) {
     const crop = readStandingCrops(input.projection)?.[standingCropId];
@@ -508,7 +509,10 @@ export function handleAgentSetProductionLineCommand(input: {
     availableUnits = Math.floor(crop.remainingQuantity);
   } else {
     if (recipe === undefined) return reject(`unknown-recipe:${payload.recipeId}`);
-    if (recipe.industryTag !== enterprise.industryTag)
+    bindsInitialIndustry =
+      (enterprise.industryTag === undefined || enterprise.industryTag === '') &&
+      recipe.industryTag !== '';
+    if (!bindsInitialIndustry && recipe.industryTag !== enterprise.industryTag)
       return reject(`recipe-not-of-this-trade:${enterprise.industryTag ?? 'none'}`);
     availableUnits = firmRecipeUnitsInStock(recipe, enterprise.inventory, input.useSpace);
   }
@@ -528,6 +532,7 @@ export function handleAgentSetProductionLineCommand(input: {
       enterpriseId: enterprise.enterpriseId,
       actorId: actor.agentId,
       recipeId: recipe.id,
+      ...(bindsInitialIndustry ? { industryTag: recipe.industryTag } : {}),
     }),
     makeMemoryEvent(input, 1, {
       summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${availableUnits} unit(s).`,

@@ -690,6 +690,7 @@ export type EnterpriseProductionLineSetPayload = {
   readonly enterpriseId: string;
   readonly actorId: AgentId;
   readonly recipeId: string;
+  readonly industryTag?: string;
 };
 
 /** factory-lines-v1: a firm adopts, switches or removes a production line. */

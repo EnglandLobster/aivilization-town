@@ -1,9 +1,11 @@
 /**
  * Executors for `ai.say`, `ai.propose`, and `ai.respond`.
  */
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { freshId } from '../../mechanicalArguments';
 import { canMessage } from '../../communicationTools';
 import { aiErr, residentNameOf, resolveResident, type AiToolResult } from '../selfHeal';
+import { execTrade } from './trade';
 import {
   featureCall,
   filePathSlug,
@@ -377,6 +379,31 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
       'missing-respond-args',
       '回应约定需要 ref 与 answer。',
       '先调用 query({topic:"agreements", scope:"open"}) 查看编号。',
+    );
+  }
+  const commerceOrder = input.state.world.residentCommerce?.orders[ref];
+  if (
+    commerceOrder !== undefined &&
+    (answer === 'confirm' || answer === 'complete' || answer === 'accept')
+  ) {
+    const actsForEnt = (entId: string | undefined) => {
+      if (entId === undefined) return false;
+      const ent = input.state.world.enterprises[entId];
+      return ent !== undefined && enterpriseMayOperate(ent, input.actorId, 'trade');
+    };
+    const isBuyer =
+      commerceOrder.buyerId === input.actorId || actsForEnt(commerceOrder.buyerAccount?.id);
+    const isSeller =
+      commerceOrder.sellerId === input.actorId || actsForEnt(commerceOrder.sellerAccount?.id);
+    const tradeAct =
+      isSeller && !isBuyer && commerceOrder.status === 'paid' ? 'order_deliver' : 'order_confirm';
+    return execTrade(
+      {
+        ...input,
+        capability: 'ai.trade',
+        args: { act: tradeAct, item: ref },
+      },
+      call,
     );
   }
   switch (answer) {

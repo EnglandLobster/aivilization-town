@@ -263,7 +263,7 @@ import {
   isAiNativeToolSetEnabled,
   type AiNativeHooks,
 } from './aiNative';
-import { isSoleEnterpriseOwner } from './aiNative/executors/shared';
+import { canContributeEnterpriseInventory } from './aiNative/executors/shared';
 import { buildPostRulingEnforcementEffects } from './justiceCredit';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_CHANNELS_VERSION, CITY_SERVICES_AUTHOR } from '@aivilization/content';
@@ -808,10 +808,10 @@ export class OpenSocietyRuntime {
             '请先调用 query({topic:"business", scope:"mine"}) 核对企业 ID。',
           );
         }
-        if (!isSoleEnterpriseOwner(ent, actorId)) {
+        if (!canContributeEnterpriseInventory(state.world, ent, actorId)) {
           return aiErr(
             'sole-owner-required',
-            `为避免多股东混账，仅 100% 独资企业主可将随身物资直接划入「${ent.name}」店仓。`,
+            `为避免多股东混账，仅 100% 独资私企主或国营公用事业现任负责人/在职管事员工可将随身物资直接划入「${ent.name}」店仓。`,
             `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 trade({act:"import"/"buy", ...})。`,
           );
         }
@@ -1086,6 +1086,27 @@ export class OpenSocietyRuntime {
             ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
           },
         );
+        const entAfterPolicy = working.enterprises[enterpriseId];
+        const activeRecipeForNote =
+          entAfterPolicy?.productionRecipeId === undefined
+            ? undefined
+            : (this.policies().firmRecipes ?? []).find(
+                (r) => r.id === entAfterPolicy.productionRecipeId,
+              );
+        const uncoveredShortInputs =
+          !handled.policy.autoRestock || activeRecipeForNote === undefined
+            ? []
+            : Object.entries(activeRecipeForNote.inputs)
+                .filter(
+                  ([good, need]) =>
+                    (entAfterPolicy?.inventory[good] ?? 0) < need &&
+                    handled.policy.skus[good] === undefined,
+                )
+                .map(([good]) => good);
+        const autoRestockInputNote =
+          uncoveredShortInputs.length === 0
+            ? undefined
+            : `提示：autoRestock 仅自动补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；当前缺料（${uncoveredShortInputs.join('、')}）请用 trade({act:"import", item:"${uncoveredShortInputs[0]!}", quantity:10, asEnterpriseId:"${enterpriseId}"}) 以企业名义采购（或用 pay({to:"enterprise:${enterpriseId}", commodity:"${uncoveredShortInputs[0]!}", quantity:<N>}) 将随身原料补入仓）。`;
         return aiOk(
           'business',
           {
@@ -1096,6 +1117,7 @@ export class OpenSocietyRuntime {
             clampedSkus: handled.clampedSkus,
             ...(shelfSynced.shelved.length === 0 ? {} : { shelved: shelfSynced.shelved }),
             ...(openedVenue === undefined ? {} : { customVenue: openedVenue }),
+            ...(autoRestockInputNote === undefined ? {} : { restockNote: autoRestockInputNote }),
           },
           [
             `已更新企业 ${enterpriseId} 声明式经营策略（自动补货：${handled.policy.autoRestock ? '开' : '关'}）`,
@@ -1112,6 +1134,7 @@ export class OpenSocietyRuntime {
             ...(handled.clampedSkus.length > 0
               ? [`国营限价已自动夹紧：${handled.clampedSkus.join('、')}`]
               : []),
+            ...(autoRestockInputNote === undefined ? [] : [autoRestockInputNote]),
           ],
         );
       },

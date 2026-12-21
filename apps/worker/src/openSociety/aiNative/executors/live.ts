@@ -3,6 +3,7 @@
  */
 import {
   commerceFreedomStateOf,
+  commoditySatietyRecovery,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
@@ -233,6 +234,57 @@ function isMedicineTarget(target: string): boolean {
   return trimmed === '药品' || trimmed.toLowerCase() === 'medicine';
 }
 
+const RAW_COOKING_STAPLES = new Set([
+  '面粉',
+  '大米',
+  '小麦',
+  '稻谷',
+  '蔬菜',
+  '猪肉',
+  '鸡蛋',
+  '豆腐',
+  '鱼',
+]);
+
+function isAtOwnHome(
+  state: ExecuteAiNativeInput['state'],
+  actorId: string,
+): { readonly atHome: boolean; readonly homeId: string | undefined } {
+  const agent = state.world.agents[actorId];
+  const homeId = agent?.residenceLocationId ?? undefined;
+  const atHome = homeId !== undefined && homeId !== '' && agent?.locationId === homeId;
+  return { atHome, homeId };
+}
+
+function isCookedDishAlias(target: string): boolean {
+  return (
+    /^(煮面条|面条|热面|米饭|白米饭|蛋炒饭|炒饭|炒菜|煮粥|稀饭|热汤|家常菜|做饭|煮饭|熟饭)$/u.test(
+      target,
+    ) || /(煮|炒|炖|蒸|做|热).*(面|饭|粥|菜|粉|蛋|肉|豆腐|鱼)/u.test(target)
+  );
+}
+
+function pickHomeCookingIngredient(input: ExecuteAiNativeInput, dish: string): string | undefined {
+  const inv = input.state.world.agents[input.actorId]?.inventory ?? {};
+  const preferenceOrder = dish.includes('面')
+    ? ['挂面', '面粉', '大米']
+    : dish.includes('饭') || dish.includes('粥')
+      ? ['大米', '面粉', '挂面']
+      : ['面粉', '大米', '挂面', '蔬菜', '鸡蛋', '豆腐', '猪肉', '鱼'];
+  for (const name of preferenceOrder) {
+    if ((inv[name] ?? 0) > 0) {
+      const sat = commoditySatietyRecovery(
+        input.state.world,
+        input.policies.satietyRecoveryByCommodity,
+        name,
+        input.policies.useSpace,
+      );
+      if (sat !== undefined && sat > 0) return name;
+    }
+  }
+  return firstEdibleInInventory(input);
+}
+
 function executeConsume(
   input: ExecuteAiNativeInput,
   call: AiNativeCallFn,
@@ -245,6 +297,30 @@ function executeConsume(
   if (venueOrCard !== undefined) return venueOrCard;
   const qty = quantity ?? 1;
   const res = call('world.consume', { commodityName: target, quantity: qty });
+  if (!res.ok && String(res.error ?? '').includes('is not a final good')) {
+    const sat = commoditySatietyRecovery(
+      input.state.world,
+      input.policies.satietyRecoveryByCommodity,
+      target,
+      input.policies.useSpace,
+    );
+    if (sat !== undefined && sat > 0) {
+      const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
+      if (atHome) {
+        const eatRes = call('world.eat', { commodityName: target, quantity: qty });
+        if (eatRes.ok) {
+          return wrapResult('live', eatRes, `在家用 ${target} ×${qty} 简易做饭进食`);
+        }
+      } else {
+        const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+        return aiErr(
+          'raw-ingredient-cook-at-home',
+          `「${target}」是可烹饪食材而非即食日用品，不在家中无法直接烹饪使用。`,
+          `${goHint}，再用 live({act:"eat", target:"${target}", quantity:${qty}}) 简易做饭吃；或在附近餐馆买现成熟食。`,
+        );
+      }
+    }
+  }
   if (isMedicineTarget(target)) {
     if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
       return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
@@ -302,13 +378,21 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
   switch (act) {
     case 'eat': {
       const myInv = input.state.world.agents[input.actorId]?.inventory ?? {};
+      const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
       const hasLiteralTarget = target !== undefined && (myInv[target] ?? 0) > 0;
       const isGenericTarget = target !== undefined && GENERIC_FOOD_WORDS.has(target);
-      const commodityName = hasLiteralTarget
-        ? target
-        : target === undefined || isGenericTarget
-          ? firstEdibleInInventory(input)
-          : target;
+      const dishAlias =
+        target !== undefined && !hasLiteralTarget && !isGenericTarget && isCookedDishAlias(target);
+      const homeCookIngredient =
+        dishAlias && atHome ? pickHomeCookingIngredient(input, target) : undefined;
+      const commodityName =
+        homeCookIngredient !== undefined
+          ? homeCookIngredient
+          : hasLiteralTarget
+            ? target
+            : target === undefined || isGenericTarget
+              ? firstEdibleInInventory(input)
+              : target;
       if (commodityName === undefined) {
         const hereFood = foodOffersHere(input);
         return aiErr(
@@ -323,6 +407,14 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       if (isMedicineTarget(commodityName)) {
         return executeConsume(input, call, commodityName, place, quantity, agent);
       }
+      if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
+        const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+        return aiErr(
+          'raw-ingredient-cook-at-home',
+          `「面粉」是生食材，需回家做饭后才能食用。`,
+          `${goHint}，再调用 live({act:"eat", target:"面粉", quantity:${quantity ?? 1}}) 简易做饭吃，或在附近餐馆买现成熟食。`,
+        );
+      }
       const res = call('world.eat', { commodityName, quantity: quantity ?? 1 });
       if (
         !res.ok &&
@@ -336,17 +428,54 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         const isPlace = Object.values(input.state.world.locations).some(
           (l) => l.name === commodityName || l.locationId === commodityName,
         );
+        const ownOffersForItem = Object.values(input.state.world.residentCommerce?.offers ?? {})
+          .filter(
+            (o) =>
+              o.active &&
+              o.commodity === commodityName &&
+              (o.sellerId === input.actorId ||
+                (o.sellerAccount?.kind === 'enterprise' &&
+                  (() => {
+                    const firm = input.state.world.enterprises[o.sellerAccount.id];
+                    return firm !== undefined && isSoleEnterpriseOwner(firm, input.actorId);
+                  })())),
+          )
+          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+        if (dishAlias && !atHome) {
+          const carryIng = pickHomeCookingIngredient(input, target);
+          const readyToEat =
+            carryIng !== undefined && !RAW_COOKING_STAPLES.has(carryIng) ? carryIng : undefined;
+          const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+          const hereFood = foodOffersHere(input);
+          return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
+            nextHint:
+              readyToEat !== undefined
+                ? `「${target}」需在家烹饪；你随身有可直接食用的「${readyToEat}」，可调 live({act:"eat", target:"${readyToEat}"})，或${goHint}做饭。`
+                : carryIng !== undefined
+                  ? `「${target}」是成品菜名，你随身有生食材「${carryIng}」；生食材需回家做饭吃（${goHint}，再调 live({act:"eat", target:"${carryIng}"})），或在附近餐馆买现成熟食。`
+                  : `你随身库存没有「${target}」；${hereFood.length > 0 ? `可先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。` : '请先调用 query({topic:"market"}) 买食物后再吃。'}`,
+            ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
+          });
+        }
         const hereFood = foodOffersHere(input);
         return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
           nextHint: isPlace
             ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 trade({act:"buy", item:"<商品名>", quantity:1}) 买到手再调用 live({act:"eat", target:"<商品名>"})。`
-            : hereFood.length > 0
-              ? `你随身库存没有「${commodityName}」；若在店里请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
-              : `你随身库存没有「${commodityName}」；请先调用 query({topic:"market"}) 买到手再调用 live({act:"eat", ...})。`,
+            : ownOffersForItem.length > 0
+              ? `你随身库存没有「${commodityName}」，但你自家店里有在售挂单（${ownOffersForItem[0]!.id}）；不能购买自己挂单，如需自用请先 trade({act:"withdraw", item:"${ownOffersForItem[0]!.id}"}) 撤下取用。`
+              : hereFood.length > 0
+                ? `你随身库存没有「${commodityName}」；若在店里请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
+                : `你随身库存没有「${commodityName}」；请先调用 query({topic:"market"}) 买到手再调用 live({act:"eat", ...})。`,
           ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
         });
       }
-      return wrapResult('live', res, `进食 ${commodityName} ×${quantity ?? 1}`);
+      const effectLine =
+        homeCookIngredient !== undefined
+          ? `在家用 ${homeCookIngredient} ×${quantity ?? 1} 煮制「${target}」进食`
+          : atHome && RAW_COOKING_STAPLES.has(commodityName)
+            ? `在家用 ${commodityName} ×${quantity ?? 1} 简易做饭进食`
+            : `进食 ${commodityName} ×${quantity ?? 1}`;
+      return wrapResult('live', res, effectLine);
     }
     case 'consume': {
       if (target === undefined) {

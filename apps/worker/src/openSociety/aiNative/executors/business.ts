@@ -13,7 +13,9 @@ import {
   aiOk,
   centsToYuan,
   enrichRefusal,
+  placeNameOf,
   resolveEnterprise,
+  resolvePlace,
   resolveResident,
   type AiToolResult,
 } from '../selfHeal';
@@ -58,15 +60,143 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         '例如 business({act:"found", firmId:"老李早点铺", amountYuan:2000, quantity:2, note:"餐饮"})。',
       );
     }
+    const minCapitalCents = input.policies.enterprise?.minimumInitialCapital ?? 10_000;
+    const minCapitalYuan = centsToYuan(minCapitalCents);
+    if (amountYuan === undefined || !Number.isFinite(amountYuan) || amountYuan <= 0) {
+      return aiErr(
+        'invalid-amount',
+        `新设企业需要通过 amountYuan 提供大于 0 的注册资金（单位：元；本镇最低注册资本 ${minCapitalYuan} 元）。`,
+        `例如 business({act:"found", firmId:"${name}", amountYuan:${Math.max(1000, Math.ceil(minCapitalYuan))}, quantity:${Math.max(1, Math.round(quantity ?? 2))}${note === undefined ? '' : `, note:"${note}"`}})。`,
+      );
+    }
+    const extraPlaceRaw = str(input.args, 'place') ?? str(input.args, 'placeId');
+    const explicitPlaceMatch =
+      extraPlaceRaw === undefined ? undefined : resolvePlace(input.state, extraPlaceRaw);
+    const notePlaceMatch = note === undefined ? undefined : resolvePlace(input.state, note);
+    const targetPlaceMatch = target === undefined ? undefined : resolvePlace(input.state, target);
+    const actor = input.state.world.agents[input.actorId];
+    const actorInTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;
+    const isFreeWorkplaceAtActor = (candidateId: string | undefined): boolean => {
+      if (candidateId === undefined || actorInTransit) return false;
+      const loc = input.state.world.locations[candidateId];
+      if (loc === undefined || !loc.activityAffinities.includes('work')) return false;
+      if (actor?.locationId !== candidateId) return false;
+      return !Object.values(input.state.world.enterprises).some(
+        (e) => e.status !== 'closed' && e.placeId === candidateId,
+      );
+    };
+    const explicitPlaceId = explicitPlaceMatch?.ok === true ? explicitPlaceMatch.id : extraPlaceRaw;
+    const candidateAutoPlaceId =
+      (notePlaceMatch?.ok === true ? notePlaceMatch.id : undefined) ??
+      (targetPlaceMatch?.ok === true ? targetPlaceMatch.id : undefined) ??
+      actor?.locationId ??
+      undefined;
+    const resolvedPlaceId =
+      explicitPlaceId !== undefined
+        ? explicitPlaceId
+        : isFreeWorkplaceAtActor(candidateAutoPlaceId)
+          ? candidateAutoPlaceId
+          : undefined;
+    const placeSkippedNote =
+      explicitPlaceId === undefined && resolvedPlaceId === undefined
+        ? `当前所在 ${placeNameOf(input.state, actor?.locationId ?? undefined)} 不是空闲独立经营场地（已先行建厂、未强占共享住宅/他人店铺）；`
+        : '';
+
+    const recipes = input.policies.firmRecipes ?? [];
+    const knownTags = new Set(recipes.map((r) => r.industryTag));
+    knownTags.add('retail');
+    knownTags.add('catering');
+    knownTags.add('logistics');
+    knownTags.add('service');
+    const policyObj = rawPolicy;
+    const policyStr = typeof input.args.policy === 'string' ? input.args.policy.trim() : undefined;
+    const explicitIndustryRaw =
+      str(input.args, 'industryTag') ??
+      (policyObj !== undefined && typeof policyObj.industryTag === 'string'
+        ? policyObj.industryTag.trim()
+        : undefined) ??
+      (policyStr !== undefined && policyStr !== '' ? policyStr : undefined);
+    const matchTagFromText = (text: string | undefined): string | undefined => {
+      if (text === undefined || text === '') return undefined;
+      if (knownTags.has(text)) return text;
+      const byRecipe = recipes.find((r) => r.id === text);
+      if (byRecipe !== undefined) return byRecipe.industryTag;
+      for (const tag of knownTags) {
+        if (text.includes(tag)) return tag;
+      }
+      const byOutput = recipes.find((r) =>
+        Object.keys(r.outputs).some((out) => out === text || text.includes(out)),
+      );
+      if (byOutput !== undefined) return byOutput.industryTag;
+      if (/(豆腐|磨坊|挂面|面条|粮油|榨油|食品|糕点|馒头|包子|面粉|大米|食品加工)/u.test(text)) {
+        return knownTags.has('food-processing') ? 'food-processing' : undefined;
+      }
+      if (/(成衣|服装|纺织|裁缝|布料)/u.test(text)) {
+        return knownTags.has('textiles')
+          ? 'textiles'
+          : knownTags.has('garment')
+            ? 'garment'
+            : undefined;
+      }
+      if (/(木工|家具|木作)/u.test(text)) {
+        return knownTags.has('woodwork')
+          ? 'woodwork'
+          : knownTags.has('carpentry')
+            ? 'carpentry'
+            : undefined;
+      }
+      if (/(五金|铁匠|锻|铸)/u.test(text)) {
+        return knownTags.has('hardware')
+          ? 'hardware'
+          : knownTags.has('metalwork')
+            ? 'metalwork'
+            : undefined;
+      }
+      if (/(餐饮|面馆|饭店|食堂|酒楼|早点|小吃|茶馆)/u.test(text)) {
+        return knownTags.has('catering') ? 'catering' : undefined;
+      }
+      if (/(超市|商店|百货|杂货|零售)/u.test(text)) {
+        return knownTags.has('retail') ? 'retail' : undefined;
+      }
+      if (/(货运|运输|物流)/u.test(text)) {
+        return knownTags.has('logistics') ? 'logistics' : undefined;
+      }
+      return undefined;
+    };
+    const resolvedIndustryTag =
+      matchTagFromText(explicitIndustryRaw) ??
+      matchTagFromText(str(input.args, 'recipeId')) ??
+      matchTagFromText(note) ??
+      matchTagFromText(target) ??
+      matchTagFromText(name);
+
+    const foundRes = call('world.found_enterprise', {
+      enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
+      name,
+      occupationName: note ?? `${name}经营`,
+      initialCapital: amountYuan,
+      maxEmployees: Math.max(1, Math.round(quantity ?? 4)),
+      ...(resolvedPlaceId === undefined ? {} : { placeId: resolvedPlaceId }),
+      ...(resolvedIndustryTag === undefined ? {} : { industryTag: resolvedIndustryTag }),
+    });
+    if (!foundRes.ok && String(foundRes.error ?? '').includes('initial capital must be between')) {
+      return enrichRefusal(
+        'business',
+        foundRes.error ?? 'initial-capital-out-of-range',
+        foundRes.data,
+        {
+          nextHint: `注册资本 amountYuan 至少需 ${minCapitalYuan} 元；请调整 amountYuan 后重试 business({act:"found", firmId:"${name}", amountYuan:${Math.max(1000, Math.ceil(minCapitalYuan))}, ...})。`,
+        },
+      );
+    }
+    const industryNote =
+      resolvedIndustryTag !== undefined
+        ? `行业=${resolvedIndustryTag}`
+        : '行业待定（可直接调 business({act:"set_line", firmId:"<ID>", target:"<配方ID>"}) 绑定行业与产线）';
     return wrapResult(
       'business',
-      call('world.found_enterprise', {
-        enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
-        name,
-        occupationName: note ?? `${name}经营`,
-        initialCapital: amountYuan ?? 0,
-        maxEmployees: Math.max(1, Math.round(quantity ?? 4)),
-      }),
+      foundRes,
+      `已创办「${name}」（注册资本 ${amountYuan} 元，${industryNote}${resolvedPlaceId === undefined ? '' : `，地点=${resolvedPlaceId}`}）${placeSkippedNote}`,
     );
   }
 
@@ -155,7 +285,11 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           '先调用 query({topic:"business", scope:"mine"}) 查看企业所属行业与 availableRecipes。',
         );
       }
-      const firmRecipes = availableRecipesForFirm(input.policies, firm?.industryTag);
+      const isUntaggedStartup =
+        firm !== undefined && (firm.industryTag === undefined || firm.industryTag === '');
+      const firmRecipes = isUntaggedStartup
+        ? [...(input.policies.firmRecipes ?? [])].sort((a, b) => a.id.localeCompare(b.id, 'en'))
+        : availableRecipesForFirm(input.policies, firm?.industryTag);
       if (firmRecipes.length === 0) {
         return aiErr(
           'no-recipe-for-industry',
@@ -231,7 +365,13 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           requestId: input.requestId,
         });
       }
-      return wrapResult('business', lineRes, `已将产线设为 ${resolvedRecipe.id}`);
+      return wrapResult(
+        'business',
+        lineRes,
+        isUntaggedStartup
+          ? `已绑定行业 ${resolvedRecipe.industryTag} 并将产线设为 ${resolvedRecipe.id}`
+          : `已将产线设为 ${resolvedRecipe.id}`,
+      );
     }
     case 'post_job': {
       if (firmId === undefined) {

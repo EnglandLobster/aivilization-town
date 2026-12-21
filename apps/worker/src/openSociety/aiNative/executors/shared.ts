@@ -2,8 +2,12 @@
  * Shared types, argument parsers, entity helpers, and dispatch wrappers for AI-Native executors.
  */
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { netOpenJobSlots } from '@aivilization/enterprise';
-import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
+import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
+import {
+  commoditySatietyRecovery,
+  stateOwnedRecordOf,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
@@ -665,6 +669,28 @@ export function isSoleEnterpriseOwner(
   const shares = ent.ownershipShares;
   if (shares === undefined) return true;
   return Object.entries(shares).every(([id, pct]) => id === actorId || !(pct > 0));
+}
+
+/**
+ * Check whether an actor may contribute personal inventory directly into an enterprise's warehouse:
+ * - 100% sole private owners; OR
+ * - for state-owned public utilities (e.g. `water-works`, `power-station`), the current manager,
+ *   a delegated manager, or an active employee of that utility (strictly conserving stock transfers).
+ */
+export function canContributeEnterpriseInventory(
+  world: OpenSocietyState['world'],
+  ent: OpenSocietyState['world']['enterprises'][string],
+  actorId: string,
+): boolean {
+  if (isSoleEnterpriseOwner(ent, actorId)) return true;
+  const isStateOwned =
+    ent.ownership === 'state-owned' || stateOwnedRecordOf(world, ent.enterpriseId) !== undefined;
+  if (!isStateOwned) return false;
+  return (
+    ent.ownerAgentId === actorId ||
+    isDelegatedManager(ent, actorId) ||
+    (ent.employeeAgentIds as readonly string[]).includes(actorId)
+  );
 }
 
 /**

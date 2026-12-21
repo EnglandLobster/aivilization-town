@@ -103,6 +103,9 @@ export function applyEnterpriseProjectionEvent(
         applyEnterpriseDomainEvent(enterprise, {
           type: 'EnterpriseProductionLineSet',
           recipeId: event.payload.recipeId,
+          ...(event.payload.industryTag === undefined
+            ? {}
+            : { industryTag: event.payload.industryTag }),
           ...(event.payload.managementAuthority
             ? { authority: event.payload.managementAuthority }
             : {}),

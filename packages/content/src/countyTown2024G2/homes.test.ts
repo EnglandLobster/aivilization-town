@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { COUNTY_V2_PLACES } from './base/spatial';
+import { COUNTY_PLACES } from './base/spatial';
 import { countyG2Opening } from './definition';
 
 test('the g2 bands open every residence within its capacity', () => {
-  const capacity = new Map(COUNTY_V2_PLACES.map((place) => [place.locationId, place.capacity]));
+  const capacity = new Map(COUNTY_PLACES.map((place) => [place.locationId, place.capacity]));
   for (const n of [150, 300] as const) {
     const opening = countyG2Opening(n, 'county-town-2024-v2');
     const living = new Map<string, number>();

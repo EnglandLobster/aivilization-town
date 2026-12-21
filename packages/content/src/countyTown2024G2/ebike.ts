@@ -10,7 +10,7 @@
 import type { CommodityConfig } from '@aivilization/economy';
 import type { EbikeTerms, TownDefinition } from '@aivilization/world';
 import {
-  COUNTY_V2_WHOLESALE_PRICES,
+  COUNTY_WHOLESALE_PRICES,
   countyV2OccupationWage,
   type CountyV2EmploymentContract,
   type CountyV2Enterprise,
@@ -143,7 +143,7 @@ function inventoryValue(
 ): number {
   let total = 0;
   for (const [good, quantity] of Object.entries(inventory)) {
-    const price = overrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
+    const price = overrides?.[good] ?? COUNTY_WHOLESALE_PRICES[good];
     if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
     total += quantity * price;
   }

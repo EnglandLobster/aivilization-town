@@ -18,10 +18,10 @@ import {
 } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_WHOLESALE_PRICES } from './catalog';
+import { COUNTY_WHOLESALE_PRICES } from './catalog';
 import type { CountyV2Opening } from './types';
 
-export const COUNTY_V2_FOUNDING_TRANSCRIPT_VERSION = 'county-v2-founding-transcript-v1' as const;
+export const COUNTY_FOUNDING_TRANSCRIPT_VERSION = 'county-v2-founding-transcript-v1' as const;
 
 export type CountyV2FoundingFirm = {
   readonly enterpriseId: string;
@@ -39,7 +39,7 @@ export type CountyV2FoundingFirm = {
 };
 
 export type CountyV2FoundingTranscript = {
-  readonly version: typeof COUNTY_V2_FOUNDING_TRANSCRIPT_VERSION;
+  readonly version: typeof COUNTY_FOUNDING_TRANSCRIPT_VERSION;
   readonly definitionId: string;
   readonly firms: readonly CountyV2FoundingFirm[];
   readonly publicContracts: CountyV2Opening['employmentContracts'];
@@ -67,7 +67,7 @@ export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2Fo
     );
     const occupationName = contract?.occupationName ?? '私营业主';
     const inventoryCost = Object.entries(enterprise.inventory).reduce((sum, [good, quantity]) => {
-      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
+      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_WHOLESALE_PRICES[good];
       if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
       return sum + price * quantity;
     }, 0);
@@ -93,7 +93,7 @@ export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2Fo
     };
   });
   return deepFreeze({
-    version: COUNTY_V2_FOUNDING_TRANSCRIPT_VERSION,
+    version: COUNTY_FOUNDING_TRANSCRIPT_VERSION,
     definitionId: opening.seed,
     firms,
     publicContracts: opening.employmentContracts.filter(
@@ -157,8 +157,7 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
     for (const [commodityName, quantity] of Object.entries(firm.inventory)) {
       if (quantity <= 0) continue;
       const unitPrice =
-        opening.referencePriceOverrides?.[commodityName] ??
-        COUNTY_V2_WHOLESALE_PRICES[commodityName];
+        opening.referencePriceOverrides?.[commodityName] ?? COUNTY_WHOLESALE_PRICES[commodityName];
       if (unitPrice === undefined) throw new Error(`unknown-county-v2-good:${commodityName}`);
       const amount = quantity * unitPrice;
       const event = {
@@ -200,7 +199,7 @@ export function applyCountyV2Founding(opening: CountyV2Opening): CountyV2Foundin
   const totalInventoryValue = [...enterprises.values()].reduce((sum, enterprise) => {
     let value = 0;
     for (const [good, quantity] of Object.entries(enterprise.inventory)) {
-      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
+      const price = opening.referencePriceOverrides?.[good] ?? COUNTY_WHOLESALE_PRICES[good];
       if (price !== undefined) value += quantity * price;
     }
     return sum + value;

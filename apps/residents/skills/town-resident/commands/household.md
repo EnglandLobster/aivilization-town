@@ -69,13 +69,12 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town household agree [flags]
-Propose a signed term inside an active partnership or kin link. A cost share splits a written amount by the stated share; a payment limit bounds what one member may advance for the other; a care agreement records the care arrangement itself.
+Propose a signed term inside an active partnership or kin link. A payment limit bounds what one member may advance for the other; a care agreement records the care arrangement itself.
 --household-id <string> (required) maxLength=200 Active partnership or kin ID
---kind <cost-share|care|payment-limit> (required)
---amount <number> (optional) min=0 max=1000000 For a cost share: total of one period; for a payment limit: optional amount per period
+--kind <care|payment-limit> (required)
+--amount <number> (optional) min=0 max=1000000 For a payment limit: optional amount per period
 --due-at <integer> (optional) min=0 max=9007199254740991 First due simulation time (milliseconds)
 --interval-ms <integer> (optional) min=0 max=9007199254740991 Optional period length; absent means one period
---share <number> (optional) min=0 max=1000000 Cost share only: your fraction of the amount, from 0 to 1
 --cap <number> (optional) min=0 max=1000000 Payment limit only: the most you may advance in total
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.

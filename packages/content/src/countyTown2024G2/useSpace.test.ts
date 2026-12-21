@@ -4,7 +4,7 @@ import {
   definitionsMatchingRequirement,
   satietyRecoveryFromProfile,
 } from '@aivilization/industry';
-import { COUNTY_V2_GOOD_SPECS } from './base/catalog';
+import { COUNTY_CATALOG_GOOD_SPECS } from './base/catalog';
 import { COUNTY_G2_FISH_GOOD } from './commons';
 import { COUNTY_G2_EBIKE_GOOD } from './ebike';
 import { COUNTY_V2B_SCRAP_GOOD } from './base/w2b/definition';
@@ -18,7 +18,7 @@ import {
 
 /** One-time comparison against the legacy catalog entries (not a runtime source of truth). */
 const LEGACY_SPECS = new Map<string, { satiety?: number; consumption?: unknown; role: string }>([
-  ...COUNTY_V2_GOOD_SPECS.map(
+  ...COUNTY_CATALOG_GOOD_SPECS.map(
     (spec) =>
       [
         spec.name,

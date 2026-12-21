@@ -13,7 +13,7 @@
  */
 import type { AttributeSpaceTerms, HedonicPricing } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_GOOD_SPECS } from './catalog';
+import { COUNTY_CATALOG_GOOD_SPECS } from './catalog';
 
 type Coordinates = readonly [
   mass: number,
@@ -106,10 +106,10 @@ const COORDINATES: Readonly<Record<string, Coordinates>> = deepFreeze({
 
 const DIMENSION_IDS = DIMENSIONS.map((dimension) => dimension.id);
 
-export const COUNTY_V2_ATTRIBUTE_SPACE: AttributeSpaceTerms = deepFreeze({
+export const COUNTY_ATTRIBUTE_SPACE: AttributeSpaceTerms = deepFreeze({
   version: 'attribute-space-v1',
   dimensions: DIMENSIONS,
-  points: COUNTY_V2_GOOD_SPECS.map((spec) => {
+  points: COUNTY_CATALOG_GOOD_SPECS.map((spec) => {
     const coordinates = COORDINATES[spec.name];
     if (coordinates === undefined) throw new Error(`county-v2-point-missing:${spec.name}`);
     return {
@@ -122,7 +122,7 @@ export const COUNTY_V2_ATTRIBUTE_SPACE: AttributeSpaceTerms = deepFreeze({
   }),
 });
 
-export const COUNTY_V2_HEDONIC_PRICING: HedonicPricing = deepFreeze({
+export const COUNTY_HEDONIC_PRICING: HedonicPricing = deepFreeze({
   version: 'hedonic-pricing-v1',
   base: 10,
   terms: [
@@ -251,7 +251,7 @@ const LAW_SPECS: readonly LawSpec[] = deepFreeze([
   { lawId: 'repair-tool', output: '工具', inputs: [['修缮耗材', 1]], knobId: 'repair-setting' },
 ]);
 
-export const COUNTY_V2_COMBINATION_LAWS = deepFreeze(
+export const COUNTY_COMBINATION_LAWS = deepFreeze(
   LAW_SPECS.map((spec) => ({
     version: 'combination-law-v1' as const,
     lawId: spec.lawId,
@@ -282,7 +282,7 @@ export const COUNTY_V2_COMBINATION_LAWS = deepFreeze(
 );
 
 /** The consumer types the v3 proof uses: no point may be best for all of them (T4). */
-export const COUNTY_V2_CONSUMER_TYPES = deepFreeze([
+export const COUNTY_CONSUMER_TYPES = deepFreeze([
   {
     consumerTypeId: 'family',
     weights: { mass: 0.05, nutrition: 1.1, freshness: 0.9, quality: 1 },
@@ -293,7 +293,7 @@ export const COUNTY_V2_CONSUMER_TYPES = deepFreeze([
 ]);
 
 /** Goods another law consumes; each needs independent demand (T3). */
-export const COUNTY_V2_INDEPENDENT_DEMAND = deepFreeze([
+export const COUNTY_INDEPENDENT_DEMAND = deepFreeze([
   '面粉',
   '挂面',
   '猪肉',
@@ -308,6 +308,6 @@ export const COUNTY_V2_INDEPENDENT_DEMAND = deepFreeze([
 ]);
 
 /** Every point has positive renewal demand after a destruction shock (T10). */
-export const COUNTY_V2_RENEWAL_DEMAND: Readonly<Record<string, number>> = deepFreeze(
-  Object.fromEntries(COUNTY_V2_GOOD_SPECS.map((spec) => [spec.name, 1])),
+export const COUNTY_RENEWAL_DEMAND: Readonly<Record<string, number>> = deepFreeze(
+  Object.fromEntries(COUNTY_CATALOG_GOOD_SPECS.map((spec) => [spec.name, 1])),
 );

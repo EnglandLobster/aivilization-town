@@ -8,4 +8,3 @@ export * from './collectiveLifecycle';
 export * from './conditionModel';
 export * from './conditionEvaluation';
 export * from './deceased';
-export * from './charterAdapter';

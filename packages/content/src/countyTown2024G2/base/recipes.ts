@@ -9,8 +9,8 @@
  */
 import { portUnitPrice } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_SHELF_LIFE_MS } from './shelfLife';
-import { COUNTY_V2_PORT, countyV2PortGood } from './port';
+import { COUNTY_CATALOG_SHELF_LIFE_MS } from './shelfLife';
+import { COUNTY_PORT, countyV2PortGood } from './port';
 import type {
   CountyV2ProcessCatalog,
   CountyV2ProcessRecipe,
@@ -20,7 +20,7 @@ import type {
 const PROCESS_RECIPE_VERSION = 'production-process' as const;
 
 /** Wages the recipes are costed at, in cents per hour (the founding occupation anchors / 8 h). */
-export const COUNTY_V2_TIER_WAGES_PER_HOUR = deepFreeze({
+export const COUNTY_TIER_WAGES_PER_HOUR = deepFreeze({
   general: 1500,
   skilled: 2100,
   professional: 2700,
@@ -642,12 +642,12 @@ function scaledInputs(spec: RecipeSpec): Readonly<Record<string, number>> {
 
 function importPrice(commodity: string): number {
   const good = countyV2PortGood(commodity);
-  return portUnitPrice(COUNTY_V2_PORT, good, 'import', good.path.referencePrice);
+  return portUnitPrice(COUNTY_PORT, good, 'import', good.path.referencePrice);
 }
 
 function exportPrice(commodity: string): number {
   const good = countyV2PortGood(commodity);
-  return portUnitPrice(COUNTY_V2_PORT, good, 'export', good.path.referencePrice);
+  return portUnitPrice(COUNTY_PORT, good, 'export', good.path.referencePrice);
 }
 
 function sumCost(
@@ -705,8 +705,8 @@ function solveRecipes(): CountyV2ProcessRecipe[] {
       },
       tools: spec.tools ?? [],
       industryTag: spec.industryTag,
-      ...(spec.output !== undefined && COUNTY_V2_SHELF_LIFE_MS[spec.output] !== undefined
-        ? { shelfLifeMs: COUNTY_V2_SHELF_LIFE_MS[spec.output]! }
+      ...(spec.output !== undefined && COUNTY_CATALOG_SHELF_LIFE_MS[spec.output] !== undefined
+        ? { shelfLifeMs: COUNTY_CATALOG_SHELF_LIFE_MS[spec.output]! }
         : {}),
       ...(spec.restoresDurability === undefined
         ? {}
@@ -716,7 +716,7 @@ function solveRecipes(): CountyV2ProcessRecipe[] {
   return recipes;
 }
 
-export const COUNTY_V2_PROCESS_RECIPES: CountyV2ProcessCatalog = deepFreeze({
+export const COUNTY_PROCESS_RECIPES: CountyV2ProcessCatalog = deepFreeze({
   version: PROCESS_RECIPE_VERSION,
   recipes: solveRecipes(),
 });
@@ -724,7 +724,7 @@ export const COUNTY_V2_PROCESS_RECIPES: CountyV2ProcessCatalog = deepFreeze({
 /** The solved local cost of one unit of a good (the cheapest recipe session cost per unit). */
 export function countyV2LocalUnitCost(output: string): number | undefined {
   let best: number | undefined;
-  for (const recipe of COUNTY_V2_PROCESS_RECIPES.recipes) {
+  for (const recipe of COUNTY_PROCESS_RECIPES.recipes) {
     const quantity = recipe.outputs[output];
     if (quantity === undefined || quantity <= 0) continue;
     const inputCost = sumCost(
@@ -753,8 +753,8 @@ export function countyV2ExportPrice(commodity: string): number {
 }
 
 /** The legacy goods recipes, mirrored from the v2 process catalog for the old materials policy. */
-export const COUNTY_V2_LEGACY_RECIPES = deepFreeze(
-  COUNTY_V2_PROCESS_RECIPES.recipes
+export const COUNTY_LEGACY_RECIPES = deepFreeze(
+  COUNTY_PROCESS_RECIPES.recipes
     .filter((recipe) => Object.keys(recipe.outputs).length > 0)
     .map((recipe) => {
       const [output, quantity] = Object.entries(recipe.outputs)[0]!;

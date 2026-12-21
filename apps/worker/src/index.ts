@@ -222,7 +222,6 @@ export {
 export * from './experimentalFeatures';
 export * from './agentScheduling';
 export * from './agentCycleRunner';
-export * from './canonicalActivePlanTick';
 export * from './canonicalAgentProvider';
 export * from './canonicalDomainRuntimes';
 export * from './canonicalLocalRepair';
@@ -232,7 +231,6 @@ export * from './commandStreamConsumer';
 export * from './conflictPlanning';
 export * from './domainRuntimeRegistry';
 export * from './dailyRoutineSchedule';
-export * from './economicRuntime';
 export * from './educationOpportunityCost';
 export * from './enterprisePlanning';
 export * from './experimentValidationRunner';
@@ -300,8 +298,6 @@ export type WorkerBootContract = {
 };
 
 export * from './canonicalSocietyBarrier';
-
-export * from './canonicalWorldComposition';
 
 export * from './canonicalMemoryContinuation';
 

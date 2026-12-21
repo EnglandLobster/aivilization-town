@@ -10,13 +10,13 @@ import type { W3Terms } from '@aivilization/world';
 
 const DAY = 86_400_000;
 
-export const COUNTY_V3_CUSTODY = deepFreeze({
+export const COUNTY_CUSTODY = deepFreeze({
   version: 'court-custody-v1',
   auctionStepBps: 1_000,
   minimumListingWindowMs: 7 * DAY,
 } satisfies NonNullable<W3Terms['custody']>);
 
-export const COUNTY_V3_INSOLVENCY = deepFreeze({
+export const COUNTY_INSOLVENCY = deepFreeze({
   version: 'insolvency-procedure-v2',
   claimFilingDays: 30,
   votingDays: 14,
@@ -30,12 +30,12 @@ export const COUNTY_V3_INSOLVENCY = deepFreeze({
   acceptanceWindowDays: 30,
 } satisfies NonNullable<W3Terms['insolvency']>);
 
-export const COUNTY_V3_CLAIMS = deepFreeze({
+export const COUNTY_CLAIMS = deepFreeze({
   version: 'transferable-claims-v1',
   registerAssignments: true,
 } satisfies NonNullable<W3Terms['claims']>);
 
-export const COUNTY_V3_CONSTITUTION = deepFreeze({
+export const COUNTY_CONSTITUTION = deepFreeze({
   version: 'constitution-grammar-v1',
   minimumNoticeDays: 7,
   amendmentSupermajorityBps: 6_667,
@@ -81,7 +81,7 @@ export const COUNTY_V3_CONSTITUTION = deepFreeze({
   ],
 } satisfies NonNullable<W3Terms['constitution']>);
 
-export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
+export const COUNTY_PUBLIC_DEBT = deepFreeze({
   version: 'public-debt-v1',
   maxMultipleOfTrailingRevenue: 1.5,
   absoluteCap: 100_000_000,
@@ -104,7 +104,7 @@ export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
   },
 } satisfies NonNullable<W3Terms['publicDebt']>);
 
-export const COUNTY_V3_HIGHER_LAW = deepFreeze({
+export const COUNTY_HIGHER_LAW = deepFreeze({
   version: 'higher-law-v1',
   rules: [
     { ruleId: 'HL1', floor: 'no money printing; borrowing only under the ceiling' },
@@ -126,6 +126,6 @@ export const COUNTY_V3_HIGHER_LAW = deepFreeze({
   },
 } satisfies NonNullable<W3Terms['higherLaw']>);
 
-export const COUNTY_V3_ENTERPRISE_LEDGER = deepFreeze({
+export const COUNTY_ENTERPRISE_LEDGER = deepFreeze({
   version: 'enterprise-ledger-v1',
 } satisfies NonNullable<W3Terms['enterpriseLedger']>);

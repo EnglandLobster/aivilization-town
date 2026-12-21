@@ -13,11 +13,11 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES } from './catalog';
-import { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_OCCUPATIONS, countyV2RemittanceRule } from './society';
+import { COUNTY_RETAIL_PRICES, COUNTY_WHOLESALE_PRICES } from './catalog';
+import { COUNTY_INDUSTRY_TAGS, COUNTY_OCCUPATIONS, countyV2RemittanceRule } from './society';
 import {
-  COUNTY_V2_PLACES,
-  COUNTY_V2_RESIDENCE_LOCATIONS,
+  COUNTY_PLACES,
+  COUNTY_RESIDENCE_LOCATIONS,
   countyV2ResidenceFor,
   countyV2BlockOf,
 } from './spatial';
@@ -40,10 +40,10 @@ import type {
 
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
-export const COUNTY_V2_DEFINITION_ID = 'county-town-2024-v2';
-export const COUNTY_V2_DEFAULT_SEED = 'county-town-2024-v2';
-export const COUNTY_V2_SUPPORTED_SIZES = [150, 300] as const;
-export type CountyV2Size = (typeof COUNTY_V2_SUPPORTED_SIZES)[number];
+export const COUNTY_BASE_DEFINITION_ID = 'county-town-2024-v2';
+export const COUNTY_DEFAULT_SEED = 'county-town-2024-v2';
+export const COUNTY_SUPPORTED_SIZES = [150, 300] as const;
+export type CountyV2Size = (typeof COUNTY_SUPPORTED_SIZES)[number];
 
 const RETIREMENT_AGE_DAYS = 60 * 365;
 const BRAIN_THRESHOLD_DAYS = 6 * 365;
@@ -162,7 +162,7 @@ export type CountyV2EnterpriseTemplate = {
 };
 
 /** The opening firms' templates (a later generation's opening picks from them). */
-export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] = [
+export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] = [
   {
     id: 'farm-coop',
     name: '丰收种植合作社',
@@ -640,7 +640,7 @@ export type CountyV2PublicTemplate = {
 };
 
 /** The opening public employers' templates. */
-export const COUNTY_V2_PUBLIC_TEMPLATES: readonly CountyV2PublicTemplate[] = [
+export const COUNTY_PUBLIC_TEMPLATES: readonly CountyV2PublicTemplate[] = [
   {
     id: 'public-school',
     name: '镇中心小学',
@@ -698,7 +698,7 @@ export const COUNTY_V2_PUBLIC_TEMPLATES: readonly CountyV2PublicTemplate[] = [
 ];
 
 function assertSize(n: number): asserts n is CountyV2Size {
-  if (!(COUNTY_V2_SUPPORTED_SIZES as readonly number[]).includes(n))
+  if (!(COUNTY_SUPPORTED_SIZES as readonly number[]).includes(n))
     throw new Error(`unsupported-county-v2-size:${String(n)}`);
 }
 
@@ -738,7 +738,7 @@ function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
 
 export function countyV2OccupationWage(name: string | null): number {
   if (name === null) return 0;
-  const occupation = COUNTY_V2_OCCUPATIONS.occupations.find((entry) => entry.name === name);
+  const occupation = COUNTY_OCCUPATIONS.occupations.find((entry) => entry.name === name);
   if (occupation === undefined) throw new Error(`unknown-county-v2-occupation:${name}`);
   return occupation.baseWage;
 }
@@ -749,7 +749,7 @@ export function countyV2InventoryValue(
 ): number {
   let total = 0;
   for (const [good, quantity] of Object.entries(inventory)) {
-    const price = referencePriceOverrides?.[good] ?? COUNTY_V2_WHOLESALE_PRICES[good];
+    const price = referencePriceOverrides?.[good] ?? COUNTY_WHOLESALE_PRICES[good];
     if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
     total += quantity * price;
   }
@@ -947,7 +947,7 @@ function chosenPregnancy(
 }
 
 function visitorSchedule(n: CountyV2Size, seed: string): CountyV2Visitor[] {
-  const rng = createSeededRandom(`${COUNTY_V2_DEFINITION_ID}:${seed}:${n}:visitors`);
+  const rng = createSeededRandom(`${COUNTY_BASE_DEFINITION_ID}:${seed}:${n}:visitors`);
   const count = n === 150 ? 14 : 24;
   const visitors: CountyV2Visitor[] = [];
   for (let index = 0; index < count; index += 1) {
@@ -983,19 +983,19 @@ export function countyV2OpeningOfDefinition(
 ): CountyV2Opening | undefined {
   // `county-town-2024-v2b` is the same opening with the W2b clauses mounted (and its control arm
   // without the contact book): read its size and seed exactly as the v2 id's.
-  const v2b = `${COUNTY_V2_DEFINITION_ID}b`;
+  const v2b = `${COUNTY_BASE_DEFINITION_ID}b`;
   const id =
     definition.id === v2b || definition.id.startsWith(`${v2b}:`)
-      ? `${COUNTY_V2_DEFINITION_ID}${definition.id.slice(v2b.length).replace(/:no-contact-book$/u, '')}`
+      ? `${COUNTY_BASE_DEFINITION_ID}${definition.id.slice(v2b.length).replace(/:no-contact-book$/u, '')}`
       : definition.id;
-  if (id !== COUNTY_V2_DEFINITION_ID && !id.startsWith(`${COUNTY_V2_DEFINITION_ID}:n`))
+  if (id !== COUNTY_BASE_DEFINITION_ID && !id.startsWith(`${COUNTY_BASE_DEFINITION_ID}:n`))
     return undefined;
   const population = definition.founding.population;
   if (population.kind !== 'explicit')
     throw new Error('county-v2-definition-population-not-explicit');
   const n = population.residents.length;
-  let seed = COUNTY_V2_DEFAULT_SEED;
-  if (id !== COUNTY_V2_DEFINITION_ID) {
+  let seed = COUNTY_DEFAULT_SEED;
+  if (id !== COUNTY_BASE_DEFINITION_ID) {
     const match = /^county-town-2024-v2:n(\d+):(.+)$/u.exec(id);
     if (match === null || Number(match[1]) !== n || match[2] === undefined)
       throw new Error(`county-v2-definition-mismatch:${definition.id}`);
@@ -1033,7 +1033,7 @@ export type CountyV2Homes = 'round-robin' | 'within-capacity';
 /** Each household in its turn's residence, or the next one in turn with room for all of it. */
 function homesWithinCapacity(households: readonly HouseholdDraft[]): Map<string, string> {
   const capacity = new Map(
-    COUNTY_V2_PLACES.filter((place) => place.type === '住宅').map((place) => [
+    COUNTY_PLACES.filter((place) => place.type === '住宅').map((place) => [
       place.locationId,
       place.capacity,
     ]),
@@ -1042,7 +1042,7 @@ function homesWithinCapacity(households: readonly HouseholdDraft[]): Map<string,
   const homes = new Map<string, string>();
   households.forEach((household, index) => {
     const size = household.memberIds.length;
-    for (let step = 0; step < COUNTY_V2_RESIDENCE_LOCATIONS.length; step += 1) {
+    for (let step = 0; step < COUNTY_RESIDENCE_LOCATIONS.length; step += 1) {
       const home = countyV2ResidenceFor(index + step);
       const used = occupied.get(home) ?? 0;
       if (used + size > (capacity.get(home) ?? 0)) continue;
@@ -1057,14 +1057,14 @@ function homesWithinCapacity(households: readonly HouseholdDraft[]): Map<string,
 
 export function countyTownV2Opening(
   n: CountyV2Size,
-  seed: string = COUNTY_V2_DEFAULT_SEED,
+  seed: string = COUNTY_DEFAULT_SEED,
   staffing: CountyV2Staffing = 'county-sample',
   homes: CountyV2Homes = 'round-robin',
   ageTable: CountyV2AgeTable = 'original',
 ): CountyV2Opening {
   assertSize(n);
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
-  const rng = createSeededRandom(`${COUNTY_V2_DEFINITION_ID}:${seed}:${n}`);
+  const rng = createSeededRandom(`${COUNTY_BASE_DEFINITION_ID}:${seed}:${n}`);
   const people = planPeople(n, rng, ageTable === 'g2-adjusted' ? AGE_BUCKETS_G2 : AGE_BUCKETS);
   const householdDrafts = planHouseholds(people);
   const byId = new Map(people.map((person) => [person.id, person]));
@@ -1093,7 +1093,7 @@ export function countyTownV2Opening(
   // Owners: a deterministic stride so the same seed always gives the same proprietors.
   const owners: { template: CountyV2EnterpriseTemplate; ownerId: string }[] = [];
   let cursor = 0;
-  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
+  for (const template of COUNTY_ENTERPRISE_TEMPLATES) {
     const owner = eligible[cursor % eligible.length]!;
     cursor += 3;
     owners.push({ template, ownerId: owner.id });
@@ -1106,11 +1106,11 @@ export function countyTownV2Opening(
   const employeesByTemplate = new Map<string, string[]>();
   const privateEmployeeIds: string[] = [];
   const ownerOfTemplate = new Map(owners.map((owner) => [owner.template.id, owner.ownerId]));
-  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) employeesByTemplate.set(template.id, []);
+  for (const template of COUNTY_ENTERPRISE_TEMPLATES) employeesByTemplate.set(template.id, []);
   const employeePool = eligible.filter((person) => !ownerIds.has(person.id));
   const assignedEmployees = new Set<string>();
   let poolCursor = 0;
-  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
+  for (const template of COUNTY_ENTERPRISE_TEMPLATES) {
     const slots =
       staffing === 'owners-only'
         ? // A partnership is founded with its partner working in it (the opening's own fact).
@@ -1136,7 +1136,7 @@ export function countyTownV2Opening(
   // Public posts: 10% of the population, scaled by N, filled from the remaining adults.
   const publicTarget = Math.round(n * 0.1);
   const publicEmployeeIds: string[] = [];
-  const templatePosts = COUNTY_V2_PUBLIC_TEMPLATES.flatMap((employer) =>
+  const templatePosts = COUNTY_PUBLIC_TEMPLATES.flatMap((employer) =>
     employer.posts.flatMap((post) =>
       Array.from({ length: Math.max(1, Math.round(post.count * scale)) }, () => ({
         employer,
@@ -1153,7 +1153,7 @@ export function countyTownV2Opening(
   const publicPlan: { employer: CountyV2PublicTemplate; occupationName: string }[] = [];
   while (publicPlan.length < publicTarget) {
     let added = false;
-    for (const employer of COUNTY_V2_PUBLIC_TEMPLATES) {
+    for (const employer of COUNTY_PUBLIC_TEMPLATES) {
       if (publicPlan.length >= publicTarget) break;
       const next = queues.get(employer.id)?.shift();
       if (next !== undefined) {
@@ -1164,10 +1164,10 @@ export function countyTownV2Opening(
     if (!added) break;
   }
   const publicTemplateById = new Map(
-    COUNTY_V2_PUBLIC_TEMPLATES.map((employer) => [employer.id, employer]),
+    COUNTY_PUBLIC_TEMPLATES.map((employer) => [employer.id, employer]),
   );
   const publicEmployeeLists = new Map<string, string[]>(
-    COUNTY_V2_PUBLIC_TEMPLATES.filter((employer) =>
+    COUNTY_PUBLIC_TEMPLATES.filter((employer) =>
       publicPlan.some((entry) => entry.employer.id === employer.id),
     ).map((employer) => [employer.id, []]),
   );
@@ -1213,7 +1213,7 @@ export function countyTownV2Opening(
   const residents: CountyV2Resident[] = people.map((person) => {
     const household = householdOf.get(person.id)!;
     const owner = owners.find((entry) => entry.ownerId === person.id);
-    const privateEmployer = COUNTY_V2_ENTERPRISE_TEMPLATES.find((template) =>
+    const privateEmployer = COUNTY_ENTERPRISE_TEMPLATES.find((template) =>
       employeesByTemplate.get(template.id)!.includes(person.id),
     );
     const publicPost = publicEmployee.get(person.id);
@@ -1284,7 +1284,7 @@ export function countyTownV2Opening(
   });
 
   // Enterprises with their employment, cash and inventory.
-  const enterprises: CountyV2Enterprise[] = COUNTY_V2_ENTERPRISE_TEMPLATES.map((template) => {
+  const enterprises: CountyV2Enterprise[] = COUNTY_ENTERPRISE_TEMPLATES.map((template) => {
     const ownerId = ownerOfTemplate.get(template.id)!;
     return {
       id: template.id,
@@ -1311,7 +1311,7 @@ export function countyTownV2Opening(
 
   const contracts: CountyV2EmploymentContract[] = [];
   for (const enterprise of enterprises) {
-    const template = COUNTY_V2_ENTERPRISE_TEMPLATES.find((entry) => entry.id === enterprise.id)!;
+    const template = COUNTY_ENTERPRISE_TEMPLATES.find((entry) => entry.id === enterprise.id)!;
     const add = (employeeId: string, occupationName: string) => {
       contracts.push({
         contractId: `ctv2-c-${enterprise.id}-${employeeId}`,
@@ -1706,4 +1706,4 @@ export function countyV2RemittanceRules(
   return rules;
 }
 
-export { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES };
+export { COUNTY_INDUSTRY_TAGS, COUNTY_RETAIL_PRICES, COUNTY_WHOLESALE_PRICES };

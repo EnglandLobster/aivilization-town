@@ -27,7 +27,7 @@ export const ablationBenchCommand: OperatorCommand = {
   help: [
     '  ablation-bench --root ARCHIVE_COPY --actor ID --at-ms SIM_TIME',
     '          --condition price|memory|relationship [--commodity NAME] [--shock-ratio R]',
-    '          [--prompt-policy continuing-v1|dossier-v1] [--run-config FILE]',
+    '          [--run-config FILE]',
     '          [--experience TEXT] [--related-actor ID] [--relation kin|employment]',
     '          [--repeats N] [--ablation-seed S] [--memory memory-continuity-v1|resident-memory-v2]',
     '          [--model-backend stub|heuristic|real] [--brain-steps STEPS] [--timeout MS]',
@@ -129,7 +129,6 @@ export const ablationBenchCommand: OperatorCommand = {
       seed,
       model,
       ...(values.memory === undefined ? {} : { memory }),
-      ...(values['prompt-policy'] && { promptPolicy: values['prompt-policy'] }),
       ...(values['run-config'] && { runConfig: values['run-config'] }),
       timeoutMs,
       ...(values['keep-work'] === true ? { keepWork: true } : {}),

@@ -15,11 +15,7 @@
  * purchases − the hands' wages (26 working days, 8 hours; the owner draws no wage). Content data
  * only, no behaviour.
  */
-import {
-  buildCountyV2Plan,
-  COUNTY_V2_RETAIL_GOODS,
-  type CountyV2Opening,
-} from './base';
+import { buildCountyV2Plan, COUNTY_RETAIL_GOODS, type CountyV2Opening } from './base';
 import { portUnitPrice } from '@aivilization/economy';
 import type { PassersByTerms, TownDefinition } from '@aivilization/world';
 import { g2ValueLevelPrice } from './valueLevel';
@@ -57,7 +53,7 @@ export function calibratedLandRent(month: Pick<FirmMonth, 'grossMargin' | 'rent'
 }
 const price = (good: string) => g2ValueLevelPrice(good);
 const retailOf = (good: string) =>
-  COUNTY_V2_RETAIL_GOODS.has(good) ? Math.round(price(good) * 1.2) : price(good);
+  COUNTY_RETAIL_GOODS.has(good) ? Math.round(price(good) * 1.2) : price(good);
 
 export function fishbowlFirmMonths(
   definition: TownDefinition,
@@ -89,7 +85,7 @@ export function fishbowlFirmMonths(
       }
     else
       for (const [good, quantity] of Object.entries(plan.householdDemand)) {
-        if (!COUNTY_V2_RETAIL_GOODS.has(good)) continue;
+        if (!COUNTY_RETAIL_GOODS.has(good)) continue;
         sales += quantity * share * retailOf(good);
         purchases += quantity * share * price(good);
       }

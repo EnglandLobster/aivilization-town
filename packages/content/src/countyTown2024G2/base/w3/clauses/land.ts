@@ -21,7 +21,7 @@ import type { W3Terms } from '@aivilization/world';
 const DAY = 86_400_000;
 const YEAR = 365 * DAY;
 
-export const COUNTY_V3_PERMITS = deepFreeze({
+export const COUNTY_PERMITS = deepFreeze({
   version: 'development-permit-v1',
   defaultUse: 'mixed-use',
   industrialDistrictId: 'district-east-industrial-logistics',
@@ -35,7 +35,7 @@ export const COUNTY_V3_PERMITS = deepFreeze({
   defaultFloorAreaSqm: 100,
 } satisfies NonNullable<W3Terms['permits']>);
 
-export const COUNTY_V3_LAND_GRANT = deepFreeze({
+export const COUNTY_LAND_GRANT = deepFreeze({
   version: 'land-grant-v1',
   methods: ['judicial-auction', 'listed-floor-price', 'negotiated-lease', 'homestead-allocation'],
   landFundAccountId: 'land-fund',
@@ -76,13 +76,13 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
   listingWindowMs: 7 * DAY,
 } satisfies NonNullable<W3Terms['landGrant']>);
 
-export const COUNTY_V3_PROPERTY = deepFreeze({
+export const COUNTY_PROPERTY = deepFreeze({
   version: 'property-transfer-v1',
   registrationFee: 2000,
   transferFeeBps: 200,
 } satisfies NonNullable<W3Terms['property']>);
 
-export const COUNTY_V3_CONSTRUCTION_LEDGER = deepFreeze({
+export const COUNTY_CONSTRUCTION_LEDGER = deepFreeze({
   version: 'built-stock-process-v1',
   maximumWasteBps: 500,
 } satisfies NonNullable<W3Terms['constructionLedger']>);

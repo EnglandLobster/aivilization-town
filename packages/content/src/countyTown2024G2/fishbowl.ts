@@ -21,8 +21,8 @@ import { withG2ValueLevelOpening } from './valueLevel';
 import { withG2EbikeOpening } from './ebike';
 import { g2HomeCapacity } from './opening';
 import {
-  COUNTY_V2_ENTERPRISE_TEMPLATES,
-  COUNTY_V2_PUBLIC_TEMPLATES,
+  COUNTY_ENTERPRISE_TEMPLATES,
+  COUNTY_PUBLIC_TEMPLATES,
   countyV2BlockOf,
   countyV2InventoryValue,
   countyV2OccupationWage,
@@ -287,12 +287,12 @@ function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
 }
 
 const template = (id: string) => {
-  const found = COUNTY_V2_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
+  const found = COUNTY_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
   if (found === undefined) throw new Error(`fishbowl-unknown-firm:${id}`);
   return found;
 };
 const publicTemplate = (id: string) => {
-  const found = COUNTY_V2_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
+  const found = COUNTY_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
   if (found === undefined) throw new Error(`fishbowl-unknown-public-employer:${id}`);
   return found;
 };

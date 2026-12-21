@@ -20,7 +20,7 @@
  * period cost of the lease, never a recipe input.
  */
 import type { TownDefinition } from '@aivilization/world';
-import { COUNTY_V2_WHOLESALE_PRICES, type CountyV2Opening } from './base';
+import { COUNTY_WHOLESALE_PRICES, type CountyV2Opening } from './base';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_G2_EBIKE_GOOD_NAME, COUNTY_G2_EBIKE_WHOLESALE_PRICE } from './ebike';
 
@@ -50,7 +50,7 @@ export const G2_VALUE_LEVEL_PRICE_OVERRIDES: Readonly<Record<string, number>> = 
 
 /** Reference price (cents per display unit) of one generation-2 good. */
 export function g2ValueLevelPrice(good: string): number {
-  return G2_VALUE_LEVEL_PRICE_OVERRIDES[good] ?? COUNTY_V2_WHOLESALE_PRICES[good] ?? 0;
+  return G2_VALUE_LEVEL_PRICE_OVERRIDES[good] ?? COUNTY_WHOLESALE_PRICES[good] ?? 0;
 }
 
 /** Value-level recipe inputs per session: material, energy, freight and packaging only. */

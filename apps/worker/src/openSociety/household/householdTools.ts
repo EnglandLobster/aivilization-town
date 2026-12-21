@@ -101,7 +101,7 @@ export function householdProposeRefusal(
  */
 
 const KIND = ['partner', 'kin'] as const;
-const AGREEMENT_KIND = ['cost-share', 'care', 'payment-limit'] as const;
+const AGREEMENT_KIND = ['care', 'payment-limit'] as const;
 
 export const HOUSEHOLD_TOOLS_V1: readonly OpenToolDefinition[] = [
   tool(
@@ -161,17 +161,14 @@ export const HOUSEHOLD_TOOLS_V1: readonly OpenToolDefinition[] = [
   ),
   tool(
     'household.agree',
-    'Propose a signed term inside an active partnership or kin link. A cost share splits a written amount by the stated share; a payment limit bounds what one member may advance for the other; a care agreement records the care arrangement itself.',
+    'Propose a signed term inside an active partnership or kin link. A payment limit bounds what one member may advance for the other; a care agreement records the care arrangement itself.',
     true,
     {
       householdId: text('Active partnership or kin ID', 200),
       kind: choice(AGREEMENT_KIND),
-      amount: number(
-        'For a cost share: total of one period; for a payment limit: optional amount per period',
-      ),
+      amount: number('For a payment limit: optional amount per period'),
       dueAt: integer('First due simulation time (milliseconds)'),
       intervalMs: integer('Optional period length; absent means one period'),
-      share: number('Cost share only: your fraction of the amount, from 0 to 1'),
       cap: number('Payment limit only: the most you may advance in total'),
     },
     ['householdId', 'kind'],
@@ -569,7 +566,7 @@ export function executeHouseholdTool(
 
   if (name === 'household.agree') {
     const householdId = stringArg(args, 'householdId');
-    const kind = stringArg(args, 'kind') as HouseholdAgreementKind;
+    const kind = stringArg(args, 'kind') as Exclude<HouseholdAgreementKind, 'cost-share'>;
     if (!AGREEMENT_KIND.includes(kind)) throw new ToolRefusal('invalid-household-agreement-kind');
     const members = membersOfHousehold(registry, householdId);
     const household = registry.partnerships[householdId] ?? registry.kin[householdId];
@@ -579,9 +576,7 @@ export function executeHouseholdTool(
     if (members.length !== 2) throw new ToolRefusal('household-agreement-two-members-required');
     const other = members.find((id) => id !== actorId)!;
     const terms: Record<string, number> = {};
-    if (kind === 'cost-share') {
-      throw new ToolRefusal('household-cost-share-retired');
-    } else if (kind === 'payment-limit') {
+    if (kind === 'payment-limit') {
       const cap = numberArg(args, 'cap');
       terms.cap = cap;
       terms.capCents = centsOrRefuse(cap, 'household-payment-limit-cap-not-cents');

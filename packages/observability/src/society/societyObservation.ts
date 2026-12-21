@@ -65,11 +65,8 @@ export const SOCIETY_QUOTE_ATTRIBUTION = 'resident-original-words' as const;
 
 export type SocietyObservationVersionInfo = {
   readonly contract: SocietyObservationVersion;
-  /** Which fact contract fed this document; v2 documents still carry every v1 fact unchanged. */
-  readonly facts:
-    | typeof OBSERVATION_FACTS_VERSION
-    | 'observation-facts-v2'
-    | 'observation-facts-v3';
+  /** Which fact contract fed this document. */
+  readonly facts: typeof OBSERVATION_FACTS_VERSION;
   readonly schema: 1;
 };
 
@@ -520,13 +517,9 @@ function version(value: unknown): SocietyObservationVersionInfo {
       `invalid-contract:society-observation.version.contract:expected-${SOCIETY_OBSERVATION_VERSION}`,
     );
   const facts = expectString(record, 'facts', 'society-observation.version');
-  if (
-    facts !== OBSERVATION_FACTS_VERSION &&
-    facts !== 'observation-facts-v2' &&
-    facts !== 'observation-facts-v3'
-  )
+  if (facts !== OBSERVATION_FACTS_VERSION)
     throw new Error(
-      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}-observation-facts-v2-or-observation-facts-v3`,
+      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}`,
     );
   expectNumber(record, 'schema', 'society-observation.version', { integer: true, minimum: 1 });
   return checked<SocietyObservationVersionInfo>(record);

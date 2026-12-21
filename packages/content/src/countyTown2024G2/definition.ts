@@ -23,7 +23,7 @@ import type {
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import {
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
   countyTownV2Opening,
   type CountyV2AgeTable,
   type CountyV2Opening,
@@ -90,7 +90,7 @@ export const isCountyG2Size = (value: unknown): value is CountyG2Size =>
 /** The fishbowl's default seed; the 150/300 bands keep the county default. */
 export const COUNTY_G2_FISHBOWL_DEFAULT_SEED = 's0';
 const defaultSeed = (n: CountyG2Size) =>
-  n === FISHBOWL_SIZE ? COUNTY_G2_FISHBOWL_DEFAULT_SEED : COUNTY_V2_DEFAULT_SEED;
+  n === FISHBOWL_SIZE ? COUNTY_G2_FISHBOWL_DEFAULT_SEED : COUNTY_DEFAULT_SEED;
 
 /** The track ④ clauses every g2 town carries beside `GEN2_CLAUSES`. */
 const SUBSTRATE_CLAUSES = {
@@ -1034,7 +1034,7 @@ export function countyTownG2DefinitionForOpening(
 /** The canonical slice: N=150, default seed. */
 export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition = countyTownG2DefinitionFor(
   COUNTY_G2_CANONICAL_SIZE,
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
 );
 
 /** The opening a g2 definition was founded on (any other definition: undefined). */

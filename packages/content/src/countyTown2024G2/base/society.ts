@@ -15,13 +15,13 @@ import { deepFreeze } from '../../deepFreeze';
 const source = 'county-town-2024-v2 calibration (2024 county wage, tax and public-budget data)';
 
 /** Daily wage anchors by tier; public and private posts of a tier share the same anchor. */
-export const COUNTY_V2_DAILY_WAGE_ANCHORS = deepFreeze({
+export const COUNTY_DAILY_WAGE_ANCHORS = deepFreeze({
   general: 12_000,
   skilled: 16_800,
   professional: 21_600,
 } as const);
 
-export const COUNTY_V2_OCCUPATIONS: OccupationCatalog = deepFreeze({
+export const COUNTY_OCCUPATIONS: OccupationCatalog = deepFreeze({
   occupations: [
     {
       name: '农民',
@@ -307,7 +307,7 @@ export const COUNTY_V2_OCCUPATIONS: OccupationCatalog = deepFreeze({
 });
 
 /** Industry tags shared by recipes, skill qualifications and the sector tax. */
-export const COUNTY_V2_INDUSTRY_TAGS: readonly string[] = deepFreeze([
+export const COUNTY_INDUSTRY_TAGS: readonly string[] = deepFreeze([
   'agriculture',
   'food-processing',
   'catering',
@@ -329,7 +329,7 @@ export const COUNTY_V2_INDUSTRY_TAGS: readonly string[] = deepFreeze([
 ]);
 
 /** The unified classification tax/subsidy schedule; public services, health and education collect nothing. */
-export const COUNTY_V2_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
+export const COUNTY_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
   version: 'sector-tax',
   items: [
     { industryTag: 'agriculture', rate: 0.01, threshold: 800_000 },
@@ -354,7 +354,7 @@ export const COUNTY_V2_SECTOR_TAX: SectorTaxSchedule = deepFreeze({
 });
 
 /** The superior grant: a per-office appropriation plus a per-capita transfer, monthly. */
-export const COUNTY_V2_SUPERIOR_GRANT = deepFreeze({
+export const COUNTY_SUPERIOR_GRANT = deepFreeze({
   ruleId: 'superior-grant-monthly',
   kind: 'superior-grant' as const,
   cadence: 'monthly' as const,
@@ -385,8 +385,8 @@ export function countyV2RemittanceRule(
   };
 }
 
-export const COUNTY_V2_BASE_TRANSFERS: DefinitionTransferSchedule = deepFreeze({
+export const COUNTY_BASE_TRANSFERS: DefinitionTransferSchedule = deepFreeze({
   version: 'definition-transfers-v1',
   currency: 'CNY',
-  rules: [COUNTY_V2_SUPERIOR_GRANT],
+  rules: [COUNTY_SUPERIOR_GRANT],
 });

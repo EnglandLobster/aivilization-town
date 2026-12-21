@@ -233,7 +233,6 @@ describe('archive replay and fork-at', () => {
       archiveRoot: root,
       samples: 1,
       seed: 'seed-old-fold',
-      promptPolicy: 'dossier-v1',
       model: { kind: 'stub' },
     });
     const wake = result.samples[0]!;

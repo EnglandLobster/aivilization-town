@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { TOWN_ROAD_NETWORK_VERSION } from '@aivilization/world';
 import { countyG2Opening, countyTownG2DefinitionFor } from './definition';
 import { COUNTY_G2_MAP_ID, exportCountyG2Map, rentBandOfPlace } from './map';
-import { COUNTY_V2_PLACES } from './base/spatial';
+import { COUNTY_PLACES } from './base/spatial';
 
 function walkingGraph(
   links: readonly { from: string; to: string; travelDurationSeconds: number }[],
@@ -72,7 +72,7 @@ describe('generation-2 county street map', () => {
       for (const name of ['车站街', '主街', '集市广场', '河沿', '老巷', '新街', '北坡', '农田'])
         expect(blocks.has(name), name).toBe(true);
       const places = new Set(spatial.places.map((place) => place.locationId));
-      for (const old of COUNTY_V2_PLACES)
+      for (const old of COUNTY_PLACES)
         expect(places.has(old.locationId), old.locationId).toBe(true);
       for (const added of ['county-woodlot', 'county-fishpond'])
         expect(places.has(added), added).toBe(true);

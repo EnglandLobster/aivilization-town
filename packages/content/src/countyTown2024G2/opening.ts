@@ -29,8 +29,8 @@ import { createSeededRandom } from '@aivilization/sim-core';
 import { deepFreeze } from '../deepFreeze';
 import { g2OpeningTenantHouseholds } from './tenure';
 import {
-  COUNTY_V2_ENTERPRISE_TEMPLATES,
-  COUNTY_V2_RESIDENCE_LOCATIONS,
+  COUNTY_ENTERPRISE_TEMPLATES,
+  COUNTY_RESIDENCE_LOCATIONS,
   countyV2BlockOf,
   countyV2OccupationWage,
   type CountyV2EmploymentContract,
@@ -96,7 +96,7 @@ export function g2HomeCapacity(n: number): number {
 export function packG2Homes(
   households: readonly CountyV2Household[],
   capacities: ReadonlyMap<string, number>,
-  homeOrder: readonly string[] = COUNTY_V2_RESIDENCE_LOCATIONS,
+  homeOrder: readonly string[] = COUNTY_RESIDENCE_LOCATIONS,
 ): Map<string, string> {
   const occupied = new Map<string, number>();
   const assignment = new Map<string, string>();
@@ -209,7 +209,7 @@ export function applyG2OpeningTierCash(opening: CountyV2Opening, seed: string): 
 export function withG2OpeningTune(opening: CountyV2Opening, seed: string): CountyV2Opening {
   const scale = opening.n / 150;
   const rng = createSeededRandom(`${seed}:g2-opening-tune:${opening.n}`);
-  const templateOf = new Map(COUNTY_V2_ENTERPRISE_TEMPLATES.map((entry) => [entry.id, entry]));
+  const templateOf = new Map(COUNTY_ENTERPRISE_TEMPLATES.map((entry) => [entry.id, entry]));
 
   // Adults the opening leaves without work, in a seeded order so no id order carries the jobs.
   const pool = shuffled(
@@ -303,7 +303,7 @@ export function withG2OpeningTune(opening: CountyV2Opening, seed: string): Count
 
   // Homes packed within each residence's opening capacity; every home keeps a bed or two free.
   const capacities = new Map(
-    COUNTY_V2_RESIDENCE_LOCATIONS.map((home) => [home, g2HomeCapacity(opening.n)]),
+    COUNTY_RESIDENCE_LOCATIONS.map((home) => [home, g2HomeCapacity(opening.n)]),
   );
   const homeOfHousehold = packG2Homes(opening.households, capacities);
   const households: CountyV2Household[] = opening.households.map((household) => ({

@@ -6,21 +6,17 @@
 import type { W2Terms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import {
-  COUNTY_V2_ATTRIBUTE_SPACE,
-  COUNTY_V2_COMBINATION_LAWS,
-  COUNTY_V2_HEDONIC_PRICING,
+  COUNTY_ATTRIBUTE_SPACE,
+  COUNTY_COMBINATION_LAWS,
+  COUNTY_HEDONIC_PRICING,
 } from './attributes';
 import {
-  COUNTY_V2_BUILT_STOCK,
-  COUNTY_V2_ENVIRONMENT_FIELD,
-  COUNTY_V2_UTILITY,
-  COUNTY_V2_WASTE,
+  COUNTY_BUILT_STOCK,
+  COUNTY_ENVIRONMENT_FIELD,
+  COUNTY_UTILITY,
+  COUNTY_WASTE,
 } from './premises';
-import {
-  COUNTY_V2_DAILY_WAGE_ANCHORS,
-  COUNTY_V2_OCCUPATIONS,
-  COUNTY_V2_SECTOR_TAX,
-} from './society';
+import { COUNTY_DAILY_WAGE_ANCHORS, COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX } from './society';
 import type { CountyV2Opening } from './types';
 
 function firstAdult(opening: CountyV2Opening, predicate?: (id: string) => boolean): string {
@@ -156,9 +152,9 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     brainProfile: 'light' as const,
   }));
 
-  const connections = [...COUNTY_V2_UTILITY.connections, ...opening.utilityConnections];
+  const connections = [...COUNTY_UTILITY.connections, ...opening.utilityConnections];
   const meters = [
-    ...COUNTY_V2_UTILITY.meters,
+    ...COUNTY_UTILITY.meters,
     ...opening.utilityConnections
       .filter((connection) => connection.mode === 'metered' && connection.meterId !== undefined)
       .map((connection) => ({
@@ -169,24 +165,24 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
       })),
   ];
   const utilityNetwork = {
-    ...COUNTY_V2_UTILITY,
+    ...COUNTY_UTILITY,
     connections,
     meters,
   };
 
   return deepFreeze({
-    attributeSpace: COUNTY_V2_ATTRIBUTE_SPACE,
-    hedonicPricing: COUNTY_V2_HEDONIC_PRICING,
-    combinationLaws: COUNTY_V2_COMBINATION_LAWS,
+    attributeSpace: COUNTY_ATTRIBUTE_SPACE,
+    hedonicPricing: COUNTY_HEDONIC_PRICING,
+    combinationLaws: COUNTY_COMBINATION_LAWS,
     charter,
-    builtStock: COUNTY_V2_BUILT_STOCK,
+    builtStock: COUNTY_BUILT_STOCK,
     lifeCourse,
     partnership,
     visitors,
     utilityNetwork,
-    environmentField: COUNTY_V2_ENVIRONMENT_FIELD,
-    wasteStock: COUNTY_V2_WASTE,
-    sectorTax: COUNTY_V2_SECTOR_TAX,
+    environmentField: COUNTY_ENVIRONMENT_FIELD,
+    wasteStock: COUNTY_WASTE,
+    sectorTax: COUNTY_SECTOR_TAX,
     interruptFilter: {
       version: 'interrupt-filter-v1' as const,
       residentId: filteredResidentId,
@@ -204,4 +200,4 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
   });
 }
 
-export { COUNTY_V2_DAILY_WAGE_ANCHORS, COUNTY_V2_OCCUPATIONS };
+export { COUNTY_DAILY_WAGE_ANCHORS, COUNTY_OCCUPATIONS };

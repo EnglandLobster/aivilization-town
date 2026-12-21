@@ -29,35 +29,6 @@ const SKIP_RAW_META_KEYS = new Set([
 
 const RAW_MS_TIME_KEY_RE = /(?:At|Time|Timestamp|Until|Expires)$/u;
 
-/**
- * Unwrap the Worker's single-layer `OpenToolResult` envelope into
- * `{ ok, data, effects, errorObj }`.
- */
-export function unwrapWorkerEnvelope(raw: Record<string, unknown>): {
-  readonly ok: boolean;
-  readonly data: unknown;
-  readonly effects: readonly string[];
-  readonly errorObj: Record<string, unknown> | undefined;
-} {
-  if (raw.ok !== true) {
-    return {
-      ok: false,
-      data: raw.data,
-      effects: [],
-      errorObj: raw,
-    };
-  }
-
-  return {
-    ok: true,
-    data: raw.data !== undefined ? raw.data : raw,
-    effects: Array.isArray(raw.effects)
-      ? raw.effects.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-      : [],
-    errorObj: undefined,
-  };
-}
-
 function formatCellValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -368,23 +339,26 @@ export function formatWorkerReceipt(
   raw: Record<string, unknown>,
   v2Args: Readonly<Record<string, unknown>> = {},
 ): { readonly ok: boolean; readonly content: string } {
-  const unwrapped = unwrapWorkerEnvelope(raw);
-  if (!unwrapped.ok || unwrapped.errorObj !== undefined) {
+  if (raw.ok !== true) {
     return {
       ok: false,
-      content: formatErrorReceipt(unwrapped.errorObj ?? { error: 'error', message: '操作失败' }),
+      content: formatErrorReceipt(raw),
     };
   }
+  const data = raw.data !== undefined ? raw.data : raw;
+  const effects = Array.isArray(raw.effects)
+    ? raw.effects.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+    : [];
   if (toolName === 'query_table') {
     const topic = NON_EMPTY_STR(v2Args.topic) ?? 'query';
     return {
       ok: true,
-      content: formatQueryTable(unwrapped.data, topic, v2Args),
+      content: formatQueryTable(data, topic, v2Args),
     };
   }
   return {
     ok: true,
-    content: formatMutationReceipt(toolName, unwrapped.data, unwrapped.effects),
+    content: formatMutationReceipt(toolName, data, effects),
   };
 }
 

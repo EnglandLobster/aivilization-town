@@ -16,7 +16,7 @@ import {
   roadTravelSeconds,
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import { COUNTY_V2_PLACES } from './base/spatial';
+import { COUNTY_PLACES } from './base/spatial';
 import type { CountyV2Opening } from './base';
 
 export const COUNTY_G2_MAP_ID = 'county-seat-streets-v1';
@@ -663,7 +663,7 @@ export type BuildCountyG2MapInput = {
 /** Build the complete road-network spatial terms for one generation-2 opening. */
 export function countyG2RoadNetworkSpatial(input: BuildCountyG2MapInput): RoadNetworkSpatial {
   const { opening, homeCapacity, includeWater } = input;
-  const baseCapacity = new Map(COUNTY_V2_PLACES.map((place) => [place.locationId, place.capacity]));
+  const baseCapacity = new Map(COUNTY_PLACES.map((place) => [place.locationId, place.capacity]));
   const placeIdsAllowed = new Set(
     COUNTY_G2_PLACE_GEOMETRY.filter((place) =>
       place.locationId !== 'county-water' &&
@@ -693,7 +693,7 @@ export function countyG2RoadNetworkSpatial(input: BuildCountyG2MapInput): RoadNe
   // Keep the full street graph (all nodes/segments) so roads stay connected even if an optional
   // place is absent; the optional place's frontage simply remains a road junction.
   const places: RoadNetworkSpatial['places'] = geometry.map((place) => {
-    const base = COUNTY_V2_PLACES.find((entry) => entry.locationId === place.locationId);
+    const base = COUNTY_PLACES.find((entry) => entry.locationId === place.locationId);
     const type =
       base?.type ??
       (place.locationId === 'county-woodlot'

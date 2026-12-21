@@ -6,13 +6,13 @@
  */
 import type { OutsidePortTerms, PortGoodTerms } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_GOOD_SPECS, type CountyV2GoodSpec } from './catalog';
+import { COUNTY_CATALOG_GOOD_SPECS, type CountyV2GoodSpec } from './catalog';
 
-export const COUNTY_V2_PORT_DISTANCE_KM = 35;
+export const COUNTY_PORT_DISTANCE_KM = 35;
 /** Cents per kilogram-kilometre; a county haul is about 1.5 yuan per tonne-km once loaded. */
-export const COUNTY_V2_FREIGHT_PER_KG_KM = 0.12;
-export const COUNTY_V2_PORT_IMPORT_MARKUP = 0.12;
-export const COUNTY_V2_PORT_EXPORT_DISCOUNT = 0.12;
+export const COUNTY_FREIGHT_PER_KG_KM = 0.12;
+export const COUNTY_PORT_IMPORT_MARKUP = 0.12;
+export const COUNTY_PORT_EXPORT_DISCOUNT = 0.12;
 
 function portGood(spec: CountyV2GoodSpec): PortGoodTerms {
   return {
@@ -25,23 +25,23 @@ function portGood(spec: CountyV2GoodSpec): PortGoodTerms {
       min: Math.max(1, spec.referencePrice * 0.5),
       max: spec.referencePrice * 2,
     },
-    importMarkup: COUNTY_V2_PORT_IMPORT_MARKUP,
-    exportDiscount: COUNTY_V2_PORT_EXPORT_DISCOUNT,
+    importMarkup: COUNTY_PORT_IMPORT_MARKUP,
+    exportDiscount: COUNTY_PORT_EXPORT_DISCOUNT,
     dailyImportDepth: spec.dailyImportDepth,
     dailyExportDepth: spec.dailyExportDepth,
   };
 }
 
-export const COUNTY_V2_PORT: OutsidePortTerms = deepFreeze({
+export const COUNTY_PORT: OutsidePortTerms = deepFreeze({
   version: 'outside-port',
   currency: 'CNY',
-  portDistanceKm: COUNTY_V2_PORT_DISTANCE_KM,
-  freightPerKgKm: COUNTY_V2_FREIGHT_PER_KG_KM,
-  goods: COUNTY_V2_GOOD_SPECS.map(portGood),
+  portDistanceKm: COUNTY_PORT_DISTANCE_KM,
+  freightPerKgKm: COUNTY_FREIGHT_PER_KG_KM,
+  goods: COUNTY_CATALOG_GOOD_SPECS.map(portGood),
 });
 
 export function countyV2PortGood(commodity: string): PortGoodTerms {
-  const good = COUNTY_V2_PORT.goods.find((candidate) => candidate.commodity === commodity);
+  const good = COUNTY_PORT.goods.find((candidate) => candidate.commodity === commodity);
   if (good === undefined) throw new Error(`unknown-county-v2-good:${commodity}`);
   return good;
 }

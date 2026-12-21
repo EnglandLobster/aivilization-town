@@ -52,7 +52,7 @@ const RETAIL_GOODS = new Set([
 ]);
 
 /** The five intermediate inputs D16 puts into every firm's process cost. */
-export const COUNTY_V2_INTERMEDIATE_INPUTS = deepFreeze([
+export const COUNTY_INTERMEDIATE_INPUTS = deepFreeze([
   '电',
   '柴油',
   '包装耗材',
@@ -416,7 +416,7 @@ const V2_PRICE_OVERRIDES: Readonly<Record<string, number>> = deepFreeze({
 });
 
 /** Every v2 good spec: the v1 thirty with their chain, then the twenty new goods. */
-export const COUNTY_V2_GOOD_SPECS: readonly CountyV2GoodSpec[] = deepFreeze([
+export const COUNTY_CATALOG_GOOD_SPECS: readonly CountyV2GoodSpec[] = deepFreeze([
   ...COUNTY_GOOD_SPECS.map((spec) => ({
     ...spec,
     referencePrice: V2_PRICE_OVERRIDES[spec.name] ?? spec.referencePrice,
@@ -467,20 +467,20 @@ function catalogGood(spec: CountyV2GoodSpec): CommodityConfig {
 }
 
 /** The 50-good catalog. The legacy recipe table is empty; v2 processing is `w1.production`. */
-export const COUNTY_V2_GOODS = deepFreeze({
-  goods: COUNTY_V2_GOOD_SPECS.map(catalogGood),
+export const COUNTY_CATALOG_GOODS = deepFreeze({
+  goods: COUNTY_CATALOG_GOOD_SPECS.map(catalogGood),
   recipes: [],
 });
 
 /** Producer (wholesale) price by good, in cents per display unit. */
-export const COUNTY_V2_WHOLESALE_PRICES: Readonly<Record<string, number>> = deepFreeze(
-  Object.fromEntries(COUNTY_V2_GOOD_SPECS.map((spec) => [spec.name, spec.referencePrice])),
+export const COUNTY_WHOLESALE_PRICES: Readonly<Record<string, number>> = deepFreeze(
+  Object.fromEntries(COUNTY_CATALOG_GOOD_SPECS.map((spec) => [spec.name, spec.referencePrice])),
 );
 
 /** Retail price by good: a 20% gross margin on the counter goods, the producer price elsewhere. */
-export const COUNTY_V2_RETAIL_PRICES: Readonly<Record<string, number>> = deepFreeze(
+export const COUNTY_RETAIL_PRICES: Readonly<Record<string, number>> = deepFreeze(
   Object.fromEntries(
-    COUNTY_V2_GOOD_SPECS.map((spec) => [
+    COUNTY_CATALOG_GOOD_SPECS.map((spec) => [
       spec.name,
       RETAIL_GOODS.has(spec.name) ? Math.round(spec.referencePrice * 1.2) : spec.referencePrice,
     ]),
@@ -488,10 +488,10 @@ export const COUNTY_V2_RETAIL_PRICES: Readonly<Record<string, number>> = deepFre
 );
 
 /** Which goods are sold over a shop counter (retail margin applies). */
-export const COUNTY_V2_RETAIL_GOODS: ReadonlySet<string> = new Set(RETAIL_GOODS);
+export const COUNTY_RETAIL_GOODS: ReadonlySet<string> = new Set(RETAIL_GOODS);
 
 export function countyV2GoodSpec(name: string): CountyV2GoodSpec {
-  const spec = COUNTY_V2_GOOD_SPECS.find((candidate) => candidate.name === name);
+  const spec = COUNTY_CATALOG_GOOD_SPECS.find((candidate) => candidate.name === name);
   if (spec === undefined) throw new Error(`unknown-county-v2-good:${name}`);
   return spec;
 }

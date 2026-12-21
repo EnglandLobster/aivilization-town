@@ -12,7 +12,7 @@ import type { W3Terms } from '@aivilization/world';
 
 const DAY = 86_400_000;
 
-export const COUNTY_V3_TRANSIT = deepFreeze({
+export const COUNTY_TRANSIT = deepFreeze({
   version: 'cross-district-transit-v1',
   operatingBudget: 2_000_000,
   governingEmployerId: 'public-office',
@@ -40,7 +40,7 @@ export const COUNTY_V3_TRANSIT = deepFreeze({
   ],
 } satisfies NonNullable<W3Terms['transit']>);
 
-export const COUNTY_V3_CARRIAGE = deepFreeze({
+export const COUNTY_CARRIAGE = deepFreeze({
   version: 'private-carriage-v1',
   maximumCapacityKg: 5_000,
   maximumTripDistanceM: 50_000,
@@ -54,7 +54,7 @@ export const COUNTY_V3_CARRIAGE = deepFreeze({
   },
 } satisfies NonNullable<W3Terms['carriage']>);
 
-export const COUNTY_V3_MIGRANT_LABOR = deepFreeze({
+export const COUNTY_MIGRANT_LABOR = deepFreeze({
   version: 'migrant-labor-v1',
   cohortId: 'county-v3-migrants',
   seed: 'county-2024-v3-migrant-seed-1',
@@ -65,7 +65,7 @@ export const COUNTY_V3_MIGRANT_LABOR = deepFreeze({
   arrivalPlaceId: 'county-gate',
 } satisfies NonNullable<W3Terms['migrantLabor']>);
 
-export const COUNTY_V3_NATURALIZATION = deepFreeze({
+export const COUNTY_NATURALIZATION = deepFreeze({
   version: 'naturalization-v1',
   minimumResidentDays: 365,
   requiresLawfulHousing: true,
@@ -73,7 +73,7 @@ export const COUNTY_V3_NATURALIZATION = deepFreeze({
   maximumArrearsDays: 30,
 } satisfies NonNullable<W3Terms['naturalization']>);
 
-export const COUNTY_V3_SUBSCRIPTIONS = deepFreeze({
+export const COUNTY_SUBSCRIPTIONS = deepFreeze({
   version: 'subscriptions-v1',
   maximumPeriodMs: 365 * DAY,
   minimumPeriodMs: DAY,

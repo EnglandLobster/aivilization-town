@@ -21,7 +21,7 @@ const source =
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
 
-export const COUNTY_V2_PREMISES_TERMS: CountyV2PremisesTerms = deepFreeze({
+export const COUNTY_PREMISES_TERMS: CountyV2PremisesTerms = deepFreeze({
   policy: {
     maxSites: 400,
     maxProjects: 800,
@@ -72,7 +72,7 @@ export const COUNTY_V2_PREMISES_TERMS: CountyV2PremisesTerms = deepFreeze({
   ],
 });
 
-export const COUNTY_V2_CAPACITY_TERMS: CountyV2CapacityTerms = deepFreeze({
+export const COUNTY_CAPACITY_TERMS: CountyV2CapacityTerms = deepFreeze({
   version: 'premises-capacity-v2',
   facilities: [
     {
@@ -148,7 +148,7 @@ export const COUNTY_V2_CAPACITY_TERMS: CountyV2CapacityTerms = deepFreeze({
 });
 
 /** A mixed street: ground-floor shops under homes, old brick beside a new frame. */
-export const COUNTY_V2_BUILT_STOCK: CountyV2BuiltStockTerms = deepFreeze({
+export const COUNTY_BUILT_STOCK: CountyV2BuiltStockTerms = deepFreeze({
   version: 'built-stock-v1',
   specs: [
     {
@@ -182,7 +182,7 @@ export const COUNTY_V2_BUILT_STOCK: CountyV2BuiltStockTerms = deepFreeze({
 });
 
 /** One metered and one flat-rate connection per carrier; a short published rationing order. */
-export const COUNTY_V2_UTILITY: CountyV2UtilityTerms = deepFreeze({
+export const COUNTY_UTILITY: CountyV2UtilityTerms = deepFreeze({
   version: 'utility-network-v1',
   carriers: [
     { commodity: '电', storable: false, lossRate: 0.035 },
@@ -266,7 +266,7 @@ export const COUNTY_V2_UTILITY: CountyV2UtilityTerms = deepFreeze({
   ],
 });
 
-export const COUNTY_V2_WASTE: CountyV2WasteTerms = deepFreeze({
+export const COUNTY_WASTE: CountyV2WasteTerms = deepFreeze({
   version: 'waste-stock-v1',
   stocks: [
     {
@@ -288,7 +288,7 @@ export const COUNTY_V2_WASTE: CountyV2WasteTerms = deepFreeze({
   ],
 });
 
-export const COUNTY_V2_ENVIRONMENT_FIELD = deepFreeze({
+export const COUNTY_ENVIRONMENT_FIELD = deepFreeze({
   version: 'environment-field-v1' as const,
   doseResponses: [
     {
@@ -308,7 +308,7 @@ export const COUNTY_V2_ENVIRONMENT_FIELD = deepFreeze({
 });
 
 /** Presence services: four commercial formats, priced by the slot the definition sells. */
-export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
+export const COUNTY_PRESENCE_SERVICES = deepFreeze({
   version: 'presence-service-v2' as const,
   services: [
     {
@@ -377,4 +377,4 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
   ],
 });
 
-export const COUNTY_V2_PREMISES_SOURCE = source;
+export const COUNTY_PREMISES_SOURCE = source;

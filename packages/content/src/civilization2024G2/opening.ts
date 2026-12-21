@@ -13,9 +13,9 @@ import { createSeededRandom } from '@aivilization/sim-core';
 import type { OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import {
-  COUNTY_V2_ENTERPRISE_TEMPLATES,
-  COUNTY_V2_PUBLIC_TEMPLATES,
-  COUNTY_V2_RESIDENCE_LOCATIONS,
+  COUNTY_ENTERPRISE_TEMPLATES,
+  COUNTY_PUBLIC_TEMPLATES,
+  COUNTY_RESIDENCE_LOCATIONS,
   countyV2BlockOf,
   countyV2InventoryValue,
   countyV2OccupationWage,
@@ -164,11 +164,11 @@ function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
 }
 
 function templateOf(id: string): CountyV2EnterpriseTemplate | undefined {
-  return COUNTY_V2_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
+  return COUNTY_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
 }
 
 function publicTemplateOf(id: string) {
-  const found = COUNTY_V2_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
+  const found = COUNTY_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
   if (found === undefined) throw new Error(`civ-g2-unknown-public-employer:${id}`);
   return found;
 }
@@ -325,7 +325,7 @@ function generatePeople(townId: CivG2TownId, seed: string): readonly PersonDraft
 
 function homeAssignment(seed: string): Map<number, string> {
   const rng = createSeededRandom(`${seed}:homes`);
-  const homes = shuffled(COUNTY_V2_RESIDENCE_LOCATIONS, rng);
+  const homes = shuffled(COUNTY_RESIDENCE_LOCATIONS, rng);
   const householdOrder = shuffled(
     Array.from({ length: 16 }, (_, index) => index),
     rng,

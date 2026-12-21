@@ -52,7 +52,6 @@ test('brain providers use the same resident run settings (compaction, memory, pr
       AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: '12000',
       AIVILIZATION_RESIDENT_TAIL_TOKENS: '8000',
       AIVILIZATION_RESIDENT_MEMORY: 'resident-memory-v2',
-      AIVILIZATION_RESIDENT_PROMPT_POLICY: 'continuing-v1',
     },
   );
   expect(brain).toMatchObject({

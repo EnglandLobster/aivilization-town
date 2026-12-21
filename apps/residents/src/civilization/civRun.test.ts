@@ -17,7 +17,6 @@ afterEach(() => {
 test('civ run --mode free --brain uses the offline brain and each member town memory default', async () => {
   vi.stubEnv('AIVILIZATION_WAKE_LOCALITY', 'off');
   vi.stubEnv('AIVILIZATION_RESIDENT_MEMORY', '');
-  vi.stubEnv('AIVILIZATION_RESIDENT_PROMPT_POLICY', '');
   vi.stubEnv('AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS', '');
   vi.stubEnv('AIVILIZATION_LLM_MAX_CONCURRENCY', '');
   const root = mkdtempSync(join(tmpdir(), 'civ-run-brain-'));

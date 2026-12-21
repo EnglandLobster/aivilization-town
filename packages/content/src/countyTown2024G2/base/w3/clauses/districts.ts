@@ -36,7 +36,7 @@ const rent = (
   source: 'opening-slice' as const,
 });
 
-export const COUNTY_V3_DISTRICTS = deepFreeze({
+export const COUNTY_DISTRICTS = deepFreeze({
   version: 'functional-districts-v1',
   districts: [
     {
@@ -230,7 +230,7 @@ export const COUNTY_V3_DISTRICTS = deepFreeze({
  * the source node's reading that moves along it per step, already calibrated to the gateway
  * distance (a longer link carries less). DF1: every node's outgoing sum stays below one.
  */
-export const COUNTY_V3_DIFFUSION = deepFreeze({
+export const COUNTY_DIFFUSION = deepFreeze({
   version: 'field-diffusion-v1',
   edges: [
     {

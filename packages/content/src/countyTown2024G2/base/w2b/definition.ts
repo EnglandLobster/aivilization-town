@@ -18,7 +18,7 @@ import type { CommodityConfig } from '@aivilization/economy';
 import type { TownDefinition, W2bTerms } from '@aivilization/world';
 import { deepFreeze } from '../../../deepFreeze';
 import {
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
   countyTownV2DefinitionOf,
   countyTownV2Opening,
   type CountyV2Size,
@@ -215,11 +215,11 @@ function w2bPart(
 /** The full v2b definition for one opening. */
 export function countyTownV2bDefinitionFor(
   n: CountyV2Size,
-  seed: string = COUNTY_V2_DEFAULT_SEED,
+  seed: string = COUNTY_DEFAULT_SEED,
   options: CountyV2bOptions = {},
 ): TownDefinition {
   const contactBook = options.contactBook !== false;
-  const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
+  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
   const id = `${COUNTY_V2B_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}${contactBook ? '' : ':no-contact-book'}`;
   return countyTownV2bDefinitionOf(countyTownV2Opening(n, seed), seed, id, contactBook);
 }
@@ -265,5 +265,5 @@ export function countyTownV2bDefinitionOf(
 /** The canonical slice: N=150, default seed, contact book on. */
 export const COUNTY_TOWN_2024_V2B_DEFINITION: TownDefinition = countyTownV2bDefinitionFor(
   150,
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
 );

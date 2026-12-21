@@ -14,13 +14,13 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import { portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_V2_PORT, countyV2PortGood } from './port';
-import { COUNTY_V2_PROCESS_RECIPES, COUNTY_V2_TIER_WAGES_PER_HOUR } from './recipes';
-import { COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX, COUNTY_V2_SUPERIOR_GRANT } from './society';
+import { COUNTY_PORT, countyV2PortGood } from './port';
+import { COUNTY_PROCESS_RECIPES, COUNTY_TIER_WAGES_PER_HOUR } from './recipes';
+import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX, COUNTY_SUPERIOR_GRANT } from './society';
 import {
-  COUNTY_V2_RETAIL_GOODS,
-  COUNTY_V2_RETAIL_PRICES,
-  COUNTY_V2_WHOLESALE_PRICES,
+  COUNTY_RETAIL_GOODS,
+  COUNTY_RETAIL_PRICES,
+  COUNTY_WHOLESALE_PRICES,
   countyV2ChainOf,
 } from './catalog';
 import { countyTownV2Opening, type CountyV2Size } from './opening';
@@ -34,7 +34,7 @@ const YEAR_DAYS = 365;
  * definition data, not a behavioural rule. A child eats less, an elder eats less; the plan scales
  * by age band below.
  */
-export const COUNTY_V2_DAILY_BASKET: Readonly<Record<string, number>> = deepFreeze({
+export const COUNTY_DAILY_BASKET: Readonly<Record<string, number>> = deepFreeze({
   大米: 0.34,
   面粉: 0.07,
   挂面: 0.05,
@@ -67,7 +67,7 @@ export const COUNTY_V2_DAILY_BASKET: Readonly<Record<string, number>> = deepFree
 });
 
 /** Daily export basket per unit of scale k: the county sells a thin surplus, never a W1-sized one. */
-export const COUNTY_V2_EXPORT_BASKET: Readonly<Record<string, number>> = deepFreeze({
+export const COUNTY_EXPORT_BASKET: Readonly<Record<string, number>> = deepFreeze({
   大米: 18,
   面粉: 14.4,
   挂面: 7.2,
@@ -122,7 +122,7 @@ function householdDemandFor(opening: CountyV2Opening): Record<string, number> {
   const demand: Record<string, number> = {};
   for (const resident of opening.residents) {
     const factor = demandFactor(resident.ageDays) * DEMAND_SCALE;
-    for (const [good, quantity] of Object.entries(COUNTY_V2_DAILY_BASKET))
+    for (const [good, quantity] of Object.entries(COUNTY_DAILY_BASKET))
       add(demand, good, quantity * factor * YEAR_DAYS);
   }
   return demand;
@@ -141,14 +141,14 @@ export function buildCountyV2Plan(
       householdDemand[good] = householdDemand[good]! * scale;
   }
   const target: Record<string, number> = { ...householdDemand };
-  for (const [good, quantity] of Object.entries(COUNTY_V2_EXPORT_BASKET))
+  for (const [good, quantity] of Object.entries(COUNTY_EXPORT_BASKET))
     add(target, good, quantity * k * days);
   const domesticUse: Record<string, number> = { ...householdDemand };
   const production: Record<string, number> = {};
   const byproducts: Record<string, number> = {};
   const sessions: Record<string, number> = {};
   const toolWear: Record<string, number> = {};
-  for (const recipe of [...COUNTY_V2_PROCESS_RECIPES.recipes].reverse()) {
+  for (const recipe of [...COUNTY_PROCESS_RECIPES.recipes].reverse()) {
     const outputEntry = Object.entries(recipe.outputs)[0];
     if (outputEntry === undefined) continue;
     const [output, yieldQuantity] = outputEntry;
@@ -202,13 +202,13 @@ function dayPrice(good: string, seed: string, day: number) {
   const reference = portReferencePriceAt(terms, seed, day);
   return {
     reference,
-    importPrice: portUnitPrice(COUNTY_V2_PORT, terms, 'import', reference),
-    exportPrice: portUnitPrice(COUNTY_V2_PORT, terms, 'export', reference),
+    importPrice: portUnitPrice(COUNTY_PORT, terms, 'import', reference),
+    exportPrice: portUnitPrice(COUNTY_PORT, terms, 'export', reference),
   };
 }
 
 function producerPrice(good: string): number {
-  return COUNTY_V2_WHOLESALE_PRICES[good] ?? dayPrice(good, 'county-town-2024-v2', 0).importPrice;
+  return COUNTY_WHOLESALE_PRICES[good] ?? dayPrice(good, 'county-town-2024-v2', 0).importPrice;
 }
 
 function inputPrice(good: string, plan: CountyV2Plan, seed: string, day: number): number {
@@ -386,7 +386,7 @@ export type CountyV2CalibrationResult = {
 const EPSILON = 1e-9;
 
 function chainOfRecipe(id: string): CountyV2Chain {
-  const recipe = COUNTY_V2_PROCESS_RECIPES.recipes.find((entry) => entry.id === id);
+  const recipe = COUNTY_PROCESS_RECIPES.recipes.find((entry) => entry.id === id);
   if (recipe === undefined) throw new Error(`unknown-county-v2-recipe:${id}`);
   const output = Object.keys(recipe.outputs)[0];
   return output === undefined ? 'services' : countyV2ChainOf(output);
@@ -411,7 +411,7 @@ function valueChains(plan: CountyV2Plan, seed: string): ChainValue[] {
     }
     return entry;
   };
-  for (const recipe of COUNTY_V2_PROCESS_RECIPES.recipes) {
+  for (const recipe of COUNTY_PROCESS_RECIPES.recipes) {
     const count = plan.sessions[recipe.id] ?? 0;
     if (count <= EPSILON) continue;
     const chain = chainOfRecipe(recipe.id);
@@ -423,7 +423,7 @@ function valueChains(plan: CountyV2Plan, seed: string): ChainValue[] {
     const workMs = Math.min(...recipe.skillRequirements.map((requirement) => requirement.workMs));
     entry.labour +=
       ((count * workMs) / 3_600_000) *
-      COUNTY_V2_TIER_WAGES_PER_HOUR[recipe.skillRequirements[0]!.tier];
+      COUNTY_TIER_WAGES_PER_HOUR[recipe.skillRequirements[0]!.tier];
     for (const [input, amount] of Object.entries(recipe.inputs)) {
       const value = count * amount * inputPrice(input, plan, seed, 0);
       entry.intermediate += value;
@@ -439,16 +439,14 @@ function valueChains(plan: CountyV2Plan, seed: string): ChainValue[] {
   // goods themselves are already counted by their producer chains, so only the margin is output.
   const trade = ensure('services');
   for (const good of Object.keys(plan.householdDemand)) {
-    if (!COUNTY_V2_RETAIL_GOODS.has(good)) continue;
+    if (!COUNTY_RETAIL_GOODS.has(good)) continue;
     const quantity = plan.householdDemand[good] ?? 0;
     const wholesale = producerPrice(good);
-    const retail = COUNTY_V2_RETAIL_PRICES[good] ?? wholesale;
+    const retail = COUNTY_RETAIL_PRICES[good] ?? wholesale;
     trade.output += quantity * (retail - wholesale);
   }
   for (const [chain, entry] of chains) {
-    const taxItem = COUNTY_V2_SECTOR_TAX.items.find(
-      (item) => item.industryTag === industryOf(chain),
-    );
+    const taxItem = COUNTY_SECTOR_TAX.items.find((item) => item.industryTag === industryOf(chain));
     entry.tax = taxItem === undefined ? 0 : sectorTaxDue(taxItem, entry.output);
   }
   const energyOf = (entry: { inputs: Map<string, number> }) =>
@@ -551,8 +549,8 @@ function valueFiscal(
   chains: readonly ChainValue[],
 ): CountyV2CalibrationResult['fiscal'] {
   const superiorTransfer =
-    (COUNTY_V2_SUPERIOR_GRANT.perOffice * opening.publicEmployers.length +
-      COUNTY_V2_SUPERIOR_GRANT.perCapita * opening.n) *
+    (COUNTY_SUPERIOR_GRANT.perOffice * opening.publicEmployers.length +
+      COUNTY_SUPERIOR_GRANT.perCapita * opening.n) *
     12;
   const sectorTax = chains.reduce((sum, chain) => sum + chain.taxValue, 0);
   // A county's fiscal tax base is broader than the enterprise sector: an 8% household income tax
@@ -595,7 +593,7 @@ function valueWages(opening: CountyV2Opening): CountyV2CalibrationResult['wages'
       .map((resident) => resident.job)
       .filter((name): name is string => name !== null),
   );
-  const byOccupation = COUNTY_V2_OCCUPATIONS.occupations
+  const byOccupation = COUNTY_OCCUPATIONS.occupations
     .map((occupation) => {
       const hourly = occupation.baseWage / 8;
       const publicHourly = publicNames.has(occupation.name) ? hourly : null;
@@ -792,7 +790,7 @@ function valueStress(opening: CountyV2Opening, plan: CountyV2Plan, seed: string)
   // Trace the +30% electricity/diesel shock through the same recipes: the freight session's
   // diesel share, and the vegetable session's energy plus freight share, carry the pass-through.
   const recipeInputShare = (recipeId: string, goods: readonly string[]) => {
-    const recipe = COUNTY_V2_PROCESS_RECIPES.recipes.find((entry) => entry.id === recipeId);
+    const recipe = COUNTY_PROCESS_RECIPES.recipes.find((entry) => entry.id === recipeId);
     if (recipe === undefined) return 0;
     const output = Object.entries(recipe.outputs)[0];
     if (output === undefined) return 0;
@@ -958,19 +956,19 @@ export function runCountyV2Calibration(input: {
     );
   const retailMargin =
     [...Object.entries(plan.householdDemand)]
-      .filter(([good]) => COUNTY_V2_RETAIL_GOODS.has(good))
+      .filter(([good]) => COUNTY_RETAIL_GOODS.has(good))
       .reduce((sum, [good, quantity]) => {
         const wholesale = producerPrice(good);
-        const retail = COUNTY_V2_RETAIL_PRICES[good] ?? wholesale;
+        const retail = COUNTY_RETAIL_PRICES[good] ?? wholesale;
         return sum + quantity * (retail - wholesale);
       }, 0) /
     Math.max(
       EPSILON,
       [...Object.entries(plan.householdDemand)]
-        .filter(([good]) => COUNTY_V2_RETAIL_GOODS.has(good))
+        .filter(([good]) => COUNTY_RETAIL_GOODS.has(good))
         .reduce(
           (sum, [good, quantity]) =>
-            sum + quantity * (COUNTY_V2_RETAIL_PRICES[good] ?? producerPrice(good)),
+            sum + quantity * (COUNTY_RETAIL_PRICES[good] ?? producerPrice(good)),
           0,
         ),
     );
@@ -996,7 +994,7 @@ export function runCountyV2Calibration(input: {
   })();
 
   const priceIndex = (day: number) =>
-    Object.entries(COUNTY_V2_DAILY_BASKET).reduce(
+    Object.entries(COUNTY_DAILY_BASKET).reduce(
       (sum, [good, quantity]) =>
         sum +
         quantity * opening.residents.length * YEAR_DAYS * dayPrice(good, seed, day).importPrice,
@@ -1007,9 +1005,7 @@ export function runCountyV2Calibration(input: {
 
   const electricDaily = (plan.production['电'] ?? 0) / days;
   const totalElectricUse =
-    Object.entries(COUNTY_V2_PROCESS_RECIPES.recipes).length > 0
-      ? (plan.domesticUse['电'] ?? 0)
-      : 0;
+    Object.entries(COUNTY_PROCESS_RECIPES.recipes).length > 0 ? (plan.domesticUse['电'] ?? 0) : 0;
   const electricPeak = Math.max(electricDaily, totalElectricUse / days) * 1.35;
   const waterPeak = ((plan.domesticUse['水'] ?? 0) / days) * 1.3;
   const network = {
@@ -1055,7 +1051,7 @@ export function runCountyV2Calibration(input: {
   const privateInventoryValue = opening.enterprises.reduce((sum, enterprise) => {
     let value = 0;
     for (const [good, quantity] of Object.entries(enterprise.inventory))
-      value += quantity * (COUNTY_V2_WHOLESALE_PRICES[good] ?? 0);
+      value += quantity * (COUNTY_WHOLESALE_PRICES[good] ?? 0);
     return sum + value;
   }, 0);
 
@@ -1195,4 +1191,4 @@ export function runCountyV2Calibration(input: {
   };
 }
 
-export { COUNTY_V2_OCCUPATIONS };
+export { COUNTY_OCCUPATIONS };

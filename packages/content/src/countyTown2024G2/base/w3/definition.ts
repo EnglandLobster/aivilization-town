@@ -9,15 +9,15 @@
 import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../../deepFreeze';
 import {
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
   countyTownV2Opening,
   type CountyV2Opening,
   type CountyV2Size,
 } from '..';
 import { countyTownV2bDefinitionFor } from '../w2b';
-import { COUNTY_V3_W3 } from './w3';
+import { COUNTY_W3 } from './w3';
 
-export const COUNTY_V3_DEFINITION_ID = 'county-town-2024-v3';
+export const COUNTY_W3_DEFINITION_ID = 'county-town-2024-v3';
 
 export type CountyV3Size = CountyV2Size;
 
@@ -29,7 +29,7 @@ export type CountyV3Size = CountyV2Size;
  */
 function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'> {
   const w2 = base.w2;
-  const tariffs = COUNTY_V3_W3.districts.utilityLaw.tariffs;
+  const tariffs = COUNTY_W3.districts.utilityLaw.tariffs;
   if (w2 === undefined) return {};
   return {
     w2: {
@@ -78,10 +78,10 @@ function openingFirmsWorkWhereTheyStand(
 /** The v3 definition for one opening: v2b plus the W3 part. */
 export function countyTownV3DefinitionFor(
   n: CountyV3Size,
-  seed: string = COUNTY_V2_DEFAULT_SEED,
+  seed: string = COUNTY_DEFAULT_SEED,
 ): TownDefinition {
-  const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
-  const id = `${COUNTY_V3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
+  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
+  const id = `${COUNTY_W3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
   return countyTownV3DefinitionOf(
     countyTownV2bDefinitionFor(n, seed),
     countyTownV2Opening(n, seed),
@@ -100,12 +100,12 @@ export function countyTownV3DefinitionOf(
     id,
     ...publishedTariffNetwork(base),
     ...openingFirmsWorkWhereTheyStand(base, opening),
-    w3: COUNTY_V3_W3,
+    w3: COUNTY_W3,
   });
 }
 
 /** The canonical slice: N=150, default seed. */
 export const COUNTY_TOWN_2024_V3_DEFINITION: TownDefinition = countyTownV3DefinitionFor(
   150,
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
 );

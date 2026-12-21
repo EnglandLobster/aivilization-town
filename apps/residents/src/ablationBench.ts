@@ -81,7 +81,6 @@ export type AblationBenchOptions = {
   readonly model: AblationBenchModel;
   readonly timeoutMs?: number;
   readonly memory?: ResidentMemoryPolicy;
-  readonly promptPolicy?: string;
   readonly runConfig?: string;
   readonly keepWork?: boolean;
   readonly code?: ForkAtCodeInfo;

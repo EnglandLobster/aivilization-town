@@ -104,7 +104,6 @@ export type ReplayBenchOptions = {
   readonly now?: () => number;
   /** Explicit override of the archive memory policy. */
   readonly memory?: ResidentMemoryPolicy;
-  readonly promptPolicy?: string;
   readonly runConfig?: string;
   /** Memory architecture phase 1: split graph/spontaneous overrides (in-memory only). */
   readonly experienceGraph?: boolean;

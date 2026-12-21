@@ -5,7 +5,7 @@
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
 import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
-import { COUNTY_V2_SHELF_LIFE_MS } from './base/shelfLife';
+import { COUNTY_CATALOG_SHELF_LIFE_MS } from './base/shelfLife';
 
 /** Starting forms; a resident may also write the legs out without one. */
 export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
@@ -360,7 +360,7 @@ export const GEN2_CLAUSES: Gen2Terms = {
   perishables: {
     version: 'perishable-loss-v1',
     dailyLoss: Object.fromEntries(
-      Object.entries(COUNTY_V2_SHELF_LIFE_MS).map(([good, ms]) => [
+      Object.entries(COUNTY_CATALOG_SHELF_LIFE_MS).map(([good, ms]) => [
         good,
         Math.min(1, Math.round((86_400_000 / ms) * 10_000) / 10_000),
       ]),

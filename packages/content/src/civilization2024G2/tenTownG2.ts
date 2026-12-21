@@ -38,9 +38,9 @@ import { withG2StateOwnedOpening } from '../countyTown2024G2/stateOwned';
 import { buildG2OpeningTenancies } from '../countyTown2024G2/tenure';
 import { withG2ValueLevelOpening } from '../countyTown2024G2/valueLevel';
 import {
-  COUNTY_V2_ENTERPRISE_TEMPLATES,
-  COUNTY_V2_PUBLIC_TEMPLATES,
-  COUNTY_V2_RESIDENCE_LOCATIONS,
+  COUNTY_ENTERPRISE_TEMPLATES,
+  COUNTY_PUBLIC_TEMPLATES,
+  COUNTY_RESIDENCE_LOCATIONS,
   countyV2BlockOf,
   countyV2InventoryValue,
   countyV2OccupationWage,
@@ -901,11 +901,11 @@ function lifeStageOf(ageDays: number): 'child' | 'adult' | 'elder' {
 }
 
 function templateOf(id: string): CountyV2EnterpriseTemplate | undefined {
-  return COUNTY_V2_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
+  return COUNTY_ENTERPRISE_TEMPLATES.find((entry) => entry.id === id);
 }
 
 function publicTemplateOf(id: string) {
-  const template = COUNTY_V2_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
+  const template = COUNTY_PUBLIC_TEMPLATES.find((entry) => entry.id === id);
   if (template === undefined) throw new Error(`civ-g2-unknown-public-template:${id}`);
   return template;
 }
@@ -1056,7 +1056,7 @@ export function buildArchetypeTownOpening(
 
   // Assign households to residences (largest first, always into the least-occupied home so every
   // residence stays within `g2HomeCapacity(size)` for any town size 40..150).
-  const homesOrder = shuffled(COUNTY_V2_RESIDENCE_LOCATIONS, rng);
+  const homesOrder = shuffled(COUNTY_RESIDENCE_LOCATIONS, rng);
   const bySize = Array.from({ length: householdCount }, (_, i) => i).sort(
     (a, b) => shapes[b]!.size - shapes[a]!.size || a - b,
   );

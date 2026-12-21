@@ -11,17 +11,17 @@
 import type { FeatureTerms, InstitutionTerms, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
-import { COUNTY_V2_GOODS, COUNTY_V2_GOOD_SPECS } from './catalog';
+import { COUNTY_CATALOG_GOODS, COUNTY_CATALOG_GOOD_SPECS } from './catalog';
 import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } from './housing';
-import { COUNTY_V2_CAPACITY_TERMS, COUNTY_V2_PREMISES_TERMS } from './premises';
-import { COUNTY_V2_LEGACY_RECIPES, COUNTY_V2_PROCESS_RECIPES } from './recipes';
-import { COUNTY_V2_PORT } from './port';
-import { COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX, COUNTY_V2_SUPERIOR_GRANT } from './society';
-import { COUNTY_V2_SPATIAL } from './spatial';
+import { COUNTY_CAPACITY_TERMS, COUNTY_PREMISES_TERMS } from './premises';
+import { COUNTY_LEGACY_RECIPES, COUNTY_PROCESS_RECIPES } from './recipes';
+import { COUNTY_PORT } from './port';
+import { COUNTY_OCCUPATIONS, COUNTY_SECTOR_TAX, COUNTY_SUPERIOR_GRANT } from './society';
+import { COUNTY_SPATIAL } from './spatial';
 import { countyV2W2Terms } from './w2';
 import {
-  COUNTY_V2_DEFAULT_SEED,
-  COUNTY_V2_DEFINITION_ID,
+  COUNTY_DEFAULT_SEED,
+  COUNTY_BASE_DEFINITION_ID,
   countyTownV2Opening,
   countyV2RemittanceRules,
   type CountyV2Size,
@@ -52,10 +52,10 @@ function institutions(): InstitutionTerms {
 /** The full definition for one opening. */
 
 /** Goods per outside-market pool: a county wholesale depth (W2a soak §6.10). */
-export const COUNTY_V2_MARKET_POOL_DEPTH = 400;
+export const COUNTY_MARKET_POOL_DEPTH = 400;
 
 /** The occupations public employers hire (school, clinic, office, sanitation, vocational centre). */
-export const COUNTY_V2_PUBLIC_OCCUPATIONS: readonly string[] = [
+export const COUNTY_PUBLIC_OCCUPATIONS: readonly string[] = [
   '教师',
   '医生',
   '护士',
@@ -66,10 +66,10 @@ export const COUNTY_V2_PUBLIC_OCCUPATIONS: readonly string[] = [
 
 export function countyTownV2DefinitionFor(
   n: CountyV2Size,
-  seed: string = COUNTY_V2_DEFAULT_SEED,
+  seed: string = COUNTY_DEFAULT_SEED,
 ): TownDefinition {
-  const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
-  const id = isBase ? COUNTY_V2_DEFINITION_ID : `${COUNTY_V2_DEFINITION_ID}:n${n}:${seed}`;
+  const isBase = n === 150 && seed === COUNTY_DEFAULT_SEED;
+  const id = isBase ? COUNTY_BASE_DEFINITION_ID : `${COUNTY_BASE_DEFINITION_ID}:n${n}:${seed}`;
   return countyTownV2DefinitionOf(countyTownV2Opening(n, seed), id);
 }
 
@@ -91,7 +91,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
     currencyUnit: '元',
     economy: {
       ...v0Economy,
-      goods: { ...COUNTY_V2_GOODS, recipes: COUNTY_V2_LEGACY_RECIPES },
+      goods: { ...COUNTY_CATALOG_GOODS, recipes: COUNTY_LEGACY_RECIPES },
     },
     enterprise: {
       ...v0.enterprise,
@@ -122,7 +122,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
     },
     society: {
       ...v0.society,
-      occupations: COUNTY_V2_OCCUPATIONS,
+      occupations: COUNTY_OCCUPATIONS,
       // Public recruitment hires only public posts: a private trade keeps its name in the terms
       // (the terms list every occupation of the town) with no public seat (W2a soak §6.1).
       jobApplication: {
@@ -130,8 +130,8 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         recruitmentCycle: {
           ...v0.society.jobApplication.recruitmentCycle,
           occupationCapacityOverrides: Object.fromEntries(
-            COUNTY_V2_OCCUPATIONS.occupations
-              .filter((occupation) => !COUNTY_V2_PUBLIC_OCCUPATIONS.includes(occupation.name))
+            COUNTY_OCCUPATIONS.occupations
+              .filter((occupation) => !COUNTY_PUBLIC_OCCUPATIONS.includes(occupation.name))
               .map((occupation) => [occupation.name, 0]),
           ),
         },
@@ -162,7 +162,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         upgrade: COUNTY_RESIDENTIAL_UPGRADE_TERMS,
       },
     },
-    spatial: COUNTY_V2_SPATIAL,
+    spatial: COUNTY_SPATIAL,
     founding: {
       endowment: {
         treasury: Math.round(n * 900_000),
@@ -174,11 +174,11 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         // good's implied price stays right and a household-size purchase moves it by well under
         // one percent (a one-unit pool made 2 kg of noodles cost 268 yuan: W2a soak §6.10).
         marketReservesByGood: Object.fromEntries(
-          COUNTY_V2_GOOD_SPECS.map((good) => [
+          COUNTY_CATALOG_GOOD_SPECS.map((good) => [
             good.name,
             {
-              commodityReserve: COUNTY_V2_MARKET_POOL_DEPTH,
-              currencyReserve: COUNTY_V2_MARKET_POOL_DEPTH * good.referencePrice,
+              commodityReserve: COUNTY_MARKET_POOL_DEPTH,
+              currencyReserve: COUNTY_MARKET_POOL_DEPTH * good.referencePrice,
             },
           ]),
         ),
@@ -209,30 +209,30 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
       ...v0.materials,
       recipeTiming: { workMsPerRecipeSecond: 1_000, minimumWorkMs: 1_000 },
       goodIds: Object.fromEntries(
-        COUNTY_V2_GOOD_SPECS.map((good, index) => [
+        COUNTY_CATALOG_GOOD_SPECS.map((good, index) => [
           good.name,
           `county-v2-g${String(index + 1).padStart(2, '0')}`,
         ]),
       ),
     },
     premises: {
-      ...COUNTY_V2_PREMISES_TERMS,
-      facilities: COUNTY_V2_PREMISES_TERMS.facilities,
+      ...COUNTY_PREMISES_TERMS,
+      facilities: COUNTY_PREMISES_TERMS.facilities,
     },
     institutions: institutions(),
     features: features(v0),
     scale: { capacity: { districtMaxResidents: 300, townMaxResidents: 300 } },
     w1: {
-      production: COUNTY_V2_PROCESS_RECIPES,
-      capacity: COUNTY_V2_CAPACITY_TERMS,
+      production: COUNTY_PROCESS_RECIPES,
+      capacity: COUNTY_CAPACITY_TERMS,
       land: { version: 'land-tenure-v1', parcels: opening.parcels, leases: opening.leases },
-      port: COUNTY_V2_PORT,
+      port: COUNTY_PORT,
       transfers: {
         version: 'definition-transfers-v1',
         currency: 'CNY',
-        rules: [COUNTY_V2_SUPERIOR_GRANT, ...remittanceRules],
+        rules: [COUNTY_SUPERIOR_GRANT, ...remittanceRules],
       },
-      sectorTax: COUNTY_V2_SECTOR_TAX,
+      sectorTax: COUNTY_SECTOR_TAX,
       openingBalanceSheet: opening.openingBalanceSheet,
       auditGate: { version: 'definition-audit-v2', requireZeroErrors: true },
     },
@@ -243,5 +243,5 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
 /** The canonical slice: N=150, default seed. */
 export const COUNTY_TOWN_2024_V2_DEFINITION: TownDefinition = countyTownV2DefinitionFor(
   150,
-  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_DEFAULT_SEED,
 );

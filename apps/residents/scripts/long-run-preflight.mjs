@@ -2080,7 +2080,6 @@ function buildChildEnv(scenario) {
       delete env[key];
   }
   env.AIVILIZATION_LLM_MAX_CONCURRENCY = String(preset.pool);
-  env.AIVILIZATION_RESIDENT_PROMPT_POLICY = 'continuing-v1';
   env.AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS = '131072';
   env.AIVILIZATION_RESIDENT_COMPACT_TOKENS = String(preset.compactTokens);
   env.AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS = String(preset.hardLimitTokens);

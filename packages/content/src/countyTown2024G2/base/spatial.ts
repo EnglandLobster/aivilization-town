@@ -55,7 +55,7 @@ type Place = {
   readonly block: string;
 };
 
-export const COUNTY_V2_BLOCKS = [
+export const COUNTY_BLOCKS = [
   '东街',
   '西街',
   '南巷',
@@ -65,9 +65,9 @@ export const COUNTY_V2_BLOCKS = [
   '车站街',
   'market-square',
 ] as const;
-export type CountyV2Block = (typeof COUNTY_V2_BLOCKS)[number];
+export type CountyV2Block = (typeof COUNTY_BLOCKS)[number];
 
-export const COUNTY_V2_PLACES: readonly Place[] = deepFreeze([
+export const COUNTY_PLACES: readonly Place[] = deepFreeze([
   { locationId: 'county-gate', name: '镇口', type: '镇口', capacity: 300, block: '车站街' },
   {
     locationId: 'county-market',
@@ -172,8 +172,8 @@ export const COUNTY_V2_PLACES: readonly Place[] = deepFreeze([
   { locationId: 'county-home-8', name: '河沿八号院', type: '住宅', capacity: 40, block: '河沿' },
 ]);
 
-export const COUNTY_V2_RESIDENCE_LOCATIONS: readonly string[] = deepFreeze(
-  COUNTY_V2_PLACES.filter((place) => place.type === '住宅').map((place) => place.locationId),
+export const COUNTY_RESIDENCE_LOCATIONS: readonly string[] = deepFreeze(
+  COUNTY_PLACES.filter((place) => place.type === '住宅').map((place) => place.locationId),
 );
 
 /** The blocks' third spaces; homes link here with a short walk. */
@@ -181,19 +181,19 @@ const THIRD_SPACES = ['county-teahouse', 'county-tavern', 'county-gym', 'county-
 
 function links() {
   const result: { from: string; to: string; travelDurationSeconds: number }[] = [];
-  for (const place of COUNTY_V2_PLACES) {
+  for (const place of COUNTY_PLACES) {
     if (place.locationId === 'county-gate') continue;
-    const index = COUNTY_V2_PLACES.findIndex((p) => p.locationId === place.locationId);
+    const index = COUNTY_PLACES.findIndex((p) => p.locationId === place.locationId);
     result.push({
       from: 'county-gate',
       to: place.locationId,
       travelDurationSeconds: 60 + (index % 6) * 60,
     });
   }
-  for (const home of COUNTY_V2_RESIDENCE_LOCATIONS) {
-    const homeBlock = COUNTY_V2_PLACES.find((place) => place.locationId === home)!.block;
+  for (const home of COUNTY_RESIDENCE_LOCATIONS) {
+    const homeBlock = COUNTY_PLACES.find((place) => place.locationId === home)!.block;
     for (const third of THIRD_SPACES) {
-      const thirdBlock = COUNTY_V2_PLACES.find((place) => place.locationId === third)!.block;
+      const thirdBlock = COUNTY_PLACES.find((place) => place.locationId === third)!.block;
       result.push({
         from: home,
         to: third,
@@ -204,7 +204,7 @@ function links() {
   return result;
 }
 
-export const COUNTY_V2_SPATIAL: SpatialTerms = deepFreeze({
+export const COUNTY_SPATIAL: SpatialTerms = deepFreeze({
   layout: 'explicit-areas',
   version: 'town-explicit-areas-v1',
   areas: [
@@ -218,7 +218,7 @@ export const COUNTY_V2_SPATIAL: SpatialTerms = deepFreeze({
     },
   ],
   placeTypes: PLACE_TYPES,
-  places: COUNTY_V2_PLACES.map((place) => ({
+  places: COUNTY_PLACES.map((place) => ({
     locationId: place.locationId,
     name: place.name,
     type: place.type,
@@ -229,9 +229,9 @@ export const COUNTY_V2_SPATIAL: SpatialTerms = deepFreeze({
 });
 
 export function countyV2ResidenceFor(index: number): string {
-  return COUNTY_V2_RESIDENCE_LOCATIONS[index % COUNTY_V2_RESIDENCE_LOCATIONS.length]!;
+  return COUNTY_RESIDENCE_LOCATIONS[index % COUNTY_RESIDENCE_LOCATIONS.length]!;
 }
 
 export function countyV2BlockOf(locationId: string): string {
-  return COUNTY_V2_PLACES.find((place) => place.locationId === locationId)?.block ?? '车站街';
+  return COUNTY_PLACES.find((place) => place.locationId === locationId)?.block ?? '车站街';
 }

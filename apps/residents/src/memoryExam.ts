@@ -72,7 +72,6 @@ export type MemoryExamOptions = {
   readonly model: MemoryExamModel;
   readonly timeoutMs?: number;
   readonly memory?: ResidentMemoryPolicy;
-  readonly promptPolicy?: string;
   readonly runConfig?: string;
   readonly keepWork?: boolean;
   readonly code?: ForkAtCodeInfo;

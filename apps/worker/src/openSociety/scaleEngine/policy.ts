@@ -1,48 +1,18 @@
 /**
- * The `scale-engine-v2` policy seam (RFC W4 §6 S8/S13, §10 E1–E6; block Ⅲ) and `scale-engine-v3`
- * (RFC W5 §7.1, E3–E6).
- *
- * `manifest.ts` calls `scaleEnginePolicyOf` once. A town gets `scaleEnginePolicy` only when its
- * manifest enabled `scale-engine-v2` (its definition carries `w4.brain.scaleEngine`, chosen at
- * founding); every other town keeps the W2a S2 engine and its manifest bytes. Every optimisation
- * the policy switches on leaves logs, snapshots and chain heads byte-identical: the engine changes
- * how often tables are copied and scanned, never what is committed.
- *
- * What is implemented (and so what each flag turns on):
- * - `lineageInPlaceWrites` (E1): the journal's lineage writes the per-resident world tables in
- *   place across commits (`LINEAGE_IN_PLACE_TABLES`), instead of one first-write copy per commit.
- * - `prefetchPreCommitReads` (E2): satisfied by construction for those tables: the post-apply
- *   readers of the pre-commit state (`recordPublicFacts`, `recordArchiveFacts`,
- *   `recordReviewFacts`, the presence and BoP folds) read only other slices or read them before the
- *   world loop. No extra prefetch code runs.
- * - `readOnlyPreviewOverlay` (E3), `wakeMinHeap` (E4), `partitionedPlaceIndex` (E5),
- *   `dueEntityCadences` (E6): recorded as requested; see `specs/SCALE_BENCHMARK_W4.md` for which
- *   were measured worth landing and which remain W4.F work.
+ * The `scale-engine-v3` policy seam (RFC W5 §7.1, E3–E6) and legacy definition `scaleEnginePolicy`
+ * carrier. Every optimisation changes how often tables are copied and scanned, never what is
+ * committed.
  */
 import type { ScaleEngineTerms, TownDefinition } from '@aivilization/world';
-import { SCALE_ENGINE_V2_VERSION } from '@aivilization/world';
 import { SCALE_ENGINE_V3_POLICY_VERSION, type OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 export type ScaleEnginePolicy = ScaleEngineTerms;
 
 type ScaleEnginePolicyInput = {
-  readonly enabledW4Features?: readonly string[];
   readonly definition?: Pick<TownDefinition, 'w4'>;
 };
 
-/** Every optimisation on: the terms a definition states to run the whole scale-engine-v2. */
-export const SCALE_ENGINE_V2_ALL_ON: ScaleEngineTerms = {
-  version: SCALE_ENGINE_V2_VERSION,
-  lineageInPlaceWrites: true,
-  prefetchPreCommitReads: true,
-  readOnlyPreviewOverlay: true,
-  wakeMinHeap: true,
-  partitionedPlaceIndex: true,
-  dueEntityCadences: true,
-};
-
 export function scaleEnginePolicyOf(input: ScaleEnginePolicyInput): ScaleEnginePolicy | undefined {
-  if (!(input.enabledW4Features ?? []).includes('scale-engine-v2')) return undefined;
   return input.definition?.w4?.brain?.scaleEngine;
 }
 
@@ -75,19 +45,17 @@ export const SCALE_ENGINE_V3_ALL_ON: ScaleEngineV3Switches = {
   incrementalPresenceIndex: true,
   dueIndexes: true,
 };
-/** The engine an operator may force for one process (never persisted). */
-export type ScaleEngineChoice = 'w2a-s2' | 'scale-engine-v2' | 'scale-engine-v3';
+/** The sole engine choice (`scale-engine-v3`). */
+export type ScaleEngineChoice = 'scale-engine-v3';
 
-/** The v3 switches in force: the operator's choice, else the town's founding policy. */
+/** The v3 switches in force: always on, with optional single-switch overrides for profiling. */
 export function scaleEngineV3SwitchesOf(
-  policy: Pick<OpenAgentPolicy, 'scaleEngine'>,
-  engine: ScaleEngineChoice | undefined,
+  _policy: Pick<OpenAgentPolicy, 'scaleEngine'>,
+  _engine: ScaleEngineChoice | undefined,
   switches?: Partial<ScaleEngineV3Switches>,
-): ScaleEngineV3Switches | undefined {
-  const v3 =
-    engine === 'scale-engine-v3' ||
-    (engine === undefined && policy.scaleEngine?.version === SCALE_ENGINE_V3_POLICY_VERSION);
-  return v3 ? { ...SCALE_ENGINE_V3_ALL_ON, ...switches } : undefined;
+): ScaleEngineV3Switches {
+  void SCALE_ENGINE_V3_POLICY_VERSION;
+  return { ...SCALE_ENGINE_V3_ALL_ON, ...switches };
 }
 
 const inForce: (ScaleEngineV3Switches | undefined)[] = [];

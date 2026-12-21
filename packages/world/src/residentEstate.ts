@@ -22,7 +22,6 @@ import {
 import {
   applyCreditEvent,
   closeIdleDepositAccrualEvent,
-  isTimeWeightedBank,
   isUnresolvedDefault,
   splitLoanPayment,
   type CreditEvent,
@@ -315,23 +314,15 @@ function settlementPayload(
   // 2. The bank deposit into the estate; loans repaid from it.
   const bank: CreditEvent[] = [];
   if (w.bank) {
-    // credit-v2: a time-weighted bank takes timed facts, also owes the dead's defaulted debt the
-    // same treatment as an active loan, and closes the dead's interest period. v1 banks are
-    // exactly as before.
-    const timed = isTimeWeightedBank(w.bank);
     const deposit = w.bank.deposits[id] ?? 0;
     const withdrawn = Math.min(deposit, w.bank.balance);
     if (withdrawn > 0) {
-      bank.push(
-        timed
-          ? {
-              type: 'TimedWithdrawalMade',
-              agentId: asAgentId(id),
-              amount: withdrawn,
-              withdrawnAt: at,
-            }
-          : { type: 'WithdrawalMade', agentId: asAgentId(id), amount: withdrawn },
-      );
+      bank.push({
+        type: 'TimedWithdrawalMade',
+        agentId: asAgentId(id),
+        amount: withdrawn,
+        withdrawnAt: at,
+      });
       cash.push({ from: { kind: 'bank' }, to: estate, amount: withdrawn, reason: 'bank-deposit' });
       estateCash += withdrawn;
     }
@@ -351,10 +342,7 @@ function settlementPayload(
       });
     }
     for (const loan of Object.values(w.bank.loans)
-      .filter(
-        (l) =>
-          l.borrowerAgentId === id && (l.status === 'active' || (timed && isUnresolvedDefault(l))),
-      )
+      .filter((l) => l.borrowerAgentId === id && (l.status === 'active' || isUnresolvedDefault(l)))
       .sort((a, b) => cmp(a.loanId, b.loanId))) {
       const defaulted = loan.status === 'defaulted';
       let principal = loan.principal,
@@ -426,11 +414,9 @@ function settlementPayload(
     }
     // A fully withdrawn deposit leaves an open zero-balance interest period: close it, so the
     // dead leave no entry in the bank's ledger.
-    if (timed) {
-      const settled = bank.reduce<ReturnType<typeof applyCreditEvent>>(applyCreditEvent, w.bank);
-      const idle = closeIdleDepositAccrualEvent(settled, asAgentId(id), at);
-      if (idle) bank.push(idle);
-    }
+    const settled = bank.reduce<ReturnType<typeof applyCreditEvent>>(applyCreditEvent, w.bank);
+    const idle = closeIdleDepositAccrualEvent(settled, asAgentId(id), at);
+    if (idle) bank.push(idle);
   }
   // Wages still owed to the dead resident that no employer could pay.
   const wageWriteOffs: ResidentEstateSettledPayload['wageWriteOffs'][number][] = [];

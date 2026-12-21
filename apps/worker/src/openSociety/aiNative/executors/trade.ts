@@ -725,9 +725,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     case 'intertown_buy': {
       const sidecar = readInterTownTradeState(input.state.world);
       const definition = input.manifest.townDefinition;
-      const enabled =
-        definition?.civ?.trade?.trade !== undefined &&
-        sidecar?.version === 'inter-town-trade-state-v2';
+      const enabled = definition?.civ?.trade?.trade !== undefined && sidecar !== undefined;
       if (!enabled) {
         return aiErr(
           'intertown-not-enabled',
@@ -810,8 +808,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     case 'intertown_sell': {
       const sidecar = readInterTownTradeState(input.state.world);
       const enabled =
-        input.manifest.townDefinition?.civ?.trade?.trade !== undefined &&
-        sidecar?.version === 'inter-town-trade-state-v2';
+        input.manifest.townDefinition?.civ?.trade?.trade !== undefined && sidecar !== undefined;
       if (!enabled) {
         return aiErr(
           'intertown-not-enabled',

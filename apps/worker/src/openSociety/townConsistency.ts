@@ -9,7 +9,6 @@ import {
   publicOfficesPolicy,
   publicServicesGrant,
   publicTransitGrant,
-  TOWN_COURTS_VERSION,
   townCourtsPolicy,
 } from '@aivilization/governance';
 import {
@@ -183,13 +182,10 @@ export function assertTownConsistency(
   // definition gives (v1 without its scale entry), and the terms in force are within them.
   const scale = definition.scale ?? {};
   if (world.publicCourts) {
-    // town-courts-v3 is the same court with its rulings bounded by the record; asked for by version.
-    const version =
-      world.publicCourts.policy.version === TOWN_COURTS_VERSION ? TOWN_COURTS_VERSION : undefined;
-    const policy = townCourtsPolicy(scale.courts, version);
+    const policy = townCourtsPolicy(scale.courts);
     if (!publicEqual(world.publicCourts.policy, policy))
       throw Error('unsupported-town-courts-policy');
-    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts, version)))
+    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts)))
       throw Error('inconsistent-public-courts-grant');
     assertCourtTerms(world.publicCourts.terms.terms, policy);
   }

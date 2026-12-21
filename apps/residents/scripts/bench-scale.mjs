@@ -24,7 +24,7 @@
 //     [--messages-per-day R] [--face-to-face-per-day R] [--orders-per-day R] (scripted social load)
 //     [--requests-per-wake N] (default: the Town G measured divisor; requests stay `extrapolated`)
 //     [--no-genesis] (skip the full replay from genesis) [--out FILE] [--label TEXT]
-//     [--engine w2a-s2|scale-engine-v2|scale-engine-v3] (RFC W4 §10, W5 §7.1: which engine
+//     [--engine scale-engine-v3] (RFC W5 §7.1: sole active engine)
 //     computes the town; same bytes) [--engine-off SWITCH,...] (v3 switches turned off, for A/B)
 //     [--rss-abort-mb N] (abort, recorded as a failure, once resident memory passes N MB)
 //     [--w4-brain] (found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
@@ -124,13 +124,8 @@ const requestId = values['seeded-ids']
   : randomUUID;
 const simDays = values.hours === undefined ? Number(values.days) : Number(values.hours) / 24;
 const engine = values.engine;
-if (
-  engine !== undefined &&
-  engine !== 'w2a-s2' &&
-  engine !== 'scale-engine-v2' &&
-  engine !== 'scale-engine-v3'
-)
-  throw new Error('--engine must be w2a-s2, scale-engine-v2 or scale-engine-v3');
+if (engine !== undefined && engine !== 'scale-engine-v3')
+  throw new Error('--engine must be scale-engine-v3');
 // RFC W5 §7.1: single v3 switches off for an A/B of one switch (`--engine-off previewScope,dueIndexes`).
 const engineOff = (values['engine-off'] ?? '').split(',').filter(Boolean);
 const engineSwitches = Object.fromEntries(engineOff.map((name) => [name, false]));

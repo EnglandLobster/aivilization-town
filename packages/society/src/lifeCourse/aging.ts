@@ -9,58 +9,24 @@
  */
 import type { LifeCourseTerms, LifeStage } from './contract';
 
-export const LIFE_COURSE_AGING_VERSION = 'life-course-aging-v1' as const;
 export const LIFE_COURSE_AGING_V2_VERSION = 'life-course-aging-v2' as const;
-export type LifeCourseAgingVersion =
-  | typeof LIFE_COURSE_AGING_VERSION
-  | typeof LIFE_COURSE_AGING_V2_VERSION;
+export type LifeCourseAgingVersion = typeof LIFE_COURSE_AGING_V2_VERSION;
 
-type AgingPolicyCommon = {
+/**
+ * `life-course-aging-v2`: annual mortality probabilities from China's current life table, by
+ * completed year of age (unisex; index x is qx, the chance of dying before age x + 1), converted
+ * to a daily probability by `1 - (1 - qx)^(1/365)`.
+ */
+export type AgingPolicy = {
+  readonly version: typeof LIFE_COURSE_AGING_V2_VERSION;
   readonly dayLengthMs: number;
   readonly maxHazardPerDay: number;
   /** Age-related health decline per day after the adult threshold (a rate, not a diagnosis). */
   readonly healthDeclineBasePerDay: number;
   readonly healthDeclineDoublingDays: number;
   readonly maxHealthDeclinePerDay: number;
-};
-
-/**
- * `life-course-aging-v1`: the original Gompertz approximation. `baselineHazardPerDay` is the adult
- * hazard at age 10 and the hazard doubles every `hazardDoublingDays`; infancy has its own bounded
- * hazard. Kept unchanged so old towns and archives replay byte for byte.
- */
-export type AgingPolicyV1 = AgingPolicyCommon & {
-  readonly version: typeof LIFE_COURSE_AGING_VERSION;
-  readonly baselineHazardPerDay: number;
-  readonly hazardDoublingDays: number;
-  readonly infantHazardPerDay: number;
-};
-
-/**
- * `life-course-aging-v2`: annual mortality probabilities from China's current life table, by
- * completed year of age (unisex; index x is qx, the chance of dying before age x + 1), converted
- * to a daily probability by `1 - (1 - qx)^(1/365)`. It replaces v1's Gompertz fit, whose hazard
- * at 84 was 1.75% a day (about 99.8% a year) instead of the life table's roughly one in ten.
- */
-export type AgingPolicyV2 = AgingPolicyCommon & {
-  readonly version: typeof LIFE_COURSE_AGING_V2_VERSION;
   /** Annual probability of dying, indexed by completed age (0..max); clamped to the last entry. */
   readonly annualMortalityByAge: readonly number[];
-};
-
-export type AgingPolicy = AgingPolicyV1 | AgingPolicyV2;
-
-/** The original county-v2 aging policy (v1, Gompertz approximation). */
-export const DEFAULT_AGING_POLICY: AgingPolicyV1 = {
-  version: LIFE_COURSE_AGING_VERSION,
-  dayLengthMs: 86_400_000,
-  baselineHazardPerDay: 1 / 36_500,
-  hazardDoublingDays: 2_920,
-  infantHazardPerDay: 1 / 18_250,
-  maxHazardPerDay: 0.05,
-  healthDeclineBasePerDay: 0.002,
-  healthDeclineDoublingDays: 7_300,
-  maxHealthDeclinePerDay: 0.05,
 };
 
 /**
@@ -83,8 +49,8 @@ const CHINA_LIFE_TABLE_MORTALITY_BY_AGE: readonly number[] = [
   0.18, 0.195923, 0.213254, 0.232118, 0.252651, 0.275, 0.294903, 0.316246, 0.339134, 0.363679, 0.39,
 ];
 
-/** The life-table aging policy for new towns that enable `life-course-aging-v2`. */
-export const LIFE_TABLE_AGING_POLICY: AgingPolicyV2 = {
+/** The life-table aging policy (`life-course-aging-v2`). */
+export const LIFE_TABLE_AGING_POLICY: AgingPolicy = {
   version: LIFE_COURSE_AGING_V2_VERSION,
   dayLengthMs: 86_400_000,
   maxHazardPerDay: 0.05,
@@ -101,30 +67,19 @@ const isFinitePositive = (value: unknown): value is number =>
 export function assertAgingPolicy(policy: AgingPolicy): void {
   if (policy === null || typeof policy !== 'object') throw Error('invalid-aging-policy:shape');
   const version = (policy as { readonly version?: unknown }).version;
-  if (version !== LIFE_COURSE_AGING_VERSION && version !== LIFE_COURSE_AGING_V2_VERSION)
+  if (version !== LIFE_COURSE_AGING_V2_VERSION)
     throw Error(`invalid-aging-policy:version:${String(version)}`);
   if (!isFinitePositive(policy.dayLengthMs)) throw Error('invalid-aging-policy:day');
   if (!isFinitePositive(policy.maxHazardPerDay)) throw Error('invalid-aging-policy:max');
-  if (policy.version === LIFE_COURSE_AGING_VERSION) {
-    if (!isFinitePositive(policy.baselineHazardPerDay))
-      throw Error('invalid-aging-policy:baseline');
-    if (!isFinitePositive(policy.hazardDoublingDays)) throw Error('invalid-aging-policy:doubling');
-    if (!isFinitePositive(policy.infantHazardPerDay)) throw Error('invalid-aging-policy:infant');
-    if (policy.infantHazardPerDay > policy.maxHazardPerDay)
-      throw Error('invalid-aging-policy:infant-above-max');
-    if (policy.baselineHazardPerDay > policy.maxHazardPerDay)
-      throw Error('invalid-aging-policy:baseline-above-max');
-  } else {
-    const table = policy.annualMortalityByAge;
-    if (
-      !Array.isArray(table) ||
-      table.length === 0 ||
-      table.some(
-        (value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value >= 1,
-      )
+  const table = policy.annualMortalityByAge;
+  if (
+    !Array.isArray(table) ||
+    table.length === 0 ||
+    table.some(
+      (value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value >= 1,
     )
-      throw Error('invalid-aging-policy:mortality-table');
-  }
+  )
+    throw Error('invalid-aging-policy:mortality-table');
   if (!isFinitePositive(policy.healthDeclineBasePerDay))
     throw Error('invalid-aging-policy:health-base');
   if (!isFinitePositive(policy.healthDeclineDoublingDays))
@@ -215,19 +170,11 @@ export function retirementDue(terms: LifeCourseTerms, ageDays: number): boolean 
 export function mortalityHazardPerDay(ageDays: number, policy: AgingPolicy): number {
   assertAgingPolicy(policy);
   if (!Number.isFinite(ageDays) || ageDays < 0) throw Error('invalid-age-days');
-  if (policy.version === LIFE_COURSE_AGING_V2_VERSION) {
-    const table = policy.annualMortalityByAge;
-    const ageYears = Math.floor(ageDays / 365);
-    const annual = table[Math.min(ageYears, table.length - 1)]!;
-    const daily = 1 - (1 - annual) ** (1 / 365);
-    return Math.min(policy.maxHazardPerDay, daily);
-  }
-  const adultThreshold = 3_650;
-  const adult =
-    policy.baselineHazardPerDay *
-    2 ** (Math.max(0, ageDays - adultThreshold) / policy.hazardDoublingDays);
-  const infant = ageDays < 730 ? policy.infantHazardPerDay * (1 - ageDays / 730) : 0;
-  return Math.min(policy.maxHazardPerDay, adult + infant);
+  const table = policy.annualMortalityByAge;
+  const ageYears = Math.floor(ageDays / 365);
+  const annual = table[Math.min(ageYears, table.length - 1)]!;
+  const daily = 1 - (1 - annual) ** (1 / 365);
+  return Math.min(policy.maxHazardPerDay, daily);
 }
 
 /**

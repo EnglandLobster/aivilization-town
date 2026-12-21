@@ -79,10 +79,7 @@ export type OpenSocietyJournalStorage = {
   /** Least journal growth, in bytes, between two snapshots (default 16 MiB; see `maybeSnapshot`). */
   readonly snapshotBytes?: number;
   /**
-   * `scale-engine-v2` (RFC W4 §10): which engine applies commits. Absent follows the manifest's
-   * `scaleEnginePolicy`; `w2a-s2` forces the historical engine and `scale-engine-v2` forces every
-   * optimisation on, for an A/B comparison of the same town. Operator metadata, never persisted:
-   * both engines commit identical bytes.
+   * `scale-engine-v3` (RFC W5 §7.1): which engine applies commits (solely `scale-engine-v3`).
    */
   readonly engine?: ScaleEngineChoice;
   /**
@@ -269,19 +266,13 @@ export class OpenSocietyJournal {
         throw new Error('unsupported-open-society-schema');
       this.groupCommitEnabled =
         this.manifest.journalPolicy?.version === JOURNAL_GROUP_COMMIT_VERSION;
-      // scale-engine-v2 E1: the lineage writes its per-resident world tables in place (same bytes).
-      // scale-engine-v3 contains it (RFC W5 §7.1).
+      // scale-engine-v3: in-place lineage writes + E3–E6 overlays/narrowing/due indexes.
       this.engineV3 = scaleEngineV3SwitchesOf(
         this.manifest.policy,
         options.engine,
         options.engineSwitches,
       );
-      if (
-        options.engine === 'scale-engine-v2' ||
-        this.engineV3 !== undefined ||
-        (options.engine === undefined && this.manifest.scaleEnginePolicy?.lineageInPlaceWrites)
-      )
-        this.lineage.enableWorldInPlace();
+      this.lineage.enableWorldInPlace();
       this.historicalRequests = canonicalHistoricalRequestIds(
         this.manifest.canonicalRequestHistory,
         this.manifest.simulationId,
@@ -407,10 +398,9 @@ export class OpenSocietyJournal {
     if (this.poisoned) throw new Error('journal-lineage-poisoned-reopen');
     return this.current;
   }
-  /** The engine that computes this town: E1 (v2), plus E3–E6 (v3). Same bytes either way. */
+  /** The engine that computes this town (`scale-engine-v3`). */
   get engine(): ScaleEngineChoice {
-    if (this.engineV3 !== undefined) return 'scale-engine-v3';
-    return this.lineage.writesInPlace ? 'scale-engine-v2' : 'w2a-s2';
+    return 'scale-engine-v3';
   }
   /** `scale-engine-v3`'s switches in force for this process, if v3 runs (RFC W5 §7.1). */
   engineV3: ScaleEngineV3Switches | undefined;

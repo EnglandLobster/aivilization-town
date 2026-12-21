@@ -18,8 +18,6 @@ import type { LifeStage } from '@aivilization/society';
 import type { EmergencyCategory } from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
-type SkillTierV2 = string;
-type SkillTierV2QualificationFact = Readonly<Record<string, unknown>>;
 type PresenceSlotKind = string;
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
@@ -195,14 +193,14 @@ export type VocationalTrainingCompletedPayload = {
   readonly classroomId: string;
   readonly traineeId: string;
   readonly industryTag: string;
-  readonly tier: SkillTierV2;
+  readonly tier: string;
   readonly hours: number;
   readonly fee: number;
   readonly at: number;
   /** The balanced fee transfer from the trainee to the classroom's account, when one is charged. */
   readonly transaction?: AccountingTransaction;
   /** Present when the process also awarded the target certificate. */
-  readonly qualification?: SkillTierV2QualificationFact;
+  readonly qualification?: Readonly<Record<string, unknown>>;
 };
 
 /** A presence service slot reserved or released; a failed step releases atomically. */

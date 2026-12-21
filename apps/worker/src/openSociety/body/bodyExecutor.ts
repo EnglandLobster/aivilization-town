@@ -450,7 +450,7 @@ function commitFinal(
   if (
     kind === 'stopped' &&
     routineOrigin !== undefined &&
-    ports.state.habitTerms?.version === 'habit-v3' &&
+    ports.state.habitTerms !== undefined &&
     ports.state.interrupts !== undefined &&
     isHabitExceptionReason(reason) &&
     stoppedLeg?.kind === 'buy-counter'

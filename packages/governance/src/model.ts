@@ -268,12 +268,11 @@ export type PublicJurisdictionGrant = {
 export type ScaledGrant<G extends { readonly version: string }, V extends string, S> =
   | G
   | (Omit<G, 'version'> & { readonly version: V; readonly scale: S });
-/** town-courts-v3 is town-courts-v2 with the ruling checks of `decideCourtRuling`. */
-export type PublicCourtsGrant = ScaledGrant<
-  typeof PUBLIC_COURTS_GRANT,
-  'town-courts-v2' | 'town-courts-v3',
-  CourtScale
->;
+/** Court grant with scale and ruling checks (`town-courts-v3`). */
+export type PublicCourtsGrant = Omit<typeof PUBLIC_COURTS_GRANT, 'version'> & {
+  readonly version: 'town-courts-v3';
+  readonly scale: CourtScale;
+};
 /** public-offices-v3 records the checks its offices are held to beside the scale. */
 export type PublicOfficesGrant =
   | ScaledGrant<typeof PUBLIC_OFFICES_GRANT, 'public-offices-v2', OfficeScale>

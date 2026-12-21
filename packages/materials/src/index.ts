@@ -15,8 +15,6 @@ export * from './growth';
 export * from './principal';
 export * from './administration';
 
-export * from './transferFacts';
-
 export * from './estateCustody';
 
 export * from './interruption';
@@ -27,7 +25,6 @@ export * from './process/processModel';
 export * from './process/processBatches';
 export * from './process/processSession';
 export * from './process/processApplier';
-export * from './process/processConservation';
 export * from './townTerms';
 export * from './combinationLaws';
 export * from './attributeLaw';

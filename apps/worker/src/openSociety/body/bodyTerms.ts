@@ -80,37 +80,11 @@ const stockOf = (state: OpenSocietyState, id: string) => state.world.materials?.
 const offerOf = (state: OpenSocietyState, id: string) => state.world.residentCommerce?.offers[id];
 const orderOf = (state: OpenSocietyState, id: string) => state.world.residentCommerce?.orders[id];
 /**
- * habit-v2: the counter a tolerant buy-counter leg buys from now: its own offer while active and
- * within the price, else (with `orSamePlace`) the first other counter at that place selling the same
- * good within the price and with enough on the shelf, newest first. Undefined when none qualifies.
- */
-function toleratedCounter(
-  state: OpenSocietyState,
-  actorId: string,
-  leg: Extract<BodyLeg, { kind: 'buy-counter' }>,
-) {
-  const own = offerOf(state, leg.offerId);
-  const max = leg.maxUnitPrice!;
-  const fits = (offer: NonNullable<typeof own>) =>
-    offer.active &&
-    offer.counter === true &&
-    offer.unitPrice <= max &&
-    offer.sellerId !== actorId &&
-    (offer.shelf === undefined || offer.shelf >= leg.quantity);
-  if (own !== undefined && fits(own)) return own;
-  if (leg.orSamePlace !== true || own?.placeId === undefined) return undefined;
-  return Object.values(state.world.residentCommerce?.offers ?? {})
-    .filter(
-      (offer) => offer.placeId === own.placeId && offer.commodity === own.commodity && fits(offer),
-    )
-    .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'))[0];
-}
-
-/**
- * habit-v3: the same counter choice, but every failed condition is named instead of collapsing
- * into "price out of bounds". A buy habit naming a supplier only ever looks at that supplier's
- * counters; it never switches to another seller. Exactly one counter must be chosen by the written
- * terms: the named one, or (with orSamePlace) another counter of the same good at that place.
+ * The counter choice for a tolerant buy-counter leg, naming every failed condition instead of
+ * collapsing into "price out of bounds". A buy habit naming a supplier only ever looks at that
+ * supplier's counters; it never switches to another seller. Exactly one counter must be chosen by
+ * the written terms: the named one, or (with orSamePlace) another counter of the same good at
+ * that place.
  */
 type TolerantChoice =
   | { readonly ok: true; readonly counter: NonNullable<ReturnType<typeof offerOf>> }
@@ -202,13 +176,11 @@ function toleratedCounterV3(
   };
 }
 
-/** Whether a buy-counter leg carries habit-v2 tolerance, and whether the town allows it. */
+/** Whether a buy-counter leg carries habit tolerance, and whether the town allows it. */
 function tolerance(
   state: OpenSocietyState,
   leg: Extract<BodyLeg, { kind: 'buy-counter' }>,
 ): 'exact' | 'tolerant' | BodyRefusal {
-  if (leg.supplierId !== undefined && state.habitTerms?.version !== 'habit-v3')
-    return { ok: false, reason: 'terms-changed', facts: { supplierId: 'needs-habit-v3' } };
   if (
     leg.maxUnitPrice === undefined &&
     leg.orSamePlace === undefined &&
@@ -216,7 +188,7 @@ function tolerance(
   )
     return 'exact';
   if (state.habitTerms === undefined)
-    return { ok: false, reason: 'terms-changed', facts: { tolerance: 'needs-habit-v2' } };
+    return { ok: false, reason: 'terms-changed', facts: { tolerance: 'needs-habit' } };
   if (!(typeof leg.maxUnitPrice === 'number' && leg.maxUnitPrice > 0))
     return { ok: false, reason: 'price-out-of-bounds', facts: { maxUnitPrice: 'required' } };
   return 'tolerant';
@@ -367,62 +339,39 @@ export function bindLegTerms(
       const mode = tolerance(state, leg);
       if (mode !== 'exact' && mode !== 'tolerant') return mode;
       if (mode === 'tolerant') {
-        // habit-v3: resolve the counter by the written terms now and name every failed condition;
-        // the bound place is the chosen counter's own place. Planning stops at bind too when the
-        // counter is sold out, the price is above the written line, or the account is short.
-        if (state.habitTerms?.version === 'habit-v3') {
-          const choice = toleratedCounterV3(state, actorId, leg);
-          if (!choice.ok) return choice;
-          const counter = choice.counter;
-          const total = counter.unitPrice * leg.quantity;
-          if (total > leg.maxTotal)
-            return fail('price-out-of-bounds', {
-              total,
-              maxTotal: leg.maxTotal,
-              unitPrice: counter.unitPrice,
-              offerId: counter.id,
-              good: counter.commodity,
-              ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
-            });
-          if (actor === undefined || actor.balance < total)
-            return fail('insufficient-funds', {
-              total,
-              balance: actor?.balance ?? 0,
-              offerId: counter.id,
-              good: counter.commodity,
-              ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
-            });
-          return {
-            ok: true,
-            terms: {
-              exact: {
-                commodity: counter.commodity,
-                placeId: counter.placeId ?? null,
-                status: 'active',
-                ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
-              },
-              bounds: { maxTotal: leg.maxTotal, maxUnitPrice: leg.maxUnitPrice! },
-            },
-          };
-        }
-        // habit-v2: the bound terms are the good and the place; the price is the resident's own
-        // highest unit price, and the counter is the first that fits when the step runs.
-        const place = offerOf(state, leg.offerId)?.placeId;
-        const counter = toleratedCounter(state, actorId, leg);
-        if (counter === undefined)
-          return {
-            ok: false,
-            reason: 'price-out-of-bounds',
-            facts: {
-              offerId: leg.offerId,
-              maxUnitPrice: leg.maxUnitPrice,
-              orSamePlace: leg.orSamePlace === true,
-            },
-          };
+        // Resolve the counter by the written terms now and name every failed condition; the bound
+        // place is the chosen counter's own place. Planning stops at bind too when the counter is
+        // sold out, the price is above the written line, or the account is short.
+        const choice = toleratedCounterV3(state, actorId, leg);
+        if (!choice.ok) return choice;
+        const counter = choice.counter;
+        const total = counter.unitPrice * leg.quantity;
+        if (total > leg.maxTotal)
+          return fail('price-out-of-bounds', {
+            total,
+            maxTotal: leg.maxTotal,
+            unitPrice: counter.unitPrice,
+            offerId: counter.id,
+            good: counter.commodity,
+            ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
+          });
+        if (actor === undefined || actor.balance < total)
+          return fail('insufficient-funds', {
+            total,
+            balance: actor?.balance ?? 0,
+            offerId: counter.id,
+            good: counter.commodity,
+            ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
+          });
         return {
           ok: true,
           terms: {
-            exact: { commodity: counter.commodity, placeId: place ?? null, status: 'active' },
+            exact: {
+              commodity: counter.commodity,
+              placeId: counter.placeId ?? null,
+              status: 'active',
+              ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
+            },
             bounds: { maxTotal: leg.maxTotal, maxUnitPrice: leg.maxUnitPrice! },
           },
         };
@@ -871,50 +820,33 @@ export function checkLegTerms(
       const mode = tolerance(state, leg);
       if (mode !== 'exact' && mode !== 'tolerant') return mode;
       if (mode === 'tolerant') {
-        if (state.habitTerms?.version === 'habit-v3') {
-          const choice = toleratedCounterV3(state, actorId, leg);
-          if (!choice.ok) return choice;
-          const counter = choice.counter;
-          const total = counter.unitPrice * leg.quantity;
-          if (total > leg.maxTotal)
-            return fail('price-out-of-bounds', {
-              total,
-              maxTotal: leg.maxTotal,
-              unitPrice: counter.unitPrice,
-              offerId: counter.id,
-              good: counter.commodity,
-              ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
-            });
-          if (actor === undefined || actor.balance < total)
-            return fail('insufficient-funds', {
-              total,
-              balance: actor?.balance ?? 0,
-              offerId: counter.id,
-              good: counter.commodity,
-              ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
-            });
-          if (counter.placeId !== undefined && actor.locationId !== counter.placeId)
-            return fail('state-drifted', {
-              here: actor.locationId,
-              placeId: counter.placeId,
-              offerId: counter.id,
-            });
-          return { ok: true, fill: { offerId: counter.id, offerRevision: counter.revision } };
-        }
-        const counter = toleratedCounter(state, actorId, leg);
-        if (counter === undefined)
-          return fail('price-out-of-bounds', {
-            offerId: leg.offerId,
-            maxUnitPrice: leg.maxUnitPrice,
-            orSamePlace: leg.orSamePlace === true,
-          });
+        const choice = toleratedCounterV3(state, actorId, leg);
+        if (!choice.ok) return choice;
+        const counter = choice.counter;
         const total = counter.unitPrice * leg.quantity;
         if (total > leg.maxTotal)
-          return fail('price-out-of-bounds', { total, maxTotal: leg.maxTotal });
+          return fail('price-out-of-bounds', {
+            total,
+            maxTotal: leg.maxTotal,
+            unitPrice: counter.unitPrice,
+            offerId: counter.id,
+            good: counter.commodity,
+            ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
+          });
         if (actor === undefined || actor.balance < total)
-          return fail('insufficient-funds', { total, balance: actor?.balance ?? 0 });
+          return fail('insufficient-funds', {
+            total,
+            balance: actor?.balance ?? 0,
+            offerId: counter.id,
+            good: counter.commodity,
+            ...(leg.supplierId === undefined ? {} : { supplierId: leg.supplierId }),
+          });
         if (counter.placeId !== undefined && actor.locationId !== counter.placeId)
-          return fail('state-drifted', { here: actor.locationId, placeId: counter.placeId });
+          return fail('state-drifted', {
+            here: actor.locationId,
+            placeId: counter.placeId,
+            offerId: counter.id,
+          });
         return { ok: true, fill: { offerId: counter.id, offerRevision: counter.revision } };
       }
       const offer = offerOf(state, leg.offerId);

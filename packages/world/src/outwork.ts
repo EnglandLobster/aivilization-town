@@ -34,11 +34,10 @@ export function writeOutworkByAgent(
 }
 
 /**
- * Gen2 out-of-town migrant work (`outwork-v2`): the daily net wage (wage minus outside room and
+ * Out-of-town migrant work (`outwork-v2`): the daily net wage (wage minus outside room and
  * board) is paid straight into the resident's own account (`external` -> `agent`), the outbound and
  * return fares are ordinary external transport payments from the resident's account, and sending
- * money home is just the normal payment transfer. There is no outside pocket, no dedicated
- * remittance action, no remittance fee and no brought-home balance.
+ * money home is just the normal payment transfer.
  *
  * Domestic `moneySupply` changes only on explicit external boundary crossings, each through a
  * balanced `AccountingTransaction`: fares (`agent` -> `external`) and daily net wages (`external`
@@ -60,8 +59,6 @@ export type OutworkDestination = {
   readonly dailyLivingCostCents: number;
   readonly minStayDays: number;
   readonly maxStayDays: number;
-  /** outwork-v1 only: fee charged on a dedicated remittance; absent in outwork-v2. */
-  readonly remitFeeCents?: number;
 };
 
 export type OutworkTerms = {
@@ -74,11 +71,11 @@ export type OutworkPhase =
   | 'departing'
   | 'working'
   | 'returning'
-  /** outwork-v2 only: on the way home for a temporary visit (outside job kept). */
+  /** On the way home for a temporary visit (outside job kept). */
   | 'homeward'
-  /** outwork-v2 only: staying in town temporarily; outside job record kept open. */
+  /** Staying in town temporarily; outside job record kept open. */
   | 'on-leave'
-  /** outwork-v2 only: on the way back to the outside job after the visit. */
+  /** On the way back to the outside job after the visit. */
   | 'returning-to-work';
 
 export type OutworkRecord = {
@@ -92,16 +89,15 @@ export type OutworkRecord = {
   readonly plannedReturnDepartAt: number;
   readonly returningAt?: number;
   readonly returnsAt?: number;
-  /** outwork-v2 temporary home leave: when the visit's trip home started and arrives. */
+  /** Temporary home leave: when the visit's trip home started and arrives. */
   readonly homeLeaveStartedAt?: number;
   readonly arrivesHomeAt?: number;
-  /** outwork-v2: trip back to the outside job after a temporary visit. */
+  /** Trip back to the outside job after a temporary visit. */
   readonly returnToWorkStartedAt?: number;
   readonly returnsToWorkAt?: number;
   /**
-   * outwork-v2: start of the current working segment and days already settled before it. Absent
-   * on the first segment (old records and initial departure), where the first segment starts at
-   * `arrivedOutsideAt` with zero settled days.
+   * Start of the current working segment and days already settled before it. Absent on the first
+   * segment, where it starts at `arrivedOutsideAt` with zero settled days.
    */
   readonly workSegmentStartedAt?: number;
   readonly settledDaysBeforeSegment?: number;
@@ -113,12 +109,7 @@ export type OutworkRecord = {
   readonly settledDays: number;
   readonly totalEarnedCents: number;
   readonly totalLivingCostCents: number;
-  /** `outwork-v2` marker; old archived records omit it and replay as v1. */
-  readonly version?: typeof OUTWORK_VERSION;
-  /** outwork-v1 only: remittance fee; outside daily balance; total remitted home. */
-  readonly remitFeeCents?: number;
-  readonly outsideBalanceCents?: number;
-  readonly totalRemittedCents?: number;
+  readonly version: OutworkVersion;
 };
 
 export type AgentOutworkPayload =
@@ -126,11 +117,6 @@ export type AgentOutworkPayload =
       readonly action: 'depart';
       readonly destinationId: string;
       readonly days: number;
-    }
-  | {
-      readonly action: 'remit';
-      readonly recipientId: string;
-      readonly amount: number;
     }
   | {
       readonly action: 'return';
@@ -168,20 +154,8 @@ export type ResidentOutworkWageSettledPayload = {
   readonly proRata?: true;
   /** Elapsed unsettled work time (ms) covered by a pro-rata settlement. */
   readonly elapsedMs?: number;
-  /** outwork-v1 only: outside pocket after the day's net wage. */
-  readonly outsideBalanceCents?: number;
-  /** outwork-v2 only: daily net wage paid into the resident's own account. */
+  /** Daily net wage paid into the resident's own account. */
   readonly transaction?: AccountingTransaction;
-  readonly at: number;
-};
-
-export type ResidentOutworkRemittedPayload = {
-  readonly agentId: AgentId;
-  readonly recipientId: AgentId;
-  readonly amountCents: number;
-  readonly feeCents: number;
-  readonly outsideBalanceCents: number;
-  readonly transaction: AccountingTransaction;
   readonly at: number;
 };
 
@@ -189,21 +163,14 @@ export type ResidentOutworkReturnStartedPayload = {
   readonly agentId: AgentId;
   readonly returningAt: number;
   readonly returnsAt: number;
-  /** outwork-v1 only: fare paid from outside balance and from the domestic account. */
-  readonly fareFromOutsideCents?: number;
-  readonly fareFromDomesticCents?: number;
-  readonly outsideBalanceCents?: number;
-  /** outwork-v2 only: full return fare paid from the resident's own account. */
-  readonly fareCents?: number;
+  /** Full return fare paid from the resident's own account. */
+  readonly fareCents: number;
   readonly transaction?: AccountingTransaction;
 };
 
 export type ResidentOutworkReturnedPayload = {
   readonly agentId: AgentId;
   readonly gatewayLocationId: string;
-  /** outwork-v1 only: savings brought home; absent in outwork-v2. */
-  readonly broughtHomeCents?: number;
-  readonly transaction?: AccountingTransaction;
   readonly at: number;
 };
 
@@ -292,8 +259,8 @@ export function assertOutworkTerms(
       throw new Error(`outwork destination ${dest.id} minStayDays must be >= 1`);
     if (!isInt(dest.maxStayDays) || dest.maxStayDays < dest.minStayDays)
       throw new Error(`outwork destination ${dest.id} maxStayDays must be >= minStayDays`);
-    if (dest.remitFeeCents !== undefined) {
-      throw new Error(`outwork-v2 destination ${dest.id} must not carry remitFeeCents`);
+    if ('remitFeeCents' in dest && dest.remitFeeCents !== undefined) {
+      throw new Error(`outwork destination ${dest.id} must not carry remitFeeCents`);
     }
   }
   return terms;
@@ -310,20 +277,11 @@ export function assertAgentOutworkPayload(payload: unknown): AgentOutworkPayload
       throw new Error('AgentOutwork depart days must be an integer between 1 and 365');
     return { action: 'depart', destinationId: raw.destinationId.trim(), days: raw.days };
   }
-  if (raw.action === 'remit') {
-    if (typeof raw.recipientId !== 'string' || raw.recipientId.trim() === '')
-      throw new Error('AgentOutwork remit requires recipientId');
-    if (!isCents(raw.amount) || raw.amount <= 0)
-      throw new Error('AgentOutwork remit amount must be positive integer cents');
-    return { action: 'remit', recipientId: raw.recipientId.trim(), amount: raw.amount };
-  }
   if (raw.action === 'return') return { action: 'return' };
   if (raw.action === 'leave') return { action: 'leave' };
   if (raw.action === 'return-to-work') return { action: 'return-to-work' };
   if (raw.action === 'stay') return { action: 'stay' };
-  throw new Error(
-    'AgentOutwork action must be depart, remit, return, leave, return-to-work, or stay',
-  );
+  throw new Error('AgentOutwork action must be depart, return, leave, return-to-work, or stay');
 }
 
 /**
@@ -504,7 +462,6 @@ export function handleAgentOutworkCommand(input: {
   if (actorId === undefined) return reject('AgentOutwork requires an actorId');
   const agent = input.projection.agents[actorId];
   if (agent === undefined) return reject(`unknown agent: ${actorId}`);
-  const v2 = input.terms.version === OUTWORK_VERSION;
 
   let parsed: AgentOutworkPayload;
   try {
@@ -534,12 +491,13 @@ export function handleAgentOutworkCommand(input: {
     if (agent.balance < dest.oneWayFareCents) return reject('insufficient funds for outwork fare');
     const arrivedOutsideAt = now + dest.oneWayTravelMs;
     const plannedReturnDepartAt = arrivedOutsideAt + parsed.days * DAY_MS;
-    const common = {
+    const record: OutworkRecord = {
+      version: OUTWORK_VERSION,
       agentId: actorId,
       destinationId: dest.id,
       destinationName: dest.name,
       gatewayLocationId: input.terms.gatewayLocationId,
-      phase: 'departing' as const,
+      phase: 'departing',
       departedAt: now,
       arrivedOutsideAt,
       plannedReturnDepartAt,
@@ -552,14 +510,6 @@ export function handleAgentOutworkCommand(input: {
       totalEarnedCents: 0,
       totalLivingCostCents: 0,
     };
-    const record: OutworkRecord = v2
-      ? { ...common, version: OUTWORK_VERSION }
-      : {
-          ...common,
-          remitFeeCents: dest.remitFeeCents ?? 0,
-          outsideBalanceCents: 0,
-          totalRemittedCents: 0,
-        };
     const transaction =
       dest.oneWayFareCents > 0
         ? createMoneyTransfer({
@@ -588,52 +538,7 @@ export function handleAgentOutworkCommand(input: {
     ];
   }
 
-  if (parsed.action === 'remit') {
-    if (v2)
-      return reject('outwork-v2 has no dedicated remittance; use an ordinary payment transfer');
-    if (existing === undefined) return reject('not currently away on outwork');
-    if (existing.phase !== 'working')
-      return reject('can only remit while working at the outside destination');
-    const recipientId = asAgentId(parsed.recipientId);
-    if (recipientId === actorId) return reject('cannot remit to yourself');
-    if (input.projection.agents[recipientId] === undefined)
-      return reject(`unknown recipient: ${recipientId}`);
-    const outsideBalanceCents = existing.outsideBalanceCents ?? 0;
-    const feeCents = existing.remitFeeCents ?? 0;
-    const totalNeeded = parsed.amount + feeCents;
-    if (outsideBalanceCents < totalNeeded)
-      return reject('insufficient outside earnings for remittance and fee');
-    const nextOutsideBalance = outsideBalanceCents - totalNeeded;
-    const transaction = createMoneyTransfer({
-      transactionId: `${input.command.id}:outwork-remit`,
-      reason: 'outwork-remittance',
-      from: economicAccount('external', 'outwork-remittance'),
-      to: economicAccount('agent', recipientId),
-      amount: parsed.amount,
-    });
-    return [
-      createEventEnvelope({
-        id: `${input.command.id}:event:0`,
-        simulationId: input.command.simulationId,
-        commandId: input.command.id,
-        type: 'ResidentOutworkRemitted',
-        occurredAt: now,
-        sequence: input.nextSequence,
-        payload: {
-          agentId: actorId,
-          recipientId,
-          amountCents: parsed.amount,
-          feeCents,
-          outsideBalanceCents: nextOutsideBalance,
-          transaction,
-          at: now,
-        },
-      }),
-    ];
-  }
-
   if (parsed.action === 'leave') {
-    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
     if (existing === undefined) return reject('not currently away on outwork');
     if (existing.phase !== 'working')
       return reject('can only start home leave while working at the outside destination');
@@ -670,7 +575,6 @@ export function handleAgentOutworkCommand(input: {
   }
 
   if (parsed.action === 'return-to-work') {
-    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
     if (existing === undefined) return reject('not currently on home leave');
     if (existing.phase !== 'on-leave') return reject('can only return to work while on home leave');
     const fareCents = existing.oneWayFareCents;
@@ -706,7 +610,6 @@ export function handleAgentOutworkCommand(input: {
   }
 
   if (parsed.action === 'stay') {
-    if (!v2) return reject('outwork-v1 has no temporary home leave; use return');
     if (existing === undefined) return reject('not currently on home leave');
     if (existing.phase !== 'on-leave') return reject('can only stay in town while on home leave');
     return [
@@ -730,59 +633,26 @@ export function handleAgentOutworkCommand(input: {
   if (existing === undefined) return reject('not currently away on outwork');
   if (existing.phase !== 'working')
     return reject('can only start early return while working at the outside destination');
-  if (v2) {
-    // Settle accrued pro-rata wages for elapsed unsettled work time through the exact same
-    // Outside World Node 0 `external:outwork-employer -> agent` ledger path before charging the
-    // return fare, so early return never forfeits earned work and BoP/conservation stay exact.
-    const progress = outworkAccruedProgress(existing, now);
-    const shouldSettleProRata = progress.unsettledNetCents > 0 || progress.unsettledFullDays > 0;
-    const fareCents = existing.oneWayFareCents;
-    const availableBalance = agent.balance + (shouldSettleProRata ? progress.unsettledNetCents : 0);
-    if (availableBalance < fareCents) return reject('insufficient funds for return fare');
+  // Settle accrued pro-rata wages for elapsed unsettled work time through the exact same
+  // Outside World Node 0 `external:outwork-employer -> agent` ledger path before charging the
+  // return fare, so early return never forfeits earned work and BoP/conservation stay exact.
+  const progress = outworkAccruedProgress(existing, now);
+  const shouldSettleProRata = progress.unsettledNetCents > 0 || progress.unsettledFullDays > 0;
+  const fareCents = existing.oneWayFareCents;
+  const availableBalance = agent.balance + (shouldSettleProRata ? progress.unsettledNetCents : 0);
+  if (availableBalance < fareCents) return reject('insufficient funds for return fare');
 
-    const events: WorldEvent[] = [];
-    let nextSeq = input.nextSequence;
-    if (shouldSettleProRata) {
-      const wageTx =
-        progress.unsettledNetCents > 0
-          ? createMoneyTransfer({
-              transactionId: `${input.command.id}:outwork-wage-prorata`,
-              reason: 'outwork-wage',
-              from: economicAccount('external', 'outwork-employer'),
-              to: economicAccount('agent', actorId),
-              amount: progress.unsettledNetCents,
-            })
-          : undefined;
-      events.push(
-        createEventEnvelope({
-          id: `${input.command.id}:event:${events.length}`,
-          simulationId: input.command.simulationId,
-          commandId: input.command.id,
-          type: 'ResidentOutworkWageSettled',
-          occurredAt: now,
-          sequence: nextSeq++,
-          payload: {
-            agentId: actorId,
-            dayNumber: existing.settledDays + progress.unsettledFullDays,
-            wageCents: progress.unsettledWageCents,
-            livingCostCents: progress.unsettledLivingCostCents,
-            netCents: progress.unsettledNetCents,
-            proRata: true as const,
-            elapsedMs: progress.unsettledElapsedMs,
-            ...(wageTx === undefined ? {} : { transaction: wageTx }),
-            at: now,
-          },
-        }),
-      );
-    }
-    const transaction =
-      fareCents > 0
+  const events: WorldEvent[] = [];
+  let nextSeq = input.nextSequence;
+  if (shouldSettleProRata) {
+    const wageTx =
+      progress.unsettledNetCents > 0
         ? createMoneyTransfer({
-            transactionId: `${input.command.id}:outwork-fare-back`,
-            reason: 'outwork-return-fare',
-            from: economicAccount('agent', actorId),
-            to: economicAccount('external', 'outwork-transport'),
-            amount: fareCents,
+            transactionId: `${input.command.id}:outwork-wage-prorata`,
+            reason: 'outwork-wage',
+            from: economicAccount('external', 'outwork-employer'),
+            to: economicAccount('agent', actorId),
+            amount: progress.unsettledNetCents,
           })
         : undefined;
     events.push(
@@ -790,53 +660,51 @@ export function handleAgentOutworkCommand(input: {
         id: `${input.command.id}:event:${events.length}`,
         simulationId: input.command.simulationId,
         commandId: input.command.id,
-        type: 'ResidentOutworkReturnStarted',
+        type: 'ResidentOutworkWageSettled',
         occurredAt: now,
         sequence: nextSeq++,
         payload: {
           agentId: actorId,
-          returningAt: now,
-          returnsAt: now + existing.oneWayTravelMs,
-          fareCents,
-          ...(transaction === undefined ? {} : { transaction }),
+          dayNumber: existing.settledDays + progress.unsettledFullDays,
+          wageCents: progress.unsettledWageCents,
+          livingCostCents: progress.unsettledLivingCostCents,
+          netCents: progress.unsettledNetCents,
+          proRata: true as const,
+          elapsedMs: progress.unsettledElapsedMs,
+          ...(wageTx === undefined ? {} : { transaction: wageTx }),
+          at: now,
         },
       }),
     );
-    return events;
   }
-  const outsideBalanceCents = existing.outsideBalanceCents ?? 0;
-  const fareFromOutside = Math.min(outsideBalanceCents, existing.oneWayFareCents);
-  const fareFromDomestic = existing.oneWayFareCents - fareFromOutside;
-  if (agent.balance < fareFromDomestic) return reject('insufficient funds for return fare');
   const transaction =
-    fareFromDomestic > 0
+    fareCents > 0
       ? createMoneyTransfer({
           transactionId: `${input.command.id}:outwork-fare-back`,
           reason: 'outwork-return-fare',
           from: economicAccount('agent', actorId),
           to: economicAccount('external', 'outwork-transport'),
-          amount: fareFromDomestic,
+          amount: fareCents,
         })
       : undefined;
-  return [
+  events.push(
     createEventEnvelope({
-      id: `${input.command.id}:event:0`,
+      id: `${input.command.id}:event:${events.length}`,
       simulationId: input.command.simulationId,
       commandId: input.command.id,
       type: 'ResidentOutworkReturnStarted',
       occurredAt: now,
-      sequence: input.nextSequence,
+      sequence: nextSeq++,
       payload: {
         agentId: actorId,
         returningAt: now,
         returnsAt: now + existing.oneWayTravelMs,
-        fareFromOutsideCents: fareFromOutside,
-        fareFromDomesticCents: fareFromDomestic,
-        outsideBalanceCents: outsideBalanceCents - fareFromOutside,
+        fareCents,
         ...(transaction === undefined ? {} : { transaction }),
       },
     }),
-  ];
+  );
+  return events;
 }
 
 export function applyOutworkEvent(
@@ -914,9 +782,6 @@ export function applyOutworkEvent(
         },
       );
     }
-    case 'ResidentOutworkRemitted': {
-      return projection;
-    }
     case 'ResidentOutworkReturnStarted': {
       const { agentId, returningAt, returnsAt, fareCents, transaction } = event.payload;
       const outwork = readOutworkByAgent(projection);
@@ -925,17 +790,16 @@ export function applyOutworkEvent(
       if (existing === undefined || agent === undefined) return projection;
       const moneySupplyDelta =
         transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
-      const fare = fareCents ?? 0;
       return writeOutworkByAgent(
         {
           ...projection,
           agents:
-            fare > 0
+            fareCents > 0
               ? {
                   ...projection.agents,
                   [agentId]: {
                     ...agent,
-                    balance: agent.balance - fare,
+                    balance: agent.balance - fareCents,
                   },
                 }
               : projection.agents,
@@ -1145,7 +1009,7 @@ export type OutworkCadenceFact =
  *
  * Processing each milestone in exact timestamp order guarantees segment-splitting invariance
  * (AGENTS.md §4): advancing `[0, 7d]` in one step or hour-by-hour produces the exact same events,
- * ids, timestamps and final projection, for both v1 and v2 records.
+ * ids, timestamps and final projection.
  */
 export function outworkCadenceFacts(
   world: WorldProjection,

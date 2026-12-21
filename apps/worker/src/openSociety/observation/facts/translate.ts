@@ -246,7 +246,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentOutworkDeparted',
   'ResidentOutworkArrivedOutside',
   'ResidentOutworkWageSettled',
-  'ResidentOutworkRemitted',
   'ResidentOutworkReturnStarted',
   'ResidentOutworkReturned',
   'ResidentOutworkHomeLeaveStarted',

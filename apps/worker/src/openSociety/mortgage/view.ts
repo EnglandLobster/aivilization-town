@@ -2,7 +2,7 @@
  * Thin read-view composers mounted in `aiNative/queryViews.ts` (3–5 lines each there).
  */
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
-import { RESIDENT_MOOD_V1_TERMS } from '@aivilization/society';
+import { RESIDENT_MOOD_TERMS } from '@aivilization/society';
 import { asAgentId } from '@aivilization/sim-core';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -46,7 +46,7 @@ export function enrichResidentialTierView(
     const up = upgradeCosts.find((c) => c.targetResidentialTier === tier);
     const upkeep = upkeepCosts.find((c) => c.residentialTier === tier)?.currencyCostPerHour ?? 0;
     const sleepMult = sleepMultipliers?.[tier] ?? 1;
-    const moodIdx = Math.min(tier, RESIDENT_MOOD_V1_TERMS.housing.mood.length - 1);
+    const moodIdx = Math.min(tier, RESIDENT_MOOD_TERMS.housing.mood.length - 1);
     return {
       tier,
       label: residentialTierLabel(tier),
@@ -54,15 +54,15 @@ export function enrichResidentialTierView(
       minEducationScore: tier === 1 ? 0 : (up?.minEducationScore ?? 0),
       monthlyUpkeepYuan: centsToYuan(Math.round(upkeep * 24 * 30)),
       sleepBonusPct: Math.round((sleepMult - 1) * 100),
-      moodBonus: RESIDENT_MOOD_V1_TERMS.housing.mood[moodIdx] ?? 0,
-      stressRelief: -(RESIDENT_MOOD_V1_TERMS.housing.stress[moodIdx] ?? 0),
+      moodBonus: RESIDENT_MOOD_TERMS.housing.mood[moodIdx] ?? 0,
+      stressRelief: -(RESIDENT_MOOD_TERMS.housing.stress[moodIdx] ?? 0),
     };
   });
 
   const currentSleepMult = sleepMultipliers?.[shared.effectiveTier] ?? 1;
   const currentMoodIdx = Math.min(
     shared.effectiveTier,
-    RESIDENT_MOOD_V1_TERMS.housing.mood.length - 1,
+    RESIDENT_MOOD_TERMS.housing.mood.length - 1,
   );
   return {
     ...base,
@@ -75,8 +75,8 @@ export function enrichResidentialTierView(
     ...(nextTier === null ? {} : { nextTierLabel: residentialTierLabel(nextTier) }),
     currentBenefits: {
       sleepBonusPct: Math.round((currentSleepMult - 1) * 100),
-      moodBonus: RESIDENT_MOOD_V1_TERMS.housing.mood[currentMoodIdx] ?? 0,
-      stressRelief: -(RESIDENT_MOOD_V1_TERMS.housing.stress[currentMoodIdx] ?? 0),
+      moodBonus: RESIDENT_MOOD_TERMS.housing.mood[currentMoodIdx] ?? 0,
+      stressRelief: -(RESIDENT_MOOD_TERMS.housing.stress[currentMoodIdx] ?? 0),
       monthlyUpkeepYuan: centsToYuan(
         Math.round(
           (upkeepCosts.find((c) => c.residentialTier === shared.ownTier)?.currencyCostPerHour ??

@@ -1,4 +1,3 @@
-export * from './transferFacts';
 export * from './residentialStructure';
 export * from './model';
 export * from './policy';
@@ -16,8 +15,6 @@ export * from './principal';
 
 export * from './principalControl';
 
-export * from './constructionFacts';
-export * from './landTenure';
 export * from './landTenure';
 export * from './premisesCapacity';
 export * from './capacity/capacitySemantics';

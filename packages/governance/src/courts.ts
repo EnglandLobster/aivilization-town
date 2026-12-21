@@ -48,7 +48,7 @@ export type TownCourtsPolicy = Omit<typeof TOWN_COURTS_POLICY, 'version' | 'boun
   readonly version: TownCourtsVersion;
   readonly bounds: CourtBounds;
 };
-export type TownCourtsVersion = 'town-courts-v1' | 'town-courts-v2' | typeof TOWN_COURTS_VERSION;
+export type TownCourtsVersion = typeof TOWN_COURTS_VERSION;
 /** Throws `invalid-court-scale`. */
 export function assertCourtScale(scale: CourtScale): void {
   if (
@@ -61,12 +61,7 @@ export function assertCourtScale(scale: CourtScale): void {
     throw Error('invalid-court-scale');
 }
 /** Unified court policy with optional scale bound. */
-export function townCourtsPolicy(
-  scale?: CourtScale,
-  version?: typeof TOWN_COURTS_VERSION,
-): TownCourtsPolicy {
-  if (version !== undefined && version !== TOWN_COURTS_VERSION)
-    throw Error('invalid-court-policy-version');
+export function townCourtsPolicy(scale?: CourtScale): TownCourtsPolicy {
   if (scale !== undefined) assertCourtScale(scale);
   return {
     ...TOWN_COURTS_POLICY,
@@ -85,11 +80,8 @@ export function courtScaleOf(policy: TownCourtsPolicy): CourtScale {
   return { maxOrderedPayment: policy.bounds.maxOrderedPayment.max };
 }
 /** Unified court grant, recording the scale. */
-export function publicCourtsGrant(
-  scale?: CourtScale,
-  version?: typeof TOWN_COURTS_VERSION,
-): PublicCourtsGrant {
-  const policy = townCourtsPolicy(scale, version);
+export function publicCourtsGrant(scale?: CourtScale): PublicCourtsGrant {
+  const policy = townCourtsPolicy(scale);
   return {
     ...PUBLIC_COURTS_GRANT,
     version: TOWN_COURTS_VERSION,
@@ -267,14 +259,12 @@ export function assertCourtRemedy(r: CourtRemedy): void {
 export function enablePublicCourtsAuthority(
   s: PublicGovernanceState,
   scale?: CourtScale,
-  /** `town-courts-v3`: the ruling checks; absent: v1 or v2 as the scale says. */
-  version?: typeof TOWN_COURTS_VERSION,
 ): PublicGovernanceState {
   if (s.grant.courts) throw Error('public-courts-already-enabled');
   const grant = {
     ...s.grant,
     actions: [...s.grant.actions, 'set-courts' as const, 'rule-case' as const],
-    courts: publicCourtsGrant(scale, version),
+    courts: publicCourtsGrant(scale),
   };
   assertPublicGrant(grant);
   return { ...s, grant };
@@ -286,13 +276,10 @@ export function enablePublicCourtsAuthority(
 export function createPublicCourtsState(
   at: number,
   founding: CourtTerms,
-  /** The town's court scale (its definition's); absent: town-courts-v1. */
   scale?: CourtScale,
-  /** `town-courts-v3`: the ruling checks; absent: v1 or v2 as the scale says. */
-  version?: typeof TOWN_COURTS_VERSION,
 ): PublicCourtsState {
   if (!publicTime(at)) throw Error('invalid-public-courts-founding');
-  const policy = townCourtsPolicy(scale, version);
+  const policy = townCourtsPolicy(scale);
   assertCourtTerms(founding, policy);
   return {
     policy,
@@ -519,18 +506,16 @@ export function decideCourtRuling(
     };
   } else if (r.kind === 'payment') {
     if (r.amount > s.terms.terms.maxOrderedPayment) return no('court-payment-above-maximum');
-    if (input.record !== undefined || s.policy.version === TOWN_COURTS_VERSION) {
-      const f = input.record;
-      if (!courtRecordFactsValid(f)) return no('court-record-facts-required');
-      if (r.amount > f.principalAmount) return no('court-payment-above-record-amount');
-      if (
-        c.record.kind === 'payment-request' &&
-        r.payer === 'respondent' &&
-        !f.respondentAcknowledged &&
-        !(f.paidAmount > 0)
-      )
-        return no('court-payment-request-not-agreed-by-respondent');
-    }
+    const f = input.record;
+    if (!courtRecordFactsValid(f)) return no('court-record-facts-required');
+    if (r.amount > f.principalAmount) return no('court-payment-above-record-amount');
+    if (
+      c.record.kind === 'payment-request' &&
+      r.payer === 'respondent' &&
+      !f.respondentAcknowledged &&
+      !(f.paidAmount > 0)
+    )
+      return no('court-payment-request-not-agreed-by-respondent');
     const payerId = r.payer === 'claimant' ? c.filerId : c.respondentId;
     const payeeId = r.payer === 'claimant' ? c.respondentId : c.filerId;
     const paid = Math.min(r.amount, Math.max(0, input.balance(payerId)));

@@ -22,7 +22,6 @@ export * from './bonds/bondTerms';
 export * from './insolvency/procedure';
 export * from './insolvency/distribution';
 export * from './claims/register';
-export * from './bonds/schedule';
 
 // W4 Wave 0 contracts (block Ⅰ): the commercial bank ledger, the outside liquidity window, the
 // outside deposit-insurance fund and bank resolution; the bank-resolution

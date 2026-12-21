@@ -10,7 +10,6 @@ import {
   enablePublicCourtsAuthority,
   foundingPublicOffices,
   officeLeversOf,
-  TOWN_COURTS_VERSION,
   type LiveElectorateRule,
   type OfficeChecks,
   type OfficeNotice,
@@ -77,8 +76,6 @@ export function seedPublicGovernance(
     officeNotice?: OfficeNotice;
     /** public-electorate-live-v1: proposals count the residents still in town, by share. */
     liveElectorate?: LiveElectorateRule;
-    /** town-courts-v3: rulings bounded by the record; absent: v1/v2. */
-    courtChecks?: boolean;
     /** agreements-v1 (gen2): the judge's seat rules the town's cases. */
     cases?: boolean;
     /** sector-tax (gen2): the electorate and mayor may amend the sector-tax/subsidy schedule. */
@@ -136,13 +133,7 @@ export function seedPublicGovernance(
     ? enablePublicServicesAuthority(riding, scale.publicServices)
     : riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
-  const paying = options.courts
-    ? enablePublicCourtsAuthority(
-        shipping,
-        scale.courts,
-        options.courtChecks ? TOWN_COURTS_VERSION : undefined,
-      )
-    : shipping;
+  const paying = options.courts ? enablePublicCourtsAuthority(shipping, scale.courts) : shipping;
   const immigration = options.immigration === true;
   return {
     authority: options.offices

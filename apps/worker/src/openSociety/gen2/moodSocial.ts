@@ -1,7 +1,7 @@
-import { RESIDENT_MOOD_V3_POLICY_VERSION } from '@aivilization/agent-runtime';
+import { RESIDENT_MOOD_POLICY_VERSION } from '@aivilization/agent-runtime';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { asAgentId } from '@aivilization/sim-core';
-import { RESIDENT_MOOD_V3_TERMS, type ResidentMoodSocialInputs } from '@aivilization/society';
+import { RESIDENT_MOOD_TERMS, type ResidentMoodSocialInputs } from '@aivilization/society';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import {
   industryUseSpaceConfigOf,
@@ -30,8 +30,8 @@ export function moodSocialByAgent(
   manifest: Pick<OpenSocietyManifest, 'policy'>,
   definition: TownDefinition,
 ): Readonly<Record<string, ResidentMoodSocialInputs>> | undefined {
-  if (manifest.policy.mood?.version !== RESIDENT_MOOD_V3_POLICY_VERSION) return undefined;
-  const rules = RESIDENT_MOOD_V3_TERMS.social;
+  if (manifest.policy.mood?.version !== RESIDENT_MOOD_POLICY_VERSION) return undefined;
+  const rules = RESIDENT_MOOD_TERMS.social;
   const now = state.world.clock.now;
   const agreements = state.agreements;
   const obligations = (agreements?.openObligations ?? []).map((id) => agreements!.obligations[id]!);

@@ -7,21 +7,14 @@ import {
   assertAgentWithdrawPayload,
 } from '../commands';
 import {
-  activeLoansByBorrower,
   countedLoansByBorrower,
   CREDIT_RISK_POLICY,
-  decideDeposit,
   decideTimedDeposit,
-  decideIssueLoan,
   decideIssueLoanChecked,
   decideRecoverDefaultedLoan,
-  decideWithdraw,
   decideTimedWithdraw,
   estateCreditOutstandingLoanCount,
-  getAgentDepositBalance,
-  isTimeWeightedBank,
   isUnresolvedDefault,
-  resolveCreditLimit,
   resolveCreditLimitForBank,
   withdrawableDepositBalance,
   type CreditPolicy,
@@ -62,9 +55,7 @@ export function townBankWithdrawableCents(input: {
   const bank = input.projection.bank;
   if (bank === undefined) return 0;
   const id = asAgentId(input.agentId);
-  const deposit = isTimeWeightedBank(bank)
-    ? withdrawableDepositBalance(bank, id)
-    : getAgentDepositBalance(bank, id);
+  const deposit = withdrawableDepositBalance(bank, id);
   return Math.max(0, Math.min(deposit, bank.balance));
 }
 
@@ -93,10 +84,10 @@ export function townBankRepayDefaultedLoanRefusal(input: {
   readonly amount?: number;
 }): string | undefined {
   const bank = input.projection.bank;
-  if (!isTimeWeightedBank(bank)) return 'credit-v2-not-enabled';
+  if (bank === undefined) return 'bank is unavailable';
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
-  const loan = bank?.loans[input.loanId];
+  const loan = bank.loans[input.loanId];
   if (loan === undefined || loan.borrowerAgentId !== agent.agentId)
     return `not your loan: ${input.loanId}`;
   if (!isUnresolvedDefault(loan)) return `loan is not in unresolved default: ${input.loanId}`;
@@ -114,11 +105,8 @@ export function townBankLoanEligibility(input: {
   const bank = input.projection.bank;
   if (bank === undefined) return { limit: 0, open: 0, allowed: false };
   const id = asAgentId(input.agentId);
-  const v2 = isTimeWeightedBank(bank);
-  const limit = v2
-    ? resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy: input.policy })
-    : resolveCreditLimit({ history: bank.creditHistoryByAgent[id], policy: input.policy });
-  const open = (v2 ? countedLoansByBorrower(bank, id) : activeLoansByBorrower(bank, id)).length;
+  const limit = resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy: input.policy });
+  const open = countedLoansByBorrower(bank, id).length;
   const estateBlocked =
     input.projection.estateCredit !== undefined &&
     estateCreditOutstandingLoanCount(bank, id) >=
@@ -159,53 +147,29 @@ export function handleAgentDepositCommand(input: {
   }
   const bank = input.projection.bank;
   const bankPreviousBalance = bank?.balance ?? 0;
-  // credit-v2: a time-weighted bank weights each deposit by how long it is held.
-  if (isTimeWeightedBank(bank)) {
-    const madeAt = input.projection.clock.now;
-    const timed = decideTimedDeposit({
-      bank,
+  const madeAt = input.projection.clock.now;
+  const timed = decideTimedDeposit({
+    bank,
+    agentId: agent.agentId,
+    amount: payload.amount,
+    madeAt,
+    riskPolicy: CREDIT_RISK_POLICY,
+  });
+  if (timed.status === 'rejected') return rejectCommand(input, 'AgentDeposit', timed.reason);
+  return [
+    makeEvent(input, 0, 'TimedDepositMade', {
       agentId: agent.agentId,
       amount: payload.amount,
       madeAt,
-      riskPolicy: CREDIT_RISK_POLICY,
-    });
-    if (timed.status === 'rejected') return rejectCommand(input, 'AgentDeposit', timed.reason);
-    return [
-      makeEvent(input, 0, 'TimedDepositMade', {
-        agentId: agent.agentId,
-        amount: payload.amount,
-        madeAt,
-        previousBalance: agent.balance,
-        nextBalance: agent.balance - payload.amount,
-        bankPreviousBalance,
-        bankNextBalance: bankPreviousBalance + payload.amount,
-        policyVersion: input.policy.policyVersion,
-        riskPolicyVersion: CREDIT_RISK_POLICY.version,
-      }),
-      makeMemoryEvent(input, 1, {
-        summary: `Deposited ${formatYuan(payload.amount)} into the town bank; interest accrues on the time it stays.`,
-        status: 'succeeded',
-        tags: ['bank', 'deposit'],
-        sourceEventOffsets: [0],
-      }),
-    ];
-  }
-  const decision = decideDeposit({ bank, agentId: agent.agentId, amount: payload.amount });
-  if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentDeposit', decision.reason);
-  }
-  return [
-    makeEvent(input, 0, 'DepositMade', {
-      agentId: agent.agentId,
-      amount: payload.amount,
       previousBalance: agent.balance,
       nextBalance: agent.balance - payload.amount,
       bankPreviousBalance,
       bankNextBalance: bankPreviousBalance + payload.amount,
       policyVersion: input.policy.policyVersion,
+      riskPolicyVersion: CREDIT_RISK_POLICY.version,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Deposited ${formatYuan(payload.amount)} into the town bank.`,
+      summary: `Deposited ${formatYuan(payload.amount)} into the town bank; interest accrues on the time it stays.`,
       status: 'succeeded',
       tags: ['bank', 'deposit'],
       sourceEventOffsets: [0],
@@ -227,50 +191,26 @@ export function handleAgentWithdrawCommand(input: {
   const payload = payloadResult.payload;
   const bank = input.projection.bank;
   const bankPreviousBalance = bank?.balance ?? 0;
-  // credit-v2: only the deposit above delinquent debt can leave the bank.
-  if (isTimeWeightedBank(bank)) {
-    const withdrawnAt = input.projection.clock.now;
-    const timed = decideTimedWithdraw({
-      bank,
+  const withdrawnAt = input.projection.clock.now;
+  const timed = decideTimedWithdraw({
+    bank,
+    agentId: agent.agentId,
+    amount: payload.amount,
+    withdrawnAt,
+    riskPolicy: CREDIT_RISK_POLICY,
+  });
+  if (timed.status === 'rejected') return rejectCommand(input, 'AgentWithdraw', timed.reason);
+  return [
+    makeEvent(input, 0, 'TimedWithdrawalMade', {
       agentId: agent.agentId,
       amount: payload.amount,
       withdrawnAt,
-      riskPolicy: CREDIT_RISK_POLICY,
-    });
-    if (timed.status === 'rejected') return rejectCommand(input, 'AgentWithdraw', timed.reason);
-    return [
-      makeEvent(input, 0, 'TimedWithdrawalMade', {
-        agentId: agent.agentId,
-        amount: payload.amount,
-        withdrawnAt,
-        previousBalance: agent.balance,
-        nextBalance: agent.balance + payload.amount,
-        bankPreviousBalance,
-        bankNextBalance: bankPreviousBalance - payload.amount,
-        policyVersion: input.policy.policyVersion,
-        riskPolicyVersion: CREDIT_RISK_POLICY.version,
-      }),
-      makeMemoryEvent(input, 1, {
-        summary: `Withdrew ${formatYuan(payload.amount)} from the town bank.`,
-        status: 'succeeded',
-        tags: ['bank', 'withdrawal'],
-        sourceEventOffsets: [0],
-      }),
-    ];
-  }
-  const decision = decideWithdraw({ bank, agentId: agent.agentId, amount: payload.amount });
-  if (decision.status === 'rejected') {
-    return rejectCommand(input, 'AgentWithdraw', decision.reason);
-  }
-  return [
-    makeEvent(input, 0, 'WithdrawalMade', {
-      agentId: agent.agentId,
-      amount: payload.amount,
       previousBalance: agent.balance,
       nextBalance: agent.balance + payload.amount,
       bankPreviousBalance,
       bankNextBalance: bankPreviousBalance - payload.amount,
       policyVersion: input.policy.policyVersion,
+      riskPolicyVersion: CREDIT_RISK_POLICY.version,
     }),
     makeMemoryEvent(input, 1, {
       summary: `Withdrew ${formatYuan(payload.amount)} from the town bank.`,
@@ -312,10 +252,7 @@ export function handleAgentRequestLoanCommand(input: {
     issuedAt: input.projection.clock.now,
     policy: input.policy,
   };
-  // credit-v2: no new loan while defaulted debt is outstanding; defaulted loans count.
-  const decision = isTimeWeightedBank(bank)
-    ? decideIssueLoanChecked({ ...issue, riskPolicy: CREDIT_RISK_POLICY })
-    : decideIssueLoan(issue);
+  const decision = decideIssueLoanChecked({ ...issue, riskPolicy: CREDIT_RISK_POLICY });
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentRequestLoan', decision.reason);
   }

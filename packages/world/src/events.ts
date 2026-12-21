@@ -3,7 +3,6 @@ import type {
   ResidentOutworkArrivedOutsidePayload,
   ResidentOutworkDepartedPayload,
   ResidentOutworkHomeLeaveStartedPayload,
-  ResidentOutworkRemittedPayload,
   ResidentOutworkReturnedPayload,
   ResidentOutworkReturnedToWorkPayload,
   ResidentOutworkReturnStartedPayload,
@@ -2259,7 +2258,6 @@ export type WorldEventPayloadByType = {
   readonly ResidentOutworkDeparted: ResidentOutworkDepartedPayload;
   readonly ResidentOutworkArrivedOutside: ResidentOutworkArrivedOutsidePayload;
   readonly ResidentOutworkWageSettled: ResidentOutworkWageSettledPayload;
-  readonly ResidentOutworkRemitted: ResidentOutworkRemittedPayload;
   readonly ResidentOutworkReturnStarted: ResidentOutworkReturnStartedPayload;
   readonly ResidentOutworkReturned: ResidentOutworkReturnedPayload;
   readonly ResidentOutworkHomeLeaveStarted: ResidentOutworkHomeLeaveStartedPayload;

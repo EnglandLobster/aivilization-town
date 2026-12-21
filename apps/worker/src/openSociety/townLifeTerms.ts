@@ -46,7 +46,7 @@ export const TOWN_LIFE_TERMS = {
   } satisfies OpenAgentNearbyPolicy,
   /** Mood and stress; efficiency in [0.75, 1.10], illness ×0.6; overwork = 10 h labour in 24 h. */
   mood: {
-    version: 'resident-mood-v1',
+    version: 'resident-mood-v3',
     dimensions: ['mood', 'stress'],
     minEfficiency: 0.75,
     maxEfficiency: 1.1,

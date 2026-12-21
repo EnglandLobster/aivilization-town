@@ -552,7 +552,6 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
       occurrence.key,
       occurrence.validUntil,
     );
-    const habitV3 = working.habitTerms?.version === 'habit-v3';
     const handbackOnException = (
       base: ResidentRuntimeState,
       reason: string,
@@ -560,7 +559,7 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
     ): ResidentRuntimeState => {
       const policy = working.interrupts;
       if (
-        !habitV3 ||
+        working.habitTerms === undefined ||
         routine.spec.kind !== 'buy' ||
         policy === undefined ||
         !isHabitExceptionReason(reason)

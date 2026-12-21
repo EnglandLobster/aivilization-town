@@ -249,10 +249,6 @@ export function resolveCreditLimitForBank(input: {
   });
 }
 
-export function isTimeWeightedBank(bank: BankState | undefined): boolean {
-  return bank?.depositAccrual !== undefined;
-}
-
 // ---------------------------------------------------------------------------
 // Decisions
 // ---------------------------------------------------------------------------

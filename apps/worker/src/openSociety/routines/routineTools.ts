@@ -161,8 +161,6 @@ function habitBuyArguments(
   if (terms === undefined) throw new ToolRefusal('routine-kind-not-enabled', { kind: 'buy' });
   let supplierId: string | undefined;
   if (args.supplierId !== undefined) {
-    if (terms.version !== 'habit-v3')
-      throw new ToolRefusal('habit-supplier-needs-v3', { supplierId: args.supplierId });
     if (typeof args.supplierId !== 'string') throw new ToolRefusal('invalid-string:supplierId');
     supplierId = resolveSupplierId(state, manifest, args.supplierId);
     if (supplierId === undefined)
@@ -181,9 +179,9 @@ function habitBuyArguments(
             args.maxUnitPrice,
             args.placeId,
             supplierId,
-            // habit-v3 writes a conditional tolerance: the resident may set a limit below the
-            // current price and let the body stop and hand back on the next occurrence.
-            terms.version === 'habit-v3',
+            // Conditional tolerance: the resident may set a limit below the current price and let
+            // the body stop and hand back on the next occurrence.
+            true,
           )
         : undefined;
   if (offer === undefined || offer.counter !== true || offer.placeId === undefined)
@@ -395,14 +393,11 @@ export function executeRoutineTool(
       const expected = expectedRevision(args, true)!;
       assertRevision(existing, expected);
       const kind = kindArg ?? existing.spec.kind;
-      // habit-v3: changing an existing buy habit keeps the written terms the change did not name
-      // (including the supplier), so a resident who only raises the price cap after an exception
-      // does not have to write the threshold, quantity or supplier again. Changing the good,
-      // supplier or place re-selects the counter from the named terms instead of keeping the old
-      // counter ID, which belonged to the old choice. Legacy habit-v2 manifests keep the old
-      // replace-the-whole-spec edit behavior.
-      const mergeBuy =
-        state.habitTerms?.version === 'habit-v3' && kind === 'buy' && existing.spec.kind === 'buy';
+      // Changing an existing buy habit keeps the written terms the change did not name (including
+      // the supplier), so a resident who only raises the price cap after an exception does not
+      // have to write the threshold, quantity or supplier again. Changing the good, supplier or
+      // place re-selects the counter from the named terms instead of keeping the old counter ID.
+      const mergeBuy = kind === 'buy' && existing.spec.kind === 'buy';
       let changesCounter = true;
       if (mergeBuy && existing.spec.kind === 'buy') {
         const same = existing.spec;

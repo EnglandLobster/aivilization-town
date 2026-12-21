@@ -279,7 +279,7 @@ export type AffordanceTerms = {
 };
 
 export type HabitTerms = {
-  readonly version: 'habit-v2' | 'habit-v3';
+  readonly version: 'habit-v3';
   /** Habits one resident may keep at once. */
   readonly maxHabits: number;
   /** The highest price rise a habit's tolerance may accept, in percent. */
@@ -873,7 +873,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   }
   const h = terms.habits;
   if (h !== undefined) {
-    if (h.version !== 'habit-v2' && h.version !== 'habit-v3') throw new Error('habits:version');
+    if (h.version !== 'habit-v3') throw new Error('habits:version');
     if (!positiveInteger(h.maxHabits)) throw new Error('habits:max-habits');
     if (!nonNegative(h.maxPriceRisePercent) || h.maxPriceRisePercent > 100)
       throw new Error('habits:max-price-rise');

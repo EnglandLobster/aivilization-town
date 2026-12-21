@@ -13,15 +13,12 @@
  *   unresolved-default block, loan concurrency cap, 30% minimum down payment, and 70% max LTV.
  */
 import {
-  activeLoansByBorrower,
   countedLoansByBorrower,
   CREDIT_RISK_POLICY,
   decideRecoverDefaultedLoan,
   decideRepayLoan,
-  isTimeWeightedBank,
   isUnresolvedDefault,
   outstandingLoanDebt,
-  resolveCreditLimit,
   resolveCreditLimitForBank,
   totalDeposits,
   TOWN_BANK_ACCOUNT_OWNER_ID,
@@ -247,11 +244,7 @@ export function buildMortgagePlans(input: {
   const reserveCap = townBankMaxReserveLendableCents(w, policy);
   const registry = propertyRegistryOf(w);
   const p = w3PropertyStateOf(w);
-  const openCount = (
-    isTimeWeightedBank(bank)
-      ? countedLoansByBorrower(bank, asAgentId(input.actorId))
-      : activeLoansByBorrower(bank, asAgentId(input.actorId))
-  ).length;
+  const openCount = countedLoansByBorrower(bank, asAgentId(input.actorId)).length;
   const hasDefault = Object.values(bank.loans).some(
     (loan) => loan.borrowerAgentId === input.actorId && isUnresolvedDefault(loan),
   );
@@ -412,7 +405,6 @@ export function decideTownBankMortgageBorrow(input: {
 
   // 1. Check unresolved default and loan concurrency cap.
   const borrowerId = asAgentId(actorId);
-  const v2 = isTimeWeightedBank(bank);
   const hasDefault = Object.values(bank.loans).some(
     (loan) => loan.borrowerAgentId === borrowerId && isUnresolvedDefault(loan),
   );
@@ -423,9 +415,7 @@ export function decideTownBankMortgageBorrow(input: {
       message: '你当前有未结清违约贷款，请先还清后再申请房产按揭。',
     };
   }
-  const openCount = (
-    v2 ? countedLoansByBorrower(bank, borrowerId) : activeLoansByBorrower(bank, borrowerId)
-  ).length;
+  const openCount = countedLoansByBorrower(bank, borrowerId).length;
   if (openCount >= policy.maxLoansPerAgent) {
     return {
       ok: false,
@@ -896,7 +886,5 @@ export function townBankBorrowerCreditLimitCents(
   const bank = world.bank;
   if (bank === undefined) return 0;
   const id = asAgentId(actorId);
-  return isTimeWeightedBank(bank)
-    ? resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy })
-    : resolveCreditLimit({ history: bank.creditHistoryByAgent[id], policy });
+  return resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy });
 }

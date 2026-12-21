@@ -30,8 +30,7 @@ function handlerInput(context: FeatureOperationContext) {
 }
 
 function stateOf(context: FeatureOperationContext) {
-  const state = readInterTownTradeState(context.state.world);
-  return state?.version === 'inter-town-trade-state-v2' ? state : undefined;
+  return readInterTownTradeState(context.state.world);
 }
 
 function routes(context: FeatureOperationContext): FeatureOperationOutcome {

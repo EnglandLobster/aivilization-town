@@ -1,18 +1,12 @@
 import { formatYuan } from '@aivilization/economy';
-import {
-  applyCreditDomainEvent,
-  evaluateDailyCreditAccrual,
-  type CreditPolicy,
-  type WorldBankState,
-} from '../credit';
+import type { evaluateDailyCreditAccrual} from '../credit';
+import { type CreditPolicy, type WorldBankState } from '../credit';
 import { calculateCompletedRecruitmentCycleNumbers } from '@aivilization/society';
 import {
   applyCreditEvent,
   CREDIT_RISK_POLICY,
   type CREDIT_SHARED_CASH_BUDGET_POLICY,
   evaluateDailyCreditAccrualTimed,
-  evaluateDailyCreditAccrualWithSharedCashBudget,
-  isTimeWeightedBank,
 } from '@aivilization/credit';
 import type { AgentId, CommandEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
@@ -72,135 +66,7 @@ export function appendCreditAccrualEvents(input: {
       borrowerBalance: (agentId: AgentId) =>
         settling.has(agentId) ? input.balanceOf(agentId) : undefined,
     };
-    // credit-v2: a time-weighted bank collects from cash then deposit and pays time-weighted
-    // interest (the shared-budget collection policy is a v1 estate-credit rule and never combines).
-    if (isTimeWeightedBank(bank)) {
-      bank = appendCreditV2AccrualEvents(input, bank, decisionInput);
-      continue;
-    }
-    const decision = input.collectionPolicy
-      ? evaluateDailyCreditAccrualWithSharedCashBudget({
-          ...decisionInput,
-          collectionPolicy: input.collectionPolicy,
-        })
-      : evaluateDailyCreditAccrual(decisionInput);
-    const collectionMetadata = input.collectionPolicy
-      ? { collectionPolicyVersion: input.collectionPolicy.version }
-      : {};
-    for (const domainEvent of decision.events) {
-      const bankPreviousBalance = bank.balance;
-      const nextBank = applyCreditDomainEvent(bank, domainEvent);
-      bank = nextBank;
-      if (domainEvent.type === 'LoanRepaid') {
-        const borrowerPreviousBalance = input.balanceOf(domainEvent.borrowerAgentId) ?? 0;
-        const borrowerNextBalance = borrowerPreviousBalance - domainEvent.paidAmount;
-        const offset = input.events.length;
-        input.events.push(
-          makeEvent(input, offset, 'LoanRepaid', {
-            loanId: domainEvent.loanId,
-            borrowerAgentId: domainEvent.borrowerAgentId,
-            settledAt: domainEvent.settledAt,
-            interestAccrued: domainEvent.interestAccrued,
-            paidAmount: domainEvent.paidAmount,
-            interestPaid: domainEvent.interestPaid,
-            principalPaid: domainEvent.principalPaid,
-            missedPayments: domainEvent.missedPayments,
-            status: domainEvent.status,
-            borrowerPreviousBalance,
-            borrowerNextBalance,
-            bankPreviousBalance,
-            bankNextBalance: nextBank.balance,
-            policyVersion: input.policy.policyVersion,
-            ...collectionMetadata,
-          }),
-        );
-        input.setBalance(domainEvent.borrowerAgentId, borrowerNextBalance);
-        if (domainEvent.status === 'repaid') {
-          input.events.push(
-            makeMemoryEvent(input, input.events.length, {
-              agentId: domainEvent.borrowerAgentId,
-              summary: `Fully repaid loan ${domainEvent.loanId} to the town bank.`,
-              status: 'succeeded',
-              sourceEventOffsets: [offset],
-              tags: ['bank', 'loan-repaid'],
-              consolidationHint: {
-                kind: 'habit',
-                patternKey: 'bank:loan-repaid',
-                statement:
-                  'Fully repaying a loan raises the borrower credit limit for future borrowing.',
-              },
-            }),
-          );
-        }
-        continue;
-      }
-      if (domainEvent.type === 'LoanDefaulted') {
-        const borrowerPreviousBalance = input.balanceOf(domainEvent.borrowerAgentId) ?? 0;
-        const borrowerNextBalance = borrowerPreviousBalance - domainEvent.paidAmount;
-        const offset = input.events.length;
-        input.events.push(
-          makeEvent(input, offset, 'LoanDefaulted', {
-            loanId: domainEvent.loanId,
-            borrowerAgentId: domainEvent.borrowerAgentId,
-            defaultedAt: domainEvent.defaultedAt,
-            interestAccrued: domainEvent.interestAccrued,
-            paidAmount: domainEvent.paidAmount,
-            interestPaid: domainEvent.interestPaid,
-            principalPaid: domainEvent.principalPaid,
-            missedPayments: domainEvent.missedPayments,
-            outstandingPrincipal: domainEvent.outstandingPrincipal,
-            outstandingInterest: domainEvent.outstandingInterest,
-            borrowerPreviousBalance,
-            borrowerNextBalance,
-            bankPreviousBalance,
-            bankNextBalance: nextBank.balance,
-            policyVersion: input.policy.policyVersion,
-            ...collectionMetadata,
-          }),
-        );
-        input.setBalance(domainEvent.borrowerAgentId, borrowerNextBalance);
-        input.events.push(
-          makeMemoryEvent(input, input.events.length, {
-            agentId: domainEvent.borrowerAgentId,
-            summary: `Defaulted on loan ${domainEvent.loanId} after ${domainEvent.missedPayments} missed daily payments; ${formatYuan(domainEvent.outstandingPrincipal)} principal remained unpaid.`,
-            status: 'failed',
-            sourceEventOffsets: [offset],
-            tags: ['bank', 'loan-defaulted'],
-            consolidationHint: {
-              kind: 'caution',
-              patternKey: 'bank:loan-defaulted',
-              statement:
-                'Missing too many daily loan payments in a row defaults the loan and halves the borrower credit limit.',
-            },
-          }),
-        );
-        continue;
-      }
-      if (domainEvent.type === 'DepositInterestPaid') {
-        input.events.push(
-          makeEvent(input, input.events.length, 'DepositInterestPaid', {
-            paidAt: domainEvent.paidAt,
-            payments: domainEvent.payments.map((payment) => {
-              const previousBalance = input.balanceOf(payment.agentId) ?? 0;
-              const nextBalance = previousBalance + payment.amount;
-              input.setBalance(payment.agentId, nextBalance);
-              return {
-                agentId: payment.agentId,
-                amount: payment.amount,
-                previousBalance,
-                nextBalance,
-              };
-            }),
-            bankPreviousBalance,
-            bankNextBalance: nextBank.balance,
-            policyVersion: input.policy.policyVersion,
-            ...collectionMetadata,
-          }),
-        );
-        continue;
-      }
-      throw new Error('unexpected credit domain event from daily accrual');
-    }
+    bank = appendCreditV2AccrualEvents(input, bank, decisionInput);
   }
   return bank;
 }

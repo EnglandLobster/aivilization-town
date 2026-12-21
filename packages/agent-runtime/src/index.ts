@@ -32,7 +32,6 @@ export * from './socialDialogueGeneration';
 export * from './socialSignalExtraction';
 export * from './strategicPlanning';
 export * from './subtaskPrioritization';
-export * from './subtaskPrioritizationSensitivity';
 export * from './worldDecisionContext';
 
 export * from './openAgent';

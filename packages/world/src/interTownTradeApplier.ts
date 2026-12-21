@@ -54,27 +54,7 @@ function moveCash(projection: WorldProjection, agentId: string, deltaCents: numb
   };
 }
 
-/** Move one resident's goods by `delta`. */
-function moveGoods(
-  projection: WorldProjection,
-  agentId: string,
-  commodity: string,
-  delta: number,
-): WorldProjection {
-  const agent = projection.agents[agentId] ?? fail(`unknown-agent:${agentId}`);
-  const rawQuantity = (agent.inventory[commodity] ?? 0) + delta;
-  if (rawQuantity < -1e-9) fail(`negative-stock:${agentId}:${commodity}`);
-  const quantity = normalizeInventoryQuantity(rawQuantity);
-  const inventory = { ...agent.inventory };
-  if (quantity === 0) delete inventory[commodity];
-  else inventory[commodity] = quantity;
-  return {
-    ...projection,
-    agents: cowSet('agents', projection.agents, agentId, { ...agent, inventory }),
-  };
-}
-
-/** Move cash or goods of either a resident or an enterprise account (trade v2). */
+/** Move cash or goods of either a resident or an enterprise account. */
 function moveAccountCash(
   projection: WorldProjection,
   account: { readonly agentId: string; readonly enterpriseId?: string },
@@ -122,7 +102,17 @@ function moveAccountGoods(
       }),
     };
   }
-  return moveGoods(projection, account.agentId, commodity, delta);
+  const agent = projection.agents[account.agentId] ?? fail(`unknown-agent:${account.agentId}`);
+  const rawQuantity = (agent.inventory[commodity] ?? 0) + delta;
+  if (rawQuantity < -1e-9) fail(`negative-stock:${account.agentId}:${commodity}`);
+  const quantity = normalizeInventoryQuantity(rawQuantity);
+  const inventory = { ...agent.inventory };
+  if (quantity === 0) delete inventory[commodity];
+  else inventory[commodity] = quantity;
+  return {
+    ...projection,
+    agents: cowSet('agents', projection.agents, account.agentId, { ...agent, inventory }),
+  };
 }
 
 function accountOfContract(
@@ -269,22 +259,16 @@ export function applyInterTownTradeEvent(
           contract.sellerTown,
           (flows) => ({ ...flows, escrowPaidCents: flows.escrowPaidCents + contract.escrowCents }),
         );
-        if (state.version === 'inter-town-trade-state-v2') {
-          const totalCents = contract.totalCents ?? contract.escrowCents;
-          const moved = moveAccountCash(
-            projection,
-            accountOfContract(contract, 'buyer'),
-            -totalCents,
-          );
-          return writeInterTownTradeState(moved, {
-            ...next,
-            freightPaidCents: next.freightPaidCents + (contract.freightCents ?? 0),
-          });
-        }
-        return writeInterTownTradeState(
-          moveCash(projection, contract.buyerId, -contract.escrowCents),
-          next,
+        const totalCents = contract.totalCents ?? contract.escrowCents;
+        const moved = moveAccountCash(
+          projection,
+          accountOfContract(contract, 'buyer'),
+          -totalCents,
         );
+        return writeInterTownTradeState(moved, {
+          ...next,
+          freightPaidCents: next.freightPaidCents + (contract.freightCents ?? 0),
+        });
       }
       const next = received(state, p.envelopeId);
       const record = next.offers[contract.offerId] ?? fail(`unknown-offer:${contract.offerId}`);
@@ -323,23 +307,12 @@ export function applyInterTownTradeEvent(
           p.capacityKey ?? fail('shipment-capacity-key'),
           p.weightKg,
         ),
-        ...(state.version === 'inter-town-trade-state-v2'
-          ? {}
-          : { freightPaidCents: next.freightPaidCents + p.freightCents }),
       };
-      if (state.version === 'inter-town-trade-state-v2') {
-        const moved = moveAccountGoods(
-          projection,
-          accountOfContract(contract, 'seller'),
-          p.commodity,
-          -p.quantity,
-        );
-        return writeInterTownTradeState(moved, next);
-      }
-      const moved = moveCash(
-        moveGoods(projection, p.sellerId, p.commodity, -p.quantity),
-        p.sellerId,
-        -p.freightCents,
+      const moved = moveAccountGoods(
+        projection,
+        accountOfContract(contract, 'seller'),
+        p.commodity,
+        -p.quantity,
       );
       return writeInterTownTradeState(moved, next);
     }
@@ -352,19 +325,8 @@ export function applyInterTownTradeEvent(
         ...flows,
         arrived: addQty(flows.arrived, p.commodity, p.quantity),
       }));
-      if (state.version === 'inter-town-trade-state-v2') {
-        return writeInterTownTradeState(
-          moveAccountGoods(
-            projection,
-            accountOfContract(contract, 'buyer'),
-            p.commodity,
-            p.quantity,
-          ),
-          next,
-        );
-      }
       return writeInterTownTradeState(
-        moveGoods(projection, p.buyerId, p.commodity, p.quantity),
+        moveAccountGoods(projection, accountOfContract(contract, 'buyer'), p.commodity, p.quantity),
         next,
       );
     }
@@ -378,13 +340,10 @@ export function applyInterTownTradeEvent(
         ...flows,
         settlementsCents: flows.settlementsCents + p.amountCents,
       }));
-      if (state.version === 'inter-town-trade-state-v2') {
-        return writeInterTownTradeState(
-          moveAccountCash(projection, accountOfContract(contract, 'seller'), p.amountCents),
-          next,
-        );
-      }
-      return writeInterTownTradeState(moveCash(projection, p.sellerId, p.amountCents), next);
+      return writeInterTownTradeState(
+        moveAccountCash(projection, accountOfContract(contract, 'seller'), p.amountCents),
+        next,
+      );
     }
     case 'InterTownContractDefaulted': {
       const p = raw as Payload<'InterTownContractDefaulted'>;
@@ -403,14 +362,11 @@ export function applyInterTownTradeEvent(
         ...flows,
         refundsCents: flows.refundsCents + p.amountCents,
       }));
-      if (state.version === 'inter-town-trade-state-v2') {
-        const refund = contract.totalCents ?? p.amountCents;
-        return writeInterTownTradeState(
-          moveAccountCash(projection, accountOfContract(contract, 'buyer'), refund),
-          next,
-        );
-      }
-      return writeInterTownTradeState(moveCash(projection, p.buyerId, p.amountCents), next);
+      const refund = contract.totalCents ?? p.amountCents;
+      return writeInterTownTradeState(
+        moveAccountCash(projection, accountOfContract(contract, 'buyer'), refund),
+        next,
+      );
     }
     default:
       return undefined;

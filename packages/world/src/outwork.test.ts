@@ -175,8 +175,6 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(departed.moneySupply).toBe(146_500);
     const record = readOutworkByAgent(departed)?.['worker'];
     expect(record?.version).toBe(OUTWORK_VERSION);
-    expect(record?.outsideBalanceCents).toBeUndefined();
-    expect(record?.remitFeeCents).toBeUndefined();
 
     // Whole 7-day jump at once
     const single = settleCadence(departed, 0, 7 * DAY_MS);
@@ -231,7 +229,7 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(working.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000);
     expect(working.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000);
 
-    // outwork-v2 has no dedicated remittance action.
+    // outwork has no dedicated remittance action.
     const remit = dispatch(
       { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
       'worker',
@@ -520,12 +518,17 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(noFare.events[0]?.type).toBe('ActionRejected');
   });
 
-  test('terms validation rejects remitFeeCents on outwork-v2', () => {
+  test('terms validation rejects remitFeeCents', () => {
     expect(() => assertOutworkTerms(V2_TERMS)).not.toThrow();
     expect(() =>
       assertOutworkTerms({
         ...V2_TERMS,
-        destinations: [{ ...V2_TERMS.destinations[0]!, remitFeeCents: 500 }],
+        destinations: [
+          {
+            ...V2_TERMS.destinations[0]!,
+            remitFeeCents: 500,
+          } as unknown as (typeof V2_TERMS.destinations)[number],
+        ],
       }),
     ).toThrow(/must not carry remitFeeCents/u);
   });

@@ -507,8 +507,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const definition = manifest.townDefinition;
   const interTownState = readInterTownTradeState(w);
   const interTownEnabled =
-    definition?.civ?.trade?.trade !== undefined &&
-    interTownState?.version === 'inter-town-trade-state-v2';
+    definition?.civ?.trade?.trade !== undefined && interTownState !== undefined;
   let interTownSummary: Record<string, unknown> | undefined;
   if (interTownEnabled) {
     const board = interTownV2BoardView({

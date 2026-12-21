@@ -10,7 +10,6 @@ export * from './residentEstate';
 export * from './publicHousing';
 export * from './housingChoice';
 export * from './agentActions';
-export * from './agentActionsW1';
 export * from './bulletin';
 export * from './commands';
 export * from './conflict';
@@ -55,11 +54,9 @@ export * from './processSessionPort';
 export * from './handlers/productionProcess';
 export * from './projectionReducers/registry';
 export * from './projectionDraft';
-export * from './handlers/w1Slots';
 export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
 export * from './handlers/reports';
-export * from './handlers/diningService';
 export {
   clinicOnCallRoster,
   clinicStaffOnDuty,
@@ -85,7 +82,6 @@ export * from './handlers/environmentField';
 export * from './bApplier';
 export * from './uApplier';
 export * from './vApplier';
-export * from './handlers/visitors';
 export * from './handlers/pensionTransfers';
 export * from './handlers/sectorSubsidy';
 
@@ -174,7 +170,6 @@ export * from './worldAppliers';
 export * from './kApplier';
 export * from './gApplier';
 export * from './handlers/charter';
-export * from './handlers/charterCommonAccounts';
 export * from './handlers/charterPorts';
 export * from './hApplier';
 export * from './handlers/partnership';
@@ -202,8 +197,6 @@ export { applyW3PropertyEvent } from './w3PropertyApplier';
 export * from './w3PropertyApplierState';
 export * from './w3PropertyEvents';
 export * from './w3PropertyPortBindings';
-// W3.F: every block's real port bindings composed over one projection and definition.
-export * from './w3PortBindings';
 export * from './handlers/property';
 export * from './handlers/landGrant';
 export * from './handlers/permits';
@@ -216,7 +209,6 @@ export * from './handlers/districts';
 export * from './handlers/cityEvents';
 export * from './handlers/transit';
 export * from './handlers/diffusion';
-export * from './handlers/carriage';
 export * from './handlers/migrants';
 export * from './handlers/naturalization';
 

@@ -37,9 +37,7 @@ import {
   assessLiquidAssets,
   CREDIT_RISK_POLICY,
   decideLiquidateCustomer,
-  isTimeWeightedBank,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
-  decideLiquidateDeceasedCustomer,
   type BankState,
 } from '@aivilization/credit';
 import type { CreditPolicy } from '@aivilization/credit';
@@ -2422,11 +2420,7 @@ function appendLifecycleSettlementEvents(input: {
     let depositForfeited = 0;
     const writtenOffLoanIds: LoanId[] = [];
     if (bank !== undefined) {
-      // credit-v2: the same liquidation, also writing off defaulted debt and closing an idle
-      // zero-balance interest period (which nothing else would ever close for a departed agent).
-      const liquidation = (
-        isTimeWeightedBank(bank) ? decideLiquidateCustomer : decideLiquidateDeceasedCustomer
-      )({
+      const liquidation = decideLiquidateCustomer({
         bank,
         agentId: agent.agentId,
         settledAt,

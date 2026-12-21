@@ -14,7 +14,7 @@ import { socialWakePolicyEnabled } from './socialPolicy';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
 import { householdCareInterruptSource } from '../household/householdSignals';
 import { wardCareUrgentSource } from '../household/wardUrgentSignals';
-import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/society';
+import { RESIDENT_MOOD_TERMS, moodSignalCrossings } from '@aivilization/society';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 const AXES = ['satiety', 'energy', 'health'] as const;
@@ -323,8 +323,8 @@ const illnessSource: InterruptSource = {
         for (const crossing of moodSignalCrossings(p.previous, p.next)) {
           const line =
             crossing.dimension === 'mood'
-              ? RESIDENT_MOOD_V1_TERMS.signal.moodBelow
-              : RESIDENT_MOOD_V1_TERMS.signal.stressAbove;
+              ? RESIDENT_MOOD_TERMS.signal.moodBelow
+              : RESIDENT_MOOD_TERMS.signal.stressAbove;
           out.push(
             detected(
               p.agentId,

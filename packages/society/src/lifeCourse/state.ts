@@ -6,7 +6,7 @@
  * as facts from the procedures.
  */
 import {
-  DEFAULT_AGING_POLICY,
+  LIFE_TABLE_AGING_POLICY,
   ageDaysAt,
   assertAgingPolicy,
   brainProfileForAge,
@@ -104,7 +104,7 @@ const isName = (value: unknown): value is string =>
 
 export function initialLifeCourseState(
   terms: LifeCourseTerms,
-  aging: AgingPolicy = DEFAULT_AGING_POLICY,
+  aging: AgingPolicy = LIFE_TABLE_AGING_POLICY,
 ): LifeCourseState {
   assertAgingPolicy(aging);
   return {

@@ -17,7 +17,8 @@
 export const MOOD_DIMENSIONS = ['mood', 'stress'] as const;
 export type MoodDimension = (typeof MOOD_DIMENSIONS)[number];
 
-export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v1';
+export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v3';
+export const RESIDENT_MOOD_V3_POLICY_VERSION = RESIDENT_MOOD_POLICY_VERSION;
 
 /**
  * The recorded, manifest-facing terms of `resident-mood-v1`. Structurally identical to
@@ -43,10 +44,11 @@ export type ResidentMoodState = {
 export type MoodState = ResidentMoodState;
 
 /**
- * The settlement rates pinned by `resident-mood-v1`. They are not per-town knobs (the town records
- * the policy it was founded with); changing any of them is a new policy version.
+ * The settlement rates pinned by `resident-mood-v3`: the body's factors plus the person's social
+ * situation (debt, household, isolation, relative income, setbacks, unmet needs, relief), every
+ * factor read from committed facts and the same rule for everyone.
  */
-export const RESIDENT_MOOD_V1_TERMS = {
+export const RESIDENT_MOOD_TERMS = {
   version: RESIDENT_MOOD_POLICY_VERSION,
   /** A resident who has never been settled starts here (neutral efficiency). */
   initial: { mood: 50, stress: 50 },
@@ -97,31 +99,6 @@ export const RESIDENT_MOOD_V1_TERMS = {
   checkCadenceMs: 3_600_000,
   /** A meal's diet tier keeps its mood contribution for this long. */
   mealFreshnessMs: 43_200_000,
-} as const;
-
-export const RESIDENT_MOOD_V3_POLICY_VERSION = 'resident-mood-v3';
-
-/**
- * `resident-mood-v3` (owner 2026-12-12, SOCIETY_ARCHITECTURE §8): the body's v1 factors unchanged,
- * plus the person's social situation, every factor read from committed facts and the same rule for
- * everyone. The situation reaches the body, not only a work multiplier: the stress it adds raises
- * the illness risk through the v1 curve, and a crossing of the mood or stress threshold wakes the
- * resident like any v1 crossing.
- *
- * - debt: what is owed within the horizon or already overdue, against the cash at hand (scarcity
- *   taxes attention); an overdue obligation weighs on its own.
- * - household: an obligation of the household's (school fee, medicine, rent) the cash cannot meet.
- * - isolation: company (social-need-v1) far below or well above the middle.
- * - relative income: own earnings over the window, scaled to a month, against one's own reference
- *   income (the month before the town opened, or since). A loss weighs twice a gain of the same
- *   size. The reference is one's own history; nobody is compared with anybody else.
- * - setback: a public adverse fact about the resident in the last day (a breach of an obligation).
- *
- * Values stay private; nothing composes them into one score.
- */
-export const RESIDENT_MOOD_V3_TERMS = {
-  ...RESIDENT_MOOD_V1_TERMS,
-  version: RESIDENT_MOOD_V3_POLICY_VERSION,
   social: {
     /** Obligations due within this horizon count as pressing. */
     dueHorizonMs: 3 * 86_400_000,
@@ -150,12 +127,11 @@ export const RESIDENT_MOOD_V3_TERMS = {
   },
 } as const;
 
-export type ResidentMoodTerms = typeof RESIDENT_MOOD_V1_TERMS | typeof RESIDENT_MOOD_V3_TERMS;
+export type ResidentMoodTerms = typeof RESIDENT_MOOD_TERMS;
 
-/** The rate table for a policy version (v1, or v2 = v1 plus the social factors). */
+/** The rate table for the resident mood policy. */
 export function residentMoodTerms(policy: Pick<ResidentMoodPolicy, 'version'>): ResidentMoodTerms {
-  if (policy.version === RESIDENT_MOOD_POLICY_VERSION) return RESIDENT_MOOD_V1_TERMS;
-  if (policy.version === RESIDENT_MOOD_V3_POLICY_VERSION) return RESIDENT_MOOD_V3_TERMS;
+  if (policy.version === RESIDENT_MOOD_POLICY_VERSION) return RESIDENT_MOOD_TERMS;
   throw new Error(`unsupported resident mood policy ${policy.version}`);
 }
 
@@ -181,7 +157,7 @@ export type ResidentMoodSocialInputs = {
 
 function socialContributions(
   social: ResidentMoodSocialInputs,
-  terms: typeof RESIDENT_MOOD_V3_TERMS,
+  terms: typeof RESIDENT_MOOD_TERMS,
 ): { readonly mood: Record<string, number>; readonly stress: Record<string, number> } {
   const rules = terms.social;
   const debt = Math.min(1, Math.max(0, social.debtDueRatio));
@@ -311,7 +287,7 @@ export function evaluateResidentMood(input: {
     overwork: terms.overwork.stressPerExcessHour * overworkHours,
     illness: inputs.ill ? terms.illness.stress : 0,
   };
-  if (terms.version === RESIDENT_MOOD_V3_POLICY_VERSION && inputs.social !== undefined) {
+  if (inputs.social !== undefined) {
     const social = socialContributions(inputs.social, terms);
     Object.assign(moodContributions, social.mood);
     Object.assign(stressContributions, social.stress);
@@ -467,7 +443,7 @@ export type MoodSignalCrossing = {
 export function moodSignalCrossings(
   previous: ResidentMoodState,
   next: ResidentMoodState,
-  terms: Pick<typeof RESIDENT_MOOD_V1_TERMS, 'signal'> = RESIDENT_MOOD_V1_TERMS,
+  terms: Pick<typeof RESIDENT_MOOD_TERMS, 'signal'> = RESIDENT_MOOD_TERMS,
 ): readonly MoodSignalCrossing[] {
   const out: MoodSignalCrossing[] = [];
   if (previous.mood >= terms.signal.moodBelow && next.mood < terms.signal.moodBelow) {
@@ -481,10 +457,7 @@ export function moodSignalCrossings(
 
 /** Composition-root and replay validation; fail closed on anything malformed. */
 export function assertValidResidentMoodPolicy(policy: ResidentMoodPolicy): void {
-  if (
-    policy.version !== RESIDENT_MOOD_POLICY_VERSION &&
-    policy.version !== RESIDENT_MOOD_V3_POLICY_VERSION
-  ) {
+  if (policy.version !== RESIDENT_MOOD_POLICY_VERSION) {
     throw new Error(`unsupported resident mood policy ${policy.version}`);
   }
   if (

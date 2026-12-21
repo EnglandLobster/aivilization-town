@@ -126,7 +126,7 @@ export type OpenAgentPolicy = {
 export const BANK_DISTRIBUTION_POLICY_VERSION = 'bank-capital-distribution-v1' as const;
 export const SCALE_ENGINE_V3_POLICY_VERSION = 'scale-engine-v3' as const;
 /** `body-input-v2`: the body input layer's tolerance tier (shape only, never terms). */
-export const BODY_INPUT_TOLERANCE_V2 = 'body-input-v2' as const;
+export const BODY_INPUT_TOLERANCE = 'body-input-v2' as const;
 
 /**
  * `tiered-history-v1`: the context's raw list of recent experiences is cut to `recentItems` and
@@ -318,7 +318,7 @@ export type OpenAgentBodyPolicy = {
    * leg kind, an unambiguous stock reference) and report each rewrite; never fills an amount
    * consent and never relaxes a physical or time rule. Absent: the strict shape.
    */
-  readonly inputTolerance?: typeof BODY_INPUT_TOLERANCE_V2;
+  readonly inputTolerance?: typeof BODY_INPUT_TOLERANCE;
 };
 /**
  * `resident-routines-v1`: standing instructions the resident sets for themselves. A routine only
@@ -476,15 +476,11 @@ export type OpenAgentNearbyPolicy = {
  * point is neutral; the efficiency multiplier is clamped to the window and illness scales it
  * further. Overwork is measured over a rolling window, never from wall time.
  */
-export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v1';
-/**
- * `resident-mood-v3`: the same terms plus the resident's social situation (debt, household,
- * isolation, relative income, setbacks); chosen at founding by a definition's `gen2.mood` clause.
- */
-export const RESIDENT_MOOD_V3_POLICY_VERSION = 'resident-mood-v3';
+export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v3';
+export const RESIDENT_MOOD_V3_POLICY_VERSION = RESIDENT_MOOD_POLICY_VERSION;
 export type OpenAgentMoodDimension = 'mood' | 'stress';
 export type OpenAgentMoodPolicy = {
-  readonly version: typeof RESIDENT_MOOD_POLICY_VERSION | typeof RESIDENT_MOOD_V3_POLICY_VERSION;
+  readonly version: typeof RESIDENT_MOOD_POLICY_VERSION;
   /** The dimensions carried by this version, in display order. */
   readonly dimensions: readonly OpenAgentMoodDimension[];
   /** Lowest efficiency multiplier a mood/stress state may produce. */
@@ -771,7 +767,7 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         (policy.body.defaultWalkInSoleSettlement !== undefined &&
           typeof policy.body.defaultWalkInSoleSettlement !== 'boolean') ||
         (policy.body.inputTolerance !== undefined &&
-          policy.body.inputTolerance !== BODY_INPUT_TOLERANCE_V2))) ||
+          policy.body.inputTolerance !== BODY_INPUT_TOLERANCE))) ||
     (policy.bankDistribution !== undefined &&
       policy.bankDistribution.version !== BANK_DISTRIBUTION_POLICY_VERSION) ||
     (policy.scaleEngine !== undefined &&
@@ -854,8 +850,7 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.nearby.maxSpokenChars,
         ].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 100_000))) ||
     (policy.mood !== undefined &&
-      ((policy.mood.version !== RESIDENT_MOOD_POLICY_VERSION &&
-        policy.mood.version !== RESIDENT_MOOD_V3_POLICY_VERSION) ||
+      (policy.mood.version !== RESIDENT_MOOD_POLICY_VERSION ||
         !Array.isArray(policy.mood.dimensions) ||
         policy.mood.dimensions.length !== MOOD_DIMENSIONS.length ||
         !MOOD_DIMENSIONS.every((dimension) => policy.mood!.dimensions.includes(dimension)) ||

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  DEFAULT_AGING_POLICY,
   DEFAULT_BIRTH_POLICY,
   LIFE_COURSE_AGING_V2_VERSION,
   LIFE_TABLE_AGING_POLICY,
@@ -120,13 +119,13 @@ describe('age and life-stage law', () => {
   });
 
   test('mortality hazard is bounded, rises with age and takes an explicit seeded draw', () => {
-    const policy = DEFAULT_AGING_POLICY;
+    const policy = LIFE_TABLE_AGING_POLICY;
     const young = mortalityHazardPerDay(20 * 365, policy);
     const old = mortalityHazardPerDay(80 * 365, policy);
     const ancient = mortalityHazardPerDay(500 * 365, policy);
     expect(young).toBeGreaterThan(0);
     expect(old).toBeGreaterThan(young);
-    expect(ancient).toBe(policy.maxHazardPerDay);
+    expect(ancient).toBeLessThanOrEqual(policy.maxHazardPerDay);
     expect(() => assertAgingPolicy({ ...policy, maxHazardPerDay: 0 })).toThrow(
       'invalid-aging-policy:max',
     );

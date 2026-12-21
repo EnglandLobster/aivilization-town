@@ -145,6 +145,8 @@ import {
   foundingWorld,
   generatedArrivals,
 } from './townFounding';
+import type {
+  RESIDENT_MOOD_POLICY_VERSION} from '@aivilization/agent-runtime';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_MESSAGE_PACING_POLICY,
@@ -152,7 +154,6 @@ import {
   RESIDENT_WAKE_GRID_POLICY,
   RESIDENT_MEMORY_POLICY,
   SCHEDULE_ORDER_POLICY_VERSION,
-  RESIDENT_MOOD_V3_POLICY_VERSION,
   type ScheduleOrder,
   type RESIDENT_BODY_POLICY_VERSION,
   type RESIDENT_INTERRUPTS_POLICY_VERSION,
@@ -952,7 +953,6 @@ export function createOpenSocietyManifest(input: {
                       TOWN_PHASE_B_TERMS.liveElectorate,
                   }
                 : {}),
-              ...(input.courtChecks ? { courtChecks: true } : {}),
               // gen2: a town with agreements-v1 cases seats a judge among its offices.
               ...(definition.gen2?.agreements === undefined ? {} : { cases: true }),
               ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
@@ -1012,7 +1012,6 @@ export function createOpenSocietyManifest(input: {
             premisesWorld.clock.now,
             requireInstitutionTerms(definition, 'courts'),
             definition.scale?.courts,
-            input.courtChecks ? TOWN_COURTS_VERSION : undefined,
           ),
         }
       : {}),
@@ -1529,8 +1528,7 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  if (input.creditV2) {
-    if (!world.bank) throw Error('credit-v2-requires-a-town-bank');
+  if (world.bank) {
     world = applyWorldEvent(
       world,
       startTimeWeightedDepositAccrualEvent({
@@ -1600,7 +1598,7 @@ export function createOpenSocietyManifest(input: {
         ];
   world = foundW4WorldSlices(world, definition, enabledW4Features);
   const brainTiers = brainTierPolicyOf({ enabledW4Features, definition });
-  const scaleEnginePolicy = scaleEnginePolicyOf({ enabledW4Features, definition });
+  const scaleEnginePolicy = scaleEnginePolicyOf({ definition });
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   // W5 founding-time policies.
   const w5Policy = {
@@ -1650,12 +1648,10 @@ export function createOpenSocietyManifest(input: {
         };
   const readableTimePolicy = enabledPolicy(input.readableTime, TOWN_BODY_TERMS.readableTime);
   const nearbyPolicy = enabledPolicy(input.nearby, TOWN_LIFE_TERMS.nearby);
-  // resident-mood-v3 is the definition's choice (gen2.mood): the same terms, the social factors on.
-  const moodV1 = enabledPolicy(input.mood, TOWN_LIFE_TERMS.mood);
-  const moodPolicy: OpenAgentMoodPolicy | undefined =
-    moodV1 !== undefined && definition.gen2?.mood !== undefined
-      ? { ...moodV1, version: RESIDENT_MOOD_V3_POLICY_VERSION }
-      : moodV1;
+  const moodPolicy: OpenAgentMoodPolicy | undefined = enabledPolicy(
+    input.mood,
+    TOWN_LIFE_TERMS.mood,
+  );
   const cityLedgersPolicy = enabledPolicy(input.cityLedgers, TOWN_LIFE_TERMS.cityLedgers);
   const attestedReviewsPolicy = enabledPolicy(
     input.attestedReviews,
@@ -1957,7 +1953,7 @@ export function createOpenSocietyManifest(input: {
               : {}),
           }
         : {}),
-      ...(input.creditV2 ? { credit: CREDIT_RISK_POLICY.version } : {}),
+      ...(world.bank ? { credit: CREDIT_RISK_POLICY.version } : {}),
       ...(safeguards
         ? {
             townSafeguards: TOWN_SAFEGUARDS_VERSION,
@@ -1991,10 +1987,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
       ...(input.courts
         ? {
-            courts: townCourtsPolicy(
-              definition.scale?.courts,
-              input.courtChecks ? TOWN_COURTS_VERSION : undefined,
-            ).version,
+            courts: townCourtsPolicy(definition.scale?.courts).version,
           }
         : {}),
       ...(input.townArchive ? { townArchive: TOWN_ARCHIVE_POLICY.version } : {}),
@@ -2407,7 +2400,7 @@ import {
   type TownSafeguardsPolicy,
 } from '@aivilization/world';
 import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
-import { TOWN_COURTS_VERSION, type OfficeChecks } from '@aivilization/governance';
+import { type OfficeChecks } from '@aivilization/governance';
 import { PUBLIC_TRANSIT_DEMAND_VERSION } from '@aivilization/society';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 

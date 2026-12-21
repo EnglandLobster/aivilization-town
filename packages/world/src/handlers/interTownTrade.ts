@@ -40,8 +40,7 @@ import {
   interTownUnitWeightKg,
 } from './federation';
 
-export const INTER_TOWN_TRADE_STATE_VERSION = 'inter-town-trade-state-v1' as const;
-export const INTER_TOWN_TRADE_STATE_VERSION_V2 = 'inter-town-trade-state-v2' as const;
+export const INTER_TOWN_TRADE_STATE_VERSION = 'inter-town-trade-state-v2' as const;
 
 export type InterTownOfferRecord = {
   readonly offer: InterTownOffer;
@@ -79,9 +78,7 @@ export const EMPTY_INTER_TOWN_FLOWS: InterTownFlows = {
 
 /** The `interTownTrade` sidecar a federated trading town carries from genesis. */
 export type InterTownTradeState = {
-  readonly version:
-    | typeof INTER_TOWN_TRADE_STATE_VERSION
-    | typeof INTER_TOWN_TRADE_STATE_VERSION_V2;
+  readonly version: typeof INTER_TOWN_TRADE_STATE_VERSION;
   readonly civilizationId: string;
   readonly townId: string;
   /** The town's own federation clause, copied at founding (receipts and cadences read only this). */
@@ -121,14 +118,9 @@ export function writeInterTownTradeState(
 }
 
 /** The genesis sidecar of a trading member town. */
-export function foundInterTownTradeState(
-  federation: CivFederationTerms,
-  version:
-    | typeof INTER_TOWN_TRADE_STATE_VERSION
-    | typeof INTER_TOWN_TRADE_STATE_VERSION_V2 = INTER_TOWN_TRADE_STATE_VERSION,
-): InterTownTradeState {
+export function foundInterTownTradeState(federation: CivFederationTerms): InterTownTradeState {
   return {
-    version,
+    version: INTER_TOWN_TRADE_STATE_VERSION,
     civilizationId: federation.civilizationId,
     townId: federation.townId,
     federation,
@@ -280,7 +272,7 @@ export function interTownV2BoardView(input: {
   readonly limit?: number;
 }): readonly InterTownV2BoardEntry[] {
   const state = readInterTownTradeState(input.projection);
-  if (state === undefined || state.version !== 'inter-town-trade-state-v2') return [];
+  if (state === undefined) return [];
   const now = input.projection.clock.now;
   const entries: InterTownV2BoardEntry[] = [];
   for (const entry of Object.values(state.board)) {
@@ -369,8 +361,7 @@ function tradeOf(input: { readonly projection: WorldProjection }):
     }
   | { readonly ok: false; readonly result: W3HandlerResult } {
   const state = readInterTownTradeState(input.projection);
-  if (state === undefined || state.version !== 'inter-town-trade-state-v2')
-    return { ok: false, result: rejected('trade:route-unknown') };
+  if (state === undefined) return { ok: false, result: rejected('trade:route-unknown') };
   return { ok: true, federation: state.federation, state };
 }
 
@@ -562,7 +553,7 @@ export function interTownV2ContractsView(
   status?: string,
 ): readonly InterTownContract[] {
   const state = readInterTownTradeState(projection);
-  if (state === undefined || state.version !== 'inter-town-trade-state-v2') return [];
+  if (state === undefined) return [];
   return Object.values(state.contracts)
     .filter(
       (contract) =>

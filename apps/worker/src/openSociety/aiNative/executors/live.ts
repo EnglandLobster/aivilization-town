@@ -1,7 +1,7 @@
 /**
  * Executors for `ai.go`, `ai.live`, and `ai.habit`.
  */
-import { legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import {
   commerceFreedomStateOf,
   commoditySatietyRecovery,

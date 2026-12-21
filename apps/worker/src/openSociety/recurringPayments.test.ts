@@ -7,18 +7,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterEach, describe, expect, test } from 'vitest';
 
 import { fileCase, type AgreementLeg } from '@aivilization/agreements';
 import {
@@ -27,7 +16,7 @@ import {
   type TownDefinition,
 } from '@aivilization/world';
 import { courtFactsFor } from './agreements/agreementViews';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { digest } from './journal';
 import { OpenSocietyRuntime } from './runtime';
@@ -437,24 +426,6 @@ describe('recurring payments (pay-every)', () => {
           managerList.data as { recurringPayments?: readonly Record<string, unknown>[] }
         ).recurringPayments?.some((row) => row['agreement'] === enterprisePays.ref),
       ).toBe(true);
-      const managerLook = invoke(
-        runtime,
-        manager,
-        'affordances.look',
-        { app: '银行', more: true },
-        'party-manager-look',
-      );
-      expect(managerLook.ok, managerLook.error).toBe(true);
-      const managerMenu = (managerLook.data as { menu?: readonly string[] }).menu ?? [];
-      expect(
-        managerMenu.some(
-          (line) =>
-            line.includes(`约定 ${enterprisePays.ref}`) &&
-            line.includes('120 元') &&
-            line.includes('下次') &&
-            line.includes('还剩 1 次'),
-        ),
-      ).toBe(true);
 
       // Resident payer -> enterprise payee.
       const residentToEnterprise = proposeAndAccept(
@@ -546,98 +517,6 @@ describe('recurring payments (pay-every)', () => {
             ),
         ),
       ).toBe(true);
-    },
-  );
-
-  test(
-    'a legacy manifest without the recurring clause keeps the old household cost-share register and migrant daily cadence',
-    { timeout: 120_000 },
-    () => {
-      const { runtime, root } = freshWithRoot({ legacy: true });
-      expect(runtime.state.agreements).toBeDefined();
-      const cohort = runtime.townDefinition.w3?.migrantLabor;
-      if (cohort === undefined) throw new Error('missing-migrant-cohort');
-      const visitor = `${cohort.cohortId}-0001`;
-      const came = runtime.migrantInvoke(visitor, {
-        requestId: 'legacy-migrant-come',
-        operation: 'migrant.consider',
-        payload: JSON.stringify({ decision: 'come' }),
-      });
-      expect(came.ok, came.error).toBe(true);
-      const employer = adults(runtime)[0]!;
-      const offered = invoke(
-        runtime,
-        employer,
-        'feature.invoke',
-        {
-          operation: 'migrant.hire',
-          payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-        },
-        'legacy-migrant-offer',
-      );
-      expect(offered.ok, offered.error).toBe(true);
-      const hired = runtime.migrantInvoke(visitor, {
-        requestId: 'legacy-migrant-accept',
-        operation: 'migrant.hire',
-        payload: JSON.stringify({ visitorId: visitor, employerId: employer, wagePerDay: 80 }),
-      });
-      expect(hired.ok, hired.error).toBe(true);
-      const agreement = Object.values(runtime.state.agreements!.agreements).find(
-        (a) => a.status === 'accepted' && a.counterpartyId === visitor,
-      )!;
-      expect(agreement.legs.some((leg) => leg.kind === 'pay-every')).toBe(false);
-      const walletBefore =
-        readW3CityProjection(runtime.state.world)?.migrants?.[visitor]?.walletBalance ?? 0;
-      advanceTo(runtime, DAY_MS + 1_000);
-      expect(
-        (readW3CityProjection(runtime.state.world)?.migrants?.[visitor]?.walletBalance ?? 0) -
-          walletBefore,
-      ).toBe(8_000);
-      expect(
-        readW3CityProjection(runtime.state.world)?.migrants?.[visitor]?.employments[0],
-      ).toMatchObject({ settledDays: 1 });
-
-      // Old household cost-share is still accepted when the feature is off, and refused when on.
-      const newRuntime = fresh({ life: true });
-      const oldRuntime = fresh({ life: true, legacy: true });
-      const newCouple = Object.values(newRuntime.state.households?.partnerships ?? {})[0]!;
-      const oldCouple = Object.values(oldRuntime.state.households?.partnerships ?? {})[0]!;
-      expect(newCouple).toBeDefined();
-      expect(oldCouple).toBeDefined();
-      const costShare = (runtime: OpenSocietyRuntime, householdId: string, amount: number) => ({
-        householdId,
-        kind: 'cost-share',
-        amount,
-        dueAt: runtime.state.world.clock.now + DAY_MS,
-        intervalMs: 7 * DAY_MS,
-        share: 0.5,
-      });
-      const refused = invoke(
-        newRuntime,
-        newCouple.memberIds[0],
-        'household.agree',
-        costShare(newRuntime, newCouple.id, 300),
-        'new-cost-share-refused',
-      );
-      expect(refused.ok).toBe(false);
-      expect(refused.error).toBe('household-cost-share-retired');
-      const acceptedOld = invoke(
-        oldRuntime,
-        oldCouple.memberIds[0],
-        'household.agree',
-        costShare(oldRuntime, oldCouple.id, 300),
-        'old-cost-share-accepted',
-      );
-      expect(acceptedOld.ok, acceptedOld.error).toBe(true);
-
-      // An archive written by the old manifest replays to the same state under that manifest.
-      const live = digest(runtime.state);
-      expect(runtime.journal.verifyFromGenesis().commits).toBe(runtime.state.revision);
-      runtime.close();
-      const reopened = new OpenSocietyRuntime(root);
-      runtimes.push(reopened);
-      expect(digest(reopened.state)).toBe(live);
-      expect(reopened.journal.verifyFromGenesis().commits).toBe(reopened.state.revision);
     },
   );
 });

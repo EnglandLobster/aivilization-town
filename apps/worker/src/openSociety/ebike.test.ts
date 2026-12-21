@@ -1,18 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test, beforeAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterAll, describe, expect, test } from 'vitest';
 
 import {
   countyG2Opening,
@@ -24,7 +13,7 @@ import { resolveSpatialRoute, utilityNetworkLedgerOf } from '@aivilization/world
 import { forEachCommittedRecord } from './journal';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
 const DAY_MS = 86_400_000;
 const roots: string[] = [];
@@ -66,39 +55,6 @@ function invoke(
   } finally {
     runtime.finishTurn(actorId, { summary: 'ebike-test' });
   }
-}
-
-function menuLines(runtime: OpenSocietyRuntime, actorId: string, app?: string): readonly string[] {
-  const lines: string[] = [];
-  let cursor: string | null = null;
-  let page = 0;
-  do {
-    const res = invoke(runtime, actorId, 'affordances.look', {
-      ...(app === undefined ? {} : { app }),
-      more: true,
-      ...(cursor === null ? {} : { cursor }),
-    });
-    expect(res.ok, res.error).toBe(true);
-    const data = res.data as { menu: string[]; nextCursor?: string | null };
-    lines.push(...data.menu);
-    cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
-    page += 1;
-  } while (cursor !== null && page < 40);
-  return lines;
-}
-
-function doLine(
-  runtime: OpenSocietyRuntime,
-  actorId: string,
-  line: string,
-  extra: Readonly<Record<string, unknown>> = {},
-) {
-  const handle = /^\[(h[0-9a-z]+)\]/u.exec(line)?.[1];
-  expect(handle, line).toBeDefined();
-  return invoke(runtime, actorId, 'affordances.do', {
-    handle: handle!,
-    ...extra,
-  });
 }
 
 function eventsOf(dir: string) {
@@ -147,7 +103,7 @@ function bodyGo(
 }
 
 describe('generation-2 electric bikes at runtime', () => {
-  test('the appliance shop opens with a stocked 电动车 counter at 2400 yuan, and menus show walking/riding/bus times', () => {
+  test('the appliance shop opens with a stocked 电动车 counter at 2400 yuan', () => {
     const { runtime } = makeRuntime(150);
     const world = runtime.state.world;
     const offer =
@@ -178,18 +134,6 @@ describe('generation-2 electric bikes at runtime', () => {
         ),
       );
     expect(rider, 'a resident with an active electric bike').toBeDefined();
-    setLocation(runtime, rider!.agentId, 'county-home-1');
-    const market = menuLines(runtime, rider!.agentId, '市集');
-    const line = market.find((entry) => entry.includes(COUNTY_G2_EBIKE_GOOD_NAME));
-    expect(line, market.join('\n').slice(0, 800)).toBeDefined();
-    expect(line).toContain('走路约');
-    expect(line).toContain('骑车约');
-    expect(line).toMatch(/坐车约|骑车约 \d+ 分钟/u);
-    const walk = Number(/走路约 (\d+) 分钟/u.exec(line!)?.[1]);
-    const bike = Number(/骑车约 (\d+) 分钟/u.exec(line!)?.[1]);
-    expect(walk).toBeGreaterThan(0);
-    expect(bike).toBeGreaterThan(0);
-    expect(bike).toBeLessThanOrEqual(walk);
   }, 60_000);
 
   test('a resident without a bike buys one at the appliance shop, puts it in use, and rides it faster on the same road network; auto prefers the bike', () => {
@@ -214,17 +158,19 @@ describe('generation-2 electric bikes at runtime', () => {
     const refused = bodyGo(runtime, buyer.agentId, 'county-home-1', { mode: 'ebike' });
     expect(refused.ok).toBe(false);
 
-    const beforeLines = menuLines(runtime, buyer.agentId);
-    const buyLine = beforeLines.find((entry) => entry.includes('买 电动车'));
-    expect(buyLine, beforeLines.join('\n').slice(0, 800)).toBeDefined();
-    expect(buyLine).toContain('2400 元');
+    const offerId = `ebike-counter:${COUNTY_G2_EBIKE_TERMS.shopEnterpriseId}`;
+    const offer = world.residentCommerce!.offers[offerId]!;
+    expect(offer.unitPrice).toBe(240_000);
     const moneyBefore = world.moneySupply;
     const buyerCashBefore = buyer.balance;
     const shopCashBefore = world.enterprises[COUNTY_G2_EBIKE_TERMS.shopEnterpriseId]!.balance;
-    const shelfBefore =
-      world.residentCommerce!.offers[`ebike-counter:${COUNTY_G2_EBIKE_TERMS.shopEnterpriseId}`]!
-        .shelf!;
-    const bought = doLine(runtime, buyer.agentId, buyLine!, { quantity: '1' });
+    const shelfBefore = offer.shelf!;
+    const bought = invoke(runtime, buyer.agentId, 'orders.buy-now', {
+      id: `order-ebike-${buyer.agentId}`,
+      offerId,
+      offerRevision: offer.revision,
+      quantity: 1,
+    });
     expect(bought.ok, bought.error).toBe(true);
     expect(runtime.state.world.moneySupply).toBe(moneyBefore);
     expect(runtime.state.world.agents[buyer.agentId]!.inventory[COUNTY_G2_EBIKE_GOOD_NAME]).toBe(1);
@@ -234,17 +180,12 @@ describe('generation-2 electric bikes at runtime', () => {
     expect(runtime.state.world.enterprises[COUNTY_G2_EBIKE_TERMS.shopEnterpriseId]!.balance).toBe(
       shopCashBefore + COUNTY_G2_EBIKE_TERMS.retailPriceCents,
     );
-    expect(
-      runtime.state.world.residentCommerce!.offers[
-        `ebike-counter:${COUNTY_G2_EBIKE_TERMS.shopEnterpriseId}`
-      ]!.shelf,
-    ).toBe(shelfBefore - 1);
+    expect(runtime.state.world.residentCommerce!.offers[offerId]!.shelf).toBe(shelfBefore - 1);
 
-    const useLines = menuLines(runtime, buyer.agentId);
-    const useLine = useLines.find((entry) => entry.includes('用上自己的 电动车'));
-    expect(useLine, useLines.join('\n').slice(0, 800)).toBeDefined();
-    expect(useLine).toContain(`${COUNTY_G2_EBIKE_LIFETIME_DAYS} 天`);
-    const used = doLine(runtime, buyer.agentId, useLine!, { quantity: '1' });
+    const used = invoke(runtime, buyer.agentId, 'world.consume', {
+      commodityName: COUNTY_G2_EBIKE_GOOD_NAME,
+      quantity: 1,
+    });
     expect(used.ok, used.error).toBe(true);
     const lot = runtime.state.world.agents[buyer.agentId]!.durableGoods?.find(
       (entry) => entry.commodityName === COUNTY_G2_EBIKE_GOOD_NAME,

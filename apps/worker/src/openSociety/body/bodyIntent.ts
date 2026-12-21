@@ -23,7 +23,7 @@ import {
   examplesFor,
   normalizeBodyLegs,
   type BodyInputWorld,
-} from './bodyInputV2';
+} from './bodyInput';
 
 /**
  * Intent validation (`resident-body-v1`). Everything a resident can get wrong is reported at

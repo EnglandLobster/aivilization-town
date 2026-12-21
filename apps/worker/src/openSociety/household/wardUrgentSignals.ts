@@ -5,7 +5,7 @@ import { townDayIndex } from '../interrupts/checkpoints';
 import type { OpenSocietyState } from '../types';
 import { CRITICAL_WARD_SATIETY, wardsWithoutMind } from './wardCare';
 import { activeKinIdsOf } from './householdRegistry';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 
 const WARD_CRITICAL_HEALTH = 50;

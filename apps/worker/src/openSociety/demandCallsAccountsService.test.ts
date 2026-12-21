@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { demandCallStateOf, readW3CityProjection, serviceStateOf } from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
 const roots: string[] = [];
 afterAll(() => {

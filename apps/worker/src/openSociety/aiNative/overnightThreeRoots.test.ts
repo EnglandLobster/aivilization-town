@@ -24,7 +24,7 @@ import {
 } from '@aivilization/world';
 import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
 import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { execProperty } from './executors/civic';
@@ -83,7 +83,9 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
       requestId: 'single-market',
     });
     expect(singleMarket.ok).toBe(true);
-    expect((singleMarket as unknown as AiToolOk<Record<string, unknown>>).data.interTown).toBeUndefined();
+    expect(
+      (singleMarket as unknown as AiToolOk<Record<string, unknown>>).data.interTown,
+    ).toBeUndefined();
 
     const singleBuy = single.runtime.invoke(singleActor, {
       name: 'ai.trade',

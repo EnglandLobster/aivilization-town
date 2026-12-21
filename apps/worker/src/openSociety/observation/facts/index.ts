@@ -70,7 +70,7 @@ export {
   type W2aFactInput,
   type W2aTranslateInput,
   type W2aTranslateResult,
-} from './v3';
+} from './w2a';
 export { buildW2aLayer, type BuildW2aLayerInput } from './w2aView';
 export {
   isW2bObservedType,

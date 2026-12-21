@@ -61,13 +61,13 @@ export {
   initialMonthlyImports,
   monthlyImportPeriod,
   queryMonthlyImports,
-} from './openSociety/boundary/outsidePortV3';
+} from './openSociety/boundary/outsidePort';
 export type {
   MonthlyImportLine,
   MonthlyImportPeriod,
   MonthlyImportTable,
   OutsidePortV3Policy,
-} from './openSociety/boundary/outsidePortV3';
+} from './openSociety/boundary/outsidePort';
 export * from './openSociety/runtime';
 export { buildOpenResidentContext, buildAssociativeRecallContext } from './openSociety/context';
 export * from './openSociety/lifeSpine';
@@ -331,7 +331,7 @@ export {
   hasMindToWake,
   legalCapacityOf,
   lightMindOf,
-} from './openSociety/lifeCourseV2/legalCapacity';
+} from './openSociety/lifeCourse/legalCapacity';
 export { householdVoting, officeRefusal } from './openSociety/gen2/townVoice';
 export {
   careForWard,

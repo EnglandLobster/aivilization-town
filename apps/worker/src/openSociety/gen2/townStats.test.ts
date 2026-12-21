@@ -1,18 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { describe, expect, test } from 'vitest';
 
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { balanceOfPaymentsOfTown } from '../boundary/offline';
@@ -81,29 +70,16 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
 
           // Record Period 1 bank deposit + loan via resident tools to verify M2 & loan accounting.
           runtime.beginTurn(ordinaryId);
-          const bankLook = runtime.invoke(ordinaryId, {
-            name: 'affordances.look',
-            arguments: { app: '银行' },
-            requestId: 'look-bank-1',
-          });
-          expect(bankLook.ok, bankLook.error).toBe(true);
-          const bankLines = (bankLook.data as { menu: readonly string[] }).menu;
-          const depositLine = bankLines.find((l) => l.includes('存钱到镇银行'));
-          expect(depositLine).toBeDefined();
-          const depositHandle = /^\[([^\]]+)\]/u.exec(depositLine!)![1]!;
           const depRes = runtime.invoke(ordinaryId, {
-            name: 'affordances.do',
-            arguments: { handle: depositHandle, amount: '500 元', app: '银行' },
+            name: 'world.deposit',
+            arguments: { amount: 500 },
             requestId: 'do-deposit-1',
           });
           expect(depRes.ok, depRes.error).toBe(true);
 
-          const borrowLine = bankLines.find((l) => l.includes('向镇银行借钱'));
-          expect(borrowLine).toBeDefined();
-          const borrowHandle = /^\[([^\]]+)\]/u.exec(borrowLine!)![1]!;
           const borrowRes = runtime.invoke(ordinaryId, {
-            name: 'affordances.do',
-            arguments: { handle: borrowHandle, amount: '300 元', app: '银行' },
+            name: 'world.borrow',
+            arguments: { amount: 300 },
             requestId: 'do-borrow-1',
           });
           expect(borrowRes.ok, borrowRes.error).toBe(true);
@@ -168,55 +144,29 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
           expect(stakesText(judgeId!).some((t) => t.includes('统计公报第1期'))).toBe(true);
           expect(stakesText(ordinaryId).some((t) => /统计公报|全镇底数/u.test(t))).toBe(false);
 
-          // Plaza notice: posted as public document in app-community and visible in 广场 status lines.
-          runtime.beginTurn(ordinaryId);
-          const squareLook = runtime.invoke(ordinaryId, {
-            name: 'affordances.look',
-            arguments: { app: '广场' },
-            requestId: 'look-square-1',
-          });
-          runtime.finishTurn(ordinaryId, { summary: 'check-square' });
-          expect(squareLook.ok, squareLook.error).toBe(true);
-          const squareStatus = (squareLook.data as { now?: readonly string[] }).now ?? [];
-          expect(squareStatus.some((s) => s.includes('统计公报第1期'))).toBe(true);
+          // Plaza notice: posted as public document in app-community.
           const boardDoc = runtime.state.information.documents['app-community/town-stats-p1.md'];
           expect(boardDoc).toBeDefined();
           expect(boardDoc!.title).toContain('第 1 期镇统计公报');
 
-          // 3. Mayor lowers deposit annual interest rate to 0.50% in 政务 menu.
+          // 3. Mayor lowers deposit annual interest rate to 0.50% via governance.act.
+          const bankNow = runtime.state.world.publicBank!;
           runtime.beginTurn(mayorId!);
-          const govMenu: string[] = [];
-          let govCursor: string | null = null;
-          let govPage = 0;
-          let govNow: readonly string[] = [];
-          do {
-            const govLook = runtime.invoke(mayorId!, {
-              name: 'affordances.look',
-              arguments: {
-                app: '政务',
-                more: true,
-                ...(govCursor === null ? {} : { cursor: govCursor }),
-              },
-              requestId: `look-gov-${govPage++}`,
-            });
-            expect(govLook.ok, govLook.error).toBe(true);
-            const govData = govLook.data as {
-              menu: readonly string[];
-              now?: readonly string[];
-              nextCursor?: string | null;
-            };
-            govMenu.push(...govData.menu);
-            if (govNow.length === 0) govNow = govData.now ?? [];
-            govCursor = typeof govData.nextCursor === 'string' ? govData.nextCursor : null;
-          } while (govCursor !== null && govPage < 30);
-          expect(govNow.some((s) => s.includes('镇银行利率：存款年息 1.50%'))).toBe(true);
-          const depRateLine = govMenu.find((l) => l.includes('调整镇银行存款年利率'));
-          expect(depRateLine).toBeDefined();
-          const depRateHandle = /^\[([^\]]+)\]/u.exec(depRateLine!)![1]!;
           const supplyBeforeAct = runtime.state.world.moneySupply;
           const rateAct = runtime.invoke(mayorId!, {
-            name: 'affordances.do',
-            arguments: { handle: depRateHandle, quantity: '0.5', app: '政务' },
+            name: 'governance.act',
+            arguments: {
+              office: 'mayor',
+              text: '调整镇银行存款年利率至 0.50%',
+              action: {
+                kind: 'set-bank',
+                expectedRevision: bankNow.revision,
+                terms: {
+                  ...bankNow.terms,
+                  depositDailyInterestRate: 0.005 / 365,
+                },
+              },
+            },
             requestId: 'do-lower-deposit-rate',
           });
           runtime.finishTurn(mayorId!, { summary: 'lower-deposit-rate' });

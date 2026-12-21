@@ -1,18 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test, beforeAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterAll, describe, expect, test } from 'vitest';
 
 import { effectiveDemandCallStatus, type DemandCall } from '@aivilization/commerce';
 import { demandCallStateOf, parseEnterprisePartyId } from '@aivilization/world';
@@ -20,7 +9,7 @@ import { demandCallBriefFormatter } from './demandCalls/brief';
 import { matchingSuppliesForActor, profileMeetsRequirement } from './demandCalls/matching';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -58,25 +47,9 @@ function feature(
 function buyBrick(runtime: OpenSocietyRuntime, actorId: string, quantity: number): void {
   runtime.beginTurn(actorId);
   try {
-    const all: string[] = [];
-    let cursor: string | null = null;
-    let page = 0;
-    do {
-      const look = runtime.invoke(actorId, {
-        name: 'affordances.look',
-        arguments: { app: '外地', more: true, ...(cursor === null ? {} : { cursor }) },
-        requestId: `look-${actorId}-${page++}`,
-      });
-      expect(look.ok).toBe(true);
-      const data = look.data as { menu: string[]; nextCursor?: string | null };
-      all.push(...data.menu);
-      cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
-    } while (cursor !== null && page < 30);
-    const line = all.find((entry) => entry.includes('从外地买 砖，'))!;
-    const handle = /^\[(h[0-9a-z]+)\]/u.exec(line)![1]!;
     const bought = runtime.invoke(actorId, {
-      name: 'affordances.do',
-      arguments: { handle, app: '外地', quantity: String(quantity) },
+      name: 'world.import',
+      arguments: { commodityName: '砖', quantity },
       requestId: `buy-${actorId}`,
     });
     expect(bought.ok, bought.error).toBe(true);

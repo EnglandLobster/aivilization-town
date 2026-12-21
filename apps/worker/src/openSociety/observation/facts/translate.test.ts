@@ -50,13 +50,14 @@ function town() {
   const world = {
     ...base.initialWorld,
     agents: Object.fromEntries(
-      Object.entries(base.initialWorld.agents).map(([id, agent]) => [
+      Object.entries(base.initialWorld.agents).map(([id, agent], idx) => [
         id,
         {
           ...agent,
-          locationId: 'workshop',
-          residenceLocationId: 'residential-block',
-          job: null,
+          balance: Math.max(agent.balance, 20_000_000),
+          locationId: 'county-woodlot',
+          residenceLocationId: 'county-home-1',
+          job: idx === 0 ? '医生' : null,
         },
       ]),
     ) as typeof base.initialWorld.agents,
@@ -105,7 +106,7 @@ describe('observation facts ACL', () => {
       content: '我去广场看看。',
     });
     t.ok(friend!, 'messages.send', { recipientId: speaker!, content: '好。' });
-    t.ok(friend!, 'world.move', { targetLocationId: 'town-square' });
+    t.ok(friend!, 'world.move', { targetLocationId: 'county-market' });
     t.runtime.advanceTime(30 * 60_000, t.request());
 
     // One public proposal, two independent votes, closed and executed.
@@ -137,7 +138,11 @@ describe('observation facts ACL', () => {
       expectedRevision: revision(),
       choice: 'no',
     });
-    t.runtime.advanceTime(2 * HOUR + 1_000, t.request());
+    const closesAt =
+      t.runtime.state.world.publicGovernance!.authority.proposals['facts-proposal']!.closesAt;
+    while (t.runtime.state.world.clock.now < closesAt + 1_000) {
+      t.runtime.advanceTime(closesAt + 1_000 - t.runtime.state.world.clock.now, t.request());
+    }
     t.ok(partner!, 'governance.close', {
       id: 'facts-proposal',
       expectedRevision: revision(),
@@ -190,9 +195,10 @@ describe('observation facts ACL', () => {
     }
     t.ok(ids[1]!, 'world.import', { commodityName: commodity, quantity: 1 });
     t.runtime.advanceTime(15 * 60_000, t.request());
-    const facts = readObservationFacts(t.root);
+    const facts = readObservationFactsV4(t.root);
     const trade = facts.stream.facts.find(
-      (fact) => fact.kind === 'trade' && fact.commodity === commodity,
+      (fact) =>
+        (fact.kind === 'trade' || fact.kind === 'port-trade-v3') && fact.commodity === commodity,
     );
     expect(trade).toBeDefined();
     expect(facts.stream.facts.some((fact) => fact.kind === 'boundary-flow')).toBe(true);
@@ -221,8 +227,8 @@ describe('observation facts ACL', () => {
     t.ok(owner, 'world.found_enterprise', {
       enterpriseId,
       name: 'Audit trading firm',
-      occupationName: 'Trader',
-      initialCapital: 400,
+      occupationName: '农民',
+      initialCapital: 100_000,
       maxEmployees: 2,
     });
     const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
@@ -289,8 +295,8 @@ describe('observation facts ACL', () => {
     t.ok(owner!, 'world.found_enterprise', {
       enterpriseId: 'audit-firm',
       name: 'Audit firm',
-      occupationName: 'Trader',
-      initialCapital: 100,
+      occupationName: '农民',
+      initialCapital: 100_000,
       maxEmployees: 2,
     });
     t.ok(owner!, 'world.post_job', { enterpriseId: 'audit-firm', wageOffer: 5, openSlots: 1 });
@@ -300,9 +306,11 @@ describe('observation facts ACL', () => {
       employeeAgentId: worker!,
     });
     if (commodity !== undefined) {
-      t.ok(worker!, 'world.export', { commodityName: commodity, quantity: 1 });
       t.ok(worker!, 'world.import', { commodityName: commodity, quantity: 1 });
+      t.ok(worker!, 'world.export', { commodityName: commodity, quantity: 1 });
     }
+    t.ok(patient!, 'world.move', { targetLocationId: 'county-clinic' });
+    t.runtime.advanceTime(60 * 60_000, t.request());
     t.ok(patient!, 'world.doctor', { durationSeconds: 600 });
     t.runtime.advanceTime(60 * 60_000, t.request());
 
@@ -327,7 +335,6 @@ describe('observation facts ACL', () => {
     t.runtime.close();
   });
 });
-
 
 describe('translateV6', () => {
   const roots: string[] = [];

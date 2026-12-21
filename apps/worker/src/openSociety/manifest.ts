@@ -96,7 +96,13 @@ function enabledW1FeaturesOfDefinition(definition: TownDefinition | undefined): 
   const w1 = definition?.w1;
   if (w1 === undefined) return [];
   const keys: string[] = [];
-  keys.push('production-process-v2', 'premises-capacity-v2', 'land-tenure-v1', 'outside-port-v3', 'sector-tax-v1');
+  keys.push(
+    'production-process-v2',
+    'premises-capacity-v2',
+    'land-tenure-v1',
+    'outside-port-v3',
+    'sector-tax-v1',
+  );
   if (w1.openingBalanceSheet !== undefined) keys.push('enterprise-pnl-v1', 'household-ledger-v1');
   return keys;
 }
@@ -127,7 +133,8 @@ function enabledW2bFeaturesOfDefinition(definition: TownDefinition | undefined):
   if (w2b.loss !== undefined) keys.push('loss-facts-v1');
   if (w2b.insurance !== undefined) keys.push('outside-insurance-v1');
   if (w2b.knowledgeTransfer !== undefined) keys.push('knowledge-transfer-v1');
-  if (w2b.regeneratingStock !== undefined && w2b.naturalStock !== undefined) keys.push('regenerating-stock-v1');
+  if (w2b.regeneratingStock !== undefined && w2b.naturalStock !== undefined)
+    keys.push('regenerating-stock-v1');
   if (w2b.meteredAccess !== undefined) keys.push('metered-access-v1');
   for (const key of W2B_INFORMATION_CLAUSE_KEYS)
     if (w2b.information?.[key] !== undefined) keys.push(key);
@@ -239,6 +246,7 @@ function enabledG2FeaturesOf(definition: TownDefinition | undefined): readonly s
   if (gen2.temperament !== undefined) keys.push('resident-temperament-v1');
   if (gen2.intentions !== undefined) keys.push('resident-intentions-v1');
   if (gen2.governance !== undefined) keys.push('town-voice-v1');
+  if (gen2.activities !== undefined) keys.push('gathering-v1');
   keys.push('human-units-v1');
   return keys;
 }
@@ -939,19 +947,31 @@ export function createOpenSocietyManifest(input: {
       ? (() => {
           const {
             gen2: rawGen2,
+            w2: _w2,
             w2b: _w2b,
             ...baseDef
           } = COUNTY_TOWN_2024_G2_DEFINITION as TownDefinition & {
             readonly households?: unknown;
           };
+          void _w2;
           void _w2b;
           const cleanGen2 =
             rawGen2 === undefined
               ? undefined
               : (() => {
-                  const { opening: _opening, scheduling: _scheduling, ...restGen2 } = rawGen2;
+                  const {
+                    opening: _opening,
+                    scheduling: _scheduling,
+                    lifeScheduler: _lifeScheduler,
+                    temperament: _temperament,
+                    intentions: _intentions,
+                    ...restGen2
+                  } = rawGen2;
                   void _opening;
                   void _scheduling;
+                  void _lifeScheduler;
+                  void _temperament;
+                  void _intentions;
                   return restGen2;
                 })();
           return {
@@ -971,7 +991,7 @@ export function createOpenSocietyManifest(input: {
                 },
               },
             },
-          } as TownDefinition;
+          };
         })()
       : COUNTY_TOWN_2024_G2_DEFINITION);
   const outsidePortV3Commands =

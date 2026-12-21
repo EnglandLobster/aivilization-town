@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { largePaymentThreshold } from './highRiskAction';
@@ -161,7 +161,5 @@ test('a firm the actor cannot act for is left to the world, and no facts are rea
   expect(refused.skipped).toBe('authority-refused');
   expect(refused.counterparties).toEqual([]);
   // An unknown capability produces no guarded action.
-  expect(
-    runtime.highRiskActionCheck(a, request('unknown.capability', {})).action,
-  ).toBeUndefined();
+  expect(runtime.highRiskActionCheck(a, request('unknown.capability', {})).action).toBeUndefined();
 });

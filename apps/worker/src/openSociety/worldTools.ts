@@ -30,7 +30,7 @@ import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from './outsidePortV3Commands';
+} from './outsidePortCommands';
 
 export function dispatchOpenWorldCommand(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;

@@ -29,7 +29,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {

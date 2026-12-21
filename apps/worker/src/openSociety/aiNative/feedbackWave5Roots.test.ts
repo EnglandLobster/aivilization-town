@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { layoutResidentBrief } from '../../../../residents/src/brainInput/residentBrief';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from './selfHeal';

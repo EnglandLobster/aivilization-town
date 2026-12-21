@@ -10,7 +10,7 @@ import { netOpenJobSlots } from '@aivilization/enterprise';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { bodySleepForResident } from '../body/bodySleep';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from './selfHeal';
 

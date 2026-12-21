@@ -1,21 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterEach, expect, test } from 'vitest';
 
 import { propertyRegistryOf, readW3CityProjection } from '@aivilization/world';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { livingCostLine, marketFactLine, migrantMarketFacts } from './marketFacts';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -111,12 +100,6 @@ test('opening rent facts, land listings, house sales and living costs are stated
     expect(living).toContain('水电：');
     expect(living).toContain('交通：');
     expect(living).not.toMatch(/生活水平|分数/u);
-
-    // The brief at a residence carries the housing market line for landlord and tenant alike.
-    const lines =
-      (runtime.context(atHome.agentId) as { placeMenu?: { lines?: readonly string[] } }).placeMenu
-        ?.lines ?? [];
-    expect(lines.some((line) => line.includes('住房行情') && line.includes('住房租金'))).toBe(true);
   } finally {
     runtime.close();
   }

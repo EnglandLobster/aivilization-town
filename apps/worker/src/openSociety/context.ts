@@ -1,6 +1,6 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
-import { lightMindOf } from './lifeCourseV2/legalCapacity';
+import { lightMindOf } from './lifeCourse/legalCapacity';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
@@ -391,7 +391,8 @@ export function buildOpenResidentContext(
   const experienceGraphOn = true;
   const associativeOn = true;
   // Owner-retained runtime toggle: spontaneous recall on top of the experience graph.
-  const spontaneousRecallOn = manifest.enabledG2Features?.includes('resident-spontaneous-recall') ?? false;
+  const spontaneousRecallOn =
+    manifest.enabledG2Features?.includes('resident-spontaneous-recall') ?? false;
   const associativeRecallView = buildAssociativeRecallContext(state, manifest, policies, actorId, {
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
     selfFragments,
@@ -783,9 +784,7 @@ export function buildOpenResidentContext(
   // resident-readable-time-v1: labels only in a readable-time town; every other town returns the
   // exact same object, byte for byte.
   const built =
-    clock === undefined
-      ? context
-      : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
+    clock === undefined ? context : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
   return aiNative ? (stripLegacyCliHints(built) as typeof built) : built;
 }
 

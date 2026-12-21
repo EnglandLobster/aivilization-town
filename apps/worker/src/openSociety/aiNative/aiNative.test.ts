@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import {
   AI_NATIVE_CAPABILITY_NAMES,
   AI_NATIVE_TOOLS,

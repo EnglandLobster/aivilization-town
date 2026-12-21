@@ -17,7 +17,7 @@ import {
 } from '@aivilization/world';
 import type { DemandCall } from '@aivilization/commerce';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { demandCallPublisherName } from './brief';
 

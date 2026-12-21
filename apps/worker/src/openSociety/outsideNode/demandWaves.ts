@@ -23,7 +23,7 @@ import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from '../outsidePortV3Commands';
+} from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { computeOutsideBalanceOfPayments, type OutsideBalanceOfPayments } from './bopFold';
 import {

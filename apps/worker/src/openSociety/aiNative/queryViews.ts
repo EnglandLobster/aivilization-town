@@ -53,7 +53,7 @@ import {
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { portDepthRemaining } from '@aivilization/economy';
-import { ageDaysOf, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { ageDaysOf, legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { ledgerMoneyEntries } from '../ledger/ledger';
 import { buildDeliveryGigs, buildFreightSupplyView } from '../logistics/view';
 import { outsideWorldGovView, outsideWorldMarketView } from '../outsideNode';
@@ -80,7 +80,7 @@ import {
   outsidePortV3TermsOf,
   outsidePortV3SeedOf,
   currentPortDepthUsage,
-} from '../outsidePortV3Commands';
+} from '../outsidePortCommands';
 import { officeHolder } from '../property/context';
 import {
   localLowestCounterPriceCents,

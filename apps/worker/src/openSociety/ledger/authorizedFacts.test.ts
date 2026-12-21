@@ -1261,61 +1261,6 @@ describe('authorized facts: complete history before presentation truncation', ()
     ).toBeDefined();
   });
 
-  test('old towns without resident-memory-v2 keep the exact same context bytes and no peerFacts key', () => {
-    const current = createTownManifest({
-      profile: 'county-g2',
-      count: 40,
-      seed: 'memory-v25-old-town',
-    });
-    const definition = current.townDefinition;
-    if (definition?.gen2 === undefined) throw new Error('expected county-g2 gen2 definition');
-    const gen2 = { ...definition.gen2 };
-    delete gen2.memory;
-    delete gen2.experienceGraph;
-    delete gen2.intentions;
-    const oldDefinition: TownDefinition = { ...definition, gen2 };
-    const features = current.enabledG2Features?.filter(
-      (key) =>
-        key !== 'resident-memory-v2' &&
-        key !== 'resident-experience-graph' &&
-        key !== 'resident-intentions-v1',
-    );
-    const oldManifest = {
-      ...current,
-      townDefinition: oldDefinition,
-      ...(features === undefined ? {} : { enabledG2Features: features }),
-      provenance: {
-        ...current.provenance,
-        townDefinition: townDefinitionReference(oldDefinition),
-      },
-    } as OpenSocietyManifest;
-    const root = mkdtempSync(join(tmpdir(), 'memarch-lane-a-oldtown-'));
-    clean.push(() => rmSync(root, { recursive: true, force: true }));
-    const runtime = new OpenSocietyRuntime(root, oldManifest);
-    clean.push(() => runtime.close());
-    const actor = Object.keys(runtime.state.world.agents).sort()[0]!;
-    const context = buildOpenResidentContext(
-      runtime.state,
-      runtime.manifest,
-      actor,
-      {} as never,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect('peerFacts' in context).toBe(false);
-    expect('lifeSpine' in context).toBe(false);
-    // Compute the new projection without mutating the state; the old-town context bytes stay fixed.
-    const before = JSON.stringify(context);
-    buildAuthorizedFactProjection(runtime.state, runtime.manifest, actor);
-    const after = JSON.stringify(
-      buildOpenResidentContext(runtime.state, runtime.manifest, actor, {} as never, undefined, 40),
-    );
-    expect(after).toBe(before);
-    const digest = createHash('sha256').update(before).digest('hex');
-    expect(digest).toMatch(/^[0-9a-f]{64}$/u);
-    expect(createHash('sha256').update(after).digest('hex')).toBe(digest);
-  });
-
   test('read-only commit-prefix query replays to the exact prefix without writing', () => {
     const { root, runtime, manifest, ids } = baseTown(4);
     const viewer = ids[0]!;

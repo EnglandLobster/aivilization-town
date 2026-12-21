@@ -44,8 +44,8 @@ function foundedTown() {
         id,
         {
           ...agent,
-          locationId: asLocationId('workshop'),
-          residenceLocationId: asLocationId('residential-block'),
+          locationId: asLocationId('county-woodlot'),
+          residenceLocationId: asLocationId('county-home-1'),
           job: null,
         },
       ]),
@@ -86,7 +86,7 @@ function foundedTown() {
   call(b, 'messages.send', { recipientId: a, content: '晚上一起吃饭？' });
   call(a, 'messages.send', { recipientId: b, content: '好，看完医生就过去。' });
   runtime.advanceTime(5 * 60_000, 'tick-1');
-  call(c, 'world.move', { targetLocationId: 'market' });
+  call(c, 'world.move', { targetLocationId: 'county-market' });
   runtime.advanceTime(30 * 60_000, 'tick-2');
   for (let index = 0; index < 24; index += 1) runtime.advanceTime(10 * 60_000, `tick-${index + 3}`);
   return { root, manifest, runtime, a, b, c, call };
@@ -290,8 +290,8 @@ test('atlas pins the actual trip boundaries and new addresses even between state
   const person = manifest.residents[0]!;
   const id = person.id;
   const agent = state.world.agents[id]!;
-  const from = asLocationId('workshop'),
-    to = asLocationId('market');
+  const from = asLocationId('county-woodlot'),
+    to = asLocationId('county-market');
   const trip = {
     agentId: agent.agentId,
     fromLocationId: from,
@@ -337,7 +337,9 @@ test('atlas pins the actual trip boundaries and new addresses even between state
     { ...state, arrivedResidents: { [id]: person } },
     14,
   )?.changes;
-  expect(changes).toContainEqual(expect.objectContaining({ kind: 'building', id: 'place:market' }));
+  expect(changes).toContainEqual(
+    expect.objectContaining({ kind: 'building', id: 'place:county-market' }),
+  );
   expect(changes).toContainEqual(expect.objectContaining({ kind: 'resident', id }));
 });
 
@@ -392,9 +394,6 @@ test('the observer exports this town’s road map and reads the day pair at the 
     yesterday: zero,
   });
   expect(opening.sites.find((s) => s.id === 'institution:bank')).not.toHaveProperty('footfall');
-  const legacy = createTownObserver({ root: foundedTown().root }).atlas();
-  expect(legacy).not.toHaveProperty('map');
-  expect(legacy.sites.every((s) => !s.footfall)).toBe(true);
 });
 
 test('the day index gives both parties the same speech reference without any conversation text', () => {
@@ -403,7 +402,7 @@ test('the day index gives both parties the same speech reference without any con
   o.refresh();
   const d = o.atlas({}, a).activityDay!;
   const talk = d.entries.find((e) => e.kind === 'talk')!;
-  expect(talk).toMatchObject({ resident: a, other: b, location: 'workshop', at: 0 });
+  expect(talk).toMatchObject({ resident: a, other: b, location: 'county-woodlot', at: 0 });
   expect(o.history.day({ resident: a }, 1, talk.commit - 1).entries).toEqual([]);
   expect(o.atlas({ commit: talk.commit }, b).activityDay?.entries).toEqual([talk]);
   expect(o.atlas({}, c).activityDay?.entries.some((e) => e.kind === 'talk')).toBe(false);

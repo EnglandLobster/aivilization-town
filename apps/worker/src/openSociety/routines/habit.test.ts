@@ -6,7 +6,7 @@ import { afterEach, expect, test } from 'vitest';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { digest } from '../jsonCommitments';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import { snapshotJson } from '../journalStorage';
 import type { ResidentRoutine } from './routineTypes';

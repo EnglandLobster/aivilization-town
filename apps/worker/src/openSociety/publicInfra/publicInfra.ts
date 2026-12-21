@@ -33,7 +33,7 @@ import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from '../outsidePortV3Commands';
+} from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const toYuan = (cents: number): number => Math.round(cents) / 100;

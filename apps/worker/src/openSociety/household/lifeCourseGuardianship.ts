@@ -26,7 +26,7 @@ import {
 } from '@aivilization/world';
 import { activeKinIdsOf } from './householdRegistry';
 import type { HouseholdRegistryState } from './householdTypes';
-import { applyLifeCourseWorldEvent } from '../lifeCourseV2/ledger';
+import { applyLifeCourseWorldEvent } from '../lifeCourse/ledger';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 

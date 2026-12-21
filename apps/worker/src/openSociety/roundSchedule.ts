@@ -4,7 +4,7 @@ import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
 import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
-import { hasMindToWake } from './lifeCourseV2/legalCapacity';
+import { hasMindToWake } from './lifeCourse/legalCapacity';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, a civilization's towns): who

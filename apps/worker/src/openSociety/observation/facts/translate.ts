@@ -73,7 +73,7 @@ import {
 } from './moneyFlow';
 import { partyOf, sectorOfId } from './parties';
 import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
-import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './v3';
+import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './w2a';
 import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
 import { isW3ObservedType, translateW3Fact, type W3FactInput } from './w3';
 import { isW4ObservedType, translateW4Fact, type W4FactInput } from './w4';

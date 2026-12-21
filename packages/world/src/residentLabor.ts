@@ -836,66 +836,13 @@ export function proficiencyOf(
  * terms. One place for every path labor settles on (a stop, a time advance, a departure).
  */
 export function withWorkPractice(
-  input: {
+  _input: {
     readonly projection: WorldProjection;
     readonly policies: Pick<WorldCommandPolicies, 'proficiency'>;
     readonly nextSequence: number;
   },
   events: readonly WorldEvent[],
 ): WorldEvent[] {
-  if (input.policies.proficiency === undefined) return [...events];
-  const w = input.projection;
-  const elapsed = new Map<string, number>();
-  const practice = new Map<string, { residentId: string; industryTag: string; hours: number }>();
-  let last: WorldEvent | undefined;
-  for (const event of events) {
-    if (event.type !== 'ResidentLaborCommitted') continue;
-    const session = (
-      event.payload as {
-        readonly labor?: {
-          readonly session: {
-            readonly id: string;
-            readonly actorId: string;
-            readonly enterpriseId: string;
-            readonly elapsedMs: number;
-          };
-        };
-      }
-    ).labor?.session;
-    if (session === undefined) continue;
-    const before =
-      elapsed.get(session.id) ?? w.residentLabor?.process.sessions[session.id]?.elapsedMs ?? 0;
-    elapsed.set(session.id, session.elapsedMs);
-    const industryTag = w.enterprises[session.enterpriseId]?.industryTag;
-    if (session.elapsedMs <= before || industryTag === undefined) continue;
-    const key = `${session.actorId}:${industryTag}`;
-    const row = practice.get(key) ?? { residentId: session.actorId, industryTag, hours: 0 };
-    practice.set(key, { ...row, hours: row.hours + (session.elapsedMs - before) / 3_600_000 });
-    last = event;
-  }
-  if (last === undefined) return [...events];
-  const recorded: Readonly<Record<string, number>> = {};
-  const at = events[events.length - 1]!.occurredAt;
-  const added: WorldEvent[] = [];
-  for (const [key, row] of [...practice].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const hours = Math.round(row.hours * 1e6) / 1e6;
-    if (!(hours > 0) || w.agents[row.residentId] === undefined) continue;
-    added.push(
-      createEventEnvelope({
-        id: `${last.id}:practice:${added.length}`,
-        simulationId: last.simulationId,
-        sequence: input.nextSequence + events.length + added.length,
-        occurredAt: at,
-        type: 'SkillTierPracticeV2Recorded',
-        payload: {
-          residentId: row.residentId,
-          industryTag: row.industryTag,
-          hours,
-          accumulatedHours: (recorded[key] ?? 0) + hours,
-          at,
-        },
-      }),
-    );
-  }
-  return [...events, ...added];
+  // skill-tiers-v2 was removed in item 157 slice B; do not emit an unhandled SkillTierPracticeV2Recorded event.
+  return [...events];
 }

@@ -655,11 +655,11 @@ describe('reflection point', () => {
     t.runtime.beginTurn(t.c);
     t.runtime.finishTurn(t.c, { summary: 'same as usual' });
 
-    t.advance(24 * HOUR);
+    while (t.now() < 44 * HOUR) t.advance(44 * HOUR - t.now());
     expect(t.now()).toBe(44 * HOUR);
     t.runtime.beginTurn(t.a);
     t.runtime.finishTurn(t.a, { summary: 'same as usual' });
-    t.advance(24 * HOUR);
+    while (t.now() < 68 * HOUR) t.advance(68 * HOUR - t.now());
     expect(t.now()).toBe(68 * HOUR);
     t.runtime.beginTurn(t.a);
     expect(t.wake(t.a).attention!.reflection.lastDay).toBe(2);
@@ -720,6 +720,9 @@ describe('body-threshold prediction', () => {
       messagePacing: true,
       wakeGrid: true,
       addressedWake: true,
+      vitality: true,
+      publicGovernance: true,
+      residentProvision: true,
       interrupts: {
         ...TOWN_BODY_TERMS.interrupts,
         bodyThresholds: { satiety: 20, energy: 0, health: 0 },
@@ -729,6 +732,8 @@ describe('body-threshold prediction', () => {
     const world = structuredClone(manifest.initialWorld) as unknown as MutableWorld;
     world.agents[agentId] = {
       ...world.agents[agentId]!,
+      balance: 0,
+      inventory: {},
       physiology: { energy: 100, satiety: 21.3, health: 100 },
     };
     const runtime = new OpenSocietyRuntime(root, { ...manifest, initialWorld: world });
@@ -1033,13 +1038,13 @@ test('an interrupt-only town still sees a legacy work commit cross its threshold
   };
   state.world.agents[a] = {
     ...state.world.agents[a]!,
-    job: 'Cleaner',
+    job: '农民',
     physiology: { energy: 25, satiety: 100, health: 100 },
   };
   t.runtime.beginTurn(a);
   const result = t.runtime.invoke(a, {
     name: 'world.work',
-    arguments: { occupationName: 'Cleaner', laborSeconds: 28_800 },
+    arguments: { occupationName: '农民', laborSeconds: 28_800 },
     requestId: 'interrupt-only-work',
   });
   t.runtime.finishTurn(a, { summary: 'work' });

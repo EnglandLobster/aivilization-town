@@ -57,7 +57,7 @@ import {
   residentDeathCause,
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
-import { capacityRefusal, hasMindToWake } from './lifeCourseV2/legalCapacity';
+import { capacityRefusal, hasMindToWake } from './lifeCourse/legalCapacity';
 import { MIN_CALM_FREE_ACTIVITY_MS } from './roundSchedule';
 import {
   careForWard,
@@ -115,8 +115,8 @@ import {
 } from './featureOperations';
 import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
-import { checkpointLifeCourse } from './lifeCourseV2/service';
-import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
+import { checkpointLifeCourse } from './lifeCourse/service';
+import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 import { birthResidentId, completeBirth } from '@aivilization/society';
 import { pensionCohortFor } from '@aivilization/economy';
 import { executeRoutineTool } from './routines/routineTools';
@@ -210,7 +210,7 @@ import {
   withPreciseBatchNarrowing,
 } from '@aivilization/world';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
-import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
+import { productionProcessV2PolicyOf } from './productionProcess/policy';
 import { createEventEnvelope, createSeededRandom, type CivEnvelope } from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
 import { executeLifeTool } from './lifeTools';
@@ -323,7 +323,7 @@ import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from './outsidePortV3Commands';
+} from './outsidePortCommands';
 import { aiErr, aiOk, centsToYuan, enrichRefusal, yuanToCents } from './aiNative';
 import { planPublicInfraUpgrade } from './publicInfra';
 import {
@@ -2421,10 +2421,10 @@ export class OpenSocietyRuntime {
       this.lifeSpineFor(actorId),
     );
     // money-cents-v1: the resident reads world amounts in 元.
-    return residentMoneyView(
-      context,
-      { kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' },
-    ) as typeof context;
+    return residentMoneyView(context, {
+      kind: 'text',
+      currency: this.townDefinition.currencyUnit ?? '元',
+    }) as typeof context;
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
@@ -3340,13 +3340,13 @@ export class OpenSocietyRuntime {
           this.manifest.policy.interrupts?.replyWake === undefined
             ? undefined
             : {
-                    policy: this.manifest.policy.interrupts.replyWake,
-                    interrupts: this.manifest.policy.interrupts,
-                    dayLengthMs: this.interruptClock().dayLengthMs,
-                    quantumMs: this.interruptClock().wakeGridQuantumMs,
-                  },
-              this.manifest.policy.overhearing,
-            );
+                policy: this.manifest.policy.interrupts.replyWake,
+                interrupts: this.manifest.policy.interrupts,
+                dayLengthMs: this.interruptClock().dayLengthMs,
+                quantumMs: this.interruptClock().wakeGridQuantumMs,
+              },
+          this.manifest.policy.overhearing,
+        );
       // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
       // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
       // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
@@ -3464,7 +3464,7 @@ export class OpenSocietyRuntime {
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
-    let effects =
+    const effects =
       changed &&
       this.state.interrupts !== undefined &&
       afterBase !== undefined &&

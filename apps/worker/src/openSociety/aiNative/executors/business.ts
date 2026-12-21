@@ -11,7 +11,7 @@ import {
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import { hasActiveFormalEmployment } from '@aivilization/world';
-import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
+import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import {
   aiErr,
   aiOk,

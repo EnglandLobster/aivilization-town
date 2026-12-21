@@ -9,7 +9,7 @@ import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { runEnterpriseAutoRestock } from '../enterprise/restockCadence';
 import { MIN_CALM_FREE_ACTIVITY_MS } from '../roundSchedule';
-import { ageDaysOf, legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { ageDaysOf, legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { AiToolErr, AiToolOk } from './selfHeal';
 
 const dirs: string[] = [];

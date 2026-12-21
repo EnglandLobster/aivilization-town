@@ -17,7 +17,7 @@ import {
   w3PropertyStateOf,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { durationText, yuanText } from '../units/humanUnits';
 

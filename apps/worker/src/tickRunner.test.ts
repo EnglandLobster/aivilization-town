@@ -2150,7 +2150,12 @@ describe('worker tick runner', () => {
     expect(result.projection.agents[agentOne]?.physiology.health).toBe(72);
     expect(result.projection.agents[agentOne]?.balance).toBe(10);
     expect(result.projection.agents[agentOne]?.upkeepArrears).toBeUndefined();
-    expect(result.projection.agents[agentOne]?.inventory).toEqual({ Apple: 2 });
+    expect(result.projection.agents[agentOne]?.inventory).toEqual({
+      大米: 1,
+      猪肉: 0.1,
+      药品: 0.1,
+      蔬菜: 0.5,
+    });
     expect(result.projection.moneySupply).toBe(1000);
     expect(result.projection.physiologicalDistressByAgent[agentOne]).toEqual({
       policyVersion: 'physiological-safety-net-v1',

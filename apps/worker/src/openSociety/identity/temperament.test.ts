@@ -94,6 +94,6 @@ describe('founding temperament', () => {
     ) as Record<string, unknown>;
     expect('temperament' in legacy).toBe(false);
     expect('intentionsVersion' in legacy).toBe(false);
-    expect('memoryVersion' in legacy).toBe(false);
+    expect(legacy.memoryVersion).toBe('resident-memory-v2');
   });
 });

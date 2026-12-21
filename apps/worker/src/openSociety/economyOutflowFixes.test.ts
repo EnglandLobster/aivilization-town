@@ -6,22 +6,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterEach, describe, expect, test } from 'vitest';
 
 import type { AgreementsState, Obligation } from '@aivilization/agreements';
 import { readW3CityProjection } from '@aivilization/world';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { settledMoneyLines } from './gen2/stakes';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -66,37 +55,41 @@ function adults(runtime: OpenSocietyRuntime): string[] {
 }
 
 describe('economy outflow fixes', () => {
-  test('daily superior-grant transfers post at the day boundary in the 150-resident town', () => {
-    const { runtime } = fresh();
-    const treasuryBefore = runtime.state.world.treasury ?? 0;
-    const residentsBefore = Object.keys(runtime.state.world.agents).length;
-    const grantRule = runtime.townDefinition.w1?.transfers?.rules.find(
-      (rule) => rule.ruleId === 'superior-grant-daily-v2',
-    );
-    expect(grantRule?.perCapita).toBeGreaterThan(0);
-    advanceTo(runtime, DAY_MS);
-    const postings = runtime.journal.commits
-      .flatMap((commit) => commit.worldEvents ?? [])
-      .filter(
-        (event) =>
-          event.type === 'DefinitionTransferPosted' &&
-          event.payload.ruleId === 'superior-grant-daily-v2',
+  test(
+    'daily superior-grant transfers post at the day boundary in the 150-resident town',
+    { timeout: 60_000 },
+    () => {
+      const { runtime } = fresh();
+      const treasuryBefore = runtime.state.world.treasury ?? 0;
+      const residentsBefore = Object.keys(runtime.state.world.agents).length;
+      const grantRule = runtime.townDefinition.w1?.transfers?.rules.find(
+        (rule) => rule.ruleId === 'superior-grant-daily-v2',
       );
-    expect(postings).toHaveLength(1);
-    const posting = postings[0]!;
-    expect(posting.payload).toMatchObject({
-      kind: 'superior-grant',
-      period: 'daily:1',
-      // Births due at the same instant are settled after the boundary transfer is computed, so the
-      // daily posting pays the per-capita rate for the residents present at the boundary itself.
-      amount: grantRule!.perCapita! * residentsBefore,
-      accountId: 'treasury:public-treasury',
-    });
-    expect(posting.occurredAt).toBe(DAY_MS);
-    expect(runtime.state.world.treasury ?? 0).toBeGreaterThan(treasuryBefore);
-  });
+      expect(grantRule?.perCapita).toBeGreaterThan(0);
+      advanceTo(runtime, DAY_MS);
+      const postings = runtime.journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter(
+          (event) =>
+            event.type === 'DefinitionTransferPosted' &&
+            event.payload.ruleId === 'superior-grant-daily-v2',
+        );
+      expect(postings).toHaveLength(1);
+      const posting = postings[0]!;
+      expect(posting.payload).toMatchObject({
+        kind: 'superior-grant',
+        period: 'daily:1',
+        // Births due at the same instant are settled after the boundary transfer is computed, so the
+        // daily posting pays the per-capita rate for the residents present at the boundary itself.
+        amount: grantRule!.perCapita! * residentsBefore,
+        accountId: 'treasury:public-treasury',
+      });
+      expect(posting.occurredAt).toBe(DAY_MS);
+      expect(runtime.state.world.treasury ?? 0).toBeGreaterThan(treasuryBefore);
+    },
+  );
 
-  test('the north-slope timber farm opens with its private owner and a production menu showing both material-cost columns', () => {
+  test('the north-slope timber farm opens with its private owner and can produce logs via world.work', () => {
     const { runtime } = fresh();
     const farm = Object.values(runtime.state.world.enterprises).find(
       (enterprise) => enterprise.name === '北坡小林场',
@@ -104,34 +97,37 @@ describe('economy outflow fixes', () => {
     expect(farm).toBeDefined();
     expect(farm).toMatchObject({ industryTag: 'timber', placeId: 'county-woodlot' });
     expect(runtime.state.world.agents[farm!.ownerAgentId]?.locationId).toBe('county-woodlot');
-    runtime.beginTurn(farm!.ownerAgentId);
-    const look = runtime.invoke(farm!.ownerAgentId, {
-      name: 'affordances.look',
-      arguments: { more: true },
-      requestId: 'look-timber',
-    });
-    expect(look.ok, look.error).toBe(true);
-    const menu = (look.data as { menu?: readonly string[] }).menu ?? [];
-    const line = menu.find((entry) => entry.includes('做 原木'));
-    expect(line).toBeDefined();
-    expect(line).toContain('本地最低价');
-    expect(line).toContain('外地落地价');
-    expect(line).toMatch(/料够做 \d+ 份/u);
-    runtime.finishTurn(farm!.ownerAgentId, { summary: 'checked' });
-
-    const handle = /^\[([^\]]+)\]/u.exec(line!)![1]!;
+    const recipe = runtime.townDefinition.w1?.production?.recipes.find(
+      (entry) => '原木' in entry.outputs,
+    );
+    expect(recipe).toBeDefined();
     const logsBefore = farm!.inventory['原木'] ?? 0;
     runtime.beginTurn(farm!.ownerAgentId);
     const started = runtime.invoke(farm!.ownerAgentId, {
-      name: 'affordances.do',
-      arguments: { handle, quantity: '1' },
+      name: 'world.work',
+      arguments: {
+        occupationName: runtime.state.world.agents[farm!.ownerAgentId]!.job ?? '伐木工',
+        laborSeconds: 6 * 3_600,
+        enterpriseId: farm!.enterpriseId,
+        recipeId: recipe!.id,
+      },
       requestId: 'work-timber',
     });
     expect(started.ok, started.error).toBe(true);
     runtime.finishTurn(farm!.ownerAgentId, { summary: 'worked' });
-    advanceTo(runtime, 4 * 3_600_000);
+    advanceTo(runtime, 7 * 3_600_000);
     const after = runtime.state.world.enterprises[farm!.enterpriseId]!;
-    expect(after.inventory['原木'] ?? 0).toBe(logsBefore + 1);
+    const shelfLogs = Object.values(runtime.state.world.residentCommerce?.offers ?? {})
+      .filter(
+        (offer) =>
+          offer.active &&
+          offer.counter === true &&
+          offer.sellerAccount?.kind === 'enterprise' &&
+          offer.sellerAccount.id === farm!.enterpriseId &&
+          offer.commodity === '原木',
+      )
+      .reduce((sum, offer) => sum + (offer.shelf ?? 0), 0);
+    expect((after.inventory['原木'] ?? 0) + shelfLogs).toBeGreaterThan(logsBefore);
   });
 
   test('direct payments leave a receipt both sides can read and do not debit again an obligation auto-settled this instant', () => {

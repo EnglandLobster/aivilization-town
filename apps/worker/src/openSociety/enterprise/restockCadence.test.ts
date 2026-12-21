@@ -251,7 +251,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     });
     expect(unheldBuild.ok).toBe(false);
     expect(unheldBuild.error).toBe('construction:parcel-not-held');
-    expect((unheldBuild.data as { next: string }).next).toContain('land_grant');
+    expect(unheldBuild.next).toContain('land_grant');
 
     // Grant parcel use-right to actor without a permit -> self-healing error points to permit_apply.
     const propState = w3PropertyStateOf(runtime.state.world);
@@ -289,7 +289,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     });
     expect(noPermitBuild.ok).toBe(false);
     expect(noPermitBuild.error).toBe('construction:permit-required');
-    expect((noPermitBuild.data as { next: string }).next).toContain('property({act:"permit_apply"');
+    expect(noPermitBuild.next).toContain('property({act:"permit_apply"');
     runtime.finishTurn(actor, { summary: 'ai-business-property-ok' });
   });
 

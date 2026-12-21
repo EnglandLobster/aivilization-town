@@ -588,7 +588,6 @@ describe('buildPeerFactLedger', () => {
       'inPerson',
       'encounterRecall',
       'household',
-      'follow',
       'contact-book',
       'activity-v1',
     ] as const)
@@ -702,10 +701,6 @@ describe('buildPeerFactLedger', () => {
     expect(householdFacts.map((fact) => fact.sourceId).sort()).toEqual(['p1']);
     const householdAgreement = bob.facts.find((fact) => fact.sourceId === 'ha1')!;
     expect(householdAgreement.summary).toContain('家庭分摊开销约定');
-
-    const follow = bob.facts.find((fact) => fact.channel === 'follow')!;
-    expect(follow.sourceId).toBe('follow:alice:bob');
-    expect(follow.summary).toBe('你关注了鲍勃');
 
     const contact = bob.facts.find((fact) => fact.channel === 'contact-book')!;
     expect(contact).toMatchObject({

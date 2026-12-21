@@ -13,7 +13,7 @@ import {
   type PensionSchedule,
 } from '@aivilization/economy';
 import type { RetirementRecord } from '@aivilization/society';
-import type { PensionSchedulePort, PensionTransfer } from '../lifeCourseV2/pensionPort';
+import type { PensionSchedulePort, PensionTransfer } from '../lifeCourse/pensionPort';
 
 type DefinitionPensionPortOptions = {
   readonly schedule?: PensionSchedule;

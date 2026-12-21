@@ -25,7 +25,7 @@ import {
   prepaidCardExpiryFacts,
   type WorldEvent,
 } from '@aivilization/world';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { AI_NATIVE_CAPABILITY_NAMES, type AiToolOk } from '../aiNative';

@@ -58,7 +58,7 @@ function reopen(
 }
 
 /** Turns, observations, messages, documents, deposits and time advances by three residents. */
-function town(storage = STORAGE, rounds = 4) {
+function town(storage = STORAGE, rounds = 18) {
   const root = directory();
   const manifest = createOpenSocietyManifest({ count: 3 });
   const r = new OpenSocietyRuntime(root, manifest, storage);
@@ -91,7 +91,11 @@ function town(storage = STORAGE, rounds = 4) {
       call(
         actorId,
         'files.create',
-        { spaceId: 'notes', path: `${actorId}-${round}.md`, content: `Notes of round ${round}` },
+        {
+          spaceId: 'notes',
+          path: `${actorId}-${round}.md`,
+          content: `Notes of round ${round} ${'x'.repeat(3_500)}`,
+        },
         `file-${round}`,
       );
       if (round % 2 === 0) call(actorId, 'world.deposit', { amount: 3 }, `deposit-${round}`);
@@ -440,11 +444,11 @@ test('a snapshot that disagrees with the journal fails closed; a forged one is c
 });
 
 test('crash states around snapshots and rotation reopen to the same state and continue', () => {
-  const t = town({ segmentBytes: 1024 * 1024, snapshotBytes: 1 });
+  const t = town({ segmentBytes: 16 * 1024 * 1024, snapshotBytes: 1 });
   expect(sealed(t.root)).toEqual([]);
   // Died right after a snapshot at the tip, before the next append would rotate the segment.
   rmSync(snapshotDir(t.root), { recursive: true });
-  reopen(t.root, { segmentBytes: 1024 * 1024, snapshotBytes: 1 }).close();
+  reopen(t.root, { segmentBytes: 16 * 1024 * 1024, snapshotBytes: 1 }).close();
   expect(sequenceOf(snapshots(t.root).at(-1)!)).toBe(t.live.revision);
   const small = { segmentBytes: 4096, snapshotBytes: Number.MAX_SAFE_INTEGER };
   let r = new OpenSocietyRuntime(t.root, undefined, small);

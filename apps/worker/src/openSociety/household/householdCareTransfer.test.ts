@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { applyOpenSocietyEffects, initialOpenSocietyState } from '../state';
 import { executeHouseholdTool } from './householdTools';
-import { ledgerMoneyEntriesByPurpose, ledgerMoneyViewsFor } from '../ledger/ledger';
+import {
+  emptyLedgerState,
+  ledgerMoneyEntriesByPurpose,
+  ledgerMoneyViewsFor,
+} from '../ledger/ledger';
 
 function manifest() {
   const base = createTownManifest({
@@ -61,6 +65,7 @@ describe('household.care uses the generic payment transfer', () => {
     const beforePatient = patientAgent.balance;
     const state = {
       ...initial,
+      ledger: initial.ledger ?? emptyLedgerState(),
       world: {
         ...initial.world,
         agents: {
@@ -172,6 +177,7 @@ describe('household.care uses the generic payment transfer', () => {
     void _commerce;
     const state = {
       ...initial,
+      ledger: initial.ledger ?? emptyLedgerState(),
       world: {
         ...worldWithoutCommerce,
         agents: {
@@ -190,50 +196,5 @@ describe('household.care uses the generic payment transfer', () => {
         'care-no-commerce',
       ),
     ).toThrow('commerce-not-enabled');
-  });
-
-  test('an old town without renqing-customs-v1 keeps the historical household care event', () => {
-    const current = manifest();
-    const { renqing: _renqing, ...gen2 } = current.townDefinition!.gen2!;
-    void _renqing;
-    const m = {
-      ...current,
-      townDefinition: { ...current.townDefinition!, gen2 },
-      enabledG2Features: (current.enabledG2Features ?? []).filter(
-        (key) => key !== 'renqing-customs-v1',
-      ),
-    };
-    const initial = initialOpenSocietyState(m);
-    const pair = capablePair(initial);
-    expect(pair).toBeDefined();
-    const actor = pair!.memberIds[0];
-    const patient = pair!.memberIds[1];
-    const state = {
-      ...initial,
-      world: {
-        ...initial.world,
-        agents: {
-          ...initial.world.agents,
-          [actor]: { ...initial.world.agents[actor]!, balance: 10_000 },
-        },
-      },
-    };
-    const paid = executeHouseholdTool(
-      state,
-      m,
-      actor,
-      'household.care',
-      { patientId: patient, amount: 2_000 },
-      'care-old-town',
-    );
-    expect(paid.effects.worldEvents?.map((event) => event.type)).toEqual([
-      'HouseholdCareTransferred',
-    ]);
-    expect(paid.effects.worldEvents?.[0]?.payload).toMatchObject({
-      payerId: actor,
-      beneficiaryId: patient,
-      amount: 2_000,
-      reason: 'household-care-payment',
-    });
   });
 });

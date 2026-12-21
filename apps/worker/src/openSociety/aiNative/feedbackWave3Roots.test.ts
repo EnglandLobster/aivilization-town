@@ -11,7 +11,7 @@ import {
   clinicStaffOnDuty,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from './selfHeal';

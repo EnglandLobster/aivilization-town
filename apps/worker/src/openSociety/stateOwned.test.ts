@@ -5,18 +5,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test, beforeAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterAll, describe, expect, test } from 'vitest';
 
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
@@ -26,6 +15,7 @@ import {
   evaluateEnterpriseLifecycle,
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
+import { publicParameterRevision } from '@aivilization/governance';
 import { applyWorldEvent, readStateOwnedState } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
@@ -250,11 +240,15 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           expect(String(blocked.error ?? JSON.stringify(blocked.data))).toContain(
             'state-owned-utility-reserve-protected',
           );
-          const orgLook = t.ok(mgr, 'affordances.look', { app: '组织' });
-          const orgData = orgLook.data as { now: readonly string[]; menu: readonly string[] };
-          expect(orgData.now.some((l) => l.includes('国营公用事业'))).toBe(true);
-          expect(orgData.menu.some((l) => l.includes('关掉镇变电所'))).toBe(false);
-          expect(orgData.menu.some((l) => l.includes('从镇变电所提钱给自己'))).toBe(false);
+          const closedByMgr = t.invoke(mgr, 'world.close_enterprise', {
+            enterpriseId: 'power-station',
+          });
+          expect(closedByMgr.ok).toBe(false);
+          const withdrawByMgr = t.invoke(mgr, 'world.withdraw_enterprise', {
+            enterpriseId: 'power-station',
+            amount: 100,
+          });
+          expect(withdrawByMgr.ok).toBe(false);
         });
 
         // Private firm (barber) can still close normally as before.
@@ -438,35 +432,46 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           t.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!.holder!
             .residentId;
         const newMgr = adults.find((id) => id !== oldMgr && id !== mayor)!;
-        const mayorAct = (match: (line: string) => boolean, args: Record<string, unknown>) => {
+        const mayorSetStateOwned = (
+          patch: Partial<{
+            maxPrice: number;
+            managerAgentId: string;
+            dailySubsidyCap: number;
+          }>,
+        ) => {
+          const cur = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
+          const ent = t.runtime.state.world.enterprises['power-station']!;
+          const govAuth = t.runtime.state.world.publicGovernance!.authority;
+          const rev = publicParameterRevision(
+            govAuth.proposals,
+            'set-state-owned',
+            govAuth.offices?.acts,
+          );
           t.turn(mayor, () => {
-            const menu: string[] = [];
-            let cursor: string | null = null;
-            let page = 0;
-            do {
-              const look = t.ok(mayor, 'affordances.look', {
-                app: '政务',
-                more: true,
-                ...(cursor === null ? {} : { cursor }),
-              });
-              const data = look.data as {
-                now?: readonly string[];
-                menu: readonly string[];
-                nextCursor?: string | null;
-              };
-              menu.push(...data.menu);
-              cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
-              page++;
-            } while (cursor !== null && page < 30);
-            // Residents' menus carry no ballots: no proposal or vote line for state-owned matters.
-            expect(menu.some((l) => l.includes('发起提案') || l.includes('投票'))).toBe(false);
-            t.ok(mayor, 'affordances.do', { handle: t.handleMatching(menu, match), ...args });
+            t.ok(mayor, 'governance.act', {
+              office: 'mayor',
+              text: '调整国营公用事业治理参数',
+              action: {
+                kind: 'set-state-owned',
+                expectedRevision: rev,
+                terms: {
+                  version: 'public-state-owned-v1',
+                  enterpriseId: cur.enterpriseId,
+                  managerAgentId: patch.managerAgentId ?? ent.ownerAgentId,
+                  commodity: cur.commodity,
+                  dailySubsidyCap: (patch.dailySubsidyCap ?? cur.dailySubsidyCap) / 100,
+                  cashFloor: cur.cashFloor / 100,
+                  minPrice: cur.minPrice / 100,
+                  maxPrice: (patch.maxPrice ?? cur.maxPrice) / 100,
+                },
+              },
+            });
           });
           t.advanceHours(3);
         };
 
         // Step A: the mayor lowers power-station max electricity price to 0.70 元.
-        mayorAct((l) => l.includes('调整国营镇变电所的电最高限价'), { amount: '0.70 元' });
+        mayorSetStateOwned({ maxPrice: 70 });
 
         // After the notice: governed maxPrice is 70 cents (0.70 元), active counter clamped to 70 cents!
         const soAfterPrice = readStateOwnedState(t.runtime.state.world)!.enterprises[
@@ -492,7 +497,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         });
 
         // Step B: the mayor replaces the manager with `newMgr`.
-        mayorAct((l) => l.includes('任命国营镇变电所新管事人'), { to: newMgr });
+        mayorSetStateOwned({ managerAgentId: newMgr });
         expect(t.runtime.state.world.enterprises['power-station']!.ownerAgentId).toBe(newMgr);
 
         // New manager immediately inherits counter control and can reprice within [0.60, 0.70]; old manager cannot!
@@ -514,7 +519,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         });
 
         // Step C: the mayor lowers the daily subsidy cap to 5,000 元 (500,000 cents), then check next-day settlement.
-        mayorAct((l) => l.includes('调整国营镇变电所每日财政兜底上限'), { amount: '5000 元' });
+        mayorSetStateOwned({ dailySubsidyCap: 500_000 });
         expect(
           readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!.dailySubsidyCap,
         ).toBe(500_000);
@@ -605,15 +610,8 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants);
         expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
-        // Both 政务 and 组织 menus surface the treasury shortfall clearly.
-        t.turn(powerMgr, () => {
-          const org = t.ok(powerMgr, 'affordances.look', { app: '组织' });
-          const orgNow = (org.data as { now: readonly string[] }).now;
-          expect(orgNow.some((l) => l.includes('镇财政见底，尚欠补'))).toBe(true);
-          const gov = t.ok(powerMgr, 'affordances.look', { app: '政务' });
-          const govNow = (gov.data as { now: readonly string[] }).now;
-          expect(govNow.some((l) => l.includes('财政欠补'))).toBe(true);
-        });
+        // State-owned shortfall is recorded accurately on the utility ledger.
+        expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
         // Zero overdraft, zero minted money.
         expect(domesticCirculatingMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);

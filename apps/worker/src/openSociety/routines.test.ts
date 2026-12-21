@@ -33,7 +33,7 @@ const eat = (overrides: Partial<Extract<RoutineSpec, { kind: 'eat' }>> = {}) =>
   ({
     kind: 'eat',
     whenSatietyBelow: 40,
-    foods: [{ commodity: 'Apple', from: 'inventory' }],
+    foods: [{ commodity: '大米', from: 'inventory' }],
     quantityPerMeal: 1,
     ...overrides,
   }) as RoutineSpec;
@@ -51,8 +51,8 @@ const commute = (overrides: Partial<Extract<RoutineSpec, { kind: 'commute-work' 
     kind: 'commute-work',
     leaveAt: '08:00',
     workUntil: '17:00',
-    occupationName: 'Cleaner',
-    placeId: 'workshop',
+    occupationName: '农民',
+    placeId: 'county-warehouse',
     travel: { mode: 'walk' },
     returnHome: true,
     ...overrides,
@@ -60,7 +60,7 @@ const commute = (overrides: Partial<Extract<RoutineSpec, { kind: 'commute-work' 
 const watch = (overrides: Partial<Extract<RoutineSpec, { kind: 'watch' }>> = {}) =>
   ({
     kind: 'watch',
-    commodity: 'Apple',
+    commodity: '大米',
     side: 'sell',
     crosses: 'above',
     // A price line in cents (12 yuan): what routines.set stores.
@@ -405,7 +405,7 @@ test('sleep fires at its clock time, defers while a body intent runs, and resume
   expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
   const sleeping = t.state().residents[t.a]!.body!.intent!;
   expect(sleeping.legs).toMatchObject([
-    { kind: 'go', to: 'residential-block', travel: { mode: 'walk' } },
+    { kind: 'go', to: 'county-home-1', travel: { mode: 'walk' } },
     { kind: 'sleep', until: at(1, 6) },
   ]);
 
@@ -443,7 +443,7 @@ test('eating prefers food in a stock the resident personally controls, never som
       changedBy: ownerId,
     },
     title: id,
-    locationId: 'workshop',
+    locationId: 'county-warehouse',
     contributors: [],
     readers: [],
     inventory,
@@ -456,16 +456,16 @@ test('eating prefers food in a stock the resident personally controls, never som
     routine(
       t.a,
       'eat-owned-stock',
-      eat({ foods: [{ commodity: 'Apple', from: { stockId: 'own-stock' } }] }),
+      eat({ foods: [{ commodity: '大米', from: { stockId: 'own-stock' } }] }),
     ),
   ]);
   t.setSatietyAndInventory(t.a, 10, {});
-  t.setStock(stocked('own-stock', t.a, { Apple: 2 }));
+  t.setStock(stocked('own-stock', t.a, { 大米: 2 }));
   t.fire(at(0, 12));
   expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
   expect(t.state().residents[t.a]!.body!.intent!.legs).toMatchObject([
-    { kind: 'fetch', stockId: 'own-stock', commodity: 'Apple', quantity: 1 },
-    { kind: 'eat', commodity: 'Apple', quantity: 1 },
+    { kind: 'fetch', stockId: 'own-stock', commodity: '大米', quantity: 1 },
+    { kind: 'eat', commodity: '大米', quantity: 1 },
   ]);
 
   const other = town();
@@ -473,11 +473,11 @@ test('eating prefers food in a stock the resident personally controls, never som
     routine(
       other.a,
       'eat-other-stock',
-      eat({ foods: [{ commodity: 'Apple', from: { stockId: 'their-stock' } }] }),
+      eat({ foods: [{ commodity: '大米', from: { stockId: 'their-stock' } }] }),
     ),
   ]);
   other.setSatietyAndInventory(other.a, 10, {});
-  other.setStock(stocked('their-stock', other.b, { Apple: 2 }));
+  other.setStock(stocked('their-stock', other.b, { 大米: 2 }));
   other.fire(at(0, 12));
   expect(other.commits().map((commit) => commit.capability)).toEqual(['routine.skipped']);
   expect(other.state().residents[other.a]!.body).toBeUndefined();
@@ -533,8 +533,8 @@ test('an expectedRevision change affects only the next occurrence, not the runni
     kind: 'commute-work',
     leaveAt: '08:00',
     workUntil: '17:00',
-    occupationName: 'Baker',
-    placeId: 'workshop',
+    occupationName: '农民',
+    placeId: 'county-warehouse',
     travelMode: 'walk',
   });
   expect(oldIntent.origin).toMatchObject({ routineRevision: 1 });
@@ -548,8 +548,8 @@ test('an expectedRevision change affects only the next occurrence, not the runni
         kind: 'commute-work',
         leaveAt: '08:00',
         workUntil: '17:00',
-        occupationName: 'Baker',
-        placeId: 'workshop',
+        occupationName: '农民',
+        placeId: 'county-warehouse',
         travelMode: 'walk',
       }),
     ).data,
@@ -558,13 +558,13 @@ test('an expectedRevision change affects only the next occurrence, not the runni
   t.fire(at(1, 8));
   const next = t.state().residents[t.a]!.body!.intent!;
   expect(next.origin).toMatchObject({ routineId: 'work', routineRevision: 2, occurrence: 'day-1' });
-  expect(next.legs[1]).toMatchObject({ kind: 'work', occupationName: 'Baker' });
+  expect(next.legs[1]).toMatchObject({ kind: 'work', occupationName: '农民' });
 });
 
 test('firing the same instant twice is idempotent and replay is identical', () => {
   const t = town();
   t.setRoutines(t.a, [routine(t.a, 'eat-own-food', eat())]);
-  t.setSatietyAndInventory(t.a, 10, { Apple: 3 });
+  t.setSatietyAndInventory(t.a, 10, { 大米: 3 });
   const now = at(0, 12);
 
   t.fire(now);
@@ -572,7 +572,7 @@ test('firing the same instant twice is idempotent and replay is identical', () =
   const fired = t.state().residents[t.a]!.body!.intent!;
   const expectedId = `routine-${digest([t.a, 'eat-own-food', 1, 'day-0']).slice(0, 24)}`;
   expect(fired.id).toBe(expectedId);
-  expect(fired.bound).toEqual([{ exact: { commodity: 'Apple', quantity: 1 }, bounds: {} }]);
+  expect(fired.bound).toEqual([{ exact: { commodity: '大米', quantity: 1 }, bounds: {} }]);
   expect(fired.origin).toEqual({
     kind: 'routine',
     routineId: 'eat-own-food',
@@ -607,7 +607,7 @@ test('a watch routine produces a self-condition signal and never an intent', () 
     }),
   ).toHaveLength(0);
 
-  t.setMarket('Apple', 150_000, 100);
+  t.setMarket('大米', 150_000, 100);
   const signals = selfConditionInterruptSource.detect({
     state: t.state(),
     effects: {},
@@ -651,8 +651,8 @@ test('routine completeness lists every missing term and refuses disabled or over
     kind: 'commute-work',
     leaveAt: '08:00',
     workUntil: '12:00',
-    occupationName: 'Cleaner',
-    placeId: 'workshop',
+    occupationName: '农民',
+    placeId: 'county-warehouse',
     travelMode: 'walk',
   });
   const overlap = t.refusal(() =>
@@ -660,8 +660,8 @@ test('routine completeness lists every missing term and refuses disabled or over
       kind: 'commute-work',
       leaveAt: '11:00',
       workUntil: '15:00',
-      occupationName: 'Cleaner',
-      placeId: 'workshop',
+      occupationName: '农民',
+      placeId: 'county-warehouse',
       travelMode: 'walk',
     }),
   );
@@ -672,13 +672,13 @@ test('maxRoutines counts every status, and reflection writes the attention fract
   const t = town();
   const max = t.state().routines!.maxRoutines;
   const specs = Array.from({ length: max }, (_, index) =>
-    routine(t.a, `r-${index}`, watch({ commodity: 'Apple' })),
+    routine(t.a, `r-${index}`, watch({ commodity: '大米' })),
   );
   t.setRoutines(t.a, specs);
   const limit = t.refusal(() =>
     t.tool(t.a, 'routines.set', {
       kind: 'watch',
-      commodity: 'Apple',
+      commodity: '大米',
       side: 'buy',
       crosses: 'below',
       value: 1,
@@ -715,7 +715,7 @@ test('routine context, list and next boundary expose only the resident own facts
 test('occurrence keys are day-scoped and a deferred occurrence may be retried', () => {
   const t = town();
   t.setRoutines(t.a, [routine(t.a, 'eat-own-food', eat())]);
-  t.setSatietyAndInventory(t.a, 10, { Apple: 2 });
+  t.setSatietyAndInventory(t.a, 10, { 大米: 2 });
   const now = at(4, 12);
   t.setNow(now);
   const first = occurrenceFor(t.state(), t.a, t.state().residents[t.a]!.routines![0]!, now, DAY)!;

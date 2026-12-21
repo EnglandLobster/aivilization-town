@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];

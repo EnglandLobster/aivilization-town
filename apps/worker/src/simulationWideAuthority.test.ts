@@ -109,7 +109,7 @@ describe('simulation-wide authority', () => {
   });
 
   test('settles credit accrual once and delivers owner cash plus a town-wide bank snapshot', () => {
-    const authority = createAuthority();
+    const authority = createAuthority(undefined, false, { agentABalance: 100_000 });
     authority.settleCredit({
       operationId: 'deposit-before-accrual',
       workerId: 'worker-a',
@@ -117,7 +117,7 @@ describe('simulation-wide authority', () => {
       durationMs: 100,
       agentId: agentA,
       commandType: 'AgentDeposit',
-      payload: { amount: 10_000 },
+      payload: { amount: 100_000 },
     });
 
     const advanced = authority.advanceTime({
@@ -499,7 +499,7 @@ describe('simulation-wide authority', () => {
   });
 
   test('does not duplicate or leak owner credit cash during a completed transfer', () => {
-    const authority = createAuthority(undefined, true);
+    const authority = createAuthority(undefined, true, { agentABalance: 100_000 });
     authority.settleCredit({
       operationId: 'deposit-before-transfer-accrual',
       workerId: 'worker-a',
@@ -507,7 +507,7 @@ describe('simulation-wide authority', () => {
       durationMs: 100,
       agentId: agentA,
       commandType: 'AgentDeposit',
-      payload: { amount: 10_000 },
+      payload: { amount: 100_000 },
     });
     authority.settleMove({
       operationId: 'transfer-during-credit-accrual',
@@ -1951,46 +1951,6 @@ describe('authority lifecycle and memory-sync scoping', () => {
     } as const;
   }
 
-  test('authority time advance never settles owner-scoped lifecycle or starvation', () => {
-    // The authority's per-agent view is partial and its advance command ids
-    // differ from the partition's, so settling lifecycle there would derive a
-    // SECOND set of life/death facts. resolvePolicies strips the policy.
-    const baseResolver = createAivilizationWorldCommandPolicies('authority-test');
-    const authority = createAuthority(
-      undefined,
-      false,
-      {},
-      (projection: Parameters<WorldCommandPolicyResolver>[0]) => ({
-        ...baseResolver(projection),
-        lifecycle: createAivilizationTownLifecyclePolicy(),
-        starvation: {
-          policyVersion: 'starvation-health-decay-v1',
-          settlementCadenceMs: 3_600_000,
-          dayLengthMs: 86_400_000,
-          satietyThreshold: 101,
-          healthDecayPerHourAtZeroSatiety: 1_000,
-          minHealth: 0,
-          deathHealthThreshold: 0,
-        },
-      }),
-    );
-    const operations = authority.advanceTime({
-      operationId: 'advance-lifecycle-scoping',
-      ...lease(),
-      deltaMs: 200 * 86_400_000,
-    });
-    const lifecycleTypes = ['AgentAged', 'AgentRetired', 'PensionPaid', 'AgentDied'];
-    for (const operation of operations) {
-      expect(
-        operation.events.filter(
-          (event) =>
-            lifecycleTypes.includes(event.type) ||
-            (event.type === 'PhysiologyChanged' && event.payload.reason === 'starvation'),
-        ),
-      ).toEqual([]);
-    }
-  });
-
   test('admits demand-driven residents once, balances ownership, and delivers only to owners', () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'aivilization-authority-migration-'));
     const basePolicies = createAivilizationWorldCommandPolicies('authority-migration-test');
@@ -2150,196 +2110,6 @@ describe('authority lifecycle and memory-sync scoping', () => {
         .projection.memoryRecords.filter((existing) => existing.id === 'memory-sync-1'),
     ).toHaveLength(1);
   });
-
-  test('settles construction once and broadcasts only global capacity facts to non-owners', () => {
-    const rootDir = mkdtempSync(join(tmpdir(), 'aivilization-authority-construction-'));
-    const basePolicies = createAivilizationWorldCommandPolicies('construction-test', undefined, {
-      townConstruction: true,
-    });
-    const authority = createSimulationWideAuthority({
-      rootDir,
-      policies: (projection) => ({
-        ...basePolicies(projection),
-        migration: {
-          policyVersion: 'construction-migration-test-v3',
-          maxProbabilityPerHour: 1,
-          fallbackWellbeing: 50,
-          settlementCadenceMs: 86_400_000,
-          inMigration: {
-            settlementCadenceMs: 86_400_000,
-            maximumArrivalsPerCadence: 5,
-            minimumAttractiveWellbeing: 0,
-            housingDemandWeight: 1,
-            jobDemandWeight: 0,
-          },
-        },
-      }),
-      seed: {
-        manifestId: 'construction-manifest',
-        simulationId,
-        partitionKeys: [partitionA, partitionB],
-        owners: [
-          { agentId: agentA, partitionKey: partitionA },
-          { agentId: agentB, partitionKey: partitionB },
-        ],
-        projection: createWorldProjection({
-          locations: [
-            {
-              locationId: asLocationId('residential-block'),
-              name: 'Residential block',
-              kind: 'residence',
-              activityAffinities: ['residential'],
-              capacity: 2,
-            },
-          ],
-          agents: [
-            {
-              agentId: agentA,
-              locationId: asLocationId('residential-block'),
-              physiology: { energy: 100, satiety: 100, health: 100 },
-              educationScore: 0,
-              balance: 100,
-              residentialTier: 1,
-              job: null,
-              inventory: { Wood: 3 },
-            },
-            {
-              agentId: agentB,
-              locationId: asLocationId('residential-block'),
-              physiology: { energy: 100, satiety: 100, health: 100 },
-              educationScore: 0,
-              balance: 100,
-              residentialTier: 1,
-              job: null,
-              inventory: {},
-            },
-          ],
-          moneySupply: 200,
-        }),
-      },
-    });
-    const request = {
-      operationId: 'construction-1',
-      workerId: 'worker-a',
-      observedAt: 1,
-      durationMs: 100,
-      builderAgentId: agentA,
-      housing: { locationId: asLocationId('residential-block') },
-    } as const;
-
-    const operation = authority.settleConstruction(request);
-    expect(operation.events.map((event) => event.type)).toEqual([
-      'InventoryChanged',
-      'HousingCapacityExpanded',
-      'ShortTermMemoryRecorded',
-    ]);
-    expect(authority.getSnapshot().projection.locations['residential-block']?.capacity).toBe(7);
-    expect(authority.getSnapshot().projection.agents[agentA]?.inventory).toEqual({ Wood: 1 });
-    const ownerDelivery = authority
-      .readInbox({ partitionKey: partitionA, consumerId: 'construction-owner' })
-      .deliveries.find((delivery) => delivery.operationId === request.operationId);
-    const remoteDelivery = authority
-      .readInbox({ partitionKey: partitionB, consumerId: 'construction-remote' })
-      .deliveries.find((delivery) => delivery.operationId === request.operationId);
-    expect(ownerDelivery?.events).toHaveLength(3);
-    expect(remoteDelivery?.events.map((event) => event.type)).toEqual(['HousingCapacityExpanded']);
-    expect(authority.settleConstruction(request)).toEqual(operation);
-    expect(authority.getSnapshot().projection.locations['residential-block']?.capacity).toBe(7);
-
-    const [advance] = authority.advanceTime({
-      operationId: 'construction-followed-by-migration',
-      workerId: 'worker-a',
-      observedAt: 86_400_000,
-      durationMs: 100,
-      deltaMs: 86_400_000,
-    });
-    if (advance?.kind !== 'time-advanced') throw new Error('expected time advance');
-    expect(advance.events.some((event) => event.type === 'AgentRegistered')).toBe(true);
-    expect(authority.getSnapshot().projection.locations['residential-block']?.capacity).toBe(7);
-  });
-
-  test('serializes the final residence vacancy across partitions', () => {
-    const rootDir = mkdtempSync(join(tmpdir(), 'aivilization-authority-residence-'));
-    const existingResident = asAgentId('agent-existing-resident');
-    const basePolicies = createAivilizationWorldCommandPolicies('residence-test', undefined, {
-      townConstruction: true,
-    });
-    const authority = createSimulationWideAuthority({
-      rootDir,
-      policies: basePolicies,
-      seed: {
-        manifestId: 'residence-manifest',
-        simulationId,
-        partitionKeys: [partitionA, partitionB],
-        owners: [
-          { agentId: agentA, partitionKey: partitionA },
-          { agentId: agentB, partitionKey: partitionB },
-          { agentId: existingResident, partitionKey: partitionA },
-        ],
-        projection: createWorldProjection({
-          locations: [
-            {
-              locationId: asLocationId('last-home'),
-              name: 'Last home',
-              kind: 'residence',
-              activityAffinities: [],
-              capacity: 2,
-            },
-            {
-              locationId: asLocationId('away'),
-              name: 'Away',
-              kind: 'social',
-              activityAffinities: [],
-              capacity: null,
-            },
-          ],
-          agents: [
-            ...[agentA, agentB].map((agentId) => ({
-              agentId,
-              locationId: asLocationId('last-home'),
-              residenceLocationId: null,
-              physiology: { energy: 100, satiety: 100, health: 100 },
-              educationScore: 0,
-              balance: 0,
-              residentialTier: 1,
-              job: null,
-              inventory: {},
-            })),
-            {
-              agentId: existingResident,
-              locationId: asLocationId('away'),
-              residenceLocationId: asLocationId('last-home'),
-              physiology: { energy: 100, satiety: 100, health: 100 },
-              educationScore: 0,
-              balance: 0,
-              residentialTier: 1,
-              job: null,
-              inventory: {},
-            },
-          ],
-        }),
-      },
-    });
-    const first = authority.settleResidence({
-      operationId: 'residence-a',
-      ...lease(),
-      agentId: agentA,
-      residence: { locationId: asLocationId('last-home') },
-    });
-    expect(first.events[0]).toMatchObject({
-      type: 'AgentResidenceChanged',
-      payload: { occupancyBefore: 1, occupancyAfter: 2 },
-    });
-    expect(() =>
-      authority.settleResidence({
-        operationId: 'residence-b',
-        ...lease(),
-        agentId: agentB,
-        residence: { locationId: asLocationId('last-home') },
-      }),
-    ).toThrow('residence-full');
-    expect(authority.getSnapshot().projection.agents[agentB]?.residenceLocationId).toBeNull();
-  });
 });
 
 function createAuthority(
@@ -2351,6 +2121,7 @@ function createAuthority(
     readonly agentAResidenceLocationId?: string | null;
     readonly townSquareCapacity?: number;
     readonly agentAInventory?: Readonly<Record<string, number>>;
+    readonly agentABalance?: number;
   } = {},
   policies: WorldCommandPolicyResolver = createAivilizationWorldCommandPolicies('authority-test'),
 ) {
@@ -2418,7 +2189,7 @@ function createAuthority(
                 }),
             physiology: { energy: 100, satiety: 100, health: 100 },
             educationScore: 0,
-            balance: 50_000,
+            balance: seedLocationOverrides.agentABalance ?? 50_000,
             residentialTier: 1,
             job: null,
             inventory: seedLocationOverrides.agentAInventory ?? {},

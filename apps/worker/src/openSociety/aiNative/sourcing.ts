@@ -29,7 +29,7 @@ import {
   outsidePortV3MaxBuyQty,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from '../outsidePortV3Commands';
+} from '../outsidePortCommands';
 import type { AffordanceContext } from './affordanceContext';
 const handleOf = (_value: unknown): string => '';
 import { travelFactsFrom } from './travelFacts';

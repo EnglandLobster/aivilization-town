@@ -1,22 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test, beforeAll, afterAll } from 'vitest';
-
-// Legacy gen2 affordance-menu compatibility test; new towns default to toolSet: 'ai-native'.
-let __prevToolSet: string | undefined;
-beforeAll(() => {
-  __prevToolSet = process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  process.env.AIVILIZATION_RESIDENT_TOOL_SET = 'gen2';
-});
-afterAll(() => {
-  if (__prevToolSet === undefined) delete process.env.AIVILIZATION_RESIDENT_TOOL_SET;
-  else process.env.AIVILIZATION_RESIDENT_TOOL_SET = __prevToolSet;
-});
+import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { walkMsBetween } from './bodyRoute';
 
 const roots: string[] = [];
@@ -160,43 +149,6 @@ describe('body travel planning facts', () => {
     });
   }, 60_000);
 
-  test('a travelling resident sees no stale place menu from the place left', () => {
-    const runtime = makeRuntime();
-    const actor = adultAtPlace(runtime);
-    const from = runtime.state.world.agents[actor]!.locationId!;
-    const [dest] = twoReachablePlaces(runtime, from);
-    expect(invoke(runtime, actor, 'world.move', { targetLocationId: dest }).ok).toBe(true);
-    expect(runtime.state.world.transitByAgent?.[actor]?.toLocationId).toBe(dest);
-    const looked = invoke(runtime, actor, 'affordances.look', {});
-    expect(looked.ok, looked.error).toBe(true);
-    const data = looked.data as {
-      readonly menu?: readonly string[];
-      readonly shown?: number;
-      readonly now?: readonly string[];
-    };
-    expect(data.shown).toBe(0);
-    expect(data.menu).toEqual([]);
-    expect((data.now ?? []).join('\n')).toContain('你正在去');
-  }, 60_000);
-
-  test('a menu travel handle creates a body go intent (walking)', () => {
-    const runtime = makeRuntime(150);
-    const actor = adultAtPlace(runtime);
-    const looked = invoke(runtime, actor, 'affordances.look', { app: '市集', more: true });
-    expect(looked.ok, looked.error).toBe(true);
-    const menu = (looked.data as { readonly menu?: readonly string[] }).menu ?? [];
-    const line = menu.find((entry) => entry.includes('选它就走过去'));
-    expect(line, 'a market counter-away line').toBeDefined();
-    const handle = /\[(h[0-9a-z]{6,})\]/u.exec(line!)?.[1];
-    expect(handle).toBeDefined();
-    const done = invoke(runtime, actor, 'affordances.do', { handle, app: '市集' });
-    expect(done.ok, done.error).toBe(true);
-    const intent = runtime.state.residents[actor]?.body?.intent;
-    expect(intent?.legs[0]?.kind).toBe('go');
-    expect(intent?.origin?.kind).toBe('resident');
-    expect(intent?.status).toBe('active');
-  }, 60_000);
-
   test('a body wake that falls due during an active turn is not swallowed by finishing it', () => {
     const runtime = makeRuntime();
     const actor = adultAtPlace(runtime);
@@ -224,29 +176,5 @@ describe('body travel planning facts', () => {
     expect(finished.nextWakeAt).toBe(owed);
     expect(runtime.state.residents[actor]?.wakeReason).toBe('body-completed');
     expect(runtime.state.residents[actor]?.nextWakeAt).toBe(owed);
-  }, 60_000);
-
-  test('menus state clinic staffing and whether the market square has counters before walking', () => {
-    const runtime = makeRuntime(150);
-    const actor = adultAtPlace(runtime);
-    const here = invoke(runtime, actor, 'affordances.look', {});
-    expect(here.ok, here.error).toBe(true);
-    const now = ((here.data as { readonly now?: readonly string[] }).now ?? []).join('\n');
-    expect(now).toMatch(/镇卫生院（county-clinic）眼下(在班：.+|没有医生护士在班)/u);
-    const market = invoke(runtime, actor, 'affordances.look', { app: '市集', more: true });
-    expect(market.ok, market.error).toBe(true);
-    const marketNow = ((market.data as { readonly now?: readonly string[] }).now ?? []).join('\n');
-    expect(marketNow).toContain('县城菜市场（county-market）眼下没有摆出的柜台');
-  }, 60_000);
-
-  test('menu travel lines state whether anyone is there now', () => {
-    const runtime = makeRuntime(150);
-    const actor = adultAtPlace(runtime);
-    const looked = invoke(runtime, actor, 'affordances.look', { app: '市集', more: true });
-    expect(looked.ok, looked.error).toBe(true);
-    const menu = (looked.data as { readonly menu?: readonly string[] }).menu ?? [];
-    const line = menu.find((entry) => entry.includes('选它就走过去'));
-    expect(line).toBeDefined();
-    expect(line).toMatch(/此刻那里(没有人|有 \d+(?:\/\d+)? 人)/u);
   }, 60_000);
 });

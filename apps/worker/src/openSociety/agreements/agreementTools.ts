@@ -28,7 +28,7 @@ import {
 import { enterpriseMayOperate, isStateOwnedEnterprise } from '@aivilization/enterprise';
 import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
-import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
+import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { placesMeant } from '../body/bodyIntent';

@@ -9,7 +9,7 @@ import {
 } from '@aivilization/content/countyTown2024G2';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { legalCapacityOf } from './lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { readObservationFactsV4 } from './observation/facts/translate';
 
 const HOUR = 3_600_000;

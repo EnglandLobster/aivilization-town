@@ -13,7 +13,7 @@ import type { ToolExecution } from '../informationTools';
 import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
 import type { OpenSocietyState } from '../types';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import {
   activeKinIdsOf,
   activeKinOf,

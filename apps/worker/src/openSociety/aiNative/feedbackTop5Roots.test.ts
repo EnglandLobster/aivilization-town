@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { hasOwnedEbike } from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { OpenSocietyRuntime } from '../runtime';
 import { residentStakes } from '../stakes/residentStakes';
 import { openEnterpriseJobCandidates } from './executors/shared';

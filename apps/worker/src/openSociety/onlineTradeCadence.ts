@@ -10,7 +10,7 @@ import {
   onlineSalesSettledEvent,
   type TownDefinition,
 } from '@aivilization/world';
-import { currentPortDepthUsage } from './outsidePortV3Commands';
+import { currentPortDepthUsage } from './outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 export function onlineSalesEffects(input: {

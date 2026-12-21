@@ -41,7 +41,7 @@ import { applyW2bStateEvent } from './w2bStateAppliers';
 import { initialW2bState } from './w2bFounding';
 import { applyW3StateEvent, initialW3State } from './w3StateAppliers';
 import type { InterruptFilterPreferences } from '@aivilization/society';
-import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
+import { applyLifeCourseWorldEvent } from './lifeCourse/ledger';
 import { applyGen2StateEvent, initialGen2State } from './gen2/earnings';
 import {
   applyTownStatsBulletinPublished,

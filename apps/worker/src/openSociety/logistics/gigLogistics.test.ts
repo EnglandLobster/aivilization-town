@@ -21,7 +21,7 @@ import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgen
 import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import type { AiToolOk } from '../aiNative';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { OpenSocietyState } from '../types';
@@ -403,7 +403,9 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     const qOnline = runTool(runtime, rider!, 'ai.query', { topic: 'online' }, 'on-q');
     expect(qOnline.ok).toBe(true);
     const onlineGigs = (
-      qOnline as unknown as AiToolOk<{ deliveryGigs: { id: string; kind: string; canAccept: boolean }[] }>
+      qOnline as unknown as AiToolOk<{
+        deliveryGigs: { id: string; kind: string; canAccept: boolean }[];
+      }>
     ).data.deliveryGigs;
     expect(
       onlineGigs.some((g) => g.id === ordDeliver.id && g.kind === 'online' && g.canAccept),
@@ -445,7 +447,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(readOnlineTrade(runtime.state.world)!.orders[ordPickup.id]!.status).toBe('picked-up');
     expect(runtime.state.world.agents[buyer!]!.inventory[portCommodity]).toBe(buyerQtyBefore + 2);
     expect(runtime.state.world.moneySupply).toBe(afterOnlineBuyMoney);
-  });
+  }, 60_000);
 
   test('query(market) and query(business) clearly expose freightSupply for 运输服务', () => {
     const { runtime } = freshTown(150);

@@ -15,7 +15,7 @@ import {
 } from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outsideNode';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';

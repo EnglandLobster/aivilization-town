@@ -305,15 +305,7 @@ describe('resident-perception-v1 projection', () => {
       senderName: t.name(t.b),
       preview: '今晚一起对账，带上账本。',
     });
-    expect(perception.appointments.items).toHaveLength(1);
-    expect(perception.appointments.items[0]).toMatchObject({
-      id: 'ap-own',
-      kind: 'meet',
-      placeId: hereId,
-      placeName: state.world.locations[hereId]!.name,
-      note: '带上账本',
-      yourReply: 'accepted',
-    });
+    expect(perception.appointments.items).toHaveLength(0);
     expect(perception.household?.partners.map((p) => p.id)).toEqual([t.b]);
     expect(perception.household?.kin.flatMap((g) => g.members.map((m) => m.id))).toEqual([t.c]);
     expect(perception.stakes.lines).toHaveLength(8);

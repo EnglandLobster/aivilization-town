@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { enterpriseRoleLabel } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { buildAuthorizedFactProjection } from '../ledger/authorizedFacts';
 import { buildSellerReputationIndex } from '../marketReputation/view';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';

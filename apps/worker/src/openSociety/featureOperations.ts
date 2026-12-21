@@ -16,8 +16,7 @@ import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
-import {
-} from '@aivilization/commerce';
+import {} from '@aivilization/commerce';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   EMERGENCY_CATEGORIES,
@@ -41,8 +40,8 @@ import {
   editInterruptFilterPreferences,
   interruptPreferencesOf,
 } from './interrupts/interruptFilter';
-import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
-import { startPregnancy } from './lifeCourseV2/service';
+import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
+import { startPregnancy } from './lifeCourse/service';
 import { ledgerStatementsFor } from './institutions/ledgerReports';
 import { yuanText } from './units/humanUnits';
 import type {

@@ -4,7 +4,7 @@
  * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
  * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
  */
-import { acceptRefusal } from '../lifeCourseV2/legalCapacity';
+import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
   recurringPaymentsOf,
   respondToAgreement,

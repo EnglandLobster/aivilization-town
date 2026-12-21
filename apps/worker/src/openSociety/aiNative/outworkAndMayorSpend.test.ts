@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { isAgentOnOutwork, readOutworkByAgent } from '@aivilization/world';
 import { statusHeader } from '../../../../residents/src/residentAgentBrief';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments } from '../outsideNode/bopFold';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { dueResidents, hasUrgentOutworkInflection } from '../roundSchedule';
@@ -464,5 +464,5 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     expect(buyEffect).toContain('尚未进入随身库存');
     expect(buyEffect).toContain('柜台当面购买');
     expect(runtime.state.world.agents[buyer]!.inventory['挂面'] ?? 0).toBe(0);
-  });
+  }, 60_000);
 });

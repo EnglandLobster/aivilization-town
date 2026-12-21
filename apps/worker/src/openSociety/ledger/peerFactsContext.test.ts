@@ -329,7 +329,6 @@ describe('peerFacts context slice', () => {
       { channel: 'gift', fact: 'ledger-v1', summary: '用途：随礼' },
       { channel: 'activity', fact: 'activity-v1', summary: '结婚' },
       { channel: 'household', fact: 'household', summary: '伴侣' },
-      { channel: 'follow', fact: 'follow', summary: '关注了你' },
       { channel: 'contact', fact: 'contact-book', summary: '通讯录' },
       { channel: 'encounter', fact: 'encounterRecall', summary: '偶遇' },
       { channel: 'employment', fact: 'employment', summary: '已离职' },
@@ -384,7 +383,7 @@ describe('peerFacts context slice', () => {
       undefined,
       40,
     ) as Record<string, unknown>;
-    expect('peerFacts' in legacy).toBe(false);
+    expect('peerFacts' in legacy).toBe(true);
 
     // More candidates than the cap, and many facts per peer, still stay bounded.
     const contacts: Record<string, unknown> = {};

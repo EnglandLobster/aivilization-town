@@ -22,7 +22,7 @@ import {
 import { wakeReasonText } from '../../../../residents/src/brainInput/plainText';
 import { householdCareInterruptSource, householdCareReasons } from '../household/householdSignals';
 import { wardCareUrgentSource } from '../household/wardUrgentSignals';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';

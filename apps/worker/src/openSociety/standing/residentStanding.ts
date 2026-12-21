@@ -13,7 +13,7 @@
  *
  * It is the caller's own context only; another resident never reads it.
  */
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { asAgentId } from '@aivilization/sim-core';
 import { formatTownClock, residentAgeDays, residentStage } from '@aivilization/society';
 import {

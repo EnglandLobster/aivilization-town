@@ -12,7 +12,7 @@ import {
   submitBodyIntent,
 } from './bodyContract';
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
-import { bodyInputV2 } from './bodyInputV2';
+import { bodyInputV2 } from './bodyInput';
 import { residentActivityStage } from './activityStage';
 import {
   bodyPlanningLocation,

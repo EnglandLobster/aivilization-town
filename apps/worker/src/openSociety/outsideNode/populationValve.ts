@@ -14,7 +14,7 @@ import { portDayOf, portReferencePriceAt, roundCents } from '@aivilization/econo
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import { readW3CityProjection, type WorldEvent } from '@aivilization/world';
-import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortV3Commands';
+import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { computeOutsideBalanceOfPayments } from './bopFold';
 import { computeOutsideDemandWaves, type OutsideDemandWavesSnapshot } from './demandWaves';

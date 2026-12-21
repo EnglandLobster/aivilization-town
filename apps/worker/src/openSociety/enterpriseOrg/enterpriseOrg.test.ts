@@ -19,7 +19,7 @@ import {
 } from '@aivilization/world';
 import { AI_NATIVE_RESIDENT_TOOLS } from '../../../../residents/src/residentAgentTools';
 import { RESIDENT_AGENT_PROMPT_SHA256_AI_NATIVE } from '../../../../residents/src/residentAgentPrompt';
-import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
@@ -278,7 +278,9 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-edit-bonus-deny',
       });
       expect(editBonus.ok).toBe(false);
-      expect((editBonus as unknown as AiToolErr).error).toContain('only-owner-may-change-piece-bonus');
+      expect((editBonus as unknown as AiToolErr).error).toContain(
+        'only-owner-may-change-piece-bonus',
+      );
 
       const editMgrs = runtime.invoke(candidate, {
         name: 'ai.business',
@@ -299,7 +301,9 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-div-deny',
       });
       expect(divRes.ok).toBe(false);
-      expect((divRes as unknown as AiToolErr).error).toContain('delegated-manager-forbidden:dividend');
+      expect((divRes as unknown as AiToolErr).error).toContain(
+        'delegated-manager-forbidden:dividend',
+      );
 
       const rawDiv = runtime.invoke(candidate, {
         name: 'world.pay_dividend',
@@ -314,7 +318,9 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
         requestId: 'mgr-close-deny',
       });
       expect(closeRes.ok).toBe(false);
-      expect((closeRes as unknown as AiToolErr).error).toContain('delegated-manager-forbidden:close');
+      expect((closeRes as unknown as AiToolErr).error).toContain(
+        'delegated-manager-forbidden:close',
+      );
 
       const rawClose = runtime.invoke(candidate, {
         name: 'world.close_enterprise',
@@ -556,7 +562,9 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       });
       expect(agView.ok, agView.error).toBe(true);
       const scRows = (
-        agView as unknown as AiToolOk<{ readonly supplyContracts?: readonly Record<string, unknown>[] }>
+        agView as unknown as AiToolOk<{
+          readonly supplyContracts?: readonly Record<string, unknown>[];
+        }>
       ).data.supplyContracts;
       expect(scRows?.some((r) => r.contractId === contractId && r.status === 'proposed')).toBe(
         true,

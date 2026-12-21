@@ -34,7 +34,7 @@ import { RUNTIME_AGENT_REGISTRATION_INITIAL_BALANCE } from '@aivilization/world'
 import { WARD_CARE_COST_CENTS } from './household/lifeCourseGuardianship';
 import { forEachCommittedRecord } from './journal';
 import { pensionScheduleForTerms } from './lifeCourseRuntime';
-import { createPensionSchedulePort } from './lifeCourseV2/pensionPort';
+import { createPensionSchedulePort } from './lifeCourse/pensionPort';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';

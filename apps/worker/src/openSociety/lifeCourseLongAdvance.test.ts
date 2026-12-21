@@ -14,9 +14,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { countyG2Opening } from '@aivilization/content/countyTown2024G2';
+import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
+import { createOpenSocietyManifest } from './manifest';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { createTownManifest } from './runProfile';
+import { COUNTY_V2_COMMERCE, TOWN_FEATURES } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest, forEachCommittedRecord } from './journal';
 import { residentIdentity } from './residentIdentity';
@@ -46,7 +47,13 @@ describe('life course across months', () => {
   test('births, threshold/stage changes, retirement and repeated pensions land and replay', () => {
     const dir = root('life-course-months-');
     const seed = 'life-course-months';
-    const manifest = createTownManifest({ profile: 'county-g2', count: 150, seed });
+    const manifest = createOpenSocietyManifest({
+      definition: countyTownG2DefinitionFor(150, seed),
+      count: 150,
+      seed,
+      ...TOWN_FEATURES,
+      ...COUNTY_V2_COMMERCE,
+    });
     const runtime = new OpenSocietyRuntime(dir, manifest);
     try {
       const opening = countyG2Opening(150, seed);

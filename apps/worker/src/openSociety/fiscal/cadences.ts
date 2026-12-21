@@ -70,7 +70,7 @@ import {
 import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
 import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortV3Commands';
+import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;

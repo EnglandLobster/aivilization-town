@@ -11,7 +11,7 @@ import {
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
-import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
+import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import {
   aiErr,

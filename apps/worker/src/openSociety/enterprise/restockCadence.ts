@@ -46,7 +46,7 @@ import {
   currentPortDepthUsage,
   outsidePortV3SeedOf,
   outsidePortV3TermsOf,
-} from '../outsidePortV3Commands';
+} from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 /** 6 simulated hours between auto-restock checks (4 boundaries per day). */

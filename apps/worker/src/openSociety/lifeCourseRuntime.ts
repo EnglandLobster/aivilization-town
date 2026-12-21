@@ -23,8 +23,8 @@ import {
 } from '@aivilization/society';
 import { countyOpeningOfDefinition } from './countyG2Founding';
 import type { OpenSocietyManifest } from './types';
-import { seedLifeCourseResident } from './lifeCourseV2/ledger';
-import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
+import { seedLifeCourseResident } from './lifeCourse/ledger';
+import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 
 /** The gestation (days) the county opening's `elapsedDays` were measured against. */
 const OPENING_GESTATION_DAYS = 280;

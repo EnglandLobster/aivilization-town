@@ -37,6 +37,9 @@
       "@aivilization/society": ["packages/society/src/index.ts"],
       "@aivilization/worker": ["apps/worker/src/index.ts"],
       "@aivilization/worker/observation": ["apps/worker/src/openSociety/observation/index.ts"],
+      "@aivilization/worker/test-fixtures": [
+        "apps/worker/src/openSociety/testFixtures/smallTownDefinition.ts"
+      ],
       "@aivilization/web": ["apps/web/src/index.ts"],
       "@aivilization/world": ["packages/world/src/index.ts"],
       "@aivilization/collaboration": ["packages/collaboration/src/index.ts"],

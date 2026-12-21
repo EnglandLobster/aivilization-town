@@ -189,7 +189,7 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
       units: { money: '元' },
     })!;
     expect(workingHeader).toContain('外出务工：正在外地「省城建筑工地」打工');
-    expect(workingHeader).toContain('outwork_return');
+    expect(workingHeader).toContain('outwork_trip(action="return")');
 
     // While working, early return succeeds!
     const retWorking = runtime.invoke(worker, {
@@ -398,7 +398,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
       standing: residentStanding(runtime.state, manifest, worker, policies),
       units: { money: '元' },
     })!;
-    expect(header).toContain('无需调用 live.work');
+    expect(header).toContain('无需调用 work_shift');
     expect(header).toContain('按比例结算');
 
     // 4. Early outwork_return settles exact pro-rata half-day net wage and reconciles BoP!

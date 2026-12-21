@@ -19,9 +19,6 @@ import {
   type EconomicAccountSector,
 } from '@aivilization/economy';
 import type { PartnershipTerms } from '@aivilization/enterprise';
-type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
-type SkillTierV2QualificationFact = Readonly<Record<string, unknown>>;
-type VocationalTrainingSession = Readonly<Record<string, unknown>>;
 import { assertPartnershipTerms } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -37,15 +34,6 @@ const isTime = (value: unknown): value is number =>
 
 const isFinite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-
-/** Committed five-tier certificates, practice ledgers and vocational sessions. */
-export type SkillTierV2ProjectionState = {
-  readonly qualifications: Readonly<Record<string, SkillTierV2QualificationFact>>;
-  readonly practiceHours: Readonly<Record<string, number>>;
-  readonly trainingHours: Readonly<Record<string, number>>;
-  readonly apprenticeships: Readonly<Record<string, ApprenticeshipTerms>>;
-  readonly vocationalSessions: Readonly<Record<string, VocationalTrainingSession>>;
-};
 
 /** Committed partnership charters and distributions. */
 export type PartnershipProjectionState = {
@@ -88,7 +76,6 @@ export type LowCashReminderProjectionState = {
 
 /** The optional Track H slices; absence is the feature-off state. */
 export type HProjectionSlice = {
-  readonly w2aSkillTiersV2?: SkillTierV2ProjectionState;
   readonly w2aPartnerships?: PartnershipProjectionState;
   readonly w2aLowCashReminders?: LowCashReminderProjectionState;
 };
@@ -96,14 +83,6 @@ export type HProjectionSlice = {
 export type HProjection = WorldProjection & HProjectionSlice;
 
 const asH = (projection: WorldProjection): HProjection => projection;
-
-const emptySkillTiersV2 = (): SkillTierV2ProjectionState => ({
-  qualifications: {},
-  practiceHours: {},
-  trainingHours: {},
-  apprenticeships: {},
-  vocationalSessions: {},
-});
 
 const emptyPartnerships = (): PartnershipProjectionState => ({
   partnerships: {},
@@ -114,13 +93,6 @@ const emptyReminders = (): LowCashReminderProjectionState => ({
   reminders: {},
   lastRemindedAt: {},
 });
-
-/** The committed five-tier slice, or `undefined` while the feature has produced no fact. */
-export function skillTierV2ProjectionOf(
-  projection: WorldProjection,
-): SkillTierV2ProjectionState | undefined {
-  return asH(projection).w2aSkillTiersV2;
-}
 
 /** The committed partnership slice, or `undefined` while the feature has produced no fact. */
 export function partnershipProjectionOf(

@@ -130,13 +130,7 @@ function execute(
       authorization: materialAuthorization(s, () => undefined),
       policies: withMoodWorldPolicy(
         m,
-        openWorldPolicies(
-          m.seed,
-          s.world,
-          m.rhythm,
-          m.canonicalPolicyContinuation,
-          townDefinitionOf(m),
-        ),
+        openWorldPolicies(m.seed, s.world, m.rhythm, undefined, townDefinitionOf(m)),
       ),
     });
   })();

@@ -7,10 +7,16 @@ import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { OpenSocietyRuntime, createOpenSocietyManifest } from '@aivilization/worker';
 import { loadResidentCredentials, startResidentServer } from '../dist/index.js';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 const root = mkdtempSync(join(tmpdir(), 'resident-continuity-cli-'));
 const runtime = new OpenSocietyRuntime(
   root,
-  createOpenSocietyManifest({ count: 3, continuity: true, initialization: 'newcomers' }),
+  createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 3,
+    continuity: true,
+    initialization: 'newcomers',
+  }),
 );
 const [a, b, c] = runtime.manifest.residents.map((r) => r.id);
 const credentials = loadResidentCredentials(root, [a, b, c]);

@@ -98,10 +98,8 @@ export function publicCourtsGrant(
 }
 
 // -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once worker drops V2/V3 names)
+// Court terms & event types
 // -----------------------------------------------------------------------------
-export const TOWN_COURTS_SCALED_VERSION = 'town-courts-v2';
-export const TOWN_COURTS_CHECKED_VERSION = TOWN_COURTS_VERSION;
 export type CourtTerms = {
   readonly filingFee: number;
   readonly maxOrderedPayment: number;
@@ -270,7 +268,7 @@ export function enablePublicCourtsAuthority(
   s: PublicGovernanceState,
   scale?: CourtScale,
   /** `town-courts-v3`: the ruling checks; absent: v1 or v2 as the scale says. */
-  version?: typeof TOWN_COURTS_CHECKED_VERSION,
+  version?: typeof TOWN_COURTS_VERSION,
 ): PublicGovernanceState {
   if (s.grant.courts) throw Error('public-courts-already-enabled');
   const grant = {
@@ -291,7 +289,7 @@ export function createPublicCourtsState(
   /** The town's court scale (its definition's); absent: town-courts-v1. */
   scale?: CourtScale,
   /** `town-courts-v3`: the ruling checks; absent: v1 or v2 as the scale says. */
-  version?: typeof TOWN_COURTS_CHECKED_VERSION,
+  version?: typeof TOWN_COURTS_VERSION,
 ): PublicCourtsState {
   if (!publicTime(at)) throw Error('invalid-public-courts-founding');
   const policy = townCourtsPolicy(scale, version);
@@ -521,7 +519,7 @@ export function decideCourtRuling(
     };
   } else if (r.kind === 'payment') {
     if (r.amount > s.terms.terms.maxOrderedPayment) return no('court-payment-above-maximum');
-    if (input.record !== undefined || s.policy.version === TOWN_COURTS_CHECKED_VERSION) {
+    if (input.record !== undefined || s.policy.version === TOWN_COURTS_VERSION) {
       const f = input.record;
       if (!courtRecordFactsValid(f)) return no('court-record-facts-required');
       if (r.amount > f.principalAmount) return no('court-payment-above-record-amount');

@@ -6,7 +6,6 @@
  * world's own `clock.now`, no randomness, no I/O.
  */
 import {
-  readW3InstitutionState,
   type CompositeContext,
   type W3PropertyFact,
   type WorldProjection,
@@ -17,7 +16,6 @@ import {
   type FeatureOperationOutcome,
 } from '../featureOperations';
 import type { OpenSocietyEffects } from '../types';
-import { enabledW3FeaturesOf } from '../manifestFeatures';
 
 export const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -40,9 +38,34 @@ export const isRecord = (value: unknown): value is Readonly<Record<string, unkno
 
 export const nowOf = (context: FeatureOperationContext): number => context.state.world.clock.now;
 
-/** True when the town's manifest enabled the W3 key. */
+/** True when the town's definition enables the W3 key. */
 export function w3KeyEnabled(context: FeatureOperationContext, key: string): boolean {
-  return enabledW3FeaturesOf(context.manifest).includes(key) ?? false;
+  const w3 = context.manifest.townDefinition?.w3;
+  if (w3 === undefined) return false;
+  switch (key) {
+    case 'court-custody-v1':
+      return w3.custody !== undefined;
+    case 'insolvency-procedure-v2':
+      return w3.insolvency !== undefined;
+    case 'transferable-claims-v1':
+      return w3.claims !== undefined;
+    case 'development-permit-v1':
+      return w3.permits !== undefined;
+    case 'property-transfer-v1':
+      return w3.property !== undefined;
+    case 'functional-districts-v1':
+      return w3.districts !== undefined;
+    case 'cross-district-transit-v1':
+      return w3.transit !== undefined;
+    case 'field-diffusion-v1':
+      return w3.diffusion !== undefined;
+    case 'migrant-labor-v1':
+      return w3.migrantLabor !== undefined;
+    case 'naturalization-v1':
+      return w3.naturalization !== undefined;
+    default:
+      return false;
+  }
 }
 
 /** The resident a party acts through: an enterprise's owner, or the resident itself. */

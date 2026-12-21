@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { countyMembers, readCountyAtlas, createCountyReader } from './county';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 const trip = {
   actorId: 'lk:1',
@@ -117,7 +118,11 @@ test.each([0, 30])(
 );
 
 test('an account retained at home grants no local presence during a stay in another town', () => {
-  const manifest = createOpenSocietyManifest({ count: 3, seed: 'away' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 3,
+    seed: 'away',
+  });
   const id = manifest.residents[0]!.id;
   const initialWorld = writeCivPresence(manifest.initialWorld, {
     residents: { [id]: { status: 'away', since: 0, townId: 'hewan' } },

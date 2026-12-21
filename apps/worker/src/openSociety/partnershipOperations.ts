@@ -35,7 +35,6 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import { enabledW2aFeaturesOf } from './manifestFeatures';
 
 export const PARTNERSHIP_FEATURE_OPERATIONS = new Set([
   'partnership.form',
@@ -230,8 +229,7 @@ export function runPartnershipFeatureOperation(
   context: FeatureOperationContext,
 ): FeatureOperationOutcome | undefined {
   if (!isPartnershipFeatureOperation(operation)) return undefined;
-  const w2a = enabledW2aFeaturesOf(context.manifest);
-  if (!w2a.includes('partnership-v1')) return refuse('feature-not-enabled');
+  if (context.manifest.townDefinition?.w2 === undefined) return refuse('feature-not-enabled');
   const commandBase = {
     id: context.requestId,
     simulationId: context.manifest.simulationId,
@@ -320,8 +318,7 @@ export function runPartnershipFeatureOperation(
  * `agreements.respond` from the `组织` App menu, never through the frozen `feature.invoke` tree).
  */
 export function runPartnershipDissolve(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w2a = enabledW2aFeaturesOf(context.manifest);
-  if (!w2a.includes('partnership-v1')) return refuse('feature-not-enabled');
+  if (context.manifest.townDefinition?.w2 === undefined) return refuse('feature-not-enabled');
   const p = context.payload;
   const partnershipId = p['partnershipId'];
   if (!isName(partnershipId)) return refuse('partnership:invalid-id');

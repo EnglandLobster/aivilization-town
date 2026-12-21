@@ -1,8 +1,4 @@
-import {
-  PUBLIC_TOWN_RULE_PARAMETER_VERSION,
-  type PublicProposal,
-  type PublicTownRuleTerms,
-} from '@aivilization/governance';
+import type { PublicProposal } from '@aivilization/governance';
 import { GATHERING_VERSION, type GatheringTerms } from '@aivilization/society';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
@@ -188,21 +184,6 @@ describe('generic town rules and leisure rule reads', () => {
     });
     const withoutRules = projection(1_000, false);
     expect(writeTownRule(withoutRules, terms, 2_000)).toEqual(withoutRules);
-  });
-
-  test('legacy public-town-rule-v1 terms remain valid for archived journals only', () => {
-    const world = projection();
-    const legacy: PublicTownRuleTerms = {
-      version: PUBLIC_TOWN_RULE_PARAMETER_VERSION,
-      ruleId: 'leisure.stakes',
-      value: { mode: 'banned', maxStakeCents: 0 },
-    };
-    expect(decideTownRuleAction(world, proposalFor(legacy), RULES)).toEqual({ accepted: true });
-    expect(
-      decideTownRuleAction(world, proposalFor({ ...legacy, ruleId: 'bad id' }), RULES),
-    ).toEqual({ accepted: false, reason: 'invalid-public-town-rule:id' });
-    const updated = writeTownRule(world, legacy, 2_000, 'office:mayor');
-    expect(readTownRule(updated, 'leisure.stakes')).toEqual({ mode: 'banned', maxStakeCents: 0 });
   });
 
   test('missing or malformed rule values read as undefined rather than guessed policy', () => {

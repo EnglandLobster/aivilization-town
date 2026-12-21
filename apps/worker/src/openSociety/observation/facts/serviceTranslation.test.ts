@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseObservationFactStreamV4 } from '@aivilization/observability';
+import { parseObservationFactStream } from '@aivilization/observability';
 import { SERVICE_EVENT_TYPES } from '@aivilization/world';
 import { isW2bObservedType, translateW2bEvent } from './w2b';
 
@@ -118,7 +118,7 @@ describe('service order observation translations (S6)', () => {
     }
   });
 
-  test('the emitted service facts validate under observation-facts-v4', () => {
+  test('the emitted service facts validate under observation-facts-v1', () => {
     const facts = SERVICE_EVENT_TYPES.flatMap((type, index) =>
       translateW2bEvent({
         type,
@@ -132,8 +132,8 @@ describe('service order observation translations (S6)', () => {
         origin: { commit: 1, eventIndex: index, eventType: type },
       })),
     );
-    const stream = parseObservationFactStreamV4({
-      contract: 'observation-facts-v4',
+    const stream = parseObservationFactStream({
+      contract: 'observation-facts-v1',
       source: { simulationId: 's', seed: 'seed', manifestDigest: 'digest' },
       window: { from: 0, to: 2_000 },
       facts,

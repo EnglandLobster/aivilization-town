@@ -10,7 +10,7 @@
  *   2. Calls Line 1's shared `planMarketProcurement` (local active non-insider counters first,
  *      then outside port `outside-port-v3` or legacy AMM `externalTradePolicy`).
  *   3. Commits local purchases via `ResidentCommerceCommitted` (`moneySupplyDelta === 0`) and
- *      outside imports via `PortTradeSettledV3` / `ExternalTradeExecuted` (balanced BoP goods).
+ *      outside imports via `PortTradeSettled` / `ExternalTradeExecuted` (balanced BoP goods).
  *   4. Auto-opens or refills active counters from enterprise warehouse stock -> escrow via
  *      `ResidentCommerceCommitted`.
  *   5. Emits deduplicated `EnterpriseAutoRestockAlerted` events only when a restock is blocked

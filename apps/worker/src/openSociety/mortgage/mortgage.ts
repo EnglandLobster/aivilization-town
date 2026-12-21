@@ -15,14 +15,14 @@
 import {
   activeLoansByBorrower,
   countedLoansByBorrower,
-  CREDIT_V2_RISK_POLICY,
+  CREDIT_RISK_POLICY,
   decideRecoverDefaultedLoan,
   decideRepayLoan,
   isTimeWeightedBank,
   isUnresolvedDefault,
   outstandingLoanDebt,
   resolveCreditLimit,
-  resolveCreditLimitV2,
+  resolveCreditLimitForBank,
   totalDeposits,
   TOWN_BANK_ACCOUNT_OWNER_ID,
   type CreditPolicy,
@@ -311,7 +311,7 @@ export function buildMortgagePlans(input: {
       availableDownPaymentYuan: centsToYuan(availableEquityCents),
       eligible: reason === null,
       reason,
-      callExample: `bank({act:"borrow", amountYuan:${centsToYuan(Math.max(100, maxLoanCents))}, note:"mortgage:${record.parcelId}"})`,
+      callExample: `bank_account(action="borrow", amount_yuan=${centsToYuan(Math.max(100, maxLoanCents))}, note="mortgage:${record.parcelId}")`,
     });
   }
 
@@ -353,7 +353,7 @@ export function buildMortgagePlans(input: {
         sampleParcel === undefined
           ? '当前无可申请公地'
           : `需先取得地块使用权（推荐 ${sampleParcel.parcelId}），且备齐 ≥30% 首付（${centsToYuan(downRequiredCents)} 元）`,
-      callExample: `property({act:"land_grant", parcelId:"${sampleParcel?.parcelId ?? '<parcelId>'}"})`,
+      callExample: `manage_property(action="land_grant", parcel_id="${sampleParcel?.parcelId ?? '<parcelId>'}")`,
     });
   }
 
@@ -681,7 +681,7 @@ export function decideTownBankLoanRepay(input: {
       loanId: targetLoan.loanId,
       amount: payAmount,
       recoveredAt: at,
-      riskPolicy: CREDIT_V2_RISK_POLICY,
+      riskPolicy: CREDIT_RISK_POLICY,
     });
     if (decision.status === 'rejected') {
       return { ok: false, error: 'repay-rejected', message: decision.reason };
@@ -713,7 +713,7 @@ export function decideTownBankLoanRepay(input: {
           borrowerNextBalance: agent.balance - ev.paidAmount,
           bankPreviousBalance: bank.balance,
           bankNextBalance: bank.balance + ev.paidAmount,
-          riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
+          riskPolicyVersion: CREDIT_RISK_POLICY.version,
         },
       }),
     );
@@ -897,6 +897,6 @@ export function townBankBorrowerCreditLimitCents(
   if (bank === undefined) return 0;
   const id = asAgentId(actorId);
   return isTimeWeightedBank(bank)
-    ? resolveCreditLimitV2({ bank, borrowerAgentId: id, policy })
+    ? resolveCreditLimitForBank({ bank, borrowerAgentId: id, policy })
     : resolveCreditLimit({ history: bank.creditHistoryByAgent[id], policy });
 }

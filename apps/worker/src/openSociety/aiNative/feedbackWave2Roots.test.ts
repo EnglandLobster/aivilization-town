@@ -130,7 +130,7 @@ describe('Item 140: lr44 Wave 2 resident feedback root fixes', () => {
     expect(workStart.ok, workStart.error).toBe(true);
     expect(runtime.state.world.residentLabor?.process.activeByActor[owner]).toBeDefined();
 
-    // `live({ act: "stop" })` must end the active labor session instead of returning `other-activity`.
+    // `work_shift(action="stop")` must end the active labor session instead of returning `other-activity`.
     const stopRes = invokeAi(runtime, owner, 'ai.live', { act: 'stop' });
     expect(stopRes.ok).toBe(true);
     expect(runtime.state.world.residentLabor?.process.activeByActor[owner]).toBeUndefined();

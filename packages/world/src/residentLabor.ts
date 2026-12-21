@@ -808,16 +808,19 @@ export function progressResidentLaborEvents(
 
 /** The hours of practice the town has recorded for a resident in a trade (0 without any). */
 export function practiceHoursOf(
-  w: WorldProjection,
-  residentId: string,
-  industryTag: string,
+  _w: WorldProjection,
+  _residentId: string,
+  _industryTag: string,
 ): number {
+  void _w;
+  void _residentId;
+  void _industryTag;
   return 0;
 }
 
 /**
  * work-proficiency-v1: the step a resident is at in a trade, from the hours of practice the town
- * has recorded for them in it (skill-tiers-v2). Undefined without the terms or a trade.
+ * has recorded for them in it. Undefined without the terms or a trade.
  */
 export function proficiencyOf(
   w: WorldProjection,
@@ -830,10 +833,7 @@ export function proficiencyOf(
 }
 
 /**
- * work-proficiency-v1: the hours each labor commit of a command worked, recorded after the
- * command's events as practice in the firm's trade (the practice-hours fact,
- * `SkillTierPracticeV2Recorded`, without tiers, exams or apprenticeships). Unchanged without the
- * terms. One place for every path labor settles on (a stop, a time advance, a departure).
+ * work-proficiency-v1: no-op pass-through (skill-tiers-v2 practice event emission removed).
  */
 export function withWorkPractice(
   _input: {
@@ -843,6 +843,5 @@ export function withWorkPractice(
   },
   events: readonly WorldEvent[],
 ): WorldEvent[] {
-  // skill-tiers-v2 was removed in item 157 slice B; do not emit an unhandled SkillTierPracticeV2Recorded event.
   return [...events];
 }

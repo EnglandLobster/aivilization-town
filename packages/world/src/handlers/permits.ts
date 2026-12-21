@@ -36,8 +36,7 @@ import {
 } from '@aivilization/premises';
 import {
   type ExternalTradePolicy,
-  type ExternalTradePolicyV2,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
 } from '@aivilization/economy';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -465,7 +464,7 @@ export type TurnkeyConstructionResult =
  * Victoria-3 turnkey construction start: validates parcel right, flexible area (`minFloorAreaSqm`
  * default 40㎡, compatible with legacy 100㎡ defaults) and development permit, deducts materials
  * already held by `materialsOwnerId`, plans atomic procurement (local active counters first, then
- * outside port), and emits `ResidentCommerceCommitted` + `PortTradeSettledV3` /
+ * outside port), and emits `ResidentCommerceCommitted` + `PortTradeSettled` /
  * `ExternalTradeExecuted` + `ConstructionStarted` (with optional `turnkey` summary).
  *
  * Refuses atomically with zero events if supply is short, budget is exceeded, or cash is short.
@@ -492,10 +491,10 @@ export function handleTurnkeyConstructionStart(input: {
   readonly maxBudgetCents: number;
   /** Prefer local active non-insider counters before falling back to outside port (default true). */
   readonly preferLocal?: boolean;
-  readonly portTerms?: OutsidePortV3Terms;
+  readonly portTerms?: OutsidePortTerms;
   readonly portSeed?: string;
   readonly portUsage?: PortDepthUsage;
-  readonly externalTradePolicy?: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly externalTradePolicy?: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly memberCollectives?: readonly string[];
   readonly laborTier: string;
@@ -719,6 +718,7 @@ export function handleTurnkeyConstructionStart(input: {
           detail: { allocation, remaining: portResult.remaining },
         };
       }
+      // eslint-disable-next-line no-restricted-syntax -- port event envelope conforms to WorldEvent union.
       const event = portResult.event as unknown as WorldEvent;
       working = applyWorldEvent(working, event);
       events.push(event);
@@ -806,6 +806,7 @@ export function handleTurnkeyConstructionStart(input: {
     ...(baseFact.payload as ConstructionStartedPayload),
     turnkey,
   };
+  // eslint-disable-next-line no-restricted-syntax -- validated ConstructionStarted envelope boundary.
   const constructionEvent = createEventEnvelope({
     id: `${input.requestId}:construction-start`,
     simulationId: input.simulationId,

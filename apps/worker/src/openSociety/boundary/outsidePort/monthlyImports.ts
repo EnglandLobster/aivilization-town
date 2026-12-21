@@ -1,6 +1,6 @@
 /**
  * The monthly-by-commodity import table (Track D, RFC §3 ⑧). It is a pure fold over committed
- * `PortTradeSettledV3` events: imports add quantity and amount for the month the trade happened
+ * `PortTradeSettled` events: imports add quantity and amount for the month the trade happened
  * in, exports are ignored. The query is gated by the feature policy: a town without
  * `outside-port-v3` gets a stable refusal instead of a silently empty table, so an old town's
  * catalog and Skill pages are unchanged.
@@ -69,7 +69,7 @@ export function initialMonthlyImports(
  */
 export function applyPortTradeToMonthlyImports(
   table: MonthlyImportTable,
-  event: W1EventOf<'PortTradeSettledV3'>,
+  event: W1EventOf<'PortTradeSettled'>,
 ): MonthlyImportTable {
   const payload = event.payload;
   if (payload.direction !== 'import' || payload.quantity <= 0 || payload.total < 0) return table;
@@ -126,7 +126,7 @@ export function monthlyImportPeriod(
  */
 export function queryMonthlyImports(input: {
   readonly policy: OutsidePortV3Policy | undefined;
-  readonly events: Iterable<W1EventOf<'PortTradeSettledV3'>>;
+  readonly events: Iterable<W1EventOf<'PortTradeSettled'>>;
   readonly periodIndex: number;
 }): MonthlyImportPeriod {
   if (input.policy === undefined) throw new Error('outside-port-v3-disabled');

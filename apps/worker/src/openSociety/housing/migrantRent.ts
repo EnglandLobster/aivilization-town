@@ -18,7 +18,6 @@ import {
 } from '@aivilization/world';
 import { migrantRoomServiceFacts } from './migrantRentOrder';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { enabledIndustryFeaturesOf } from '../manifestFeatures';
 
 const ROOM = 'migrant-room:';
 const HOUR_MS = 3_600_000;
@@ -110,7 +109,7 @@ export function migrantRentPayment(
   const facts: { readonly id: string; readonly type: string; readonly payload: unknown }[] = [
     { id: housedId, type: 'MigrantHoused', payload: plan.payload },
   ];
-  if (enabledIndustryFeaturesOf(manifest).includes('service-orders-v1')) {
+  if (manifest.townDefinition?.industry !== undefined) {
     const paidFrom = room.paidThrough > now ? room.paidThrough : now;
     const orderId = `so:migrant-room:${visitorId}:${o.id}`;
     const serviceFacts = migrantRoomServiceFacts({

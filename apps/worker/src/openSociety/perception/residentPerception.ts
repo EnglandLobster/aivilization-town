@@ -14,7 +14,6 @@ export type { ResidentPerception, PerceptionAttentionItem } from './perceptionTy
 const MAX_ATTENTION_ITEMS = 12;
 const MAX_STAKES_LINES = 8;
 const MAX_UNREAD = 6;
-const MAX_APPOINTMENTS = 5;
 const MAX_HERE_PEOPLE = 12;
 const MAX_HERE_ITEMS = 3;
 const PREVIEW_CHARS = 120;
@@ -356,8 +355,4 @@ export function residentPerceptionContext(
     stakes,
     attention: { items: bounded, total: ordered.length },
   };
-}
-
-function placeNameOf(state: OpenSocietyState, placeId: string): string {
-  return state.world.locations[placeId]?.name ?? placeId;
 }

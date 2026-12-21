@@ -26,7 +26,7 @@ import {
   type CapacityBooking,
   type CapacityLedger,
 } from '@aivilization/premises';
-import type { ProcessRecipeV2 } from '@aivilization/materials';
+import type { ProcessRecipe } from '@aivilization/materials';
 import {
   decideAddEnterpriseProductionLine,
   decideRemoveEnterpriseProductionLine,
@@ -36,7 +36,6 @@ import {
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { industryStateOf, productHoldsBy } from './industryProjection';
 import { serviceStateOf } from './serviceProjection';
-import { activeLicenseFor } from './handlers/composite';
 import { allocateRequirementsFromInventory } from './useSpace';
 import {
   FACTORY_BATCH_VERSION,
@@ -103,15 +102,9 @@ export function mayUseProductDefinition(input: {
   readonly definitionId: string;
   readonly at: number;
 }): boolean {
-  if (
+  return (
     productHoldsBy(input.projection, input.enterpriseId, input.definitionId) ||
     productHoldsBy(input.projection, input.actorId, input.definitionId)
-  )
-    return true;
-  return (
-    activeLicenseFor(input.projection, input.enterpriseId, input.definitionId, input.at) !==
-      undefined ||
-    activeLicenseFor(input.projection, input.actorId, input.definitionId, input.at) !== undefined
   );
 }
 
@@ -141,10 +134,7 @@ export type FactoryLinePlanResult =
     }
   | { readonly status: 'rejected'; readonly reason: string };
 
-function processRecipeOf(
-  projection: WorldProjection,
-  recipeId: string,
-): ProcessRecipeV2 | undefined {
+function processRecipeOf(projection: WorldProjection, recipeId: string): ProcessRecipe | undefined {
   return projection.materials?.processV2?.policy.recipes.recipes.find(
     (recipe) => recipe.id === recipeId,
   );
@@ -330,7 +320,7 @@ export type ResolvedFactoryLine =
       readonly kind: 'recipe';
       readonly lineId: string;
       readonly recipeId: string;
-      readonly recipe: ProcessRecipeV2;
+      readonly recipe: ProcessRecipe;
       readonly sitePlaceId: string;
       readonly facilityKind: string;
       readonly active: boolean;
@@ -616,7 +606,7 @@ function toolFactsFor(input: {
   return facts;
 }
 
-function definitionRecipeRequirements(recipe: ProcessRecipeV2) {
+function definitionRecipeRequirements(recipe: ProcessRecipe) {
   if (
     recipe.inputRequirements !== undefined &&
     recipe.inputRequirements.length === Object.keys(recipe.inputs).length

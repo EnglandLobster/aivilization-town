@@ -12,7 +12,6 @@
  *    defaulted loan blocking, foreclosure collateral transfer with zero money minting.
  * 5. Locked 16-tool schema & system prompt SHA-256 hashes.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,11 +36,6 @@ import {
   MORTGAGE_RATE_MULTIPLIER,
   MORTGAGE_TERM_MULTIPLIER,
 } from './mortgage';
-
-const sha256 = (value: unknown): string =>
-  createHash('sha256')
-    .update(typeof value === 'string' ? value : JSON.stringify(value))
-    .digest('hex');
 
 const tempDirs: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];

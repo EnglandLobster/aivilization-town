@@ -955,20 +955,3 @@ function accepted(event: CreditEvent): CreditDecisionResult {
 function rejected(reason: string): CreditDecisionResult {
   return { status: 'rejected', reason };
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
-// -----------------------------------------------------------------------------
-export const CREDIT_V2_RISK_POLICY = CREDIT_RISK_POLICY;
-export type CreditV2RiskPolicy = CreditRiskPolicy;
-export const assertCreditV2RiskPolicy = assertCreditRiskPolicy;
-export type CreditV2OnlyDomainEvent = CreditExtendedDomainEvent;
-export type CreditV2DomainEvent = CreditEvent;
-export type CreditV2Decision = CreditDecisionResult;
-export const resolveCreditLimitV2 = resolveCreditLimitForBank;
-export const decideDepositV2 = decideTimedDeposit;
-export const decideWithdrawV2 = decideTimedWithdraw;
-export const decideIssueLoanV2 = decideIssueLoanChecked;
-export const decideLiquidateDeceasedCustomerV2 = decideLiquidateCustomer;
-export const evaluateDailyCreditAccrualV2 = evaluateDailyCreditAccrualTimed;
-export const applyCreditV2DomainEvent = applyCreditEvent;

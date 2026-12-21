@@ -5,13 +5,13 @@
  *      zero OFF-branch switches, water-works `supply-water`, zero `[hxxxxxx]` handles, zero
  *      legacy CLI/handle guidance, and zero truncation across all 15 `ai.query` topics.
  *   2. Lifecycle prefix hash stability across repeated wakes and simulated time advancement.
- *   3. Circuit A end-to-end: private owner `ai.business({ act: 'set_policy' })` + state-owned
+ *   3. Circuit A end-to-end: private owner `ai.set_shop_policy()` + state-owned
  *      water/power default policies run together through 6h cadences with exact conservation &
  *      identical replay.
- *   4. Circuit B end-to-end: 60㎡ Victoria-3 turnkey construction (`ai.property({ act: 'build' })`)
+ *   4. Circuit B end-to-end: 60㎡ Victoria-3 turnkey construction (`ai.manage_property( action= 'build' )`)
  *      with real local counter purchase + outside port fill + `build_complete` + ledger
  *      conservation.
- *   5. Multi-town `civilization2024G2V2` smoke: `ai.query({ topic: 'market' })` + intertown trade
+ *   5. Multi-town `civilization2024G2V2` smoke: `ai.query_table( topic= 'market' )` + intertown trade
  *      and migration enum routing with zero dead ends.
  */
 import { createHash } from 'node:crypto';
@@ -30,7 +30,6 @@ import {
 } from '@aivilization/world';
 import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { enabledG2FeaturesOf } from '../manifestFeatures';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import {
@@ -66,25 +65,14 @@ const adultActor = (runtime: OpenSocietyRuntime): string =>
     .sort()
     .find((id) => legalCapacityOf(runtime.state, id) === 'full')!;
 
-const OFF_BRANCH_SWITCHES = [
-  'renqing-customs-v1',
-  'gathering-v1',
-  'bundles-v1',
-  'constitution-grammar-v1',
-  'public-debt-v1',
-  'patents-v1',
-  'resident-spontaneous-recall',
-] as const;
-
 describe('AI-Native Wave 3 end-to-end cutover', () => {
   test('default county-g2 (150) boots with ai-native + experience-graph, zero handles, zero truncation', () => {
     const { runtime, manifest } = freshDefaultCountyG2(150);
 
     // 1. Default manifest flags.
-    expect(enabledG2FeaturesOf(manifest)).toContain('resident-experience-graph');
-    for (const sw of OFF_BRANCH_SWITCHES) {
-      expect(enabledG2FeaturesOf(manifest)).not.toContain(sw);
-    }
+    expect(manifest.townDefinition?.gen2?.experienceGraph).toBeDefined();
+    expect(manifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
+    expect(manifest.townDefinition?.w3?.permits).toBeDefined();
 
     // 2. Water-works mounts supply-water recipe and default operatingPolicy.
     const waterWorks = runtime.state.world.enterprises['water-works'];
@@ -334,10 +322,8 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const root = mkdtempSync(join(tmpdir(), 'ainative-civ-e2e-'));
     roots.push(root);
     const manifest = createTownManifest({ definition: firstDef });
-    expect(enabledG2FeaturesOf(manifest)).toContain('resident-experience-graph');
-    for (const sw of OFF_BRANCH_SWITCHES) {
-      expect(enabledG2FeaturesOf(manifest)).not.toContain(sw);
-    }
+    expect(manifest.townDefinition?.gen2?.experienceGraph).toBeDefined();
+    expect(manifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
 
     const runtime = new OpenSocietyRuntime(root, manifest);
     runtimes.push(runtime);

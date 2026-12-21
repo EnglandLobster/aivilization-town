@@ -13,6 +13,7 @@ import type { OpenSocietyManifest } from '../../types';
 import { createTownManifest, townV2LifeFeatures } from '../../runProfile';
 import { AtlasAddresses, atlasMoment, journeyOf } from './atlas';
 import { createTownObserver } from './service';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const clean: (() => void)[] = [];
@@ -25,6 +26,7 @@ function foundedTown() {
   const root = mkdtempSync(join(tmpdir(), 'observer-live-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 3,
     seed: 'observer-live-v1',
     continuity: true,
@@ -83,6 +85,7 @@ function foundedTown() {
     return result;
   };
   call(a, 'nearby.speak', { recipientIds: [b], content: '我先去市场，回来再聊。' });
+  call(b, 'world.move', { targetLocationId: 'county-market' });
   call(b, 'messages.send', { recipientId: a, content: '晚上一起吃饭？' });
   call(a, 'messages.send', { recipientId: b, content: '好，看完医生就过去。' });
   runtime.advanceTime(5 * 60_000, 'tick-1');
@@ -163,6 +166,7 @@ describe('read-only observation of a committed town', () => {
     const root = mkdtempSync(join(tmpdir(), 'observer-same-time-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
     const base = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
       count: 2,
       seed: 'observer-same-time-v1',
       continuity: true,

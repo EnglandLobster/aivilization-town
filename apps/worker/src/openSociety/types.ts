@@ -5,7 +5,6 @@ import type { TownStatsBulletin } from '@aivilization/observability';
 import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
 import type { AgreementEventHistoryState } from './agreementEventHistory';
 import type {
-  AffordanceTerms,
   ChildhoodTerms,
   EbikeTerms,
   HabitTerms,
@@ -21,7 +20,6 @@ import type {
   CanonicalMemoryContinuation,
   CanonicalMemoryEntry,
 } from '../canonicalMemoryContinuation';
-import type { CanonicalPolicyContinuation } from '../canonicalPolicyContinuation';
 import type { ResourceControlPolicy } from '@aivilization/authority';
 import type { SocietyEffectOrder } from './effectOrder';
 import type { InterruptClock } from './interrupts/interruptTypes';
@@ -107,7 +105,6 @@ export type OpenSocietyManifest = {
   readonly canonicalRequestHistory?: CanonicalRequestHistory;
   readonly canonicalCognitiveDocuments?: CanonicalCognitiveDocuments;
   readonly canonicalMemoryContinuation?: CanonicalMemoryContinuation;
-  readonly canonicalPolicyContinuation?: CanonicalPolicyContinuation;
   readonly groupControlPolicy?: GroupControlPolicy;
   readonly resourceControlPolicy?: ResourceControlPolicy;
   readonly programConditionsPolicy?: ProgramConditionsPolicy;
@@ -320,8 +317,6 @@ export type OpenSocietyState = {
   readonly activity?: ActivityState;
   /** ledger-v2 (gen2): generic read-side fold of committed money and goods movements. */
   readonly ledger?: LedgerState;
-  /** affordance-menu-v1 (gen2): the menu terms; present exactly when the town founded with it. */
-  readonly affordanceMenu?: AffordanceTerms;
   /**
    * interrupt-filter-v1: each resident's own edited sleep exception list. Absent for a resident
    * who has not edited theirs (the town's seeded list applies).

@@ -1291,6 +1291,7 @@ export function planMarketStallOpen(input: {
     feeCents,
     ...(transaction === undefined ? {} : { transaction }),
   };
+  // eslint-disable-next-line no-restricted-syntax -- validated MarketStallOpened envelope boundary.
   const event = createEventEnvelope({
     id: `${input.requestId}:market-stall`,
     simulationId: input.simulationId,

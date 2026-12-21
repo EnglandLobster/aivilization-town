@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect } from 'vitest';
 import { createOpenSocietyManifest, serializableWorldPolicy } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
+import { SMALL_COUNTY_TEST_DEFINITION } from './smallTownDefinition';
 export const premisesCleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of premisesCleanup.reverse()) f();
@@ -29,6 +30,7 @@ export function openPremisesFixture(
   const root = mkdtempSync(join(tmpdir(), 'resident-premises-'));
   premisesCleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
       count: 4,
       continuity: true,
       ...(options.elapsedRest ? { elapsedRest: true } : {}),

@@ -556,7 +556,7 @@ export async function runVerifyLoops(
       count: 40,
       ...(options.seed === undefined ? {} : { seed: `${options.seed}:${loop.id}` }),
     });
-    const runtime = new OpenSocietyRuntime(root, manifest, undefined, { toolSet: 'ai-native' });
+    const runtime = new OpenSocietyRuntime(root, manifest);
     let moneyDeltaCents = 0;
     let steps = 0;
     try {

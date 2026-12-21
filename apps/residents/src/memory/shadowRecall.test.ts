@@ -32,6 +32,7 @@ import {
   type MemoryShadowProjection,
 } from './shadowRecall';
 import { projectWorkingMemory, type Episode } from './workingMemory';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const clean: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -41,7 +42,10 @@ afterEach(async () => {
 async function shadowTown() {
   const root = mkdtempSync(join(tmpdir(), 'memarch-shadow-server-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const manifest = createOpenSocietyManifest({ count: 3 });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 3,
+  });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());
   const ids = manifest.residents.map((resident) => resident.id);

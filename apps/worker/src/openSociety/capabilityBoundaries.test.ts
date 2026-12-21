@@ -11,6 +11,7 @@ import {
 import { OpenSocietyRuntime } from './runtime';
 import { createOpenSocietyManifest } from './manifest';
 import * as recordTools from './sharedRecordTools';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -24,7 +25,11 @@ function runtime(kernel = true) {
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const r = new OpenSocietyRuntime(
     root,
-    createOpenSocietyManifest({ count: 2, societyKernel: kernel }),
+    createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 2,
+      societyKernel: kernel,
+    }),
   );
   cleanups.push(() => r.close());
   let ordinal = 0;

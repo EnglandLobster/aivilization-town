@@ -628,7 +628,6 @@ export type ChildhoodTerms = {
 export type Gen2Terms = {
   readonly version: typeof GEN2_TERMS_VERSION;
   readonly agreements?: AgreementTerms;
-  readonly affordances?: AffordanceTerms;
   readonly habits?: HabitTerms;
   readonly units?: HumanUnitsTerms;
   readonly overhearing?: OverhearingTerms;
@@ -708,7 +707,6 @@ export type Gen2Terms = {
 export const GEN2_TERM_CLAUSES = [
   'version',
   'agreements',
-  'affordances',
   'habits',
   'units',
   'overhearing',
@@ -872,12 +870,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       if (ids.has(template.id)) throw new Error(`agreements:duplicate-template:${template.id}`);
       ids.add(template.id);
     }
-  }
-  const f = terms.affordances;
-  if (f !== undefined) {
-    if (f.version !== 'affordance-menu-v1') throw new Error('affordances:version');
-    if (!positiveInteger(f.maxItems) || f.maxItems < 3 || f.maxItems > 12)
-      throw new Error('affordances:max-items');
   }
   const h = terms.habits;
   if (h !== undefined) {
@@ -1155,8 +1147,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.onlineTrade !== undefined) assertOnlineTradeTerms(terms.onlineTrade);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
-  if (terms.affordances !== undefined && terms.units === undefined)
-    throw new Error('affordances:needs-units');
 }
 
 function assertPassersBy(terms: PassersByTerms): void {

@@ -72,7 +72,6 @@ import {
 } from './stateOwned';
 import { busRideSeconds, countyG2RoadNetworkSpatial, withStreetRentDefaults } from './map';
 import { applyG2OpeningTierCash, g2HomeCapacity, withG2OpeningTune } from './opening';
-import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 import { withG2ValueLevel, withG2ValueLevelOpening } from './valueLevel';
 import { withG2Transfers } from './transfers';
 import { withG2TimberOpening } from './timber';
@@ -558,7 +557,32 @@ function withVariant(definition: TownDefinition, variant: CountyG2Variant): Town
   if (variant === 'traits') {
     const population = definition.founding.population;
     if (population.kind !== 'explicit') return definition;
-    const tables = V0_RESIDENT_POPULATION.background.traits;
+    const tables = [
+      [
+        '喜欢安静地阅读',
+        '喜欢做饭与分享食物',
+        '对手工和修理有兴趣',
+        '爱逛街看新鲜事',
+        '偏爱运动与户外活动',
+        '喜欢音乐和创作',
+        '喜欢研究生意与价格',
+        '珍惜独处时间',
+      ],
+      [
+        '遇到新事通常先观望',
+        '有时会先尝试再考虑',
+        '花钱时倾向谨慎',
+        '愿为自己喜欢的体验多花一点',
+        '比较在意自己的边界',
+        '在意别人如何看待自己',
+      ],
+      [
+        '不急于扩大交际圈',
+        '有时愿意主动认识人',
+        '更喜欢少数熟人的往来',
+        '是否交往取决于当时的心情和经历',
+      ],
+    ] as const;
     const residents = population.residents.map((resident, index) =>
       resident.background === 'dependent'
         ? resident

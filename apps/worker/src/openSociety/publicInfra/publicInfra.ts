@@ -2,7 +2,7 @@
  * Public Infrastructure Expansion orchestration (`public-infra-v1`).
  *
  * Bridges read-side views (`infrastructureProjects` for `query(gov)` & `query(utilities)`) and
- * write-side execution (`gov({ act: "public_spend", target: "infra:<id>", amountYuan })`).
+ * write-side execution (`civic_governance(action="public_spend", bill_or_target_id="infra:<id>", amount_yuan)`).
  * Reuses `planMarketProcurement` from `@aivilization/world` directly so public capital spending
  * buys real local construction materials/services first and only imports shortfalls via the port.
  */
@@ -234,7 +234,7 @@ export function buildInfrastructureProjectsView(
       estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
       procurementReady: quote.ok && tier < spec.maxTier,
       totalInvestedYuan: toYuan(infraState?.targets[targetId]?.totalInvestedCents ?? 0),
-      investCommand: `gov({act:"public_spend", target:"${commandTarget}", amountYuan:${estimatedCostYuan ?? 5000}})`,
+      investCommand: `civic_governance(action="public_spend", bill_or_target_id="${commandTarget}", amount_yuan=${estimatedCostYuan ?? 5000})`,
     };
   });
 }

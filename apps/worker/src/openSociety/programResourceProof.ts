@@ -8,7 +8,6 @@ import {
   RESOURCE_CONTROL_POLICY,
   effectiveController,
   type ControlledResource,
-  type LegacyControlledResource,
   type ResourceControl,
 } from '@aivilization/authority';
 import { tradeFactsEqual } from '@aivilization/commerce';
@@ -25,7 +24,7 @@ function expectedControl(
 ): ResourceControl {
   if (before.control?.policyVersion === 'resource-principals-v2')
     throw Error('program-principal-control-not-supported');
-  const legacy: LegacyControlledResource = {
+  const legacy = {
     ownerId: before.ownerId,
     ...(before.control ? { control: before.control } : {}),
   };
@@ -45,11 +44,12 @@ function expectedControl(
     at: authority.at,
     changedBy: authority.principalId,
   };
+  const residentController = { kind: subject.kind, id: subject.id } as const;
   if (c.type === 'accept') return { ...base, controller: legacy.control!.offer!.target };
-  if (c.type === 'cancel') return { ...base, controller };
+  if (c.type === 'cancel') return { ...base, controller: residentController };
   return {
     ...base,
-    controller,
+    controller: residentController,
     offer: {
       target: c.target,
       expiresAt: c.expiresAt,

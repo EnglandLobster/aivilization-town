@@ -377,7 +377,6 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
       'work',
       'produce',
       'give',
-      'build_housing',
     ],
     'economic-institutions': [
       'claim_wage',
@@ -407,7 +406,7 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
       'import',
       'apply_exam',
     ],
-    housing: ['upgrade_home', 'choose_residence', 'build_housing'],
+    housing: ['upgrade_home', 'choose_residence'],
     exchange: ['give'],
   };
   // town-courts-v1 and town-archive-v1 add no rule of their own, so the rulebook (and every town

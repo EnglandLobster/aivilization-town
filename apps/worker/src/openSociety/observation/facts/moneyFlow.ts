@@ -22,10 +22,10 @@ import type {
   SocietyMoneyFlowMatrix,
   SocietySectorBalance,
 } from '@aivilization/observability';
-import { bopV4CategoryOf } from '@aivilization/economy';
+import { bopFinancialCategoryOf } from '@aivilization/economy';
 import {
   OBSERVATION_FLOW_SECTORS,
-  type ObservationFinancialFlowSubjectV6,
+  type ObservationFinancialFlowSubject,
 } from '@aivilization/observability';
 
 /** One money movement as the ACL extracted it, in the observer's sector vocabulary. */
@@ -260,7 +260,7 @@ export function compositionOf(payload: {
  * this is a read-model reclassification over them, and every amount still appears exactly once in
  * the five-sector map.
  */
-export type FinancialAccountSubject = ObservationFinancialFlowSubjectV6;
+export type FinancialAccountSubject = ObservationFinancialFlowSubject;
 export type FinancialAccountLine = {
   readonly inflow: number;
   readonly outflow: number;
@@ -276,7 +276,7 @@ export type FinancialAccountV6 = {
 /**
  * The financial subject one boundary flow belongs to, from its recorded reason and account. W4.F:
  * a flow that records its outside account is classified by block Ⅰ's BoP v4 rule
- * (`bopV4CategoryOf`, the one classification of the write side); a flow without an account falls
+ * (`bopFinancialCategoryOf`, the one classification of the write side); a flow without an account falls
  * back to its recorded reason.
  */
 export function financialSubjectOf(flow: {
@@ -284,7 +284,7 @@ export function financialSubjectOf(flow: {
   readonly accountId?: string;
 }): FinancialAccountSubject | undefined {
   if (flow.accountId !== undefined) {
-    const category = bopV4CategoryOf(flow.reason ?? '', flow.accountId);
+    const category = bopFinancialCategoryOf(flow.reason ?? '', flow.accountId);
     if (category !== undefined) return category;
   }
   const text = `${flow.reason ?? ''} ${flow.accountId ?? ''}`;

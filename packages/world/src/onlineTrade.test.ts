@@ -6,7 +6,7 @@ import {
   type OnlineListing,
   type OnlineTradeTerms,
 } from './onlineTrade';
-import type { OutsidePortV3Terms } from '@aivilization/economy';
+import type { OutsidePortTerms } from '@aivilization/economy';
 
 const TERMS: OnlineTradeTerms = {
   version: 'online-trade-v1',
@@ -26,7 +26,7 @@ const TERMS: OnlineTradeTerms = {
   courierOccupationName: '快递员',
 };
 
-const PORT: OutsidePortV3Terms = {
+const PORT: OutsidePortTerms = {
   version: 'outside-port-v3',
   currency: 'CNY',
   portDistanceKm: 35,

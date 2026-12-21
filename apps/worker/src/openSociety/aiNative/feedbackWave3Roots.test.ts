@@ -74,7 +74,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
       expect(awayRes.ok).toBe(false);
       expect(awayRes.error).not.toContain('unknown-recipe');
       expect(awayRes.error).toContain('actual-initial-workplace-required');
-      expect(awayRes.next).toContain('go({to:"county-supermarket"})');
+      expect(awayRes.next).toContain('go_to(destination="county-supermarket")');
     }
 
     // At the supermarket: employee starts retail labor with any workplace/self/firm reference.
@@ -101,8 +101,8 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }) as AiToolErr;
     expect(ownerRes.ok).toBe(false);
     expect(ownerRes.error).toContain('owner-work-makes-a-recipe');
-    expect(ownerRes.next).toContain('business({act:"set_policy"');
-    expect(ownerRes.next).toContain('受雇店员仍可到店直接调用 live({act:"work"})');
+    expect(ownerRes.next).toContain('set_shop_policy(');
+    expect(ownerRes.next).toContain('受雇店员仍可到店直接调用 work_shift(action="start")');
   });
 
   test('Task A (#126): public-post worker mid-transit after go() gets in-transit-to before not-at-public-workplace', () => {
@@ -183,7 +183,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     expect(medRes.ok, JSON.stringify(medRes)).toBe(true);
     expect(runtime.state.world.agents[patient.agentId]!.physiology.health).toBe(82);
     expect(medRes.effects?.join('\n') ?? '').toContain('健康 72 → 82');
-    expect(medRes.effects?.join('\n') ?? '').toContain('live({act:"doctor"})');
+    expect(medRes.effects?.join('\n') ?? '').toContain('health_or_study(action="doctor")');
 
     // Clinic on-call duty admits the patient and conserves money supply.
     const moneyBefore = runtime.state.world.moneySupply;
@@ -233,7 +233,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }) as AiToolErr;
     expect(wrongRes.ok).toBe(false);
     expect(wrongRes.message).toContain('primary-school');
-    expect(wrongRes.next).toContain('go({to:');
+    expect(wrongRes.next).toContain('go_to(destination=');
     expect((wrongRes.candidates ?? []).length).toBeGreaterThan(0);
     expect((wrongRes.candidates ?? []).map((c) => c.id)).toContain('county-school');
 
@@ -308,7 +308,7 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     expect(startRes.ok).toBe(false);
     expect(startRes.error).not.toContain('service:unknown-order');
     expect(startRes.error).toBe('agreement-deed-requires-creditor-confirm');
-    expect(startRes.next).toContain(`respond({ref:"${deedOb.id}", answer:"confirm"})`);
+    expect(startRes.next).toContain(`respond_agreement(ref_id="${deedOb.id}", answer="confirm")`);
 
     // Unattached worker calling live(work, target=A*.1) gets deed guidance instead of current-public-employment-required.
     const liveDeedRes = invokeAi(runtime, worker.agentId, 'ai.live', {
@@ -317,7 +317,9 @@ describe('Item 142: lr44 wave 3 pure-local Qwen4 feedback roots', () => {
     }) as AiToolErr;
     expect(liveDeedRes.ok).toBe(false);
     expect(liveDeedRes.error).toBe('agreement-deed-not-formal-employment');
-    expect(liveDeedRes.next).toContain(`respond({ref:"${deedOb.id}", answer:"confirm"})`);
+    expect(liveDeedRes.next).toContain(
+      `respond_agreement(ref_id="${deedOb.id}", answer="confirm")`,
+    );
 
     // Creditor calling respond(ref=deedOb.id, answer="complete") cleanly routes to obligations.release confirm.
     const moneyBefore = runtime.state.world.moneySupply;

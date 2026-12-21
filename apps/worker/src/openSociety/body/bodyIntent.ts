@@ -17,13 +17,7 @@ import {
 } from './bodyRoute';
 import { hasCityLines } from './cityLines';
 import { personallyControls } from '@aivilization/authority';
-import {
-  bodyInputV2,
-  driftCandidates,
-  examplesFor,
-  normalizeBodyLegs,
-  type BodyInputWorld,
-} from './bodyInput';
+import { driftCandidates, examplesFor, normalizeBodyLegs, type BodyInputWorld } from './bodyInput';
 
 /**
  * Intent validation (`resident-body-v1`). Everything a resident can get wrong is reported at
@@ -591,8 +585,6 @@ export function validateBodyIntent(
   const now = state.world.clock.now;
   const example = bodyIntentExample(now, dayLengthMs);
   const structure: Structure = { missing: [], invalid: [] };
-  // body-input-v2 (RFC W5 §7.3): shape only. Strict towns take the branch below never.
-  const v2 = bodyInputV2(policy);
   if (!Array.isArray(input.legs)) {
     return {
       ok: false,
@@ -603,7 +595,7 @@ export function validateBodyIntent(
   }
   if (input.legs.length < 1 || input.legs.length > policy.maxLegs) {
     // N4: past the bound, the intent splits there: plan the first part now, the rest after it.
-    const split = v2 && input.legs.length > policy.maxLegs ? { splitAt: policy.maxLegs } : {};
+    const split = input.legs.length > policy.maxLegs ? { splitAt: policy.maxLegs } : {};
     return {
       ok: false,
       reason: 'body-intent-invalid',
@@ -618,10 +610,8 @@ export function validateBodyIntent(
     policy.defaultWalkInSoleSettlement === true &&
     town?.soleSettlement === true &&
     state.world.publicTransit === undefined;
-  const shaped = v2
-    ? normalizeBodyLegs(input.legs, policy, bodyInputWorld(state, actorId))
-    : undefined;
-  const legsInput = (shaped?.legs ?? input.legs).map((raw) =>
+  const shaped = normalizeBodyLegs(input.legs, policy, bodyInputWorld(state, actorId));
+  const legsInput = shaped.legs.map((raw) =>
     withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
   );
   const normalized = shaped?.normalized.length ? { normalized: shaped.normalized } : {};
@@ -630,7 +620,7 @@ export function validateBodyIntent(
       structure.invalid.push(`legs[${index}]`);
       return;
     }
-    inspect(raw, index, structure, v2);
+    inspect(raw, index, structure, true);
   });
   if (structure.missing.length || structure.invalid.length)
     return {
@@ -673,7 +663,7 @@ export function validateBodyIntent(
             : rec?.phase === 'returning-to-work'
               ? `你正在回外地「${rec.destinationName}」继续打工的路上${etaText === undefined ? '' : `，预计 ${etaText} 到岗`}；请 wait 等待抵达。`
               : rec?.phase === 'working'
-                ? `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱${etaText === undefined ? '' : `，预计 ${etaText} 返乡`}），不在镇上，不能在镇里走动。想提前回镇可调 live({act:"outwork_return"})（或打开「外地」），或 wait 等打工期满；给他人转钱用普通转账（give）。`
+                ? `你正在外地「${rec.destinationName}」打工（已结 ${rec.settledDays}/${rec.stayDays} 天工钱${etaText === undefined ? '' : `，预计 ${etaText} 返乡`}），不在镇上，不能在镇里走动。想提前回镇可调 outwork_trip(action="return")（或打开「外地」），或 wait 等打工期满；给他人转钱用普通转账（give）。`
                 : '你正在外地打工，不在镇上，不能在镇里走动。打开「外地」可提前回镇，或等合同到期回镇；给他人转钱用普通转账（give）。';
     return {
       ok: false,
@@ -758,16 +748,14 @@ export function validateBodyIntent(
             leg: index,
             to: leg.to,
             missing: true,
-            ...(v2
-              ? {
-                  candidates: nearIds(
-                    leg.to,
-                    Object.keys(state.world.locations).filter(
-                      (id) => walkMsBetween(state.world, plannedLocationId, id) !== undefined,
-                    ),
-                  ),
-                }
-              : {}),
+            ...{
+              candidates: nearIds(
+                leg.to,
+                Object.keys(state.world.locations).filter(
+                  (id) => walkMsBetween(state.world, plannedLocationId, id) !== undefined,
+                ),
+              ),
+            },
           },
         };
       const transit = state.world.publicTransit ?? (hasCityLines(state.world) || undefined);
@@ -891,7 +879,7 @@ export function validateBodyIntent(
         data: {
           leg: index,
           ...terms.facts,
-          ...(v2 ? driftedCandidates(state, actorId, terms.reason, terms.facts) : {}),
+          ...driftedCandidates(state, actorId, terms.reason, terms.facts),
           ...normalized,
         },
       };

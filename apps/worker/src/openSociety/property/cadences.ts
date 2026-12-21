@@ -41,21 +41,18 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { enabledW2bFeaturesOf, enabledW3FeaturesOf } from '../manifestFeatures';
 
 const DAY_MS = 86_400_000;
-const MONTH_MS = 30 * DAY_MS;
 
 const enabled = (manifest: OpenSocietyManifest) => {
-  const w2b = enabledW2bFeaturesOf(manifest);
-  const w3 = enabledW3FeaturesOf(manifest);
+  const w2b = manifest.townDefinition?.w2b;
   return {
-    hazard: w2b.includes('hazard-physics-v1'),
-    mastery: w2b.includes('craft-mastery-v1'),
-    bundles: w2b.includes('bundles-v1'),
-    regeneratingStock: w2b.includes('regenerating-stock-v1'),
-    patents: w3.includes('patents-v1'),
-    franchise: w3.includes('franchise-v1'),
+    hazard: w2b?.hazard !== undefined,
+    mastery: false,
+    bundles: w2b?.commerce?.bundles !== undefined,
+    regeneratingStock: w2b?.regeneratingStock !== undefined && w2b?.naturalStock !== undefined,
+    patents: false,
+    franchise: false,
   };
 };
 

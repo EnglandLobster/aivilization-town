@@ -50,7 +50,6 @@ import type {
   ConstructionCompletedPayload,
   ConstructionStartedPayload,
   FranchiseRoyaltyPaidPayload,
-  PatentRoyaltyPaidPayload,
   W3CompositeRefusedPayload,
   W3CompositeRegisteredPayload,
   W3DevelopmentPermitDecidedPayload,

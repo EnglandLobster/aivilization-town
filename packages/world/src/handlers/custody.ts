@@ -155,8 +155,9 @@ export function sittingHoldersOf(
   projection: WorldProjection,
   act: string,
   at: number,
-  constitutionTerms?: ConstitutionTerms,
+  _constitutionTerms?: ConstitutionTerms,
 ): readonly string[] {
+  void _constitutionTerms;
   const holders = new Set<string>();
   const offices = projection.publicGovernance?.authority.offices;
   for (const office of offices?.offices ?? []) {

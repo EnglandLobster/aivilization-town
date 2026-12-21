@@ -18,12 +18,6 @@ import {
   type WorldSocialMatterState,
 } from '@aivilization/world';
 import { describe, expect, test } from 'vitest';
-import {
-  createAivilizationTownCalendarPolicy,
-  createAivilizationTownConflictPolicy,
-  createAivilizationTownLifecyclePolicy,
-  createAivilizationTownWellbeingPolicy,
-} from './experimentalFeatures';
 import { createWorldDecisionContextFromProjection } from './worldDecisionContext';
 import type { LocalSimulationSocietyDirectory } from './localSimulationSocietyDirectory';
 

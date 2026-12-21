@@ -34,26 +34,19 @@ export function writeOutworkByAgent(
 }
 
 /**
- * Gen2 out-of-town migrant work.
- *
- * `outwork-v1` (old archives, kept for replay): daily net wages accrue on a separate outside
- * ledger (`outsideBalanceCents`), remittances use a dedicated `remit` action with a fee, and the
- * remaining outside balance is brought home on return.
- *
- * `outwork-v2` (new gen2 towns, default): the daily net wage (wage minus outside room and board)
- * is paid straight into the resident's own account (`external` -> `agent`), the outbound and
+ * Gen2 out-of-town migrant work (`outwork-v2`): the daily net wage (wage minus outside room and
+ * board) is paid straight into the resident's own account (`external` -> `agent`), the outbound and
  * return fares are ordinary external transport payments from the resident's account, and sending
  * money home is just the normal payment transfer. There is no outside pocket, no dedicated
  * remittance action, no remittance fee and no brought-home balance.
  *
  * Domestic `moneySupply` changes only on explicit external boundary crossings, each through a
- * balanced `AccountingTransaction`: fares (`agent` -> `external`), daily net wages (`external` ->
- * `agent`), and in v1 only remittances and brought-home savings.
+ * balanced `AccountingTransaction`: fares (`agent` -> `external`) and daily net wages (`external`
+ * -> `agent`).
  */
-export const OUTWORK_V1_VERSION = 'outwork-v1' as const;
 export const OUTWORK_VERSION = 'outwork-v2' as const;
-export const OUTWORK_VERSIONS = [OUTWORK_V1_VERSION, OUTWORK_VERSION] as const;
-export type OutworkVersion = (typeof OUTWORK_VERSIONS)[number];
+export const OUTWORK_VERSIONS = [OUTWORK_VERSION] as const;
+export type OutworkVersion = typeof OUTWORK_VERSION;
 
 const DAY_MS = 86_400_000;
 
@@ -127,11 +120,6 @@ export type OutworkRecord = {
   readonly outsideBalanceCents?: number;
   readonly totalRemittedCents?: number;
 };
-
-/** True when a record was written by `outwork-v2` (old archived records are v1). */
-export function isOutworkV2Record(record: OutworkRecord): boolean {
-  return record.version === OUTWORK_VERSION;
-}
 
 export type AgentOutworkPayload =
   | {
@@ -263,8 +251,8 @@ export function assertOutworkTerms(
   locationIds?: ReadonlySet<string>,
 ): OutworkTerms {
   const version: string = terms.version;
-  if (version !== OUTWORK_V1_VERSION && version !== OUTWORK_VERSION)
-    throw new Error(`outwork terms version must be ${OUTWORK_V1_VERSION} or ${OUTWORK_VERSION}`);
+  if (version !== OUTWORK_VERSION)
+    throw new Error(`outwork terms version must be ${OUTWORK_VERSION}`);
   if (typeof terms.gatewayLocationId !== 'string' || terms.gatewayLocationId.trim() === '')
     throw new Error('outwork.gatewayLocationId must be a non-empty string');
   if (locationIds !== undefined && !locationIds.has(terms.gatewayLocationId))
@@ -304,10 +292,7 @@ export function assertOutworkTerms(
       throw new Error(`outwork destination ${dest.id} minStayDays must be >= 1`);
     if (!isInt(dest.maxStayDays) || dest.maxStayDays < dest.minStayDays)
       throw new Error(`outwork destination ${dest.id} maxStayDays must be >= minStayDays`);
-    if (version === OUTWORK_V1_VERSION) {
-      if (!isCents(dest.remitFeeCents) || dest.remitFeeCents < 0)
-        throw new Error(`outwork destination ${dest.id} remitFeeCents must be non-negative cents`);
-    } else if (dest.remitFeeCents !== undefined) {
+    if (dest.remitFeeCents !== undefined) {
       throw new Error(`outwork-v2 destination ${dest.id} must not carry remitFeeCents`);
     }
   }
@@ -414,18 +399,12 @@ export function outworkNextMilestone(
   }
   if (rec.phase === 'homeward') {
     const fallbackAt = finiteOr(rec.homeLeaveStartedAt, baseDepartedAt) + travelMs;
-    if (isOutworkV2Record(rec)) {
-      return { at: finiteOr(rec.arrivesHomeAt, fallbackAt), kind: 'arrive-home' };
-    }
-    return { at: fallbackAt, kind: 'returned' };
+    return { at: finiteOr(rec.arrivesHomeAt, fallbackAt), kind: 'arrive-home' };
   }
   if (rec.phase === 'returning-to-work') {
     const fallbackAt =
       finiteOr(rec.returnToWorkStartedAt, finiteOr(rec.arrivesHomeAt, baseDepartedAt)) + travelMs;
-    if (isOutworkV2Record(rec)) {
-      return { at: finiteOr(rec.returnsToWorkAt, fallbackAt), kind: 'returned-to-work' };
-    }
-    return { at: fallbackAt, kind: 'returned' };
+    return { at: finiteOr(rec.returnsToWorkAt, fallbackAt), kind: 'returned-to-work' };
   }
   return undefined;
 }
@@ -903,73 +882,23 @@ export function applyOutworkEvent(
       });
     }
     case 'ResidentOutworkWageSettled': {
-      const {
-        agentId,
-        dayNumber,
-        wageCents,
-        livingCostCents,
-        netCents,
-        outsideBalanceCents,
-        transaction,
-      } = event.payload;
+      const { agentId, dayNumber, wageCents, livingCostCents, netCents, transaction } =
+        event.payload;
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
       if (existing === undefined) return projection;
-      if (isOutworkV2Record(existing)) {
-        const agent = projection.agents[agentId];
-        if (agent === undefined) return projection;
-        const moneySupplyDelta =
-          transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
-        return writeOutworkByAgent(
-          {
-            ...projection,
-            agents: {
-              ...projection.agents,
-              [agentId]: {
-                ...agent,
-                balance: agent.balance + netCents,
-              },
-            },
-            moneySupply: projection.moneySupply + moneySupplyDelta,
-          },
-          {
-            ...outwork,
-            [agentId]: {
-              ...existing,
-              settledDays: dayNumber,
-              totalEarnedCents: existing.totalEarnedCents + wageCents,
-              totalLivingCostCents: existing.totalLivingCostCents + livingCostCents,
-            },
-          },
-        );
-      }
-      return writeOutworkByAgent(projection, {
-        ...outwork,
-        [agentId]: {
-          ...existing,
-          settledDays: dayNumber,
-          outsideBalanceCents: outsideBalanceCents ?? existing.outsideBalanceCents ?? 0,
-          totalEarnedCents: existing.totalEarnedCents + wageCents,
-          totalLivingCostCents: existing.totalLivingCostCents + livingCostCents,
-        },
-      });
-    }
-    case 'ResidentOutworkRemitted': {
-      const { agentId, recipientId, amountCents, outsideBalanceCents, transaction } = event.payload;
-      const outwork = readOutworkByAgent(projection);
-      const existing = outwork?.[agentId];
-      const recipient = projection.agents[recipientId];
-      if (existing === undefined || recipient === undefined) return projection;
-      if (isOutworkV2Record(existing)) return projection;
-      const moneySupplyDelta = calculateCirculatingMoneyDelta(transaction);
+      const agent = projection.agents[agentId];
+      if (agent === undefined) return projection;
+      const moneySupplyDelta =
+        transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
       return writeOutworkByAgent(
         {
           ...projection,
           agents: {
             ...projection.agents,
-            [recipientId]: {
-              ...recipient,
-              balance: recipient.balance + amountCents,
+            [agentId]: {
+              ...agent,
+              balance: agent.balance + netCents,
             },
           },
           moneySupply: projection.moneySupply + moneySupplyDelta,
@@ -978,67 +907,35 @@ export function applyOutworkEvent(
           ...outwork,
           [agentId]: {
             ...existing,
-            outsideBalanceCents,
-            totalRemittedCents: (existing.totalRemittedCents ?? 0) + amountCents,
+            settledDays: dayNumber,
+            totalEarnedCents: existing.totalEarnedCents + wageCents,
+            totalLivingCostCents: existing.totalLivingCostCents + livingCostCents,
           },
         },
       );
     }
+    case 'ResidentOutworkRemitted': {
+      return projection;
+    }
     case 'ResidentOutworkReturnStarted': {
-      const {
-        agentId,
-        returningAt,
-        returnsAt,
-        fareFromDomesticCents,
-        outsideBalanceCents,
-        fareCents,
-        transaction,
-      } = event.payload;
+      const { agentId, returningAt, returnsAt, fareCents, transaction } = event.payload;
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
       const agent = projection.agents[agentId];
       if (existing === undefined || agent === undefined) return projection;
       const moneySupplyDelta =
         transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
-      if (isOutworkV2Record(existing)) {
-        const fare = fareCents ?? 0;
-        return writeOutworkByAgent(
-          {
-            ...projection,
-            agents:
-              fare > 0
-                ? {
-                    ...projection.agents,
-                    [agentId]: {
-                      ...agent,
-                      balance: agent.balance - fare,
-                    },
-                  }
-                : projection.agents,
-            moneySupply: projection.moneySupply + moneySupplyDelta,
-          },
-          {
-            ...outwork,
-            [agentId]: {
-              ...existing,
-              phase: 'returning',
-              returningAt,
-              returnsAt,
-            },
-          },
-        );
-      }
-      const fareFromDomestic = fareFromDomesticCents ?? 0;
+      const fare = fareCents ?? 0;
       return writeOutworkByAgent(
         {
           ...projection,
           agents:
-            fareFromDomestic > 0
+            fare > 0
               ? {
                   ...projection.agents,
                   [agentId]: {
                     ...agent,
-                    balance: agent.balance - fareFromDomestic,
+                    balance: agent.balance - fare,
                   },
                 }
               : projection.agents,
@@ -1051,37 +948,17 @@ export function applyOutworkEvent(
             phase: 'returning',
             returningAt,
             returnsAt,
-            outsideBalanceCents: outsideBalanceCents ?? existing.outsideBalanceCents ?? 0,
           },
         },
       );
     }
     case 'ResidentOutworkReturned': {
-      const { agentId, gatewayLocationId, broughtHomeCents, transaction } = event.payload;
+      const { agentId, gatewayLocationId } = event.payload;
       const agent = projection.agents[agentId];
       if (agent === undefined) return projection;
       const outwork = readOutworkByAgent(projection);
-      const existing = outwork?.[agentId];
       const nextOutwork = { ...(outwork ?? {}) };
       delete nextOutwork[agentId];
-      if (existing !== undefined && isOutworkV2Record(existing)) {
-        return writeOutworkByAgent(
-          {
-            ...projection,
-            agents: {
-              ...projection.agents,
-              [agentId]: {
-                ...agent,
-                locationId: asLocationId(gatewayLocationId),
-              },
-            },
-          },
-          nextOutwork,
-        );
-      }
-      const moneySupplyDelta =
-        transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
-      const brought = broughtHomeCents ?? 0;
       return writeOutworkByAgent(
         {
           ...projection,
@@ -1089,11 +966,9 @@ export function applyOutworkEvent(
             ...projection.agents,
             [agentId]: {
               ...agent,
-              balance: agent.balance + brought,
               locationId: asLocationId(gatewayLocationId),
             },
           },
-          moneySupply: projection.moneySupply + moneySupplyDelta,
         },
         nextOutwork,
       );
@@ -1103,8 +978,7 @@ export function applyOutworkEvent(
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
       const agent = projection.agents[agentId];
-      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
-        return projection;
+      if (existing === undefined || agent === undefined) return projection;
       const moneySupplyDelta =
         transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
       return writeOutworkByAgent(
@@ -1135,8 +1009,7 @@ export function applyOutworkEvent(
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
       const agent = projection.agents[agentId];
-      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
-        return projection;
+      if (existing === undefined || agent === undefined) return projection;
       return writeOutworkByAgent(
         {
           ...projection,
@@ -1161,8 +1034,7 @@ export function applyOutworkEvent(
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
       const agent = projection.agents[agentId];
-      if (existing === undefined || agent === undefined || !isOutworkV2Record(existing))
-        return projection;
+      if (existing === undefined || agent === undefined) return projection;
       const moneySupplyDelta =
         transaction === undefined ? 0 : calculateCirculatingMoneyDelta(transaction);
       return writeOutworkByAgent(
@@ -1192,7 +1064,7 @@ export function applyOutworkEvent(
       const { agentId, at } = event.payload;
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
-      if (existing === undefined || !isOutworkV2Record(existing)) return projection;
+      if (existing === undefined) return projection;
       const remainingDays = Math.max(0, existing.stayDays - existing.settledDays);
       return writeOutworkByAgent(projection, {
         ...outwork,
@@ -1211,7 +1083,7 @@ export function applyOutworkEvent(
       if (agent === undefined) return projection;
       const outwork = readOutworkByAgent(projection);
       const existing = outwork?.[agentId];
-      if (existing === undefined || !isOutworkV2Record(existing)) return projection;
+      if (existing === undefined) return projection;
       const nextOutwork = { ...outwork };
       delete nextOutwork[agentId];
       return writeOutworkByAgent(
@@ -1335,137 +1207,72 @@ export function outworkCadenceFacts(
     } else if (nextKind === 'wage') {
       const dayNumber = rec.settledDays + 1;
       const netCents = rec.dailyWageCents - rec.dailyLivingCostCents;
-      if (isOutworkV2Record(rec)) {
-        const key = `outwork:${rec.agentId}:wage:${dayNumber}:${nextAt}`;
-        const transaction =
-          netCents > 0
-            ? createMoneyTransfer({
-                transactionId: `cadence:${key}:wage`,
-                reason: 'outwork-wage',
-                from: economicAccount('external', 'outwork-employer'),
-                to: economicAccount('agent', rec.agentId),
-                amount: netCents,
-              })
-            : undefined;
-        facts.push({
-          type: 'ResidentOutworkWageSettled',
-          payload: {
-            agentId: rec.agentId,
-            dayNumber,
-            wageCents: rec.dailyWageCents,
-            livingCostCents: rec.dailyLivingCostCents,
-            netCents,
-            ...(transaction === undefined ? {} : { transaction }),
-            at: nextAt,
-          },
+      const key = `outwork:${rec.agentId}:wage:${dayNumber}:${nextAt}`;
+      const transaction =
+        netCents > 0
+          ? createMoneyTransfer({
+              transactionId: `cadence:${key}:wage`,
+              reason: 'outwork-wage',
+              from: economicAccount('external', 'outwork-employer'),
+              to: economicAccount('agent', rec.agentId),
+              amount: netCents,
+            })
+          : undefined;
+      facts.push({
+        type: 'ResidentOutworkWageSettled',
+        payload: {
+          agentId: rec.agentId,
+          dayNumber,
+          wageCents: rec.dailyWageCents,
+          livingCostCents: rec.dailyLivingCostCents,
+          netCents,
+          ...(transaction === undefined ? {} : { transaction }),
           at: nextAt,
-          key,
-        });
-        balances.set(nextAgentId, (balances.get(nextAgentId) ?? 0) + netCents);
-        records.set(nextAgentId, {
-          ...rec,
-          settledDays: dayNumber,
-          totalEarnedCents: rec.totalEarnedCents + rec.dailyWageCents,
-          totalLivingCostCents: rec.totalLivingCostCents + rec.dailyLivingCostCents,
-        });
-      } else {
-        const nextOutsideBalance = (rec.outsideBalanceCents ?? 0) + netCents;
-        facts.push({
-          type: 'ResidentOutworkWageSettled',
-          payload: {
-            agentId: rec.agentId,
-            dayNumber,
-            wageCents: rec.dailyWageCents,
-            livingCostCents: rec.dailyLivingCostCents,
-            netCents,
-            outsideBalanceCents: nextOutsideBalance,
-            at: nextAt,
-          },
-          at: nextAt,
-          key: `outwork:${rec.agentId}:wage:${dayNumber}:${nextAt}`,
-        });
-        records.set(nextAgentId, {
-          ...rec,
-          settledDays: dayNumber,
-          outsideBalanceCents: nextOutsideBalance,
-          totalEarnedCents: rec.totalEarnedCents + rec.dailyWageCents,
-          totalLivingCostCents: rec.totalLivingCostCents + rec.dailyLivingCostCents,
-        });
-      }
+        },
+        at: nextAt,
+        key,
+      });
+      balances.set(nextAgentId, (balances.get(nextAgentId) ?? 0) + netCents);
+      records.set(nextAgentId, {
+        ...rec,
+        settledDays: dayNumber,
+        totalEarnedCents: rec.totalEarnedCents + rec.dailyWageCents,
+        totalLivingCostCents: rec.totalLivingCostCents + rec.dailyLivingCostCents,
+      });
     } else if (nextKind === 'start-return') {
       const key = `outwork:${rec.agentId}:return-start:${nextAt}`;
       const returnsAt = nextAt + rec.oneWayTravelMs;
-      if (isOutworkV2Record(rec)) {
-        const available = Math.max(0, Math.floor(balances.get(nextAgentId) ?? 0));
-        const fareCents = Math.min(available, rec.oneWayFareCents);
-        const transaction =
-          fareCents > 0
-            ? createMoneyTransfer({
-                transactionId: `cadence:${key}:fare-back`,
-                reason: 'outwork-return-fare',
-                from: economicAccount('agent', rec.agentId),
-                to: economicAccount('external', 'outwork-transport'),
-                amount: fareCents,
-              })
-            : undefined;
-        facts.push({
-          type: 'ResidentOutworkReturnStarted',
-          payload: {
-            agentId: rec.agentId,
-            returningAt: nextAt,
-            returnsAt,
-            fareCents,
-            ...(transaction === undefined ? {} : { transaction }),
-          },
-          at: nextAt,
-          key,
-        });
-        balances.set(nextAgentId, available - fareCents);
-        records.set(nextAgentId, {
-          ...rec,
-          phase: 'returning',
+      const available = Math.max(0, Math.floor(balances.get(nextAgentId) ?? 0));
+      const fareCents = Math.min(available, rec.oneWayFareCents);
+      const transaction =
+        fareCents > 0
+          ? createMoneyTransfer({
+              transactionId: `cadence:${key}:fare-back`,
+              reason: 'outwork-return-fare',
+              from: economicAccount('agent', rec.agentId),
+              to: economicAccount('external', 'outwork-transport'),
+              amount: fareCents,
+            })
+          : undefined;
+      facts.push({
+        type: 'ResidentOutworkReturnStarted',
+        payload: {
+          agentId: rec.agentId,
           returningAt: nextAt,
           returnsAt,
-        });
-      } else {
-        const outsideBalanceCents = rec.outsideBalanceCents ?? 0;
-        const fareFromOutside = Math.min(outsideBalanceCents, rec.oneWayFareCents);
-        const domesticBalance = Math.max(0, Math.floor(balances.get(nextAgentId) ?? 0));
-        const fareFromDomestic = Math.min(domesticBalance, rec.oneWayFareCents - fareFromOutside);
-        const transaction =
-          fareFromDomestic > 0
-            ? createMoneyTransfer({
-                transactionId: `cadence:${key}:fare-back`,
-                reason: 'outwork-return-fare',
-                from: economicAccount('agent', rec.agentId),
-                to: economicAccount('external', 'outwork-transport'),
-                amount: fareFromDomestic,
-              })
-            : undefined;
-        const nextOutsideBalance = outsideBalanceCents - fareFromOutside;
-        facts.push({
-          type: 'ResidentOutworkReturnStarted',
-          payload: {
-            agentId: rec.agentId,
-            returningAt: nextAt,
-            returnsAt,
-            fareFromOutsideCents: fareFromOutside,
-            fareFromDomesticCents: fareFromDomestic,
-            outsideBalanceCents: nextOutsideBalance,
-            ...(transaction === undefined ? {} : { transaction }),
-          },
-          at: nextAt,
-          key,
-        });
-        balances.set(nextAgentId, (balances.get(nextAgentId) ?? 0) - fareFromDomestic);
-        records.set(nextAgentId, {
-          ...rec,
-          phase: 'returning',
-          returningAt: nextAt,
-          returnsAt,
-          outsideBalanceCents: nextOutsideBalance,
-        });
-      }
+          fareCents,
+          ...(transaction === undefined ? {} : { transaction }),
+        },
+        at: nextAt,
+        key,
+      });
+      balances.set(nextAgentId, available - fareCents);
+      records.set(nextAgentId, {
+        ...rec,
+        phase: 'returning',
+        returningAt: nextAt,
+        returnsAt,
+      });
     } else if (nextKind === 'arrive-home') {
       facts.push({
         type: 'ResidentOutworkArrivedHome',
@@ -1493,45 +1300,18 @@ export function outworkCadenceFacts(
         settledDaysBeforeSegment: rec.settledDays,
         plannedReturnDepartAt: nextAt + remainingDays * DAY_MS,
       });
-    } else if (isOutworkV2Record(rec)) {
-      const key = `outwork:${rec.agentId}:returned:${nextAt}`;
-      facts.push({
-        type: 'ResidentOutworkReturned',
-        payload: {
-          agentId: rec.agentId,
-          gatewayLocationId: rec.gatewayLocationId,
-          at: nextAt,
-        },
-        at: nextAt,
-        key,
-      });
-      records.delete(nextAgentId);
     } else {
-      const broughtHomeCents = rec.outsideBalanceCents ?? 0;
       const key = `outwork:${rec.agentId}:returned:${nextAt}`;
-      const transaction =
-        broughtHomeCents > 0
-          ? createMoneyTransfer({
-              transactionId: `cadence:${key}:savings`,
-              reason: 'outwork-savings-brought-home',
-              from: economicAccount('external', 'outwork-savings'),
-              to: economicAccount('agent', rec.agentId),
-              amount: broughtHomeCents,
-            })
-          : undefined;
       facts.push({
         type: 'ResidentOutworkReturned',
         payload: {
           agentId: rec.agentId,
           gatewayLocationId: rec.gatewayLocationId,
-          broughtHomeCents,
-          ...(transaction === undefined ? {} : { transaction }),
           at: nextAt,
         },
         at: nextAt,
         key,
       });
-      balances.set(nextAgentId, (balances.get(nextAgentId) ?? 0) + broughtHomeCents);
       records.delete(nextAgentId);
     }
   }

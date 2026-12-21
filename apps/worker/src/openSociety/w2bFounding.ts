@@ -18,7 +18,6 @@ import {
 import { openingContactsState } from './contacts/contactsState';
 import type { OpenSocietyManifest } from './types';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
-import { enabledW2bFeaturesOf } from './manifestFeatures';
 
 export function foundW2bWorldSlices(
   world: WorldProjection,
@@ -41,17 +40,18 @@ type OpeningRelation = { readonly a: string; readonly b: string; readonly employ
 
 /** The information-side state of a town that enabled a W2b information feature, else undefined. */
 export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bState | undefined {
-  const enabled = enabledW2bFeaturesOf(manifest);
-  const stateKeys = [
-    'scoped-visibility-v1',
-    'contact-book-v1',
-    'introductions-v1',
-    'place-notices-v1',
-    'encounter-recall-v1',
-    'outside-insurance-v1',
-  ];
-  if (!enabled.some((key) => stateKeys.includes(key))) return undefined;
-  if (!enabled.includes('contact-book-v1')) return { families: {} };
+  const w2b = manifest.townDefinition?.w2b;
+  if (w2b === undefined) return undefined;
+  const info = w2b.information;
+  const hasState =
+    w2b.insurance !== undefined ||
+    info?.['scoped-visibility-v1'] !== undefined ||
+    info?.['contact-book-v1'] !== undefined ||
+    info?.['introductions-v1'] !== undefined ||
+    info?.['place-notices-v1'] !== undefined ||
+    info?.['encounter-recall-v1'] !== undefined;
+  if (!hasState) return undefined;
+  if (info?.['contact-book-v1'] === undefined) return { families: {} };
   const at = manifest.initialWorld.clock.now;
   const residents = new Set(manifest.residents.map((resident) => resident.id));
   const relations: Parameters<typeof openingContactsState>[0][number][] = [];

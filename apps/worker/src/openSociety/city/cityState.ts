@@ -297,7 +297,7 @@ export function applyCityLedgerStateEvent(
   let enterpriseSalesDay: Record<string, number> | undefined;
   const isSaleEvent =
     event.type === 'ResidentCommerceCommitted' ||
-    event.type === 'PortTradeSettledV3' ||
+    event.type === 'PortTradeSettled' ||
     event.type === 'VisitorSpent';
   let index = 0;
   for (const transaction of transactions) {

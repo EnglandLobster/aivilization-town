@@ -6,6 +6,7 @@ import type { OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
 import { DayIndex } from './dayIndex';
 import { pairs, StreetIndex } from './streetIndex';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 const tx = (reason: string, ...entries: [string, string, number][]) => ({
   transactionId: reason + entries.length,
@@ -44,7 +45,11 @@ test('a payer and receivers pair exactly; a migrant wallet is not the outside ma
 });
 
 test('money is summed per party pair up to the pinned commit; neighbour and outside stay apart', () => {
-  const manifest = createOpenSocietyManifest({ count: 2, seed: 'street-money' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    seed: 'street-money',
+  });
   const state = initialOpenSocietyState(manifest);
   const [a, b] = manifest.residents.map((r) => r.id);
   const index = new StreetIndex(manifest, state);
@@ -61,7 +66,7 @@ test('money is summed per party pair up to the pinned commit; neighbour and outs
       sequence: 2,
       worldEvents: [
         pay(50),
-        row('PortTradeSettledV3', {
+        row('PortTradeSettled', {
           transaction: tx(
             'external-trade-import',
             ['agent:' + a, 'agent', -30],
@@ -98,7 +103,11 @@ test('money is summed per party pair up to the pinned commit; neighbour and outs
 });
 
 test('an occupant is founding, moved in by record, or unseen; never guessed', () => {
-  const manifest = createOpenSocietyManifest({ count: 3, seed: 'street-homes' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 3,
+    seed: 'street-homes',
+  });
   const state = initialOpenSocietyState(manifest);
   const [a, b, c] = manifest.residents.map((r) => r.id);
   const index = new StreetIndex(manifest, state);
@@ -150,7 +159,11 @@ test('an occupant is founding, moved in by record, or unseen; never guessed', ()
 });
 
 test('a building keeps who moved out in its history, and an address keeps its milestones', () => {
-  const manifest = createOpenSocietyManifest({ count: 2, seed: 'lot-history' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    seed: 'lot-history',
+  });
   const state = initialOpenSocietyState(manifest);
   const index = new DayIndex(manifest);
   const [a, b] = manifest.residents.map((r) => r.id);

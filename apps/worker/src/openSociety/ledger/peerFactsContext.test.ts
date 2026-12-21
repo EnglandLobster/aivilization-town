@@ -20,6 +20,7 @@ import {
   PEER_FACTS_CONTEXT_FACTS_PER_PEER,
   PEER_FACTS_CONTEXT_MAX_PEERS,
 } from './peerFactsContext';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -29,10 +30,15 @@ afterEach(() => {
 
 const policies = {} as WorldCommandPolicies;
 
-function town(count: number, memoryOn: boolean) {
+function town(count: number, _memoryOn: boolean) {
+  void _memoryOn;
   const root = mkdtempSync(join(tmpdir(), 'peer-facts-context-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const base = createOpenSocietyManifest({ count, continuity: true });
+  const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count,
+    continuity: true,
+  });
   const manifest = base;
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());

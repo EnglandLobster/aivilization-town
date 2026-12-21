@@ -19,7 +19,7 @@ import type {
   UseDimension,
   UseSpaceConfig,
 } from '@aivilization/industry';
-import type { ProcessRecipeV2 } from '@aivilization/materials';
+import type { ProcessRecipe } from '@aivilization/materials';
 import type { PremisesCapacityTermsV2 } from '@aivilization/premises';
 import type { EnterpriseProductionLine } from '@aivilization/enterprise';
 import type { WorldProjection } from './projection';
@@ -39,7 +39,7 @@ export type FactoryRecipeSource = {
   readonly kind: 'recipe';
   readonly recipeId: string;
   readonly inputs: Readonly<Record<string, number>>;
-  readonly inputRequirements?: ProcessRecipeV2['inputRequirements'];
+  readonly inputRequirements?: ProcessRecipe['inputRequirements'];
   readonly outputs: Readonly<Record<string, number>>;
   readonly byproducts: Readonly<Record<string, number>>;
   readonly workMs: number;
@@ -149,7 +149,7 @@ export const factoryLanesOverlap = (
   bSlots: number,
 ): boolean => aSlot < bSlot + bSlots && bSlot < aSlot + aSlots;
 
-export const factoryRecipeSourceOf = (recipe: ProcessRecipeV2): FactoryRecipeSource => ({
+export const factoryRecipeSourceOf = (recipe: ProcessRecipe): FactoryRecipeSource => ({
   kind: 'recipe',
   recipeId: recipe.id,
   inputs: { ...recipe.inputs },

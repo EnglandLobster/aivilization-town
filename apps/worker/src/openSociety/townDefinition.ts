@@ -1,5 +1,4 @@
 import { MONEY_UNIT } from '@aivilization/economy';
-import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertTownDefinition,
   industryCatalogFreezeMatches,
@@ -9,39 +8,29 @@ import {
 import type { OpenSocietyManifest } from './types';
 
 /**
- * The definition a town runs on: the one its manifest records, else v0 (every town founded
- * without one). Assumes the manifest was verified on open (`verifiedTownDefinition`).
+ * The definition a town runs on: the one its manifest records. Fails closed if absent.
  */
 export function townDefinitionOf(
   manifest: Pick<OpenSocietyManifest, 'townDefinition'>,
 ): TownDefinition {
-  return manifest.townDefinition ?? COUNTY_TOWN_2024_G2_DEFINITION;
+  if (manifest.townDefinition === undefined) throw new Error('town-definition-missing');
+  return manifest.townDefinition;
 }
 
 /**
  * Resolves a town's definition on open and fails closed: a recorded definition must match the
  * `<id>@<digest>` its provenance records (`town-definition-digest-mismatch`) and be valid
- * (`invalid-town-definition:...`); a provenance reference without a definition is refused
- * (`town-definition-missing`). A canonical continuation is a v0 town by construction and may not
- * record another (`canonical-policy-town-definition-unsupported`).
+ * (`invalid-town-definition:...`); a missing definition is refused (`town-definition-missing`).
  */
 export function verifiedTownDefinition(
-  manifest: Pick<
-    OpenSocietyManifest,
-    'townDefinition' | 'provenance' | 'canonicalPolicyContinuation' | 'industryCatalog'
-  >,
+  manifest: Pick<OpenSocietyManifest, 'townDefinition' | 'provenance' | 'industryCatalog'>,
 ): TownDefinition {
   // money-cents-v1: a town founded before every amount was whole cents replays at the
   // `society-gen1` tag; reading its yuan as cents here would be silently wrong.
   if (manifest.provenance.money !== MONEY_UNIT) throw new Error('town-predates-money-cents-v1');
   const recorded = manifest.townDefinition;
   const reference = manifest.provenance.townDefinition;
-  if (recorded === undefined) {
-    if (reference !== undefined) throw new Error('town-definition-missing');
-    return COUNTY_TOWN_2024_G2_DEFINITION;
-  }
-  if (manifest.canonicalPolicyContinuation)
-    throw new Error('canonical-policy-town-definition-unsupported');
+  if (recorded === undefined) throw new Error('town-definition-missing');
   let actual: string;
   try {
     actual = townDefinitionReference(recorded);

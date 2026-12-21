@@ -266,11 +266,3 @@ export function assertByproductLedgerEntry(entry: ByproductLedgerEntry): void {
   if (entry.processId !== undefined && !isName(entry.processId))
     throw new Error('invalid-byproduct-entry:process');
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/content drop V2 names)
-// -----------------------------------------------------------------------------
-export type ProcessRecipeV2 = ProcessRecipe;
-export type ProcessRecipeCatalogV2 = ProcessRecipeCatalog;
-export const assertProcessRecipeV2 = assertProcessRecipe;
-export const assertProcessRecipeCatalogV2 = assertProcessRecipeCatalog;

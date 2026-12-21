@@ -12,6 +12,7 @@ import { nextBodyBoundary, nextCheckpointAt } from './interrupts/checkpoints';
 import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
 import { bodyThresholdSource } from './interrupts/sources';
 import { firstAxisCrossing, firstThresholdInstant } from './interrupts/thresholdInstant';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -52,6 +53,7 @@ function town(options: TownOptions = {}) {
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const interrupts = options.interrupts ?? true;
   const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 3,
     continuity: true,
     elapsedRest: true,
@@ -714,6 +716,7 @@ describe('body-threshold prediction', () => {
     const root = mkdtempSync(join(tmpdir(), 'resident-threshold-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
     const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
       count: 3,
       continuity: true,
       elapsedRest: true,

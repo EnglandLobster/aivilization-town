@@ -394,7 +394,7 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     expect(stood.ok, stood.ok ? undefined : JSON.stringify(stood)).toBe(true);
     runtime.finishTurn(cand1!, { summary: 'stand' });
 
-    // `gov({ act: "vote", target: "mayor", value: cand1 })` succeeds.
+    // `civic_governance(action="vote_bill", bill_or_target_id= "mayor", choice= cand1)` succeeds.
     runtime.beginTurn(voter1!);
     const v1 = invokeAi(runtime, voter1!, 'ai.gov', {
       act: 'vote',
@@ -408,7 +408,7 @@ describe('Item 155 Shift-Left domain audit root fixes', () => {
     ).toBe(cand1);
     runtime.finishTurn(voter1!, { summary: 'vote-1' });
 
-    // `gov({ act: "vote", target: "election:mayor", value: cand1 })` also routes cleanly.
+    // `civic_governance(action="vote_bill", bill_or_target_id= "election=mayor", choice= cand1)` also routes cleanly.
     runtime.beginTurn(voter2!);
     const bad = invokeAi(runtime, voter2!, 'ai.gov', {
       act: 'vote',

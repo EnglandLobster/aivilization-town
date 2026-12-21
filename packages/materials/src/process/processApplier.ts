@@ -308,6 +308,3 @@ export function applyProcessEvent(
     }
   }
 }
-
-// Compile-bridge alias for Track D2
-export const applyProcessV2Event = applyProcessEvent;

@@ -31,16 +31,6 @@ export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
   'insolvency.read': 'insolvency-procedure-v2',
   'claim.assign': 'transferable-claims-v1',
   'claim.read': 'transferable-claims-v1',
-  'constitution.propose': 'constitution-grammar-v1',
-  'constitution.vote': 'constitution-grammar-v1',
-  'constitution.decide': 'constitution-grammar-v1',
-  'constitution.read': 'constitution-grammar-v1',
-  'debt.propose': 'public-debt-v1',
-  'debt.issue': 'public-debt-v1',
-  'debt.subscribe': 'public-debt-v1',
-  'debt.place-outside': 'public-debt-v1',
-  'debt.read': 'public-debt-v1',
-  'public.spend': 'public-debt-v1',
   'ledger.post': 'insolvency-procedure-v2',
   'ledger.statement': 'insolvency-procedure-v2',
 } as const satisfies Readonly<Record<string, string>>;
@@ -78,10 +68,6 @@ export const W3_CITY_FEATURE_OPERATION_KEYS = {
   'transit-line.board': 'cross-district-transit-v1',
   'transit-line.set': 'cross-district-transit-v1',
   'diffusion.read': 'field-diffusion-v1',
-  'carriage.fleet': 'private-carriage-v1',
-  'carriage.quote': 'private-carriage-v1',
-  'carriage.agree': 'private-carriage-v1',
-  'carriage.deliver': 'private-carriage-v1',
   'migrant.brief': 'migrant-labor-v1',
   'migrant.consider': 'migrant-labor-v1',
   'migrant.hire': 'migrant-labor-v1',
@@ -158,46 +144,6 @@ const W3_INSTITUTION_OPERATION_HELP: Readonly<
     '{"claimId": text, "price": number, "assigneeId"?: text, "assignorId"?: text}',
   ],
   'claim.read': ['Read one registered claim, or the claims you hold or owe.', '{"claimId"?: text}'],
-  'constitution.propose': [
-    'Propose a constitutional amendment from the closed component kinds; it is checked against the higher law.',
-    '{"components": [object], "repeals"?: [text], "publicNoticeDays"?: integer, "supermajorityBps"?: integer}',
-  ],
-  'constitution.vote': [
-    'Vote on an amendment during its public notice.',
-    '{"measureId": text, "approve": boolean}',
-  ],
-  'constitution.decide': [
-    'Decide an amendment once its notice ended; it takes effect only with the required supermajority.',
-    '{"measureId": text}',
-  ],
-  'constitution.read': [
-    'Read the constitution in force, or one amendment.',
-    '{"measureId"?: text}',
-  ],
-  'debt.propose': [
-    'Propose a public bond issue; the constitution’s procedure decides it.',
-    '{"principal": number, "couponBps": integer, "termDays": integer, "purpose": [text]}',
-  ],
-  'debt.issue': [
-    'Issue a bond under an adopted resolution, within the published caps.',
-    '{"resolutionId": text}',
-  ],
-  'debt.subscribe': [
-    'Subscribe real money to an open bond issue (yourself or an enterprise you own).',
-    '{"issuanceId": text, "amount": number, "enterpriseId"?: text}',
-  ],
-  'debt.place-outside': [
-    'Place part of an issue with outside investors at the external rate law.',
-    '{"issuanceId": text, "amount": number}',
-  ],
-  'debt.read': [
-    'Read the public debt: issues, holders, caps, schedule, default and receivership state.',
-    '{}',
-  ],
-  'public.spend': [
-    'Spend public money on a service; refused while a default tightens spending, unless the service is essential.',
-    '{"service": text, "payeeId": text, "amount": number, "institutionId"?: text}',
-  ],
   'ledger.post': [
     'As the owner or the administrator, post a double-entry journal entry citing committed facts.',
     '{"enterpriseId": text, "factRefs": [text], "lines": [{"accountId": text, "side": "debit"|"credit", "amount": number}]}',
@@ -260,12 +206,6 @@ const W3_CITY_OPERATION_PAYLOADS: Readonly<
   'transit-line.board': '{"lineId": text}',
   'transit-line.set': '{"lineId": text, "headwayMs"?: number, "farePerSegment"?: number}',
   'diffusion.read': '{}',
-  'carriage.fleet': '{}',
-  'carriage.quote':
-    '{"quoteId": text, "vehicleId": text, "fromDistrictId": text, "toDistrictId": text, "pricePerTrip": number, "capacityKg": number, "departAt": number, "standingOffer"?: boolean}',
-  'carriage.agree':
-    '{"quoteId": text, "shipperId": text, "consigneeId": text, "cargo": [{"commodity": text, "quantity": number}]}',
-  'carriage.deliver': '{"quoteId": text}',
   'migrant.brief': '{"visitorId"?: text}',
   'migrant.consider': '{"decision": "come" | "stay-away"}',
   'migrant.hire': '{"visitorId": text, "employerId": text, "wagePerDay": number}',
@@ -293,12 +233,6 @@ const W3_CITY_OPERATION_DESCRIPTIONS: Readonly<
     'Book a seat on the next departure of a cross-district line; the fare goes to the treasury.',
   'transit-line.set': 'As the governing office, set a line’s headway or fare.',
   'diffusion.read': 'Read the diffused environmental field readings.',
-  'carriage.fleet': 'Read the vehicles you can quote with.',
-  'carriage.quote': 'As a carrier, post a freight quote for one trip of one of your vehicles.',
-  'carriage.agree':
-    'Consign goods on a posted trip (carrier and shipper call with the same terms); the goods go in transit.',
-  'carriage.deliver':
-    'As the carrier, deliver a trip that has arrived; fuel is burnt and the goods reach the consignees.',
   'migrant.brief':
     'Read what a prospective migrant can know: rents by district, published series and today’s cap.',
   'migrant.consider': 'As a candidate on your light session, decide to come or stay away.',

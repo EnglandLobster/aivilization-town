@@ -24,8 +24,11 @@ export function createW3InstitutionPorts(
   projection: WorldProjection,
   _terms: { readonly constitution?: unknown; readonly higherLaw?: unknown },
 ): W3InstitutionPorts {
+  void _terms;
   const state = readW3InstitutionState(projection);
-  const constitution = state?.constitution as { readonly components?: Readonly<Record<string, unknown>> } | undefined;
+  const constitution = state?.constitution as
+    | { readonly components?: Readonly<Record<string, unknown>> }
+    | undefined;
   return {
     custody: {
       exists: (custodyId) => state?.custody?.[custodyId] !== undefined,

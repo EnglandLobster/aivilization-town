@@ -16,6 +16,7 @@ import {
 } from './ablationBench';
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import { isBackgroundMemoryRequest } from './memory/backgroundRequest';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: string[] = [];
 const rememberWork = (root: string | null) => {
@@ -39,6 +40,7 @@ function sourceTown(input: {
 }) {
   const root = tempDir(input.prefix);
   const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: input.count ?? 2,
     seed: input.seed ?? input.prefix,
     ...(input.household === true ? { household: true } : {}),

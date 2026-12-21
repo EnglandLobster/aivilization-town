@@ -25,6 +25,7 @@ const hereTogether = (state: OpenSocietyState, actorId: string, otherId: string)
     me !== null &&
     me === them &&
     state.residents[otherId]?.deceased === undefined &&
+    state.world.transitByAgent?.[actorId] === undefined &&
     state.world.transitByAgent?.[otherId] === undefined
   );
 };
@@ -34,7 +35,6 @@ export function routeGen2Request(
   actorId: string,
   request: OpenToolRequest,
 ): OpenToolRequest {
-  if (state.affordanceMenu === undefined) return request;
   const args = request.arguments;
   if (
     request.name === 'messages.send' &&

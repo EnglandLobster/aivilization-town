@@ -107,13 +107,7 @@ function execute(
     nextSequence: s.worldSequence + 1,
     policies: withMoodWorldPolicy(
       m,
-      openWorldPolicies(
-        m.seed,
-        s.world,
-        m.rhythm,
-        m.canonicalPolicyContinuation,
-        townDefinitionOf(m),
-      ),
+      openWorldPolicies(m.seed, s.world, m.rhythm, undefined, townDefinitionOf(m)),
     ),
     ...(enterpriseId ? { enterpriseId } : {}),
   });

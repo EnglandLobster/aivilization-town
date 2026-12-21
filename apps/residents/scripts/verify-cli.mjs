@@ -11,9 +11,13 @@ import {
   startResidentServer,
   prepareResidentShell,
 } from '../dist/index.js';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const root = mkdtempSync(join(tmpdir(), 'resident-cli-subprocess-'));
-const runtime = new OpenSocietyRuntime(join(root, 'town'), createOpenSocietyManifest({ count: 2 }));
+const runtime = new OpenSocietyRuntime(
+  join(root, 'town'),
+  createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 2 }),
+);
 const [a, b] = runtime.manifest.residents.map((resident) => resident.id);
 const credentials = loadResidentCredentials(join(root, 'town'), [a, b]);
 const server = await startResidentServer(runtime, credentials);

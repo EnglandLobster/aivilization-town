@@ -272,31 +272,3 @@ function assertFinite(value: number, name: string): void {
     throw new Error(`${name} must be finite`);
   }
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/worker drop V2 names)
-// -----------------------------------------------------------------------------
-export const EXTERNAL_TRADE_V2_VERSION = EXTERNAL_TRADE_VERSION;
-export type ExternalTradePolicyV2 = ExternalTradePolicy & {
-  readonly policyVersion: typeof EXTERNAL_TRADE_VERSION;
-  readonly referenceAnchor: ExternalTradeReferenceAnchor;
-};
-export type ExternalTradeV2PriceQuote = ExternalTradeResolvedQuote;
-export function isExternalTradePolicyV2(
-  policy: ExternalTradePolicy,
-): policy is ExternalTradePolicyV2 {
-  return policy.policyVersion === EXTERNAL_TRADE_VERSION && policy.referenceAnchor !== undefined;
-}
-export const validateExternalTradePolicyV2 = validateExternalTradePolicy;
-export const evaluateExternalExportPriceV2 = (input: {
-  readonly referencePrice: number;
-  readonly quantity: number;
-  readonly netExportBalance: number;
-  readonly policy: ExternalTradePolicyV2;
-}): ExternalTradeV2PriceQuote => evaluateExternalExportPrice(input);
-export const evaluateExternalImportPriceV2 = (input: {
-  readonly referencePrice: number;
-  readonly quantity: number;
-  readonly netExportBalance: number;
-  readonly policy: ExternalTradePolicyV2;
-}): ExternalTradeV2PriceQuote => evaluateExternalImportPrice(input);

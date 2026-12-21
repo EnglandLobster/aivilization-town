@@ -7,10 +7,10 @@ import {
 } from '../credit';
 import { calculateCompletedRecruitmentCycleNumbers } from '@aivilization/society';
 import {
-  applyCreditV2DomainEvent,
-  CREDIT_V2_RISK_POLICY,
+  applyCreditEvent,
+  CREDIT_RISK_POLICY,
   type CREDIT_SHARED_CASH_BUDGET_POLICY,
-  evaluateDailyCreditAccrualV2,
+  evaluateDailyCreditAccrualTimed,
   evaluateDailyCreditAccrualWithSharedCashBudget,
   isTimeWeightedBank,
 } from '@aivilization/credit';
@@ -211,14 +211,14 @@ function appendCreditV2AccrualEvents(
   decisionInput: Parameters<typeof evaluateDailyCreditAccrual>[0],
 ): WorldBankState {
   let bank = initial;
-  const riskPolicyVersion = CREDIT_V2_RISK_POLICY.version;
-  const decision = evaluateDailyCreditAccrualV2({
+  const riskPolicyVersion = CREDIT_RISK_POLICY.version;
+  const decision = evaluateDailyCreditAccrualTimed({
     ...decisionInput,
-    riskPolicy: CREDIT_V2_RISK_POLICY,
+    riskPolicy: CREDIT_RISK_POLICY,
   });
   for (const domainEvent of decision.events) {
     const bankPreviousBalance = bank.balance;
-    bank = applyCreditV2DomainEvent(bank, domainEvent);
+    bank = applyCreditEvent(bank, domainEvent);
     const offset = input.events.length;
     switch (domainEvent.type) {
       case 'LoanInstallmentCollected': {

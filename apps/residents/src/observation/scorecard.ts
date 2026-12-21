@@ -19,10 +19,7 @@
  * prompt.
  */
 import { createHash } from 'node:crypto';
-import type {
-  ObservationFactsV2Result,
-  VitalityWealthPoint,
-} from '@aivilization/worker/observation';
+import type { ObservationFactsResult, VitalityWealthPoint } from '@aivilization/worker/observation';
 import type { ToolDiagnosticsReport } from './toolDiagnostics';
 
 export const SCORECARD_VERSION = 'experiment-scorecard-v2';
@@ -241,7 +238,7 @@ export const scorecardTablesDigest = () =>
     .update(JSON.stringify([SCORECARD_INVARIANTS_V2, SCORECARD_LAWS_V2, SCORECARD_VITALS_V2]))
     .digest('hex');
 
-type ObservationFact = ObservationFactsV2Result['stream']['facts'][number];
+type ObservationFact = ObservationFactsResult['stream']['facts'][number];
 
 /** Journal facts the observation stream has no family for, extracted by `scorecardInputOf`. */
 export type ScorecardLedgerFacts = {

@@ -1,3 +1,7 @@
+import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
+import { roundCents } from '@aivilization/economy';
+import type { InterTownRouteTerms } from '../interTownTradeTerms';
+import { publicInfraAddedCapacityOf } from '../publicInfra';
 /**
  * `inter-town-trade-v1`: the town-side orchestration of inter-town trade (W5 block Ⅰ, RFC W5 D7,
  * D8). The rules are `commerce`'s (`decideInterTown*`); this file reads the projection, asks them,
@@ -16,28 +20,19 @@
  * dispatches), per day.
  */
 import {
-  decideInterTownAccept,
-  decideInterTownAcceptanceAtSeller,
-  decideInterTownOffer,
-  decideInterTownShipment,
   interTownContractsPastDeadline,
-  interTownEscrowCents,
-  interTownFreightCents,
   interTownServiceDay,
   type InterTownBoardStatus,
   type InterTownContract,
-  type InterTownContractStatus,
   type InterTownOffer,
 } from '@aivilization/commerce';
 import type { CivEnvelope, CivReceiptWatermark } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import type { TownDefinition } from '../townDefinition';
 import type { CivFederationTerms } from '../interTownTradeTerms';
-import { publicInfraAddedCapacityOf } from '../publicInfra';
 import { eventBuilder, rejected, type W3Command, type W3HandlerResult } from './custody';
 import {
   interTownEnvelope,
-  interTownFreightSchedule,
   interTownMessageDeliverAt,
   interTownNeighbours,
   interTownReceived,
@@ -191,10 +186,6 @@ export type TradeDefaultEnvelopePayload = {
 
 // --- helpers ----------------------------------------------------------------------------------
 
-function agentOf(projection: WorldProjection, actorId: string) {
-  return projection.agents[actorId];
-}
-
 /** The capacity key of a departure: `<routeId>:<service day>`. */
 export function interTownCapacityKey(
   federation: CivFederationTerms,
@@ -202,6 +193,166 @@ export function interTownCapacityKey(
   departsAt: number,
 ): string {
   return `${routeId}:${interTownServiceDay(departsAt, federation.startsAt, federation.dayLengthMs)}`;
+}
+
+// --- landed-price inter-town trade (merged from interTownTradeV2) ----------------------------
+
+const HOUR_MS = 3_600_000;
+const BOARD_LIMIT = 30;
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.trim() === value;
+const isPositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+export type InterTownV2Quote = {
+  readonly offerId: string;
+  readonly sellerId: string;
+  readonly sellerTown: string;
+  readonly sellerEnterpriseId?: string;
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly unitPriceCents: number;
+  readonly landedUnitPriceCents: number;
+  readonly goodsCents: number;
+  readonly freightCents: number;
+  readonly totalCents: number;
+  readonly distanceKm: number;
+  readonly freightPerKgKm: number;
+  readonly unitWeightKg: number;
+  readonly dailyCapacityKg: number;
+  readonly expiresAt?: number;
+};
+
+/** The one landed-price calculation shared by menus, handlers and receipts. */
+export function interTownV2Quote(input: {
+  readonly offer: InterTownOffer;
+  readonly route: InterTownRouteTerms;
+  readonly unitWeightKg: number;
+  readonly quantity?: number;
+  readonly addedDailyCapacityKg?: number;
+}): InterTownV2Quote | undefined {
+  const quantity = input.quantity ?? input.offer.quantity;
+  if (!isPositive(quantity)) return undefined;
+  const goodsCents = Math.round(input.offer.unitPriceCents * quantity);
+  const freightCents = roundCents(
+    input.unitWeightKg * quantity * input.route.distanceKm * input.route.freight.feePerKgKm,
+  );
+  if (!Number.isSafeInteger(goodsCents) || goodsCents <= 0) return undefined;
+  if (!Number.isSafeInteger(freightCents) || freightCents < 0) return undefined;
+  const totalCents = goodsCents + freightCents;
+  return {
+    offerId: input.offer.offerId,
+    sellerId: input.offer.sellerId,
+    sellerTown: input.offer.sellerTown,
+    ...(input.offer.sellerEnterpriseId === undefined
+      ? {}
+      : { sellerEnterpriseId: input.offer.sellerEnterpriseId }),
+    commodity: input.offer.commodity,
+    quantity,
+    unitPriceCents: input.offer.unitPriceCents,
+    landedUnitPriceCents: Math.round(totalCents / quantity),
+    goodsCents,
+    freightCents,
+    totalCents,
+    distanceKm: input.route.distanceKm,
+    freightPerKgKm: input.route.freight.feePerKgKm,
+    unitWeightKg: input.unitWeightKg,
+    dailyCapacityKg: input.route.freight.dailyCapacityKg + (input.addedDailyCapacityKg ?? 0),
+    ...(input.offer.expiresAt === undefined ? {} : { expiresAt: input.offer.expiresAt }),
+  };
+}
+
+export type InterTownV2BoardEntry = {
+  readonly offer: InterTownOffer;
+  readonly quote?: InterTownV2Quote;
+  readonly receivedAt: number;
+  readonly envelopeId: string;
+};
+
+/** Open offers on this town's board with their landed prices, newest first. */
+export function interTownV2BoardView(input: {
+  readonly projection: WorldProjection;
+  readonly definition: TownDefinition;
+  readonly townId: string;
+  readonly limit?: number;
+}): readonly InterTownV2BoardEntry[] {
+  const state = readInterTownTradeState(input.projection);
+  if (state === undefined || state.version !== 'inter-town-trade-state-v2') return [];
+  const now = input.projection.clock.now;
+  const entries: InterTownV2BoardEntry[] = [];
+  for (const entry of Object.values(state.board)) {
+    if (entry.status !== 'open') continue;
+    if (entry.offer.expiresAt !== undefined && entry.offer.expiresAt < now) continue;
+    const route = interTownRouteTo(state.federation, entry.offer.sellerTown);
+    const weight = interTownUnitWeightKg(input.definition, entry.offer.commodity);
+    const quote =
+      route === undefined || weight === undefined
+        ? undefined
+        : interTownV2Quote({
+            offer: entry.offer,
+            route,
+            unitWeightKg: weight,
+            addedDailyCapacityKg: publicInfraAddedCapacityOf(input.projection, 'road'),
+          });
+    entries.push({
+      offer: entry.offer,
+      ...(quote === undefined ? {} : { quote }),
+      receivedAt: entry.receivedAt,
+      envelopeId: entry.envelopeId,
+    });
+  }
+  return entries
+    .sort(
+      (left, right) =>
+        right.receivedAt - left.receivedAt ||
+        left.offer.offerId.localeCompare(right.offer.offerId, 'en'),
+    )
+    .slice(0, input.limit ?? BOARD_LIMIT);
+}
+
+type AccountRef =
+  | {
+      readonly ok: true;
+      readonly kind: 'agent' | 'enterprise';
+      readonly id: string;
+      readonly balance: number;
+      readonly inventory: Readonly<Record<string, number>>;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+function accountOf(
+  projection: WorldProjection,
+  actorId: string,
+  enterpriseId: string | undefined,
+  operation: 'trade' | 'export' | 'import',
+): AccountRef {
+  const agent = projection.agents[actorId];
+  if (agent === undefined) return { ok: false, reason: 'trade:not-authorized' };
+  if (enterpriseId === undefined)
+    return {
+      ok: true,
+      kind: 'agent',
+      id: actorId,
+      balance: agent.balance,
+      inventory: agent.inventory,
+    };
+  const enterprise = projection.enterprises[enterpriseId];
+  if (
+    enterprise === undefined ||
+    !isEnterpriseOperational(enterprise) ||
+    !enterpriseMayOperate(enterprise, actorId, operation)
+  )
+    return { ok: false, reason: 'trade:not-authorized' };
+  return {
+    ok: true,
+    kind: 'enterprise',
+    id: enterpriseId,
+    balance: enterprise.balance,
+    inventory: enterprise.inventory,
+  };
 }
 
 type TradeContext = {
@@ -218,37 +369,40 @@ function tradeOf(input: { readonly projection: WorldProjection }):
     }
   | { readonly ok: false; readonly result: W3HandlerResult } {
   const state = readInterTownTradeState(input.projection);
-  if (state === undefined) return { ok: false, result: rejected('trade:route-unknown') };
+  if (state === undefined || state.version !== 'inter-town-trade-state-v2')
+    return { ok: false, result: rejected('trade:route-unknown') };
   return { ok: true, federation: state.federation, state };
 }
 
-// --- resident acts ------------------------------------------------------------------------------
-
-/** `trade.offer`: post a sale to neighbouring towns (one `trade.offer` envelope each). */
-export function handleInterTownOfferCommand(
+/** `trade.v2.offer`: post a sale from the caller's own stock or an enterprise they control. */
+export function handleInterTownV2OfferCommand(
   input: TradeContext & {
     readonly commodity: string;
     readonly quantity: number;
     readonly unitPriceCents: number;
-    readonly shipWithinMs: number;
+    readonly asEnterpriseId?: string;
+    readonly expiresInMs?: number;
     readonly toTowns?: readonly string[];
   },
 ): W3HandlerResult {
   const trade = tradeOf(input);
   if (!trade.ok) return trade.result;
   const { federation } = trade;
-  if (agentOf(input.projection, input.command.actorId) === undefined)
-    return rejected('trade:not-the-seller');
-  const toTowns = [...new Set(input.toTowns ?? interTownNeighbours(federation))].sort();
-  const decision = decideInterTownOffer({
-    quantity: input.quantity,
-    unitPriceCents: input.unitPriceCents,
-    shipWithinMs: input.shipWithinMs,
-    unitWeightKg: interTownUnitWeightKg(input.definition, input.commodity),
-    toTowns,
-    reachable: new Set(interTownNeighbours(federation)),
-  });
-  if (!decision.accepted) return rejected(decision.reason);
+  if (!isName(input.commodity)) return rejected('trade:payload');
+  if (!isPositive(input.quantity)) return rejected('trade:payload');
+  if (!isWhole(input.unitPriceCents)) return rejected('trade:payload');
+  if (input.expiresInMs !== undefined && !isPositive(input.expiresInMs))
+    return rejected('trade:payload');
+  const unitWeight = interTownUnitWeightKg(input.definition, input.commodity);
+  if (unitWeight === undefined || !(unitWeight > 0)) return rejected('trade:commodity-unweighable');
+  const account = accountOf(input.projection, input.command.actorId, input.asEnterpriseId, 'trade');
+  if (!account.ok) return rejected(account.reason);
+  if ((account.inventory[input.commodity] ?? 0) < input.quantity - 1e-9)
+    return rejected('trade:stock-short');
+  const neighbours = new Set(interTownNeighbours(federation));
+  const toTowns = [...new Set(input.toTowns ?? [...neighbours])].sort();
+  if (toTowns.length === 0 || toTowns.some((town) => !neighbours.has(town)))
+    return rejected('trade:route-unknown');
   const at = input.command.issuedAt;
   const builder = eventBuilder(input.command);
   const sequence = input.command.nextSequence + builder.events.length;
@@ -260,8 +414,10 @@ export function handleInterTownOfferCommand(
     commodity: input.commodity,
     quantity: input.quantity,
     unitPriceCents: input.unitPriceCents,
-    shipWithinMs: input.shipWithinMs,
+    shipWithinMs: HOUR_MS,
     postedAt: at,
+    ...(input.asEnterpriseId === undefined ? {} : { sellerEnterpriseId: input.asEnterpriseId }),
+    ...(input.expiresInMs === undefined ? {} : { expiresAt: at + input.expiresInMs }),
   };
   const envelopes = toTowns.map((toTown) =>
     interTownEnvelope({
@@ -270,16 +426,26 @@ export function handleInterTownOfferCommand(
       toTown,
       channelSeq: sequence,
       sentAt: at,
-      deliverAt: interTownMessageDeliverAt(interTownRouteTo(federation, toTown)!, at),
-      payload: { offer } satisfies TradeOfferEnvelopePayload,
+      deliverAt: at + interTownRouteTo(federation, toTown)!.messageLatencyMs,
+      payload: { offer },
     }),
   );
   builder.push('InterTownOfferPosted', { offer, envelopes, at });
-  return { status: 'accepted', events: builder.events, data: { offerId: offer.offerId, toTowns } };
+  return {
+    status: 'accepted',
+    events: builder.events,
+    data: {
+      offerId: offer.offerId,
+      toTowns,
+      unitPriceCents: offer.unitPriceCents,
+      quantity: offer.quantity,
+      accountKind: account.kind,
+      accountId: account.id,
+    },
+  };
 }
 
-/** `trade.withdraw`: withdraw one of the caller's open offers. */
-export function handleInterTownWithdrawCommand(
+export function handleInterTownV2WithdrawCommand(
   input: TradeContext & { readonly offerId: string },
 ): W3HandlerResult {
   const trade = tradeOf(input);
@@ -300,11 +466,8 @@ export function handleInterTownWithdrawCommand(
       toTown,
       channelSeq: sequence,
       sentAt: at,
-      deliverAt: interTownMessageDeliverAt(interTownRouteTo(federation, toTown)!, at),
-      payload: {
-        offerId: input.offerId,
-        sellerId: record.offer.sellerId,
-      } satisfies TradeOfferWithdrawnEnvelopePayload,
+      deliverAt: at + interTownRouteTo(federation, toTown)!.messageLatencyMs,
+      payload: { offerId: input.offerId, sellerId: record.offer.sellerId },
     }),
   );
   builder.push('InterTownOfferWithdrawn', {
@@ -316,184 +479,159 @@ export function handleInterTownWithdrawCommand(
   return { status: 'accepted', events: builder.events, data: { offerId: input.offerId } };
 }
 
-/** `trade.accept`: the price leaves the buyer's cash for escrow; one `trade.accept` to the seller. */
-export function handleInterTownAcceptCommand(
-  input: TradeContext & { readonly offerId: string },
+/** `trade.v2.buy`: take one whole offer at its landed price (goods escrow + freight to carrier). */
+export function handleInterTownV2BuyCommand(
+  input: TradeContext & {
+    readonly offerId: string;
+    readonly asEnterpriseId?: string;
+    readonly quantity?: number;
+  },
 ): W3HandlerResult {
   const trade = tradeOf(input);
   if (!trade.ok) return trade.result;
   const { federation, state } = trade;
   const entry = state.board[input.offerId];
-  const buyer = agentOf(input.projection, input.command.actorId);
-  if (buyer === undefined) return rejected('trade:not-the-buyer');
-  const escrowCents =
-    entry === undefined
-      ? 0
-      : (interTownEscrowCents(entry.offer.quantity, entry.offer.unitPriceCents) ?? 0);
+  if (entry === undefined) return rejected('trade:offer-unknown');
+  if (entry.status === 'withdrawn') return rejected('trade:offer-withdrawn');
+  if (entry.status === 'taken') return rejected('trade:offer-taken');
   const at = input.command.issuedAt;
-  const decision = decideInterTownAccept({
-    status: entry?.status,
-    sellerId: entry?.offer.sellerId,
-    buyerId: input.command.actorId,
-    ...(entry?.offer.expiresAt === undefined ? {} : { expiresAt: entry.offer.expiresAt }),
-    at,
-    escrowCents,
-    buyerCashCents: buyer.balance,
-  });
-  if (!decision.accepted) return rejected(decision.reason);
-  const offer = entry!.offer;
-  const route = interTownRouteTo(federation, offer.sellerTown);
+  if (entry.offer.expiresAt !== undefined && at > entry.offer.expiresAt)
+    return rejected('trade:offer-expired');
+  if (input.quantity !== undefined && input.quantity !== entry.offer.quantity)
+    return rejected('trade:partial-offer-unsupported');
+  const route = interTownRouteTo(federation, entry.offer.sellerTown);
   if (route === undefined) return rejected('trade:route-unknown');
+  const unitWeight = interTownUnitWeightKg(input.definition, entry.offer.commodity);
+  if (unitWeight === undefined) return rejected('trade:commodity-unweighable');
+  const quote = interTownV2Quote({ offer: entry.offer, route, unitWeightKg: unitWeight });
+  if (quote === undefined) return rejected('trade:payload');
+  const buyer = accountOf(input.projection, input.command.actorId, input.asEnterpriseId, 'trade');
+  if (!buyer.ok) return rejected(buyer.reason);
+  if (buyer.balance < quote.totalCents) return rejected('trade:escrow-insufficient');
   const builder = eventBuilder(input.command);
   const sequence = input.command.nextSequence + builder.events.length;
-  const deliverAt = interTownMessageDeliverAt(route, at);
+  const deliverAt = at + route.messageLatencyMs;
   const contract: InterTownContract = {
     contractId: `${federation.townId}:contract:${sequence}`,
-    offerId: offer.offerId,
-    sellerId: offer.sellerId,
-    sellerTown: offer.sellerTown,
+    offerId: entry.offer.offerId,
+    sellerId: entry.offer.sellerId,
+    sellerTown: entry.offer.sellerTown,
     buyerId: input.command.actorId,
     buyerTown: federation.townId,
-    commodity: offer.commodity,
-    quantity: offer.quantity,
-    unitPriceCents: offer.unitPriceCents,
-    escrowCents,
+    commodity: entry.offer.commodity,
+    quantity: entry.offer.quantity,
+    unitPriceCents: entry.offer.unitPriceCents,
+    escrowCents: quote.goodsCents,
     acceptedAt: at,
-    // The seller's clock starts when the acceptance reaches them.
-    shipBy: deliverAt + offer.shipWithinMs,
+    shipBy: deliverAt,
     status: 'accepted',
+    freightCents: quote.freightCents,
+    totalCents: quote.totalCents,
+    ...(input.asEnterpriseId === undefined ? {} : { buyerEnterpriseId: input.asEnterpriseId }),
+    ...(entry.offer.sellerEnterpriseId === undefined
+      ? {}
+      : { sellerEnterpriseId: entry.offer.sellerEnterpriseId }),
   };
   const envelope = interTownEnvelope({
     federation,
     kind: 'trade.accept',
-    toTown: offer.sellerTown,
+    toTown: entry.offer.sellerTown,
     channelSeq: sequence,
     sentAt: at,
     deliverAt,
-    payload: { contract, escrowCents } satisfies TradeAcceptEnvelopePayload,
+    payload: { contract, escrowCents: quote.goodsCents },
   });
   builder.push('InterTownContractAccepted', { side: 'buyer', contract, envelope, at });
   return {
     status: 'accepted',
     events: builder.events,
-    data: { contractId: contract.contractId, escrowCents, shipBy: contract.shipBy },
-  };
-}
-
-/** `trade.ship`: the seller dispatches from the freight station; freight goes to the carrier. */
-export function handleInterTownShipCommand(
-  input: TradeContext & { readonly contractId: string },
-): W3HandlerResult {
-  const trade = tradeOf(input);
-  if (!trade.ok) return trade.result;
-  const { federation, state } = trade;
-  const contract = state.contracts[input.contractId];
-  if (contract === undefined || contract.side !== 'seller') return rejected('trade:offer-unknown');
-  const route = interTownRouteTo(federation, contract.buyerTown);
-  if (route === undefined) return rejected('trade:route-unknown');
-  const seller = agentOf(input.projection, input.command.actorId);
-  const unitWeightKg = interTownUnitWeightKg(input.definition, contract.commodity);
-  if (unitWeightKg === undefined) return rejected('trade:commodity-unweighable');
-  const weightKg = Math.round(unitWeightKg * contract.quantity * 1000) / 1000;
-  const at = input.command.issuedAt;
-  const schedule = interTownFreightSchedule(federation, route, at);
-  const capacityKey = interTownCapacityKey(federation, route.routeId, schedule.departsAt);
-  const freightCents = interTownFreightCents(weightKg, route.distanceKm, route.freight.feePerKgKm);
-  const decision = decideInterTownShipment({
-    contract,
-    actorId: input.command.actorId,
-    at,
-    atFreightStation: seller?.locationId === federation.freightStationId,
-    stockQuantity: seller?.inventory[contract.commodity] ?? 0,
-    weightKg,
-    capacityUsedKg: state.freightUsedKg[capacityKey] ?? 0,
-    dailyCapacityKg:
-      route.freight.dailyCapacityKg + publicInfraAddedCapacityOf(input.projection, 'road'),
-    freightCents,
-    sellerCashCents: seller === undefined ? 0 : seller.balance,
-  });
-  if (!decision.accepted) return rejected(decision.reason);
-  const builder = eventBuilder(input.command);
-  const sequence = input.command.nextSequence + builder.events.length;
-  const shipmentId = `${federation.townId}:shipment:${sequence}`;
-  const envelope = interTownEnvelope({
-    federation,
-    kind: 'trade.shipment',
-    toTown: contract.buyerTown,
-    channelSeq: sequence,
-    sentAt: at,
-    deliverAt: schedule.arrivesAt,
-    payload: {
-      contractId: contract.contractId,
-      shipmentId,
-      sellerId: contract.sellerId,
-      buyerId: contract.buyerId,
-      commodity: contract.commodity,
-      quantity: contract.quantity,
-      weightKg,
-      departsAt: schedule.departsAt,
-      arrivesAt: schedule.arrivesAt,
-    } satisfies TradeShipmentEnvelopePayload,
-  });
-  builder.push('InterTownShipmentDispatched', {
-    contractId: contract.contractId,
-    shipmentId,
-    sellerId: contract.sellerId,
-    commodity: contract.commodity,
-    quantity: contract.quantity,
-    weightKg,
-    routeId: route.routeId,
-    freightCents,
-    departsAt: schedule.departsAt,
-    arrivesAt: schedule.arrivesAt,
-    envelope,
-    capacityKey,
-    at,
-  });
-  return {
-    status: 'accepted',
-    events: builder.events,
     data: {
-      shipmentId,
-      freightCents,
-      weightKg,
-      departsAt: schedule.departsAt,
-      arrivesAt: schedule.arrivesAt,
+      contractId: contract.contractId,
+      offerId: entry.offer.offerId,
+      goodsCents: quote.goodsCents,
+      freightCents: quote.freightCents,
+      totalCents: quote.totalCents,
+      arrivedBy: deliverAt,
     },
   };
 }
 
-// --- receipts (one handler per kind; only the facts the envelope carries, CA2) ---------------
+export function interTownV2ContractsView(
+  projection: WorldProjection,
+  actorId: string,
+  status?: string,
+): readonly InterTownContract[] {
+  const state = readInterTownTradeState(projection);
+  if (state === undefined || state.version !== 'inter-town-trade-state-v2') return [];
+  return Object.values(state.contracts)
+    .filter(
+      (contract) =>
+        (contract.buyerId === actorId || contract.sellerId === actorId) &&
+        (status === undefined || contract.status === status),
+    )
+    .map((contract) => contract as InterTownContract)
+    .sort((left, right) => left.contractId.localeCompare(right.contractId, 'en'));
+}
 
-/** The facts a delivered trade envelope commits here, or a named refusal (nothing commits). */
-export function receiveInterTownTradeEnvelope(input: {
+function v2RefusalEnvelope(input: {
+  readonly federation: CivFederationTerms;
+  readonly route: InterTownRouteTerms;
+  readonly contract: InterTownContract;
+  readonly reason: string;
+  readonly sequence: number;
+  readonly at: number;
+}): CivEnvelope {
+  return interTownEnvelope({
+    federation: input.federation,
+    kind: 'trade.refused',
+    toTown: input.contract.buyerTown,
+    channelSeq: input.sequence,
+    sentAt: input.at,
+    deliverAt: input.at + input.route.messageLatencyMs,
+    payload: {
+      contractId: input.contract.contractId,
+      offerId: input.contract.offerId,
+      buyerId: input.contract.buyerId,
+      amountCents: input.contract.escrowCents,
+      reason: input.reason,
+    },
+  });
+}
+
+/** The facts a delivered v2 trade envelope commits here, or a named refusal (nothing commits). */
+export function receiveInterTownV2Envelope(input: {
   readonly command: W3Command;
   readonly projection: WorldProjection;
   readonly envelope: CivEnvelope;
+  readonly definition: TownDefinition;
 }): W3HandlerResult {
   const trade = tradeOf(input);
-  if (!trade.ok) return rejected(`envelope-kind-not-wired:${input.envelope.kind}`);
+  if (!trade.ok) return trade.result;
   const { federation, state } = trade;
   const { envelope } = input;
   if (interTownReceived(state.received, envelope.envelopeId))
     return rejected(`civ-envelope-duplicate:${envelope.channelSeq}`);
-  if (interTownRouteTo(federation, envelope.fromTown) === undefined)
-    return rejected('trade:route-unknown');
+  const route = interTownRouteTo(federation, envelope.fromTown);
+  if (route === undefined) return rejected('trade:route-unknown');
   const at = input.command.issuedAt;
   const builder = eventBuilder(input.command);
   const envelopeId = envelope.envelopeId;
+  const payload = envelope.payload as Record<string, unknown>;
   switch (envelope.kind) {
     case 'trade.offer': {
-      const { offer } = envelope.payload as TradeOfferEnvelopePayload;
-      if (offer?.sellerTown !== envelope.fromTown) return rejected('trade:payload');
+      const offer = payload['offer'] as InterTownOffer | undefined;
+      if (offer === undefined || offer.sellerTown !== envelope.fromTown)
+        return rejected('trade:payload');
       builder.push('InterTownOfferReceived', { envelopeId, offer, at });
       break;
     }
     case 'trade.offer-withdrawn': {
-      const p = envelope.payload as TradeOfferWithdrawnEnvelopePayload;
+      const offerId = payload['offerId'];
+      const sellerId = payload['sellerId'];
+      if (!isName(offerId) || !isName(sellerId)) return rejected('trade:payload');
       builder.push('InterTownOfferWithdrawn', {
-        offerId: p.offerId,
-        sellerId: p.sellerId,
+        offerId,
+        sellerId,
         envelopes: [],
         envelopeId,
         at,
@@ -501,9 +639,11 @@ export function receiveInterTownTradeEnvelope(input: {
       break;
     }
     case 'trade.accept': {
-      const { contract, escrowCents } = envelope.payload as TradeAcceptEnvelopePayload;
+      const contract = payload['contract'] as InterTownContract | undefined;
+      const escrowCents = payload['escrowCents'];
       if (
-        contract?.buyerTown !== envelope.fromTown ||
+        contract === undefined ||
+        contract.buyerTown !== envelope.fromTown ||
         contract.sellerTown !== federation.townId ||
         contract.escrowCents !== escrowCents
       )
@@ -515,75 +655,128 @@ export function receiveInterTownTradeEnvelope(input: {
         record.offer.commodity === contract.commodity &&
         record.offer.quantity === contract.quantity &&
         record.offer.unitPriceCents === contract.unitPriceCents &&
-        interTownEscrowCents(contract.quantity, contract.unitPriceCents) === escrowCents;
-      const decision = decideInterTownAcceptanceAtSeller({
-        offerStatus: matches ? record.status : undefined,
-        ...(record?.offer.expiresAt === undefined ? {} : { expiresAt: record.offer.expiresAt }),
-        acceptedAt: contract.acceptedAt,
-      });
-      if (decision.accepted) {
-        builder.push('InterTownContractAccepted', { side: 'seller', contract, envelopeId, at });
+        record.offer.sellerEnterpriseId === contract.sellerEnterpriseId &&
+        Math.round(record.offer.unitPriceCents * contract.quantity) === contract.escrowCents;
+      const decideRefusal = (): string | undefined => {
+        if (record === undefined) return 'trade:offer-unknown';
+        if (record.status === 'withdrawn') return 'trade:offer-withdrawn';
+        if (record.status === 'taken' || !matches) return 'trade:offer-taken';
+        if (record.offer.expiresAt !== undefined && contract.acceptedAt > record.offer.expiresAt)
+          return 'trade:offer-expired';
+        const routeSeller = interTownRouteTo(federation, contract.buyerTown);
+        if (routeSeller === undefined) return 'trade:route-unknown';
+        const weight = interTownUnitWeightKg(input.definition, contract.commodity);
+        if (weight === undefined) return 'trade:commodity-unweighable';
+        const seller = accountOf(
+          input.projection,
+          contract.sellerId,
+          contract.sellerEnterpriseId,
+          'trade',
+        );
+        if (!seller.ok) return seller.reason;
+        if ((seller.inventory[contract.commodity] ?? 0) < contract.quantity - 1e-9)
+          return 'trade:stock-short';
+        const weightKg = Math.round(weight * contract.quantity * 1000) / 1000;
+        const day = Math.floor((at - federation.startsAt) / federation.dayLengthMs);
+        const used = state.freightUsedKg[`${routeSeller.routeId}:${day}`] ?? 0;
+        const effectiveDailyCapacityKg =
+          routeSeller.freight.dailyCapacityKg +
+          publicInfraAddedCapacityOf(input.projection, 'road');
+        if (used + weightKg > effectiveDailyCapacityKg + 1e-9) return 'trade:over-capacity';
+        return undefined;
+      };
+      const refusalReason = decideRefusal();
+      if (refusalReason !== undefined) {
+        const sequence = input.command.nextSequence + builder.events.length;
+        const refusalEnvelope = v2RefusalEnvelope({
+          federation,
+          route,
+          contract,
+          reason: refusalReason,
+          sequence,
+          at,
+        });
+        builder.push('InterTownContractRefused', {
+          contractId: contract.contractId,
+          offerId: contract.offerId,
+          reason: refusalReason,
+          envelopeId,
+          envelope: refusalEnvelope,
+          at,
+        });
         break;
       }
+      builder.push('InterTownContractAccepted', {
+        side: 'seller',
+        contract,
+        envelopeId,
+        at,
+      });
+      const sellerRoute = interTownRouteTo(federation, contract.buyerTown)!;
+      const unitWeight = interTownUnitWeightKg(input.definition, contract.commodity) ?? 1;
+      const weightKg = Math.round(unitWeight * contract.quantity * 1000) / 1000;
       const sequence = input.command.nextSequence + builder.events.length;
-      const refusal = interTownEnvelope({
+      const shipmentId = `${federation.townId}:shipment:${sequence}`;
+      const deliverAt = at + sellerRoute.messageLatencyMs;
+      const shipmentEnvelope = interTownEnvelope({
         federation,
-        kind: 'trade.refused',
+        kind: 'trade.shipment',
         toTown: contract.buyerTown,
         channelSeq: sequence,
         sentAt: at,
-        deliverAt: interTownMessageDeliverAt(interTownRouteTo(federation, contract.buyerTown)!, at),
+        deliverAt,
         payload: {
           contractId: contract.contractId,
-          offerId: contract.offerId,
+          shipmentId,
+          sellerId: contract.sellerId,
           buyerId: contract.buyerId,
-          amountCents: escrowCents,
-          reason: decision.reason,
-        } satisfies TradeRefusedEnvelopePayload,
+          commodity: contract.commodity,
+          quantity: contract.quantity,
+          weightKg,
+          departsAt: at,
+          arrivesAt: deliverAt,
+        },
       });
-      builder.push('InterTownContractRefused', {
+      const day = Math.floor((at - federation.startsAt) / federation.dayLengthMs);
+      builder.push('InterTownShipmentDispatched', {
         contractId: contract.contractId,
-        offerId: contract.offerId,
-        reason: decision.reason,
-        envelopeId,
-        envelope: refusal,
-        at,
-      });
-      break;
-    }
-    case 'trade.refused':
-    case 'trade.default': {
-      const p = envelope.payload as TradeRefusedEnvelopePayload | TradeDefaultEnvelopePayload;
-      const contract = state.contracts[p.contractId];
-      if (
-        contract === undefined ||
-        contract.side !== 'buyer' ||
-        contract.status !== 'accepted' ||
-        contract.escrowCents !== p.amountCents ||
-        contract.buyerId !== p.buyerId
-      )
-        return rejected('trade:offer-unknown');
-      builder.push('InterTownEscrowRefunded', {
-        envelopeId,
-        contractId: p.contractId,
-        buyerId: p.buyerId,
-        amountCents: p.amountCents,
-        reason: envelope.kind === 'trade.refused' ? 'refused' : 'default',
-        counterpartyTown: envelope.fromTown,
+        shipmentId,
+        sellerId: contract.sellerId,
+        commodity: contract.commodity,
+        quantity: contract.quantity,
+        weightKg,
+        routeId: sellerRoute.routeId,
+        freightCents: 0,
+        departsAt: at,
+        arrivesAt: deliverAt,
+        envelope: shipmentEnvelope,
+        capacityKey: `${sellerRoute.routeId}:${day}`,
         at,
       });
       break;
     }
     case 'trade.shipment': {
-      const p = envelope.payload as TradeShipmentEnvelopePayload;
-      const contract = state.contracts[p.contractId];
+      const contractId = payload['contractId'];
+      const shipmentId = payload['shipmentId'];
+      const buyerId = payload['buyerId'];
+      const commodity = payload['commodity'];
+      const quantity = payload['quantity'];
+      if (
+        !isName(contractId) ||
+        !isName(shipmentId) ||
+        !isName(buyerId) ||
+        !isName(commodity) ||
+        !isPositive(quantity)
+      )
+        return rejected('trade:payload');
+      const contract = state.contracts[contractId];
       if (
         contract === undefined ||
         contract.side !== 'buyer' ||
         contract.status !== 'accepted' ||
-        contract.commodity !== p.commodity ||
-        contract.quantity !== p.quantity ||
-        contract.buyerId !== p.buyerId
+        contract.commodity !== commodity ||
+        contract.quantity !== quantity ||
+        contract.buyerId !== buyerId
       )
         return rejected('trade:offer-unknown');
       const sequence = input.command.nextSequence + builder.events.length;
@@ -593,20 +786,20 @@ export function receiveInterTownTradeEnvelope(input: {
         toTown: envelope.fromTown,
         channelSeq: sequence,
         sentAt: at,
-        deliverAt: interTownMessageDeliverAt(interTownRouteTo(federation, envelope.fromTown)!, at),
+        deliverAt: at + route.messageLatencyMs,
         payload: {
           contractId: contract.contractId,
           sellerId: contract.sellerId,
           amountCents: contract.escrowCents,
-        } satisfies TradeSettlementEnvelopePayload,
+        },
       });
       builder.push('InterTownShipmentArrived', {
         envelopeId,
-        contractId: p.contractId,
-        shipmentId: p.shipmentId,
-        buyerId: p.buyerId,
-        commodity: p.commodity,
-        quantity: p.quantity,
+        contractId,
+        shipmentId,
+        buyerId,
+        commodity,
+        quantity,
         stationId: federation.freightStationId,
         envelope: settlement,
         counterpartyTown: envelope.fromTown,
@@ -615,20 +808,51 @@ export function receiveInterTownTradeEnvelope(input: {
       break;
     }
     case 'trade.settlement': {
-      const p = envelope.payload as TradeSettlementEnvelopePayload;
-      const contract = state.contracts[p.contractId];
+      const contractId = payload['contractId'];
+      const sellerId = payload['sellerId'];
+      const amountCents = payload['amountCents'];
+      if (!isName(contractId) || !isName(sellerId) || typeof amountCents !== 'number')
+        return rejected('trade:payload');
+      const contract = state.contracts[contractId];
       if (
         contract === undefined ||
         contract.side !== 'seller' ||
         contract.status !== 'dispatched' ||
-        contract.escrowCents !== p.amountCents
+        contract.escrowCents !== amountCents
       )
         return rejected('trade:offer-unknown');
       builder.push('InterTownSettlementReceived', {
         envelopeId,
-        contractId: p.contractId,
-        sellerId: p.sellerId,
-        amountCents: p.amountCents,
+        contractId,
+        sellerId,
+        amountCents,
+        counterpartyTown: envelope.fromTown,
+        at,
+      });
+      break;
+    }
+    case 'trade.refused':
+    case 'trade.default': {
+      const contractId = payload['contractId'];
+      const buyerId = payload['buyerId'];
+      const amountCents = payload['amountCents'];
+      if (!isName(contractId) || !isName(buyerId) || typeof amountCents !== 'number')
+        return rejected('trade:payload');
+      const contract = state.contracts[contractId];
+      if (
+        contract === undefined ||
+        contract.side !== 'buyer' ||
+        contract.status !== 'accepted' ||
+        contract.escrowCents !== amountCents ||
+        contract.buyerId !== buyerId
+      )
+        return rejected('trade:offer-unknown');
+      builder.push('InterTownEscrowRefunded', {
+        envelopeId,
+        contractId,
+        buyerId,
+        amountCents,
+        reason: envelope.kind === 'trade.refused' ? 'refused' : 'default',
         counterpartyTown: envelope.fromTown,
         at,
       });
@@ -640,7 +864,13 @@ export function receiveInterTownTradeEnvelope(input: {
   return { status: 'accepted', events: builder.events, data: { envelopeId } };
 }
 
-// --- the deadline cadence ---------------------------------------------------------------------
+/** Store the sidecar after a v2 event; the applier uses the same writer. */
+export function withInterTownV2State(
+  projection: WorldProjection,
+  state: InterTownTradeState,
+): WorldProjection {
+  return writeInterTownTradeState(projection, state);
+}
 
 /** `inter-town-ship-deadline`: every seller-side contract past its ship-by defaults; refund sent. */
 export function interTownDeadlineFacts(input: {
@@ -681,39 +911,4 @@ export function interTownDeadlineFacts(input: {
     });
   }
   return { status: 'accepted', events: builder.events, data: { defaulted: due.length } };
-}
-
-// --- reads ------------------------------------------------------------------------------------
-
-/** `trade.board`: open offers that reached this town, newest first. */
-export function interTownBoardView(
-  projection: WorldProjection,
-  limit: number,
-): readonly InterTownBoardEntry[] {
-  const state = readInterTownTradeState(projection);
-  if (state === undefined) return [];
-  return Object.values(state.board)
-    .filter((entry) => entry.status === 'open')
-    .sort(
-      (left, right) =>
-        right.receivedAt - left.receivedAt || (left.offer.offerId < right.offer.offerId ? -1 : 1),
-    )
-    .slice(0, limit);
-}
-
-/** `trade.contracts`: the caller's contracts (as buyer or seller), by id. */
-export function interTownContractsView(
-  projection: WorldProjection,
-  actorId: string,
-  status?: InterTownContractStatus,
-): readonly InterTownContractRecord[] {
-  const state = readInterTownTradeState(projection);
-  if (state === undefined) return [];
-  return Object.values(state.contracts)
-    .filter(
-      (contract) =>
-        (contract.buyerId === actorId || contract.sellerId === actorId) &&
-        (status === undefined || contract.status === status),
-    )
-    .sort((left, right) => (left.contractId < right.contractId ? -1 : 1));
 }

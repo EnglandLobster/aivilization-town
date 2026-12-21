@@ -325,6 +325,7 @@ function workspaceLayerRules() {
             '@aivilization/*',
             ...allowed.map((name) => `!@aivilization/${name}`),
             '!@aivilization/worker/observation',
+            '!@aivilization/worker/test-fixtures',
             '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024V2',
             '!@aivilization/content/countyTown2024V2b',
@@ -344,6 +345,7 @@ function workspaceLayerRules() {
           group: [
             '@aivilization/*/*',
             '!@aivilization/worker/observation',
+            '!@aivilization/worker/test-fixtures',
             '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024V2',
             '!@aivilization/content/countyTown2024V2b',
@@ -354,7 +356,7 @@ function workspaceLayerRules() {
             '!@aivilization/content/civilization2024G2',
           ],
           message:
-            'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side entry (`@aivilization/worker/observation`, `@aivilization/observability/vitality`).',
+            'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side/test entry (`@aivilization/worker/observation`, `@aivilization/worker/test-fixtures`, `@aivilization/observability/vitality`).',
         },
         {
           group: ['**/apps/**', '**/packages/**'],

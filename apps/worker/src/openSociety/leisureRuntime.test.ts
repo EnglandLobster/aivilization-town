@@ -10,7 +10,7 @@ import {
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
-import { readObservationFactsV4 } from './observation/facts/translate';
+import { readObservationFacts } from './observation/facts/translate';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -421,7 +421,7 @@ describe('leisure runtime: standing hourly venue and card settlement', () => {
       expect(debtors).toBeGreaterThanOrEqual(1);
 
       // Observation exports activities and game hours on W2b+ reads only.
-      const obs = readObservationFactsV4(runtime.journal.rootDir);
+      const obs = readObservationFacts(runtime.journal.rootDir);
       expect(
         obs.context.leisure?.activities.some(
           (a) => a.title === '安庆麻将' && a.status === 'settled',

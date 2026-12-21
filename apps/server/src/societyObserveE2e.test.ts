@@ -13,12 +13,13 @@ import {
   residentIds,
   townV2LifeFeatures,
 } from '@aivilization/worker';
-import { readObservationFactsV7 } from '@aivilization/worker/observation';
+import { readObservationFacts } from '@aivilization/worker/observation';
 import {
   loadResidentCredentials,
   startResidentServer,
   startObserverServer,
 } from '@aivilization/residents';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const HOUR = 3_600_000;
 const clean: (() => Promise<void> | void)[] = [];
@@ -57,6 +58,7 @@ function goldenTown() {
   const root = mkdtempSync(join(tmpdir(), 'society-observe-e2e-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 3,
     seed: 'society-observe-e2e-v1',
     simulationId: 'society-observe-e2e-v1',
@@ -124,9 +126,9 @@ describe('society observe end to end', () => {
   test('serves the built microscope page and a real five-sector replay document', async () => {
     const town = goldenTown();
     writeTrace(town.root);
-    // The observer's latest ACL (v7) must know the whole journal vocabulary; a hidden gap is a failure.
-    const factsV7 = readObservationFactsV7(town.root);
-    expect(factsV7.stream.untranslated.total).toBe(0);
+    // The observer's ACL must know the whole journal vocabulary; a hidden gap is a failure.
+    const facts = readObservationFacts(town.root);
+    expect(facts.stream.untranslated.total).toBe(0);
     const credentials = loadResidentCredentials(town.root, residentIds(town.runtime.state));
     const observerToken = credentials.ensureObserver();
 

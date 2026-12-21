@@ -246,7 +246,7 @@ export class DayIndex {
           }
           break;
         }
-        case 'PortTradeSettledV3': {
+        case 'PortTradeSettled': {
           const p = e.payload;
           if (p.actorId && !p.asEnterpriseId)
             add(ref, {

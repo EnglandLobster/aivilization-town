@@ -303,13 +303,9 @@ export * from './canonicalSocietyBarrier';
 
 export * from './canonicalWorldComposition';
 
-export * from './canonicalPolicyContinuation';
-
 export * from './canonicalMemoryContinuation';
 
 export * from './canonicalCognitiveDocuments';
-export * from './canonicalSocietyCandidate';
-
 export * from './canonicalRequestHistory';
 export * from './openSociety/residentIdentity';
 export * from './openSociety/residentTurns';

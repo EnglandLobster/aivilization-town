@@ -48,7 +48,6 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
-import { enabledW5FeaturesOf } from '../../manifestFeatures';
 
 function orderCandidatesFor(
   state: OpenSocietyState,
@@ -113,7 +112,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     return aiErr(
       'missing-payee',
       '缺少收款方参数 to。',
-      '例如 pay({to:"<居民ID或企业ID>", amountYuan:50, purpose:"gift"})。',
+      '例如 transfer_pay(to_account="<居民ID或企业ID>", amount_yuan=50, purpose="gift")。',
     );
   }
 
@@ -146,7 +145,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       return aiErr(
         'invalid-quantity',
         '向企业补入物资需要正整数或正数数量 quantity。',
-        `例如 pay({to:"enterprise:${enterpriseId}", commodity:"${commodity}", quantity:10})。`,
+        `例如 transfer_pay(to_account="enterprise:${enterpriseId}", commodity="${commodity}", quantity=10)。`,
       );
     }
     if (input.hooks?.onContributeEnterpriseInventory !== undefined) {
@@ -164,7 +163,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           ...contrib,
           effects: [
             ...(contrib.effects ?? []),
-            `已按物资补入执行，忽略同时传入的 amountYuan=${amountYuan}（未额外划扣现金；如需另行注资请单独调用 pay({to:"enterprise:${enterpriseId}", amountYuan:${amountYuan}})）。`,
+            `已按物资补入执行，忽略同时传入的 amountYuan=${amountYuan}（未额外划扣现金；如需另行注资请单独调用 transfer_pay(to_account="enterprise:${enterpriseId}", amount_yuan=${amountYuan})）。`,
           ],
         };
       }
@@ -192,7 +191,7 @@ export function execPay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     return aiErr(
       'invalid-amount',
       '金额 amountYuan 必须是大于 0 的数字（单位：元）。',
-      `例如 pay({to:"${payeeId}", amountYuan:20})。`,
+      `例如 transfer_pay(to_account="${payeeId}", amount_yuan=20)。`,
     );
   }
 
@@ -261,7 +260,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     return aiErr(
       'missing-act',
       '缺少 trade.act 参数。',
-      '例如 trade({act:"buy", item:"大米", quantity:2})。',
+      '例如 market_buy(item_or_offer_id="大米", quantity=2)。',
     );
   }
 
@@ -273,7 +272,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-item',
           '购买必须指定商品名称或挂单 ID（item）。',
-          '先调用 query({topic:"market"}) 查看可购商品。',
+          '先调用 query_table(topic="market") 查看可购商品。',
         );
       }
       if (rawItem?.startsWith('port:') || place === 'port') {
@@ -405,8 +404,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'offer-not-found',
           message,
           altCandidates.length > 0
-            ? `其他地点有现货，可参考下方 candidates（或先 go 到对应地点再用 trade({act:"buy", item:"${altCandidates[0]!.id}", quantity:${quantity}})）；也可调用 query({topic:"market", target:"${fallbackQuery}"})。`
-            : `调用 query({topic:"market", target:"${fallbackQuery}"}) 查看全渠道报价（含网购与外地口岸），或用 trade({act:"import", item:"${fallbackQuery}", quantity:${quantity}}) 从口岸补货。`,
+            ? `其他地点有现货，可参考下方 candidates（或先 go_to 到对应地点再用 market_buy(item_or_offer_id="${altCandidates[0]!.id}", quantity=${quantity})）；也可调用 query_table(topic="market", filter_target="${fallbackQuery}")。`
+            : `调用 query_table(topic="market", filter_target="${fallbackQuery}") 查看全渠道报价（含网购与外地口岸），或用 port_or_intertown_trade(action="import", commodity="${fallbackQuery}", quantity=${quantity}) 从口岸补货。`,
           altCandidates.length > 0 ? { candidates: altCandidates } : undefined,
         );
       }
@@ -416,7 +415,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'price-above-cap',
           `${placeNameOf(input.state, best.placeId)} ${best.commodity}现价 ${centsToYuan(best.unitPrice)} 元/份，高于你给的 priceYuan=${priceYuan} 元。`,
-          `若接受现价可重调 trade({act:"buy", item:"${best.id}", quantity:${quantity}, priceYuan:${centsToYuan(best.unitPrice)}})，或改选下方候选渠道。`,
+          `若接受现价可重调 market_buy(item_or_offer_id="${best.id}", quantity=${quantity}, max_price_yuan=${centsToYuan(best.unitPrice)})，或改选下方候选渠道。`,
           {
             candidates: candidates.slice(0, 8).map((o) => ({
               id: o.id,
@@ -453,12 +452,12 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         );
         if (transitErr !== undefined) return transitErr;
         return enrichRefusal('trade', res.error ?? 'counter-buyer-must-be-at', res.data, {
-          nextHint: `该商品需到店购买，请先调用 go({to:"${best.placeId}"}) 到 ${placeNameOf(input.state, best.placeId)} 后再执行 trade({act:"buy", item:"${best.id}", quantity:${quantity}})。`,
+          nextHint: `该商品需到店购买，请先调用 go_to(destination="${best.placeId}") 到 ${placeNameOf(input.state, best.placeId)} 后再执行 market_buy(item_or_offer_id="${best.id}", quantity=${quantity})。`,
         });
       }
       if (!res.ok && String(res.error ?? '').includes('cannot-buy-own-offer')) {
         return enrichRefusal('trade', res.error ?? 'cannot-buy-own-offer', res.data, {
-          nextHint: `不能购买自己名下或所属企业的挂单；如需自用取回库存，请先调用 trade({act:"withdraw", item:"${best.id}"}) 撤下挂单，或核对随身库存。`,
+          nextHint: `不能购买自己名下或所属企业的挂单；如需自用取回库存，请先调用 market_sell(action="withdraw", offer_id="${best.id}") 撤下挂单，或核对随身库存。`,
         });
       }
       const orderStatus =
@@ -483,7 +482,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'invalid-bundle-args',
             '发布套餐/次卡需要 priceYuan 与非空 items（真实商品库存清单）。',
-            '例如 trade({act:"sell", item:"茶饮套餐", priceYuan:28, note:JSON.stringify({kind:"bundle",items:[{commodity:"茶叶",quantity:1}],serviceText:"到店茶座1小时",card:{uses:5,priceYuan:120,validDays:30}})})。',
+            '例如 market_sell(action="list", commodity="茶饮套餐", unit_price_yuan=28, note=JSON.stringify({kind:"bundle",items:[{commodity:"茶叶",quantity:1}],serviceText:"到店茶座1小时",card:{uses:5,priceYuan:120,validDays:30}}))。',
           );
         }
         return input.hooks.onPublishBundle({
@@ -506,7 +505,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-sell-args',
           '上架出售必须指定 item 与 priceYuan。',
-          '例如 trade({act:"sell", item:"大米", quantity:10, priceYuan:6.5})。',
+          '例如 market_sell(action="list", commodity="大米", quantity=10, unit_price_yuan=6.5)。',
         );
       }
       const maxQuantity = Math.max(1, Math.round(quantity));
@@ -543,7 +542,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'duplicate-offer-exceeds-stock',
             `你对「${item}」已有 ${existingNonCounter.length} 笔活跃挂单（合计挂出 ${listedQty} 份，代表挂单 ${firstOffer.id}），但当前可用库存仅 ${Math.floor(sellerStock * 100) / 100} 份，不能再重复超额挂单。`,
-            `请先调用 trade({act:"reprice", item:"${firstOffer.id}", priceYuan:${priceYuan}}) 直接改价，或用 trade({act:"withdraw", item:"${firstOffer.id}"}) 撤回旧挂单后再重挂。`,
+            `请先调用 market_sell(action="reprice", offer_id="${firstOffer.id}", unit_price_yuan=${priceYuan}) 直接改价，或用 market_sell(action="withdraw", offer_id="${firstOffer.id}") 撤回旧挂单后再重挂。`,
             {
               candidates: existingNonCounter.slice(0, 6).map((o) => ({
                 id: o.id,
@@ -588,7 +587,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'offer-not-found',
           '改价需要有效挂单 ID（item）与新单价（priceYuan）。',
-          '先调用 query({topic:"market", scope:"mine"}) 查看你的挂单 ID。',
+          '先调用 query_table(topic="market", scope="mine") 查看你的挂单 ID。',
         );
       }
       return wrapResult(
@@ -607,7 +606,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'offer-not-found',
           '撤单需要有效挂单 ID（item）。',
-          '先调用 query({topic:"market", scope:"mine"}) 查看你的挂单 ID。',
+          '先调用 query_table(topic="market", scope="mine") 查看你的挂单 ID。',
         );
       }
       return wrapResult(
@@ -630,7 +629,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-item',
           '进口补货必须指定 item（商品名）。',
-          '例如 trade({act:"import", item:"大米", quantity:20})。',
+          '例如 port_or_intertown_trade(action="import", commodity="大米", quantity=20)。',
         );
       }
       const impRes = call('world.import', {
@@ -655,7 +654,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             return need !== undefined && (e.inventory[item] ?? 0) < need;
           });
         if (shortFirm !== undefined) {
-          importNote += `（已入个人背包；若要补入自家「${shortFirm.name}」店仓，请调 pay({to:"enterprise:${shortFirm.enterpriseId}", commodity:"${item}", quantity:${quantity}})；下次可直接传 asEnterpriseId:"${shortFirm.enterpriseId}"）`;
+          importNote += `（已入个人背包；若要补入自家「${shortFirm.name}」店仓，请调 transfer_pay(to_account="enterprise:${shortFirm.enterpriseId}", commodity="${item}", quantity=${quantity})；下次可直接传 asEnterpriseId:"${shortFirm.enterpriseId}"）`;
         }
       }
       return wrapResult('trade', impRes, importNote);
@@ -665,7 +664,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-item',
           '出口销售必须指定 item（商品名）。',
-          '例如 trade({act:"export", item:"水泥", quantity:20})。',
+          '例如 port_or_intertown_trade(action="export", commodity="水泥", quantity=20)。',
         );
       }
       const personalStock = input.state.world.agents[input.actorId]?.inventory[item] ?? 0;
@@ -707,7 +706,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             .map((f) => `${f.name}（${f.id}）仓存 ${f.warehouse} / 货架 ${f.shelf}`)
             .join('；');
           return enrichRefusal('trade', expRes.error ?? 'insufficient-stock', expRes.data, {
-            nextHint: `个人随身「${item}」仅 ${personalStock} 份，但你管辖的企业有货：${detail}。可直接传 asEnterpriseId:"${operableFirms[0]!.id}" 出口企业仓存；若货在柜台货架上，可先用 trade({act:"withdraw", item:"<offerId>"}) 撤回企业仓后再出口。`,
+            nextHint: `个人随身「${item}」仅 ${personalStock} 份，但你管辖的企业有货：${detail}。可直接传 asEnterpriseId:"${operableFirms[0]!.id}" 出口企业仓存；若货在柜台货架上，可先用 market_sell(action="withdraw", offer_id="<offerId>") 撤回企业仓后再出口。`,
           });
         }
       }
@@ -727,14 +726,13 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const sidecar = readInterTownTradeState(input.state.world);
       const definition = input.manifest.townDefinition;
       const enabled =
-        definition !== undefined &&
-        enabledW5FeaturesOf(input.manifest).includes('inter-town-trade-v2') &&
+        definition?.civ?.trade?.trade !== undefined &&
         sidecar?.version === 'inter-town-trade-state-v2';
       if (!enabled) {
         return aiErr(
           'intertown-not-enabled',
-          '当前为单镇，未开启跨镇贸易；外地进出货请用 trade({act:"import"/"export", ...})。',
-          '例如 trade({act:"import", item:"大米", quantity:10}) 或 trade({act:"export", item:"大米", quantity:10})。',
+          '当前为单镇，未开启跨镇贸易；外地进出货请用 port_or_intertown_trade(action="import", /"export", ...)。',
+          '例如 port_or_intertown_trade(action="import", commodity="大米", quantity=10) 或 port_or_intertown_trade(action="export", commodity="大米", quantity=10)。',
         );
       }
       const board = interTownV2BoardView({
@@ -758,8 +756,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'missing-item',
           '跨镇购买需要指定 offerId 或无歧义的商品名（item）。',
           board.length > 0
-            ? `请从下方 candidates 选择 offerId，例如 trade({act:"intertown_buy", item:"${board[0]!.offer.offerId}"})。`
-            : '当前暂未收到邻镇挂出的跨镇卖单；可先调用 query({topic:"market"}) 查看，或改用 trade({act:"import", ...}) 从口岸补货。',
+            ? `请从下方 candidates 选择 offerId，例如 port_or_intertown_trade(action="intertown_buy", commodity="${board[0]!.offer.offerId}")。`
+            : '当前暂未收到邻镇挂出的跨镇卖单；可先调用 query_table(topic="market") 查看，或改用 port_or_intertown_trade(action="import", ...) 从口岸补货。',
           board.length > 0 ? { candidates: toCandidates(board) } : undefined,
         );
       }
@@ -778,7 +776,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'ambiguous-intertown-offer',
             `邻镇有 ${matches.length} 笔「${item}」跨镇挂单，请改传唯一 offerId。`,
-            `请从下方 candidates 中选择 offerId 调用 trade({act:"intertown_buy", item:"${matches[0]!.offer.offerId}"})。`,
+            `请从下方 candidates 中选择 offerId 调用 port_or_intertown_trade(action="intertown_buy", commodity="${matches[0]!.offer.offerId}")。`,
             { candidates: toCandidates(matches) },
           );
         } else {
@@ -786,12 +784,12 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
             'intertown-offer-not-found',
             `本镇目前没有收到与「${item}」匹配的在售跨镇挂单。`,
             board.length > 0
-              ? '请参考下方 candidates 中的真实跨镇 offerId，或调用 query({topic:"market"}) 查看完整跨镇挂单表。'
-              : '目前没有邻镇挂出的跨镇卖单（跨镇消息需等待线路延迟同步）；你可先用 trade({act:"import", item:"' +
+              ? '请参考下方 candidates 中的真实跨镇 offerId，或调用 query_table(topic="market") 查看完整跨镇挂单表。'
+              : '目前没有邻镇挂出的跨镇卖单（跨镇消息需等待线路延迟同步）；你可先用 port_or_intertown_trade(action="import", commodity="' +
                   item +
-                  '", quantity:' +
+                  '", quantity=' +
                   quantity +
-                  '}) 从口岸进货，或等邻镇发布后再买。',
+                  ') 从口岸进货，或等邻镇发布后再买。',
             board.length > 0 ? { candidates: toCandidates(board) } : undefined,
           );
         }
@@ -812,28 +810,27 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     case 'intertown_sell': {
       const sidecar = readInterTownTradeState(input.state.world);
       const enabled =
-        input.manifest.townDefinition !== undefined &&
-        enabledW5FeaturesOf(input.manifest).includes('inter-town-trade-v2') &&
+        input.manifest.townDefinition?.civ?.trade?.trade !== undefined &&
         sidecar?.version === 'inter-town-trade-state-v2';
       if (!enabled) {
         return aiErr(
           'intertown-not-enabled',
-          '当前为单镇，未开启跨镇贸易；外地进出货请用 trade({act:"import"/"export", ...})。',
-          '例如 trade({act:"export", item:"水泥", quantity:10}) 或 trade({act:"import", item:"大米", quantity:10})。',
+          '当前为单镇，未开启跨镇贸易；外地进出货请用 port_or_intertown_trade(action="import", /"export", ...)。',
+          '例如 port_or_intertown_trade(action="export", commodity="水泥", quantity=10) 或 port_or_intertown_trade(action="import", commodity="大米", quantity=10)。',
         );
       }
       if (item === undefined || priceYuan === undefined) {
         return aiErr(
           'missing-sell-args',
           '挂出跨镇卖单必须指定 item（商品名）与 priceYuan（单价，元）。',
-          '例如 trade({act:"intertown_sell", item:"大米", quantity:10, priceYuan:6.5})。',
+          '例如 port_or_intertown_trade(action="intertown_sell", commodity="大米", quantity=10, unit_price_yuan=6.5)。',
         );
       }
       if (yuanToCents(priceYuan) === undefined) {
         return aiErr(
           'invalid-price',
           '跨镇卖单单价 priceYuan 必须是大于 0 的合法金额（元，最多两位小数）。',
-          `例如 trade({act:"intertown_sell", item:"${item}", quantity:${quantity}, priceYuan:6.5})。`,
+          `例如 port_or_intertown_trade(action="intertown_sell", commodity="${item}", quantity=${quantity}, unit_price_yuan=6.5)。`,
         );
       }
       return wrapResult(
@@ -852,7 +849,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-item',
           '网购下单必须指定 item（商品名）。',
-          '例如 trade({act:"online_buy", item:"茶叶", quantity:5})。',
+          '例如 market_buy(item_or_offer_id="茶叶", quantity=5, online=true)。',
         );
       }
       return wrapResult(
@@ -895,7 +892,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'no-delivery-gig',
           '当前镇上没有可接的待派送包裹或跑腿零工单。',
-          '可稍后再调 query({topic:"jobs"}) 查看 deliveryGigs，或先找其他工作。',
+          '可稍后再调 query_table(topic="jobs") 查看 deliveryGigs，或先找其他工作。',
         );
       }
       const parcelId = resolveOpenParcelId(input.state, chosenItem);
@@ -950,7 +947,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-order-id',
           'order_deliver 需要指定订单 ID（item）。',
-          '先调用 query({topic:"market", scope:"mine"}) 查看订单 ID。',
+          '先调用 query_table(topic="market", scope="mine") 查看订单 ID。',
         );
       }
       const order = orders[item];
@@ -960,8 +957,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'order-not-found',
           `找不到订单「${item}」。order_deliver 的 item 必须是订单 ID（不是商品名）。`,
           candidates.length > 0
-            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_deliver", item:"${candidates[0]!.id}"})。`
-            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+            ? `请从下方 candidates 选择真实订单 ID 重试 fulfill_order(action="deliver", order_id="${candidates[0]!.id}")。`
+            : '请先调用 query_table(topic="market", scope="mine") 查看你名下的真实订单 ID。',
           candidates.length > 0 ? { candidates } : undefined,
         );
       }
@@ -979,7 +976,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
               order.sellerAccount.id)
             : order.sellerId;
         return enrichRefusal('trade', `wait-for-seller-delivery:${sellerRef}`, undefined, {
-          nextHint: `该订单（${order.id}）已付款托管，请等待卖家「${sellerRef}」发货后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货；如需放弃可调 trade({act:"order_refund", item:"${order.id}"}) 取消退款。`,
+          nextHint: `该订单（${order.id}）已付款托管，请等待卖家「${sellerRef}」发货后再调用 fulfill_order(action="confirm_receipt", order_id="${order.id}") 确认收货；如需放弃可调 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
         });
       }
       if (order.deliveryMode === 'shipped' && input.state.world.residentLogistics !== undefined) {
@@ -1054,8 +1051,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           }
         }
         const hint = isColocated
-          ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 trade({act:"order_deliver", item:"${order.id}"})。`
-          : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go({to:"${buyerPlaceId ?? order.buyerId}"}) 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 trade({act:"order_deliver", item:"${order.id}"})${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;
+          ? `你与买家 ${buyerName}（${order.buyerId}）都在 ${myPlaceName}，请等双方都结束移动/劳作保持空闲后重试 fulfill_order(action="deliver", order_id="${order.id}")。`
+          : `该订单需当面交割：买家 ${buyerName}（${order.buyerId}）当前在 ${buyerPlaceName}${buyerPlaceId === undefined ? '' : `（${buyerPlaceId}）`}，你在 ${myPlaceName}。请先调用 go_to(destination="${buyerPlaceId ?? order.buyerId}") 碰头，或发消息约定对方来 ${myPlaceName} 后再调用 fulfill_order(action="deliver", order_id="${order.id}")${hasLogistics ? '（若双方改走驿站包裹寄送，可发消息另约寄送单）' : ''}。`;
         return enrichRefusal(
           'trade',
           deliverRes.error ?? 'participants-must-be-idle-and-colocated',
@@ -1084,10 +1081,10 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-order-id',
           'order_confirm 需要指定订单 ID（item）。',
-          '先调用 query({topic:"market", scope:"mine"}) 查看订单 ID。',
+          '先调用 query_table(topic="market", scope="mine") 查看订单 ID。',
         );
       }
-      // Batch B4: redeem prepaid card uses via `trade({act:"order_confirm", item:"card-..."})`.
+      // Batch B4: redeem prepaid card uses via `fulfill_order(action="confirm_receipt", order_id="card-...")`.
       const strippedCardId = item.startsWith('card:') ? item.slice(5).trim() : item;
       if (
         input.hooks?.onRedeemPrepaidCard !== undefined &&
@@ -1108,8 +1105,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'order-not-found',
           `找不到订单「${item}」。order_confirm 的 item 必须是订单 ID（不是商品名）。`,
           candidates.length > 0
-            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_confirm", item:"${candidates[0]!.id}"})。`
-            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+            ? `请从下方 candidates 选择真实订单 ID 重试 fulfill_order(action="confirm_receipt", order_id="${candidates[0]!.id}")。`
+            : '请先调用 query_table(topic="market", scope="mine") 查看你名下的真实订单 ID。',
           candidates.length > 0 ? { candidates } : undefined,
         );
       }
@@ -1131,7 +1128,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           `order-already-${order.status}`,
           `订单 ${order.id} 已处于终态「${order.status}」，无需再次确认。`,
-          '可调用 query({topic:"market", scope:"mine"}) 查看其他待处理订单。',
+          '可调用 query_table(topic="market", scope="mine") 查看其他待处理订单。',
         );
       }
       if (!isBuyer && isSeller) {
@@ -1139,21 +1136,21 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'wait-for-buyer-confirm',
             `你已发货成功（订单 ${order.id} 当前状态为 delivered），卖家无需再调 order_confirm；正等待买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款 ${centsToYuan(order.total)} 元。`,
-            `可用 say({to:"${order.buyerId}", text:"订单 ${order.id} 已发货，请调用 trade({act:\\"order_confirm\\", item:\\"${order.id}\\"}) 确认收货。"}) 提醒买家确认。`,
+            `可用 speak_or_post(to_person="${order.buyerId}", text="订单 ${order.id} 已发货，请调用 market_buy(act=\\"order_confirm\\", item=\\"${order.id}\\") 确认收货。") 提醒买家确认。`,
           );
         }
         if (order.status === 'paid') {
           return aiErr(
             'seller-must-deliver-first',
             `你作为卖家尚未完成订单 ${order.id} 的发货（当前状态为 paid），不能确认收货。`,
-            `请先调用 trade({act:"order_deliver", item:"${order.id}"}) 发货（寄送单将自动发包裹）。`,
+            `请先调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（寄送单将自动发包裹）。`,
           );
         }
         if (order.status === 'shipped') {
           return aiErr(
             'wait-for-buyer-confirm',
             `订单 ${order.id} 包裹已寄出（状态 shipped），需等待骑手送达且买家「${buyerName}（${order.buyerId}）」确认收货后释放托管款。`,
-            `可调用 query({topic:"market", scope:"mine"}) 跟踪订单状态。`,
+            `可调用 query_table(topic="market", scope="mine") 跟踪订单状态。`,
           );
         }
       }
@@ -1177,8 +1174,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
                     : '已签收';
           const pickupHint =
             phase === 'waiting'
-              ? `请前往 ${placeNameOf(input.state, parcel.destinationId)}（${parcel.destinationId}）自提签收（trade({act:"online_pickup", item:"${parcel.id}"})），或等待骑手送达`
-              : `请等待包裹送达后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货；如需查跑腿队列可调 query({topic:"jobs"})`;
+              ? `请前往 ${placeNameOf(input.state, parcel.destinationId)}（${parcel.destinationId}）自提签收（fulfill_order(action="pickup_online", order_id="${parcel.id}")），或等待骑手送达`
+              : `请等待包裹送达后再调用 fulfill_order(action="confirm_receipt", order_id="${order.id}") 确认收货；如需查跑腿队列可调 query_table(topic="jobs")`;
           return aiErr(
             'order-parcel-in-transit',
             `订单 ${order.id} 对应的同城包裹（${parcel.id}）当前状态为「${phaseLabel}」（起点 ${placeNameOf(input.state, parcel.originId)} → 终点 ${placeNameOf(input.state, parcel.destinationId)}），暂未完成收货交割，尚不能确认收货。`,
@@ -1189,20 +1186,20 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'order-parcel-in-transit',
             `订单 ${order.id} 已寄出包裹${order.parcelId ? `（${order.parcelId}）` : ''}，正在等待送达完成交割，暂不能确认收货。`,
-            `送达后再调用 trade({act:"order_confirm", item:"${order.id}"}) 确认收货。`,
+            `送达后再调用 fulfill_order(action="confirm_receipt", order_id="${order.id}") 确认收货。`,
           );
         }
         if (order.status === 'paid') {
           return aiErr(
             `wait-for-seller-delivery:${sellerIdHint}`,
             `订单 ${order.id} 已付款托管，卖家「${sellerRef}（${sellerIdHint}）」尚未调用 order_deliver 完成发货，暂不能确认收货。`,
-            `请等待卖家「${sellerRef}」调用 trade({act:"order_deliver", item:"${order.id}"}) 发货（可用 say 提醒对方）；如需放弃可调用 trade({act:"order_refund", item:"${order.id}"}) 取消退款。`,
+            `请等待卖家「${sellerRef}」调用 fulfill_order(action="deliver", order_id="${order.id}") 发货（可用 say 提醒对方）；如需放弃可调用 fulfill_order(action="refund", order_id="${order.id}") 取消退款。`,
           );
         }
         return aiErr(
           'order-not-delivered',
           `订单 ${order.id} 当前状态为「${order.status}」，尚未进入可确认收货的 delivered 状态。`,
-          `可调用 query({topic:"market", scope:"mine"}) 核对订单进度。`,
+          `可调用 query_table(topic="market", scope="mine") 核对订单进度。`,
         );
       }
       return wrapResult(
@@ -1219,10 +1216,10 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
         return aiErr(
           'missing-order-id',
           'order_refund 需要指定订单 ID（item）。',
-          '先调用 query({topic:"market", scope:"mine"}) 查看订单 ID。',
+          '先调用 query_table(topic="market", scope="mine") 查看订单 ID。',
         );
       }
-      // Batch B4: seller refunds remaining prepaid card value via `trade({act:"order_refund", item:"card-..."})`.
+      // Batch B4: seller refunds remaining prepaid card value via `fulfill_order(action="refund", order_id="card-...")`.
       const strippedRefundCardId = item.startsWith('card:') ? item.slice(5).trim() : item;
       if (
         input.hooks?.onRefundPrepaidCard !== undefined &&
@@ -1242,8 +1239,8 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           'order-not-found',
           `找不到订单「${item}」。order_refund 的 item 必须是订单 ID（不是商品名）。`,
           candidates.length > 0
-            ? `请从下方 candidates 选择真实订单 ID 重试 trade({act:"order_refund", item:"${candidates[0]!.id}"})。`
-            : '请先调用 query({topic:"market", scope:"mine"}) 查看你名下的真实订单 ID。',
+            ? `请从下方 candidates 选择真实订单 ID 重试 fulfill_order(action="refund", order_id="${candidates[0]!.id}")。`
+            : '请先调用 query_table(topic="market", scope="mine") 查看你名下的真实订单 ID。',
           candidates.length > 0 ? { candidates } : undefined,
         );
       }
@@ -1283,7 +1280,7 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       return aiErr(
         'invalid-trade-act',
         `不支持的交易动作「${act}」。`,
-        '请先调用 query({topic:"market"}) 查看可用渠道与参数。',
+        '请先调用 query_table(topic="market") 查看可用渠道与参数。',
       );
   }
 }

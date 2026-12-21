@@ -40,7 +40,6 @@ const worldRoutes: Readonly<Record<string, string>> = {
   import: 'market import',
   upgrade_home: 'housing upgrade',
   choose_residence: 'housing choose',
-  build_housing: 'housing build',
   apply_exam: 'education apply-exam',
 };
 

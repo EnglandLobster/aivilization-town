@@ -20,6 +20,7 @@ import {
   createOpenSocietyManifest,
   serializableWorldPolicy,
 } from '@aivilization/worker';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const HOUR = 3_600_000;
 const circulatingMoney = (runtime) => {
@@ -40,6 +41,7 @@ const circulatingMoney = (runtime) => {
 
 const root = mkdtempSync(join(tmpdir(), 'resident-verify-life-'));
 const base = createOpenSocietyManifest({
+  definition: SMALL_COUNTY_TEST_DEFINITION,
   count: 3,
   seed: 'verify-life-stage2',
   simulationId: 'verify-life-stage2',

@@ -13,6 +13,13 @@ export function canReadGroupInvitation(
   return (
     invitation.residentId === actorId ||
     invitation.invitedBy === actorId ||
-    (!!group && controllerVisibleTo(state, effectiveController(group), actorId))
+    (!!group &&
+      (() => {
+        const c = effectiveController(group);
+        return (
+          (c.kind === 'resident' || c.kind === 'collective') &&
+          controllerVisibleTo(state, { kind: c.kind, id: c.id }, actorId)
+        );
+      })())
   );
 }

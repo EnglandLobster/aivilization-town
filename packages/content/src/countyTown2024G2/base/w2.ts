@@ -39,7 +39,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
   if (manager === undefined) throw new Error('county-v2-opening-lacks-noodle-shop');
   const managerId = manager.ownerId;
   const partnerId = manager.partnerIds[1] ?? manager.employeeIds[0] ?? managerId;
-  const employeeId = manager.employeeIds[0] ?? managerId;
   const ownerIds = opening.enterprises.map((enterprise) => enterprise.ownerId);
   const clerkId = firstAdult(opening, (id) => !ownerIds.includes(id));
   const filteredResidentId = firstAdult(opening);
@@ -135,35 +134,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     },
     brainThreshold: { ageDays: 6 * 365, profile: 'light' as const },
     retirement: { retirementAgeDays: 60 * 365, pensionScheduleId: 'pension-county-v2' },
-  };
-
-  const skillTiers = {
-    version: 'skill-tiers-v2' as const,
-    tiers: [
-      { tier: 'apprentice' as const, practiceHours: 400, requiresExam: false },
-      { tier: 'general' as const, practiceHours: 1_200, requiresExam: false },
-      { tier: 'skilled' as const, practiceHours: 3_200, requiresExam: true },
-      { tier: 'professional' as const, practiceHours: 6_000, requiresExam: true },
-      { tier: 'master' as const, practiceHours: 12_000, requiresExam: true },
-    ],
-    apprenticeships: [
-      {
-        version: 'apprenticeship-v1' as const,
-        masterId: managerId,
-        apprenticeId: employeeId,
-        industryTag: 'catering',
-        trainingHours: 800,
-        masterPresentFactor: 0.6,
-      },
-      {
-        version: 'apprenticeship-v1' as const,
-        masterId: ownerIds[0] ?? clerkId,
-        apprenticeId: partnerId,
-        industryTag: 'agriculture',
-        trainingHours: 1_200,
-        masterPresentFactor: 0.5,
-      },
-    ],
   };
 
   const partnership = {

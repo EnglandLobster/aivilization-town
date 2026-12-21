@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { startResidentServer } from './server';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -14,7 +15,10 @@ afterEach(async () => {
 async function setup(options: { readonly ownsScheduling?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'admin-observation-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
-  const runtime = new OpenSocietyRuntime(root, createOpenSocietyManifest({ count: 2 }));
+  const runtime = new OpenSocietyRuntime(
+    root,
+    createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 2 }),
+  );
   cleanup.push(() => runtime.close());
   const [a, b] = runtime.manifest.residents.map((resident) => resident.id) as [string, string];
   const credentials = loadResidentCredentials(root, [a, b]);

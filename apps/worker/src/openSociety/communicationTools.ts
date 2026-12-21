@@ -29,7 +29,6 @@ export function assertDirectMessageReachable(
   if (contacts === undefined) return;
   // gen2: the town government's officials are publicly reachable (信访), contact or not.
   if (
-    state.affordanceMenu !== undefined &&
     Object.values(state.world.publicGovernance?.authority.offices?.seats ?? {}).some(
       (seat) => seat.holder?.residentId === recipientId,
     )

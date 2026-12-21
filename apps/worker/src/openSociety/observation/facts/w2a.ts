@@ -10,14 +10,14 @@
  * whose payload cannot support its fact says so (`untranslated`), and the caller counts it under the
  * write-side type; nothing is dropped silently.
  */
-import type { ObservationFactV3, ObservationLifeCourseFact } from '@aivilization/observability';
+import type { ObservationFact, ObservationLifeCourseFact } from '@aivilization/observability';
 import { W2A_EVENT_TYPES } from '@aivilization/world';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** A fact without its derived identity/origin: `FactWriter.emit` adds those. */
 export type W2aFactInput = DistributiveOmit<
-  ObservationFactV3,
+  ObservationFact,
   'factId' | 'simulationTime' | 'origin'
 > & {
   readonly origin?: { readonly eventIndex?: number; readonly eventType?: string };
@@ -756,10 +756,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return partnership(input, 'dissolved');
     case 'ApprenticeshipAgreed':
       return skillTier(input, 'apprenticeship-agreed');
-    case 'SkillTierPracticeV2Recorded':
-      return skillTier(input, 'practice');
-    case 'SkillTierCertificateV2Granted':
-      return skillTier(input, 'certificate');
     case 'VocationalTrainingCompleted':
       return skillTier(input, 'training');
     case 'HouseholdDurableAcquired':

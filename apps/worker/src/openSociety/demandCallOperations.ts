@@ -63,7 +63,6 @@ import {
   matchDemandCallRecipients,
   profileMeetsRequirement,
 } from './demandCalls/matching';
-import { enabledIndustryFeaturesOf } from './manifestFeatures';
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -552,7 +551,7 @@ function demandAccept(context: FeatureOperationContext): FeatureOperationOutcome
 
   if (commitment.kind === 'service') {
     if (call.serviceEffect === undefined) return refuse('demand:call-is-not-service');
-    if (!enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1'))
+    if (context.manifest.townDefinition?.industry === undefined)
       return refuse('service-orders-not-enabled');
     const effect = commitment.effect ?? call.serviceEffect;
     try {
@@ -989,9 +988,7 @@ export function runDemandCallFeatureOperation(
   operation: DemandCallFeatureOperation,
   context: FeatureOperationContext,
 ): FeatureOperationOutcome {
-  const enabled = enabledIndustryFeaturesOf(context.manifest);
-  if (!enabled.includes(DEMAND_CALL_FEATURE_OPERATION_KEYS[operation]))
-    return refuse('feature-not-enabled');
+  if (context.manifest.townDefinition?.industry === undefined) return refuse('feature-not-enabled');
   try {
     return OPERATIONS[operation](context);
   } catch (error) {

@@ -7,11 +7,16 @@ import { createTownObserver } from '@aivilization/worker/observation';
 import { townFileDigests } from '../counterfactualFork';
 import { serveObserverRequest } from '../observer/routes';
 import { perspectives } from './perspectives';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 test('pin by commit even for simultaneous wakes, never include another mailbox or unclosed trace', () => {
   const root = mkdtempSync(join(tmpdir(), 'lens-'));
   try {
-    const manifest = createOpenSocietyManifest({ count: 3, seed: 'glass' });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 3,
+      seed: 'glass',
+    });
     const [id, b, c] = manifest.residents.map((r) => r.id) as [string, string, string];
     const runtime = new OpenSocietyRuntime(root, manifest);
     const turn = runtime.beginTurn(id);

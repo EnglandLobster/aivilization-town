@@ -1,9 +1,7 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   residentCommerceEvent,
-  validateHouseholdCareTransfer,
   enableResidentSuccessionEvent,
   enableResidentSuccessionPersonalCashEvent,
   residentSuccessionArrangementEvent,
@@ -14,7 +12,6 @@ import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
 import type { OpenSocietyState } from '../types';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { enabledG2FeaturesOf, type ManifestFeatureSource } from '../manifestFeatures';
 import {
   activeKinIdsOf,
   activeKinOf,
@@ -27,7 +24,6 @@ import {
   sortedPair,
 } from './householdRegistry';
 import {
-  assertCostShareTerms,
   assertPaymentLimitTerms,
   careRemaining,
   householdCents,
@@ -324,7 +320,7 @@ function drainDueAgreements(input: {
   readonly state: OpenSocietyState;
   readonly registry: HouseholdRegistryState;
   readonly at: number;
-  readonly manifest: ManifestFeatureSource & { readonly simulationId: string };
+  readonly manifest: { readonly simulationId: string };
   readonly requestId: string;
   readonly agreementIds: readonly string[];
 }) {
@@ -343,7 +339,6 @@ function drainDueAgreements(input: {
       requestId: `${input.requestId}:due:${batch}`,
       nextSequence,
       agreementIds: input.agreementIds,
-      legacyCostShare: !enabledG2FeaturesOf(input.manifest).includes('recurring-payments-v1'),
     });
     if (!plan.worldEvents.length && !plan.householdEvents.length) {
       complete = true;
@@ -361,7 +356,7 @@ function drainDueAgreements(input: {
 
 export function executeHouseholdTool(
   state: OpenSocietyState,
-  manifest: ManifestFeatureSource & { readonly simulationId: string },
+  manifest: { readonly simulationId: string },
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
@@ -585,22 +580,7 @@ export function executeHouseholdTool(
     const other = members.find((id) => id !== actorId)!;
     const terms: Record<string, number> = {};
     if (kind === 'cost-share') {
-      if (enabledG2FeaturesOf(manifest).includes('recurring-payments-v1'))
-        throw new ToolRefusal('household-cost-share-retired');
-      if (args.dueAt === undefined) throw new ToolRefusal('household-cost-share-due-required');
-      const amount = numberArg(args, 'amount');
-      const dueAt = numberArg(args, 'dueAt');
-      const share = numberArg(args, 'share');
-      if (!(Number.isFinite(share) && share >= 0 && share <= 1))
-        throw new ToolRefusal('invalid-household-share');
-      centsOrRefuse(amount, 'household-cost-share-amount-not-cents');
-      if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
-      terms.amount = amount;
-      terms.amountCents = centsOrRefuse(amount, 'household-cost-share-amount-not-cents');
-      terms.dueAt = dueAt;
-      terms[`share:${actorId}`] = share;
-      terms[`share:${other}`] = 1 - share;
-      termsOrRefuse(() => assertCostShareTerms(terms, members));
+      throw new ToolRefusal('household-cost-share-retired');
     } else if (kind === 'payment-limit') {
       const cap = numberArg(args, 'cap');
       terms.cap = cap;

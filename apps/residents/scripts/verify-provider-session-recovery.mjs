@@ -8,12 +8,17 @@ import {
   loadResidentCredentials,
   startResidentServer,
 } from '../dist/index.js';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 const root = resolve(process.argv[2] ?? '.local/open-residents/provider-session-recovery');
 if (existsSync(join(root, 'manifest.json'))) throw Error('use-fresh-acceptance-directory');
 mkdirSync(root, { recursive: true, mode: 0o700 });
 let runtime = new OpenSocietyRuntime(
   root,
-  createOpenSocietyManifest({ count: 1, continuity: true }),
+  createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 1,
+    continuity: true,
+  }),
 );
 const actorId = runtime.manifest.residents[0].id;
 const credentials = loadResidentCredentials(root, [actorId]);

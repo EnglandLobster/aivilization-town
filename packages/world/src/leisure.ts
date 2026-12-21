@@ -18,7 +18,6 @@ import {
   LEISURE_RULES_VERSION,
   type Gathering,
   type GatheringGameResult,
-  type GatheringLinkKind,
   type GatheringLinkedRecord,
   type GatheringTerms,
   type LeisureRuleTerms,
@@ -58,7 +57,7 @@ export function writeLeisureState(
   projection: WorldProjection,
   leisure: LeisureWorldState,
 ): WorldProjection {
-  return { ...projection, leisure } as WithLeisure;
+  return { ...projection, leisure };
 }
 
 /** The small-stake rule read from the generic town-rule entry, or undefined when no rule exists. */
@@ -157,6 +156,7 @@ function envelope<TType extends WorldEvent['type']>(
   payload: Extract<WorldEvent, { readonly type: TType }>['payload'],
   sequence: number,
 ): Extract<WorldEvent, { readonly type: TType }> {
+  // eslint-disable-next-line no-restricted-syntax -- validated event boundary: envelope type and payload share one key.
   return createEventEnvelope({
     id: `${command.id}:${type}`,
     simulationId: command.simulationId,
@@ -185,6 +185,7 @@ export function handleOpenGatheringCommand(input: {
   readonly nextSequence: number;
 }): LeisureCommandResult<{ readonly gathering: Gathering }> {
   const { command, projection, terms } = input;
+  void terms;
   const actorId = command.actorId;
   if (!isName(actorId)) return rejected('gathering:actor');
   const agent = projection.agents[actorId];
@@ -252,7 +253,9 @@ export function handleOpenGatheringCommand(input: {
     startsAt,
     endsAt,
     visibility,
-    ...(visibility === 'invited' ? { inviteeIds: [...inviteeIds] } : {}),
+    ...(visibility === 'invited' && Array.isArray(inviteeIds)
+      ? { inviteeIds: inviteeIds.map(String) }
+      : {}),
     maxParticipants,
     attendees: [],
     status: 'scheduled',
@@ -272,6 +275,7 @@ export function handleJoinGatheringCommand(input: {
   readonly nextSequence: number;
 }): LeisureCommandResult<{ readonly gathering: Gathering }> {
   const { command, projection, terms } = input;
+  void terms;
   const actorId = command.actorId;
   if (!isName(actorId)) return rejected('gathering:actor');
   const agent = projection.agents[actorId];
@@ -398,7 +402,7 @@ export function handleLinkGatheringCommand(input: {
   const links = gathering.linkedRecords ?? {};
   if (links[p.recordId] !== undefined) return rejected('gathering:already-linked');
   const link: GatheringLinkedRecord = {
-    kind: kind as GatheringLinkKind,
+    kind: kind,
     recordId: p.recordId,
     linkedBy: actorId,
     at: command.issuedAt,
@@ -481,6 +485,7 @@ export function handlePlayGatheringCommand(input: {
   readonly nextSequence: number;
 }): LeisureCommandResult<{ readonly gathering: Gathering; readonly result: GatheringGameResult }> {
   const { command, projection, terms } = input;
+  void terms;
   const actorId = command.actorId;
   if (!isName(actorId)) return rejected('gathering:actor');
   const gatheringId = command.payload?.gatheringId;

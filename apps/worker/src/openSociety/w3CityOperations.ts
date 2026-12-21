@@ -28,16 +28,12 @@ import {
 } from '@aivilization/society';
 import {
   createDistrictMapPort,
-  planCarriageAgreement,
-  planCarriageDelivery,
-  planCarrierQuote,
   planCrossDistrictLineChange,
   planCrossDistrictRide,
   planMigrantConsideration,
   planMigrantEmployment,
   planMigrantHousing,
   planMigrantRemittance,
-  planMigrantWage,
   planNaturalization,
   readW3CityProjection,
   serviceStateOf,
@@ -58,7 +54,6 @@ import { evaluateMigrantArrivalGate } from './outsideNode';
 import { migrantMarketFacts } from './marketFacts';
 import type { OpenSocietyEffects } from './types';
 import type { AgreementLeg } from '@aivilization/agreements';
-import { enabledIndustryFeaturesOf, enabledW3FeaturesOf } from './manifestFeatures';
 
 type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
@@ -113,24 +108,6 @@ function isPublicOfficial(context: FeatureOperationContext, actorId = context.ac
       .find((employer) => employer.id === employerId)
       ?.employeeIds.includes(actorId) ?? false
   );
-}
-
-function areaOfDistrict(context: FeatureOperationContext, districtId: unknown): string | undefined {
-  return context.definition.w3?.districts?.districts.find(
-    (district) => district.districtId === districtId,
-  )?.areaId;
-}
-
-function cargoOf(value: unknown): readonly { commodity: string; quantity: number }[] | undefined {
-  if (!Array.isArray(value) || value.length === 0) return undefined;
-  const lines: { commodity: string; quantity: number }[] = [];
-  for (const line of value) {
-    if (line === null || typeof line !== 'object') return undefined;
-    const { commodity, quantity } = line as Record<string, unknown>;
-    if (!isName(commodity) || !isPositive(quantity)) return undefined;
-    lines.push({ commodity, quantity });
-  }
-  return lines;
 }
 
 // --- districts and networks ----------------------------------------------------------------------
@@ -366,130 +343,6 @@ function diffusionRead(context: FeatureOperationContext): FeatureOperationOutcom
   });
 }
 
-// --- carriage --------------------------------------------------------------------------------------
-
-function carriageFleet(context: FeatureOperationContext): FeatureOperationOutcome {
-  const carriage = cityOf(context).carriage;
-  if (carriage === undefined) return refuse('carriage:not-founded');
-  return read({
-    vehicles: Object.values(carriage.vehicles).filter(
-      (vehicle) => vehicle.ownerId === context.actorId,
-    ),
-    openQuotes: Object.values(carriage.quotes)
-      .filter((entry) => entry.deliveredAt === undefined)
-      .map((entry) => ({ ...entry.quote, departAt: entry.departAt, distanceM: entry.distanceM })),
-  });
-}
-
-function carriageQuote(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.carriage;
-  if (terms === undefined) return refuse('carriage:not-defined');
-  const p = context.payload;
-  if (!isName(p['quoteId']) || !isName(p['vehicleId'])) return refuse('carriage:quote-identity');
-  const fromAreaId = areaOfDistrict(context, p['fromDistrictId']);
-  const toAreaId = areaOfDistrict(context, p['toDistrictId']);
-  if (fromAreaId === undefined || toAreaId === undefined) return refuse('carriage:districts');
-  if (!isAmount(p['pricePerTrip']) || !isPositive(p['capacityKg']))
-    return refuse('carriage:quote-terms');
-  if (p['capacityKg'] > terms.maximumCapacityKg) return refuse('carriage:capacity-above-clause');
-  if (typeof p['departAt'] !== 'number' || !Number.isSafeInteger(p['departAt']))
-    return refuse('carriage:departAt');
-  if (p['standingOffer'] !== undefined && typeof p['standingOffer'] !== 'boolean')
-    return refuse('carriage:standingOffer');
-  const plan = planCarrierQuote({
-    projection: context.state.world,
-    districts: createDistrictMapPort(context.state.world, context.definition.w3?.districts),
-    maximumTripDistanceM: terms.maximumTripDistanceM,
-    carrierId: context.actorId,
-    quoteId: p['quoteId'],
-    vehicleId: p['vehicleId'],
-    fromAreaId,
-    toAreaId,
-    pricePerTrip: p['pricePerTrip'],
-    capacityKg: p['capacityKg'],
-    departAt: p['departAt'],
-    standingOffer: p['standingOffer'] ?? false,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.carriage-quote',
-    [{ type: 'CarrierQuotePosted', payload: plan.payload }],
-    {
-      quoteId: plan.payload.quote.quoteId,
-      distanceM: plan.payload.distanceM,
-    },
-  );
-}
-
-function unitWeightOf(context: FeatureOperationContext) {
-  const goods = context.definition.w1?.port.goods ?? [];
-  return (commodity: string) => goods.find((good) => good.commodity === commodity)?.unitWeightKg;
-}
-
-function carriageAgree(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  const quoteId = p['quoteId'];
-  const shipperId = p['shipperId'];
-  const consigneeId = p['consigneeId'];
-  const cargo = cargoOf(p['cargo']);
-  if (!isName(quoteId) || !isName(shipperId) || !isName(consigneeId) || cargo === undefined)
-    return refuse('carriage:agree-payload');
-  const trip = cityOf(context).carriage?.quotes[quoteId];
-  if (trip === undefined) return refuse(`carriage:unknown-quote:${quoteId}`);
-  const carrierId = trip.quote.carrierId;
-  if (context.actorId !== shipperId && context.actorId !== carrierId)
-    return refuse('carriage:not-a-party');
-  const counterparty = context.actorId === shipperId ? carrierId : shipperId;
-  const terms = { quoteId, shipperId, consigneeId, cargo };
-  const gate = consentGate(context, 'carriage.agree', counterparty, terms);
-  if (!gate.ready) return gate.outcome;
-  const plan = planCarriageAgreement({
-    projection: context.state.world,
-    agreementId: `${context.requestId}:consignment`,
-    quoteId,
-    shipperId,
-    consigneeId,
-    cargo,
-    unitWeightKg: unitWeightOf(context),
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.carriage-agree',
-    [{ type: 'CarriageAgreed', payload: plan.payload }],
-    {
-      agreementId: plan.payload.agreement.agreementId,
-      weightKg: plan.payload.agreement.weightKg,
-      price: plan.payload.agreement.price,
-    },
-  );
-}
-
-function carriageDeliver(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.carriage;
-  if (terms === undefined) return refuse('carriage:not-defined');
-  const quoteId = context.payload['quoteId'];
-  if (!isName(quoteId)) return refuse('carriage:quoteId');
-  const plan = planCarriageDelivery({
-    projection: context.state.world,
-    quoteId,
-    carrierId: context.actorId,
-    maximumTripDistanceM: terms.maximumTripDistanceM,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.carriage-deliver',
-    [{ type: 'CarriageDelivered', payload: plan.payload }],
-    {
-      quoteId,
-      deliveries: plan.payload.deliveries.length,
-      fuel: plan.payload.fuel,
-    },
-  );
-}
-
 // --- migrant labour and naturalization ------------------------------------------------------------
 
 function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -720,6 +573,7 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
 }
 
 function migrantPay(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('migrant:pay-retired');
 }
 
@@ -777,7 +631,7 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
   const facts: { readonly type: string; readonly payload: unknown }[] = [
     { type: 'MigrantHoused', payload: plan.payload },
   ];
-  const serviceOrders = enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1');
+  const serviceOrders = context.manifest.townDefinition?.industry !== undefined;
   if (serviceOrders && context.agreementId !== undefined) {
     const trial = context.agreementId === 'trial';
     if (!trial) {
@@ -1057,10 +911,6 @@ const HANDLERS: Readonly<
   'transit-line.board': transitRide,
   'transit-line.set': transitSet,
   'diffusion.read': diffusionRead,
-  'carriage.fleet': carriageFleet,
-  'carriage.quote': carriageQuote,
-  'carriage.agree': carriageAgree,
-  'carriage.deliver': carriageDeliver,
   'migrant.brief': migrantBrief,
   'migrant.consider': migrantConsider,
   'migrant.hire': migrantHire,
@@ -1084,14 +934,7 @@ export function runW3CityFeatureOperation(
 ): FeatureOperationOutcome | undefined {
   if (!isW3CityFeatureOperation(operation)) return undefined;
   const feature = W3_CITY_FEATURE_OPERATION_KEYS[operation];
-  if (!enabledW3FeaturesOf(context.manifest).includes(feature))
-    return refuse('feature-not-enabled');
-  // S6: generation-2 towns with unified service orders use `service.order` (relocate) instead of
-  // the independent carriage quote/consign/deliver operations; generation-1 towns keep them.
-  if (
-    operation.startsWith('carriage.') &&
-    enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1')
-  )
-    return refuse('carriage:replaced-by-service-order');
+  if (context.manifest.townDefinition?.w3 === undefined) return refuse('feature-not-enabled');
+  void feature;
   return HANDLERS[operation](context);
 }

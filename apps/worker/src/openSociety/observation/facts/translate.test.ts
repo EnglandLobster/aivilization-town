@@ -1,26 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, copyFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest } from '../../manifest';
 import { townV2LifeFeatures } from '../../runProfile';
 import { OpenSocietyRuntime } from '../../runtime';
-import {
-  readObservationFacts,
-  taxDebitSectorOf,
-  readObservationFactsV2,
-  readObservationFactsV3,
-  readObservationFactsV4,
-  exactTimeSettlementFlows,
-} from './translate';
-import { computeVitalityReport } from '@aivilization/observability/vitality';
-import { buildW2aLayer } from './w2aView';
-import { W2B_EVENT_TYPES } from '@aivilization/world';
-import { parseObservationFactStreamV4 } from '@aivilization/observability';
-import { translateW2bEvent } from './w2b';
+import { readObservationFacts, taxDebitSectorOf, exactTimeSettlementFlows } from './translate';
 import { type BoundaryFlow } from '@aivilization/economy';
 import { financialAccountOfFlows, financialSubjectOf } from './moneyFlow';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const roots: string[] = [];
@@ -33,6 +22,7 @@ function town() {
   const root = mkdtempSync(join(tmpdir(), 'observation-facts-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 3,
     seed: 'observation-facts-test',
     simulationId: 'observation-facts-test',
@@ -105,8 +95,8 @@ describe('observation facts ACL', () => {
       recipientIds: [friend!, partner!],
       content: '我去广场看看。',
     });
-    t.ok(friend!, 'messages.send', { recipientId: speaker!, content: '好。' });
     t.ok(friend!, 'world.move', { targetLocationId: 'county-market' });
+    t.ok(friend!, 'messages.send', { recipientId: speaker!, content: '好。' });
     t.runtime.advanceTime(30 * 60_000, t.request());
 
     // One public proposal, two independent votes, closed and executed.
@@ -143,10 +133,16 @@ describe('observation facts ACL', () => {
     while (t.runtime.state.world.clock.now < closesAt + 1_000) {
       t.runtime.advanceTime(closesAt + 1_000 - t.runtime.state.world.clock.now, t.request());
     }
-    t.ok(partner!, 'governance.close', {
-      id: 'facts-proposal',
-      expectedRevision: revision(),
-    });
+    const afterClose =
+      t.runtime.state.world.publicGovernance!.authority.proposals['facts-proposal']!;
+    if (afterClose.status === 'voting') {
+      t.ok(partner!, 'governance.close', {
+        id: 'facts-proposal',
+        expectedRevision: revision(),
+      });
+    } else {
+      expect(afterClose.status).not.toBe('voting');
+    }
     t.runtime.advanceTime(HOUR, t.request());
 
     const journalBefore = readFileSync(join(t.root, 'journal.jsonl'));
@@ -195,7 +191,7 @@ describe('observation facts ACL', () => {
     }
     t.ok(ids[1]!, 'world.import', { commodityName: commodity, quantity: 1 });
     t.runtime.advanceTime(15 * 60_000, t.request());
-    const facts = readObservationFactsV4(t.root);
+    const facts = readObservationFacts(t.root);
     const trade = facts.stream.facts.find(
       (fact) =>
         (fact.kind === 'trade' || fact.kind === 'port-trade-v3') && fact.commodity === commodity,

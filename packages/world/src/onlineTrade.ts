@@ -35,7 +35,7 @@ import {
   portUnitPrice,
   roundCents,
   type AccountingTransaction,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
   type PortGoodTerms,
   type PortTradeDirection,
@@ -464,7 +464,7 @@ export function onlineShippingFee(
 }
 
 export function onlineImportUnitPrice(
-  portTerms: OutsidePortV3Terms,
+  portTerms: OutsidePortTerms,
   good: PortGoodTerms,
   seed: string,
   at: number,
@@ -473,7 +473,7 @@ export function onlineImportUnitPrice(
 }
 
 export function onlineExportWillingness(
-  portTerms: OutsidePortV3Terms,
+  portTerms: OutsidePortTerms,
   good: PortGoodTerms,
   seed: string,
   at: number,
@@ -619,7 +619,7 @@ function sellerAccount(sellerId: string, asEnterpriseId: string | undefined) {
 }
 
 function hasGoodDepth(
-  portTerms: OutsidePortV3Terms,
+  portTerms: OutsidePortTerms,
   usage: PortDepthUsage,
   commodity: string,
   direction: PortTradeDirection,
@@ -650,7 +650,7 @@ export function handleAgentOnlineTradeCommand(input: {
   readonly command: CommandEnvelope<'AgentOnlineTrade', unknown>;
   readonly projection: WorldProjection;
   readonly terms?: OnlineTradeTerms;
-  readonly portTerms?: OutsidePortV3Terms;
+  readonly portTerms?: OutsidePortTerms;
   readonly portSeed?: string;
   readonly portUsage?: PortDepthUsage;
   readonly nextSequence: number;
@@ -1222,7 +1222,7 @@ function projectionBusyReason(
 export function decideOnlineSalesAt(input: {
   readonly state: OnlineTradeState;
   readonly terms: OnlineTradeTerms;
-  readonly portTerms: OutsidePortV3Terms;
+  readonly portTerms: OutsidePortTerms;
   readonly portSeed: string;
   readonly portUsage: PortDepthUsage;
   readonly at: number;
@@ -1844,7 +1844,7 @@ export function dueOnlineSaleAt(
 export function onlineSalesSettledEvent(input: {
   readonly state: OnlineTradeState;
   readonly terms: OnlineTradeTerms;
-  readonly portTerms: OutsidePortV3Terms;
+  readonly portTerms: OutsidePortTerms;
   readonly portSeed: string;
   readonly portUsage: PortDepthUsage;
   readonly at: number;

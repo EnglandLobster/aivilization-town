@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import { RESIDENT_MESSAGE_PACING_POLICY } from '@aivilization/agent-runtime';
 import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -16,7 +17,12 @@ const PACE = RESIDENT_MESSAGE_PACING_POLICY.minIntervalMs;
 function town(messagePacing: boolean) {
   const root = mkdtempSync(join(tmpdir(), 'message-pacing-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const m = createOpenSocietyManifest({ count: 2, continuity: true, messagePacing });
+  const m = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    continuity: true,
+    messagePacing,
+  });
   const r = new OpenSocietyRuntime(root, m);
   clean.push(() => r.close());
   const [a, b] = m.residents.map((x) => x.id) as [string, string];

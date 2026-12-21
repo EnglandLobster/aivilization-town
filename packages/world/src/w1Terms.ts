@@ -8,17 +8,17 @@
  */
 import {
   assertDefinitionTransferSchedule,
-  assertOutsidePortV3Terms,
+  assertOutsidePortTerms,
   assertSectorTaxSchedule,
   type DefinitionTransferSchedule,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type SectorTaxSchedule,
 } from '@aivilization/economy';
 import { assertDiningServiceCatalog, type DiningServiceCatalog } from '@aivilization/commerce';
 import {
-  assertProcessRecipeCatalogV2,
-  type ProcessRecipeCatalogV2,
-  type ProcessRecipeV2,
+  assertProcessRecipeCatalog,
+  type ProcessRecipeCatalog,
+  type ProcessRecipe,
 } from '@aivilization/materials';
 import {
   assertLandParcel,
@@ -66,10 +66,10 @@ export type DefinitionAuditGate = {
 
 /** Every W1 clause a definition may carry. */
 export type W1Terms = {
-  readonly production: ProcessRecipeCatalogV2;
+  readonly production: ProcessRecipeCatalog;
   readonly capacity: PremisesCapacityTermsV2;
   readonly land: LandTenureTerms;
-  readonly port: OutsidePortV3Terms;
+  readonly port: OutsidePortTerms;
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
   /** The meals the town serves and the experience attributes each one carries (Track B). */
@@ -150,7 +150,7 @@ export function assertW1Terms(terms: W1Terms): void {
     }
   };
 
-  part('production', () => assertProcessRecipeCatalogV2(terms.production));
+  part('production', () => assertProcessRecipeCatalog(terms.production));
   part('capacity', () => assertPremisesCapacityTermsV2(terms.capacity));
 
   part('land', () => {
@@ -166,7 +166,7 @@ export function assertW1Terms(terms: W1Terms): void {
     }
   });
 
-  part('port', () => assertOutsidePortV3Terms(terms.port));
+  part('port', () => assertOutsidePortTerms(terms.port));
   part('transfers', () => assertDefinitionTransferSchedule(terms.transfers));
   part('sectorTax', () => assertSectorTaxSchedule(terms.sectorTax));
   if (terms.dining !== undefined)
@@ -195,7 +195,7 @@ export function definitionDeclaresAuditGate(terms: W1Terms | undefined): boolean
 export function w1NamedGoods(terms: W1Terms): string[] {
   return [
     ...new Set([
-      ...terms.production.recipes.flatMap((recipe: ProcessRecipeV2) => [
+      ...terms.production.recipes.flatMap((recipe: ProcessRecipe) => [
         ...Object.keys(recipe.inputs),
         ...Object.keys(recipe.outputs),
         ...Object.keys(recipe.byproducts),

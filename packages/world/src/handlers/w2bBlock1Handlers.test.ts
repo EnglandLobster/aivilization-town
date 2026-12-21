@@ -13,13 +13,8 @@ import {
   type HazardPhysicsTerms,
 } from '@aivilization/premises';
 import { lossConservation, type LossFact, type LossFactsTerms } from '@aivilization/materials';
-import {
-  applyBopV3Flow,
-  emptyBopV3Totals,
-  bopV3Totals,
-  reconcileBalanceOfPaymentsV3,
-  type BopV3Flow,
-} from '@aivilization/economy';
+import { reconcileBop, type BopFlow } from '@aivilization/economy';
+import type { InsuranceBopFlow } from '../w2bEvents';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { applyW2bLossEvent } from '../w2bLossApplier';
@@ -476,20 +471,31 @@ describe('insurance is a boundary, not a tap', () => {
     const afterRefusal = applyW2bInsuranceEvent(afterClaim, refused.event)!;
     expect(afterRefusal.moneySupply).toBe(afterClaim.moneySupply);
 
-    // The boundary reconciles: the two v3 classes explain the whole money change.
+    // The boundary reconciles: the two insurance classes explain the whole money change.
     const flows = [issued.event.payload.bopFlow, claim.event.payload.bopFlow];
-    const totals = bopV3Totals(flows);
-    expect(totals.premiumsOut).toBe(issued.quote.premium);
-    expect(totals.claimsIn).toBe(claim.amount);
-    const reconciliation = reconcileBalanceOfPaymentsV3({
+    const premiumsOut = flows
+      .filter((f) => f.category === 'insurance-premium')
+      .reduce((sum, f) => sum + f.amount, 0);
+    const claimsIn = flows
+      .filter((f) => f.category === 'insurance-claim')
+      .reduce((sum, f) => sum + f.amount, 0);
+    expect(premiumsOut).toBe(issued.quote.premium);
+    expect(claimsIn).toBe(claim.amount);
+    const bopFlows: BopFlow[] = flows.map((f) => ({
+      account: 'services',
+      category: f.category,
+      direction: f.category === 'insurance-claim' ? 'inflow' : 'outflow',
+      amount: f.amount,
+      counterparty: 'world',
+      at: f.at,
+    }));
+    const reconciliation = reconcileBop({
       openingMoneySupply: 10_000,
       closingMoneySupply: afterClaim.moneySupply,
-      flows,
-      boundary: {
-        credits: claim.amount,
-        debits: issued.quote.premium,
-        unclassified: { count: 0, amount: 0 },
-      },
+      flows: bopFlows,
+      boundaryCredits: claim.amount,
+      boundaryDebits: issued.quote.premium,
+      unclassified: { count: 0, amount: 0 },
     });
     expect(reconciliation.reconciled).toBe(true);
     expect(reconciliation.unclassifiedAmount).toBe(0);
@@ -555,8 +561,8 @@ describe('insurance is a boundary, not a tap', () => {
     expect(above).toMatchObject({ status: 'paid', amount: 700 });
   });
 
-  test('the v3 boundary helper books the two classes and no unclassified flow', () => {
-    const flow: BopV3Flow = {
+  test('the boundary helper books the insurance class and no unclassified flow', () => {
+    const flow: InsuranceBopFlow = {
       version: 'balance-of-payments-v3',
       category: 'insurance-premium',
       amount: 58,
@@ -565,9 +571,25 @@ describe('insurance is a boundary, not a tap', () => {
       policyId: 'policy:q-direct',
       at: 5 * DAY,
     };
-    const totals = applyBopV3Flow(emptyBopV3Totals(), flow);
-    expect(totals.premiumsOut).toBe(58);
-    expect(totals.netInsuranceInflow).toBe(-58);
+    const reconciliation = reconcileBop({
+      openingMoneySupply: 1_000,
+      closingMoneySupply: 942,
+      flows: [
+        {
+          account: 'services',
+          category: flow.category,
+          direction: 'outflow',
+          amount: flow.amount,
+          counterparty: 'world',
+          at: flow.at,
+        },
+      ],
+      boundaryCredits: 0,
+      boundaryDebits: 58,
+      unclassified: { count: 0, amount: 0 },
+    });
+    expect(reconciliation.fold.totalOutflow).toBe(58);
+    expect(reconciliation.fold.netInflow).toBe(-58);
   });
 });
 

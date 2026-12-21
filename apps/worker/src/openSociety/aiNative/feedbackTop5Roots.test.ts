@@ -314,7 +314,7 @@ describe('Item 138: lr44 resident feedback Top 5 & lr42 autopilot roots', () => 
       runtime.state.residents[actor]?.routines?.find((r) => r.id === activeEat!.id)?.status,
     ).toBe('active');
 
-    // Unread message clearing via ai.query({ topic: 'messages' }).
+    // Unread message clearing via ai.query_table( topic= 'messages' ).
     const msgId = 'msg-test-read-1';
     (
       runtime.state.information.messages as Record<

@@ -176,13 +176,13 @@ export function buildDeliveryGigs(input: {
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor
-            ? `这是你的包裹，请用 trade({ act: "online_pickup", item: "${parcel.id}" }) 自提`
+            ? `这是你的包裹，请用 fulfill_order(action="pickup_online", order_id="${parcel.id}") 自提`
             : '当前身份暂无自提权限（no-legal-capacity）'
           : !canDeliverActor
             ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
             : bounty > 0
-              ? `trade({ act: "online_deliver", item: "${parcel.id}" })`
-              : `trade({ act: "online_deliver", item: "${parcel.id}" })（无赏金：当前报酬 0 元）`,
+              ? `fulfill_order(action="deliver_gig", order_id="${parcel.id}")`
+              : `fulfill_order(action="deliver_gig", order_id="${parcel.id}")（无赏金：当前报酬 0 元）`,
       };
       if (matchesFilter(row)) rows.push(row);
     }
@@ -251,13 +251,13 @@ export function buildDeliveryGigs(input: {
           : { eligible: true }),
         actionHint: isRecipient
           ? canPickupActor
-            ? `这是你的网购包裹，请用 trade({ act: "online_pickup", item: "${order.id}" }) 自提`
+            ? `这是你的网购包裹，请用 fulfill_order(action="pickup_online", order_id="${order.id}") 自提`
             : '当前身份暂无自提权限（no-legal-capacity）'
           : !canDeliverActor
             ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
             : wageCents > 0
-              ? `trade({ act: "online_deliver", item: "${order.id}" })`
-              : `trade({ act: "online_deliver", item: "${order.id}" })（无赏金：当前无驿站运费，送达报酬 0 元）`,
+              ? `fulfill_order(action="deliver_gig", order_id="${order.id}")`
+              : `fulfill_order(action="deliver_gig", order_id="${order.id}")（无赏金：当前无驿站运费，送达报酬 0 元）`,
       };
       if (matchesFilter(row)) rows.push(row);
     }
@@ -300,10 +300,10 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
     totalShelfStock += shelfStock;
     const hint =
       shelfStock > 0 && offer !== undefined
-        ? `可在柜台直接购买：trade({ act: "buy", item: "${offer.id}", quantity: 10 })（${centsToYuan(offer.unitPrice)} 元/份）`
+        ? `可在柜台直接购买：market_buy(item_or_offer_id= "${offer.id}", quantity= 10)（${centsToYuan(offer.unitPrice)} 元/份）`
         : warehouseStock > 0
-          ? `仓库已有 ${warehouseStock} 份「运输服务」但尚未上架；店主可用 business({ act: "set_policy" }) 或 trade({ act: "sell", item: "运输服务", asEnterpriseId: "${firm.enterpriseId}", ... }) 上架`
-          : `当前运力已售空；可应聘货运岗位或调用 live({ act: "work" }) 生产「运输服务」（配方 haul-freight）`;
+          ? `仓库已有 ${warehouseStock} 份「运输服务」但尚未上架；店主可用 set_shop_policy() 或 market_sell(action="list", commodity= "运输服务", as_enterprise_id= "${firm.enterpriseId}", ...) 上架`
+          : `当前运力已售空；可应聘货运岗位或调用 work_shift(action="start") 生产「运输服务」（配方 haul-freight）`;
     return {
       enterpriseId: firm.enterpriseId,
       name: firm.name,
@@ -324,7 +324,7 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
       ? `本镇现货在售「运输服务」共 ${totalShelfStock} 份；跨镇/出口或企业生产可直接向运输队采购。`
       : totalWarehouseStock > 0
         ? `本镇运输队仓库有 ${totalWarehouseStock} 份「运输服务」待上架；店主上架后可供全镇购买。`
-        : '本镇「运输服务」库存不足；可前往运输队应聘/排班（haul-freight），或暂用 trade({ act: "import", item: "运输服务", quantity: ... }) 应急。';
+        : '本镇「运输服务」库存不足；可前往运输队应聘/排班（haul-freight），或暂用 port_or_intertown_trade(action="import", commodity= "运输服务", quantity= ...) 应急。';
 
   return {
     commodity: '运输服务',

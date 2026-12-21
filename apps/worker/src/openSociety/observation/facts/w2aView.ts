@@ -11,10 +11,10 @@
  * zeroes for a mechanism the town never turned on.
  */
 import {
-  OBSERVATION_FACT_KINDS_V3,
+  OBSERVATION_FACT_KINDS,
   type EnterprisePnlView,
   type HouseholdLedgerView,
-  type ObservationFactV3,
+  type ObservationFact,
   type SocietyBrainLayer,
   type SocietyPlaceObservation,
   type SocietyW2aBuiltStock,
@@ -34,7 +34,7 @@ type W2aEnterpriseSnapshot = {
 };
 
 export type BuildW2aLayerInput = {
-  readonly facts: readonly ObservationFactV3[];
+  readonly facts: readonly ObservationFact[];
   readonly window: { readonly from: number; readonly to: number };
   readonly dayLengthMs: number;
   readonly places?: readonly SocietyPlaceObservation[];
@@ -54,7 +54,7 @@ export type BuildW2aLayerInput = {
   readonly householdLedgers?: readonly HouseholdLedgerView[];
 };
 
-const W2A_KINDS: ReadonlySet<string> = new Set(OBSERVATION_FACT_KINDS_V3);
+const W2A_KINDS: ReadonlySet<string> = new Set(OBSERVATION_FACT_KINDS);
 const THIRD_PLACE_KINDS = new Set([
   'commerce',
   'social',
@@ -95,7 +95,7 @@ function districtsOf(
     .sort((left, right) => left.locationId.localeCompare(right.locationId));
 }
 
-function builtStockOf(facts: readonly ObservationFactV3[]): SocietyW2aBuiltStock[] {
+function builtStockOf(facts: readonly ObservationFact[]): SocietyW2aBuiltStock[] {
   const rows = new Map<
     string,
     {
@@ -131,7 +131,7 @@ function builtStockOf(facts: readonly ObservationFactV3[]): SocietyW2aBuiltStock
 }
 
 function populationOf(
-  facts: readonly ObservationFactV3[],
+  facts: readonly ObservationFact[],
   input: BuildW2aLayerInput['population'],
 ): SocietyW2aPopulation {
   const stages = new Map<string, number>();
@@ -179,7 +179,7 @@ function populationOf(
   };
 }
 
-function utilitiesOf(facts: readonly ObservationFactV3[]): SocietyW2aUtility[] {
+function utilitiesOf(facts: readonly ObservationFact[]): SocietyW2aUtility[] {
   const rows = new Map<
     string,
     {
@@ -215,7 +215,7 @@ function utilitiesOf(facts: readonly ObservationFactV3[]): SocietyW2aUtility[] {
   );
 }
 
-function environmentOf(facts: readonly ObservationFactV3[]): {
+function environmentOf(facts: readonly ObservationFact[]): {
   readonly readings: SocietyW2aEnvironmentReading[];
   readonly waste: SocietyW2aWasteFlow[];
 } {
@@ -259,7 +259,7 @@ function environmentOf(facts: readonly ObservationFactV3[]): {
   };
 }
 
-function visitorsOf(facts: readonly ObservationFactV3[]): SocietyW2aVisitorFlow[] {
+function visitorsOf(facts: readonly ObservationFact[]): SocietyW2aVisitorFlow[] {
   const rows = new Map<
     string,
     {
@@ -324,7 +324,7 @@ function domainOfStage(
 }
 
 function dailyDomainsOf(
-  facts: readonly ObservationFactV3[],
+  facts: readonly ObservationFact[],
   window: { readonly from: number; readonly to: number },
   places: readonly SocietyPlaceObservation[] | undefined,
 ): SocietyW2aMetrics['sixSource']['dailyDomains'] {
@@ -416,7 +416,7 @@ function intermediateInputRateOf(
 
 function metricsOf(
   input: BuildW2aLayerInput,
-  facts: readonly ObservationFactV3[],
+  facts: readonly ObservationFact[],
 ): SocietyW2aMetrics {
   const window = input.window;
   const days =

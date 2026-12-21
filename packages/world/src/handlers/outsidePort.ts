@@ -21,14 +21,14 @@ import {
   portGoodOf,
   portReferencePriceAt,
   removeInventory,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
   type PortExportOverride,
 } from '@aivilization/economy';
 import {
-  applyProcessV2Event,
+  applyProcessEvent,
   planPerishableExport,
-  type ProcessV2Event,
+  type ProcessEvent,
 } from '@aivilization/materials';
 import { createEventEnvelope, type SimulationClock } from '@aivilization/sim-core';
 import type { W1EventOf, PortBatchMovement } from '../w1Events';
@@ -60,7 +60,7 @@ export type PortTradeCommand = {
 export type PortTradeHandlerResult =
   | {
       readonly status: 'accepted';
-      readonly event: W1EventOf<'PortTradeSettledV3'>;
+      readonly event: W1EventOf<'PortTradeSettled'>;
       readonly usage: PortDepthUsage;
     }
   | {
@@ -148,7 +148,7 @@ export function handleAgentTradePortCommand(input: {
   readonly command: PortTradeCommand;
   readonly projection: WorldProjection;
   readonly nextSequence: number;
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly usage: PortDepthUsage;
   readonly clock?: SimulationClock;
@@ -273,11 +273,11 @@ export function handleAgentTradePortCommand(input: {
     amount: quote.total,
   });
 
-  const event: W1EventOf<'PortTradeSettledV3'> = createEventEnvelope({
+  const event: W1EventOf<'PortTradeSettled'> = createEventEnvelope({
     id: `${input.command.id}:event:0`,
     simulationId: input.command.simulationId,
     commandId: input.command.id,
-    type: 'PortTradeSettledV3',
+    type: 'PortTradeSettled',
     occurredAt: at,
     sequence: input.nextSequence,
     payload: {
@@ -305,7 +305,7 @@ export function handleAgentTradePortCommand(input: {
 
 /** The depth still available today for a commodity and direction (a query, no side effect). */
 export function portTradeRemaining(input: {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly commodity: string;
   readonly direction: 'import' | 'export';
   readonly usage: PortDepthUsage;
@@ -334,7 +334,7 @@ function applyPortBatchMovements(
     if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
       throw new Error('port-trade-batch-quantity-invalid');
     if (movement.ownerId !== ownerId) throw new Error('port-trade-batch-owner-mismatch');
-    const event: ProcessV2Event =
+    const event: ProcessEvent =
       movement.type === 'PerishableBatchConsumed'
         ? {
             type: 'PerishableBatchConsumed',
@@ -353,7 +353,7 @@ function applyPortBatchMovements(
             at: movement.at,
             ownerId: movement.ownerId,
           };
-    processV2 = applyProcessV2Event(processV2, event);
+    processV2 = applyProcessEvent(processV2, event);
     if (movement.type === 'BatchSpoiled') {
       const agent = next.agents[ownerId];
       const enterprise = next.enterprises[ownerId];
@@ -380,13 +380,13 @@ function applyPortBatchMovements(
 }
 
 /**
- * Applies one `PortTradeSettledV3` event. Inventory, balance and the money supply move by exactly
+ * Applies one `PortTradeSettled` event. Inventory, balance and the money supply move by exactly
  * the event's recorded transaction: an import burns cash into the outside and adds goods, an
  * export removes goods and receives outside cash. Replays derive the same numbers from the payload.
  */
-export function applyPortTradeSettledV3(
+export function applyPortTradeSettled(
   projection: WorldProjection,
-  event: W1EventOf<'PortTradeSettledV3'>,
+  event: W1EventOf<'PortTradeSettled'>,
 ): WorldProjection {
   const payload = event.payload;
   const transaction = payload.transaction;

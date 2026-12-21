@@ -10,7 +10,7 @@ import {
   enablePublicCourtsAuthority,
   foundingPublicOffices,
   officeLeversOf,
-  TOWN_COURTS_CHECKED_VERSION,
+  TOWN_COURTS_VERSION,
   type LiveElectorateRule,
   type OfficeChecks,
   type OfficeNotice,
@@ -140,7 +140,7 @@ export function seedPublicGovernance(
     ? enablePublicCourtsAuthority(
         shipping,
         scale.courts,
-        options.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
+        options.courtChecks ? TOWN_COURTS_VERSION : undefined,
       )
     : shipping;
   const immigration = options.immigration === true;

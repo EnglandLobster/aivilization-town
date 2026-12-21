@@ -10,16 +10,13 @@
  * in use are still validated and applied, but new actions always carry the complete values map.
  */
 import {
-  assertPublicTownRuleTerms,
   assertTownRuleSetForRules,
   defaultTownRuleValues,
   publicParameterRevision,
-  PUBLIC_TOWN_RULE_PARAMETER_VERSION,
   TOWN_RULE_SET_VERSION,
-  TOWN_RULES_VERSION,
+  type TOWN_RULES_VERSION,
   type PublicGovernanceState,
   type PublicProposal,
-  type PublicTownRuleTerms,
   type TownRuleSetTerms,
   type TownRulesTerms,
   type TownRuleValue,
@@ -81,7 +78,7 @@ export function writeTownRulesState(
   projection: WorldProjection,
   townRules: TownRulesState,
 ): WorldProjection {
-  return { ...projection, townRules } as WithTownRules;
+  return { ...projection, townRules };
 }
 
 export function readTownRule(
@@ -92,38 +89,19 @@ export function readTownRule(
   if (sidecar !== undefined) return sidecar.value;
   const latest = latestTownRuleSet(projection.publicGovernance?.authority);
   if (latest === undefined) return undefined;
-  if (isLegacyTownRuleTerms(latest))
-    return latest.ruleId === ruleId ? structuredClone(latest.value) : undefined;
   return Object.hasOwn(latest.values, ruleId) ? structuredClone(latest.values[ruleId]!) : undefined;
 }
 
-export type LegacyTownRuleTerms = PublicTownRuleTerms & {
-  readonly version: typeof PUBLIC_TOWN_RULE_PARAMETER_VERSION;
-};
-
-function isLegacyTownRuleTerms(terms: unknown): terms is LegacyTownRuleTerms {
-  return (
-    terms !== null &&
-    typeof terms === 'object' &&
-    (terms as { readonly version?: unknown }).version === PUBLIC_TOWN_RULE_PARAMETER_VERSION
-  );
-}
-
-/**
- * Apply one committed rule setting to the sidecar. New terms carry the complete values map; the
- * legacy single-entry terms update just their own entry for archived journals.
- */
+/** Apply one committed rule setting to the sidecar. */
 export function writeTownRule(
   projection: WorldProjection,
-  terms: TownRuleSetTerms | LegacyTownRuleTerms,
+  terms: TownRuleSetTerms,
   at: number,
   by?: string,
 ): WorldProjection {
   const current = readTownRulesState(projection);
   if (current === undefined) return projection;
-  const entries: [string, TownRuleValue][] = isLegacyTownRuleTerms(terms)
-    ? [[terms.ruleId, terms.value]]
-    : Object.entries(terms.values);
+  const entries: [string, TownRuleValue][] = Object.entries(terms.values);
   const rules: Record<string, TownRuleStateEntry> = { ...current.rules };
   for (const [ruleId, value] of entries) {
     rules[ruleId] = {
@@ -139,20 +117,20 @@ export function writeTownRule(
 /** The latest committed rule setting, for reading projections without an initialized sidecar. */
 function latestTownRuleSet(
   authority: PublicGovernanceState | undefined,
-): TownRuleSetTerms | LegacyTownRuleTerms | undefined {
+): TownRuleSetTerms | undefined {
   if (authority === undefined) return undefined;
-  let latest: TownRuleSetTerms | LegacyTownRuleTerms | undefined;
+  let latest: TownRuleSetTerms | undefined;
   let latestAt = -1;
   let latestId = '';
   const consider = (action: PublicProposal['action'], at: number, id: string) => {
     if (action.kind !== 'set-town-rule') return;
     if (latest === undefined || at > latestAt || (at === latestAt && id > latestId)) {
-      latest = action.terms as TownRuleSetTerms | LegacyTownRuleTerms;
+      latest = action.terms;
       latestAt = at;
       latestId = id;
     }
   };
-  for (const proposal of Object.values(authority.proposals) as readonly PublicProposal[]) {
+  for (const proposal of Object.values(authority.proposals)) {
     if (proposal.status !== 'executed') continue;
     consider(proposal.action, proposal.executedAt ?? 0, proposal.id);
   }
@@ -185,11 +163,6 @@ export function townRuleValues(
   const latest = latestTownRuleSet(world.publicGovernance?.authority);
   if (latest === undefined) return defaults;
   const out: Record<string, TownRuleValue> = { ...defaults };
-  const expected = new Set(rules.rules.map((rule) => rule.key));
-  if (isLegacyTownRuleTerms(latest)) {
-    if (expected.has(latest.ruleId)) out[latest.ruleId] = structuredClone(latest.value);
-    return out;
-  }
   for (const rule of rules.rules) {
     if (Object.hasOwn(latest.values, rule.key))
       out[rule.key] = structuredClone(latest.values[rule.key]!);
@@ -237,10 +210,6 @@ export function decideTownRuleAction(
     return { accepted: false, reason: 'public-parameter-revision-conflict' };
   try {
     const terms: unknown = action.terms;
-    if (isLegacyTownRuleTerms(terms)) {
-      assertPublicTownRuleTerms(terms);
-      return { accepted: true };
-    }
     if (rules === undefined) return { accepted: false, reason: 'town-rules-not-defined' };
     assertTownRuleSetForRules(terms as TownRuleSetTerms, rules);
   } catch (error) {

@@ -12,7 +12,7 @@ import {
   manifestEnabledFeatures,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
-import { readObservationFactsV2 } from '@aivilization/worker/observation';
+import { readObservationFacts } from '@aivilization/worker/observation';
 import type { OperatorCommandContext } from '../operator/command';
 import { readToolDiagnostics, toolDiagnosticsDigest } from './toolDiagnostics';
 import { computeScorecard, type ScorecardInput } from './scorecard';
@@ -57,7 +57,7 @@ export function scorecardInputOf(root: string): ScorecardInput {
   const manifest = JSON.parse(
     readFileSync(join(root, 'manifest.json'), 'utf8'),
   ) as OpenSocietyManifest;
-  const facts = readObservationFactsV2(root);
+  const facts = readObservationFacts(root);
   const residents = new Set(manifest.residents.map((resident) => resident.id));
   const interventions: ScorecardInput['interventions'][number][] = [];
   const appointments = { attended: 0, missed: 0 };

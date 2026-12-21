@@ -209,7 +209,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     return aiErr(
       'missing-act',
       '缺少 property.act 参数。',
-      '先调用 query({topic:"property"}) 查看地块与许可。',
+      '先调用 query_table(topic="property") 查看地块与许可。',
     );
   }
 
@@ -221,8 +221,8 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'missing-parcel',
           '开工建房必须提供 parcelId。',
           held.length > 0
-            ? `请从下方 candidates 选择你名下的地块调用 property({act:"build", parcelId:"${held[0]!.id}", areaSqm:${areaSqm ?? 40}, maxBudgetYuan:50000})。`
-            : '你名下暂无可用地块；先调用 query({topic:"property"}) 查看可申请公地并用 property({act:"land_grant", parcelId:"<id>"}) 拿地。',
+            ? `请从下方 candidates 选择你名下的地块调用 manage_property(action="build", parcel_id="${held[0]!.id}", area_sqm=${areaSqm ?? 40}, max_budget_yuan=50000)。`
+            : '你名下暂无可用地块；先调用 query_table(topic="property") 查看可申请公地并用 manage_property(action="land_grant", parcel_id="<id>") 拿地。',
           held.length > 0 ? { candidates: held } : undefined,
         );
       }
@@ -237,7 +237,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-budget',
           '包工包料建房必须提供大于 0 的 maxBudgetYuan 预算上限（元）。',
-          `例如 property({act:"build", parcelId:"${parcelId}", areaSqm:${requestedArea}, spec:"${spec ?? 'old-brick'}", maxBudgetYuan:${suggestedBudget}})${estYuan === undefined ? '' : `（当前 ${requestedArea}㎡ 估算建材成本约 ${estYuan} 元）`}。`,
+          `例如 manage_property(action="build", parcel_id="${parcelId}", area_sqm=${requestedArea}, spec_or_decision="${spec ?? 'old-brick'}", max_budget_yuan=${suggestedBudget})${estYuan === undefined ? '' : `（当前 ${requestedArea}㎡ 估算建材成本约 ${estYuan} 元）`}。`,
         );
       }
       if (input.hooks?.onTurnkeyBuild !== undefined) {
@@ -255,7 +255,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'turnkey-build-unavailable',
         '当前运行时未接入包工包料建房处理器。',
-        `可先调用 property({act:"permit_apply", parcelId:"${parcelId}", areaSqm:${requestedArea}}) 准备开发许可。`,
+        `可先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", area_sqm=${requestedArea}) 准备开发许可。`,
       );
     }
     case 'build_complete':
@@ -268,8 +268,8 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'missing-parcel',
           '申请批地需要指定地块编号 parcelId。',
           openParcels.length > 0
-            ? `请从下方 candidates 选择可用地块并重试，例如 property({act:"land_grant", parcelId:"${openParcels[0]!.id}"})。`
-            : '当前镇上没有可申请的空闲公地，请调用 query({topic:"property"}) 查看详情。',
+            ? `请从下方 candidates 选择可用地块并重试，例如 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
+            : '当前镇上没有可申请的空闲公地，请调用 query_table(topic="property") 查看详情。',
           openParcels.length > 0 ? { candidates: openParcels } : undefined,
         );
       }
@@ -288,8 +288,8 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
             ? `「${parcelId}」匹配到多个地块，请改传唯一 parcelId。`
             : `找不到名为「${parcelId}」的可申请公地。`,
           openParcels.length > 0
-            ? `请从下方 candidates 选择真实 parcelId 调用 property({act:"land_grant", parcelId:"${openParcels[0]!.id}"})。`
-            : '请先调用 query({topic:"property"}) 查看可申请公地。',
+            ? `请从下方 candidates 选择真实 parcelId 调用 manage_property(action="land_grant", parcel_id="${openParcels[0]!.id}")。`
+            : '请先调用 query_table(topic="property") 查看可申请公地。',
           openParcels.length > 0 ? { candidates: openParcels } : undefined,
         );
       }
@@ -323,8 +323,8 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'missing-parcel',
           '申请开发许可需要指定你名下地块的 parcelId。',
           held.length > 0
-            ? `请从下方 candidates 选择你的地块，例如 property({act:"permit_apply", parcelId:"${held[0]!.id}", areaSqm:${areaSqm ?? 40}})。`
-            : '你名下暂无地块；请先调用 query({topic:"property"}) 并通过 property({act:"land_grant", ...}) 获取地块。',
+            ? `请从下方 candidates 选择你的地块，例如 manage_property(action="permit_apply", parcel_id="${held[0]!.id}", area_sqm=${areaSqm ?? 40})。`
+            : '你名下暂无地块；请先调用 query_table(topic="property") 并通过 manage_property(action="land_grant", ...) 获取地块。',
           held.length > 0 ? { candidates: held } : undefined,
         );
       }
@@ -409,7 +409,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'already-max-residential-tier',
           `你当前已处于最高居住档位（${currentTier} 级），无需继续升级。`,
-          '可调用 query({topic:"property"}) 查看名下房产与可开发地块。',
+          '可调用 query_table(topic="property") 查看名下房产与可开发地块。',
           { current: { residentialTier: currentTier, maxResidentialTier: maxTier } },
         );
       }
@@ -454,7 +454,9 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return enrichRefusal('property', upgradeRes.error ?? 'upgrade-refused', upgradeRes.data, {
           ...(reqSummary === undefined
             ? {}
-            : { nextHint: `${reqSummary}。调用 query({topic:"property"}) 可查看完整升级条件。` }),
+            : {
+                nextHint: `${reqSummary}。调用 query_table(topic="property") 可查看完整升级条件。`,
+              }),
         });
       }
       return wrapResult(
@@ -467,7 +469,7 @@ export function execProperty(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'invalid-property-act',
         `不支持的不动产操作「${act}」。`,
-        '先调用 query({topic:"property"}) 查看可用地块与操作。',
+        '先调用 query_table(topic="property") 查看可用地块与操作。',
       );
   }
 }
@@ -483,7 +485,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
     return aiErr(
       'missing-act',
       '缺少 bank.act 参数。',
-      '先调用 query({topic:"bank", scope:"mine"}) 查看账户与利率。',
+      '先调用 query_table(topic="bank", scope="mine") 查看账户与利率。',
     );
   }
 
@@ -508,7 +510,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
               res.error ?? 'withdrawal exceeds deposit balance',
               res.data,
               {
-                nextHint: `bank.withdraw 仅支取个人银行储蓄；你名下企业「${richFirm.name}」（${richFirm.enterpriseId}）账上有 ${centsToYuan(richFirm.balance)} 元现金，提取企业经营利润请调用 business({act:"dividend", firmId:"${richFirm.enterpriseId}", amountYuan:<金额>})。`,
+                nextHint: `bank.withdraw 仅支取个人银行储蓄；你名下企业「${richFirm.name}」（${richFirm.enterpriseId}）账上有 ${centsToYuan(richFirm.balance)} 元现金，提取企业经营利润请调用 manage_enterprise(action="dividend", firm_id="${richFirm.enterpriseId}", amount_yuan=<金额>)。`,
               },
             );
           }
@@ -523,7 +525,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             return aiErr(
               'invalid-amount',
               '按揭贷款金额 amountYuan 必须是大于 0 的数字（单位：元）。',
-              `例如 bank({act:"borrow", amountYuan:30000, note:"mortgage:${mortgageRef}"})。`,
+              `例如 bank_account(action="borrow", amount_yuan=30000, note="mortgage:${mortgageRef}")。`,
             );
           }
           return input.hooks.onMortgageBorrow({
@@ -572,7 +574,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'missing-deposit-id',
             '释放押金需要指定押金 ID（target）。',
-            '先调用 query({topic:"bank", scope:"mine"}) 查看押金记录。',
+            '先调用 query_table(topic="bank", scope="mine") 查看押金记录。',
           );
         }
         const deposit = input.state.world.residentCommerce?.deposits[target];
@@ -580,7 +582,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'deposit-not-found',
             `找不到押金记录「${target}」。`,
-            '请先调用 query({topic:"bank", scope:"mine"}) 核对押金 ID。',
+            '请先调用 query_table(topic="bank", scope="mine") 核对押金 ID。',
           );
         }
         return wrapResult(
@@ -593,7 +595,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'missing-deposit-id',
             '结算押金需要指定押金 ID（target）。',
-            '先调用 query({topic:"bank", scope:"mine"}) 查看押金记录。',
+            '先调用 query_table(topic="bank", scope="mine") 查看押金记录。',
           );
         }
         const deposit = input.state.world.residentCommerce?.deposits[target];
@@ -601,7 +603,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'deposit-not-found',
             `找不到押金记录「${target}」。`,
-            '请先调用 query({topic:"bank", scope:"mine"}) 核对押金 ID。',
+            '请先调用 query_table(topic="bank", scope="mine") 核对押金 ID。',
           );
         }
         return wrapResult(
@@ -615,7 +617,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'no-commercial-bank',
             `本镇目前未设立商业银行，无法执行「${act}」。`,
-            '日常存取借还请直接使用镇银行：不传 bankId 调用 bank({act:"deposit"|"withdraw"|"borrow"|"repay", amountYuan:<元>})。',
+            '日常存取借还请直接使用镇银行：不传 bankId 调用 bank_account(action="deposit"|"withdraw"|"borrow"|"repay", amount_yuan=<元>)。',
           );
         }
         if (w4Banks.length === 1) {
@@ -715,7 +717,7 @@ export function execBank(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       return aiErr(
         'invalid-bank-act',
         `不支持的银行操作「${act}」。`,
-        '先调用 query({topic:"bank"}) 查看可用银行操作。',
+        '先调用 query_table(topic="bank") 查看可用银行操作。',
       );
   }
 }
@@ -732,7 +734,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     return aiErr(
       'missing-act',
       '缺少 gov.act 参数。',
-      '先调用 query({topic:"gov"}) 查看选举、提案与案件。',
+      '先调用 query_table(topic="gov") 查看选举、提案与案件。',
     );
   }
 
@@ -858,7 +860,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'missing-vote-target',
           '投票需要指定提案 ID，或公职/候选人。',
-          '先调用 query({topic:"gov"}) 查看当前投票中提案与各公职候选人名单。',
+          '先调用 query_table(topic="gov") 查看当前投票中提案与各公职候选人名单。',
           targets.length > 0 ? { candidates: targets } : undefined,
         );
       }
@@ -936,7 +938,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'ambiguous-candidate',
           '匹配到多个参选公职或候选人，请明确指定公职与唯一候选人 ID。',
-          `例如 gov({act:"elect", target:"${candidateMatches[0]!.officeId}", value:"${candidateMatches[0]!.candidateId}"})。`,
+          `例如 civic_governance(action="vote_election", office="${candidateMatches[0]!.officeId}", candidate_id="${candidateMatches[0]!.candidateId}")。`,
           {
             candidates: candidateMatches.map((m) => ({
               id: m.candidateId,
@@ -956,8 +958,8 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
             ? `投票选${label}（${officeId}）需要明确指明候选人 ID，系统不会替你选人。`
             : `目前还没有居民报名参选${label}（${officeId}）。`,
           cands.length > 0
-            ? `请从下方 candidates 中选择候选人，例如 gov({act:"vote", target:"${officeId}", value:"${cands[0]!.id}"})。`
-            : `如想参选，请调用 gov({act:"stand", target:"${officeId}", text:"申请参选${label}"})。`,
+            ? `请从下方 candidates 中选择候选人，例如 civic_governance(action="vote_bill", bill_or_target_id="${officeId}", choice="${cands[0]!.id}")。`
+            : `如想参选，请调用 civic_governance(action="stand", office="${officeId}", text="申请参选${label}")。`,
           cands.length > 0 ? { candidates: cands } : undefined,
         );
       }
@@ -966,8 +968,8 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         'public-proposal-not-found',
         `找不到提案或当前在选候选人「${target ?? value ?? ''}」。`,
         targets.length > 0
-          ? '请先核对下方当前有效提案或候选人名单后再投票（query({topic:"gov"})）。'
-          : '请先调用 query({topic:"gov"}) 查看当前有效提案 ID 与各公职候选人。',
+          ? '请先核对下方当前有效提案或候选人名单后再投票（query_table(topic="gov")）。'
+          : '请先调用 query_table(topic="gov") 查看当前有效提案 ID 与各公职候选人。',
         targets.length > 0 ? { candidates: targets } : undefined,
       );
     }
@@ -975,7 +977,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       return aiErr(
         'gov-propose-needs-structured-action',
         '自由文本无法直接发起可执行的政务提案（governance.propose 必须包含结构化 action：kind / expectedRevision / terms，系统绝不会替居民编造税率或拨款）。',
-        '可直接执行的政务操作有：罢免官员 gov({act:"petition_remove", target:"<holderId>", text:"理由"})、撤销决定 gov({act:"petition_overturn", target:"<proposalId>", text:"理由"})、参选 stand、投票 vote、起诉 case_file；若只想公开倡议讨论，请发帖 say({kind:"post", to:"app-community", text:"..."})。',
+        '可直接执行的政务操作有：罢免官员 civic_governance(action="petition_remove", bill_or_target_id="<holderId>", text="理由")、撤销决定 civic_governance(action="petition_overturn", bill_or_target_id="<proposalId>", text="理由")、参选 stand、投票 vote、起诉 case_file；若只想公开倡议讨论，请发帖 speak_or_post(kind="post", to_person="app-community", text="...")。',
       );
     case 'object':
       return wrapResult(
@@ -990,7 +992,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       return aiErr(
         'gov-decree-needs-structured-action',
         '自由文本无法直接发布可执行的行政令（governance.act 必须包含结构化 action 字段，系统不会替官员编造税率、工资或拨款金额）。',
-        '先调用 query({topic:"gov"}) 查看现任官员与法定提案类型；公开号召请改用 say({kind:"post", to:"app-community", text:"..."})。',
+        '先调用 query_table(topic="gov") 查看现任官员与法定提案类型；公开号召请改用 speak_or_post(kind="post", to_person="app-community", text="...")。',
       );
     case 'petition_remove':
       return wrapResult(
@@ -1028,7 +1030,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           return aiErr(
             'invalid-amount',
             `基建投资预算上限 ${amountYuan} 无效（需为正数且最多两位小数）。`,
-            `例如 gov({act:"public_spend", target:"${target}", amountYuan:5000})。`,
+            `例如 civic_governance(action="public_spend", bill_or_target_id="${target}", amount_yuan=5000)。`,
           );
         }
         return input.hooks.onPublicInfraUpgrade({
@@ -1087,7 +1089,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'recipient-required',
           `镇财政拨款必须指定具体受助对象 target（居民 ID/姓名、企业 ID/名称或集体账户 ID）。${budgetFacts}。`,
-          '请填具体受助人后重试，例如 gov({act:"public_spend", target:"<受助居民ID>", amountYuan:500, text:"临时困难救济"})；要看财政余额与今日限额可调 query({topic:"gov"})。',
+          '请填具体受助人后重试，例如 civic_governance(action="public_spend", bill_or_target_id="<受助居民ID>", amount_yuan=500, text="临时困难救济")；要看财政余额与今日限额可调 query_table(topic="gov")。',
           {
             current: {
               treasuryBalanceYuan: treasuryYuan,
@@ -1101,7 +1103,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'missing-amount',
           `镇财政拨款必须提供大于 0 的 amountYuan（元）。${budgetFacts}。`,
-          `例如 gov({act:"public_spend", target:"${target}", amountYuan:500, text:"${text ?? '临时困难救济'}"})。`,
+          `例如 civic_governance(action="public_spend", bill_or_target_id="${target}", amount_yuan=500, text="${text ?? '临时困难救济'}")。`,
           {
             current: {
               treasuryBalanceYuan: treasuryYuan,
@@ -1115,7 +1117,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'invalid-amount',
           `拨款金额 ${amountYuan} 无效（需为正数且最多两位小数）。`,
-          `例如 gov({act:"public_spend", target:"${target}", amountYuan:500, text:"${text ?? '临时困难救济'}"})。`,
+          `例如 civic_governance(action="public_spend", bill_or_target_id="${target}", amount_yuan=500, text="${text ?? '临时困难救济'}")。`,
         );
       }
       let recipient: PublicPaymentRecipient | undefined;
@@ -1145,7 +1147,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
         return aiErr(
           'recipient-not-found',
           `找不到收款对象「${target}」（既不是本镇居民，也不是企业、集体账户或预算科目）。`,
-          '请先调用 query({topic:"people"}) 或 query({topic:"business"}) 核对准确 ID 后重试。',
+          '请先调用 query_table(topic="people") 或 query_table(topic="business") 核对准确 ID 后重试。',
         );
       }
       const purpose = (text ?? '公共财政拨款').slice(0, 500);
@@ -1232,7 +1234,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       return aiErr(
         'invalid-gov-act',
         `不支持的政务操作「${act}」。`,
-        '先调用 query({topic:"gov"}) 查看可用政务与法院操作。',
+        '先调用 query_table(topic="gov") 查看可用政务与法院操作。',
       );
   }
 }

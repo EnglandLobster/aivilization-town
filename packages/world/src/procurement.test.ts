@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
-  OUTSIDE_PORT_V3_VERSION,
+  OUTSIDE_PORT_VERSION,
   portDayOf,
   portReferencePriceAt,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
 } from '@aivilization/economy';
 import { ENTERPRISE_SELLERS_POLICY } from '@aivilization/commerce';
 import {
@@ -99,8 +99,8 @@ const PORT_GOODS: readonly (readonly [string, number, number])[] = [
   ['大米', 600, 500],
 ];
 
-const PORT_TERMS: OutsidePortV3Terms = {
-  version: OUTSIDE_PORT_V3_VERSION,
+const PORT_TERMS: OutsidePortTerms = {
+  version: OUTSIDE_PORT_VERSION,
   currency: 'CNY',
   portDistanceKm: 0,
   freightPerKgKm: 0,

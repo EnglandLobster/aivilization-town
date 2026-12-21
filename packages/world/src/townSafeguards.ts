@@ -7,10 +7,10 @@ import {
   observeTwapPool,
   outsideReferencePrice,
   queryTwap,
-  validateExternalTradePolicyV2,
+  validateExternalTradePolicy,
   validatePriceIndexWinsorPolicy,
   validateTwapPolicy,
-  type ExternalTradePolicyV2,
+  type ExternalTradePolicy,
   type PriceIndexWinsorPolicy,
   type TwapAccumulator,
   type TwapPolicy,
@@ -20,7 +20,7 @@ import {
   type EnterpriseClosureDividendTaxPolicy,
 } from '@aivilization/enterprise';
 import {
-  CREDIT_V2_RISK_POLICY,
+  CREDIT_RISK_POLICY,
   decideStartTimeWeightedDepositAccrual,
   LIQUID_ASSET_ASSESSMENT_POLICY,
   type LiquidAssetAssessmentPolicy,
@@ -54,7 +54,7 @@ export const TOWN_SAFEGUARDS_VERSION = 'town-safeguards-v1';
 export type TownSafeguardsPolicy = {
   readonly version: typeof TOWN_SAFEGUARDS_VERSION;
   readonly twap?: TwapPolicy;
-  readonly externalTrade?: ExternalTradePolicyV2;
+  readonly externalTrade?: ExternalTradePolicy;
   readonly ammExecution?: typeof AMM_EXECUTION_VERSION;
   readonly priceIndex?: PriceIndexWinsorPolicy;
   readonly enterpriseClosureTax?: EnterpriseClosureDividendTaxPolicy;
@@ -100,7 +100,7 @@ export function assertTownSafeguardsPolicy(policy: TownSafeguardsPolicy): void {
   };
   if (policy.twap !== undefined) check('twap', () => validateTwapPolicy(policy.twap!));
   if (policy.externalTrade !== undefined) {
-    check('externalTrade', () => validateExternalTradePolicyV2(policy.externalTrade!));
+    check('externalTrade', () => validateExternalTradePolicy(policy.externalTrade!));
     // A TWAP anchor needs the observer that keeps the TWAP.
     if (policy.externalTrade.referenceAnchor === 'twap' && policy.twap === undefined)
       fail('externalTrade-twap-anchor-requires-twap');
@@ -286,7 +286,7 @@ export function startTimeWeightedDepositAccrualEvent(input: Context): WorldEvent
   const decision = decideStartTimeWeightedDepositAccrual({
     bank: input.projection.bank,
     startedAt: input.projection.clock.now,
-    riskPolicy: CREDIT_V2_RISK_POLICY,
+    riskPolicy: CREDIT_RISK_POLICY,
   });
   if (decision.status === 'rejected') throw new Error(`credit-v2-start-refused:${decision.reason}`);
   if (input.projection.estateCredit) throw new Error('credit-v2-requires-no-estate-credit');
@@ -298,7 +298,7 @@ export function startTimeWeightedDepositAccrualEvent(input: Context): WorldEvent
     type: 'TimeWeightedDepositAccrualStarted' as const,
     payload: {
       startedAt: input.projection.clock.now,
-      policyVersion: CREDIT_V2_RISK_POLICY.version,
+      policyVersion: CREDIT_RISK_POLICY.version,
     },
   });
 }

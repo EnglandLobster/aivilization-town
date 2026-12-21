@@ -3,9 +3,14 @@ import { createOpenSocietyManifest } from '../../manifest';
 import { initialOpenSocietyState } from '../../state';
 import { DayIndex } from './dayIndex';
 import type { StreetEvent } from './atlasFacts';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
 
 test('only an explicit completion connects a parcel to later address events', () => {
-  const manifest = createOpenSocietyManifest({ count: 2, seed: 'parcel-index' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    seed: 'parcel-index',
+  });
   const state = initialOpenSocietyState(manifest);
   const index = new DayIndex(manifest);
   const id = manifest.residents[0]!.id;
@@ -57,7 +62,11 @@ test('only an explicit completion connects a parcel to later address events', ()
 });
 
 test('completed orders are distinct from offers, personal and enterprise accounts stay separate', () => {
-  const manifest = createOpenSocietyManifest({ count: 2, seed: 'order-index' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    seed: 'order-index',
+  });
   const state = initialOpenSocietyState(manifest);
   const index = new DayIndex(manifest);
   const order = {
@@ -94,7 +103,11 @@ test('completed orders are distinct from offers, personal and enterprise account
 });
 
 test('a midnight with no new facts can step back across a blank day, never into the future', () => {
-  const manifest = createOpenSocietyManifest({ count: 2, seed: 'day-boundary' });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    seed: 'day-boundary',
+  });
   const state = initialOpenSocietyState(manifest);
   const index = new DayIndex(manifest);
   const [a, b] = manifest.residents;

@@ -20,7 +20,7 @@
  *   were measured worth landing and which remain W4.F work.
  */
 import type { ScaleEngineTerms, TownDefinition } from '@aivilization/world';
-import { SCALE_ENGINE_V2_VERSION, setEngineShadow } from '@aivilization/world';
+import { SCALE_ENGINE_V2_VERSION } from '@aivilization/world';
 import { SCALE_ENGINE_V3_POLICY_VERSION, type OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 export type ScaleEnginePolicy = ScaleEngineTerms;
@@ -108,11 +108,3 @@ export function withEngineV3<T>(switches: ScaleEngineV3Switches | undefined, run
 export function engineV3Switch(name: keyof ScaleEngineV3Switches): boolean {
   return inForce.at(-1)?.[name] === true;
 }
-
-/**
- * `AIVILIZATION_ENGINE_SHADOW=1`: verification runs check every narrowed event (E4) and every
- * incremental presence index (E5) against the full computation, throwing
- * `engine-shadow-diverged:<what>` on the first difference.
- */
-export const ENGINE_SHADOW = process.env.AIVILIZATION_ENGINE_SHADOW === '1';
-setEngineShadow(ENGINE_SHADOW);

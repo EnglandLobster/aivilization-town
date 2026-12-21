@@ -10,7 +10,6 @@ import type { OpenSocietyManifest } from './types';
 import type { W4CityView } from './w4CityViewTypes';
 import { W4_BANKING_CITY_VIEWS } from './banking/cityViews';
 import { W4_METRO_CITY_VIEWS } from './metro/cityViews';
-import { enabledW4FeaturesOf } from './manifestFeatures';
 
 export const W4_CITY_VIEWS: readonly W4CityView[] = [
   ...W4_BANKING_CITY_VIEWS,
@@ -21,6 +20,13 @@ export const W4_CITY_VIEWS: readonly W4CityView[] = [
 export function w4CityViewsFor(
   manifest: Pick<OpenSocietyManifest, 'townDefinition' | 'policy'>,
 ): readonly W4CityView[] {
-  const enabled = new Set<string>(enabledW4FeaturesOf(manifest));
-  return W4_CITY_VIEWS.filter((view) => enabled.has(view.feature));
+  const w4 = manifest.townDefinition?.w4;
+  if (w4 === undefined) return [];
+  return W4_CITY_VIEWS.filter((view) => {
+    if (view.feature.includes('bank') || view.feature.includes('deposit'))
+      return w4.banking !== undefined;
+    if (view.feature === 'heterogeneous-brain-v1' || view.feature === 'scale-engine-v2')
+      return w4.brain !== undefined;
+    return w4.metro !== undefined;
+  });
 }

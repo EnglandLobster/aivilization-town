@@ -11,9 +11,9 @@
  * hides the W1 panels instead of drawing zeroes for data that was never recorded.
  */
 import {
-  OBSERVATION_FACT_KINDS_V2,
+  OBSERVATION_FACT_KINDS,
   type EnterprisePnlView,
-  type ObservationFactV2,
+  type ObservationFact,
   type SocietyW1Chain,
   type SocietyW1Enterprise,
   type SocietyW1Flow,
@@ -34,15 +34,15 @@ export type W1EnterpriseSnapshot = {
 };
 
 export type BuildW1LayerInput = {
-  readonly facts: readonly ObservationFactV2[];
+  readonly facts: readonly ObservationFact[];
   readonly window: { readonly from: number; readonly to: number };
   readonly enterprises?: readonly W1EnterpriseSnapshot[];
   readonly pnlByEnterprise?: Readonly<Record<string, EnterprisePnlView>>;
   readonly chains?: readonly SocietyW1Chain[];
 };
 
-type W1Kind = (typeof OBSERVATION_FACT_KINDS_V2)[number];
-const W1_KINDS = new Set<string>(OBSERVATION_FACT_KINDS_V2);
+type W1Kind = (typeof OBSERVATION_FACT_KINDS)[number];
+const W1_KINDS = new Set<string>(OBSERVATION_FACT_KINDS);
 const isW1Kind = (kind: string): kind is W1Kind => W1_KINDS.has(kind);
 
 function inventoryLines(
@@ -55,7 +55,7 @@ function inventoryLines(
     .sort((a, b) => a.commodity.localeCompare(b.commodity));
 }
 
-function flowsOf(facts: readonly ObservationFactV2[]): SocietyW1Flow[] {
+function flowsOf(facts: readonly ObservationFact[]): SocietyW1Flow[] {
   const flows: SocietyW1Flow[] = [];
   for (const fact of facts) {
     if (fact.kind !== 'trade' || fact.quantity <= 0) continue;
@@ -95,7 +95,7 @@ function flowsOf(facts: readonly ObservationFactV2[]): SocietyW1Flow[] {
 }
 
 function localProductionOf(
-  facts: readonly ObservationFactV2[],
+  facts: readonly ObservationFact[],
 ): { commodity: string; quantity: number }[] | undefined {
   const totals = new Map<string, number>();
   let seen = false;
@@ -112,7 +112,7 @@ function localProductionOf(
 }
 
 function productionInRange(
-  facts: readonly ObservationFactV2[],
+  facts: readonly ObservationFact[],
   from: number,
   to: number,
 ): Map<string, number> {
@@ -127,12 +127,12 @@ function productionInRange(
 }
 
 function importSubstitutionOf(
-  facts: readonly ObservationFactV2[],
+  facts: readonly ObservationFact[],
   window: { readonly from: number; readonly to: number },
 ): SocietyW1ImportShare[] {
   const periods = facts
     .filter(
-      (fact): fact is Extract<ObservationFactV2, { kind: 'report-period' }> =>
+      (fact): fact is Extract<ObservationFact, { kind: 'report-period' }> =>
         fact.kind === 'report-period',
     )
     .map((fact) => ({ period: fact.period, from: fact.from, to: fact.to }));
@@ -174,7 +174,7 @@ function importSubstitutionOf(
     }));
 }
 
-function standingOrdersOf(facts: readonly ObservationFactV2[]): SocietyW1StandingOrder[] {
+function standingOrdersOf(facts: readonly ObservationFact[]): SocietyW1StandingOrder[] {
   const latest = new Map<string, SocietyW1StandingOrder>();
   for (const fact of facts) {
     if (fact.kind !== 'standing-order') continue;
@@ -242,7 +242,7 @@ export function buildW1Layer(input: BuildW1LayerInput): SocietyW1Layer | undefin
     importSubstitution: importSubstitutionOf(facts, input.window),
     transfers: facts
       .filter(
-        (fact): fact is Extract<ObservationFactV2, { kind: 'transfer-posting' }> =>
+        (fact): fact is Extract<ObservationFact, { kind: 'transfer-posting' }> =>
           fact.kind === 'transfer-posting',
       )
       .map((fact) => ({
@@ -256,7 +256,7 @@ export function buildW1Layer(input: BuildW1LayerInput): SocietyW1Layer | undefin
       .sort((a, b) => a.ruleId.localeCompare(b.ruleId) || a.period.localeCompare(b.period)),
     reportPeriods: facts
       .filter(
-        (fact): fact is Extract<ObservationFactV2, { kind: 'report-period' }> =>
+        (fact): fact is Extract<ObservationFact, { kind: 'report-period' }> =>
           fact.kind === 'report-period',
       )
       .map((fact) => ({

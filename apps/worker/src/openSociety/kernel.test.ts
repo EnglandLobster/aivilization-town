@@ -7,6 +7,7 @@ import { createOpenSocietyManifest } from './manifest';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
 import { capabilityRuleIds } from './rulebook';
 import { societyKernelPolicy } from './kernelPolicy';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.reverse()) f();
@@ -15,7 +16,11 @@ afterEach(() => {
 function setup(enabled = true, maxDuePerAdvance?: number) {
   const root = mkdtempSync(join(tmpdir(), 'society-kernel-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
-  const manifest = createOpenSocietyManifest({ count: 4, societyKernel: enabled });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 4,
+    societyKernel: enabled,
+  });
   const kernel = manifest.societyKernelPolicy;
   const r = new OpenSocietyRuntime(
     root,
@@ -114,7 +119,7 @@ function setup(enabled = true, maxDuePerAdvance?: number) {
 test('all capabilities have rule ownership; raw records and procedures are not forced into normal context', () => {
   for (const tool of OPEN_SOCIETY_TOOLS) expect(capabilityRuleIds(tool).length).toBeGreaterThan(0);
   expect(
-    capabilityRuleIds(OPEN_SOCIETY_TOOLS.find((t) => t.name === 'world.build_housing')!),
+    capabilityRuleIds(OPEN_SOCIETY_TOOLS.find((t) => t.name === 'world.choose_residence')!),
   ).toContain('housing');
   const t = setup();
   t.define();
@@ -407,7 +412,8 @@ test('per-object kernel bounds a town must reach scale with its population', () 
   expect(societyKernelPolicy(4).records.maxRecords).toBe(1000);
   expect(societyKernelPolicy(1500).coordination.maxDuePerAdvance).toBe(1500);
   expect(societyKernelPolicy(1500).records.maxRecords).toBe(1500);
-  expect(createOpenSocietyManifest({ count: 4 }).societyKernelPolicy).toEqual(
-    societyKernelPolicy(4),
-  );
+  expect(
+    createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 4 })
+      .societyKernelPolicy,
+  ).toEqual(societyKernelPolicy(4));
 });

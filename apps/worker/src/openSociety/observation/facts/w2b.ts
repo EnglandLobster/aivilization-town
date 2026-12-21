@@ -128,7 +128,7 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
       if (releaseId === undefined || period === undefined) return missing(true);
       return one(
         emit({
-          kind: 'statistics-publication',
+          kind: 'statistics',
           period,
           change: 'published',
           status: releaseId,

@@ -12,6 +12,7 @@ import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { buildOpenResidentContext } from '../context';
 import { foundingTemperament, isResidentTemperament } from './temperament';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -24,7 +25,11 @@ const policies = {} as WorldCommandPolicies;
 function town(on: boolean) {
   const root = mkdtempSync(join(tmpdir(), 'resident-temperament-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const base = createOpenSocietyManifest({ count: 2, continuity: true });
+  const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count: 2,
+    continuity: true,
+  });
   const manifest = on
     ? {
         ...base,

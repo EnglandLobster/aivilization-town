@@ -1,7 +1,6 @@
 import { pendingRequestsFor } from './agreements/agreementViews';
 import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourse/legalCapacity';
-import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
@@ -30,7 +29,6 @@ import { createWorldDecisionContextFromProjection } from '../worldDecisionContex
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
-import { enabledFeatureOperations, manifestEnabledFeatures } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
 import { residentStanding } from './standing/residentStanding';
 import { settledMoneyLines, stakesFor, stakesLines, stakesParties } from './gen2/stakes';
@@ -62,7 +60,6 @@ import { residentStakes, stakesFeed } from './stakes/residentStakes';
 import { foundingTemperament } from './identity/temperament';
 import { lifeSpineContextValue, type LifeSpineMilestone } from './lifeSpine';
 import { buildPeerFactsContext } from './ledger/peerFactsContext';
-import { enabledG2FeaturesOf } from './manifestFeatures';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -392,8 +389,7 @@ export function buildOpenResidentContext(
   const experienceGraphOn = true;
   const associativeOn = true;
   // Owner-retained runtime toggle: spontaneous recall on top of the experience graph.
-  const spontaneousRecallOn =
-    enabledG2FeaturesOf(manifest).includes('resident-spontaneous-recall') ?? false;
+  const spontaneousRecallOn = manifest.townDefinition?.gen2?.spontaneousRecall !== undefined;
   const associativeRecallView = buildAssociativeRecallContext(state, manifest, policies, actorId, {
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
     selfFragments,
@@ -502,8 +498,8 @@ export function buildOpenResidentContext(
     societyKernel: aiNative
       ? {
           enabled: !!state.sharedRecords && !!state.coordination,
-          discover: 'query({topic:"gov"})',
-          rules: 'query({topic:"gov"})',
+          discover: 'query_table(topic="gov")',
+          rules: 'query_table(topic="gov")',
           collectivesEnabled: !!state.collectives,
           materialsEnabled: !!state.world.materials,
           premisesEnabled: !!state.world.premises,

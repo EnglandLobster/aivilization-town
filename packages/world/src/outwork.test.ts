@@ -14,7 +14,6 @@ import {
   applyOutworkEvent,
   assertOutworkTerms,
   isAgentOnOutwork,
-  OUTWORK_V1_VERSION,
   OUTWORK_VERSION,
   outworkCadenceFacts,
   outworkNextMilestone,
@@ -28,9 +27,9 @@ import { applyWorldEvent, createWorldProjection, type WorldProjection } from './
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-function makeTerms(version: 'outwork-v1' | 'outwork-v2'): OutworkTerms {
+function makeTerms(): OutworkTerms {
   return {
-    version,
+    version: OUTWORK_VERSION,
     gatewayLocationId: 'county-gate',
     destinations: [
       {
@@ -43,14 +42,12 @@ function makeTerms(version: 'outwork-v1' | 'outwork-v2'): OutworkTerms {
         dailyLivingCostCents: 5_000,
         minStayDays: 3,
         maxStayDays: 90,
-        ...(version === OUTWORK_V1_VERSION ? { remitFeeCents: 500 } : {}),
       },
     ],
   };
 }
 
-const V1_TERMS = makeTerms(OUTWORK_V1_VERSION);
-const V2_TERMS = makeTerms(OUTWORK_VERSION);
+const V2_TERMS = makeTerms();
 
 function makePolicies(terms: OutworkTerms): WorldCommandPolicies {
   return {
@@ -115,7 +112,7 @@ function dispatch(
   type: CommandEnvelope['type'],
   payload: unknown,
   seq = 1,
-  terms: OutworkTerms = V1_TERMS,
+  terms: OutworkTerms = V2_TERMS,
 ): { readonly events: readonly WorldEvent[]; readonly next: WorldProjection } {
   const events = dispatchWorldCommand({
     projection,
@@ -162,107 +159,6 @@ function settleCadence(
   }
   return { facts, next };
 }
-
-describe('outwork-v1 (old archive replay)', () => {
-  test('single-step and 1-hour segmented cadence advances produce identical facts and state', () => {
-    const start = makeWorld();
-    const { next: departed } = dispatch(
-      start,
-      'worker',
-      'AgentOutwork',
-      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
-      1,
-      V1_TERMS,
-    );
-    expect(departed.agents['worker']!.balance).toBe(46_500);
-    expect(departed.moneySupply).toBe(146_500);
-    // Old v1 records carry no version marker, so archives replay under v1.
-    expect(readOutworkByAgent(departed)?.['worker']?.version).toBeUndefined();
-    expect(readOutworkByAgent(departed)?.['worker']?.outsideBalanceCents).toBe(0);
-
-    // Whole 7-day jump at once
-    const single = settleCadence(departed, 0, 7 * DAY_MS);
-
-    // 1-hour segmented jumps
-    let segmentedWorld = departed;
-    const segmentedFacts: ReturnType<typeof outworkCadenceFacts>[number][] = [];
-    for (let t = 0; t < 7 * DAY_MS; t += HOUR_MS) {
-      const step = settleCadence(segmentedWorld, t, t + HOUR_MS);
-      segmentedFacts.push(...step.facts);
-      segmentedWorld = step.next;
-    }
-
-    expect(segmentedFacts).toEqual(single.facts);
-    expect(segmentedWorld).toEqual(single.next);
-
-    // Conservation: 5d * 170 net = 850 - 35 outbound - 35 return = +780 net (78_000 cents)
-    expect(readOutworkByAgent(single.next)?.['worker']).toBeUndefined();
-    expect(single.next.agents['worker']!.balance).toBe(50_000 + 78_000);
-    expect(single.next.moneySupply).toBe(150_000 + 78_000);
-  });
-
-  test('remit with fee, early return, and away-from-town command guard conserve moneySupply', () => {
-    const start = makeWorld();
-    const { next: departed } = dispatch(
-      start,
-      'worker',
-      'AgentOutwork',
-      { action: 'depart', destinationId: 'prefecture-factory', days: 10 },
-      1,
-      V1_TERMS,
-    );
-
-    // In-town command rejected while away
-    const moved = dispatch(
-      departed,
-      'worker',
-      'AgentMoveTo',
-      { targetLocationId: 'county-square' },
-      2,
-      V1_TERMS,
-    );
-    expect(moved.events[0]?.type).toBe('ActionRejected');
-
-    // Settle 3 days -> arrived + 2 days worked (34_000 outside balance)
-    const { next: working } = settleCadence(departed, 0, 3 * DAY_MS);
-    expect(readOutworkByAgent(working)?.['worker']?.outsideBalanceCents).toBe(34_000);
-    expect(working.moneySupply).toBe(146_500); // unchanged while money sits outside
-
-    // Remit 20_000 (200 元) with 500 (5 元) outside fee -> family +20_000, moneySupply +20_000, outside -20_500
-    const { next: remitted } = dispatch(
-      { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
-      'worker',
-      'AgentOutwork',
-      { action: 'remit', recipientId: 'family', amount: 20_000 },
-      3,
-      V1_TERMS,
-    );
-    expect(remitted.agents['family']!.balance).toBe(120_000);
-    expect(remitted.moneySupply).toBe(166_500);
-    expect(readOutworkByAgent(remitted)?.['worker']?.outsideBalanceCents).toBe(13_500);
-
-    // Early return: pays 3_500 return fare from outside balance (10_000 left), arrives +4h later
-    const { next: returning } = dispatch(
-      remitted,
-      'worker',
-      'AgentOutwork',
-      { action: 'return' },
-      4,
-      V1_TERMS,
-    );
-    expect(readOutworkByAgent(returning)?.['worker']?.phase).toBe('returning');
-    expect(readOutworkByAgent(returning)?.['worker']?.outsideBalanceCents).toBe(10_000);
-    expect(returning.moneySupply).toBe(166_500);
-
-    const { next: returned } = settleCadence(returning, 3 * DAY_MS, 3 * DAY_MS + 5 * HOUR_MS);
-    expect(readOutworkByAgent(returned)?.['worker']).toBeUndefined();
-    expect(returned.agents['worker']!.balance).toBe(46_500 + 10_000);
-    expect(returned.moneySupply).toBe(166_500 + 10_000);
-    // Total domestic moneySupply delta: -3_500 (out) + 20_000 (remit) + 10_000 (home) = +26_500
-    // = 2d * 17_000 (34_000) - 3_500 (out) - 3_500 (back) - 500 (remit fee) = 26_500!
-    expect(returned.moneySupply - start.moneySupply).toBe(26_500);
-  });
-});
 
 describe('outwork-v2 (new gen2 towns)', () => {
   test('single-step and 1-hour segmented cadence advances produce identical facts and state', () => {
@@ -570,13 +466,7 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(later.next.agents['worker']!.balance).toBe(balanceBeforeStay);
   });
 
-  test('v1 and non-working phases reject temporary home leave actions', () => {
-    const v1 = makeWorld();
-    const v1Leave = dispatch(v1, 'worker', 'AgentOutwork', { action: 'leave' }, 1, V1_TERMS);
-    expect(v1Leave.events[0]?.type).toBe('ActionRejected');
-    const v1Stay = dispatch(v1, 'worker', 'AgentOutwork', { action: 'stay' }, 1, V1_TERMS);
-    expect(v1Stay.events[0]?.type).toBe('ActionRejected');
-
+  test('non-working phases reject temporary home leave actions', () => {
     const start = makeWorld();
     const { next: departed } = dispatch(
       start,
@@ -630,8 +520,7 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(noFare.events[0]?.type).toBe('ActionRejected');
   });
 
-  test('terms validation distinguishes v1 remittance fee from v2 without it', () => {
-    expect(() => assertOutworkTerms(V1_TERMS)).not.toThrow();
+  test('terms validation rejects remitFeeCents on outwork-v2', () => {
     expect(() => assertOutworkTerms(V2_TERMS)).not.toThrow();
     expect(() =>
       assertOutworkTerms({
@@ -639,16 +528,6 @@ describe('outwork-v2 (new gen2 towns)', () => {
         destinations: [{ ...V2_TERMS.destinations[0]!, remitFeeCents: 500 }],
       }),
     ).toThrow(/must not carry remitFeeCents/u);
-    expect(() =>
-      assertOutworkTerms({
-        ...V1_TERMS,
-        destinations: V1_TERMS.destinations.map((dest) => {
-          const copy: Record<string, unknown> = { ...dest };
-          delete copy.remitFeeCents;
-          return copy as typeof dest;
-        }),
-      }),
-    ).toThrow(/remitFeeCents must be non-negative cents/u);
   });
 
   test('outworkNextMilestone and outworkCadenceFacts self-heal missing or malformed phase timestamps without limbo', () => {

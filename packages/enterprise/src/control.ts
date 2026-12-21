@@ -29,8 +29,12 @@ export const enterpriseControlResource = (e: EnterpriseState) => ({
   ownerId: String(e.ownerAgentId),
   ...(e.control ? { control: e.control } : {}),
 });
-export const enterpriseController = (e: EnterpriseState): Controller =>
-  effectiveController(enterpriseControlResource(e));
+export const enterpriseController = (e: EnterpriseState): Controller => {
+  const c = effectiveController(enterpriseControlResource(e));
+  return c.kind === 'resident' || c.kind === 'collective'
+    ? { kind: c.kind, id: c.id }
+    : { kind: 'resident', id: String(e.ownerAgentId) };
+};
 export const enterpriseControlVersion = (e: EnterpriseState): number =>
   controlVersion(enterpriseControlResource(e));
 export const enterpriseRequiresManagement = (e: EnterpriseState): boolean => !!e.control;

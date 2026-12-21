@@ -12,7 +12,6 @@ import {
   submitBodyIntent,
 } from './bodyContract';
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
-import { bodyInputV2 } from './bodyInput';
 import { residentActivityStage } from './activityStage';
 import {
   bodyPlanningLocation,
@@ -160,8 +159,7 @@ export function executeBodyTool(
         },
         effects: {},
       };
-    const v2 = bodyInputV2(policy.body);
-    const shown = preview(state, actorId, submitted.intent, v2);
+    const shown = preview(state, actorId, submitted.intent, true);
     return {
       data: readableBodyTimes(
         state,

@@ -140,7 +140,7 @@ export type PortBatchMovement = {
 };
 
 /** A port v3 trade settled (outside-port-v3). */
-export type PortTradeSettledV3Payload = {
+export type PortTradeSettledPayload = {
   /** The resident or enterprise whose balance and inventory moved. */
   readonly actorId?: string;
   readonly asEnterpriseId?: string;
@@ -203,7 +203,7 @@ export const W1_EVENT_TYPES = [
   'SkillTierPracticeRecorded',
   'SkillTierQualificationGranted',
   'SkillTierQualificationRevoked',
-  'PortTradeSettledV3',
+  'PortTradeSettled',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
 ] as const;
@@ -215,7 +215,7 @@ export type W1EventType = (typeof W1_EVENT_TYPES)[number];
  * to Track S), so an unhandled event can never silently enter a legacy town's replay.
  */
 export type W1EventPayloadByType = {
-  readonly PortTradeSettledV3: PortTradeSettledV3Payload;
+  readonly PortTradeSettled: PortTradeSettledPayload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
   readonly SkillTierPracticeRecorded: SkillTierPracticeRecordedPayload;
   readonly SkillTierQualificationGranted: SkillTierQualificationGrantedPayload;

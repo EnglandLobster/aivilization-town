@@ -24,7 +24,6 @@ import {
   decidePortTrade,
   economicAccount,
   getSpotPrice,
-  isExternalTradePolicyV2,
   portDayOf,
   portDepthRemaining,
   portGoodOf,
@@ -72,7 +71,6 @@ import { countyV3FamilyOpeningOfDefinition } from '../countyG2Founding';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortV3SeedOf, outsidePortV3TermsOf } from '../outsidePortCommands';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { enabledW1FeaturesOf, enabledW2aFeaturesOf } from '../manifestFeatures';
 
 const DAY_MS = 86_400_000;
 const MONTH_DAYS = 30;
@@ -252,16 +250,12 @@ export function advanceFiscalCadences(input: {
   const definition = input.manifest.townDefinition;
   if (definition?.gen2 === undefined) return undefined;
 
-  const w1 = new Set<string>(enabledW1FeaturesOf(input.manifest));
-  const w2a = new Set<string>(enabledW2aFeaturesOf(input.manifest));
   const envOn =
-    w2a.has('environment-field-v1') && environmentFieldLedgerOf(input.state.world) !== undefined;
+    definition.w2 !== undefined && environmentFieldLedgerOf(input.state.world) !== undefined;
   const utilityOn =
-    w2a.has('utility-network-v1') && utilityNetworkLedgerOf(input.state.world) !== undefined;
+    definition.w2 !== undefined && utilityNetworkLedgerOf(input.state.world) !== undefined;
   const sectorTaxOn =
-    (w1.has('sector-tax-v1') || w2a.has('sector-tax-v2')) &&
-    definition.w1?.sectorTax !== undefined &&
-    definition.w2?.sectorTax !== undefined;
+    definition.w1?.sectorTax !== undefined && definition.w2?.sectorTax !== undefined;
   const stateOwnedOn = readStateOwnedState(input.state.world) !== undefined;
 
   if (!envOn && !utilityOn && !sectorTaxOn && !stateOwnedOn) return undefined;
@@ -465,9 +459,10 @@ export function advanceFiscalCadences(input: {
       const spotPrice = getSpotPrice(pool);
       const balanceBefore = world.externalTrade?.balancesByCommodity[commodity] ?? 0;
       const outside = world.outsideTrader?.policy;
-      const anchors = isExternalTradePolicyV2(extPolicy)
-        ? townExternalTradeAnchors(world, commodity, boundary)
-        : {};
+      const anchors =
+        extPolicy.referenceAnchor !== undefined
+          ? townExternalTradeAnchors(world, commodity, boundary)
+          : {};
       const quoteFor = (qty: number) =>
         quoteExternalTrade({
           direction: 'import',
@@ -502,7 +497,7 @@ export function advanceFiscalCadences(input: {
             balanceAfter: balanceBefore - lo,
             spotPrice,
             policyVersion: extPolicy.policyVersion,
-            ...(isExternalTradePolicyV2(extPolicy)
+            ...(extPolicy.referenceAnchor !== undefined
               ? {
                   referencePrice: quote.referencePrice,
                   referenceAnchor: extPolicy.referenceAnchor,
@@ -818,7 +813,7 @@ export function advanceFiscalCadences(input: {
         const base = Math.round(salesByFirm[firm.enterpriseId] ?? 0);
         if (base <= 0) continue;
 
-        if (w1.has('sector-tax-v1')) {
+        if (definition.w1?.sectorTax !== undefined) {
           const assessmentId = `sector-tax:${period}:${firm.enterpriseId}`;
           const charged = chargeSectorTax({
             schedule: scheduleV1,
@@ -853,7 +848,7 @@ export function advanceFiscalCadences(input: {
           }
         }
 
-        if (w2a.has('sector-tax-v2')) {
+        if (definition.w2?.sectorTax !== undefined) {
           const line = scheduleV2.items.find(
             (item) =>
               item.industryTag === industryTag &&

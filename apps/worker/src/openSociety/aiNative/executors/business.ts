@@ -53,7 +53,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     return aiErr(
       'missing-act',
       '缺少 business.act 参数。',
-      '例如 business({act:"set_policy", firmId:"<企业ID>", policy:{autoRestock:true}})。',
+      '例如 set_shop_policy(firm_id="<企业ID>", auto_restock=true)。',
     );
   }
 
@@ -63,7 +63,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'missing-firm-name',
         '新设企业需要提供企业名称（firmId）。',
-        '例如 business({act:"found", firmId:"老李早点铺", amountYuan:2000, quantity:2, note:"餐饮"})。',
+        '例如 manage_enterprise(action="found", firm_id="老李早点铺", amount_yuan=2000, open_slots=2, place_id="餐饮")。',
       );
     }
     const minCapitalCents = input.policies.enterprise?.minimumInitialCapital ?? 10_000;
@@ -72,7 +72,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'invalid-amount',
         `新设企业需要通过 amountYuan 提供大于 0 的注册资金（单位：元；本镇最低注册资本 ${minCapitalYuan} 元）。`,
-        `例如 business({act:"found", firmId:"${name}", amountYuan:${Math.max(1000, Math.ceil(minCapitalYuan))}, quantity:${Math.max(1, Math.round(quantity ?? 2))}${note === undefined ? '' : `, note:"${note}"`}})。`,
+        `例如 manage_enterprise(action="found", firm_id="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))}, open_slots=${Math.max(1, Math.round(quantity ?? 2))}${note === undefined ? '' : `, place_id="${note}"`})。`,
       );
     }
     const extraPlaceRaw = str(input.args, 'place') ?? str(input.args, 'placeId');
@@ -191,14 +191,14 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         foundRes.error ?? 'initial-capital-out-of-range',
         foundRes.data,
         {
-          nextHint: `注册资本 amountYuan 至少需 ${minCapitalYuan} 元；请调整 amountYuan 后重试 business({act:"found", firmId:"${name}", amountYuan:${Math.max(1000, Math.ceil(minCapitalYuan))}, ...})。`,
+          nextHint: `注册资本 amountYuan 至少需 ${minCapitalYuan} 元；请调整 amountYuan 后重试 manage_enterprise(action="found", firm_id="${name}", amount_yuan=${Math.max(1000, Math.ceil(minCapitalYuan))}, ...)。`,
         },
       );
     }
     const industryNote =
       resolvedIndustryTag !== undefined
         ? `行业=${resolvedIndustryTag}`
-        : '行业待定（可直接调 business({act:"set_line", firmId:"<ID>", target:"<配方ID>"}) 绑定行业与产线）';
+        : '行业待定（可直接调 manage_enterprise(action="set_line", firm_id="<ID>", recipe_id="<配方ID>") 绑定行业与产线）';
     return wrapResult(
       'business',
       foundRes,
@@ -249,7 +249,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-policy-args',
           'set_policy 需要 firmId 与 policy 对象。',
-          '例如 business({act:"set_policy", firmId:"<企业ID>", policy:{autoRestock:true, preferLocal:true, cashReserveYuan:500, skus:{"大米":{retailPriceYuan:6.5, targetShelf:20, targetStock:40, maxBuyPriceYuan:5.8}}}})。',
+          '例如 set_shop_policy(firm_id="<企业ID>", auto_restock=true, prefer_local=true, cash_reserve_yuan=500, skus={"大米":{retail_price_yuan:6.5, target_shelf:20, target_stock:40, max_buy_price_yuan:5.8}})。',
         );
       }
       const policyPlaceRaw =
@@ -282,7 +282,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'enterprise-policy-unavailable',
         '当前运行时未接入企业声明式补货策略处理器。',
-        '可先通过 trade({act:"sell", ...}) 或 query({topic:"business", scope:"mine"}) 查看当前货架与库存。',
+        '可先通过 market_sell(action="list", ...) 或 query_table(topic="business", scope="mine") 查看当前货架与库存。',
       );
     }
     case 'close':
@@ -290,7 +290,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-firm',
           '关闭企业需要指定 firmId。',
-          '先调用 query({topic:"business", scope:"mine"}) 查看名下企业。',
+          '先调用 query_table(topic="business", scope="mine") 查看名下企业。',
         );
       }
       if (actingAsDelegatedManager) {
@@ -306,7 +306,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-line-args',
           '设置产线需要 firmId 与 target（配方 ID）。',
-          '先调用 query({topic:"business", scope:"mine"}) 查看企业所属行业与 availableRecipes。',
+          '先调用 query_table(topic="business", scope="mine") 查看企业所属行业与 availableRecipes。',
         );
       }
       const isUntaggedStartup =
@@ -319,8 +319,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           'no-recipe-for-industry',
           `企业「${firm?.name ?? firmId}」（行业：${firm?.industryTag ?? '未知'}）在当前镇规则下没有可配置的配方产线。`,
           firm?.industryTag === 'retail'
-            ? `零售店无需 set_line；请改用 business({act:"set_policy", firmId:"${firmId}", policy:{autoRestock:true, skus:{...}}}) 或 trade({act:"sell", ...})。`
-            : '服务类企业无需 set_line；请通过服务约定 propose({template:"service-order", ...}) 或柜台售卖经营。',
+            ? `零售店无需 set_line；请改用 set_shop_policy(firm_id="${firmId}", auto_restock=true, skus={...}) 或 market_sell(action="list", ...)。`
+            : '服务类企业无需 set_line；请通过服务约定 propose_agreement(template="service-order", ...) 或柜台售卖经营。',
         );
       }
       const exact = firmRecipes.find((r) => r.id === target);
@@ -346,7 +346,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'ambiguous-recipe',
           `「${target}」对应多条合法配方，请指定唯一 recipeId。`,
-          `使用下方 candidates 中的 id 调用 business({act:"set_line", firmId:"${firmId}", target:"<recipeId>"})。`,
+          `使用下方 candidates 中的 id 调用 manage_enterprise(action="set_line", firm_id="${firmId}", recipe_id="<recipeId>")。`,
           {
             candidates: partialMatches.map((r) => ({
               id: r.id,
@@ -364,7 +364,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           `unknown-recipe:${target}`,
           `「${target}」不是企业「${firm?.name ?? firmId}」的合法配方。`,
-          `请从下方 candidates 中选择合法 recipeId 传入 business({act:"set_line", firmId:"${firmId}", target:"<recipeId>"})。`,
+          `请从下方 candidates 中选择合法 recipeId 传入 manage_enterprise(action="set_line", firm_id="${firmId}", recipe_id="<recipeId>")。`,
           { candidates: recipeCandidates },
         );
       }
@@ -476,7 +476,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-firm',
           '发布招聘需要指定 firmId。',
-          '先调用 query({topic:"business", scope:"mine"}) 查看名下企业。',
+          '先调用 query_table(topic="business", scope="mine") 查看名下企业。',
         );
       }
       const wageOffer =
@@ -488,7 +488,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-wage-offer',
           '发布招聘需要提供日薪 amountYuan（大于 0，单位：元）。',
-          `例如 business({act:"post_job", firmId:"${firmId}", quantity:${Math.max(1, Math.round(quantity ?? 1))}, amountYuan:168})。`,
+          `例如 manage_enterprise(action="post_job", firm_id="${firmId}", open_slots=${Math.max(1, Math.round(quantity ?? 1))}, amount_yuan=168)。`,
         );
       }
       const requestedVacancies = Math.max(0, Math.round(quantity ?? 1));
@@ -534,7 +534,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-layoff-args',
           '解雇员工需要 firmId 与 target（员工 ID）。',
-          '先调用 query({topic:"business", scope:"mine"}) 查看员工名单。',
+          '先调用 query_table(topic="business", scope="mine") 查看员工名单。',
         );
       }
       const emp = resolveResident(input.state, target, { manifest: input.manifest });
@@ -556,8 +556,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         ) {
           return aiErr(
             `agent already has job ${myAgent.job}`,
-            `你当前已有工作「${myAgent.job}」，如需换岗请先调用 business({act:"leave"}) 离职。`,
-            '先调用 business({act:"leave"}) 离职，再重新申请该岗位。',
+            `你当前已有工作「${myAgent.job}」，如需换岗请先调用 job_employment(action="leave") 离职。`,
+            '先调用 job_employment(action="leave") 离职，再重新申请该岗位。',
           );
         }
         const targetFirm = input.state.world.enterprises[firmId];
@@ -569,7 +569,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
             return aiErr(
               'no-legal-capacity',
               '你当前年龄尚未达到法定务工资格，无法入职正式岗位。',
-              '可先专注于学业、家庭照料或稍后再查 query({topic:"jobs"})。',
+              '可先专注于学业、家庭照料或稍后再查 query_table(topic="jobs")。',
             );
           }
           if (
@@ -584,8 +584,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
               'light-work-only',
               `未成年人仅可从事轻体力工作（每日最多 4 小时），不能应聘「${targetFirm.occupationName}」（禁做：${childWork.heavyOccupations.join('、')}）。`,
               openLightJobs.length > 0
-                ? '请改选下方适合未成年人的轻活岗位，或查看 query({topic:"jobs", scope:"open"}) 中的零工/跑腿任务。'
-                : '当前暂无适合未成年人的开放企业岗位；可查看 query({topic:"jobs"}) 中的跑腿配送零工（deliveryGigs）或发帖求轻活/零工。',
+                ? '请改选下方适合未成年人的轻活岗位，或查看 query_table(topic="jobs", scope="open") 中的零工/跑腿任务。'
+                : '当前暂无适合未成年人的开放企业岗位；可查看 query_table(topic="jobs") 中的跑腿配送零工（deliveryGigs）或发帖求轻活/零工。',
               {
                 ...(openLightJobs.length > 0 ? { candidates: openLightJobs } : {}),
                 current: {
@@ -607,8 +607,8 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
             nextHint:
               openJobs.length > 0
-                ? `该企业岗位已招满（剩余空缺 ${actualOpen}），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})，勿重复申请同一家满员店。`
-                : `该企业岗位已招满（剩余空缺 ${actualOpen}），当前暂无其他开放企业岗位；可查看 query({topic:"jobs"}) 中的公职、跑腿零工（deliveryGigs）或外出务工。`,
+                ? `该企业岗位已招满（剩余空缺 ${actualOpen}），请改选下方仍有空缺的企业或调用 query_table(topic="jobs")，勿重复申请同一家满员店。`
+                : `该企业岗位已招满（剩余空缺 ${actualOpen}），当前暂无其他开放企业岗位；可查看 query_table(topic="jobs") 中的公职、跑腿零工（deliveryGigs）或外出务工。`,
             ...(openJobs.length > 0 ? { candidates: openJobs } : {}),
           });
         }
@@ -619,7 +619,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-occupation',
           '应聘公职需要指定岗位名称（note），应聘私营企业请传 firmId。',
-          '先调用 query({topic:"jobs"}) 查看在招企业与公职岗位。',
+          '先调用 query_table(topic="jobs") 查看在招企业与公职岗位。',
         );
       }
       return wrapResult('business', call('world.apply_job', { occupationName }));
@@ -629,7 +629,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-firm',
           '加入企业需要指定 firmId。',
-          '先调用 query({topic:"jobs"}) 查看企业 ID。',
+          '先调用 query_table(topic="jobs") 查看企业 ID。',
         );
       }
       const res = call('world.join_enterprise', { enterpriseId: firmId });
@@ -642,7 +642,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return enrichRefusal('business', res.error ?? 'no open slots', res.data, {
           nextHint:
             openJobs.length > 0
-              ? '该企业岗位已招满（剩余空缺 0），请改选下方仍有空缺的企业或调用 query({topic:"jobs"})。'
+              ? '该企业岗位已招满（剩余空缺 0），请改选下方仍有空缺的企业或调用 query_table(topic="jobs")。'
               : '该企业岗位已招满（剩余空缺 0），当前暂无其他开放企业岗位。',
           ...(openJobs.length > 0 ? { candidates: openJobs } : {}),
         });
@@ -700,7 +700,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'no-unpaid-wage-claim',
           '你当前没有可领取的待发工资凭证。',
-          '如刚刚结束劳作且尚未结算，请先调用 query({topic:"business", scope:"mine"}) 核对企业欠薪情况。',
+          '如刚刚结束劳作且尚未结算，请先调用 query_table(topic="business", scope="mine") 核对企业欠薪情况。',
         );
       }
       const nextClaim = claimable[0]!;
@@ -715,7 +715,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-fund-args',
           '注资需要 firmId 与大于 0 的 amountYuan。',
-          '例如 business({act:"fund", firmId:"<企业ID>", amountYuan:500})。',
+          '例如 manage_enterprise(action="fund", firm_id="<企业ID>", amount_yuan=500)。',
         );
       }
       return wrapResult(
@@ -727,7 +727,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
         return aiErr(
           'missing-dividend-args',
           '分红需要 firmId 与大于 0 的 amountYuan。',
-          '例如 business({act:"dividend", firmId:"<企业ID>", amountYuan:200})。',
+          '例如 manage_enterprise(action="dividend", firm_id="<企业ID>", amount_yuan=200)。',
         );
       }
       if (actingAsDelegatedManager) {
@@ -777,7 +777,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
               return aiErr(
                 'pay-earned-wages-first',
                 `分红前需先结清员工已赚工资 ${centsToYuan(arrearsCents)} 元（${detailText}），自动结薪未成功：${settled.reason}。`,
-                `请核对企业现金（${centsToYuan(firm.balance)} 元）与欠薪明细（query({topic:"business", scope:"mine"})）后重试。`,
+                `请核对企业现金（${centsToYuan(firm.balance)} 元）与欠薪明细（query_table(topic="business", scope="mine")）后重试。`,
               );
             }
           } else {
@@ -806,7 +806,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           divRes.data,
           {
             message: `分红金额（${amountYuan} 元）需保留在岗员工当前班次预留工资 ${centsToYuan(reserveCents)} 元；企业账上现金 ${centsToYuan(cashCents)} 元，当前最大可分红 ${maxDivYuan} 元。`,
-            nextHint: `请调低 amountYuan 至不超过 ${maxDivYuan} 元后重试 business({act:"dividend", firmId:"${firmId}", amountYuan:${Math.floor(maxDivYuan)}})`,
+            nextHint: `请调低 amountYuan 至不超过 ${maxDivYuan} 元后重试 manage_enterprise(action="dividend", firm_id="${firmId}", amount_yuan=${Math.floor(maxDivYuan)})`,
           },
         );
       }
@@ -816,7 +816,7 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       return aiErr(
         'invalid-business-act',
         `不支持的企业操作「${act}」。`,
-        '先调用 query({topic:"business", scope:"mine"}) 查看企业状态。',
+        '先调用 query_table(topic="business", scope="mine") 查看企业状态。',
       );
   }
 }

@@ -15,6 +15,7 @@ import { buildOpenResidentContext } from './context';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import type { InformationEvent } from '@aivilization/information';
 import type { OpenSocietyState } from './types';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 
 const policies = {} as WorldCommandPolicies;
 
@@ -44,6 +45,7 @@ function town(lifeScheduler = true) {
   const root = mkdtempSync(join(tmpdir(), 'resident-life-scheduler-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 3,
     continuity: true,
     elapsedRest: true,

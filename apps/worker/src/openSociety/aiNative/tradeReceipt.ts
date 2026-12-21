@@ -110,7 +110,7 @@ export function tradeReceiptFromWorldEvents(input: {
   for (const event of input.events) {
     const payload = record(event.payload);
     if (payload === undefined) continue;
-    if (event.type === 'PortTradeSettledV3') {
+    if (event.type === 'PortTradeSettled') {
       const direction = payload.direction === 'export' ? 'sell' : 'buy';
       const commodity = text(payload.commodity);
       const quantity = num(payload.quantity);

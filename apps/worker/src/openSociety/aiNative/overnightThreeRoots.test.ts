@@ -10,7 +10,6 @@
  *   4. In-person order handover guidance in `query(market/business)` and `order_deliver` refusal.
  *   5. Frozen 16-tool JSON Schema SHA-256 and system prompt SHA-256 locks.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,8 +36,6 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 const freshTown = (
   opts:
@@ -149,7 +146,6 @@ describe('Item 122: overnight deep-run 3 root fixes', () => {
         },
       },
     };
-    const sellerCashBefore = townA.runtime.state.world.agents[seller]!.balance;
     const buyerQtyBefore =
       townB.runtime.state.world.agents[buyer]!.inventory[weighableCommodity] ?? 0;
 

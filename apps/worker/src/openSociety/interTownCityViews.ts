@@ -5,7 +5,6 @@
  * `cityChannels.ts` re-exports `interTownCityViewsFor` (its one W5 line).
  */
 import type { OpenSocietyManifest } from './types';
-import { enabledW5FeaturesOf } from './manifestFeatures';
 
 export type InterTownCityView = {
   readonly id: string;
@@ -41,6 +40,12 @@ export const INTER_TOWN_CITY_VIEWS: readonly InterTownCityView[] = [
 export function interTownCityViewsFor(
   manifest: Pick<OpenSocietyManifest, 'townDefinition' | 'policy'>,
 ): readonly InterTownCityView[] {
-  const enabled = new Set<string>(enabledW5FeaturesOf(manifest));
-  return INTER_TOWN_CITY_VIEWS.filter((view) => enabled.has(view.feature));
+  const civ = manifest.townDefinition?.civ;
+  if (civ === undefined) return [];
+  return INTER_TOWN_CITY_VIEWS.filter((view) => {
+    if (view.feature === 'inter-town-trade-v2') return civ.trade?.trade !== undefined;
+    if (view.feature === 'inter-town-migration-v1') return civ.migration?.migration !== undefined;
+    if (view.feature === 'town-gazette-v1') return civ.migration?.gazette !== undefined;
+    return civ.trade?.federation !== undefined;
+  });
 }

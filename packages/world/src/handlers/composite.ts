@@ -155,8 +155,9 @@ export function partyHoldsArtifact(
   projection: WorldProjection,
   partyId: string,
   artifactId: string,
-  at: number,
+  _at: number,
 ): boolean {
+  void _at;
   if (productHoldsBy(projection, partyId, artifactId)) return true;
   const composites = compositesOf(projection);
   const composite = composites.records[artifactId];
@@ -170,17 +171,7 @@ export function partyHoldsArtifact(
     if (record.registrantId === partyId || registry?.holdings[`${partyId}/${artifactId}`])
       return true;
   }
-  return activeLicenseFor(projection, partyId, artifactId, at) !== undefined;
-}
-
-/** The live licence a party holds over an artifact's patent, if any. */
-export function activeLicenseFor(
-  _projection: WorldProjection,
-  _partyId: string,
-  _artifactId: string,
-  _at: number,
-): undefined {
-  return undefined;
+  return false;
 }
 
 /**

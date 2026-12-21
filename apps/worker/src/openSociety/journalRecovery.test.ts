@@ -13,6 +13,7 @@ import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import { OpenSocietyJournal, recoverOpenSocietyJournal } from './journal';
 import { digest } from './jsonCommitments';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -20,7 +21,7 @@ afterEach(() => {
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'society-recovery-'));
   roots.push(root);
-  const m = createOpenSocietyManifest({ count: 2 });
+  const m = createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 2 });
   const r = new OpenSocietyRuntime(root, m),
     a = m.residents[0]!.id;
   r.beginTurn(a);
@@ -138,7 +139,10 @@ test('valid hashes cannot hide a sequence gap in the retained prefix', () => {
 test('initialized empty worlds need no fabricated commit or recovery artifact', () => {
   const root = mkdtempSync(join(tmpdir(), 'society-empty-recovery-'));
   roots.push(root);
-  const r = new OpenSocietyJournal(root, createOpenSocietyManifest({ count: 1 }));
+  const r = new OpenSocietyJournal(
+    root,
+    createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 1 }),
+  );
   r.close();
   expect(recoverOpenSocietyJournal(root)).toMatchObject({
     action: 'unchanged',

@@ -219,7 +219,7 @@ function resolveDefendant(
     err: aiErr(
       'defendant-not-found',
       `找不到被诉对象「${cleaned}」（既不是已知协议/义务编号，也不是本镇居民或企业）。`,
-      '请传被告姓名/居民 ID、企业名/ID，或协议/义务编号，例如 gov({act:"case_file", target:"<被告姓名或ID>", amountYuan:500, text:"拖欠工钱/违约赔偿事由"})。',
+      '请传被告姓名/居民 ID、企业名/ID，或协议/义务编号，例如 court_case(action="file_case", target_id="<被告姓名或ID>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
       {
         candidates: [
           ...Object.values(state.world.enterprises)
@@ -298,7 +298,7 @@ function inferDefendantFromClaimText(
     err: aiErr(
       'ambiguous-defendant',
       '诉状中提到了多个可能的被告对象，请用 target 明确指定被告。',
-      '例如 gov({act:"case_file", target:"<被告ID>", amountYuan:500, text:"..."})。',
+      '例如 court_case(action="file_case", target_id="<被告ID>", amount_yuan=500, text="...")。',
       { candidates: [...uniqueRespondents.values()].map((m) => m.candidate) },
     ),
   };
@@ -347,7 +347,7 @@ export function executePlainCaseFile(input: {
     return aiErr(
       'claim-required',
       '立案必须填写案由陈述 text（说明发生了什么、诉求是什么）。',
-      '例如 gov({act:"case_file", target:"<被告姓名或企业名>", amountYuan:500, text:"拖欠工钱/违约赔偿事由"})。',
+      '例如 court_case(action="file_case", target_id="<被告姓名或企业名>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
     );
   }
 
@@ -375,7 +375,7 @@ export function executePlainCaseFile(input: {
     return aiErr(
       'defendant-required',
       '起诉立案请指定被告 target（居民 ID/姓名、企业 ID/名称，或协议/义务编号）。',
-      '例如 gov({act:"case_file", target:"<被告姓名或企业名>", amountYuan:500, text:"拖欠工钱/违约赔偿事由"})。',
+      '例如 court_case(action="file_case", target_id="<被告姓名或企业名>", amount_yuan=500, text="拖欠工钱/违约赔偿事由")。',
     );
   }
   if (!defendant.ok) return defendant.err;

@@ -140,7 +140,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     const wwRow = bizView.data.firms.find((f) => f.enterpriseId === 'water-works');
     expect(wwRow).toBeDefined();
     if (wwRow?.personalStockHint !== undefined) {
-      expect(wwRow.personalStockHint).toContain('pay({to:"enterprise:water-works"');
+      expect(wwRow.personalStockHint).toContain('transfer_pay(to_account="enterprise:water-works"');
     }
   });
 
@@ -282,7 +282,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(buyerEarly.error).toContain('wait-for-seller-delivery');
     expect(buyerEarly.message).toContain('尚未调用 order_deliver');
 
-    // 2. Seller calling respond({ ref: orderId, answer: 'confirm' }) delivers the paid order cleanly.
+    // 2. Seller calling respond_agreement( ref_id= orderId, answer= 'confirm' ) delivers the paid order cleanly.
     const sellerRespond = invokeAi(runtime, seller, 'ai.respond', {
       ref: orderId,
       answer: 'confirm',
@@ -300,7 +300,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(sellerAfter.message).toContain('已发货成功');
     expect(sellerAfter.message).toContain(buyer);
 
-    // 4. Buyer calling respond({ ref: orderId, answer: 'confirm' }) confirms and releases escrow.
+    // 4. Buyer calling respond_agreement( ref_id= orderId, answer= 'confirm' ) confirms and releases escrow.
     const buyerConfirm = invokeAi(runtime, buyer, 'ai.respond', {
       ref: orderId,
       answer: 'confirm',
@@ -400,7 +400,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(awayConsumeFlour.error).toBe('raw-ingredient-cook-at-home');
     expect(awayConsumeFlour.next).toContain(homeId);
 
-    // 2. At home: `live({ act: "eat", target: "煮面条" })` cooks `面粉` conservatively!
+    // 2. At home: `eat_or_use(item= "煮面条")` cooks `面粉` conservatively!
     (agent as { locationId: string | null }).locationId = homeId;
     const satietyBefore = agent.physiology.satiety;
     const homeCookRes = invokeAi(runtime, cook, 'ai.live', {
@@ -412,7 +412,7 @@ describe('Item 146: lr44 wave 5 growth & livelihood roots', () => {
     expect(runtime.state.world.agents[cook]!.physiology.satiety).toBeGreaterThan(satietyBefore);
     expect((homeCookRes.effects ?? []).join(' ')).toContain('在家用 面粉');
 
-    // At home: `live({ act: "consume", target: "面粉" })` also transparently cooks instead of failing `not a final good`.
+    // At home: `eat_or_use(item= "面粉")` also transparently cooks instead of failing `not a final good`.
     const homeConsumeRes = invokeAi(runtime, cook, 'ai.live', {
       act: 'consume',
       target: '面粉',

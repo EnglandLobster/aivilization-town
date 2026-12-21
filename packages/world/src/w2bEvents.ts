@@ -12,7 +12,18 @@
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
-import type { BopV3Flow, InsurancePolicy, StatisticsPublication } from '@aivilization/economy';
+import type { InsurancePolicy, StatisticsPublication } from '@aivilization/economy';
+
+export type InsuranceBopFlow = {
+  readonly version: 'balance-of-payments-v3';
+  readonly category: 'insurance-premium' | 'insurance-claim';
+  readonly amount: number;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly policyId: string;
+  readonly claimId?: string;
+  readonly at: number;
+};
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
 import type { NaturalStockSurvey } from '@aivilization/economy';
 import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
@@ -54,7 +65,7 @@ export type InsurancePolicyIssuedPayload = {
   readonly subjectId: string;
   readonly kind: 'direct' | 'stop-loss';
   readonly premium: number;
-  readonly bopFlow: BopV3Flow;
+  readonly bopFlow: InsuranceBopFlow;
   readonly at: number;
   /** The issued policy's terms, so a claim can be decided from committed facts (additive). */
   readonly policy?: InsurancePolicy;
@@ -67,7 +78,7 @@ export type InsuranceClaimSettledPayload = {
   readonly claimantId: string;
   readonly lossFactIds: readonly string[];
   readonly amount: number;
-  readonly bopFlow: BopV3Flow;
+  readonly bopFlow: InsuranceBopFlow;
   readonly at: number;
 };
 

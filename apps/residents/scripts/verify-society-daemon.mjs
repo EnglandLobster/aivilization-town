@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 const root = resolve(process.argv[2] ?? '.local/open-residents/society-daemon-acceptance');
 const resume = process.argv[5] === 'resume';
 const timeout = Number(process.argv[4] ?? 180000);
@@ -16,7 +17,13 @@ if (resume && !existsSync(join(root, 'manifest.json'))) throw Error('resume-need
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const seeded = new OpenSocietyRuntime(
   root,
-  resume ? undefined : createOpenSocietyManifest({ count: 2, continuity: true }),
+  resume
+    ? undefined
+    : createOpenSocietyManifest({
+        definition: SMALL_COUNTY_TEST_DEFINITION,
+        count: 2,
+        continuity: true,
+      }),
 );
 const previousTurns = seeded.turnHistory();
 const previousRevision = seeded.state.revision;

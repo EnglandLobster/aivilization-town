@@ -42,6 +42,7 @@ function builderFor(input: InstitutionCadenceInput, id: string) {
 export function advanceDebtServiceCadence(
   _input: InstitutionCadenceInput,
 ): OpenSocietyEffects | undefined {
+  void _input;
   return undefined;
 }
 

@@ -10,6 +10,7 @@ import { TOWN_REPLY_WAKE } from '../townLifeTerms';
 import { decideReplyWake, emptyReplyWakeLedger } from '../interrupts/replyWake';
 import { socialWakeReport } from '../interrupts/socialWakeReport';
 import { brainCostPanelOfLines } from '../observation/live/w4Layer';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 /**
  * resident-harness-v2, modules 3 and 4 (evidence grade: scripted). Person cards: the resident's own
@@ -26,10 +27,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function town(count = 3, replyWake = true, wakeStepGuardrail?: number) {
+function town(
+  count = 3,
+  replyWake = true,
+  wakeStepGuardrail?: number,
+  placeByIndex?: readonly string[],
+) {
   const root = mkdtempSync(join(tmpdir(), 'harness-social-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count,
     seed: 'harness-social',
     simulationId: 'harness-social',
@@ -49,11 +56,11 @@ function town(count = 3, replyWake = true, wakeStepGuardrail?: number) {
   const world = {
     ...base.initialWorld,
     agents: Object.fromEntries(
-      Object.entries(base.initialWorld.agents).map(([id, agent]) => [
+      Object.entries(base.initialWorld.agents).map(([id, agent], index) => [
         id,
         {
           ...agent,
-          locationId: asLocationId('workshop'),
+          locationId: asLocationId(placeByIndex?.[index] ?? 'workshop'),
           job: null,
           physiology: { energy: 90, satiety: 90, health: 90 },
         },
@@ -81,7 +88,7 @@ function town(count = 3, replyWake = true, wakeStepGuardrail?: number) {
 
 describe('person cards', () => {
   test('my page about someone reaches me when they write to me or are here; never them', () => {
-    const t = town();
+    const t = town(3, true, undefined, ['county-home-1', 'county-transport', 'county-home-1']);
     const [a, b] = t.ids as [string, string];
     t.turn(a, () => {
       const written = t.call(a, 'cognition.update', {
@@ -96,7 +103,10 @@ describe('person cards', () => {
     t.turn(b, () => {
       const sent = t.call(b, 'messages.send', { recipientId: a, content: '周三还钱' });
       expect(sent.ok, sent.error).toBe(true);
+      const moved = t.call(b, 'world.move', { targetLocationId: 'county-home-1' });
+      expect(moved.ok, moved.error).toBe(true);
     });
+    t.runtime.advanceTime(300_000, 'b-arrives');
     t.runtime.beginTurn(a);
     const cards = t.runtime.context(a).personCards;
     expect(cards[0]).toMatchObject({

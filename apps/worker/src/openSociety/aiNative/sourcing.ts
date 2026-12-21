@@ -10,7 +10,6 @@
 import { permitCovers } from '@aivilization/premises';
 import {
   getSpotPrice,
-  isExternalTradePolicyV2,
   outsideQuote,
   quoteExternalTrade,
   type AmmPool,
@@ -31,9 +30,11 @@ import {
   outsidePortV3TermsOf,
 } from '../outsidePortCommands';
 import type { AffordanceContext } from './affordanceContext';
-const handleOf = (_value: unknown): string => '';
 import { travelFactsFrom } from './travelFacts';
-import { enabledW3FeaturesOf } from '../manifestFeatures';
+const handleOf = (_value: unknown): string => {
+  void _value;
+  return '';
+};
 
 const placeOf = (c: AffordanceContext) => c.state.world.agents[c.actorId]?.locationId ?? undefined;
 
@@ -77,8 +78,8 @@ function plannedConstruction(c: AffordanceContext): PlannedConstruction[] {
   const permitTerms = definition?.w3?.permits;
   if (
     law === undefined ||
-    definition?.w3?.constructionLedger === undefined ||
-    !enabledW3FeaturesOf(c.manifest).includes('development-permit-v1')
+    permitTerms === undefined ||
+    definition?.w3?.constructionLedger === undefined
   )
     return [];
   const w = c.state.world;
@@ -199,9 +200,10 @@ export function portQuote(
     return { unitPrice: unit, total: Math.round(unit * quantity) };
   }
   const balanceBefore = c.state.world.externalTrade?.balancesByCommodity[pool.commodity] ?? 0;
-  const anchors = isExternalTradePolicyV2(policy)
-    ? townExternalTradeAnchors(c.state.world, pool.commodity, c.state.world.clock.now)
-    : {};
+  const anchors =
+    policy.referenceAnchor !== undefined
+      ? townExternalTradeAnchors(c.state.world, pool.commodity, c.state.world.clock.now)
+      : {};
   try {
     const quote = quoteExternalTrade({
       direction,

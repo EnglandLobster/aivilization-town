@@ -20,12 +20,12 @@ import {
   type Order,
 } from '@aivilization/commerce';
 import {
-  applyCreditV2DomainEvent,
+  applyCreditEvent,
   closeIdleDepositAccrualEvent,
   isTimeWeightedBank,
   isUnresolvedDefault,
   splitLoanPayment,
-  type CreditV2DomainEvent,
+  type CreditEvent,
 } from '@aivilization/credit';
 import { applyEstateCashEvent, estateCashBalance, type Inventory } from '@aivilization/economy';
 import {
@@ -113,7 +113,7 @@ export type ResidentEstateSettledPayload = {
   /** The public principal that receives control (public governance's jurisdiction). */
   readonly publicId: string;
   readonly commerce: readonly CommerceEvent[];
-  readonly bank: readonly CreditV2DomainEvent[];
+  readonly bank: readonly CreditEvent[];
   readonly wageWriteOffs: readonly {
     readonly enterpriseId: string;
     readonly event: Extract<EnterpriseDomainEvent, { type: 'EnterpriseEarnedWageWrittenOff' }>;
@@ -313,7 +313,7 @@ function settlementPayload(
       estateGoods[m.commodity] = (estateGoods[m.commodity] ?? 0) + m.quantity;
   }
   // 2. The bank deposit into the estate; loans repaid from it.
-  const bank: CreditV2DomainEvent[] = [];
+  const bank: CreditEvent[] = [];
   if (w.bank) {
     // credit-v2: a time-weighted bank takes timed facts, also owes the dead's defaulted debt the
     // same treatment as an active loan, and closes the dead's interest period. v1 banks are
@@ -427,10 +427,7 @@ function settlementPayload(
     // A fully withdrawn deposit leaves an open zero-balance interest period: close it, so the
     // dead leave no entry in the bank's ledger.
     if (timed) {
-      const settled = bank.reduce<ReturnType<typeof applyCreditV2DomainEvent>>(
-        applyCreditV2DomainEvent,
-        w.bank,
-      );
+      const settled = bank.reduce<ReturnType<typeof applyCreditEvent>>(applyCreditEvent, w.bank);
       const idle = closeIdleDepositAccrualEvent(settled, asAgentId(id), at);
       if (idle) bank.push(idle);
     }
@@ -1029,7 +1026,7 @@ export function applyResidentEstateProjection(
               : fail('estate-bank-event-unsupported');
       if (subjects.length === 0 || subjects.some((subject) => subject !== id))
         fail('estate-bank-event-must-concern-the-dead');
-      bank = applyCreditV2DomainEvent(bank, ev);
+      bank = applyCreditEvent(bank, ev);
     }
     if (!near(bank.balance - next.bank!.balance, cashDelta.get('bank') ?? 0))
       fail('estate-bank-cash-mismatch');

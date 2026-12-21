@@ -25,7 +25,6 @@ import { countyOpeningOfDefinition } from './countyG2Founding';
 import type { OpenSocietyManifest } from './types';
 import { seedLifeCourseResident } from './lifeCourse/ledger';
 import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
-import { enabledW2aFeaturesOf } from './manifestFeatures';
 
 /** The gestation (days) the county opening's `elapsedDays` were measured against. */
 const OPENING_GESTATION_DAYS = 280;
@@ -48,9 +47,8 @@ export function pensionScheduleForTerms(terms: LifeCourseTerms): PensionSchedule
 export function initialLifeCourseStateFor(
   manifest: OpenSocietyManifest,
 ): LifeCourseState | undefined {
-  if (!enabledW2aFeaturesOf(manifest).includes('life-course-v2')) return undefined;
   const definition = manifest.townDefinition;
-  if (definition === undefined) return undefined;
+  if (definition?.w2 === undefined) return undefined;
   const policy = lifeCourseV2PolicyOf(definition);
   if (policy === undefined) return undefined;
   let state = initialLifeCourseState(policy.terms, policy.aging);

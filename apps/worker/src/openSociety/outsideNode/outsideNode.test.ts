@@ -249,14 +249,7 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
       };
 
       // 4 inflow channels
-      applySynthetic(
-        'tx-exp',
-        'PortTradeSettledV3',
-        'in',
-        100_000,
-        'external-trade-export',
-        'port',
-      );
+      applySynthetic('tx-exp', 'PortTradeSettled', 'in', 100_000, 'external-trade-export', 'port');
       applySynthetic(
         'tx-outwork',
         'ResidentOutworkWageSettled',
@@ -304,14 +297,7 @@ describe('Outside World Node 0 (outside-world-node-v1)', () => {
       world = afterPassers;
 
       // Outflows: port import (Circuit A), online import, housing import (Circuit B)
-      applySynthetic(
-        'tx-imp',
-        'PortTradeSettledV3',
-        'out',
-        120_000,
-        'external-trade-import',
-        'port',
-      );
+      applySynthetic('tx-imp', 'PortTradeSettled', 'out', 120_000, 'external-trade-import', 'port');
       applySynthetic(
         'tx-onl',
         'OnlineOrderPlaced',

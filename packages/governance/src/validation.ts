@@ -9,7 +9,7 @@ import {
   assertCourtTerms,
   publicCourtsGrant,
   townCourtsPolicy,
-  TOWN_COURTS_CHECKED_VERSION,
+  TOWN_COURTS_VERSION,
   type CourtScale,
 } from './courts';
 import {
@@ -131,7 +131,7 @@ function checkedOfficesGrantValid(grant: object): boolean {
 export function grantCourtsPolicy(grant: PublicJurisdictionGrant) {
   return townCourtsPolicy(
     grant.courts ? grantScale(grant.courts) : undefined,
-    grant.courts?.version === TOWN_COURTS_CHECKED_VERSION ? TOWN_COURTS_CHECKED_VERSION : undefined,
+    grant.courts?.version === TOWN_COURTS_VERSION ? TOWN_COURTS_VERSION : undefined,
   );
 }
 /** The transit policy a grant's terms are bounded by. */
@@ -174,11 +174,11 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   require(grant.actions.includes('set-logistics') === !!grant.logistics);
   if (grant.courts)
     require(
-      grant.courts.version === TOWN_COURTS_CHECKED_VERSION
+      grant.courts.version === TOWN_COURTS_VERSION
         ? scaledGrantValid(
             grant.courts,
             PUBLIC_COURTS_GRANT,
-            (scale: CourtScale) => publicCourtsGrant(scale, TOWN_COURTS_CHECKED_VERSION),
+            (scale: CourtScale) => publicCourtsGrant(scale, TOWN_COURTS_VERSION),
             assertCourtScale,
           )
         : scaledGrantValid(grant.courts, PUBLIC_COURTS_GRANT, publicCourtsGrant, assertCourtScale),

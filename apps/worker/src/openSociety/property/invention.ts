@@ -6,34 +6,19 @@
  * agreements, and calls the world handler, which decides over committed state and returns the
  * facts of one commit. A refusal names its reason and commits nothing.
  */
+import { compositesOf, handleCompositeProduce, handleCompositeRegister } from '@aivilization/world';
+import { type FeatureOperationContext, type FeatureOperationOutcome } from '../featureOperations';
 import {
-  compositesOf,
-  handleCompositeProduce,
-  handleCompositeRegister,
-  productRecordOf,
-} from '@aivilization/world';
-import {
-  consentGate,
-  type FeatureOperationContext,
-  type FeatureOperationOutcome,
-} from '../featureOperations';
-import {
-  actsFor,
   compositeContextOf,
   factsCommit,
-  idFrom,
-  isAmount,
   isCount,
   isName,
   isPositive,
   isRecord,
   nowOf,
-  partyExists,
   read,
   refuse,
 } from './context';
-
-const DAY_MS = 86_400_000;
 
 // --- composites ------------------------------------------------------------------------------
 
@@ -113,8 +98,10 @@ export function compositeRead(context: FeatureOperationContext): FeatureOperatio
   return read({ composites: visible });
 }
 
-const disabledInvention = (_context: FeatureOperationContext): FeatureOperationOutcome =>
-  refuse('feature-not-enabled');
+const disabledInvention = (_context: FeatureOperationContext): FeatureOperationOutcome => {
+  void _context;
+  return refuse('feature-not-enabled');
+};
 export const patentFile = disabledInvention;
 export const patentLicense = disabledInvention;
 export const patentRead = disabledInvention;

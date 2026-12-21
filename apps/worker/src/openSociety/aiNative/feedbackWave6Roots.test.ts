@@ -347,16 +347,16 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
       },
     });
 
-    // 1. Bank withdraw hint (#206) directs owner to business({act:"dividend"}).
+    // 1. Bank withdraw hint (#206) directs owner to manage_enterprise(action="dividend").
     const withdrawErr = invokeAi(runtime, owner, 'ai.bank', {
       act: 'withdraw',
       amountYuan: 10000,
     }) as AiToolErr;
     expect(withdrawErr.ok).toBe(false);
-    expect(withdrawErr.next).toContain('business({act:"dividend"');
+    expect(withdrawErr.next).toContain('manage_enterprise(action="dividend", ');
     expect(withdrawErr.next).toContain('carpentry');
 
-    // 2. query({topic:"business", scope:"mine"}) exposes exact earnedPayroll & maxDividendYuan.
+    // 2. query_table(topic="business", scope="mine") exposes exact earnedPayroll & maxDividendYuan.
     expect(earnedPayrollArrears(seededFirm.earnedPayroll)).toBe(0);
     expect(activePayrollReserveCents(seededFirm)).toBe(8_400);
     const bizView = invokeAi(runtime, owner, 'ai.query', {
@@ -566,7 +566,7 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     expect(overErr.ok).toBe(false);
     expect(overErr.error).toBe('insufficient-labor-effort-budget');
     expect(overErr.message).toContain(String(jobsBudget!.remainingHours));
-    expect(overErr.next).toContain('live({act:"sleep"})');
+    expect(overErr.next).toContain('sleep_or_rest(action="sleep")');
 
     // Standard 8h request auto-fits to remaining feasible hours and succeeds!
     const autoFitRes = invokeAi(runtime, worker, 'ai.live', {
@@ -601,6 +601,6 @@ describe('Item 148: lr44 Day 4 root fixes (wave 6)', () => {
     expect(exhErr.ok).toBe(false);
     expect(exhErr.error).toBe('insufficient-labor-effort-budget');
     expect(exhErr.message).toContain('不足 0.5 小时');
-    expect(exhErr.next).toContain('live({act:"sleep"})');
+    expect(exhErr.next).toContain('sleep_or_rest(action="sleep")');
   });
 });

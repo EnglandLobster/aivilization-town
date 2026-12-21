@@ -6,7 +6,7 @@
  * implemented W1 event has exactly one branch here.
  *
  * Three families own projection state and apply it exactly:
- * - `PortTradeSettledV3` and `DefinitionTransferPosted` move inventory, an account and the money
+ * - `PortTradeSettled` and `DefinitionTransferPosted` move inventory, an account and the money
  *   supply by the transaction their payload records;
  * - `ReportPeriodClosed` is a validated marker (the statements are folds of committed entries).
  *
@@ -30,7 +30,7 @@ import {
 import type { WorldProjection, W1DiningReservation } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
-import { applyPortTradeSettledV3 } from './handlers/outsidePort';
+import { applyPortTradeSettled } from './handlers/outsidePort';
 import { applyReportPeriodClosed } from './handlers/reports';
 import type { WorldEvent } from './events';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -177,8 +177,8 @@ export function applyW1ProjectionEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   switch (event.type) {
-    case 'PortTradeSettledV3':
-      return applyPortTradeSettledV3(projection, event);
+    case 'PortTradeSettled':
+      return applyPortTradeSettled(projection, event);
     case 'DefinitionTransferPosted':
       return applyDefinitionTransferPosted(projection, event);
     case 'ReportPeriodClosed':

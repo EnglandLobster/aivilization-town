@@ -1,8 +1,6 @@
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   householdCareAccountingTransaction,
-  publicHousingSource,
-  residentialUpkeepAccountingTransaction,
   validateHouseholdCareTransfer,
   type WorldEvent,
   type WorldProjection,
@@ -13,8 +11,6 @@ import type {
   HouseholdCarePayment,
   HouseholdEvent,
   HouseholdRegistryState,
-  HouseholdSettlement,
-  HouseholdSettlementLine,
 } from './householdTypes';
 
 /**
@@ -159,37 +155,6 @@ export function careRemaining(
   return Number(remainder / 10n ** BigInt(maxDecimals));
 }
 
-/** Split integer cents across members by weight, with every remainder cent to the first ID. */
-function splitCents(
-  totalCents: number,
-  weights: readonly { readonly id: string; readonly weight: number }[],
-): readonly { readonly id: string; readonly cents: number }[] {
-  const sum = weights.reduce((n, w) => n + w.weight, 0);
-  if (!(sum > 0)) return [];
-  const base = weights.map((w) => ({
-    id: w.id,
-    cents: Math.floor((totalCents * w.weight) / sum),
-  }));
-  let left = totalCents - base.reduce((n, b) => n + b.cents, 0);
-  for (const entry of [...base].sort((a, b) => cmp(a.id, b.id))) {
-    if (left <= 0) break;
-    entry.cents += 1;
-    left -= 1;
-  }
-  return base;
-}
-
-function costSharePlan(agreement: HouseholdAgreement): readonly {
-  readonly id: string;
-  readonly cents: number;
-}[] {
-  const weights = agreement.memberIds.map((id) => ({
-    id,
-    weight: agreement.terms[`share:${id}`] ?? 0,
-  }));
-  return splitCents(settlementCents(agreement.terms.amount ?? 0), weights);
-}
-
 function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) {
   const dueAt = agreement.terms.dueAt;
   if (dueAt === undefined || !Number.isSafeInteger(dueAt) || dueAt < 0) return [];
@@ -245,8 +210,6 @@ type PlanInput = {
   readonly nextSequence: number;
   /** Optional subset, so an ending command settles exactly its own dependent agreements first. */
   readonly agreementIds?: readonly string[];
-  /** False in towns where cost-share is an ordinary agreements-v1 pay-every leg. */
-  readonly legacyCostShare?: boolean;
 };
 
 /**
@@ -257,20 +220,12 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
   const worldEvents: WorldEvent[] = [];
   const householdEvents: HouseholdEvent[] = [];
   const balances = new Map<string, number>();
-  const arrears = new Map<string, number>();
   const agent = (id: string) => input.world.agents[id];
   const balanceOf = (id: string) => {
     const known = balances.get(id);
     if (known !== undefined) return known;
     const value = agent(id)?.balance ?? 0;
     balances.set(id, value);
-    return value;
-  };
-  const arrearsOf = (id: string) => {
-    const known = arrears.get(id);
-    if (known !== undefined) return known;
-    const value = agent(id)?.upkeepArrears ?? 0;
-    arrears.set(id, value);
     return value;
   };
   const nextWorld = () => input.nextSequence + worldEvents.length;
@@ -287,89 +242,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
     if (agreement.memberIds.some((id) => agent(id) === undefined)) continue;
     const settled = input.registry.settledPeriods?.[agreement.id] ?? 0;
 
-    if (agreement.kind === 'cost-share') {
-      if (input.legacyCostShare === false) continue;
-      for (const period of duePeriods(agreement, settled, input.at)) {
-        const lines: HouseholdSettlementLine[] = [];
-        for (const share of [...costSharePlan(agreement)].sort((a, b) => cmp(a.id, b.id))) {
-          const due = share.cents;
-          const previousBalance = balanceOf(share.id);
-          // The balance keeps its own precision: only the actual cent debit is subtracted. A
-          // member with no money still gets a zero-valued line, so every period names every member.
-          const paid = Math.min(payableCents(previousBalance), due);
-          const unpaid = due - paid;
-          const tier = agent(share.id)?.residentialTier ?? 1;
-          const eventId = `${input.requestId}:cost:${agreement.id}:${period.period}:${share.id}`;
-          if (paid > 0 || due > 0) {
-            const transaction = residentialUpkeepAccountingTransaction({
-              eventId,
-              agentId: share.id,
-              amount: paid,
-            });
-            worldEvents.push(
-              createEventEnvelope({
-                id: eventId,
-                simulationId: input.simulationId,
-                sequence: nextWorld(),
-                occurredAt: input.at,
-                type: 'ResidentialUpkeepCharged' as const,
-                payload: {
-                  ...publicHousingSource(input.world),
-                  agentId: asAgentId(share.id),
-                  residentialTier: tier,
-                  amount: paid,
-                  unpaidAmount: unpaid,
-                  previousBalance,
-                  nextBalance: previousBalance - paid,
-                  reason: 'household-cost-share',
-                  ...(transaction === undefined ? {} : { transactions: [transaction] }),
-                },
-              }),
-            );
-          }
-          balances.set(share.id, previousBalance - paid);
-          if (unpaid > 0) {
-            const previousArrears = arrearsOf(share.id);
-            const nextArrears = previousArrears + unpaid;
-            worldEvents.push(
-              createEventEnvelope({
-                id: `${eventId}:arrears`,
-                simulationId: input.simulationId,
-                sequence: nextWorld(),
-                occurredAt: input.at,
-                type: 'ResidentialUpkeepArrearsUpdated' as const,
-                payload: {
-                  ...publicHousingSource(input.world),
-                  agentId: asAgentId(share.id),
-                  previousArrears,
-                  nextArrears,
-                  reason: 'household-cost-share',
-                },
-              }),
-            );
-            arrears.set(share.id, nextArrears);
-          }
-          lines.push({
-            memberId: share.id,
-            due: due,
-            paid: paid,
-            unpaid: unpaid,
-          });
-        }
-        const settlement: HouseholdSettlement = {
-          id: `${input.requestId}:settled:${agreement.id}:${period.period}`,
-          agreementId: agreement.id,
-          kind: agreement.kind,
-          householdId: agreement.householdId,
-          period: period.period,
-          dueAt: period.dueAt,
-          at: input.at,
-          lines,
-        };
-        householdEvents.push({ type: 'HouseholdAgreementSettled', settlement });
-      }
-      continue;
-    }
+    if (agreement.kind === 'cost-share') continue;
 
     if (agreement.kind !== 'payment-limit') continue;
     const payerId = agreement.memberIds.find((id) => agreement.terms[`payer:${id}`] === 1);

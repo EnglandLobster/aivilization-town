@@ -8,10 +8,10 @@ import {
   type EconomicAccountSector,
 } from '@aivilization/economy';
 import {
-  applyCreditV2DomainEvent,
+  applyCreditEvent,
   assertValidBankState,
-  CREDIT_V2_RISK_POLICY,
-  type CreditV2DomainEvent,
+  CREDIT_RISK_POLICY,
+  type CreditEvent,
   normalizeBankState,
   TOWN_BANK_ACCOUNT_OWNER_ID,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
@@ -313,7 +313,7 @@ function applyCreditProjectionEventUnchecked(
 }
 
 function assertRiskPolicy(version: string): void {
-  if (version !== CREDIT_V2_RISK_POLICY.version) throw Error('unsupported-credit-risk-policy');
+  if (version !== CREDIT_RISK_POLICY.version) throw Error('unsupported-credit-risk-policy');
 }
 
 /** A wallet moved by exactly the bank's cash leg (never by an audit field of the payload). */
@@ -327,8 +327,8 @@ function moveCash(projection: WorldProjection, agentId: AgentId, delta: number):
 }
 
 /** v1 events fold exactly as before (the credit-v2 applier delegates them unchanged). */
-function applyBankEvent(projection: WorldProjection, event: CreditV2DomainEvent): WorldProjection {
-  return { ...projection, bank: applyCreditV2DomainEvent(projection.bank, event) };
+function applyBankEvent(projection: WorldProjection, event: CreditEvent): WorldProjection {
+  return { ...projection, bank: applyCreditEvent(projection.bank, event) };
 }
 
 function assertBankTransfer(

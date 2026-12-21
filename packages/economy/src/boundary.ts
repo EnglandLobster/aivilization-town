@@ -20,7 +20,7 @@
  * line. A new outside reason is a finding: it becomes `unclassified` until classified here.
  */
 import { CIRCULATING_MONEY_SECTORS } from './accounting';
-import { bopV4CategoryOf } from './balanceOfPayments';
+import { bopFinancialCategoryOf } from './balanceOfPayments';
 import type { EconomicAccountSector } from './accounting';
 
 /** The closed classification of `bop-report-v1`; unknown values are never invented. */
@@ -177,8 +177,8 @@ export function classifyBoundaryAccount(input: {
   // exactly like W3's outside public debt, and `observation-facts-v6` reads them under their
   // financial subjects. No town before W4 has these accounts.
   if (
-    bopV4CategoryOf(input.reason, input.accountId) === 'financial:lender-of-last-resort' ||
-    bopV4CategoryOf(input.reason, input.accountId) === 'financial:deposit-insurance'
+    bopFinancialCategoryOf(input.reason, input.accountId) === 'financial:lender-of-last-resort' ||
+    bopFinancialCategoryOf(input.reason, input.accountId) === 'financial:deposit-insurance'
   )
     return 'transfers';
   // Definition transfers (RFC §4 D12): a superior grant or a migrant remittance is a transfer.

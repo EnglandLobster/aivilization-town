@@ -13,7 +13,6 @@
 import type { WorldEvent } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
 import { applyCityLedgerStateEvent, applySubscriptionsStateEvent } from './city/cityState';
-import { enabledW3FeaturesOf } from './manifestFeatures';
 
 /**
  * The information-side families the worker folds (block Ⅲ registers subscriptions and the city
@@ -56,8 +55,7 @@ export function applyW3StateEvent(
 
 /** The founding state of a town that enabled a W3 information feature, else undefined. */
 export function initialW3State(manifest: OpenSocietyManifest): OpenSocietyW3State | undefined {
-  const enabled = enabledW3FeaturesOf(manifest);
-  if (!enabled.includes('functional-districts-v1')) return undefined;
+  if (manifest.townDefinition?.w3?.districts === undefined) return undefined;
   return { families: {} };
 }
 

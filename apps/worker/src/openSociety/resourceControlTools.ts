@@ -154,9 +154,15 @@ export function executeResourceControlTool(
     return executeEnterpriseControlTool(state, manifest, actorId, name, args, requestId);
   const resources = snapshot(state, manifest),
     id = stringArg(args, 'id');
-  const visible = (r: ReturnType<typeof allInformationResources>[number]['resource']) =>
-    controllerVisibleTo(state, effectiveController(r), actorId) ||
-    (r.control?.offer !== undefined && controllerVisibleTo(state, r.control.offer.target, actorId));
+  const visible = (r: ReturnType<typeof allInformationResources>[number]['resource']) => {
+    const controller = effectiveController(r);
+    return (
+      ((controller.kind === 'resident' || controller.kind === 'collective') &&
+        controllerVisibleTo(state, { kind: controller.kind, id: controller.id }, actorId)) ||
+      (r.control?.offer !== undefined &&
+        controllerVisibleTo(state, r.control.offer.target, actorId))
+    );
+  };
   if (name === 'resources.list')
     return {
       data: pageItems(

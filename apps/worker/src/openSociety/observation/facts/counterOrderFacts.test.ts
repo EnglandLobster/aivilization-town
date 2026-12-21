@@ -10,12 +10,7 @@ import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { createTownManifest } from '../../runProfile';
 import { OpenSocietyRuntime } from '../../runtime';
-import {
-  readObservationFacts,
-  readObservationFactsV2,
-  readObservationFactsV3,
-  readObservationFactsV4,
-} from './translate';
+import { readObservationFacts, type ObservationFactsResult } from './translate';
 
 const HOUR = 3_600_000;
 const roots: string[] = [];
@@ -68,24 +63,17 @@ test('a completed counter order is a trade fact in every observation-facts versi
   } finally {
     runtime.close();
   }
-  const readers = [
-    readObservationFacts,
-    readObservationFactsV2,
-    readObservationFactsV3,
-    readObservationFactsV4,
-  ];
-  for (const read of readers) {
-    const { stream } = read(root);
-    const orders = stream.facts.filter(
-      (fact) => fact.kind === 'trade' && (fact as { venue?: string }).venue === 'order',
-    ) as unknown as { insideTown: boolean; quantity: number; total: number; commodity: string }[];
-    expect(orders, stream.contract).toHaveLength(1);
-    expect(orders[0]).toMatchObject({
-      insideTown: true,
-      quantity: 2,
-      total: 1_200, // observation facts are cents
-      commodity: '大米',
-    });
-    if (read === readObservationFactsV4) expect(stream.untranslated.total).toBe(0);
-  }
+  const { stream } = readObservationFacts(root);
+  const orders = stream.facts.filter(
+    (fact) => fact.kind === 'trade' && (fact as { venue?: string }).venue === 'order',
+  ) as unknown as { insideTown: boolean; quantity: number; total: number; commodity: string }[];
+  expect(orders, stream.contract).toHaveLength(1);
+  expect(orders[0]).toMatchObject({
+    insideTown: true,
+    quantity: 2,
+    total: 1_200, // observation facts are cents
+    commodity: '大米',
+  });
+  expect(stream.untranslated.total).toBe(0);
+  void (undefined as ObservationFactsResult | undefined);
 });

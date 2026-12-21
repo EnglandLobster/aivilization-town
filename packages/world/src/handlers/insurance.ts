@@ -27,7 +27,7 @@ import {
 } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { W2BEventOf } from '../w2bEvents';
-import type { BopV3Flow } from '@aivilization/economy';
+import type { InsuranceBopFlow } from '../w2bEvents';
 
 /** The boundary account premiums go to and claims come from. */
 export const INSURANCE_PORT_ACCOUNT = 'outside:insurance-port';
@@ -117,7 +117,7 @@ export function issueDirectPolicy(input: {
     replacementValue: quote.replacementValue,
     premium: quote.premium,
   };
-  const bopFlow: BopV3Flow = {
+  const bopFlow: InsuranceBopFlow = {
     version: 'balance-of-payments-v3',
     category: 'insurance-premium',
     amount: quote.premium,
@@ -187,7 +187,7 @@ export function issueStopLossPolicy(input: {
     attachment: quote.layer.attachment,
     limit: quote.layer.limit,
   };
-  const bopFlow: BopV3Flow = {
+  const bopFlow: InsuranceBopFlow = {
     version: 'balance-of-payments-v3',
     category: 'insurance-premium',
     amount: quote.premium,
@@ -282,7 +282,7 @@ export function requestInsuranceClaim(input: {
       reason: decision.reason,
       event: refusedEvent(input.context, input.policy, input.request.claimId, decision.reason),
     };
-  const bopFlow: BopV3Flow = {
+  const bopFlow: InsuranceBopFlow = {
     version: 'balance-of-payments-v3',
     category: 'insurance-claim',
     amount: decision.amount,

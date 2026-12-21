@@ -97,7 +97,7 @@ describe('household.care uses the generic payment transfer', () => {
           amount: 2_000,
           purpose: 'family',
           note: `家用/看病：${patient}`,
-        }),
+        }) as unknown,
       }),
     ]);
     expect(commerce.payload.transactions).toEqual([
@@ -125,7 +125,7 @@ describe('household.care uses the generic payment transfer', () => {
           patientId: patient,
           amount: 2_000,
           reason: 'voluntary',
-        }),
+        }) as unknown,
       }),
     ]);
 

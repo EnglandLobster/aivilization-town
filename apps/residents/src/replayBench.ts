@@ -24,7 +24,6 @@ import {
   digest,
   snapshotJson,
   wakeClassOf,
-  type AssociativeRecallOverride,
   type MemoryArchitectureOverride,
   type OpenSocietyManifest,
   type SpontaneousRecallOverride,
@@ -107,8 +106,6 @@ export type ReplayBenchOptions = {
   readonly memory?: ResidentMemoryPolicy;
   readonly promptPolicy?: string;
   readonly runConfig?: string;
-  /** Memory P1: weave the associative switch/variant into the forked runtime without editing the archive manifest. */
-  readonly associativeRecall?: AssociativeRecallOverride;
   /** Memory architecture phase 1: split graph/spontaneous overrides (in-memory only). */
   readonly experienceGraph?: boolean;
   readonly spontaneousRecall?: SpontaneousRecallOverride;
@@ -883,7 +880,6 @@ async function replayOneWake(input: {
   readonly timeoutMs: number;
   readonly memoryCache: MemoryCache;
   readonly bench: BenchOptions;
-  readonly associativeRecall?: AssociativeRecallOverride;
   readonly experienceGraph?: boolean;
   readonly spontaneousRecall?: SpontaneousRecallOverride;
   readonly onWake?: (details: ReplayWakeDetails) => void;
@@ -897,7 +893,6 @@ async function replayOneWake(input: {
     timeoutMs,
     memoryCache,
     bench,
-    associativeRecall,
     experienceGraph,
     spontaneousRecall,
     onWake,
@@ -948,12 +943,9 @@ async function replayOneWake(input: {
     let runtime: OpenSocietyRuntime;
     try {
       const memoryOverride: MemoryArchitectureOverride | undefined =
-        associativeRecall === undefined &&
-        experienceGraph === undefined &&
-        spontaneousRecall === undefined
+        experienceGraph === undefined && spontaneousRecall === undefined
           ? undefined
           : {
-              ...(associativeRecall === undefined ? {} : { associativeRecall }),
               ...(experienceGraph === undefined ? {} : { experienceGraph }),
               ...(spontaneousRecall === undefined ? {} : { spontaneousRecall }),
             };
@@ -1484,9 +1476,6 @@ export async function runReplayBench(options: ReplayBenchOptions): Promise<Repla
         timeoutMs,
         memoryCache,
         bench: options,
-        ...(options.associativeRecall === undefined
-          ? {}
-          : { associativeRecall: options.associativeRecall }),
         ...(options.experienceGraph === undefined
           ? {}
           : { experienceGraph: options.experienceGraph }),

@@ -4,7 +4,7 @@
  * `w1.production` in the town definition; a pre-W1 definition carries none and the feature stays
  * off, byte for byte.
  */
-import type { ProcessV2Policy } from '@aivilization/materials';
+import type { ProcessPolicy } from '@aivilization/materials';
 import type { TownDefinition } from '@aivilization/world';
 
 /** A town-wide bound on live process sessions; calibration belongs to the mechanism, not a name. */
@@ -13,9 +13,9 @@ const PRODUCTION_PROCESS_V2_MAX_OPEN_SESSIONS = 500;
 const PRODUCTION_PROCESS_V2_SPOILAGE_CHECKPOINT_MS = 24 * 60 * 60 * 1000;
 
 /** The policy a chosen town runs, or `undefined` when the feature is off. */
-export function productionProcessV2PolicyOf(
+export function productionProcessPolicyOf(
   definition: Pick<TownDefinition, 'w1'>,
-): ProcessV2Policy | undefined {
+): ProcessPolicy | undefined {
   const recipes = definition.w1?.production;
   if (recipes === undefined) return undefined;
   return {

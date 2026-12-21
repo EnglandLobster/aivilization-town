@@ -18,7 +18,7 @@ import type { TownGazette } from '@aivilization/governance';
 import { forEachCommittedRecord } from '../../openSociety/journal';
 // The observatory is itself read-side (civilization-observatory-v1, listed among the worker's
 // read-side directories in `eslint.config.js`): it never writes and never flows back into a town.
-import { observationFactsV7OfCommits } from '../../openSociety/observation/facts/translate';
+import { observationFactsOfCommits } from '../../openSociety/observation/facts/translate';
 import type { OpenSocietyCommit, OpenSocietyManifest } from '../../openSociety/types';
 import {
   CIVILIZATION_LEDGER_FILE,
@@ -126,7 +126,7 @@ function observeTown(townId: string, root: string): TownRead {
   ) as OpenSocietyManifest;
   const commits: OpenSocietyCommit[] = [];
   forEachCommittedRecord(root, (commit) => commits.push(commit));
-  const { stream, context } = observationFactsV7OfCommits(manifest, commits);
+  const { stream, context } = observationFactsOfCommits(manifest, commits);
   const days = new Map<number, CivTownDay>();
   const day = (at: number): CivTownDay => {
     const index = Math.floor(at / DAY_MS);

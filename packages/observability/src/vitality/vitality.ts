@@ -19,7 +19,6 @@ import type {
   ObservationEnterpriseLifecycleFact,
   ObservationFact,
   ObservationFactStream,
-  ObservationFactStreamV2, // Compile-bridge for apps/residents/src/observation/vitality.ts
   ObservationMovementArrivalFact,
   ObservationSpeechFact,
   ObservationTradeFact,
@@ -103,7 +102,7 @@ export type VitalityResidentDriven = {
 export type VitalityInput = {
   readonly source: VitalitySource;
   readonly window: { readonly from: number; readonly to: number };
-  readonly facts: ObservationFactStream | ObservationFactStreamV2;
+  readonly facts: ObservationFactStream;
   readonly currency: string;
   readonly population: number;
   readonly dayLengthMs: number;

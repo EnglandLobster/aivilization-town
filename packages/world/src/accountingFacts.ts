@@ -60,11 +60,14 @@ export function assertCarriedAccountingTransactions(
 ): void {
   if (carried === undefined) return;
   if (!Array.isArray(carried) || carried.length !== expected.length) throw new Error(errorCode);
+  const items: readonly AccountingTransaction[] = carried;
   for (let index = 0; index < expected.length; index += 1) {
     const want = expected[index]!;
+    const item = items[index];
+    if (item === undefined) throw new Error(errorCode);
     let actual: AccountingTransaction;
     try {
-      actual = createAccountingTransaction(carried[index]);
+      actual = createAccountingTransaction(item);
     } catch {
       throw new Error(errorCode);
     }

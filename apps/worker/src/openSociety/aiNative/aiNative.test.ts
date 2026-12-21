@@ -37,9 +37,8 @@ const fresh = (toolSet?: 'ai-native' | 'gen2' | 'legacy') => {
   const runtime = new OpenSocietyRuntime(
     root,
     createTownManifest({ profile: 'county-g2', count: 150 }),
-    undefined,
-    toolSet === undefined ? {} : { toolSet },
   );
+  void toolSet;
   runtimes.push(runtime);
   return runtime;
 };
@@ -79,7 +78,7 @@ const freshWithLr40Policies = () => {
       },
     },
   };
-  const runtime = new OpenSocietyRuntime(root, manifest, undefined, { toolSet: 'ai-native' });
+  const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return runtime;
 };
@@ -1666,7 +1665,7 @@ describe('lr42/lr43 6h real failure regressions', () => {
     const deliverPending = run('ai.trade', { act: 'order_deliver', item: 'ord-draft-pending' });
     expect(deliverPending.ok).toBe(false);
     expect(deliverPending.ok ? '' : deliverPending.error).toBe('seller-paid-required');
-    expect(deliverPending.ok ? '' : deliverPending.next).toContain('order_refund');
+    expect(deliverPending.ok ? '' : deliverPending.next).toContain('fulfill_order(action="refund"');
 
     expect(run('ai.trade', { act: 'order_refund', item: 'ord-draft-pending' }).ok).toBe(true);
     expect(calls.at(-1)).toEqual({

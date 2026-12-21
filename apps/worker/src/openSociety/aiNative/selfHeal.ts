@@ -226,7 +226,7 @@ export function resolveResident(
       err: aiErr(
         'missing-resident',
         '缺少目标居民 ID 或姓名。',
-        '先调用 query({topic:"people"}) 查看居民列表，再传入真实 ID 或姓名。',
+        '先调用 query_table(topic="people") 查看居民列表，再传入真实 ID 或姓名。',
       ),
     };
   }
@@ -316,7 +316,7 @@ export function resolveResident(
       partial.length > 1
         ? `「${normalized}」匹配到多位居民，请改传唯一 ID。`
         : `找不到名为「${normalized}」的居民。`,
-      '调用 query({topic:"people"}) 获取准确居民 ID 后重试。',
+      '调用 query_table(topic="people") 获取准确居民 ID 后重试。',
       partial.length > 1
         ? {
             candidates: partial.map((a) => ({
@@ -386,7 +386,7 @@ export function resolveEnterprise(
       partial.length > 1
         ? `「${normalized}」匹配到多家企业，请改传唯一企业 ID。`
         : `找不到企业「${normalized}」。`,
-      '调用 query({topic:"business"}) 查看全部企业 ID。',
+      '调用 query_table(topic="business") 查看全部企业 ID。',
       partial.length > 1
         ? {
             candidates: partial.map((e) => ({
@@ -426,7 +426,7 @@ export function resolvePlace(
       err: aiErr(
         'ambiguous-place',
         `有 ${exact.length} 个地点都叫「${ref}」，请改传地点 ID。`,
-        '使用下方 candidates 中的 id 调用 go({to:"<id>"}) 或对应工具。',
+        '使用下方 candidates 中的 id 调用 go_to(destination="<id>") 或对应工具。',
         {
           candidates: exact.map((l) => ({
             id: l.locationId,
@@ -451,7 +451,7 @@ export function resolvePlace(
       partial.length > 1
         ? `「${ref}」匹配到多个地点，请改传唯一地点 ID。`
         : `找不到地点「${ref}」。`,
-      '调用 query({topic:"places"}) 查看全部地点 ID。',
+      '调用 query_table(topic="places") 查看全部地点 ID。',
       partial.length > 1
         ? {
             candidates: partial.map((l) => ({
@@ -537,74 +537,74 @@ function defaultNextForTool(tool: string, reason: string): string {
     reason.includes('same-location') ||
     reason.includes('not-present')
   ) {
-    return '先调用 go({to:"<目标地点或对方ID>"}) 到达现场，再重试当前操作。';
+    return '先调用 go_to(destination="<目标地点或对方ID>") 到达现场，再重试当前操作。';
   }
   if (
     reason.includes('insufficient') &&
     (reason.includes('balance') || reason.includes('funds') || reason.includes('cash'))
   ) {
-    return '先调用 query({topic:"bank", scope:"mine"}) 或 query({topic:"ledger", scope:"mine"}) 核对可用资金，或改小数量/金额。';
+    return '先调用 query_table(topic="bank", scope="mine") 或 query_table(topic="ledger", scope="mine") 核对可用资金，或改小数量/金额。';
   }
   if (reason.includes('permit')) {
-    return '先调用 property({act:"permit_apply", parcelId:"<地块ID>", use:"residential", areaSqm:40}) 申请开发许可，获批后再开工。';
+    return '先调用 manage_property(action="permit_apply", parcel_id="<地块ID>", building_use="residential", area_sqm=40) 申请开发许可，获批后再开工。';
   }
   if (reason.includes('contact')) {
-    return '尚未获得对方远端联系方式（contact_exchange 为单向递名片，对方回递后才可远端私信）：若同处一地可直接 say({kind:"talk", to:"<对方ID>", text:"..."}) 当面沟通；若不在身边可先 go({to:"<对方ID>"}) 当面沟通。';
+    return '尚未获得对方远端联系方式（contact_exchange 为单向递名片，对方回递后才可远端私信）：若同处一地可直接 speak_or_post(kind="talk", to_person="<对方ID>", text="...") 当面沟通；若不在身边可先 go_to(destination="<对方ID>") 当面沟通。';
   }
   if (reason.includes('price') || reason.includes('max-total') || reason.includes('revision')) {
-    return '先调用 query({topic:"market"}) 查看最新实时报价，再按当前价格重试 trade({act:"buy", ...})。';
+    return '先调用 query_table(topic="market") 查看最新实时报价，再按当前价格重试 market_buy(...)。';
   }
   if (reason.includes('minor') || reason.includes('infant') || reason.includes('capacity')) {
-    return '当前身份暂无此民事行为权限，可先调用 query({topic:"gov"}) 查看自身资格。';
+    return '当前身份暂无此民事行为权限，可先调用 query_table(topic="gov") 查看自身资格。';
   }
   if (reason.includes('walk-leg-exceeds-checkpoint-bound')) {
     return '两地单段步行超过上限（60 分钟）；可以先 go 到中间地点分段前往，或购买/使用电动车与公交。';
   }
   if (reason.includes('agent already has job')) {
-    return '你当前已有工作；如需换岗请先调用 business({act:"leave"}) 离职，再加入新企业或应聘公职。';
+    return '你当前已有工作；如需换岗请先调用 job_employment(action="leave") 离职，再加入新企业或应聘公职。';
   }
   if (reason.includes('recipient-in-transit')) {
     return '对方正在路上，当面无法直接开口；可以稍等到达后再说，或改用私信（对方不在身边时 say 会自动走私信）。';
   }
   if (reason.includes('unknown-recipe') || reason.includes('recipe-not-of-this-trade')) {
-    return '该配方不属于本企业行业；请先调用 query({topic:"business", scope:"mine"}) 查看本企业 availableRecipes 中的合法 recipeId（若为空则属零售/服务类，无需 set_line）。';
+    return '该配方不属于本企业行业；请先调用 query_table(topic="business", scope="mine") 查看本企业 availableRecipes 中的合法 recipeId（若为空则属零售/服务类，无需 set_line）。';
   }
   if (reason.includes('already-making')) {
     return '企业产线已经在生产这个配方了，无需重复设置。';
   }
   if (reason.includes('no open slots') || reason.includes('no open positions')) {
-    return '该岗位刚招满（剩余空缺 0），请调用 query({topic:"jobs"}) 查看当前仍有空缺的岗位，勿重复申请同一家满员企业。';
+    return '该岗位刚招满（剩余空缺 0），请调用 query_table(topic="jobs") 查看当前仍有空缺的岗位，勿重复申请同一家满员企业。';
   }
   if (reason.includes('owner-work-makes-a-recipe')) {
-    return '老板亲自上工需要指定本企业 availableRecipes 中合法的 recipeId；零售或服务类企业无配方产线，请改用 business({act:"set_policy", ...}) 或服务约定经营。';
+    return '老板亲自上工需要指定本企业 availableRecipes 中合法的 recipeId；零售或服务类企业无配方产线，请改用 set_shop_policy(...) 或服务约定经营。';
   }
   if (reason.includes('see-doctor-not-at-a-clinic')) {
-    return '你当前不在卫生院，请先调用 go({to:"county-clinic"}) 到达卫生院后再调用 live({act:"doctor"})。';
+    return '你当前不在卫生院，请先调用 go_to(destination="county-clinic") 到达卫生院后再调用 health_or_study(action="doctor")。';
   }
   if (reason.includes('no-food-available')) {
-    return '你随身库存没有可吃食物；若在店里，请先 trade({act:"buy", ...}) 买到手再调用 live({act:"eat", ...})。';
+    return '你随身库存没有可吃食物；若在店里，请先 market_buy(...) 买到手再调用 eat_or_use(...)。';
   }
   if (reason.includes('missing-argument:action') && tool === 'gov') {
-    return 'governance.propose 需要结构化 action 字段（不能只传自由文本）。可直接发起罢免 petition_remove 或撤销 petition_overturn，其他政策调整须先在 query({topic:"gov"}) 核对权限与模板。';
+    return 'governance.propose 需要结构化 action 字段（不能只传自由文本）。可直接发起罢免 petition_remove 或撤销 petition_overturn，其他政策调整须先在 query_table(topic="gov") 核对权限与模板。';
   }
   if (reason.includes('missing-argument:id') && tool === 'live') {
-    return '当前没有可停止的休息记录；你若已清醒无需重复调用 live({act:"wake"})。';
+    return '当前没有可停止的休息记录；你若已清醒无需重复调用 sleep_or_rest(action="wake")。';
   }
   if (reason.includes('missing-argument:id') && tool === 'business') {
-    return '未找到可自动领取的待发工资凭证；先调用 query({topic:"business", scope:"mine"}) 核对欠薪记录。';
+    return '未找到可自动领取的待发工资凭证；先调用 query_table(topic="business", scope="mine") 核对欠薪记录。';
   }
   if (reason.startsWith('shipped-order-requires-parcel')) {
-    return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 trade({act:"order_deliver", item:"<orderId>"}) 由引擎自动发包裹。';
+    return '该订单为寄送包裹单；请确认你在驿站且订单处于待发货状态后调用 fulfill_order(action="deliver", order_id="<orderId>") 由引擎自动发包裹。';
   }
   if (reason.includes('participants-must-be-idle-and-colocated')) {
-    return '当面交割要求买卖双方处于同一地点且都保持空闲；请先调用 query({topic:"market", scope:"mine"}) 查看对方当前位置，再 go 过去碰头后重试 trade({act:"order_deliver", item:"<orderId>"})。';
+    return '当面交割要求买卖双方处于同一地点且都保持空闲；请先调用 query_table(topic="market", scope="mine") 查看对方当前位置，再 go 过去碰头后重试 fulfill_order(action="deliver", order_id="<orderId>")。';
   }
   if (reason.startsWith('trade:')) {
     if (reason === 'trade:offer-unknown') {
-      return '找不到该跨镇挂单 ID（可能尚未同步到本镇或已撤单/成交）；先调用 query({topic:"market"}) 查看当前可见的跨镇挂单 offerId。';
+      return '找不到该跨镇挂单 ID（可能尚未同步到本镇或已撤单/成交）；先调用 query_table(topic="market") 查看当前可见的跨镇挂单 offerId。';
     }
     if (reason === 'trade:escrow-insufficient') {
-      return '可用余额不足以支付货款加跨镇运费总价；先调用 query({topic:"bank", scope:"mine"}) 或 query({topic:"market"}) 核对 landed price。';
+      return '可用余额不足以支付货款加跨镇运费总价；先调用 query_table(topic="bank", scope="mine") 或 query_table(topic="market") 核对 landed price。';
     }
     if (reason === 'trade:stock-short') {
       return '自身或所属企业库存不足，无法挂出该数量的跨镇卖单。';
@@ -612,13 +612,13 @@ function defaultNextForTool(tool: string, reason: string): string {
   }
   if (reason.startsWith('wait-for-seller-delivery:')) {
     const sellerRef = reason.slice('wait-for-seller-delivery:'.length).trim();
-    return `该订单已付款托管，请等待卖家（${sellerRef || '卖家'}）完成交付后再调用 trade({act:"order_confirm", item:"<orderId>"}) 确认收货；如需放弃可调用 trade({act:"order_refund", item:"<orderId>"}) 取消退款。`;
+    return `该订单已付款托管，请等待卖家（${sellerRef || '卖家'}）完成交付后再调用 fulfill_order(action="confirm_receipt", order_id="<orderId>") 确认收货；如需放弃可调用 fulfill_order(action="refund", order_id="<orderId>") 取消退款。`;
   }
   if (reason.includes('seller-paid-required')) {
-    return '该订单为未付款草稿单（买家尚未付款托管），无法发货；无需再试，可调用 trade({act:"order_refund", item:"<orderId>"}) 关闭释放。';
+    return '该订单为未付款草稿单（买家尚未付款托管），无法发货；无需再试，可调用 fulfill_order(action="refund", order_id="<orderId>") 关闭释放。';
   }
   if (reason.includes('firm-lacks-inputs')) {
-    return '企业当前原料不足，无法启动生产班次（已拒绝空转以免锁住工时）。请先补货（或用 trade({act:"import", asEnterpriseId:"<firmId>", ...}) / pay({to:"enterprise:<firmId>", commodity:"<原料>", quantity:<N>}) 将随身原料补入店仓）后再开工。';
+    return '企业当前原料不足，无法启动生产班次（已拒绝空转以免锁住工时）。请先补货（或用 port_or_intertown_trade(action="import", as_enterprise_id="<firm_id>", ...) / transfer_pay(to_account="enterprise:<firm_id>", commodity="<原料>", quantity=<N>) 将随身原料补入店仓）后再开工。';
   }
   if (reason.includes('no-active-intent')) {
     return '当前没有进行中的移动或劳作意图，无需停止。';
@@ -629,26 +629,26 @@ function defaultNextForTool(tool: string, reason: string): string {
     reason.includes('judge') ||
     reason.includes('mayor')
   ) {
-    return '该操作需要对应公职或角色授权，可先调用 query({topic:"gov"}) 查看现任官员与职权。';
+    return '该操作需要对应公职或角色授权，可先调用 query_table(topic="gov") 查看现任官员与职权。';
   }
   switch (tool) {
     case 'query':
       return '请核对 topic（market/jobs/business/property/gov/bank/agreements/messages/board/people/places/utilities/online/calendar/ledger）后重试。';
     case 'go':
-      return '先调用 query({topic:"places"}) 或 query({topic:"people"}) 确认目标 ID，再调用 go({to:"<id>"})。';
+      return '先调用 query_table(topic="places") 或 query_table(topic="people") 确认目标 ID，再调用 go_to(destination="<id>")。';
     case 'trade':
-      return '先调用 query({topic:"market"}) 核对商品报价与库存，再重试 trade。';
+      return '先调用 query_table(topic="market") 核对商品报价与库存，再重试 trade。';
     case 'business':
-      return '先调用 query({topic:"business", scope:"mine"}) 查看企业现金、库存与当前策略，再调整参数重试。';
+      return '先调用 query_table(topic="business", scope="mine") 查看企业现金、库存与当前策略，再调整参数重试。';
     case 'property':
-      return '先调用 query({topic:"property"}) 查看可用地块、许可与在建工程，再重试 property。';
+      return '先调用 query_table(topic="property") 查看可用地块、许可与在建工程，再重试 property。';
     case 'bank':
-      return '先调用 query({topic:"bank", scope:"mine"}) 核对账户、利率与存款余额，再重试 bank。';
+      return '先调用 query_table(topic="bank", scope="mine") 核对账户、利率与存款余额，再重试 bank。';
     case 'gov':
-      return '先调用 query({topic:"gov"}) 核对当前选举、提案、官员或案件编号，再重试 gov。';
+      return '先调用 query_table(topic="gov") 核对当前选举、提案、官员或案件编号，再重试 gov。';
     case 'propose':
     case 'respond':
-      return '先调用 query({topic:"agreements", scope:"open"}) 核对约定或债务编号（如 A12），再重试。';
+      return '先调用 query_table(topic="agreements", scope="open") 核对约定或债务编号（如 A12），再重试。';
     default:
       return `请检查参数并参考 query 查询当前事实后重试 ${tool}。`;
   }
@@ -676,7 +676,7 @@ function humanizeReason(reason: string): string {
       '该企业招聘岗位已招满（剩余空缺 0），请改选其他仍有空缺的岗位。',
     'enterprise has no open positions': '该企业当前未开放招聘名额（剩余空缺 0）。',
     'current-public-employment-required':
-      '未匹配到你在编的公岗：在编公岗员工直接调用 live({act:"work"})（或传岗位名/单位地点）即可上班，无需传私人企业 ID。',
+      '未匹配到你在编的公岗：在编公岗员工直接调用 work_shift(action="start")（或传岗位名/单位地点）即可上班，无需传私人企业 ID。',
     'public-labor-enterprise-owner':
       '名下持有活跃私人企业时不能领取初始公岗财政薪资；请回自家企业上工或经营。',
     'owner-work-makes-a-recipe':
@@ -699,7 +699,7 @@ function humanizeReason(reason: string): string {
     'trade:not-authorized': '你无权以该账户进行跨镇贸易。',
     'already-max-residential-tier': '已处于最高居住档位，无需继续升级。',
     'land-grant:unknown-parcel':
-      '找不到该公地编号，请先在 query({topic:"property"}) 中查看可申请地块。',
+      '找不到该公地编号，请先在 query_table(topic="property") 中查看可申请地块。',
     'land-grant:already-granted': '该地块已被批出，请选择其他可申请地块。',
     'land-grant:grantee-cannot-pay': '可用余额不足以支付该地块批地费用。',
     'public-office-already-standing': '你已在参选该公职，无需重复报名。',
@@ -716,7 +716,7 @@ function humanizeReason(reason: string): string {
     'public-payment-source-not-found': '找不到对应的公共财政账户。',
     'public-payment-recipient-not-available': '收款对象当前不可接收拨款（不存在或已破产）。',
     'resident is away on outwork and cannot act in town until returning':
-      '你当前正在外出务工（或往返途中），不在镇上，暂不能执行镇内操作；可 wait 等待抵达/期满，或在到达外地后调用 live({act:"outwork_return"}) 提前回镇。',
+      '你当前正在外出务工（或往返途中），不在镇上，暂不能执行镇内操作；可 wait 等待抵达/期满，或在到达外地后调用 outwork_trip(action="return") 提前回镇。',
     'can only start early return while working at the outside destination':
       '只有到达外地并处于打工阶段（working）时才能发起提前回镇；在去程或返程途中请 wait 等待抵达。',
     'already away on outwork': '你当前已在外出务工记录中，无需重复出发。',

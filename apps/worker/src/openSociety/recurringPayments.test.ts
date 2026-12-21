@@ -18,7 +18,6 @@ import {
 import { courtFactsFor } from './agreements/agreementViews';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { createTownManifest, townV2LifeFeatures } from './runProfile';
-import { digest } from './journal';
 import { OpenSocietyRuntime } from './runtime';
 
 const DAY_MS = 86_400_000;

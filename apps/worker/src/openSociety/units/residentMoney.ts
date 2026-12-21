@@ -76,7 +76,7 @@ const MONEY_ARGUMENTS_BY_TOOL: Readonly<Record<string, readonly string[]>> = {
   'habits.set': ['value'],
 };
 /** Tools that read 元 themselves (`human-units-v1`) or carry money in their own payload. */
-const OWN_UNITS = /^(agreements\.|obligations\.|cases\.|affordances\.|feature\.invoke$)/u;
+const OWN_UNITS = /^(agreements\.|obligations\.|cases\.|feature\.invoke$)/u;
 /** The money fields of the `feature.invoke` operation payloads (as their catalogs declare them). */
 const FEATURE_PAYLOAD_MONEY = new Set([
   'admittedAmount',

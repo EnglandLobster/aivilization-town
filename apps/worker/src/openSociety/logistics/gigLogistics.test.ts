@@ -9,7 +9,6 @@
  *   3. `query(market)` / `query(business)` expose `freightSupply` / `freightSupplyNote` for `运输服务`.
  *   4. Frozen 16-tool JSON Schema SHA-256 and system prompt SHA-256 remain locked.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,8 +32,6 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 const freshTown = (count: 40 | 150 = 40) => {
   const root = mkdtempSync(join(tmpdir(), 'gig-logistics-'));
@@ -211,7 +208,7 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(gig).toBeDefined();
     expect(gig!.canAccept).toBe(true);
     expect(gig!.rewardYuan).toBe(bounty / 100);
-    expect(gig!.actionHint).toContain('online_deliver');
+    expect(gig!.actionHint).toContain('fulfill_order(action="deliver_gig"');
 
     // 5. Rider delivers parcel in one call, earns bounty, moves to buyerPlace, buyer receives goods.
     const riderEnergyBefore = runtime.state.world.agents[rider!]!.physiology.energy;

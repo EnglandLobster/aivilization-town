@@ -12,7 +12,6 @@ import {
 } from '@aivilization/sim-core';
 import {
   readInterTownTradeState,
-  receiveInterTownTradeEnvelope,
   receiveInterTownV2Envelope,
   type EnvelopeHandlerPort,
   type EnvelopeHandlerResult,
@@ -38,21 +37,12 @@ export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenS
       actorId: 'system',
       nextSequence: state.worldSequence + 1,
     };
-    if (sidecar.version === 'inter-town-trade-state-v2') {
-      if (definition === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
-      const result = receiveInterTownV2Envelope({
-        command,
-        projection: state.world,
-        envelope,
-        definition: definition as TownDefinition,
-      });
-      if (result.status === 'rejected') return { refused: result.reason };
-      return { worldEvents: [...result.events] };
-    }
-    const result = receiveInterTownTradeEnvelope({
+    if (definition === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
+    const result = receiveInterTownV2Envelope({
       command,
       projection: state.world,
       envelope,
+      definition: definition as TownDefinition,
     });
     if (result.status === 'rejected') return { refused: result.reason };
     return { worldEvents: [...result.events] };

@@ -14,6 +14,7 @@ import {
   selectReplaySamples,
   type ArchiveWakeSample,
 } from './replayBench';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -114,7 +115,10 @@ describe('replay bench sampling', () => {
 describe('archive replay and fork-at', () => {
   test('replay-bench replays a recorded wake on a fork and compares old vs current', async () => {
     const root = tempDir('replay-bench-archive-');
-    const manifest = createOpenSocietyManifest({ count: 1 });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 1,
+    });
     const actorId = manifest.residents[0]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);
     const turn = runtime.beginTurn(actorId);
@@ -169,7 +173,10 @@ describe('archive replay and fork-at', () => {
 
   test('replay-bench replays an old archived fold reply although new requests send no tool_choice none', async () => {
     const root = tempDir('replay-bench-old-fold-');
-    const manifest = createOpenSocietyManifest({ count: 1 });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 1,
+    });
     const actorId = manifest.residents[0]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);
     const turn = runtime.beginTurn(actorId);
@@ -238,7 +245,10 @@ describe('archive replay and fork-at', () => {
 
   test('replay-bench runs new code under resident-memory-v2 when asked', async () => {
     const root = tempDir('replay-bench-memory-v2-');
-    const manifest = createOpenSocietyManifest({ count: 1 });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 1,
+    });
     const actorId = manifest.residents[0]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);
     const turn = runtime.beginTurn(actorId);
@@ -276,7 +286,10 @@ describe('archive replay and fork-at', () => {
     const source = tempDir('fork-at-source-');
     const target = tempDir('fork-at-target-');
     rmSync(target, { recursive: true, force: true });
-    const manifest = createOpenSocietyManifest({ count: 1 });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 1,
+    });
     const actorId = manifest.residents[0]!.id;
     const runtime = new OpenSocietyRuntime(source, manifest);
     const turn = runtime.beginTurn(actorId);

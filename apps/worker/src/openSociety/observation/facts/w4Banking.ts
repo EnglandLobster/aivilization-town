@@ -9,7 +9,7 @@
  * shared money-flow reader. It observes only `W4_BANKING_EVENT_TYPES`.
  */
 import { W4_BANKING_EVENT_TYPES } from '@aivilization/world';
-import type { ObservationBankSheetV6 } from '@aivilization/observability';
+import type { ObservationBankSheet } from '@aivilization/observability';
 import type { W4FactInput, W4TranslateInput, W4TranslateResult } from './w4Types';
 
 const W4_BANKING_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
@@ -45,7 +45,7 @@ function fact(
     readonly period?: unknown;
     readonly status?: unknown;
     readonly flowSubject?: W4FactInput['flowSubject'];
-    readonly sheet?: ObservationBankSheetV6;
+    readonly sheet?: ObservationBankSheet;
   },
 ): W4FactInput {
   const out: Record<string, unknown> = { kind, change };
@@ -79,7 +79,7 @@ const int = (value: unknown): number | undefined =>
 function publishedSheet(
   sheet: Record<string, unknown>,
   payload: Record<string, unknown>,
-): ObservationBankSheetV6 {
+): ObservationBankSheet {
   const out: Record<string, number> = {};
   const put = (key: string, value: unknown) => {
     const n = int(value);

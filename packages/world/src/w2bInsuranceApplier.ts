@@ -7,15 +7,18 @@
  * cannot place is refused rather than silently skipped, so the money supply can never disagree
  * with the committed flow.
  */
-import { assertBopV3Flow, type BopV3Flow } from '@aivilization/economy';
+import type { InsuranceBopFlow } from './w2bEvents';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 
-type SignedFlow = { readonly flow: BopV3Flow; readonly sign: -1 | 1 };
+type SignedFlow = { readonly flow: InsuranceBopFlow; readonly sign: -1 | 1 };
 
-function readFlow(flow: BopV3Flow): BopV3Flow {
-  assertBopV3Flow(flow);
+function readFlow(flow: InsuranceBopFlow): InsuranceBopFlow {
+  if (flow.category !== 'insurance-premium' && flow.category !== 'insurance-claim')
+    throw new Error(`invalid-insurance-bop-flow:category:${String(flow.category)}`);
+  if (!Number.isFinite(flow.amount) || flow.amount < 0)
+    throw new Error('invalid-insurance-bop-flow:amount');
   return flow;
 }
 

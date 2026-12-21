@@ -18,6 +18,7 @@ import {
   MEMORY_EXAM_VERSION,
   runMemoryExam,
 } from './memoryExam';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -33,6 +34,7 @@ const tempDir = (prefix: string) => {
 function sourceTown(input: { readonly prefix: string; readonly enterpriseSellers: boolean }) {
   const root = tempDir(input.prefix);
   const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 2,
     seed: input.prefix,
     ...(input.enterpriseSellers ? { enterpriseSellers: true } : {}),
@@ -59,7 +61,8 @@ function enrichedGen2Town(prefix: string) {
     toolSet: 'gen2' as const,
   };
   const overridden = effectiveManifestWithOverrides(legacyBase, {
-    associativeRecall: { variant: 'facts' },
+    experienceGraph: true,
+    spontaneousRecall: { variant: 'facts' },
   });
   const definition = overridden.townDefinition!;
   const manifest = {

@@ -738,10 +738,12 @@ export function compareSpontaneousRecallOnArchive(options: {
     readFileSync(join(archiveRoot, 'manifest.json'), 'utf8'),
   ) as OpenSocietyManifest;
   const manifestOnFacts = effectiveManifestWithOverrides(storedManifest, {
-    associativeRecall: { variant: 'facts' },
+    experienceGraph: true,
+    spontaneousRecall: { variant: 'facts' },
   });
   const manifestOnThought = effectiveManifestWithOverrides(storedManifest, {
-    associativeRecall: { variant: 'thought' },
+    experienceGraph: true,
+    spontaneousRecall: { variant: 'thought' },
   });
   const dayLengthMs =
     storedManifest.rhythm?.dayLengthMs && storedManifest.rhythm.dayLengthMs > 0
@@ -769,7 +771,7 @@ export function compareSpontaneousRecallOnArchive(options: {
       storedManifest.seed,
       state.world,
       storedManifest.rhythm,
-      storedManifest.canonicalPolicyContinuation,
+      undefined,
       storedManifest.townDefinition,
     );
     const policies =

@@ -47,7 +47,6 @@ import {
   type AiNativeCallFn,
   type ExecuteAiNativeInput,
 } from './shared';
-import { enabledG2FeaturesOf } from '../../manifestFeatures';
 
 export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToolResult {
   const toRaw = str(input.args, 'to');
@@ -55,7 +54,7 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
     return aiErr(
       'missing-destination',
       '缺少目的地参数 to。',
-      '先调用 query({topic:"places"}) 查看地点，再调用 go({to:"<地点ID或居民ID>"})。',
+      '先调用 query_table(topic="places") 查看地点，再调用 go_to(destination="<地点ID或居民ID>")。',
     );
   }
   let targetPlaceId: string | undefined;
@@ -82,7 +81,7 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
           return aiErr(
             'person-location-unknown',
             `居民「${personMatch.name}」当前位置未知。`,
-            '调用 query({topic:"people"}) 确认对方所在位置。',
+            '调用 query_table(topic="people") 确认对方所在位置。',
           );
         }
       } else if (personMatch.err.error === 'ambiguous-resident') {
@@ -91,7 +90,7 @@ export function execGo(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiToo
         return aiErr(
           'destination-not-found',
           `找不到名为「${toRaw}」的地点、企业或居民。`,
-          '调用 query({topic:"places"}) 或 query({topic:"people"}) 查看有效 ID。',
+          '调用 query_table(topic="places") 或 query_table(topic="people") 查看有效 ID。',
         );
       }
     }
@@ -216,7 +215,7 @@ function tryCustomVenueOrCardLive(
     return aiErr(
       'not-at-venue',
       `体验「${matched.serviceLabel}」需要到店：该场地在 ${placeNameOf(input.state, venuePlaceId)}（你当前在 ${placeNameOf(input.state, myPlaceId ?? undefined)}）。`,
-      `请先调用 go({to:"${venuePlaceId}"}) 到店后再调用 live({act:"${mode}", target:"${matched.venueId}"})。`,
+      `请先调用 go_to(destination="${venuePlaceId}") 到店后再调用 work_shift(action="${mode}", recipe_id="${matched.venueId}")。`,
     );
   }
   const stayMinutes =
@@ -346,11 +345,12 @@ function executeConsume(
           return wrapResult('live', eatRes, `在家用 ${target} ×${qty} 简易做饭进食`);
         }
       } else {
-        const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+        const goHint =
+          homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
         return aiErr(
           'raw-ingredient-cook-at-home',
           `「${target}」是可烹饪食材而非即食日用品，不在家中无法直接烹饪使用。`,
-          `${goHint}，再用 live({act:"eat", target:"${target}", quantity:${qty}}) 简易做饭吃；或在附近餐馆买现成熟食。`,
+          `${goHint}，再用 eat_or_use(item="${target}", quantity=${qty}) 简易做饭吃；或在附近餐馆买现成熟食。`,
         );
       }
     }
@@ -359,7 +359,7 @@ function executeConsume(
     if (!res.ok && String(res.error ?? '').startsWith('insufficient ')) {
       return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
         nextHint:
-          '你随身库存没有「药品」；可先调用 query({topic:"market", target:"药品"}) 购买后再服用（live({act:"consume", target:"药品"}) 或 live({act:"eat", target:"药品"})），或前往镇卫生院（county-clinic）调用 live({act:"doctor"}) 就医。',
+          '你随身库存没有「药品」；可先调用 query_table(topic="market", filter_target="药品") 购买后再服用（eat_or_use(item="药品") 或 eat_or_use(item="药品")），或前往镇卫生院（county-clinic）调用 health_or_study(action="doctor") 就医。',
       });
     }
     if (res.ok) {
@@ -385,7 +385,7 @@ function executeConsume(
             : `（健康已达上限 ${round1(afterHealth)}）`;
       const stillIll = input.state.world.moodByAgent?.[input.actorId]?.illness !== undefined;
       const effectText = stillIll
-        ? `服用 药品 ×${qty}${healthDetail}。说明：自服非处方药品可补充健康并缓解不适，但不能替代医生诊疗根治当前「正在生病」状态；如需解除病症请前往镇卫生院（county-clinic）调用 live({act:"doctor"})。`
+        ? `服用 药品 ×${qty}${healthDetail}。说明：自服非处方药品可补充健康并缓解不适，但不能替代医生诊疗根治当前「正在生病」状态；如需解除病症请前往镇卫生院（county-clinic）调用 health_or_study(action="doctor")。`
         : `服用 药品 ×${qty}${healthDetail}（当前未处于生病状态）。`;
       return wrapResult('live', res, effectText);
     }
@@ -400,11 +400,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
   const place = str(input.args, 'place');
   const note = str(input.args, 'note');
   if (act === undefined) {
-    return aiErr(
-      'missing-act',
-      '缺少 act 参数。',
-      '例如 live({act:"eat", target:"大米", quantity:1})。',
-    );
+    return aiErr('missing-act', '缺少 act 参数。', '例如 eat_or_use(item="大米", quantity=1)。');
   }
   const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
   const agent = input.state.world.agents[input.actorId];
@@ -433,8 +429,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           'no-food-available',
           '你随身库存没有可食用的食物。',
           hereFood.length > 0
-            ? `你当前所在地点有现货食物可买，请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
-            : '先调用 query({topic:"market"}) 查看附近食物并 trade({act:"buy", item:"大米", quantity:1}) 购买后再吃。',
+            ? `你当前所在地点有现货食物可买，请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
+            : '先调用 query_table(topic="market") 查看附近食物并 market_buy(item_or_offer_id="大米", quantity=1) 购买后再吃。',
           hereFood.length > 0 ? { candidates: hereFood } : undefined,
         );
       }
@@ -443,11 +439,12 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       }
       const eatQty = resolveEatOrConsumeQuantity(myInv[commodityName] ?? 0, quantity, true);
       if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
-        const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+        const goHint =
+          homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
         return aiErr(
           'raw-ingredient-cook-at-home',
           `「面粉」是生食材，需回家做饭后才能食用。`,
-          `${goHint}，再调用 live({act:"eat", target:"面粉", quantity:${eatQty}}) 简易做饭吃，或在附近餐馆买现成熟食。`,
+          `${goHint}，再调用 eat_or_use(item="面粉", quantity=${eatQty}) 简易做饭吃，或在附近餐馆买现成熟食。`,
         );
       }
       const res = call('world.eat', { commodityName, quantity: eatQty });
@@ -480,27 +477,28 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           const carryIng = pickHomeCookingIngredient(input, target);
           const readyToEat =
             carryIng !== undefined && !RAW_COOKING_STAPLES.has(carryIng) ? carryIng : undefined;
-          const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
+          const goHint =
+            homeId === undefined ? '先回住处' : `先调用 go_to(destination="${homeId}") 回家`;
           const hereFood = foodOffersHere(input);
           return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
             nextHint:
               readyToEat !== undefined
-                ? `「${target}」需在家烹饪；你随身有可直接食用的「${readyToEat}」，可调 live({act:"eat", target:"${readyToEat}"})，或${goHint}做饭。`
+                ? `「${target}」需在家烹饪；你随身有可直接食用的「${readyToEat}」，可调 eat_or_use(item="${readyToEat}")，或${goHint}做饭。`
                 : carryIng !== undefined
-                  ? `「${target}」是成品菜名，你随身有生食材「${carryIng}」；生食材需回家做饭吃（${goHint}，再调 live({act:"eat", target:"${carryIng}"})），或在附近餐馆买现成熟食。`
-                  : `你随身库存没有「${target}」；${hereFood.length > 0 ? `可先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。` : '请先调用 query({topic:"market"}) 买食物后再吃。'}`,
+                  ? `「${target}」是成品菜名，你随身有生食材「${carryIng}」；生食材需回家做饭吃（${goHint}，再调 eat_or_use(item="${carryIng}")），或在附近餐馆买现成熟食。`
+                  : `你随身库存没有「${target}」；${hereFood.length > 0 ? `可先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。` : '请先调用 query_table(topic="market") 买食物后再吃。'}`,
             ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
           });
         }
         const hereFood = foodOffersHere(input);
         return enrichRefusal('live', res.error ?? 'insufficient', res.data, {
           nextHint: isPlace
-            ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 trade({act:"buy", item:"<商品名>", quantity:1}) 买到手再调用 live({act:"eat", target:"<商品名>"})。`
+            ? `「${commodityName}」是地点/店铺名称，不是食物；若在店里吃饭请先 market_buy(item_or_offer_id="<商品名>", quantity=1) 买到手再调用 eat_or_use(item="<商品名>")。`
             : ownOffersForItem.length > 0
-              ? `你随身库存没有「${commodityName}」，但你自家店里有在售挂单（${ownOffersForItem[0]!.id}）；不能购买自己挂单，如需自用请先 trade({act:"withdraw", item:"${ownOffersForItem[0]!.id}"}) 撤下取用。`
+              ? `你随身库存没有「${commodityName}」，但你自家店里有在售挂单（${ownOffersForItem[0]!.id}）；不能购买自己挂单，如需自用请先 market_sell(action="withdraw", offer_id="${ownOffersForItem[0]!.id}") 撤下取用。`
               : hereFood.length > 0
-                ? `你随身库存没有「${commodityName}」；若在店里请先 trade({act:"buy", item:"${hereFood[0]!.id}", quantity:1}) 买到手再吃。`
-                : `你随身库存没有「${commodityName}」；请先调用 query({topic:"market"}) 买到手再调用 live({act:"eat", ...})。`,
+                ? `你随身库存没有「${commodityName}」；若在店里请先 market_buy(item_or_offer_id="${hereFood[0]!.id}", quantity=1) 买到手再吃。`
+                : `你随身库存没有「${commodityName}」；请先调用 query_table(topic="market") 买到手再调用 eat_or_use(...)。`,
           ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
         });
       }
@@ -518,7 +516,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'missing-commodity',
           '使用物品需要指定 target（商品名）。',
-          '例如 live({act:"consume", target:"日用品", quantity:1})。',
+          '例如 eat_or_use(item="日用品", quantity=1)。',
         );
       }
       return executeConsume(input, call, target, place, quantity, agent);
@@ -595,7 +593,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         id,
         name: placeNameOf(input.state, id),
         kind: 'place' as const,
-        detail: '教学场所，到店后调用 live({act:"study"}) 进修',
+        detail: '教学场所，到店后调用 health_or_study(action="study") 进修',
       }));
       const myLoc = agent?.locationId ?? undefined;
       const targetPlaceRef = target === undefined ? undefined : resolvePlace(input.state, target);
@@ -607,7 +605,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'not-at-study-location',
           `你当前在 ${placeNameOf(input.state, myLoc)}，需先前往 ${placeNameOf(input.state, targetPlaceRef.id)}（${targetPlaceRef.id}）才能上课进修。`,
-          `请先调用 go({to:"${targetPlaceRef.id}"}) 到达后再调用 live({act:"study"})。`,
+          `请先调用 go_to(destination="${targetPlaceRef.id}") 到达后再调用 health_or_study(action="study")。`,
           { candidates: studyCandidates },
         );
       }
@@ -638,8 +636,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             message: `当前所在地点（${placeNameOf(input.state, myLoc)}）不能直接进修${missingTargetNote}；请前往本镇教学场所：${placesDesc}。`,
             nextHint:
               firstId !== undefined
-                ? `请先调用 go({to:"${firstId}"}) 到达教学场所后再直接调用 live({act:"study"})（无需传不存在的学校名）。`
-                : '请先调用 query({topic:"places"}) 查看地点列表。',
+                ? `请先调用 go_to(destination="${firstId}") 到达教学场所后再直接调用 health_or_study(action="study")（无需传不存在的学校名）。`
+                : '请先调用 query_table(topic="places") 查看地点列表。',
             ...(studyCandidates.length > 0 ? { candidates: studyCandidates } : {}),
           },
         );
@@ -672,8 +670,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           const remainingHours = Math.round((progress.remainingWorkMs / 3_600_000) * 10) / 10;
           return aiErr(
             'outwork-already-working',
-            `你正在外地「${owRec.destinationName}」自动打工中，无需每天手动调用 live({act:"work"})。已结 ${owRec.settledDays}/${owRec.stayDays} 天（累计到手 ${centsToYuan(progress.settledNetCents)} 元）；本周期已继续干了 ${elapsedHours} 小时（按比例约可结算 ${centsToYuan(progress.unsettledNetCents)} 元），距期满自动返乡还剩约 ${remainingHours} 小时${etaText === undefined ? '' : `（预计 ${etaText}）`}。`,
-            '请用 wait 继续外地务工（工钱按日自动入账）；如需提前回镇（如投票、照料家人），调用 live({act:"outwork_return"}) 会按已干时间比例自动结算工钱并返程；如需保留工位临时回家可调 live({act:"outwork_leave"})。',
+            `你正在外地「${owRec.destinationName}」自动打工中，无需每天手动调用 work_shift(action="start")。已结 ${owRec.settledDays}/${owRec.stayDays} 天（累计到手 ${centsToYuan(progress.settledNetCents)} 元）；本周期已继续干了 ${elapsedHours} 小时（按比例约可结算 ${centsToYuan(progress.unsettledNetCents)} 元），距期满自动返乡还剩约 ${remainingHours} 小时${etaText === undefined ? '' : `（预计 ${etaText}）`}。`,
+            '请用 wait 继续外地务工（工钱按日自动入账）；如需提前回镇（如投票、照料家人），调用 outwork_trip(action="return") 会按已干时间比例自动结算工钱并返程；如需保留工位临时回家可调 outwork_trip(action="leave")。',
             {
               current: {
                 phase: owRec.phase,
@@ -756,7 +754,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
               const e = resolveEnterprise(input.state, target);
               return e.ok ? input.state.world.enterprises[e.id] : undefined;
             })());
-      // When an unattached resident tries `live({act:"work", target:"A19" | "A19.1"})` for a
+      // When an unattached resident tries `work_shift(action="start", recipe_id="A19" | "A19.1")` for a
       // private temporary deed agreement, guide them to the agreement confirmation path instead
       // of returning a misleading public-employment error.
       if (
@@ -783,10 +781,10 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           const isDebtor = matchedDeed.debtorId === input.actorId;
           return aiErr(
             'agreement-deed-not-formal-employment',
-            `「${matchedDeed.id}」是私人约定行为义务（「${matchedDeed.content.text}」），不属于正式受雇岗位或公岗，无需通过 live({act:"work"}) 打卡。`,
+            `「${matchedDeed.id}」是私人约定行为义务（「${matchedDeed.content.text}」），不属于正式受雇岗位或公岗，无需通过 work_shift(action="start") 打卡。`,
             isDebtor
-              ? `请按约定在现场完成事项后，用 say 通知对方（${matchedDeed.creditorId}）调用 respond({ref:"${matchedDeed.id}", answer:"confirm"}) 确认完工；约定报酬会在到期后自动结算（或由对方提前 pay）。`
-              : `若对方（${matchedDeed.debtorId}）已完成约定事项，请直接调用 respond({ref:"${matchedDeed.id}", answer:"confirm"}) 确认完工。`,
+              ? `请按约定在现场完成事项后，用 say 通知对方（${matchedDeed.creditorId}）调用 respond_agreement(ref_id="${matchedDeed.id}", answer="confirm") 确认完工；约定报酬会在到期后自动结算（或由对方提前 pay）。`
+              : `若对方（${matchedDeed.debtorId}）已完成约定事项，请直接调用 respond_agreement(ref_id="${matchedDeed.id}", answer="confirm") 确认完工。`,
           );
         }
       }
@@ -874,7 +872,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'missing-occupation',
           '当前无法自动确定你要从事的岗位，请先入职或指定岗位名称。',
-          '先调用 query({topic:"jobs"}) 查看在招岗位并 business({act:"apply_job", ...}) 申请入职，或传 target:"<岗位名>"。',
+          '先调用 query_table(topic="jobs") 查看在招岗位并 job_employment(action="apply", ...) 申请入职，或传 target:"<岗位名>"。',
         );
       }
       if (
@@ -894,7 +892,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           return aiErr(
             'not-at-public-workplace',
             `你的公岗「${myPublicJob}」需在单位现场值班：${placeList}（你当前在 ${placeNameOf(input.state, myLoc)}）。`,
-            `请先调用 go({to:"${firstPlaceId}"}) 到岗后再调用 live({act:"work"})。`,
+            `请先调用 go_to(destination="${firstPlaceId}") 到岗后再调用 work_shift(action="start")。`,
           );
         }
       }
@@ -931,7 +929,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             return aiErr(
               'insufficient-labor-effort-budget',
               `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以支撑请求的 ${requestedHours} 小时班次。`,
-              `请改传 quantity:${safeQty} 按剩余额度上工，或先调用 live({act:"sleep"}) 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
+              `请改传 quantity:${safeQty} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力（睡醒后工时额度随精力自动回升）。`,
               {
                 current: {
                   remainingHours,
@@ -945,7 +943,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             return aiErr(
               'insufficient-labor-effort-budget',
               `当前剩余可劳作额度不足 0.5 小时（精力 ${curEnergy}，健康 ${curHealth}），体力已接近警戒线，暂时无法继续上工。`,
-              '请先调用 live({act:"sleep"}) 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
+              '请先调用 sleep_or_rest(action="sleep") 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
               {
                 current: {
                   remainingHours: 0,
@@ -985,10 +983,10 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return enrichRefusal('live', workRes.error ?? 'owner-work-makes-a-recipe', workRes.data, {
           nextHint:
             candidates.length > 0
-              ? `请从下方合法配方中选择 recipeId 传入 live({act:"work", target:"<recipeId>"})。`
+              ? `请从下方合法配方中选择 recipeId 传入 work_shift(action="start", recipe_id="<recipeId>")。`
               : isNonPayrollOwner
-                ? '该企业属零售或服务类，店主本人无配方产线可开；请改用 business({act:"set_policy", ...}) 管理货架或通过服务约定接单（受雇店员仍可到店直接调用 live({act:"work"}) 值班计薪）。'
-                : '零售或服务类门店员工值班无需传配方 ID，请到门店后直接调用 live({act:"work"}) 正常上工计薪。',
+                ? '该企业属零售或服务类，店主本人无配方产线可开；请改用 set_shop_policy(...) 管理货架或通过服务约定接单（受雇店员仍可到店直接调用 work_shift(action="start") 值班计薪）。'
+                : '零售或服务类门店员工值班无需传配方 ID，请到门店后直接调用 work_shift(action="start") 正常上工计薪。',
           ...(candidates.length > 0 ? { candidates } : {}),
         });
       }
@@ -1003,13 +1001,13 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           const needHours = Math.ceil((needMin / 60) * 2) / 2;
           return enrichRefusal('live', errText, workRes.data, {
             message: `本次排班时长（${Math.round((shiftMin / 60) * 10) / 10} 小时 / ${shiftMin} 分钟）短于该产线完成 1 批产品所需时间：基准 ${baseMin} 分钟，按你当前熟练度 ${profPct}% 折算需 ${needMin} 分钟（约 ${Math.round((needMin / 60) * 10) / 10} 小时），未能开工。`,
-            nextHint: `请改传 quantity:${needHours}（或先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
+            nextHint: `请改传 quantity:${needHours}（或先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
           });
         }
         return enrichRefusal('live', errText, workRes.data, {
           message: `本次排班时长（${Math.round((laborSeconds / 3600) * 10) / 10} 小时）短于该产线完成 1 批产品所需时间，未能开工。`,
           nextHint:
-            '请先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
+            '请先调用 sleep_or_rest(action="sleep") 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
         });
       }
       if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
@@ -1031,8 +1029,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             : [];
         const hint =
           transferable.length > 0
-            ? `企业缺料（${missingRaw}），但你随身持有：${transferable.map((t) => `${t.commodity}×${t.qty}`).join('、')}。可先调用 pay({to:"enterprise:${defaultFirm!.enterpriseId}", commodity:"${transferable[0]!.commodity}", quantity:${transferable[0]!.qty}}) 补入店仓后再开工！`
-            : `企业缺少生产原料（${missingRaw || '未知'}），已拒绝启动 8 小时空转锁；请先调用 trade({act:"import", item:"<原料>", quantity:<N>, asEnterpriseId:"${enterpriseId ?? ''}"}) 或本地采购补货后再开工。`;
+            ? `企业缺料（${missingRaw}），但你随身持有：${transferable.map((t) => `${t.commodity}×${t.qty}`).join('、')}。可先调用 transfer_pay(to_account="enterprise:${defaultFirm!.enterpriseId}", commodity="${transferable[0]!.commodity}", quantity=${transferable[0]!.qty}) 补入店仓后再开工！`
+            : `企业缺少生产原料（${missingRaw || '未知'}），已拒绝启动 8 小时空转锁；请先调用 port_or_intertown_trade(action="import", commodity="<原料>", quantity=<N>, as_enterprise_id="${enterpriseId ?? ''}") 或本地采购补货后再开工。`;
         return enrichRefusal('live', workRes.error ?? 'firm-lacks-inputs', workRes.data, {
           nextHint: hint,
         });
@@ -1065,7 +1063,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             workRes.data,
             {
               message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到现场上工：${placeNameOf(input.state, fallbackPlaceId)}（${fallbackPlaceId}）${isFallback ? '（初创无独立铺面，默认店主住处出勤）' : ''}（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
-              nextHint: `请先调用 go({to:"${fallbackPlaceId}"}) 到店后再直接调用 live({act:"work"}) 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 business({act:"set_policy", firmId:"${enterpriseId}", place:"<铺面ID>", policy:{...}}) 绑定正式营业地点。` : ''}`,
+              nextHint: `请先调用 go_to(destination="${fallbackPlaceId}") 到店后再直接调用 work_shift(action="start") 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 set_shop_policy(firm_id="${enterpriseId}", place="<铺面ID>") 绑定正式营业地点。` : ''}`,
             },
           );
         }
@@ -1092,8 +1090,8 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             message: `当前剩余可劳作额度约 ${remainingHours} 小时（精力 ${curEnergy}，健康 ${curHealth}），不足以完成本次请求班次。`,
             nextHint:
               maxFeasibleSeconds >= 1800
-                ? `请改传 quantity:${Math.floor((maxFeasibleSeconds / 3600) * 2) / 2} 按剩余额度上工，或先调用 live({act:"sleep"}) 休息恢复精力。`
-                : '请先调用 live({act:"sleep"}) 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
+                ? `请改传 quantity:${Math.floor((maxFeasibleSeconds / 3600) * 2) / 2} 按剩余额度上工，或先调用 sleep_or_rest(action="sleep") 休息恢复精力。`
+                : '请先调用 sleep_or_rest(action="sleep") 休息恢复精力（若健康偏低请饮食或就医），恢复后再上工。',
           },
         );
       }
@@ -1104,7 +1102,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       );
     }
     case 'stop': {
-      // Bodily autonomy: `live({ act: "stop" })` must always be able to stop the resident's own
+      // Bodily autonomy: `work_shift(action="stop")` must always be able to stop the resident's own
       // active labor, sleep/rest, or study session even when it was not started by the latest
       // `BodyIntent` (e.g. factory ran out of inputs or body-layer sleep kicked in).
       const privLaborId = input.state.world.residentLabor?.process.activeByActor[input.actorId];
@@ -1210,7 +1208,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'not-on-outwork',
           '你当前不在外出务工中，无需申请探亲。',
-          '如需外出打工，先调用 query({topic:"jobs"}) 查看 outworkJobs 再调用 live({act:"outwork_depart", target:"<目的地ID>"})。',
+          '如需外出打工，先调用 query_table(topic="jobs") 查看 outworkJobs 再调用 outwork_trip(action="depart", destination_id="<目的地ID>")。',
         );
       }
       if (rec.phase !== 'working') {
@@ -1230,7 +1228,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
                 ? `你正在回外地「${rec.destinationName}」继续打工的路上，尚未到岗。`
                 : `你已经在回镇的路上了（外地「${rec.destinationName}」）。`,
           rec.phase === 'on-leave'
-            ? '可调用 live({act:"outwork_return"}) 回去继续打工，或 live({act:"outwork_stay"}) 留在镇上结束打工。'
+            ? '可调用 outwork_trip(action="return") 回去继续打工，或 wait_until(summary="继续在外打工") 留在镇上结束打工。'
             : `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
           {
             current: {
@@ -1251,7 +1249,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'not-on-outwork',
           '你当前不在外出务工中，已在镇上。',
-          '无需调用 outwork_return；可直接调用 query({topic:"places"}) 或 go/live 在镇内活动。',
+          '无需调用 outwork_return；可直接调用 query_table(topic="places") 或 go/live 在镇内活动。',
         );
       }
       if (rec.phase === 'on-leave') {
@@ -1272,7 +1270,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
                 ? `你已经在从外地「${rec.destinationName}」坐车回镇探亲的路上了，无需重复调用 outwork_return。`
                 : `你已经在从外地「${rec.destinationName}」坐车回镇的路上了，无需重复调用 outwork_return。`,
           rec.phase === 'departing' || rec.phase === 'returning-to-work'
-            ? `${etaText === undefined ? '' : `预计 ${etaText} 到达；`}请用 wait 等到到达后再决定是否调用 live({act:"outwork_return"})。`
+            ? `${etaText === undefined ? '' : `预计 ${etaText} 到达；`}请用 wait 等到到达后再决定是否调用 outwork_trip(action="return")。`
             : `${etaText === undefined ? '' : `预计 ${etaText} 回到镇口；`}请用 wait 等待抵达。`,
           {
             current: {
@@ -1311,7 +1309,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
             ? `你当前在外地「${rec.destinationName}」打工，不在镇上探亲期，无法直接 stay。`
             : `你正处于外地务工「${rec.phase}」行程途中（${rec.destinationName}），暂不能执行 stay。`,
           rec.phase === 'working'
-            ? '如需永久回镇请调 live({act:"outwork_return"})；如需临时回家保留工位请调 live({act:"outwork_leave"})。'
+            ? '如需永久回镇请调 outwork_trip(action="return")；如需临时回家保留工位请调 outwork_trip(action="leave")。'
             : `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
           {
             current: {
@@ -1334,7 +1332,7 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         return aiErr(
           'missing-residence',
           '迁入住所需要指定 target 或 place（住所地点 ID）。',
-          '先调用 query({topic:"places"}) 查看住宅地点 ID。',
+          '先调用 query_table(topic="places") 查看住宅地点 ID。',
         );
       }
       return wrapResult(
@@ -1397,7 +1395,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     return aiErr(
       'missing-action',
       '缺少 action 参数。',
-      '例如 habit({action:"set", kind:"eat", target:"大米", below:40})。',
+      '例如 manage_habit(action="set", kind="eat", target="大米", below_threshold=40)。',
     );
   }
 
@@ -1407,7 +1405,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       return aiErr(
         'missing-habit-kind',
         '设置习惯必须提供 kind（sleep/eat/commute-work/buy）。',
-        '例如 habit({action:"set", kind:"sleep", at:"22:30", until:"06:30"})。',
+        '例如 manage_habit(action="set", kind="sleep", at_time="22=30", until_time="06=30")。',
       );
     }
     const existing = routines.find(
@@ -1487,7 +1485,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'habit-missing-workplace',
             '设置通勤上班习惯需要先有在职岗位或指定工作地点。',
-            '先调用 query({topic:"jobs"}) 入职后，再调用 habit({action:"set", kind:"commute-work", at:"08:00", until:"16:00"})。',
+            '先调用 query_table(topic="jobs") 入职后，再调用 manage_habit(action="set", kind="commute-work", at_time="08=00", until_time="16=00")。',
           );
         }
         payload = {
@@ -1526,7 +1524,7 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           return aiErr(
             'habit-buy-needs-a-counter',
             `没有找到「${target ?? '商品'}」的在售柜台，无法建立自动补货习惯。`,
-            '先调用 query({topic:"market"}) 查看有柜台的商品后再试。',
+            '先调用 query_table(topic="market") 查看有柜台的商品后再试。',
           );
         }
         payload = {
@@ -1552,16 +1550,13 @@ export function execHabit(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
     }
 
     // `routines.set` / `habits.set` rejects existing `draft` routines with `routine-not-confirmed`.
-    // Route directly through `routines.confirm` with the supplied terms so `habit({action:"set"})`
+    // Route directly through `routines.confirm` with the supplied terms so `manage_habit(action="set")`
     // both updates and activates a founding draft routine in one call.
     if (existing?.status === 'draft') {
       const confirmed = call('routines.confirm', payload);
       return wrapResult('habit', confirmed, `确认并激活习惯 ${kind}`);
     }
-    const res = call(
-      enabledG2FeaturesOf(input.manifest).includes('habit-v2') ? 'habits.set' : 'routines.set',
-      payload,
-    );
+    const res = call('habits.set', payload);
     if (res.ok) {
       const saved = (
         res.data as { routine?: { id?: string; revision?: number; status?: string } } | undefined

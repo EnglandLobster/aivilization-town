@@ -9,7 +9,7 @@ import {
   publicOfficesPolicy,
   publicServicesGrant,
   publicTransitGrant,
-  TOWN_COURTS_CHECKED_VERSION,
+  TOWN_COURTS_VERSION,
   townCourtsPolicy,
 } from '@aivilization/governance';
 import {
@@ -185,9 +185,7 @@ export function assertTownConsistency(
   if (world.publicCourts) {
     // town-courts-v3 is the same court with its rulings bounded by the record; asked for by version.
     const version =
-      world.publicCourts.policy.version === TOWN_COURTS_CHECKED_VERSION
-        ? TOWN_COURTS_CHECKED_VERSION
-        : undefined;
+      world.publicCourts.policy.version === TOWN_COURTS_VERSION ? TOWN_COURTS_VERSION : undefined;
     const policy = townCourtsPolicy(scale.courts, version);
     if (!publicEqual(world.publicCourts.policy, policy))
       throw Error('unsupported-town-courts-policy');

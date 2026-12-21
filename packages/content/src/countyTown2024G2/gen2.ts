@@ -348,7 +348,6 @@ export const GEN2_CLAUSES: Gen2Terms = {
     townDebt: { version: 'town-debt-v1', installmentHours: 24, treasuryShareBps: 5_000 },
   },
   recurringPayments: { version: 'recurring-payments-v1' },
-  affordances: { version: 'affordance-menu-v1', maxItems: 7 },
   habits: {
     version: 'habit-v3',
     maxHabits: 12,

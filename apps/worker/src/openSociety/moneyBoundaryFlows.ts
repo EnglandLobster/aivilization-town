@@ -203,7 +203,7 @@ export function committedWorldEventFlows(input: {
   const commodity =
     event.type === 'TradeExecuted' || event.type === 'ExternalTradeExecuted'
       ? stringOf(payload, 'commodityName')
-      : event.type === 'PortTradeSettledV3'
+      : event.type === 'PortTradeSettled'
         ? stringOf(payload, 'commodity')
         : event.type === 'OnlineOrderPlaced' &&
             order !== null &&

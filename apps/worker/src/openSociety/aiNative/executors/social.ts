@@ -27,7 +27,7 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
     return aiErr(
       'missing-text',
       '发言内容 text 不能为空。',
-      '请提供 text 参数，例如 say({to:"here", text:"大家好"})。',
+      '请提供 text 参数，例如 speak_or_post(to_person="here", text="大家好")。',
     );
   }
 
@@ -231,7 +231,7 @@ export function execSay(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
       const colocated = meLoc !== undefined && meLoc !== null && meLoc === themLoc;
       const hint = canMsgNow
         ? `已向 ${targetName} 递出你的联系方式，双方现在可以互发远端私信。`
-        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 say({kind:"talk", to:"${targetId}", text:"..."}) 当面交谈` : '如需远端私信请等对方回递，或 go 到对方身边当面交谈'}）。`;
+        : `已向 ${targetName} 递出你的联系方式（对方现在可以私信你；在对方回递之前，${colocated ? `你俩同处一地，可直接用 speak_or_post(kind="talk", to_person="${targetId}", text="...") 当面交谈` : '如需远端私信请等对方回递，或 go 到对方身边当面交谈'}）。`;
       return wrapResult('say', res, hint);
     }
     default:
@@ -254,7 +254,7 @@ export function execPropose(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
     return aiErr(
       'missing-propose-args',
       '发起约定需要 to 与 text。',
-      '例如 propose({to:"<居民ID>", template:"loan", text:"借 500 元", values:{amount:500, due:"30 天后"}})。',
+      '例如 propose_agreement(to_person="<居民ID>", template="loan", text="借 500 元", values={amount:500, due:"30 天后"})。',
     );
   }
   const to = resolveResident(input.state, toRaw, { manifest: input.manifest });
@@ -378,7 +378,7 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
     return aiErr(
       'missing-respond-args',
       '回应约定需要 ref 与 answer。',
-      '先调用 query({topic:"agreements", scope:"open"}) 查看编号。',
+      '先调用 query_table(topic="agreements", scope="open") 查看编号。',
     );
   }
   const commerceOrder = input.state.world.residentCommerce?.orders[ref];
@@ -486,7 +486,7 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
             return aiErr(
               'agreement-dispute-uses-case',
               `「${ref}」是私人约定行为义务（「${ob.content.text}」），争议请走法院立案而非 service-order 争议通道。`,
-              `请调用 gov({act:"file_case", target:"${counterparty}", ref:"${ref}", text:"<争议事实与诉求>"}) 立案处理。`,
+              `请调用 court_case(action="file_case", target_id="${counterparty}", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
             );
           }
           const siblingMoney = Object.values(input.state.agreements?.obligations ?? {}).find(
@@ -498,15 +498,15 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
           );
           const payNote =
             siblingMoney !== undefined
-              ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond({ref:"${siblingMoney.id}", answer:"pay"}) 支付）。`
+              ? `对应报酬义务 ${siblingMoney.id} 到期后将按约定结算（或由对方提前调用 respond_agreement(ref_id="${siblingMoney.id}", answer="pay") 支付）。`
               : '';
           return aiErr(
             'agreement-deed-requires-creditor-confirm',
             `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是 service-order 订单或正式雇佣，不能调用 service.${answer}。`,
             isDebtor
-              ? `你作为承诺人完成约定事项后，请用 say 通知对方（${ob.creditorId}）调用 respond({ref:"${ref}", answer:"confirm"}) 确认完工。${payNote}`
+              ? `你作为承诺人完成约定事项后，请用 say 通知对方（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
               : isCreditor
-                ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond({ref:"${ref}", answer:"confirm"}) 确认完工。${payNote}`
+                ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
                 : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
           );
         }
@@ -515,15 +515,15 @@ export function execRespond(input: ExecuteAiNativeInput, call: AiNativeCallFn): 
           return aiErr(
             'agreement-dispute-uses-case',
             `「${ref}」是私人约定债务义务，争议请走法院立案而非 service-order 争议通道。`,
-            `请调用 gov({act:"file_case", target:"${counterparty}", ref:"${ref}", text:"<争议事实与诉求>"}) 立案处理。`,
+            `请调用 court_case(action="file_case", target_id="${counterparty}", target_id="${ref}", text="<争议事实与诉求>") 立案处理。`,
           );
         }
         return aiErr(
           'agreement-obligation-uses-pay-or-confirm',
           `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是 service-order 订单。`,
           isDebtor
-            ? `请调用 respond({ref:"${ref}", answer:"pay"}) 主动履约支付。`
-            : `请等待到期自动结算，或用 say 提醒对方（${ob.debtorId}）调用 respond({ref:"${ref}", answer:"pay"})；若逾期未付可调用 gov({act:"file_case", ...})。`,
+            ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
+            : `请等待到期自动结算，或用 say 提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file_case", ...)。`,
         );
       }
       const ag = input.state.agreements?.agreements[ref];

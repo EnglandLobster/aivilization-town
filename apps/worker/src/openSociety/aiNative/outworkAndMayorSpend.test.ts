@@ -7,14 +7,14 @@
  *      - stale expired `activityTimeByAgent` suppressed in `world.outwork` responses while away
  *      - `residentStanding` hides town `place` while away and exposes `outwork` snapshot (absent when in town)
  *      - `statusHeader` renders clear `外出务工` line with ETA and valid next action
- *      - `query({topic:"jobs"})` exposes `myOutwork` while away
+ *      - `query_table(topic="jobs")` exposes `myOutwork` while away
  *   2. Sitting mayor `gov.public_spend` routed through `publicGovernance` `pay` when `w3.publicDebt` is absent:
  *      - missing `target` returns `recipient-required` (never `feature-not-enabled`) with treasury & cap facts
  *      - valid recipient moves exact cents from treasury to resident with `moneySupplyDelta === 0`
  *      - non-mayor refused (`public-office-holder-required`)
  *      - self-payment refused (`public-office-self-payment`)
  *      - exceeding daily pay limit refused (`public-office-daily-pay-limit`)
- *      - `query({topic:"gov"})` exposes `treasuryBalanceYuan`, `publicSpend`, and `relief`
+ *      - `query_table(topic="gov")` exposes `treasuryBalanceYuan`, `publicSpend`, and `relief`
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -376,7 +376,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
       expect(dueResidents(runtime.state, manifest.policy)).toContain(worker);
     }
 
-    // 3. Calling live({act:"work"}) while working returns clear status with accrued/remaining progress.
+    // 3. Calling work_shift(action="start") while working returns clear status with accrued/remaining progress.
     runtime.beginTurn(worker);
     const workAttempt = runtime.invoke(worker, {
       name: 'ai.live',
@@ -390,7 +390,7 @@ describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.
     expect(workErr.message).toContain('自动打工');
     expect(workErr.message).toContain('1/10 天');
     expect(workErr.message).toContain('12 小时');
-    expect(workErr.next).toContain('outwork_return');
+    expect(workErr.next).toContain('outwork_trip(action="return")');
 
     const header = statusHeader({
       toolSet: 'ai-native',

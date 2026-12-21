@@ -10,7 +10,6 @@ import {
   addPortDepthUsage,
   decidePortTrade,
   getSpotPrice,
-  isExternalTradePolicyV2,
   portDayOf,
   portDepthRemaining,
   portGoodOf,
@@ -18,8 +17,7 @@ import {
   quoteExternalTrade,
   roundCents,
   type ExternalTradePolicy,
-  type ExternalTradePolicyV2,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
 } from '@aivilization/economy';
 import { enterpriseInsider, isEnterpriseOperational } from '@aivilization/enterprise';
@@ -86,11 +84,11 @@ export type PlanMarketProcurementInput = {
   readonly maxUnitPriceByGood?: Readonly<Record<string, number>>;
   /** Total cash budget cap across all planned allocations (cents). */
   readonly maxTotalCents: number;
-  readonly portTerms?: OutsidePortV3Terms;
+  readonly portTerms?: OutsidePortTerms;
   readonly portSeed?: string;
   readonly portUsage?: PortDepthUsage;
   /** Optional legacy AMM external trade policy fallback when `portTerms` is absent. */
-  readonly externalTradePolicy?: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly externalTradePolicy?: ExternalTradePolicy;
   readonly at: number;
 };
 
@@ -136,8 +134,8 @@ function roundQuantity(value: number): number {
 function canPortTrade(
   projection: WorldProjection,
   commodity: string,
-  portTerms: OutsidePortV3Terms | undefined,
-  externalTradePolicy: ExternalTradePolicy | ExternalTradePolicyV2 | undefined,
+  portTerms: OutsidePortTerms | undefined,
+  externalTradePolicy: ExternalTradePolicy | undefined,
 ): boolean {
   if (portTerms !== undefined) return portGoodOf(portTerms, commodity) !== undefined;
   const policy = projection.townSafeguards?.policy.externalTrade ?? externalTradePolicy;
@@ -322,9 +320,10 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
         if (policy !== undefined && pool !== undefined) {
           const spotPrice = getSpotPrice(pool);
           const outside = projection.outsideTrader?.policy;
-          const anchors = isExternalTradePolicyV2(policy)
-            ? townExternalTradeAnchors(projection, commodity, at)
-            : {};
+          const anchors =
+            policy.referenceAnchor !== undefined
+              ? townExternalTradeAnchors(projection, commodity, at)
+              : {};
           const balanceBefore = extBalances[commodity] ?? 0;
           const quote = quoteExternalTrade({
             direction: 'import',

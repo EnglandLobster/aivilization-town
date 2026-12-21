@@ -641,7 +641,25 @@ export type ObservationInterruptFact = ObservationFactBase & {
 };
 
 export type ObservationW2bFact = ObservationFactBase & {
-  readonly kind: (typeof OBSERVATION_FACT_KINDS_V4)[number];
+  readonly kind:
+    | 'statistics'
+    | 'hazard'
+    | 'loss'
+    | 'insurance'
+    | 'attestation'
+    | 'condition-source'
+    | 'visibility'
+    | 'research-trial'
+    | 'invention'
+    | 'mastery'
+    | 'knowledge-transfer'
+    | 'natural-stock'
+    | 'metered-access'
+    | 'contact'
+    | 'introduction'
+    | 'place-notice'
+    | 'encounter'
+    | 'service-order';
   readonly subjectId?: string;
   readonly residentId?: string;
   readonly entityId?: string;
@@ -660,7 +678,29 @@ export type ObservationW2bFact = ObservationFactBase & {
 };
 
 export type ObservationW3Fact = ObservationFactBase & {
-  readonly kind: (typeof OBSERVATION_FACT_KINDS_V5)[number];
+  readonly kind:
+    | 'custody'
+    | 'judicial-auction'
+    | 'insolvency'
+    | 'claim-assignment'
+    | 'constitution'
+    | 'public-debt'
+    | 'ledger-entry'
+    | 'composite-invention'
+    | 'patent'
+    | 'franchise'
+    | 'development-permit'
+    | 'land-grant'
+    | 'property'
+    | 'mortgage'
+    | 'district'
+    | 'cross-district-transit'
+    | 'field-diffusion'
+    | 'private-carriage'
+    | 'migrant-labour'
+    | 'naturalization'
+    | 'subscription'
+    | 'bank-loan';
   readonly subjectId?: string;
   readonly residentId?: string;
   readonly entityId?: string;
@@ -689,7 +729,22 @@ export type ObservationBankSheet = {
 };
 
 export type ObservationW4Fact = ObservationFactBase & {
-  readonly kind: (typeof OBSERVATION_FACT_KINDS_V6)[number];
+  readonly kind:
+    | 'bank-account'
+    | 'bank-deposit-flow'
+    | 'bank-transfer'
+    | 'bank-credit'
+    | 'bank-sheet'
+    | 'bank-liquidity'
+    | 'deposit-insurance'
+    | 'bank-resolution'
+    | 'pledge-enforcement'
+    | 'tax'
+    | 'fiscal-revenue'
+    | 'public-service'
+    | 'schooling'
+    | 'branch'
+    | 'district-office';
   readonly subjectId?: string;
   readonly residentId?: string;
   readonly bankId?: string;
@@ -711,7 +766,14 @@ export type ObservationW4Fact = ObservationFactBase & {
 };
 
 export type ObservationInterTownFact = ObservationFactBase & {
-  readonly kind: (typeof OBSERVATION_FACT_KINDS_V7)[number];
+  readonly kind:
+    | 'federation'
+    | 'inter-town-offer'
+    | 'inter-town-contract'
+    | 'inter-town-shipment'
+    | 'inter-town-settlement'
+    | 'gazette'
+    | 'migration';
   readonly counterpartTown?: string;
   readonly residentId?: string;
   readonly contractId?: string;
@@ -1429,184 +1491,3 @@ export function isObservationFactStream(value: unknown): value is ObservationFac
     return false;
   }
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once apps/worker drops V2..V7)
-// -----------------------------------------------------------------------------
-export const OBSERVATION_FACTS_VERSION_V2 = 'observation-facts-v2' as const;
-export const OBSERVATION_FACTS_VERSION_V3 = 'observation-facts-v3' as const;
-export const OBSERVATION_FACTS_VERSION_V4 = 'observation-facts-v4' as const;
-export const OBSERVATION_FACTS_VERSION_V5 = 'observation-facts-v5' as const;
-export const OBSERVATION_FACTS_VERSION_V6 = 'observation-facts-v6' as const;
-export const OBSERVATION_FACTS_VERSION_V7 = 'observation-facts-v7' as const;
-export type ObservationFactsVersionV2 = typeof OBSERVATION_FACTS_VERSION_V2;
-export type ObservationFactsVersionV3 = typeof OBSERVATION_FACTS_VERSION_V3;
-export type ObservationFactsVersionV4 = typeof OBSERVATION_FACTS_VERSION_V4;
-export type ObservationFactsVersionV5 = typeof OBSERVATION_FACTS_VERSION_V5;
-export type ObservationFactsVersionV6 = typeof OBSERVATION_FACTS_VERSION_V6;
-export type ObservationFactsVersionV7 = typeof OBSERVATION_FACTS_VERSION_V7;
-
-export const OBSERVATION_FACT_KINDS_V2 = [
-  'process-output',
-  'spoilage',
-  'standing-order',
-  'lease',
-  'pledge',
-  'default-transfer',
-  'port-trade-v3',
-  'transfer-posting',
-  'report-period',
-] as const;
-export const OBSERVATION_FACT_KINDS_V3 = [
-  'attribute-batch',
-  'attribute-reveal',
-  'built-stock',
-  'life-course',
-  'charter',
-  'directive',
-  'partnership',
-  'guarantee',
-  'presence-service',
-  'visitor',
-  'network',
-  'waste',
-  'environment-field',
-  'subsidy',
-  'low-cash-reminder',
-  'interrupt',
-  'skill-tier',
-  'household-durable',
-  'transfer-schedule',
-] as const;
-export const OBSERVATION_FACT_KINDS_V4 = [
-  'statistics-publication',
-  'hazard',
-  'loss',
-  'insurance',
-  'attestation',
-  'condition-source',
-  'visibility',
-  'research-trial',
-  'invention',
-  'mastery',
-  'knowledge-transfer',
-  'natural-stock',
-  'metered-access',
-  'contact',
-  'introduction',
-  'place-notice',
-  'encounter',
-  'service-order',
-] as const;
-export const OBSERVATION_FACT_KINDS_V5 = [
-  'custody',
-  'judicial-auction',
-  'insolvency',
-  'claim-assignment',
-  'constitution',
-  'public-debt',
-  'ledger-entry',
-  'composite-invention',
-  'patent',
-  'franchise',
-  'development-permit',
-  'land-grant',
-  'property',
-  'mortgage',
-  'district',
-  'cross-district-transit',
-  'field-diffusion',
-  'private-carriage',
-  'migrant-labour',
-  'naturalization',
-  'subscription',
-  'bank-loan',
-] as const;
-export const OBSERVATION_FACT_KINDS_V6 = [
-  'bank-account',
-  'bank-deposit-flow',
-  'bank-transfer',
-  'bank-credit',
-  'bank-sheet',
-  'bank-liquidity',
-  'deposit-insurance',
-  'bank-resolution',
-  'pledge-enforcement',
-  'tax',
-  'fiscal-revenue',
-  'public-service',
-  'schooling',
-  'branch',
-  'district-office',
-] as const;
-export const OBSERVATION_FACT_KINDS_V7 = [
-  'federation',
-  'inter-town-offer',
-  'inter-town-contract',
-  'inter-town-shipment',
-  'inter-town-settlement',
-  'gazette',
-  'migration',
-] as const;
-export const OBSERVATION_FINANCIAL_FLOW_SUBJECTS_V6 = OBSERVATION_FINANCIAL_FLOW_SUBJECTS;
-export type ObservationFinancialFlowSubjectV6 = ObservationFinancialFlowSubject;
-export type ObservationBankSheetV6 = ObservationBankSheet;
-export type ObservationFactKindV2 = (typeof OBSERVATION_FACT_KINDS_V2)[number];
-export type ObservationFactKindV3 = (typeof OBSERVATION_FACT_KINDS_V3)[number];
-export type ObservationFactKindV4 = (typeof OBSERVATION_FACT_KINDS_V4)[number];
-export type ObservationFactKindV5 = (typeof OBSERVATION_FACT_KINDS_V5)[number];
-export type ObservationFactKindV6 = (typeof OBSERVATION_FACT_KINDS_V6)[number];
-export type ObservationFactKindV7 = (typeof OBSERVATION_FACT_KINDS_V7)[number];
-
-export type ObservationFactV2 = ObservationFact;
-export type ObservationFactV3 = ObservationFact;
-export type ObservationFactV4 = ObservationFact;
-export type ObservationFactV5 = ObservationFact;
-export type ObservationFactV6 = ObservationFact;
-export type ObservationFactV7 = ObservationFact;
-
-type VersionedStreamBridge<V extends string> = Omit<ObservationFactStream, 'contract'> & {
-  readonly contract: V;
-};
-export type ObservationFactStreamV2 = VersionedStreamBridge<
-  ObservationFactsVersion | ObservationFactsVersionV2
->;
-export type ObservationFactStreamV3 = VersionedStreamBridge<ObservationFactsVersionV3>;
-export type ObservationFactStreamV4 = VersionedStreamBridge<ObservationFactsVersionV4>;
-export type ObservationFactStreamV5 = VersionedStreamBridge<ObservationFactsVersionV5>;
-export type ObservationFactStreamV6 = VersionedStreamBridge<ObservationFactsVersionV6>;
-export type ObservationFactStreamV7 = VersionedStreamBridge<ObservationFactsVersionV7>;
-
-function parseBridgeStream<V extends string>(
-  value: unknown,
-  allowed: readonly V[],
-): VersionedStreamBridge<V> {
-  const record = expectRecord(value, 'observation-facts');
-  const contract = expectString(record, 'contract', 'observation-facts', { nonEmpty: true });
-  if (!(allowed as readonly string[]).includes(contract))
-    throw new Error(`invalid-contract:observation-facts.contract:expected-${allowed.join('-or-')}`);
-  const parsed = parseObservationFactStream({ ...record, contract: OBSERVATION_FACTS_VERSION });
-  return { ...parsed, contract: contract as V };
-}
-
-export const parseObservationFactV2 = parseObservationFact;
-export const parseObservationFactStreamV2 = (value: unknown): ObservationFactStreamV2 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION, OBSERVATION_FACTS_VERSION_V2]);
-export const parseObservationFactStreamV3 = (value: unknown): ObservationFactStreamV3 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION_V3]);
-export const parseObservationFactStreamV4 = (value: unknown): ObservationFactStreamV4 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION_V4]);
-export const parseObservationFactStreamV5 = (value: unknown): ObservationFactStreamV5 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION_V5]);
-export const parseObservationFactStreamV6 = (value: unknown): ObservationFactStreamV6 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION_V6]);
-export const parseObservationFactStreamV7 = (value: unknown): ObservationFactStreamV7 =>
-  parseBridgeStream(value, [OBSERVATION_FACTS_VERSION_V7]);
-export const isObservationFactStreamV2 = (value: unknown): value is ObservationFactStreamV2 => {
-  try {
-    parseObservationFactStreamV2(value);
-    return true;
-  } catch {
-    return false;
-  }
-};

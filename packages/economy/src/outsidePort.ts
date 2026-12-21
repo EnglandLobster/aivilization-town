@@ -296,11 +296,3 @@ export function rollPortDayState(state: PortDayState, at: number): PortDayState 
   if (day < state.day) throw new Error('port-day-went-backwards');
   return day === state.day ? state : { day, usage: {} };
 }
-
-// -----------------------------------------------------------------------------
-// Compile-bridge aliases for Track D2 (remove once world/content drop V3 names)
-// -----------------------------------------------------------------------------
-export const OUTSIDE_PORT_V3_VERSION = OUTSIDE_PORT_VERSION;
-export type OutsidePortV3Version = OutsidePortVersion;
-export type OutsidePortV3Terms = OutsidePortTerms;
-export const assertOutsidePortV3Terms = assertOutsidePortTerms;

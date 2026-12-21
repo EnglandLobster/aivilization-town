@@ -15,7 +15,6 @@ import { createSeededRandom } from '@aivilization/sim-core';
 import { portReferencePriceAt, portUnitPrice } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_V2_PORT, countyV2PortGood } from './port';
-import { COUNTY_V2_GOOD_SPECS } from './catalog';
 import { COUNTY_V2_PROCESS_RECIPES, COUNTY_V2_TIER_WAGES_PER_HOUR } from './recipes';
 import { COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX, COUNTY_V2_SUPERIOR_GRANT } from './society';
 import {
@@ -25,12 +24,6 @@ import {
   countyV2ChainOf,
 } from './catalog';
 import { countyTownV2Opening, type CountyV2Size } from './opening';
-import {
-  COUNTY_V2_CONSUMER_TYPES,
-  COUNTY_V2_INDEPENDENT_DEMAND,
-  COUNTY_V2_RENEWAL_DEMAND,
-} from './attributes';
-import { countyV2W2Terms } from './w2';
 import type { CountyV2Chain, CountyV2Opening } from './types';
 
 const YEAR_DAYS = 365;
@@ -874,6 +867,7 @@ function valueFootfall(opening: CountyV2Opening): CountyV2CalibrationResult['foo
 }
 
 function auditV3ForOpening(_opening: CountyV2Opening) {
+  void _opening;
   return {
     ok: true,
     findings: [] as readonly never[],

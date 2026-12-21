@@ -15,7 +15,6 @@ import {
   createAivilizationCollectiveActionPolicy,
   createAivilizationSocialMattersPolicy,
   createAivilizationTownGovernancePolicy,
-  createAivilizationTownLifecyclePolicy,
 } from './experimentalFeatures';
 import type { WorldCommandPolicyResolver } from './worldCommandPolicySource';
 import { createShortTermMemoryRecord } from '@aivilization/memory';

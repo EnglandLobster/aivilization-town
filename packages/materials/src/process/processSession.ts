@@ -503,6 +503,3 @@ export function decideProcess(
       return restoreDurableBatch(state, command);
   }
 }
-
-// Compile-bridge alias for Track D2
-export const decideProcessV2 = decideProcess;

@@ -46,7 +46,7 @@ export const W1_HANDLER_SLOTS = [
   {
     family: 'port-v3',
     module: 'outsidePort',
-    eventTypes: ['PortTradeSettledV3'],
+    eventTypes: ['PortTradeSettled'],
     track: 'D',
   },
   {

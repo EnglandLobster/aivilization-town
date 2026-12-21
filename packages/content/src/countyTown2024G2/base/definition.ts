@@ -13,19 +13,11 @@ import type { SectorTaxSchedule } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
 import { COUNTY_V2_GOODS, COUNTY_V2_GOOD_SPECS } from './catalog';
-import {
-  COUNTY_RESIDENTIAL_UPGRADE_TERMS,
-  COUNTY_RESIDENTIAL_UPKEEP_COSTS,
-} from './housing';
+import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } from './housing';
 import { COUNTY_V2_CAPACITY_TERMS, COUNTY_V2_PREMISES_TERMS } from './premises';
 import { COUNTY_V2_LEGACY_RECIPES, COUNTY_V2_PROCESS_RECIPES } from './recipes';
 import { COUNTY_V2_PORT } from './port';
-import {
-  COUNTY_V2_OCCUPATIONS,
-  COUNTY_V2_SECTOR_TAX,
-  COUNTY_V2_SUPERIOR_GRANT,
-  COUNTY_V2_INDUSTRY_TAGS,
-} from './society';
+import { COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX, COUNTY_V2_SUPERIOR_GRANT } from './society';
 import { COUNTY_V2_SPATIAL } from './spatial';
 import { countyV2W2Terms } from './w2';
 import {
@@ -38,81 +30,6 @@ import {
 import type { CountyV2Opening } from './types';
 
 const source = 'county-town-2024-v2 (2024 central-China county slice, province-weighted)';
-
-const JOB_TAG: Readonly<Record<string, string>> = {
-  农民: 'agriculture',
-  磨坊工: 'food-processing',
-  面馆厨师: 'catering',
-  店主: 'retail',
-  砖瓦工: 'building-materials',
-  水泥工: 'building-materials',
-  修缮工: 'carpentry',
-  木工: 'carpentry',
-  豆腐工: 'food-processing',
-  屠宰工: 'food-processing',
-  榨油工: 'food-processing',
-  纺织工: 'textiles',
-  成衣工: 'textiles',
-  五金工: 'machinery',
-  家电维修工: 'repair',
-  司机: 'logistics',
-  理发师: 'personal-service',
-  旅馆服务员: 'services',
-  茶馆店员: 'services',
-  球馆管理员: 'services',
-  超市店员: 'retail',
-  教师: 'education',
-  医生: 'health',
-  护士: 'health',
-  公务员: 'public-service',
-  环卫工: 'public-service',
-  职教教师: 'education',
-  私营业主: 'retail',
-};
-
-const JOB_TIER: Readonly<Record<string, 'general' | 'skilled' | 'professional'>> = {
-  农民: 'general',
-  砖瓦工: 'general',
-  环卫工: 'general',
-  旅馆服务员: 'general',
-  茶馆店员: 'general',
-  球馆管理员: 'general',
-  超市店员: 'general',
-  磨坊工: 'skilled',
-  店主: 'skilled',
-  水泥工: 'skilled',
-  修缮工: 'skilled',
-  豆腐工: 'skilled',
-  榨油工: 'skilled',
-  木工: 'skilled',
-  纺织工: 'skilled',
-  成衣工: 'skilled',
-  五金工: 'skilled',
-  司机: 'skilled',
-  理发师: 'skilled',
-  护士: 'skilled',
-  面馆厨师: 'professional',
-  屠宰工: 'professional',
-  家电维修工: 'professional',
-  教师: 'professional',
-  医生: 'professional',
-  公务员: 'professional',
-  职教教师: 'professional',
-  私营业主: 'professional',
-};
-
-function skillFacts(opening: CountyV2Opening) {
-  return opening.residents
-    .filter((resident) => resident.job !== null)
-    .map((resident) => ({
-      version: 'skill-tiers-v1' as const,
-      residentId: resident.id,
-      industryTag: JOB_TAG[resident.job!] ?? 'public-service',
-      tier: JOB_TIER[resident.job!] ?? 'general',
-      origin: 'founding' as const,
-      earnedAt: 0,
-    }));
-}
 
 function v1SectorTax(): SectorTaxSchedule {
   return deepFreeze({

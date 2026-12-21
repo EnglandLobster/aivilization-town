@@ -351,7 +351,7 @@ export function applyTownStatsWorldEvent(
       }
       break;
     }
-    case 'PortTradeSettledV3': {
+    case 'PortTradeSettled': {
       const total = Math.round(event.payload.total);
       const qty = event.payload.quantity;
       if (event.payload.direction === 'export') {

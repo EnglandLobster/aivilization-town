@@ -7,8 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { OpenSocietyRuntime, createOpenSocietyManifest } from '@aivilization/worker';
 import { loadResidentCredentials, startResidentServer } from '../dist/index.js';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 const root = mkdtempSync(join(tmpdir(), 'society-kernel-cli-'));
-const runtime = new OpenSocietyRuntime(root, createOpenSocietyManifest({ count: 4 }));
+const runtime = new OpenSocietyRuntime(
+  root,
+  createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 4 }),
+);
 const [a, b, c, outsider] = runtime.manifest.residents.map((r) => r.id);
 const credentials = loadResidentCredentials(root, [a, b, c, outsider]);
 const server = await startResidentServer(runtime, credentials);

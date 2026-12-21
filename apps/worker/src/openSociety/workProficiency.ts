@@ -1,28 +1,14 @@
 /**
  * work-proficiency-v1 (`gen2.proficiency`): practice in a trade raises what an hour of work makes
  * and the wage nobody agreed (owner decision 2026-12-13, by ROI: one proficiency scale, no tiers,
- * exams or apprenticeships). The world records practice as labor settles; this module founds the
- * opening hands' practice and words the facts for the menus.
+ * exams or apprenticeships). This module words the facts for the menus.
  */
-import { createEventEnvelope } from '@aivilization/sim-core';
-const practiceKeyV2 = (residentId: string, industryTag: string) =>
-  `${residentId}:${industryTag}`;
 import {
-  applyWorldEvent,
   practiceHoursOf,
   proficiencyStep,
-  type TownDefinition,
   type WorkProficiencyTerms,
   type WorldProjection,
 } from '@aivilization/world';
-
-/** The opening's owners and hands start with zero legacy tier practice (skill-tiers-v2 removed). */
-export function foundOpeningPractice(
-  world: WorldProjection,
-  _definition: TownDefinition,
-): WorldProjection {
-  return world;
-}
 
 /** A resident's practice in a trade and the step it puts them at. */
 export function proficiencyIn(

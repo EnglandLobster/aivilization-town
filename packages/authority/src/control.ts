@@ -33,10 +33,6 @@ export type ControlledResource = {
   readonly ownerId: string;
   readonly control?: ResourceControl | PrincipalControl;
 };
-export type LegacyControlledResource = {
-  readonly ownerId: string;
-  readonly control?: ResourceControl;
-};
 export type ControlCommand =
   | {
       readonly type: 'offer';
@@ -55,9 +51,6 @@ export const validController = (c: Controller) =>
   ['resident', 'collective'].includes(c.kind) && validControllerId(c.id);
 export const sameController = (a: ResourcePrincipal, b: ResourcePrincipal) =>
   a.kind === b.kind && a.id === b.id;
-// Compile-bridge overload for Track D2 (remove once worker/enterprise migrate to PrincipalControl)
-export function effectiveController(r: LegacyControlledResource): Controller;
-export function effectiveController(r: ControlledResource): ResourcePrincipal;
 export function effectiveController(r: ControlledResource): ResourcePrincipal {
   return r.control?.controller ?? { kind: 'resident', id: r.ownerId };
 }

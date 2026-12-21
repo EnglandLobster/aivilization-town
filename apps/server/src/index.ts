@@ -31,7 +31,3 @@ export * from './localRuntimeTownSourceRevision';
 export * from './canonicalRuntimeOwnership';
 
 export * from './societyObserveCli';
-
-export * from './canonicalSocietySource';
-
-export * from './canonicalSocietyCutover';

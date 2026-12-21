@@ -27,7 +27,7 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { charterProjectionOf } from './gApplier';
-import { commercialBankBondDelta, commercialBankReservesDelta } from './handlers/banking';
+import { commercialBankReservesDelta } from './handlers/banking';
 import { settleFiscalTaxClaims } from './w4MetroApplier';
 import {
   readW3InstitutionState,
@@ -36,8 +36,6 @@ import {
   type AuctionLot,
   type AuctionSoldFact,
   type ClaimAssignedFact,
-  type ConstitutionAmendedFact,
-  type ConstitutionRefusedFact,
   type CustodyMovedFact,
   type CustodyOpenedFact,
   type InsolvencyAcceptedFact,
@@ -47,10 +45,6 @@ import {
   type InsolvencyFiledFact,
   type InsolvencyPlanFact,
   type InsolvencyVotedFact,
-  type PublicDebtIssuedFact,
-  type PublicDebtPaymentFact,
-  type PublicDebtStatusFact,
-  type PublicDebtSubscribedFact,
   type W3InstitutionState,
 } from './w3InstitutionSidecar';
 import type { PublicSpendingRecordedPayload, LedgerEntryCommittedPayload } from './w3Events';

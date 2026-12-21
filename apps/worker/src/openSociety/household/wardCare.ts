@@ -496,7 +496,7 @@ function topUpFromTreasury(
     payload: { commodityName: food, quantity },
   });
   const trade = probe.find(
-    (event) => event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettledV3',
+    (event) => event.type === 'ExternalTradeExecuted' || event.type === 'PortTradeSettled',
   );
   if (trade === undefined) return false;
   const total =

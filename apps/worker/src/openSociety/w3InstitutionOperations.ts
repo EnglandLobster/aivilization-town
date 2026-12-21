@@ -20,18 +20,6 @@ import {
   ledgerStatement,
 } from './institutions/agreementOperations';
 import {
-  constitutionDecide,
-  constitutionPropose,
-  constitutionRead,
-  constitutionVote,
-  debtIssue,
-  debtPlaceOutside,
-  debtPropose,
-  debtRead,
-  debtSubscribe,
-  publicSpend,
-} from './institutions/governanceOperations';
-import {
   insolvencyAccept,
   insolvencyClaim,
   insolvencyDismiss,
@@ -82,16 +70,6 @@ const OPERATIONS: Readonly<
   'insolvency.read': insolvencyRead,
   'claim.assign': claimAssign,
   'claim.read': claimRead,
-  'constitution.propose': constitutionPropose,
-  'constitution.vote': constitutionVote,
-  'constitution.decide': constitutionDecide,
-  'constitution.read': constitutionRead,
-  'debt.propose': debtPropose,
-  'debt.issue': debtIssue,
-  'debt.subscribe': debtSubscribe,
-  'debt.place-outside': debtPlaceOutside,
-  'debt.read': debtRead,
-  'public.spend': publicSpend,
   'ledger.post': ledgerPost,
   'ledger.statement': ledgerStatement,
 };

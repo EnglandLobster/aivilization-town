@@ -61,7 +61,7 @@ function freshTown() {
   const root = mkdtempSync(join(tmpdir(), 'ainative-e2e-'));
   roots.push(root);
   const manifest = createTownManifest({ profile: 'county-g2', count: 150 });
-  const rt = new OpenSocietyRuntime(root, manifest, undefined, { toolSet: 'ai-native' });
+  const rt = new OpenSocietyRuntime(root, manifest);
   runtimes.push(rt);
   return rt;
 }

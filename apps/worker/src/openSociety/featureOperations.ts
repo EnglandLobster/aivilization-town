@@ -625,10 +625,12 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
 }
 
 function presenceReserve(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
 function presenceRelease(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 

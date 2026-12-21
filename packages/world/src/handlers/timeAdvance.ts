@@ -33,10 +33,10 @@ import {
 import type { AgentId, CommandEnvelope, LoanId } from '@aivilization/sim-core';
 import { isStateOwnedEnterprise, type EnterprisePolicy } from '@aivilization/enterprise';
 import {
-  applyCreditV2DomainEvent,
+  applyCreditEvent,
   assessLiquidAssets,
-  CREDIT_V2_RISK_POLICY,
-  decideLiquidateDeceasedCustomerV2,
+  CREDIT_RISK_POLICY,
+  decideLiquidateCustomer,
   isTimeWeightedBank,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
   decideLiquidateDeceasedCustomer,
@@ -2425,9 +2425,7 @@ function appendLifecycleSettlementEvents(input: {
       // credit-v2: the same liquidation, also writing off defaulted debt and closing an idle
       // zero-balance interest period (which nothing else would ever close for a departed agent).
       const liquidation = (
-        isTimeWeightedBank(bank)
-          ? decideLiquidateDeceasedCustomerV2
-          : decideLiquidateDeceasedCustomer
+        isTimeWeightedBank(bank) ? decideLiquidateCustomer : decideLiquidateDeceasedCustomer
       )({
         bank,
         agentId: agent.agentId,
@@ -2467,7 +2465,7 @@ function appendLifecycleSettlementEvents(input: {
               writtenOffAt: domainEvent.writtenOffAt,
               outstandingPrincipal: domainEvent.outstandingPrincipal,
               outstandingInterest: domainEvent.outstandingInterest,
-              riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
+              riskPolicyVersion: CREDIT_RISK_POLICY.version,
             }),
           );
           writtenOffLoanIds.push(domainEvent.loanId);
@@ -2485,11 +2483,11 @@ function appendLifecycleSettlementEvents(input: {
               bankPreviousBalance: bank.balance,
               bankNextBalance: bank.balance,
               policyVersion: input.handlerInput.credit?.policyVersion ?? 'credit-v1',
-              riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
+              riskPolicyVersion: CREDIT_RISK_POLICY.version,
             }),
           );
         }
-        bank = applyCreditV2DomainEvent(bank, domainEvent);
+        bank = applyCreditEvent(bank, domainEvent);
       }
     }
     // Open social matters die with either party: a later expiry or

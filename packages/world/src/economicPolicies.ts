@@ -1,7 +1,6 @@
 import type {
   ExternalMarketLiquidityPolicy,
   ExternalTradePolicy,
-  ExternalTradePolicyV2,
   GoodsCatalog,
   ProductionEfficiencyPolicy,
   ProductionRecipeOverride,
@@ -49,7 +48,7 @@ export type WorldEconomicPolicies = {
    * rejects both commands and keeps the world external-trade-free,
    * byte-for-byte.
    */
-  readonly externalTrade?: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly externalTrade?: ExternalTradePolicy;
   readonly publicBudget?: PublicBudgetPolicy;
   readonly enterprise?: EnterprisePolicy;
 };

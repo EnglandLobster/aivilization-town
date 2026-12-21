@@ -10,6 +10,7 @@ import {
   renderMilestoneBriefJson,
   renderMilestoneBriefMarkdown,
 } from './milestoneBrief';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -24,7 +25,11 @@ const tempDir = (prefix: string) => {
 
 function makeTown(prefix: string, seed: string, count = 3): { root: string; actorId: string } {
   const root = tempDir(prefix);
-  const manifest = createOpenSocietyManifest({ count, seed });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count,
+    seed,
+  });
   const actorId = manifest.residents[0]!.id;
   const runtime = new OpenSocietyRuntime(root, manifest);
   const at = runtime.state.world.clock.now;
@@ -223,7 +228,11 @@ describe('milestone-brief', () => {
 
   test('loan lists accepted private-loan agreements beside bank loans; leisure counts Gathering and participation events', () => {
     const root = tempDir('stats-events-');
-    const manifest = createOpenSocietyManifest({ count: 3, seed: 'stats-events' });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 3,
+      seed: 'stats-events',
+    });
     const actorId = manifest.residents[0]!.id;
     const guestId = manifest.residents[1]!.id;
     const runtime = new OpenSocietyRuntime(root, manifest);

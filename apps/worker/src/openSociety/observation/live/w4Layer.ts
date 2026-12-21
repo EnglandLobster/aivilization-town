@@ -11,7 +11,7 @@
  * is absent, and a town without W4 keys gets no `w4` at all (its document bytes do not change).
  */
 import type {
-  ObservationFactV6,
+  ObservationFact,
   ObservationW4Fact,
   SocietyW4BankRow,
   SocietyW4BrainCostPanel,
@@ -20,21 +20,12 @@ import type {
   SocietyW4MoneyPanel,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
-import { enabledW4FeaturesOf } from '../../manifestFeatures';
-
-const BANKING_KEYS = new Set([
-  'local-commercial-bank-v1',
-  'bank-liquidity-v1',
-  'deposit-insurance-v1',
-  'bank-resolution-v1',
-]);
-const FISCAL_KEYS = new Set(['tax-collection-v1', 'district-administration-v1']);
 
 /** World money (cents, `money-cents-v1`); the web shows it in yuan. */
 const cents = (value: number | undefined): number | null =>
   value === undefined ? null : Math.round(value);
 const round = (value: number, digits = 6) => Math.round(value * 10 ** digits) / 10 ** digits;
-const isW4 = (fact: ObservationFactV6): fact is ObservationW4Fact =>
+const isW4 = (fact: ObservationFact): fact is ObservationW4Fact =>
   typeof (fact as { kind?: unknown }).kind === 'string' &&
   [
     'bank-sheet',
@@ -47,7 +38,7 @@ const isW4 = (fact: ObservationFactV6): fact is ObservationW4Fact =>
 
 export function buildW4MoneyPanel(input: {
   readonly state: OpenSocietyState;
-  readonly facts: readonly ObservationFactV6[];
+  readonly facts: readonly ObservationFact[];
   readonly currency: string;
   /** The bank sector's balance (all vault accounts), from the composition payload. */
   readonly reserves: number;
@@ -106,7 +97,7 @@ export function buildW4MoneyPanel(input: {
 }
 
 export function buildW4FiscalPanel(input: {
-  readonly facts: readonly ObservationFactV6[];
+  readonly facts: readonly ObservationFact[];
   readonly currency: string;
 }): SocietyW4FiscalPanel {
   const months = new Map<string, Map<string, number>>();
@@ -164,14 +155,14 @@ export function buildW4FiscalPanel(input: {
 export function buildW4Layer(input: {
   readonly manifest: OpenSocietyManifest;
   readonly state: OpenSocietyState;
-  readonly facts: () => readonly ObservationFactV6[];
+  readonly facts: () => readonly ObservationFact[];
   readonly currency: string;
   readonly reserves: number;
   readonly brainCost?: SocietyW4BrainCostPanel;
 }): SocietyW4Layer | undefined {
-  const keys = new Set<string>(enabledW4FeaturesOf(input.manifest));
-  const money = [...BANKING_KEYS].some((key) => keys.has(key));
-  const fiscal = [...FISCAL_KEYS].some((key) => keys.has(key));
+  const w4 = input.manifest.townDefinition?.w4;
+  const money = w4?.banking !== undefined;
+  const fiscal = w4?.metro !== undefined;
   if (!money && !fiscal && input.brainCost === undefined) return undefined;
   const facts = money || fiscal ? input.facts() : [];
   return {

@@ -64,8 +64,8 @@ import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import { applyHouseholdEvents } from './household/householdRegistry';
-import { applyActivityEvent, emptyActivityState } from '@aivilization/society';
-import { emptyLedgerState, foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
+import { applyActivityEvent } from '@aivilization/society';
+import { foldLedgerWorldEvents, normalizeLedgerState } from './ledger/ledger';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -79,7 +79,6 @@ import type {
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
-import { enabledW1FeaturesOf } from './manifestFeatures';
 
 /**
  * Historical records imported with the manifest, per resident in manifest order: the first entries
@@ -151,7 +150,7 @@ export function normalizeOpenSocietyState(
     next = { ...next, interruptClock: initialInterruptClock(manifest) };
   // A W1 town's application ledgers are a fold of its journal; a snapshot from before they were
   // stored starts at the manifest's founding facts and the replay tail fills the rest.
-  if (enabledW1FeaturesOf(manifest).length > 0 && next.w1 === undefined)
+  if (manifest.townDefinition?.w1 !== undefined && next.w1 === undefined)
     next = { ...next, w1: initialW1State(manifest) };
   // Likewise a W2b town's information-side state starts at the manifest's opening book.
   if (next.w2b === undefined) {
@@ -301,7 +300,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
           balanceOfPayments: initialBalanceOfPayments(manifest, manifest.balanceOfPaymentsPolicy),
         }
       : {}),
-    ...(enabledW1FeaturesOf(manifest).length === 0 ? {} : { w1: initialW1State(manifest) }),
+    ...(manifest.townDefinition?.w1 === undefined ? {} : { w1: initialW1State(manifest) }),
     // W2b information side: seeded from the manifest only when a W2b information feature is on;
     // every other town keeps `w2b` absent and its bytes unchanged.
     ...(() => {

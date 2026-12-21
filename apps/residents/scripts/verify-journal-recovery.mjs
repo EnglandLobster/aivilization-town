@@ -5,10 +5,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 const root = resolve(process.argv[2] ?? '.local/open-residents/journal-recovery-acceptance');
 if (existsSync(join(root, 'manifest.json'))) throw Error('use-fresh-acceptance-directory');
 mkdirSync(root, { recursive: true, mode: 0o700 });
-const r = new OpenSocietyRuntime(root, createOpenSocietyManifest({ count: 2 }));
+const r = new OpenSocietyRuntime(
+  root,
+  createOpenSocietyManifest({ definition: SMALL_COUNTY_TEST_DEFINITION, count: 2 }),
+);
 const a = r.manifest.residents[0].id;
 r.beginTurn(a);
 const request = { name: 'world.deposit', arguments: { amount: 9 }, requestId: 'original-deposit' };

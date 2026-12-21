@@ -75,14 +75,4 @@ Choose a residence under available housing rules.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
-## housing build
-
-```text
-town housing build [flags]
-Request construction at a location, subject to resources and world policy.
---location-id <string> (required) maxLength=96 Location ID
---request-id <id> Optional idempotency key. Reuse only for an identical retry.
-Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
-```
-
 [能力索引](../capabilities.md) · [执行规则](../execution.md)

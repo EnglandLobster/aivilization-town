@@ -319,7 +319,7 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         else money(outflow, trader, 'imports', num(p.totalCurrency));
         return;
       }
-      case 'PortTradeSettledV3': {
+      case 'PortTradeSettled': {
         const trader = str(p.asEnterpriseId) ?? str(p.actorId);
         if (p.direction === 'export') money(inflow, trader, 'exports', num(p.total));
         else money(outflow, trader, 'imports', num(p.total));

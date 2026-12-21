@@ -16,9 +16,10 @@ import {
   routinesContext,
   selfConditionInterruptSource,
 } from './routines/routineSignals';
-import { ROUTINE_TOOLS, ROUTINE_TOOLS_V1 } from './routines/routineCatalog';
+import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { ROUTINE_CAPABILITY_DECLARATIONS_V1 } from './capabilityBoundaries';
 import { foundingRoutineDrafts } from './routines/routineSpec';
+import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
 
 /**
  * `resident-routines-v1` scripted evidence (no model, no body executor). The scheduler is driven
@@ -102,6 +103,7 @@ const intent = (now: number): BodyIntent => ({
 
 function town() {
   const manifest: OpenSocietyManifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count: 2,
     continuity: true,
     body: true,
@@ -873,13 +875,12 @@ test('a resident away from town fires no routine until returning', () => {
 test('the Wave 2 routine catalog slice and its declarations stay in step', () => {
   // Wave 2 (catalog v90) makes the reviewed slice live; the same tools and declarations remain
   // one-to-one.
-  expect(ROUTINE_TOOLS).toEqual(ROUTINE_TOOLS_V1);
-  expect(ROUTINE_TOOLS_V1).toHaveLength(7);
+  expect(ROUTINE_TOOLS).toHaveLength(7);
 
-  const names = ROUTINE_TOOLS_V1.map((definition) => definition.name).sort();
+  const names = ROUTINE_TOOLS.map((definition) => definition.name).sort();
   const declared = ROUTINE_CAPABILITY_DECLARATIONS_V1.flatMap((entry) => entry.names).sort();
   expect(declared).toEqual(names);
-  for (const definition of ROUTINE_TOOLS_V1) {
+  for (const definition of ROUTINE_TOOLS) {
     const boundary = ROUTINE_CAPABILITY_DECLARATIONS_V1.find((entry) =>
       entry.names.includes(definition.name),
     )!;

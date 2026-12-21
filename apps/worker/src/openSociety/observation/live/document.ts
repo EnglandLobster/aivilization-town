@@ -18,8 +18,6 @@ import type {
   SocietyRelationship,
   SocietyResidentCard,
   SocietyTimelineEntry,
-  ObservationFactV2,
-  ObservationFactV3,
   EnterprisePnlView,
   AtlasOnlineTrade,
 } from '@aivilization/observability';
@@ -28,23 +26,26 @@ import { residentActivityStage } from '../../body/activityStage';
 import {
   buildW1Layer,
   buildW2aLayer,
-  observationFactsV2OfCommits,
-  observationFactsV3OfCommits,
+  observationFactsOfCommits,
+  type ObservationFactsResult,
 } from '../facts';
 import type { W1EnterpriseSnapshot } from '../facts';
 import { officeHolders } from './atlasFacts';
 import { journeyOf } from './atlas';
 import type { ObservationHistory } from './history';
-import { fallbackBrainLayer, fallbackMoneyFlow } from './fallback';
 import {
   observerDayLengthMs,
   observerDefinition,
   observerManifestDigest,
   observerPolicyVersions,
 } from './source';
-import type { BrainCostProvider, BrainLayerProvider, MoneyFlowProvider } from './ports';
+import type {
+  BrainCostProvider,
+  BrainLayerProvider,
+  MoneyFlowProvider,
+  ObserverProviderContext,
+} from './ports';
 import { buildW4Layer } from './w4Layer';
-import { observationFactsV6OfCommits } from '../facts/translate';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
 import { townStatsLayerOf } from '../../gen2/townStats';
 import { observationMarketDay } from './marketDay';
@@ -423,50 +424,45 @@ type BuildDocumentOptions = {
   readonly frameIntervalMs?: number;
 };
 
-/** One history's translated W1 facts, cached per commit: a live poll must not replay twice. */
-const w1FactsCache = new WeakMap<ObservationHistory, Map<string, readonly ObservationFactV2[]>>();
+/** One history's single translated fact stream, cached per commit. */
+const factsCache = new WeakMap<ObservationHistory, Map<string, ObservationFactsResult>>();
 
-function w1FactsThrough(
+function factsThrough(
   history: ObservationHistory,
   commit: number,
   from: number,
-): readonly ObservationFactV2[] {
-  let cache = w1FactsCache.get(history);
+): ObservationFactsResult {
+  let cache = factsCache.get(history);
   if (cache === undefined) {
     cache = new Map();
-    w1FactsCache.set(history, cache);
+    factsCache.set(history, cache);
   }
   const key = `${commit}:${from}`;
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
-  const facts = observationFactsV2OfCommits(history.manifest, history.commitsThrough(commit), {
+  const translated = observationFactsOfCommits(history.manifest, history.commitsThrough(commit), {
     from,
-  }).stream.facts;
-  cache.set(key, facts);
-  return facts;
+  });
+  cache.set(key, translated);
+  return translated;
 }
 
-/** The v3 facts through a commit, cached per commit like the v2 cache (a live poll must not replay). */
-const w2aFactsCache = new WeakMap<ObservationHistory, Map<string, readonly ObservationFactV3[]>>();
-
-function w2aFactsThrough(
-  history: ObservationHistory,
-  commit: number,
-  from: number,
-): readonly ObservationFactV3[] {
-  let cache = w2aFactsCache.get(history);
-  if (cache === undefined) {
-    cache = new Map();
-    w2aFactsCache.set(history, cache);
-  }
-  const key = `${commit}:${from}`;
-  const cached = cache.get(key);
-  if (cached !== undefined) return cached;
-  const facts = observationFactsV3OfCommits(history.manifest, history.commitsThrough(commit), {
-    from,
-  }).stream.facts;
-  cache.set(key, facts);
-  return facts;
+/** Reported when no operations-metadata brain-layer provider is injected (`available: false`). */
+function unavailableBrainLayer(context: ObserverProviderContext): SocietyBrainLayer {
+  const residents = Object.keys(context.state.residents).length;
+  const residentDays =
+    residents === 0
+      ? 0
+      : (residents * (context.window.to - context.window.from)) / context.dayLengthMs;
+  return {
+    available: false,
+    window: context.window,
+    residentDays,
+    wakes: { total: 0, byReason: [], perResidentDay: null },
+    requests: { total: 0, perResidentDay: null, rejected: 0, rejectionReasons: [] },
+    byCategory: [{ category: 'resident', residentDays, wakes: 0, requests: 0 }],
+    extrapolated: false,
+  };
 }
 
 /** The complete `society-observation-v1` document for one commit. */
@@ -497,21 +493,20 @@ export function buildObservationDocument(
     dayLengthMs: observerDayLengthMs(history.manifest),
     openingMoneySupply: history.openingMoneySupply,
   };
-  const moneyFlow = (options.moneyFlowProvider ?? fallbackMoneyFlow)(context);
-  const brains = (options.brainLayerProvider ?? fallbackBrainLayer)(context);
+  const translated = factsThrough(history, commit, history.foundingTime);
+  const allFacts = translated.stream.facts;
+  const moneyFlow =
+    options.moneyFlowProvider !== undefined
+      ? options.moneyFlowProvider(context)
+      : translated.context.moneyFlow;
+  const brains = (options.brainLayerProvider ?? unavailableBrainLayer)(context);
   const definition = observerDefinition(history.manifest);
-  // The W1 layer reads the same committed records through the v2 ACL; a town that recorded no W1
-  // fact yields `undefined` and the document keeps its v1 shape byte-for-byte.
-  const w1Facts = w1FactsThrough(history, commit, history.foundingTime);
-  const w1 = buildW1Layer({ facts: w1Facts, window, enterprises: enterpriseSnapshots(state) });
+  const w1 = buildW1Layer({ facts: allFacts, window, enterprises: enterpriseSnapshots(state) });
   const pnlByEnterprise: Record<string, EnterprisePnlView> = {};
   for (const enterprise of w1?.enterprises ?? [])
     if (enterprise.pnl !== undefined) pnlByEnterprise[enterprise.enterpriseId] = enterprise.pnl;
-  // The W2a layer reads the v3 stream (which still carries every v1/v2 fact unchanged). A town with
-  // no W2a fact keeps the older document shape.
-  const w2aFacts = w2aFactsThrough(history, commit, history.foundingTime);
   const w2a = buildW2aLayer({
-    facts: w2aFacts,
+    facts: allFacts,
     window,
     dayLengthMs: context.dayLengthMs,
     places,
@@ -522,8 +517,6 @@ export function buildObservationDocument(
     brains,
     ...(Object.keys(pnlByEnterprise).length === 0 ? {} : { pnlByEnterprise }),
   });
-  // W4 (RFC W4 §5): money and fiscal panels for a town with those keys, the brain-cost panel from
-  // the operator ledger. A town with neither keeps the earlier document bytes (no `w4`).
   const w4 = buildW4Layer({
     manifest: history.manifest,
     state,
@@ -532,10 +525,7 @@ export function buildObservationDocument(
       projection: state.world,
       recordedAt: state.world.clock.now,
     }).composition.bank,
-    facts: () =>
-      observationFactsV6OfCommits(history.manifest, context.commits, {
-        from: history.foundingTime,
-      }).stream.facts,
+    facts: () => allFacts,
     ...(() => {
       const brainCost = options.brainCostProvider?.(context);
       return brainCost === undefined ? {} : { brainCost };
@@ -544,12 +534,7 @@ export function buildObservationDocument(
   return {
     version: {
       contract: 'society-observation-v1',
-      facts:
-        w2a === undefined
-          ? w1 === undefined
-            ? 'observation-facts-v1'
-            : 'observation-facts-v2'
-          : 'observation-facts-v3',
+      facts: translated.stream.contract,
       schema: 1,
     },
     meta: {
@@ -665,8 +650,10 @@ export function observationMoneyFlow(
   commit: number,
   provider?: MoneyFlowProvider,
 ): SocietyMoneyFlowMatrix {
+  if (provider === undefined)
+    return factsThrough(history, commit, history.foundingTime).context.moneyFlow;
   const state = history.stateAt(commit);
-  return (provider ?? fallbackMoneyFlow)({
+  return provider({
     manifest: history.manifest,
     state,
     commits: history.commitsThrough(commit),
@@ -683,7 +670,7 @@ export function observationBrains(
   provider?: BrainLayerProvider,
 ): SocietyBrainLayer {
   const state = history.stateAt(commit);
-  return (provider ?? fallbackBrainLayer)({
+  return (provider ?? unavailableBrainLayer)({
     manifest: history.manifest,
     state,
     commits: history.commitsThrough(commit),

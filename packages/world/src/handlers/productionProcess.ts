@@ -4,8 +4,8 @@
  * resulting facts in the existing `ResidentMaterialsCommitted` event, so replay uses the same
  * materials applier as every other material fact (AGENTS.md §2, §4).
  */
-import type { ProcessSkillTier, ProcessV2Command, ProcessV2Policy } from '@aivilization/materials';
-import { decideProcessV2 } from '@aivilization/materials';
+import type { ProcessSkillTier, ProcessCommand, ProcessPolicy } from '@aivilization/materials';
+import { decideProcess } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
@@ -19,7 +19,7 @@ export type ProcessLienPort = Pick<LienPort, 'activeLien' | 'mayMove'>;
 
 export type ProductionProcessHandlerInput = {
   readonly projection: WorldProjection;
-  readonly request: ProcessV2Command;
+  readonly request: ProcessCommand;
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
@@ -36,12 +36,12 @@ export type ProductionProcessHandlerResult =
   | { readonly accepted: false; readonly reason: string };
 
 /** The process-v2 opt-in, committed as a material fact beside `MaterialsEnabled`. */
-export function enableProductionProcessV2Event(input: {
+export function enableProductionProcessEvent(input: {
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
   readonly at: number;
-  readonly policy: ProcessV2Policy;
+  readonly policy: ProcessPolicy;
 }): WorldEvent {
   return createEventEnvelope({
     id: `${input.requestId}:process-v2-enabled`,
@@ -62,7 +62,7 @@ export function handleAgentStartProcessCommand(
 ): ProductionProcessHandlerResult {
   const state = input.projection.materials?.processV2;
   if (state === undefined) return { accepted: false, reason: 'process-v2-not-enabled' };
-  const decision = decideProcessV2(state, input.request, input.at, {
+  const decision = decideProcess(state, input.request, input.at, {
     inventoryOf: (actorId) => input.projection.agents[actorId]?.inventory ?? {},
     present: (actorId, stationId) => input.projection.agents[actorId]?.locationId === stationId,
     skillTier: (actorId, industryTag) => input.qualifications.tierFor(actorId, industryTag),

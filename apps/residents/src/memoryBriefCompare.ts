@@ -141,7 +141,7 @@ export function compareMemoryBriefs(options: MemoryBriefCompareOptions): MemoryB
       storedManifest.seed,
       state.world,
       storedManifest.rhythm,
-      storedManifest.canonicalPolicyContinuation,
+      undefined,
       storedManifest.townDefinition,
     );
     const policies =

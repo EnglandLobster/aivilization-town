@@ -214,7 +214,7 @@ function householdMemberIds(
 }
 
 /**
- * Pure read view of the actor's household community ledger for `query({ topic: "ledger" })`.
+ * Pure read view of the actor's household community ledger for `query_table( topic= "ledger" )`.
  */
 export function buildHouseholdLedgerView(input: {
   readonly state: OpenSocietyState;

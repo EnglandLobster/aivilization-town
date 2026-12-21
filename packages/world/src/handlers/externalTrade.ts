@@ -5,12 +5,10 @@ import {
   formatYuan,
   getInventoryQuantity,
   getSpotPrice,
-  isExternalTradePolicyV2,
   quoteExternalTrade,
   resolveInventoryRequest,
   type ExternalTradePolicy,
-  type ExternalTradePolicyV2,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
   type PortExportOverride,
 } from '@aivilization/economy';
@@ -48,7 +46,7 @@ import {
  * committed depth usage. Absent on old towns: they keep the AMM external trade byte-for-byte.
  */
 export type OutsidePortV3Execution = {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly usage: PortDepthUsage;
   /** Optional per-commodity export overrides from active Outside World Node 0 demand waves. */
@@ -58,7 +56,7 @@ export type OutsidePortV3Execution = {
 export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePortV3Execution;
@@ -76,7 +74,7 @@ export function handleAgentExportCommodityCommand(input: {
 export function handleAgentImportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentImportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
+  readonly policy: ExternalTradePolicy;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePortV3Execution;
@@ -184,7 +182,7 @@ function settleOutsidePortTrade(
 
 function settleExternalTrade(
   input: WorldCommandHandlerInput & {
-    readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
+    readonly policy: ExternalTradePolicy;
     readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
     readonly outsidePort?: OutsidePortV3Execution;
@@ -247,9 +245,14 @@ function settleExternalTrade(
   // external-trade-v2 (town safeguards, or a definition that names it): the base price is an
   // anchor a resident cannot move by trading, the same for the whole town at this instant.
   const policy = input.projection.townSafeguards?.policy.externalTrade ?? input.policy;
-  const anchors = isExternalTradePolicyV2(policy)
-    ? townExternalTradeAnchors(input.projection, payload.commodityName, input.projection.clock.now)
-    : {};
+  const anchors =
+    policy.referenceAnchor !== undefined
+      ? townExternalTradeAnchors(
+          input.projection,
+          payload.commodityName,
+          input.projection.clock.now,
+        )
+      : {};
 
   const available = getInventoryQuantity(
     enterprise?.inventory ?? agent.inventory,
@@ -345,7 +348,7 @@ function settleExternalTrade(
       balanceAfter,
       spotPrice,
       policyVersion: policy.policyVersion,
-      ...(isExternalTradePolicyV2(policy)
+      ...(policy.referenceAnchor !== undefined
         ? { referencePrice: quote.referencePrice, referenceAnchor: policy.referenceAnchor }
         : {}),
       ...(outside

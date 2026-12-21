@@ -12,7 +12,7 @@
  * them under the write-side type. A v1 reader never sees any of this: the translation runs only
  * when the caller asked for `observation-facts-v2`.
  */
-import type { ObservationFactV2, ObservationLeaseFact } from '@aivilization/observability';
+import type { ObservationFact, ObservationLeaseFact } from '@aivilization/observability';
 import type { OpenSocietyState } from '../../types';
 import { partyOf } from './parties';
 
@@ -20,7 +20,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 
 /** A fact without its derived identity/origin: `FactWriter.emit` adds those. */
 export type W1FactInput = DistributiveOmit<
-  ObservationFactV2,
+  ObservationFact,
   'factId' | 'simulationTime' | 'origin'
 > & {
   readonly origin?: { readonly eventIndex?: number; readonly eventType?: string };
@@ -57,7 +57,7 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'SkillTierPracticeRecorded',
   'SkillTierQualificationGranted',
   'SkillTierQualificationRevoked',
-  'PortTradeSettledV3',
+  'PortTradeSettled',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
   'SectorTaxCharged',
@@ -300,7 +300,7 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
       // Qualifications have no neutral observation fact family yet. They are understood (and
       // therefore not reported as an ACL gap).
       return empty(true);
-    case 'PortTradeSettledV3':
+    case 'PortTradeSettled':
       return portTrade(input);
     case 'DefinitionTransferPosted':
       return transferPosting(input);

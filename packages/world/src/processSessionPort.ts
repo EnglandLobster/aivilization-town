@@ -10,7 +10,7 @@
  * Every occupancy is rebuilt from the committed projection: a port created after a reopen sees
  * exactly the sessions and meals the journal holds, never a handler-local `Map`.
  */
-import type { ProcessV2State } from '@aivilization/materials';
+import type { ProcessState } from '@aivilization/materials';
 import type { WorldProjection } from './projection';
 import { activeFactorySessions, factoryStateOf } from './industryFactoryModel';
 import type { ProcessSessionPort, ProcessSessionRequest } from './ports';
@@ -19,7 +19,7 @@ const overlaps = (a: { from: number; to: number }, b: { from: number; to: number
   a.from < b.to && b.from < a.to;
 
 /** One request per occupied lane, so a multi-lane session is exclusive on every lane. */
-export function processSessionRequests(state: ProcessV2State): readonly ProcessSessionRequest[] {
+export function processSessionRequests(state: ProcessState): readonly ProcessSessionRequest[] {
   return Object.values(state.sessions)
     .filter((session) => session.status === 'active')
     .flatMap((session) =>
@@ -118,7 +118,7 @@ export function createProjectedProcessSessionPort(
 }
 
 /** The port a world handler gives another context for the current committed state. */
-export function processSessionPortForState(state: ProcessV2State): ProcessSessionPort {
+export function processSessionPortForState(state: ProcessState): ProcessSessionPort {
   return createProjectedProcessSessionPort(processSessionRequests(state));
 }
 

@@ -24,48 +24,7 @@ import { STANDING_TOOLS } from './standing/standingCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v105';
-/** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v106';
-/** The catalog version a town records when its founding definition enables `resident-memory-v2`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2 = 'open-capabilities-v107';
-/** The catalog version when `resident-intentions-v1` extends the memory tool surface. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS = 'open-capabilities-v108';
-/** The catalog version when `resident-temperament-v1` extends the memory tool surface. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT = 'open-capabilities-v109';
-/** The catalog version when both intentions and temperament extend the memory tool surface. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT =
-  'open-capabilities-v110';
-/** The catalog version when `resident-associative-recall` extends the recall surface. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL = 'open-capabilities-v111';
-/**
- * The catalog version when `resident-experience-graph` extends the recall surface (same extended
- * recall tool fields as the legacy switch; spontaneous recall does not change the tool table).
- */
-export const OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH = 'open-capabilities-v112';
-
-/** The catalog version a town records, from the founding switches that change its tools. */
-export function openCapabilityCatalogVersion(input: {
-  readonly residentMemoryV2?: boolean;
-  readonly residentIntentions?: boolean;
-  readonly residentTemperament?: boolean;
-  readonly residentAssociativeRecall?: boolean;
-  readonly residentExperienceGraph?: boolean;
-  readonly balanceOfPayments?: boolean;
-}): string {
-  if (input.residentAssociativeRecall === true)
-    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL;
-  if (input.residentExperienceGraph === true)
-    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
-  if (input.residentIntentions === true && input.residentTemperament === true)
-    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT;
-  if (input.residentIntentions === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS;
-  if (input.residentTemperament === true)
-    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT;
-  if (input.residentMemoryV2 === true) return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2;
-  if (input.balanceOfPayments === true) return OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
-  return OPEN_CAPABILITY_CATALOG_VERSION;
-}
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v112';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -636,12 +595,6 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'AgentChooseResidence',
     'Choose a residence under available housing rules.',
     { locationId: text('Residence location ID', 96) },
-  ),
-  world(
-    'build_housing',
-    'AgentBuildHousing',
-    'Request construction at a location, subject to resources and world policy.',
-    { locationId: text('Location ID', 96) },
   ),
   world(
     'apply_exam',

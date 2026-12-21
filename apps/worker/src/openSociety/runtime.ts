@@ -1,4 +1,3 @@
-import { enabledG2FeaturesOf, enabledW1FeaturesOf, enabledW2aFeaturesOf } from './manifestFeatures';
 import { assertTownConsistency } from './townConsistency';
 import {
   buildHouseholdMutualAidEvents,
@@ -23,7 +22,6 @@ import { executeBodyTool } from './body/bodyTools';
 import {
   enabledFeatureOperations,
   FEATURE_OPERATIONS,
-  featureCommandToolFor,
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
@@ -69,13 +67,8 @@ import {
 import { supportForWard } from './household/wardSupport';
 import { bodyEatForResident } from './body/bodySurvival';
 import { bodySleepForResident } from './body/bodySleep';
-import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
-import {
-  HABIT_TOOLS,
-  HABIT_TOOLS_BY_NAME,
-  HABIT_TOOLS_V3,
-  HABIT_TOOLS_V3_BY_NAME,
-} from './routines/routineCatalog';
+import { AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
+import { HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { demandCallExpiryEvents, nextDemandCallBoundary } from '@aivilization/world';
@@ -90,7 +83,7 @@ import { performAgreedAct } from './agreements/actPort';
 import type { SettlementPorts } from './agreements/settlement';
 import { dayLengthOf } from './agreements/agreementPolicy';
 import { routeGen2Request } from './gen2/gen2Routing';
-import { humanize, readableInputs, timeText, yuanText } from './units/humanUnits';
+import { humanize, readableInputs } from './units/humanUnits';
 import {
   residentFeaturePayload,
   residentMoneyArguments,
@@ -210,8 +203,8 @@ import {
   withOverlayDrafts,
   withPreciseBatchNarrowing,
 } from '@aivilization/world';
-import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
-import { productionProcessV2PolicyOf } from './productionProcess/policy';
+import { decideProcess, type ProcessCommand } from '@aivilization/materials';
+import { productionProcessPolicyOf } from './productionProcess/policy';
 import { createEventEnvelope, createSeededRandom, type CivEnvelope } from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
 import { executeLifeTool } from './lifeTools';
@@ -232,7 +225,6 @@ import {
   AI_NATIVE_TOOLS,
   executeAiNativeTool,
   isAiNativeCapability,
-  isAiNativeToolSetEnabled,
   type AiNativeHooks,
 } from './aiNative';
 import { canContributeEnterpriseInventory } from './aiNative/executors/shared';
@@ -246,13 +238,6 @@ import {
   OPEN_SOCIETY_TOOLS,
   OPEN_SOCIETY_TOOLS_BY_NAME,
   OPEN_CAPABILITY_CATALOG_VERSION,
-  OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_INTENTIONS_TEMPERAMENT,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_ASSOCIATIVE_RECALL,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH,
-  OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_TEMPERAMENT,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
@@ -397,82 +382,26 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
   );
 }
 
-export type AssociativeRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
 export type SpontaneousRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
 
-/** Replay/counterfactual overrides for the legacy switch and the phase-1 split switches. */
+/** Replay/counterfactual overrides for the phase-1 split memory switches. */
 export type MemoryArchitectureOverride = {
-  readonly associativeRecall?: AssociativeRecallOverride;
   /** `resident-experience-graph`: graph + extended active recall fields (default unchanged). */
   readonly experienceGraph?: boolean;
   /** `resident-spontaneous-recall`: L1/L2 natural-wake surfacing; requires the graph switch. */
   readonly spontaneousRecall?: SpontaneousRecallOverride;
 };
 
-function applyLegacyAssociativeOverride(
-  manifest: OpenSocietyManifest,
-  choice: AssociativeRecallOverride,
-): OpenSocietyManifest {
-  const on = choice !== false;
-  const variant = typeof choice === 'object' && choice !== null ? choice.variant : undefined;
-  const enabled = enabledG2FeaturesOf(manifest);
-  const alreadyOn = enabled.includes('resident-associative-recall');
-  const currentTerms = manifest.townDefinition?.gen2?.associativeRecall;
-  if (!on && !alreadyOn && currentTerms === undefined) return manifest;
-  if (on && manifest.townDefinition?.gen2 === undefined)
-    throw new Error('associative-override-needs-gen2-definition');
-  if (on && manifest.townDefinition?.gen2?.memory === undefined)
-    throw new Error('associative-override-needs-resident-memory-v2');
-  const townDefinition =
-    manifest.townDefinition === undefined
-      ? undefined
-      : (() => {
-          const gen2 = manifest.townDefinition.gen2;
-          if (gen2 === undefined) return manifest.townDefinition;
-          if (!on) {
-            const rest = { ...gen2 };
-            delete rest.associativeRecall;
-            return { ...manifest.townDefinition, gen2: rest };
-          }
-          const preservedVariant =
-            variant ??
-            (currentTerms?.version === 'resident-associative-recall-v1'
-              ? currentTerms.variant
-              : undefined);
-          const nextTerms = {
-            version: 'resident-associative-recall-v1' as const,
-            ...(preservedVariant === undefined ? {} : { variant: preservedVariant }),
-          };
-          return {
-            ...manifest.townDefinition,
-            gen2: { ...gen2, associativeRecall: nextTerms },
-          };
-        })();
-  const rest = { ...manifest };
-  delete rest.townDefinition;
-  return {
-    ...rest,
-    ...(townDefinition === undefined ? {} : { townDefinition }),
-  };
-}
-
 function applySplitRecallOverrides(
   manifest: OpenSocietyManifest,
-  override: Pick<MemoryArchitectureOverride, 'experienceGraph' | 'spontaneousRecall'>,
+  override: MemoryArchitectureOverride,
 ): OpenSocietyManifest {
   const graphChoice = override.experienceGraph;
   const spontChoice = override.spontaneousRecall;
   if (graphChoice === undefined && spontChoice === undefined) return manifest;
-  const enabled = enabledG2FeaturesOf(manifest);
   const gen2 = manifest.townDefinition?.gen2;
-  const keyLegacy = 'resident-associative-recall' as const;
-  const keyGraph = 'resident-experience-graph' as const;
-  const keySpont = 'resident-spontaneous-recall' as const;
-  const legacyOn = enabled.includes(keyLegacy) || gen2?.associativeRecall !== undefined;
-  const currentGraph =
-    legacyOn || enabled.includes(keyGraph) || gen2?.experienceGraph !== undefined;
-  const currentSpont =
-    legacyOn || enabled.includes(keySpont) || gen2?.spontaneousRecall !== undefined;
+  const currentGraph = gen2?.experienceGraph !== undefined;
+  const currentSpont = gen2?.spontaneousRecall !== undefined;
   const graphOn = graphChoice === undefined ? currentGraph : graphChoice;
   const spontRequestedOn =
     typeof spontChoice === 'object' && spontChoice !== null ? true : spontChoice;
@@ -481,57 +410,26 @@ function applySplitRecallOverrides(
   const spontOn = spontRequestedOn === undefined ? currentSpont : spontRequestedOn;
   const variant =
     typeof spontChoice === 'object' && spontChoice !== null ? spontChoice.variant : undefined;
-  // A legacy manifest with both switches already on can keep its legacy clause unless a split
-  // override actually changes one of the two switches or the wording variant.
-  const keepLegacyClause =
-    legacyOn &&
-    graphOn &&
-    spontOn &&
-    graphOn === currentGraph &&
-    spontOn === currentSpont &&
-    variant === undefined;
-  const wantLegacy = legacyOn && keepLegacyClause;
-  const wantGraphClause = graphOn && !keepLegacyClause;
-  const wantSpontClause = graphOn && spontOn && !keepLegacyClause;
-  const sameEnabled = (key: typeof keyLegacy | typeof keyGraph | typeof keySpont, on: boolean) =>
-    enabled.includes(key) === on;
-  const legacyClauseOk =
-    gen2?.associativeRecall !== undefined &&
-    (variant === undefined || gen2.associativeRecall.variant === variant);
-  const graphClauseOk = gen2?.experienceGraph !== undefined;
+  const wantGraphClause = graphOn;
+  const wantSpontClause = graphOn && spontOn;
   const currentSpontClause = gen2?.spontaneousRecall;
   const preservedVariant =
     variant ??
     (currentSpontClause?.version === 'resident-spontaneous-recall-v1'
       ? currentSpontClause.variant
-      : gen2?.associativeRecall?.version === 'resident-associative-recall-v1'
-        ? gen2.associativeRecall.variant
-        : undefined);
+      : undefined);
+  const graphClauseOk = gen2?.experienceGraph !== undefined;
   const spontClauseOk =
     currentSpontClause !== undefined && currentSpontClause.variant === preservedVariant;
   const needsClauseChanges =
-    (!wantLegacy && legacyOn) ||
-    (wantLegacy && !legacyClauseOk) ||
     (!wantGraphClause && gen2?.experienceGraph !== undefined) ||
     (wantGraphClause && !graphClauseOk) ||
     (!wantSpontClause && currentSpontClause !== undefined) ||
     (wantSpontClause && !spontClauseOk);
-  if (
-    sameEnabled(keyLegacy, wantLegacy) &&
-    sameEnabled(keyGraph, wantGraphClause) &&
-    sameEnabled(keySpont, wantSpontClause) &&
-    !needsClauseChanges
-  )
-    return manifest;
-  if (
-    (wantLegacy || wantGraphClause || wantSpontClause) &&
-    manifest.townDefinition?.gen2 === undefined
-  )
+  if (!needsClauseChanges) return manifest;
+  if ((wantGraphClause || wantSpontClause) && manifest.townDefinition?.gen2 === undefined)
     throw new Error('experience-graph-override-needs-gen2-definition');
-  if (
-    (wantLegacy || wantGraphClause || wantSpontClause) &&
-    manifest.townDefinition?.gen2?.memory === undefined
-  )
+  if ((wantGraphClause || wantSpontClause) && manifest.townDefinition?.gen2?.memory === undefined)
     throw new Error('experience-graph-override-needs-resident-memory-v2');
   const townDefinition =
     manifest.townDefinition === undefined
@@ -540,15 +438,6 @@ function applySplitRecallOverrides(
           const baseGen2 = manifest.townDefinition.gen2;
           if (baseGen2 === undefined) return manifest.townDefinition;
           const nextGen2 = { ...baseGen2 };
-          if (!wantLegacy) delete nextGen2.associativeRecall;
-          else {
-            const current = nextGen2.associativeRecall;
-            const preserved = variant ?? current?.variant;
-            nextGen2.associativeRecall = {
-              version: 'resident-associative-recall-v1',
-              ...(preserved === undefined ? {} : { variant: preserved }),
-            };
-          }
           if (!wantGraphClause) delete nextGen2.experienceGraph;
           else if (nextGen2.experienceGraph === undefined)
             nextGen2.experienceGraph = { version: 'resident-experience-graph-v1' };
@@ -570,23 +459,18 @@ function applySplitRecallOverrides(
 }
 
 /**
- * Memory replay/counterfactual hook: weave `resident-associative-recall-v1` (legacy, both graph
- * and spontaneous) or the phase-1 split switches (`resident-experience-graph`,
- * `resident-spontaneous-recall`) into an in-memory effective manifest without rewriting the
- * archive manifest. The journal keeps its original manifest bytes and hash chain; the
- * runtime/context/wake see the woven features. Fails closed when the town has no gen2 definition
- * to carry the clause or when spontaneous recall is requested without the experience graph.
+ * Memory replay/counterfactual hook: weave `resident-experience-graph` /
+ * `resident-spontaneous-recall` into an in-memory effective manifest without rewriting the archive
+ * manifest. The journal keeps its original manifest bytes and hash chain; the runtime/context/wake
+ * see the woven features. Fails closed when the town has no gen2 definition to carry the clause
+ * or when spontaneous recall is requested without the experience graph.
  */
 export function effectiveManifestWithOverrides(
   manifest: OpenSocietyManifest,
   override: MemoryArchitectureOverride | undefined,
 ): OpenSocietyManifest {
   if (override === undefined) return manifest;
-  const withLegacy =
-    override.associativeRecall === undefined
-      ? manifest
-      : applyLegacyAssociativeOverride(manifest, override.associativeRecall);
-  return applySplitRecallOverrides(withLegacy, override);
+  return applySplitRecallOverrides(manifest, override);
 }
 
 export class OpenSocietyRuntime {
@@ -655,7 +539,6 @@ export class OpenSocietyRuntime {
       now: this.state.world.clock.now,
     });
   }
-  private readonly aiNativeToolSet: boolean;
   private aiNativeHooks(): AiNativeHooks {
     return {
       onContributeEnterpriseInventory: ({
@@ -672,21 +555,21 @@ export class OpenSocietyRuntime {
           return aiErr(
             'enterprise-not-operational',
             `企业「${enterpriseId}」不存在或已停业，无法补入物资。`,
-            '请先调用 query({topic:"business", scope:"mine"}) 核对企业 ID。',
+            '请先调用 query_table(topic="business", scope="mine") 核对企业 ID。',
           );
         }
         if (!canContributeEnterpriseInventory(state.world, ent, actorId)) {
           return aiErr(
             'sole-owner-required',
             `仅企业主、授权管事、在职员工或到场供货方可将随身物资直接划入「${ent.name}」店仓。`,
-            `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 trade({act:"import"/"buy", ...})。`,
+            `若需采购，请直接传 asEnterpriseId:"${enterpriseId}" 调用 port_or_intertown_trade(action="import", /"buy", ...)。`,
           );
         }
         if (!Number.isFinite(quantity) || quantity <= 0) {
           return aiErr(
             'invalid-quantity',
             '划转数量必须是大于 0 的数字。',
-            `例如 pay({to:"enterprise:${enterpriseId}", commodity:"${commodity}", quantity:10})。`,
+            `例如 transfer_pay(to_account="enterprise:${enterpriseId}", commodity="${commodity}", quantity=10)。`,
           );
         }
         const me = state.world.agents[actorId];
@@ -695,7 +578,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             `insufficient ${commodity}: required ${quantity}, available ${available}`,
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
-            `请先核对随身数量或调用 trade({act:"import", item:"${commodity}", quantity:${quantity}, asEnterpriseId:"${enterpriseId}"}) 直接为企业补货。`,
+            `请先核对随身数量或调用 port_or_intertown_trade(action="import", commodity="${commodity}", quantity=${quantity}, as_enterprise_id="${enterpriseId}") 直接为企业补货。`,
           );
         }
         const ev = createEventEnvelope({
@@ -983,7 +866,7 @@ export class OpenSocietyRuntime {
         const autoRestockInputNote =
           uncoveredShortInputs.length === 0
             ? undefined
-            : `提示：autoRestock 仅自动补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；当前缺料（${uncoveredShortInputs.join('、')}）请用 trade({act:"import", item:"${uncoveredShortInputs[0]!}", quantity:10, asEnterpriseId:"${enterpriseId}"}) 以企业名义采购（或用 pay({to:"enterprise:${enterpriseId}", commodity:"${uncoveredShortInputs[0]!}", quantity:<N>}) 将随身原料补入仓）。`;
+            : `提示：autoRestock 仅自动补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；当前缺料（${uncoveredShortInputs.join('、')}）请用 port_or_intertown_trade(action="import", commodity="${uncoveredShortInputs[0]!}", quantity=10, as_enterprise_id="${enterpriseId}") 以企业名义采购（或用 transfer_pay(to_account="enterprise:${enterpriseId}", commodity="${uncoveredShortInputs[0]!}", quantity=<N>) 将随身原料补入仓）。`;
         return aiOk(
           'business',
           {
@@ -1216,7 +1099,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'built-stock-not-enabled',
             '本镇未启用建筑与建材法规则，无法包工包料建房。',
-            '调用 query({topic:"property"}) 查看本镇可用不动产操作。',
+            '调用 query_table(topic="property") 查看本镇可用不动产操作。',
           );
         }
         const permitTerms = this.townDefinition.w3?.permits;
@@ -1238,7 +1121,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'spec-not-found',
             '本镇没有可用的建筑规格。',
-            '调用 query({topic:"property"}) 查看地块与许可信息。',
+            '调用 query_table(topic="property") 查看地块与许可信息。',
           );
         }
         const floorUse =
@@ -1290,12 +1173,12 @@ export class OpenSocietyRuntime {
         });
         if (!handled.accepted) {
           const nextHint = handled.reason.includes('permit')
-            ? `先调用 property({act:"permit_apply", parcelId:"${parcelId}", use:"${floorUse}", areaSqm:${requestedArea}}) 申请开发许可，获批后再开工。`
+            ? `先调用 manage_property(action="permit_apply", parcel_id="${parcelId}", building_use="${floorUse}", area_sqm=${requestedArea}) 申请开发许可，获批后再开工。`
             : handled.reason.includes('parcel-not-held') ||
                 handled.reason.includes('builder-not-holder')
-              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query({topic:"property"}) 查看可用地块，或通过 property({act:"land_grant", parcelId:"${parcelId}", to:"${actorId}"}) 取得使用权后再开工。`
+              ? `地块「${parcelId}」尚未登记在你的使用权名下：先调用 query_table(topic="property") 查看可用地块，或通过 manage_property(action="land_grant", parcel_id="${parcelId}", to_person="${actorId}") 取得使用权后再开工。`
               : handled.reason.includes('over-budget')
-                ? `请提高 maxBudgetYuan 或缩小 areaSqm（最小 ${minArea}㎡），或先调用 query({topic:"market"}) 查看建材报价。`
+                ? `请提高 maxBudgetYuan 或缩小 areaSqm（最小 ${minArea}㎡），或先调用 query_table(topic="market") 查看建材报价。`
                 : undefined;
           return enrichRefusal('property', handled.reason, handled.detail, {
             ...(nextHint === undefined ? {} : { nextHint }),
@@ -1358,7 +1241,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             handled.error,
             handled.message,
-            '请调用 query({topic:"bank"}) 查看可贷额度、准备金与名下按揭方案。',
+            '请调用 query_table(topic="bank") 查看可贷额度、准备金与名下按揭方案。',
           );
         }
         this.systemCommit(
@@ -1436,7 +1319,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             handled.error,
             handled.message,
-            '请调用 query({topic:"bank", scope:"mine"}) 查看名下待还贷款 ID 与随身余额。',
+            '请调用 query_table(topic="bank", scope="mine") 查看名下待还贷款 ID 与随身余额。',
           );
         }
         this.systemCommit(
@@ -1587,7 +1470,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             handled.error,
             handled.message,
-            '先调用 query({topic:"gov"}) 或 query({topic:"utilities"}) 查看 infrastructureProjects 与今日剩余可拨限额。',
+            '先调用 query_table(topic="gov") 或 query_table(topic="utilities") 查看 infrastructureProjects 与今日剩余可拨限额。',
             handled.detail === undefined ? undefined : { current: handled.detail },
           );
         }
@@ -1700,7 +1583,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'supply-contract-args-missing',
             '长期供货契约需要 sellerEnterpriseId、buyerEnterpriseId、commodity、quantity、priceYuan 与 everyDays（均须大于 0）。',
-            '例如 propose({to:"<对方负责人ID>", template:"supply-contract", text:"长期面粉供货", values:{sellerEnterpriseId:"mill", buyerEnterpriseId:"noodle-shop", commodity:"面粉", quantity:10, priceYuan:8, everyDays:2, cycles:5}})。',
+            '例如 propose_agreement(to_person="<对方负责人ID>", template="supply-contract", text="长期面粉供货", values={sellerEnterpriseId:"mill", buyerEnterpriseId:"noodle-shop", commodity:"面粉", quantity:10, unit_price_yuan:8, everyDays:2, cycles:5})。',
           );
         }
         if (sellerEnterpriseId === buyerEnterpriseId) {
@@ -1716,14 +1599,14 @@ export class OpenSocietyRuntime {
           return aiErr(
             'supply-contract-seller-missing',
             `找不到在营卖方企业 ${sellerEnterpriseId}。`,
-            '请调用 query({topic:"business", scope:"open"}) 核对卖方企业 ID。',
+            '请调用 query_table(topic="business", scope="open") 核对卖方企业 ID。',
           );
         }
         if (buyer === undefined || buyer.status !== 'active') {
           return aiErr(
             'supply-contract-buyer-missing',
             `找不到在营买方企业 ${buyerEnterpriseId}。`,
-            '请调用 query({topic:"business", scope:"open"}) 核对买方企业 ID。',
+            '请调用 query_table(topic="business", scope="open") 核对买方企业 ID。',
           );
         }
         const actorRunsSeller = isEnterpriseOwnerOrManager(seller, actorId);
@@ -1977,18 +1860,13 @@ export class OpenSocietyRuntime {
     storage?: OpenSocietyJournalStorage,
     options: {
       readonly wakeStepGuardrail?: number;
-      /** Memory P1: replay/counterfactual override of the associative switch and wording variant. */
-      readonly associativeRecall?: AssociativeRecallOverride;
       /** Memory architecture phase 1: split graph/spontaneous overrides (default unchanged). */
       readonly experienceGraph?: boolean;
       readonly spontaneousRecall?: SpontaneousRecallOverride;
-      /** AI-Native toolSet switch (`'ai-native'` isolates affordances/* and exposes `ai.*`). */
-      readonly toolSet?: 'ai-native' | 'gen2' | 'legacy';
     } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
-    this.aiNativeToolSet = true;
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     const storedManifest = this.journal.manifest;
@@ -2012,17 +1890,12 @@ export class OpenSocietyRuntime {
         throw new Error('invalid-wake-step-guardrail');
       this.wakeStepGuardrail = guardrail;
       if (
-        storedManifest.canonicalPolicyContinuation &&
-        storedManifest.provenance.worldPolicyAdapter !== 'canonical-policy-continuation-v1'
-      )
-        throw new Error('canonical-policy-adapter-provenance-mismatch');
-      if (
         digest(
           serializableWorldPolicy(
             storedManifest.seed,
             storedManifest.initialWorld,
             storedManifest.rhythm,
-            storedManifest.canonicalPolicyContinuation,
+            undefined,
             this.townDefinition,
           ),
         ) !== digest(storedManifest.worldPolicies)
@@ -2065,17 +1938,17 @@ export class OpenSocietyRuntime {
   }
   /** Whether this town explicitly enabled any W1 feature in its manifest/definition. */
   get w1Enabled(): boolean {
-    return enabledW1FeaturesOf(this.manifest).length > 0;
+    return this.manifest.townDefinition?.w1 !== undefined;
   }
   /**
    * A town founded on a W1 definition starts with process-v2 enabled. This is a normal journaled
    * fact (`ResidentMaterialsCommitted`), not a runtime-only field, so a reopen replays it.
    */
   private ensureW1ProcessProduction(): void {
-    if (!enabledW1FeaturesOf(this.manifest).includes('production-process-v2')) return;
+    if (this.manifest.townDefinition?.w1 === undefined) return;
     if (this.state.world.materials === undefined) return;
     if (this.state.world.materials.processV2 !== undefined) return;
-    const policy = productionProcessV2PolicyOf(this.townDefinition);
+    const policy = productionProcessPolicyOf(this.townDefinition);
     if (policy === undefined) return;
     const requestId = 'w1-initial-process-v2';
     if (this.journal.lookup('system', requestId) !== undefined) return;
@@ -2137,7 +2010,7 @@ export class OpenSocietyRuntime {
       const at = this.state.world.clock.now;
       const ports = w1RealPorts({ skills: w1.skills, world: this.state.world });
       if (input.command === 'start-process') {
-        const request = input.payload as ProcessV2Command;
+        const request = input.payload as ProcessCommand;
         if (request === null || typeof request !== 'object' || request.type !== 'start-process')
           return this.failure('w1-invalid-process-command');
         if (request.actorId !== input.actorId) return this.failure('w1-actor-mismatch');
@@ -2182,7 +2055,7 @@ export class OpenSocietyRuntime {
     const at = working.world.clock.now;
     if (at <= w1.lastSpoilageCheckpointAt) return {};
     const ports = w1RealPorts({ skills: w1.skills, world: working.world });
-    const decision = decideProcessV2(processState, { type: 'advance-processes', at }, at, {
+    const decision = decideProcess(processState, { type: 'advance-processes', at }, at, {
       inventoryOf: (actorId) => working.world.agents[actorId]?.inventory ?? {},
       present: (actorId, stationId) => working.world.agents[actorId]?.locationId === stationId,
       skillTier: (actorId, industryTag) => ports.qualifications.tierFor(actorId, industryTag),
@@ -2412,7 +2285,7 @@ export class OpenSocietyRuntime {
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
-    return OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_EXPERIENCE_GRAPH;
+    return OPEN_CAPABILITY_CATALOG_VERSION;
   }
   /** The town's stable facts, rebuilt only when something it reads has changed. */
   townReference(): TownReference {
@@ -2426,10 +2299,6 @@ export class OpenSocietyRuntime {
     const value = last?.value.digest === built.digest ? last.value : built;
     this.reference = { inputs, value };
     return value;
-  }
-  /** Material-backed housing replaced the legacy stock `housing build` command. */
-  private get hidesLegacyHousingBuild(): boolean {
-    return true;
   }
   /** Sole canonical resident capability surface: 13 ai.* tools. */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
@@ -2683,7 +2552,7 @@ export class OpenSocietyRuntime {
             ),
           };
     const nextUnreadMessageIds =
-      this.aiNativeToolSet && status !== 'provider-error'
+      status !== 'provider-error'
         ? resident.unreadMessageIds.filter((id) => {
             const msg = this.state.information.messages[id];
             return msg !== undefined && msg.sentAt > turn.startedAt;
@@ -2806,7 +2675,6 @@ export class OpenSocietyRuntime {
   private resolveInvokeRequest(
     actorId: string,
     request: OpenToolRequest,
-    _observe: boolean,
   ):
     | {
         readonly request: OpenToolRequest;
@@ -2843,7 +2711,7 @@ export class OpenSocietyRuntime {
     options: { readonly residentDailyIncomeCents?: number } = {},
   ): HighRiskActionCheck {
     this.requireResident(actorId);
-    const resolved = this.resolveInvokeRequest(actorId, request, false);
+    const resolved = this.resolveInvokeRequest(actorId, request);
     if ('failure' in resolved)
       return {
         version: HIGH_RISK_ACTION_CHECK_VERSION,
@@ -2926,7 +2794,7 @@ export class OpenSocietyRuntime {
             simulationTime: this.state.world.clock.now,
           };
     }
-    const resolved = this.resolveInvokeRequest(actorId, request, true);
+    const resolved = this.resolveInvokeRequest(actorId, request);
     if ('failure' in resolved) return resolved.failure;
     request = resolved.request;
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
@@ -2983,10 +2851,8 @@ export class OpenSocietyRuntime {
         HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name) ??
         // gen2: agreements and the affordance menu, refused by name where the town lacks them.
         AGREEMENT_TOOLS_BY_NAME.get(request.name) ??
-        HABIT_TOOLS_V3_BY_NAME.get(request.name);
+        HABIT_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
-      if (definition.name === 'world.build_housing' && this.hidesLegacyHousingBuild)
-        throw new ToolRefusal('unknown-capability');
       // life-course-v2: what this resident may do in their own name (an infant nothing, a minor
       // everyday things), whoever asks: a wake, a habit, a body step or a menu handle.
       const incapable = capacityRefusal(
@@ -3602,7 +3468,6 @@ export class OpenSocietyRuntime {
         simulationId: this.manifest.simulationId,
         requestId,
         nextSequence: this.state.worldSequence + 1,
-        legacyCostShare: false,
       });
       if (!plan.worldEvents.length && !plan.householdEvents.length) return;
       this.systemCommit(
@@ -5140,7 +5005,6 @@ export class OpenSocietyRuntime {
   }
   /** gen2: the nearest open vote deadline after now. */
   private nextDecisionBoundary(state: OpenSocietyState): number | undefined {
-    if (state.affordanceMenu === undefined) return undefined;
     const now = state.world.clock.now;
     let next: number | undefined;
     for (const p of Object.values(state.world.publicGovernance?.authority.proposals ?? {}))
@@ -5156,7 +5020,6 @@ export class OpenSocietyRuntime {
    * decision that cannot execute (superseded, author gone) stays open for a resident to act on.
    */
   private settleDecisions(): void {
-    if (this.state.affordanceMenu === undefined) return;
     const now = this.state.world.clock.now;
     const ids = Object.values(this.state.world.publicGovernance?.authority.proposals ?? {})
       .filter(
@@ -5825,7 +5688,6 @@ export class OpenSocietyRuntime {
         return this.failure('feature-payload-invalid-json');
       }
     }
-    const w1 = enabledW1FeaturesOf(this.manifest);
     // `list`: every operation this town enabled, with its payload; a town with none has no entry.
     if (operation === 'list') {
       const enabled = manifestEnabledFeatures(this.manifest);
@@ -5850,7 +5712,6 @@ export class OpenSocietyRuntime {
       };
     }
     if (operation === 'attributes.reveal') return this.failure('feature-not-enabled');
-    const w2a = enabledW2aFeaturesOf(this.manifest);
     const definition = this.townDefinition;
     const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
       this.systemCommit(
@@ -5862,7 +5723,7 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     if (operation === 'charter.grant') {
-      if (!w2a.includes('charter-kernel-v1')) return this.failure('feature-not-enabled');
+      if (definition?.w2 === undefined) return this.failure('feature-not-enabled');
       const charter = definition?.w2?.charter;
       if (charter === undefined) return this.failure('feature-not-defined');
       const result = handleCharterIssueGrantCommand({
@@ -5901,7 +5762,7 @@ export class OpenSocietyRuntime {
       return this.failure('feature-not-enabled');
     if (isBatch4FeatureOperation(operation)) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
-      const enabled: readonly string[] = [...w1, ...w2a];
+      const enabled = manifestEnabledFeatures(this.manifest);
       if (entry === undefined || !enabled.includes(entry.feature))
         return this.failure('feature-not-enabled');
       return this.batch4FeatureOperation(
@@ -6259,7 +6120,7 @@ export class OpenSocietyRuntime {
         this.manifest.seed,
         world,
         this.manifest.rhythm,
-        this.manifest.canonicalPolicyContinuation,
+        undefined,
         this.townDefinition,
       );
       policies =

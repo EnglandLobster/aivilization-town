@@ -19,7 +19,6 @@ import type { EmergencyCategory } from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 type ApprenticeshipTerms = Readonly<Record<string, unknown>>;
 type SkillTierV2 = string;
-type SkillTierV2Evidence = Readonly<Record<string, unknown>>;
 type SkillTierV2QualificationFact = Readonly<Record<string, unknown>>;
 type PresenceSlotKind = string;
 
@@ -188,26 +187,6 @@ export type ApprenticeshipAgreedEventPayload = {
   readonly apprenticeshipId: string;
   readonly terms: ApprenticeshipTerms;
   readonly at: number;
-};
-
-/** Practice hours were recorded; supervised hours also count toward the training obligation. */
-export type SkillTierPracticeV2RecordedPayload = {
-  readonly residentId: string;
-  readonly industryTag: string;
-  readonly hours: number;
-  readonly accumulatedHours: number;
-  readonly at: number;
-  readonly apprenticeshipId?: string;
-  readonly masterPresent?: boolean;
-  /** Supervised practice converted to training hours by the definition's factor (0 when absent). */
-  readonly countedTrainingHours?: number;
-  readonly accumulatedTrainingHours?: number;
-};
-
-/** A five-tier certificate was granted; certificates never decay. */
-export type SkillTierCertificateV2GrantedPayload = {
-  readonly qualification: SkillTierV2QualificationFact;
-  readonly evidence: SkillTierV2Evidence;
 };
 
 /** A vocational-training process consumed classroom capacity, work hours and a fee. */
@@ -512,8 +491,6 @@ export const W2A_EVENT_TYPES = [
   'PartnershipProfitDistributed',
   'PartnershipDissolved',
   'ApprenticeshipAgreed',
-  'SkillTierPracticeV2Recorded',
-  'SkillTierCertificateV2Granted',
   'VocationalTrainingCompleted',
   'PresenceServiceReserved',
   'PresenceServiceReleased',
@@ -568,8 +545,6 @@ export type W2AEventPayloadByType = {
   readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;
   readonly PartnershipDissolved: PartnershipDissolvedPayload;
   readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
-  readonly SkillTierPracticeV2Recorded: SkillTierPracticeV2RecordedPayload;
-  readonly SkillTierCertificateV2Granted: SkillTierCertificateV2GrantedPayload;
   readonly VocationalTrainingCompleted: VocationalTrainingCompletedPayload;
   readonly PresenceServiceReserved: PresenceServiceEventPayload;
   readonly PresenceServiceReleased: PresenceServiceEventPayload;

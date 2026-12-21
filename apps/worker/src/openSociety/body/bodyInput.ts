@@ -27,7 +27,7 @@
  *   intent (normalized, only amounts or ids missing), `splitAt` past `maxLegs`, and for a missing
  *   place, source or stock up to five `candidates` (never bound automatically).
  */
-import { BODY_INPUT_TOLERANCE_V2, type OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
+import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 
 const KIND_FIELDS = {
   go: ['to', 'travel'],
@@ -121,9 +121,6 @@ export type BodyInputNormalized = {
   /** Legs whose kind could not be recovered: the kinds their fields fit. */
   readonly candidates: Readonly<Record<string, readonly string[]>>;
 };
-
-export const bodyInputV2 = (policy: OpenAgentBodyPolicy): boolean =>
-  policy.inputTolerance === BODY_INPUT_TOLERANCE_V2;
 
 /**
  * N2: the leg as `{ kind, ...fields }` when its kind is stated unambiguously, with the field that

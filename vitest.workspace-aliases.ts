@@ -78,6 +78,9 @@ export const workspaceAliases = {
   '@aivilization/worker/observation': fileURLToPath(
     new URL('apps/worker/src/openSociety/observation/index.ts', workspaceRoot),
   ),
+  '@aivilization/worker/test-fixtures': fileURLToPath(
+    new URL('apps/worker/src/openSociety/testFixtures/smallTownDefinition.ts', workspaceRoot),
+  ),
   '@aivilization/worker': fileURLToPath(new URL('apps/worker/src/index.ts', workspaceRoot)),
   '@aivilization/web': fileURLToPath(new URL('apps/web/src/index.ts', workspaceRoot)),
   '@aivilization/world': fileURLToPath(new URL('packages/world/src/index.ts', workspaceRoot)),

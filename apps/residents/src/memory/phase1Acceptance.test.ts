@@ -33,6 +33,7 @@ import { createResidentMemorySession } from './memorySession';
 import { buildStructuredDossierMemory } from './structuredScene';
 import { layoutResidentBrief } from '../brainInput/residentBrief';
 import { projectWorkingMemory, type Episode, type Jot, type MemoryEvent } from './workingMemory';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DAY = 86_400_000;
@@ -45,7 +46,11 @@ afterEach(() => {
 function baseTown(count = 4) {
   const root = mkdtempSync(join(tmpdir(), 'memarch-p1-accept-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const manifest = createOpenSocietyManifest({ count, continuity: true });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count,
+    continuity: true,
+  });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());
   return {

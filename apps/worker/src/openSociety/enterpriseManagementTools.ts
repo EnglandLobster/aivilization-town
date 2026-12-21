@@ -70,13 +70,7 @@ export function executeApprovedEnterpriseManagement(
     manifest: m,
     policies: withMoodWorldPolicy(
       m,
-      openWorldPolicies(
-        m.seed,
-        s.world,
-        m.rhythm,
-        m.canonicalPolicyContinuation,
-        townDefinitionOf(m),
-      ),
+      openWorldPolicies(m.seed, s.world, m.rhythm, undefined, townDefinitionOf(m)),
     ),
     actorId: actor,
     name: p.name,

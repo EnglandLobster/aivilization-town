@@ -3,11 +3,7 @@
  */
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
-import {
-  commoditySatietyRecovery,
-  stateOwnedRecordOf,
-  type WorldCommandPolicies,
-} from '@aivilization/world';
+import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { digest } from '../../journal';
@@ -196,7 +192,7 @@ export type AiNativeHooks = {
     readonly reason: 'decline' | 'withdraw';
     readonly requestId: string;
   }) => void;
-  /** Mark delivered direct message IDs as read when `ai.query({ topic: 'messages' })` returns them. */
+  /** Mark delivered direct message IDs as read when `ai.query_table( topic= 'messages' )` returns them. */
   readonly onMarkMessagesRead?: (input: {
     readonly state: OpenSocietyState;
     readonly actorId: string;
@@ -607,7 +603,7 @@ export function transitRefusalIfMoving(
     return aiErr(
       `in-transit-to:${journey.toLocationId}`,
       `你正在前往 ${destName}（${journey.toLocationId}）的路上，约需 ${minsLeft} 分钟（预计 ${etaText} 到达），尚未到店，暂时无法执行「${actionLabel}」。`,
-      `请先调用 wait({until:"${etaText}"}) 等待抵达（到达时会自动唤醒），然后再试。`,
+      `请先调用 wait_until(until_time="${etaText}") 等待抵达（到达时会自动唤醒），然后再试。`,
       {
         current: {
           toLocationId: journey.toLocationId,

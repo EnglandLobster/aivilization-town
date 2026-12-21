@@ -4,7 +4,7 @@
  * weight and a daily depth. Depth is set so no chain can be pumped against the port and every
  * process input has a source; the calibration reads the same terms.
  */
-import type { OutsidePortV3Terms, PortGoodTerms } from '@aivilization/economy';
+import type { OutsidePortTerms, PortGoodTerms } from '@aivilization/economy';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_V2_GOOD_SPECS, type CountyV2GoodSpec } from './catalog';
 
@@ -32,7 +32,7 @@ function portGood(spec: CountyV2GoodSpec): PortGoodTerms {
   };
 }
 
-export const COUNTY_V2_PORT: OutsidePortV3Terms = deepFreeze({
+export const COUNTY_V2_PORT: OutsidePortTerms = deepFreeze({
   version: 'outside-port-v3',
   currency: 'CNY',
   portDistanceKm: COUNTY_V2_PORT_DISTANCE_KM,

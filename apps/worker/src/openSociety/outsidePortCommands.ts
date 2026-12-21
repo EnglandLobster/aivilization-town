@@ -15,22 +15,14 @@ import {
   portGoodOf,
   portReferencePriceAt,
   portUnitPrice,
-  type OutsidePortV3Terms,
+  type OutsidePortTerms,
   type PortDepthUsage,
   type PortTradeQuote,
 } from '@aivilization/economy';
-import { OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
-export function outsidePortV3CommandsEnabled(manifest: OpenSocietyManifest): boolean {
-  return manifest.provenance.outsidePortV3 === OUTSIDE_PORT_V3_COMMANDS_PROVENANCE;
-}
-
-/** The town's port terms when this manifest opted into the port command handler. */
-export function outsidePortV3TermsOf(
-  manifest: OpenSocietyManifest,
-): OutsidePortV3Terms | undefined {
-  if (!outsidePortV3CommandsEnabled(manifest)) return undefined;
+/** The town's port terms from its definition. */
+export function outsidePortV3TermsOf(manifest: OpenSocietyManifest): OutsidePortTerms | undefined {
   return manifest.townDefinition?.w1?.port;
 }
 
@@ -47,7 +39,7 @@ export function currentPortDepthUsage(state: OpenSocietyState): PortDepthUsage {
 }
 
 export function outsidePortV3ReferencePriceAt(input: {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly commodity: string;
   readonly at: number;
@@ -68,7 +60,7 @@ export type OutsidePortV3DisplayQuote = {
 
 /** Display quote for a menu line: landed unit price and the depth still available today. */
 export function outsidePortV3DisplayQuote(input: {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly state: OpenSocietyState;
   readonly commodity: string;
@@ -94,7 +86,7 @@ export type OutsidePortV3QuoteResult =
 
 /** Decide one real port trade (used by the menu/probe paths that need an exact quote). */
 export function quoteOutsidePortV3(input: {
-  readonly terms: OutsidePortV3Terms;
+  readonly terms: OutsidePortTerms;
   readonly seed: string;
   readonly state: OpenSocietyState;
   readonly commodity: string;

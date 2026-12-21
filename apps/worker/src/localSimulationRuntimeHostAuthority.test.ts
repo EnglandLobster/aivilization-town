@@ -14,7 +14,6 @@ import {
   bootstrapLocalSimulationRuntimeHostFromManifest,
   createAivilizationSocialMattersPolicy,
   createAivilizationTownBulletinPolicy,
-  createAivilizationTownConflictPolicy,
   createAivilizationWorldCommandPolicies,
   type LocalSimulationRuntimeManifest,
 } from './index';

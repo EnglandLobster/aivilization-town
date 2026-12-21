@@ -24,13 +24,8 @@ import {
   decideIntroduction,
   decidePostNotice,
   decideWithdrawNotice,
-  issueAttestation,
-  replyToAttestation,
-  revokeAttestation,
-  type AttestationsTerms,
   type PlaceNoticesTerms,
 } from '@aivilization/information';
-import type { ArtifactSpec } from '@aivilization/knowledge';
 import { asAgentId } from '@aivilization/sim-core';
 import {
   actingParty,
@@ -50,10 +45,7 @@ import {
   handleRedeemPrepaidCard,
   handleRefundPrepaidCard,
   issueDirectPolicy,
-  productHoldsBy,
-  productRecordOf,
   readW2bProjection,
-  registryStateOf,
   requestInsuranceClaim,
   type WorldEvent,
 } from '@aivilization/world';
@@ -68,10 +60,8 @@ import {
 import { aggregateLossFor, priorClaimsFor } from './insurance/book';
 import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
-import { reviewInventionSpec } from './research/researchReview';
 import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
-import { enabledIndustryFeaturesOf } from './manifestFeatures';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -90,8 +80,6 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'research.start': 'research-trials-v1',
   'research.complete': 'research-trials-v1',
   'invention.register': 'invention-registry-v1',
-  'knowledge.teach': 'knowledge-transfer-v1',
-  'knowledge.license': 'knowledge-transfer-v1',
   'contacts.exchange': 'contact-book-v1',
   'contacts.list': 'contact-book-v1',
   'introduction.propose': 'introductions-v1',
@@ -161,15 +149,6 @@ function hereOf(context: FeatureOperationContext, actorId = context.actorId): st
 }
 
 /** A price per unit from the outside market's pool, for the registry's T1 review. */
-function referencePrice(context: FeatureOperationContext, commodity: string): number {
-  const pool = Object.values(context.state.world.marketPools).find(
-    (candidate) => candidate.commodity === commodity,
-  );
-  return pool === undefined || pool.commodityReserve <= 0
-    ? 0
-    : pool.currencyReserve / pool.commodityReserve;
-}
-
 // --- insurance -------------------------------------------------------------------------------
 
 function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -296,26 +275,18 @@ function insuranceClaim(context: FeatureOperationContext): FeatureOperationOutco
 
 // --- attestations ----------------------------------------------------------------------------
 
-/** A reference resolves when it names a committed fact this town keeps. */
-function resolvesReference(context: FeatureOperationContext, ref: string): boolean {
-  const world = context.state.world;
-  if (world.residentCommerce?.orders[ref] !== undefined) return true;
-  if (context.state.agreements?.cases[ref] !== undefined) return true;
-  const insurance = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
-  if (insurance.lossFacts[ref] !== undefined) return true;
-  if (commerceFreedomStateOf(world)?.sales[ref] !== undefined) return true;
-  return registryStateOf(world)?.registry.records[ref] !== undefined;
-}
-
 function attestationIssue(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
 function attestationReply(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
 function attestationRevoke(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
@@ -552,94 +523,18 @@ function commonsSurvey(context: FeatureOperationContext): FeatureOperationOutcom
 
 // --- research, inventions and knowledge ------------------------------------------------------
 
-function lawNamed(context: FeatureOperationContext, lawId: unknown) {
-  return context.definition.w2?.combinationLaws.find((law) => law.lawId === lawId);
-}
-
-function inputsFor(
-  context: FeatureOperationContext,
-  substitutions: readonly { readonly commodity: string; readonly quantity: number }[],
-) {
-  // Unattributed goods sit at the middle of every dimension of the town's attribute space.
-  const dimensions = context.definition.w2?.attributeSpace.dimensions ?? [];
-  const coordinates = Object.fromEntries(
-    dimensions.map((dimension) => [dimension.id, (dimension.min + dimension.max) / 2]),
-  );
-  return substitutions.map((entry) => ({ ...entry, coordinates }));
-}
-
-function rootArtifactIds(context: FeatureOperationContext): readonly string[] {
-  return (
-    informationClause<{ readonly rootArtifactIds: readonly string[] }>(
-      context,
-      'invention-registry-v1',
-    )?.rootArtifactIds ?? []
-  );
-}
-
 function researchStart(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
 function researchComplete(_context: FeatureOperationContext): FeatureOperationOutcome {
+  void _context;
   return refuse('feature-not-enabled');
 }
 
 function inventionRegister(_context: FeatureOperationContext): FeatureOperationOutcome {
-  return refuse('feature-not-enabled');
-}
-
-/** A two-party transfer of an artifact: both parties consent to the same exact terms. */
-function knowledgeTransfer(
-  context: FeatureOperationContext,
-  kind: 'teach' | 'license',
-): FeatureOperationOutcome {
-  // S6: generation-2 towns teach through `service-orders-v1` (knowledge-access class or copy);
-  // the old direct teach/licence operations remain for generation-1 towns.
-  if (enabledIndustryFeaturesOf(context.manifest).includes('service-orders-v1'))
-    return refuse('knowledge:replaced-by-service-order');
-  const transferTerms = context.definition.w2b?.knowledgeTransfer;
-  if (transferTerms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const artifactId = p['artifactId'];
-  if (!isName(artifactId)) return refuse('knowledge:unknown-artifact');
-  const registry = registryStateOf(context.state.world)?.registry;
-  const legacyRecord = registry?.records[artifactId];
-  const productRecord = productRecordOf(context.state.world, artifactId);
-  if (legacyRecord === undefined && productRecord === undefined)
-    return refuse('knowledge:unknown-artifact');
-  const fee = p['fee'] ?? 0;
-  if (!isAmount(fee)) return refuse('knowledge:fee');
-  const holds = (id: string) =>
-    legacyRecord !== undefined
-      ? legacyRecord.registrantId === id ||
-        registry?.holdings[`${id}/${legacyRecord.artifactId}`] !== undefined
-      : productHoldsBy(context.state.world, id, artifactId);
-  // The caller names the other side; who teaches is who holds the artifact.
-  const otherId = p['counterpartyId'];
-  if (!isName(otherId) || context.state.world.agents[otherId] === undefined)
-    return refuse('knowledge:unknown-counterparty');
-  const teacherId = holds(context.actorId) ? context.actorId : otherId;
-  const learnerId = teacherId === context.actorId ? otherId : context.actorId;
-  if (!holds(teacherId)) return refuse('knowledge:teacher-does-not-hold');
-  if (holds(learnerId)) return refuse('knowledge:already-held');
-  const gate = consentGate(context, `knowledge.${kind}`, otherId, {
-    artifactId,
-    teacherId,
-    learnerId,
-    fee,
-  });
-  if (!gate.ready) return gate.outcome;
-  const productTechnique =
-    productRecord === undefined
-      ? {}
-      : Object.fromEntries(
-          Object.entries(productRecord.definition.parameters).map(([id, value]) => [
-            id,
-            Math.min(1, Math.max(0, value)),
-          ]),
-        );
-  void productRecord;
+  void _context;
   return refuse('feature-not-enabled');
 }
 
@@ -1194,8 +1089,6 @@ const OPERATIONS: Readonly<
   'research.start': researchStart,
   'research.complete': researchComplete,
   'invention.register': inventionRegister,
-  'knowledge.teach': (context) => knowledgeTransfer(context, 'teach'),
-  'knowledge.license': (context) => knowledgeTransfer(context, 'license'),
   'contacts.exchange': contactsExchange,
   'contacts.list': contactsList,
   'introduction.propose': introductionPropose,

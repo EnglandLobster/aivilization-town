@@ -289,7 +289,7 @@ describe('6-hour restock cadence (Circuit A)', () => {
     });
     expect(noPermitBuild.ok).toBe(false);
     expect(noPermitBuild.error).toBe('construction:permit-required');
-    expect(noPermitBuild.next).toContain('property({act:"permit_apply"');
+    expect(noPermitBuild.next).toContain('manage_property(action="permit_apply"');
     runtime.finishTurn(actor, { summary: 'ai-business-property-ok' });
   });
 

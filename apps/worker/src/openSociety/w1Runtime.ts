@@ -48,13 +48,7 @@ export function applyW1StateEvent(
   event: WorldEvent,
 ): OpenSocietyW1State {
   let next = state;
-  if (
-    event.type === 'SkillTierPracticeRecorded' ||
-    event.type === 'SkillTierQualificationGranted' ||
-    event.type === 'SkillTierQualificationRevoked'
-  ) {
-    next = next;
-  } else if (event.type === 'DefinitionTransferPosted') {
+  if (event.type === 'DefinitionTransferPosted') {
     // An operator's intervention is not a period of the definition's schedule.
     if (event.payload.kind !== 'intervention')
       next = { ...next, lastTransferAt: Math.max(next.lastTransferAt, event.payload.at) };
@@ -127,7 +121,7 @@ export function applyW1StateEvent(
       };
     }
     next = { ...next, lastRentCheckpointAt: Math.max(next.lastRentCheckpointAt, at) };
-  } else if (event.type === 'PortTradeSettledV3') {
+  } else if (event.type === 'PortTradeSettled') {
     // The economy's own day roll: a trade on a later simulated day starts from empty depth, and a
     // replay folds the same days in the same order.
     const day = rollPortDayState(next.portDay, event.payload.at);

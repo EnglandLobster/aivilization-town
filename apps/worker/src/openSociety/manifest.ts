@@ -1,7 +1,3 @@
-import {
-  resolveCanonicalPolicyContinuation,
-  type CanonicalPolicyContinuation,
-} from '../canonicalPolicyContinuation';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import { openingHouseholdRegistry } from './household/openingHouseholds';
 import {
@@ -82,7 +78,6 @@ import { foundW3CityWorldSlices } from './city/founding';
 import { foundOpeningTitles } from './housing/openingTenure';
 import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundW4WorldSlices } from './w4Founding';
-import { foundOpeningPractice } from './workProficiency';
 import { foundOpeningEquipment } from './equipment';
 import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
@@ -90,13 +85,6 @@ import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { foundFederationWorldSlice } from './federation/founding';
 import { foundMigrationWorldSlice } from './migration/founding';
-import {
-  enabledG2FeaturesOfDefinition,
-  enabledW2aFeaturesOfDefinition,
-  enabledW3FeaturesOfDefinition,
-  enabledW4FeaturesOfDefinition,
-  enabledW5FeaturesOfSource,
-} from './manifestFeatures';
 import { countyG2FoundingSeed } from './countyG2Founding';
 import {
   RESIDENT_CLI_VERSION,
@@ -136,7 +124,7 @@ import {
 } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
-import { CITY_CHANNELS_VERSION, V0_RESIDENT_POPULATION } from '@aivilization/content';
+import { CITY_CHANNELS_VERSION } from '@aivilization/content';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
 import {
   assertTownDefinition,
@@ -201,7 +189,6 @@ import {
   RESIDENT_INTENTIONS_POLICY_VERSION,
   type OpenAgentTieredHistoryPolicy,
   BANK_DISTRIBUTION_POLICY_VERSION,
-  BODY_INPUT_TOLERANCE_V2,
   type SCALE_ENGINE_V3_POLICY_VERSION,
   WAKE_WINDOW_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
@@ -224,7 +211,7 @@ import {
   OPEN_SOCIETY_SCHEMA_VERSION,
   type OpenSocietyManifest,
 } from './types';
-import { openCapabilityCatalogVersion } from './catalog';
+import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
@@ -267,28 +254,25 @@ export function openWorldPolicies(
   seed: string,
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
-  canonicalSource?: CanonicalPolicyContinuation,
+  _canonicalSource?: unknown,
   definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ) {
   assertEducationAuthorityState(world);
-  if (canonicalSource && rhythm) throw new Error('canonical-policy-rhythm-transition-required');
-  const policies = canonicalSource
-    ? resolveCanonicalPolicyContinuation(canonicalSource, seed, world)
-    : applyResidentVitality(
-        applyResidentRhythm(
-          createAivilizationWorldCommandPolicies(
-            seed,
-            undefined,
-            world.residentCommerce
-              ? Object.fromEntries(OPEN_TOWN_COMMERCE_FEATURES.map((key) => [key, true]))
-              : undefined,
-            undefined,
-            definition,
-          )(world),
-          rhythm,
-        ),
-        world.residentVitality?.policy,
-      );
+  const policies = applyResidentVitality(
+    applyResidentRhythm(
+      createAivilizationWorldCommandPolicies(
+        seed,
+        undefined,
+        world.residentCommerce
+          ? Object.fromEntries(OPEN_TOWN_COMMERCE_FEATURES.map((key) => [key, true]))
+          : undefined,
+        undefined,
+        definition,
+      )(world),
+      rhythm,
+    ),
+    world.residentVitality?.policy,
+  );
   const composed = publicReliefWorldPolicies(
     world,
     publicBankWorldPolicies(
@@ -330,8 +314,8 @@ export function serializableWorldPolicy(
   seed: string,
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
-  canonicalSource?: CanonicalPolicyContinuation,
-  /** Defaults to v0 for tests only, as in `openWorldPolicies`. */
+  canonicalSource?: unknown,
+  /** Defaults to county-g2 for tests only, as in `openWorldPolicies`. */
   definition: TownDefinition = COUNTY_TOWN_2024_G2_DEFINITION,
 ): Readonly<Record<string, unknown>> {
   // Callback implementations are pinned by worldPolicyAdapter below; data parameters are recorded in full.
@@ -525,7 +509,6 @@ export function createOpenSocietyManifest(input: {
    * and `engine` (`scale-engine-v3`: the engine's execution path only).
    */
   bankDistributionGuard?: boolean;
-  bodyInputV2?: boolean;
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
   /**
    * A waiting rider may cancel before departure and get the fare back, freeing the seat
@@ -560,11 +543,6 @@ export function createOpenSocietyManifest(input: {
   townFacilities?: boolean;
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
-  /**
-   * outside-port-v3 command path: default on for new generation-2 towns carrying port terms;
-   * absent on every pre-existing manifest, which keeps the AMM external trade it was founded on.
-   */
-  outsidePortV3Commands?: boolean;
   /**
    * The outside is a costly trader that moves on its own (outside-market-trader-v1): it buys below
    * and sells above spot, its pools revert daily toward reference reserves that price processed
@@ -768,67 +746,7 @@ export function createOpenSocietyManifest(input: {
       input.programActions === false)
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
-  const defaultPop = COUNTY_TOWN_2024_G2_DEFINITION.founding.population;
-  const firstCountyOcc =
-    COUNTY_TOWN_2024_G2_DEFINITION.society?.occupations.occupations[0]?.name ?? '农民';
-  const definition: TownDefinition =
-    input.definition ??
-    (input.count !== undefined &&
-    defaultPop.kind === 'explicit' &&
-    input.count !== defaultPop.residents.length
-      ? (() => {
-          const {
-            gen2: rawGen2,
-            w2: _w2,
-            w2b: _w2b,
-            ...baseDef
-          } = COUNTY_TOWN_2024_G2_DEFINITION as TownDefinition & {
-            readonly households?: unknown;
-          };
-          void _w2;
-          void _w2b;
-          const cleanGen2 =
-            rawGen2 === undefined
-              ? undefined
-              : (() => {
-                  const {
-                    opening: _opening,
-                    scheduling: _scheduling,
-                    lifeScheduler: _lifeScheduler,
-                    temperament: _temperament,
-                    intentions: _intentions,
-                    ...restGen2
-                  } = rawGen2;
-                  void _opening;
-                  void _scheduling;
-                  void _lifeScheduler;
-                  void _temperament;
-                  void _intentions;
-                  return restGen2;
-                })();
-          return {
-            ...baseDef,
-            id: 'generated-county-g2',
-            ...(cleanGen2 === undefined ? {} : { gen2: cleanGen2 }),
-            founding: {
-              ...baseDef.founding,
-              population: {
-                ...V0_RESIDENT_POPULATION,
-                settled: {
-                  ...V0_RESIDENT_POPULATION.settled,
-                  jobsByMinimumEducation: [
-                    { minimumEducation: 0, options: [{ occupation: firstCountyOcc, share: 1 }] },
-                  ],
-                  inventory: [],
-                },
-              },
-            },
-          };
-        })()
-      : COUNTY_TOWN_2024_G2_DEFINITION);
-  const outsidePortV3Commands =
-    input.outsidePortV3Commands ??
-    (definition.gen2 !== undefined && definition.w1?.port !== undefined);
+  const definition: TownDefinition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
   const phaseBProvision = input.publicServiceProvision
     ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
     : undefined;
@@ -1094,7 +1012,7 @@ export function createOpenSocietyManifest(input: {
             premisesWorld.clock.now,
             requireInstitutionTerms(definition, 'courts'),
             definition.scale?.courts,
-            input.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
+            input.courtChecks ? TOWN_COURTS_VERSION : undefined,
           ),
         }
       : {}),
@@ -1563,9 +1481,7 @@ export function createOpenSocietyManifest(input: {
         policies: policiesOf(world),
         // W4.F (W3 soak P2-3): a W4 town keeps enterprise owners off the initial public payroll;
         // every town without `w4` founds its configuration byte for byte as before.
-        ...(enabledW4FeaturesOfDefinition(definition).length > 0
-          ? { excludeEnterpriseOwners: true }
-          : {}),
+        ...(definition.w4 !== undefined ? { excludeEnterpriseOwners: true } : {}),
         // The definition's public posts: only those occupations are paid from public money, each
         // at its places (live run 2: every firm's owner drew a public wage at any workshop).
         ...(definition.institutions.publicEmployment?.posts === undefined
@@ -1637,9 +1553,28 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
+  world = foundW2aWorldSlices(
+    world,
+    definition,
+    definition.w2 === undefined
+      ? []
+      : ['charter-kernel-v1', 'built-stock-v1', 'environment-field-v1'],
+  );
   world = foundW2bWorldSlices(world, definition);
-  world = foundW3CityWorldSlices(world, definition, enabledW3FeaturesOfDefinition(definition));
+  world = foundW3CityWorldSlices(
+    world,
+    definition,
+    definition.w3 === undefined
+      ? []
+      : [
+          ...(definition.w3.districts === undefined ? [] : ['functional-districts-v1']),
+          ...(definition.w3.transit === undefined ? [] : ['cross-district-transit-v1']),
+          ...(definition.w3.diffusion === undefined ? [] : ['field-diffusion-v1']),
+          ...(definition.w3.carriage === undefined ? [] : ['private-carriage-v1']),
+          ...(definition.w3.migrantLabor === undefined ? [] : ['migrant-labor-v1']),
+          ...(definition.w3.naturalization === undefined ? [] : ['naturalization-v1']),
+        ],
+  );
   // opening-tenure-v1: the opening's home titles, registered as the town opens.
   world = foundOpeningTitles(world, definition);
   // standing-crops-v1 (P2-2): opening standing crops on leased farmland parcels.
@@ -1648,41 +1583,46 @@ export function createOpenSocietyManifest(input: {
       world,
       initialStandingCropsState(definition.gen2.standingCrops, world.clock.now),
     );
-  // work-proficiency-v1: the opening's owners and hands already know their trade.
-  world = foundOpeningPractice(world, definition);
   // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.
   world = foundOpeningEquipment(world, definition);
-  // W4 Wave 0 seam (RFC W4 §6 S8): the one founding call point; a town without W4 keys is unchanged.
-  const enabledW4Features = enabledW4FeaturesOfDefinition(definition);
+  // W4 founding call point.
+  const enabledW4Features: readonly string[] =
+    definition.w4 === undefined
+      ? []
+      : [
+          ...(definition.w4.banking === undefined ? [] : ['local-commercial-bank-v1']),
+          ...(definition.w4.metro === undefined
+            ? []
+            : ['tax-collection-v1', 'district-administration-v1']),
+          ...(definition.w4.brain === undefined
+            ? []
+            : ['heterogeneous-brain-v1', 'scale-engine-v2']),
+        ];
   world = foundW4WorldSlices(world, definition, enabledW4Features);
   const brainTiers = brainTierPolicyOf({ enabledW4Features, definition });
   const scaleEnginePolicy = scaleEnginePolicyOf({ enabledW4Features, definition });
-  const strictBodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
-  if (input.bodyInputV2 === true && strictBodyPolicy === undefined)
-    throw new Error('body-input-v2-requires-body');
-  const bodyPolicy =
-    strictBodyPolicy === undefined || input.bodyInputV2 !== true
-      ? strictBodyPolicy
-      : { ...strictBodyPolicy, inputTolerance: BODY_INPUT_TOLERANCE_V2 };
-  // W5 Wave 0 seam (RFC W5 §6 S8): the founding-time policies and the one founding call point. A
-  // town without a W5 key keeps the same world object and the same manifest bytes.
+  const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
+  // W5 founding-time policies.
   const w5Policy = {
     ...(input.bankDistributionGuard === true
       ? { bankDistribution: { version: BANK_DISTRIBUTION_POLICY_VERSION } }
       : {}),
     ...(input.engine === undefined ? {} : { scaleEngine: { version: input.engine } }),
   };
-  const enabledW5Features = enabledW5FeaturesOfSource({
-    definition,
-    policy: { ...w5Policy, ...(bodyPolicy ? { body: bodyPolicy } : {}) },
-  });
-  world = enabledW5Features.includes('civilization-federation-v1')
-    ? foundMigrationWorldSlice(
-        foundFederationWorldSlice(world, definition, enabledW5Features),
-        definition,
-        enabledW5Features,
-      )
-    : world;
+  const enabledW5Features: readonly string[] = [
+    ...(definition.civ?.trade?.federation === undefined ? [] : ['civilization-federation-v1']),
+    ...(definition.civ?.trade?.trade === undefined ? [] : ['inter-town-trade-v2']),
+    ...(definition.civ?.migration?.migration === undefined ? [] : ['inter-town-migration-v1']),
+    ...(definition.civ?.migration?.gazette === undefined ? [] : ['town-gazette-v1']),
+  ];
+  world =
+    definition.civ?.trade?.federation !== undefined
+      ? foundMigrationWorldSlice(
+          foundFederationWorldSlice(world, definition, enabledW5Features),
+          definition,
+          enabledW5Features,
+        )
+      : world;
   // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only, with
   // an explicit founding override of the lookahead when given.
   const schedulingPolicy = gen2SchedulingPolicy(
@@ -1700,11 +1640,7 @@ export function createOpenSocietyManifest(input: {
       : { ...routinesBase, kinds: [...routinesBase.kinds, 'buy' as const] };
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
   // interrupt-filter-v1: the definition's filter becomes the sleep-delivery policy (W2a soak §6.2).
-  const interruptFilterSeed = enabledW2aFeaturesOfDefinition(definition).includes(
-    'interrupt-filter-v1',
-  )
-    ? definition.w2?.interruptFilter
-    : undefined;
+  const interruptFilterSeed = definition.w2?.interruptFilter;
   const interruptsPolicy =
     interruptsBase === undefined || interruptFilterSeed === undefined
       ? interruptsBase
@@ -1872,7 +1808,9 @@ export function createOpenSocietyManifest(input: {
     ...(recordsDefinition ? { townDefinition: definition } : {}),
     provenance: {
       ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
-      ...(outsidePortV3Commands ? { outsidePortV3: OUTSIDE_PORT_V3_COMMANDS_PROVENANCE } : {}),
+      ...(definition.w1?.port !== undefined
+        ? { outsidePortV3: OUTSIDE_PORT_V3_COMMANDS_PROVENANCE }
+        : {}),
       // A founding override of the definition's wake window, kept so a recorded town says why
       // its policy differs from the definition's terms (only when given; old manifests have none).
       ...(input.wakeLookaheadMs === undefined
@@ -2019,7 +1957,7 @@ export function createOpenSocietyManifest(input: {
               : {}),
           }
         : {}),
-      ...(input.creditV2 ? { credit: CREDIT_V2_RISK_POLICY.version } : {}),
+      ...(input.creditV2 ? { credit: CREDIT_RISK_POLICY.version } : {}),
       ...(safeguards
         ? {
             townSafeguards: TOWN_SAFEGUARDS_VERSION,
@@ -2055,7 +1993,7 @@ export function createOpenSocietyManifest(input: {
         ? {
             courts: townCourtsPolicy(
               definition.scale?.courts,
-              input.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
+              input.courtChecks ? TOWN_COURTS_VERSION : undefined,
             ).version,
           }
         : {}),
@@ -2104,20 +2042,7 @@ export function createOpenSocietyManifest(input: {
       reading: 'resident-original-reading-v2',
       settlement: input.orderSettlement ? ORDER_SETTLEMENT_POLICY.version : 'order-settlement-v1',
       context: 'open-agent-context-v1',
-      capabilityCatalog: openCapabilityCatalogVersion({
-        residentMemoryV2: enabledG2FeaturesOfDefinition(definition).includes('resident-memory-v2'),
-        residentIntentions:
-          enabledG2FeaturesOfDefinition(definition).includes('resident-intentions-v1'),
-        residentTemperament:
-          enabledG2FeaturesOfDefinition(definition).includes('resident-temperament-v1'),
-        residentAssociativeRecall: enabledG2FeaturesOfDefinition(definition).includes(
-          'resident-associative-recall',
-        ),
-        residentExperienceGraph: enabledG2FeaturesOfDefinition(definition).includes(
-          'resident-experience-graph',
-        ),
-        balanceOfPayments: balanceOfPaymentsPolicy !== undefined,
-      }),
+      capabilityCatalog: OPEN_CAPABILITY_CATALOG_VERSION,
       cognition: cognitionVersion,
       information: DEFAULT_INFORMATION_POLICY.version,
       ...(input.life === false
@@ -2439,12 +2364,12 @@ export function townSafeguardsPolicy(
   )
     return undefined;
   const economy = definition.economy;
-  const externalTrade = (): ExternalTradePolicyV2 => {
+  const externalTrade = (): ExternalTradePolicy => {
     const terms = economy.externalTrade;
-    if (isExternalTradePolicyV2(terms)) return { ...terms };
+    if (terms.referenceAnchor !== undefined) return { ...terms };
     return {
       ...terms,
-      policyVersion: EXTERNAL_TRADE_V2_VERSION,
+      policyVersion: EXTERNAL_TRADE_VERSION,
       // The outside's reference when it trades (a price no resident can move), else the TWAP.
       referenceAnchor: world.outsideTrader ? 'outside-reference' : 'twap',
     };
@@ -2469,13 +2394,12 @@ export function townSafeguardsPolicy(
 }
 import {
   AMM_EXECUTION_VERSION,
-  EXTERNAL_TRADE_V2_VERSION,
-  isExternalTradePolicyV2,
+  EXTERNAL_TRADE_VERSION,
   OUTSIDE_MARKET_TRADER_V2_VERSION,
-  type ExternalTradePolicyV2,
+  type ExternalTradePolicy,
 } from '@aivilization/economy';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
-import { CREDIT_V2_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
+import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
 import {
   enableTownSafeguardsEvent,
   startTimeWeightedDepositAccrualEvent,
@@ -2483,7 +2407,7 @@ import {
   type TownSafeguardsPolicy,
 } from '@aivilization/world';
 import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
-import { TOWN_COURTS_CHECKED_VERSION, type OfficeChecks } from '@aivilization/governance';
+import { TOWN_COURTS_VERSION, type OfficeChecks } from '@aivilization/governance';
 import { PUBLIC_TRANSIT_DEMAND_VERSION } from '@aivilization/society';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 

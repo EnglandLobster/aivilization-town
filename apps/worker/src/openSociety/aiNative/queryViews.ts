@@ -104,7 +104,6 @@ import {
   type AiToolResult,
 } from './selfHeal';
 import { canContributeEnterpriseInventory, liveOfferAvailable } from './executors/shared';
-import { enabledW5FeaturesOf } from '../manifestFeatures';
 
 export type AiQueryArgs = {
   readonly topic: AiNativeTopic;
@@ -174,7 +173,7 @@ export function runAiQuery(input: AiQueryInput): AiToolResult {
     return aiErr(
       'invalid-query-topic',
       `不支持的查询主题「${topicRaw}」。`,
-      `请使用以下 15 个主题之一：${AI_NATIVE_TOPICS.join(' / ')}，例如 query({topic:"market"})。`,
+      `请使用以下 15 个主题之一：${AI_NATIVE_TOPICS.join(' / ')}，例如 query_table(topic="market")。`,
     );
   }
   const args: AiQueryArgs = {
@@ -282,10 +281,10 @@ function openOrderRowsFor(
       const handoverPlaceId = o.placeId ?? counterpartyPlaceId;
       const handoverHint = isInPerson
         ? colocated
-          ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 trade({act:"order_deliver", item:"${o.id}"})` : '等待卖家交货'}。`
-          : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go({to:"${counterpartyPlaceId ?? counterpartyId}"}) 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
+          ? `双方已在 ${placeNameOf(state, actorPlaceId)} 碰头，保持空闲后可${isSeller ? `调用 fulfill_order(action="deliver", order_id="${o.id}")` : '等待卖家交货'}。`
+          : `需当面交割：对方（${counterpartyName}）当前在 ${placeNameOf(state, counterpartyPlaceId)}（${counterpartyPlaceId ?? '位置未知'}），可先 go_to(destination="${counterpartyPlaceId ?? counterpartyId}") 碰头后再${isSeller ? '交货' : '收货'}${hasLogistics ? '（也可在双方约定后改走驿站包裹寄送）' : ''}。`
         : deliveryMode === 'shipped'
-          ? `寄送包裹单：${isSeller ? `前往驿站调用 trade({act:"order_deliver", item:"${o.id}"}) 寄出包裹` : '等待卖家寄出包裹并签收'}。`
+          ? `寄送包裹单：${isSeller ? `前往驿站调用 fulfill_order(action="deliver", order_id="${o.id}") 寄出包裹` : '等待卖家寄出包裹并签收'}。`
           : '远程交割单：无需当面碰头。';
       return {
         orderId: o.id,
@@ -508,8 +507,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   const definition = manifest.townDefinition;
   const interTownState = readInterTownTradeState(w);
   const interTownEnabled =
-    definition !== undefined &&
-    enabledW5FeaturesOf(manifest).includes('inter-town-trade-v2') &&
+    definition?.civ?.trade?.trade !== undefined &&
     interTownState?.version === 'inter-town-trade-state-v2';
   let interTownSummary: Record<string, unknown> | undefined;
   if (interTownEnabled) {
@@ -858,9 +856,9 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
             : { etaAt: myOutworkEtaAt, etaText: formatTownTime(myOutworkEtaAt, dayMs) }),
           note:
             myOutworkRec.phase === 'on-leave'
-              ? '你正在镇上临时探亲（外地工位保留）；可 live({act:"outwork_return"}) 回去上工或 live({act:"outwork_stay"}) 留在镇上。'
+              ? '你正在镇上临时探亲（外地工位保留）；可 outwork_trip(action="return") 回去上工或 wait_until(summary="继续在外打工") 留在镇上。'
               : myOutworkRec.phase === 'working'
-                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 live({act:"outwork_return"}) 或 wait 等期满。'
+                ? '你正在外地打工，离镇期间不能申请镇内岗位；提前回镇可调 outwork_trip(action="return") 或 wait 等期满。'
                 : '你正在外出务工往返途中，暂不能申请镇内岗位；请 wait 等待抵达。',
         };
 
@@ -998,7 +996,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
               .map((row) => {
                 const ownedQty = w.agents[actorId]?.inventory[row.commodity] ?? 0;
                 return ownedQty > 0
-                  ? `你随身有「${row.commodity}」×${ownedQty}，可调 pay({to:"enterprise:${firm.enterpriseId}", commodity:"${row.commodity}", quantity:${ownedQty}}) 补入店仓`
+                  ? `你随身有「${row.commodity}」×${ownedQty}，可调 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${row.commodity}", quantity=${ownedQty}) 补入店仓`
                   : undefined;
               })
               .filter((s): s is string => s !== undefined)
@@ -1158,9 +1156,9 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
           ? isUntaggedStartup && availableRecipes.length > 0
             ? {
                 productionNote:
-                  '该初创企业尚未绑定行业；直接调用 business({act:"set_line", firmId:"' +
+                  '该初创企业尚未绑定行业；直接调用 manage_enterprise(action="set_line", firm_id="' +
                   firm.enterpriseId +
-                  '", target:"<recipeId>"}) 选定任意合法配方即可自动绑定对应行业并启用产线。',
+                  '", recipe_id="<recipeId>") 选定任意合法配方即可自动绑定对应行业并启用产线。',
               }
             : {}
           : {
@@ -1169,7 +1167,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
             }),
         ...(firm.operatingPolicy?.autoRestock === true && recipeShortages.length > 0
           ? {
-              restockNote: `autoRestock 仅补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 trade({act:"import", item:"${recipeShortages[0]!.commodity}", quantity:10, asEnterpriseId:"${firm.enterpriseId}"}) 以企业名义采购，或用 pay({to:"enterprise:${firm.enterpriseId}", commodity:"${recipeShortages[0]!.commodity}", quantity:<N>}) 将随身原料补入仓。`,
+              restockNote: `autoRestock 仅补齐 policy.skus 中的零售柜台商品，不自动采购产线原料；产线缺料请用 port_or_intertown_trade(action="import", commodity="${recipeShortages[0]!.commodity}", quantity=10, as_enterprise_id="${firm.enterpriseId}") 以企业名义采购，或用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
             }
           : {}),
         ...(firm.industryTag === 'logistics'
@@ -1179,7 +1177,7 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 !shelves.some(
                   (sh) => sh.commodity === '运输服务' && (sh.shelf > 0 || sh.maxQuantity > 0),
                 )
-                  ? `仓库有 ${firm.inventory['运输服务']} 份「运输服务」待上架；用 trade({act:"sell", item:"运输服务", asEnterpriseId:"${firm.enterpriseId}", ...}) 或 business({act:"set_policy"}) 供全镇商家采购。`
+                  ? `仓库有 ${firm.inventory['运输服务']} 份「运输服务」待上架；用 market_sell(action="list", commodity="运输服务", as_enterprise_id="${firm.enterpriseId}", ...) 或 set_shop_policy() 供全镇商家采购。`
                   : '货运企业产出「运输服务」（配方 haul-freight），供本镇生产、出口及跨镇贸易商家采购。',
             }
           : {}),
@@ -1664,7 +1662,7 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
                 remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
               }),
           usage:
-            'gov({act:"public_spend", target:"<受助居民或企业ID>", amountYuan:<元>, text:"临时困难救济/拨款用途"})',
+            'civic_governance(action="public_spend", bill_or_target_id="<受助居民或企业ID>", amount_yuan=<元>, text="临时困难救济/拨款用途")',
         }
       : undefined;
   const relief =
@@ -1682,11 +1680,11 @@ function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   const proposalActionKinds = [
     {
       kind: 'remove-officer',
-      use: 'gov({act:"petition_remove", target:"<holderId>", text:"理由"})',
+      use: 'civic_governance(action="petition_remove", bill_or_target_id="<holderId>", text="理由")',
     },
     {
       kind: 'invalidate-decision',
-      use: 'gov({act:"petition_overturn", target:"<proposalId>", text:"理由"})',
+      use: 'civic_governance(action="petition_overturn", bill_or_target_id="<proposalId>", text="理由")',
     },
     {
       kind: 'pay',

@@ -3,15 +3,11 @@
  * necessary-facts extraction, learned-time and revocation boundaries, privacy, same-name identity,
  * old-town byte stability and the read-only commit-prefix entry.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { townDefinitionReference, type TownDefinition } from '@aivilization/world';
 import { createOpenSocietyManifest } from '../manifest';
-import { buildOpenResidentContext } from '../context';
-import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -26,6 +22,7 @@ import {
   queryAuthorizedFactsReadOnly,
 } from './readOnlyAuthorizedFacts';
 import { buildPeerFactsContext } from './peerFactsContext';
+import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -38,7 +35,11 @@ afterEach(() => {
 function baseTown(count = 12) {
   const root = mkdtempSync(join(tmpdir(), 'memarch-lane-a-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const manifest = createOpenSocietyManifest({ count, continuity: true });
+  const manifest = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
+    count,
+    continuity: true,
+  });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());
   return {

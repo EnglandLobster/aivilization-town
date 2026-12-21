@@ -10,6 +10,7 @@ import {
 import { listingDigest, townFileDigests } from './counterfactualFork';
 import { exportDecisionTrace } from './decisionTrace';
 import { appendMemoryEvent } from './memory/memoryLog';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -46,7 +47,11 @@ function commit(
 describe('decision-chain trace', () => {
   test('separates three evidence labels, keeps the disclaimer, and respects information permissions', () => {
     const root = tempDir('decision-trace-');
-    const manifest = createOpenSocietyManifest({ count: 3, seed: 'decision-trace' });
+    const manifest = createOpenSocietyManifest({
+      definition: SMALL_COUNTY_TEST_DEFINITION,
+      count: 3,
+      seed: 'decision-trace',
+    });
     const actorId = manifest.residents[0]!.id;
     const otherId = manifest.residents[1]!.id;
     const thirdId = manifest.residents[2]!.id;

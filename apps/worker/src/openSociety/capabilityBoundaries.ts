@@ -682,7 +682,7 @@ const declarations: readonly Declaration[] = [
       'At a stop: the fare into escrow and the rider time reserved through the wait and the ride on the first departure with a free seat; boarding, arrival, or cancellation with refund happen at the departure under the terms then in force.',
   }),
   declare(
-    'world.move world.eat world.consume world.sleep world.stop_rest world.stop_study world.stop_work world.doctor world.study world.work world.produce world.give world.build_housing world.choose_residence',
+    'world.move world.eat world.consume world.sleep world.stop_rest world.stop_study world.stop_work world.doctor world.study world.work world.produce world.give world.choose_residence',
     physical('world/society/economy', 'base', ['worldEvents', 'residents']),
   ),
   declare(

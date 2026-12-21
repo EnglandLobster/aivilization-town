@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,8 +31,6 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 const freshTown = (withLifeRoutines = false) => {
   const root = mkdtempSync(join(tmpdir(), 'enterprise-org-b2-'));

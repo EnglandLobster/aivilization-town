@@ -1,7 +1,6 @@
 import { isResidentPresent, registerTableIndex, type WorldProjection } from '@aivilization/world';
 import { residentActivityStage } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
-import { ENGINE_SHADOW } from '../scaleEngine/policy';
 import {
   forgetPresenceIndex,
   isKnownPresenceIndex,
@@ -231,12 +230,6 @@ export function derivePresenceAfter(input: {
         JSON.stringify(index) === JSON.stringify(presenceIndexFromResidents(before.residents)),
     });
     if (updated !== undefined) {
-      // `AIVILIZATION_ENGINE_SHADOW=1`: every update is checked against the rebuild.
-      if (
-        ENGINE_SHADOW &&
-        JSON.stringify(updated) !== JSON.stringify(presenceIndexFromResidents(next))
-      )
-        throw new Error('engine-shadow-diverged:presence-index');
       return { residents: next, presenceIndex: updated };
     }
   }

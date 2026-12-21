@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { createOpenSocietyManifest, digest, OpenSocietyRuntime } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
+import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -21,6 +22,7 @@ function town(count: number) {
   const root = mkdtempSync(join(tmpdir(), 'runner-stop-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
+    definition: SMALL_COUNTY_TEST_DEFINITION,
     count,
     seed: 'runner-stop',
     simulationId: 'runner-stop',

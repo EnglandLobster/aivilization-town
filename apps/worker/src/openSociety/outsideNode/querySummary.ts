@@ -1,5 +1,5 @@
 /**
- * Compact read-side projections attached to `query({ topic: "market" })` and `query({ topic: "gov" })`.
+ * Compact read-side projections attached to `query_table( topic= "market" )` and `query_table( topic= "gov" )`.
  * Zero mutation, zero wall clock, zero truncation.
  */
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';

@@ -131,8 +131,8 @@ function outworkLine(standing: ResidentStanding, aiNative: boolean): string | un
   }
   if (ow.phase === 'working') {
     const how = aiNative
-      ? '若想提前回镇可调 live({act:"outwork_return"})，临时回家探亲可调 live({act:"outwork_leave"})，或 wait 等打工期满'
-      : '若想提前回镇或探亲可在「外地」菜单操作，或等待打工期满';
+      ? '工钱按日自动结算无需调用 live.work；若想提前回镇可调 live({act:"outwork_return"})（已干天数按比例结算），临时回家探亲可调 live({act:"outwork_leave"})，或 wait 等打工期满'
+      : '工钱按日自动结算；若想提前回镇或探亲可在「外地」菜单操作，或等待打工期满';
     return `外出务工：正在外地「${ow.destinationName}」打工（已结 ${ow.settledDays}/${ow.stayDays} 天工钱${eta === undefined ? '' : `，预计 ${eta} 返乡`}）；离镇期间不在镇上，${how}。`;
   }
   if (ow.phase === 'returning') {

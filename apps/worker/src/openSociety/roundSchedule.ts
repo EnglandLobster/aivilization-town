@@ -1,5 +1,5 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
-import { isResidentPresent } from '@aivilization/world';
+import { isResidentPresent, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
@@ -42,7 +42,166 @@ export type ResidentRoundPlan =
   | { readonly kind: 'idle' };
 
 const MAX_ADVANCE_MS = 86_400_000;
+const DAY_MS = 86_400_000;
 const NONE: ReadonlySet<string> = new Set();
+
+type W4BankLoanLike = {
+  readonly borrowerId: string;
+  readonly outstandingCents: number;
+  readonly maturesAt: number;
+};
+
+type W4BankingLike = {
+  readonly banks?: Readonly<
+    Record<
+      string,
+      { readonly ledger?: { readonly loans?: Readonly<Record<string, W4BankLoanLike>> } }
+    >
+  >;
+};
+
+const isAdultForElection = (state: OpenSocietyState, actorId: string): boolean => {
+  const stage = state.world.agents[actorId]?.lifeStage;
+  if (stage === undefined) return true;
+  return stage === 'adult' || stage === 'elderly';
+};
+
+/**
+ * Earliest timestamp when an unvoted eligible election or voting proposal enters its final 24h
+ * decision window for a resident working out of town.
+ */
+function nextFinalDayBallotBoundary(
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+): number | undefined {
+  if (!isAdultForElection(state, actorId)) return undefined;
+  const authority = state.world.publicGovernance?.authority;
+  if (authority === undefined) return undefined;
+  let earliest: number | undefined;
+  const consider = (at: number) => {
+    if (Number.isSafeInteger(at) && at > now && (earliest === undefined || at < earliest)) {
+      earliest = at;
+    }
+  };
+  for (const seat of Object.values(authority.offices?.seats ?? {})) {
+    if (seat.electionClosesAt <= now || Object.keys(seat.candidates).length === 0) continue;
+    if (seat.ballots[actorId] !== undefined) continue;
+    consider(seat.electionClosesAt - DAY_MS);
+  }
+  for (const proposal of Object.values(authority.proposals ?? {})) {
+    if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
+    if (proposal.votes[actorId] !== undefined) continue;
+    consider(proposal.closesAt - DAY_MS);
+  }
+  return earliest;
+}
+
+/**
+ * True when a resident is away in `outwork.phase === 'working'` and has NO urgent inflection
+ * requiring them to decide whether to call `outwork_return` early.
+ *
+ * Inflections that still wake an away worker immediately:
+ * - urgent household / family care crisis (`household-care`, `immediate`, due now)
+ * - pending court case / summons (`publicCourts.cases` or `agreements.cases`)
+ * - defaulted / overdue obligation or matured unpaid commercial loan
+ * - unvoted eligible town election or proposal inside its final 24h window
+ * - explicit illness / wage crisis wake reason
+ */
+export function hasUrgentOutworkInflection(
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+): boolean {
+  const resident = state.residents[actorId];
+  if (resident === undefined) return false;
+  const wr = (resident.wakeReason ?? '').toLowerCase();
+  if (
+    wr.includes('household-care') ||
+    wr.includes('court') ||
+    wr.includes('illness') ||
+    wr.includes('wage-unpaid') ||
+    wr.includes('wage-voided')
+  ) {
+    return true;
+  }
+  const pending = resident.attention?.pending ?? [];
+  if (
+    pending.some(
+      (sig) =>
+        sig.deliverAt <= now &&
+        sig.budgetSuppressed !== true &&
+        ((sig.type === 'household-care' && sig.urgency === 'immediate') ||
+          sig.type === 'illness' ||
+          sig.type === 'wage-unpaid' ||
+          sig.type === 'wage-voided'),
+    )
+  ) {
+    return true;
+  }
+  const agreements = state.agreements;
+  const hasCourtCase =
+    Object.values(state.world.publicCourts?.cases ?? {}).some(
+      (c) => c.status === 'pending' && (c.filerId === actorId || c.respondentId === actorId),
+    ) ||
+    (agreements !== undefined &&
+      agreements.openCases.some((id) => {
+        const c = agreements.cases[id];
+        return (
+          c !== undefined &&
+          c.status === 'open' &&
+          (c.filerId === actorId || c.respondentId === actorId)
+        );
+      }));
+  if (hasCourtCase) return true;
+  const hasUrgentDebt =
+    (agreements !== undefined &&
+      agreements.openObligations.some((id) => {
+        const ob = agreements.obligations[id];
+        if (ob === undefined || ob.debtorId !== actorId) return false;
+        return ob.status === 'defaulted' || (ob.status === 'open' && ob.dueAt <= now);
+      })) ||
+    Object.values(
+      (state.world as { readonly w4Banking?: W4BankingLike }).w4Banking?.banks ?? {},
+    ).some((bank) =>
+      Object.values(bank.ledger?.loans ?? {}).some(
+        (loan) => loan.borrowerId === actorId && loan.outstandingCents > 0 && loan.maturesAt <= now,
+      ),
+    );
+  if (hasUrgentDebt) return true;
+  if (isAdultForElection(state, actorId)) {
+    const authority = state.world.publicGovernance?.authority;
+    if (authority !== undefined) {
+      const hasFinalDayElection = Object.values(authority.offices?.seats ?? {}).some(
+        (seat) =>
+          seat.electionClosesAt > now &&
+          seat.electionClosesAt - now <= DAY_MS &&
+          Object.keys(seat.candidates).length > 0 &&
+          seat.ballots[actorId] === undefined,
+      );
+      if (hasFinalDayElection) return true;
+      const hasFinalDayProposal = Object.values(authority.proposals ?? {}).some(
+        (proposal) =>
+          proposal.status === 'voting' &&
+          proposal.closesAt > now &&
+          proposal.closesAt - now <= DAY_MS &&
+          proposal.votes[actorId] === undefined,
+      );
+      if (hasFinalDayProposal) return true;
+    }
+  }
+  return false;
+}
+
+function isSuppressedWorkingOutworkResident(
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+): boolean {
+  const rec = readOutworkByAgent(state.world)?.[actorId];
+  if (rec === undefined || rec.phase !== 'working') return false;
+  return !hasUrgentOutworkInflection(state, actorId, now);
+}
 
 /**
  * Whether the resident already had their opportunity at the current instant. A turn still marked
@@ -77,6 +236,8 @@ export function dueResidents(
       isResidentPresent(state.world, resident.actorId) &&
       // life-course-v2: a body without a mind (an infant) has no wake; its household cares for it.
       hasMindToWake(state, resident.actorId) &&
+      // Outwork quiet-away discipline: suppress routine in-town clock wakes while working outside.
+      !isSuppressedWorkingOutworkResident(state, resident.actorId, now) &&
       (grid === undefined || !hadOpportunityNow(state, resident)),
   );
   return sameInstantOrderOf(policy)(due, now).map((resident) => resident.actorId);
@@ -108,6 +269,14 @@ export function planResidentRound(
     if (state.world.agents[resident.actorId] === undefined) continue;
     if (!isResidentPresent(state.world, resident.actorId)) continue;
     if (!hasMindToWake(state, resident.actorId)) continue;
+    const owRec = readOutworkByAgent(state.world)?.[resident.actorId];
+    if (owRec?.phase === 'working' && !hasUrgentOutworkInflection(state, resident.actorId, now)) {
+      const owEta = outworkPhaseEtaAt(owRec);
+      if (owEta !== undefined) consider(align(owEta));
+      const ballotAt = nextFinalDayBallotBoundary(state, resident.actorId, now);
+      if (ballotAt !== undefined) consider(align(ballotAt));
+      continue;
+    }
     // On the grid, someone who already acted at this instant is next due at a later one.
     consider(
       quantum === undefined

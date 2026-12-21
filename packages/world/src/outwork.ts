@@ -176,6 +176,10 @@ export type ResidentOutworkWageSettledPayload = {
   readonly wageCents: number;
   readonly livingCostCents: number;
   readonly netCents: number;
+  /** True when settled pro-rata upon early `outwork_return` rather than a full-day boundary. */
+  readonly proRata?: true;
+  /** Elapsed unsettled work time (ms) covered by a pro-rata settlement. */
+  readonly elapsedMs?: number;
   /** outwork-v1 only: outside pocket after the day's net wage. */
   readonly outsideBalanceCents?: number;
   /** outwork-v2 only: daily net wage paid into the resident's own account. */
@@ -441,6 +445,74 @@ export function outworkPhaseEtaAt(rec: OutworkRecord): number | undefined {
   return outworkNextMilestone(rec)?.at;
 }
 
+export type OutworkAccruedProgress = {
+  /** Start timestamp of the current continuous working segment. */
+  readonly segmentStartAt: number;
+  /** Timestamp of the last settled full-day boundary (or `segmentStartAt`). */
+  readonly lastSettledAt: number;
+  /** Milliseconds worked since `lastSettledAt`, clamped to `[0, remainingStayMs]`. */
+  readonly unsettledElapsedMs: number;
+  /** Full unsettled work days contained in `unsettledElapsedMs`. */
+  readonly unsettledFullDays: number;
+  /** Exact integer-cent gross wage accrued during `unsettledElapsedMs`. */
+  readonly unsettledWageCents: number;
+  /** Exact integer-cent living cost accrued during `unsettledElapsedMs`. */
+  readonly unsettledLivingCostCents: number;
+  /** Exact integer-cent net wage (`wage - livingCost`, always >= 0) accrued during `unsettledElapsedMs`. */
+  readonly unsettledNetCents: number;
+  /** Net cents already settled in prior `ResidentOutworkWageSettled` events. */
+  readonly settledNetCents: number;
+  /** Remaining milliseconds until `plannedReturnDepartAt` (clamped >= 0). */
+  readonly remainingWorkMs: number;
+};
+
+/**
+ * Pure single-source-of-truth calculation of accrued and unsettled outwork progress at `now`.
+ *
+ * Used identically by early-return pro-rata settlement (`handleAgentOutworkCommand`), `live.work`
+ * status refusals, and `outwork_return` receipts so displayed earnings always equal settled cents.
+ */
+export function outworkAccruedProgress(rec: OutworkRecord, now: number): OutworkAccruedProgress {
+  const travelMs =
+    Number.isFinite(rec.oneWayTravelMs) && rec.oneWayTravelMs >= 0 ? rec.oneWayTravelMs : 0;
+  const baseDepartedAt = Number.isFinite(rec.departedAt) ? rec.departedAt : 0;
+  const segmentStartAt = finiteOr(
+    rec.workSegmentStartedAt,
+    finiteOr(rec.arrivedOutsideAt, baseDepartedAt + travelMs),
+  );
+  const baseSettled = rec.settledDaysBeforeSegment ?? 0;
+  const lastSettledAt = segmentStartAt + Math.max(0, rec.settledDays - baseSettled) * DAY_MS;
+  const remainingStayDays = Math.max(0, rec.stayDays - rec.settledDays);
+  const maxUnsettledMs = remainingStayDays * DAY_MS;
+  const unsettledElapsedMs =
+    rec.phase === 'working' && Number.isFinite(now)
+      ? Math.max(0, Math.min(maxUnsettledMs, Math.floor(now - lastSettledAt)))
+      : 0;
+  const unsettledFullDays = Math.floor(unsettledElapsedMs / DAY_MS);
+  const unsettledWageCents = Math.floor((rec.dailyWageCents * unsettledElapsedMs) / DAY_MS);
+  const unsettledLivingCostCents = Math.floor(
+    (rec.dailyLivingCostCents * unsettledElapsedMs) / DAY_MS,
+  );
+  const unsettledNetCents = Math.max(0, unsettledWageCents - unsettledLivingCostCents);
+  const settledNetCents = Math.max(0, rec.totalEarnedCents - rec.totalLivingCostCents);
+  const etaAt = outworkPhaseEtaAt(rec);
+  const remainingWorkMs =
+    rec.phase === 'working' && etaAt !== undefined && Number.isFinite(now)
+      ? Math.max(0, etaAt - now)
+      : 0;
+  return {
+    segmentStartAt,
+    lastSettledAt,
+    unsettledElapsedMs,
+    unsettledFullDays,
+    unsettledWageCents,
+    unsettledLivingCostCents,
+    unsettledNetCents,
+    settledNetCents,
+    remainingWorkMs,
+  };
+}
+
 export function handleAgentOutworkCommand(input: {
   readonly command: CommandEnvelope<'AgentOutwork', unknown>;
   readonly projection: WorldProjection;
@@ -680,9 +752,50 @@ export function handleAgentOutworkCommand(input: {
   if (existing.phase !== 'working')
     return reject('can only start early return while working at the outside destination');
   if (v2) {
-    if (agent.balance < existing.oneWayFareCents)
-      return reject('insufficient funds for return fare');
+    // Settle accrued pro-rata wages for elapsed unsettled work time through the exact same
+    // Outside World Node 0 `external:outwork-employer -> agent` ledger path before charging the
+    // return fare, so early return never forfeits earned work and BoP/conservation stay exact.
+    const progress = outworkAccruedProgress(existing, now);
+    const shouldSettleProRata = progress.unsettledNetCents > 0 || progress.unsettledFullDays > 0;
     const fareCents = existing.oneWayFareCents;
+    const availableBalance = agent.balance + (shouldSettleProRata ? progress.unsettledNetCents : 0);
+    if (availableBalance < fareCents) return reject('insufficient funds for return fare');
+
+    const events: WorldEvent[] = [];
+    let nextSeq = input.nextSequence;
+    if (shouldSettleProRata) {
+      const wageTx =
+        progress.unsettledNetCents > 0
+          ? createMoneyTransfer({
+              transactionId: `${input.command.id}:outwork-wage-prorata`,
+              reason: 'outwork-wage',
+              from: economicAccount('external', 'outwork-employer'),
+              to: economicAccount('agent', actorId),
+              amount: progress.unsettledNetCents,
+            })
+          : undefined;
+      events.push(
+        createEventEnvelope({
+          id: `${input.command.id}:event:${events.length}`,
+          simulationId: input.command.simulationId,
+          commandId: input.command.id,
+          type: 'ResidentOutworkWageSettled',
+          occurredAt: now,
+          sequence: nextSeq++,
+          payload: {
+            agentId: actorId,
+            dayNumber: existing.settledDays + progress.unsettledFullDays,
+            wageCents: progress.unsettledWageCents,
+            livingCostCents: progress.unsettledLivingCostCents,
+            netCents: progress.unsettledNetCents,
+            proRata: true as const,
+            elapsedMs: progress.unsettledElapsedMs,
+            ...(wageTx === undefined ? {} : { transaction: wageTx }),
+            at: now,
+          },
+        }),
+      );
+    }
     const transaction =
       fareCents > 0
         ? createMoneyTransfer({
@@ -693,14 +806,14 @@ export function handleAgentOutworkCommand(input: {
             amount: fareCents,
           })
         : undefined;
-    return [
+    events.push(
       createEventEnvelope({
-        id: `${input.command.id}:event:0`,
+        id: `${input.command.id}:event:${events.length}`,
         simulationId: input.command.simulationId,
         commandId: input.command.id,
         type: 'ResidentOutworkReturnStarted',
         occurredAt: now,
-        sequence: input.nextSequence,
+        sequence: nextSeq++,
         payload: {
           agentId: actorId,
           returningAt: now,
@@ -709,7 +822,8 @@ export function handleAgentOutworkCommand(input: {
           ...(transaction === undefined ? {} : { transaction }),
         },
       }),
-    ];
+    );
+    return events;
   }
   const outsideBalanceCents = existing.outsideBalanceCents ?? 0;
   const fareFromOutside = Math.min(outsideBalanceCents, existing.oneWayFareCents);

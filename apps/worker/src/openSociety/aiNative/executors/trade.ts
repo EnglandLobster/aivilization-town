@@ -465,7 +465,9 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           : undefined;
       const effectText =
         orderStatus === 'paid'
-          ? `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元），等待卖家交货`
+          ? best.deliveryMode === 'shipped'
+            ? `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家寄出包裹并经骑手送达/签收后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
+            : `下单并托管付款 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）；货款已托管、商品尚未进入随身库存，需等卖家发货交割并确认收货后才会入库（急用或立刻吃请到有现货的柜台当面购买）`
           : `购买 ${best.commodity} ×${quantity}（单价 ${centsToYuan(best.unitPrice)} 元）`;
       return wrapResult('trade', res, effectText);
     }

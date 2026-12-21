@@ -52,6 +52,10 @@ export type CalmHabitAutopilotConfig = {
   readonly sleepGraceBeforeMs: number;
   /** Fallback wait cap when no closer habit boundary exists. */
   readonly maxAutopilotWaitMs: number;
+  /** Max age of an `in-person` social signal before it is treated as stale ambient history. */
+  readonly staleSocialSignalMs: number;
+  /** Max age of an operational alert signal (wage/restock) before it stops blocking calm turns. */
+  readonly staleOperationalSignalMs: number;
 };
 
 export const CALM_HABIT_AUTOPILOT_DEFAULTS = {
@@ -64,6 +68,8 @@ export const CALM_HABIT_AUTOPILOT_DEFAULTS = {
   commuteGraceBeforeMs: 15 * MINUTE_MS,
   sleepGraceBeforeMs: 15 * MINUTE_MS,
   maxAutopilotWaitMs: 2 * HOUR_MS,
+  staleSocialSignalMs: 2 * HOUR_MS,
+  staleOperationalSignalMs: DAY_MS,
 } as const;
 
 export const INFLECTION_REASONS = [
@@ -129,6 +135,8 @@ export type CalmHabitAutopilotConfigInput = {
   readonly commuteGraceBeforeMs?: number;
   readonly sleepGraceBeforeMs?: number;
   readonly maxAutopilotWaitMs?: number;
+  readonly staleSocialSignalMs?: number;
+  readonly staleOperationalSignalMs?: number;
 };
 
 const positiveInt = (value: number, name: string): number => {
@@ -182,6 +190,14 @@ export function calmHabitAutopilotConfig(
     maxAutopilotWaitMs: positiveInt(
       input.maxAutopilotWaitMs ?? CALM_HABIT_AUTOPILOT_DEFAULTS.maxAutopilotWaitMs,
       'maxAutopilotWaitMs',
+    ),
+    staleSocialSignalMs: nonNegativeNumber(
+      input.staleSocialSignalMs ?? CALM_HABIT_AUTOPILOT_DEFAULTS.staleSocialSignalMs,
+      'staleSocialSignalMs',
+    ),
+    staleOperationalSignalMs: nonNegativeNumber(
+      input.staleOperationalSignalMs ?? CALM_HABIT_AUTOPILOT_DEFAULTS.staleOperationalSignalMs,
+      'staleOperationalSignalMs',
     ),
   };
 }
@@ -287,6 +303,9 @@ export type AutopilotRoutine = {
 
 export type AutopilotEvalState = Pick<OpenSocietyState, 'residents' | 'world'> & {
   readonly agreements?: OpenSocietyState['agreements'];
+  readonly information?: Partial<Pick<OpenSocietyState['information'], 'messages'>>;
+  readonly arrivedResidents?: OpenSocietyState['arrivedResidents'];
+  readonly lifeCourse?: OpenSocietyState['lifeCourse'];
 };
 
 export type AutopilotEvalManifest = Partial<
@@ -307,10 +326,17 @@ export type EvaluateCalmHabitAutopilotInput = {
   readonly seenBallotIds?: ReadonlySet<string> | undefined;
 };
 
+const isAdultEligibleVoter = (state: AutopilotEvalState, actorId: string): boolean => {
+  const agentStage = state.world.agents[actorId]?.lifeStage;
+  if (agentStage !== undefined && agentStage !== 'adult' && agentStage !== 'elderly') return false;
+  return true;
+};
+
 /**
- * Stable identifiers for all currently open proposals and office elections where `actorId` has
- * not yet cast a vote. Recording these once the LLM brain wakes prevents an intentional abstention
- * from re-blocking calm habit autopilot on every subsequent turn of the same ballot.
+ * Stable identifiers for all currently open proposals and office elections where `actorId` is
+ * eligible (adult, or listed as a candidate) and has not yet cast a vote. Recording these once the
+ * LLM brain wakes prevents an intentional abstention from re-blocking calm habit autopilot on
+ * every subsequent turn of the same ballot.
  */
 export function openBallotIdsFor(
   state: Pick<OpenSocietyState, 'world'>,
@@ -319,17 +345,22 @@ export function openBallotIdsFor(
 ): readonly string[] {
   const authority = state.world.publicGovernance?.authority;
   if (authority === undefined) return [];
+  const eligibleVoter = isAdultEligibleVoter(state as AutopilotEvalState, actorId);
   const ids: string[] = [];
-  for (const [proposalKey, proposal] of Object.entries(authority.proposals ?? {})) {
-    if (
-      proposal.status === 'voting' &&
-      proposal.closesAt > now &&
-      proposal.votes[actorId] === undefined
-    ) {
-      ids.push(`proposal:${proposal.id ?? proposalKey}`);
+  if (eligibleVoter) {
+    for (const [proposalKey, proposal] of Object.entries(authority.proposals ?? {})) {
+      if (
+        proposal.status === 'voting' &&
+        proposal.closesAt > now &&
+        proposal.votes[actorId] === undefined
+      ) {
+        ids.push(`proposal:${proposal.id ?? proposalKey}`);
+      }
     }
   }
   for (const [seatId, seat] of Object.entries(authority.offices?.seats ?? {})) {
+    const isCandidate = Object.hasOwn(seat.candidates, actorId);
+    if (!eligibleVoter && !isCandidate) continue;
     if (
       seat.electionClosesAt > now &&
       Object.keys(seat.candidates).length > 0 &&
@@ -409,7 +440,11 @@ const isCalmWakeReason = (wakeReason: string | undefined): boolean => {
   const lower = wakeReason.trim().toLowerCase();
   return (
     lower === 'free-time' ||
+    lower === 'free-activity' ||
     lower === 'scheduled' ||
+    lower === 'scheduled-wake' ||
+    lower === 'body-completed' ||
+    lower === 'activity-completed' ||
     lower === 'wait' ||
     lower === 'periodic' ||
     lower === 'initial' ||
@@ -417,8 +452,63 @@ const isCalmWakeReason = (wakeReason: string | undefined): boolean => {
     lower.startsWith('wait:') ||
     lower.startsWith('schedule:') ||
     lower.startsWith('scheduled:') ||
-    lower.startsWith('free-time:')
+    lower.startsWith('free-time:') ||
+    lower.startsWith('free-activity:')
   );
+};
+
+const AMBIENT_BROADCAST_PREFIX_RE = /^(?:各位|大家|家人们|街坊们|老少爷们|全体|乡亲们)/u;
+
+const isAmbientInPersonBroadcast = (
+  summary: string | undefined,
+  actorId: string,
+  displayName: string | undefined,
+): boolean => {
+  if (summary === undefined || summary.trim() === '') return false;
+  const marker = summary.indexOf('said to you:');
+  const body = (marker === -1 ? summary : summary.slice(marker + 'said to you:'.length)).trim();
+  if (!AMBIENT_BROADCAST_PREFIX_RE.test(body)) return false;
+  if (body.includes(`@${actorId}`) || body.includes(actorId)) return false;
+  if (displayName !== undefined && displayName.length >= 2 && body.includes(displayName)) {
+    return false;
+  }
+  return true;
+};
+
+type AutopilotMessageLike = {
+  readonly recipientId?: string;
+  readonly recipientIds?: readonly string[];
+  readonly channel?: string;
+};
+
+const countDirectedUnreadMessages = (
+  state: AutopilotEvalState,
+  actorId: string,
+  unreadIds: readonly string[],
+): number => {
+  const messages = state.information?.messages as
+    | Readonly<Record<string, AutopilotMessageLike>>
+    | undefined;
+  if (messages === undefined || Object.keys(messages).length === 0) return unreadIds.length;
+  let count = 0;
+  for (const id of unreadIds) {
+    const msg = messages[id];
+    if (msg === undefined) {
+      count += 1;
+      continue;
+    }
+    if (msg.channel === 'public' || msg.channel === 'broadcast') continue;
+    if (msg.recipientId !== undefined) {
+      if (msg.recipientId === actorId) count += 1;
+      continue;
+    }
+    if (Array.isArray(msg.recipientIds)) {
+      if (msg.recipientIds.includes(actorId)) count += 1;
+      continue;
+    }
+    count += 1;
+  }
+  return count;
 };
 
 const isSocialWakeReason = (wakeReason: string | undefined): boolean => {
@@ -448,6 +538,9 @@ const centsToYuanNumber = (cents: number): number => Math.round(cents) / 100;
 type RestockAlertLike = {
   readonly enterpriseId: string;
   readonly dayIndex: number;
+  readonly reason?: string;
+  readonly availableCashCents?: number;
+  readonly cashReserveCents?: number;
 };
 
 type W4BankLoanLike = {
@@ -605,14 +698,34 @@ export function evaluateCalmHabitAutopilot(
 
   // 2. Social, contracts, and court cases.
   const pendingInterrupts = resident.attention?.pending ?? [];
-  if (resident.unreadMessageIds.length > 0) {
-    add('unread-message-or-social', `${resident.unreadMessageIds.length} unread message(s)`);
-  } else if (
-    isSocialWakeReason(wakeReason) ||
-    pendingInterrupts.some((sig) =>
-      ['addressed', 'in-person', 'reply-wake', 'reply'].includes(sig.type),
-    )
-  ) {
+  const unreadSet = new Set(resident.unreadMessageIds);
+  const directedUnreadCount = countDirectedUnreadMessages(
+    state,
+    actorId,
+    resident.unreadMessageIds,
+  );
+  const displayName = state.arrivedResidents?.[actorId]?.displayName;
+  const messagesMap = state.information?.messages as
+    | Readonly<Record<string, AutopilotMessageLike>>
+    | undefined;
+  const hasActionableSocialPending = pendingInterrupts.some((sig) => {
+    if (!['addressed', 'in-person', 'reply-wake', 'reply'].includes(sig.type)) return false;
+    if (sig.budgetSuppressed === true) return false;
+    if (sig.deliverAt > now) return false;
+    if (sig.type === 'addressed' && sig.key.startsWith('message:')) {
+      const mid = sig.key.slice('message:'.length);
+      if (!unreadSet.has(mid) && messagesMap?.[mid] !== undefined) return false;
+    }
+    if (sig.type === 'in-person') {
+      const detectedAt = sig.detectedAt ?? sig.deliverAt;
+      if (now - detectedAt > config.staleSocialSignalMs) return false;
+      if (isAmbientInPersonBroadcast(sig.summary, actorId, displayName)) return false;
+    }
+    return true;
+  });
+  if (directedUnreadCount > 0) {
+    add('unread-message-or-social', `${directedUnreadCount} unread directed message(s)`);
+  } else if (isSocialWakeReason(wakeReason) || hasActionableSocialPending) {
     add('unread-message-or-social', wakeReason ?? 'pending social interrupt');
   }
 
@@ -662,9 +775,18 @@ export function evaluateCalmHabitAutopilot(
   const dayLengthMs = dayLengthOf(manifest);
   const todayIndex = Math.floor(now / dayLengthMs);
   for (const firm of ownFirms) {
-    const hasAlert = Object.values(restockAlerts).some(
-      (alert) => alert.enterpriseId === firm.enterpriseId && alert.dayIndex >= todayIndex - 1,
-    );
+    const hasAlert = Object.values(restockAlerts).some((alert) => {
+      if (alert.enterpriseId !== firm.enterpriseId || alert.dayIndex < todayIndex) return false;
+      if (
+        alert.reason === 'cash-reserve' &&
+        typeof alert.availableCashCents === 'number' &&
+        typeof alert.cashReserveCents === 'number' &&
+        alert.availableCashCents >= alert.cashReserveCents
+      ) {
+        return false;
+      }
+      return true;
+    });
     if (hasAlert) {
       add('enterprise-alert', `restock alert for ${firm.enterpriseId}`);
       break;
@@ -690,18 +812,33 @@ export function evaluateCalmHabitAutopilot(
     }
   }
   if (
-    pendingInterrupts.some((sig) => sig.type === 'firm-stockout' || sig.type.includes('restock'))
+    pendingInterrupts.some(
+      (sig) =>
+        (sig.type === 'firm-stockout' || sig.type.includes('restock')) &&
+        sig.deliverAt <= now &&
+        now - (sig.detectedAt ?? sig.deliverAt) <= config.staleOperationalSignalMs,
+    )
   ) {
     add('enterprise-alert', 'pending firm-stockout/restock interrupt');
   }
 
+  const onActiveOutwork =
+    (state.world as { readonly outworkByAgent?: Readonly<Record<string, unknown>> })
+      .outworkByAgent?.[actorId] !== undefined;
   const hasJobOrFirm =
-    (typeof agent.job === 'string' && agent.job.trim() !== '') || ownFirms.length > 0;
-  if (!hasJobOrFirm) {
+    (typeof agent.job === 'string' && agent.job.trim() !== '') ||
+    ownFirms.length > 0 ||
+    onActiveOutwork;
+  if (!hasJobOrFirm && isAdultEligibleVoter(state, actorId)) {
     add('unemployment-or-wage', 'no active job or owned enterprise');
   }
   if (
-    pendingInterrupts.some((sig) => sig.type === 'wage-unpaid' || sig.type === 'wage-voided') ||
+    pendingInterrupts.some(
+      (sig) =>
+        (sig.type === 'wage-unpaid' || sig.type === 'wage-voided') &&
+        sig.deliverAt <= now &&
+        now - (sig.detectedAt ?? sig.deliverAt) <= config.staleOperationalSignalMs,
+    ) ||
     (wakeReason !== undefined &&
       (wakeReason.includes('wage-unpaid') || wakeReason.includes('wage-voided')))
   ) {
@@ -747,13 +884,19 @@ export function evaluateCalmHabitAutopilot(
   }
 
   const openBallotIds = openBallotIdsFor(state, actorId, now);
+  const openBallotSet = new Set(openBallotIds);
   const unseenBallotIds = openBallotIds.filter((id) => !input.seenBallotIds?.has(id));
-  const hasVoteInterrupt =
-    pendingInterrupts.some((sig) => sig.type === 'governance-vote') ||
+  const hasActionableVoteInterrupt =
+    pendingInterrupts.some((sig) => {
+      if (sig.type !== 'governance-vote' || sig.deliverAt > now) return false;
+      if (sig.key.startsWith('election:') || sig.key.startsWith('proposal:')) {
+        return openBallotSet.has(sig.key);
+      }
+      return openBallotIds.length > 0;
+    }) ||
     (wakeReason !== undefined && wakeReason.includes('governance-vote'));
-  const suppressedVoteWake =
-    hasVoteInterrupt && openBallotIds.length > 0 && unseenBallotIds.length === 0;
-  if (unseenBallotIds.length > 0 || (hasVoteInterrupt && openBallotIds.length === 0)) {
+  const suppressedVoteWake = hasActionableVoteInterrupt && unseenBallotIds.length === 0;
+  if (unseenBallotIds.length > 0) {
     add(
       'election-or-vote',
       `unseenBallots=${unseenBallotIds.length} openBallots=${openBallotIds.length}`,

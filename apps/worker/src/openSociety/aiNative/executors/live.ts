@@ -6,6 +6,7 @@ import {
   commoditySatietyRecovery,
   laborEffortBudgetRefusal,
   maxAvailableLaborSeconds,
+  outworkAccruedProgress,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
@@ -646,6 +647,51 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       );
     }
     case 'work': {
+      const owRec = readOutworkByAgent(input.state.world)?.[input.actorId];
+      if (owRec !== undefined && owRec.phase !== 'on-leave') {
+        const now = input.state.world.clock.now;
+        const etaAt = outworkPhaseEtaAt(owRec);
+        const etaText = etaAt === undefined ? undefined : formatTownTime(etaAt, dayMs);
+        if (owRec.phase === 'working') {
+          const progress = outworkAccruedProgress(owRec, now);
+          const elapsedHours = Math.round((progress.unsettledElapsedMs / 3_600_000) * 10) / 10;
+          const remainingHours = Math.round((progress.remainingWorkMs / 3_600_000) * 10) / 10;
+          return aiErr(
+            'outwork-already-working',
+            `你正在外地「${owRec.destinationName}」自动打工中，无需每天手动调用 live({act:"work"})。已结 ${owRec.settledDays}/${owRec.stayDays} 天（累计到手 ${centsToYuan(progress.settledNetCents)} 元）；本周期已继续干了 ${elapsedHours} 小时（按比例约可结算 ${centsToYuan(progress.unsettledNetCents)} 元），距期满自动返乡还剩约 ${remainingHours} 小时${etaText === undefined ? '' : `（预计 ${etaText}）`}。`,
+            '请用 wait 继续外地务工（工钱按日自动入账）；如需提前回镇（如投票、照料家人），调用 live({act:"outwork_return"}) 会按已干时间比例自动结算工钱并返程；如需保留工位临时回家可调 live({act:"outwork_leave"})。',
+            {
+              current: {
+                phase: owRec.phase,
+                destinationId: owRec.destinationId,
+                destinationName: owRec.destinationName,
+                settledDays: owRec.settledDays,
+                stayDays: owRec.stayDays,
+                settledNetYuan: centsToYuan(progress.settledNetCents),
+                unsettledElapsedHours: elapsedHours,
+                unsettledNetYuan: centsToYuan(progress.unsettledNetCents),
+                remainingHours,
+                ...(etaAt === undefined ? {} : { etaAt }),
+                ...(etaText === undefined ? {} : { etaText }),
+              },
+            },
+          );
+        }
+        return aiErr(
+          'outwork-in-transit',
+          `你正在外出务工往返途中（${owRec.destinationName} · 阶段 ${owRec.phase}），不在镇上，暂不能上工。`,
+          `${etaText === undefined ? '' : `预计 ${etaText} 抵达；`}请用 wait 等待抵达。`,
+          {
+            current: {
+              phase: owRec.phase,
+              destinationId: owRec.destinationId,
+              destinationName: owRec.destinationName,
+              ...(etaAt === undefined ? {} : { etaAt }),
+              ...(etaText === undefined ? {} : { etaText }),
+            },
+          },
+        );
+      }
       const transitRefusal = transitRefusalIfMoving(
         input.state,
         input.actorId,
@@ -1225,7 +1271,13 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           },
         );
       }
-      return wrapResult('live', call('world.outwork', { action: 'return' }));
+      const progress = outworkAccruedProgress(rec, input.state.world.clock.now);
+      const res = call('world.outwork', { action: 'return' });
+      const effectText =
+        res.ok && progress.unsettledNetCents > 0
+          ? `已办理从「${rec.destinationName}」提前返乡，按实干时间结算未满期净工钱 ${centsToYuan(progress.unsettledNetCents)} 元（扣除返程车费 ${centsToYuan(rec.oneWayFareCents)} 元后正在乘车回镇）`
+          : undefined;
+      return wrapResult('live', res, effectText);
     }
     case 'outwork_stay': {
       const rec = readOutworkByAgent(input.state.world)?.[input.actorId];

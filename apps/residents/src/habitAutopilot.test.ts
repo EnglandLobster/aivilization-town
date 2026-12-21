@@ -925,6 +925,330 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     }
   });
 
+  test('Item 152: lr42/lr44 false-positive vetoes cleared while real inflections still wake LLM', () => {
+    const config = calmHabitAutopilotConfig({ mode: 'on' });
+    const now = 6 * DAY + 10 * HOUR;
+
+    const makeCalmState = (overrides: {
+      readonly unreadMessageIds?: readonly string[];
+      readonly messages?: Readonly<Record<string, unknown>>;
+      readonly pending?: readonly Record<string, unknown>[];
+      readonly seats?: Readonly<Record<string, unknown>>;
+      readonly restockAlerts?: Readonly<Record<string, unknown>>;
+      readonly outworkByAgent?: Readonly<Record<string, unknown>>;
+      readonly lifeStage?: string;
+      readonly job?: string | null;
+      readonly ownEnterprise?: boolean;
+      readonly shelf?: number;
+      readonly displayName?: string;
+    }) => {
+      const enterprises = overrides.ownEnterprise
+        ? {
+            'ent-1': {
+              enterpriseId: 'ent-1',
+              ownerAgentId: 'r-1',
+              placeId: 'shop-1',
+              status: 'active',
+              balance: 5_000_000,
+              operatingPolicy: { cashReserveCents: 1_000_000 },
+            },
+          }
+        : {};
+      const offers =
+        overrides.shelf === undefined
+          ? {}
+          : {
+              'off-1': {
+                id: 'off-1',
+                active: true,
+                counter: true,
+                sellerId: 'r-1',
+                sellerAccount: { kind: 'enterprise', id: 'ent-1' },
+                placeId: 'shop-1',
+                commodity: '大米',
+                shelf: overrides.shelf,
+                unitPrice: 500,
+              },
+            };
+      return {
+        residents: {
+          'r-1': {
+            actorId: 'r-1',
+            unreadMessageIds: overrides.unreadMessageIds ?? [],
+            attention: { pending: overrides.pending ?? [] },
+            routines: [
+              {
+                id: 'eat-1',
+                status: 'active',
+                spec: {
+                  kind: 'eat',
+                  whenSatietyBelow: 80,
+                  foods: [{ commodity: '馒头', from: 'inventory' }],
+                  quantityPerMeal: 1,
+                },
+              },
+            ],
+          },
+        },
+        arrivedResidents:
+          overrides.displayName === undefined
+            ? undefined
+            : { 'r-1': { displayName: overrides.displayName } },
+        information:
+          overrides.messages === undefined ? undefined : { messages: overrides.messages },
+        world: {
+          agents: {
+            'r-1': {
+              agentId: 'r-1',
+              locationId: 'home-1',
+              residenceLocationId: 'home-1',
+              balance: 50_000,
+              job: overrides.job === undefined ? 'Clerk' : overrides.job,
+              ...(overrides.lifeStage === undefined ? {} : { lifeStage: overrides.lifeStage }),
+              inventory: { 馒头: 3 },
+              physiology: { energy: 80, satiety: 40, health: 95 },
+            },
+          },
+          enterprises,
+          activityTimeByAgent: {},
+          residentCommerce: { offers, requests: {} },
+          publicCourts: { cases: {} },
+          publicGovernance: {
+            authority: {
+              proposals: {},
+              offices: { seats: overrides.seats ?? {} },
+            },
+          },
+          ...(overrides.restockAlerts === undefined
+            ? {}
+            : { enterpriseRestockAlerts: overrides.restockAlerts }),
+          ...(overrides.outworkByAgent === undefined
+            ? {}
+            : { outworkByAgent: overrides.outworkByAgent }),
+        },
+      } as unknown as AutopilotEvalState;
+    };
+
+    // 1. Calm employed habit-holder with:
+    //    - wakeReason = 'free-activity' (exact lr44 scheduler value!)
+    //    - already-voted open election + stale closed governance-vote pending signal
+    //    - stale (3h ago), budgetSuppressed, and ambient broadcast in-person signals
+    //    - already-read addressed message + future deliverAt social signal
+    //    - healthy cash-reserve restock alert from yesterday
+    //    -> MUST fire calmAutopilot with 0 LLM wakes!
+    const calmDecision = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        ownEnterprise: true,
+        shelf: 10,
+        displayName: '王海燕',
+        messages: {
+          'msg-read': { id: 'msg-read', senderId: 'r-2', recipientId: 'r-1', content: 'hi' },
+          'msg-pub': { id: 'msg-pub', senderId: 'r-3', channel: 'public', content: 'notice' },
+        },
+        unreadMessageIds: ['msg-pub'],
+        seats: {
+          mayor: {
+            electionClosesAt: now + 48 * HOUR,
+            candidates: { 'r-2': {} },
+            ballots: { 'r-1': 'r-2' }, // already voted!
+          },
+        },
+        pending: [
+          {
+            type: 'governance-vote',
+            key: 'election:judge:259200000',
+            deliverAt: now - 48 * HOUR,
+            detectedAt: now - 48 * HOUR,
+          },
+          {
+            type: 'governance-vote',
+            key: `election:mayor:${now + 48 * HOUR}`,
+            deliverAt: now - HOUR,
+            detectedAt: now - HOUR,
+          },
+          {
+            type: 'in-person',
+            key: 'speaker:r-2:old',
+            deliverAt: now - 4 * HOUR,
+            detectedAt: now - 4 * HOUR,
+            summary: 'r-2 said to you: 王海燕在吗',
+          },
+          {
+            type: 'in-person',
+            key: 'speaker:r-3:sup',
+            deliverAt: now,
+            detectedAt: now,
+            budgetSuppressed: true,
+            summary: 'r-3 said to you: 王海燕',
+          },
+          {
+            type: 'in-person',
+            key: 'speaker:r-4:amb',
+            deliverAt: now,
+            detectedAt: now,
+            summary: 'r-4 said to you: 各位，我是吴家搬运服务的，有需要随时找我',
+          },
+          {
+            type: 'addressed',
+            key: 'message:msg-read',
+            deliverAt: now - HOUR,
+            detectedAt: now - HOUR,
+            summary: 'Addressed',
+          },
+          {
+            type: 'addressed',
+            key: 'message:msg-future',
+            deliverAt: now + HOUR,
+            detectedAt: now,
+            summary: 'Future',
+          },
+        ],
+        restockAlerts: {
+          'a-old': { enterpriseId: 'ent-1', dayIndex: 5, reason: 'price-above-cap' },
+          'a-healthy': {
+            enterpriseId: 'ent-1',
+            dayIndex: 6,
+            reason: 'cash-reserve',
+            availableCashCents: 5_000_000,
+            cashReserveCents: 1_000_000,
+          },
+        },
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(calmDecision.kind).toBe('autopilot');
+    if (calmDecision.kind === 'autopilot') {
+      expect(calmDecision.habitKind).toBe('eat');
+    }
+
+    // 2. Active outwork worker is NOT falsely flagged unemployed.
+    const outworkDecision = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        job: null,
+        outworkByAgent: { 'r-1': { phase: 'working', destinationId: 'provincial-construction' } },
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(outworkDecision.kind).toBe('autopilot');
+
+    // 3. Minor is NOT vetoed by unvoted election (unless candidate) and NOT flagged unemployed.
+    const minorDecision = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        job: null,
+        lifeStage: 'child',
+        seats: {
+          mayor: { electionClosesAt: now + 24 * HOUR, candidates: { 'r-2': {} }, ballots: {} },
+        },
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(minorDecision.kind).toBe('autopilot');
+
+    // 4. Real inflections STILL immediately wake the LLM brain:
+    //    4a. Directed unread message
+    const dmWake = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        unreadMessageIds: ['msg-dm'],
+        messages: {
+          'msg-dm': { id: 'msg-dm', senderId: 'r-2', recipientId: 'r-1', content: '急事' },
+        },
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(dmWake.kind).toBe('wake-llm');
+    if (dmWake.kind === 'wake-llm') expect(dmWake.reasons).toContain('unread-message-or-social');
+
+    //    4b. Unvoted open eligible election
+    const voteWake = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        seats: {
+          mayor: { electionClosesAt: now + 24 * HOUR, candidates: { 'r-2': {} }, ballots: {} },
+        },
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(voteWake.kind).toBe('wake-llm');
+    if (voteWake.kind === 'wake-llm') expect(voteWake.reasons).toContain('election-or-vote');
+
+    //    4c. Real sold-out counter for owned enterprise
+    const stockoutWake = evaluateCalmHabitAutopilot({
+      state: makeCalmState({ ownEnterprise: true, shelf: 0 }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(stockoutWake.kind).toBe('wake-llm');
+    if (stockoutWake.kind === 'wake-llm')
+      expect(stockoutWake.reasons).toContain('enterprise-alert');
+
+    //    4d. Fresh unpaid wage arrears signal
+    const wageWake = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        pending: [
+          {
+            type: 'wage-unpaid',
+            key: 'w:1',
+            deliverAt: now - 10 * 60_000,
+            detectedAt: now - 10 * 60_000,
+          },
+        ],
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(wageWake.kind).toBe('wake-llm');
+    if (wageWake.kind === 'wake-llm') expect(wageWake.reasons).toContain('unemployment-or-wage');
+
+    //    4e. Fresh non-suppressed directed in-person speech
+    const speechWake = evaluateCalmHabitAutopilot({
+      state: makeCalmState({
+        displayName: '王海燕',
+        pending: [
+          {
+            type: 'in-person',
+            key: 'speaker:r-2:s1',
+            deliverAt: now,
+            detectedAt: now,
+            summary: 'r-2 said to you: 王海燕，来一下',
+          },
+        ],
+      }),
+      actorId: 'r-1',
+      now,
+      lastLlmWakeAt: now - HOUR,
+      wakeReason: 'free-activity',
+      config,
+    });
+    expect(speechWake.kind).toBe('wake-llm');
+    if (speechWake.kind === 'wake-llm')
+      expect(speechWake.reasons).toContain('unread-message-or-social');
+  });
+
   test('16-tool core and 17-tool debug prefix SHA-256 hashes remain byte-identical', () => {
     expect(sha256(AI_NATIVE_RESIDENT_TOOLS)).toBe(
       '8b8992fd51b93e2f6b57e3982a258ce60f2f0bc377f6fca472c15bc6a6efc275',

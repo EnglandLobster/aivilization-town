@@ -347,8 +347,10 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(remit.events[0]?.type).toBe('ActionRejected');
     expect(remit.next.agents['family']!.balance).toBe(100_000);
 
-    // Early return charges the full return fare from the worker's own account.
-    const { next: returning } = dispatch(
+    // Early return settles accrued pro-rata wages for the 20 elapsed hours since day 2 settlement
+    // (20/24 of 22000 - 20/24 of 5000 = 18333 - 4166 = 14167 cents) via external:outwork-employer,
+    // then charges the full return fare from the worker's own account.
+    const ret = dispatch(
       { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
       'worker',
       'AgentOutwork',
@@ -356,15 +358,74 @@ describe('outwork-v2 (new gen2 towns)', () => {
       3,
       V2_TERMS,
     );
+    expect(ret.events.map((e) => e.type)).toEqual([
+      'ResidentOutworkWageSettled',
+      'ResidentOutworkReturnStarted',
+    ]);
+    const proRataEvent = ret.events[0]!;
+    if (proRataEvent.type === 'ResidentOutworkWageSettled') {
+      expect(proRataEvent.payload.proRata).toBe(true);
+      expect(proRataEvent.payload.elapsedMs).toBe(20 * HOUR_MS);
+      expect(proRataEvent.payload.wageCents).toBe(18_333);
+      expect(proRataEvent.payload.livingCostCents).toBe(4_166);
+      expect(proRataEvent.payload.netCents).toBe(14_167);
+      expect(proRataEvent.payload.transaction?.reason).toBe('outwork-wage');
+    }
+    const returning = ret.next;
     expect(readOutworkByAgent(returning)?.['worker']?.phase).toBe('returning');
-    expect(returning.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 - 3_500);
-    expect(returning.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 - 3_500);
+    expect(returning.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
+    expect(returning.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
 
     const { next: returned } = settleCadence(returning, 3 * DAY_MS, 3 * DAY_MS + 5 * HOUR_MS);
     expect(readOutworkByAgent(returned)?.['worker']).toBeUndefined();
-    expect(returned.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 - 3_500);
+    expect(returned.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
     expect(returned.agents['worker']!.locationId).toBe('county-gate');
-    expect(returned.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 - 3_500);
+    expect(returned.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
+  });
+
+  test('outwork-v2 early return allows pro-rata wages to cover return fare and keeps exact money conservation', () => {
+    const base = makeWorld();
+    const start: WorldProjection = {
+      ...base,
+      moneySupply: 3_500,
+      agents: {
+        ...base.agents,
+        worker: { ...base.agents['worker']!, balance: 3_500 },
+        family: { ...base.agents['family']!, balance: 0 },
+      },
+    };
+    const { next: departed } = dispatch(
+      start,
+      'worker',
+      'AgentOutwork',
+      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
+      1,
+      V2_TERMS,
+    );
+    expect(departed.agents['worker']!.balance).toBe(0);
+
+    // Advance 16h: arrived at 4h, worked 12h (half a day = 11_000 wage - 2_500 living = 8_500 net).
+    const { next: working } = settleCadence(departed, 0, 16 * HOUR_MS);
+    expect(working.agents['worker']!.balance).toBe(0);
+
+    const ret = dispatch(
+      { ...working, clock: { ...working.clock, now: 16 * HOUR_MS } },
+      'worker',
+      'AgentOutwork',
+      { action: 'return' },
+      2,
+      V2_TERMS,
+    );
+    expect(ret.events.map((e) => e.type)).toEqual([
+      'ResidentOutworkWageSettled',
+      'ResidentOutworkReturnStarted',
+    ]);
+    // 0 + 8_500 pro-rata - 3_500 return fare = 5_000.
+    expect(ret.next.agents['worker']!.balance).toBe(5_000);
+    // moneySupply: 3_500 - 3_500 (out fare) + 8_500 (pro-rata wage) - 3_500 (return fare) = 5_000.
+    expect(ret.next.moneySupply).toBe(5_000);
+    const totalBalances = Object.values(ret.next.agents).reduce((s, a) => s + a.balance, 0);
+    expect(totalBalances).toBe(ret.next.moneySupply);
   });
 
   test('temporary home leave keeps the outside job, pauses wages, pays real fares, and can return to work', () => {

@@ -23,7 +23,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { isAgentOnOutwork, readOutworkByAgent } from '@aivilization/world';
 import { statusHeader } from '../../../../residents/src/residentAgentBrief';
 import { legalCapacityOf } from '../lifeCourseV2/legalCapacity';
+import { computeOutsideBalanceOfPayments } from '../outsideNode/bopFold';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { dueResidents, hasUrgentOutworkInflection } from '../roundSchedule';
 import { OpenSocietyRuntime } from '../runtime';
 import { openWorldPolicies } from '../manifest';
 import { residentStanding } from '../standing/residentStanding';
@@ -312,5 +314,155 @@ describe('Item 123: outwork state clarity and mayor public_spend', () => {
     expect((nonMayor.data as AiToolErr).error).toBe('public-office-holder-required');
     expect(runtime.state.world.treasury).toBe(treasuryBefore - 50_000);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
+  });
+});
+
+describe('Item 152: outwork pro-rata, quiet-away wakes, and remote escrow trade.buy receipt', () => {
+  test('outwork working suppresses routine wakes, explains live.work, settles pro-rata on return, and keeps BoP exact', () => {
+    const { runtime, manifest } = freshLingkou();
+    const policies = openWorldPolicies(
+      manifest.seed,
+      runtime.state.world,
+      manifest.rhythm,
+      undefined,
+      manifest.townDefinition,
+    );
+    const worker = Object.keys(runtime.state.world.agents)
+      .sort()
+      .find(
+        (id) =>
+          legalCapacityOf(runtime.state, id) === 'full' &&
+          runtime.state.world.agents[id]!.job === null &&
+          runtime.state.world.agents[id]!.balance >= 20_000,
+      )!;
+    expect(worker).toBeDefined();
+
+    runtime.beginTurn(worker);
+    const depart = runtime.invoke(worker, {
+      name: 'ai.live',
+      arguments: { act: 'outwork_depart', target: 'provincial-construction', quantity: 10 },
+      requestId: 'i152-depart',
+    });
+    expect(depart.ok, JSON.stringify(depart)).toBe(true);
+    const recDep = readOutworkByAgent(runtime.state.world)![worker]!;
+    // Advance 12h travel + 1.5 days working (1 full day settled + 12h partial day worked).
+    advanceTo(runtime, recDep.arrivedOutsideAt + 36 * 3_600_000, 'i152-work-36h');
+    const recWorking = readOutworkByAgent(runtime.state.world)![worker]!;
+    expect(recWorking.phase).toBe('working');
+    expect(recWorking.settledDays).toBe(1);
+
+    // 1. Quiet-away wake suppression during routine free-activity hours (ensure no open final-day election).
+    const now = runtime.state.world.clock.now;
+    const seats = runtime.state.world.publicGovernance?.authority.offices?.seats ?? {};
+    for (const seat of Object.values(seats)) {
+      (seat as { electionClosesAt: number }).electionClosesAt = now + 5 * 86_400_000;
+    }
+    (runtime.state.residents[worker] as { nextWakeAt: number; wakeReason: string }).nextWakeAt =
+      now;
+    (runtime.state.residents[worker] as { wakeReason: string }).wakeReason = 'free-activity';
+    expect(hasUrgentOutworkInflection(runtime.state, worker, now)).toBe(false);
+    expect(dueResidents(runtime.state, manifest.policy)).not.toContain(worker);
+
+    // 2. High-priority inflection (unvoted election entering final 24h) immediately wakes them!
+    const mayorSeat = seats['mayor'];
+    if (mayorSeat !== undefined) {
+      (
+        mayorSeat as { electionClosesAt: number; candidates: Record<string, unknown> }
+      ).electionClosesAt = now + 12 * 3_600_000;
+      (mayorSeat as { candidates: Record<string, unknown> }).candidates = {
+        'cand-1': { residentId: 'cand-1', statement: 'hi' },
+      };
+      expect(hasUrgentOutworkInflection(runtime.state, worker, now)).toBe(true);
+      expect(dueResidents(runtime.state, manifest.policy)).toContain(worker);
+    }
+
+    // 3. Calling live({act:"work"}) while working returns clear status with accrued/remaining progress.
+    runtime.beginTurn(worker);
+    const workAttempt = runtime.invoke(worker, {
+      name: 'ai.live',
+      arguments: { act: 'work', quantity: 4 },
+      requestId: 'i152-live-work',
+    });
+    expect(workAttempt.ok).toBe(false);
+    const workErr = workAttempt.data as AiToolErr;
+    expect(workErr.error).toBe('outwork-already-working');
+    expect(workErr.message).toContain('省城建筑工地');
+    expect(workErr.message).toContain('自动打工');
+    expect(workErr.message).toContain('1/10 天');
+    expect(workErr.message).toContain('12 小时');
+    expect(workErr.next).toContain('outwork_return');
+
+    const header = statusHeader({
+      toolSet: 'ai-native',
+      simulationTime: now,
+      standing: residentStanding(runtime.state, manifest, worker, policies),
+      units: { money: '元' },
+    })!;
+    expect(header).toContain('无需调用 live.work');
+    expect(header).toContain('按比例结算');
+
+    // 4. Early outwork_return settles exact pro-rata half-day net wage and reconciles BoP!
+    const balanceBefore = runtime.state.world.agents[worker]!.balance;
+    const supplyBefore = runtime.state.world.moneySupply;
+    const halfDayNet =
+      Math.floor(recWorking.dailyWageCents / 2) - Math.floor(recWorking.dailyLivingCostCents / 2);
+    const ret = runtime.invoke(worker, {
+      name: 'ai.live',
+      arguments: { act: 'outwork_return' },
+      requestId: 'i152-return',
+    });
+    expect(ret.ok, JSON.stringify(ret)).toBe(true);
+    const expectedDelta = halfDayNet - recWorking.oneWayFareCents;
+    expect(runtime.state.world.agents[worker]!.balance).toBe(balanceBefore + expectedDelta);
+    expect(runtime.state.world.moneySupply).toBe(supplyBefore + expectedDelta);
+    const retSummary = JSON.stringify(ret.data);
+    expect(retSummary).toContain('按实干时间结算');
+    const bop = computeOutsideBalanceOfPayments(runtime.state);
+    expect(bop.reconciled).toBe(true);
+    expect(bop.residualCents).toBe(0);
+    expect(bop.outworkRemittanceInflowYuan).toBeGreaterThan(0);
+  });
+
+  test('remote escrowed trade.buy receipt explicitly states item is NOT yet in inventory', () => {
+    const { runtime } = freshLingkou();
+    const adults = Object.keys(runtime.state.world.agents)
+      .sort()
+      .filter(
+        (id) =>
+          legalCapacityOf(runtime.state, id) === 'full' &&
+          runtime.state.world.agents[id]!.balance >= 10_000,
+      );
+    const seller = adults[0]!;
+    const buyer = adults[1]!;
+    // Give seller 5 挂面 and publish a remote non-counter offer.
+    (runtime.state.world.agents[seller]!.inventory as Record<string, number>)['挂面'] = 5;
+    runtime.beginTurn(seller);
+    const pub = runtime.invoke(seller, {
+      name: 'offers.publish',
+      arguments: {
+        id: 'offer-i152-remote-noodle',
+        commodity: '挂面',
+        description: '远程挂面',
+        maxQuantity: 5,
+        unitPrice: 6,
+      },
+      requestId: 'i152-pub',
+    });
+    expect(pub.ok, JSON.stringify(pub)).toBe(true);
+    runtime.finishTurn(seller, { status: 'completed', summary: 'listed' });
+
+    runtime.beginTurn(buyer);
+    const buy = runtime.invoke(buyer, {
+      name: 'ai.trade',
+      arguments: { act: 'buy', item: 'offer-i152-remote-noodle', quantity: 1 },
+      requestId: 'i152-buy',
+    });
+    expect(buy.ok, JSON.stringify(buy)).toBe(true);
+    const buyOk = buy.data as AiToolOk<Record<string, unknown>>;
+    const buyEffect = (buyOk.effects ?? []).join('\n');
+    expect(buyEffect).toContain('货款已托管');
+    expect(buyEffect).toContain('尚未进入随身库存');
+    expect(buyEffect).toContain('柜台当面购买');
+    expect(runtime.state.world.agents[buyer]!.inventory['挂面'] ?? 0).toBe(0);
   });
 });

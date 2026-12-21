@@ -66,7 +66,15 @@ function resolveOfficeId(
   raw: string | undefined,
 ): string | undefined {
   if (raw === undefined) return undefined;
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+  if (trimmed.toLowerCase().startsWith('election:')) {
+    trimmed = trimmed.slice('election:'.length).trim();
+  } else if (trimmed.toLowerCase().endsWith('-election')) {
+    trimmed = trimmed.slice(0, -'-election'.length).trim();
+  } else if (trimmed.toLowerCase().endsWith('_election')) {
+    trimmed = trimmed.slice(0, -'_election'.length).trim();
+  }
   if (trimmed === '') return undefined;
   if (Object.hasOwn(seats, trimmed)) return trimmed;
   const lower = trimmed.toLowerCase();
@@ -854,14 +862,23 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
           targets.length > 0 ? { candidates: targets } : undefined,
         );
       }
-      // 1. Exact proposal ID -> route to governance.vote with expectedRevision.
-      const proposal = target === undefined ? undefined : proposals[target];
+      // 1. Proposal ID (exact or `proposal:<id>` prefix, in `target` or reversed in `value`) -> governance.vote.
+      const lookupProposal = (raw: string | undefined) => {
+        if (raw === undefined) return undefined;
+        const cleaned = raw
+          .trim()
+          .replace(/^proposal:/iu, '')
+          .trim();
+        return cleaned === '' ? undefined : proposals[cleaned];
+      };
+      const proposal = lookupProposal(target) ?? lookupProposal(value);
       if (proposal !== undefined) {
-        const normalizedVal = value?.trim().toLowerCase();
+        const voteRaw = lookupProposal(target) !== undefined ? value : target;
+        const normalizedVal = voteRaw?.trim().toLowerCase();
         const choice =
-          normalizedVal === 'no' || normalizedVal === 'false' || value === '反对'
+          normalizedVal === 'no' || normalizedVal === 'false' || voteRaw === '反对'
             ? 'no'
-            : normalizedVal === 'abstain' || value === '弃权'
+            : normalizedVal === 'abstain' || voteRaw === '弃权'
               ? 'abstain'
               : 'yes';
         return wrapResult(
@@ -939,7 +956,7 @@ export function execGov(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiTo
             ? `投票选${label}（${officeId}）需要明确指明候选人 ID，系统不会替你选人。`
             : `目前还没有居民报名参选${label}（${officeId}）。`,
           cands.length > 0
-            ? `请从下方 candidates 中选择候选人，例如 gov({act:"elect", target:"${officeId}", value:"${cands[0]!.id}"})。`
+            ? `请从下方 candidates 中选择候选人，例如 gov({act:"vote", target:"${officeId}", value:"${cands[0]!.id}"})。`
             : `如想参选，请调用 gov({act:"stand", target:"${officeId}", text:"申请参选${label}"})。`,
           cands.length > 0 ? { candidates: cands } : undefined,
         );

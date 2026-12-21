@@ -12,6 +12,7 @@
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
+import { normalizeInventoryQuantity } from '@aivilization/economy';
 import { cowSet } from './projectionDraft';
 import {
   applyCityTransaction,
@@ -36,9 +37,10 @@ function moveStock(
   if (agent !== undefined) {
     const inventory: Record<string, number> = { ...agent.inventory };
     for (const line of lines) {
-      const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
-      if (next < -1e-9) throw new Error(`w3-city-stock-short:${eventType}:${holderId}`);
-      if (Math.abs(next) < 1e-9) delete inventory[line.commodity];
+      const rawNext = (inventory[line.commodity] ?? 0) + sign * line.quantity;
+      if (rawNext < -1e-9) throw new Error(`w3-city-stock-short:${eventType}:${holderId}`);
+      const next = normalizeInventoryQuantity(rawNext);
+      if (next === 0) delete inventory[line.commodity];
       else inventory[line.commodity] = next;
     }
     return {
@@ -50,9 +52,10 @@ function moveStock(
   if (enterprise !== undefined) {
     const inventory: Record<string, number> = { ...enterprise.inventory };
     for (const line of lines) {
-      const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
-      if (next < -1e-9) throw new Error(`w3-city-stock-short:${eventType}:${holderId}`);
-      if (Math.abs(next) < 1e-9) delete inventory[line.commodity];
+      const rawNext = (inventory[line.commodity] ?? 0) + sign * line.quantity;
+      if (rawNext < -1e-9) throw new Error(`w3-city-stock-short:${eventType}:${holderId}`);
+      const next = normalizeInventoryQuantity(rawNext);
+      if (next === 0) delete inventory[line.commodity];
       else inventory[line.commodity] = next;
     }
     return {

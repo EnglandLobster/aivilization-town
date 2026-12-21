@@ -45,6 +45,7 @@ import {
   readStateOwnedState,
   readTownRulesState,
   readW4BankingState,
+  resolveEnterpriseTradingPlaceId,
   unplacedStartupFallbackPlace,
   utilityNetworkLedgerOf,
   w3PropertyStateOf,
@@ -1118,12 +1119,22 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         walkMin: walkMinOf(c, firm.placeId) ?? null,
         ...(() => {
           const fb = unplacedStartupFallbackPlace(w, firm.enterpriseId);
-          return fb === undefined
-            ? {}
-            : {
-                effectiveWorkplaceId: fb,
-                effectiveWorkplaceName: placeNameOf(state, fb),
-              };
+          const trading =
+            firm.placeId === undefined ? resolveEnterpriseTradingPlaceId(w, firm) : undefined;
+          return {
+            ...(fb === undefined
+              ? {}
+              : {
+                  effectiveWorkplaceId: fb,
+                  effectiveWorkplaceName: placeNameOf(state, fb),
+                }),
+            ...(trading === undefined
+              ? {}
+              : {
+                  tradingPlaceId: trading,
+                  tradingPlaceName: placeNameOf(state, trading),
+                }),
+          };
         })(),
         cashYuan: centsToYuan(firm.balance),
         wageArrearsYuan,

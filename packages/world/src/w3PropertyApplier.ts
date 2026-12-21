@@ -43,7 +43,7 @@ import {
   withoutPropertyLien,
   type PropertyLienKind,
 } from '@aivilization/premises';
-import type { AccountingTransaction } from '@aivilization/economy';
+import { normalizeInventoryQuantity, type AccountingTransaction } from '@aivilization/economy';
 import { asLocationId } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -347,12 +347,13 @@ export function applyW3PropertyEvent(
               const enterprise = projection.enterprises[materialsOwnerId];
               const inventory = { ...enterprise.inventory };
               for (const [commodity, change] of Object.entries(sumGoods(p.materials, -1))) {
-                const value = (inventory[commodity] ?? 0) + change;
-                if (value < -1e-9)
+                const rawValue = (inventory[commodity] ?? 0) + change;
+                if (rawValue < -1e-9)
                   throw new Error(
                     `w3-property-inventory-overdrawn:${type}:${materialsOwnerId}:${commodity}`,
                   );
-                if (Math.abs(value) <= 1e-9) delete inventory[commodity];
+                const value = normalizeInventoryQuantity(rawValue);
+                if (value === 0) delete inventory[commodity];
                 else inventory[commodity] = value;
               }
               return {

@@ -36,6 +36,7 @@ import {
   readEnterpriseRestockAlerts,
   readStateOwnedState,
   residentCommerceEvent,
+  resolveEnterpriseTradingPlaceId,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterpriseAutoRestockAlertReason,
   type WorldEvent,
@@ -419,11 +420,13 @@ export function syncEnterpriseSkuCounterShelf(input: {
   } = input;
   const commerce = world.residentCommerce;
   const firmNow = world.enterprises[enterpriseId];
+  const tradingPlaceId =
+    firmNow === undefined ? undefined : resolveEnterpriseTradingPlaceId(world, firmNow);
   if (
     commerce?.counter === undefined ||
     firmNow === undefined ||
     firmNow.status !== 'active' ||
-    firmNow.placeId === undefined ||
+    tradingPlaceId === undefined ||
     targetShelf <= 0
   ) {
     return { events: [], shelvedQty: 0 };
@@ -507,7 +510,7 @@ export function syncEnterpriseSkuCounterShelf(input: {
                 description: `${firmNow.name}现货 ${commodity}`,
                 unitPrice: retailPriceCents,
                 maxQuantity: Math.max(openShelf, targetShelf * 4),
-                placeId: firmNow.placeId,
+                placeId: tradingPlaceId,
                 deliveryMode: 'in-person' as const,
                 confirmationTimeoutMs: 86_400_000,
                 counter: true as const,

@@ -131,6 +131,8 @@ function lightWorkRefusal(
     if (from !== undefined && to !== undefined && to - from > work.lightWorkMaxHoursPerDay * 60)
       return { maxHours: work.lightWorkMaxHoursPerDay };
   }
+  if (name === 'world.apply_job' && heavy(args.occupationName))
+    return { occupation: args.occupationName };
   if (name === 'world.join_enterprise' && typeof args.enterpriseId === 'string')
     if (heavy(state.world.enterprises[args.enterpriseId]?.occupationName))
       return { occupation: state.world.enterprises[args.enterpriseId]?.occupationName };
@@ -195,6 +197,7 @@ const EVERYDAY = new Set([
 const WORK = new Set([
   'world.work',
   'world.stop_work',
+  'world.apply_job',
   'world.join_enterprise',
   'world.leave_enterprise',
   'world.claim_wage',

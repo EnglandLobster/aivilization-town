@@ -14,6 +14,7 @@ import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
   economicAccount,
+  normalizeInventoryQuantity,
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
@@ -94,10 +95,11 @@ function settle(
   const adjustGoods = (partyId: string, commodity: string, delta: number): string | undefined => {
     if (agents[partyId] !== undefined) {
       const from = agents[partyId];
-      const next = (from.inventory[commodity] ?? 0) + delta;
-      if (next < -1e-9) return 'settlement-goods-not-held';
+      const rawNext = (from.inventory[commodity] ?? 0) + delta;
+      if (rawNext < -1e-9) return 'settlement-goods-not-held';
+      const next = normalizeInventoryQuantity(rawNext);
       const inventory = { ...from.inventory };
-      if (Math.abs(next) <= 1e-9) delete inventory[commodity];
+      if (next === 0) delete inventory[commodity];
       else inventory[commodity] = next;
       agents[partyId] = { ...from, inventory };
       return undefined;
@@ -106,10 +108,11 @@ function settle(
     if (enterpriseId !== undefined) {
       const current = (enterprises ?? w.enterprises)[enterpriseId];
       if (current === undefined || current.status === 'closed') return 'settlement-goods-parties';
-      const next = (current.inventory[commodity] ?? 0) + delta;
-      if (next < -1e-9) return 'settlement-goods-not-held';
+      const rawNext = (current.inventory[commodity] ?? 0) + delta;
+      if (rawNext < -1e-9) return 'settlement-goods-not-held';
+      const next = normalizeInventoryQuantity(rawNext);
       const inventory = { ...current.inventory };
-      if (Math.abs(next) <= 1e-9) delete inventory[commodity];
+      if (next === 0) delete inventory[commodity];
       else inventory[commodity] = next;
       enterprises ??= { ...w.enterprises };
       enterprises[enterpriseId] = { ...current, inventory };

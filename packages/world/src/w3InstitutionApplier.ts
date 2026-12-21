@@ -29,7 +29,11 @@ import {
   type ConstitutionState,
 } from '@aivilization/governance';
 import { applyJournalEntry } from '@aivilization/enterprise';
-import { calculateCirculatingMoneyDelta, type AccountingTransaction } from '@aivilization/economy';
+import {
+  calculateCirculatingMoneyDelta,
+  normalizeInventoryQuantity,
+  type AccountingTransaction,
+} from '@aivilization/economy';
 import type { CharterGrant } from '@aivilization/authority';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -186,10 +190,11 @@ function adjustInventory(
 ): void {
   const p = working.projection;
   const bump = (inventory: Readonly<Record<string, number>>) => {
-    const next = (inventory[commodity] ?? 0) + delta;
-    if (next < -EPSILON) fail(type, `inventory-short:${holderId}:${commodity}`);
+    const rawNext = (inventory[commodity] ?? 0) + delta;
+    if (rawNext < -EPSILON) fail(type, `inventory-short:${holderId}:${commodity}`);
+    const next = normalizeInventoryQuantity(rawNext);
     const copy = { ...inventory };
-    if (Math.abs(next) < EPSILON) delete copy[commodity];
+    if (next === 0) delete copy[commodity];
     else copy[commodity] = next;
     return copy;
   };

@@ -16,6 +16,7 @@ import {
   commerceFreedomStateOf,
   interTownV2BoardView,
   readInterTownTradeState,
+  resolveEnterpriseTradingPlaceId,
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import { freshId } from '../../mechanicalArguments';
@@ -557,7 +558,12 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
       const entPlace =
         effectiveEnterpriseId === undefined
           ? undefined
-          : input.state.world.enterprises[effectiveEnterpriseId]?.placeId;
+          : (() => {
+              const targetFirm = input.state.world.enterprises[effectiveEnterpriseId];
+              return targetFirm === undefined
+                ? undefined
+                : resolveEnterpriseTradingPlaceId(input.state.world, targetFirm);
+            })();
       const placeId = placeMatch?.ok
         ? placeMatch.id
         : (entPlace ?? input.state.world.agents[input.actorId]?.locationId ?? undefined);

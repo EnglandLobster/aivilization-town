@@ -1,6 +1,7 @@
 /**
  * Executors for `ai.go`, `ai.live`, and `ai.habit`.
  */
+import { legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
 import {
   commerceFreedomStateOf,
   commoditySatietyRecovery,
@@ -299,9 +300,18 @@ function resolveEatOrConsumeQuantity(
     if (available > 0 && requested > available && requested - available <= 1e-4) {
       return available;
     }
+    if (
+      allowTailDefault &&
+      available >= 0.01 &&
+      available < 1 &&
+      requested <= 1 &&
+      requested > available
+    ) {
+      return available;
+    }
     return requested;
   }
-  if (allowTailDefault && available >= 0.1 && available < 1) {
+  if (allowTailDefault && available >= 0.01 && available < 1) {
     return available;
   }
   return 1;
@@ -600,7 +610,10 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           { candidates: studyCandidates },
         );
       }
-      const durationSeconds = hoursOrSecondsToSeconds(quantity, 7200);
+      const capacity = legalCapacityOf(input.state, input.actorId);
+      const defaultStudySeconds =
+        capacity === 'everyday' || capacity === 'everyday-and-work' ? 10_800 : 7_200;
+      const durationSeconds = hoursOrSecondsToSeconds(quantity, defaultStudySeconds);
       const studyRes = call('world.study', { durationSeconds });
       if (
         !studyRes.ok &&

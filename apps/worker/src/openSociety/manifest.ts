@@ -1079,6 +1079,19 @@ export function createOpenSocietyManifest(input: {
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
     world = withStateOwnedOperatingPolicies(world, world.clock.now);
+    const portRefPrices: Record<string, number> = {};
+    for (const good of definition.w1?.port?.goods ?? []) {
+      const price = Math.round(good.path.referencePrice);
+      if (price > 0) portRefPrices[good.commodity] = price;
+    }
+    const openingRecipes = [
+      ...(definition.w1?.production?.recipes ?? []),
+      ...materialsPolicy.recipes,
+    ];
+    world = withOpeningEnterpriseOperatingPolicies(world, world.clock.now, {
+      recipes: openingRecipes,
+      referencePricesCents: portRefPrices,
+    });
   }
   if (definition.gen2?.townRules !== undefined || definition.gen2?.activities !== undefined) {
     const rules = definition.gen2.townRules;
@@ -2219,6 +2232,7 @@ import {
   publicReliefWorldPolicies,
   writeLeisureState,
   writeStateOwnedState,
+  withOpeningEnterpriseOperatingPolicies,
   withStateOwnedOperatingPolicies,
   writeTownRulesState,
   type TownRuleValue,

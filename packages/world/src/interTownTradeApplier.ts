@@ -15,6 +15,7 @@
  * contract move follows `INTER_TOWN_CONTRACT_TRANSITIONS`; a fact that breaks either is refused.
  */
 import { assertInterTownTransition, type InterTownContractStatus } from '@aivilization/commerce';
+import { normalizeInventoryQuantity } from '@aivilization/economy';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -61,10 +62,11 @@ function moveGoods(
   delta: number,
 ): WorldProjection {
   const agent = projection.agents[agentId] ?? fail(`unknown-agent:${agentId}`);
-  const quantity = (agent.inventory[commodity] ?? 0) + delta;
-  if (quantity < -1e-9) fail(`negative-stock:${agentId}:${commodity}`);
+  const rawQuantity = (agent.inventory[commodity] ?? 0) + delta;
+  if (rawQuantity < -1e-9) fail(`negative-stock:${agentId}:${commodity}`);
+  const quantity = normalizeInventoryQuantity(rawQuantity);
   const inventory = { ...agent.inventory };
-  if (Math.abs(quantity) <= 1e-9) delete inventory[commodity];
+  if (quantity === 0) delete inventory[commodity];
   else inventory[commodity] = quantity;
   return {
     ...projection,
@@ -106,10 +108,11 @@ function moveAccountGoods(
     const enterprise =
       projection.enterprises[account.enterpriseId] ??
       fail(`unknown-enterprise:${account.enterpriseId}`);
-    const quantity = (enterprise.inventory[commodity] ?? 0) + delta;
-    if (quantity < -1e-9) fail(`negative-enterprise-stock:${account.enterpriseId}:${commodity}`);
+    const rawQuantity = (enterprise.inventory[commodity] ?? 0) + delta;
+    if (rawQuantity < -1e-9) fail(`negative-enterprise-stock:${account.enterpriseId}:${commodity}`);
+    const quantity = normalizeInventoryQuantity(rawQuantity);
     const inventory = { ...enterprise.inventory };
-    if (Math.abs(quantity) <= 1e-9) delete inventory[commodity];
+    if (quantity === 0) delete inventory[commodity];
     else inventory[commodity] = quantity;
     return {
       ...projection,

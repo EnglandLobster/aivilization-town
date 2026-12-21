@@ -521,9 +521,38 @@ function dispatchWorldCommandEvents(input: DispatchWorldCommandInput): WorldEven
       ((input.command.type === 'AgentImportCommodity' ||
         input.command.type === 'AgentExportCommodity') &&
         hasEnterpriseScope(input.command.payload)));
+  // On-shift quick meal / medicine: eating or consuming already-held hand inventory during
+  // `labor` happens in-place without cancelling or resetting the active shift.
+  const activeActivityForActor =
+    input.command.actorId === undefined
+      ? undefined
+      : input.projection.activityTimeByAgent[input.command.actorId];
+  const isDuringLabor =
+    activeActivityForActor !== undefined &&
+    input.projection.clock.now < activeActivityForActor.availableAt &&
+    activeActivityForActor.activity === 'labor';
+  const onShiftQuickConsumption =
+    isDuringLabor && (input.command.type === 'AgentEat' || input.command.type === 'AgentConsume');
+  const isOwnerOrManagerAtOwnFirm =
+    isDuringLabor &&
+    input.command.actorId !== undefined &&
+    Object.values(input.projection.enterprises).some(
+      (firm) =>
+        firm.status === 'active' &&
+        (String(firm.ownerAgentId) === input.command.actorId ||
+          (firm.operatingPolicy?.managerIds ?? []).some(
+            (id) => String(id) === input.command.actorId,
+          )),
+    );
+  const onShiftOwnerTrade =
+    isOwnerOrManagerAtOwnFirm &&
+    (input.command.type === 'AgentImportCommodity' ||
+      input.command.type === 'AgentExportCommodity');
   if (
     input.command.type.startsWith('Agent') &&
     !nonPhysicalEnterpriseAction &&
+    !onShiftQuickConsumption &&
+    !onShiftOwnerTrade &&
     !['AgentStopRest', 'AgentStopStudy', 'AgentStopWork', 'AgentClaimWage'].includes(
       input.command.type,
     )

@@ -19,6 +19,7 @@ import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
   economicAccount,
+  getSpotPrice,
   type AccountingTransaction,
 } from '@aivilization/economy';
 import {
@@ -641,6 +642,88 @@ export function withStateOwnedOperatingPolicies(
     const updated = applyEnterpriseDomainEvent(enterprise, {
       type: 'EnterpriseOperatingPolicyUpdated',
       policy,
+    });
+    next = {
+      ...next,
+      enterprises: cowSet('enterprises', next.enterprises, enterpriseId, updated),
+    };
+  }
+  return next;
+}
+
+/**
+ * Pure helper (`enterprise-policy-v1`): ensures every active opening enterprise with a bound
+ * `productionRecipeId` (such as `timber-farm` or other private producers) starts with a valid
+ * `operatingPolicy` covering its primary output SKU at reference price, with `targetStock: 0`
+ * (never artificially imports its own finished product) and `targetShelf` set so produced stock
+ * automatically reaches its counter shelf. Owners/managers remain free to override anytime.
+ */
+export function withOpeningEnterpriseOperatingPolicies(
+  projection: WorldProjection,
+  at: number,
+  options: {
+    readonly recipes?: readonly {
+      readonly id: string;
+      readonly outputs: Readonly<Record<string, number>>;
+    }[];
+    readonly referencePricesCents?: Readonly<Record<string, number>>;
+    readonly defaultTargetShelf?: number;
+  } = {},
+): WorldProjection {
+  const recipes = options.recipes ?? projection.materials?.policy.recipes ?? [];
+  if (recipes.length === 0) return projection;
+  const recipeById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
+  const poolSpotByCommodity = new Map<string, number>();
+  for (const pool of Object.values(projection.marketPools)) {
+    const spot = Math.round(getSpotPrice(pool));
+    if (spot > 0 && !poolSpotByCommodity.has(pool.commodity)) {
+      poolSpotByCommodity.set(pool.commodity, spot);
+    }
+  }
+  const targetShelf = Math.max(1, Math.floor(options.defaultTargetShelf ?? 20));
+  let next = projection;
+  for (const enterpriseId of Object.keys(next.enterprises).sort((a, b) =>
+    a.localeCompare(b, 'en'),
+  )) {
+    const enterprise = next.enterprises[enterpriseId];
+    if (enterprise === undefined || enterprise.status !== 'active') continue;
+    if (enterprise.productionRecipeId === undefined) continue;
+    const recipe = recipeById.get(enterprise.productionRecipeId);
+    const primaryOutput = recipe === undefined ? undefined : Object.keys(recipe.outputs)[0];
+    if (primaryOutput === undefined) continue;
+    const existing = enterprise.operatingPolicy;
+    if (existing?.skus[primaryOutput] !== undefined) continue;
+    const explicitRef = options.referencePricesCents?.[primaryOutput];
+    const refPriceCents =
+      explicitRef !== undefined && explicitRef > 0
+        ? Math.round(explicitRef)
+        : poolSpotByCommodity.get(primaryOutput);
+    if (refPriceCents === undefined || refPriceCents <= 0) continue;
+    const nextPolicy = normalizeEnterpriseOperatingPolicy({
+      version: ENTERPRISE_OPERATING_POLICY_VERSION,
+      updatedAt: existing?.updatedAt ?? at,
+      updatedBy: existing?.updatedBy ?? enterprise.ownerAgentId,
+      cashReserveCents: existing?.cashReserveCents ?? 0,
+      autoRestock: existing?.autoRestock ?? true,
+      preferLocal: existing?.preferLocal ?? true,
+      ...(existing?.managerIds === undefined ? {} : { managerIds: existing.managerIds }),
+      ...(existing?.pieceBonusBps === undefined ? {} : { pieceBonusBps: existing.pieceBonusBps }),
+      ...(existing?.pieceBonusPerBatchCents === undefined
+        ? {}
+        : { pieceBonusPerBatchCents: existing.pieceBonusPerBatchCents }),
+      skus: {
+        ...(existing?.skus ?? {}),
+        [primaryOutput]: {
+          commodity: primaryOutput,
+          retailPriceCents: refPriceCents,
+          targetShelf,
+          targetStock: 0,
+        },
+      },
+    });
+    const updated = applyEnterpriseDomainEvent(enterprise, {
+      type: 'EnterpriseOperatingPolicyUpdated',
+      policy: nextPolicy,
     });
     next = {
       ...next,

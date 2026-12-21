@@ -338,6 +338,31 @@ export function unplacedStartupFallbackPlace(
     : undefined;
 }
 
+/**
+ * Single source of truth for an enterprise's effective physical trading / counter-shelf venue.
+ * Placed firms trade at their bound `placeId`; unplaced startups (`placeId === undefined`)
+ * project onto the town's public market venue (`county-market` or the first public market
+ * location), falling back to the owner's registered residence only if no market venue exists.
+ */
+export function resolveEnterpriseTradingPlaceId(
+  w: WorldProjection,
+  enterprise: {
+    readonly enterpriseId: string;
+    readonly placeId?: string | undefined;
+    readonly ownerAgentId: string;
+  },
+): string | undefined {
+  if (enterprise.placeId !== undefined && w.locations[enterprise.placeId] !== undefined) {
+    return enterprise.placeId;
+  }
+  if (w.locations['county-market'] !== undefined) return 'county-market';
+  const market = Object.values(w.locations)
+    .filter((location) => location.kind === 'market')
+    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0];
+  if (market !== undefined) return market.locationId;
+  return unplacedStartupFallbackPlace(w, enterprise.enterpriseId);
+}
+
 /** Enterprise time-work happens at a seeded work place or in a building of the enterprise's. */
 export function enterpriseWorkplace(
   w: WorldProjection,

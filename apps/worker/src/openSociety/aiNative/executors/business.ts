@@ -1,6 +1,7 @@
 /**
  * Executor for `ai.business` (including Circuit A declarative operating policy hook).
  */
+import { getSpotPrice } from '@aivilization/economy';
 import {
   activePayrollReserveCents,
   earnedPayrollArrears,
@@ -393,12 +394,81 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           requestId: input.requestId,
         });
       }
+      let seededSkuNote = '';
+      if (lineRes.ok && input.hooks?.onSetEnterprisePolicy !== undefined) {
+        const primaryOutput = Object.keys(resolvedRecipe.outputs)[0];
+        const currentFirm = input.state.world.enterprises[firmId];
+        const existingPolicy = currentFirm?.operatingPolicy;
+        if (primaryOutput !== undefined && existingPolicy?.skus[primaryOutput] === undefined) {
+          const pool = Object.values(input.state.world.marketPools).find(
+            (p) => p.commodity === primaryOutput && getSpotPrice(p) > 0,
+          );
+          const portGood = input.manifest.townDefinition?.w1?.port?.goods.find(
+            (g) => g.commodity === primaryOutput && g.path.referencePrice > 0,
+          );
+          const refPriceCents =
+            portGood !== undefined
+              ? Math.round(portGood.path.referencePrice)
+              : pool !== undefined
+                ? Math.round(getSpotPrice(pool))
+                : undefined;
+          if (refPriceCents !== undefined && refPriceCents > 0) {
+            const existingSkus: Record<string, Record<string, unknown>> = {};
+            for (const [k, v] of Object.entries(existingPolicy?.skus ?? {})) {
+              existingSkus[k] = {
+                ...(v.retailPriceCents === undefined
+                  ? {}
+                  : { retailPriceYuan: centsToYuan(v.retailPriceCents) }),
+                ...(v.targetShelf === undefined ? {} : { targetShelf: v.targetShelf }),
+                ...(v.targetStock === undefined ? {} : { targetStock: v.targetStock }),
+                ...(v.maxBuyPriceCents === undefined
+                  ? {}
+                  : { maxBuyPriceYuan: centsToYuan(v.maxBuyPriceCents) }),
+              };
+            }
+            const refPriceYuan = centsToYuan(refPriceCents);
+            const seeded = input.hooks.onSetEnterprisePolicy({
+              state: input.state,
+              actorId: input.actorId,
+              enterpriseId: firmId,
+              rawPolicy: {
+                autoRestock: existingPolicy?.autoRestock ?? true,
+                preferLocal: existingPolicy?.preferLocal ?? true,
+                cashReserveYuan: centsToYuan(existingPolicy?.cashReserveCents ?? 0),
+                ...(existingPolicy?.managerIds === undefined
+                  ? {}
+                  : { managerIds: [...existingPolicy.managerIds] }),
+                ...(existingPolicy?.pieceBonusBps === undefined
+                  ? {}
+                  : { pieceBonusBps: existingPolicy.pieceBonusBps }),
+                ...(existingPolicy?.pieceBonusPerBatchCents === undefined
+                  ? {}
+                  : {
+                      pieceBonusPerBatchYuan: centsToYuan(existingPolicy.pieceBonusPerBatchCents),
+                    }),
+                skus: {
+                  ...existingSkus,
+                  [primaryOutput]: {
+                    retailPriceYuan: refPriceYuan,
+                    targetShelf: 20,
+                    targetStock: 0,
+                  },
+                },
+              },
+              requestId: `${input.requestId}:seed-sku`,
+            });
+            if (seeded.ok) {
+              seededSkuNote = `，并已按参考价 ${refPriceYuan} 元默认播种「${primaryOutput}」SKU（可随时用 set_policy 调整）`;
+            }
+          }
+        }
+      }
       return wrapResult(
         'business',
         lineRes,
-        isUntaggedStartup
+        (isUntaggedStartup
           ? `已绑定行业 ${resolvedRecipe.industryTag} 并将产线设为 ${resolvedRecipe.id}`
-          : `已将产线设为 ${resolvedRecipe.id}`,
+          : `已将产线设为 ${resolvedRecipe.id}`) + seededSkuNote,
       );
     }
     case 'post_job': {

@@ -47,7 +47,7 @@ import {
   isCents,
   type CommandEnvelope,
 } from '@aivilization/sim-core';
-import type { Inventory } from '@aivilization/economy';
+import { normalizeInventoryQuantity, type Inventory } from '@aivilization/economy';
 import { type WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import type { WorldEnterpriseState } from './enterprise';
@@ -586,16 +586,26 @@ export function activeOnlineListings(
 }
 
 function addInventory(inventory: Inventory, commodity: string, quantity: number): Inventory {
-  const next = { ...inventory, [commodity]: (inventory[commodity] ?? 0) + quantity };
-  return next;
+  const nextQty = normalizeInventoryQuantity((inventory[commodity] ?? 0) + quantity);
+  if (nextQty === 0) {
+    if (!Object.hasOwn(inventory, commodity)) return inventory;
+    const next = { ...inventory };
+    delete next[commodity];
+    return next;
+  }
+  return { ...inventory, [commodity]: nextQty };
 }
 
 function removeInventory(inventory: Inventory, commodity: string, quantity: number): Inventory {
   const held = inventory[commodity] ?? 0;
   if (held - quantity < -1e-9) throw new Error(`online-trade-insufficient-inventory:${commodity}`);
-  const next = { ...inventory, [commodity]: held - quantity };
-  if (next[commodity]! <= 1e-9) delete next[commodity];
-  return next;
+  const nextQty = normalizeInventoryQuantity(held - quantity);
+  if (nextQty === 0) {
+    const next = { ...inventory };
+    delete next[commodity];
+    return next;
+  }
+  return { ...inventory, [commodity]: nextQty };
 }
 
 function agentPartyAccount(agentId: string) {

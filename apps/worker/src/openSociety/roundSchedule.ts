@@ -43,6 +43,13 @@ export type ResidentRoundPlan =
 
 const MAX_ADVANCE_MS = 86_400_000;
 const DAY_MS = 86_400_000;
+/**
+ * Minimum calm interval (90 simulated minutes) for unscheduled pure `free-activity` wakes in
+ * life-scheduler-v1 towns when no external social/urgent interrupt arrived and the resident did
+ * not set an explicit earlier `wait.until`, preventing idle residents (especially teens) from
+ * spinning every 15–30 minutes.
+ */
+export const MIN_CALM_FREE_ACTIVITY_MS = 90 * 60_000;
 const NONE: ReadonlySet<string> = new Set();
 
 type W4BankLoanLike = {

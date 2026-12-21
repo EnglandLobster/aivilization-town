@@ -3,6 +3,7 @@
  * moves only the goods and fuel the facts name. A malformed journal (duplicate order, overdrawn
  * shipment, conflicting active right) throws rather than silently repairing state.
  */
+import { normalizeInventoryQuantity } from '@aivilization/economy';
 import {
   assertServiceOffer,
   assertServiceOrder,
@@ -32,10 +33,11 @@ function adjustHolderInventory(
   if (current === undefined) throw new Error(`service-unknown-holder:${eventType}:${holderId}`);
   const inventory = { ...current };
   for (const line of goods) {
-    const next = (inventory[line.commodity] ?? 0) + sign * line.quantity;
-    if (next < -1e-9)
+    const rawNext = (inventory[line.commodity] ?? 0) + sign * line.quantity;
+    if (rawNext < -1e-9)
       throw new Error(`service-stock-short:${eventType}:${holderId}:${line.commodity}`);
-    if (Math.abs(next) <= 1e-9) delete inventory[line.commodity];
+    const next = normalizeInventoryQuantity(rawNext);
+    if (next === 0) delete inventory[line.commodity];
     else inventory[line.commodity] = next;
   }
   const next = withPartyInventory(projection, holderId, inventory);

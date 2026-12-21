@@ -60,6 +60,7 @@ import {
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake } from './lifeCourseV2/legalCapacity';
+import { MIN_CALM_FREE_ACTIVITY_MS } from './roundSchedule';
 import {
   careForWard,
   guardianOfWard,
@@ -874,7 +875,16 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onSetEnterprisePolicy: ({ state, actorId, enterpriseId, rawPolicy, placeId, requestId }) => {
+      onSetEnterprisePolicy: ({
+        state: _snapshotState,
+        actorId,
+        enterpriseId,
+        rawPolicy,
+        placeId,
+        requestId,
+      }) => {
+        void _snapshotState;
+        const state = this.state;
         const existingFirm = state.world.enterprises[enterpriseId];
         const existingPolicy = existingFirm?.operatingPolicy;
         const actingAsDelegated =
@@ -2762,6 +2772,9 @@ export class OpenSocietyRuntime {
         : turn.status === 'waiting' || turn.status === 'budget-exhausted'
           ? turn.status
           : (input.status ?? 'completed');
+    const rawFreeActivityMs =
+      resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs;
+    const effectiveFreeActivityMs = Math.max(rawFreeActivityMs, MIN_CALM_FREE_ACTIVITY_MS);
     const plannedWakeAt =
       turn.status === 'waiting'
         ? turn.nextWakeAt
@@ -2771,8 +2784,7 @@ export class OpenSocietyRuntime {
             this.state,
             actorId,
             Math.max(
-              this.state.world.clock.now +
-                (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
+              this.state.world.clock.now + effectiveFreeActivityMs,
               // With attention pacing, nobody is polled in the middle of their own sleep, work or
               // journey; its completion wakes them anyway.
               this.manifest.policy.messageWake?.deferDuringActivity

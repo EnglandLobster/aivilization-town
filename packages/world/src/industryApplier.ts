@@ -3,6 +3,7 @@
  * and records product batches, registrations, refusals and labels. A journal whose evaluation
  * numbers do not match the frozen method snapshot and committed input profiles is rejected.
  */
+import { normalizeInventoryQuantity } from '@aivilization/economy';
 import {
   assertProductDefinition,
   evaluateTransformation,
@@ -125,10 +126,12 @@ function adjustInventory(
   if (ownerKind === 'agent') {
     const agent = projection.agents[ownerId];
     if (agent === undefined) throw new Error(`industry-unknown-agent:${ownerId}`);
-    const next = round((agent.inventory[definitionId] ?? 0) + delta);
-    if (next < -EPSILON) throw new Error(`industry-inventory-overdrawn:${ownerId}:${definitionId}`);
+    const rawNext = (agent.inventory[definitionId] ?? 0) + delta;
+    if (rawNext < -EPSILON)
+      throw new Error(`industry-inventory-overdrawn:${ownerId}:${definitionId}`);
+    const next = normalizeInventoryQuantity(rawNext);
     const inventory = { ...agent.inventory };
-    if (Math.abs(next) <= EPSILON) delete inventory[definitionId];
+    if (next === 0) delete inventory[definitionId];
     else inventory[definitionId] = next;
     return {
       ...projection,
@@ -137,10 +140,12 @@ function adjustInventory(
   }
   const enterprise = projection.enterprises[ownerId];
   if (enterprise === undefined) throw new Error(`industry-unknown-enterprise:${ownerId}`);
-  const next = round((enterprise.inventory[definitionId] ?? 0) + delta);
-  if (next < -EPSILON) throw new Error(`industry-inventory-overdrawn:${ownerId}:${definitionId}`);
+  const rawNext = (enterprise.inventory[definitionId] ?? 0) + delta;
+  if (rawNext < -EPSILON)
+    throw new Error(`industry-inventory-overdrawn:${ownerId}:${definitionId}`);
+  const next = normalizeInventoryQuantity(rawNext);
   const inventory = { ...enterprise.inventory };
-  if (Math.abs(next) <= EPSILON) delete inventory[definitionId];
+  if (next === 0) delete inventory[definitionId];
   else inventory[definitionId] = next;
   return {
     ...projection,

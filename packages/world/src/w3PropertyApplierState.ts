@@ -9,7 +9,11 @@
  * enterprises, the treasury, and the dedicated land fund (a `public-service` account inside the
  * money supply whose balance lives in this slice). No branch mints or destroys money.
  */
-import { calculateCirculatingMoneyDelta, type AccountingTransaction } from '@aivilization/economy';
+import {
+  calculateCirculatingMoneyDelta,
+  normalizeInventoryQuantity,
+  type AccountingTransaction,
+} from '@aivilization/economy';
 import type {
   CompositeRegistryState,
   FormatLedgerState,
@@ -167,10 +171,11 @@ export function adjustAgentInventory(
   if (agent === undefined) throw new Error(`w3-property-unknown-agent:${eventType}:${agentId}`);
   const inventory: Record<string, number> = { ...agent.inventory };
   for (const [commodity, change] of Object.entries(changes)) {
-    const next = Math.round(((inventory[commodity] ?? 0) + change) * 1e9) / 1e9;
-    if (next < -1e-9)
+    const rawNext = (inventory[commodity] ?? 0) + change;
+    if (rawNext < -1e-9)
       throw new Error(`w3-property-inventory-overdrawn:${eventType}:${agentId}:${commodity}`);
-    if (Math.abs(next) <= 1e-9) delete inventory[commodity];
+    const next = normalizeInventoryQuantity(rawNext);
+    if (next === 0) delete inventory[commodity];
     else inventory[commodity] = next;
   }
   return {

@@ -4,6 +4,7 @@
  * (`public`, beside the treasury). Money still moves only through balanced transfers; this helper
  * reads and writes the goods side without deciding ownership or authorization.
  */
+import { normalizeInventoryQuantity } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
 
 export const TOWN_PARTY = 'public';
@@ -71,10 +72,11 @@ export function adjustPartyInventory(
 ): WorldProjection | string {
   const inventory = partyInventoryOf(world, partyId);
   if (inventory === undefined) return `goods-unknown-party:${partyId}`;
-  const next = Math.round(((inventory[commodity] ?? 0) + delta) * 1e9) / 1e9;
-  if (next < -1e-9) return `goods-short:${partyId}:${commodity}`;
+  const rawNext = (inventory[commodity] ?? 0) + delta;
+  if (rawNext < -1e-9) return `goods-short:${partyId}:${commodity}`;
+  const next = normalizeInventoryQuantity(rawNext);
   const updated: Record<string, number> = { ...inventory };
-  if (Math.abs(next) <= 1e-9) delete updated[commodity];
+  if (next === 0) delete updated[commodity];
   else updated[commodity] = next;
   const written = withPartyInventory(world, partyId, updated);
   return written ?? `goods-unknown-party:${partyId}`;

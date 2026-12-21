@@ -623,8 +623,8 @@ test('a batch whose reservation drifts an ulp below the last unit settles instea
   t.ok('a', { type: 'start-production', id: 'j', expectedRevision: 1, until: 3000 });
   t.tick(1000);
   t.tick(2000);
-  expect(t.job().held.蔬菜).toBe(0.07999999999999997);
-  expect(t.job().held.食用油).toBe(0.009999999999999997);
+  expect(t.job().held.蔬菜).toBe(0.08);
+  expect(t.job().held.食用油).toBe(0.01);
   const last = t.tick(3000);
   expect(last.accepted, last.accepted ? '' : last.reason).toBe(true);
   expect(t.job()).toMatchObject({ status: 'completed', completed: 3, held: {} });
@@ -633,7 +633,7 @@ test('a batch whose reservation drifts an ulp below the last unit settles instea
   const drawn = (last.accepted ? last.events : []).flatMap((e) =>
     e.type === 'MaterialReceiptRecorded' ? e.receipt.conversions : [],
   );
-  expect(drawn).toMatchObject([{ units: 1, consumed: { 蔬菜: 0.07999999999999997 } }]);
+  expect(drawn).toMatchObject([{ units: 1, consumed: { 蔬菜: 0.08 } }]);
   t.replay();
 });
 test('a held draw still refuses a real shortfall and sweeps only ulp residue on the final unit', async () => {

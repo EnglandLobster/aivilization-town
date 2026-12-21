@@ -1237,6 +1237,86 @@ export function createOpenSocietyManifest(input: {
       }
     }
   }
+  // enterprise-policy-v1: open founding counter shelves at t=0 for opening producers (e.g.
+  // timber-farm, mill, brickworks, farm-coop) so their output is immediately purchasable from
+  // Day 0 without waiting for the first 6h restock boundary, conserving stock (warehouse -> shelf).
+  if (definition.gen2?.stateOwned !== undefined && world.residentCommerce?.counter !== undefined) {
+    let offers = world.residentCommerce.offers;
+    let enterprises = world.enterprises;
+    let updated = false;
+    for (const enterpriseId of Object.keys(enterprises).sort((a, b) => a.localeCompare(b, 'en'))) {
+      const enterprise = enterprises[enterpriseId];
+      const policy = enterprise?.operatingPolicy;
+      if (enterprise === undefined || enterprise.status !== 'active' || policy === undefined)
+        continue;
+      const tradingPlaceId = resolveEnterpriseTradingPlaceId(world, enterprise);
+      if (tradingPlaceId === undefined) continue;
+      for (const commodity of Object.keys(policy.skus).sort((a, b) => a.localeCompare(b, 'zh'))) {
+        const sku = policy.skus[commodity];
+        const targetShelf = Math.max(0, Math.floor(sku?.targetShelf ?? 0));
+        const priceCents = sku?.retailPriceCents;
+        if (targetShelf <= 0 || priceCents === undefined || priceCents <= 0) continue;
+        const alreadyOpen = Object.values(offers).some(
+          (o) =>
+            o.active &&
+            o.counter === true &&
+            o.sellerAccount?.kind === 'enterprise' &&
+            o.sellerAccount.id === enterpriseId &&
+            o.commodity === commodity,
+        );
+        if (alreadyOpen) continue;
+        const currentFirm = enterprises[enterpriseId]!;
+        const available = Math.floor(currentFirm.inventory[commodity] ?? 0);
+        const shelf = Math.min(targetShelf, available, world.residentCommerce.counter.maxShelf);
+        if (shelf < 1) continue;
+        const offerId = canonicalAutoCounterOfferId(enterpriseId, commodity);
+        if (offers[offerId] !== undefined) continue;
+        const remaining = (currentFirm.inventory[commodity] ?? 0) - shelf;
+        const nextInventory =
+          remaining <= 1e-6
+            ? Object.fromEntries(
+                Object.entries(currentFirm.inventory).filter(([name]) => name !== commodity),
+              )
+            : {
+                ...currentFirm.inventory,
+                [commodity]: Math.round(remaining * 1e6) / 1e6,
+              };
+        enterprises = {
+          ...enterprises,
+          [enterpriseId]: { ...currentFirm, inventory: nextInventory },
+        };
+        offers = {
+          ...offers,
+          [offerId]: {
+            id: offerId,
+            sellerId: currentFirm.ownerAgentId,
+            sellerAccount: { kind: 'enterprise', id: enterpriseId },
+            kind: 'goods',
+            commodity,
+            description: `${currentFirm.name}现货 ${commodity}`,
+            unitPrice: priceCents,
+            maxQuantity: Math.max(shelf, targetShelf * 4),
+            placeId: tradingPlaceId,
+            deliveryMode: 'in-person',
+            confirmationTimeoutMs: 86_400_000,
+            counter: true,
+            shelf,
+            revision: 1,
+            active: true,
+            at: world.clock.now,
+          },
+        };
+        updated = true;
+      }
+    }
+    if (updated) {
+      world = {
+        ...world,
+        enterprises,
+        residentCommerce: { ...world.residentCommerce, offers },
+      };
+    }
+  }
   // First, so every activity enabled below records the body rules of this town.
   if (input.vitality) {
     if (!rhythm || !input.elapsedRest) throw Error('resident-vitality-requires-continuity');
@@ -2226,10 +2306,12 @@ import {
   RESIDENT_PUBLIC_SPENDING_POLICY,
 } from '@aivilization/society';
 import {
+  canonicalAutoCounterOfferId,
   createInitialLeisureState,
   createInitialStateOwnedState,
   createInitialTownRules,
   publicReliefWorldPolicies,
+  resolveEnterpriseTradingPlaceId,
   writeLeisureState,
   writeStateOwnedState,
   withOpeningEnterpriseOperatingPolicies,

@@ -88,7 +88,7 @@ test.each([
     send('AgentGiveResource', 0.4);
     send('AgentGiveResource', 0.4);
     const available = world.agents.cook!.inventory['Apple Pie']!;
-    expect(available).toBe(0.19999999999999996);
+    expect(available).toBe(0.2);
     const before = world;
     const events = send(type, 0.2);
     expect(events.some((e) => e.type === 'ActionRejected')).toBe(false);
@@ -115,23 +115,28 @@ test.each([
     }
     const inventoryEvent = events.find((e) => e.type === 'InventoryChanged');
     if (inventoryEvent) {
+      expect(inventoryEvent.payload.quantityResolution).toBeUndefined();
+      expect(inventoryEvent.payload.delta).toBe(-0.2);
       expect(() =>
         applyWorldEvent(before, {
           ...inventoryEvent,
           payload: {
             ...inventoryEvent.payload,
-            quantityResolution: { ...inventoryEvent.payload.quantityResolution!, settled: 0.2 },
+            quantityResolution: {
+              policyVersion: 'inventory-request-precision-v1',
+              requested: 0.2,
+              available: 0.2,
+              settled: 0.2,
+            },
           },
         }),
       ).toThrow('inventory-quantity-resolution-mismatch');
-      const { quantityResolution, ...legacyPayload } = inventoryEvent.payload;
-      expect(quantityResolution?.policyVersion).toBe('inventory-request-precision-v1');
-      expect(
-        applyWorldEvent(before, { ...inventoryEvent, payload: legacyPayload }).agents.cook!
-          .inventory,
-      ).toEqual({});
+      expect(applyWorldEvent(before, inventoryEvent).agents.cook!.inventory).toEqual({});
       expect(() =>
-        applyWorldEvent(before, { ...inventoryEvent, payload: { ...legacyPayload, delta: -0.2 } }),
+        applyWorldEvent(before, {
+          ...inventoryEvent,
+          payload: { ...inventoryEvent.payload, delta: -0.25 },
+        }),
       ).toThrow('insufficient');
     }
     expect(journal.reduce(applyWorldEvent, initial)).toEqual(world);

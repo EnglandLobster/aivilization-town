@@ -376,13 +376,31 @@ export function stakesLines(
   const lines = [
     // Life-critical: hungry wards come first so bounded budgets never hide a starving child.
     ...hungryChildren.map(childLine),
-    ...[
-      ...ledger.iOwe.map((entry) => ({ entry, owe: true })),
-      ...ledger.owedToMe.map((entry) => ({ entry, owe: false })),
-    ]
-      .sort((a, b) => a.entry.dueAt - b.entry.dueAt)
-      .slice(0, limit)
-      .map(({ entry, owe }) => debt(entry, owe)),
+    ...(() => {
+      const sorted = [
+        ...ledger.iOwe.map((entry) => ({ entry, owe: true })),
+        ...ledger.owedToMe.map((entry) => ({ entry, owe: false })),
+      ].sort((a, b) => a.entry.dueAt - b.entry.dueAt);
+      const picked: typeof sorted = [];
+      const overflow: typeof sorted = [];
+      const seenKeys = new Set<string>();
+      for (const item of sorted) {
+        const key = `${item.owe ? 'o' : 'r'}:${item.entry.counterparty.id}`;
+        if (!seenKeys.has(key) && picked.length < limit) {
+          seenKeys.add(key);
+          picked.push(item);
+        } else {
+          overflow.push(item);
+        }
+      }
+      for (const item of overflow) {
+        if (picked.length >= limit) break;
+        picked.push(item);
+      }
+      return picked
+        .sort((a, b) => a.entry.dueAt - b.entry.dueAt)
+        .map(({ entry, owe }) => debt(entry, owe));
+    })(),
     ...ledger.waiting
       .slice(0, limit)
       .map(

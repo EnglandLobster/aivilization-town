@@ -122,6 +122,7 @@ export type AgentJoinEnterprisePayload = {
 export type AgentSetProductionLinePayload = {
   readonly enterpriseId: string;
   readonly recipeId: string;
+  readonly placeId?: string;
 };
 
 export type AgentFundEnterprisePayload = {
@@ -929,9 +930,17 @@ export function assertAgentSetProductionLinePayload(
   if (!isRecord(payload)) throw new Error('AgentSetProductionLine payload must be an object');
   const enterpriseId = payload['enterpriseId'];
   const recipeId = payload['recipeId'];
+  const placeId = payload['placeId'];
   assertEnterpriseId(enterpriseId, 'AgentSetProductionLine enterpriseId');
   assertBoundedNonEmptyString(recipeId, 'AgentSetProductionLine recipeId', 96);
-  return { enterpriseId: enterpriseId.trim(), recipeId: recipeId.trim() };
+  if (placeId !== undefined) {
+    assertBoundedNonEmptyString(placeId, 'AgentSetProductionLine placeId', 96);
+  }
+  return {
+    enterpriseId: enterpriseId.trim(),
+    recipeId: recipeId.trim(),
+    ...(placeId === undefined ? {} : { placeId: placeId.trim() }),
+  };
 }
 
 export function assertAgentJoinEnterprisePayload(payload: unknown): AgentJoinEnterprisePayload {

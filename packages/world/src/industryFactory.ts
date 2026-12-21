@@ -664,7 +664,16 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     Math.round(source.workMs / Math.max(0.01, input.proficiencyOutput)),
   );
   const maxByTime = Math.floor(input.shiftMs / effectiveWorkMs);
-  if (maxByTime < 1) return { status: 'empty', reason: 'factory-shift-too-short' };
+  if (maxByTime < 1) {
+    const baseMinutes = Math.ceil(source.workMs / 60_000);
+    const needMinutes = Math.ceil(effectiveWorkMs / 60_000);
+    const shiftMinutes = Math.floor(input.shiftMs / 60_000);
+    const profPct = Math.round(Math.max(0.01, input.proficiencyOutput) * 100);
+    return {
+      status: 'empty',
+      reason: `factory-shift-too-short:need=${needMinutes}m,shift=${shiftMinutes}m,base=${baseMinutes}m,prof=${profPct}%`,
+    };
+  }
   const requirements = definitionRecipeRequirements(recipe);
   const allocate = (batches: number) =>
     allocateRequirementsFromInventory({

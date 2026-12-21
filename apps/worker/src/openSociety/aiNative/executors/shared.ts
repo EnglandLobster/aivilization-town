@@ -36,6 +36,7 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly enterpriseId: string;
     readonly rawPolicy: Readonly<Record<string, unknown>>;
+    readonly placeId?: string;
     readonly requestId: string;
   }) => AiToolResult;
   /** Circuit B: Victoria-3 turnkey construction start (`property.build`). */

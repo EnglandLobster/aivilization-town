@@ -516,6 +516,41 @@ export function execTrade(input: ExecuteAiNativeInput, call: AiNativeCallFn): Ai
           (e, actor) => enterpriseMayOperate(e, actor, 'trade'),
         );
       }
+      // Guard against stacking duplicate non-counter offers beyond real available stock.
+      const sellerStock =
+        effectiveEnterpriseId === undefined
+          ? (input.state.world.agents[input.actorId]?.inventory[item] ?? 0)
+          : (input.state.world.enterprises[effectiveEnterpriseId]?.inventory[item] ?? 0);
+      const existingNonCounter = Object.values(offers)
+        .filter((o) => {
+          if (!o.active || o.counter === true || o.commodity !== item) return false;
+          if (effectiveEnterpriseId !== undefined) {
+            return (
+              o.sellerAccount?.kind === 'enterprise' && o.sellerAccount.id === effectiveEnterpriseId
+            );
+          }
+          return o.sellerId === input.actorId && o.sellerAccount === undefined;
+        })
+        .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      if (existingNonCounter.length > 0) {
+        const listedQty = existingNonCounter.reduce((sum, o) => sum + o.maxQuantity, 0);
+        if (listedQty + maxQuantity > sellerStock) {
+          const firstOffer = existingNonCounter[0]!;
+          return aiErr(
+            'duplicate-offer-exceeds-stock',
+            `你对「${item}」已有 ${existingNonCounter.length} 笔活跃挂单（合计挂出 ${listedQty} 份，代表挂单 ${firstOffer.id}），但当前可用库存仅 ${Math.floor(sellerStock * 100) / 100} 份，不能再重复超额挂单。`,
+            `请先调用 trade({act:"reprice", item:"${firstOffer.id}", priceYuan:${priceYuan}}) 直接改价，或用 trade({act:"withdraw", item:"${firstOffer.id}"}) 撤回旧挂单后再重挂。`,
+            {
+              candidates: existingNonCounter.slice(0, 6).map((o) => ({
+                id: o.id,
+                name: `${o.commodity} ×${o.maxQuantity}`,
+                kind: 'offer',
+                detail: `现价 ${centsToYuan(o.unitPrice)} 元/份`,
+              })),
+            },
+          );
+        }
+      }
       const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
       const entPlace =
         effectiveEnterpriseId === undefined

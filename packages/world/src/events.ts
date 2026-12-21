@@ -684,13 +684,14 @@ export type EnterpriseEquipmentValuedPayload = {
   }[];
 };
 
-/** firm-production-v1: the owner sets what the firm's work makes (its line). */
+/** firm-production-v1: the owner sets what the firm's work makes (its line) and may bind an unplaced startup's place. */
 export type EnterpriseProductionLineSetPayload = {
   readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly enterpriseId: string;
   readonly actorId: AgentId;
   readonly recipeId: string;
   readonly industryTag?: string;
+  readonly placeId?: string;
 };
 
 /** factory-lines-v1: a firm adopts, switches or removes a production line. */

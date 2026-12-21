@@ -278,15 +278,19 @@ export {
   enterpriseRestockAlertKey,
   fundEnterpriseRefusal,
   handleSetEnterpriseOperatingPolicyCommand,
+  hasActiveFormalEmployment,
   joinEnterpriseRefusal,
   payDividendRefusal,
   postEnterpriseJobRefusal,
   readEnterpriseRestockAlerts,
+  validateEnterprisePlaceBinding,
   type EnterpriseAutoRestockAlertReason,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterpriseOperatingPolicyUpdatedPayload,
+  type OrphanJobClearedPayload,
   type SetEnterpriseOperatingPolicyResult,
 } from './handlers/enterprise';
+export { unplacedStartupFallbackPlace } from './townFacilities';
 export {
   townBankDepositRefusal,
   townBankLoanEligibility,

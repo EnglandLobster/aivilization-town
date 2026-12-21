@@ -106,6 +106,7 @@ export function applyEnterpriseProjectionEvent(
           ...(event.payload.industryTag === undefined
             ? {}
             : { industryTag: event.payload.industryTag }),
+          ...(event.payload.placeId === undefined ? {} : { placeId: event.payload.placeId }),
           ...(event.payload.managementAuthority
             ? { authority: event.payload.managementAuthority }
             : {}),

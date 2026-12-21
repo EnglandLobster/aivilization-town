@@ -62,17 +62,19 @@ export type EnterpriseDomainEvent =
       readonly managerAgentId: AgentId;
       readonly changedAt: number;
     }
-  /** firm-production-v1: the owner changes what the firm's work makes. */
+  /** firm-production-v1: the owner changes what the firm's work makes (and may bind an unplaced startup's place). */
   | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
       readonly industryTag?: string;
+      readonly placeId?: string;
       readonly authority?: EnterpriseManagementAuthority;
     }
-  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy. */
+  /** enterprise-policy-v1: the owner or manager sets declarative pricing and auto-restock policy (and may bind an unplaced startup's place). */
   | {
       readonly type: 'EnterpriseOperatingPolicyUpdated';
       readonly policy: EnterpriseOperatingPolicy;
+      readonly placeId?: string;
       readonly authority?: EnterpriseManagementAuthority;
     }
   /** factory-lines-v1: the firm adopts another production line (recipe or product definition). */
@@ -774,12 +776,14 @@ export function applyEnterpriseDomainEvent(
         ...(event.industryTag === undefined || event.industryTag === ''
           ? {}
           : { industryTag: event.industryTag }),
+        ...(event.placeId === undefined || event.placeId === '' ? {} : { placeId: event.placeId }),
       });
     case 'EnterpriseOperatingPolicyUpdated':
       assertValidEnterpriseOperatingPolicy(event.policy);
       return normalizeEnterpriseState({
         ...current,
         operatingPolicy: normalizeEnterpriseOperatingPolicy(event.policy),
+        ...(event.placeId === undefined || event.placeId === '' ? {} : { placeId: event.placeId }),
       });
     case 'EnterpriseProductionLineAdded': {
       assertEnterpriseProductionLine(event.line);

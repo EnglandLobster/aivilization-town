@@ -24,7 +24,7 @@ import {
   enterpriseManagementAuthority,
   enterpriseCapitalDistributions,
 } from '@aivilization/enterprise';
-import { asAgentId, type CommandEnvelope } from '@aivilization/sim-core';
+import { asAgentId, type AgentId, type CommandEnvelope } from '@aivilization/sim-core';
 import {
   evaluateDividendTax,
   evaluateOccupationApplication,
@@ -76,6 +76,56 @@ import { resolveEffectiveApplicationEducationScore } from './occupationQualifica
 import { charterSuspendsActor } from './charterPorts';
 
 /**
+ * Single source of truth for whether a resident currently holds a formal operational job
+ * (active employee of an active enterprise OR holder of a recognized public occupation).
+ * Founding owners whose `agent.job` only stores their owner title while `employeeAgentIds`
+ * omits them return `false`.
+ */
+export function hasActiveFormalEmployment(projection: WorldProjection, agentId: string): boolean {
+  const agent = projection.agents[agentId];
+  if (agent === undefined || agent.job === null) return false;
+  if (
+    Object.values(projection.enterprises).some(
+      (e) => e.status === 'active' && e.employeeAgentIds.includes(asAgentId(agentId)),
+    )
+  ) {
+    return true;
+  }
+  const hasPublicPost =
+    projection.publicLabor !== undefined
+      ? Object.hasOwn(projection.publicLabor.configuration.occupationWages, agent.job)
+      : (projection.publicEmployment?.revisions.at(-1)?.terms.occupations ?? []).some(
+          (o) => o.occupationName === agent.job,
+        ) &&
+        !Object.values(projection.enterprises).some(
+          (e) =>
+            e.status !== 'closed' && e.ownerAgentId === agentId && e.occupationName === agent.job,
+        );
+  return hasPublicPost;
+}
+
+/** Validate binding a workplace `placeId` to an unplaced startup enterprise (`placeId === undefined`). */
+export function validateEnterprisePlaceBinding(
+  projection: WorldProjection,
+  enterpriseId: string,
+  placeId: string,
+): string | undefined {
+  const enterprise = projection.enterprises[enterpriseId];
+  if (enterprise === undefined) return 'enterprise is missing';
+  if (enterprise.placeId !== undefined && enterprise.placeId !== placeId) {
+    return `enterprise-place-already-bound:${enterprise.placeId}`;
+  }
+  if (!projection.locations[placeId]?.activityAffinities.includes('work')) {
+    return `not-a-workplace:${placeId}`;
+  }
+  const holder = Object.values(projection.enterprises).find(
+    (e) => e.status !== 'closed' && e.enterpriseId !== enterpriseId && e.placeId === placeId,
+  );
+  if (holder !== undefined) return `place-held-by:${holder.enterpriseId}`;
+  return undefined;
+}
+
+/**
  * Shared preconditions used by both enterprise command handlers and affordance menus so the menu
  * never offers an action the world will unconditionally reject.
  */
@@ -89,7 +139,8 @@ export function joinEnterpriseRefusal(input: {
     return 'enterprise is missing or closed';
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) return 'agent is missing';
-  if (agent.job !== null) return `agent already has job ${agent.job}`;
+  if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId))
+    return `agent already has job ${agent.job}`;
   const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
   return decision.status === 'rejected' ? decision.reason : undefined;
 }
@@ -323,7 +374,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
   if (enterprise === undefined || enterprise.status !== 'active') {
     return rejectCommand(input, 'AgentJoinEnterprise', 'enterprise is missing or closed');
   }
-  if (agent.job !== null) {
+  if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId)) {
     return rejectCommand(input, 'AgentJoinEnterprise', `agent already has job ${agent.job}`);
   }
   // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and
@@ -528,6 +579,16 @@ export function handleAgentSetProductionLineCommand(input: {
     ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
   });
   if (decision.status === 'rejected') return reject(decision.reason);
+  const placeToBind =
+    payload.placeId !== undefined && enterprise.placeId === undefined ? payload.placeId : undefined;
+  if (payload.placeId !== undefined) {
+    const placeRefusal = validateEnterprisePlaceBinding(
+      input.projection,
+      enterprise.enterpriseId,
+      payload.placeId,
+    );
+    if (placeRefusal !== undefined) return reject(placeRefusal);
+  }
   const set = decision.events[0]!;
   return [
     makeEvent(input, 0, 'EnterpriseProductionLineSet', {
@@ -538,6 +599,7 @@ export function handleAgentSetProductionLineCommand(input: {
       actorId: actor.agentId,
       recipeId: recipe.id,
       ...(bindsInitialIndustry ? { industryTag: recipe.industryTag } : {}),
+      ...(placeToBind === undefined ? {} : { placeId: placeToBind }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `${enterprise.name} now makes ${Object.keys(recipe.outputs).join('、')} (${recipe.id}); its stock supplies ${availableUnits} unit(s).`,
@@ -567,6 +629,34 @@ export function handleAgentLeaveEnterpriseCommand(input: {
   }
   const decision = decideLeaveEnterprise({ enterprise, agentId: agent.agentId });
   if (decision.status === 'rejected') {
+    if (
+      agent.job !== null &&
+      !hasActiveFormalEmployment(input.projection, agent.agentId) &&
+      (enterprise.ownerAgentId === agent.agentId || agent.job === enterprise.occupationName)
+    ) {
+      const payload: OrphanJobClearedPayload = {
+        agentId: agent.agentId,
+        enterpriseId: enterprise.enterpriseId,
+        previousJob: agent.job,
+      };
+      return [
+        // eslint-disable-next-line no-restricted-syntax -- validated sidecar event envelope boundary.
+        createEventEnvelope({
+          id: `${input.command.id}:orphan-job-cleared`,
+          simulationId: input.command.simulationId,
+          sequence: input.nextSequence,
+          occurredAt: input.projection.clock.now,
+          type: 'OrphanJobCleared',
+          payload,
+        }) as unknown as WorldEvent,
+        makeMemoryEvent(input, 1, {
+          summary: `Cleared non-employee title ${agent.job} from ${enterprise.name}.`,
+          status: 'succeeded',
+          tags: ['enterprise', 'orphan-job-cleared', enterprise.enterpriseId],
+          sourceEventOffsets: [0],
+        }),
+      ];
+    }
     return rejectCommand(input, 'AgentLeaveEnterprise', decision.reason);
   }
   return [
@@ -885,10 +975,17 @@ export type EnterpriseAutoRestockAlertReason =
   | 'port-quota-exhausted'
   | 'price-band-clamped';
 
+export type OrphanJobClearedPayload = {
+  readonly agentId: AgentId;
+  readonly enterpriseId: string;
+  readonly previousJob: string;
+};
+
 export type EnterpriseOperatingPolicyUpdatedPayload = {
   readonly enterpriseId: string;
   readonly policy: EnterpriseOperatingPolicy;
   readonly previousPolicy?: EnterpriseOperatingPolicy;
+  readonly placeId?: string;
   readonly actorId: string;
   readonly at: number;
   readonly clampedSkus?: readonly string[];
@@ -944,6 +1041,7 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly policy: EnterpriseOperatingPolicy;
+  readonly placeId?: string;
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
@@ -1017,12 +1115,23 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
       }
     }
   }
+  const placeToBind =
+    input.placeId !== undefined && enterprise.placeId === undefined ? input.placeId : undefined;
+  if (input.placeId !== undefined) {
+    const placeRefusal = validateEnterprisePlaceBinding(
+      input.projection,
+      enterprise.enterpriseId,
+      input.placeId,
+    );
+    if (placeRefusal !== undefined) return { accepted: false, reason: placeRefusal };
+  }
   const payload: EnterpriseOperatingPolicyUpdatedPayload = {
     enterpriseId: enterprise.enterpriseId,
     policy: normalized,
     ...(enterprise.operatingPolicy === undefined
       ? {}
       : { previousPolicy: enterprise.operatingPolicy }),
+    ...(placeToBind === undefined ? {} : { placeId: placeToBind }),
     actorId: input.actorId,
     at: input.at,
     ...(clampedSkus.length === 0 ? {} : { clampedSkus }),
@@ -1056,10 +1165,21 @@ export function applyEnterprisePolicyEvent(
     const nextEnterprise = applyEnterpriseDomainEvent(enterprise, {
       type: 'EnterpriseOperatingPolicyUpdated',
       policy: p.policy,
+      ...(p.placeId === undefined ? {} : { placeId: p.placeId }),
     });
     return {
       ...projection,
       enterprises: cowSet('enterprises', projection.enterprises, p.enterpriseId, nextEnterprise),
+    };
+  }
+  if (kind === 'OrphanJobCleared') {
+    // eslint-disable-next-line no-restricted-syntax -- validated sidecar event payload boundary.
+    const p = (event as unknown as { readonly payload: OrphanJobClearedPayload }).payload;
+    const agent = projection.agents[p.agentId];
+    if (agent === undefined) throw new Error(`orphan-job-cleared-unknown-agent:${p.agentId}`);
+    return {
+      ...projection,
+      agents: cowSet('agents', projection.agents, p.agentId, { ...agent, job: null }),
     };
   }
   if (kind === 'EnterpriseAutoRestockAlerted') {

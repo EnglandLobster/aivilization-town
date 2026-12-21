@@ -45,6 +45,7 @@ import {
   readStateOwnedState,
   readTownRulesState,
   readW4BankingState,
+  unplacedStartupFallbackPlace,
   utilityNetworkLedgerOf,
   w3PropertyStateOf,
   wasteStockLedgerOf,
@@ -345,7 +346,10 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     const isMine =
       offer.sellerId === actorId ||
       (offer.sellerAccount?.kind === 'enterprise' &&
-        w.enterprises[offer.sellerAccount.id]?.ownerAgentId === actorId);
+        (() => {
+          const ent = w.enterprises[offer.sellerAccount.id];
+          return ent !== undefined && isEnterpriseOwnerOrManager(ent, actorId);
+        })());
     if (mineOnly && !isMine) continue;
     if (sideFilter === 'buy') continue;
     const channel =
@@ -382,6 +386,7 @@ function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       side: 'sell',
       unitPriceYuan: centsToYuan(offer.unitPrice),
       available,
+      ...(mineOnly ? { availableNow: available, maxQuantity: offer.maxQuantity } : {}),
       isMine,
       reputation: sellerReputationFor(reputationIndex, sellerId),
     });
@@ -794,6 +799,7 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       if (!isMine && args.scope === 'open' && args.target === undefined && !eligibility.eligible) {
         continue;
       }
+      const fallbackPlaceId = unplacedStartupFallbackPlace(w, firm.enterpriseId);
       enterpriseJobs.push({
         enterpriseId: firm.enterpriseId,
         enterpriseName: firm.name,
@@ -801,6 +807,12 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         placeId: firm.placeId ?? null,
         placeName: placeNameOf(state, firm.placeId),
         walkMin: walkMinOf(c, firm.placeId) ?? null,
+        ...(fallbackPlaceId === undefined
+          ? {}
+          : {
+              effectiveWorkplaceId: fallbackPlaceId,
+              effectiveWorkplaceName: placeNameOf(state, fallbackPlaceId),
+            }),
         openSlots,
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
         employeeCount: firm.employeeAgentIds.length,
@@ -814,13 +826,18 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
   }
 
   const outworkTerms = input.manifest.townDefinition?.gen2?.outwork;
+  const canOutwork = actorCapacity === 'full';
   const outworkJobs =
-    outworkTerms === undefined || args.scope === 'mine'
+    outworkTerms === undefined ||
+    args.scope === 'mine' ||
+    (args.scope === 'open' && args.target === undefined && !canOutwork)
       ? []
       : outworkTerms.destinations.map((dest) => ({
           destinationId: dest.id,
           name: dest.name,
           wagePerDayYuan: centsToYuan(dest.dailyWageCents),
+          eligible: canOutwork,
+          ...(canOutwork ? {} : { reason: 'no-legal-capacity' as const }),
         }));
 
   const myOutworkRec = readOutworkByAgent(w)?.[actorId];
@@ -845,6 +862,9 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
                 : '你正在外出务工往返途中，暂不能申请镇内岗位；请 wait 等待抵达。',
         };
 
+  const canDeliverGigs = actorCapacity === 'full' || actorCapacity === 'everyday-and-work';
+  const canPickupParcels = actorCapacity !== 'none';
+  const isOpenBrowse = args.scope === 'open' && args.target === undefined;
   const deliveryGigs = buildDeliveryGigs({
     state,
     manifest: input.manifest,
@@ -852,6 +872,10 @@ function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     ...(args.target === undefined ? {} : { target: args.target }),
     ...(args.place === undefined ? {} : { place: args.place }),
     mineOnly: args.scope === 'mine',
+    canDeliver: canDeliverGigs,
+    canPickup: canPickupParcels,
+    paidOnly: isOpenBrowse,
+    hideIneligible: isOpenBrowse,
   });
 
   const myLaborBudget =
@@ -1092,6 +1116,15 @@ function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         placeId: firm.placeId ?? null,
         placeName: placeNameOf(state, firm.placeId),
         walkMin: walkMinOf(c, firm.placeId) ?? null,
+        ...(() => {
+          const fb = unplacedStartupFallbackPlace(w, firm.enterpriseId);
+          return fb === undefined
+            ? {}
+            : {
+                effectiveWorkplaceId: fb,
+                effectiveWorkplaceName: placeNameOf(state, fb),
+              };
+        })(),
         cashYuan: centsToYuan(firm.balance),
         wageArrearsYuan,
         earnedPayrollYuan: centsToYuan(earnedPayrollArrearsCents),
@@ -2173,6 +2206,7 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       pickupLocationId: o.pickupLocationId,
       pickupPlaceName: placeNameOf(state, o.pickupLocationId),
     }));
+  const onlineCapacity = legalCapacityOf(state, actorId);
   const deliveryGigs = buildDeliveryGigs({
     state,
     manifest,
@@ -2180,6 +2214,8 @@ function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     ...(args.target === undefined ? {} : { target: args.target }),
     ...(args.place === undefined ? {} : { place: args.place }),
     mineOnly: args.scope === 'mine',
+    canDeliver: onlineCapacity === 'full' || onlineCapacity === 'everyday-and-work',
+    canPickup: onlineCapacity !== 'none',
   });
   return {
     topic: 'online',

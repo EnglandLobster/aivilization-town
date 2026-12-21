@@ -29,6 +29,8 @@ export type DeliveryGigRow = {
   readonly rewardYuan: number;
   readonly fundingSource: 'seller-bounty' | 'station-wage' | 'unfunded';
   readonly canAccept: boolean;
+  readonly eligible?: boolean;
+  readonly reason?: string;
   readonly actionHint: string;
 };
 
@@ -98,8 +100,16 @@ export function buildDeliveryGigs(input: {
   readonly target?: string;
   readonly place?: string;
   readonly mineOnly?: boolean;
+  readonly canDeliver?: boolean;
+  readonly canPickup?: boolean;
+  readonly paidOnly?: boolean;
+  readonly hideIneligible?: boolean;
 }): DeliveryGigRow[] {
   const { state, manifest, actorId } = input;
+  const canDeliverActor = input.canDeliver ?? true;
+  const canPickupActor = input.canPickup ?? true;
+  const paidOnly = input.paidOnly === true;
+  const hideIneligible = input.hideIneligible === true;
   const w = state.world;
   const now = w.clock.now;
   const actorLoc = w.agents[actorId]?.locationId ?? undefined;
@@ -139,7 +149,12 @@ export function buildDeliveryGigs(input: {
       if (phase !== 'in-transit' && phase !== 'waiting') continue;
       const bounty =
         parcel.bountyHeld !== undefined && parcel.bountyHeld > 0 ? parcel.bountyHeld : 0;
-      const canAccept = parcel.recipientId !== actorId;
+      const isRecipient = parcel.recipientId === actorId;
+      if (!isRecipient && input.mineOnly !== true) {
+        if (paidOnly && bounty <= 0) continue;
+        if (hideIneligible && !canDeliverActor) continue;
+      }
+      const canAccept = !isRecipient && canDeliverActor;
       const row: DeliveryGigRow = {
         id: parcel.id,
         kind: 'parcel',
@@ -156,9 +171,18 @@ export function buildDeliveryGigs(input: {
         rewardYuan: centsToYuan(bounty),
         fundingSource: bounty > 0 ? 'seller-bounty' : 'unfunded',
         canAccept,
-        actionHint: canAccept
-          ? `trade({ act: "online_deliver", item: "${parcel.id}" })`
-          : `这是你的包裹，请用 trade({ act: "online_pickup", item: "${parcel.id}" }) 自提`,
+        ...(!isRecipient && !canDeliverActor
+          ? { eligible: false, reason: 'no-legal-capacity' }
+          : { eligible: true }),
+        actionHint: isRecipient
+          ? canPickupActor
+            ? `这是你的包裹，请用 trade({ act: "online_pickup", item: "${parcel.id}" }) 自提`
+            : '当前身份暂无自提权限（no-legal-capacity）'
+          : !canDeliverActor
+            ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
+            : bounty > 0
+              ? `trade({ act: "online_deliver", item: "${parcel.id}" })`
+              : `trade({ act: "online_deliver", item: "${parcel.id}" })（无赏金：当前报酬 0 元）`,
       };
       if (matchesFilter(row)) rows.push(row);
     }
@@ -200,7 +224,12 @@ export function buildDeliveryGigs(input: {
         activeStation && preferredWage > 0
           ? Math.max(0, Math.min(preferredWage, stationEnterprise.balance))
           : 0;
-      const canAccept = order.buyerId !== actorId;
+      const isRecipient = order.buyerId === actorId;
+      if (!isRecipient && input.mineOnly !== true) {
+        if (paidOnly && wageCents <= 0) continue;
+        if (hideIneligible && !canDeliverActor) continue;
+      }
+      const canAccept = !isRecipient && canDeliverActor;
       const row: DeliveryGigRow = {
         id: order.id,
         kind: 'online',
@@ -217,9 +246,18 @@ export function buildDeliveryGigs(input: {
         rewardYuan: centsToYuan(wageCents),
         fundingSource: wageCents > 0 ? 'station-wage' : 'unfunded',
         canAccept,
-        actionHint: canAccept
-          ? `trade({ act: "online_deliver", item: "${order.id}" })`
-          : `这是你的网购包裹，请用 trade({ act: "online_pickup", item: "${order.id}" }) 自提`,
+        ...(!isRecipient && !canDeliverActor
+          ? { eligible: false, reason: 'no-legal-capacity' }
+          : { eligible: true }),
+        actionHint: isRecipient
+          ? canPickupActor
+            ? `这是你的网购包裹，请用 trade({ act: "online_pickup", item: "${order.id}" }) 自提`
+            : '当前身份暂无自提权限（no-legal-capacity）'
+          : !canDeliverActor
+            ? '当前年龄段暂无法接单跑腿（no-legal-capacity）'
+            : wageCents > 0
+              ? `trade({ act: "online_deliver", item: "${order.id}" })`
+              : `trade({ act: "online_deliver", item: "${order.id}" })（无赏金：当前无驿站运费，送达报酬 0 元）`,
       };
       if (matchesFilter(row)) rows.push(row);
     }

@@ -592,7 +592,7 @@ export function handleResidentLabor(input: {
           throw Error(plan.reason);
         } else if (factoryLine.kind === 'definition' || factoryLine.kind === 'recipe') {
           throw Error(
-            factoryLine.kind === 'recipe'
+            factoryLine.kind === 'recipe' && plan.reason.startsWith('factory-inputs-missing')
               ? `firm-lacks-inputs:${plan.reason.replace(/^factory-inputs-missing:?/u, '')}`
               : plan.reason,
           );

@@ -203,6 +203,21 @@ const WORK = new Set([
   'production.leave',
 ]);
 
+/** Picking up one's own parcel or online order is an everyday act (matching `orders.buy-now`). */
+function isOwnParcelPickup(name: string, args: Readonly<Record<string, unknown>>): boolean {
+  if (name === 'parcels.collect') return args.gigDeliver !== true;
+  if (name === 'world.online_trade') return args.action === 'pickup';
+  return false;
+}
+
+/** Local errand delivery gigs are light work allowed for working-stage minors (16–17), not <16. */
+function isLightDeliveryGig(name: string, args: Readonly<Record<string, unknown>>): boolean {
+  if (name === 'parcels.collect') return args.gigDeliver === true;
+  if (name === 'world.online_trade')
+    return args.action === 'gig_deliver' || args.action === 'complete_delivery';
+  return false;
+}
+
 /**
  * The refusal for an act this resident may not do in their own name, or undefined. `mutates` is
  * the capability's own flag: reading the world is never refused to someone awake.
@@ -262,7 +277,10 @@ export function capacityRefusal(
   const allowed =
     capacity === 'none'
       ? BODY_NEEDS.has(name)
-      : !mutates || EVERYDAY.has(name) || (capacity === 'everyday-and-work' && WORK.has(name));
+      : !mutates ||
+        EVERYDAY.has(name) ||
+        isOwnParcelPickup(name, args) ||
+        (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
   return {
     reason: 'no-legal-capacity',

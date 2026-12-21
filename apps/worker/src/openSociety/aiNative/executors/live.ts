@@ -10,6 +10,7 @@ import {
   ownsFirmWithoutPayroll,
   readOutworkByAgent,
   residentStudyPlace,
+  unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import {
   aiErr,
@@ -287,6 +288,24 @@ function pickHomeCookingIngredient(input: ExecuteAiNativeInput, dish: string): s
   return firstEdibleInInventory(input);
 }
 
+/** Resolve floating-point display rounding and fractional food-tail defaults without inventing stock. */
+function resolveEatOrConsumeQuantity(
+  available: number,
+  requested: number | undefined,
+  allowTailDefault: boolean,
+): number {
+  if (requested !== undefined) {
+    if (available > 0 && requested > available && requested - available <= 1e-4) {
+      return available;
+    }
+    return requested;
+  }
+  if (allowTailDefault && available >= 0.1 && available < 1) {
+    return available;
+  }
+  return 1;
+}
+
 function executeConsume(
   input: ExecuteAiNativeInput,
   call: AiNativeCallFn,
@@ -297,15 +316,16 @@ function executeConsume(
 ): AiToolResult {
   const venueOrCard = tryCustomVenueOrCardLive(input, 'consume', target, place, quantity);
   if (venueOrCard !== undefined) return venueOrCard;
-  const qty = quantity ?? 1;
+  const avail = agent?.inventory[target] ?? 0;
+  const sat = commoditySatietyRecovery(
+    input.state.world,
+    input.policies.satietyRecoveryByCommodity,
+    target,
+    input.policies.useSpace,
+  );
+  const qty = resolveEatOrConsumeQuantity(avail, quantity, sat !== undefined && sat > 0);
   const res = call('world.consume', { commodityName: target, quantity: qty });
   if (!res.ok && String(res.error ?? '').includes('is not a final good')) {
-    const sat = commoditySatietyRecovery(
-      input.state.world,
-      input.policies.satietyRecoveryByCommodity,
-      target,
-      input.policies.useSpace,
-    );
     if (sat !== undefined && sat > 0) {
       const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
       if (atHome) {
@@ -409,15 +429,16 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
       if (isMedicineTarget(commodityName)) {
         return executeConsume(input, call, commodityName, place, quantity, agent);
       }
+      const eatQty = resolveEatOrConsumeQuantity(myInv[commodityName] ?? 0, quantity, true);
       if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
         const goHint = homeId === undefined ? '先回住处' : `先调用 go({to:"${homeId}"}) 回家`;
         return aiErr(
           'raw-ingredient-cook-at-home',
           `「面粉」是生食材，需回家做饭后才能食用。`,
-          `${goHint}，再调用 live({act:"eat", target:"面粉", quantity:${quantity ?? 1}}) 简易做饭吃，或在附近餐馆买现成熟食。`,
+          `${goHint}，再调用 live({act:"eat", target:"面粉", quantity:${eatQty}}) 简易做饭吃，或在附近餐馆买现成熟食。`,
         );
       }
-      const res = call('world.eat', { commodityName, quantity: quantity ?? 1 });
+      const res = call('world.eat', { commodityName, quantity: eatQty });
       if (
         !res.ok &&
         String(res.error ?? '').startsWith('missing satiety recovery') &&
@@ -471,12 +492,13 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
         });
       }
+      const displayEatQty = Math.round(eatQty * 1000) / 1000;
       const effectLine =
         homeCookIngredient !== undefined
-          ? `在家用 ${homeCookIngredient} ×${quantity ?? 1} 煮制「${target}」进食`
+          ? `在家用 ${homeCookIngredient} ×${displayEatQty} 煮制「${target}」进食`
           : atHome && RAW_COOKING_STAPLES.has(commodityName)
-            ? `在家用 ${commodityName} ×${quantity ?? 1} 简易做饭进食`
-            : `进食 ${commodityName} ×${quantity ?? 1}`;
+            ? `在家用 ${commodityName} ×${displayEatQty} 简易做饭进食`
+            : `进食 ${commodityName} ×${displayEatQty}`;
       return wrapResult('live', res, effectLine);
     }
     case 'consume': {
@@ -910,15 +932,28 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
           ...(candidates.length > 0 ? { candidates } : {}),
         });
       }
-      if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
-        const missingRaw = String(workRes.error ?? '').replace(/^.*firm-lacks-inputs:?/u, '');
-        if (missingRaw.includes('factory-shift-too-short')) {
-          return enrichRefusal('live', workRes.error ?? 'factory-shift-too-short', workRes.data, {
-            message: `本次排班时长（${Math.round((laborSeconds / 3600) * 10) / 10} 小时）短于该产线完成 1 批产品所需时间，未能开工。`,
-            nextHint:
-              '请先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
+      if (!workRes.ok && String(workRes.error ?? '').includes('factory-shift-too-short')) {
+        const errText = String(workRes.error ?? '');
+        const match = /need=(\d+)m,shift=(\d+)m,base=(\d+)m,prof=(\d+)%/u.exec(errText);
+        if (match !== null) {
+          const needMin = Number(match[1]);
+          const shiftMin = Number(match[2]);
+          const baseMin = Number(match[3]);
+          const profPct = Number(match[4]);
+          const needHours = Math.ceil((needMin / 60) * 2) / 2;
+          return enrichRefusal('live', errText, workRes.data, {
+            message: `本次排班时长（${Math.round((shiftMin / 60) * 10) / 10} 小时 / ${shiftMin} 分钟）短于该产线完成 1 批产品所需时间：基准 ${baseMin} 分钟，按你当前熟练度 ${profPct}% 折算需 ${needMin} 分钟（约 ${Math.round((needMin / 60) * 10) / 10} 小时），未能开工。`,
+            nextHint: `请改传 quantity:${needHours}（或先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次），或切换为耗时更短的配方。`,
           });
         }
+        return enrichRefusal('live', errText, workRes.data, {
+          message: `本次排班时长（${Math.round((laborSeconds / 3600) * 10) / 10} 小时）短于该产线完成 1 批产品所需时间，未能开工。`,
+          nextHint:
+            '请先调用 live({act:"sleep"}) 恢复更多精力后再排更长班次，或切换为耗时更短的配方。',
+        });
+      }
+      if (!workRes.ok && String(workRes.error ?? '').includes('firm-lacks-inputs')) {
+        const missingRaw = String(workRes.error ?? '').replace(/^.*firm-lacks-inputs:?/u, '');
         const missingItems = missingRaw
           .split(',')
           .map((s) => s.trim())
@@ -956,15 +991,21 @@ export function execLive(input: ExecuteAiNativeInput, call: AiNativeCallFn): AiT
         if (transitErr !== undefined) return transitErr;
         const fullFirm =
           enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
-        const workplaceId = fullFirm?.placeId ?? defaultFirm?.placeId;
-        if (workplaceId !== undefined) {
+        const fallbackPlaceId =
+          fullFirm?.placeId ??
+          defaultFirm?.placeId ??
+          (enterpriseId === undefined
+            ? undefined
+            : unplacedStartupFallbackPlace(input.state.world, enterpriseId));
+        if (fallbackPlaceId !== undefined) {
+          const isFallback = fullFirm?.placeId === undefined;
           return enrichRefusal(
             'live',
             workRes.error ?? 'actual-initial-workplace-required',
             workRes.data,
             {
-              message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到门店现场上工：${placeNameOf(input.state, workplaceId)}（${workplaceId}）（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
-              nextHint: `请先调用 go({to:"${workplaceId}"}) 到店后再直接调用 live({act:"work"}) 上工计薪。`,
+              message: `你在「${fullFirm?.name ?? enterpriseId ?? ''}」的岗位需到现场上工：${placeNameOf(input.state, fallbackPlaceId)}（${fallbackPlaceId}）${isFallback ? '（初创无独立铺面，默认店主住处出勤）' : ''}（你当前在 ${placeNameOf(input.state, agent?.locationId ?? undefined)}）。`,
+              nextHint: `请先调用 go({to:"${fallbackPlaceId}"}) 到店后再直接调用 live({act:"work"}) 上工计薪。${isFallback && fullFirm?.ownerAgentId === input.actorId ? `也可在空闲商铺通过 business({act:"set_policy", firmId:"${enterpriseId}", place:"<铺面ID>", policy:{...}}) 绑定正式营业地点。` : ''}`,
             },
           );
         }

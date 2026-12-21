@@ -9,6 +9,7 @@ import {
   netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
+import { hasActiveFormalEmployment } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourseV2/legalCapacity';
 import {
   aiErr,
@@ -250,12 +251,30 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           '例如 business({act:"set_policy", firmId:"<企业ID>", policy:{autoRestock:true, preferLocal:true, cashReserveYuan:500, skus:{"大米":{retailPriceYuan:6.5, targetShelf:20, targetStock:40, maxBuyPriceYuan:5.8}}}})。',
         );
       }
+      const policyPlaceRaw =
+        str(input.args, 'place') ??
+        str(input.args, 'placeId') ??
+        (typeof rawPolicy.placeId === 'string' && rawPolicy.placeId.trim() !== ''
+          ? rawPolicy.placeId.trim()
+          : undefined) ??
+        target;
+      const policyPlaceMatch =
+        policyPlaceRaw === undefined ? undefined : resolvePlace(input.state, policyPlaceRaw);
+      const resolvedPolicyPlaceId =
+        policyPlaceMatch?.ok === true
+          ? policyPlaceMatch.id
+          : str(input.args, 'place') !== undefined ||
+              str(input.args, 'placeId') !== undefined ||
+              (typeof rawPolicy.placeId === 'string' && rawPolicy.placeId.trim() !== '')
+            ? policyPlaceRaw
+            : undefined;
       if (input.hooks?.onSetEnterprisePolicy !== undefined) {
         return input.hooks.onSetEnterprisePolicy({
           state: input.state,
           actorId: input.actorId,
           enterpriseId: firmId,
           rawPolicy,
+          ...(resolvedPolicyPlaceId === undefined ? {} : { placeId: resolvedPolicyPlaceId }),
           requestId: input.requestId,
         });
       }
@@ -355,9 +374,14 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
           [`企业产线已设置为 ${resolvedRecipe.id}，无需重复设置。`],
         );
       }
+      const linePlaceRaw = str(input.args, 'place') ?? str(input.args, 'placeId');
+      const linePlaceMatch =
+        linePlaceRaw === undefined ? undefined : resolvePlace(input.state, linePlaceRaw);
+      const resolvedLinePlaceId = linePlaceMatch?.ok === true ? linePlaceMatch.id : linePlaceRaw;
       const lineRes = call('world.set_production_line', {
         enterpriseId: firmId,
         recipeId: resolvedRecipe.id,
+        ...(resolvedLinePlaceId === undefined ? {} : { placeId: resolvedLinePlaceId }),
       });
       if (lineRes.ok && actingAsDelegatedManager) {
         input.hooks?.onRecordDelegatedAction?.({
@@ -455,7 +479,11 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
     case 'apply_job': {
       if (firmId !== undefined && isPrivateEnterprise(input.state, firmId)) {
         const myAgent = input.state.world.agents[input.actorId];
-        if (myAgent?.job !== null && myAgent?.job !== undefined) {
+        if (
+          myAgent?.job !== null &&
+          myAgent?.job !== undefined &&
+          hasActiveFormalEmployment(input.state.world, input.actorId)
+        ) {
           return aiErr(
             `agent already has job ${myAgent.job}`,
             `你当前已有工作「${myAgent.job}」，如需换岗请先调用 business({act:"leave"}) 离职。`,
@@ -568,7 +596,22 @@ export function execBusiness(input: ExecuteAiNativeInput, call: AiNativeCallFn):
       );
     }
     case 'leave': {
-      const leaveFirmId = firmId ?? ownEnterprisesOf(input.state, input.actorId)[0]?.enterpriseId;
+      const employedFirmId = Object.values(input.state.world.enterprises)
+        .filter(
+          (e) =>
+            e.status === 'active' &&
+            (e.employeeAgentIds as readonly string[]).includes(input.actorId),
+        )
+        .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0]?.enterpriseId;
+      const myAgent = input.state.world.agents[input.actorId];
+      const leaveFirmId =
+        firmId ??
+        employedFirmId ??
+        (myAgent?.job !== null &&
+        myAgent?.job !== undefined &&
+        !hasActiveFormalEmployment(input.state.world, input.actorId)
+          ? ownEnterprisesOf(input.state, input.actorId)[0]?.enterpriseId
+          : undefined);
       if (leaveFirmId === undefined) {
         return wrapResult('business', call('world.leave_public_job', {}));
       }

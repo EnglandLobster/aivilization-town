@@ -321,6 +321,23 @@ export function outsideMarketRefusal(w: WorldProjection, actorId: string): strin
   return `outside-market-requires-market-place: ${found ? `nearest market at ${found}` : 'no market place'}`;
 }
 
+/**
+ * Effective shared attendance fallback for an unplaced home-based micro-enterprise
+ * (`enterprise.placeId === undefined`): returns the owner's registered residence without
+ * claiming exclusive `placeId` ownership over the shared courtyard.
+ */
+export function unplacedStartupFallbackPlace(
+  w: WorldProjection,
+  enterpriseId: string,
+): string | undefined {
+  const enterprise = w.enterprises[enterpriseId];
+  if (enterprise === undefined || enterprise.placeId !== undefined) return undefined;
+  const ownerResidence = w.agents[enterprise.ownerAgentId]?.residenceLocationId;
+  return ownerResidence !== null && ownerResidence !== undefined && w.locations[ownerResidence]
+    ? ownerResidence
+    : undefined;
+}
+
 /** Enterprise time-work happens at a seeded work place or in a building of the enterprise's. */
 export function enterpriseWorkplace(
   w: WorldProjection,
@@ -329,12 +346,22 @@ export function enterpriseWorkplace(
 ): 'seeded' | 'building' | undefined {
   // A firm with a recorded place of business works there (and in buildings it controls), not at
   // every seeded workplace (live run 2: a mill hand could "work at the mill" in any workshop).
-  const place = w.enterprises[enterpriseId]?.placeId;
+  const enterprise = w.enterprises[enterpriseId];
+  const place = enterprise?.placeId;
   if (
     w.residentLabor?.configuration.locationIds.includes(locationId) &&
     (place === undefined || place === locationId)
   )
     return 'seeded';
+  // Unplaced startup micro-enterprise (`placeId === undefined`): allow clock-in at the owner's
+  // registered residence or a public market stall without claiming exclusive `placeId` ownership.
+  if (enterprise !== undefined && place === undefined) {
+    const fallbackHome = unplacedStartupFallbackPlace(w, enterpriseId);
+    if (fallbackHome !== undefined && locationId === fallbackHome) return 'seeded';
+    if (w.locations[locationId]?.kind === 'market' && !premisesAtLocation(w, locationId)) {
+      return 'seeded';
+    }
+  }
   if (!townFacilitiesOn(w)) return undefined;
   const b = premisesAtLocation(w, locationId),
     e = w.enterprises[enterpriseId];
@@ -350,7 +377,9 @@ export function enterpriseWorkplace(
 /** Where an employee could work for this enterprise, for a refusal. */
 export function nearestWorkplaceHint(w: WorldProjection, actorId: string, enterpriseId: string) {
   const held = stationOccupancy(w, 'workstations');
+  const fallbackHome = unplacedStartupFallbackPlace(w, enterpriseId);
   const places = [
+    ...(fallbackHome === undefined ? [] : [fallbackHome]),
     ...(w.residentLabor?.configuration.locationIds ?? []),
     ...Object.values(w.premises?.buildings ?? {})
       .filter((b) => enterpriseWorkplace(w, enterpriseId, b.locationId) === 'building')

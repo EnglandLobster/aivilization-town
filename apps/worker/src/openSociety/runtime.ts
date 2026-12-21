@@ -874,7 +874,7 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onSetEnterprisePolicy: ({ state, actorId, enterpriseId, rawPolicy, requestId }) => {
+      onSetEnterprisePolicy: ({ state, actorId, enterpriseId, rawPolicy, placeId, requestId }) => {
         const existingFirm = state.world.enterprises[enterpriseId];
         const existingPolicy = existingFirm?.operatingPolicy;
         const actingAsDelegated =
@@ -960,6 +960,7 @@ export class OpenSocietyRuntime {
           enterpriseId,
           actorId,
           policy,
+          ...(placeId === undefined ? {} : { placeId }),
           simulationId: this.manifest.simulationId,
           requestId,
           nextSequence: state.worldSequence + 1,
